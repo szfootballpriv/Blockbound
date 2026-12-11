@@ -54,6 +54,8 @@ export class Game {
   private acc = 0;
   private time = 0;
   private lastJumpPress = -1e9;
+  /** A jump press is latched until the next tick so very short taps are never lost. */
+  private jumpQueued = false;
   private bobPhase = 0;
   private bobAmount = 0;
   private prevBobAmount = 0;
@@ -216,9 +218,11 @@ export class Game {
       this.yaw -= dyaw * DEG;
       this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
       this.handleHotbarInput();
-      if (this.input.consume('jump') && this.meta.gameMode === 'creative') {
+      const jumpPressed = this.input.consume('jump');
+      if (jumpPressed) this.jumpQueued = true;
+      if (jumpPressed && this.meta.gameMode === 'creative') {
         const now = performance.now();
-        if (now - this.lastJumpPress < 300) {
+        if (now - this.lastJumpPress < 350) {
           this.physics.flying = !this.physics.flying;
           this.physics.vy = 0;
           this.hooks.onFlyingChanged(this.physics.flying);
@@ -309,10 +313,11 @@ export class Game {
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       tickPhysics(p, {
-        forward: this.input.forward, strafe: this.input.strafe, jump: this.input.jump,
+        forward: this.input.forward, strafe: this.input.strafe, jump: this.input.jump || this.jumpQueued,
         descend: this.input.descend, sprint: this.input.sprint, yaw: this.yaw,
       }, this.world);
     }
+    this.jumpQueued = false;
     if (wasFlying !== p.flying) this.hooks.onFlyingChanged(p.flying);
     if (p.y < -64) this.respawn();
     // View bobbing follows horizontal distance walked on the ground.

@@ -75,6 +75,7 @@ html, body {
   justify-content: center;
   overflow-y: auto;
   padding: calc(8 * var(--px));
+  z-index: 10; /* above HUD (2) and touch controls (1) */
 }
 .screen.dirt { background-color: #2a1e15; background-size: calc(32 * var(--px)); image-rendering: pixelated; }
 .screen.dim { background: rgba(16, 16, 16, 0.6); }
@@ -170,7 +171,7 @@ html, body {
 .loading-text { font-size: calc(8 * var(--px)); text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
 
 /* ---------- HUD ---------- */
-.hud { position: fixed; inset: 0; pointer-events: none !important; }
+.hud { position: fixed; inset: 0; pointer-events: none !important; z-index: 2; }
 .crosshair {
   position: absolute; left: 50%; top: 50%;
   width: calc(9 * var(--px)); height: calc(9 * var(--px));
@@ -269,7 +270,7 @@ html, body {
 .trash::before { content: '\2715'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #a33; font-size: calc(10 * var(--px)); }
 
 /* ---------- Touch ---------- */
-.touch-controls { position: fixed; inset: 0; pointer-events: none !important; }
+.touch-controls { position: fixed; inset: 0; pointer-events: none !important; z-index: 1; }
 .touch-zone { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
 .joy-base {
   position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
