@@ -255,11 +255,11 @@ html, body {
   background: #000; color: #fff; border: var(--px) solid #a0a0a0; font-family: var(--font); font-size: calc(7 * var(--px));
   padding: 0 calc(3 * var(--px)); outline: none; user-select: text; -webkit-user-select: text;
 }
-.cursor-stack { position: fixed; width: calc(16 * var(--px)); height: calc(16 * var(--px)); pointer-events: none; z-index: 100; transform: translate(-50%, -50%); }
+.cursor-stack { position: fixed; width: calc(16 * var(--px)); height: calc(16 * var(--px)); pointer-events: none !important; z-index: 100; transform: translate(-50%, -50%); }
 .cursor-stack img { width: 100%; height: 100%; image-rendering: pixelated; }
 .cursor-stack .count { position: absolute; right: 0; bottom: calc(-2 * var(--px)); font-size: calc(7 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; }
 .tooltip {
-  position: fixed; z-index: 101; pointer-events: none;
+  position: fixed; z-index: 101; pointer-events: none !important;
   background: rgba(16, 0, 16, 0.94); border: var(--px) solid #2b0f63; color: #fff;
   font-size: calc(7 * var(--px)); padding: calc(2 * var(--px)) calc(4 * var(--px));
 }

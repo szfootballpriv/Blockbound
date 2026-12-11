@@ -1,0 +1,134 @@
+import { describe, expect, it } from 'vitest';
+import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT } from '../../src/player/physics';
+import * as B from '../../src/world/blocks';
+import { flatWorld } from './helpers';
+
+const idle: MoveInput = { forward: 0, strafe: 0, jump: false, descend: false, sprint: false, yaw: 0 };
+const run = (s: ReturnType<typeof createPhysicsState>, w: ReturnType<typeof flatWorld>, input: Partial<MoveInput>, ticks: number) => {
+  for (let i = 0; i < ticks; i++) tickPhysics(s, { ...idle, ...input }, w);
+};
+
+describe('player physics', () => {
+  it('falls with gravity and lands exactly on the ground', () => {
+    const w = flatWorld();
+    const s = createPhysicsState(0.5, 80, 0.5);
+    run(s, w, {}, 100);
+    expect(s.y).toBe(64);
+    expect(s.onGround).toBe(true);
+    // Vanilla applies gravity after moving, so a grounded player rests at vy = -0.0784.
+    expect(s.vy).toBeCloseTo(-0.0784, 6);
+  });
+
+  it('does not tunnel through the floor at terminal velocity', () => {
+    const w = flatWorld();
+    const s = createPhysicsState(0.5, 250, 0.5);
+    run(s, w, {}, 400);
+    expect(s.y).toBe(64);
+  });
+
+  it('jumps about 1.25 blocks high (vanilla jump)', () => {
+    const w = flatWorld();
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, {}, 2);
+    let maxY = s.y;
+    tickPhysics(s, { ...idle, jump: true }, w);
+    for (let i = 0; i < 30; i++) { tickPhysics(s, idle, w); maxY = Math.max(maxY, s.y); }
+    expect(maxY - 64).toBeGreaterThan(1.2);
+    expect(maxY - 64).toBeLessThan(1.3);
+    expect(s.y).toBe(64);
+    expect(s.onGround).toBe(true);
+  });
+
+  it('walks at ~4.3 m/s and sprints at ~5.6 m/s', () => {
+    const w = flatWorld(4);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, {}, 2);
+    run(s, w, { forward: 1 }, 20);
+    let z0 = s.z;
+    run(s, w, { forward: 1 }, 20);
+    expect(z0 - s.z).toBeCloseTo(4.317, 1); // moved toward -Z over one second
+    run(s, w, { forward: 1, sprint: true }, 20);
+    z0 = s.z;
+    run(s, w, { forward: 1, sprint: true }, 20);
+    expect(z0 - s.z).toBeCloseTo(5.612, 1);
+    expect(s.sprinting).toBe(true);
+  });
+
+  it('cannot walk through a wall', () => {
+    const w = flatWorld();
+    for (let y = 64; y < 67; y++) for (let x = -3; x <= 3; x++) w.setBlock(x, y, -3, B.STONE);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, { forward: 1, sprint: true }, 60);
+    expect(s.z).toBeCloseTo(-2 + 0.3, 6); // player half width 0.3 against the wall face at z=-2
+    expect(s.horizontalCollision).toBe(true);
+  });
+
+  it('cannot climb a full block without jumping, but can with a jump', () => {
+    const w = flatWorld();
+    for (let z = -2; z >= -12; z--) for (let x = -2; x <= 2; x++) w.setBlock(x, 64, z, B.STONE);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, { forward: 1 }, 30);
+    expect(s.y).toBe(64);
+    expect(s.z).toBeCloseTo(-1 + 0.3, 6);
+    run(s, w, { forward: 1, jump: true }, 12);
+    run(s, w, { forward: 1 }, 20);
+    expect(s.y).toBe(65);
+    expect(s.z).toBeLessThan(-1);
+  });
+
+  it('bumps its head on a ceiling', () => {
+    const w = flatWorld();
+    w.setBlock(0, 66, 0, B.STONE); // 2 blocks of headroom: jump is capped
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, {}, 2);
+    let maxY = s.y;
+    tickPhysics(s, { ...idle, jump: true }, w);
+    for (let i = 0; i < 20; i++) { tickPhysics(s, idle, w); maxY = Math.max(maxY, s.y); }
+    expect(maxY + PLAYER_HEIGHT).toBeLessThanOrEqual(66 + 1e-9);
+  });
+
+  it('stops at corners and slides along walls', () => {
+    const w = flatWorld(3);
+    for (let y = 64; y < 67; y++) for (let x = -30; x <= 5; x++) w.setBlock(x, y, -3, B.STONE);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    // Walk diagonally into the wall: should slide sideways along it.
+    run(s, w, { forward: 1, strafe: 1 }, 40);
+    expect(s.z).toBeCloseTo(-1.7, 6);
+    expect(s.x).toBeLessThan(-2);
+  });
+
+  it('treats unloaded chunks as solid so the player never falls into the void', () => {
+    const w = flatWorld(0);
+    const s = createPhysicsState(15.5, 64, 0.5);
+    run(s, w, {}, 2);
+    run(s, w, { strafe: -1 }, 40); // walk +X into the unloaded chunk at cx=1
+    expect(s.x).toBeLessThanOrEqual(16 - 0.3 + 1e-9);
+    expect(s.y).toBe(64);
+  });
+
+  it('floats and swims in water', () => {
+    const w = flatWorld();
+    for (let y = 64; y < 70; y++) for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) w.setBlock(x, y, z, B.WATER);
+    const s = createPhysicsState(0.5, 68, 0.5);
+    run(s, w, {}, 5);
+    expect(s.inWater).toBe(true);
+    const sinkY = s.y;
+    expect(sinkY).toBeGreaterThan(64);
+    run(s, w, { jump: true }, 30);
+    expect(s.y).toBeGreaterThan(sinkY);
+  });
+
+  it('flies in creative: rises, descends and lands', () => {
+    const w = flatWorld();
+    const s = createPhysicsState(0.5, 64, 0.5);
+    s.flying = true;
+    run(s, w, { jump: true }, 20);
+    expect(s.y).toBeGreaterThan(67);
+    const y = s.y;
+    run(s, w, {}, 20);
+    expect(Math.abs(s.y - y)).toBeLessThan(1); // hovers after a short drift
+    run(s, w, { descend: true }, 100);
+    expect(s.y).toBe(64);
+    expect(s.flying).toBe(false);
+  });
+});

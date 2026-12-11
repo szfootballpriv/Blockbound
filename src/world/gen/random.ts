@@ -10,6 +10,7 @@ export function seedFromString(text: string): number {
   if (/^-?\d+$/.test(t)) {
     // Numeric seeds: fold a 64-bit two's-complement value into 32 bits.
     const big = BigInt.asIntN(64, BigInt(t));
+    if (big >= -2147483648n && big <= 2147483647n) return Number(big);
     const lo = Number(BigInt.asIntN(32, big));
     const hi = Number(BigInt.asIntN(32, big >> 32n));
     return (lo ^ hi) | 0;

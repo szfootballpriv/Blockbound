@@ -1,0 +1,34 @@
+import { defineConfig, devices } from '@playwright/test';
+import { existsSync } from 'node:fs';
+
+// Use a preinstalled Chromium when present (CI containers); otherwise Playwright's own.
+const executablePath = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
+
+export default defineConfig({
+  testDir: 'tests/e2e',
+  timeout: 180_000,
+  expect: { timeout: 30_000 },
+  fullyParallel: false,
+  workers: 1,
+  reporter: [['list']],
+  use: {
+    baseURL: 'http://localhost:4173',
+    trace: 'off',
+    actionTimeout: 15_000,
+    launchOptions: { executablePath, args: ['--enable-unsafe-swiftshader'] },
+  },
+  webServer: {
+    command: 'npm run build && npm run preview',
+    url: 'http://localhost:4173',
+    reuseExistingServer: true,
+    timeout: 120_000,
+  },
+  projects: [
+    { name: 'desktop', testMatch: /desktop\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
+    {
+      name: 'mobile',
+      testMatch: /mobile\.spec\.ts/,
+      use: { ...devices['Pixel 7 landscape'], launchOptions: { executablePath, args: ['--enable-unsafe-swiftshader'] } },
+    },
+  ],
+});

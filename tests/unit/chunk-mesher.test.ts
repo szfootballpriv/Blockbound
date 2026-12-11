@@ -1,0 +1,130 @@
+import { describe, expect, it } from 'vitest';
+import { Chunk } from '../../src/world/Chunk';
+import { World } from '../../src/world/World';
+import * as B from '../../src/world/blocks';
+import { meshSection } from '../../src/engine/mesher';
+import { flatWorld } from './helpers';
+import { TILE_NAMES, FACE_TILES } from '../../src/engine/tiles';
+import { paintTiles } from '../../src/engine/TexturePainter';
+
+function emptyWorld(): World {
+  const w = new World();
+  for (let cz = -1; cz <= 1; cz++) for (let cx = -1; cx <= 1; cx++) w.addChunk(new Chunk(cx, cz));
+  return w;
+}
+const mesh = (w: World, cx: number, sy: number, cz: number, fancyLeaves = true) =>
+  meshSection({ ...w.extractPadded(cx, sy, cz), sectionY: sy, fancyLeaves, smoothLighting: true });
+const quads = (m: ReturnType<typeof mesh>) => (m.opaque ? m.opaque.vertexCount / 4 : 0);
+
+describe('chunk storage', () => {
+  it('stores blocks, frees empty sections and tracks the heightmap', () => {
+    const c = new Chunk(0, 0);
+    expect(c.sections[4]).toBeNull();
+    c.set(3, 70, 5, B.STONE);
+    expect(c.get(3, 70, 5)).toBe(B.STONE);
+    expect(c.getHeight(3, 5)).toBe(71);
+    c.set(3, 72, 5, B.GLASS); // not opaque: heightmap unchanged
+    expect(c.getHeight(3, 5)).toBe(71);
+    c.set(3, 70, 5, B.AIR);
+    expect(c.getHeight(3, 5)).toBe(0);
+    c.set(3, 72, 5, B.AIR);
+    expect(c.sections[4]).toBeNull();
+    expect(c.get(0, -1, 0)).toBe(B.AIR);
+    expect(c.get(0, 256, 0)).toBe(B.AIR);
+  });
+
+  it('world get/set works across negative chunk coordinates and emits events', () => {
+    const w = emptyWorld();
+    const events: number[][] = [];
+    w.onBlockChanged((e) => events.push([e.x, e.y, e.z, e.prev, e.id]));
+    expect(w.setBlock(-1, 10, -17, B.DIRT)).toBe(false); // chunk -2 not loaded
+    expect(w.setBlock(-1, 10, -16, B.DIRT)).toBe(true);
+    expect(w.getBlock(-1, 10, -16)).toBe(B.DIRT);
+    expect(w.getChunk(-1, -1)!.get(15, 10, 0)).toBe(B.DIRT);
+    expect(events).toEqual([[-1, 10, -16, B.AIR, B.DIRT]]);
+    expect(w.getChunk(-1, -1)!.dirty).toBe(true);
+  });
+});
+
+describe('mesher', () => {
+  it('renders a lone cube with 6 faces and two touching cubes with 10', () => {
+    const w = emptyWorld();
+    w.setBlock(4, 20, 4, B.STONE);
+    expect(quads(mesh(w, 0, 1, 0))).toBe(6);
+    w.setBlock(5, 20, 4, B.STONE);
+    expect(quads(mesh(w, 0, 1, 0))).toBe(10);
+  });
+
+  it('culls faces against neighbours in adjacent chunks', () => {
+    const w = emptyWorld();
+    w.setBlock(15, 20, 4, B.STONE);
+    w.setBlock(16, 20, 4, B.STONE);
+    expect(quads(mesh(w, 0, 1, 0))).toBe(5);
+    expect(quads(mesh(w, 1, 1, 0))).toBe(5);
+  });
+
+  it('culls glass against glass, and leaves only in fast mode', () => {
+    const w = emptyWorld();
+    w.setBlock(2, 20, 2, B.GLASS); w.setBlock(3, 20, 2, B.GLASS);
+    expect(quads(mesh(w, 0, 1, 0))).toBe(10);
+    const w2 = emptyWorld();
+    w2.setBlock(2, 20, 2, B.OAK_LEAVES); w2.setBlock(3, 20, 2, B.OAK_LEAVES);
+    expect(quads(mesh(w2, 0, 1, 0, true))).toBe(12);
+    expect(quads(mesh(w2, 0, 1, 0, false))).toBe(10);
+  });
+
+  it('produces no geometry for fully buried blocks', () => {
+    const w = flatWorld(1);
+    // Section 1 (y 16-31) is solid stone surrounded by stone: nothing visible.
+    expect(mesh(w, 0, 1, 0).opaque).toBeNull();
+    // Surface section has exactly 256 top faces.
+    expect(quads(mesh(w, 0, 3, 0))).toBe(256);
+  });
+
+  it('puts water in a separate translucent mesh with a lowered surface', () => {
+    const w = emptyWorld();
+    w.setBlock(4, 20, 4, B.WATER);
+    const m = mesh(w, 0, 1, 0);
+    expect(m.opaque).toBeNull();
+    expect(m.water!.vertexCount).toBe(24);
+    const maxY = Math.max(...m.water!.position.filter((_, i) => i % 3 === 1));
+    expect(maxY).toBe(4 * 16 + 14); // y=20 -> local 4, top at 14/16
+  });
+
+  it('renders plants as two double-sided crossed quads', () => {
+    const w = emptyWorld();
+    w.setBlock(4, 20, 4, B.DANDELION);
+    expect(quads(mesh(w, 0, 1, 0))).toBe(4);
+  });
+
+  it('applies ambient occlusion in corners', () => {
+    const w = flatWorld(1);
+    w.setBlock(4, 64, 4, B.STONE); // block on the surface darkens the ground next to it
+    const m = mesh(w, 0, 4, 0).opaque!;
+    const shades = new Set<number>();
+    for (let v = 0; v < m.vertexCount; v++) shades.add(m.light[v * 4]);
+    expect(shades.size).toBeGreaterThan(2);
+  });
+
+  it('gives covered spaces less sky light than open ones', () => {
+    const w = flatWorld(1);
+    // Roof over a 5x5 area at y=67: the ground under it is darker in the middle.
+    for (let x = 0; x < 9; x++) for (let z = 0; z < 9; z++) w.setBlock(x, 67, z, B.STONE);
+    const m = mesh(w, 0, 3, 0).opaque!;
+    let minSky = 255, maxSky = 0;
+    for (let v = 0; v < m.vertexCount; v++) { minSky = Math.min(minSky, m.light[v * 4 + 1]); maxSky = Math.max(maxSky, m.light[v * 4 + 1]); }
+    expect(maxSky).toBe(255);
+    expect(minSky).toBeLessThan(200);
+  });
+});
+
+describe('textures', () => {
+  it('paints every registered tile and every block face has a tile', () => {
+    const t = paintTiles();
+    expect(t.size).toBe(TILE_NAMES.length);
+    for (const b of B.BLOCKS) {
+      if (b.renderType === 'none') continue;
+      for (let f = 0; f < 6; f++) expect(FACE_TILES[b.id * 6 + f]).toBeLessThan(TILE_NAMES.length);
+    }
+  });
+});

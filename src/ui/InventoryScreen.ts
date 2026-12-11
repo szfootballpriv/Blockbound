@@ -104,7 +104,10 @@ export class InventoryScreen {
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
       search.addEventListener('input', () => { this.search = search.value.toLowerCase(); this.renderPalette(); });
-      search.addEventListener('keydown', (e) => e.stopPropagation());
+      search.addEventListener('keydown', (e) => {
+        e.stopPropagation(); // typing "e" must not close the screen
+        if (e.key === 'Escape') { search.blur(); this.actions.close(); }
+      });
     }
     const trash = this.root.querySelector('[data-trash]');
     trash?.addEventListener('mousedown', (e) => { e.preventDefault(); this.actions.creativeTrash(); });

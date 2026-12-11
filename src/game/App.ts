@@ -12,6 +12,7 @@ import { isTouchDevice, loadSettings, saveSettings, type Settings } from './sett
 import { seedFromString } from '../world/gen/random';
 import { getItem } from '../inventory/items';
 import type { GameMode } from './protocol';
+import { blockIdByName, getBlock } from '../world/blocks';
 
 /**
  * Top-level application: boot, menus, and the lifecycle of game sessions.
@@ -30,6 +31,8 @@ export class App {
   readonly inventoryScreen: InventoryScreen;
   readonly menus: Menus;
   game: Game | null = null;
+  /** Block registry lookups (used by debugging tools and browser tests). */
+  readonly registry = { blockId: blockIdByName, blockName: (id: number) => getBlock(id).name };
   private showDebug = false;
   private lastFrame = performance.now();
   private fpsFrames = 0;
