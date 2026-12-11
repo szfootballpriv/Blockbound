@@ -1,0 +1,134 @@
+import {
+  CHUNK_SIZE, COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_VOLUME, WORLD_HEIGHT,
+  columnIndex, sectionIndex,
+} from './constants';
+import { AIR, IS_OPAQUE } from './blocks';
+
+/**
+ * A chunk column: 16 x WORLD_HEIGHT x 16 blocks split into 16^3 sections.
+ * Sections that are entirely air are stored as `null` to save memory.
+ *
+ * Block values are numeric runtime ids (Uint16 leaves room for block states).
+ */
+export class Chunk {
+  readonly cx: number;
+  readonly cz: number;
+  readonly sections: (Uint16Array | null)[];
+  /** Number of non-air blocks in each section (for fast empty checks). */
+  readonly sectionCounts: Uint16Array;
+  /**
+   * Per column: y of the highest opaque block + 1 (0 when the column has none).
+   * Used for sky light and spawn finding.
+   */
+  readonly heightmap: Uint16Array;
+  readonly biomes: Uint8Array;
+  /** Changed since last save. */
+  dirty = false;
+  /** Has ever been changed from generated state (therefore lives in storage). */
+  modified = false;
+
+  constructor(cx: number, cz: number, sections?: (Uint16Array | null)[], biomes?: Uint8Array) {
+    this.cx = cx;
+    this.cz = cz;
+    this.sections = sections ?? new Array(SECTIONS_PER_CHUNK).fill(null);
+    this.sectionCounts = new Uint16Array(SECTIONS_PER_CHUNK);
+    this.heightmap = new Uint16Array(COLUMN_AREA);
+    this.biomes = biomes ?? new Uint8Array(COLUMN_AREA);
+    this.recount();
+    this.recomputeHeightmap();
+  }
+
+  /** Local coordinates: x,z in [0,16), y in [0,WORLD_HEIGHT). */
+  get(x: number, y: number, z: number): number {
+    if (y < 0 || y >= WORLD_HEIGHT) return AIR;
+    const s = this.sections[y >> 4];
+    return s ? s[sectionIndex(x, y & 15, z)] : AIR;
+  }
+
+  /** Returns the previous block id. */
+  set(x: number, y: number, z: number, id: number): number {
+    if (y < 0 || y >= WORLD_HEIGHT) return AIR;
+    const si = y >> 4;
+    let s = this.sections[si];
+    if (!s) {
+      if (id === AIR) return AIR;
+      s = new Uint16Array(SECTION_VOLUME);
+      this.sections[si] = s;
+    }
+    const idx = sectionIndex(x, y & 15, z);
+    const prev = s[idx];
+    if (prev === id) return prev;
+    s[idx] = id;
+    if (prev === AIR) this.sectionCounts[si]++;
+    else if (id === AIR) this.sectionCounts[si]--;
+    if (this.sectionCounts[si] === 0) this.sections[si] = null;
+    this.updateHeight(x, y, z, id);
+    return prev;
+  }
+
+  getHeight(x: number, z: number): number {
+    return this.heightmap[columnIndex(x, z)];
+  }
+
+  getBiome(x: number, z: number): number {
+    return this.biomes[columnIndex(x, z)];
+  }
+
+  private updateHeight(x: number, y: number, z: number, id: number): void {
+    const ci = columnIndex(x, z);
+    const h = this.heightmap[ci];
+    if (IS_OPAQUE[id]) {
+      if (y + 1 > h) this.heightmap[ci] = y + 1;
+    } else if (y + 1 === h) {
+      // Removed the top opaque block: scan down for the next one.
+      let ny = y - 1;
+      while (ny >= 0 && !IS_OPAQUE[this.get(x, ny, z)]) ny--;
+      this.heightmap[ci] = ny + 1;
+    }
+  }
+
+  recount(): void {
+    for (let si = 0; si < SECTIONS_PER_CHUNK; si++) {
+      const s = this.sections[si];
+      let n = 0;
+      if (s) for (let i = 0; i < SECTION_VOLUME; i++) if (s[i] !== AIR) n++;
+      this.sectionCounts[si] = n;
+      if (n === 0) this.sections[si] = null;
+    }
+  }
+
+  recomputeHeightmap(): void {
+    for (let z = 0; z < CHUNK_SIZE; z++) {
+      for (let x = 0; x < CHUNK_SIZE; x++) {
+        let y = WORLD_HEIGHT - 1;
+        // Skip empty sections quickly.
+        while (y >= 0) {
+          const s = this.sections[y >> 4];
+          if (!s) { y = (y & ~15) - 1; continue; }
+          if (IS_OPAQUE[s[sectionIndex(x, y & 15, z)]]) break;
+          y--;
+        }
+        this.heightmap[columnIndex(x, z)] = y + 1;
+      }
+    }
+  }
+
+  isSectionEmpty(si: number): boolean {
+    return this.sections[si] === null;
+  }
+
+  /** Highest non-empty section index, or -1. */
+  topSection(): number {
+    for (let si = SECTIONS_PER_CHUNK - 1; si >= 0; si--) if (this.sections[si]) return si;
+    return -1;
+  }
+
+  /** Approximate memory footprint in bytes. */
+  byteSize(): number {
+    let n = this.heightmap.byteLength + this.biomes.byteLength + this.sectionCounts.byteLength;
+    for (const s of this.sections) if (s) n += s.byteLength;
+    return n;
+  }
+}
+
+export const SECTION_HEIGHT = SECTION_SIZE;

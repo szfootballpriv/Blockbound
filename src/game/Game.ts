@@ -1,0 +1,407 @@
+import * as THREE from 'three';
+import { World } from '../world/World';
+import { ChunkManager } from '../world/ChunkManager';
+import type { WorkerPool } from '../world/WorkerPool';
+import { ChunkRenderer } from '../engine/ChunkRenderer';
+import type { Renderer } from '../engine/Renderer';
+import { GameServer, type ServerPlayer } from '../server/GameServer';
+import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
+import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, tickPhysics, type PhysicsState } from '../player/physics';
+import { InteractionController } from '../interaction/InteractionController';
+import type { InputState } from '../input/InputState';
+import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
+import type { ClientMessage, ServerMessage } from './protocol';
+import type { Settings } from './settings';
+import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
+import * as B from '../world/blocks';
+import { biomeById } from '../world/biomes';
+import { createGenerator } from '../world/gen/TerrainGenerator';
+import { getItem } from '../inventory/items';
+
+export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'closed';
+
+export interface GameHooks {
+  onInventory(snap: InventorySnapshot): void;
+  onFlyingChanged(flying: boolean): void;
+  toast(msg: string): void;
+}
+
+const DEG = Math.PI / 180;
+const AUTOSAVE_MS = 30_000;
+const CREATIVE_HOTBAR = [
+  'blockbound:grass_block', 'blockbound:dirt', 'blockbound:stone', 'blockbound:cobblestone', 'blockbound:oak_log',
+  'blockbound:oak_planks', 'blockbound:glass', 'blockbound:bricks', 'blockbound:sand',
+];
+
+/**
+ * One play session in one world: owns the world replica, the integrated
+ * server, chunk streaming, the local player and the frame/tick loop.
+ */
+export class Game {
+  readonly world = new World();
+  readonly server: GameServer;
+  readonly chunks: ChunkManager;
+  readonly chunkRenderer: ChunkRenderer;
+  readonly physics: PhysicsState;
+  readonly interaction: InteractionController;
+  readonly playerId = 'local';
+  private serverPlayer!: ServerPlayer;
+  inventory: InventorySnapshot;
+  yaw = 0;
+  pitch = 0;
+  state: GameState = 'loading';
+  private prev = { x: 0, y: 0, z: 0 };
+  private acc = 0;
+  private time = 0;
+  private lastJumpPress = -1e9;
+  private bobPhase = 0;
+  private bobAmount = 0;
+  private prevBobAmount = 0;
+  private fovBoost = 1;
+  private lastAutosave = performance.now();
+  private saving: Promise<void> | null = null;
+  private ticks = 0;
+  private sessionStart = performance.now();
+  private playTimeBase = 0;
+
+  constructor(
+    readonly meta: WorldMeta,
+    private renderer: Renderer,
+    private pool: WorkerPool,
+    private storage: WorldStorage,
+    private settings: () => Settings,
+    private input: InputState,
+    private hooks: GameHooks,
+    savedKeys: Set<string>,
+  ) {
+    this.server = new GameServer(this.world);
+    this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
+    this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
+    renderer.scene.add(this.chunkRenderer.group);
+    this.physics = createPhysicsState(0, 100, 0);
+    this.inventory = new Inventory().snapshot();
+    this.interaction = new InteractionController({
+      world: this.world,
+      send: (m) => this.send(m),
+      mode: () => this.meta.gameMode,
+      onGround: () => this.physics.onGround,
+      inWater: () => this.physics.inWater,
+      inventory: () => this.inventory,
+    });
+    this.playTimeBase = meta.playTime;
+  }
+
+  /** Client -> server. In singleplayer this is a direct call. */
+  send(msg: ClientMessage): void {
+    this.server.handle(this.playerId, msg);
+  }
+
+  private receive(msg: ServerMessage): void {
+    switch (msg.t) {
+      case 'inventory':
+        this.inventory = msg.inventory;
+        this.hooks.onInventory(msg.inventory);
+        break;
+      case 'actionRejected':
+        if (msg.reason === 'player in the way' || msg.reason === 'needs support') this.hooks.toast(msg.reason === 'player in the way' ? "Can't place a block where you stand" : 'That needs suitable ground');
+        break;
+      case 'blockChange':
+        break; // singleplayer shares the server world; multiplayer applies these to the replica
+    }
+  }
+
+  applySettings(prev?: Settings): void {
+    const s = this.settings();
+    this.chunks.radius = s.renderDistance + 1;
+    this.chunkRenderer.radius = s.renderDistance;
+    this.renderer.setRenderDistance(s.renderDistance);
+    this.renderer.setGamma(s.brightness);
+    const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
+    this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
+    if (prev && meshChanged) this.chunkRenderer.remeshAll();
+    this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
+    this.renderer.setUnderwater(false);
+  }
+
+  private chunkX(): number { return Math.floor(this.physics.x / CHUNK_SIZE); }
+  private chunkZ(): number { return Math.floor(this.physics.z / CHUNK_SIZE); }
+
+  /** Load or create the player, stream in the spawn area and start playing. */
+  async load(progress: (text: string, p: number) => void): Promise<void> {
+    progress('Loading world...', 0);
+    await this.pool.init(this.meta.dimension, this.meta.seed);
+    const saved = await this.storage.loadPlayer(this.meta.id);
+    const inv = new Inventory();
+    let needsSpawn = false;
+    if (saved) {
+      this.physics.x = saved.x; this.physics.y = saved.y; this.physics.z = saved.z;
+      this.yaw = saved.yaw; this.pitch = saved.pitch;
+      this.physics.flying = saved.flying && this.meta.gameMode === 'creative';
+      inv.load(saved.inventory);
+    } else {
+      const spawn = this.meta.spawn ?? (() => {
+        const c = createGenerator(this.meta.dimension, this.meta.seed).findSpawnColumn();
+        return { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 };
+      })();
+      this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
+      needsSpawn = !this.meta.spawn;
+      if (this.meta.gameMode === 'creative') CREATIVE_HOTBAR.forEach((id, i) => inv.setSlot(i, { item: id, count: 1 }));
+    }
+    this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
+    this.serverPlayer = {
+      id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
+      onGround: false, flying: this.physics.flying, gameMode: this.meta.gameMode, inventory: inv, breaking: null,
+      send: (m) => this.receive(m),
+    };
+    this.server.addPlayer(this.serverPlayer);
+    this.applySettings();
+
+    // Stream the spawn area before handing control to the player.
+    const r = Math.min(3, this.settings().renderDistance);
+    const cx = this.chunkX(), cz = this.chunkZ();
+    const needed: [number, number][] = [];
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dz * dz <= (r + 0.5) ** 2) needed.push([cx + dx, cz + dz]);
+    const started = performance.now();
+    for (;;) {
+      this.chunks.setCenter(cx, cz);
+      this.chunks.update();
+      this.chunkRenderer.update(12);
+      const done = needed.filter(([x, z]) => this.chunkRenderer.isColumnMeshed(x, z)).length;
+      const loaded = needed.filter(([x, z]) => this.world.hasChunk(x, z)).length;
+      progress(done < needed.length ? (loaded < needed.length ? 'Generating terrain...' : 'Building terrain...') : 'Ready', (loaded + done) / (needed.length * 2));
+      if (done === needed.length) break;
+      if (this.state === 'closed') return;
+      if (performance.now() - started > 60_000) throw new Error('Timed out while loading the spawn area');
+      await new Promise((res) => setTimeout(res, 16));
+    }
+    if (needsSpawn) {
+      const s = this.findSpawnPoint(Math.floor(this.physics.x), Math.floor(this.physics.z));
+      this.physics.x = s.x; this.physics.y = s.y; this.physics.z = s.z;
+      this.meta.spawn = s;
+      this.prev = { ...s };
+      await this.save();
+    }
+    this.state = 'playing';
+    this.sessionStart = performance.now();
+    this.hooks.onFlyingChanged(this.physics.flying);
+  }
+
+  /** Find a dry, open surface near (x, z) to stand on. */
+  findSpawnPoint(x: number, z: number): { x: number; y: number; z: number } {
+    let best: { x: number; y: number; z: number } | null = null;
+    for (let r = 0; r <= 8 && !best; r++) {
+      for (let dz = -r; dz <= r && !best; dz++) for (let dx = -r; dx <= r && !best; dx++) {
+        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+        const px = x + dx, pz = z + dz;
+        let y = WORLD_HEIGHT - 1;
+        while (y > 0 && this.world.getBlock(px, y, pz) === B.AIR) y--;
+        const top = this.world.getBlock(px, y, pz);
+        if (top === B.GRASS_BLOCK || top === B.SAND || top === B.SNOW_BLOCK || top === B.DIRT || top === B.STONE) {
+          if (this.world.getBlock(px, y + 1, pz) === B.AIR && this.world.getBlock(px, y + 2, pz) === B.AIR) best = { x: px + 0.5, y: y + 1, z: pz + 0.5 };
+        }
+      }
+    }
+    if (best) return best;
+    const h = Math.max(this.world.getHeight(x, z), SEA_LEVEL + 1);
+    return { x: x + 0.5, y: h + 1, z: z + 0.5 };
+  }
+
+  /** Per-frame update. dt in seconds. */
+  frame(dt: number): void {
+    if (this.state === 'closed' || this.state === 'loading') return;
+    this.time += dt;
+    const s = this.settings();
+    if (this.state === 'playing') {
+      const [dyaw, dpitch] = this.input.takeLook();
+      this.yaw -= dyaw * DEG;
+      this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
+      this.handleHotbarInput();
+      if (this.input.consume('jump') && this.meta.gameMode === 'creative') {
+        const now = performance.now();
+        if (now - this.lastJumpPress < 300) {
+          this.physics.flying = !this.physics.flying;
+          this.physics.vy = 0;
+          this.hooks.onFlyingChanged(this.physics.flying);
+          this.lastJumpPress = -1e9;
+        } else this.lastJumpPress = now;
+      }
+      this.acc += Math.min(dt, 0.25);
+      while (this.acc >= TICK_SECONDS) {
+        this.tick();
+        this.acc -= TICK_SECONDS;
+      }
+    } else {
+      this.input.takeLook();
+    }
+
+    // Camera (interpolated between physics ticks).
+    const a = this.state === 'playing' ? this.acc / TICK_SECONDS : 1;
+    const px = this.prev.x + (this.physics.x - this.prev.x) * a;
+    const py = this.prev.y + (this.physics.y - this.prev.y) * a;
+    const pz = this.prev.z + (this.physics.z - this.prev.z) * a;
+    const cam = this.renderer.camera;
+    cam.position.set(px, py + EYE_HEIGHT, pz);
+    cam.rotation.set(this.pitch, this.yaw, 0);
+    if (s.viewBobbing && !this.physics.flying) {
+      const bob = this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a;
+      const phase = this.bobPhase * Math.PI;
+      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
+      cam.position.addScaledVector(right, Math.sin(phase) * bob * 0.5);
+      cam.position.y -= Math.abs(Math.cos(phase) * bob);
+      cam.rotation.z = Math.sin(phase) * bob * 0.05;
+    }
+    const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1);
+    this.fovBoost += (targetFov / s.fov - this.fovBoost) * Math.min(1, dt * 10);
+    this.renderer.setFov(s.fov * this.fovBoost);
+
+    // Targeting and interaction.
+    const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
+    const ex = px, ey = py + EYE_HEIGHT, ez = pz;
+    this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
+    if (this.state === 'playing') {
+      this.interaction.frame(this.input);
+      this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
+    }
+    const t = this.interaction.target;
+    this.renderer.setOutline(t ? B.getBlock(t.block).selectionBox : null, t?.x, t?.y, t?.z);
+    const b = this.interaction.breaking;
+    this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
+    this.renderer.setUnderwater(this.world.getBlock(Math.floor(cam.position.x), Math.floor(cam.position.y), Math.floor(cam.position.z)) === B.WATER);
+
+    // Streaming.
+    this.chunks.setCenter(this.chunkX(), this.chunkZ());
+    this.chunks.update();
+    this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
+    this.chunkRenderer.update(4);
+
+    if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
+      this.lastAutosave = performance.now();
+      void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
+    }
+    this.renderer.render(this.time);
+  }
+
+  private handleHotbarInput(): void {
+    const inv = this.inventory;
+    let slot = inv.selected;
+    if (this.input.hotbarSelect !== null) { slot = this.input.hotbarSelect; this.input.hotbarSelect = null; }
+    if (this.input.hotbarScroll !== 0) {
+      slot = (((slot + this.input.hotbarScroll) % 9) + 9) % 9;
+      this.input.hotbarScroll = 0;
+    }
+    if (slot !== inv.selected) this.selectSlot(slot);
+  }
+
+  selectSlot(slot: number): void {
+    if (slot < 0 || slot > 8) return;
+    this.inventory = { ...this.inventory, selected: slot };
+    this.send({ t: 'selectSlot', slot });
+    this.hooks.onInventory(this.inventory);
+  }
+
+  /** Fixed 20 Hz simulation step. */
+  private tick(): void {
+    this.ticks++;
+    this.server.tick();
+    const p = this.physics;
+    this.prev = { x: p.x, y: p.y, z: p.z };
+    const wasFlying = p.flying;
+    // Freeze the player while the chunk they stand in is not loaded yet.
+    if (this.world.isLoadedAt(p.x, p.z)) {
+      tickPhysics(p, {
+        forward: this.input.forward, strafe: this.input.strafe, jump: this.input.jump,
+        descend: this.input.descend, sprint: this.input.sprint, yaw: this.yaw,
+      }, this.world);
+    }
+    if (wasFlying !== p.flying) this.hooks.onFlyingChanged(p.flying);
+    if (p.y < -64) this.respawn();
+    // View bobbing follows horizontal distance walked on the ground.
+    this.prevBobAmount = this.bobAmount;
+    const hd = Math.hypot(p.x - this.prev.x, p.z - this.prev.z);
+    this.bobPhase += hd * 0.6;
+    const targetBob = p.onGround && !p.flying ? Math.min(0.1, hd) : 0;
+    this.bobAmount += (targetBob - this.bobAmount) * 0.4;
+    this.send({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying });
+    this.interaction.tick(this.input);
+  }
+
+  respawn(): void {
+    const s = this.meta.spawn ?? { x: 0.5, y: 100, z: 0.5 };
+    Object.assign(this.physics, { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0 });
+    this.prev = { ...s };
+    this.hooks.toast('Fell out of the world - respawned');
+  }
+
+  setState(s: GameState): void {
+    this.state = s;
+    if (s !== 'playing') {
+      this.input.releaseAll();
+      this.interaction.reset();
+      this.send({ t: 'abortBreak' });
+    }
+    this.acc = 0;
+  }
+
+  get playTime(): number {
+    return this.playTimeBase + (performance.now() - this.sessionStart) / 1000;
+  }
+
+  /** Persist modified chunks, player and world info. Serialised: one save at a time. */
+  async save(): Promise<void> {
+    if (this.saving) await this.saving.catch(() => undefined);
+    const run = async () => {
+      await this.chunks.saveAll();
+      if (this.serverPlayer) {
+        await this.storage.savePlayer(this.meta.id, {
+          x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
+          flying: this.physics.flying, inventory: this.serverPlayer.inventory.snapshot(),
+        });
+      }
+      this.meta.lastPlayed = Date.now();
+      this.meta.playTime = this.playTime;
+      await this.storage.saveWorld(this.meta);
+    };
+    this.saving = run();
+    try { await this.saving; } finally { this.saving = null; }
+  }
+
+  /** Save and release all resources. */
+  async close(): Promise<void> {
+    const wasLoading = this.state === 'loading';
+    this.state = 'closed';
+    if (!wasLoading) await this.save();
+    this.pool.clearQueue();
+    this.renderer.scene.remove(this.chunkRenderer.group);
+    this.chunkRenderer.dispose();
+    this.world.clear();
+  }
+
+  debugLines(fps: number): string[] {
+    const p = this.physics;
+    const bx = Math.floor(p.x), by = Math.floor(p.y), bz = Math.floor(p.z);
+    const chunk = this.world.getChunk(Math.floor(bx / 16), Math.floor(bz / 16));
+    const biome = chunk ? biomeById(chunk.getBiome(bx & 15, bz & 15)).displayName : '-';
+    const yawDeg = ((-this.yaw / DEG) % 360 + 540) % 360 - 180;
+    const facing = ['north (towards -Z)', 'east (towards +X)', 'south (towards +Z)', 'west (towards -X)'][Math.round(((yawDeg + 360) % 360) / 90) % 4];
+    const ri = this.renderer.info();
+    const st = this.chunkRenderer.stats();
+    const mem = (performance as unknown as { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
+    const t = this.interaction.target;
+    const sel = this.inventory.slots[this.inventory.selected];
+    return [
+      `BLOCKBOUND 0.1.0 (Stage 1)`,
+      `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
+      `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
+      `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
+      `Facing: ${facing} (${yawDeg.toFixed(1)} / ${(this.pitch / DEG).toFixed(1)})`,
+      `Biome: ${biome}`,
+      `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}`,
+      `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
+      `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
+      `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}`,
+      `Target: ${t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
+      `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
+      `Seed: ${this.meta.seed}`,
+    ];
+  }
+}

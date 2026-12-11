@@ -1,0 +1,110 @@
+import type { GeneratedChunk } from './gen/TerrainGenerator';
+import type { MeshInput, MeshResult } from '../engine/mesher';
+
+interface Job {
+  id: number;
+  payload: Record<string, unknown>;
+  transfer: Transferable[];
+  priority: () => number;
+  cancelled: () => boolean;
+  resolve: (v: unknown) => void;
+  reject: (e: unknown) => void;
+}
+
+/**
+ * A small pool of chunk workers with a priority queue. Priorities are
+ * re-evaluated at dispatch time (closest to the player first) and jobs whose
+ * chunk is no longer needed are dropped before they run.
+ */
+export class WorkerPool {
+  private workers: Worker[] = [];
+  private busy: number[] = [];
+  private queue: Job[] = [];
+  private inflight = new Map<number, Job>();
+  private nextId = 1;
+  private readonly perWorker = 2;
+  readonly size: number;
+
+  constructor(size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) {
+    this.size = size;
+    for (let i = 0; i < size; i++) {
+      const w = new Worker(new URL('./chunk.worker.ts', import.meta.url), { type: 'module' });
+      w.onmessage = (e) => this.onResult(i, e.data);
+      w.onerror = (e) => console.error('Chunk worker error', e.message);
+      this.workers.push(w);
+      this.busy.push(0);
+    }
+  }
+
+  /** Configure every worker for a world. */
+  async init(dimension: string, seed: number): Promise<void> {
+    this.clearQueue();
+    await Promise.all(this.workers.map((w, i) => new Promise<void>((resolve, reject) => {
+      const id = this.nextId++;
+      this.inflight.set(id, { id, payload: {}, transfer: [], priority: () => 0, cancelled: () => false, resolve: () => resolve(), reject });
+      this.busy[i]++;
+      w.postMessage({ id, type: 'init', dimension, seed });
+    })));
+  }
+
+  generate(cx: number, cz: number, priority: () => number, cancelled: () => boolean): Promise<GeneratedChunk | null> {
+    return this.enqueue({ type: 'generate', cx, cz }, [], priority, cancelled) as Promise<GeneratedChunk | null>;
+  }
+
+  mesh(input: MeshInput, priority: () => number, cancelled: () => boolean): Promise<MeshResult | null> {
+    return this.enqueue({ type: 'mesh', input }, [input.blocks.buffer as ArrayBuffer, input.heights.buffer as ArrayBuffer, input.biomes.buffer as ArrayBuffer], priority, cancelled) as Promise<MeshResult | null>;
+  }
+
+  get pending(): number {
+    return this.queue.length + this.inflight.size;
+  }
+
+  clearQueue(): void {
+    for (const j of this.queue) j.resolve(null);
+    this.queue.length = 0;
+  }
+
+  private enqueue(payload: Record<string, unknown>, transfer: Transferable[], priority: () => number, cancelled: () => boolean): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      this.queue.push({ id: this.nextId++, payload, transfer, priority, cancelled, resolve, reject });
+      this.pump();
+    });
+  }
+
+  private pump(): void {
+    if (this.queue.length === 0) return;
+    let free = this.busy.findIndex((b) => b < this.perWorker);
+    if (free < 0) return;
+    // Drop cancelled jobs, sort the rest by current priority.
+    this.queue = this.queue.filter((j) => {
+      if (j.cancelled()) { j.resolve(null); return false; }
+      return true;
+    });
+    const prio = new Map(this.queue.map((j) => [j, j.priority()]));
+    this.queue.sort((a, b) => prio.get(a)! - prio.get(b)!);
+    while (free >= 0 && this.queue.length > 0) {
+      const job = this.queue.shift()!;
+      this.inflight.set(job.id, job);
+      this.busy[free]++;
+      this.workers[free].postMessage({ id: job.id, ...job.payload }, job.transfer);
+      free = this.busy.findIndex((b) => b < this.perWorker);
+    }
+  }
+
+  private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string }): void {
+    this.busy[worker]--;
+    const job = this.inflight.get(data.id);
+    this.inflight.delete(data.id);
+    if (job) {
+      if (data.ok) job.resolve(data.result ?? null);
+      else job.reject(new Error(data.error));
+    }
+    this.pump();
+  }
+
+  dispose(): void {
+    this.clearQueue();
+    for (const w of this.workers) w.terminate();
+    this.workers = [];
+  }
+}

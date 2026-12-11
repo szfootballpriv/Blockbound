@@ -1,0 +1,82 @@
+/**
+ * User settings, persisted in localStorage. Everything has a sane default so
+ * missing or corrupt stored values never break the game.
+ */
+export interface Settings {
+  renderDistance: number; // chunks
+  fov: number; // degrees
+  sensitivity: number; // 0..1, vanilla default 0.5
+  invertY: boolean;
+  fancyLeaves: boolean;
+  smoothLighting: boolean;
+  viewBobbing: boolean;
+  fovEffects: boolean;
+  brightness: number; // 0 (moody) .. 1 (bright)
+  showFps: boolean;
+  renderScale: number; // 0.5 .. 1
+  guiScale: number; // 0 = auto, 1..4
+  touchControls: 'auto' | 'on' | 'off';
+  touchSensitivity: number; // 0..1
+}
+
+export const DEFAULT_SETTINGS: Settings = {
+  renderDistance: 8,
+  fov: 70,
+  sensitivity: 0.5,
+  invertY: false,
+  fancyLeaves: true,
+  smoothLighting: true,
+  viewBobbing: true,
+  fovEffects: true,
+  brightness: 0.5,
+  showFps: false,
+  renderScale: 1,
+  guiScale: 0,
+  touchControls: 'auto',
+  touchSensitivity: 0.5,
+};
+
+export const SETTING_LIMITS = {
+  renderDistance: [2, 16],
+  fov: [30, 110],
+  sensitivity: [0, 1],
+  brightness: [0, 1],
+  renderScale: [0.5, 1],
+  guiScale: [0, 4],
+  touchSensitivity: [0, 1],
+} as const;
+
+const KEY = 'blockbound.settings';
+
+export function loadSettings(): Settings {
+  const s: Settings = { ...DEFAULT_SETTINGS };
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<Settings>;
+      for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+        if (parsed[k] !== undefined && typeof parsed[k] === typeof DEFAULT_SETTINGS[k]) (s as unknown as Record<string, unknown>)[k] = parsed[k];
+      }
+    }
+  } catch { /* use defaults */ }
+  for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
+    const key = k as keyof typeof SETTING_LIMITS;
+    const v = Number(s[key]);
+    s[key] = Math.min(hi, Math.max(lo, Number.isFinite(v) ? v : DEFAULT_SETTINGS[key])) as never;
+  }
+  return s;
+}
+
+export function saveSettings(s: Settings): void {
+  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full / disabled */ }
+}
+
+/** Vanilla mouse sensitivity curve: degrees per pixel of mouse movement. */
+export function degreesPerPixel(sensitivity: number): number {
+  const f = sensitivity * 0.6 + 0.2;
+  return f * f * f * 8 * 0.15;
+}
+
+export function isTouchDevice(): boolean {
+  return typeof window !== 'undefined' && (('ontouchstart' in window) || navigator.maxTouchPoints > 0) && matchMedia('(pointer: coarse)').matches;
+}

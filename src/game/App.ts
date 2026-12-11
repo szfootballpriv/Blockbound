@@ -1,0 +1,255 @@
+import { Renderer } from '../engine/Renderer';
+import { WorkerPool } from '../world/WorkerPool';
+import { WorldStorage, newWorldId, SAVE_VERSION, type WorldMeta } from '../save/WorldStorage';
+import { InputState } from '../input/InputState';
+import { KeyboardMouse } from '../input/KeyboardMouse';
+import { TouchControls } from '../input/TouchControls';
+import { Hud } from '../ui/Hud';
+import { InventoryScreen } from '../ui/InventoryScreen';
+import { Menus } from '../ui/Menus';
+import { Game } from './Game';
+import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
+import { seedFromString } from '../world/gen/random';
+import { getItem } from '../inventory/items';
+import type { GameMode } from './protocol';
+
+/**
+ * Top-level application: boot, menus, and the lifecycle of game sessions.
+ * Long-lived resources (WebGL renderer, worker pool, storage) are created once
+ * and reused by every world that is opened.
+ */
+export class App {
+  readonly settings: Settings = loadSettings();
+  private prevSettings: Settings = { ...this.settings };
+  readonly input = new InputState();
+  readonly renderer: Renderer;
+  readonly pool: WorkerPool;
+  readonly kbm: KeyboardMouse;
+  readonly touch: TouchControls;
+  readonly hud: Hud;
+  readonly inventoryScreen: InventoryScreen;
+  readonly menus: Menus;
+  game: Game | null = null;
+  private showDebug = false;
+  private lastFrame = performance.now();
+  private fpsFrames = 0;
+  private fpsTime = performance.now();
+  fps = 0;
+  private hudTimer = 0;
+
+  constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly storage: WorldStorage) {
+    this.renderer = new Renderer(canvas);
+    this.renderer.setRenderScale(this.settings.renderScale);
+    this.pool = new WorkerPool();
+    this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
+    this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot));
+    this.touch = new TouchControls(uiRoot, this.input, () => this.settings);
+    this.inventoryScreen = new InventoryScreen(uiRoot, {
+      click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
+      creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
+      creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
+      close: () => this.closeInventory(),
+    });
+    this.menus = new Menus(uiRoot, {
+      singleplayer: () => void this.menus.worldList(),
+      options: (back) => this.menus.options(back, !!this.game),
+      playWorld: (meta) => void this.startWorld(meta),
+      createWorld: (name, seed, mode) => void this.createWorld(name, seed, mode),
+      deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
+      listWorlds: () => this.storage.listWorlds(),
+      resume: () => this.resume(),
+      saveAndQuit: () => void this.quitToTitle(),
+      settingsChanged: (s, key) => this.onSettingsChanged(s, key),
+    }, () => this.settings);
+
+    window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
+    window.addEventListener('pagehide', () => { void this.game?.save(); });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.game && this.game.state === 'playing') this.pause();
+      else if (document.hidden && this.game && this.game.state !== 'loading') void this.game.save();
+    });
+    this.applyUiScale();
+    document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
+    this.menus.mainMenu();
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  get touchMode(): boolean {
+    const t = this.settings.touchControls;
+    return t === 'on' || (t === 'auto' && isTouchDevice());
+  }
+
+  private applyUiScale(): void {
+    let scale = this.settings.guiScale;
+    if (scale === 0) {
+      const fit = Math.min(window.innerWidth / 320, window.innerHeight / 240);
+      scale = Math.max(1, Math.min(4, Math.floor(fit * 2) / 2));
+    }
+    document.documentElement.style.setProperty('--ui-scale', String(scale));
+  }
+
+  private onSettingsChanged(s: Settings, key: keyof Settings): void {
+    saveSettings(s);
+    if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
+    if (key === 'guiScale') this.applyUiScale();
+    if (key === 'touchControls') {
+      document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
+      if (this.game) this.touch.setVisible(this.touchMode);
+    }
+    this.game?.applySettings(this.prevSettings);
+    this.prevSettings = { ...s };
+  }
+
+  private async createWorld(name: string, seedInput: string, mode: GameMode): Promise<void> {
+    const seed = seedFromString(seedInput);
+    const now = Date.now();
+    const meta: WorldMeta = {
+      id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION,
+    };
+    await this.storage.saveWorld(meta);
+    await this.startWorld(meta);
+  }
+
+  async startWorld(meta: WorldMeta): Promise<void> {
+    if (this.game) await this.quitToTitle(false);
+    this.menus.loading('Loading world...', 0);
+    try {
+      const savedKeys = await this.storage.listChunkKeys(meta.id);
+      const game = new Game(meta, this.renderer, this.pool, this.storage, () => this.settings, this.input, {
+        onInventory: (snap) => {
+          this.hud.setInventory(snap, true);
+          this.inventoryScreen.update(snap);
+        },
+        onFlyingChanged: (f) => this.touch.setFlying(f),
+        toast: (m) => this.hud.toast(m),
+      }, savedKeys);
+      this.game = game;
+      await game.load((text, p) => this.menus.loading(text, p));
+      if (this.game !== game) return;
+      this.menus.hide();
+      this.hud.invalidate();
+      this.hud.setInventory(game.inventory, false);
+      this.hud.setModeLabel(meta.gameMode === 'creative' ? 'Creative Mode' : '');
+      this.hud.setVisible(true);
+      this.input.releaseAll();
+      this.kbm.enabled = true;
+      this.touch.enabled = this.touchMode;
+      this.touch.setVisible(this.touchMode);
+      this.touch.reset();
+      if (!this.touchMode) void this.kbm.lock();
+      this.lastFrame = performance.now();
+    } catch (e) {
+      console.error(e);
+      const g = this.game;
+      this.game = null;
+      if (g) await g.close().catch(() => undefined);
+      this.menus.message('Failed to load world', String(e instanceof Error ? e.message : e), 'Back to title', () => this.menus.mainMenu());
+    }
+  }
+
+  pause(): void {
+    const g = this.game;
+    if (!g || g.state !== 'playing') return;
+    g.setState('paused');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.menus.pause(g.meta.name);
+    void g.save().catch((e) => console.error('Save failed', e));
+  }
+
+  resume(): void {
+    const g = this.game;
+    if (!g) return;
+    this.menus.hide();
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
+  private onPointerLockLost(): void {
+    if (this.game?.state === 'playing' && !this.touchMode) this.pause();
+  }
+
+  openInventory(): void {
+    const g = this.game;
+    if (!g || g.state !== 'playing') return;
+    g.setState('inventory');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.inventoryScreen.open(g.meta.gameMode, g.inventory);
+  }
+
+  closeInventory(): void {
+    const g = this.game;
+    if (!g || g.state !== 'inventory') return;
+    g.send({ t: 'closeInventory' });
+    this.inventoryScreen.close();
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
+  private creativeTake(item: string, button: 0 | 1, shift: boolean): void {
+    const g = this.game;
+    if (!g) return;
+    const max = getItem(item)?.maxStack ?? 64;
+    if (g.inventory.cursor) {
+      g.send({ t: 'creativeSetCursor', stack: null });
+    } else if (shift) {
+      let slot = g.inventory.slots.findIndex((s, i) => i < 9 && !s);
+      if (slot < 0) slot = g.inventory.selected;
+      g.send({ t: 'creativeSetSlot', slot, stack: { item, count: max } });
+    } else {
+      g.send({ t: 'creativeSetCursor', stack: { item, count: button === 1 ? 1 : max } });
+    }
+  }
+
+  async quitToTitle(showMenu = true): Promise<void> {
+    const g = this.game;
+    if (!g) return;
+    this.menus.loading('Saving world...', 1);
+    this.kbm.enabled = false;
+    this.touch.enabled = false;
+    this.kbm.unlock();
+    this.inventoryScreen.close();
+    this.hud.setVisible(false);
+    this.touch.setVisible(false);
+    try {
+      await g.close();
+    } catch (e) {
+      console.error('Failed to save on exit', e);
+    }
+    this.game = null;
+    if (showMenu) this.menus.mainMenu();
+  }
+
+  private loop(now: number): void {
+    requestAnimationFrame((t) => this.loop(t));
+    const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
+    this.lastFrame = now;
+    this.fpsFrames++;
+    if (now - this.fpsTime >= 1000) {
+      this.fps = Math.round((this.fpsFrames * 1000) / (now - this.fpsTime));
+      this.fpsFrames = 0;
+      this.fpsTime = now;
+    }
+    const g = this.game;
+    if (!g || g.state === 'loading' || g.state === 'closed') return;
+    if (this.input.consume('debug')) this.showDebug = !this.showDebug;
+    if (g.state === 'playing') {
+      if (this.input.consume('pause')) this.pause();
+      else if (this.input.consume('inventory')) this.openInventory();
+    } else if (g.state === 'inventory') {
+      if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
+    } else if (g.state === 'paused') {
+      if (this.input.consume('pause') && this.menus.visible) this.resume();
+    }
+    g.frame(dt);
+    this.hudTimer -= dt;
+    if (this.hudTimer <= 0) {
+      this.hudTimer = 0.25;
+      this.hud.setDebug(this.showDebug ? g.debugLines(this.fps) : null);
+      this.hud.setFps(this.settings.showFps && !this.showDebug ? `${this.fps} fps` : null);
+    }
+    this.hud.setClickToPlay(!this.touchMode && g.state === 'playing' && !this.kbm.locked);
+  }
+}

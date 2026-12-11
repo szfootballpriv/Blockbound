@@ -1,0 +1,237 @@
+import { BEDROCK, IS_SOLID, WATER } from '../world/blocks';
+
+/**
+ * Player physics, simulated at a fixed 20 ticks per second with the classic
+ * Java Edition movement constants (units: blocks and ticks).
+ *
+ * Pure and deterministic: the same code can run on a future authoritative
+ * server for movement validation / reconciliation.
+ */
+export const TICKS_PER_SECOND = 20;
+export const TICK_SECONDS = 1 / TICKS_PER_SECOND;
+export const PLAYER_WIDTH = 0.6;
+export const PLAYER_HEIGHT = 1.8;
+export const EYE_HEIGHT = 1.62;
+export const STEP_HEIGHT = 0.6;
+
+const GRAVITY = 0.08;
+const DRAG = 0.98;
+const JUMP_VELOCITY = 0.42;
+const SPRINT_JUMP_BOOST = 0.2;
+const WALK_SPEED = 0.1;
+const SPRINT_MULTIPLIER = 1.3;
+const AIR_ACCEL = 0.02;
+const AIR_ACCEL_SPRINT = 0.026;
+const BLOCK_SLIPPERINESS = 0.6;
+const FLY_SPEED = 0.05;
+const WATER_ACCEL = 0.02;
+
+export interface BlockSource {
+  /** Block at a position; unloaded chunks must return `fallback`. */
+  getBlockOr(x: number, y: number, z: number, fallback: number): number;
+}
+
+export interface PhysicsState {
+  x: number; // feet centre
+  y: number;
+  z: number;
+  vx: number; // blocks per tick
+  vy: number;
+  vz: number;
+  onGround: boolean;
+  inWater: boolean;
+  horizontalCollision: boolean;
+  flying: boolean;
+  sprinting: boolean;
+}
+
+export interface MoveInput {
+  forward: number; // -1..1 (W/S)
+  strafe: number; // -1..1 (A/D, positive = left like vanilla)
+  jump: boolean;
+  descend: boolean;
+  sprint: boolean;
+  /** Yaw in radians; 0 looks toward -Z (north). */
+  yaw: number;
+}
+
+export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, horizontalCollision: false, flying: false, sprinting: false };
+}
+
+export interface Box {
+  minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number;
+}
+
+export function playerBox(s: { x: number; y: number; z: number }): Box {
+  const h = PLAYER_WIDTH / 2;
+  return { minX: s.x - h, minY: s.y, minZ: s.z - h, maxX: s.x + h, maxY: s.y + PLAYER_HEIGHT, maxZ: s.z + h };
+}
+
+export function boxesIntersect(a: Box, b: Box): boolean {
+  return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY && a.minZ < b.maxZ && a.maxZ > b.minZ;
+}
+
+/** Solid block boxes that intersect `box` (unloaded chunks count as solid). */
+export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
+  out.length = 0;
+  const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
+  const y0 = Math.floor(box.minY), y1 = Math.floor(box.maxY - 1e-9);
+  const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ - 1e-9);
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    if (IS_SOLID[world.getBlockOr(x, y, z, BEDROCK)]) out.push({ minX: x, minY: y, minZ: z, maxX: x + 1, maxY: y + 1, maxZ: z + 1 });
+  }
+  return out;
+}
+
+function clipY(boxes: Box[], b: Box, dy: number): number {
+  for (const c of boxes) {
+    if (b.maxX <= c.minX || b.minX >= c.maxX || b.maxZ <= c.minZ || b.minZ >= c.maxZ) continue;
+    if (dy > 0 && b.maxY <= c.minY) dy = Math.min(dy, c.minY - b.maxY);
+    else if (dy < 0 && b.minY >= c.maxY) dy = Math.max(dy, c.maxY - b.minY);
+  }
+  return dy;
+}
+function clipX(boxes: Box[], b: Box, dx: number): number {
+  for (const c of boxes) {
+    if (b.maxY <= c.minY || b.minY >= c.maxY || b.maxZ <= c.minZ || b.minZ >= c.maxZ) continue;
+    if (dx > 0 && b.maxX <= c.minX) dx = Math.min(dx, c.minX - b.maxX);
+    else if (dx < 0 && b.minX >= c.maxX) dx = Math.max(dx, c.maxX - b.minX);
+  }
+  return dx;
+}
+function clipZ(boxes: Box[], b: Box, dz: number): number {
+  for (const c of boxes) {
+    if (b.maxY <= c.minY || b.minY >= c.maxY || b.maxX <= c.minX || b.minX >= c.maxX) continue;
+    if (dz > 0 && b.maxZ <= c.minZ) dz = Math.min(dz, c.minZ - b.maxZ);
+    else if (dz < 0 && b.minZ >= c.maxZ) dz = Math.max(dz, c.maxZ - b.minZ);
+  }
+  return dz;
+}
+function offset(b: Box, dx: number, dy: number, dz: number): Box {
+  return { minX: b.minX + dx, minY: b.minY + dy, minZ: b.minZ + dz, maxX: b.maxX + dx, maxY: b.maxY + dy, maxZ: b.maxZ + dz };
+}
+function expandTowards(b: Box, dx: number, dy: number, dz: number): Box {
+  return {
+    minX: Math.min(b.minX, b.minX + dx), minY: Math.min(b.minY, b.minY + dy), minZ: Math.min(b.minZ, b.minZ + dz),
+    maxX: Math.max(b.maxX, b.maxX + dx), maxY: Math.max(b.maxY, b.maxY + dy), maxZ: Math.max(b.maxZ, b.maxZ + dz),
+  };
+}
+
+/** Clip a movement against the boxes: y first, then the larger horizontal axis. */
+function collide(boxes: Box[], box: Box, dx: number, dy: number, dz: number): [number, number, number] {
+  dy = clipY(boxes, box, dy);
+  let b = offset(box, 0, dy, 0);
+  if (Math.abs(dx) < Math.abs(dz)) {
+    dz = clipZ(boxes, b, dz); b = offset(b, 0, 0, dz);
+    dx = clipX(boxes, b, dx);
+  } else {
+    dx = clipX(boxes, b, dx); b = offset(b, dx, 0, 0);
+    dz = clipZ(boxes, b, dz);
+  }
+  return [dx, dy, dz];
+}
+
+const scratch: Box[] = [];
+
+/** Move the entity with collision, updating position, contacts and velocity. */
+export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: number, dy: number, dz: number): void {
+  const box = playerBox(s);
+  const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
+  let [mx, my, mz] = collide(boxes, box, dx, dy, dz);
+  const collidedX = mx !== dx, collidedZ = mz !== dz;
+  const landing = my !== dy && dy < 0;
+  // Step up small ledges (slabs, paths) when walking into them on the ground.
+  if ((s.onGround || landing) && (collidedX || collidedZ) && !s.flying) {
+    const stepBoxes = collectCollisions(world, expandTowards(box, dx, STEP_HEIGHT, dz), []);
+    let [sx, sy, sz] = collide(stepBoxes, box, dx, STEP_HEIGHT, dz);
+    const raised = offset(box, sx, sy, sz);
+    const down = clipY(stepBoxes, raised, -sy + (dy < 0 ? dy : 0));
+    sy += down;
+    if (sx * sx + sz * sz > mx * mx + mz * mz + 1e-7) {
+      mx = sx; my = sy; mz = sz;
+    }
+  }
+  s.x += mx; s.y += my; s.z += mz;
+  s.horizontalCollision = mx !== dx || mz !== dz;
+  s.onGround = my !== dy && dy < 0;
+  if (mx !== dx) s.vx = 0;
+  if (mz !== dz) s.vz = 0;
+  if (my !== dy) s.vy = 0;
+}
+
+export function isInWater(world: BlockSource, s: PhysicsState): boolean {
+  const b = playerBox(s);
+  const x0 = Math.floor(b.minX + 0.001), x1 = Math.floor(b.maxX - 0.001);
+  const y0 = Math.floor(b.minY + 0.001), y1 = Math.floor(b.minY + 0.8);
+  const z0 = Math.floor(b.minZ + 0.001), z1 = Math.floor(b.maxZ - 0.001);
+  for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
+    if (world.getBlockOr(x, y, z, 0) === WATER) return true;
+  }
+  return false;
+}
+
+/** Applies movement intent to velocity in the facing frame (vanilla moveRelative). */
+function moveRelative(s: PhysicsState, strafe: number, forward: number, accel: number, yaw: number): void {
+  let d = strafe * strafe + forward * forward;
+  if (d < 1e-4) return;
+  d = Math.sqrt(d);
+  if (d < 1) d = 1;
+  d = accel / d;
+  strafe *= d; forward *= d;
+  const sin = Math.sin(yaw), cos = Math.cos(yaw);
+  // Forward is -Z at yaw 0; positive strafe moves left (-X at yaw 0).
+  s.vx += -forward * sin - strafe * cos;
+  s.vz += -forward * cos + strafe * sin;
+}
+
+/** Advance one 50 ms tick. */
+export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
+  const forward = input.forward * 0.98;
+  const strafe = input.strafe * 0.98;
+  s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
+  s.inWater = !s.flying && isInWater(world, s);
+
+  if (s.flying) {
+    const speed = FLY_SPEED * (s.sprinting ? 2 : 1);
+    if (input.jump) s.vy += speed * 3;
+    if (input.descend) s.vy -= speed * 3;
+    moveRelative(s, strafe, forward, speed, input.yaw);
+    moveWithCollision(s, world, s.vx, s.vy, s.vz);
+    s.vy *= 0.6;
+    s.vx *= 0.91;
+    s.vz *= 0.91;
+    if (s.onGround) s.flying = false;
+    return;
+  }
+
+  if (s.inWater) {
+    if (input.jump) s.vy += 0.04;
+    moveRelative(s, strafe, forward, WATER_ACCEL, input.yaw);
+    moveWithCollision(s, world, s.vx, s.vy, s.vz);
+    s.vx *= 0.8; s.vy *= 0.8; s.vz *= 0.8;
+    s.vy -= 0.02;
+    // Climb out onto a ledge when pushing against it.
+    if (s.horizontalCollision && input.jump) s.vy = 0.3;
+    return;
+  }
+
+  if (input.jump && s.onGround) {
+    s.vy = JUMP_VELOCITY;
+    if (s.sprinting) {
+      s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
+      s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
+    }
+  }
+  const slip = s.onGround ? BLOCK_SLIPPERINESS : 1;
+  const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1);
+  const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
+  moveRelative(s, strafe, forward, accel, input.yaw);
+  moveWithCollision(s, world, s.vx, s.vy, s.vz);
+  s.vy = (s.vy - GRAVITY) * DRAG;
+  const friction = slip * 0.91;
+  s.vx *= friction;
+  s.vz *= friction;
+  if (Math.abs(s.vx) < 0.003) s.vx = 0;
+  if (Math.abs(s.vz) < 0.003) s.vz = 0;
+}

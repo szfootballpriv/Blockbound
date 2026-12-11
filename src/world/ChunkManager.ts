@@ -1,0 +1,133 @@
+import { World } from './World';
+import { Chunk } from './Chunk';
+import { chunkKey } from './constants';
+import type { WorkerPool } from './WorkerPool';
+import { WorldStorage, chunkStorageKey } from '../save/WorldStorage';
+
+/**
+ * Streams chunk columns in and out around a centre point (the player).
+ * Columns come from storage if they were ever modified, otherwise from the
+ * generator workers. Modified columns are written back when unloaded and
+ * on every autosave. In multiplayer this runs on the server per player.
+ */
+export class ChunkManager {
+  private centerX = 0;
+  private centerZ = 0;
+  /** Radius (in chunks) of columns kept loaded. */
+  radius = 9;
+  private pending = new Set<number>();
+  private unloadQueue: Chunk[] = [];
+  private savedKeys: Set<string>;
+  generatedCount = 0;
+  loadedFromDisk = 0;
+
+  constructor(
+    private world: World,
+    private pool: WorkerPool,
+    private storage: WorldStorage | null,
+    private worldId: string,
+    savedKeys: Set<string>,
+  ) {
+    this.savedKeys = savedKeys;
+  }
+
+  setCenter(cx: number, cz: number): void {
+    this.centerX = cx;
+    this.centerZ = cz;
+  }
+
+  private distSq(cx: number, cz: number): number {
+    const dx = cx - this.centerX, dz = cz - this.centerZ;
+    return dx * dx + dz * dz;
+  }
+
+  private wanted(cx: number, cz: number, extra = 0): boolean {
+    const r = this.radius + extra + 0.5;
+    return this.distSq(cx, cz) <= r * r;
+  }
+
+  get pendingCount(): number {
+    return this.pending.size;
+  }
+
+  /** Schedule missing columns and unload far ones. Call every frame. */
+  update(): void {
+    const r = this.radius;
+    for (let dz = -r; dz <= r; dz++) {
+      for (let dx = -r; dx <= r; dx++) {
+        const cx = this.centerX + dx, cz = this.centerZ + dz;
+        if (!this.wanted(cx, cz)) continue;
+        const key = chunkKey(cx, cz);
+        if (this.pending.has(key) || this.world.hasChunk(cx, cz)) continue;
+        this.request(cx, cz, key);
+      }
+    }
+    // Unload with hysteresis (2 extra chunks) to avoid thrashing at the edge.
+    for (const c of this.world.allChunks()) {
+      if (!this.wanted(c.cx, c.cz, 2)) {
+        this.world.removeChunk(c.cx, c.cz);
+        if (c.dirty) this.unloadQueue.push(c);
+      }
+    }
+    if (this.unloadQueue.length > 0) {
+      const batch = this.unloadQueue.splice(0);
+      void this.writeChunks(batch);
+    }
+  }
+
+  private request(cx: number, cz: number, key: number): void {
+    this.pending.add(key);
+    const prio = () => this.distSq(cx, cz);
+    const cancelled = () => !this.wanted(cx, cz, 1);
+    const finish = (chunk: Chunk | null) => {
+      this.pending.delete(key);
+      if (!chunk || this.world.hasChunk(cx, cz) || !this.wanted(cx, cz, 1)) return;
+      this.world.addChunk(chunk);
+    };
+    if (this.storage && this.savedKeys.has(chunkStorageKey(this.worldId, cx, cz))) {
+      this.storage.loadChunk(this.worldId, cx, cz).then((c) => {
+        if (c) { this.loadedFromDisk++; finish(c); }
+        else this.generate(cx, cz, prio, cancelled, finish);
+      }).catch((e) => {
+        console.error('Failed to load chunk; regenerating', cx, cz, e);
+        this.generate(cx, cz, prio, cancelled, finish);
+      });
+    } else {
+      this.generate(cx, cz, prio, cancelled, finish);
+    }
+  }
+
+  private generate(cx: number, cz: number, prio: () => number, cancelled: () => boolean, finish: (c: Chunk | null) => void): void {
+    this.pool.generate(cx, cz, prio, cancelled).then((g) => {
+      if (!g) return finish(null);
+      this.generatedCount++;
+      finish(new Chunk(g.cx, g.cz, g.sections, g.biomes));
+    }).catch((e) => {
+      console.error('Chunk generation failed', cx, cz, e);
+      finish(null);
+    });
+  }
+
+  private async writeChunks(chunks: Chunk[]): Promise<void> {
+    if (!this.storage || chunks.length === 0) return;
+    for (const c of chunks) {
+      this.savedKeys.add(chunkStorageKey(this.worldId, c.cx, c.cz));
+      c.dirty = false;
+    }
+    try {
+      await this.storage.saveChunks(this.worldId, chunks);
+    } catch (e) {
+      console.error('Failed to save chunks', e);
+      for (const c of chunks) c.dirty = true;
+      throw e;
+    }
+  }
+
+  /** Save every modified, loaded column. */
+  async saveAll(): Promise<number> {
+    const dirty = [...this.world.allChunks()].filter((c) => c.dirty);
+    const queued = this.unloadQueue.splice(0);
+    await this.writeChunks([...dirty, ...queued]);
+    return dirty.length + queued.length;
+  }
+}

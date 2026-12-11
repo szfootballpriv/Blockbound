@@ -1,0 +1,277 @@
+import * as THREE from 'three';
+import { World, type BlockChange } from '../world/World';
+import type { Chunk } from '../world/Chunk';
+import { SECTIONS_PER_CHUNK, SECTION_SIZE, chunkKey } from '../world/constants';
+import type { WorkerPool } from '../world/WorkerPool';
+import { meshSection, type MeshData, type MeshResult } from './mesher';
+
+interface SectionMeshes {
+  opaque: THREE.Mesh | null;
+  water: THREE.Mesh | null;
+  bytes: number;
+  triangles: number;
+}
+
+export interface MeshOptions {
+  fancyLeaves: boolean;
+  smoothLighting: boolean;
+}
+
+const SECTION_SPHERE_RADIUS = Math.sqrt(3) * 8 + 0.01;
+
+/**
+ * Turns world data into GPU meshes, one per 16^3 section and pass
+ * (opaque+cutout, translucent water). Columns are meshed once they and their
+ * eight neighbours are loaded; edits are remeshed synchronously on the main
+ * thread for zero-latency feedback, everything else goes through the workers.
+ */
+export class ChunkRenderer {
+  readonly group = new THREE.Group();
+  private sections = new Map<number, SectionMeshes>();
+  private meshedColumns = new Set<number>();
+  private dirty = new Set<number>();
+  private inflight = new Set<number>();
+  private versions = new Map<number, number>();
+  private results: { key: number; version: number; result: MeshResult }[] = [];
+  private centerX = 0;
+  private centerZ = 0;
+  radius = 8;
+  options: MeshOptions = { fancyLeaves: true, smoothLighting: true };
+  meshedCount = 0;
+
+  constructor(private world: World, private pool: WorkerPool, private materials: { opaque: THREE.Material; water: THREE.Material }) {
+    this.group.name = 'chunks';
+    world.onChunkAdded((c) => this.onChunkAdded(c));
+    world.onChunkRemoved((c) => this.removeColumn(c.cx, c.cz));
+    world.onBlockChanged((ch) => this.onBlockChanged(ch));
+  }
+
+  private static key(cx: number, sy: number, cz: number): number {
+    return chunkKey(cx, cz) * 16 + sy;
+  }
+
+  private static unkey(k: number): [number, number, number] {
+    const sy = k % 16;
+    const ck = (k - sy) / 16;
+    const cz = (ck % 0x400000) - 0x200000;
+    const cx = Math.floor(ck / 0x400000) - 0x200000;
+    return [cx, sy, cz];
+  }
+
+  private inRadius(cx: number, cz: number): boolean {
+    const dx = cx - this.centerX, dz = cz - this.centerZ;
+    const r = this.radius + 0.5;
+    return dx * dx + dz * dz <= r * r;
+  }
+
+  private columnReady(cx: number, cz: number): boolean {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.world.hasChunk(cx + dx, cz + dz)) return false;
+    return true;
+  }
+
+  private onChunkAdded(c: Chunk): void {
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.tryScheduleColumn(c.cx + dx, c.cz + dz);
+  }
+
+  private tryScheduleColumn(cx: number, cz: number): void {
+    const ck = chunkKey(cx, cz);
+    if (this.meshedColumns.has(ck) || !this.inRadius(cx, cz) || !this.columnReady(cx, cz)) return;
+    this.meshedColumns.add(ck);
+    const chunk = this.world.getChunk(cx, cz)!;
+    for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) if (chunk.sections[sy]) this.dirty.add(ChunkRenderer.key(cx, sy, cz));
+  }
+
+  private removeColumn(cx: number, cz: number): void {
+    const ck = chunkKey(cx, cz);
+    if (!this.meshedColumns.delete(ck)) return;
+    for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
+      const k = ChunkRenderer.key(cx, sy, cz);
+      this.dirty.delete(k);
+      this.inflight.delete(k);
+      this.versions.set(k, (this.versions.get(k) ?? 0) + 1); // invalidate in-flight work
+      this.disposeSection(k);
+    }
+  }
+
+  /** Update view centre (in chunks). Drops far meshes, schedules near ones. */
+  setCenter(cx: number, cz: number, force = false): void {
+    if (!force && cx === this.centerX && cz === this.centerZ) return;
+    this.centerX = cx;
+    this.centerZ = cz;
+    for (const ck of [...this.meshedColumns]) {
+      const cz2 = (ck % 0x400000) - 0x200000;
+      const cx2 = Math.floor(ck / 0x400000) - 0x200000;
+      if (!this.inRadius(cx2, cz2)) this.removeColumn(cx2, cz2);
+    }
+    for (const c of this.world.allChunks()) this.tryScheduleColumn(c.cx, c.cz);
+  }
+
+  /** Rebuild everything (e.g. after a graphics setting change). */
+  remeshAll(): void {
+    for (const ck of [...this.meshedColumns]) {
+      const cz = (ck % 0x400000) - 0x200000;
+      const cx = Math.floor(ck / 0x400000) - 0x200000;
+      const chunk = this.world.getChunk(cx, cz);
+      if (!chunk) continue;
+      for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
+        const k = ChunkRenderer.key(cx, sy, cz);
+        if (chunk.sections[sy] || this.sections.has(k)) this.dirty.add(k);
+      }
+    }
+  }
+
+  private onBlockChanged(ch: BlockChange): void {
+    const cx = Math.floor(ch.x / 16), cz = Math.floor(ch.z / 16);
+    const lx = ch.x & 15, lz = ch.z & 15, ly = ch.y & 15;
+    const xs = [cx], zs = [cz];
+    if (lx === 0) xs.push(cx - 1); else if (lx === 15) xs.push(cx + 1);
+    if (lz === 0) zs.push(cz - 1); else if (lz === 15) zs.push(cz + 1);
+    const sy = ch.y >> 4;
+    let syMin = ly === 0 ? sy - 1 : sy, syMax = ly === 15 ? sy + 1 : sy;
+    let farMin = syMin, farMax = syMax;
+    if (ch.heightBefore !== ch.heightAfter) {
+      // Sky exposure changed for the column: relight down to the old/new surface.
+      farMin = Math.min(farMin, (Math.min(ch.heightBefore, ch.heightAfter) - 1) >> 4);
+      farMax = Math.max(farMax, Math.max(ch.heightBefore, ch.heightAfter) >> 4);
+    }
+    syMin = Math.max(0, syMin); farMin = Math.max(0, farMin);
+    syMax = Math.min(SECTIONS_PER_CHUNK - 1, syMax); farMax = Math.min(SECTIONS_PER_CHUNK - 1, farMax);
+    for (const x of xs) for (const z of zs) {
+      if (!this.meshedColumns.has(chunkKey(x, z))) continue;
+      for (let y = farMin; y <= farMax; y++) {
+        const k = ChunkRenderer.key(x, y, z);
+        if (y >= syMin && y <= syMax) this.remeshNow(k);
+        else this.dirty.add(k);
+      }
+    }
+  }
+
+  /** Synchronous remesh on the main thread (used for player edits). */
+  remeshNow(k: number): void {
+    const [cx, sy, cz] = ChunkRenderer.unkey(k);
+    this.dirty.delete(k);
+    this.inflight.delete(k);
+    const version = (this.versions.get(k) ?? 0) + 1;
+    this.versions.set(k, version);
+    const chunk = this.world.getChunk(cx, cz);
+    if (!chunk) return;
+    if (!chunk.sections[sy]) { this.disposeSection(k); return; }
+    const p = this.world.extractPadded(cx, sy, cz);
+    const result = meshSection({ ...p, sectionY: sy, ...this.options });
+    this.applyResult(k, result);
+  }
+
+  /** Dispatch dirty sections to the workers and upload finished meshes. */
+  update(timeBudgetMs = 4): void {
+    if (this.dirty.size > 0) {
+      const list = [...this.dirty];
+      const dist = (k: number) => {
+        const [cx, , cz] = ChunkRenderer.unkey(k);
+        return (cx - this.centerX) ** 2 + (cz - this.centerZ) ** 2;
+      };
+      list.sort((a, b) => dist(a) - dist(b));
+      const maxDispatch = Math.max(8, this.pool.size * 6);
+      let dispatched = 0;
+      for (const k of list) {
+        if (this.pool.pending > this.pool.size * 4 || dispatched >= maxDispatch) break;
+        this.dirty.delete(k);
+        const [cx, sy, cz] = ChunkRenderer.unkey(k);
+        const chunk = this.world.getChunk(cx, cz);
+        if (!chunk || !this.meshedColumns.has(chunkKey(cx, cz))) continue;
+        if (!chunk.sections[sy]) { this.disposeSection(k); continue; }
+        const version = (this.versions.get(k) ?? 0) + 1;
+        this.versions.set(k, version);
+        const p = this.world.extractPadded(cx, sy, cz);
+        dispatched++;
+        this.inflight.add(k);
+        this.pool.mesh({ ...p, sectionY: sy, ...this.options }, () => dist(k), () => this.versions.get(k) !== version)
+          .then((r) => { if (r) this.results.push({ key: k, version, result: r }); })
+          .catch((e) => console.error('Meshing failed', e))
+          .finally(() => { if (this.versions.get(k) === version) this.inflight.delete(k); });
+      }
+    }
+    const start = performance.now();
+    while (this.results.length > 0 && performance.now() - start < timeBudgetMs) {
+      const { key, version, result } = this.results.shift()!;
+      if (this.versions.get(key) !== version) continue;
+      this.applyResult(key, result);
+    }
+  }
+
+  get pendingWork(): number {
+    return this.dirty.size + this.results.length;
+  }
+
+  private buildMesh(data: MeshData, material: THREE.Material, cx: number, sy: number, cz: number): THREE.Mesh {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(data.position, 3));
+    g.setAttribute('tex', new THREE.BufferAttribute(data.tex, 4));
+    g.setAttribute('tint', new THREE.BufferAttribute(data.tint, 4, true));
+    g.setAttribute('light', new THREE.BufferAttribute(data.light, 4, true));
+    g.setIndex(new THREE.BufferAttribute(data.index, 1));
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), SECTION_SPHERE_RADIUS);
+    g.boundingBox = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(16, 16, 16));
+    const m = new THREE.Mesh(g, material);
+    m.position.set(cx * 16, sy * SECTION_SIZE, cz * 16);
+    m.matrixAutoUpdate = false;
+    m.updateMatrix();
+    return m;
+  }
+
+  private applyResult(k: number, r: MeshResult): void {
+    const [cx, sy, cz] = ChunkRenderer.unkey(k);
+    this.disposeSection(k);
+    if (!r.opaque && !r.water) return;
+    const s: SectionMeshes = { opaque: null, water: null, bytes: 0, triangles: 0 };
+    for (const [data, mat, slot] of [[r.opaque, this.materials.opaque, 'opaque'], [r.water, this.materials.water, 'water']] as const) {
+      if (!data) continue;
+      const mesh = this.buildMesh(data, mat, cx, sy, cz);
+      if (slot === 'water') mesh.renderOrder = 1;
+      s[slot] = mesh;
+      this.group.add(mesh);
+      s.bytes += data.position.byteLength + data.tex.byteLength + data.tint.byteLength + data.light.byteLength + data.index.byteLength;
+      s.triangles += data.index.length / 3;
+    }
+    this.sections.set(k, s);
+    this.meshedCount++;
+  }
+
+  private disposeSection(k: number): void {
+    const s = this.sections.get(k);
+    if (!s) return;
+    for (const m of [s.opaque, s.water]) {
+      if (!m) continue;
+      this.group.remove(m);
+      m.geometry.dispose();
+    }
+    this.sections.delete(k);
+  }
+
+  stats(): { sections: number; meshes: number; triangles: number; bytes: number; columns: number } {
+    let meshes = 0, triangles = 0, bytes = 0;
+    for (const s of this.sections.values()) {
+      meshes += (s.opaque ? 1 : 0) + (s.water ? 1 : 0);
+      triangles += s.triangles;
+      bytes += s.bytes;
+    }
+    return { sections: this.sections.size, meshes, triangles, bytes, columns: this.meshedColumns.size };
+  }
+
+  /** Is the column at (cx, cz) fully meshed (no pending work)? */
+  isColumnMeshed(cx: number, cz: number): boolean {
+    if (!this.meshedColumns.has(chunkKey(cx, cz))) return false;
+    for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
+      const k = ChunkRenderer.key(cx, sy, cz);
+      if (this.dirty.has(k) || this.inflight.has(k)) return false;
+    }
+    return !this.results.some((r) => ChunkRenderer.unkey(r.key)[0] === cx && ChunkRenderer.unkey(r.key)[2] === cz);
+  }
+
+  dispose(): void {
+    for (const k of [...this.sections.keys()]) this.disposeSection(k);
+    this.meshedColumns.clear();
+    this.dirty.clear();
+    this.inflight.clear();
+    this.results.length = 0;
+  }
+}

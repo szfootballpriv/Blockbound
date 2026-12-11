@@ -1,0 +1,303 @@
+import type { WorldMeta } from '../save/WorldStorage';
+import type { GameMode } from '../game/protocol';
+import { DEFAULT_SETTINGS, SETTING_LIMITS, type Settings } from '../game/settings';
+import { tileDataUrl } from './icons';
+
+const SPLASHES = [
+  'Now in 3D!', 'Block by block!', 'Seeded and deterministic!', '100% procedural!', 'Chunk-based!',
+  'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
+];
+
+export const GAME_VERSION = '0.1.0';
+
+function esc(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
+}
+
+export interface MenuActions {
+  singleplayer(): void;
+  options(back: () => void): void;
+  playWorld(meta: WorldMeta): void;
+  createWorld(name: string, seed: string, mode: GameMode): void;
+  deleteWorld(meta: WorldMeta): Promise<void>;
+  listWorlds(): Promise<WorldMeta[]>;
+  resume(): void;
+  saveAndQuit(): void;
+  settingsChanged(s: Settings, key: keyof Settings): void;
+}
+
+/**
+ * All full-screen menus. Exactly one screen is visible at a time; the HUD and
+ * inventory live in their own components.
+ */
+export class Menus {
+  readonly root: HTMLDivElement;
+  private dirtBg = '';
+
+  constructor(parent: HTMLElement, private actions: MenuActions, private settings: () => Settings) {
+    this.root = document.createElement('div');
+    this.root.className = 'menus';
+    parent.appendChild(this.root);
+  }
+
+  private backgrounds(): void {
+    if (!this.dirtBg) {
+      this.dirtBg = tileDataUrl('dirt', 4, 0.3);
+    }
+  }
+
+  hide(): void {
+    this.root.innerHTML = '';
+  }
+
+  get visible(): boolean {
+    return this.root.childElementCount > 0;
+  }
+
+  private show(html: string, opts: { dirt?: boolean; dim?: boolean; id: string }): HTMLDivElement {
+    this.backgrounds();
+    this.root.innerHTML = '';
+    const el = document.createElement('div');
+    el.className = `screen ${opts.dirt ? 'dirt' : ''} ${opts.dim ? 'dim' : ''}`;
+    el.dataset.screen = opts.id;
+    if (opts.dirt) el.style.backgroundImage = `url(${this.dirtBg})`;
+    el.innerHTML = html;
+    this.root.appendChild(el);
+    return el;
+  }
+
+  mainMenu(): void {
+    const splash = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
+    const el = this.show(`
+      <div class="logo-wrap">
+        <h1 class="logo">BLOCKBOUND</h1>
+        <div class="splash">${esc(splash)}</div>
+      </div>
+      <button class="btn" data-action="singleplayer">Singleplayer</button>
+      <button class="btn" data-action="options">Options...</button>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 1)</div>
+      <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
+    el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
+    el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
+  }
+
+  async worldList(): Promise<void> {
+    const el = this.show(`
+      <h2>Select World</h2>
+      <div class="world-list" data-list><div class="world-empty">Loading...</div></div>
+      <div class="btn-row">
+        <button class="btn half" data-action="play" disabled>Play Selected World</button>
+        <button class="btn half" data-action="create">Create New World</button>
+      </div>
+      <div class="btn-row">
+        <button class="btn half" data-action="delete" disabled>Delete</button>
+        <button class="btn half" data-action="cancel">Cancel</button>
+      </div>`, { dirt: true, id: 'worlds' });
+    const list = el.querySelector<HTMLDivElement>('[data-list]')!;
+    const play = el.querySelector<HTMLButtonElement>('[data-action=play]')!;
+    const del = el.querySelector<HTMLButtonElement>('[data-action=delete]')!;
+    let selected: WorldMeta | null = null;
+    el.querySelector('[data-action=create]')!.addEventListener('click', () => this.createWorld());
+    el.querySelector('[data-action=cancel]')!.addEventListener('click', () => this.mainMenu());
+    play.addEventListener('click', () => selected && this.actions.playWorld(selected));
+    del.addEventListener('click', () => selected && this.confirmDelete(selected));
+
+    const worlds = await this.actions.listWorlds();
+    list.innerHTML = '';
+    if (worlds.length === 0) {
+      list.innerHTML = '<div class="world-empty">No worlds yet. Create one!</div>';
+      return;
+    }
+    for (const w of worlds) {
+      const entry = document.createElement('div');
+      entry.className = 'world-entry';
+      entry.dataset.worldId = w.id;
+      const date = new Date(w.lastPlayed).toLocaleString();
+      entry.innerHTML = `<div class="name">${esc(w.name)}</div>
+        <div class="meta">${esc(date)} &middot; ${w.gameMode === 'creative' ? 'Creative' : 'Survival'}</div>
+        <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}</div>`;
+      entry.addEventListener('click', () => {
+        list.querySelectorAll('.selected').forEach((n) => n.classList.remove('selected'));
+        entry.classList.add('selected');
+        selected = w;
+        play.disabled = false;
+        del.disabled = false;
+      });
+      entry.addEventListener('dblclick', () => this.actions.playWorld(w));
+      list.appendChild(entry);
+    }
+  }
+
+  private confirmDelete(w: WorldMeta): void {
+    const el = this.show(`
+      <h2>Are you sure you want to delete this world?</h2>
+      <p class="mc-text" style="color:#a0a0a0">'${esc(w.name)}' will be lost forever! (A long time!)</p>
+      <div class="btn-row">
+        <button class="btn half" data-action="yes">Delete</button>
+        <button class="btn half" data-action="no">Cancel</button>
+      </div>`, { dirt: true, id: 'confirm-delete' });
+    el.querySelector('[data-action=yes]')!.addEventListener('click', async () => {
+      await this.actions.deleteWorld(w);
+      void this.worldList();
+    });
+    el.querySelector('[data-action=no]')!.addEventListener('click', () => void this.worldList());
+  }
+
+  createWorld(): void {
+    let mode: GameMode = 'survival';
+    const el = this.show(`
+      <h2>Create New World</h2>
+      <div class="field">
+        <label for="world-name">World Name</label>
+        <input id="world-name" type="text" maxlength="32" value="New World" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="world-seed">Seed for the world generator</label>
+        <input id="world-seed" type="text" maxlength="64" placeholder="Leave blank for a random seed" autocomplete="off">
+        <div class="hint">Numbers and text both work. The same seed always generates the same world.</div>
+      </div>
+      <button class="btn" data-action="mode">Game Mode: Survival</button>
+      <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(6*var(--px))"></div>
+      <div class="btn-row">
+        <button class="btn half" data-action="create">Create New World</button>
+        <button class="btn half" data-action="cancel">Cancel</button>
+      </div>`, { dirt: true, id: 'create' });
+    const modeBtn = el.querySelector<HTMLButtonElement>('[data-action=mode]')!;
+    const hint = el.querySelector<HTMLDivElement>('[data-mode-hint]')!;
+    const updateMode = () => {
+      modeBtn.textContent = `Game Mode: ${mode === 'survival' ? 'Survival' : 'Creative'}`;
+      hint.textContent = mode === 'survival'
+        ? 'Gather blocks by breaking them. Hardness and tool rules apply.'
+        : 'Unlimited blocks, instant breaking, double-tap jump to fly.';
+    };
+    updateMode();
+    modeBtn.addEventListener('click', () => { mode = mode === 'survival' ? 'creative' : 'survival'; updateMode(); });
+    const name = el.querySelector<HTMLInputElement>('#world-name')!;
+    const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode);
+    el.querySelector('[data-action=create]')!.addEventListener('click', submit);
+    el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
+    for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
+    name.focus();
+    name.select();
+  }
+
+  loading(text: string, progress: number): void {
+    let el = this.root.querySelector<HTMLDivElement>('[data-screen=loading]');
+    if (!el) {
+      el = this.show(`<div class="loading-text" data-text></div><div class="progress"><div data-bar></div></div>`, { dirt: true, id: 'loading' });
+    }
+    el.querySelector('[data-text]')!.textContent = text;
+    (el.querySelector('[data-bar]') as HTMLDivElement).style.width = `${Math.round(Math.max(0, Math.min(1, progress)) * 100)}%`;
+  }
+
+  message(title: string, body: string, button: string, onClick: () => void): void {
+    const el = this.show(`<h2>${esc(title)}</h2><p class="mc-text" style="max-width:80vw;text-align:center">${esc(body)}</p><button class="btn" data-action="ok">${esc(button)}</button>`, { dirt: true, id: 'message' });
+    el.querySelector('[data-action=ok]')!.addEventListener('click', onClick);
+  }
+
+  pause(worldName: string): void {
+    const el = this.show(`
+      <h2>Game Menu</h2>
+      <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
+      <button class="btn" data-action="resume">Back to Game</button>
+      <button class="btn" data-action="options">Options...</button>
+      <button class="btn" data-action="controls">Controls...</button>
+      <button class="btn" data-action="quit">Save and Quit to Title</button>`, { dim: true, id: 'pause' });
+    el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
+    el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName)));
+    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName), true));
+    el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
+  }
+
+  controls(back: () => void, inGame = false): void {
+    const el = this.show(`
+      <h2>Controls</h2>
+      <div class="mc-text" style="font-size:calc(7*var(--px));line-height:1.7;max-width:92vw;white-space:pre-wrap">PC
+  W A S D ........ Move           Space ...... Jump (double-tap: fly, creative)
+  Shift .......... Sprint         C .......... Fly down
+  Mouse .......... Look           Left click . Break block
+  Right click .... Place block    Middle click Pick block
+  1-9 / Wheel .... Hotbar         E .......... Inventory
+  Esc ............ Pause          F3 ......... Debug info
+
+Touch (landscape)
+  Left side ...... Movement joystick
+  Right side ..... Drag to look, tap to place, hold to break
+  Buttons ........ Jump (double-tap to fly), sprint toggle, inventory, pause</div>
+      <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
+    el.querySelector('[data-action=back]')!.addEventListener('click', back);
+  }
+
+  options(back: () => void, inGame: boolean): void {
+    const s = this.settings();
+    const el = this.show(`
+      <h2>Options</h2>
+      <div class="options-grid" data-grid></div>
+      <div class="btn-row">
+        <button class="btn half" data-action="controls">Controls...</button>
+        <button class="btn half" data-action="reset">Reset to Defaults</button>
+      </div>
+      <button class="btn" data-action="done">Done</button>`, { dirt: !inGame, dim: inGame, id: 'options' });
+    const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
+    const slider = (key: keyof typeof SETTING_LIMITS, label: (v: number) => string, step: number) => {
+      const [lo, hi] = SETTING_LIMITS[key];
+      const wrap = document.createElement('div');
+      wrap.className = 'slider';
+      wrap.dataset.setting = key;
+      wrap.innerHTML = `<div class="track"></div><div class="thumb"></div><div class="label"></div><input type="range" min="${lo}" max="${hi}" step="${step}" aria-label="${key}">`;
+      const input = wrap.querySelector('input')!;
+      const thumb = wrap.querySelector<HTMLDivElement>('.thumb')!;
+      const lab = wrap.querySelector<HTMLDivElement>('.label')!;
+      const sync = () => {
+        const v = s[key] as number;
+        input.value = String(v);
+        lab.textContent = label(v);
+        thumb.style.left = `calc(${((v - lo) / (hi - lo)) * 100}% - ${((v - lo) / (hi - lo)) * 8}px * var(--ui-scale))`;
+      };
+      input.addEventListener('input', () => {
+        (s as unknown as Record<string, number>)[key] = Number(input.value);
+        sync();
+        this.actions.settingsChanged(s, key);
+      });
+      sync();
+      grid.appendChild(wrap);
+    };
+    const toggle = <K extends keyof Settings>(key: K, label: (v: Settings[K]) => string, next: (v: Settings[K]) => Settings[K]) => {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.setting = key;
+      b.textContent = label(s[key]);
+      b.addEventListener('click', () => {
+        s[key] = next(s[key]);
+        b.textContent = label(s[key]);
+        this.actions.settingsChanged(s, key);
+      });
+      grid.appendChild(b);
+    };
+    const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
+    slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
+    slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
+    slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
+    slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
+    slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
+    slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
+    toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
+    toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
+    toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
+    toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
+    toggle('invertY', (v) => `Invert Mouse: ${onOff(v)}`, (v) => !v);
+    toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
+    toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
+    slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.options(back, inGame), inGame));
+    el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
+      for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+        (s as unknown as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
+        this.actions.settingsChanged(s, k);
+      }
+      this.options(back, inGame);
+    });
+  }
+}

@@ -1,0 +1,79 @@
+import { getBlock } from '../world/blocks';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../engine/tiles';
+
+export interface RayHit {
+  x: number;
+  y: number;
+  z: number;
+  /** Face of the hit block that was entered (face order of tiles.ts). */
+  face: number;
+  nx: number;
+  ny: number;
+  nz: number;
+  distance: number;
+  block: number;
+}
+
+export interface BlockReader {
+  getBlock(x: number, y: number, z: number): number;
+}
+
+/** Ray vs axis-aligned box (slab method). Returns entry distance and axis. */
+function rayBox(
+  ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
+  minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number,
+): { t: number; axis: number } | null {
+  let tmin = -Infinity, tmax = Infinity, axis = -1;
+  const o = [ox, oy, oz], d = [dx, dy, dz], mn = [minX, minY, minZ], mx = [maxX, maxY, maxZ];
+  for (let a = 0; a < 3; a++) {
+    if (Math.abs(d[a]) < 1e-12) {
+      if (o[a] < mn[a] || o[a] > mx[a]) return null;
+      continue;
+    }
+    let t1 = (mn[a] - o[a]) / d[a], t2 = (mx[a] - o[a]) / d[a];
+    if (t1 > t2) { const t = t1; t1 = t2; t2 = t; }
+    if (t1 > tmin) { tmin = t1; axis = a; }
+    if (t2 < tmax) tmax = t2;
+    if (tmin > tmax) return null;
+  }
+  if (tmax < 0) return null;
+  return { t: Math.max(0, tmin), axis: axis < 0 ? 1 : axis };
+}
+
+/**
+ * Voxel traversal (Amanatides & Woo) from an origin along a normalised
+ * direction. Each visited block's selection box is tested precisely, so plants
+ * with small boxes can be looked past. Liquids are not selectable.
+ */
+export function raycast(world: BlockReader, ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, maxDist: number): RayHit | null {
+  let x = Math.floor(ox), y = Math.floor(oy), z = Math.floor(oz);
+  const stepX = dx > 0 ? 1 : -1, stepY = dy > 0 ? 1 : -1, stepZ = dz > 0 ? 1 : -1;
+  const tDeltaX = dx !== 0 ? Math.abs(1 / dx) : Infinity;
+  const tDeltaY = dy !== 0 ? Math.abs(1 / dy) : Infinity;
+  const tDeltaZ = dz !== 0 ? Math.abs(1 / dz) : Infinity;
+  let tMaxX = dx !== 0 ? (dx > 0 ? x + 1 - ox : ox - x) * tDeltaX : Infinity;
+  let tMaxY = dy !== 0 ? (dy > 0 ? y + 1 - oy : oy - y) * tDeltaY : Infinity;
+  let tMaxZ = dz !== 0 ? (dz > 0 ? z + 1 - oz : oz - z) * tDeltaZ : Infinity;
+  let t = 0;
+  for (let guard = 0; guard < 256 && t <= maxDist; guard++) {
+    const id = world.getBlock(x, y, z);
+    const def = getBlock(id);
+    if (def.selectable) {
+      const b = def.selectionBox;
+      const hit = rayBox(ox, oy, oz, dx, dy, dz, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+      if (hit && hit.t <= maxDist) {
+        const d = [dx, dy, dz][hit.axis];
+        const n = [0, 0, 0];
+        n[hit.axis] = d > 0 ? -1 : 1;
+        const face = hit.axis === 0 ? (n[0] > 0 ? FACE_EAST : FACE_WEST)
+          : hit.axis === 1 ? (n[1] > 0 ? FACE_UP : FACE_DOWN)
+            : (n[2] > 0 ? FACE_SOUTH : FACE_NORTH);
+        return { x, y, z, face, nx: n[0], ny: n[1], nz: n[2], distance: hit.t, block: id };
+      }
+    }
+    if (tMaxX < tMaxY && tMaxX < tMaxZ) { x += stepX; t = tMaxX; tMaxX += tDeltaX; }
+    else if (tMaxY < tMaxZ) { y += stepY; t = tMaxY; tMaxY += tDeltaY; }
+    else { z += stepZ; t = tMaxZ; tMaxZ += tDeltaZ; }
+  }
+  return null;
+}

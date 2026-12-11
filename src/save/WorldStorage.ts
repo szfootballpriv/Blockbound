@@ -1,0 +1,170 @@
+import type { Chunk } from '../world/Chunk';
+import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
+import type { InventorySnapshot } from '../inventory/Inventory';
+import type { GameMode } from '../game/protocol';
+
+export const SAVE_VERSION = 1;
+
+export interface WorldMeta {
+  id: string;
+  name: string;
+  seedText: string;
+  seed: number;
+  gameMode: GameMode;
+  dimension: string;
+  created: number;
+  lastPlayed: number;
+  /** Seconds spent in the world. */
+  playTime: number;
+  spawn: { x: number; y: number; z: number } | null;
+  version: number;
+}
+
+export interface PlayerData {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  flying: boolean;
+  inventory: InventorySnapshot;
+}
+
+interface StoredChunk extends EncodedChunk {
+  key: string;
+  worldId: string;
+}
+
+interface StoredPlayer extends PlayerData {
+  worldId: string;
+}
+
+const DB_VERSION = 1;
+
+function req<T>(r: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+}
+
+function done(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
+  });
+}
+
+export function chunkStorageKey(worldId: string, cx: number, cz: number): string {
+  return `${worldId}/${cx},${cz}`;
+}
+
+function worldRange(worldId: string): IDBKeyRange {
+  return IDBKeyRange.bound(`${worldId}/`, `${worldId}/￿`);
+}
+
+export function newWorldId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID();
+  return `w${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/**
+ * Persistent world storage on IndexedDB.
+ *  - `worlds`  : world metadata (one record per world)
+ *  - `players` : player state per world (position, rotation, inventory)
+ *  - `chunks`  : every chunk that differs from generated terrain
+ * Unmodified chunks are never stored: they are regenerated from the seed.
+ */
+export class WorldStorage {
+  private constructor(private db: IDBDatabase) {}
+
+  static async open(name = 'blockbound'): Promise<WorldStorage> {
+    const open = indexedDB.open(name, DB_VERSION);
+    open.onupgradeneeded = () => {
+      const db = open.result;
+      if (!db.objectStoreNames.contains('worlds')) db.createObjectStore('worlds', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('players')) db.createObjectStore('players', { keyPath: 'worldId' });
+      if (!db.objectStoreNames.contains('chunks')) db.createObjectStore('chunks', { keyPath: 'key' });
+    };
+    const db = await req(open);
+    // Ask the browser not to evict saves under storage pressure (best effort).
+    try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
+    return new WorldStorage(db);
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  async listWorlds(): Promise<WorldMeta[]> {
+    const tx = this.db.transaction('worlds', 'readonly');
+    const all = await req(tx.objectStore('worlds').getAll() as IDBRequest<WorldMeta[]>);
+    return all.sort((a, b) => b.lastPlayed - a.lastPlayed);
+  }
+
+  async getWorld(id: string): Promise<WorldMeta | undefined> {
+    const tx = this.db.transaction('worlds', 'readonly');
+    return req(tx.objectStore('worlds').get(id) as IDBRequest<WorldMeta | undefined>);
+  }
+
+  async saveWorld(meta: WorldMeta): Promise<void> {
+    const tx = this.db.transaction('worlds', 'readwrite');
+    tx.objectStore('worlds').put(meta);
+    await done(tx);
+  }
+
+  async deleteWorld(id: string): Promise<void> {
+    const tx = this.db.transaction(['worlds', 'players', 'chunks'], 'readwrite');
+    tx.objectStore('worlds').delete(id);
+    tx.objectStore('players').delete(id);
+    tx.objectStore('chunks').delete(worldRange(id));
+    await done(tx);
+  }
+
+  async loadPlayer(worldId: string): Promise<PlayerData | undefined> {
+    const tx = this.db.transaction('players', 'readonly');
+    return req(tx.objectStore('players').get(worldId) as IDBRequest<StoredPlayer | undefined>);
+  }
+
+  async savePlayer(worldId: string, data: PlayerData): Promise<void> {
+    const tx = this.db.transaction('players', 'readwrite');
+    const rec: StoredPlayer = { ...data, worldId };
+    tx.objectStore('players').put(rec);
+    await done(tx);
+  }
+
+  /** Keys of every stored chunk for a world, used to decide load-vs-generate. */
+  async listChunkKeys(worldId: string): Promise<Set<string>> {
+    const tx = this.db.transaction('chunks', 'readonly');
+    const keys = await req(tx.objectStore('chunks').getAllKeys(worldRange(worldId)));
+    return new Set(keys as string[]);
+  }
+
+  /** Saves the given chunks in a single transaction. */
+  async saveChunks(worldId: string, chunks: Chunk[]): Promise<void> {
+    if (chunks.length === 0) return;
+    const tx = this.db.transaction('chunks', 'readwrite');
+    const store = tx.objectStore('chunks');
+    for (const c of chunks) {
+      const rec: StoredChunk = { ...encodeChunk(c), key: chunkStorageKey(worldId, c.cx, c.cz), worldId };
+      store.put(rec);
+    }
+    await done(tx);
+  }
+
+  async loadChunk(worldId: string, cx: number, cz: number): Promise<Chunk | null> {
+    const tx = this.db.transaction('chunks', 'readonly');
+    const rec = await req(tx.objectStore('chunks').get(chunkStorageKey(worldId, cx, cz)) as IDBRequest<StoredChunk | undefined>);
+    return rec ? decodeChunk(rec) : null;
+  }
+
+  /** Approximate number of bytes used by a world's chunk records. */
+  async worldSize(worldId: string): Promise<{ chunks: number; bytes: number }> {
+    const tx = this.db.transaction('chunks', 'readonly');
+    const all = await req(tx.objectStore('chunks').getAll(worldRange(worldId)) as IDBRequest<StoredChunk[]>);
+    let bytes = 0;
+    for (const c of all) bytes += c.runs.byteLength + c.biomes.byteLength + JSON.stringify(c.palette).length;
+    return { chunks: all.length, bytes };
+  }
+}
