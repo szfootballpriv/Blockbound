@@ -317,6 +317,7 @@ test('pause menu, options (FOV, render distance) and settings persistence', asyn
   await page.evaluate(() => document.exitPointerLock()); // what pressing Esc does in a real browser
   await expect(page.locator('[data-screen=pause]')).toBeVisible();
   expect((await state(page)).state).toBe('paused');
+  await expect(page.locator('.crosshair')).toBeHidden(); // no crosshair over menus
   // Physics is frozen while paused.
   const y = (await state(page)).y;
   await page.keyboard.down('KeyW');
@@ -329,9 +330,13 @@ test('pause menu, options (FOV, render distance) and settings persistence', asyn
   await page.locator('[data-setting=renderDistance] input').fill('5');
   await expect(page.locator('[data-setting=fov] .label')).toHaveText('FOV: 90');
   await page.click('[data-setting=showFps]');
+  // Every options control, including Done, fits on a 1280x720 screen without scrolling.
+  const done = await page.locator('[data-screen=options] [data-action=done]').boundingBox();
+  expect(done!.y + done!.height).toBeLessThanOrEqual(720);
   await page.click('[data-action=done]');
   await page.click('[data-action=resume]');
   await page.waitForTimeout(300);
+  await expect(page.locator('.crosshair')).toBeVisible();
   const fov = await page.evaluate(() => window.__blockbound!.renderer.camera.fov);
   expect(fov).toBeCloseTo(90, 0);
   expect(await page.evaluate(() => window.__blockbound!.game!.chunkRenderer.radius)).toBe(5);

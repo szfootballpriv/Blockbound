@@ -237,8 +237,8 @@ Touch (landscape)
       <div class="btn-row">
         <button class="btn half" data-action="controls">Controls...</button>
         <button class="btn half" data-action="reset">Reset to Defaults</button>
-      </div>
-      <button class="btn" data-action="done">Done</button>`, { dirt: !inGame, dim: inGame, id: 'options' });
+        <button class="btn half" data-action="done">Done</button>
+      </div>`, { dirt: !inGame, dim: inGame, id: 'options' });
     const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
     const slider = (key: keyof typeof SETTING_LIMITS, label: (v: number) => string, step: number) => {
       const [lo, hi] = SETTING_LIMITS[key];

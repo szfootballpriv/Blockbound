@@ -97,7 +97,11 @@ export class App {
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'touchControls') {
       document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
-      if (this.game) this.touch.setVisible(this.touchMode);
+      if (this.game) {
+        this.touch.enabled = this.touchMode;
+        this.touch.setVisible(this.touchMode);
+        this.touch.reset();
+      }
     }
     this.game?.applySettings(this.prevSettings);
     this.prevSettings = { ...s };

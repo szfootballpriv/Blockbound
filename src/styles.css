@@ -72,11 +72,16 @@ html, body {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   overflow-y: auto;
   padding: calc(8 * var(--px));
   z-index: 10; /* above HUD (2) and touch controls (1) */
 }
+/* Centre the content when it fits, scroll from the top (never clip or squash) when it doesn't. */
+.screen > * { flex-shrink: 0; }
+.screen::before, .screen::after { content: ''; margin: auto 0; flex-shrink: 0; }
+/* The crosshair is hidden while any menu screen is open. */
+body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .screen.dirt { background-color: #2a1e15; background-size: calc(32 * var(--px)); image-rendering: pixelated; }
 .screen.dim { background: rgba(16, 16, 16, 0.6); }
 .screen h2 { font-size: calc(10 * var(--px)); font-weight: normal; margin: calc(6 * var(--px)) 0; text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
