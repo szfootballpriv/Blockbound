@@ -107,10 +107,10 @@ test('touch: holding with food eats it; a long press on the hotbar throws the st
   await page.waitForTimeout(700);
   expect(await page.evaluate(() => window.__blockbound!.game!.interaction.eating)).not.toBeNull();
   // Crumbs fly while eating.
-  expect(await page.evaluate(() => window.__blockbound!.game!.particles.liveCount)).toBeGreaterThan(0);
-  await page.waitForTimeout(1400);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.particles.liveCount), { timeout: 1200, intervals: [50] }).toBeGreaterThan(0);
+  // Keep holding until the 32-tick meal completes, then let go.
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.stats.food), { timeout: 5000 }).toBe(14);
   await touch.up(4);
-  await expect.poll(async () => (await page.evaluate(() => window.__blockbound!.game!.stats.food))).toBe(14);
   expect(await count(page, 'apple')).toBe(1);
 
   // Long press on the cobblestone's hotbar slot throws all 20.

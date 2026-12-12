@@ -157,7 +157,8 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await select(page, 'stone_pickaxe');
   await page.evaluate((t) => window.__blockbound!.game!.world.setBlock(t.x, t.y, t.z, 0), tableAt);
   const stone = await blockAhead(page, 'stone');
-  await look(page, 0, -12);
+  await look(page, 0, -25);
+  expect((await state(page)).target?.block).toBe('blockbound:stone');
   await page.mouse.down();
   await page.waitForTimeout(1100);
   await page.mouse.up();
