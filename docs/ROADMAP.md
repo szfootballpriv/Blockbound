@@ -39,31 +39,59 @@ Prepared but not implemented (by design for this stage):
   regions they would decorate; the world is still 0–255 high (1.18 extends it
   to −64–319, which would need a new chunk format).
 
-## Stage 3 and later (planned)
+## Stage 3 — Survival ✅
+
+| Area | Status |
+| --- | --- |
+| Dropped items: physics, merging, pickup with animation, throwing (Q, Ctrl+Q, outside the window), despawn, tracking range, saved in chunks | Done |
+| Tools: wood, stone, iron, gold and diamond pickaxes, axes, shovels, hoes and swords, plus shears; tiers, harvest levels, vanilla speeds and durability, breaking | Done |
+| Crafting: 2×2 inventory grid, 3×3 crafting table, shaped/shapeless/tag recipes (43), shift-click crafting | Done |
+| Furnaces: 9 smelting recipes, vanilla fuel times, lit state and light, progress decay, facing, contents spilled when broken, saved in chunks | Done |
+| Health and hunger: FoodData exhaustion, saturation, regeneration and starvation; sprint limit; eating | Done (2 foods: apple, mushroom stew; more come with mobs and crops) |
+| Damage: fall, lava, fire, drowning, suffocation, cactus, void; immunity frames; hurt effects | Done |
+| Death and respawn: inventory scatter, death messages, death screen, respawn at spawn, saved while dead | Done |
+| HUD: hearts, hunger, air, durability bars, fire overlay, hurt flash | Done |
+| Particles: block break, mining, eating, tool break | Done |
+| First-person hand and held item with vanilla animations | Done |
+| Saving: inventories (incl. crafting grid), dropped items, furnace contents, survival stats | Done |
+| Multiplayer-ready: per-player server state, broadcasts by range, teleport ids | Done (tested with two players in unit tests) |
+
+Not in Stage 3:
+
+- Mobs, combat, armour.
+- Difficulty settings (fixed at Normal).
+- Beds and spawn points.
+- Sneaking.
+- Sounds.
+
+## Stage 4 and later (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **Survival essentials:** item entities and drops, tools and tool tiers,
-  crafting table and recipes, furnace and smelting, health, hunger, fall,
-  drowning and lava damage, death and respawn.
 - **Hardcore mode:** a world option locked to hard difficulty with one life:
   death ends the world (spectate or delete it, like Java Edition), shown with
-  hardcore hearts. It needs health, damage and death from the survival
-  essentials first; the world metadata already stores the game mode.
+  hardcore hearts. Health, damage, death and the death screen now exist, so
+  this needs a difficulty setting, a hardcore world flag in `WorldMeta`, and
+  the death screen's spectate/delete path. **Not started.**
+- **Mobs and combat:** entity system (item entities already have
+  per-player tracking, chunk persistence and server physics), pathfinding,
+  passive and hostile mobs (spawning can use the light engine), melee
+  damage, knockback, armour, meat and cooking (the furnace accepts new
+  recipes).
 - **Time:** day/night cycle (the shader already separates sky and block
-  light, so night is a daylight value), sleeping, lightning and fire.
+  light, so night is a daylight value), sleeping and beds (respawn points),
+  lightning and fire.
 - **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
-  cacti, saplings, crops), buckets (fluids are already real blocks with
-  ticks), redstone basics.
-- **Mobs:** entity system, pathfinding, passive and hostile mobs (spawning can
-  use the light engine).
+  cacti, saplings, crops, so bread), buckets (fluids are already real blocks
+  with ticks), redstone basics.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
 - **Taller world and cave biomes:** −64 to 319 world height, Deep Dark, lush
   and dripstone caves.
 - **Other dimensions:** Nether and End (dimension registry already exists).
 - **Multiplayer:** move `GameServer` behind a WebSocket; the protocol is
-  already message-based and JSON-safe, and the simulation is server-only.
-- **Audio:** footsteps, block sounds, ambience, rain and thunder.
+  already message-based and JSON-safe, and all player state is per player.
+- **Audio:** footsteps, block sounds, eating, damage, ambience, rain and
+  thunder.
 
 ## Progress log
 
@@ -71,3 +99,4 @@ Order may change; each item lists what already exists to build on.
 | --- | --- |
 | Stage 1 | Core World complete and pushed |
 | Stage 2 | Generator v2, light engine, fluids, world simulation, weather, cave culling, Stage 2 tests |
+| Stage 3 | Dropped items, tools, crafting, furnaces, health, hunger, damage, death and respawn, particles, first-person hand, Stage 3 tests |

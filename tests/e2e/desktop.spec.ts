@@ -240,7 +240,9 @@ test('survival: hold to break with progress, block goes to inventory, placing co
   await page.mouse.up();
   expect(await blockAt(page, t.x, t.y, t.z)).toBe('blockbound:air');
   // The block pops out as a dropped item; walk over it to pick it up.
-  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.items.count)).toBe(1);
+  // (Count only drops near this block: water elsewhere may be washing flowers away.)
+  await expect.poll(() => page.evaluate((b) => [...window.__blockbound!.game!.server.entities.items.values()]
+    .filter((e) => Math.hypot(e.x - b.x - 0.5, e.z - b.z - 0.5) < 2).length, t)).toBe(1);
   await page.keyboard.down('KeyW');
   await expect.poll(async () => (await state(page)).slots.reduce((n, x) => n + (x?.count ?? 0), 0), { timeout: 4000 }).toBe(1);
   await page.keyboard.up('KeyW');

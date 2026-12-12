@@ -111,7 +111,9 @@ test('survival hold-to-break collects the block', async ({ page }) => {
   await touch.up(4);
   expect(await blockAt(page, t.x, t.y, t.z)).toBe('blockbound:air');
   // The block drops as an item; walk onto it with the joystick to collect it.
-  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.items.count)).toBe(1);
+  // (Count only drops near this block: water elsewhere may be washing flowers away.)
+  await expect.poll(() => page.evaluate((b) => [...window.__blockbound!.game!.server.entities.items.values()]
+    .filter((e) => Math.hypot(e.x - b.x - 0.5, e.z - b.z - 0.5) < 2).length, t)).toBe(1);
   await touch.down(1, width * 0.18, height * 0.6);
   await touch.move(1, width * 0.18, height * 0.6 - 60);
   await expect.poll(async () => (await state(page)).slots.some((s) => s !== null), { timeout: 5000 }).toBe(true);

@@ -70,7 +70,7 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
 
   // Punch a log by hand: 3 seconds (hardness 2, no tool), and it drops as an item entity.
   const log = await blockAhead(page, 'oak_log');
-  await look(page, 0, -12);
+  await look(page, 0, -25);
   const tgt = (await state(page)).target!;
   expect(tgt.block).toBe('blockbound:oak_log');
   await page.mouse.down();
@@ -79,12 +79,15 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await page.waitForTimeout(2200);
   await page.mouse.up();
   expect(await blockAt(page, log.x, log.y, log.z)).toBe('blockbound:air');
-  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.items.count)).toBe(1);
+  // Drops near the log (elsewhere, water may be washing flowers away into drops).
+  const logDrops = () => page.evaluate((b) => [...window.__blockbound!.game!.server.entities.items.values()]
+    .filter((e) => Math.hypot(e.x - b.x - 0.5, e.z - b.z - 0.5) < 2.5).length, log);
+  await expect.poll(logDrops).toBe(1);
   // Walk onto it: picked up (with the fly-to-player animation) into the hotbar.
   await page.keyboard.down('KeyW');
   await expect.poll(() => count(page, 'oak_log'), { timeout: 5000 }).toBe(1);
   await page.keyboard.up('KeyW');
-  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.items.count)).toBe(0);
+  await expect.poll(logDrops).toBe(0);
 
   await give(page, 'oak_log', 2);
   // 2x2 crafting in the inventory: logs -> planks (shift-click crafts all).
@@ -212,7 +215,7 @@ test('furnace: faces the player, smelts raw iron with coal through the UI with l
 
 test('health and hunger: fall damage, the hurt effects, eating an apple, and sprinting stops when starving', async ({ page }) => {
   const errors = collectErrors(page);
-  await createWorld(page, { seed: 'stage3-health' });
+  await createWorld(page, { seed: 'survive' });
   await waitIdle(page);
   const spot = await standOnFlatGround(page);
   await ensurePointerLock(page);
@@ -306,7 +309,10 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
   await page.keyboard.press('Control+KeyQ');
   await page.waitForTimeout(400);
   expect(await count(page, 'cobblestone')).toBe(0);
-  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].reduce((n, e) => n + e.stack.count, 0))).toBe(10);
+  // Only cobblestone: elsewhere, flowing water may be washing flowers away into item drops.
+  const cobbleOnGround = () => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()]
+    .filter((e) => e.stack.item === 'blockbound:cobblestone').reduce((n, e) => n + e.stack.count, 0));
+  await expect.poll(cobbleOnGround).toBe(10);
   // Thrown items fly forward (north, -Z) and land a couple of blocks away.
   await page.waitForTimeout(1500);
   const before = await page.evaluate(() => {
@@ -321,7 +327,7 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     f.cookTime = 120; f.litTime = 900; f.litDuration = 1600;
     p.stats.health = 13.5; p.stats.food = 15; p.stats.saturation = 1.5; p.stats.air = 300;
     s.tick();
-    const items = [...s.entities.items.values()].map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
+    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
     items.sort((a, b) => a.count - b.count);
     return { furnace: { x: fx, y: fy, z: fz }, items, stats: g.stats, inv: g.inventory.slots, cook: f.cookTime };
   });
@@ -341,7 +347,7 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     const g = window.__blockbound!.game!;
     const s = g.server;
     const f = s.blockEntities.furnaceAt(fp.x, fp.y, fp.z);
-    const items = [...s.entities.items.values()].map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
+    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
     items.sort((a, b) => a.count - b.count);
     return { items, stats: g.stats, inv: g.inventory.slots, furnace: f ? f.items : null, cook: f?.cookTime, lit: f?.litTime };
   }, before.furnace);

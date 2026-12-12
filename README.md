@@ -16,6 +16,21 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   sky and glints in the sun, terrain that fades in instead of popping, and
   cave culling for fast rendering. Worlds made in Stage 1 keep their original
   terrain.
+- **Stage 3, Survival:**
+  - Blocks drop as items that bob, spin and fly to you when you walk over
+    them. Items can be thrown, merge into stacks and are saved with the
+    world.
+  - Wood, stone, iron, gold and diamond tools wear out and break. Mining
+    needs the right tool and tier.
+  - A 2×2 crafting grid in the inventory and a 3×3 crafting table, with 43
+    recipes.
+  - Furnaces with 9 smelting recipes, fuel, live gauges and a lit glow.
+  - Health, hunger and saturation following vanilla's FoodData.
+  - Damage from falls, lava, fire, drowning, suffocation, cactus and the
+    void.
+  - Eating, death messages, a death screen and respawning.
+  - Block-breaking, mining and eating particles, and a first-person hand and
+    held item animated like vanilla.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft, and all textures are painted procedurally at startup.
@@ -57,10 +72,11 @@ when no GPU is available.
 | Fly (creative) | Double-tap Space. Space rises, C descends |
 | Sprint | Left Shift, or double-tap W |
 | Break block | Left click (hold) |
-| Place block | Right click |
+| Place block / use | Right click: places the held block, opens a crafting table or furnace, or eats (hold) |
+| Drop item | Q (one), Ctrl+Q (whole stack) |
 | Pick block | Middle click |
 | Hotbar | 1 to 9, or the mouse wheel |
-| Inventory | E |
+| Inventory | E (2×2 crafting grid; shift-click moves stacks, right click splits, clicking outside the window throws) |
 | Pause | Esc |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
@@ -70,8 +86,11 @@ when no GPU is available.
 | --- | --- |
 | Move | Drag anywhere on the left half (floating joystick) |
 | Look | Drag on the right half |
-| Place block | Tap |
+| Place block / use | Tap (opens crafting tables and furnaces) |
 | Break block | Hold (a tap with an empty hand also breaks) |
+| Eat | Hold while holding food |
+| Drop a stack | Long-press its hotbar slot |
+| Right click in inventories | Long-press a slot (splits a stack or places one item) |
 | Jump / fly | ▲ button (double-tap to toggle flight in creative) |
 | Sprint | » button (toggles) |
 | Descend while flying | ▼ button (shown only while flying) |
@@ -84,10 +103,15 @@ or off under Options → Mouse & Touch → Touch Controls.
 
 ## Game modes
 
-- **Survival**: blocks take real time to break (vanilla hardness formula), and
-  breaking drops the block into your inventory. Blocks that need a tool (stone,
-  cobblestone, bricks and so on) drop nothing until tools are added in a later
-  stage. Bedrock cannot be broken.
+- **Survival**:
+  - Blocks take real time to break (vanilla hardness and tool formula) and
+    drop as items. Blocks that need a tool, such as stone and ores, drop
+    nothing without the right one.
+  - You have health, hunger and air. Taking damage, starving and falling
+    work like Java Edition on Normal difficulty.
+  - When you die, your items scatter, and you respawn at the world spawn.
+  - Bedrock cannot be broken.
+- **Hardcore** (one life) is planned and not started yet.
 - **Creative**: blocks break instantly, you have unlimited blocks, you can fly,
   and the inventory shows every block, with a search box.
 
@@ -97,19 +121,21 @@ or off under Options → Mouse & Touch → Touch Controls.
 src/
   main.ts                 entry: capability checks, boots App
   game/                   App shell (menus, lifecycle), Game session, settings, protocol
-  server/                 GameServer (authoritative rules) and WorldSim (fluids, random ticks, weather)
+  server/                 GameServer (authoritative rules), WorldSim (fluids, random ticks, weather),
+                          entities (dropped items), blockEntities (furnaces), menus, PlayerStats
   world/                  blocks, biomes, chunks, World, light engine, fluids, survival rules,
                           scheduled ticks, ChunkManager, workers
   world/gen/              climate, terrain, caves, ores, trees and vegetation (generator v2; v1 in legacy/)
-  engine/                 renderer, chunk meshing, cave culling, weather, shaders, procedural textures
+  engine/                 renderer, chunk meshing, cave culling, weather, shaders, procedural textures,
+                          item models, dropped items, particles, first-person hand
   player/physics.ts       movement and collision (20 TPS, vanilla constants)
   interaction/            raycast, break timing, interaction controller
-  inventory/              items and inventory model
+  inventory/              items, tools, food, recipes and the inventory model
   input/                  input abstraction, keyboard and mouse, touch
   save/                   IndexedDB storage, chunk codec
-  ui/                     HUD, inventory screen, menus, item icons
+  ui/                     HUD (hearts, hunger, air), inventory/crafting/furnace screens, death screen, menus, icons
 tests/unit/               Vitest
-tests/e2e/                Playwright (desktop.spec.ts, stage2.spec.ts, mobile.spec.ts)
+tests/e2e/                Playwright (desktop, stage2, stage3, mobile, stage3.mobile)
 tools/                    world analysis scripts (biome finder, world statistics, leak checks)
 docs/ARCHITECTURE.md      how the systems fit together
 docs/ROADMAP.md           stages and progress

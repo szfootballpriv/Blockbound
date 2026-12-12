@@ -118,7 +118,7 @@ test('touch: holding with food eats it; a long press on the hotbar throws the st
   await longPress(page, touch, `.hotbar .slot >> nth=${cobble}`);
   expect((await state(page)).selected).toBe(cobble);
   expect(await count(page, 'cobblestone')).toBe(0);
-  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].reduce((n, e) => n + e.stack.count, 0))).toBe(20);
+  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').reduce((n, e) => n + e.stack.count, 0))).toBe(20);
   expect(await page.evaluate(() => window.__blockbound!.game!.items.count)).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
