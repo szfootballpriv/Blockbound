@@ -269,7 +269,10 @@ automatically.
 - **Dropped items** (`ItemEntities.ts`): the client replica of the server's
   item entities. Positions are interpolated between server ticks. Items bob
   and spin like vanilla's ItemEntityRenderer, and stacks show 1–5 copies by
-  count. A picked-up item flies into its collector over 3 ticks.
+  count. A picked-up item flies into its collector over 3 ticks. They are
+  drawn instanced: one InstancedMesh per item type, with the world light
+  as a per-instance attribute. With 400 items in view this is about 10 draw
+  calls instead of about 740.
 - **Particles** (`Particles.ts`): vanilla TerrainParticle and
   BreakingItemParticle.
   - Breaking a block bursts a 4×4×4 grid of fragments. The server
