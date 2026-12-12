@@ -65,7 +65,7 @@ export class TouchControls {
         e.stopPropagation();
         if (!this.enabled) return;
         btn.classList.add('active');
-        this.buttonDown(name);
+        this.buttonDown(name, e.timeStamp);
       }, { passive: false });
       const up = (e: TouchEvent) => {
         e.preventDefault();
@@ -85,9 +85,9 @@ export class TouchControls {
     this.descendBtn.classList.toggle('hidden', !flying);
   }
 
-  private buttonDown(name: string): void {
+  private buttonDown(name: string, at: number): void {
     switch (name) {
-      case 'jump': this.input.jump = true; this.input.press('jump'); break;
+      case 'jump': this.input.jump = true; this.input.press('jump', at); break;
       case 'descend': this.input.descend = true; break;
       case 'sprint':
         this.sprintOn = !this.sprintOn;

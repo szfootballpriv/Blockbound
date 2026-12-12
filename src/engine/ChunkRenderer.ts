@@ -47,6 +47,10 @@ export class ChunkRenderer {
   private lastCullTime = 0;
   private visibleSet = new Set<number>();
   private cullQueue: number[] = [];
+  /** Sections drawn at least once since their column was (re)loaded; others fade in. */
+  private shown = new Set<number>();
+  /** Fade-in time for newly loaded terrain (0 disables). */
+  fadeMs = 600;
   /** Sections hidden by occlusion culling in the last pass (for stats). */
   culledSections = 0;
 
@@ -117,6 +121,7 @@ export class ChunkRenderer {
       this.inflight.delete(k);
       this.versions.set(k, (this.versions.get(k) ?? 0) + 1); // invalidate in-flight work
       this.disposeSection(k);
+      this.shown.delete(k);
     }
   }
 
@@ -313,10 +318,14 @@ export class ChunkRenderer {
     if (r.visibility !== FULL_VIS) this.visibility.set(k, r.visibility);
     if (!r.opaque && !r.water) return;
     const s: SectionMeshes = { opaque: null, water: null, bytes: 0, triangles: 0 };
+    // First appearance after the column loaded: fade in (edits and relights do not).
+    const bornAt = this.shown.has(k) || this.fadeMs <= 0 ? 0 : performance.now();
+    this.shown.add(k);
     for (const [data, mat, slot] of [[r.opaque, this.materials.opaque, 'opaque'], [r.water, this.materials.water, 'water']] as const) {
       if (!data) continue;
       const mesh = this.buildMesh(data, mat, cx, sy, cz);
       if (slot === 'water') mesh.renderOrder = 1;
+      if (bornAt) this.addFade(mesh, bornAt);
       s[slot] = mesh;
       mesh.visible = !this.occlusionCulling || this.visibleSet.size === 0 || this.visibleSet.has(k);
       this.group.add(mesh);
@@ -325,6 +334,23 @@ export class ChunkRenderer {
     }
     this.sections.set(k, s);
     this.meshedCount++;
+  }
+
+  /**
+   * Fade a new mesh in from the fog colour. Each chunk material has its own
+   * uFade uniform; it is set per mesh just before drawing, and the hook is
+   * removed once the fade completes, so settled terrain costs nothing.
+   */
+  private addFade(mesh: THREE.Mesh, bornAt: number): void {
+    const fadeMs = this.fadeMs;
+    mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
+      const m = material as THREE.ShaderMaterial;
+      const f = Math.min(1, (performance.now() - bornAt) / fadeMs);
+      if (m.uniforms.uFade.value !== f) { m.uniforms.uFade.value = f; m.uniformsNeedUpdate = true; }
+      if (f >= 1) { mesh.onBeforeRender = noop; mesh.onAfterRender = noop; return; }
+      // Restore full opacity for the next (settled) mesh drawn with this material.
+      mesh.onAfterRender = () => { m.uniforms.uFade.value = 1; m.uniformsNeedUpdate = true; };
+    };
   }
 
   private disposeSection(k: number): void {
@@ -370,3 +396,5 @@ export class ChunkRenderer {
     this.visibleSet.clear();
   }
 }
+
+function noop(): void { /* settled mesh: no per-draw work */ }

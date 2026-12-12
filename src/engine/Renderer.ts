@@ -6,6 +6,8 @@ import { tileIndex } from './tiles';
 const SKY_ZENITH = new THREE.Color().setRGB(0x78 / 255, 0xa7 / 255, 1, THREE.LinearSRGBColorSpace);
 const SKY_HORIZON = new THREE.Color().setRGB(0xbc / 255, 0xd6 / 255, 1, THREE.LinearSRGBColorSpace);
 const LAVA_FOG = new THREE.Color().setRGB(0.6, 0.1, 0, THREE.LinearSRGBColorSpace);
+/** Direction towards the sun. There is no day cycle yet: a fixed morning sun. */
+const SUN_DIR = new THREE.Vector3(250, 320, -120).normalize();
 /** Vanilla overworld fog colour. */
 const FOG_BASE = 0xc0d8ff;
 
@@ -57,6 +59,7 @@ export class Renderer {
   private tmpFog = new THREE.Color();
   private tmpWater = new THREE.Color();
   private tmpWater2 = new THREE.Color();
+  private sunGlow = { value: 1 };
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
@@ -93,6 +96,9 @@ export class Renderer {
       uDaylight: { value: 1 },
       uGamma: { value: 0.5 },
       uTime: { value: 0 },
+      uSunDir: { value: SUN_DIR.clone() },
+      uSkyColor: { value: SKY_ZENITH.clone() },
+      uRain: { value: 0 },
     };
     this.materials = createChunkMaterials(this.uniforms);
 
@@ -101,9 +107,17 @@ export class Renderer {
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
-      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom } },
+      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: SUN_DIR }, uGlow: this.sunGlow },
       vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'uniform vec3 uTop; uniform vec3 uBottom; varying vec3 vPos; void main(){ float h = normalize(vPos).y; gl_FragColor = vec4(mix(uBottom, uTop, smoothstep(0.0, 0.5, h)), 1.0); }',
+      // Zenith-to-horizon gradient plus a soft warm halo around the sun.
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; varying vec3 vPos;
+        void main(){
+          vec3 d = normalize(vPos);
+          vec3 c = mix(uBottom, uTop, smoothstep(0.0, 0.5, d.y));
+          float s = max(dot(d, uSunDir), 0.0);
+          c += vec3(1.0, 0.9, 0.7) * (pow(s, 6.0) * 0.18 + pow(s, 48.0) * 0.35) * uGlow;
+          gl_FragColor = vec4(c, 1.0);
+        }`,
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 24, 12), skyMat);
     this.sky.renderOrder = -2;
@@ -215,8 +229,12 @@ export class Renderer {
     }
     this.skyTop.copy(skyC);
     this.skyBottom.copy(fogC);
+    // Water reflects the sky between horizon and zenith.
+    u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
+    u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
     this.sun.visible = env.submerged === 'none' && rain < 0.5;
+    this.sunGlow.value = 1 - rain;
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */
@@ -244,7 +262,7 @@ export class Renderer {
   render(time: number): void {
     this.uniforms.uTime.value = time;
     this.sky.position.copy(this.camera.position);
-    this.sun.position.set(this.camera.position.x + 250, this.camera.position.y + 320, this.camera.position.z - 120);
+    this.sun.position.copy(this.camera.position).addScaledVector(SUN_DIR, 420);
     this.sun.lookAt(this.camera.position);
     this.gl.render(this.scene, this.camera);
   }

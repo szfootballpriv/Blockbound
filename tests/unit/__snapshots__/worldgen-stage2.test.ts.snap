@@ -1,0 +1,5 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`stage 2 generation: water and borders > is deterministic: fixed fingerprints for the current generator 1`] = `"354b87ef"`;
+
+exports[`stage 2 generation: water and borders > is deterministic: fixed fingerprints for the current generator 2`] = `"f02359a6"`;

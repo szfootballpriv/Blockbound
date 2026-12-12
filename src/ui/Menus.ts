@@ -284,6 +284,7 @@ Touch (landscape)
     slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
     toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
     toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
+    toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('invertY', (v) => `Invert Mouse: ${onOff(v)}`, (v) => !v);

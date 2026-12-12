@@ -9,6 +9,7 @@ export interface Settings {
   invertY: boolean;
   fancyLeaves: boolean;
   smoothLighting: boolean;
+  clouds: boolean;
   viewBobbing: boolean;
   fovEffects: boolean;
   brightness: number; // 0 (moody) .. 1 (bright)
@@ -26,6 +27,7 @@ export const DEFAULT_SETTINGS: Settings = {
   invertY: false,
   fancyLeaves: true,
   smoothLighting: true,
+  clouds: true,
   viewBobbing: true,
   fovEffects: true,
   brightness: 0.5,
@@ -47,11 +49,15 @@ export const SETTING_LIMITS = {
 } as const;
 
 const KEY = 'blockbound.settings';
+export const MOBILE_RENDER_DISTANCE = 6;
 
 export function loadSettings(): Settings {
   const s: Settings = { ...DEFAULT_SETTINGS };
   try {
     const raw = localStorage.getItem(KEY);
+    // First run on a phone or tablet: a lighter default view distance (the
+    // player can raise it in Options; vanilla also scales this by device).
+    if (!raw && isTouchDevice()) s.renderDistance = MOBILE_RENDER_DISTANCE;
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<Settings>;
       for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {

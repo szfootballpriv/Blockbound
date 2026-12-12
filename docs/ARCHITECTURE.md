@@ -1,7 +1,10 @@
-# BLOCKBOUND architecture (Stage 1)
+# BLOCKBOUND architecture (Stages 1–2)
 
-This document explains how the Stage 1 systems fit together, which formats and
-contracts later stages must keep, and where new content plugs in.
+This document explains how the systems fit together, which formats and
+contracts later stages must keep, and where new content plugs in. Stage 1 built
+the core world; Stage 2 added the advanced generator, the light engine,
+fluids, the world simulation, weather and cave culling. See
+[ROADMAP.md](ROADMAP.md) for progress by stage.
 
 ## 1. Overview
 
@@ -12,7 +15,9 @@ contracts later stages must keep, and where new content plugs in.
             │   │                 │  └──────ServerMessage───────┘  validation)  │
             │  UI (Menus, HUD,    │                                             │
             │  InventoryScreen)   ▼                                             │
+            │   WorldSim ◄─────── (fluids, random ticks, weather)             │
             │              World ◄── ChunkManager ──► WorldStorage (IndexedDB)  │
+            │  (blocks, LightEngine, TickScheduler)                             │
             │                │            │                                     │
             │                ▼            ▼                                     │
             │          ChunkRenderer   WorkerPool ──► chunk.worker.ts × N       │
@@ -36,9 +41,11 @@ contracts later stages must keep, and where new content plugs in.
 | --- | --- | --- |
 | Constants | `world/constants.ts` | 16×256×16 columns, 16 sections of 16³, `SEA_LEVEL` 62 |
 | Blocks | `world/blocks.ts` | Registry keyed by namespaced id (`blockbound:stone`) with numeric runtime ids |
-| Biomes | `world/biomes.ts` | Grass and foliage colours, surface hints |
-| Chunk column | `world/Chunk.ts` | Sections are `Uint16Array(4096)`, or `null` when all air. Also stores a heightmap, biomes and `dirty`/`modified` flags |
-| World | `world/World.ts` | Chunk map plus `getBlock`/`setBlock`/`getHeight` and change events |
+| Biomes | `world/biomes.ts` | 36 biomes: temperature, downfall, precipitation, grass/foliage/water/water-fog/sky colours, category |
+| Chunk column | `world/Chunk.ts` | Sections are `Uint16Array(4096)`, or `null` when all air. Also stores a heightmap, biomes, light (below), pending ticks and `dirty`/`modified` flags |
+| World | `world/World.ts` | Chunk map plus `getBlock`/`setBlock`/`getHeight`, light queries, the tick scheduler and change events |
+| Light | `world/light.ts` | Sky and block light engine (section 2a) |
+| Scheduled ticks | `world/ticks.ts` | `TickScheduler`: block positions due at a game tick (fluids) |
 
 - **Block index** inside a section is `(y << 8) | (z << 4) | x`.
 - **Chunk key** is `(cx + 2^21) * 2^22 + (cz + 2^21)`, an exact float64
@@ -54,10 +61,41 @@ Each `BlockDef` carries:
 - per-face `textures`
 - `selectionBox`
 - `renderType` (`none`, `cube`, `cutout`, `cross`, `liquid`)
-- solidity and opacity flags
+- solidity and opacity flags, `lightOpacity`, `lightEmission`
+- `collisionBox` (may differ from the selection box, or be absent), `slipperiness`
+- `survive` (a survival rule, see `world/rules.ts`) and `fluid` (kind and level)
+
+**Block states are separate block ids.** Fluid levels (`water`, `water_1` …
+`water_8` falling), vine facings and the two halves of tall plants are each
+their own block, so a section stays a flat `Uint16Array`. Saves store the
+string name, so the scheme can later move to real block states.
 
 The flags are precomputed into lookup tables (`IS_SOLID`, `IS_OPAQUE`,
-`IS_AO`, `RENDER_TYPE`) so the mesher and physics can read them quickly.
+`IS_AO`, `RENDER_TYPE`, `LIGHT_OPACITY`, `LIGHT_EMISSION`, `FLUID_KIND`,
+`FLUID_LEVEL`, `COLLISION`, `SLIPPERINESS`) so the mesher, light engine and
+physics read them quickly. Render types: `none`, `cube`, `cutout`, `cross`,
+`liquid`, `translucent` (ice), `cactus`, `layer` (snow), `flat` (lily pad),
+`vine`.
+
+### 2a. Light (`world/light.ts`)
+
+Vanilla-style light with two channels per block, packed into one byte
+(`sky << 4 | block`). Each section's light is a `Uint8Array(4096)`, or `null`
+with a uniform fill value (all-15 sky above the terrain, all-0 deep inside
+rock), which keeps memory near 12 KB per column.
+
+- Light drops by `max(1, opacity)` per step. Sky light 15 travels straight
+  down through fully transparent blocks without loss, as in vanilla.
+- **Workers** compute each new column's own light (`computeChunkLight`)
+  right after generating it.
+- **Stitching:** when a column is added on the main thread, light is
+  propagated across its borders with the loaded neighbours, in both
+  directions.
+- **Edits** relight incrementally: a removal BFS clears light that came
+  through the changed block, then an increase BFS refills it. Only sections
+  whose light changed are reported for remeshing.
+- A unit test compares the incremental engine against a brute-force global
+  relight after 400 random edits.
 
 **Adding a block:** add an entry to `blocks.ts`. If it needs new artwork, also
 add tiles to `engine/tiles.ts` and paint them in `engine/TexturePainter.ts`.
@@ -66,30 +104,59 @@ automatically.
 
 ## 3. World generation (`world/gen/`)
 
-- **Determinism:** everything is a pure function of `(seed, x, z)`.
-  - Integer hashing comes from `mix32` and `hashInts`, and the PRNG is
-    mulberry32.
-  - Noise is seeded simplex in 2D and 3D, with fBm and ridged variants.
+- **Determinism:** everything is a pure function of `(seed, x, y, z)`.
+  - Integer hashing comes from `mix32` and `hashInts`; the PRNG is
+    mulberry32. Noise is seeded simplex in 2D and 3D with fBm and ridged
+    variants.
   - Text seeds use Java's `String.hashCode`. Integer seeds within int32 are
     used as-is; larger integers are folded to 32 bits.
-  - The same seed always produces the same world, on any thread and in any
-    generation order. Unit tests check this, including cross-chunk tree
-    placement in different orders.
-- **Pipeline** (`OverworldGenerator`):
-  1. **Climate and shape:** continentalness, erosion, ridges, detail,
-     temperature and humidity noise feed into the column height and biome
-     (ocean, deep ocean, beach, plains, forest, birch forest, taiga, desert,
-     windswept peaks).
-  2. **Base terrain:** bedrock floor, stone, and water up to sea level.
-  3. **Surface rules** per biome: grass and dirt, sand and sandstone, gravel,
-     clay, snow above the snow line, and stone on steep peaks.
-  4. **Carvers:** a reserved stage, empty in Stage 1. Caves and ores go here.
-  5. **Trees** (oak, birch, spruce). Each chunk looks at candidates from its
-     3×3 neighbourhood, so trees that cross chunk borders are identical no
-     matter which chunk generates first.
-  6. **Vegetation:** grass, ferns, flowers and dead bushes.
-- **Dimensions:** `DIMENSIONS` maps `blockbound:overworld` to a
-  `createGenerator(seed)`. Other dimensions register here later.
+  - Features that cross chunk borders (trees, lakes, ore blobs) come from
+    deterministic candidates in the 3×3 neighbourhood and are validated with
+    pure terrain queries, so a chunk never depends on generation order.
+- **Generator versions.** `WorldMeta.generator` records which generator made a
+  world: `1` is the Stage 1 generator (kept unchanged in
+  `gen/legacy/OverworldV1.ts`, pinned by fingerprint tests) and `2` is the
+  Stage 2 generator. Old worlds keep generating new chunks with their own
+  version, so their terrain never changes. `CURRENT_GENERATOR` is used for new
+  worlds; an incompatible generator change must bump it.
+- **Climate** (`climate.ts`), like Java Edition 1.18: continentalness, erosion,
+  weirdness (folded into peaks-and-valleys), temperature and humidity, plus a
+  river noise. They give each column a terrain height, a 3D noise amplitude
+  and a biome. Neighbouring columns share smooth climate values, so biomes
+  change gradually and terrain blends across biome borders.
+- **Pipeline** (`OverworldGenerator`, version 2):
+  1. **Climate** for the chunk plus a 2-column border (cached).
+  2. **Terrain:** stone from a 3D density (height plus trilinearly
+     interpolated 3D noise from a 4×8×4 lattice, `lattice.ts`) for overhangs,
+     cliffs and jagged peaks; bedrock floor; sea filled to `SEA_LEVEL`.
+  3. **Surface rules** per biome: grass/dirt, sand/sandstone, red sand and
+     terracotta bands with hoodoos (badlands), snow on cold peaks and slopes,
+     gravel, podzol, coarse dirt, stone on steep slopes.
+  4. **Carvers:** cheese caverns, spaghetti and noodle tunnels at all depths,
+     and ravines. Caves under seas and rivers are flooded; dry caves get lava
+     below y = 10; a stone barrier keeps water out of dry caves.
+  5. **Ores** (`features/ores.ts`): dirt, gravel, granite, diorite and
+     andesite blobs, then coal, iron, copper, gold, redstone, lapis, diamond
+     and emerald with vanilla vein sizes, counts and height distributions
+     (uniform or triangular). Mountains get extra coal, iron and emeralds;
+     badlands get extra gold.
+  6. **Lakes:** small water lakes in flat ground.
+  7. **Springs:** water and lava sources in cave and cliff walls. They are
+     listed in `GeneratedChunk.fluidTicks` and start flowing (waterfalls and
+     lavafalls) once the chunk is loaded.
+  8. **Trees** (`features/trees.ts`): oak, fancy oak, swamp oak, birch, tall
+     birch, spruce, pine, jungle, mega jungle, jungle bush, acacia, dark oak
+     and huge mushrooms, chosen and sized per biome.
+  9. **Vegetation:** grass, ferns, tall grass, large ferns, flowers per biome
+     (including lilacs, rose bushes and peonies), mushrooms, cacti, dead
+     bushes, sugar cane by water and lily pads in swamps. Jungle and swamp
+     trees carry vines.
+  10. **Freeze:** ice on cold water and snow layers on cold ground and leaves.
+- **Reserved:** structures (villages, mineshafts) go between steps 7 and 8.
+  Cave biomes (the Deep Dark, lush caves) extend step 4, which already
+  produces the cave regions such biomes would decorate.
+- **Dimensions:** `DIMENSIONS` maps `blockbound:overworld` to
+  `createGenerator(seed, version)`. Other dimensions register here later.
 - **Spawn:** `findSpawnColumn` searches outward for dry land near the origin.
 
 ## 4. Chunk streaming (`world/ChunkManager.ts`, `world/WorkerPool.ts`)
@@ -100,6 +167,8 @@ automatically.
 - A requested column is **loaded from IndexedDB** if it was ever modified.
   Otherwise a worker **generates** it. Unmodified columns are never saved,
   because regenerating them is cheaper than storing them.
+- Generated columns arrive with their light already computed; the main thread
+  only stitches borders (about 0.6 ms per column).
 - `WorkerPool` runs `min(4, hardwareConcurrency − 1)` workers with two jobs in
   flight each. Jobs are re-prioritised by distance to the player every frame,
   and queued work for columns that are no longer needed is cancelled.
@@ -116,28 +185,72 @@ automatically.
     between two blocks of the same liquid.
   - **Ambient occlusion:** each vertex samples three neighbours. Each quad's
     diagonal is flipped to avoid AO anisotropy.
-  - **Sky light (approximate):** columns at or above the heightmap get light
-    15, and a flood fill (BFS) inside the padded volume spreads it sideways
-    into overhangs and caves near openings.
-  - **Shapes:** cross plants are drawn as two diagonal quads, and the liquid
-    surface sits at 14/16 of a block.
+  - **Smooth lighting:** each vertex averages sky and block light from the
+    four cells around it, like vanilla. The vertex light attribute carries
+    shade·AO, sky light and block light; the shader applies vanilla's light
+    curves separately (block light is warm-tinted) and scales sky light by
+    daylight.
+  - **Shapes:** cubes, cross plants, cacti (inset sides), snow layers, flat
+    lily pads, vines on any face, and liquids. Liquid corner heights average
+    the neighbouring fluid levels like vanilla, so flowing water slopes;
+    water gets explicit back faces so it can be seen from below.
+  - **Two meshes per section:** opaque (including cutout plants and lava, drawn
+    at full brightness) and translucent (water and ice).
+  - **Visibility graph:** for each section the mesher also records which pairs
+    of its six faces are connected through non-opaque cells (a 15-bit mask).
   - **Vertex format** (18 bytes): position `Uint16×3` (×16 fixed point), uv
-    plus texture layer `Uint8×4`, tint `Uint8×4`, and light `Uint8×4`
-    (shade·AO, sky).
+    plus texture layer `Uint8×4`, tint `Uint8×4` (alpha 255 marks water, which
+    enables waves), and light `Uint8×4` (shade·AO, sky, block).
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
 - **ChunkRenderer**
-  - Builds one opaque mesh and one water mesh per section.
+  - Builds one opaque mesh and one translucent mesh per section.
   - A column is meshed only once all 8 of its neighbours are loaded, so edge
     faces are never wrong.
   - Block edits remesh synchronously on the main thread, along with any
     neighbouring sections the edit touches and the sections between the old
     and new height, so there is no visible frame of lag. All other meshing
     goes to the workers, and uploads are limited by a per-frame time budget.
+  - Light changes from the light engine re-queue only the affected sections.
+  - **Cave (occlusion) culling**, like vanilla's chunk visibility graph: a BFS
+    over sections starting at the camera's section. It enters a neighbour only
+    through a face the current section connects to the face it was entered
+    from, and never steps back towards the camera. Sections it does not reach
+    are hidden. It is recomputed when the camera changes section (at most
+    every 100 ms), so sealed caves and the rock around them cost nothing when
+    you are on the surface, and the surface costs nothing when you are deep
+    underground.
 - **Renderer**
   - Uses three.js's frustum culling per section mesh.
-  - Draws opaque geometry first, then translucent water.
+  - Draws opaque geometry first, then translucent sections back to front by
+    the distance to each section's centre (three.js would sort by the mesh
+    origin, a corner, which drew water over ice at chunk borders).
+  - **Environment** (`setEnvironment`): the sky colour is blended from the
+    biomes around the camera; the horizon/fog colour leans towards it with
+    render distance; rain and thunder grey and darken both and lower daylight
+    (vanilla's sky darkening). Inside water the fog is short and takes the
+    biome's water-fog colour; inside lava it is red and very short.
+  - **Precipitation** (`Precipitation.ts`): rain or snow columns within 10
+    blocks, one instanced draw. Each column stops at the block column's
+    surface, so it never rains in caves or under roofs, and the biome decides
+    rain or snow (snow above the biome's snow height).
+  - **Clouds** (`Clouds.ts`), like Java Edition's fancy clouds: 12×12-block
+    cells, 4 blocks thick at y 192, drifting along +X. Faces are built only
+    where a cell borders open sky and are shaded per face (top 1.0, sides
+    0.9/0.8, bottom 0.7). A depth-only pass draws first, then the colour pass
+    (depth "less or equal"), so only the nearest cloud surface is blended.
+    The mesh covers 40 cells around the camera, is rebuilt only when the
+    camera crosses a cell, and fades into the fog over its outer half.
+    Options → Clouds turns them off.
+  - **Water surface:** Fresnel reflection of the sky colour (stronger at
+    grazing angles) and a tight sun glint broken up by per-pixel ripples. Both
+    are scaled by the surface's sky light, so water in caves stays dark, and
+    rain removes the glint.
+  - **Sun halo:** the sky dome adds a soft glow around the sun, dimmed by rain.
+  - **Fade-in:** a section seen for the first time fades in from the fog over
+    0.6 s (a per-mesh uniform set in `onBeforeRender`), so newly loaded
+    terrain does not pop in. Re-meshing an already shown section does not fade.
   - Also draws the sky dome, sun, fog, the selection outline and the crack
     overlay (10 destroy stages).
   - Brightness follows vanilla's light curve `l / (4 − 3l)`, blended toward a
@@ -162,11 +275,17 @@ Vanilla constants per tick:
 
 The player's box is 0.6 × 1.8, with eyes at 1.62.
 
-**Collision** is a swept AABB against block collision boxes. The y axis
+**Collision** is a swept AABB against each block's own collision box (lily pads,
+snow layers and cacti are partial; plants and vines have none). The y axis
 resolves first, then the larger horizontal axis, then the other. Chunks that
 aren't loaded count as **solid**, so the player can never fall into a hole
 that hasn't loaded yet. Placing a block that would overlap the player is
 refused by the server.
+
+**Ground friction** uses the slipperiness of the block under the feet (ice
+0.98, everything else 0.6). **Fluids:** being in water or lava respects the
+flowing fluid's surface height; lava uses vanilla's slower movement (0.02
+acceleration, ×0.5 drag, reduced gravity).
 
 ## 7. Interaction (`interaction/`)
 
@@ -177,6 +296,9 @@ refused by the server.
   breaks when holding the button. Creative breaks instantly.
 - **Placing:** a 4-tick repeat when holding. The new block goes on the face
   you're pointing at; replaceable blocks such as grass are replaced instead.
+  Holding a lily pad, the ray also hits water sources, so the pad goes on the
+  water surface. Tall plants place both halves; vines attach to the clicked
+  face.
 - **Reach:** 4.5 blocks in survival, 5 in creative.
 
 ## 8. Client–server protocol (`game/protocol.ts`, `server/GameServer.ts`)
@@ -202,12 +324,44 @@ example:
   actions are refused in survival.
 
 The server answers with `ServerMessage`s (`inventory`, `blockChange`,
-`actionRejected`). Every message is plain JSON-safe data. In singleplayer the
+`actionRejected`, `weather`). Every message is plain JSON-safe data. In singleplayer the
 server runs in the same thread. A multiplayer stage can move `GameServer`
 behind a WebSocket without changing message shapes.
 
 Survival drops go straight into the inventory for now. Item entities arrive
 in a later stage.
+
+### 8a. World simulation (`server/WorldSim.ts`)
+
+Only the authoritative server runs the simulation; clients see its results
+as block changes. Every 20 TPS tick it runs:
+
+- **Scheduled ticks** (`TickScheduler`): fluids. Water ticks every 5 game
+  ticks and lava every 30. Ticks in a chunk that unloads move into
+  `chunk.pendingTicks`, are saved with it, and resume when it loads again.
+- **Fluids** (`world/fluids.ts`), following Java Edition's `FlowingFluid`:
+  fluid falls first; otherwise it spreads sideways towards the nearest drop
+  within 4 blocks (water) or 2 (lava), and in every direction when there is
+  none. Water loses 1 level per block (7 blocks), lava 2 (3 blocks). Two
+  sources over solid ground make a new water source. Lava touching water
+  turns to obsidian (source) or cobblestone (flowing); lava flowing down onto
+  water makes stone. Flowing fluid washes away plants. Fluids never flow into
+  unloaded chunks; the tick waits until the neighbour loads.
+- **Neighbour updates:** every block change checks the changed cell and its
+  six neighbours. Fluids get a tick; blocks with a survival rule
+  (`world/rules.ts`) that can no longer survive are removed: plants without
+  soil, cacti next to solid blocks, sugar cane without water, lily pads
+  without water, unsupported vines, snow layers, both halves of tall plants,
+  mushrooms in bright light.
+- **Random ticks** (`randomTickSpeed` 3 per section, chunks within 8 of a
+  player): grass spreads to lit dirt and dies under opaque blocks; ice and snow
+  melt near block light.
+- **Precipitation ticks** (1 in 16 per chunk per tick): cold water freezes from
+  the shore inwards; while it rains, snow layers settle in cold biomes.
+- **Weather:** vanilla rain and thunder timers (rain lasts 12000–24000
+  ticks, clear spells 12000–180000; thunder 3600–15600). The state is saved
+  in `WorldMeta.weather` and broadcast to players with the `weather` message.
+  `setWeather` is the hook for a future `/weather` command.
 
 ## 9. Inventory (`inventory/`)
 
@@ -231,15 +385,19 @@ IndexedDB database `blockbound`, version 1:
 | `chunks` | `"<worldId>/<cx>,<cz>"` | Encoded chunk |
 
 - **`WorldMeta`** holds the name, seed text and number, game mode,
-  dimension, created and last-played times, play time, spawn and save version.
+  dimension, created and last-played times, play time, spawn, save version,
+  generator version (missing means 1) and weather.
 - **`PlayerData`** holds position, rotation, flying state and the inventory
   snapshot.
-- **Chunk codec v1** (`chunkCodec.ts`) stores:
+- **Chunk codec v2** (`chunkCodec.ts`) stores:
   - a palette of string block ids
   - (palette index, run length) pairs over the sections up to the highest
     non-empty one
-  - a biome palette with one biome per column
-  - Typical modified chunks are a few kilobytes.
+  - a biome palette with one biome per column (names go through an alias
+    table, so renamed Stage 1 biomes still load)
+  - pending scheduled ticks as (packed position, delay) pairs (new in v2)
+  - Light is not stored; it is recomputed on load. Version 1 chunks still
+    decode. Typical modified chunks are a few kilobytes.
 - **When saving happens:**
   - every 30 s (autosave)
   - when pausing
@@ -274,25 +432,40 @@ IndexedDB database `blockbound`, version 1:
 | Suite | Covers |
 | --- | --- |
 | `tests/unit/worldgen.test.ts` | Seed parsing, determinism, order-independence, terrain invariants (bedrock, water, surface, trees, biomes) |
-| `tests/unit/physics.test.ts` | Gravity, landing, jump height, collisions, wall sliding, step-up, never falling through terrain, unloaded chunks counting as solid |
+| `tests/unit/worldgen-stage2.test.ts` | Every required biome present and none dominating, smooth height across biome borders, per-biome trees and plants, ore depths and abundance, emeralds only in mountains and extra gold in badlands, cave volume and depth, no water or lava left hanging next to air, deep oceans and rivers, no chunk-border seams, pinned fingerprints |
+| `tests/unit/legacy-generator.test.ts` | Version 1 worlds still generate exactly as in Stage 1 |
+| `tests/unit/light.test.ts` | Sky and block light, overhangs, stitching across chunks, incremental relight equal to a full relight after 400 random edits |
+| `tests/unit/fluids.test.ts` | Water spread distance and levels, drying up, infinite sources, waterfalls, flowing towards drops, washing plants, lava range and speed, obsidian/cobblestone/stone, ticks surviving unload, save and reload |
+| `tests/unit/worldsim.test.ts` | Survival rules, grass spread and decay, ice melting, snow and ice in cold biomes, weather timers and broadcast, lily pad and tall-plant placement |
+| `tests/unit/culling.test.ts` | Visibility graph and hiding a sealed cave |
+| `tests/unit/physics.test.ts` | Gravity, landing, jump height, collisions, wall sliding, step-up, unloaded chunks as solid, partial collision boxes, ice slipperiness, fluid surfaces, lava |
 | `tests/unit/raycast.test.ts` | Hit block and face, reach, selection boxes |
-| `tests/unit/chunk-mesher.test.ts` | Culling, AO, cross-section borders, liquids, plants |
+| `tests/unit/chunk-mesher.test.ts` | Culling, AO, cross-section borders, liquid heights and back faces, plants |
 | `tests/unit/inventory.test.ts` | Vanilla click semantics, stacking, sanitising |
 | `tests/unit/server.test.ts` | Reach, break-time, placement and support validation; refusing placement inside the player |
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
+| `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: touch joystick, look, tap and hold, hotbar, flying, multi-touch |
+
+`tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
+tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
+counts and generation speed), `lightperf`, `findbiomes` (coordinates of each
+biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Sky light is a per-section approximation, so large player-built roofs that
-  span chunks can show light seams. A full light engine (sky plus block
-  light) comes with light-emitting blocks.
-- Water does not flow. Sand and gravel do not fall.
 - There are no item entities (drops go straight into the inventory), no tools
-  (so blocks that need a tool drop nothing in survival), and no health,
-  hunger or fall damage.
-- There are no caves or ores yet; the carvers stage is reserved for them.
+  (so blocks that need a tool drop nothing in survival), no buckets, and no
+  health, hunger, drowning or fall damage. Lava does not burn.
+- Sand and gravel do not fall. Fire, lightning and thunder sounds are not
+  implemented (thunder only darkens the sky). There is no day/night cycle yet,
+  so daylight only changes with the weather.
+- Plants do not grow (sugar cane, cacti, saplings); there are no saplings.
+- There are no structures (villages, mineshafts) or cave biomes (Deep Dark,
+  lush caves) yet; the generator reserves stages for them.
+- Translucent quads are sorted per section, not per face, so overlapping
+  water and ice seen from below can blend in the wrong order.
 - Logs have no axis orientation.
 - Mobile has no fullscreen or orientation lock. A rotate-device hint is shown
   in portrait.

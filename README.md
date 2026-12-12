@@ -2,10 +2,20 @@
 
 A voxel sandbox game for the browser, inspired by the Java Edition of
 Minecraft. It is written in TypeScript and uses three.js on WebGL2. The project
-is being built in stages. Stage 1, **Core World**, is complete: the voxel
-engine, deterministic world generation, player movement and physics,
-breaking and placing blocks, a hotbar and inventory, saving to IndexedDB,
-menus and settings, and desktop and mobile controls.
+is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
+
+- **Stage 1, Core World:** the voxel engine, deterministic world generation,
+  player movement and physics, breaking and placing blocks, a hotbar and
+  inventory, saving to IndexedDB, menus and settings, and desktop and mobile
+  controls.
+- **Stage 2, Advanced World Generation & Exploration:** 1.18-style terrain
+  (mountains, plateaus, valleys, coastlines, overhangs), 36 biomes with their
+  own colours, trees and plants, caves and ravines, vanilla ore distribution,
+  oceans, rivers, lakes and waterfalls, flowing water and lava, a sky and block
+  light engine, rain, thunder and snow, 3D clouds, water that reflects the
+  sky and glints in the sun, terrain that fades in instead of popping, and
+  cave culling for fast rendering. Worlds made in Stage 1 keep their original
+  terrain.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft, and all textures are painted procedurally at startup.
@@ -26,7 +36,7 @@ Firefox or Safari).
 
 ```bash
 npm run typecheck    # tsc --noEmit
-npm test             # Vitest unit tests (world gen, physics, raycast, mesher, inventory, server, storage)
+npm test             # Vitest unit tests (world gen, light, fluids, simulation, physics, mesher, server, storage, ...)
 npm run test:e2e     # Playwright browser tests (desktop and mobile), builds and serves dist/ first
 npm run test:all
 ```
@@ -52,7 +62,7 @@ when no GPU is available.
 | Hotbar | 1 to 9, or the mouse wheel |
 | Inventory | E |
 | Pause | Esc |
-| Debug overlay | F3 |
+| Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
 ### Mobile and tablet (landscape)
 
@@ -87,9 +97,11 @@ or off under Options → Touch Controls.
 src/
   main.ts                 entry: capability checks, boots App
   game/                   App shell (menus, lifecycle), Game session, settings, protocol
-  server/GameServer.ts    authoritative game rules (integrated server)
-  world/                  blocks, biomes, chunks, World, ChunkManager, workers, generation
-  engine/                 renderer, chunk meshing, materials and shaders, procedural textures
+  server/                 GameServer (authoritative rules) and WorldSim (fluids, random ticks, weather)
+  world/                  blocks, biomes, chunks, World, light engine, fluids, survival rules,
+                          scheduled ticks, ChunkManager, workers
+  world/gen/              climate, terrain, caves, ores, trees and vegetation (generator v2; v1 in legacy/)
+  engine/                 renderer, chunk meshing, cave culling, weather, shaders, procedural textures
   player/physics.ts       movement and collision (20 TPS, vanilla constants)
   interaction/            raycast, break timing, interaction controller
   inventory/              items and inventory model
@@ -97,8 +109,10 @@ src/
   save/                   IndexedDB storage, chunk codec
   ui/                     HUD, inventory screen, menus, item icons
 tests/unit/               Vitest
-tests/e2e/                Playwright (desktop.spec.ts, mobile.spec.ts)
+tests/e2e/                Playwright (desktop.spec.ts, stage2.spec.ts, mobile.spec.ts)
+tools/                    world analysis scripts (biome finder, world statistics, leak checks)
 docs/ARCHITECTURE.md      how the systems fit together
+docs/ROADMAP.md           stages and progress
 ```
 
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) explains how the engine, saving,

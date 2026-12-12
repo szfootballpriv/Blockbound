@@ -10,7 +10,7 @@ import { degreesPerPixel, type Settings } from '../game/settings';
  */
 export class KeyboardMouse {
   private keys = new Set<string>();
-  private lastWTap = 0;
+  private lastWTap = -1e9;
   private sprintLatch = false;
   enabled = false;
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
@@ -65,11 +65,11 @@ export class KeyboardMouse {
     if (e.repeat) return;
     this.keys.add(code);
     if (code === 'KeyW') {
-      const now = performance.now();
+      const now = e.timeStamp;
       if (now - this.lastWTap < 300) this.sprintLatch = true;
       this.lastWTap = now;
     }
-    if (code === 'Space') this.input.press('jump');
+    if (code === 'Space') this.input.press('jump', e.timeStamp);
     if (code === 'KeyE') this.input.press('inventory');
     if (code === 'Escape') this.input.press('pause');
     if (code === 'F3') this.input.press('debug');

@@ -19,17 +19,30 @@ export class InputState {
   lookPitch = 0;
   hotbarSelect: number | null = null;
   hotbarScroll = 0;
-  private presses: PressAction[] = [];
+  private presses: { a: PressAction; t: number }[] = [];
 
-  press(a: PressAction): void {
-    this.presses.push(a);
+  /**
+   * Queue an edge-triggered action. `at` is when it happened: pass the input
+   * event's timeStamp (same clock as performance.now()), so a busy main thread
+   * delaying event delivery cannot stretch a double tap.
+   */
+  press(a: PressAction, at = performance.now()): void {
+    this.presses.push({ a, t: at });
   }
 
   consume(a: PressAction): boolean {
-    const i = this.presses.indexOf(a);
-    if (i < 0) return false;
-    this.presses.splice(i, 1);
-    return true;
+    return this.consumeTime(a) !== null;
+  }
+
+  /**
+   * Take the oldest queued press of `a` and return when it happened
+   * (performance.now() at the press), or null. Double-tap detection uses the
+   * press times, so slow frames cannot stretch or merge the taps.
+   */
+  consumeTime(a: PressAction): number | null {
+    const i = this.presses.findIndex((p) => p.a === a);
+    if (i < 0) return null;
+    return this.presses.splice(i, 1)[0].t;
   }
 
   takeLook(): [number, number] {

@@ -5,6 +5,7 @@ import type { WorkerPool } from '../world/WorkerPool';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
+import { Clouds } from '../engine/Clouds';
 import { GameServer, type ServerPlayer } from '../server/GameServer';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
@@ -71,6 +72,7 @@ export class Game {
   /** Weather as last announced by the server, and the client's smoothed levels (vanilla ramps 0.01 per tick). */
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
+  private clouds = new Clouds();
   private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0 };
   private envRefresh = 0;
 
@@ -89,6 +91,7 @@ export class Game {
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
     renderer.scene.add(this.precipitation.mesh);
+    renderer.scene.add(this.clouds.group);
     this.physics = createPhysicsState(0, 100, 0);
     this.inventory = new Inventory().snapshot();
     this.interaction = new InteractionController({
@@ -236,16 +239,16 @@ export class Game {
       this.yaw -= dyaw * DEG;
       this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
       this.handleHotbarInput();
-      const jumpPressed = this.input.consume('jump');
-      if (jumpPressed) this.jumpQueued = true;
-      if (jumpPressed && this.meta.gameMode === 'creative') {
-        const now = performance.now();
-        if (now - this.lastJumpPress < 350) {
+      // Every queued jump press counts, timed when it happened (not per frame).
+      for (let at = this.input.consumeTime('jump'); at !== null; at = this.input.consumeTime('jump')) {
+        this.jumpQueued = true;
+        if (this.meta.gameMode !== 'creative') continue;
+        if (at - this.lastJumpPress < 350) {
           this.physics.flying = !this.physics.flying;
           this.physics.vy = 0;
           this.hooks.onFlyingChanged(this.physics.flying);
           this.lastJumpPress = -1e9;
-        } else this.lastJumpPress = now;
+        } else this.lastJumpPress = at;
       }
       this.acc += Math.min(dt, 0.25);
       while (this.acc >= TICK_SECONDS) {
@@ -350,6 +353,11 @@ export class Game {
       }
     }
     this.renderer.setEnvironment(env);
+    const s = this.settings();
+    this.clouds.group.visible = s.clouds && submerged === 'none';
+    if (this.clouds.group.visible) {
+      this.clouds.update(eye.x, eye.y, eye.z, this.time, 0.25 + 0.75 * this.renderer.uniforms.uDaylight.value, w.rain, this.renderer.uniforms.uFogColor.value);
+    }
     this.precipitation.update(this.precipitationSource, eye.x, eye.y, eye.z, submerged === 'none' ? w.rain : 0, this.time, 0.35 + 0.65 * this.renderer.uniforms.uDaylight.value);
   }
 
@@ -461,6 +469,8 @@ export class Game {
     this.chunkRenderer.dispose();
     this.renderer.scene.remove(this.precipitation.mesh);
     this.precipitation.dispose();
+    this.renderer.scene.remove(this.clouds.group);
+    this.clouds.dispose();
     this.world.clear();
   }
 
@@ -482,7 +492,7 @@ export class Game {
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
       `Facing: ${facing} (${yawDeg.toFixed(1)} / ${(this.pitch / DEG).toFixed(1)})`,
-      `Biome: ${biome}`,
+      `Biome: ${biome}  Light: sky ${this.world.getSkyLight(bx, by, bz)} block ${this.world.getBlockLight(bx, by, bz)}`,
       `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}  occluded sections: ${st.culled}`,
       `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),

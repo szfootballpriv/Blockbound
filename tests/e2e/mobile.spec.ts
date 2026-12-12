@@ -17,6 +17,17 @@ class Touch {
       await this.send('touchMove');
     }
   }
+  /** A quick double tap: all four events are sent without waiting in between. */
+  async doubleTap(id: number, x: number, y: number) {
+    const pt = [{ x, y, id, radiusX: 2, radiusY: 2, force: 1 }];
+    const sends = [
+      this.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt }),
+      this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+      this.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt }),
+      this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] }),
+    ];
+    await Promise.all(sends);
+  }
   async up(id: number) {
     this.points.delete(id);
     // touchEnd lists the remaining touches; the ended one is inferred.
@@ -166,13 +177,10 @@ test('jump, sprint toggle, double-tap flight, hotbar, inventory and pause button
   await page.tap('.btn-sprint');
   await expect(page.locator('.btn-sprint')).not.toHaveClass(/active/);
   // Double-tap jump to fly (creative); the descend button appears.
+  // The four touch events are queued back to back: awaiting each one would let
+  // software rendering (100+ ms frames) stretch the taps far beyond a real double tap.
   const jb = (await page.locator('.btn-jump').boundingBox())!;
-  for (let i = 0; i < 2; i++) {
-    await touch.down(5, jb.x + jb.width / 2, jb.y + jb.height / 2);
-    await page.waitForTimeout(40);
-    await touch.up(5);
-    await page.waitForTimeout(90);
-  }
+  await touch.doubleTap(5, jb.x + jb.width / 2, jb.y + jb.height / 2);
   await expect.poll(async () => (await state(page)).flying).toBe(true);
   await expect(page.locator('.btn-descend')).toBeVisible();
   // Hotbar tap.
@@ -201,4 +209,29 @@ test('portrait orientation asks to rotate the device', async ({ page }) => {
   await expect(page.locator('#rotate-hint')).toBeVisible();
   await page.setViewportSize({ width: 915, height: 412 });
   await expect(page.locator('#rotate-hint')).toBeHidden();
+});
+
+test('first run on a phone uses the lighter mobile view distance and streams only that far', async ({ browser }) => {
+  // A fresh context without the render-scale init script above: no saved settings.
+  const { devices } = await import('@playwright/test');
+  const ctx = await browser.newContext({ ...devices['Pixel 7 landscape'], baseURL: 'http://localhost:4173' });
+  const page = await ctx.newPage();
+  await page.goto('/');
+  await page.waitForSelector('[data-screen=main]');
+  expect(await page.evaluate(() => window.__blockbound!.settings.renderDistance)).toBe(6);
+  await page.evaluate(() => { window.__blockbound!.settings.renderScale = 0.5; });
+  await page.tap('[data-action=singleplayer]');
+  await page.tap('[data-action=create]');
+  await page.fill('#world-seed', 'touch-seed');
+  await page.tap('[data-action=mode]');
+  await page.tap('[data-screen=create] [data-action=create]');
+  await waitPlaying(page);
+  await waitIdle(page);
+  const s = await page.evaluate(() => {
+    const g = window.__blockbound!.game!;
+    return { radius: g.chunkRenderer.radius, chunks: g.world.chunkCount };
+  });
+  expect(s.radius).toBe(6);
+  expect(s.chunks).toBeLessThanOrEqual(Math.ceil(Math.PI * 10 * 10)); // radius 6 + 1 load + 2 unload margin
+  await ctx.close();
 });
