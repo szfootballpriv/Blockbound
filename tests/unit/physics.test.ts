@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT } from '../../src/player/physics';
+import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT, groundSlipperiness, isInWater, isInLava } from '../../src/player/physics';
+import { fluidBlock, FLUID_WATER } from '../../src/world/blocks';
 import * as B from '../../src/world/blocks';
 import { flatWorld } from './helpers';
 
@@ -130,5 +131,71 @@ describe('player physics', () => {
     run(s, w, { descend: true }, 100);
     expect(s.y).toBe(64);
     expect(s.flying).toBe(false);
+  });
+
+  it('stands on partial collision boxes: lily pads, snow layers and cacti', () => {
+    const w = flatWorld();
+    w.setBlock(0, 64, 0, B.LILY_PAD);
+    const s = createPhysicsState(0.5, 66, 0.5);
+    run(s, w, {}, 60);
+    expect(s.y).toBeCloseTo(64.09375, 6);
+    w.setBlock(3, 64, 0, B.SNOW); // a single layer has no collision (vanilla: 1 layer = 0 height)
+    const t = createPhysicsState(3.5, 66, 0.5);
+    run(t, w, {}, 60);
+    expect(t.y).toBe(64);
+    w.setBlock(6, 64, 0, B.CACTUS);
+    const c = createPhysicsState(6.5, 67, 0.5);
+    run(c, w, {}, 60);
+    expect(c.y).toBeCloseTo(64.9375, 6); // cactus is 15/16 tall
+  });
+
+  it('plants have no collision', () => {
+    const w = flatWorld();
+    w.setBlock(1, 64, 0, B.TALL_GRASS);
+    w.setBlock(1, 65, 0, B.TALL_GRASS_UPPER);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, { forward: 1, yaw: -Math.PI / 2 }, 20);
+    expect(s.x).toBeGreaterThan(2);
+  });
+
+  it('slides further on ice', () => {
+    const slide = (ground: number) => {
+      const w = flatWorld();
+      for (let x = -2; x < 40; x++) for (let z = -2; z <= 2; z++) w.setBlock(x, 63, z, ground);
+      const s = createPhysicsState(0.5, 64, 0.5);
+      run(s, w, { forward: 1, yaw: -Math.PI / 2 }, 20);
+      const x0 = s.x;
+      run(s, w, {}, 60);
+      return s.x - x0;
+    };
+    const w = flatWorld();
+    w.setBlock(0, 63, 0, B.ICE);
+    expect(groundSlipperiness(w, { x: 0.5, y: 64, z: 0.5 })).toBeCloseTo(0.98, 6);
+    expect(groundSlipperiness(w, { x: 2.5, y: 64, z: 0.5 })).toBeCloseTo(0.6, 6);
+    const ice = slide(B.ICE), grass = slide(B.GRASS_BLOCK);
+    expect(grass).toBeLessThan(0.5);
+    expect(ice).toBeGreaterThan(grass * 5);
+  });
+
+  it('detects shallow flowing water only below its surface, and lava separately', () => {
+    const w = flatWorld();
+    w.setBlock(0, 64, 0, fluidBlock(FLUID_WATER, 7)); // surface at 1/9 of the block
+    expect(isInWater(w, { x: 0.5, y: 64, z: 0.5 })).toBe(true);
+    expect(isInWater(w, { x: 0.5, y: 64.2, z: 0.5 })).toBe(false);
+    w.setBlock(3, 64, 0, B.LAVA);
+    expect(isInLava(w, { x: 3.5, y: 64, z: 0.5 })).toBe(true);
+    expect(isInWater(w, { x: 3.5, y: 64, z: 0.5 })).toBe(false);
+  });
+
+  it('moves slowly and sinks slowly in lava', () => {
+    const w = flatWorld();
+    for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) for (let y = 61; y <= 63; y++) w.setBlock(x, y, z, B.LAVA);
+    const s = createPhysicsState(0.5, 70, 0.5);
+    run(s, w, {}, 200);
+    expect(s.inLava).toBe(true);
+    expect(s.y).toBeLessThan(63);
+    const fallen = s.y;
+    expect(s.vy).toBeGreaterThan(-0.2); // heavily damped
+    expect(fallen).toBeGreaterThanOrEqual(61);
   });
 });
