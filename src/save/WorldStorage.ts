@@ -1,3 +1,4 @@
+import type { WeatherState } from '../server/WorldSim';
 import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
 import type { InventorySnapshot } from '../inventory/Inventory';
@@ -18,6 +19,10 @@ export interface WorldMeta {
   playTime: number;
   spawn: { x: number; y: number; z: number } | null;
   version: number;
+  /** Terrain generator version (missing in Stage 1 saves, meaning 1). */
+  generator?: number;
+  /** Rain/thunder state and timers (missing = clear, timers start fresh). */
+  weather?: WeatherState;
 }
 
 export interface PlayerData {

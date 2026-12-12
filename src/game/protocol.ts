@@ -24,4 +24,5 @@ export type ClientMessage =
 export type ServerMessage =
   | { t: 'inventory'; inventory: InventorySnapshot }
   | { t: 'blockChange'; x: number; y: number; z: number; id: string }
+  | { t: 'weather'; raining: boolean; thundering: boolean }
   | { t: 'actionRejected'; action: ClientMessage['t']; reason: string };

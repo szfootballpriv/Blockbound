@@ -10,6 +10,7 @@ import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
+import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import type { GameMode } from './protocol';
 import { blockIdByName, getBlock } from '../world/blocks';
@@ -112,7 +113,7 @@ export class App {
     const now = Date.now();
     const meta: WorldMeta = {
       id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
-      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
     };
     await this.storage.saveWorld(meta);
     await this.startWorld(meta);

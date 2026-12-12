@@ -1,17 +1,21 @@
 import { Chunk } from '../world/Chunk';
 import { BLOCKS, blockByName, AIR } from '../world/blocks';
-import { BIOMES, PLAINS } from '../world/biomes';
+import { BIOMES, PLAINS, biomeByName } from '../world/biomes';
 import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME } from '../world/constants';
 
 /**
- * Chunk serialisation format (version 1).
+ * Chunk serialisation format.
  *
  * Blocks are stored per column as a palette of string ids plus run-length
  * encoded palette indices over the sections up to the highest non-empty one.
  * String palettes keep saves valid when numeric runtime ids change between
  * versions. Terrain compresses extremely well (typically a few KB per chunk).
+ *
+ * Version 2 adds pending scheduled ticks (flowing fluids) as pairs of
+ * (packed local position (y << 8) | (z << 4) | x, ticks left). Version 1
+ * chunks (Stage 1) are still read. Light is not stored: it is recomputed.
  */
-export const CHUNK_FORMAT_VERSION = 1;
+export const CHUNK_FORMAT_VERSION = 2;
 
 export interface EncodedChunk {
   v: number;
@@ -23,6 +27,8 @@ export interface EncodedChunk {
   sectionCount: number;
   biomePalette: string[];
   biomes: Uint8Array;
+  /** v2: pending ticks as (packed position, delay) pairs. */
+  ticks?: Int32Array;
 }
 
 export function encodeChunk(chunk: Chunk): EncodedChunk {
@@ -62,11 +68,17 @@ export function encodeChunk(chunk: Chunk): EncodedChunk {
     if (p === undefined) { p = biomePalette.length; biomeMap.set(b, p); biomePalette.push(BIOMES[b]?.name ?? BIOMES[PLAINS].name); }
     biomes[i] = p;
   }
-  return { v: CHUNK_FORMAT_VERSION, cx: chunk.cx, cz: chunk.cz, palette, runs: Uint16Array.from(runs), sectionCount, biomePalette, biomes };
+  const enc: EncodedChunk = { v: CHUNK_FORMAT_VERSION, cx: chunk.cx, cz: chunk.cz, palette, runs: Uint16Array.from(runs), sectionCount, biomePalette, biomes };
+  if (chunk.pendingTicks && chunk.pendingTicks.length > 0) {
+    const t = new Int32Array(chunk.pendingTicks.length * 2);
+    chunk.pendingTicks.forEach((p, i) => { t[i * 2] = (p.y << 8) | ((p.z & 15) << 4) | (p.x & 15); t[i * 2 + 1] = p.delay; });
+    enc.ticks = t;
+  }
+  return enc;
 }
 
 export function decodeChunk(e: EncodedChunk): Chunk {
-  if (e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
+  if (e.v !== 1 && e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
   const ids = e.palette.map((n) => blockByName(n)?.id ?? AIR); // unknown blocks become air
   const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
   let pos = 0;
@@ -83,7 +95,7 @@ export function decodeChunk(e: EncodedChunk): Chunk {
       pos = sectionEnd;
     }
   }
-  const biomeIds = e.biomePalette.map((n) => BIOMES.findIndex((b) => b.name === n));
+  const biomeIds = e.biomePalette.map((n) => biomeByName(n)?.id ?? -1); // old names map through aliases
   const biomes = new Uint8Array(COLUMN_AREA);
   for (let i = 0; i < COLUMN_AREA; i++) {
     const b = biomeIds[e.biomes[i]];
@@ -91,5 +103,12 @@ export function decodeChunk(e: EncodedChunk): Chunk {
   }
   const chunk = new Chunk(e.cx, e.cz, sections, biomes);
   chunk.modified = true;
+  if (e.ticks && e.ticks.length > 0) {
+    chunk.pendingTicks = [];
+    for (let i = 0; i < e.ticks.length; i += 2) {
+      const p = e.ticks[i];
+      chunk.pendingTicks.push({ x: e.cx * 16 + (p & 15), y: p >> 8, z: e.cz * 16 + ((p >> 4) & 15), delay: Math.max(1, e.ticks[i + 1]) });
+    }
+  }
   return chunk;
 }

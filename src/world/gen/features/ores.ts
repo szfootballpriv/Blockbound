@@ -1,0 +1,107 @@
+import * as B from '../../blocks';
+import type { BiomeDef } from '../../biomes';
+import { mix32 } from '../random';
+
+/**
+ * Ore veins and underground stone blobs, using the vanilla "ore feature" shape:
+ * a short random line segment swept by spheres whose radius peaks in the middle.
+ *
+ * Heights are adapted to this world (y 0-255, sea level 62, bedrock 0-4),
+ * following the pre-1.18 Java distributions plus the 1.18 mountain bonus for
+ * coal, iron and emerald:
+ *
+ *   ore        veins/chunk  size  height
+ *   coal       20           17    uniform 5..128, +mountains 128..200
+ *   iron       16           9     uniform 5..64, +mountains 80..200
+ *   copper     12           10    triangle 5..96 (peak 48)
+ *   gold       4            9     uniform 5..32, +badlands 32..80 (x10)
+ *   redstone   8            8     uniform 5..16
+ *   lapis      2            7     triangle 0..32 (peak 16)
+ *   diamond    1 (+50%)     8     uniform 5..16
+ *   emerald    6 single     1     mountains only, uniform 5..100
+ *
+ * Blobs of granite, diorite, andesite, dirt and gravel are placed first; ores
+ * replace stone and those three stone variants.
+ */
+export interface BlobFeature {
+  name: string;
+  block: number;
+  size: number;
+  /** Attempts per chunk (plus one more with probability extraChance). */
+  count: number;
+  extraChance: number;
+  /** Map two uniform randoms in [0,1) to a y. */
+  height: (u: number, v: number) => number;
+  biomes: (b: BiomeDef) => boolean;
+  /** Block ids this feature may replace. */
+  replace: Uint8Array;
+}
+
+const replaceSet = (...ids: number[]) => {
+  const a = new Uint8Array(B.BLOCK_COUNT);
+  for (const id of ids) a[id] = 1;
+  return a;
+};
+const STONE_ONLY = replaceSet(B.STONE);
+const ORE_HOST = replaceSet(B.STONE, B.GRANITE, B.DIORITE, B.ANDESITE);
+const uniform = (lo: number, hi: number) => (u: number) => Math.floor(lo + u * (hi - lo + 1));
+const triangle = (lo: number, hi: number) => (u: number, v: number) => Math.floor(lo + ((u + v) / 2) * (hi - lo + 1));
+const anywhere = () => true;
+const mountains = (b: BiomeDef) => b.category === 'mountain';
+const badlands = (b: BiomeDef) => b.category === 'badlands';
+
+export const ORE_FEATURES: BlobFeature[] = [
+  { name: 'dirt', block: B.DIRT, size: 33, count: 7, extraChance: 0, height: uniform(5, 160), biomes: anywhere, replace: STONE_ONLY },
+  { name: 'gravel', block: B.GRAVEL, size: 33, count: 6, extraChance: 0, height: uniform(5, 160), biomes: anywhere, replace: STONE_ONLY },
+  { name: 'granite', block: B.GRANITE, size: 33, count: 3, extraChance: 0.5, height: uniform(5, 100), biomes: anywhere, replace: STONE_ONLY },
+  { name: 'diorite', block: B.DIORITE, size: 33, count: 3, extraChance: 0.5, height: uniform(5, 100), biomes: anywhere, replace: STONE_ONLY },
+  { name: 'andesite', block: B.ANDESITE, size: 33, count: 3, extraChance: 0.5, height: uniform(5, 100), biomes: anywhere, replace: STONE_ONLY },
+  { name: 'coal', block: B.COAL_ORE, size: 17, count: 20, extraChance: 0, height: uniform(5, 128), biomes: anywhere, replace: ORE_HOST },
+  { name: 'coal_upper', block: B.COAL_ORE, size: 17, count: 10, extraChance: 0, height: uniform(128, 200), biomes: mountains, replace: ORE_HOST },
+  { name: 'iron', block: B.IRON_ORE, size: 9, count: 16, extraChance: 0, height: uniform(5, 64), biomes: anywhere, replace: ORE_HOST },
+  { name: 'iron_upper', block: B.IRON_ORE, size: 9, count: 8, extraChance: 0, height: uniform(80, 200), biomes: mountains, replace: ORE_HOST },
+  { name: 'copper', block: B.COPPER_ORE, size: 10, count: 12, extraChance: 0, height: triangle(5, 96), biomes: anywhere, replace: ORE_HOST },
+  { name: 'gold', block: B.GOLD_ORE, size: 9, count: 4, extraChance: 0, height: uniform(5, 32), biomes: anywhere, replace: ORE_HOST },
+  { name: 'gold_badlands', block: B.GOLD_ORE, size: 9, count: 20, extraChance: 0, height: uniform(32, 80), biomes: badlands, replace: ORE_HOST },
+  { name: 'redstone', block: B.REDSTONE_ORE, size: 8, count: 8, extraChance: 0, height: uniform(5, 16), biomes: anywhere, replace: ORE_HOST },
+  { name: 'lapis', block: B.LAPIS_ORE, size: 7, count: 2, extraChance: 0, height: triangle(0, 32), biomes: anywhere, replace: ORE_HOST },
+  { name: 'diamond', block: B.DIAMOND_ORE, size: 8, count: 1, extraChance: 0.5, height: uniform(5, 16), biomes: anywhere, replace: ORE_HOST },
+  { name: 'emerald', block: B.EMERALD_ORE, size: 1, count: 6, extraChance: 0, height: uniform(5, 100), biomes: mountains, replace: ORE_HOST },
+];
+
+export interface BlobTarget {
+  setWorld(x: number, y: number, z: number, id: number, replace: (prev: number) => boolean): void;
+}
+
+/** Place one vein/blob centred near (x, y, z). Deterministic for a given salt. */
+export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: number, z: number, salt: number): void {
+  let s = salt >>> 0;
+  const rand = () => { s = mix32(s + 0x9e3779b9); return s / 4294967296; };
+  const replace = (p: number) => f.replace[p] === 1;
+  if (f.size <= 1) { target.setWorld(x, y, z, f.block, replace); return; }
+  const n = f.size;
+  const angle = rand() * Math.PI;
+  const spread = n / 8;
+  const x0 = x + 0.5 + Math.sin(angle) * spread, x1 = x + 0.5 - Math.sin(angle) * spread;
+  const z0 = z + 0.5 + Math.cos(angle) * spread, z1 = z + 0.5 - Math.cos(angle) * spread;
+  const y0 = y + Math.floor(rand() * 3) - 1, y1 = y + Math.floor(rand() * 3) - 1;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    const cx = x0 + (x1 - x0) * t, cy = y0 + (y1 - y0) * t, cz = z0 + (z1 - z0) * t;
+    const radius = ((Math.sin(Math.PI * t) + 1) * rand() * n / 16 + 1) / 2;
+    const r2 = radius * radius;
+    const minX = Math.floor(cx - radius), maxX = Math.floor(cx + radius);
+    const minY = Math.floor(cy - radius), maxY = Math.floor(cy + radius);
+    const minZ = Math.floor(cz - radius), maxZ = Math.floor(cz + radius);
+    for (let bx = minX; bx <= maxX; bx++) {
+      const dx = bx + 0.5 - cx;
+      for (let by = Math.max(1, minY); by <= maxY; by++) {
+        const dy = by + 0.5 - cy;
+        for (let bz = minZ; bz <= maxZ; bz++) {
+          const dz = bz + 0.5 - cz;
+          if (dx * dx + dy * dy + dz * dz < r2) target.setWorld(bx, by, bz, f.block, replace);
+        }
+      }
+    }
+  }
+}

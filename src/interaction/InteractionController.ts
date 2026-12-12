@@ -1,3 +1,4 @@
+import { isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode } from '../game/protocol';
@@ -31,7 +32,10 @@ export class InteractionController {
 
   constructor(private ctx: InteractionContext) {}
 
+  private lastRay: [number, number, number, number, number, number] | null = null;
+
   updateTarget(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number): void {
+    this.lastRay = [ex, ey, ez, dx, dy, dz];
     this.target = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()));
   }
 
@@ -77,8 +81,16 @@ export class InteractionController {
   }
 
   private use(): void {
-    const t = this.target;
+    let t = this.target;
     this.useCooldown = PLACE_DELAY;
+    // Lily pads target the water surface (vanilla uses a fluid-aware ray for them).
+    const inv = this.ctx.inventory();
+    const held = inv.slots[inv.selected];
+    if (held?.item === 'blockbound:lily_pad' && this.lastRay) {
+      const [ex, ey, ez, dx, dy, dz] = this.lastRay;
+      const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);
+      if (w && isWater(w.block) && (!t || w.distance < t.distance)) t = w;
+    }
     if (!t) return;
     this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
   }

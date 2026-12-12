@@ -1,18 +1,32 @@
 /**
  * Block registry.
  *
- * Every block has a stable string identifier (`blockbound:stone`) which is what
- * save files store, and a small numeric runtime id used in chunk arrays. Numeric
- * ids are assigned by registration order and must never be persisted directly.
+ * Every block has a stable string identifier (`blockbound:stone`). Save files
+ * and the network protocol store only this string. Each block also gets a small
+ * numeric runtime id, used in chunk arrays. Numeric ids are assigned in
+ * registration order and must never be persisted directly.
  *
- * Properties here are shared by world generation, meshing (which runs in web
- * workers), physics, interaction and a future network server, so this module
- * must stay free of DOM / three.js imports.
+ * There is no general block-state system yet. Variants that need a state
+ * (fluid levels, vine facing, the halves of two-tall plants) are registered
+ * as separate block ids that share one item (`item`). A block-state system can
+ * replace this later without changing save files: names stay stable.
+ *
+ * Properties here are shared by world generation, meshing (in web workers),
+ * physics, light, interaction and the server, so this module must stay free of
+ * DOM and three.js imports.
  */
 
-export type RenderType = 'none' | 'cube' | 'cutout' | 'cross' | 'liquid';
-export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce';
+export type RenderType =
+  | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
+  | 'cactus' | 'layer' | 'flat' | 'vine';
+export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
+/** Special survival rules checked when a neighbour changes (see world/rules.ts). */
+export type SurviveRule =
+  | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush';
+
+export type Box6 = [number, number, number, number, number, number];
 
 export interface FaceTextures {
   top: string;
@@ -23,6 +37,12 @@ export interface FaceTextures {
   west: string;
 }
 
+export interface FluidInfo {
+  kind: 'water' | 'lava';
+  /** 0 = source, 1..7 = flowing (higher = further from a source), 8 = falling. */
+  level: number;
+}
+
 export interface BlockDef {
   id: number;
   name: string; // namespaced identifier
@@ -30,7 +50,7 @@ export interface BlockDef {
   renderType: RenderType;
   /** Has a collision box (players cannot pass through). */
   solid: boolean;
-  /** Fully opaque cube: hides neighbour faces, blocks sky light, casts AO. */
+  /** Fully opaque cube: hides neighbour faces, casts AO. */
   opaque: boolean;
   /** Contributes to ambient occlusion (opaque cubes and leaves). */
   ao: boolean;
@@ -38,22 +58,38 @@ export interface BlockDef {
   selectable: boolean;
   /** Placing a block into this one replaces it (air, water, grass...). */
   replaceable: boolean;
-  /** Seconds-ish Java hardness value; -1 = unbreakable. */
+  /** Java hardness value; -1 = unbreakable. */
   hardness: number;
   /** Tool type that speeds up breaking (tools arrive in a later stage). */
   tool: ToolType;
-  /** True when the block only drops itself if mined with the correct tool. */
+  /** True when the block only drops something if mined with the correct tool. */
   requiresTool: boolean;
   /** Item dropped when broken (string id) or null for nothing. */
   drops: string | null;
-  /** Needs a supporting block below (plants). Lists valid support blocks. */
+  /** Item that represents this block (pick block, creative). null = none. */
+  item: string | null;
+  /** Needs a supporting block below. Lists valid support blocks (rule 'soil'). */
   supportedBy: string[] | null;
-  /** Same-type neighbours hide shared faces even though not opaque (glass). */
+  survive: SurviveRule;
+  /** Same-type neighbours hide shared faces even though not opaque (glass, ice). */
   cullsSelf: boolean;
   tint: TintType;
   textures: FaceTextures;
   /** Selection / ray box in block units [minX,minY,minZ,maxX,maxY,maxZ]. */
-  selectionBox: [number, number, number, number, number, number];
+  selectionBox: Box6;
+  /** Collision box in block units, or null for none. */
+  collisionBox: Box6 | null;
+  /** How much sky/block light is lost passing through (0 = clear, 15 = blocks light). */
+  lightOpacity: number;
+  /** Light emitted (0-15). Rendered full-bright until block light lands. */
+  lightEmission: number;
+  /** Ground friction (vanilla 0.6; ice 0.98). */
+  slipperiness: number;
+  fluid: FluidInfo | null;
+  /** For two-tall plants: the other half's block name. */
+  partner: string | null;
+  /** For vines: the side of the cell the vine is attached to. */
+  attach: 'north' | 'south' | 'east' | 'west' | null;
   /** Appears in the creative inventory. */
   creative: boolean;
 }
@@ -64,8 +100,9 @@ type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
   textures?: Partial<FaceTextures> & { all?: string; side?: string; top?: string; bottom?: string };
 };
 
-const FULL_BOX: BlockDef['selectionBox'] = [0, 0, 0, 1, 1, 1];
-const PLANT_BOX: BlockDef['selectionBox'] = [0.2, 0, 0.2, 0.8, 0.8, 0.8];
+const FULL_BOX: Box6 = [0, 0, 0, 1, 1, 1];
+const PLANT_BOX: Box6 = [0.2, 0, 0.2, 0.8, 0.8, 0.8];
+const TALL_PLANT_BOX: Box6 = [0.125, 0, 0.125, 0.875, 1, 0.875];
 
 export const BLOCKS: BlockDef[] = [];
 const byName = new Map<string, BlockDef>();
@@ -83,13 +120,16 @@ function register(init: BlockInit): BlockDef {
     west: t.west ?? side,
   };
   const renderType = init.renderType ?? 'cube';
+  const solidDefault = renderType === 'cube' || renderType === 'cutout' || renderType === 'translucent' || renderType === 'cactus' || renderType === 'flat';
+  const solid = init.solid ?? solidDefault;
+  const opaque = init.opaque ?? renderType === 'cube';
   const def: BlockDef = {
     id: BLOCKS.length,
     name: init.name,
     displayName: init.displayName,
     renderType,
-    solid: init.solid ?? (renderType === 'cube' || renderType === 'cutout'),
-    opaque: init.opaque ?? renderType === 'cube',
+    solid,
+    opaque,
     ao: init.ao ?? (renderType === 'cube' || renderType === 'cutout'),
     selectable: init.selectable ?? (renderType !== 'none' && renderType !== 'liquid'),
     replaceable: init.replaceable ?? false,
@@ -97,11 +137,20 @@ function register(init: BlockInit): BlockDef {
     tool: init.tool ?? 'none',
     requiresTool: init.requiresTool ?? false,
     drops: init.drops === undefined ? init.name : init.drops,
+    item: init.item === undefined ? (renderType === 'none' || renderType === 'liquid' ? null : init.name) : init.item,
     supportedBy: init.supportedBy ?? null,
+    survive: init.survive ?? (init.supportedBy ? 'soil' : 'none'),
     cullsSelf: init.cullsSelf ?? false,
     tint: init.tint ?? 'none',
     textures,
     selectionBox: init.selectionBox ?? (renderType === 'cross' ? PLANT_BOX : FULL_BOX),
+    collisionBox: init.collisionBox !== undefined ? init.collisionBox : solid ? FULL_BOX : null,
+    lightOpacity: init.lightOpacity ?? (opaque ? 15 : 0),
+    lightEmission: init.lightEmission ?? 0,
+    slipperiness: init.slipperiness ?? 0.6,
+    fluid: init.fluid ?? null,
+    partner: init.partner ?? null,
+    attach: init.attach ?? null,
     creative: init.creative ?? true,
   };
   BLOCKS.push(def);
@@ -109,7 +158,31 @@ function register(init: BlockInit): BlockDef {
   return def;
 }
 
-const PLANT_SOIL = ['blockbound:grass_block', 'blockbound:dirt'];
+const SOIL = ['blockbound:grass_block', 'blockbound:dirt', 'blockbound:coarse_dirt', 'blockbound:podzol'];
+
+function plant(name: string, displayName: string, opts: Partial<BlockInit> = {}): number {
+  return register({
+    name, displayName, renderType: 'cross', solid: false, opaque: false, hardness: 0,
+    supportedBy: SOIL, ...opts,
+  }).id;
+}
+
+/** Two-tall plant: registers the lower and upper halves; returns the lower id. */
+function tallPlant(base: string, displayName: string, opts: Partial<BlockInit> & { drops?: string | null; replaceable?: boolean }): [number, number] {
+  const lowerName = `blockbound:${base}`, upperName = `blockbound:${base}_upper`;
+  const common = { renderType: 'cross' as const, solid: false, opaque: false, hardness: 0, selectionBox: TALL_PLANT_BOX, tint: opts.tint, replaceable: opts.replaceable ?? false };
+  const lower = register({
+    ...common, name: lowerName, displayName, survive: 'double_lower', supportedBy: SOIL, partner: upperName,
+    drops: opts.drops === undefined ? lowerName : opts.drops, item: lowerName,
+    textures: { all: `${base}_bottom` },
+  });
+  const upper = register({
+    ...common, name: upperName, displayName, survive: 'double_upper', partner: lowerName,
+    // Breaking either half drops the plant once (the other half just disappears).
+    drops: opts.drops === undefined ? lowerName : opts.drops, item: lowerName, creative: false, textures: { all: `${base}_top` },
+  });
+  return [lower.id, upper.id];
+}
 
 // NOTE: registration order defines runtime ids. Air must stay first (id 0).
 export const AIR = register({
@@ -126,48 +199,55 @@ export const COBBLESTONE = register({ name: 'blockbound:cobblestone', displayNam
 export const BEDROCK = register({ name: 'blockbound:bedrock', displayName: 'Bedrock', hardness: -1, drops: null }).id;
 export const SAND = register({ name: 'blockbound:sand', displayName: 'Sand', hardness: 0.5, tool: 'shovel' }).id;
 export const GRAVEL = register({ name: 'blockbound:gravel', displayName: 'Gravel', hardness: 0.6, tool: 'shovel' }).id;
-export const WATER = register({
-  name: 'blockbound:water', displayName: 'Water', renderType: 'liquid', solid: false, opaque: false,
-  replaceable: true, hardness: 100, drops: null, creative: false,
-}).id;
+
+// --- Fluids: source, flowing levels 1-7 and falling, as separate ids. --------
+function fluidBlocks(kind: 'water' | 'lava'): number[] {
+  const ids: number[] = [];
+  const water = kind === 'water';
+  const common = {
+    renderType: 'liquid' as const, solid: false, opaque: false, replaceable: true, hardness: 100, drops: null,
+    creative: false, lightOpacity: water ? 1 : 15, lightEmission: water ? 0 : 15, tint: (water ? 'water' : 'none') as TintType,
+    textures: { all: kind },
+  };
+  ids.push(register({ ...common, name: `blockbound:${kind}`, displayName: water ? 'Water' : 'Lava', fluid: { kind, level: 0 } }).id);
+  for (let l = 1; l <= 7; l++) {
+    ids.push(register({ ...common, name: `blockbound:flowing_${kind}_${l}`, displayName: water ? 'Flowing Water' : 'Flowing Lava', fluid: { kind, level: l } }).id);
+  }
+  ids.push(register({ ...common, name: `blockbound:falling_${kind}`, displayName: water ? 'Falling Water' : 'Falling Lava', fluid: { kind, level: 8 } }).id);
+  return ids;
+}
+/** WATER_LEVELS[l] = block id of water at level l (0 source .. 7, 8 falling). */
+export const WATER_LEVELS = fluidBlocks('water');
+export const WATER = WATER_LEVELS[0];
+
 export const OAK_LOG = register({ name: 'blockbound:oak_log', displayName: 'Oak Log', hardness: 2, tool: 'axe', textures: { side: 'oak_log', top: 'oak_log_top' } }).id;
-export const OAK_LEAVES = register({
-  name: 'blockbound:oak_leaves', displayName: 'Oak Leaves', renderType: 'cutout', hardness: 0.2, tool: 'hoe',
-  drops: null, tint: 'foliage',
-}).id;
+const LEAVES = { renderType: 'cutout' as const, hardness: 0.2, tool: 'hoe' as const, drops: null, lightOpacity: 1 };
+export const OAK_LEAVES = register({ ...LEAVES, name: 'blockbound:oak_leaves', displayName: 'Oak Leaves', tint: 'foliage' }).id;
 export const OAK_PLANKS = register({ name: 'blockbound:oak_planks', displayName: 'Oak Planks', hardness: 2, tool: 'axe' }).id;
 export const BIRCH_LOG = register({ name: 'blockbound:birch_log', displayName: 'Birch Log', hardness: 2, tool: 'axe', textures: { side: 'birch_log', top: 'birch_log_top' } }).id;
-export const BIRCH_LEAVES = register({
-  name: 'blockbound:birch_leaves', displayName: 'Birch Leaves', renderType: 'cutout', hardness: 0.2, tool: 'hoe',
-  drops: null, tint: 'birch', textures: { all: 'oak_leaves' },
-}).id;
+export const BIRCH_LEAVES = register({ ...LEAVES, name: 'blockbound:birch_leaves', displayName: 'Birch Leaves', tint: 'birch', textures: { all: 'oak_leaves' } }).id;
 export const BIRCH_PLANKS = register({ name: 'blockbound:birch_planks', displayName: 'Birch Planks', hardness: 2, tool: 'axe' }).id;
 export const SPRUCE_LOG = register({ name: 'blockbound:spruce_log', displayName: 'Spruce Log', hardness: 2, tool: 'axe', textures: { side: 'spruce_log', top: 'spruce_log_top' } }).id;
-export const SPRUCE_LEAVES = register({
-  name: 'blockbound:spruce_leaves', displayName: 'Spruce Leaves', renderType: 'cutout', hardness: 0.2, tool: 'hoe',
-  drops: null, tint: 'spruce',
-}).id;
+export const SPRUCE_LEAVES = register({ ...LEAVES, name: 'blockbound:spruce_leaves', displayName: 'Spruce Leaves', tint: 'spruce' }).id;
 export const SPRUCE_PLANKS = register({ name: 'blockbound:spruce_planks', displayName: 'Spruce Planks', hardness: 2, tool: 'axe' }).id;
-export const SHORT_GRASS = register({
-  name: 'blockbound:short_grass', displayName: 'Short Grass', renderType: 'cross', solid: false, opaque: false,
-  replaceable: true, hardness: 0, drops: null, tint: 'grass', supportedBy: PLANT_SOIL,
-}).id;
-export const FERN = register({
-  name: 'blockbound:fern', displayName: 'Fern', renderType: 'cross', solid: false, opaque: false,
-  replaceable: true, hardness: 0, drops: null, tint: 'grass', supportedBy: PLANT_SOIL,
-}).id;
-export const DANDELION = register({
-  name: 'blockbound:dandelion', displayName: 'Dandelion', renderType: 'cross', solid: false, opaque: false,
-  hardness: 0, supportedBy: PLANT_SOIL,
-}).id;
-export const POPPY = register({
-  name: 'blockbound:poppy', displayName: 'Poppy', renderType: 'cross', solid: false, opaque: false,
-  hardness: 0, supportedBy: PLANT_SOIL,
-}).id;
-export const DEAD_BUSH = register({
-  name: 'blockbound:dead_bush', displayName: 'Dead Bush', renderType: 'cross', solid: false, opaque: false,
-  replaceable: true, hardness: 0, drops: null, supportedBy: ['blockbound:sand', 'blockbound:dirt', 'blockbound:grass_block'],
-}).id;
+export const JUNGLE_LOG = register({ name: 'blockbound:jungle_log', displayName: 'Jungle Log', hardness: 2, tool: 'axe', textures: { side: 'jungle_log', top: 'jungle_log_top' } }).id;
+export const JUNGLE_LEAVES = register({ ...LEAVES, name: 'blockbound:jungle_leaves', displayName: 'Jungle Leaves', tint: 'foliage' }).id;
+export const JUNGLE_PLANKS = register({ name: 'blockbound:jungle_planks', displayName: 'Jungle Planks', hardness: 2, tool: 'axe' }).id;
+export const ACACIA_LOG = register({ name: 'blockbound:acacia_log', displayName: 'Acacia Log', hardness: 2, tool: 'axe', textures: { side: 'acacia_log', top: 'acacia_log_top' } }).id;
+export const ACACIA_LEAVES = register({ ...LEAVES, name: 'blockbound:acacia_leaves', displayName: 'Acacia Leaves', tint: 'foliage' }).id;
+export const ACACIA_PLANKS = register({ name: 'blockbound:acacia_planks', displayName: 'Acacia Planks', hardness: 2, tool: 'axe' }).id;
+export const DARK_OAK_LOG = register({ name: 'blockbound:dark_oak_log', displayName: 'Dark Oak Log', hardness: 2, tool: 'axe', textures: { side: 'dark_oak_log', top: 'dark_oak_log_top' } }).id;
+export const DARK_OAK_LEAVES = register({ ...LEAVES, name: 'blockbound:dark_oak_leaves', displayName: 'Dark Oak Leaves', tint: 'foliage', textures: { all: 'dark_oak_leaves' } }).id;
+export const DARK_OAK_PLANKS = register({ name: 'blockbound:dark_oak_planks', displayName: 'Dark Oak Planks', hardness: 2, tool: 'axe' }).id;
+
+export const SHORT_GRASS = plant('blockbound:short_grass', 'Short Grass', { replaceable: true, drops: null, tint: 'grass' });
+export const FERN = plant('blockbound:fern', 'Fern', { replaceable: true, drops: null, tint: 'grass' });
+export const DANDELION = plant('blockbound:dandelion', 'Dandelion');
+export const POPPY = plant('blockbound:poppy', 'Poppy');
+export const DEAD_BUSH = plant('blockbound:dead_bush', 'Dead Bush', {
+  replaceable: true, drops: null, survive: 'dead_bush',
+  supportedBy: ['blockbound:sand', 'blockbound:red_sand', 'blockbound:dirt', 'blockbound:coarse_dirt', 'blockbound:podzol', 'blockbound:grass_block', 'blockbound:terracotta'],
+});
 export const SANDSTONE = register({
   name: 'blockbound:sandstone', displayName: 'Sandstone', hardness: 0.8, tool: 'pickaxe', requiresTool: true,
   textures: { side: 'sandstone', top: 'sandstone_top', bottom: 'sandstone_bottom' },
@@ -181,6 +261,105 @@ export const BRICKS = register({ name: 'blockbound:bricks', displayName: 'Bricks
 export const STONE_BRICKS = register({ name: 'blockbound:stone_bricks', displayName: 'Stone Bricks', hardness: 1.5, tool: 'pickaxe', requiresTool: true }).id;
 export const MOSSY_COBBLESTONE = register({ name: 'blockbound:mossy_cobblestone', displayName: 'Mossy Cobblestone', hardness: 2, tool: 'pickaxe', requiresTool: true }).id;
 export const WHITE_WOOL = register({ name: 'blockbound:white_wool', displayName: 'White Wool', hardness: 0.8, tool: 'shears' }).id;
+
+// --- Stage 2: terrain materials --------------------------------------------
+export const RED_SAND = register({ name: 'blockbound:red_sand', displayName: 'Red Sand', hardness: 0.5, tool: 'shovel' }).id;
+export const RED_SANDSTONE = register({
+  name: 'blockbound:red_sandstone', displayName: 'Red Sandstone', hardness: 0.8, tool: 'pickaxe', requiresTool: true,
+  textures: { side: 'red_sandstone', top: 'red_sandstone_top', bottom: 'red_sandstone_bottom' },
+}).id;
+const TERRACOTTA = { hardness: 1.25, tool: 'pickaxe' as const, requiresTool: true };
+export const TERRACOTTA_BLOCK = register({ ...TERRACOTTA, name: 'blockbound:terracotta', displayName: 'Terracotta' }).id;
+export const WHITE_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:white_terracotta', displayName: 'White Terracotta' }).id;
+export const ORANGE_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:orange_terracotta', displayName: 'Orange Terracotta' }).id;
+export const YELLOW_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:yellow_terracotta', displayName: 'Yellow Terracotta' }).id;
+export const LIGHT_GRAY_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:light_gray_terracotta', displayName: 'Light Gray Terracotta' }).id;
+export const BROWN_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:brown_terracotta', displayName: 'Brown Terracotta' }).id;
+export const RED_TERRACOTTA = register({ ...TERRACOTTA, name: 'blockbound:red_terracotta', displayName: 'Red Terracotta' }).id;
+export const COARSE_DIRT = register({ name: 'blockbound:coarse_dirt', displayName: 'Coarse Dirt', hardness: 0.5, tool: 'shovel' }).id;
+export const PODZOL = register({
+  name: 'blockbound:podzol', displayName: 'Podzol', hardness: 0.5, tool: 'shovel', drops: 'blockbound:dirt',
+  textures: { top: 'podzol_top', bottom: 'dirt', side: 'podzol_side' },
+}).id;
+const NATURAL_STONE = { hardness: 1.5, tool: 'pickaxe' as const, requiresTool: true };
+export const GRANITE = register({ ...NATURAL_STONE, name: 'blockbound:granite', displayName: 'Granite' }).id;
+export const DIORITE = register({ ...NATURAL_STONE, name: 'blockbound:diorite', displayName: 'Diorite' }).id;
+export const ANDESITE = register({ ...NATURAL_STONE, name: 'blockbound:andesite', displayName: 'Andesite' }).id;
+export const OBSIDIAN = register({ name: 'blockbound:obsidian', displayName: 'Obsidian', hardness: 50, tool: 'pickaxe', requiresTool: true }).id;
+export const ICE = register({
+  name: 'blockbound:ice', displayName: 'Ice', renderType: 'translucent', hardness: 0.5, tool: 'pickaxe', drops: null,
+  cullsSelf: true, ao: false, lightOpacity: 1, slipperiness: 0.98,
+}).id;
+export const SNOW = register({
+  name: 'blockbound:snow', displayName: 'Snow', renderType: 'layer', solid: false, opaque: false, replaceable: true,
+  hardness: 0.1, tool: 'shovel', requiresTool: true, survive: 'snow_layer', textures: { all: 'snow' },
+  selectionBox: [0, 0, 0, 1, 0.125, 1], collisionBox: null,
+}).id;
+
+// --- Ores -------------------------------------------------------------------
+const ORE = { hardness: 3, tool: 'pickaxe' as const, requiresTool: true };
+export const COAL_ORE = register({ ...ORE, name: 'blockbound:coal_ore', displayName: 'Coal Ore', drops: 'blockbound:coal' }).id;
+export const IRON_ORE = register({ ...ORE, name: 'blockbound:iron_ore', displayName: 'Iron Ore', drops: 'blockbound:raw_iron' }).id;
+export const COPPER_ORE = register({ ...ORE, name: 'blockbound:copper_ore', displayName: 'Copper Ore', drops: 'blockbound:raw_copper' }).id;
+export const GOLD_ORE = register({ ...ORE, name: 'blockbound:gold_ore', displayName: 'Gold Ore', drops: 'blockbound:raw_gold' }).id;
+export const REDSTONE_ORE = register({ ...ORE, name: 'blockbound:redstone_ore', displayName: 'Redstone Ore', drops: 'blockbound:redstone' }).id;
+export const LAPIS_ORE = register({ ...ORE, name: 'blockbound:lapis_ore', displayName: 'Lapis Lazuli Ore', drops: 'blockbound:lapis_lazuli' }).id;
+export const DIAMOND_ORE = register({ ...ORE, name: 'blockbound:diamond_ore', displayName: 'Diamond Ore', drops: 'blockbound:diamond' }).id;
+export const EMERALD_ORE = register({ ...ORE, name: 'blockbound:emerald_ore', displayName: 'Emerald Ore', drops: 'blockbound:emerald' }).id;
+
+// --- Plants -------------------------------------------------------------------
+export const [TALL_GRASS, TALL_GRASS_UPPER] = tallPlant('tall_grass', 'Tall Grass', { tint: 'grass', drops: null, replaceable: true });
+export const [LARGE_FERN, LARGE_FERN_UPPER] = tallPlant('large_fern', 'Large Fern', { tint: 'grass', drops: null, replaceable: true });
+export const [LILAC, LILAC_UPPER] = tallPlant('lilac', 'Lilac', {});
+export const [ROSE_BUSH, ROSE_BUSH_UPPER] = tallPlant('rose_bush', 'Rose Bush', {});
+export const [PEONY, PEONY_UPPER] = tallPlant('peony', 'Peony', {});
+export const BLUE_ORCHID = plant('blockbound:blue_orchid', 'Blue Orchid');
+export const ALLIUM = plant('blockbound:allium', 'Allium');
+export const AZURE_BLUET = plant('blockbound:azure_bluet', 'Azure Bluet');
+export const RED_TULIP = plant('blockbound:red_tulip', 'Red Tulip');
+export const ORANGE_TULIP = plant('blockbound:orange_tulip', 'Orange Tulip');
+export const WHITE_TULIP = plant('blockbound:white_tulip', 'White Tulip');
+export const PINK_TULIP = plant('blockbound:pink_tulip', 'Pink Tulip');
+export const OXEYE_DAISY = plant('blockbound:oxeye_daisy', 'Oxeye Daisy');
+export const CORNFLOWER = plant('blockbound:cornflower', 'Cornflower');
+export const LILY_OF_THE_VALLEY = plant('blockbound:lily_of_the_valley', 'Lily of the Valley');
+export const BROWN_MUSHROOM = plant('blockbound:brown_mushroom', 'Brown Mushroom', { survive: 'mushroom', supportedBy: null, selectionBox: [0.3125, 0, 0.3125, 0.6875, 0.375, 0.6875], lightEmission: 0 });
+export const RED_MUSHROOM = plant('blockbound:red_mushroom', 'Red Mushroom', { survive: 'mushroom', supportedBy: null, selectionBox: [0.3125, 0, 0.3125, 0.6875, 0.375, 0.6875] });
+export const SUGAR_CANE = plant('blockbound:sugar_cane', 'Sugar Cane', {
+  survive: 'sugar_cane', tint: 'grass', selectionBox: [0.125, 0, 0.125, 0.875, 1, 0.875],
+  supportedBy: ['blockbound:grass_block', 'blockbound:dirt', 'blockbound:coarse_dirt', 'blockbound:podzol', 'blockbound:sand', 'blockbound:red_sand', 'blockbound:sugar_cane'],
+});
+export const CACTUS = register({
+  name: 'blockbound:cactus', displayName: 'Cactus', renderType: 'cactus', opaque: false, hardness: 0.4, survive: 'cactus',
+  textures: { side: 'cactus_side', top: 'cactus_top', bottom: 'cactus_bottom' }, ao: false,
+  selectionBox: [0.0625, 0, 0.0625, 0.9375, 1, 0.9375], collisionBox: [0.0625, 0, 0.0625, 0.9375, 0.9375, 0.9375],
+}).id;
+export const LILY_PAD = register({
+  name: 'blockbound:lily_pad', displayName: 'Lily Pad', renderType: 'flat', opaque: false, hardness: 0, survive: 'lily_pad',
+  tint: 'foliage', ao: false, selectionBox: [0, 0, 0, 1, 0.09375, 1], collisionBox: [0, 0, 0, 1, 0.09375, 1],
+}).id;
+function vine(attach: 'north' | 'south' | 'east' | 'west'): number {
+  const box: Record<typeof attach, Box6> = {
+    north: [0, 0, 0, 1, 1, 0.0625], south: [0, 0, 0.9375, 1, 1, 1],
+    west: [0, 0, 0, 0.0625, 1, 1], east: [0.9375, 0, 0, 1, 1, 1],
+  };
+  return register({
+    name: `blockbound:vine_${attach}`, displayName: 'Vines', renderType: 'vine', solid: false, opaque: false,
+    replaceable: true, hardness: 0.2, tool: 'shears', drops: null, item: 'blockbound:vine', survive: 'vine', attach,
+    tint: 'foliage', textures: { all: 'vine' }, selectionBox: box[attach], collisionBox: null, creative: attach === 'north',
+  }).id;
+}
+export const VINE_NORTH = vine('north');
+export const VINE_SOUTH = vine('south');
+export const VINE_EAST = vine('east');
+export const VINE_WEST = vine('west');
+const MUSHROOM_BLOCK = { hardness: 0.2, tool: 'axe' as const };
+export const MUSHROOM_STEM = register({ ...MUSHROOM_BLOCK, name: 'blockbound:mushroom_stem', displayName: 'Mushroom Stem', drops: null, textures: { side: 'mushroom_stem', top: 'mushroom_block_inside' } }).id;
+export const RED_MUSHROOM_BLOCK = register({ ...MUSHROOM_BLOCK, name: 'blockbound:red_mushroom_block', displayName: 'Red Mushroom Block', drops: 'blockbound:red_mushroom' }).id;
+export const BROWN_MUSHROOM_BLOCK = register({ ...MUSHROOM_BLOCK, name: 'blockbound:brown_mushroom_block', displayName: 'Brown Mushroom Block', drops: 'blockbound:brown_mushroom' }).id;
+
+export const LAVA_LEVELS = fluidBlocks('lava');
+export const LAVA = LAVA_LEVELS[0];
 
 export const BLOCK_COUNT = BLOCKS.length;
 
@@ -198,16 +377,48 @@ export function getBlock(id: number): BlockDef {
   return BLOCKS[id] ?? BLOCKS[AIR];
 }
 
-// Flat lookup tables for hot loops (meshing, physics, raycasting).
+// Flat lookup tables for hot loops (meshing, physics, raycasting, light).
 export const IS_SOLID = new Uint8Array(BLOCK_COUNT);
 export const IS_OPAQUE = new Uint8Array(BLOCK_COUNT);
 export const IS_AO = new Uint8Array(BLOCK_COUNT);
 export const RENDER_TYPE = new Uint8Array(BLOCK_COUNT); // index into RENDER_TYPES
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid'];
+export const LIGHT_OPACITY = new Uint8Array(BLOCK_COUNT);
+export const LIGHT_EMISSION = new Uint8Array(BLOCK_COUNT);
+/** 0 none, 1 water, 2 lava */
+export const FLUID_KIND = new Uint8Array(BLOCK_COUNT);
+/** 0 source, 1-7 flowing, 8 falling (only meaningful when FLUID_KIND > 0). */
+export const FLUID_LEVEL = new Uint8Array(BLOCK_COUNT);
+export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
+/** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
+export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
+export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine'];
 for (const b of BLOCKS) {
-  IS_SOLID[b.id] = b.solid ? 1 : 0;
+  IS_SOLID[b.id] = b.solid && b.collisionBox ? 1 : 0;
   IS_OPAQUE[b.id] = b.opaque ? 1 : 0;
   IS_AO[b.id] = b.ao ? 1 : 0;
   RENDER_TYPE[b.id] = RENDER_TYPES.indexOf(b.renderType);
+  LIGHT_OPACITY[b.id] = b.lightOpacity;
+  LIGHT_EMISSION[b.id] = b.lightEmission;
+  FLUID_KIND[b.id] = b.fluid ? (b.fluid.kind === 'water' ? 1 : 2) : 0;
+  FLUID_LEVEL[b.id] = b.fluid ? b.fluid.level : 0;
+  IS_REPLACEABLE[b.id] = b.replaceable ? 1 : 0;
+  SLIPPERINESS[b.id] = b.slipperiness;
+  const c = b.collisionBox;
+  if (c && b.solid) COLLISION.set(c, b.id * 6);
+  else COLLISION[b.id * 6] = NaN;
 }
-export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4;
+export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9;
+export const FLUID_WATER = 1, FLUID_LAVA = 2;
+
+export function isWater(id: number): boolean {
+  return FLUID_KIND[id] === FLUID_WATER;
+}
+export function isLava(id: number): boolean {
+  return FLUID_KIND[id] === FLUID_LAVA;
+}
+/** Block id for a fluid of `kind` at `level` (0 source .. 7, 8 falling). */
+export function fluidBlock(kind: number, level: number): number {
+  return (kind === FLUID_WATER ? WATER_LEVELS : LAVA_LEVELS)[level];
+}

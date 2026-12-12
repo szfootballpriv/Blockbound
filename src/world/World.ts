@@ -4,6 +4,8 @@ import {
 } from './constants';
 import { AIR, BEDROCK } from './blocks';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
+import { FULL_SKY, LightEngine } from './light';
+import { TickScheduler } from './ticks';
 
 export interface BlockChange {
   x: number;
@@ -18,6 +20,8 @@ export interface BlockChange {
 
 type ChunkListener = (chunk: Chunk) => void;
 type BlockListener = (change: BlockChange) => void;
+/** Section keys (see light.sectionKey) whose light changed. */
+type SectionsListener = (keys: Set<number>) => void;
 
 /**
  * Authoritative block storage for one dimension. It knows nothing about
@@ -30,6 +34,16 @@ export class World {
   private chunkAddedListeners: ChunkListener[] = [];
   private chunkRemovedListeners: ChunkListener[] = [];
   private blockListeners: BlockListener[] = [];
+  private lightListeners: SectionsListener[] = [];
+  /** Cross-chunk light propagation (each World replica lights itself). */
+  readonly light: LightEngine;
+  /** Scheduled block ticks (used by the server simulation). */
+  readonly ticks = new TickScheduler();
+
+  constructor() {
+    this.light = new LightEngine(this);
+    this.light.onSectionsChanged = (keys) => { for (const l of this.lightListeners) l(keys); };
+  }
 
   getChunk(cx: number, cz: number): Chunk | undefined {
     return this.chunks.get(chunkKey(cx, cz));
@@ -49,6 +63,11 @@ export class World {
 
   addChunk(chunk: Chunk): void {
     this.chunks.set(chunkKey(chunk.cx, chunk.cz), chunk);
+    this.light.stitch(chunk);
+    if (chunk.pendingTicks) {
+      for (const t of chunk.pendingTicks) this.ticks.schedule(t.x, t.y, t.z, t.delay);
+      chunk.pendingTicks = null;
+    }
     for (const l of this.chunkAddedListeners) l(chunk);
   }
 
@@ -57,6 +76,14 @@ export class World {
     const c = this.chunks.get(key);
     if (!c) return undefined;
     this.chunks.delete(key);
+    this.light.forget();
+    // Pending ticks leave with the chunk and are saved with it.
+    const pending = this.ticks.takeChunk(cx, cz);
+    if (pending.length > 0) {
+      c.pendingTicks = pending;
+      c.dirty = true;
+      c.modified = true;
+    }
     for (const l of this.chunkRemovedListeners) l(c);
     return c;
   }
@@ -64,6 +91,7 @@ export class World {
   onChunkAdded(l: ChunkListener): void { this.chunkAddedListeners.push(l); }
   onChunkRemoved(l: ChunkListener): void { this.chunkRemovedListeners.push(l); }
   onBlockChanged(l: BlockListener): void { this.blockListeners.push(l); }
+  onLightChanged(l: SectionsListener): void { this.lightListeners.push(l); }
 
   /** Block id at world coordinates. Unloaded chunks read as air. */
   getBlock(x: number, y: number, z: number): number {
@@ -98,9 +126,20 @@ export class World {
     c.dirty = true;
     c.modified = true;
     const heightAfter = c.heightmap[columnIndex(x & 15, z & 15)];
+    this.light.onBlockChanged(x, y, z, prev, id);
     const change: BlockChange = { x, y, z, prev, id, heightBefore, heightAfter };
     for (const l of this.blockListeners) l(change);
     return true;
+  }
+
+  /** Sky light (0-15) at a position; 15 above the world, 0 in unloaded chunks. */
+  getSkyLight(x: number, y: number, z: number): number {
+    return this.light.getPacked(x, y, z) >> 4;
+  }
+
+  /** Block light (0-15) at a position. */
+  getBlockLight(x: number, y: number, z: number): number {
+    return this.light.getPacked(x, y, z) & 15;
   }
 
   /** y of the highest opaque block + 1 in the column, or -1 if unloaded. */
@@ -111,12 +150,13 @@ export class World {
 
   /**
    * Copies a section plus a one-block border from neighbours into the padded
-   * layout the mesher expects. Requires the 8 neighbouring chunks to be loaded
-   * for seamless borders (missing neighbours read as air).
+   * layout the mesher expects: block ids, packed light and biomes. Requires the
+   * 8 neighbouring chunks to be loaded for seamless borders (missing
+   * neighbours read as air in darkness).
    */
-  extractPadded(cx: number, sy: number, cz: number): { blocks: Uint16Array; heights: Uint16Array; biomes: Uint8Array } {
+  extractPadded(cx: number, sy: number, cz: number): { blocks: Uint16Array; light: Uint8Array; biomes: Uint8Array } {
     const blocks = new Uint16Array(PAD_VOLUME);
-    const heights = new Uint16Array(PAD_AREA);
+    const light = new Uint8Array(PAD_VOLUME);
     const biomes = new Uint8Array(PAD_AREA);
     const baseY = sy * SECTION_SIZE;
     for (let dz = -1; dz <= 1; dz++) {
@@ -128,25 +168,43 @@ export class World {
         const z0 = dz === -1 ? 15 : 0, z1 = dz === 1 ? 0 : 15;
         const px0 = dx === -1 ? 0 : dx === 0 ? 1 : 17;
         const pz0 = dz === -1 ? 0 : dz === 0 ? 1 : 17;
-        for (let lz = z0; lz <= (dz === 0 ? z1 : z0); lz++) {
-          const pz = pz0 + (lz - z0);
-          for (let lx = x0; lx <= (dx === 0 ? x1 : x0); lx++) {
-            const px = px0 + (lx - x0);
-            const ci = columnIndex(lx, lz);
-            heights[pz * PAD + px] = c.heightmap[ci];
-            biomes[pz * PAD + px] = c.biomes[ci];
-            for (let py = 0; py < PAD; py++) {
-              const y = baseY + py - 1;
-              if (y < 0) { blocks[(py * PAD + pz) * PAD + px] = BEDROCK; continue; }
-              if (y >= WORLD_HEIGHT) continue;
-              const s = c.sections[y >> 4];
-              if (s) blocks[(py * PAD + pz) * PAD + px] = s[sectionIndex(lx, y & 15, lz)];
+        for (let py = 0; py < PAD; py++) {
+          const y = baseY + py - 1;
+          if (y < 0) {
+            for (let pz = pz0; pz <= pz0 + (dz === 0 ? z1 - z0 : 0); pz++) {
+              for (let px = px0; px <= px0 + (dx === 0 ? x1 - x0 : 0); px++) blocks[(py * PAD + pz) * PAD + px] = BEDROCK;
             }
+            continue;
+          }
+          if (y >= WORLD_HEIGHT) {
+            for (let pz = pz0; pz <= pz0 + (dz === 0 ? z1 - z0 : 0); pz++) {
+              for (let px = px0; px <= px0 + (dx === 0 ? x1 - x0 : 0); px++) light[(py * PAD + pz) * PAD + px] = FULL_SKY;
+            }
+            continue;
+          }
+          const s = c.sections[y >> 4];
+          const l = c.light[y >> 4];
+          const fill = c.lightFill[y >> 4];
+          const ly = (y & 15) << 8;
+          for (let lz = z0; lz <= (dz === 0 ? z1 : z0); lz++) {
+            const pz = pz0 + (lz - z0);
+            const row = (py * PAD + pz) * PAD;
+            for (let lx = x0; lx <= (dx === 0 ? x1 : x0); lx++) {
+              const px = px0 + (lx - x0);
+              const si = ly | (lz << 4) | lx;
+              if (s) blocks[row + px] = s[si];
+              light[row + px] = l ? l[si] : fill;
+            }
+          }
+        }
+        for (let lz = z0; lz <= (dz === 0 ? z1 : z0); lz++) {
+          for (let lx = x0; lx <= (dx === 0 ? x1 : x0); lx++) {
+            biomes[(pz0 + lz - z0) * PAD + px0 + lx - x0] = c.biomes[columnIndex(lx, lz)];
           }
         }
       }
     }
-    return { blocks, heights, biomes };
+    return { blocks, light, biomes };
   }
 
   clear(): void {

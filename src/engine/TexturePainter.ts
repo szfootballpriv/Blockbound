@@ -238,7 +238,8 @@ function stoneBricks(t: Tile, r: Random): void {
 }
 
 function water(t: Tile, r: Random): void {
-  const base: RGB = [52, 98, 210];
+  // Neutral blue-grey: the biome water colour is multiplied in by the shader.
+  const base: RGB = [176, 186, 214];
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const w = Math.sin((x + y * 0.5) * 0.8) * 0.5 + 0.5;
     t.set(x, y, scale(base, 0.9 + w * 0.15 + r.next() * 0.05), 175);
@@ -360,6 +361,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
     }
   });
   crackStages(tiles, r);
+  paintStage2(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -368,6 +370,261 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
     out.set(name, t.data);
   }
   return out;
+}
+
+type Make = (name: string, fn: (t: Tile, r: Random) => void) => void;
+
+function oreTile(t: Tile, r: Random, ore: RGB, accent?: RGB): void {
+  stone(t, r);
+  const blobs = 5 + r.nextInt(2);
+  for (let i = 0; i < blobs; i++) {
+    const cx = 2 + r.nextInt(12), cy = 2 + r.nextInt(12);
+    const pts = [[0, 0], [1, 0], [0, 1], [1, 1], [-1, 0], [0, -1]];
+    for (const [dx, dy] of pts) {
+      if (r.next() < 0.25) continue;
+      const c = accent && r.next() < 0.3 ? accent : ore;
+      t.set(cx + dx, cy + dy, scale(c, 0.85 + r.next() * 0.3));
+    }
+    t.set(cx + 1, cy + 2, scale(ore, 0.6));
+  }
+}
+
+function blades(t: Tile, r: Random, count: number, minH: number, maxH: number, fromTop = false): void {
+  for (let i = 0; i < count; i++) {
+    let x = r.nextInt(S);
+    const h = minH + r.nextInt(maxH - minH + 1);
+    const lean = r.next() < 0.5 ? -1 : 1;
+    for (let k = 0; k < h; k++) {
+      const v = 100 + r.next() * 120;
+      const y = fromTop ? k : S - 1 - k;
+      t.set(x, fromTop ? S - 1 - (h - 1 - k) : y, [v, v, v], TINT_A);
+      if (k > h * 0.6 && r.next() < 0.3) x = Math.max(0, Math.min(S - 1, x + lean));
+    }
+  }
+}
+
+function stemLeaves(t: Tile, r: Random, leaf: RGB): void {
+  for (let i = 0; i < 4; i++) {
+    const x = 3 + r.nextInt(10);
+    for (let y = S - 1; y >= 0; y--) {
+      t.set(x + (y % 5 === 0 ? 1 : 0), y, scale(leaf, 0.8 + r.next() * 0.3));
+      if (r.next() < 0.25) t.set(x - 1, y, scale(leaf, 0.7 + r.next() * 0.3));
+    }
+  }
+}
+
+function blossoms(t: Tile, r: Random, petal: RGB, leaf: RGB, count: number, fromY: number): void {
+  for (let i = 0; i < count; i++) {
+    const cx = 2 + r.nextInt(12), cy = fromY + r.nextInt(S - fromY - 2);
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+      if (r.next() < 0.3) continue;
+      t.set(cx + dx, cy + dy, scale(petal, 0.8 + r.next() * 0.35));
+    }
+  }
+  for (let i = 0; i < 10; i++) t.set(r.nextInt(S), fromY + r.nextInt(S - fromY), scale(leaf, 0.8 + r.next() * 0.3));
+}
+
+function smallFlower(t: Tile, r: Random, petal: RGB, center: RGB | null, shape: 'cup' | 'ball' | 'daisy' | 'bells' | 'orchid' | 'bluet'): void {
+  clear(t);
+  const stem: RGB = [62, 122, 34];
+  const top = shape === 'ball' ? 4 : 6;
+  for (let y = S - 1; y > top; y--) t.set(8, y, scale(stem, 0.85 + r.next() * 0.3));
+  t.set(7, S - 4, stem); t.set(6, S - 5, stem); t.set(9, S - 6, stem);
+  const p = (x: number, y: number, c: RGB = petal) => t.set(x, y, scale(c, 0.85 + r.next() * 0.25));
+  switch (shape) {
+    case 'cup':
+      for (let y = top - 3; y <= top; y++) for (let x = 6; x <= 10; x++) if (!(y === top - 3 && (x === 7 || x === 9))) p(x, y);
+      break;
+    case 'ball':
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (dx * dx + dy * dy <= 5) p(8 + dx, top + dy);
+      break;
+    case 'daisy':
+      for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) if (Math.abs(dx) + Math.abs(dy) <= 2 + (dx && dy ? 0 : 1)) p(8 + dx, top - 1 + dy);
+      if (center) { t.set(8, top - 1, center); t.set(9, top - 1, center); }
+      break;
+    case 'bells':
+      for (const [x, y] of [[6, top], [10, top + 2], [7, top + 4], [9, top - 1]]) { p(x, y); p(x, y + 1); p(x + 1, y + 1); }
+      for (let y = top - 1; y < S; y++) t.set(8 + (y % 3 === 0 ? 1 : 0), y, stem);
+      break;
+    case 'orchid':
+      for (let dy = -2; dy <= 1; dy++) for (let dx = -3; dx <= 3; dx++) if (Math.abs(dx) + Math.abs(dy) <= 3 && r.next() < 0.85) p(8 + dx, top + dy);
+      if (center) t.set(8, top, center);
+      break;
+    case 'bluet':
+      for (const [x, y] of [[6, top], [10, top + 1], [8, top - 2], [5, top + 3], [11, top + 3]]) {
+        p(x, y); p(x + 1, y); p(x, y + 1); p(x + 1, y + 1);
+        if (center) t.set(x, y, center);
+      }
+      break;
+  }
+}
+
+function mushroom(t: Tile, r: Random, cap: RGB, spots: boolean): void {
+  clear(t);
+  const stem: RGB = [216, 206, 186];
+  for (let y = 10; y < S; y++) for (let x = 7; x <= 8; x++) t.set(x, y, scale(stem, 0.9 + r.next() * 0.15));
+  for (let y = 6; y <= 10; y++) {
+    const w = y === 6 ? 2 : y === 7 ? 3 : 4;
+    for (let x = 8 - w; x < 8 + w; x++) t.set(x, y, scale(cap, (y === 10 ? 0.75 : 0.9) + r.next() * 0.15));
+  }
+  if (spots) for (const [x, y] of [[6, 7], [9, 8], [5, 9], [8, 6]]) t.set(x, y, [235, 235, 230]);
+}
+
+function lump(t: Tile, r: Random, base: RGB, dark: RGB, gem = false): void {
+  clear(t);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const dx = x - 7.5, dy = y - 7.5;
+    const d = gem ? Math.abs(dx) + Math.abs(dy) : Math.sqrt(dx * dx + dy * dy * 1.3);
+    if (d > (gem ? 7 : 5.6) + (gem ? 0 : r.next() * 0.8)) continue;
+    const edge = d > (gem ? 5.5 : 4.4);
+    const hi = !edge && dx + dy < -2;
+    t.set(x, y, edge ? dark : scale(base, hi ? 1.18 : 0.88 + r.next() * 0.2));
+  }
+}
+
+function paintStage2(make: Make, r: Random): void {
+  make('jungle_log', (t) => logSide(t, r, [87, 67, 27], [62, 50, 18]));
+  make('jungle_log_top', (t) => logTop(t, r, [170, 121, 84], [146, 102, 68], [87, 67, 27]));
+  make('jungle_leaves', (t) => { leaves(t, r, 0.1); for (let i = 0; i < 18; i++) t.set(r.nextInt(S), r.nextInt(S), [210, 210, 210], TINT_A); });
+  make('jungle_planks', (t) => planks(t, r, [160, 115, 80]));
+  make('acacia_log', (t) => logSide(t, r, [103, 96, 86], [80, 74, 66]));
+  make('acacia_log_top', (t) => logTop(t, r, [170, 92, 50], [150, 78, 42], [103, 96, 86]));
+  make('acacia_leaves', (t) => leaves(t, r, 0.28));
+  make('acacia_planks', (t) => planks(t, r, [168, 90, 50]));
+  make('dark_oak_log', (t) => logSide(t, r, [60, 46, 26], [42, 32, 18]));
+  make('dark_oak_log_top', (t) => logTop(t, r, [80, 58, 32], [66, 47, 26], [60, 46, 26]));
+  make('dark_oak_leaves', (t) => leaves(t, r, 0.16));
+  make('dark_oak_planks', (t) => planks(t, r, [66, 43, 20]));
+  make('red_sand', (t) => { noiseFill(t, r, [190, 102, 33], 0.92, 1.05); speckle(t, r, [160, 84, 26], 14); });
+  const redSandstone = (t: Tile, kind: 'side' | 'top' | 'bottom') => {
+    const base: RGB = [186, 99, 29];
+    noiseFill(t, r, base, 0.92, 1.04);
+    if (kind === 'side') for (let x = 0; x < S; x++) { t.set(x, 3, scale(base, 0.84)); t.set(x, 12, scale(base, 0.86)); t.set(x, 0, scale(base, 1.05)); }
+    else speckle(t, r, scale(base, kind === 'top' ? 1.06 : 0.85), 16);
+  };
+  make('red_sandstone', (t) => redSandstone(t, 'side'));
+  make('red_sandstone_top', (t) => redSandstone(t, 'top'));
+  make('red_sandstone_bottom', (t) => redSandstone(t, 'bottom'));
+  const terracotta: [string, RGB][] = [
+    ['terracotta', [152, 94, 67]], ['white_terracotta', [209, 178, 161]], ['orange_terracotta', [161, 83, 37]],
+    ['yellow_terracotta', [186, 133, 35]], ['light_gray_terracotta', [135, 106, 97]], ['brown_terracotta', [77, 51, 35]],
+    ['red_terracotta', [143, 61, 46]],
+  ];
+  for (const [name, c] of terracotta) make(name, (t) => { noiseFill(t, r, c, 0.95, 1.04); speckle(t, r, scale(c, 0.9), 10); });
+  make('coarse_dirt', (t) => { dirt(t, r); speckle(t, r, [110, 106, 100], 18); speckle(t, r, [80, 58, 40], 14); });
+  make('podzol_top', (t) => { noiseFill(t, r, [122, 86, 40], 0.85, 1.1); speckle(t, r, [92, 60, 26], 30); speckle(t, r, [150, 108, 54], 12); });
+  make('podzol_side', (t) => {
+    dirt(t, r);
+    for (let x = 0; x < S; x++) {
+      const depth = 3 + (r.next() < 0.5 ? 1 : 0);
+      for (let y = 0; y < depth; y++) t.set(x, y, scale([122, 86, 40], 0.85 + r.next() * 0.25));
+    }
+  });
+  make('granite', (t) => { noiseFill(t, r, [149, 103, 85], 0.9, 1.08); speckle(t, r, [180, 130, 110], 26); speckle(t, r, [110, 72, 60], 20); });
+  make('diorite', (t) => { noiseFill(t, r, [190, 190, 192], 0.9, 1.06); speckle(t, r, [120, 120, 122], 26); speckle(t, r, [235, 235, 235], 18, 2); });
+  make('andesite', (t) => { noiseFill(t, r, [136, 136, 137], 0.9, 1.08); speckle(t, r, [110, 110, 112], 30, 2); speckle(t, r, [165, 165, 165], 18); });
+  make('obsidian', (t) => { noiseFill(t, r, [20, 18, 30], 0.8, 1.2); speckle(t, r, [62, 40, 92], 16); speckle(t, r, [40, 30, 60], 20, 2); });
+  make('ice', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) t.set(x, y, scale([145, 183, 253], 0.94 + r.next() * 0.08), 165);
+    for (let i = 0; i < 5; i++) { const x = r.nextInt(S), y = r.nextInt(S); for (let k = 0; k < 4; k++) t.set(x + k, y - k, [220, 236, 255], 185); }
+  });
+  make('lava', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const w = Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) * 0.5 + 0.5;
+      t.set(x, y, mixc([196, 66, 10], [255, 186, 40], w * 0.8 + r.next() * 0.2));
+    }
+  });
+  make('coal_ore', (t) => oreTile(t, r, [36, 36, 36]));
+  make('iron_ore', (t) => oreTile(t, r, [216, 175, 147], [175, 135, 110]));
+  make('copper_ore', (t) => oreTile(t, r, [224, 128, 80], [96, 178, 140]));
+  make('gold_ore', (t) => oreTile(t, r, [252, 230, 70], [210, 160, 30]));
+  make('redstone_ore', (t) => oreTile(t, r, [230, 20, 20], [140, 0, 0]));
+  make('lapis_ore', (t) => oreTile(t, r, [30, 72, 190], [20, 40, 120]));
+  make('diamond_ore', (t) => oreTile(t, r, [100, 232, 224], [30, 160, 160]));
+  make('emerald_ore', (t) => oreTile(t, r, [40, 205, 96], [20, 120, 50]));
+  make('tall_grass_bottom', (t) => { clear(t); blades(t, r, 14, 12, 16); });
+  make('tall_grass_top', (t) => { clear(t); blades(t, r, 10, 5, 13); });
+  make('large_fern_bottom', (t) => { clear(t); shortGrass(t, r, true); blades(t, r, 4, 12, 16); });
+  make('large_fern_top', (t) => { clear(t); shortGrass(t, r, true); });
+  make('lilac_bottom', (t) => { clear(t); stemLeaves(t, r, [70, 120, 50]); blossoms(t, r, [190, 130, 200], [70, 120, 50], 3, 1); });
+  make('lilac_top', (t) => { clear(t); blossoms(t, r, [196, 132, 206], [70, 120, 50], 9, 2); stemLeaves(t, r, [70, 120, 50]); blossoms(t, r, [210, 150, 220], [70, 120, 50], 5, 1); });
+  make('rose_bush_bottom', (t) => { clear(t); stemLeaves(t, r, [56, 110, 40]); blossoms(t, r, [62, 120, 44], [56, 110, 40], 8, 0); });
+  make('rose_bush_top', (t) => { clear(t); blossoms(t, r, [62, 120, 44], [56, 110, 40], 8, 5); blossoms(t, r, [200, 30, 30], [56, 110, 40], 5, 4); });
+  make('peony_bottom', (t) => { clear(t); stemLeaves(t, r, [80, 130, 60]); blossoms(t, r, [86, 136, 64], [80, 130, 60], 7, 0); });
+  make('peony_top', (t) => { clear(t); blossoms(t, r, [86, 136, 64], [80, 130, 60], 6, 6); blossoms(t, r, [236, 172, 210], [80, 130, 60], 6, 2); });
+  make('blue_orchid', (t) => smallFlower(t, r, [42, 164, 226], [200, 230, 255], 'orchid'));
+  make('allium', (t) => smallFlower(t, r, [178, 104, 226], null, 'ball'));
+  make('azure_bluet', (t) => smallFlower(t, r, [236, 240, 244], [232, 210, 80], 'bluet'));
+  make('red_tulip', (t) => smallFlower(t, r, [214, 40, 30], null, 'cup'));
+  make('orange_tulip', (t) => smallFlower(t, r, [238, 122, 30], null, 'cup'));
+  make('white_tulip', (t) => smallFlower(t, r, [234, 234, 234], null, 'cup'));
+  make('pink_tulip', (t) => smallFlower(t, r, [238, 166, 196], null, 'cup'));
+  make('oxeye_daisy', (t) => smallFlower(t, r, [240, 240, 236], [230, 196, 40], 'daisy'));
+  make('cornflower', (t) => smallFlower(t, r, [72, 104, 226], null, 'daisy'));
+  make('lily_of_the_valley', (t) => smallFlower(t, r, [244, 244, 244], null, 'bells'));
+  make('brown_mushroom', (t) => mushroom(t, r, [150, 112, 82], false));
+  make('red_mushroom', (t) => mushroom(t, r, [214, 42, 38], true));
+  make('sugar_cane', (t) => {
+    clear(t);
+    for (const x0 of [3, 8, 12]) for (let y = 0; y < S; y++) {
+      const joint = (y + x0) % 6 === 0;
+      for (let dx = 0; dx < 2; dx++) { const v = joint ? 230 : 150 + r.next() * 50; t.set(x0 + dx, y, [v, v, v], TINT_A); }
+      if (joint && r.next() < 0.5) t.set(x0 + 2, y + 1, [170, 170, 170], TINT_A);
+    }
+  });
+  const cactusGreen: RGB = [84, 140, 52];
+  make('cactus_side', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 1; x < 15; x++) {
+      const stripe = x % 4 === 1;
+      t.set(x, y, scale(cactusGreen, (stripe ? 0.72 : 1) * (0.92 + r.next() * 0.14)));
+    }
+    for (let i = 0; i < 10; i++) { const x = 1 + 4 * r.nextInt(4), y = r.nextInt(S); t.set(x, y, [40, 50, 30]); }
+  });
+  make('cactus_top', (t) => {
+    clear(t);
+    for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) {
+      const d = Math.max(Math.abs(x - 7.5), Math.abs(y - 7.5));
+      t.set(x, y, scale(cactusGreen, (Math.floor(d) % 3 === 0 ? 0.8 : 1.05) * (0.94 + r.next() * 0.1)));
+    }
+  });
+  make('cactus_bottom', (t) => { clear(t); for (let y = 1; y < 15; y++) for (let x = 1; x < 15; x++) t.set(x, y, scale([150, 180, 100], 0.9 + r.next() * 0.15)); });
+  make('lily_pad', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - 7.5, dy = y - 7.5;
+      if (dx * dx + dy * dy > 52) continue;
+      if (dx > 0 && Math.abs(dy) < dx * 0.35) continue; // notch
+      const v = 120 + r.next() * 90;
+      t.set(x, y, [v, v, v], TINT_A);
+    }
+  });
+  make('vine', (t) => {
+    clear(t);
+    for (let i = 0; i < 7; i++) {
+      let x = r.nextInt(S);
+      for (let y = 0; y < S; y++) {
+        if (r.next() < 0.85) { const v = 110 + r.next() * 110; t.set(x, y, [v, v, v], TINT_A); }
+        if (r.next() < 0.3) t.set(x + 1, y, [150, 150, 150], TINT_A);
+        if (r.next() < 0.25) x = (x + (r.next() < 0.5 ? 1 : S - 1)) % S;
+      }
+    }
+  });
+  make('mushroom_stem', (t) => { noiseFill(t, r, [206, 200, 186], 0.92, 1.05); for (let i = 0; i < 8; i++) { const x = r.nextInt(S), y = r.nextInt(S); for (let k = 0; k < 4; k++) t.set(x, y + k, [180, 172, 150]); } });
+  make('mushroom_block_inside', (t) => { noiseFill(t, r, [206, 172, 122], 0.9, 1.06); speckle(t, r, [170, 136, 90], 20); });
+  make('red_mushroom_block', (t) => {
+    noiseFill(t, r, [200, 46, 44], 0.88, 1.06);
+    for (let i = 0; i < 5; i++) { const x = r.nextInt(S), y = r.nextInt(S); for (let k = 0; k < 4; k++) t.set(x + (k & 1), y + (k >> 1), [230, 230, 224]); }
+  });
+  make('brown_mushroom_block', (t) => { noiseFill(t, r, [150, 111, 81], 0.9, 1.06); speckle(t, r, [128, 92, 66], 20); });
+  make('coal', (t) => lump(t, r, [52, 52, 52], [22, 22, 22]));
+  make('raw_iron', (t) => lump(t, r, [214, 176, 146], [120, 92, 74]));
+  make('raw_copper', (t) => lump(t, r, [222, 124, 74], [120, 60, 36]));
+  make('raw_gold', (t) => lump(t, r, [250, 214, 66], [150, 110, 20]));
+  make('redstone', (t) => { clear(t); for (let i = 0; i < 70; i++) { const a = r.next() * Math.PI * 2, d = Math.sqrt(r.next()) * 6; t.set(Math.round(8 + Math.cos(a) * d), Math.round(9 + Math.sin(a) * d * 0.7), scale([220, 20, 16], 0.6 + r.next() * 0.5)); } });
+  make('lapis_lazuli', (t) => lump(t, r, [36, 80, 200], [16, 34, 100], true));
+  make('diamond', (t) => lump(t, r, [110, 236, 230], [24, 120, 120], true));
+  make('emerald', (t) => lump(t, r, [56, 214, 104], [16, 110, 50], true));
 }
 
 /** Pack all tiles into one RGBA buffer laid out as texture-array layers. */

@@ -66,7 +66,7 @@ describe('terrain generation', () => {
     for (let cz = -12; cz <= 12; cz += 2) for (let cx = -12; cx <= 12; cx += 2) {
       const c = g.generate(cx, cz);
       for (const s of c.sections) if (s) for (const id of s) found.add(id);
-      heights.push(g.sampleColumn(cx * 16 + 8, cz * 16 + 8).height);
+      heights.push(g.surfaceAt(cx * 16 + 8, cz * 16 + 8));
     }
     for (const id of [B.GRASS_BLOCK, B.DIRT, B.STONE, B.BEDROCK, B.SAND, B.WATER, B.OAK_LOG, B.OAK_LEAVES, B.SHORT_GRASS]) {
       expect(found.has(id), B.getBlock(id).name).toBe(true);
@@ -79,7 +79,7 @@ describe('terrain generation', () => {
   it('builds mountains with high peaks somewhere', () => {
     const g = new OverworldGenerator(seedFromString('blockbound'));
     let max = 0;
-    for (let z = -3000; z <= 3000; z += 40) for (let x = -3000; x <= 3000; x += 40) max = Math.max(max, g.sampleColumn(x, z).height);
+    for (let z = -3000; z <= 3000; z += 40) for (let x = -3000; x <= 3000; x += 40) max = Math.max(max, g.surfaceAt(x, z));
     expect(max).toBeGreaterThan(130);
   });
 
@@ -87,12 +87,12 @@ describe('terrain generation', () => {
     const g = new OverworldGenerator(5);
     let checked = 0;
     for (let x = -2000; x < 2000 && checked < 3; x += 64) {
-      const s = g.sampleColumn(x, 0);
+      const s = { height: g.surfaceAt(x, 0) };
       if (s.height >= SEA_LEVEL - 3) continue;
       const cx = Math.floor(x / 16), lx = ((x % 16) + 16) % 16;
       const c = g.generate(cx, 0);
       const at = (y: number) => c.sections[y >> 4]?.[sectionIndex(lx, y & 15, 0)] ?? B.AIR;
-      expect(at(SEA_LEVEL)).toBe(B.WATER);
+      expect([B.WATER, B.ICE]).toContain(at(SEA_LEVEL));
       expect(at(SEA_LEVEL + 1)).toBe(B.AIR);
       checked++;
     }
@@ -123,7 +123,7 @@ describe('terrain generation', () => {
   it('finds a dry spawn column', () => {
     const g = new OverworldGenerator(seedFromString('blockbound'));
     const s = g.findSpawnColumn();
-    expect(g.sampleColumn(s.x, s.z).height).toBeGreaterThan(SEA_LEVEL);
+    expect(g.surfaceAt(s.x, s.z)).toBeGreaterThan(SEA_LEVEL);
   });
 
   it('generates a chunk quickly', () => {

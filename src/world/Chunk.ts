@@ -3,6 +3,8 @@ import {
   columnIndex, sectionIndex,
 } from './constants';
 import { AIR, IS_OPAQUE } from './blocks';
+import { computeChunkLight, type ChunkLight } from './light';
+import type { PendingTick } from './ticks';
 
 /**
  * A chunk column: 16 x WORLD_HEIGHT x 16 blocks split into 16^3 sections.
@@ -22,12 +24,21 @@ export class Chunk {
    */
   readonly heightmap: Uint16Array;
   readonly biomes: Uint8Array;
+  /** Packed light per section (sky << 4 | block); null = uniform `lightFill[si]`. See world/light.ts. */
+  readonly light: (Uint8Array | null)[];
+  readonly lightFill: Uint8Array;
+  /** Scheduled block ticks waiting for this chunk to be (re)loaded; see world/ticks.ts. */
+  pendingTicks: PendingTick[] | null = null;
   /** Changed since last save. */
   dirty = false;
   /** Has ever been changed from generated state (therefore lives in storage). */
   modified = false;
 
-  constructor(cx: number, cz: number, sections?: (Uint16Array | null)[], biomes?: Uint8Array) {
+  /**
+   * `light` is the column's own light from computeChunkLight (computed here
+   * when omitted). It is stitched to neighbours when added to a World.
+   */
+  constructor(cx: number, cz: number, sections?: (Uint16Array | null)[], biomes?: Uint8Array, light?: ChunkLight) {
     this.cx = cx;
     this.cz = cz;
     this.sections = sections ?? new Array(SECTIONS_PER_CHUNK).fill(null);
@@ -36,6 +47,23 @@ export class Chunk {
     this.biomes = biomes ?? new Uint8Array(COLUMN_AREA);
     this.recount();
     this.recomputeHeightmap();
+    const l = light ?? computeChunkLight(this.sections);
+    this.light = l.light;
+    this.lightFill = l.fill;
+  }
+
+  /** Recompute this column's light from scratch (ignores neighbours). */
+  relight(): void {
+    const l = computeChunkLight(this.sections);
+    for (let si = 0; si < SECTIONS_PER_CHUNK; si++) { this.light[si] = l.light[si]; this.lightFill[si] = l.fill[si]; }
+  }
+
+  /** Packed light byte (sky << 4 | block) at local coordinates. */
+  getLight(x: number, y: number, z: number): number {
+    if (y >= WORLD_HEIGHT) return 0xf0;
+    if (y < 0) return 0;
+    const a = this.light[y >> 4];
+    return a ? a[sectionIndex(x, y & 15, z)] : this.lightFill[y >> 4];
   }
 
   /** Local coordinates: x,z in [0,16), y in [0,WORLD_HEIGHT). */
@@ -125,8 +153,9 @@ export class Chunk {
 
   /** Approximate memory footprint in bytes. */
   byteSize(): number {
-    let n = this.heightmap.byteLength + this.biomes.byteLength + this.sectionCounts.byteLength;
+    let n = this.heightmap.byteLength + this.biomes.byteLength + this.sectionCounts.byteLength + this.lightFill.byteLength;
     for (const s of this.sections) if (s) n += s.byteLength;
+    for (const l of this.light) if (l) n += l.byteLength;
     return n;
   }
 }

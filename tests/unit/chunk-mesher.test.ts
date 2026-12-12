@@ -87,8 +87,40 @@ describe('mesher', () => {
     const m = mesh(w, 0, 1, 0);
     expect(m.opaque).toBeNull();
     expect(m.water!.vertexCount).toBe(24);
+    // A lone source averages its corners with the surrounding air (vanilla), so it sits below 14/16.
     const maxY = Math.max(...m.water!.position.filter((_, i) => i % 3 === 1));
-    expect(maxY).toBe(4 * 16 + 14); // y=20 -> local 4, top at 14/16
+    expect(maxY).toBeLessThan(4 * 16 + 14);
+    expect(maxY).toBeGreaterThan(4 * 16 + 8);
+  });
+
+  it('gives a pool of water sources a flat surface at 14/16 and culls shared faces', () => {
+    const w = emptyWorld();
+    for (let z = 2; z < 7; z++) for (let x = 2; x < 7; x++) { w.setBlock(x, 19, z, B.STONE); w.setBlock(x, 20, z, B.WATER); }
+    const m = mesh(w, 0, 1, 0);
+    const ys = m.water!.position.filter((_, i) => i % 3 === 1);
+    // The centre block's top corners all sit at 14/16.
+    expect(ys.filter((y) => y === 4 * 16 + 14).length).toBeGreaterThan(4);
+    // 25 top faces + 20 outer side faces; no faces between water blocks.
+    expect(m.water!.vertexCount / 4).toBe(25 + 20);
+  });
+
+  it('lowers flowing water by level and tints water with the biome colour', () => {
+    const w = emptyWorld();
+    for (let x = 0; x < 8; x++) w.setBlock(x, 19, 0, B.STONE);
+    w.setBlock(0, 20, 0, B.WATER);
+    for (let l = 1; l < 8; l++) w.setBlock(l, 20, 0, B.WATER_LEVELS[l]);
+    const m = mesh(w, 0, 1, 0);
+    const pos = m.water!.position;
+    const topAt = (x: number) => {
+      let max = 0;
+      for (let i = 0; i < pos.length; i += 3) if (pos[i] === x * 16 + 8 || (pos[i] > x * 16 && pos[i] < x * 16 + 16)) max = Math.max(max, pos[i + 1]);
+      for (let i = 0; i < pos.length; i += 3) if (pos[i] >= x * 16 && pos[i] <= x * 16 + 16) max = Math.max(max, pos[i + 1] - 0);
+      return max;
+    };
+    expect(topAt(6)).toBeLessThan(topAt(1));
+    // Water vertices carry the biome water colour and the wave flag.
+    expect(m.water!.tint[3]).toBe(255);
+    expect(m.water!.tint[2]).toBeGreaterThan(m.water!.tint[0]);
   });
 
   it('renders plants as two double-sided crossed quads', () => {

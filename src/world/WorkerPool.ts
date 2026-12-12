@@ -37,13 +37,13 @@ export class WorkerPool {
   }
 
   /** Configure every worker for a world. */
-  async init(dimension: string, seed: number): Promise<void> {
+  async init(dimension: string, seed: number, generator: number): Promise<void> {
     this.clearQueue();
     await Promise.all(this.workers.map((w, i) => new Promise<void>((resolve, reject) => {
       const id = this.nextId++;
       this.inflight.set(id, { id, payload: {}, transfer: [], priority: () => 0, cancelled: () => false, resolve: () => resolve(), reject });
       this.busy[i]++;
-      w.postMessage({ id, type: 'init', dimension, seed });
+      w.postMessage({ id, type: 'init', dimension, seed, generator });
     })));
   }
 
@@ -52,7 +52,7 @@ export class WorkerPool {
   }
 
   mesh(input: MeshInput, priority: () => number, cancelled: () => boolean): Promise<MeshResult | null> {
-    return this.enqueue({ type: 'mesh', input }, [input.blocks.buffer as ArrayBuffer, input.heights.buffer as ArrayBuffer, input.biomes.buffer as ArrayBuffer], priority, cancelled) as Promise<MeshResult | null>;
+    return this.enqueue({ type: 'mesh', input }, [input.blocks.buffer as ArrayBuffer, input.light.buffer as ArrayBuffer, input.biomes.buffer as ArrayBuffer], priority, cancelled) as Promise<MeshResult | null>;
   }
 
   get pending(): number {

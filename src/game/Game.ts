@@ -131,7 +131,7 @@ export class Game {
   /** Load or create the player, stream in the spawn area and start playing. */
   async load(progress: (text: string, p: number) => void): Promise<void> {
     progress('Loading world...', 0);
-    await this.pool.init(this.meta.dimension, this.meta.seed);
+    await this.pool.init(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1);
     const saved = await this.storage.loadPlayer(this.meta.id);
     const inv = new Inventory();
     let needsSpawn = false;
@@ -142,7 +142,7 @@ export class Game {
       inv.load(saved.inventory);
     } else {
       const spawn = this.meta.spawn ?? (() => {
-        const c = createGenerator(this.meta.dimension, this.meta.seed).findSpawnColumn();
+        const c = createGenerator(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1).findSpawnColumn();
         return { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 };
       })();
       this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
@@ -277,6 +277,7 @@ export class Game {
     this.chunks.update();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
+    this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
       this.lastAutosave = performance.now();
@@ -394,13 +395,13 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.1.0 (Stage 1)`,
+      `BLOCKBOUND 0.2.0 (Stage 2)`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
       `Facing: ${facing} (${yawDeg.toFixed(1)} / ${(this.pitch / DEG).toFixed(1)})`,
       `Biome: ${biome}`,
-      `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}`,
+      `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}  occluded sections: ${st.culled}`,
       `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
       `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}`,

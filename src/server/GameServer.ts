@@ -1,5 +1,7 @@
 import { World } from '../world/World';
-import { AIR, BLOCKS, blockByName, getBlock } from '../world/blocks';
+import { AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, LILY_PAD, blockByName, getBlock } from '../world/blocks';
+import { canSurvive, partnerOf, vineForSide } from '../world/rules';
+import { WorldSim, type WeatherState } from './WorldSim';
 import { Inventory } from '../inventory/Inventory';
 import { getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
@@ -31,16 +33,25 @@ export interface ServerPlayer {
 export class GameServer {
   readonly players = new Map<string, ServerPlayer>();
   tickCount = 0;
+  /** Fluids, neighbour updates, random ticks and weather. */
+  readonly sim: WorldSim;
 
-  constructor(readonly world: World) {}
+  constructor(readonly world: World, opts: { weather?: WeatherState; seed?: number } = {}) {
+    this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed);
+    this.sim.onWeatherChanged = (w) => {
+      for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
+    };
+  }
 
   addPlayer(p: ServerPlayer): void {
     this.players.set(p.id, p);
     this.sendInventory(p);
+    p.send({ t: 'weather', raining: this.sim.weather.raining, thundering: this.sim.weather.thundering });
   }
 
   tick(): void {
     this.tickCount++;
+    this.sim.tick();
   }
 
   handle(playerId: string, msg: ClientMessage): void {
@@ -133,16 +144,9 @@ export class GameServer {
         this.sendInventory(p);
       }
     }
-    this.updateSupport(x, y + 1, z);
+    // Plants that lose their support, fluids that can now flow, etc. are
+    // handled by the world simulation's neighbour updates.
     return true;
-  }
-
-  /** Remove plants that lost their supporting block. */
-  private updateSupport(x: number, y: number, z: number): void {
-    const above = getBlock(this.world.getBlock(x, y, z));
-    if (!above.supportedBy) return;
-    const below = getBlock(this.world.getBlock(x, y - 1, z)).name;
-    if (!above.supportedBy.includes(below)) this.world.setBlock(x, y, z, AIR);
   }
 
   /** Where a block would go when using the item on (x,y,z) face `face`. */
@@ -157,21 +161,37 @@ export class GameServer {
     const item = stack ? getItem(stack.item) : undefined;
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
-    if (clicked === AIR || !getBlock(clicked).selectable) { this.reject(p, 'placeBlock', 'no target'); return false; }
+    let def = BLOCKS[item.block];
+    // Lily pads are placed on the surface of still water (clients target water for them).
+    const onWater = def.id === LILY_PAD && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
+    if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) { this.reject(p, 'placeBlock', 'no target'); return false; }
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-    const [tx, ty, tz] = this.placementTarget(x, y, z, face);
+    const [tx, ty, tz] = onWater ? [x, y + 1, z] : this.placementTarget(x, y, z, face);
     if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz)) return false;
     const existing = this.world.getBlock(tx, ty, tz);
     const existingDef = getBlock(existing);
     if (!existingDef.replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
-    const def = BLOCKS[item.block];
-    if (def.supportedBy) {
-      if (existingDef.renderType === 'liquid') { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
-      const below = getBlock(this.world.getBlock(tx, ty - 1, tz)).name;
-      if (!def.supportedBy.includes(below)) { this.reject(p, 'placeBlock', 'needs support'); return false; }
+    // Vines take the variant that hangs on the clicked block's face.
+    if (def.survive === 'vine') {
+      const v = vineForSide(face ^ 1);
+      if (v < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
+      def = BLOCKS[v];
     }
-    if (def.solid) {
-      const box = { minX: tx, minY: ty, minZ: tz, maxX: tx + 1, maxY: ty + 1, maxZ: tz + 1 };
+    if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
+    if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower') { this.reject(p, 'placeBlock', 'needs support'); return false; }
+    // Two-tall plants need room for the upper half.
+    let upper = -1;
+    if (def.survive === 'double_lower') {
+      const below = this.world.getBlock(tx, ty - 1, tz);
+      const sup = def.supportedBy?.includes(getBlock(below).name);
+      const above = getBlock(this.world.getBlock(tx, ty + 1, tz));
+      if (!sup) { this.reject(p, 'placeBlock', 'needs support'); return false; }
+      if (ty + 1 >= WORLD_HEIGHT || !above.replaceable || above.fluid) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+      upper = partnerOf(def.id);
+    }
+    if (def.collisionBox && def.solid) {
+      const c = def.collisionBox;
+      const box = { minX: tx + c[0], minY: ty + c[1], minZ: tz + c[2], maxX: tx + c[3], maxY: ty + c[4], maxZ: tz + c[5] };
       for (const other of this.players.values()) {
         const h = PLAYER_WIDTH / 2;
         const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + PLAYER_HEIGHT, maxZ: other.z + h };
@@ -179,7 +199,7 @@ export class GameServer {
       }
     }
     if (!this.world.setBlock(tx, ty, tz, def.id)) return false;
-    // A solid block placed under a plant's position can't happen; placing on top of grass block keeps support.
+    if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
     if (p.gameMode === 'survival') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.sendInventory(p);

@@ -1,4 +1,4 @@
-import { BEDROCK, IS_SOLID, WATER } from '../world/blocks';
+import { BEDROCK, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
 
 /**
  * Player physics, simulated at a fixed 20 ticks per second with the classic
@@ -22,9 +22,9 @@ const WALK_SPEED = 0.1;
 const SPRINT_MULTIPLIER = 1.3;
 const AIR_ACCEL = 0.02;
 const AIR_ACCEL_SPRINT = 0.026;
-const BLOCK_SLIPPERINESS = 0.6;
 const FLY_SPEED = 0.05;
 const WATER_ACCEL = 0.02;
+const LAVA_ACCEL = 0.02;
 
 export interface BlockSource {
   /** Block at a position; unloaded chunks must return `fallback`. */
@@ -40,6 +40,7 @@ export interface PhysicsState {
   vz: number;
   onGround: boolean;
   inWater: boolean;
+  inLava: boolean;
   horizontalCollision: boolean;
   flying: boolean;
   sprinting: boolean;
@@ -56,7 +57,7 @@ export interface MoveInput {
 }
 
 export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, horizontalCollision: false, flying: false, sprinting: false };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, horizontalCollision: false, flying: false, sprinting: false };
 }
 
 export interface Box {
@@ -72,14 +73,20 @@ export function boxesIntersect(a: Box, b: Box): boolean {
   return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY && a.minZ < b.maxZ && a.maxZ > b.minZ;
 }
 
-/** Solid block boxes that intersect `box` (unloaded chunks count as solid). */
+/**
+ * Collision boxes of blocks that intersect `box`, using each block's own shape
+ * (cactus, lily pads...). Unloaded chunks count as solid.
+ */
 export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
   out.length = 0;
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
   const y0 = Math.floor(box.minY), y1 = Math.floor(box.maxY - 1e-9);
   const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ - 1e-9);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    if (IS_SOLID[world.getBlockOr(x, y, z, BEDROCK)]) out.push({ minX: x, minY: y, minZ: z, maxX: x + 1, maxY: y + 1, maxZ: z + 1 });
+    const o = world.getBlockOr(x, y, z, BEDROCK) * 6;
+    if (Number.isNaN(COLLISION[o])) continue;
+    const c = { minX: x + COLLISION[o], minY: y + COLLISION[o + 1], minZ: z + COLLISION[o + 2], maxX: x + COLLISION[o + 3], maxY: y + COLLISION[o + 4], maxZ: z + COLLISION[o + 5] };
+    if (boxesIntersect(c, box)) out.push(c);
   }
   return out;
 }
@@ -160,15 +167,39 @@ export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: numbe
   if (my !== dy) s.vy = 0;
 }
 
-export function isInWater(world: BlockSource, s: PhysicsState): boolean {
+/** Surface height of a fluid block within its cell (sources and falling fluid 8/9). */
+export function fluidSurface(id: number): number {
+  const l = FLUID_LEVEL[id];
+  return l === 0 || l >= 8 ? 8 / 9 : (8 - l) / 9;
+}
+
+/** Is the lower body (feet to 0.8 up) inside fluid of `kind` (any level)? */
+export function isInFluid(world: BlockSource, s: { x: number; y: number; z: number }, kind: number): boolean {
   const b = playerBox(s);
+  const top = b.minY + 0.8;
   const x0 = Math.floor(b.minX + 0.001), x1 = Math.floor(b.maxX - 0.001);
-  const y0 = Math.floor(b.minY + 0.001), y1 = Math.floor(b.minY + 0.8);
+  const y0 = Math.floor(b.minY + 0.001), y1 = Math.floor(top);
   const z0 = Math.floor(b.minZ + 0.001), z1 = Math.floor(b.maxZ - 0.001);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    if (world.getBlockOr(x, y, z, 0) === WATER) return true;
+    const id = world.getBlockOr(x, y, z, 0);
+    if (FLUID_KIND[id] !== kind) continue;
+    // Shallow flowing fluid only counts where its surface reaches the body.
+    if (b.minY < y + fluidSurface(id)) return true;
   }
   return false;
+}
+
+export function isInWater(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
+  return isInFluid(world, s, FLUID_WATER);
+}
+
+export function isInLava(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
+  return isInFluid(world, s, FLUID_LAVA);
+}
+
+/** Friction of the block under the feet (vanilla samples 0.5 below the feet). */
+export function groundSlipperiness(world: BlockSource, s: { x: number; y: number; z: number }): number {
+  return SLIPPERINESS[world.getBlockOr(Math.floor(s.x), Math.floor(s.y - 0.5000001), Math.floor(s.z), 0)];
 }
 
 /** Applies movement intent to velocity in the facing frame (vanilla moveRelative). */
@@ -191,6 +222,7 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   const strafe = input.strafe * 0.98;
   s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
   s.inWater = !s.flying && isInWater(world, s);
+  s.inLava = !s.flying && !s.inWater && isInLava(world, s);
 
   if (s.flying) {
     const speed = FLY_SPEED * (s.sprinting ? 2 : 1);
@@ -216,6 +248,17 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
     return;
   }
 
+  if (s.inLava) {
+    // Vanilla lava movement: slow and heavy.
+    if (input.jump) s.vy += 0.04;
+    moveRelative(s, strafe, forward, LAVA_ACCEL, input.yaw);
+    moveWithCollision(s, world, s.vx, s.vy, s.vz);
+    s.vx *= 0.5; s.vy *= 0.5; s.vz *= 0.5;
+    s.vy -= 0.02;
+    if (s.horizontalCollision && input.jump) s.vy = 0.3;
+    return;
+  }
+
   if (input.jump && s.onGround) {
     s.vy = JUMP_VELOCITY;
     if (s.sprinting) {
@@ -223,7 +266,7 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
       s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
     }
   }
-  const slip = s.onGround ? BLOCK_SLIPPERINESS : 1;
+  const slip = s.onGround ? groundSlipperiness(world, s) : 1;
   const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
   moveRelative(s, strafe, forward, accel, input.yaw);

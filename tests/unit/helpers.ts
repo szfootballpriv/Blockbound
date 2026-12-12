@@ -14,6 +14,7 @@ export function flatWorld(radius = 2, groundY = 64): World {
       c.set(x, groundY - 2, z, B.DIRT);
       c.set(x, groundY - 1, z, B.GRASS_BLOCK);
     }
+    c.relight();
     w.addChunk(c);
   }
   return w;

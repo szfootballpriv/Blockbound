@@ -1,22 +1,29 @@
-import { SECTION_SIZE, WORLD_HEIGHT } from '../world/constants';
+import { SECTION_SIZE } from '../world/constants';
 import {
-  AIR, BLOCKS, BLOCK_COUNT, IS_AO, IS_OPAQUE, RENDER_TYPE, RT_CROSS, RT_LIQUID, RT_NONE,
+  AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
+  RT_CACTUS, RT_CROSS, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_TILES } from './tiles';
 
 /**
- * Chunk-section mesher.
+ * Chunk-section mesher (pure; runs in workers and on the main thread).
  *
  * Input is a padded 18x18x18 copy of the section (1 block border from the
- * neighbouring sections) so faces on section borders are culled correctly and
- * ambient occlusion / smooth lighting is seamless.
+ * neighbouring sections) with block ids and packed light (sky << 4 | block,
+ * from the light engine), so faces on section borders are culled correctly
+ * and smooth lighting is seamless.
+ *
+ * Output is two meshes: `opaque` (cubes, cutouts, plants, lava) and `water`
+ * (the translucent pass: water and ice), plus a visibility mask used for
+ * cave culling (see `facesConnect`): which pairs of section faces are
+ * connected through non-opaque blocks.
  *
  * Vertex format (18 bytes/vertex, all integer attributes):
  *   position  Uint16 x3  block coords * 16 relative to section origin
  *   tex       Uint8  x4  u*16, v*16, layer (lo, hi)
- *   tint      Uint8  x4  biome tint RGB (normalised), unused
- *   light     Uint8  x4  face shade * AO, sky light, block light (future), unused
+ *   tint      Uint8  x4  biome tint RGB; alpha 255 marks water (waves)
+ *   light     Uint8  x4  face shade * AO, sky light * 17, block light * 17, unused
  */
 export const PAD = SECTION_SIZE + 2; // 18
 export const PAD_AREA = PAD * PAD;
@@ -24,7 +31,7 @@ export const PAD_VOLUME = PAD * PAD * PAD;
 
 export interface MeshInput {
   blocks: Uint16Array; // PAD_VOLUME, index padIndex(x,y,z) with x,y,z in [-1,16]
-  heights: Uint16Array; // PAD_AREA opaque heightmap of the 18x18 columns
+  light: Uint8Array; // PAD_VOLUME packed light
   biomes: Uint8Array; // PAD_AREA
   sectionY: number;
   fancyLeaves: boolean;
@@ -43,6 +50,8 @@ export interface MeshData {
 export interface MeshResult {
   opaque: MeshData | null;
   water: MeshData | null;
+  /** Face connectivity (see header). All bits set = fully open. */
+  visibility: number;
 }
 
 export function padIndex(x: number, y: number, z: number): number {
@@ -64,6 +73,14 @@ const CORNERS = [
 const UVS = [[0, 0], [1, 0], [1, 1], [0, 1]];
 const FACE_SHADE = [0.6, 0.6, 1.0, 0.5, 0.8, 0.8];
 const AO_CURVE = [1.0, 0.78, 0.62, 0.5];
+/** Bit index for each unordered pair of distinct faces (15 pairs). */
+const PAIR_BIT = new Int8Array(36).fill(-1);
+{
+  let n = 0;
+  for (let a = 0; a < 6; a++) for (let b = a + 1; b < 6; b++) { PAIR_BIT[a * 6 + b] = n; PAIR_BIT[b * 6 + a] = n; n++; }
+}
+/** Visibility mask with every pair of faces connected. */
+export const FULL_VIS = (1 << 15) - 1;
 
 // Per face & corner: padded-index offsets of side1, side2 and corner cells
 // relative to the cell in front of the face.
@@ -93,11 +110,13 @@ const FRONT_OFFSET = new Int32Array(6);
 // Per-block render flags.
 const IS_LEAVES = new Uint8Array(BLOCK_COUNT);
 const CULLS_SELF = new Uint8Array(BLOCK_COUNT);
-const TINT_KIND = new Uint8Array(BLOCK_COUNT); // 0 none,1 grass,2 foliage,3 birch,4 spruce
+const TINT_KIND = new Uint8Array(BLOCK_COUNT); // 0 none,1 grass,2 foliage,3 birch,4 spruce,5 water
+const VINE_FACE = new Int8Array(BLOCK_COUNT).fill(-1);
 for (const b of BLOCKS) {
   IS_LEAVES[b.id] = b.renderType === 'cutout' && b.name.endsWith('_leaves') ? 1 : 0;
   CULLS_SELF[b.id] = b.cullsSelf ? 1 : 0;
-  TINT_KIND[b.id] = ['none', 'grass', 'foliage', 'birch', 'spruce'].indexOf(b.tint);
+  TINT_KIND[b.id] = ['none', 'grass', 'foliage', 'birch', 'spruce', 'water'].indexOf(b.tint);
+  if (b.attach) VINE_FACE[b.id] = { east: 0, west: 1, south: 4, north: 5 }[b.attach];
 }
 
 // --- Output buffers ----------------------------------------------------------
@@ -109,20 +128,36 @@ class Builder {
   index: Uint32Array;
   vc = 0;
   ic = 0;
-  constructor(maxQuads: number) {
-    this.position = new Uint16Array(maxQuads * 12);
-    this.tex = new Uint8Array(maxQuads * 16);
-    this.tint = new Uint8Array(maxQuads * 16);
-    this.light = new Uint8Array(maxQuads * 16);
-    this.index = new Uint32Array(maxQuads * 6);
+  private cap: number;
+  constructor(quads: number) {
+    this.cap = quads;
+    this.position = new Uint16Array(quads * 12);
+    this.tex = new Uint8Array(quads * 16);
+    this.tint = new Uint8Array(quads * 16);
+    this.light = new Uint8Array(quads * 16);
+    this.index = new Uint32Array(quads * 12);
   }
   reset(): void { this.vc = 0; this.ic = 0; }
-  vertex(px: number, py: number, pz: number, u: number, v: number, layer: number, tr: number, tg: number, tb: number, shade: number, sky: number): void {
+  /** Make room for `n` more quads. */
+  reserve(n: number): void {
+    if ((this.vc >> 2) + n <= this.cap) return;
+    let cap = this.cap * 2;
+    while ((this.vc >> 2) + n > cap) cap *= 2;
+    const grow = <T extends Uint8Array | Uint16Array | Uint32Array>(a: T, per: number): T => {
+      const b = new (a.constructor as new (n: number) => T)(cap * per);
+      b.set(a);
+      return b;
+    };
+    this.position = grow(this.position, 12); this.tex = grow(this.tex, 16); this.tint = grow(this.tint, 16);
+    this.light = grow(this.light, 16); this.index = grow(this.index, 12);
+    this.cap = cap;
+  }
+  vertex(px: number, py: number, pz: number, u: number, v: number, layer: number, tr: number, tg: number, tb: number, ta: number, shade: number, sky: number, blk: number): void {
     const i = this.vc++;
     this.position[i * 3] = px; this.position[i * 3 + 1] = py; this.position[i * 3 + 2] = pz;
     this.tex[i * 4] = u; this.tex[i * 4 + 1] = v; this.tex[i * 4 + 2] = layer & 255; this.tex[i * 4 + 3] = layer >> 8;
-    this.tint[i * 4] = tr; this.tint[i * 4 + 1] = tg; this.tint[i * 4 + 2] = tb; this.tint[i * 4 + 3] = 255;
-    this.light[i * 4] = shade; this.light[i * 4 + 1] = sky; this.light[i * 4 + 2] = 0; this.light[i * 4 + 3] = 255;
+    this.tint[i * 4] = tr; this.tint[i * 4 + 1] = tg; this.tint[i * 4 + 2] = tb; this.tint[i * 4 + 3] = ta;
+    this.light[i * 4] = shade; this.light[i * 4 + 1] = sky; this.light[i * 4 + 2] = blk; this.light[i * 4 + 3] = 255;
   }
   quad(flip: boolean): void {
     const b = this.vc - 4;
@@ -130,6 +165,14 @@ class Builder {
     let c = this.ic;
     if (flip) { ix[c++] = b + 1; ix[c++] = b + 2; ix[c++] = b + 3; ix[c++] = b + 1; ix[c++] = b + 3; ix[c++] = b; }
     else { ix[c++] = b; ix[c++] = b + 1; ix[c++] = b + 2; ix[c++] = b; ix[c++] = b + 2; ix[c++] = b + 3; }
+    this.ic = c;
+  }
+  /** Also draw the last quad from behind (same vertices, reversed winding). */
+  backFace(): void {
+    const b = this.vc - 4;
+    const ix = this.index;
+    let c = this.ic;
+    ix[c++] = b; ix[c++] = b + 2; ix[c++] = b + 1; ix[c++] = b; ix[c++] = b + 3; ix[c++] = b + 2;
     this.ic = c;
   }
   finish(): MeshData | null {
@@ -147,53 +190,8 @@ class Builder {
   }
 }
 
-const MAX_QUADS = SECTION_SIZE * SECTION_SIZE * SECTION_SIZE * 6;
 let opaqueBuilder: Builder | null = null;
 let waterBuilder: Builder | null = null;
-const skyLight = new Uint8Array(PAD_VOLUME);
-const queue = new Int32Array(PAD_VOLUME * 6);
-
-/**
- * Approximate sky light inside the padded volume: cells at or above the
- * column's opaque height receive full light, which then spreads (decreasing
- * by one per block) into covered cells. A full cross-chunk light engine with
- * block light sources replaces this when light-emitting blocks arrive.
- */
-function computeSkyLight(input: MeshInput): void {
-  const { blocks, heights } = input;
-  const baseY = input.sectionY * SECTION_SIZE;
-  let qh = 0, qt = 0;
-  for (let py = 0; py < PAD; py++) {
-    const y = baseY + py - 1;
-    for (let pz = 0; pz < PAD; pz++) {
-      for (let px = 0; px < PAD; px++) {
-        const i = (py * PAD + pz) * PAD + px;
-        if (IS_OPAQUE[blocks[i]]) { skyLight[i] = 0; continue; }
-        if (y >= WORLD_HEIGHT || y >= heights[pz * PAD + px]) {
-          skyLight[i] = 15;
-          queue[qt++] = i;
-        } else skyLight[i] = 0;
-      }
-    }
-  }
-  while (qh < qt) {
-    const i = queue[qh++];
-    const l = skyLight[i] - 1;
-    if (l <= 0) continue;
-    const px = i % PAD, pz = Math.floor(i / PAD) % PAD, py = Math.floor(i / PAD_AREA);
-    if (px > 0) spread(i - 1, l);
-    if (px < PAD - 1) spread(i + 1, l);
-    if (pz > 0) spread(i - PAD, l);
-    if (pz < PAD - 1) spread(i + PAD, l);
-    if (py > 0) spread(i - PAD_AREA, l);
-    if (py < PAD - 1) spread(i + PAD_AREA, l);
-  }
-  function spread(j: number, l: number): void {
-    if (skyLight[j] >= l || IS_OPAQUE[blocks[j]]) return;
-    skyLight[j] = l;
-    queue[qt++] = j;
-  }
-}
 
 function tintFor(kind: number, biomes: Uint8Array, x: number, z: number, out: number[]): void {
   if (kind === 0) { out[0] = out[1] = out[2] = 255; return; }
@@ -206,7 +204,7 @@ function tintFor(kind: number, biomes: Uint8Array, x: number, z: number, out: nu
   let r = 0, g = 0, b = 0;
   for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
     const bio = biomeById(biomes[(z + 1 + dz) * PAD + (x + 1 + dx)]);
-    const c = kind === 1 ? bio.grassColor : bio.foliageColor;
+    const c = kind === 1 ? bio.grassColor : kind === 2 ? bio.foliageColor : bio.waterColor;
     r += (c >> 16) & 255; g += (c >> 8) & 255; b += c & 255;
   }
   out[0] = Math.round(r / 9); out[1] = Math.round(g / 9); out[2] = Math.round(b / 9);
@@ -223,16 +221,16 @@ function shouldDrawFace(id: number, n: number, fancyLeaves: boolean): boolean {
 }
 
 const tint = [255, 255, 255];
-const cornerLight = [0, 0, 0, 0];
+const cornerSky = [0, 0, 0, 0];
+const cornerBlk = [0, 0, 0, 0];
 const cornerShade = [0, 0, 0, 0];
 
 export function meshSection(input: MeshInput): MeshResult {
-  opaqueBuilder ??= new Builder(MAX_QUADS);
-  waterBuilder ??= new Builder(MAX_QUADS);
+  opaqueBuilder ??= new Builder(4096);
+  waterBuilder ??= new Builder(1024);
   const ob = opaqueBuilder, wb = waterBuilder;
   ob.reset(); wb.reset();
-  const { blocks, biomes, fancyLeaves, smoothLighting } = input;
-  computeSkyLight(input);
+  const { blocks, light, biomes, fancyLeaves, smoothLighting } = input;
 
   for (let y = 0; y < SECTION_SIZE; y++) {
     for (let z = 0; z < SECTION_SIZE; z++) {
@@ -241,15 +239,17 @@ export function meshSection(input: MeshInput): MeshResult {
         const id = blocks[i];
         const rt = RENDER_TYPE[id];
         if (rt === RT_NONE) continue;
-        if (rt === RT_CROSS) {
-          emitCross(ob, id, x, y, z, i, biomes);
-          continue;
+        switch (rt) {
+          case RT_CROSS: ob.reserve(4); emitCross(ob, id, x, y, z, i, input); continue;
+          case RT_LIQUID: emitLiquid(FLUID_KIND[id] === FLUID_LAVA ? ob : wb, id, x, y, z, i, input); continue;
+          case RT_CACTUS: ob.reserve(6); emitCactus(ob, id, x, y, z, i, input); continue;
+          case RT_LAYER: ob.reserve(6); emitLayer(ob, id, x, y, z, i, input); continue;
+          case RT_FLAT: ob.reserve(2); emitFlat(ob, id, x, y, z, i, input); continue;
+          case RT_VINE: ob.reserve(2); emitVine(ob, id, x, y, z, i, input); continue;
         }
-        if (rt === RT_LIQUID) {
-          emitLiquid(wb, id, x, y, z, i, blocks);
-          continue;
-        }
-        // cube or cutout
+        // cube, cutout or translucent cube
+        const b = rt === RT_TRANSLUCENT ? wb : ob;
+        b.reserve(6);
         tintFor(TINT_KIND[id], biomes, x, z, tint);
         for (let f = 0; f < 6; f++) {
           const fi = i + FRONT_OFFSET[f];
@@ -259,83 +259,268 @@ export function meshSection(input: MeshInput): MeshResult {
           const ao = AO_OFFSETS[f];
           const fs = FACE_SHADE[f];
           for (let c = 0; c < 4; c++) {
+            const lf = light[fi];
             if (smoothLighting) {
               const s1 = fi + ao[c * 3], s2 = fi + ao[c * 3 + 1], cc = fi + ao[c * 3 + 2];
               const o1 = IS_AO[blocks[s1]], o2 = IS_AO[blocks[s2]], oc = IS_AO[blocks[cc]];
               const occ = o1 && o2 ? 3 : o1 + o2 + oc;
               // Smooth light: average of the non-opaque cells around the vertex.
-              let sum = skyLight[fi], cnt = 1;
-              if (!IS_OPAQUE[blocks[s1]]) { sum += skyLight[s1]; cnt++; }
-              if (!IS_OPAQUE[blocks[s2]]) { sum += skyLight[s2]; cnt++; }
-              if (!(o1 && o2) && !IS_OPAQUE[blocks[cc]]) { sum += skyLight[cc]; cnt++; }
-              cornerLight[c] = Math.round((sum / cnt) * 17);
+              let sky = lf >> 4, blk = lf & 15, cnt = 1;
+              if (!IS_OPAQUE[blocks[s1]]) { sky += light[s1] >> 4; blk += light[s1] & 15; cnt++; }
+              if (!IS_OPAQUE[blocks[s2]]) { sky += light[s2] >> 4; blk += light[s2] & 15; cnt++; }
+              if (!(o1 && o2) && !IS_OPAQUE[blocks[cc]]) { sky += light[cc] >> 4; blk += light[cc] & 15; cnt++; }
+              cornerSky[c] = Math.round((sky / cnt) * 17);
+              cornerBlk[c] = Math.round((blk / cnt) * 17);
               cornerShade[c] = Math.round(fs * AO_CURVE[occ] * 255);
             } else {
-              cornerLight[c] = skyLight[fi] * 17;
+              cornerSky[c] = (lf >> 4) * 17;
+              cornerBlk[c] = (lf & 15) * 17;
               cornerShade[c] = Math.round(fs * 255);
             }
           }
           const corners = CORNERS[f];
           for (let c = 0; c < 4; c++) {
             const k = corners[c];
-            ob.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, UVS[c][0] * 16, UVS[c][1] * 16, layer,
-              tint[0], tint[1], tint[2], cornerShade[c], cornerLight[c]);
+            b.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, UVS[c][0] * 16, UVS[c][1] * 16, layer,
+              tint[0], tint[1], tint[2], 0, cornerShade[c], cornerSky[c], cornerBlk[c]);
           }
-          const b0 = cornerShade[0] * (cornerLight[0] + 1), b1 = cornerShade[1] * (cornerLight[1] + 1);
-          const b2 = cornerShade[2] * (cornerLight[2] + 1), b3 = cornerShade[3] * (cornerLight[3] + 1);
-          ob.quad(b0 + b2 < b1 + b3);
+          const b0 = cornerShade[0] * (cornerSky[0] + cornerBlk[0] + 1), b1 = cornerShade[1] * (cornerSky[1] + cornerBlk[1] + 1);
+          const b2 = cornerShade[2] * (cornerSky[2] + cornerBlk[2] + 1), b3 = cornerShade[3] * (cornerSky[3] + cornerBlk[3] + 1);
+          b.quad(b0 + b2 < b1 + b3);
         }
       }
     }
   }
-  return { opaque: ob.finish(), water: wb.finish() };
+  return { opaque: ob.finish(), water: wb.finish(), visibility: computeVisibility(blocks) };
 }
 
-function emitCross(b: Builder, id: number, x: number, y: number, z: number, i: number, biomes: Uint8Array): void {
-  tintFor(TINT_KIND[id], biomes, x, z, tint);
+/** Light of a cell for non-cube shapes: the cell's own light. */
+function cellLight(light: Uint8Array, i: number): [number, number] {
+  const l = light[i];
+  return [(l >> 4) * 17, (l & 15) * 17];
+}
+
+function emitCross(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  tintFor(TINT_KIND[id], input.biomes, x, z, tint);
   const layer = FACE_TILES[id * 6 + 2];
-  const sky = skyLight[i] * 17;
-  const lo = 2, hi = 14; // inset like the vanilla cross model
+  const [sky, blk] = cellLight(input.light, i);
+  const lo = 1, hi = 15; // inset like the vanilla cross model
   const X = x * 16, Y = y * 16, Z = z * 16;
-  const planes = [
-    [[lo, lo], [hi, hi]],
-    [[lo, hi], [hi, lo]],
-  ];
-  for (const [[ax, az], [bx, bz]] of planes) {
+  // Two diagonal planes, each drawn from both sides.
+  const P = [[lo, lo, hi, hi], [lo, hi, hi, lo]];
+  for (const [ax, az, bx, bz] of P) {
     for (let side = 0; side < 2; side++) {
-      const p0 = side === 0 ? [ax, az] : [bx, bz];
-      const p1 = side === 0 ? [bx, bz] : [ax, az];
-      b.vertex(X + p0[0], Y, Z + p0[1], 0, 0, layer, tint[0], tint[1], tint[2], 255, sky);
-      b.vertex(X + p1[0], Y, Z + p1[1], 16, 0, layer, tint[0], tint[1], tint[2], 255, sky);
-      b.vertex(X + p1[0], Y + 16, Z + p1[1], 16, 16, layer, tint[0], tint[1], tint[2], 255, sky);
-      b.vertex(X + p0[0], Y + 16, Z + p0[1], 0, 16, layer, tint[0], tint[1], tint[2], 255, sky);
+      const x0 = side ? bx : ax, z0 = side ? bz : az, x1 = side ? ax : bx, z1 = side ? az : bz;
+      b.vertex(X + x0, Y, Z + z0, 0, 0, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
+      b.vertex(X + x1, Y, Z + z1, 16, 0, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
+      b.vertex(X + x1, Y + 16, Z + z1, 16, 16, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
+      b.vertex(X + x0, Y + 16, Z + z0, 0, 16, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
       b.quad(false);
     }
   }
 }
 
-const LIQUID_TOP = 14; // 14/16 block
+/** Axis-aligned box face emitter used by cactus, snow layers and vines. */
+function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, shade: number, sky: number, blk: number, tr = 255, tg = 255, tb = 255): void {
+  // box in 1/16 units: [x0,y0,z0,x1,y1,z1]
+  const corners = CORNERS[f];
+  for (let c = 0; c < 4; c++) {
+    const k = corners[c];
+    const px = k[0] ? box[3] : box[0], py = k[1] ? box[4] : box[1], pz = k[2] ? box[5] : box[2];
+    // UVs follow the face plane so partial faces show the matching part of the texture.
+    let u: number, v: number;
+    if (f <= 1) { u = f === 0 ? 16 - pz : pz; v = py; }
+    else if (f <= 3) { u = px; v = f === 2 ? 16 - pz : pz; }
+    else { u = f === 4 ? px : 16 - px; v = py; }
+    b.vertex(x * 16 + px, y * 16 + py, z * 16 + pz, u, v, layer, tr, tg, tb, 0, Math.round(FACE_SHADE[f] * shade), sky, blk);
+  }
+  b.quad(false);
+}
 
-function emitLiquid(b: Builder, id: number, x: number, y: number, z: number, i: number, blocks: Uint16Array): void {
-  const above = blocks[i + PAD_AREA];
-  const topH = above === id ? 16 : LIQUID_TOP;
+function emitCactus(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const [sky, blk] = cellLight(light, i);
+  const box = [0, 0, 0, 16, 16, 16];
   for (let f = 0; f < 6; f++) {
     const fi = i + FRONT_OFFSET[f];
     const n = blocks[fi];
-    if (n === id || IS_OPAQUE[n]) continue;
-    if (f === 3 && RENDER_TYPE[n] !== RT_NONE && RENDER_TYPE[n] !== RT_CROSS) continue;
+    if (f === 2 || f === 3) {
+      if (IS_OPAQUE[n] || n === id) continue;
+      const [s2, b2] = cellLight(light, fi);
+      boxFace(b, f, x, y, z, box, FACE_TILES[id * 6 + f], 255, s2, b2);
+      continue;
+    }
+    // Sides are planes inset by 1/16 and always drawn.
+    const inset = [0, 0, 0, 16, 16, 16];
+    if (f === 0) inset[0] = inset[3] = 15;
+    else if (f === 1) inset[0] = inset[3] = 1;
+    else if (f === 4) inset[2] = inset[5] = 15;
+    else inset[2] = inset[5] = 1;
+    boxFace(b, f, x, y, z, inset, FACE_TILES[id * 6 + f], 255, sky, blk);
+  }
+}
+
+function emitLayer(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const box = [0, 0, 0, 16, 2, 16];
+  const [sky, blk] = cellLight(light, i);
+  for (let f = 0; f < 6; f++) {
+    if (f !== 2) {
+      const n = blocks[i + FRONT_OFFSET[f]];
+      if (IS_OPAQUE[n] || (f !== 3 && n === id)) continue;
+    }
+    boxFace(b, f, x, y, z, box, FACE_TILES[id * 6 + f], 255, sky, blk);
+  }
+}
+
+function emitFlat(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  tintFor(TINT_KIND[id], input.biomes, x, z, tint);
+  const [sky, blk] = cellLight(input.light, i);
+  const layer = FACE_TILES[id * 6 + 2];
+  const box = [0, 0, 0, 16, 1, 16];
+  boxFace(b, 2, x, y, z, box, layer, 255, sky, blk, tint[0], tint[1], tint[2]);
+  boxFace(b, 3, x, y, z, [0, 1, 0, 16, 1, 16], layer, 255, sky, blk, tint[0], tint[1], tint[2]);
+}
+
+function emitVine(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  tintFor(TINT_KIND[id], input.biomes, x, z, tint);
+  const [sky, blk] = cellLight(input.light, i);
+  const f = VINE_FACE[id];
+  const layer = FACE_TILES[id * 6 + f];
+  // A thin plane 0.8/16 in front of the supporting face, visible from both sides.
+  const d = 1;
+  let box: number[];
+  if (f === 0) box = [16 - d, 0, 0, 16 - d, 16, 16];
+  else if (f === 1) box = [d, 0, 0, d, 16, 16];
+  else if (f === 4) box = [0, 0, 16 - d, 16, 16, 16 - d];
+  else box = [0, 0, d, 16, 16, d];
+  boxFace(b, f, x, y, z, box, layer, 255, sky, blk, tint[0], tint[1], tint[2]);
+  boxFace(b, f ^ 1, x, y, z, box, layer, 255, sky, blk, tint[0], tint[1], tint[2]);
+}
+
+// --- Fluids ------------------------------------------------------------------
+
+/** Surface height of a fluid cell in 1/16 units: sources 8/9, flowing (8 - level)/9. */
+function fluidHeight(id: number): number {
+  const l = FLUID_LEVEL[id];
+  return l === 0 || l >= 8 ? 8 / 9 : (8 - l) / 9;
+}
+
+/** Height of a fluid surface corner shared by the four cells around it (vanilla averaging). */
+function cornerHeight(blocks: Uint16Array, kind: number, cells: number[]): number {
+  let sum = 0, w = 0;
+  for (const c of cells) {
+    const n = blocks[c];
+    if (FLUID_KIND[n] === kind) {
+      if (FLUID_KIND[blocks[c + PAD_AREA]] === kind) return 1;
+      const h = fluidHeight(n);
+      if (h >= 0.8) { sum += h * 10; w += 10; } else { sum += h; w += 1; }
+    } else if (!IS_SOLID[n]) {
+      w += 1;
+    }
+  }
+  return w > 0 ? sum / w : 0;
+}
+
+const fluidCorner = [0, 0, 0, 0];
+
+function emitLiquid(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light, biomes } = input;
+  const kind = FLUID_KIND[id];
+  const lava = kind === FLUID_LAVA;
+  if (lava) { tint[0] = tint[1] = tint[2] = 255; } else tintFor(5, biomes, x, z, tint);
+  const ta = lava ? 0 : 255;
+  b.reserve(6);
+  const above = blocks[i + PAD_AREA];
+  const covered = FLUID_KIND[above] === kind;
+  // Corner heights in 1/16 units for corners (x0z0, x1z0, x1z1, x0z1).
+  if (covered) {
+    fluidCorner[0] = fluidCorner[1] = fluidCorner[2] = fluidCorner[3] = 16;
+  } else {
+    const xm = i - 1, xp = i + 1, zm = i - PAD, zp = i + PAD;
+    fluidCorner[0] = Math.round(16 * cornerHeight(blocks, kind, [i, xm, zm, zm - 1]));
+    fluidCorner[1] = Math.round(16 * cornerHeight(blocks, kind, [i, xp, zm, zm + 1]));
+    fluidCorner[2] = Math.round(16 * cornerHeight(blocks, kind, [i, xp, zp, zp + 1]));
+    fluidCorner[3] = Math.round(16 * cornerHeight(blocks, kind, [i, xm, zp, zp - 1]));
+  }
+  const heightAt = (cx: number, cz: number) => fluidCorner[cx ? (cz ? 2 : 1) : (cz ? 3 : 0)];
+  for (let f = 0; f < 6; f++) {
+    const fi = i + FRONT_OFFSET[f];
+    const n = blocks[fi];
+    if (f === 2) {
+      if (covered) continue;
+    } else {
+      if (FLUID_KIND[n] === kind || IS_OPAQUE[n]) continue;
+      if (f === 3 && IS_SOLID[n]) continue;
+    }
     const layer = FACE_TILES[id * 6 + f];
-    const sky = skyLight[fi] * 17;
-    const shade = Math.round(FACE_SHADE[f] * 255);
+    const l = f === 2 ? light[i + PAD_AREA] : light[fi];
+    const own = light[i];
+    const sky = Math.max(l >> 4, own >> 4) * 17;
+    const blk = lava ? 255 : Math.max(l & 15, own & 15) * 17;
+    const shade = lava ? 255 : Math.round(FACE_SHADE[f] * 255);
     const corners = CORNERS[f];
     for (let c = 0; c < 4; c++) {
       const k = corners[c];
-      const py = k[1] === 1 ? topH : 0;
-      b.vertex((x + k[0]) * 16, y * 16 + py, (z + k[2]) * 16, UVS[c][0] * 16, k[1] === 1 && f !== 2 ? topH : UVS[c][1] * 16, layer,
-        255, 255, 255, shade, sky);
+      const py = k[1] === 1 ? heightAt(k[0], k[2]) : 0;
+      const v = f === 2 || f === 3 ? UVS[c][1] * 16 : py;
+      b.vertex((x + k[0]) * 16, y * 16 + py, (z + k[2]) * 16, UVS[c][0] * 16, v, layer, tint[0], tint[1], tint[2], ta, shade, sky, blk);
     }
-    b.quad(false);
+    b.quad(f === 2 && fluidCorner[0] + fluidCorner[2] < fluidCorner[1] + fluidCorner[3]);
+    // Water surfaces are seen from inside the water too.
+    if (!lava) b.backFace();
   }
+}
+
+// --- Visibility (cave culling) ----------------------------------------------
+
+const visQueue = new Int16Array(4096);
+const visSeen = new Uint8Array(4096);
+
+/**
+ * Which pairs of section faces can see each other through non-opaque blocks
+ * (Minecraft's VisGraph). Query the result with `facesConnect`.
+ */
+export function computeVisibility(blocks: Uint16Array): number {
+  let opaqueCount = 0;
+  for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) {
+    const row = padIndex(0, y, z);
+    for (let x = 0; x < 16; x++) {
+      const op = IS_OPAQUE[blocks[row + x]];
+      visSeen[(y << 8) | (z << 4) | x] = op;
+      opaqueCount += op;
+    }
+  }
+  // Few opaque blocks cannot separate any faces (a wall needs at least 256).
+  if (opaqueCount < 256) return FULL_VIS;
+  let vis = 0;
+  for (let start = 0; start < 4096; start++) {
+    if (visSeen[start]) continue;
+    let faces = 0, qh = 0, qt = 0;
+    visQueue[qt++] = start;
+    visSeen[start] = 1;
+    while (qh < qt) {
+      const c = visQueue[qh++];
+      const x = c & 15, z = (c >> 4) & 15, y = c >> 8;
+      if (x === 15) faces |= 1; else if (!visSeen[c + 1]) { visSeen[c + 1] = 1; visQueue[qt++] = c + 1; }
+      if (x === 0) faces |= 2; else if (!visSeen[c - 1]) { visSeen[c - 1] = 1; visQueue[qt++] = c - 1; }
+      if (y === 15) faces |= 4; else if (!visSeen[c + 256]) { visSeen[c + 256] = 1; visQueue[qt++] = c + 256; }
+      if (y === 0) faces |= 8; else if (!visSeen[c - 256]) { visSeen[c - 256] = 1; visQueue[qt++] = c - 256; }
+      if (z === 15) faces |= 16; else if (!visSeen[c + 16]) { visSeen[c + 16] = 1; visQueue[qt++] = c + 16; }
+      if (z === 0) faces |= 32; else if (!visSeen[c - 16]) { visSeen[c - 16] = 1; visQueue[qt++] = c - 16; }
+    }
+    for (let a = 0; a < 6; a++) {
+      if (!(faces & (1 << a))) continue;
+      for (let b = a + 1; b < 6; b++) if (faces & (1 << b)) vis |= 1 << PAIR_BIT[a * 6 + b];
+    }
+    if (vis === FULL_VIS) break;
+  }
+  return vis;
+}
+
+/** True when faces a and b (a != b) of a section with visibility `vis` connect. */
+export function facesConnect(vis: number, a: number, b: number): boolean {
+  return (vis & (1 << PAIR_BIT[a * 6 + b])) !== 0;
 }
 
 /** True when a section has nothing to draw without running the mesher. */
@@ -346,4 +531,3 @@ export function isTriviallyEmpty(blocks: Uint16Array): boolean {
   }
   return true;
 }
-

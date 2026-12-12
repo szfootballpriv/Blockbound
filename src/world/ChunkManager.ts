@@ -101,7 +101,12 @@ export class ChunkManager {
     this.pool.generate(cx, cz, prio, cancelled).then((g) => {
       if (!g) return finish(null);
       this.generatedCount++;
-      finish(new Chunk(g.cx, g.cz, g.sections, g.biomes));
+      const chunk = new Chunk(g.cx, g.cz, g.sections, g.biomes, g.light);
+      if (g.fluidTicks && g.fluidTicks.length > 0) {
+        // Springs placed by the generator start flowing once loaded.
+        chunk.pendingTicks = Array.from(g.fluidTicks, (p) => ({ x: g.cx * 16 + (p & 15), y: p >> 8, z: g.cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));
+      }
+      finish(chunk);
     }).catch((e) => {
       console.error('Chunk generation failed', cx, cz, e);
       finish(null);
@@ -113,9 +118,12 @@ export class ChunkManager {
     for (const c of chunks) {
       this.savedKeys.add(chunkStorageKey(this.worldId, c.cx, c.cz));
       c.dirty = false;
+      // Loaded chunks keep their ticks in the scheduler: snapshot them for the save.
+      if (this.world.getChunk(c.cx, c.cz) === c) c.pendingTicks = this.world.ticks.peekChunk(c.cx, c.cz);
     }
     try {
       await this.storage.saveChunks(this.worldId, chunks);
+      for (const c of chunks) if (this.world.getChunk(c.cx, c.cz) === c) c.pendingTicks = null;
     } catch (e) {
       console.error('Failed to save chunks', e);
       for (const c of chunks) c.dirty = true;

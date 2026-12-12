@@ -1,0 +1,232 @@
+import type { World, BlockChange } from '../world/World';
+import * as B from '../world/blocks';
+import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
+import { biomeById, isColdAt } from '../world/biomes';
+import { canSurvive } from '../world/rules';
+import { reactLava, tickDelay, tickFluid } from '../world/fluids';
+import { Random } from '../world/gen/random';
+import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
+
+/** Persisted weather state (vanilla level data: rain and thunder timers). */
+export interface WeatherState {
+  raining: boolean;
+  rainTime: number;
+  thundering: boolean;
+  thunderTime: number;
+}
+
+export function defaultWeather(): WeatherState {
+  return { raining: false, rainTime: 0, thundering: false, thunderTime: 0 };
+}
+
+/** Java Edition "randomTickSpeed" default. */
+export const RANDOM_TICK_SPEED = 3;
+/** Chunks within this distance (in chunks) of a player are simulated. */
+export const SIM_DISTANCE = 8;
+
+const NEIGHBOURS: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/**
+ * Server-side world simulation: scheduled block ticks (fluids), neighbour
+ * updates (plants that lose support, lava meeting water), random ticks
+ * (grass spread, melting) and weather (rain/snow cycles, snow cover and ice).
+ * Only the authoritative server runs this; clients just receive the results.
+ */
+export class WorldSim {
+  readonly weather: WeatherState;
+  private rng: Random;
+  private updates: number[] = [];
+  private draining = false;
+  /** Counters for tests and the debug screen. */
+  stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0 };
+  onWeatherChanged: ((w: WeatherState) => void) | null = null;
+
+  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1) {
+    this.weather = weather ?? defaultWeather();
+    this.rng = new Random(seed ^ 0x51a7e);
+    world.onBlockChanged((ch) => this.onBlockChanged(ch));
+  }
+
+  private onBlockChanged(ch: BlockChange): void {
+    this.updates.push(ch.x, ch.y, ch.z);
+    if (this.draining) return;
+    this.draining = true;
+    try {
+      // Iterative (not recursive) so long chains (sugar cane, falling water) stay shallow.
+      for (let i = 0; i < this.updates.length && i < 3 * 65536; i += 3) this.neighbourUpdate(this.updates[i], this.updates[i + 1], this.updates[i + 2]);
+    } finally {
+      this.updates.length = 0;
+      this.draining = false;
+    }
+  }
+
+  /** React to a change at (x, y, z): its own cell and the six around it. */
+  private neighbourUpdate(x: number, y: number, z: number): void {
+    const w = this.world;
+    this.stats.neighbourUpdates++;
+    for (const [dx, dy, dz] of NEIGHBOURS) {
+      const nx = x + dx, ny = y + dy, nz = z + dz;
+      if (ny < 0 || ny >= WORLD_HEIGHT) continue;
+      const id = w.getBlock(nx, ny, nz);
+      const kind = FLUID_KIND[id];
+      if (kind) {
+        if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
+        w.ticks.schedule(nx, ny, nz, tickDelay(kind));
+      } else if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
+        if (!canSurvive(this.reader, nx, ny, nz, id)) w.setBlock(nx, ny, nz, B.AIR);
+      }
+    }
+  }
+
+  /** Block reader with light for survival rules. */
+  readonly reader = {
+    getBlock: (x: number, y: number, z: number) => this.world.getBlock(x, y, z),
+    getLight: (x: number, y: number, z: number) => Math.max(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z)),
+  };
+
+  /** One game tick (20 per second). */
+  tick(): void {
+    const due = this.world.ticks.advance();
+    for (let i = 0; i < due.length; i += 3) {
+      const x = due[i], y = due[i + 1], z = due[i + 2];
+      if (!this.world.isLoadedAt(x, z)) continue;
+      const id = this.world.getBlock(x, y, z);
+      if (FLUID_KIND[id]) {
+        this.stats.fluidTicks++;
+        tickFluid(this.world, x, y, z);
+      }
+    }
+    this.tickWeather();
+    this.randomTicks();
+  }
+
+  // --- Weather ----------------------------------------------------------------
+
+  private tickWeather(): void {
+    const w = this.weather;
+    const before = w.raining ? 1 : 0, thunderBefore = w.thundering ? 1 : 0;
+    // Vanilla ServerLevel.advanceWeatherCycle.
+    if (w.thunderTime <= 0) w.thunderTime = w.thundering ? this.range(3600, 15600) : this.range(12000, 180000);
+    else if (--w.thunderTime <= 0) w.thundering = !w.thundering;
+    if (w.rainTime <= 0) w.rainTime = w.raining ? this.range(12000, 24000) : this.range(12000, 180000);
+    else if (--w.rainTime <= 0) w.raining = !w.raining;
+    if ((w.raining ? 1 : 0) !== before || (w.thundering ? 1 : 0) !== thunderBefore) this.onWeatherChanged?.(w);
+  }
+
+  /** Set the weather (the /weather command): duration in ticks. */
+  setWeather(kind: 'clear' | 'rain' | 'thunder', duration = 6000): void {
+    const w = this.weather;
+    w.raining = kind !== 'clear';
+    w.thundering = kind === 'thunder';
+    w.rainTime = duration;
+    w.thunderTime = duration;
+    this.onWeatherChanged?.(w);
+  }
+
+  private range(lo: number, hi: number): number {
+    return lo + this.rng.nextInt(hi - lo + 1);
+  }
+
+  // --- Random ticks ---------------------------------------------------------------
+
+  private randomTicks(): void {
+    const ps = this.players();
+    if (ps.length === 0) return;
+    const r2 = SIM_DISTANCE * SIM_DISTANCE;
+    for (const c of this.world.allChunks()) {
+      let near = false;
+      for (const p of ps) {
+        const dx = c.cx - Math.floor(p.x / 16), dz = c.cz - Math.floor(p.z / 16);
+        if (dx * dx + dz * dz <= r2) { near = true; break; }
+      }
+      if (!near) continue;
+      if (this.rng.nextInt(16) === 0) this.precipitationTick(c.cx, c.cz);
+      for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
+        const s = c.sections[sy];
+        if (!s) continue;
+        for (let k = 0; k < RANDOM_TICK_SPEED; k++) {
+          const i = this.rng.nextInt(4096);
+          const id = s[i];
+          if (id !== B.GRASS_BLOCK && id !== B.ICE && id !== B.SNOW) continue;
+          this.stats.randomTicks++;
+          this.randomTick(c.cx * 16 + (i & 15), sy * 16 + (i >> 8), c.cz * 16 + ((i >> 4) & 15), id);
+        }
+      }
+    }
+  }
+
+  private light(x: number, y: number, z: number): number {
+    return Math.max(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z));
+  }
+
+  /** Grass needs a non-opaque, non-water block above (vanilla SpreadingSnowyDirtBlock). */
+  private canBeGrass(x: number, y: number, z: number): boolean {
+    const above = this.world.getBlock(x, y + 1, z);
+    if (above === B.SNOW) return true;
+    if (FLUID_KIND[above] === FLUID_WATER) return false;
+    return LIGHT_OPACITY[above] < 15;
+  }
+
+  private randomTick(x: number, y: number, z: number, id: number): void {
+    const w = this.world;
+    if (id === B.GRASS_BLOCK) {
+      if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
+      if (this.light(x, y + 1, z) < 9) return;
+      for (let k = 0; k < 4; k++) {
+        const tx = x + this.rng.nextInt(3) - 1, ty = y + this.rng.nextInt(5) - 3, tz = z + this.rng.nextInt(3) - 1;
+        if (w.getBlock(tx, ty, tz) === B.DIRT && this.canBeGrass(tx, ty, tz) && this.light(tx, ty + 1, tz) >= 4) w.setBlock(tx, ty, tz, B.GRASS_BLOCK);
+      }
+    } else if (id === B.ICE) {
+      // Melts near light sources (vanilla: block light > 11 - opacity).
+      if (w.getBlockLight(x, y, z) > 11 - LIGHT_OPACITY[B.ICE]) w.setBlock(x, y, z, B.WATER);
+    } else if (id === B.SNOW) {
+      if (w.getBlockLight(x, y, z) > 11) w.setBlock(x, y, z, B.AIR);
+    }
+  }
+
+  /** Vanilla ServerLevel.tickPrecipitation: ice forms on cold water, snow falls in cold biomes. */
+  private precipitationTick(cx: number, cz: number): void {
+    const c = this.world.getChunk(cx, cz);
+    if (!c) return;
+    const lx = this.rng.nextInt(16), lz = this.rng.nextInt(16);
+    const x = cx * 16 + lx, z = cz * 16 + lz;
+    // Top motion-blocking block: the highest non-air block (fluids and leaves count).
+    let y = -1;
+    for (let sy = c.topSection(); sy >= 0 && y < 0; sy--) {
+      const s = c.sections[sy];
+      if (!s) continue;
+      for (let ly = 15; ly >= 0; ly--) {
+        const id = s[sectionIndex(lx, ly, lz)];
+        if (id !== B.AIR && id !== B.SNOW) { y = sy * 16 + ly; break; }
+      }
+    }
+    if (y < 0 || y >= WORLD_HEIGHT - 1) return;
+    const biome = biomeById(c.getBiome(lx, lz));
+    if (!isColdAt(biome, y)) return;
+    const top = this.world.getBlock(x, y, z);
+    if (FLUID_KIND[top] === FLUID_WATER && FLUID_LEVEL[top] === 0 && this.world.getBlockLight(x, y, z) < 10) {
+      // Only at the edge of open water, so ice grows inward from the shore.
+      let edge = false;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+        if (FLUID_KIND[this.world.getBlock(x + dx, y, z + dz)] !== FLUID_WATER) { edge = true; break; }
+      }
+      if (edge) { this.world.setBlock(x, y, z, B.ICE); this.stats.icePlaced++; }
+      return;
+    }
+    if (!this.weather.raining || biome.precipitation === 'none') return;
+    const above = this.world.getBlock(x, y + 1, z);
+    if (above !== B.AIR || this.world.getBlockLight(x, y + 1, z) >= 10) return;
+    if (!IS_OPAQUE[top] && !B.getBlock(top).name.endsWith('_leaves')) return;
+    if (canSurvive(this.reader, x, y + 1, z, B.SNOW)) { this.world.setBlock(x, y + 1, z, B.SNOW); this.stats.snowPlaced++; }
+  }
+
+  /** Is it raining (or snowing) at this column right now? */
+  precipitationAt(x: number, y: number, z: number): 'none' | 'rain' | 'snow' {
+    if (!this.weather.raining) return 'none';
+    const c = this.world.getChunk(Math.floor(x / 16), Math.floor(z / 16));
+    if (!c) return 'none';
+    const b = biomeById(c.getBiome(x & 15, z & 15));
+    if (b.precipitation === 'none') return 'none';
+    return isColdAt(b, y) ? 'snow' : 'rain';
+  }
+}

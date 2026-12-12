@@ -15,6 +15,23 @@ export const TILE_NAMES = [
   'short_grass', 'fern', 'dandelion', 'poppy', 'dead_bush',
   'sandstone', 'sandstone_top', 'sandstone_bottom', 'snow', 'clay', 'glass',
   'bricks', 'stone_bricks', 'mossy_cobblestone', 'white_wool',
+  // Stage 2
+  'jungle_log', 'jungle_log_top', 'jungle_leaves', 'jungle_planks',
+  'acacia_log', 'acacia_log_top', 'acacia_leaves', 'acacia_planks',
+  'dark_oak_log', 'dark_oak_log_top', 'dark_oak_leaves', 'dark_oak_planks',
+  'red_sand', 'red_sandstone', 'red_sandstone_top', 'red_sandstone_bottom',
+  'terracotta', 'white_terracotta', 'orange_terracotta', 'yellow_terracotta', 'light_gray_terracotta',
+  'brown_terracotta', 'red_terracotta', 'coarse_dirt', 'podzol_top', 'podzol_side',
+  'granite', 'diorite', 'andesite', 'obsidian', 'ice', 'lava',
+  'coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'redstone_ore', 'lapis_ore', 'diamond_ore', 'emerald_ore',
+  'tall_grass_bottom', 'tall_grass_top', 'large_fern_bottom', 'large_fern_top',
+  'lilac_bottom', 'lilac_top', 'rose_bush_bottom', 'rose_bush_top', 'peony_bottom', 'peony_top',
+  'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip',
+  'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'brown_mushroom', 'red_mushroom', 'sugar_cane',
+  'cactus_side', 'cactus_top', 'cactus_bottom', 'lily_pad', 'vine',
+  'mushroom_stem', 'mushroom_block_inside', 'red_mushroom_block', 'brown_mushroom_block',
+  // Item sprites (not used by blocks)
+  'coal', 'raw_iron', 'raw_copper', 'raw_gold', 'redstone', 'lapis_lazuli', 'diamond', 'emerald',
   'destroy_stage_0', 'destroy_stage_1', 'destroy_stage_2', 'destroy_stage_3', 'destroy_stage_4',
   'destroy_stage_5', 'destroy_stage_6', 'destroy_stage_7', 'destroy_stage_8', 'destroy_stage_9',
 ] as const;
