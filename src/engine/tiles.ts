@@ -32,6 +32,12 @@ export const TILE_NAMES = [
   'mushroom_stem', 'mushroom_block_inside', 'red_mushroom_block', 'brown_mushroom_block',
   // Item sprites (not used by blocks)
   'coal', 'raw_iron', 'raw_copper', 'raw_gold', 'redstone', 'lapis_lazuli', 'diamond', 'emerald',
+  // Stage 3: blocks
+  'crafting_table_top', 'crafting_table_front', 'crafting_table_side',
+  'furnace_front', 'furnace_front_on', 'furnace_side', 'furnace_top',
+  // Stage 3: items
+  'charcoal', 'iron_ingot', 'copper_ingot', 'gold_ingot', 'stick', 'bowl', 'clay_ball', 'brick', 'apple', 'mushroom_stew', 'shears', 'player_arm',
+  ...(['wooden', 'stone', 'iron', 'golden', 'diamond'] as const).flatMap((t) => (['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const).map((k) => `${t}_${k}` as const)),
   'destroy_stage_0', 'destroy_stage_1', 'destroy_stage_2', 'destroy_stage_3', 'destroy_stage_4',
   'destroy_stage_5', 'destroy_stage_6', 'destroy_stage_7', 'destroy_stage_8', 'destroy_stage_9',
 ] as const;

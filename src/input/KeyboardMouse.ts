@@ -6,7 +6,7 @@ import { degreesPerPixel, type Settings } from '../game/settings';
  *   WASD move, Space jump (double-tap: fly in creative), Shift sprint
  *   (or double-tap W), C descend while flying, mouse look, left click break,
  *   right click place, middle click pick block, 1-9 / wheel hotbar,
- *   E inventory, Esc pause, F3 debug overlay.
+ *   E inventory, Q drop one (Ctrl+Q the stack), Esc pause, F3 debug overlay.
  */
 export class KeyboardMouse {
   private keys = new Set<string>();
@@ -61,7 +61,9 @@ export class KeyboardMouse {
     if (!this.enabled) return;
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const code = e.code;
-    if (['Space', 'Tab', 'F3', 'Escape'].includes(code) || code.startsWith('Digit')) e.preventDefault();
+    if (['Space', 'Tab', 'F3', 'Escape', 'KeyQ'].includes(code) || code.startsWith('Digit')) e.preventDefault();
+    // Q repeats while held, like vanilla (drops one item per repeat).
+    if (code === 'KeyQ') this.input.press(e.ctrlKey || e.metaKey ? 'dropAll' : 'drop');
     if (e.repeat) return;
     this.keys.add(code);
     if (code === 'KeyW') {

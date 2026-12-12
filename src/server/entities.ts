@@ -1,0 +1,244 @@
+import type { World } from '../world/World';
+import type { Chunk } from '../world/Chunk';
+import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID } from '../world/blocks';
+import { bodyInsideBlock, moveBody } from '../player/physics';
+import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
+import { getItem } from '../inventory/items';
+import type { EntityState } from '../game/protocol';
+import { CHUNK_SIZE } from '../world/constants';
+
+/** Item entities: 0.25 x 0.25 blocks, like vanilla. */
+export const ITEM_HALF = 0.125;
+export const ITEM_SIZE = 0.25;
+/** Despawn after 5 minutes (vanilla 6000 ticks). */
+export const ITEM_LIFETIME = 6000;
+/** Pickup delay for block drops (vanilla 10) and items thrown by players (vanilla 40). */
+export const PICKUP_DELAY_DROP = 10;
+export const PICKUP_DELAY_THROWN = 40;
+
+/** Persisted form of an entity, stored with its chunk (JSON-safe). */
+export interface SavedEntity {
+  kind: 'item';
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  stack: ItemStack;
+  age: number;
+  pickupDelay: number;
+}
+
+export class ItemEntity {
+  readonly kind = 'item' as const;
+  x: number; y: number; z: number;
+  vx = 0; vy = 0; vz = 0;
+  onGround = false;
+  age = 0;
+  pickupDelay = PICKUP_DELAY_DROP;
+  removed = false;
+  /** The stack changed (merge, partial pickup): clients get the new state. */
+  stackChanged = false;
+  /** Position last sent to clients (to send moves only when changed). */
+  sentX = NaN; sentY = NaN; sentZ = NaN;
+  readonly bob: number;
+
+  constructor(readonly id: number, x: number, y: number, z: number, public stack: ItemStack, rand: () => number) {
+    this.x = x; this.y = y; this.z = z;
+    this.bob = rand() * Math.PI * 2;
+  }
+
+  state(): EntityState {
+    return { id: this.id, kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), bob: this.bob };
+  }
+
+  save(): SavedEntity {
+    return { kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), age: this.age, pickupDelay: this.pickupDelay };
+  }
+}
+
+/** Height of a fluid's surface in its cell (sources and flowing levels, falling = full). */
+function fluidHeight(id: number): number {
+  if (!FLUID_KIND[id]) return 0;
+  const l = FLUID_LEVEL[id];
+  return l >= 8 ? 1 : l === 0 ? 8 / 9 : (8 - l) / 9;
+}
+
+/**
+ * Direction water flows at a block (vanilla FlowingFluid.getFlow): towards
+ * lower neighbouring surfaces and down into drops. Used to push items.
+ */
+export function fluidFlow(world: World, x: number, y: number, z: number): [number, number] {
+  const id = world.getBlock(x, y, z);
+  const kind = FLUID_KIND[id];
+  if (!kind) return [0, 0];
+  const own = fluidHeight(id);
+  let fx = 0, fz = 0;
+  for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+    const n = world.getBlock(x + dx, y, z + dz);
+    let diff = 0;
+    if (FLUID_KIND[n] === kind) diff = own - fluidHeight(n);
+    else if (!IS_SOLID[n]) {
+      const below = world.getBlock(x + dx, y - 1, z + dz);
+      if (FLUID_KIND[below] === kind) diff = own - (fluidHeight(below) - 8 / 9);
+      else if (!IS_SOLID[below]) diff = own; // a drop: flow over the edge
+    }
+    fx += dx * diff; fz += dz * diff;
+  }
+  const len = Math.hypot(fx, fz);
+  return len > 1e-6 ? [fx / len, fz / len] : [0, 0];
+}
+
+/**
+ * Server-side entities (dropped items for now). Entities live while their
+ * chunk is loaded: on unload they are stored with the chunk and restored when
+ * it loads again. Nothing here assumes a single player: pickups go to whoever
+ * is in range, and each player tracks the entities near them.
+ */
+export class EntityManager {
+  readonly items = new Map<number, ItemEntity>();
+  private nextId = 1;
+  /** Ids removed this tick (sent to tracking players). */
+  readonly removedThisTick: number[] = [];
+
+  constructor(private world: World, private rand: () => number) {}
+
+  get count(): number {
+    return this.items.size;
+  }
+
+  /** Spawn a dropped item. Velocity defaults to vanilla's small random pop. */
+  spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number], pickupDelay = PICKUP_DELAY_DROP): ItemEntity | null {
+    if (!getItem(stack.item) || stack.count <= 0) return null;
+    const e = new ItemEntity(this.nextId++, x, y, z, copyStack(stack), this.rand);
+    if (v) { e.vx = v[0]; e.vy = v[1]; e.vz = v[2]; }
+    else { e.vx = this.rand() * 0.2 - 0.1; e.vy = 0.2; e.vz = this.rand() * 0.2 - 0.1; }
+    e.pickupDelay = pickupDelay;
+    this.items.set(e.id, e);
+    return e;
+  }
+
+  /** Drop a block's loot like vanilla Block.popResource: random spot inside the block. */
+  popResource(bx: number, by: number, bz: number, stack: ItemStack): void {
+    const r = () => this.rand() * 0.5 + 0.25;
+    this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
+  }
+
+  remove(e: ItemEntity): void {
+    if (e.removed) return;
+    e.removed = true;
+    this.items.delete(e.id);
+    this.removedThisTick.push(e.id);
+  }
+
+  tick(): void {
+    for (const e of this.items.values()) {
+      if (e.removed) continue;
+      if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen at the edge of loaded terrain
+      this.tickItem(e);
+    }
+  }
+
+  private tickItem(e: ItemEntity): void {
+    const w = this.world;
+    if (e.pickupDelay > 0) e.pickupDelay--;
+    const bx = Math.floor(e.x), bz = Math.floor(e.z);
+    const fy = Math.floor(e.y + ITEM_HALF);
+    const fid = w.getBlock(bx, fy, bz);
+    const inFluid = FLUID_KIND[fid] !== 0 && e.y + ITEM_HALF < fy + fluidHeight(fid);
+    if (inFluid && FLUID_KIND[fid] === FLUID_LAVA) {
+      // Items burn up in lava (vanilla: they catch fire and are destroyed).
+      this.remove(e);
+      return;
+    }
+    if (inFluid) {
+      // Float up gently and drift with the current (vanilla setUnderwaterMovement + fluid push).
+      e.vx *= 0.99; e.vz *= 0.99;
+      if (e.vy < 0.06) e.vy += 5e-4;
+      const [fx, fz] = fluidFlow(w, bx, fy, bz);
+      e.vx += fx * 0.014; e.vz += fz * 0.014;
+    } else {
+      e.vy -= 0.04;
+    }
+    // Stuck inside a block (e.g. one was placed on it): push it up and out.
+    if (bodyInsideBlock(e, ITEM_HALF, ITEM_SIZE, w)) {
+      e.y += 0.1; e.vy = Math.max(e.vy, 0);
+    } else if (!(e.onGround && e.vx * e.vx + e.vy * e.vy + e.vz * e.vz < 1e-5 && (e.age + e.id) % 4 !== 0)) {
+      const { hitY } = moveBody(e, ITEM_HALF, ITEM_SIZE, w, e.vx, e.vy, e.vz);
+      if (hitY && e.vy > 0) e.vy = 0;
+      let f = 0.98;
+      if (e.onGround) f = SLIPPERINESS[w.getBlockOr(Math.floor(e.x), Math.floor(e.y - 0.99), Math.floor(e.z), 0)] * 0.98;
+      e.vx *= f; e.vy *= 0.98; e.vz *= f;
+      if (e.onGround && e.vy < 0) e.vy *= -0.5;
+      if (e.onGround && Math.abs(e.vy) < 0.01) e.vy = 0;
+    }
+    e.age++;
+    if (e.age >= ITEM_LIFETIME) { this.remove(e); return; }
+    const moved = Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4;
+    if (e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
+  }
+
+  /** Merge with nearby identical stacks (vanilla ItemEntity.mergeWithNeighbours). */
+  private mergeNearby(e: ItemEntity): void {
+    const max = maxStack(e.stack.item);
+    if (e.stack.count >= max) return;
+    for (const o of this.items.values()) {
+      if (o === e || o.removed || !sameItem(o.stack, e.stack)) continue;
+      if (Math.abs(o.x - e.x) > 0.75 || Math.abs(o.z - e.z) > 0.75 || Math.abs(o.y - e.y) > ITEM_SIZE) continue;
+      if (o.stack.count + e.stack.count > max) continue;
+      // The larger stack absorbs the smaller one.
+      const [into, from] = o.stack.count >= e.stack.count ? [o, e] : [e, o];
+      into.stack.count += from.stack.count;
+      into.stackChanged = true;
+      into.pickupDelay = Math.max(into.pickupDelay, from.pickupDelay);
+      into.age = Math.min(into.age, from.age);
+      this.remove(from);
+      if (from === e) return;
+    }
+  }
+
+  /** Items whose box touches `box` (for pickups). */
+  *itemsTouching(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Generator<ItemEntity> {
+    for (const e of this.items.values()) {
+      if (e.removed) continue;
+      if (e.x + ITEM_HALF < minX || e.x - ITEM_HALF > maxX || e.z + ITEM_HALF < minZ || e.z - ITEM_HALF > maxZ) continue;
+      if (e.y + ITEM_SIZE < minY || e.y > maxY) continue;
+      yield e;
+    }
+  }
+
+  /** Called when a chunk loads: restore the entities saved with it. */
+  chunkLoaded(chunk: Chunk): void {
+    const saved = chunk.entities as unknown as SavedEntity[] | null;
+    chunk.entities = null;
+    chunk.hasSavedEntities = !!saved && saved.length > 0;
+    if (!saved) return;
+    for (const s of saved) {
+      if (s.kind !== 'item' || !getItem(s.stack?.item) || !(s.stack.count > 0)) continue;
+      if (![s.x, s.y, s.z].every(Number.isFinite)) continue;
+      const e = this.spawnItem(s.x, s.y, s.z, s.stack, [s.vx || 0, s.vy || 0, s.vz || 0], Math.max(0, s.pickupDelay | 0));
+      if (e) e.age = Math.max(0, Math.min(ITEM_LIFETIME - 1, s.age | 0));
+    }
+  }
+
+  private inChunk(e: ItemEntity, chunk: Chunk): boolean {
+    return Math.floor(e.x / CHUNK_SIZE) === chunk.cx && Math.floor(e.z / CHUNK_SIZE) === chunk.cz;
+  }
+
+  /**
+   * Put the chunk's entities into `chunk.entities` for saving. When `unload`
+   * is set they also leave the world. The chunk is marked dirty when it has
+   * entities to save, or had some in storage that must now be cleared.
+   */
+  storeInChunk(chunk: Chunk, unload: boolean): void {
+    const list: SavedEntity[] = [];
+    for (const e of this.items.values()) {
+      if (e.removed || !this.inChunk(e, chunk)) continue;
+      list.push(e.save());
+      if (unload) this.remove(e);
+    }
+    if (list.length > 0 || chunk.hasSavedEntities) {
+      chunk.entities = list as unknown as Chunk['entities'];
+      chunk.dirty = true;
+      chunk.modified = true;
+      chunk.hasSavedEntities = list.length > 0;
+    }
+  }
+}

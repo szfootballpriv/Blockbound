@@ -9,8 +9,9 @@ const JOY_RADIUS = 52;
 /**
  * Touch controls for phones and tablets (landscape).
  *  - Left half: floating movement joystick (appears where the thumb lands).
- *  - Right half: drag to look; tap to place (or break with an empty hand);
- *    hold to break the targeted block.
+ *  - Right half: drag to look; tap to place, open a crafting table or
+ *    furnace (or punch with an empty hand); hold to break the targeted
+ *    block, or to eat while holding food.
  *  - Buttons: jump (double-tap to fly in creative), sprint toggle,
  *    descend (only while flying), inventory and pause.
  * Everything is small and translucent to keep the view clear.
@@ -34,6 +35,9 @@ export class TouchControls {
   private holdTimer: number | null = null;
   private sprintOn = false;
   enabled = false;
+
+  /** What holding a finger still does: break (attack) or use the held item (eat). */
+  holdAction: () => 'attack' | 'use' = () => 'attack';
 
   constructor(parent: HTMLElement, private input: InputState, private settings: () => Settings) {
     this.root = document.createElement('div');
@@ -125,7 +129,10 @@ export class TouchControls {
         this.lookMoved = 0;
         this.holdTimer = window.setTimeout(() => {
           this.holdTimer = null;
-          if (this.lookId !== null && this.lookMoved < TAP_SLOP * 2) this.input.attack = true;
+          if (this.lookId !== null && this.lookMoved < TAP_SLOP * 2) {
+            if (this.holdAction() === 'use') this.input.use = true;
+            else this.input.attack = true;
+          }
         }, HOLD_MS);
       }
     }
@@ -169,8 +176,9 @@ export class TouchControls {
         this.lookId = null;
         if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
         const quick = performance.now() - this.lookStart < TAP_MS;
-        if (quick && this.lookMoved < TAP_SLOP && !this.input.attack) this.input.press('tap');
+        if (quick && this.lookMoved < TAP_SLOP && !this.input.attack && !this.input.use) this.input.press('tap');
         this.input.attack = false;
+        this.input.use = false;
       }
     }
   }

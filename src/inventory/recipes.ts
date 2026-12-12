@@ -1,0 +1,154 @@
+import { TAGS, getItem } from './items';
+import type { ItemStack } from './Inventory';
+
+/** An ingredient is an item id or a tag (`#planks`). */
+export type Ingredient = string;
+
+export interface ShapedRecipe {
+  kind: 'shaped';
+  id: string;
+  pattern: string[];
+  key: Record<string, Ingredient>;
+  result: ItemStack;
+}
+
+export interface ShapelessRecipe {
+  kind: 'shapeless';
+  id: string;
+  ingredients: Ingredient[];
+  result: ItemStack;
+}
+
+export type CraftingRecipe = ShapedRecipe | ShapelessRecipe;
+
+export interface SmeltingRecipe {
+  input: Ingredient;
+  result: string;
+  /** Experience (kept for parity; there is no experience system yet). */
+  xp: number;
+  /** Cooking time in ticks (vanilla 200). */
+  time: number;
+}
+
+const ns = (id: string) => (id.startsWith('#') || id.includes(':') ? id : `blockbound:${id}`);
+
+export function matches(ing: Ingredient, item: string): boolean {
+  if (ing.startsWith('#')) return TAGS[ing.slice(1)]?.includes(item) ?? false;
+  return ing === item;
+}
+
+export const CRAFTING: CraftingRecipe[] = [];
+
+function shaped(id: string, pattern: string[], key: Record<string, string>, result: string, count = 1): void {
+  const k: Record<string, string> = {};
+  for (const [c, v] of Object.entries(key)) k[c] = ns(v);
+  CRAFTING.push({ kind: 'shaped', id, pattern, key: k, result: { item: ns(result), count } });
+}
+function shapeless(id: string, ingredients: string[], result: string, count = 1): void {
+  CRAFTING.push({ kind: 'shapeless', id, ingredients: ingredients.map(ns), result: { item: ns(result), count } });
+}
+
+for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) shapeless(`${wood}_planks`, [`${wood}_log`], `${wood}_planks`, 4);
+shaped('stick', ['#', '#'], { '#': '#planks' }, 'stick', 4);
+shaped('crafting_table', ['##', '##'], { '#': '#planks' }, 'crafting_table');
+shaped('furnace', ['###', '# #', '###'], { '#': '#stone_tool_materials' }, 'furnace');
+const TOOL_MATERIALS: [string, string][] = [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']];
+for (const [tier, mat] of TOOL_MATERIALS) {
+  const key = { X: mat, '#': 'stick' };
+  shaped(`${tier}_pickaxe`, ['XXX', ' # ', ' # '], key, `${tier}_pickaxe`);
+  shaped(`${tier}_axe`, ['XX', 'X#', ' #'], key, `${tier}_axe`);
+  shaped(`${tier}_shovel`, ['X', '#', '#'], key, `${tier}_shovel`);
+  shaped(`${tier}_hoe`, ['XX', ' #', ' #'], key, `${tier}_hoe`);
+  shaped(`${tier}_sword`, ['X', 'X', '#'], key, `${tier}_sword`);
+}
+shaped('shears', [' #', '# '], { '#': 'iron_ingot' }, 'shears');
+shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
+shapeless('mushroom_stew', ['bowl', 'brown_mushroom', 'red_mushroom'], 'mushroom_stew');
+shaped('clay', ['##', '##'], { '#': 'clay_ball' }, 'clay');
+shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');
+shaped('sandstone', ['##', '##'], { '#': 'sand' }, 'sandstone');
+shaped('red_sandstone', ['##', '##'], { '#': 'red_sand' }, 'red_sandstone');
+shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
+shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');
+
+export const SMELTING: SmeltingRecipe[] = [];
+function smelt(input: string, result: string, xp: number): void {
+  SMELTING.push({ input: ns(input), result: ns(result), xp, time: 200 });
+}
+smelt('raw_iron', 'iron_ingot', 0.7);
+smelt('raw_gold', 'gold_ingot', 1);
+smelt('raw_copper', 'copper_ingot', 0.7);
+smelt('sand', 'glass', 0.1);
+smelt('red_sand', 'glass', 0.1);
+smelt('cobblestone', 'stone', 0.1);
+smelt('clay_ball', 'brick', 0.3);
+smelt('clay', 'terracotta', 0.35);
+smelt('#logs', 'charcoal', 0.15);
+
+// Validate every referenced item at startup so a typo fails loudly in tests.
+for (const r of CRAFTING) {
+  const ings = r.kind === 'shaped' ? Object.values(r.key) : r.ingredients;
+  for (const i of [...ings, r.result.item]) if (!i.startsWith('#') && !getItem(i)) throw new Error(`Recipe ${r.id}: unknown item ${i}`);
+}
+for (const r of SMELTING) for (const i of [r.input, r.result]) if (!i.startsWith('#') && !getItem(i)) throw new Error(`Smelting: unknown item ${i}`);
+
+/**
+ * Find the recipe for a crafting grid (`size` 2 or 3, row-major). Shaped
+ * recipes may sit anywhere in the grid and may be mirrored, like vanilla.
+ */
+export function findCraftingRecipe(grid: (ItemStack | null)[], size: number): CraftingRecipe | null {
+  let minX = size, minY = size, maxX = -1, maxY = -1;
+  const filled: string[] = [];
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const s = grid[y * size + x];
+    if (!s) continue;
+    filled.push(s.item);
+    minX = Math.min(minX, x); maxX = Math.max(maxX, x); minY = Math.min(minY, y); maxY = Math.max(maxY, y);
+  }
+  if (filled.length === 0) return null;
+  const w = maxX - minX + 1, h = maxY - minY + 1;
+  const at = (x: number, y: number) => grid[(minY + y) * size + minX + x];
+  for (const r of CRAFTING) {
+    if (r.kind === 'shapeless') {
+      if (r.ingredients.length === filled.length && shapelessMatch(r.ingredients, filled)) return r;
+      continue;
+    }
+    const pw = Math.max(...r.pattern.map((row) => row.length)), ph = r.pattern.length;
+    if (pw !== w || ph !== h || pw > size || ph > size) continue;
+    for (const mirror of [false, true]) {
+      let ok = true;
+      for (let y = 0; y < h && ok; y++) for (let x = 0; x < w && ok; x++) {
+        const c = r.pattern[y][mirror ? w - 1 - x : x] ?? ' ';
+        const s = at(x, y);
+        if (c === ' ') ok = !s;
+        else ok = !!s && matches(r.key[c], s.item);
+      }
+      if (ok) return r;
+    }
+  }
+  return null;
+}
+
+/** Can each ingredient be matched to a distinct item? (backtracking; grids are tiny) */
+function shapelessMatch(ings: Ingredient[], items: string[]): boolean {
+  const used = new Array(items.length).fill(false);
+  const go = (i: number): boolean => {
+    if (i === ings.length) return true;
+    for (let j = 0; j < items.length; j++) {
+      if (used[j] || !matches(ings[i], items[j])) continue;
+      used[j] = true;
+      if (go(i + 1)) return true;
+      used[j] = false;
+    }
+    return false;
+  };
+  return go(0);
+}
+
+export function findSmeltingRecipe(item: string): SmeltingRecipe | null {
+  return SMELTING.find((r) => matches(r.input, item)) ?? null;
+}
+
+export function fuelTicks(item: string): number {
+  return getItem(item)?.fuel ?? 0;
+}

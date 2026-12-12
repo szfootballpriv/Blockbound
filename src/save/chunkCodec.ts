@@ -14,8 +14,11 @@ import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME } from '../world/consta
  * Version 2 adds pending scheduled ticks (flowing fluids) as pairs of
  * (packed local position (y << 8) | (z << 4) | x, ticks left). Version 1
  * chunks (Stage 1) are still read. Light is not stored: it is recomputed.
+ *
+ * Version 3 (Stage 3) adds the chunk's entities (dropped items) and block
+ * entities (furnaces) as JSON-safe objects. Versions 1 and 2 are still read.
  */
-export const CHUNK_FORMAT_VERSION = 2;
+export const CHUNK_FORMAT_VERSION = 3;
 
 export interface EncodedChunk {
   v: number;
@@ -29,6 +32,9 @@ export interface EncodedChunk {
   biomes: Uint8Array;
   /** v2: pending ticks as (packed position, delay) pairs. */
   ticks?: Int32Array;
+  /** v3: entities and block entities (see server/entities.ts, server/blockEntities.ts). */
+  entities?: Chunk['entities'];
+  blockEntities?: Chunk['blockEntities'];
 }
 
 export function encodeChunk(chunk: Chunk): EncodedChunk {
@@ -74,11 +80,18 @@ export function encodeChunk(chunk: Chunk): EncodedChunk {
     chunk.pendingTicks.forEach((p, i) => { t[i * 2] = (p.y << 8) | ((p.z & 15) << 4) | (p.x & 15); t[i * 2 + 1] = p.delay; });
     enc.ticks = t;
   }
+  if (chunk.entities && chunk.entities.length > 0) enc.entities = structuredCloneSafe(chunk.entities);
+  if (chunk.blockEntities && chunk.blockEntities.length > 0) enc.blockEntities = structuredCloneSafe(chunk.blockEntities);
   return enc;
 }
 
+/** Deep copy through JSON so stored data never aliases live objects. */
+function structuredCloneSafe<T>(v: T): T {
+  return JSON.parse(JSON.stringify(v)) as T;
+}
+
 export function decodeChunk(e: EncodedChunk): Chunk {
-  if (e.v !== 1 && e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
+  if (e.v !== 1 && e.v !== 2 && e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
   const ids = e.palette.map((n) => blockByName(n)?.id ?? AIR); // unknown blocks become air
   const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
   let pos = 0;
@@ -103,6 +116,8 @@ export function decodeChunk(e: EncodedChunk): Chunk {
   }
   const chunk = new Chunk(e.cx, e.cz, sections, biomes);
   chunk.modified = true;
+  if (Array.isArray(e.entities)) { chunk.entities = e.entities; chunk.hasSavedEntities = e.entities.length > 0; }
+  if (Array.isArray(e.blockEntities)) chunk.blockEntities = e.blockEntities;
   if (e.ticks && e.ticks.length > 0) {
     chunk.pendingTicks = [];
     for (let i = 0; i < e.ticks.length; i += 2) {

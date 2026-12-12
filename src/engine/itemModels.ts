@@ -1,0 +1,225 @@
+import * as THREE from 'three';
+import { paintTiles } from './TexturePainter';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
+import { getItem } from '../inventory/items';
+import { BLOCKS, blockByName, type BlockDef } from '../world/blocks';
+import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
+import type { ChunkUniforms } from './materials';
+
+/**
+ * 3D models of items, used for dropped items and the item in the player's
+ * hand. Blocks become small textured cubes; flat items (tools, food, plants)
+ * become sprites extruded one texel deep with a side face on every opaque
+ * edge pixel (vanilla ItemModelGenerator), so they read as solid objects.
+ *
+ * Geometry is in model units of one block: cubes span [-0.5, 0.5]^3 and
+ * sprites [-0.5, 0.5]^2 x [-1/32, 1/32]. Each model is built once and cached.
+ */
+export interface ItemModel {
+  geometry: THREE.BufferGeometry;
+  /** True for block cubes, false for flat sprites. */
+  cube: boolean;
+}
+
+let tilePixels: Map<string, Uint8ClampedArray> | null = null;
+const cache = new Map<string, ItemModel>();
+
+function tintColor(kind: BlockDef['tint']): [number, number, number] {
+  let c = 0xffffff;
+  switch (kind) {
+    case 'grass': c = biomeById(PLAINS).grassColor; break;
+    case 'foliage': c = biomeById(PLAINS).foliageColor; break;
+    case 'birch': c = BIRCH_FOLIAGE; break;
+    case 'spruce': c = SPRUCE_FOLIAGE; break;
+    case 'water': c = biomeById(PLAINS).waterColor; break;
+  }
+  return [((c >> 16) & 255) / 255, ((c >> 8) & 255) / 255, (c & 255) / 255];
+}
+
+class Builder {
+  pos: number[] = [];
+  nrm: number[] = [];
+  uvl: number[] = [];
+  tint: number[] = [];
+  idx: number[] = [];
+
+  /** A quad with corners a, b, c, d (counter-clockwise seen from outside) and matching UVs. */
+  quad(a: number[], b: number[], c: number[], d: number[], n: number[], uv: number[][], layer: number, tint: number[]): void {
+    const base = this.pos.length / 3;
+    for (const [i, p] of [a, b, c, d].entries()) {
+      this.pos.push(p[0], p[1], p[2]);
+      this.nrm.push(n[0], n[1], n[2]);
+      this.uvl.push(uv[i][0], uv[i][1], layer);
+      this.tint.push(tint[0], tint[1], tint[2]);
+    }
+    this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+  }
+
+  build(): THREE.BufferGeometry {
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(this.pos, 3));
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(this.nrm, 3));
+    g.setAttribute('uvl', new THREE.Float32BufferAttribute(this.uvl, 3));
+    g.setAttribute('tint', new THREE.Float32BufferAttribute(this.tint, 3));
+    g.setIndex(this.idx);
+    g.computeBoundingSphere();
+    return g;
+  }
+}
+
+/** A unit cube with the block's six face textures. */
+function cubeModel(def: BlockDef): THREE.BufferGeometry {
+  const b = new Builder();
+  const t = tintColor(def.tint);
+  const L = (face: number) => FACE_TILES[def.id * 6 + face];
+  const h = 0.5;
+  // UV (0,0) is the top-left texel (atlas rows go down).
+  const uv = [[0, 1], [1, 1], [1, 0], [0, 0]];
+  b.quad([-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h], [0, 1, 0], [[0, 1], [1, 1], [1, 0], [0, 0]], L(FACE_UP), t);
+  b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], uv, L(FACE_DOWN), t);
+  b.quad([-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h], [0, 0, 1], uv, L(FACE_SOUTH), t);
+  b.quad([h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h], [0, 0, -1], uv, L(FACE_NORTH), t);
+  b.quad([h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h], [1, 0, 0], uv, L(FACE_EAST), t);
+  b.quad([-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h], [-1, 0, 0], uv, L(FACE_WEST), t);
+  return b.build();
+}
+
+/**
+ * A sprite extruded one texel deep: front and back faces plus a 1-texel side
+ * face wherever an opaque pixel borders a transparent one.
+ */
+function spriteModel(tile: string, tint: [number, number, number]): THREE.BufferGeometry {
+  tilePixels ??= paintTiles();
+  const px = tilePixels.get(tile);
+  const layer = tileIndex(tile);
+  const S = TILE_SIZE;
+  const b = new Builder();
+  const d = 0.5 / S; // half depth: one texel thick overall
+  const h = 0.5;
+  b.quad([-h, -h, d], [h, -h, d], [h, h, d], [-h, h, d], [0, 0, 1], [[0, 1], [1, 1], [1, 0], [0, 0]], layer, tint);
+  b.quad([h, -h, -d], [-h, -h, -d], [-h, h, -d], [h, h, -d], [0, 0, -1], [[1, 1], [0, 1], [0, 0], [1, 0]], layer, tint);
+  if (px) {
+    const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < S && y < S && px[(y * S + x) * 4 + 3] >= 77;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (!solid(x, y)) continue;
+      // Texel centre UV so the whole side face takes this pixel's colour.
+      const u = (x + 0.5) / S, v = (y + 0.5) / S;
+      const uvs = [[u, v], [u, v], [u, v], [u, v]];
+      const x0 = -h + x / S, x1 = x0 + 1 / S;
+      const y1 = h - y / S, y0 = y1 - 1 / S; // texture rows go down, model y goes up
+      if (!solid(x, y - 1)) b.quad([x0, y1, d], [x1, y1, d], [x1, y1, -d], [x0, y1, -d], [0, 1, 0], uvs, layer, tint);
+      if (!solid(x, y + 1)) b.quad([x0, y0, -d], [x1, y0, -d], [x1, y0, d], [x0, y0, d], [0, -1, 0], uvs, layer, tint);
+      if (!solid(x - 1, y)) b.quad([x0, y0, -d], [x0, y0, d], [x0, y1, d], [x0, y1, -d], [-1, 0, 0], uvs, layer, tint);
+      if (!solid(x + 1, y)) b.quad([x1, y0, d], [x1, y0, -d], [x1, y1, -d], [x1, y1, d], [1, 0, 0], uvs, layer, tint);
+    }
+  }
+  return b.build();
+}
+
+/** The model for an item id (cached). Unknown items get a stone cube. */
+export function itemModel(itemId: string): ItemModel {
+  const hit = cache.get(itemId);
+  if (hit) return hit;
+  const item = getItem(itemId);
+  let model: ItemModel;
+  if (item && item.block !== null) {
+    const def = BLOCKS[item.block];
+    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine';
+    if (flat) {
+      const partner = def.partner ? blockByName(def.partner) : undefined;
+      const tex = item.icon ?? (partner && def.survive === 'double_lower' ? partner.textures.top : def.textures.top);
+      model = { geometry: spriteModel(tex, tintColor(def.tint)), cube: false };
+    } else {
+      model = { geometry: cubeModel(def), cube: true };
+    }
+  } else if (item?.icon) {
+    model = { geometry: spriteModel(item.icon, [1, 1, 1]), cube: false };
+  } else {
+    model = { geometry: cubeModel(BLOCKS[1]), cube: true };
+  }
+  cache.set(itemId, model);
+  return model;
+}
+
+const VERT = /* glsl */ `
+in vec3 uvl;
+in vec3 tint;
+out vec3 vUv;
+out vec3 vTint;
+out float vShade;
+out float vFogDepth;
+void main() {
+  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  vUv = uvl;
+  vTint = tint;
+  // Vanilla entity lighting: two fixed lights from above plus ambient.
+  vec3 n = normalize(mat3(modelMatrix) * normal);
+  vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
+  vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
+  vShade = min(1.0, 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0)));
+  vFogDepth = length(mv.xyz);
+}`;
+
+const FRAG = /* glsl */ `
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray uAtlas;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
+uniform float uDaylight;
+uniform float uGamma;
+uniform vec2 uLight;
+uniform float uFog;
+uniform vec3 uFlash;
+in vec3 vUv;
+in vec3 vTint;
+in float vShade;
+in float vFogDepth;
+layout(location = 0) out highp vec4 outColor;
+void main() {
+  vec4 c = texture(uAtlas, vUv);
+  if (c.a < 0.3) discard;
+  if (c.a < 0.9) c.rgb *= vTint;
+  vec2 l = vec2(uLight.x * uDaylight, uLight.y);
+  vec2 b = l / (4.0 - 3.0 * l);
+  b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
+  vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
+  vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol) + uFlash;
+  float fog = smoothstep(uFogNear, uFogFar, vFogDepth) * uFog;
+  outColor = vec4(mix(col, uFogColor, fog), 1.0);
+}`;
+
+/**
+ * Material for item models. `uLight` (sky, block in 0..1) is set per object
+ * just before it is drawn; `uFog` is 0 for the first-person hand.
+ */
+export function createItemMaterial(shared: ChunkUniforms, fog = true): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      uAtlas: shared.uAtlas, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
+      uDaylight: shared.uDaylight, uGamma: shared.uGamma,
+      uLight: { value: new THREE.Vector2(1, 0) }, uFog: { value: fog ? 1 : 0 }, uFlash: { value: new THREE.Vector3() },
+    },
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+  });
+}
+
+/** Set an item mesh's light just before drawing it (the material is shared). */
+export function lightPerObject(mesh: THREE.Object3D, light: () => [number, number]): void {
+  mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
+    const m = material as THREE.ShaderMaterial;
+    const [sky, block] = light();
+    const u = m.uniforms.uLight.value as THREE.Vector2;
+    if (u.x !== sky || u.y !== block) { u.set(sky, block); m.uniformsNeedUpdate = true; }
+  };
+}
+
+/** Free cached geometry (closing a world keeps models; they are small). */
+export function disposeItemModels(): void {
+  for (const m of cache.values()) m.geometry.dispose();
+  cache.clear();
+}

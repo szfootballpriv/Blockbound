@@ -3,6 +3,17 @@ import { getItem } from './items';
 export interface ItemStack {
   item: string;
   count: number;
+  /** Durability used up (tools); missing = 0. */
+  damage?: number;
+}
+
+/** Can `b` merge into `a` (same item and same damage)? */
+export function sameItem(a: ItemStack, b: ItemStack): boolean {
+  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0);
+}
+
+export function copyStack(s: ItemStack, count = s.count): ItemStack {
+  return s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count };
 }
 
 export const HOTBAR_SIZE = 9;
@@ -15,11 +26,19 @@ export interface InventorySnapshot {
   cursor: ItemStack | null;
 }
 
-function maxStack(item: string): number {
+export function maxStack(item: string): number {
   return getItem(item)?.maxStack ?? 64;
 }
 
-const clone = (s: ItemStack | null): ItemStack | null => (s ? { item: s.item, count: s.count } : null);
+const clone = (s: ItemStack | null): ItemStack | null => (s ? copyStack(s) : null);
+
+/** A valid copy of a stack from outside (saves, network): count and damage clamped. */
+export function sanitize(s: ItemStack): ItemStack {
+  const def = getItem(s.item)!;
+  const count = Math.max(1, Math.min(Math.floor(s.count), def.maxStack));
+  const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
+  return damage ? { item: s.item, count, damage } : { item: s.item, count };
+}
 
 /**
  * Player inventory: 9 hotbar slots + 27 main slots plus the "cursor" stack
@@ -44,12 +63,18 @@ export class Inventory {
   }
 
   /** Adds items, hotbar first, merging stacks. Returns the count that did not fit. */
-  add(item: string, count: number): number {
-    if (!getItem(item) || count <= 0) return count;
-    const max = maxStack(item);
+  add(item: string, count: number, damage = 0): number {
+    return this.addStack({ item, count, damage: damage || undefined });
+  }
+
+  /** Adds a stack (keeping its damage), hotbar first. Returns the count that did not fit. */
+  addStack(stack: ItemStack): number {
+    let count = stack.count;
+    if (!getItem(stack.item) || count <= 0) return count;
+    const max = maxStack(stack.item);
     for (let i = 0; i < INVENTORY_SIZE && count > 0; i++) {
       const s = this.slots[i];
-      if (s && s.item === item && s.count < max) {
+      if (s && sameItem(s, stack) && s.count < max) {
         const n = Math.min(max - s.count, count);
         s.count += n;
         count -= n;
@@ -58,11 +83,19 @@ export class Inventory {
     for (let i = 0; i < INVENTORY_SIZE && count > 0; i++) {
       if (!this.slots[i]) {
         const n = Math.min(max, count);
-        this.slots[i] = { item, count: n };
+        this.slots[i] = copyStack(stack, n);
         count -= n;
       }
     }
     return count;
+  }
+
+  /** How many of `stack` would fit (without changing anything). */
+  roomFor(stack: ItemStack): number {
+    const max = maxStack(stack.item);
+    let room = 0;
+    for (const s of this.slots) room += !s ? max : sameItem(s, stack) ? Math.max(0, max - s.count) : 0;
+    return room;
   }
 
   /** Removes up to `count` items from a slot. Returns the removed amount. */
@@ -100,13 +133,13 @@ export class Inventory {
       const max = maxStack(s.item);
       for (let i = from; i < to && s.count > 0; i++) {
         const t = this.slots[i];
-        if (t && t.item === s.item && t.count < max) {
+        if (t && sameItem(t, s) && t.count < max) {
           const n = Math.min(max - t.count, s.count);
           t.count += n; s.count -= n;
         }
       }
       for (let i = from; i < to && s.count > 0; i++) {
-        if (!this.slots[i]) { this.slots[i] = { item: s.item, count: s.count }; s.count = 0; }
+        if (!this.slots[i]) { this.slots[i] = copyStack(s); s.count = 0; }
       }
       if (s.count <= 0) this.slots[slot] = null;
       return;
@@ -115,7 +148,7 @@ export class Inventory {
     if (button === 0) {
       if (!c) { this.cursor = s; this.slots[slot] = null; return; }
       if (!s) { this.slots[slot] = c; this.cursor = null; return; }
-      if (s.item === c.item) {
+      if (sameItem(s, c)) {
         const n = Math.min(maxStack(s.item) - s.count, c.count);
         s.count += n; c.count -= n;
         if (c.count <= 0) this.cursor = null;
@@ -128,13 +161,13 @@ export class Inventory {
     if (!c) {
       if (!s) return;
       const take = Math.ceil(s.count / 2);
-      this.cursor = { item: s.item, count: take };
+      this.cursor = copyStack(s, take);
       s.count -= take;
       if (s.count <= 0) this.slots[slot] = null;
       return;
     }
-    if (!s) { this.slots[slot] = { item: c.item, count: 1 }; c.count--; }
-    else if (s.item === c.item && s.count < maxStack(s.item)) { s.count++; c.count--; }
+    if (!s) { this.slots[slot] = copyStack(c, 1); c.count--; }
+    else if (sameItem(s, c) && s.count < maxStack(s.item)) { s.count++; c.count--; }
     else { this.slots[slot] = c; this.cursor = s; return; }
     if (c.count <= 0) this.cursor = null;
   }
@@ -142,7 +175,7 @@ export class Inventory {
   /** Returns the carried stack to the inventory (when the screen closes). */
   returnCursor(): number {
     if (!this.cursor) return 0;
-    const left = this.add(this.cursor.item, this.cursor.count);
+    const left = this.addStack(this.cursor);
     this.cursor = null;
     return left;
   }
@@ -151,11 +184,11 @@ export class Inventory {
   setSlot(slot: number, stack: ItemStack | null): void {
     if (slot < 0 || slot >= INVENTORY_SIZE) return;
     if (stack && (!getItem(stack.item) || stack.count <= 0)) return;
-    this.slots[slot] = stack ? { item: stack.item, count: Math.min(stack.count, maxStack(stack.item)) } : null;
+    this.slots[slot] = stack ? sanitize(stack) : null;
   }
 
   setCursor(stack: ItemStack | null): void {
-    this.cursor = stack && getItem(stack.item) ? { item: stack.item, count: Math.min(stack.count, maxStack(stack.item)) } : null;
+    this.cursor = stack && getItem(stack.item) && stack.count > 0 ? sanitize(stack) : null;
   }
 
   snapshot(): InventorySnapshot {
@@ -166,9 +199,10 @@ export class Inventory {
     this.slots = new Array(INVENTORY_SIZE).fill(null);
     if (!snap) return;
     (snap.slots ?? []).forEach((s, i) => {
-      if (i < INVENTORY_SIZE && s && getItem(s.item) && s.count > 0) this.slots[i] = { item: s.item, count: Math.min(s.count, maxStack(s.item)) };
+      if (i < INVENTORY_SIZE && s && getItem(s.item) && s.count > 0) this.slots[i] = sanitize(s);
     });
     this.selected = Math.max(0, Math.min(HOTBAR_SIZE - 1, snap.selected ?? 0));
-    this.cursor = null;
+    const c = snap.cursor;
+    this.cursor = c && getItem(c.item) && c.count > 0 ? sanitize(c) : null;
   }
 }

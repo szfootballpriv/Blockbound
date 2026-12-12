@@ -6,13 +6,14 @@ import { KeyboardMouse } from '../input/KeyboardMouse';
 import { TouchControls } from '../input/TouchControls';
 import { Hud } from '../ui/Hud';
 import { InventoryScreen } from '../ui/InventoryScreen';
+import { DeathScreen } from '../ui/DeathScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
-import type { GameMode } from './protocol';
+import type { GameMode, MenuSnapshot } from './protocol';
 import { blockIdByName, getBlock } from '../world/blocks';
 
 /**
@@ -30,6 +31,7 @@ export class App {
   readonly touch: TouchControls;
   readonly hud: Hud;
   readonly inventoryScreen: InventoryScreen;
+  readonly deathScreen: DeathScreen;
   readonly menus: Menus;
   game: Game | null = null;
   /** Block registry lookups (used by debugging tools and browser tests). */
@@ -46,8 +48,18 @@ export class App {
     this.renderer.setRenderScale(this.settings.renderScale);
     this.pool = new WorkerPool();
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
-    this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot));
+    this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot), (slot) => {
+      const g = this.game;
+      if (!g || g.state !== 'playing') return;
+      g.selectSlot(slot);
+      g.send({ t: 'drop', all: true });
+    });
     this.touch = new TouchControls(uiRoot, this.input, () => this.settings);
+    this.touch.holdAction = () => this.game?.interaction.holdAction() ?? 'attack';
+    this.deathScreen = new DeathScreen(uiRoot, {
+      respawn: () => this.game?.respawn(),
+      title: () => void this.quitToTitle(),
+    });
     this.inventoryScreen = new InventoryScreen(uiRoot, {
       click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
@@ -131,6 +143,11 @@ export class App {
         },
         onFlyingChanged: (f) => this.touch.setFlying(f),
         toast: (m) => this.hud.toast(m),
+        onStats: (st) => this.hud.setStats(st, meta.gameMode === 'creative'),
+        onHurt: () => this.hud.hurtFlash(),
+        onMenu: (menu) => this.onMenu(menu),
+        onDeath: (message) => this.onDeath(message),
+        onRespawn: () => this.onRespawn(),
       }, savedKeys);
       this.game = game;
       await game.load((text, p) => this.menus.loading(text, p));
@@ -139,13 +156,15 @@ export class App {
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
       this.hud.setModeLabel(meta.gameMode === 'creative' ? 'Creative Mode' : '');
+      this.hud.setStats(game.stats, meta.gameMode === 'creative');
       this.hud.setVisible(true);
       this.input.releaseAll();
       this.kbm.enabled = true;
       this.touch.enabled = this.touchMode;
       this.touch.setVisible(this.touchMode);
       this.touch.reset();
-      if (!this.touchMode) void this.kbm.lock();
+      if (game.state === 'dead') this.deathScreen.show('Player died');
+      else if (!this.touchMode) void this.kbm.lock();
       this.lastFrame = performance.now();
     } catch (e) {
       console.error(e);
@@ -175,16 +194,55 @@ export class App {
   }
 
   private onPointerLockLost(): void {
-    if (this.game?.state === 'playing' && !this.touchMode) this.pause();
+    if (this.game?.state === 'playing' && !this.touchMode && !this.deathScreen.visible) this.pause();
   }
 
   openInventory(): void {
     const g = this.game;
     if (!g || g.state !== 'playing') return;
+    // The server answers with the 2x2 crafting menu (synchronously in singleplayer).
+    g.send({ t: 'openInventory' });
+    this.showInventory();
+  }
+
+  private showInventory(): void {
+    const g = this.game;
+    if (!g) return;
     g.setState('inventory');
     this.kbm.unlock();
     this.touch.reset();
-    this.inventoryScreen.open(g.meta.gameMode, g.inventory);
+    this.inventoryScreen.open(g.meta.gameMode, g.inventory, g.menu);
+  }
+
+  /** The server opened, updated or closed a menu (crafting table, furnace, 2x2 grid). */
+  private onMenu(menu: MenuSnapshot | null): void {
+    const g = this.game;
+    if (!g) return;
+    if (!menu) {
+      // Closed by the server (block broken, walked away).
+      if (g.state === 'inventory') { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      return;
+    }
+    if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
+    else this.inventoryScreen.setMenu(menu);
+  }
+
+  private onDeath(message: string): void {
+    const g = this.game;
+    if (!g) return;
+    if (g.state === 'inventory') this.inventoryScreen.close();
+    g.setState('dead');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.deathScreen.show(message);
+  }
+
+  private onRespawn(): void {
+    const g = this.game;
+    if (!g) return;
+    this.deathScreen.hide();
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
   }
 
   closeInventory(): void {
@@ -219,6 +277,7 @@ export class App {
     this.touch.enabled = false;
     this.kbm.unlock();
     this.inventoryScreen.close();
+    this.deathScreen.hide();
     this.hud.setVisible(false);
     this.touch.setVisible(false);
     try {
@@ -252,6 +311,7 @@ export class App {
       if (this.input.consume('pause') && this.menus.visible) this.resume();
     }
     g.frame(dt);
+    this.hud.update(now);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

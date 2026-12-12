@@ -362,6 +362,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   });
   crackStages(tiles, r);
   paintStage2(make, r);
+  paintStage3(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -625,6 +626,197 @@ function paintStage2(make: Make, r: Random): void {
   make('lapis_lazuli', (t) => lump(t, r, [36, 80, 200], [16, 34, 100], true));
   make('diamond', (t) => lump(t, r, [110, 236, 230], [24, 120, 120], true));
   make('emerald', (t) => lump(t, r, [56, 214, 104], [16, 110, 50], true));
+}
+
+type ToolMaterial = 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond';
+const MATERIAL: Record<ToolMaterial, [RGB, RGB, RGB]> = {
+  // base, dark (outline/shadow), light (edge highlight)
+  wooden: [[150, 116, 65], [92, 68, 36], [190, 152, 96]],
+  stone: [[146, 146, 146], [96, 96, 96], [196, 196, 196]],
+  iron: [[214, 214, 214], [112, 112, 112], [252, 252, 252]],
+  golden: [[246, 210, 60], [160, 110, 18], [255, 250, 170]],
+  diamond: [[72, 220, 206], [20, 112, 104], [200, 255, 248]],
+};
+const STICK: [RGB, RGB] = [[140, 104, 58], [72, 52, 26]];
+
+/** A diagonal stick from (x0, y0) up and to the right, `len` pixels, shaded on its right. */
+function handle(t: Tile, x0: number, y0: number, len: number): void {
+  for (let i = 0; i < len; i++) {
+    t.set(x0 + i + 1, y0 - i, STICK[1]);
+    t.set(x0 + i, y0 - i, STICK[0]);
+  }
+}
+
+/**
+ * Tool sprites drawn like vanilla's: a diagonal handle with a material head.
+ * Shapes are tested per pixel in coordinates rotated 45 degrees: `a` runs
+ * along the handle (bottom-left to top-right) and `b` across it (positive
+ * towards the top-left), so diagonal shapes come out solid, without gaps.
+ */
+function toolSprite(t: Tile, kind: 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword', mat: ToolMaterial): void {
+  clear(t);
+  const [base, dark, light] = MATERIAL[mat];
+  const handleEnd = { pickaxe: 12.6, axe: 13, shovel: 11, hoe: 12.4, sword: 4.4 }[kind];
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const px = x + 0.5 - 1.5, py = y + 0.5 - 14.5;
+    const a = (px - py) / Math.SQRT2; // along the handle
+    const across = -(px + py) / Math.SQRT2; // positive towards the top-left
+    let c: RGB | null = null;
+    switch (kind) {
+      case 'pickaxe': {
+        const ac = 12.6 - (across * across) / 11;
+        if (Math.abs(a - ac) < 1.35 && Math.abs(across) <= 6.6) c = a > ac + 0.55 ? light : a < ac - 0.6 || Math.abs(across) > 5.6 ? dark : base;
+        break;
+      }
+      case 'axe': {
+        const A = 11;
+        if (across >= 0.5 && across <= 4.7 && Math.abs(a - A) <= 1.3 + 0.4 * across) c = across > 3.8 ? light : across < 1.4 ? dark : base;
+        else if (across <= -0.5 && across >= -1.9 && Math.abs(a - A) <= 0.9) c = dark;
+        break;
+      }
+      case 'shovel': {
+        const e = ((a - 13.4) / 3.3) ** 2 + (across / 2.3) ** 2;
+        if (e <= 1) c = e > 0.62 ? dark : across > 0.6 ? light : base;
+        break;
+      }
+      case 'hoe': {
+        const A = 12.4;
+        if (across >= -0.7 && across <= 4.4 && a >= A - 1.1 && a <= A + 0.6) c = across > 3.5 ? light : a < A - 0.5 ? dark : base;
+        else if (across > 3.4 && across <= 4.4 && a >= A - 2.6 && a < A - 1.1) c = dark;
+        break;
+      }
+      case 'sword': {
+        const taper = Math.min(1, (18.6 - a) / 1.6);
+        if (a >= 5.4 && a <= 18.6 && Math.abs(across) <= 1.1 * taper + 0.05) c = across > 0.35 ? light : across < -0.35 ? dark : base;
+        else if (a >= 4.3 && a < 5.4 && Math.abs(across) <= 2.9) c = Math.abs(across) > 2 ? dark : base;
+        else if (a >= 0 && a < 1.1 && Math.abs(across) <= 0.9) c = dark;
+        break;
+      }
+    }
+    if (!c && a >= 0.3 && a <= handleEnd && Math.abs(across) < 0.78) c = across < 0 ? STICK[1] : STICK[0];
+    if (c) t.set(x, y, c);
+  }
+}
+
+function ingot(t: Tile, base: RGB, dark: RGB, light: RGB): void {
+  clear(t);
+  for (let y = 5; y <= 11; y++) {
+    const shift = Math.max(0, 7 - y);
+    for (let x = 2 + shift; x <= 13 - (y > 9 ? 0 : 0); x++) {
+      const top = y <= 7;
+      t.set(x, y, top ? light : x >= 12 ? dark : base);
+    }
+  }
+  for (let x = 3; x <= 13; x++) t.set(x, 11, dark);
+  for (let y = 6; y <= 11; y++) t.set(13, y, dark);
+}
+
+function bowl(t: Tile, rim: RGB, fill: RGB | null): void {
+  for (let y = 7; y <= 13; y++) {
+    const half = y === 7 ? 6 : Math.round(6 * Math.sqrt(1 - ((y - 7) / 7.2) ** 2));
+    for (let x = 8 - half; x < 8 + half; x++) {
+      const edge = x === 8 - half || x === 7 + half || y === 13;
+      t.set(x, y, y === 7 ? scale(rim, 1.15) : edge ? scale(rim, 0.65) : scale(rim, 0.9 + (x < 8 ? 0.1 : 0)));
+    }
+  }
+  if (fill) for (let x = 3; x <= 12; x++) { t.set(x, 7, scale(fill, 0.9 + ((x * 7) % 5) * 0.05)); if (x > 4 && x < 11) t.set(x, 6, scale(fill, 1.05)); }
+}
+
+function paintStage3(make: Make, r: Random): void {
+  const plank: RGB = [164, 132, 80];
+  make('crafting_table_top', (t) => {
+    planks(t, r, plank);
+    for (let i = 0; i < S; i++) { t.set(i, 0, scale(plank, 0.55)); t.set(i, S - 1, scale(plank, 0.55)); t.set(0, i, scale(plank, 0.55)); t.set(S - 1, i, scale(plank, 0.55)); }
+    for (const g of [5, 10]) for (let i = 2; i < 14; i++) { t.set(g, i, scale(plank, 0.6)); t.set(i, g, scale(plank, 0.6)); }
+  });
+  const tableSide = (t: Tile, front: boolean) => {
+    planks(t, r, scale(plank, 0.92));
+    for (let x = 0; x < S; x++) for (let y = 0; y < 3; y++) t.set(x, y, scale(plank, y === 2 ? 0.55 : 1.05 + r.next() * 0.06));
+    for (let y = 3; y < S; y++) { t.set(0, y, scale(plank, 0.6)); t.set(S - 1, y, scale(plank, 0.6)); }
+    if (front) {
+      // A saw and a hammer hanging on the side, like vanilla's front.
+      for (let x = 3; x <= 7; x++) for (let y = 5; y <= 7; y++) t.set(x, y, [150, 150, 150]);
+      for (let x = 3; x <= 7; x++) t.set(x, 8, x % 2 ? [90, 90, 90] : [150, 150, 150]);
+      t.set(8, 6, [96, 70, 40]); t.set(9, 6, [96, 70, 40]);
+      for (let y = 5; y <= 12; y++) t.set(12, y, [96, 70, 40]);
+      for (let x = 10; x <= 14; x++) { t.set(x, 5, [110, 110, 110]); t.set(x, 6, [140, 140, 140]); }
+    } else {
+      for (let y = 5; y <= 12; y++) { t.set(5, y, [110, 110, 110]); t.set(10, y, [96, 70, 40]); }
+      for (let x = 3; x <= 7; x++) t.set(x, 5, [150, 150, 150]);
+    }
+  };
+  make('crafting_table_front', (t) => tableSide(t, true));
+  make('crafting_table_side', (t) => tableSide(t, false));
+  const furnaceStone = (t: Tile) => {
+    noiseFill(t, r, [118, 118, 118], 0.86, 1.08);
+    for (let i = 0; i < S; i++) { t.set(i, 0, [150, 150, 150]); t.set(0, i, [150, 150, 150]); t.set(i, S - 1, [70, 70, 70]); t.set(S - 1, i, [70, 70, 70]); }
+  };
+  make('furnace_side', furnaceStone);
+  make('furnace_top', (t) => { furnaceStone(t); for (let y = 3; y < 13; y++) for (let x = 3; x < 13; x++) t.set(x, y, scale([104, 104, 104], 0.92 + r.next() * 0.12)); });
+  const front = (t: Tile, lit: boolean) => {
+    furnaceStone(t);
+    for (let x = 3; x <= 12; x++) { t.set(x, 3, [70, 70, 70]); t.set(x, 5, [70, 70, 70]); }
+    for (let y = 8; y <= 13; y++) for (let x = 3; x <= 12; x++) {
+      const edge = y === 8 || x === 3 || x === 12;
+      if (edge) { t.set(x, y, [56, 56, 56]); continue; }
+      if (!lit) { t.set(x, y, [24, 22, 22]); continue; }
+      const heat = (y - 8) / 5 + (r.next() - 0.5) * 0.4;
+      t.set(x, y, heat > 0.75 ? [255, 236, 140] : heat > 0.45 ? [255, 168, 40] : heat > 0.2 ? [214, 84, 16] : [60, 24, 12]);
+    }
+    for (let x = 4; x <= 11; x += 2) t.set(x, 9, [40, 40, 40]);
+  };
+  make('furnace_front', (t) => front(t, false));
+  make('furnace_front_on', (t) => front(t, true));
+
+  make('charcoal', (t) => lump(t, r, [66, 52, 44], [28, 22, 18]));
+  make('iron_ingot', (t) => ingot(t, [212, 212, 212], [120, 120, 120], [246, 246, 246]));
+  make('copper_ingot', (t) => ingot(t, [226, 126, 82], [140, 70, 40], [250, 176, 132]));
+  make('gold_ingot', (t) => ingot(t, [246, 208, 60], [170, 120, 20], [255, 246, 160]));
+  make('stick', (t) => { clear(t); handle(t, 3, 12, 10); });
+  make('bowl', (t) => { clear(t); bowl(t, [134, 98, 54], null); });
+  make('mushroom_stew', (t) => { clear(t); bowl(t, [134, 98, 54], [150, 104, 62]); t.set(6, 6, [214, 44, 40]); t.set(9, 7, [214, 44, 40]); t.set(5, 7, [200, 170, 120]); });
+  make('clay_ball', (t) => lump(t, r, [164, 170, 186], [110, 114, 128]));
+  make('brick', (t) => {
+    clear(t);
+    for (let y = 6; y <= 11; y++) for (let x = 2 + Math.max(0, 8 - y); x <= 13; x++) t.set(x, y, y <= 7 ? [190, 104, 80] : x >= 12 ? [110, 52, 38] : scale([156, 78, 58], 0.9 + r.next() * 0.15));
+  });
+  make('apple', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x - 7.5, dy = y - 9;
+      const d = Math.sqrt(dx * dx * 1.05 + dy * dy);
+      if (d > 5.6 || (y === 4 && Math.abs(dx) < 1)) continue;
+      const shade = d > 4.8 ? 0.55 : dx + dy < -3 ? 1.25 : 0.9 + r.next() * 0.1;
+      t.set(x, y, scale([206, 28, 28], shade));
+    }
+    t.set(7, 3, [100, 70, 30]); t.set(7, 4, [100, 70, 30]); t.set(8, 2, [70, 150, 40]); t.set(9, 2, [70, 150, 40]); t.set(9, 1, [90, 170, 50]);
+    t.set(5, 7, [255, 200, 200]);
+  });
+  make('shears', (t) => {
+    clear(t);
+    for (let i = 0; i < 7; i++) { t.set(7 + i, 8 - i, [220, 220, 220]); t.set(8 + i, 8 - i, [140, 140, 140]); t.set(8 + i, 9 - i, [200, 200, 200]); }
+    const ring = (cx: number, cy: number) => {
+      for (let a = 0; a < 12; a++) t.set(Math.round(cx + Math.cos(a * Math.PI / 6) * 2), Math.round(cy + Math.sin(a * Math.PI / 6) * 2), [60, 60, 60]);
+    };
+    ring(4, 10); ring(6, 12);
+    t.set(7, 9, [90, 90, 90]);
+  });
+  for (const mat of ['wooden', 'stone', 'iron', 'golden', 'diamond'] as const) {
+    for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) make(`${mat}_${kind}`, (t) => toolSprite(t, kind, mat));
+  }
+  // First-person arm: a cloth sleeve over the upper rows, then skin with soft shading.
+  make('player_arm', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const edge = x === 0 || x === S - 1 ? 0.9 : 1;
+      if (y < 5) {
+        const weave = (x + y) % 2 ? 1 : 0.94;
+        t.set(x, y, scale([52, 96, 120], (y === 4 ? 0.72 : 1) * weave * edge * (0.96 + r.next() * 0.06)));
+      } else {
+        const g = 1 - (y - 5) * 0.012;
+        t.set(x, y, scale([214, 162, 124], g * edge * (0.97 + r.next() * 0.04)));
+      }
+    }
+  });
 }
 
 /** Pack all tiles into one RGBA buffer laid out as texture-array layers. */

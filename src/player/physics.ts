@@ -1,4 +1,8 @@
-import { BEDROCK, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+import { BEDROCK, BLOCKS, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+
+/** Blocks the player can climb (vanilla #climbable: vines). */
+export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' ? 1 : 0;
 
 /**
  * Player physics, simulated at a fixed 20 ticks per second with the classic
@@ -44,6 +48,10 @@ export interface PhysicsState {
   horizontalCollision: boolean;
   flying: boolean;
   sprinting: boolean;
+  /** Jumped off the ground this tick (the server charges hunger for it). */
+  jumped: boolean;
+  /** Inside a climbable block (vines) this tick. */
+  climbing: boolean;
 }
 
 export interface MoveInput {
@@ -57,7 +65,7 @@ export interface MoveInput {
 }
 
 export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, horizontalCollision: false, flying: false, sprinting: false };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, horizontalCollision: false, flying: false, sprinting: false, jumped: false, climbing: false };
 }
 
 export interface Box {
@@ -167,6 +175,35 @@ export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: numbe
   if (my !== dy) s.vy = 0;
 }
 
+/** Minimal moving body for non-player entities (dropped items). */
+export interface Body {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  onGround: boolean;
+}
+
+/**
+ * Move a box of half width `hw` and height `h` (feet at y) with collision,
+ * no step-up. Velocity components that hit something are zeroed, except
+ * vy, which the caller may want to bounce.
+ */
+export function moveBody(b: Body, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number): { hitY: boolean } {
+  const box: Box = { minX: b.x - hw, minY: b.y, minZ: b.z - hw, maxX: b.x + hw, maxY: b.y + h, maxZ: b.z + hw };
+  const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
+  const [mx, my, mz] = collide(boxes, box, dx, dy, dz);
+  b.x += mx; b.y += my; b.z += mz;
+  b.onGround = my !== dy && dy < 0;
+  if (mx !== dx) b.vx = 0;
+  if (mz !== dz) b.vz = 0;
+  return { hitY: my !== dy };
+}
+
+/** Is the box overlapping any collision box (stuck inside a block)? */
+export function bodyInsideBlock(b: { x: number; y: number; z: number }, hw: number, h: number, world: BlockSource): boolean {
+  const box: Box = { minX: b.x - hw + 1e-4, minY: b.y + 1e-4, minZ: b.z - hw + 1e-4, maxX: b.x + hw - 1e-4, maxY: b.y + h - 1e-4, maxZ: b.z + hw - 1e-4 };
+  return collectCollisions(world, box, []).length > 0;
+}
+
 /** Surface height of a fluid block within its cell (sources and falling fluid 8/9). */
 export function fluidSurface(id: number): number {
   const l = FLUID_LEVEL[id];
@@ -216,6 +253,11 @@ function moveRelative(s: PhysicsState, strafe: number, forward: number, accel: n
   s.vz += -forward * cos + strafe * sin;
 }
 
+/** Is the player's feet block climbable (vanilla LivingEntity.onClimbable)? */
+export function isClimbing(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
+  return CLIMBABLE[world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0)] === 1;
+}
+
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   const forward = input.forward * 0.98;
@@ -223,6 +265,8 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
   s.inWater = !s.flying && isInWater(world, s);
   s.inLava = !s.flying && !s.inWater && isInLava(world, s);
+  s.jumped = false;
+  s.climbing = !s.flying && isClimbing(world, s);
 
   if (s.flying) {
     const speed = FLY_SPEED * (s.sprinting ? 2 : 1);
@@ -261,6 +305,7 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
 
   if (input.jump && s.onGround) {
     s.vy = JUMP_VELOCITY;
+    s.jumped = true;
     if (s.sprinting) {
       s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
       s.vz -= Math.cos(input.yaw) * SPRINT_JUMP_BOOST;
@@ -270,7 +315,14 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
   moveRelative(s, strafe, forward, accel, input.yaw);
+  if (s.climbing) {
+    // vanilla handleOnClimbable: slow sideways motion, fall at most 0.15 per tick, hold still while sneaking.
+    s.vx = Math.max(-0.15, Math.min(0.15, s.vx));
+    s.vz = Math.max(-0.15, Math.min(0.15, s.vz));
+    s.vy = Math.max(s.vy, input.descend && s.vy < 0 ? 0 : -0.15);
+  }
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
+  if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
   s.vy = (s.vy - GRAVITY) * DRAG;
   const friction = slip * 0.91;
   s.vx *= friction;

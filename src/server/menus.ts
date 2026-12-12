@@ -1,0 +1,293 @@
+import { HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { findCraftingRecipe, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
+import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
+import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Furnace } from './blockEntities';
+
+/** What a menu needs from its player. */
+export interface MenuOwner {
+  inventory: Inventory;
+  /** Throw a stack into the world in front of the player. */
+  drop(stack: ItemStack): void;
+  /** Called after an item is crafted or smelted out (exhaustion, stats). */
+  onCrafted?(stack: ItemStack): void;
+}
+
+type SlotKind = 'normal' | 'result' | 'fuel' | 'output';
+
+let nextMenuId = 1;
+
+/**
+ * Server-side container menu (vanilla AbstractContainerMenu). Slots are
+ * addressed like the protocol: 0-35 player inventory, 100+i the menu's own.
+ * The player's cursor stack is `inventory.cursor`.
+ */
+export abstract class Menu {
+  readonly id = nextMenuId++;
+  abstract readonly kind: MenuKind;
+  constructor(protected owner: MenuOwner) {}
+
+  /** The menu's own slots (not the player inventory). */
+  abstract readonly slots: (ItemStack | null)[];
+  protected abstract slotKind(i: number): SlotKind;
+  protected abstract mayPlace(i: number, stack: ItemStack): boolean;
+  /** Shift-click from the player inventory: menu slots to try, or null to move hotbar <-> main. */
+  protected abstract quickMoveTargets(stack: ItemStack): number[] | null;
+  /** Shift-click from a menu slot: player slots to fill and whether to fill from the end. */
+  protected quickMoveBack(i: number): { reverse: boolean } { return { reverse: this.slotKind(i) === 'result' || this.slotKind(i) === 'output' }; }
+  protected changed(_i: number, _prev: ItemStack | null): void { /* recompute results etc. */ }
+  /** Taking from a result slot (crafting) consumes ingredients. */
+  protected onTakeResult(_i: number, _taken: ItemStack): void { /* crafting only */ }
+  abstract stillValid(): boolean;
+  abstract snapshot(): MenuSnapshot;
+  /** Return what the menu holds for the player (crafting grids) when it closes. */
+  close(): void { /* furnaces keep their items */ }
+
+  protected get inv(): Inventory {
+    return this.owner.inventory;
+  }
+
+  private getAt(addr: number): ItemStack | null {
+    return addr < MENU_SLOT_BASE ? this.inv.slots[addr] ?? null : this.slots[addr - MENU_SLOT_BASE] ?? null;
+  }
+
+  private setAt(addr: number, s: ItemStack | null): void {
+    if (s && s.count <= 0) s = null;
+    if (addr < MENU_SLOT_BASE) { this.inv.slots[addr] = s; return; }
+    const i = addr - MENU_SLOT_BASE;
+    const prev = this.slots[i];
+    this.slots[i] = s;
+    this.changed(i, prev);
+  }
+
+  private validAddr(addr: number): boolean {
+    if (addr >= 0 && addr < INVENTORY_SIZE) return true;
+    const i = addr - MENU_SLOT_BASE;
+    return i >= 0 && i < this.slots.length;
+  }
+
+  click(addr: number, button: 0 | 1, shift: boolean): void {
+    const inv = this.inv;
+    if (addr === SLOT_OUTSIDE) {
+      const c = inv.cursor;
+      if (!c) return;
+      if (button === 0) { this.owner.drop(c); inv.cursor = null; } else { this.owner.drop(copyStack(c, 1)); c.count--; if (c.count <= 0) inv.cursor = null; }
+      return;
+    }
+    if (!this.validAddr(addr)) return;
+    const menuSlot = addr >= MENU_SLOT_BASE ? addr - MENU_SLOT_BASE : -1;
+    const kind: SlotKind = menuSlot >= 0 ? this.slotKind(menuSlot) : 'normal';
+    if (shift) { this.quickMove(addr); return; }
+    const s = this.getAt(addr), c = inv.cursor;
+
+    if (kind === 'result' || kind === 'output') {
+      // Take-only: the whole stack goes to the cursor if it fits there.
+      if (!s) return;
+      if (c && (!sameItem(c, s) || c.count + s.count > maxStack(s.item))) return;
+      const taken = copyStack(s);
+      if (c) c.count += s.count; else inv.cursor = copyStack(s);
+      if (kind === 'result') this.onTakeResult(menuSlot, taken);
+      else { this.setAt(addr, null); this.owner.onCrafted?.(taken); }
+      return;
+    }
+    const may = (st: ItemStack) => menuSlot < 0 || this.mayPlace(menuSlot, st);
+    const max = (item: string) => maxStack(item);
+    if (button === 0) {
+      if (!c) { if (s) { inv.cursor = s; this.setAt(addr, null); } return; }
+      if (!s) { if (may(c)) { const n = Math.min(c.count, max(c.item)); this.setAt(addr, copyStack(c, n)); c.count -= n; if (c.count <= 0) inv.cursor = null; } return; }
+      if (sameItem(s, c)) {
+        const n = Math.min(max(s.item) - s.count, c.count);
+        if (n > 0) { const prev = copyStack(s); s.count += n; c.count -= n; if (c.count <= 0) inv.cursor = null; if (menuSlot >= 0) this.changed(menuSlot, prev); }
+        return;
+      }
+      if (may(c)) { this.setAt(addr, c); inv.cursor = s; }
+      return;
+    }
+    // Right click.
+    if (!c) {
+      if (!s) return;
+      const take = Math.ceil(s.count / 2);
+      inv.cursor = copyStack(s, take);
+      this.setAt(addr, s.count - take > 0 ? copyStack(s, s.count - take) : null);
+      return;
+    }
+    if (!s) { if (may(c)) { this.setAt(addr, copyStack(c, 1)); c.count--; if (c.count <= 0) inv.cursor = null; } return; }
+    if (sameItem(s, c)) {
+      if (s.count < max(s.item)) { const prev = copyStack(s); s.count++; c.count--; if (c.count <= 0) inv.cursor = null; if (menuSlot >= 0) this.changed(menuSlot, prev); }
+      return;
+    }
+    if (may(c)) { this.setAt(addr, c); inv.cursor = s; }
+  }
+
+  /** Merge `stack` into the given addresses, then fill empty ones. Returns what is left. */
+  private moveInto(stack: ItemStack, addrs: number[]): number {
+    let left = stack.count;
+    const max = maxStack(stack.item);
+    for (const a of addrs) {
+      if (left <= 0) break;
+      const t = this.getAt(a);
+      if (t && sameItem(t, stack) && t.count < max) {
+        const n = Math.min(max - t.count, left);
+        const prev = copyStack(t);
+        t.count += n; left -= n;
+        if (a >= MENU_SLOT_BASE) this.changed(a - MENU_SLOT_BASE, prev);
+      }
+    }
+    for (const a of addrs) {
+      if (left <= 0) break;
+      if (this.getAt(a)) continue;
+      if (a >= MENU_SLOT_BASE && !this.mayPlace(a - MENU_SLOT_BASE, stack)) continue;
+      const n = Math.min(max, left);
+      this.setAt(a, copyStack(stack, n));
+      left -= n;
+    }
+    return left;
+  }
+
+  private static range(from: number, to: number, reverse = false): number[] {
+    const r: number[] = [];
+    for (let i = from; i < to; i++) r.push(i);
+    return reverse ? r.reverse() : r;
+  }
+
+  /** Shift-click (vanilla quickMoveStack). */
+  private quickMove(addr: number): void {
+    const s = this.getAt(addr);
+    if (!s) return;
+    if (addr >= MENU_SLOT_BASE) {
+      const i = addr - MENU_SLOT_BASE;
+      const kind = this.slotKind(i);
+      // Player slots: main inventory then hotbar, or (results) hotbar end first like vanilla.
+      const { reverse } = this.quickMoveBack(i);
+      const targets = reverse ? [...Menu.range(0, HOTBAR_SIZE, true), ...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE, true)] : [...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE), ...Menu.range(0, HOTBAR_SIZE)];
+      if (kind === 'result') {
+        // Craft as many as fit, one batch at a time.
+        for (let guard = 0; guard < 64; guard++) {
+          const r = this.slots[i];
+          if (!r || this.inv.roomFor(r) < r.count) break;
+          const taken = copyStack(r);
+          this.moveInto(taken, targets);
+          this.onTakeResult(i, taken);
+        }
+        return;
+      }
+      const left = this.moveInto(copyStack(s), targets);
+      if (kind === 'output' && left < s.count) this.owner.onCrafted?.(copyStack(s, s.count - left));
+      this.setAt(addr, left > 0 ? copyStack(s, left) : null);
+      return;
+    }
+    const menuTargets = this.quickMoveTargets(s);
+    let left = s.count;
+    if (menuTargets && menuTargets.length > 0) left = this.moveInto(copyStack(s), menuTargets.map((i) => MENU_SLOT_BASE + i));
+    if (left === s.count) {
+      // Nothing went into the menu: move between hotbar and main inventory.
+      const targets = addr < HOTBAR_SIZE ? Menu.range(HOTBAR_SIZE, INVENTORY_SIZE) : Menu.range(0, HOTBAR_SIZE);
+      left = this.moveInto(copyStack(s), targets);
+    }
+    this.inv.slots[addr] = left > 0 ? copyStack(s, left) : null;
+  }
+}
+
+/** The 2x2 grid in the player's inventory, or the 3x3 crafting table. */
+export class CraftingMenu extends Menu {
+  readonly kind: MenuKind;
+  private readonly grid: (ItemStack | null)[];
+  readonly slots: (ItemStack | null)[];
+
+  constructor(owner: MenuOwner, readonly size: 2 | 3, private valid: () => boolean = () => true) {
+    super(owner);
+    this.kind = size === 2 ? 'inventory' : 'crafting';
+    this.slots = new Array(1 + size * size).fill(null);
+    this.grid = this.slots; // grid = slots[1..]
+  }
+
+  protected slotKind(i: number): SlotKind { return i === 0 ? 'result' : 'normal'; }
+  protected mayPlace(i: number): boolean { return i !== 0; }
+  protected quickMoveTargets(): number[] | null { return null; }
+  stillValid(): boolean { return this.valid(); }
+
+  private gridStacks(): (ItemStack | null)[] {
+    return this.grid.slice(1);
+  }
+
+  protected changed(i: number): void {
+    if (i === 0) return;
+    this.updateResult();
+  }
+
+  updateResult(): void {
+    const r = findCraftingRecipe(this.gridStacks(), this.size);
+    this.slots[0] = r ? copyStack(r.result) : null;
+  }
+
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    for (let k = 1; k < this.slots.length; k++) {
+      const s = this.slots[k];
+      if (!s) continue;
+      s.count--;
+      if (s.count <= 0) this.slots[k] = null;
+    }
+    this.updateResult();
+    this.owner.onCrafted?.(taken);
+  }
+
+  close(): void {
+    for (let k = 1; k < this.slots.length; k++) {
+      const s = this.slots[k];
+      if (!s) continue;
+      const left = this.inv.addStack(s);
+      if (left > 0) this.owner.drop(copyStack(s, left));
+      this.slots[k] = null;
+    }
+    this.slots[0] = null;
+  }
+
+  snapshot(): MenuSnapshot {
+    return { id: this.id, kind: this.kind, slots: this.slots.map((s) => (s ? copyStack(s) : null)) };
+  }
+}
+
+export class FurnaceMenu extends Menu {
+  readonly kind = 'furnace' as const;
+
+  constructor(owner: MenuOwner, readonly furnace: Furnace, private valid: () => boolean) {
+    super(owner);
+  }
+
+  get slots(): (ItemStack | null)[] {
+    return this.furnace.items;
+  }
+
+  protected slotKind(i: number): SlotKind {
+    return i === FURNACE_OUTPUT ? 'output' : i === FURNACE_FUEL ? 'fuel' : 'normal';
+  }
+
+  protected mayPlace(i: number, stack: ItemStack): boolean {
+    if (i === FURNACE_OUTPUT) return false;
+    if (i === FURNACE_FUEL) return fuelTicks(stack.item) > 0;
+    return true;
+  }
+
+  protected quickMoveTargets(stack: ItemStack): number[] | null {
+    if (findSmeltingRecipe(stack.item)) return [FURNACE_INPUT];
+    if (fuelTicks(stack.item) > 0) return [FURNACE_FUEL];
+    return null;
+  }
+
+  protected changed(i: number, prev: ItemStack | null): void {
+    if (i === FURNACE_INPUT) this.furnace.inputChanged(prev);
+    else this.furnace.version++;
+  }
+
+  stillValid(): boolean {
+    return !this.furnace.removed && this.valid();
+  }
+
+  snapshot(): MenuSnapshot {
+    const f = this.furnace;
+    return {
+      id: this.id, kind: 'furnace', slots: f.items.map((s) => (s ? copyStack(s) : null)),
+      burn: f.litDuration > 0 ? f.litTime / f.litDuration : 0,
+      cook: f.cookTotal > 0 ? f.cookTime / f.cookTotal : 0,
+    };
+  }
+}

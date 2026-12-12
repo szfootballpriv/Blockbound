@@ -65,6 +65,8 @@ export class Renderer {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
     this.gl.outputColorSpace = THREE.SRGBColorSpace;
     this.gl.setClearColor(SKY_HORIZON);
+    // Several passes per frame (world, hand): count them all in the stats.
+    this.gl.info.autoReset = false;
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1200);
     this.camera.rotation.order = 'YXZ';
     // Translucent chunk sections (water, ice) are drawn back to front by the
@@ -259,12 +261,19 @@ export class Renderer {
     this.crackLayer.value = tileIndex(`destroy_stage_${Math.min(9, Math.max(0, stage))}`);
   }
 
-  render(time: number): void {
+  /** Draw the world, then `overlay` (the first-person hand) on top. */
+  render(time: number, overlay?: (gl: THREE.WebGLRenderer) => void): void {
+    this.gl.info.reset();
     this.uniforms.uTime.value = time;
     this.sky.position.copy(this.camera.position);
     this.sun.position.copy(this.camera.position).addScaledVector(SUN_DIR, 420);
     this.sun.lookAt(this.camera.position);
     this.gl.render(this.scene, this.camera);
+    if (overlay) {
+      this.gl.autoClear = false;
+      overlay(this.gl);
+      this.gl.autoClear = true;
+    }
   }
 
   info(): { calls: number; triangles: number; geometries: number; textures: number } {

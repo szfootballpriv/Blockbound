@@ -2,8 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import { PLAINS, SNOWY_PLAINS } from '../../src/world/biomes';
 import { WorldSim } from '../../src/server/WorldSim';
-import { GameServer, type ServerPlayer } from '../../src/server/GameServer';
-import { Inventory } from '../../src/inventory/Inventory';
+import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
 import { FACE_UP } from '../../src/engine/tiles';
 import type { ServerMessage } from '../../src/game/protocol';
 import type { World } from '../../src/world/World';
@@ -181,10 +180,8 @@ describe('game server: plant placement', () => {
     const world = flatWorld(2, 64);
     const s = new GameServer(world);
     const messages: ServerMessage[] = [];
-    const p: ServerPlayer = {
-      id: 'p', x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, onGround: true, flying: false, gameMode: 'creative',
-      inventory: new Inventory(), breaking: null, send: (m) => messages.push(m),
-    };
+    const p: ServerPlayer = createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: 'creative', send: (m) => { messages.push(m); } });
+    p.onGround = true;
     s.addPlayer(p);
     return { world, s, p, messages };
   }

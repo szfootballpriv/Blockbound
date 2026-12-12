@@ -1,5 +1,8 @@
+import * as B from '../world/blocks';
 import { getBlock } from '../world/blocks';
 import type { GameMode } from '../game/protocol';
+import { getItem, type ItemDef } from '../inventory/items';
+import type { ItemStack } from '../inventory/Inventory';
 
 /** Survival reach (Java 1.20.5+) and creative reach in blocks. */
 export const REACH_SURVIVAL = 4.5;
@@ -9,26 +12,100 @@ export function reachFor(mode: GameMode): number {
   return mode === 'creative' ? REACH_CREATIVE : REACH_SURVIVAL;
 }
 
+const LEAVES = new Set([B.OAK_LEAVES, B.BIRCH_LEAVES, B.SPRUCE_LEAVES, B.JUNGLE_LEAVES, B.ACACIA_LEAVES, B.DARK_OAK_LEAVES]);
+const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
+/** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
+const SHEARABLE = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER]);
+/** Swords cut these 1.5x faster (vanilla #sword_efficient). */
+const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
+
+export function isLeaves(id: number): boolean {
+  return LEAVES.has(id);
+}
+
+/** Mining speed of the held item on a block (vanilla Tool component rules). */
+export function toolSpeed(blockId: number, held: ItemDef | null | undefined): number {
+  const tool = held?.tool;
+  if (!tool) return 1;
+  const def = getBlock(blockId);
+  if (tool.kind === 'shears') {
+    if (LEAVES.has(blockId)) return 15;
+    if (def.name === 'blockbound:white_wool') return 5;
+    if (VINES.has(blockId)) return 2;
+    return 1;
+  }
+  if (tool.kind === 'sword') return SWORD_EFFICIENT.has(blockId) ? 1.5 : 1;
+  return tool.kind === def.tool && tool.tier ? tool.tier.speed : 1;
+}
+
+/** Does the held item harvest the block (drops anything)? */
+export function canHarvest(blockId: number, held: ItemDef | null | undefined): boolean {
+  const def = getBlock(blockId);
+  if (!def.requiresTool) return true;
+  const tool = held?.tool;
+  if (!tool || !tool.tier || tool.kind !== def.tool) return false;
+  return tool.tier.level >= def.harvestLevel;
+}
+
 /**
- * Ticks needed to break a block by hand, following the vanilla formula:
- * damage/tick = speed / hardness / (canHarvest ? 30 : 100), divided by 5 when
- * airborne or underwater. Tools (later stage) raise `speed`.
+ * Ticks needed to break a block, following vanilla: damage per tick =
+ * speed / hardness / (canHarvest ? 30 : 100), divided by 5 when airborne and
+ * again when underwater. Instant (0) when the damage reaches 1 in one tick.
  */
-export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, toolSpeed = 1): number {
+export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: string | null = null): number {
   const def = getBlock(blockId);
   if (mode === 'creative') return 0;
   if (def.hardness < 0) return Infinity;
   if (def.hardness === 0) return 0;
-  const canHarvest = !def.requiresTool;
-  let dmg = toolSpeed / def.hardness / (canHarvest ? 30 : 100);
+  const held = heldItem ? getItem(heldItem) : null;
+  let dmg = toolSpeed(blockId, held) / def.hardness / (canHarvest(blockId, held) ? 30 : 100);
   if (!onGround) dmg /= 5;
   if (inWater) dmg /= 5;
+  if (dmg >= 1) return 0;
   return Math.ceil(1 / dmg);
 }
 
-/** Item a block drops when broken in survival by hand (null = nothing). */
-export function dropFor(blockId: number): string | null {
+/** A random source in [0, 1) (the server's seeded RNG in game, Math.random in tools). */
+export type Rand = () => number;
+const between = (rand: Rand, lo: number, hi: number) => lo + Math.floor(rand() * (hi - lo + 1));
+
+/**
+ * Items dropped when a block is broken in survival with `heldItem`
+ * (vanilla block loot tables, without enchantments).
+ */
+export function lootFor(blockId: number, heldItem: string | null, rand: Rand): ItemStack[] {
   const def = getBlock(blockId);
-  if (def.requiresTool) return null; // no tools exist yet
-  return def.drops;
+  const held = heldItem ? getItem(heldItem) : null;
+  if (!canHarvest(blockId, held)) return [];
+  const shears = held?.tool?.kind === 'shears';
+  const one = (item: string | null, count = 1): ItemStack[] => (item && count > 0 ? [{ item, count }] : []);
+  if (shears && SHEARABLE.has(blockId)) {
+    if (blockId === B.TALL_GRASS || blockId === B.TALL_GRASS_UPPER) return one('blockbound:short_grass', 2);
+    if (blockId === B.LARGE_FERN || blockId === B.LARGE_FERN_UPPER) return one('blockbound:fern', 2);
+    return one(def.item);
+  }
+  if (LEAVES.has(blockId)) {
+    const out: ItemStack[] = [];
+    if (rand() < 0.02) out.push({ item: 'blockbound:stick', count: between(rand, 1, 2) });
+    if ((blockId === B.OAK_LEAVES || blockId === B.DARK_OAK_LEAVES) && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
+    return out;
+  }
+  switch (blockId) {
+    case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
+    case B.CLAY: return one('blockbound:clay_ball', 4);
+    case B.REDSTONE_ORE: return one('blockbound:redstone', between(rand, 4, 5));
+    case B.LAPIS_ORE: return one('blockbound:lapis_lazuli', between(rand, 4, 9));
+    case B.COPPER_ORE: return one('blockbound:raw_copper', between(rand, 2, 5));
+    case B.RED_MUSHROOM_BLOCK: case B.BROWN_MUSHROOM_BLOCK: return one(def.drops, Math.max(0, between(rand, -6, 2)));
+  }
+  return one(def.drops);
+}
+
+/** Durability a tool loses for breaking `blockId` (vanilla mineBlock rules). */
+export function durabilityCost(blockId: number, held: ItemDef | null | undefined): number {
+  const tool = held?.tool;
+  if (!tool || !held?.maxDamage) return 0;
+  if (tool.kind === 'shears') return SHEARABLE.has(blockId) || getBlock(blockId).name === 'blockbound:white_wool' ? 1 : 0;
+  if (getBlock(blockId).hardness === 0) return 0;
+  return tool.kind === 'sword' ? 2 : 1;
 }

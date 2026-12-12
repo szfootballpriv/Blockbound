@@ -1,8 +1,9 @@
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { HOTBAR_SIZE, INVENTORY_SIZE } from '../inventory/Inventory';
 import { creativeItems, getItem } from '../inventory/items';
-import type { GameMode } from '../game/protocol';
-import { itemIcon } from './icons';
+import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
+import { itemIcon, stackHtml } from './icons';
+import { arrowIcon, flameIcon } from './hudIcons';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -11,25 +12,36 @@ export interface InventoryActions {
   close(): void;
 }
 
-function slotHtml(s: ItemStack | null): string {
-  return s ? `<img src="${itemIcon(s.item)}" alt=""><span class="count">${s.count > 1 ? s.count : ''}</span>` : '';
+/** Touch: holding a slot this long acts as a right click (split a stack / place one). */
+const LONG_PRESS_MS = 400;
+
+function itemName(s: ItemStack | null | undefined): string {
+  if (!s) return '';
+  const def = getItem(s.item);
+  const name = def?.displayName ?? s.item;
+  if (def && def.maxDamage > 0 && s.damage) return `${name}\nDurability: ${def.maxDamage - s.damage} / ${def.maxDamage}`;
+  return name;
 }
 
 /**
- * Inventory screen. Survival shows the 27 main slots and the hotbar with
- * vanilla click semantics; creative shows a searchable palette of every block
- * plus the hotbar. All clicks are sent to the server, which replies with an
- * updated snapshot.
+ * Inventory and container screens. Survival shows the 2x2 crafting grid,
+ * the 27 main slots and the hotbar; the crafting table adds a 3x3 grid and
+ * the furnace its input, fuel and output with flame and arrow gauges.
+ * Creative shows a searchable palette plus the hotbar. Every click goes to
+ * the server, which replies with updated snapshots (vanilla click rules).
  */
 export class InventoryScreen {
   readonly root: HTMLDivElement;
   private cursorEl: HTMLDivElement;
   private tooltip: HTMLDivElement;
   private snap: InventorySnapshot | null = null;
+  private menu: MenuSnapshot | null = null;
   private mode: GameMode = 'survival';
   private search = '';
   private mouseX = 0;
   private mouseY = 0;
+  /** Layout currently built ('creative', or the menu kind). */
+  private layout = '';
 
   constructor(parent: HTMLElement, private actions: InventoryActions) {
     this.root = document.createElement('div');
@@ -52,9 +64,16 @@ export class InventoryScreen {
     this.root.addEventListener('pointermove', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('pointerdown', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    // A click on the dim background outside the panel throws the carried stack (vanilla slot -999).
     this.root.addEventListener('mousedown', (e) => {
-      // Click on the dim background (outside the panel) closes nothing; ignore.
-      if (e.target === this.root) e.preventDefault();
+      if (e.target !== this.root) return;
+      e.preventDefault();
+      if (this.snap?.cursor && (e.button === 0 || e.button === 2)) this.actions.click(SLOT_OUTSIDE, e.button === 2 ? 1 : 0, false);
+    });
+    this.root.addEventListener('touchend', (e) => {
+      if (e.target !== this.root || !this.snap?.cursor) return;
+      e.preventDefault();
+      this.actions.click(SLOT_OUTSIDE, 0, false);
     });
   }
 
@@ -62,10 +81,12 @@ export class InventoryScreen {
     return !this.root.classList.contains('hidden');
   }
 
-  open(mode: GameMode, snap: InventorySnapshot): void {
+  open(mode: GameMode, snap: InventorySnapshot, menu: MenuSnapshot | null): void {
     this.mode = mode;
     this.snap = snap;
+    this.menu = menu;
     this.search = '';
+    this.layout = '';
     this.root.classList.remove('hidden');
     this.render();
   }
@@ -74,6 +95,7 @@ export class InventoryScreen {
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
+    this.menu = null;
   }
 
   update(snap: InventorySnapshot): void {
@@ -81,10 +103,58 @@ export class InventoryScreen {
     if (this.isOpen) this.renderSlots();
   }
 
+  setMenu(menu: MenuSnapshot | null): void {
+    this.menu = menu;
+    if (!this.isOpen) return;
+    if (this.layoutKey() !== this.layout) this.render();
+    else this.renderSlots();
+  }
+
+  private layoutKey(): string {
+    const k = this.menu?.kind ?? 'inventory';
+    return this.mode === 'creative' && k === 'inventory' ? 'creative' : k;
+  }
+
   private render(): void {
-    const creative = this.mode === 'creative';
+    this.layout = this.layoutKey();
+    const L = this.layout;
+    const playerGrids = `
+      <div class="title">Inventory</div>
+      <div class="grid" data-main></div>
+      <div class="grid" data-hotbar></div>`;
+    let top = '';
+    if (L === 'inventory') {
+      top = `
+        <div class="title">Crafting</div>
+        <div class="craft-area small" data-testid="crafting-2x2">
+          <div class="craft-grid g2" data-menu-grid="1-4"></div>
+          <img class="arrow" src="${arrowIcon(false)}" alt="">
+          <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
+        </div>`;
+    } else if (L === 'crafting') {
+      top = `
+        <div class="title">Crafting</div>
+        <div class="craft-area" data-testid="crafting-3x3">
+          <div class="craft-grid g3" data-menu-grid="1-9"></div>
+          <img class="arrow" src="${arrowIcon(false)}" alt="">
+          <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
+        </div>`;
+    } else if (L === 'furnace') {
+      top = `
+        <div class="title">Furnace</div>
+        <div class="furnace-area" data-testid="furnace">
+          <div class="furnace-col">
+            <div class="inv-slot" data-menu-slot="0" data-testid="furnace-input"></div>
+            <div class="gauge flame"><img src="${flameIcon(false)}" alt=""><div class="fill" data-flame><img src="${flameIcon(true)}" alt=""></div></div>
+            <div class="inv-slot" data-menu-slot="1" data-testid="furnace-fuel"></div>
+          </div>
+          <div class="gauge arrow-gauge"><img src="${arrowIcon(false)}" alt=""><div class="fill" data-arrow><img src="${arrowIcon(true)}" alt=""></div></div>
+          <div class="inv-slot result" data-menu-slot="2" data-testid="furnace-output"></div>
+        </div>`;
+    }
+    const creative = L === 'creative';
     this.root.innerHTML = `
-      <div class="inventory-panel">
+      <div class="inventory-panel" data-layout="${L}">
         ${creative ? `
           <div class="title">Creative Inventory</div>
           <input class="inv-search" type="text" placeholder="Search..." aria-label="Search items">
@@ -92,12 +162,8 @@ export class InventoryScreen {
           <div class="title" style="margin-top:calc(5*var(--px))">Hotbar</div>
           <div class="grid" data-hotbar></div>
           <div class="grid" style="margin-top:calc(3*var(--px))"><div class="inv-slot trash" data-trash title="Destroy Item"></div></div>
-        ` : `
-          <div class="title">Inventory</div>
-          <div class="grid" data-main></div>
-          <div class="grid" data-hotbar></div>
-        `}
-        <div class="inv-hint">${creative ? 'Click an item to pick it up, click a hotbar slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click: split/place one. Shift-click: move.'}</div>
+        ` : `${top}${playerGrids}`}
+        <div class="inv-hint">${creative ? 'Click an item to pick it up, click a hotbar slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>`;
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());
@@ -111,6 +177,21 @@ export class InventoryScreen {
     }
     const trash = this.root.querySelector('[data-trash]');
     trash?.addEventListener('mousedown', (e) => { e.preventDefault(); this.actions.creativeTrash(); });
+    // Menu slots (crafting grid, result, furnace).
+    for (const g of this.root.querySelectorAll<HTMLElement>('[data-menu-grid]')) {
+      const [from, to] = g.dataset.menuGrid!.split('-').map(Number);
+      for (let i = from; i <= to; i++) {
+        const el = document.createElement('div');
+        el.className = 'inv-slot';
+        el.dataset.menuSlot = String(i);
+        g.appendChild(el);
+      }
+    }
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
+      const i = Number(el.dataset.menuSlot);
+      el.dataset.slot = String(MENU_SLOT_BASE + i);
+      this.bindSlot(el, (b, shift) => this.actions.click(MENU_SLOT_BASE + i, b, shift), () => itemName(this.menu?.slots[i]));
+    }
     if (creative) this.renderPalette();
     this.renderSlots();
   }
@@ -120,11 +201,22 @@ export class InventoryScreen {
       e.preventDefault();
       if (e.button === 0 || e.button === 2) onClick(e.button === 2 ? 1 : 0, e.shiftKey);
     });
+    let pressAt = 0;
+    let timer: number | null = null;
+    el.addEventListener('touchstart', (e) => {
+      e.preventDefault();
+      pressAt = performance.now();
+      const t = e.changedTouches[0];
+      if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; }
+      // Long press = right click, fired while still holding so the result is visible at once.
+      timer = window.setTimeout(() => { timer = null; pressAt = -1; onClick(1, false); }, LONG_PRESS_MS);
+    }, { passive: false });
     el.addEventListener('touchend', (e) => {
       e.preventDefault();
+      if (timer !== null) { clearTimeout(timer); timer = null; }
       const t = e.changedTouches[0];
       if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; this.cursorEl.style.left = `${t.clientX}px`; this.cursorEl.style.top = `${t.clientY}px`; }
-      onClick(0, false);
+      if (pressAt >= 0) onClick(0, false);
     }, { passive: false });
     el.addEventListener('mouseenter', () => {
       const n = name();
@@ -160,19 +252,28 @@ export class InventoryScreen {
           const el = document.createElement('div');
           el.className = 'inv-slot';
           el.dataset.slot = String(i);
-          this.bindSlot(el, (b, shift) => this.actions.click(i, b, shift), () => {
-            const s = this.snap?.slots[i];
-            return s ? getItem(s.item)?.displayName ?? s.item : '';
-          });
+          this.bindSlot(el, (b, shift) => this.actions.click(i, b, shift), () => itemName(this.snap?.slots[i]));
           container.appendChild(el);
         }
       }
-      for (let i = from; i < to; i++) (container.children[i - from] as HTMLElement).innerHTML = slotHtml(snap.slots[i]);
+      for (let i = from; i < to; i++) (container.children[i - from] as HTMLElement).innerHTML = stackHtml(snap.slots[i]);
     };
     fill(this.root.querySelector('[data-main]'), HOTBAR_SIZE, INVENTORY_SIZE);
     fill(this.root.querySelector('[data-hotbar]'), 0, HOTBAR_SIZE);
+    const m = this.menu;
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
+      const i = Number(el.dataset.menuSlot);
+      el.innerHTML = stackHtml(m?.slots[i] ?? null);
+    }
+    if (m?.kind === 'furnace') {
+      const flame = this.root.querySelector<HTMLElement>('[data-flame]');
+      const arrow = this.root.querySelector<HTMLElement>('[data-arrow]');
+      // Flame burns down from the top; the arrow fills left to right (vanilla gauges, in whole pixels).
+      if (flame) flame.style.height = `${(Math.ceil(Math.min(1, m.burn ?? 0) * 14) / 14) * 100}%`;
+      if (arrow) arrow.style.width = `${(Math.ceil(Math.min(1, m.cook ?? 0) * 22) / 22) * 100}%`;
+    }
     if (snap.cursor) {
-      this.cursorEl.innerHTML = slotHtml(snap.cursor);
+      this.cursorEl.innerHTML = stackHtml(snap.cursor);
       this.cursorEl.style.left = `${this.mouseX}px`;
       this.cursorEl.style.top = `${this.mouseY}px`;
       this.cursorEl.classList.remove('hidden');

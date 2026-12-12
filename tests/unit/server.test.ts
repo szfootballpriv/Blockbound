@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { GameServer, type ServerPlayer } from '../../src/server/GameServer';
-import { Inventory } from '../../src/inventory/Inventory';
+import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
 import { FACE_UP, FACE_EAST } from '../../src/engine/tiles';
 import type { ServerMessage, GameMode, ClientMessage } from '../../src/game/protocol';
@@ -11,10 +10,8 @@ function setup(mode: GameMode) {
   const world = flatWorld();
   const server = new GameServer(world);
   const messages: ServerMessage[] = [];
-  const p: ServerPlayer = {
-    id: 'p', x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, onGround: true, flying: false, gameMode: mode,
-    inventory: new Inventory(), breaking: null, send: (m) => messages.push(m),
-  };
+  const p: ServerPlayer = createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: mode, send: (m) => { messages.push(m); } });
+    p.onGround = true;
   server.addPlayer(p);
   // Messages must be serialisable for the future network transport.
   const send = (m: ClientMessage) => server.handle('p', structuredClone(m));
@@ -39,6 +36,12 @@ describe('game server: breaking', () => {
     for (let i = 0; i < ticks; i++) server.tick();
     send({ t: 'breakBlock', x: 2, y: 63, z: 0 });
     expect(world.getBlock(2, 63, 0)).toBe(B.AIR);
+    // The drop is an item entity; walking over it picks it up once its pickup delay is over.
+    const drops = [...server.entities.items.values()];
+    expect(drops.map((e) => e.stack)).toEqual([{ item: 'blockbound:dirt', count: 1 }]);
+    p.x = 2.5; p.z = 0.5; p.y = 63;
+    for (let i = 0; i < 20; i++) server.tick();
+    expect(server.entities.count).toBe(0);
     expect(p.inventory.count('blockbound:dirt')).toBe(1); // grass drops dirt
   });
 

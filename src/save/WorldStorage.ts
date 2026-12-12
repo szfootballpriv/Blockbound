@@ -3,8 +3,10 @@ import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import type { GameMode } from '../game/protocol';
+import type { SavedStats } from '../server/PlayerStats';
 
-export const SAVE_VERSION = 1;
+/** 2: Stage 3 (player survival stats, dropped items and furnaces in chunks). */
+export const SAVE_VERSION = 2;
 
 export interface WorldMeta {
   id: string;
@@ -33,6 +35,8 @@ export interface PlayerData {
   pitch: number;
   flying: boolean;
   inventory: InventorySnapshot;
+  /** Health, food, air, fire (missing in Stage 1-2 saves: full health). */
+  stats?: SavedStats;
 }
 
 interface StoredChunk extends EncodedChunk {

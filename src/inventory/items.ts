@@ -1,11 +1,47 @@
-import { BLOCKS, getBlock } from '../world/blocks';
+import { BLOCKS, getBlock, type ToolType } from '../world/blocks';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
  * (inventory, saves, network). Every placeable block has an item form; some
  * block variants share one item (both halves of a tall plant, the four vine
- * orientations). Plain items such as ore drops have no block.
+ * orientations, furnace facings). Plain items such as ingots have no block.
  */
+export interface ToolTier {
+  name: 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond';
+  /** Harvest level: 0 wood/gold, 1 stone, 2 iron, 3 diamond (vanilla Tiers). */
+  level: number;
+  /** Durability (uses). */
+  uses: number;
+  /** Mining speed on blocks of the tool's type. */
+  speed: number;
+}
+
+export const TIERS: Record<ToolTier['name'], ToolTier> = {
+  wooden: { name: 'wooden', level: 0, uses: 59, speed: 2 },
+  stone: { name: 'stone', level: 1, uses: 131, speed: 4 },
+  iron: { name: 'iron', level: 2, uses: 250, speed: 6 },
+  golden: { name: 'golden', level: 0, uses: 32, speed: 12 },
+  diamond: { name: 'diamond', level: 3, uses: 1561, speed: 8 },
+};
+
+export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears';
+
+export interface ToolInfo {
+  kind: ToolKind;
+  tier: ToolTier | null;
+  /** Attack damage in half-hearts, including the base 1 (vanilla tooltip value). */
+  attackDamage: number;
+}
+
+export interface FoodInfo {
+  /** Hunger points restored (half-shanks). */
+  nutrition: number;
+  /** Vanilla saturation modifier: saturation gained = nutrition * modifier * 2. */
+  saturationModifier: number;
+  /** Item left behind after eating (mushroom stew leaves a bowl). */
+  remainder?: string;
+}
+
 export interface ItemDef {
   id: string;
   displayName: string;
@@ -15,26 +51,76 @@ export interface ItemDef {
   /** Texture tile used for a flat icon (plain items and plant-like blocks). */
   icon: string | null;
   creative: boolean;
+  /** Durability for tools (0 = not damageable). */
+  maxDamage: number;
+  tool: ToolInfo | null;
+  food: FoodInfo | null;
+  /** Burn time in a furnace, in ticks (0 = not a fuel). */
+  fuel: number;
 }
 
 export const ITEMS = new Map<string, ItemDef>();
 
+function add(def: Partial<ItemDef> & { id: string; displayName: string }): ItemDef {
+  const full: ItemDef = {
+    maxStack: 64, block: null, icon: def.id.replace('blockbound:', ''), creative: true, maxDamage: 0,
+    tool: null, food: null, fuel: 0, ...def,
+  };
+  ITEMS.set(full.id, full);
+  return full;
+}
+
 for (const b of BLOCKS) {
   if (!b.item || b.item !== b.name) continue; // variants are registered through their default block
-  ITEMS.set(b.name, { id: b.name, displayName: b.displayName, maxStack: 64, block: b.id, icon: null, creative: b.creative });
+  add({ id: b.name, displayName: b.displayName, block: b.id, icon: null, creative: b.creative });
 }
 // Vines: the item places an orientation chosen from the clicked face.
 {
   const north = BLOCKS.find((b) => b.name === 'blockbound:vine_north')!;
-  ITEMS.set('blockbound:vine', { id: 'blockbound:vine', displayName: 'Vines', maxStack: 64, block: north.id, icon: 'vine', creative: true });
+  add({ id: 'blockbound:vine', displayName: 'Vines', block: north.id, icon: 'vine' });
 }
 
 const PLAIN_ITEMS: [string, string][] = [
-  ['coal', 'Coal'], ['raw_iron', 'Raw Iron'], ['raw_copper', 'Raw Copper'], ['raw_gold', 'Raw Gold'],
+  ['coal', 'Coal'], ['charcoal', 'Charcoal'], ['raw_iron', 'Raw Iron'], ['raw_copper', 'Raw Copper'], ['raw_gold', 'Raw Gold'],
+  ['iron_ingot', 'Iron Ingot'], ['copper_ingot', 'Copper Ingot'], ['gold_ingot', 'Gold Ingot'],
   ['redstone', 'Redstone Dust'], ['lapis_lazuli', 'Lapis Lazuli'], ['diamond', 'Diamond'], ['emerald', 'Emerald'],
+  ['stick', 'Stick'], ['bowl', 'Bowl'], ['clay_ball', 'Clay Ball'], ['brick', 'Brick'],
 ];
-for (const [id, name] of PLAIN_ITEMS) {
-  ITEMS.set(`blockbound:${id}`, { id: `blockbound:${id}`, displayName: name, maxStack: 64, block: null, icon: id, creative: true });
+for (const [id, name] of PLAIN_ITEMS) add({ id: `blockbound:${id}`, displayName: name });
+
+// Food (vanilla Foods values).
+add({ id: 'blockbound:apple', displayName: 'Apple', food: { nutrition: 4, saturationModifier: 0.3 } });
+add({ id: 'blockbound:mushroom_stew', displayName: 'Mushroom Stew', maxStack: 1, food: { nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl' } });
+
+// Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
+const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
+  sword: { wooden: 4, stone: 5, iron: 6, golden: 4, diamond: 7 },
+  axe: { wooden: 7, stone: 9, iron: 9, golden: 7, diamond: 9 },
+  pickaxe: { wooden: 2, stone: 3, iron: 4, golden: 2, diamond: 5 },
+  shovel: { wooden: 2.5, stone: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5 },
+  hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1 },
+};
+const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond' };
+const KIND_NAMES: Record<Exclude<ToolKind, 'shears'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
+for (const tier of Object.values(TIERS)) {
+  for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
+    add({
+      id: `blockbound:${tier.name}_${kind}`, displayName: `${TIER_NAMES[tier.name]} ${KIND_NAMES[kind]}`, maxStack: 1,
+      maxDamage: tier.uses, tool: { kind, tier, attackDamage: DAMAGE[kind][tier.name] },
+      fuel: tier.name === 'wooden' ? 200 : 0,
+    });
+  }
+}
+add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1 } });
+
+// Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
+const FUELS: [string, number][] = [
+  ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bowl', 100],
+  ['blockbound:crafting_table', 300],
+];
+for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
+for (const item of ITEMS.values()) {
+  if (/_(log|planks)$/.test(item.id)) item.fuel = 300;
 }
 
 export function getItem(id: string): ItemDef | undefined {
@@ -49,4 +135,16 @@ export function itemForBlock(blockId: number): ItemDef | undefined {
 
 export function creativeItems(): ItemDef[] {
   return [...ITEMS.values()].filter((i) => i.creative);
+}
+
+/** Item tags used by recipes (like vanilla's #planks, #logs). */
+export const TAGS: Record<string, string[]> = {
+  planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
+  logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log')),
+  stone_tool_materials: ['blockbound:cobblestone'],
+};
+
+/** Tool type of a block as used by tools (mineable/pickaxe etc.). */
+export function toolMatches(kind: ToolKind, blockTool: ToolType): boolean {
+  return kind === blockTool;
 }

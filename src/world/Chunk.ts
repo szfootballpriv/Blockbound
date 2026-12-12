@@ -6,6 +6,10 @@ import { AIR, IS_OPAQUE } from './blocks';
 import { computeChunkLight, type ChunkLight } from './light';
 import type { PendingTick } from './ticks';
 
+/** Entities and block entities travel with chunks as plain JSON-safe data (see server/). */
+export interface SavedEntityData { kind: string; [k: string]: unknown }
+export interface SavedBlockEntityData { type: string; x: number; y: number; z: number; [k: string]: unknown }
+
 /**
  * A chunk column: 16 x WORLD_HEIGHT x 16 blocks split into 16^3 sections.
  * Sections that are entirely air are stored as `null` to save memory.
@@ -29,6 +33,15 @@ export class Chunk {
   readonly lightFill: Uint8Array;
   /** Scheduled block ticks waiting for this chunk to be (re)loaded; see world/ticks.ts. */
   pendingTicks: PendingTick[] | null = null;
+  /**
+   * Entities stored with the chunk: filled from storage before the chunk is
+   * added (the server takes them), or by the server before saving/unloading.
+   */
+  entities: SavedEntityData[] | null = null;
+  /** The stored copy of this chunk holds entities (so an empty list must be saved too). */
+  hasSavedEntities = false;
+  /** Block entities (furnaces), handled like `entities`. */
+  blockEntities: SavedBlockEntityData[] | null = null;
   /** Changed since last save. */
   dirty = false;
   /** Has ever been changed from generated state (therefore lives in storage). */

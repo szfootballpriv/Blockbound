@@ -1,8 +1,15 @@
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
-import { itemIcon } from './icons';
+import type { StatsSnapshot } from '../game/protocol';
+import { stackHtml } from './icons';
+import { bubbleIcon, foodIcon, heartIcon } from './hudIcons';
 
-/** In-game heads-up display: crosshair, hotbar, item name, debug, toasts. */
+const LONG_PRESS_MS = 450;
+
+/**
+ * In-game heads-up display: crosshair, hotbar, health, food and air,
+ * item name, damage and fire overlays, debug, toasts.
+ */
 export class Hud {
   readonly root: HTMLDivElement;
   private slots: HTMLDivElement[] = [];
@@ -16,17 +23,38 @@ export class Hud {
   private nameTimer = 0;
   private toastTimer = 0;
   private lastSnap = '';
+  private survival: HTMLDivElement;
+  private hearts: HTMLImageElement[] = [];
+  private food: HTMLImageElement[] = [];
+  private bubbles: HTMLImageElement[] = [];
+  private fire: HTMLDivElement;
+  private hurtEl: HTMLDivElement;
+  private stats: StatsSnapshot | null = null;
+  private creative = false;
+  /** Health shown as white "lost" hearts while they blink after damage. */
+  private shownHealth = 20;
+  private blinkUntil = 0;
+  private hudTick = 0;
+  private lastTickAt = 0;
+  private holdTimer: number | null = null;
 
-  constructor(parent: HTMLElement, private onSelect: (slot: number) => void) {
+  constructor(parent: HTMLElement, private onSelect: (slot: number) => void, private onDrop: (slot: number) => void = () => undefined) {
     this.root = document.createElement('div');
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
       <div class="underwater hidden"></div>
+      <div class="hurt-flash"></div>
+      <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="crosshair"></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
       <div class="mode-label"></div>
       <div class="item-name" style="opacity:0"></div>
+      <div class="survival-bars hidden" data-testid="survival-bars">
+        <div class="bar hearts" data-testid="hearts"></div>
+        <div class="bar food" data-testid="food"></div>
+        <div class="bar air" data-testid="air"></div>
+      </div>
       <div class="hotbar" data-testid="hotbar"></div>
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
@@ -38,7 +66,15 @@ export class Hud {
       s.dataset.slot = String(i);
       const select = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.onSelect(i); };
       s.addEventListener('mousedown', select);
-      s.addEventListener('touchstart', select, { passive: false });
+      // Touch: tap selects, a long press throws the whole stack (like Bedrock on phones).
+      s.addEventListener('touchstart', (e) => {
+        select(e);
+        if (this.holdTimer !== null) clearTimeout(this.holdTimer);
+        this.holdTimer = window.setTimeout(() => { this.holdTimer = null; this.onDrop(i); }, LONG_PRESS_MS);
+      }, { passive: false });
+      const cancel = () => { if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; } };
+      s.addEventListener('touchend', cancel);
+      s.addEventListener('touchcancel', cancel);
       hotbar.appendChild(s);
       this.slots.push(s);
     }
@@ -49,6 +85,107 @@ export class Hud {
     this.toastEl = this.root.querySelector('.toast')!;
     this.underwater = this.root.querySelector('.underwater')!;
     this.clickToPlay = this.root.querySelector('.click-to-play')!;
+    this.survival = this.root.querySelector('.survival-bars')!;
+    this.fire = this.root.querySelector('.fire-overlay')!;
+    this.hurtEl = this.root.querySelector('.hurt-flash')!;
+    const make = (sel: string, list: HTMLImageElement[]) => {
+      const bar = this.root.querySelector(sel)!;
+      for (let i = 0; i < 10; i++) {
+        const img = document.createElement('img');
+        img.alt = '';
+        bar.appendChild(img);
+        list.push(img);
+      }
+    };
+    make('.hearts', this.hearts);
+    make('.food', this.food);
+    make('.air', this.bubbles);
+  }
+
+  /** New stats from the server. Hearts blink and show lost health in white after damage. */
+  setStats(stats: StatsSnapshot, creative: boolean): void {
+    const prev = this.stats;
+    this.creative = creative;
+    if (prev && stats.health < prev.health && !stats.dead) {
+      this.blinkUntil = performance.now() + 1000;
+      this.shownHealth = Math.max(this.shownHealth, prev.health);
+    } else if (prev && stats.health > prev.health) {
+      this.blinkUntil = Math.max(this.blinkUntil, performance.now() + 500);
+    }
+    if (performance.now() > this.blinkUntil) this.shownHealth = stats.health;
+    this.stats = stats;
+    this.survival.classList.toggle('hidden', creative);
+    this.root.classList.toggle('survival-on', !creative);
+    this.fire.classList.toggle('hidden', !stats.onFire || stats.dead);
+    this.renderBars(true);
+  }
+
+  /** A red flash at the screen edges when taking damage. */
+  hurtFlash(): void {
+    this.hurtEl.classList.remove('on');
+    void this.hurtEl.offsetWidth; // restart the animation
+    this.hurtEl.classList.add('on');
+  }
+
+  /** Per frame: animate the bars at 20 Hz (low-health jiggle, hunger shake, blinking). */
+  update(now: number): void {
+    if (!this.stats || this.creative) return;
+    if (now - this.lastTickAt < 50) return;
+    this.lastTickAt = now;
+    this.hudTick++;
+    this.renderBars(false);
+  }
+
+  private renderBars(force: boolean): void {
+    const st = this.stats;
+    if (!st) return;
+    const now = performance.now();
+    const blinking = now < this.blinkUntil;
+    if (!blinking) this.shownHealth = st.health;
+    // Outline flashes white every few ticks while blinking (vanilla healthBlinkTime).
+    const flashOutline = blinking && Math.floor((this.blinkUntil - now) / 150) % 2 === 1;
+    const hp = Math.ceil(st.health);
+    const lost = Math.ceil(this.shownHealth);
+    const low = hp <= 4;
+    for (let i = 0; i < 10; i++) {
+      const v = i * 2;
+      let kind: Parameters<typeof heartIcon>[0] = 'empty';
+      if (hp >= v + 2) kind = 'full';
+      else if (hp === v + 1) kind = 'half';
+      else if (blinking && lost >= v + 2) kind = 'flash';
+      else if (blinking && lost === v + 1) kind = 'flashHalf';
+      const img = this.hearts[i];
+      const src = heartIcon(kind, flashOutline);
+      if (img.getAttribute('src') !== src) img.src = src;
+      // Low health: hearts jiggle up and down at random each tick.
+      const dy = low && !st.dead ? Math.floor(Math.random() * 2) : 0;
+      img.style.transform = dy ? `translateY(calc(${-dy} * var(--px)))` : '';
+    }
+    // Food fills from the right; with no saturation left the shanks shiver.
+    const shake = st.saturation <= 0 && this.hudTick % (st.food * 3 + 1) === 0;
+    for (let i = 0; i < 10; i++) {
+      const v = i * 2;
+      const kind = st.food >= v + 2 ? 'full' : st.food === v + 1 ? 'half' : 'empty';
+      const img = this.food[i];
+      const src = foodIcon(kind);
+      if (img.getAttribute('src') !== src) img.src = src;
+      const dy = shake ? Math.floor(Math.random() * 3) - 1 : 0;
+      img.style.transform = dy ? `translateY(calc(${dy} * var(--px)))` : '';
+    }
+    // Air: shown only while it is not full; the last bubble pops before vanishing.
+    const showAir = st.air < st.maxAir;
+    const full = Math.ceil(((st.air - 2) * 10) / st.maxAir);
+    const pop = Math.ceil((st.air * 10) / st.maxAir) - full;
+    for (let i = 0; i < 10; i++) {
+      const img = this.bubbles[i];
+      const vis = showAir && i < full + pop;
+      img.style.visibility = vis ? 'visible' : 'hidden';
+      if (vis) {
+        const src = bubbleIcon(i >= full);
+        if (img.getAttribute('src') !== src) img.src = src;
+      }
+    }
+    void force;
   }
 
   setVisible(v: boolean): void {
@@ -68,7 +205,7 @@ export class Hud {
       const s = snap.slots[i];
       const el = this.slots[i];
       el.classList.toggle('selected', i === snap.selected);
-      el.innerHTML = s ? `<img src="${itemIcon(s.item)}" alt=""><span class="count">${s.count > 1 ? s.count : ''}</span>` : '';
+      el.innerHTML = stackHtml(s);
       el.title = s ? getItem(s.item)?.displayName ?? s.item : '';
     }
     if (showName && prevSelected !== snap.selected) {

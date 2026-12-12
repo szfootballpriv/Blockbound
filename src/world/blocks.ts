@@ -64,6 +64,11 @@ export interface BlockDef {
   tool: ToolType;
   /** True when the block only drops something if mined with the correct tool. */
   requiresTool: boolean;
+  /**
+   * Minimum tool tier that harvests the block when `requiresTool` is set
+   * (0 wood/gold, 1 stone, 2 iron, 3 diamond), like vanilla's mineable tags.
+   */
+  harvestLevel: number;
   /** Item dropped when broken (string id) or null for nothing. */
   drops: string | null;
   /** Item that represents this block (pick block, creative). null = none. */
@@ -92,6 +97,12 @@ export interface BlockDef {
   attach: 'north' | 'south' | 'east' | 'west' | null;
   /** Appears in the creative inventory. */
   creative: boolean;
+  /** Horizontal facing for blocks placed facing the player (furnace). */
+  facing: 'north' | 'south' | 'east' | 'west' | null;
+  /** Interactive block opened with "use" (right click). */
+  menu: 'crafting' | 'furnace' | null;
+  /** Furnace variants: the block name of the lit / unlit twin. */
+  litTwin: string | null;
 }
 
 type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
@@ -136,6 +147,7 @@ function register(init: BlockInit): BlockDef {
     hardness: init.hardness ?? 1,
     tool: init.tool ?? 'none',
     requiresTool: init.requiresTool ?? false,
+    harvestLevel: init.harvestLevel ?? 0,
     drops: init.drops === undefined ? init.name : init.drops,
     item: init.item === undefined ? (renderType === 'none' || renderType === 'liquid' ? null : init.name) : init.item,
     supportedBy: init.supportedBy ?? null,
@@ -152,6 +164,9 @@ function register(init: BlockInit): BlockDef {
     partner: init.partner ?? null,
     attach: init.attach ?? null,
     creative: init.creative ?? true,
+    facing: init.facing ?? null,
+    menu: init.menu ?? null,
+    litTwin: init.litTwin ?? null,
   };
   BLOCKS.push(def);
   byName.set(def.name, def);
@@ -285,7 +300,7 @@ const NATURAL_STONE = { hardness: 1.5, tool: 'pickaxe' as const, requiresTool: t
 export const GRANITE = register({ ...NATURAL_STONE, name: 'blockbound:granite', displayName: 'Granite' }).id;
 export const DIORITE = register({ ...NATURAL_STONE, name: 'blockbound:diorite', displayName: 'Diorite' }).id;
 export const ANDESITE = register({ ...NATURAL_STONE, name: 'blockbound:andesite', displayName: 'Andesite' }).id;
-export const OBSIDIAN = register({ name: 'blockbound:obsidian', displayName: 'Obsidian', hardness: 50, tool: 'pickaxe', requiresTool: true }).id;
+export const OBSIDIAN = register({ name: 'blockbound:obsidian', displayName: 'Obsidian', hardness: 50, tool: 'pickaxe', requiresTool: true, harvestLevel: 3 }).id;
 export const ICE = register({
   name: 'blockbound:ice', displayName: 'Ice', renderType: 'translucent', hardness: 0.5, tool: 'pickaxe', drops: null,
   cullsSelf: true, ao: false, lightOpacity: 1, slipperiness: 0.98,
@@ -299,13 +314,13 @@ export const SNOW = register({
 // --- Ores -------------------------------------------------------------------
 const ORE = { hardness: 3, tool: 'pickaxe' as const, requiresTool: true };
 export const COAL_ORE = register({ ...ORE, name: 'blockbound:coal_ore', displayName: 'Coal Ore', drops: 'blockbound:coal' }).id;
-export const IRON_ORE = register({ ...ORE, name: 'blockbound:iron_ore', displayName: 'Iron Ore', drops: 'blockbound:raw_iron' }).id;
-export const COPPER_ORE = register({ ...ORE, name: 'blockbound:copper_ore', displayName: 'Copper Ore', drops: 'blockbound:raw_copper' }).id;
-export const GOLD_ORE = register({ ...ORE, name: 'blockbound:gold_ore', displayName: 'Gold Ore', drops: 'blockbound:raw_gold' }).id;
-export const REDSTONE_ORE = register({ ...ORE, name: 'blockbound:redstone_ore', displayName: 'Redstone Ore', drops: 'blockbound:redstone' }).id;
-export const LAPIS_ORE = register({ ...ORE, name: 'blockbound:lapis_ore', displayName: 'Lapis Lazuli Ore', drops: 'blockbound:lapis_lazuli' }).id;
-export const DIAMOND_ORE = register({ ...ORE, name: 'blockbound:diamond_ore', displayName: 'Diamond Ore', drops: 'blockbound:diamond' }).id;
-export const EMERALD_ORE = register({ ...ORE, name: 'blockbound:emerald_ore', displayName: 'Emerald Ore', drops: 'blockbound:emerald' }).id;
+export const IRON_ORE = register({ ...ORE, harvestLevel: 1, name: 'blockbound:iron_ore', displayName: 'Iron Ore', drops: 'blockbound:raw_iron' }).id;
+export const COPPER_ORE = register({ ...ORE, harvestLevel: 1, name: 'blockbound:copper_ore', displayName: 'Copper Ore', drops: 'blockbound:raw_copper' }).id;
+export const GOLD_ORE = register({ ...ORE, harvestLevel: 2, name: 'blockbound:gold_ore', displayName: 'Gold Ore', drops: 'blockbound:raw_gold' }).id;
+export const REDSTONE_ORE = register({ ...ORE, harvestLevel: 2, name: 'blockbound:redstone_ore', displayName: 'Redstone Ore', drops: 'blockbound:redstone' }).id;
+export const LAPIS_ORE = register({ ...ORE, harvestLevel: 1, name: 'blockbound:lapis_ore', displayName: 'Lapis Lazuli Ore', drops: 'blockbound:lapis_lazuli' }).id;
+export const DIAMOND_ORE = register({ ...ORE, harvestLevel: 2, name: 'blockbound:diamond_ore', displayName: 'Diamond Ore', drops: 'blockbound:diamond' }).id;
+export const EMERALD_ORE = register({ ...ORE, harvestLevel: 2, name: 'blockbound:emerald_ore', displayName: 'Emerald Ore', drops: 'blockbound:emerald' }).id;
 
 // --- Plants -------------------------------------------------------------------
 export const [TALL_GRASS, TALL_GRASS_UPPER] = tallPlant('tall_grass', 'Tall Grass', { tint: 'grass', drops: null, replaceable: true });
@@ -360,6 +375,39 @@ export const BROWN_MUSHROOM_BLOCK = register({ ...MUSHROOM_BLOCK, name: 'blockbo
 
 export const LAVA_LEVELS = fluidBlocks('lava');
 export const LAVA = LAVA_LEVELS[0];
+
+// --- Stage 3: crafting and smelting ---------------------------------------------
+export const CRAFTING_TABLE = register({
+  name: 'blockbound:crafting_table', displayName: 'Crafting Table', hardness: 2.5, tool: 'axe', menu: 'crafting',
+  textures: { top: 'crafting_table_top', bottom: 'oak_planks', north: 'crafting_table_front', south: 'crafting_table_front', east: 'crafting_table_side', west: 'crafting_table_side' },
+}).id;
+/**
+ * Furnaces face the player who placed them (front texture on that side) and
+ * have an unlit and a lit variant per facing (lit ones glow, light 13). The
+ * south-facing unlit block is the item form, so its icon shows the front.
+ */
+const FACINGS = ['south', 'north', 'east', 'west'] as const;
+function furnaceName(facing: (typeof FACINGS)[number], lit: boolean): string {
+  return `blockbound:${lit ? 'lit_' : ''}furnace${facing === 'south' ? '' : `_${facing}`}`;
+}
+export const FURNACES: Record<string, number> = {};
+for (const lit of [false, true]) {
+  for (const facing of FACINGS) {
+    const front = lit ? 'furnace_front_on' : 'furnace_front';
+    const textures = { top: 'furnace_top', bottom: 'furnace_top', north: 'furnace_side', south: 'furnace_side', east: 'furnace_side', west: 'furnace_side', [facing]: front };
+    const name = furnaceName(facing, lit);
+    FURNACES[name] = register({
+      name, displayName: 'Furnace', hardness: 3.5, tool: 'pickaxe', requiresTool: true, menu: 'furnace',
+      drops: 'blockbound:furnace', item: 'blockbound:furnace', creative: !lit && facing === 'south',
+      facing, lightEmission: lit ? 13 : 0, litTwin: furnaceName(facing, !lit), textures,
+    }).id;
+  }
+}
+export const FURNACE = FURNACES['blockbound:furnace'];
+/** The furnace block facing `facing`. */
+export function furnaceFacing(facing: 'north' | 'south' | 'east' | 'west', lit = false): number {
+  return FURNACES[furnaceName(facing, lit)];
+}
 
 export const BLOCK_COUNT = BLOCKS.length;
 

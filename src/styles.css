@@ -307,3 +307,75 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 @media (orientation: portrait) and (pointer: coarse) {
   .rotate-hint.enabled { display: flex; }
 }
+
+/* ---------- Stage 3: survival HUD ---------- */
+.survival-bars {
+  position: absolute; left: 50%; bottom: calc(26 * var(--px)); transform: translateX(-50%);
+  width: calc(182 * var(--px)); height: calc(20 * var(--px)); pointer-events: none;
+}
+.survival-bars .bar { position: absolute; display: flex; height: calc(9 * var(--px)); }
+.survival-bars .bar img { width: calc(9 * var(--px)); height: calc(9 * var(--px)); margin-right: calc(-1 * var(--px)); image-rendering: pixelated; }
+.survival-bars .hearts { left: 0; bottom: 0; }
+.survival-bars .food { right: 0; bottom: 0; flex-direction: row-reverse; }
+.survival-bars .food img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
+.survival-bars .air { right: 0; bottom: calc(10 * var(--px)); flex-direction: row-reverse; }
+.survival-bars .air img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
+.hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
+.hud.survival-on .mode-label { display: none; }
+.hotbar .slot .dura, .inv-slot .dura, .cursor-stack .dura {
+  position: absolute; left: 15%; bottom: 12%; width: 72%; height: calc(2 * var(--px)); background: #000; pointer-events: none; z-index: 1;
+}
+.dura > span { display: block; height: 50%; }
+
+.hurt-flash { position: absolute; inset: 0; pointer-events: none; opacity: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(190, 0, 0, 0.55) 100%); }
+.hurt-flash.on { animation: hurt-flash 0.5s ease-out; }
+@keyframes hurt-flash { 0% { opacity: 1; } 100% { opacity: 0; } }
+
+/* Burning: flickering flames rising from the bottom of the view. */
+.fire-overlay { position: absolute; left: 0; right: 0; bottom: 0; height: 38vh; pointer-events: none; overflow: hidden; }
+.fire-overlay i {
+  position: absolute; bottom: -10%; width: 60%; height: 120%;
+  background:
+    radial-gradient(ellipse 18% 55% at 20% 100%, rgba(255, 230, 120, 0.85), transparent 70%),
+    radial-gradient(ellipse 14% 45% at 45% 100%, rgba(255, 170, 40, 0.8), transparent 70%),
+    radial-gradient(ellipse 20% 60% at 72% 100%, rgba(255, 110, 20, 0.75), transparent 70%),
+    radial-gradient(ellipse 50% 30% at 50% 100%, rgba(230, 60, 10, 0.6), transparent 80%);
+  mix-blend-mode: screen; filter: blur(1px);
+  animation: flame 0.45s ease-in-out infinite alternate;
+}
+.fire-overlay i:nth-child(1) { left: -10%; }
+.fire-overlay i:nth-child(2) { left: 25%; animation-duration: 0.37s; animation-delay: -0.2s; }
+.fire-overlay i:nth-child(3) { left: 55%; animation-duration: 0.52s; animation-delay: -0.1s; }
+@keyframes flame {
+  0% { transform: scaleY(0.85) skewX(-3deg); opacity: 0.85; }
+  50% { transform: scaleY(1.05) skewX(2deg); opacity: 1; }
+  100% { transform: scaleY(0.92) skewX(4deg); opacity: 0.9; }
+}
+
+/* ---------- Stage 3: crafting & furnace ---------- */
+.craft-area, .furnace-area { display: flex; align-items: center; gap: calc(8 * var(--px)); margin: calc(2 * var(--px)) 0 calc(6 * var(--px)) calc(24 * var(--px)); }
+.craft-area.small { margin-left: calc(80 * var(--px)); }
+.craft-grid { display: grid; }
+.craft-grid.g2 { grid-template-columns: repeat(2, calc(18 * var(--px))); }
+.craft-grid.g3 { grid-template-columns: repeat(3, calc(18 * var(--px))); }
+.craft-area .arrow { width: calc(22 * var(--px)); height: calc(15 * var(--px)); image-rendering: pixelated; }
+.inv-slot.result { width: calc(26 * var(--px)); height: calc(26 * var(--px)); }
+.furnace-area { margin-left: calc(48 * var(--px)); gap: calc(14 * var(--px)); }
+.furnace-col { display: flex; flex-direction: column; align-items: center; gap: calc(2 * var(--px)); }
+.gauge { position: relative; image-rendering: pixelated; }
+.gauge img { display: block; image-rendering: pixelated; }
+.gauge.flame, .gauge.flame img { width: calc(14 * var(--px)); height: calc(14 * var(--px)); }
+.gauge.arrow-gauge, .gauge.arrow-gauge img { width: calc(22 * var(--px)); height: calc(15 * var(--px)); }
+.gauge .fill { position: absolute; left: 0; bottom: 0; overflow: hidden; }
+.gauge.flame .fill { width: 100%; height: 0; }
+.gauge.flame .fill img { position: absolute; left: 0; bottom: 0; }
+.gauge.arrow-gauge .fill { top: 0; height: 100%; width: 0; }
+.tooltip { white-space: pre; }
+
+/* ---------- Stage 3: death screen ---------- */
+.death-screen { background: linear-gradient(180deg, rgba(80, 0, 0, 0.38) 0%, rgba(128, 48, 48, 0.63) 100%); z-index: 20; }
+.death-screen.in { animation: death-in 1s ease-out; }
+@keyframes death-in { from { opacity: 0; } to { opacity: 1; } }
+.death-title { font-size: calc(20 * var(--px)); font-weight: normal; margin: 0 0 calc(10 * var(--px)); text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #3f3f3f; }
+.death-message { font-size: calc(8 * var(--px)); margin-bottom: calc(24 * var(--px)); }

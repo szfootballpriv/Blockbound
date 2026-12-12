@@ -1,7 +1,7 @@
-import { isWater } from '../world/blocks';
+import { getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
-import type { ClientMessage, GameMode } from '../game/protocol';
+import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
 import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
@@ -14,19 +14,25 @@ export interface InteractionContext {
   onGround(): boolean;
   inWater(): boolean;
   inventory(): InventorySnapshot;
+  stats(): StatsSnapshot;
+  /** Play the arm swing (breaking, placing, punching). */
+  swing(): void;
 }
 
 const BREAK_DELAY = 5; // ticks between consecutive breaks while holding
-const PLACE_DELAY = 4; // ticks between repeated placements while holding
+const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanilla rightClickDelay)
 
 /**
  * Client side of block interaction: keeps the crosshair target, accumulates
- * survival breaking progress and turns input into protocol messages. The
- * server re-validates everything it receives.
+ * survival breaking progress (with the held tool's speed), eats food while
+ * "use" is held and turns input into protocol messages. The server
+ * re-validates everything it receives.
  */
 export class InteractionController {
   target: RayHit | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
+  /** Ticks spent eating, or null when not eating. */
+  eating: number | null = null;
   private attackCooldown = 0;
   private useCooldown = 0;
 
@@ -46,10 +52,35 @@ export class InteractionController {
     return Math.min(9, Math.floor(b.progress * 10));
   }
 
-  private selectedPlacesBlock(): boolean {
+  private held(): string | null {
     const inv = this.ctx.inventory();
-    const s = inv.slots[inv.selected];
-    return !!s && (getItem(s.item)?.block ?? null) !== null;
+    return inv.slots[inv.selected]?.item ?? null;
+  }
+
+  private selectedPlacesBlock(): boolean {
+    const h = this.held();
+    return !!h && (getItem(h)?.block ?? null) !== null;
+  }
+
+  /** Is the held item food the player can eat now? */
+  canEatHeld(): boolean {
+    const h = this.held();
+    if (!h || !getItem(h)?.food) return false;
+    return this.ctx.mode() === 'creative' || this.ctx.stats().food < 20;
+  }
+
+  /** Does the crosshair point at a crafting table or furnace? */
+  targetHasMenu(): boolean {
+    return !!this.target && getBlock(this.target.block).menu !== null;
+  }
+
+  /** What a held (not tapped) touch does: eat when holding edible food, else break. */
+  holdAction(): 'attack' | 'use' {
+    return this.canEatHeld() && !this.targetHasMenu() ? 'use' : 'attack';
+  }
+
+  private ticksFor(block: number): number {
+    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.inWater(), this.held());
   }
 
   /** Edge-triggered actions, handled every frame for minimum latency. */
@@ -59,7 +90,7 @@ export class InteractionController {
       this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z });
     }
     if (input.consume('tap')) {
-      if (this.selectedPlacesBlock()) this.use();
+      if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
       else this.attackPress();
     }
     if (input.consume('attack')) this.attackPress();
@@ -67,9 +98,11 @@ export class InteractionController {
   }
 
   private attackPress(): void {
+    if (this.eating !== null) return;
+    this.ctx.swing();
     const t = this.target;
     if (!t) return;
-    const ticks = breakTicks(t.block, this.ctx.mode(), this.ctx.onGround(), this.ctx.inWater());
+    const ticks = this.ticksFor(t.block);
     if (ticks === 0) {
       this.ctx.send({ t: 'breakBlock', x: t.x, y: t.y, z: t.z });
       this.attackCooldown = BREAK_DELAY;
@@ -80,34 +113,58 @@ export class InteractionController {
     }
   }
 
+  /** Right click / tap: open a menu block, place the held block or start eating. */
   private use(): void {
+    if (this.eating !== null) return;
     let t = this.target;
     this.useCooldown = PLACE_DELAY;
+    if (t && getBlock(t.block).menu) {
+      this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
+      this.ctx.swing();
+      return;
+    }
+    if (this.canEatHeld()) {
+      this.eating = 0;
+      this.ctx.send({ t: 'startUse' });
+      return;
+    }
     // Lily pads target the water surface (vanilla uses a fluid-aware ray for them).
-    const inv = this.ctx.inventory();
-    const held = inv.slots[inv.selected];
-    if (held?.item === 'blockbound:lily_pad' && this.lastRay) {
+    const held = this.held();
+    if (held === 'blockbound:lily_pad' && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;
       const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);
       if (w && isWater(w.block) && (!t || w.distance < t.distance)) t = w;
     }
-    if (!t) return;
+    if (!t || !this.selectedPlacesBlock()) return;
     this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
+    this.ctx.swing();
+  }
+
+  /** The server finished (or refused) eating. */
+  useFinished(): void {
+    this.eating = null;
+    this.useCooldown = PLACE_DELAY;
   }
 
   /** Held actions, advanced at 20 ticks per second. */
   tick(input: InputState): void {
     if (this.attackCooldown > 0) this.attackCooldown--;
-    if (input.attack) {
+    if (this.eating !== null) {
+      // Eating continues while "use" is held; letting go cancels it.
+      if (!input.use) { this.ctx.send({ t: 'stopUse' }); this.eating = null; }
+      else this.eating++;
+    }
+    if (input.attack && this.eating === null) {
       const t = this.target;
       if (!t) {
         if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
       } else if (this.attackCooldown === 0) {
-        const ticks = breakTicks(t.block, this.ctx.mode(), this.ctx.onGround(), this.ctx.inWater());
+        const ticks = this.ticksFor(t.block);
         if (!Number.isFinite(ticks)) {
           this.breaking = null;
         } else if (ticks === 0) {
           this.ctx.send({ t: 'breakBlock', x: t.x, y: t.y, z: t.z });
+          this.ctx.swing();
           this.attackCooldown = BREAK_DELAY;
           this.breaking = null;
         } else {
@@ -116,7 +173,9 @@ export class InteractionController {
             this.breaking = { x: t.x, y: t.y, z: t.z, progress: 0 };
             this.ctx.send({ t: 'startBreak', x: t.x, y: t.y, z: t.z });
           }
+          // Conditions (tool, ground, water) are re-evaluated every tick, like vanilla.
           this.breaking!.progress += 1 / ticks;
+          this.ctx.swing();
           if (this.breaking!.progress >= 1) {
             this.ctx.send({ t: 'breakBlock', x: t.x, y: t.y, z: t.z });
             this.breaking = null;
@@ -128,13 +187,15 @@ export class InteractionController {
       this.ctx.send({ t: 'abortBreak' });
       this.breaking = null;
     }
-    if (input.use) {
+    if (input.use && this.eating === null) {
       if (this.useCooldown > 0) this.useCooldown--;
       if (this.useCooldown === 0) this.use();
-    } else this.useCooldown = 0;
+    } else if (!input.use) this.useCooldown = 0;
   }
 
   reset(): void {
+    if (this.eating !== null) this.ctx.send({ t: 'stopUse' });
+    this.eating = null;
     this.breaking = null;
     this.attackCooldown = 0;
     this.useCooldown = 0;

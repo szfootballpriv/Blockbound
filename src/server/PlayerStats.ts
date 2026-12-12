@@ -1,0 +1,291 @@
+import type { DamageCause, StatsSnapshot } from '../game/protocol';
+
+export const MAX_HEALTH = 20;
+export const MAX_FOOD = 20;
+export const MAX_AIR = 300;
+/** Food level at or below which the player can no longer sprint (vanilla 6). */
+export const SPRINT_FOOD_LEVEL = 6;
+/** Ticks to eat a food item (vanilla 32). */
+export const EAT_TICKS = 32;
+
+export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
+
+/** Food exhaustion each damage type causes (vanilla damage_type JSON). */
+const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
+  fall: 0, lava: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, generic: 0,
+};
+/** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
+const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
+
+/** What the player is touching this tick, probed by the server from the world. */
+export interface SurvivalEnv {
+  /** Eyes inside water (drowning). */
+  eyesInWater: boolean;
+  /** Body touching water (puts out fire, resets falling). */
+  inWater: boolean;
+  inLava: boolean;
+  /** Exposed to rain (puts out fire). */
+  inRain: boolean;
+  /** Head inside a suffocating block. */
+  inWall: boolean;
+  touchingCactus: boolean;
+  /** Below the world (y < -64). */
+  belowWorld: boolean;
+}
+
+export interface SavedStats {
+  health: number;
+  food: number;
+  saturation: number;
+  exhaustion: number;
+  foodTimer: number;
+  air: number;
+  fire: number;
+  fallDistance: number;
+}
+
+/**
+ * Health, hunger, air and fire of one player (vanilla LivingEntity, Player
+ * and FoodData rules). Each player owns one; nothing here is global, so a
+ * multiplayer server simply ticks every player's stats.
+ */
+export class PlayerStats {
+  health = MAX_HEALTH;
+  food = MAX_FOOD;
+  saturation = 5;
+  exhaustion = 0;
+  /** FoodData.tickTimer: drives natural regeneration and starvation. */
+  foodTimer = 0;
+  air = MAX_AIR;
+  /** Remaining ticks on fire. */
+  fire = 0;
+  /** Ticks of damage immunity left (vanilla invulnerableTime, 20 after a hit). */
+  invulnerable = 0;
+  /** The last damage taken: hits during the first half of immunity only deal the excess. */
+  lastHurt = 0;
+  fallDistance = 0;
+  dead = false;
+  /** Ticks since death (the death screen fades in). */
+  deathTime = 0;
+  /** The cause and fall height of the latest damage, for the death message. */
+  lastCause: DamageCause = 'generic';
+  lastFall = 0;
+
+  constructor(public difficulty: Difficulty = 'normal') {}
+
+  get onFire(): boolean {
+    return this.fire > 0;
+  }
+
+  get hurtable(): boolean {
+    return this.health < MAX_HEALTH;
+  }
+
+  canSprint(creative: boolean): boolean {
+    return creative || this.food > SPRINT_FOOD_LEVEL;
+  }
+
+  /** Can the player eat (vanilla: when not full, or always for some foods)? */
+  canEat(creative: boolean, alwaysEdible = false): boolean {
+    return alwaysEdible || creative || this.food < MAX_FOOD;
+  }
+
+  addExhaustion(amount: number, creative = false): void {
+    if (creative || this.dead) return;
+    this.exhaustion = Math.min(40, this.exhaustion + amount);
+  }
+
+  heal(amount: number): void {
+    if (this.dead || amount <= 0) return;
+    this.health = Math.min(MAX_HEALTH, this.health + amount);
+  }
+
+  eat(nutrition: number, saturationModifier: number): void {
+    this.food = Math.min(MAX_FOOD, this.food + nutrition);
+    this.saturation = Math.min(this.food, this.saturation + nutrition * saturationModifier * 2);
+  }
+
+  /** Light the player for at least `ticks` (vanilla setSecondsOnFire keeps the longer). */
+  ignite(ticks: number): void {
+    if (this.fire < ticks) this.fire = ticks;
+  }
+
+  /**
+   * Apply damage (vanilla LivingEntity.hurt). Returns the health actually
+   * lost, or 0 when immune.
+   */
+  hurt(amount: number, cause: DamageCause, creative: boolean): number {
+    if (this.dead || amount <= 0) return 0;
+    if (creative && !BYPASSES_CREATIVE.has(cause)) return 0;
+    let dealt: number;
+    if (this.invulnerable > 10) {
+      // Still recovering from the last hit: only a stronger hit deals its excess.
+      if (amount <= this.lastHurt) return 0;
+      dealt = amount - this.lastHurt;
+      this.lastHurt = amount;
+    } else {
+      dealt = amount;
+      this.lastHurt = amount;
+      this.invulnerable = 20;
+    }
+    this.addExhaustion(DAMAGE_EXHAUSTION[cause], creative);
+    const before = this.health;
+    this.health = Math.max(0, this.health - dealt);
+    this.lastCause = cause;
+    if (this.health <= 0) this.dead = true;
+    return before - this.health;
+  }
+
+  /**
+   * Track falling from the player's reported movement (vanilla
+   * Entity.checkFallDamage). Returns the fall damage to apply on landing.
+   */
+  updateFall(dy: number, onGround: boolean, env: { inWater: boolean; flying: boolean }): number {
+    if (env.inWater || env.flying) { this.fallDistance = 0; return 0; }
+    if (onGround) {
+      const d = this.fallDistance;
+      this.fallDistance = 0;
+      this.lastFall = d;
+      return Math.max(0, Math.ceil(d - 3));
+    }
+    if (dy < 0) this.fallDistance -= dy;
+    return 0;
+  }
+
+  /**
+   * One server tick of everything that changes on its own: immunity, fire,
+   * lava, drowning, suffocation, cactus, the void and the food timer.
+   * `damage` applies (and reports) damage through the server.
+   */
+  tick(env: SurvivalEnv, creative: boolean, damage: (amount: number, cause: DamageCause) => void): void {
+    if (this.dead) { this.deathTime++; return; }
+    if (this.invulnerable > 0) this.invulnerable--;
+
+    // Fire: water and rain put it out; otherwise 1 damage per second outside lava.
+    if (env.inWater || env.inRain) this.fire = 0;
+    if (this.fire > 0) {
+      if (creative) this.fire = Math.max(0, this.fire - 4);
+      else {
+        if (this.fire % 20 === 0 && !env.inLava) damage(1, 'onFire');
+        this.fire--;
+      }
+    }
+    if (env.inLava) {
+      if (!creative) this.ignite(300);
+      damage(4, 'lava');
+      this.fallDistance *= 0.5;
+    }
+
+    // Air.
+    if (env.eyesInWater && !creative) {
+      this.air--;
+      if (this.air <= -20) { this.air = 0; damage(2, 'drown'); }
+    } else if (this.air < MAX_AIR) {
+      this.air = Math.min(MAX_AIR, this.air + 4);
+    }
+
+    if (env.inWall) damage(1, 'inWall');
+    if (env.touchingCactus) damage(1, 'cactus');
+    if (env.belowWorld) damage(4, 'outOfWorld');
+    if (this.dead || creative) return;
+    this.tickFood(damage);
+  }
+
+  /** Vanilla FoodData.tick. */
+  private tickFood(damage: (amount: number, cause: DamageCause) => void): void {
+    const peaceful = this.difficulty === 'peaceful';
+    if (this.exhaustion > 4) {
+      this.exhaustion -= 4;
+      if (this.saturation > 0) this.saturation = Math.max(this.saturation - 1, 0);
+      else if (!peaceful) this.food = Math.max(this.food - 1, 0);
+    }
+    if (this.saturation > 0 && this.hurtable && this.food >= 20) {
+      // Fast regeneration while saturated.
+      if (++this.foodTimer >= 10) {
+        const f = Math.min(this.saturation, 6);
+        this.heal(f / 6);
+        this.exhaustion = Math.min(40, this.exhaustion + f);
+        this.foodTimer = 0;
+      }
+    } else if (this.food >= 18 && this.hurtable) {
+      if (++this.foodTimer >= 80) {
+        this.heal(1);
+        this.exhaustion = Math.min(40, this.exhaustion + 6);
+        this.foodTimer = 0;
+      }
+    } else if (this.food <= 0) {
+      if (++this.foodTimer >= 80) {
+        const d = this.difficulty;
+        if (this.health > 10 || d === 'hard' || (this.health > 1 && d === 'normal')) damage(1, 'starve');
+        this.foodTimer = 0;
+      }
+    } else {
+      this.foodTimer = 0;
+    }
+  }
+
+  /** Back to full health and food after respawning (vanilla gives a fresh player). */
+  reset(): void {
+    this.health = MAX_HEALTH;
+    this.food = MAX_FOOD;
+    this.saturation = 5;
+    this.exhaustion = 0;
+    this.foodTimer = 0;
+    this.air = MAX_AIR;
+    this.fire = 0;
+    this.invulnerable = 0;
+    this.lastHurt = 0;
+    this.fallDistance = 0;
+    this.dead = false;
+    this.deathTime = 0;
+  }
+
+  snapshot(): StatsSnapshot {
+    return {
+      health: this.health, maxHealth: MAX_HEALTH, food: this.food, saturation: this.saturation,
+      air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead,
+    };
+  }
+
+  /** Something the client displays changed since `prev`? */
+  static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead;
+  }
+
+  save(): SavedStats {
+    return {
+      health: this.health, food: this.food, saturation: this.saturation, exhaustion: this.exhaustion,
+      foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
+    };
+  }
+
+  load(s: Partial<SavedStats> | undefined): void {
+    if (!s) return;
+    const num = (v: unknown, lo: number, hi: number, d: number) => (typeof v === 'number' && Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d);
+    this.health = num(s.health, 0, MAX_HEALTH, MAX_HEALTH);
+    this.food = Math.round(num(s.food, 0, MAX_FOOD, MAX_FOOD));
+    this.saturation = num(s.saturation, 0, this.food, 5);
+    this.exhaustion = num(s.exhaustion, 0, 40, 0);
+    this.foodTimer = Math.round(num(s.foodTimer, 0, 80, 0));
+    this.air = Math.round(num(s.air, -19, MAX_AIR, MAX_AIR));
+    this.fire = Math.round(num(s.fire, 0, 32767, 0));
+    this.fallDistance = num(s.fallDistance, 0, 1024, 0);
+    // A save made on the death screen loads dead; the player respawns from there.
+    this.dead = this.health <= 0;
+  }
+}
+
+/** Vanilla-style death message for the last damage taken. */
+export function deathMessage(name: string, cause: DamageCause, fall: number): string {
+  switch (cause) {
+    case 'fall': return fall > 5 ? `${name} fell from a high place` : `${name} hit the ground too hard`;
+    case 'lava': return `${name} tried to swim in lava`;
+    case 'onFire': return `${name} burned to death`;
+    case 'drown': return `${name} drowned`;
+    case 'inWall': return `${name} suffocated in a wall`;
+    case 'cactus': return `${name} was pricked to death`;
+    case 'starve': return `${name} starved to death`;
+    case 'outOfWorld': return `${name} fell out of the world`;
+    default: return `${name} died`;
+  }
+}

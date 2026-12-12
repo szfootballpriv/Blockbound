@@ -1,0 +1,150 @@
+/**
+ * Pixel-art HUD sprites (hearts, food, air bubbles, furnace gauges) drawn
+ * from small character grids into cached data URLs. Each character is one
+ * pixel; '.' is transparent.
+ */
+const cache = new Map<string, string>();
+
+function sprite(key: string, rows: string[], palette: Record<string, string>): string {
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const h = rows.length, w = rows[0].length;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const col = palette[rows[y][x]];
+    if (!col) continue;
+    ctx.fillStyle = col;
+    ctx.fillRect(x, y, 1, 1);
+  }
+  const url = c.toDataURL();
+  cache.set(key, url);
+  return url;
+}
+
+const HEART = [
+  '.KKK.KKK.',
+  'KAAAKAAAK',
+  'KAWAAAAAK',
+  'KAAAAAAAK',
+  'KAAAAAASK',
+  '.KAAAASK.',
+  '..KAASK..',
+  '...KSK...',
+  '....K....',
+];
+
+/** Fill the left half (columns < 5) of a grid with `a`, the rest with `b`, keeping outlines. */
+function halves(rows: string[], cut: number, left: string, right: string): string[] {
+  return rows.map((r) => [...r].map((ch, x) => (ch === 'K' || ch === '.' ? ch : x < cut ? (ch === 'A' ? left : ch) : right)).join(''));
+}
+
+const HEART_PAL = { K: '#1a0505', A: '#d8202a', W: '#ffd0d0', S: '#8c0f16', E: '#3a2020' };
+
+export type HeartKind = 'full' | 'half' | 'empty' | 'flash' | 'flashHalf';
+
+export function heartIcon(kind: HeartKind, outlineFlash = false): string {
+  const pal = { ...HEART_PAL, K: outlineFlash ? '#ffffff' : HEART_PAL.K };
+  const flashPal = { ...pal, A: '#ffffff', W: '#ffffff', S: '#d8d8d8' };
+  switch (kind) {
+    case 'full': return sprite(`heart-full-${outlineFlash}`, HEART, pal);
+    case 'empty': return sprite(`heart-empty-${outlineFlash}`, HEART.map((r) => r.replace(/[AWS]/g, 'E')), pal);
+    case 'half': return sprite(`heart-half-${outlineFlash}`, halves(HEART, 5, 'A', 'E'), pal);
+    case 'flash': return sprite(`heart-flash-${outlineFlash}`, HEART, flashPal);
+    case 'flashHalf': return sprite(`heart-flashhalf-${outlineFlash}`, halves(HEART, 5, 'A', 'E'), { ...flashPal, E: pal.E });
+  }
+}
+
+const FOOD = [
+  '...KKKK..',
+  '..KMMMMK.',
+  '.KMHMMMDK',
+  '.KMMMMMDK',
+  '.KMMMMDK.',
+  '..KMDDK..',
+  '.KBK.KK..',
+  'KBBK.....',
+  '.KK......',
+];
+const FOOD_PAL = { K: '#2a1206', M: '#c26a2c', H: '#f0b070', D: '#8a4418', B: '#eee6d6', E: '#3a2a20' };
+
+export function foodIcon(kind: 'full' | 'half' | 'empty'): string {
+  if (kind === 'full') return sprite('food-full', FOOD, FOOD_PAL);
+  const empty = FOOD.map((r) => r.replace(/[MHDB]/g, 'E'));
+  if (kind === 'empty') return sprite('food-empty', empty, FOOD_PAL);
+  // Half: the right half stays filled (the bar drains from the left of each shank).
+  return sprite('food-half', FOOD.map((r) => [...r].map((ch, x) => (x < 4 && 'MHDB'.includes(ch) ? 'E' : ch)).join('')), FOOD_PAL);
+}
+
+const BUBBLE = [
+  '..OOOOO..',
+  '.OBBBBBO.',
+  'OBWWBBBBO',
+  'OBWBBBBBO',
+  'OBBBBBBBO',
+  'OBBBBBBBO',
+  'OBBBBBBBO',
+  '.OBBBBBO.',
+  '..OOOOO..',
+];
+const BUBBLE_POP = [
+  '..O...O..',
+  '.........',
+  'O.......O',
+  '.........',
+  '.........',
+  '.........',
+  'O.......O',
+  '.........',
+  '..O...O..',
+];
+const BUBBLE_PAL = { O: '#e8f4ff', B: '#3d7fd0', W: '#ffffff' };
+
+export function bubbleIcon(pop: boolean): string {
+  return pop ? sprite('bubble-pop', BUBBLE_POP, BUBBLE_PAL) : sprite('bubble', BUBBLE, BUBBLE_PAL);
+}
+
+/** Furnace progress arrow (22x15), empty or lit. */
+export function arrowIcon(full: boolean): string {
+  const rows = [
+    '..............K.......',
+    '..............KK......',
+    '..............KFK.....',
+    '..............KFFK....',
+    'KKKKKKKKKKKKKKKFFFK...',
+    'KFFFFFFFFFFFFFFFFFFK..',
+    'KFFFFFFFFFFFFFFFFFFFK.',
+    'KFFFFFFFFFFFFFFFFFFFFK',
+    'KFFFFFFFFFFFFFFFFFFFK.',
+    'KFFFFFFFFFFFFFFFFFFK..',
+    'KKKKKKKKKKKKKKKFFFK...',
+    '..............KFFK....',
+    '..............KFK.....',
+    '..............KK......',
+    '..............K.......',
+  ];
+  return sprite(`arrow-${full}`, rows, full ? { K: '#ffffff', F: '#ffffff' } : { K: '#8b8b8b', F: '#8b8b8b' });
+}
+
+/** Furnace flame (14x14), unlit outline or burning. */
+export function flameIcon(lit: boolean): string {
+  const rows = [
+    '......F.......',
+    '......FF......',
+    '.....FFF......',
+    '.....FFFF..F..',
+    '..F..FYFF..F..',
+    '..FF.FYYFF.FF.',
+    '..FFFFYYYFFFF.',
+    '.FFFYYYWYYFFF.',
+    '.FFYYYWWYYYFF.',
+    '.FFYYWWWWYYFF.',
+    'FFFYYWWWWYYFFF',
+    'FFFYYWWWWYYFFF',
+    '.FFFYYWWYYFFF.',
+    '..FFFFFFFFFF..',
+  ];
+  return sprite(`flame-${lit}`, rows, lit ? { F: '#e8571c', Y: '#ffb627', W: '#fff4b0' } : { F: '#8b8b8b', Y: '#8b8b8b', W: '#8b8b8b' });
+}
