@@ -43,10 +43,20 @@ test('main menu, world creation, loading screen and HUD', async ({ page }) => {
 });
 
 test('same seed generates the same terrain in the browser; other seeds differ', async ({ page }) => {
-  const fingerprint = () => page.evaluate(() => {
-    const g = window.__blockbound!.game!;
+  // Hash freshly generated chunks from the page's own chunk workers. (The live
+  // world keeps changing after load, like vanilla: grass spreads, snow falls,
+  // springs flow, so it is not a fixed function of the seed.)
+  const fingerprint = () => page.evaluate(async () => {
+    const g = window.__blockbound!.game! as unknown as { pool: { generate(cx: number, cz: number, p: () => number, c: () => boolean): Promise<{ sections: (Uint16Array | null)[]; biomes: Uint8Array } | null> } };
     let h = 0x811c9dc5;
-    for (let x = -24; x < 24; x++) for (let z = -24; z < 24; z++) for (let y = 0; y < 128; y++) h = Math.imul(h ^ g.world.getBlock(x, y, z), 16777619);
+    for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) {
+      const c = (await g.pool.generate(cx, cz, () => 0, () => false))!;
+      for (const s of c.sections) {
+        if (!s) { h = Math.imul(h ^ 0xffff, 16777619); continue; }
+        for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s[i], 16777619);
+      }
+      for (let i = 0; i < c.biomes.length; i++) h = Math.imul(h ^ c.biomes[i], 16777619);
+    }
     return h >>> 0;
   });
   await createWorld(page, { name: 'Seed A', seed: 'consistency' });
@@ -333,6 +343,12 @@ test('pause menu, options (FOV, render distance) and settings persistence', asyn
   // Every options control, including Done, fits on a 1280x720 screen without scrolling.
   const done = await page.locator('[data-screen=options] [data-action=done]').boundingBox();
   expect(done!.y + done!.height).toBeLessThanOrEqual(720);
+  // Mouse and touch settings live on their own screen and return to Options.
+  await page.click('[data-action=mouseTouch]');
+  await expect(page.locator('[data-screen=mouse-touch] [data-setting=invertY]')).toHaveText('Invert Mouse: OFF');
+  await expect(page.locator('[data-screen=mouse-touch] [data-setting=touchSensitivity]')).toBeVisible();
+  await page.click('[data-screen=mouse-touch] [data-action=done]');
+  await expect(page.locator('[data-screen=options]')).toBeVisible();
   await page.click('[data-action=done]');
   await page.click('[data-action=resume]');
   await page.waitForTimeout(300);

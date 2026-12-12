@@ -56,7 +56,10 @@ export class Game {
   state: GameState = 'loading';
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
+  /** Animation clock in seconds (water waves, clouds, rain). Purely visual. */
   private time = 0;
+  /** Stop the animation clock (for screenshots and pixel-comparison tests). */
+  freezeAnimation = false;
   private lastJumpPress = -1e9;
   /** A jump press is latched until the next tick so very short taps are never lost. */
   private jumpQueued = false;
@@ -232,7 +235,7 @@ export class Game {
   /** Per-frame update. dt in seconds. */
   frame(dt: number): void {
     if (this.state === 'closed' || this.state === 'loading') return;
-    this.time += dt;
+    if (!this.freezeAnimation) this.time += dt;
     const s = this.settings();
     if (this.state === 'playing') {
       const [dyaw, dpitch] = this.input.takeLook();

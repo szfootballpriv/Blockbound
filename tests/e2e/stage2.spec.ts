@@ -68,8 +68,10 @@ test('extended exploration: a long flight across biomes streams seamlessly with 
     const first = Math.max(...heaps.slice(0, 8)), last = Math.max(...heaps.slice(-8));
     expect(last).toBeLessThan(first * 1.5 + 50);
   }
-  const geos = samples.map((s) => s.geometries);
-  expect(Math.max(...geos)).toBeLessThan(Math.min(...geos) * 2 + 300);
+  // No GPU geometry leak: every uploaded geometry still belongs to a live
+  // section mesh (plus a few fixed ones: sky, sun, clouds, outline, ...). The
+  // count itself follows the terrain (hills show more sections than ocean).
+  for (const s of samples) expect(s.geometries).toBeLessThanOrEqual(s.meshes + 32);
   expect(new Set(samples.map((s) => s.biome)).size).toBeGreaterThan(3); // really crossed biomes
   expect(errors).toEqual([]);
 });
@@ -164,13 +166,16 @@ test('cave culling: underground, sealed-off sections are not drawn', async ({ pa
   // On the surface, culling must not change the picture (it only hides what is behind terrain).
   const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 1280, height: 560 } });
   await page.waitForTimeout(800); // let new-terrain fade-in finish
+  // Freeze waves, ripples and cloud drift so the two pictures differ only by culling.
+  await page.evaluate(() => { window.__blockbound!.game!.freezeAnimation = true; });
+  await page.waitForTimeout(200);
   const withCulling = await shot();
   await page.evaluate(() => {
     window.__blockbound!.game!.chunkRenderer.occlusionCulling = false; // the next frame shows every section
   });
   await page.waitForTimeout(300);
   const without = await shot();
-  await page.evaluate(() => { window.__blockbound!.game!.chunkRenderer.occlusionCulling = true; });
+  await page.evaluate(() => { const g = window.__blockbound!.game!; g.chunkRenderer.occlusionCulling = true; g.freezeAnimation = false; });
   const differing = await page.evaluate(async ([a, b]) => {
     const load = async (s: string) => { const i = new Image(); i.src = `data:image/png;base64,${s}`; await i.decode(); const c = document.createElement('canvas'); c.width = i.width; c.height = i.height; const x = c.getContext('2d')!; x.drawImage(i, 0, 0); return x.getImageData(0, 0, c.width, c.height).data; };
     const pa = await load(a), pb = await load(b);

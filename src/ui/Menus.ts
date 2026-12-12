@@ -235,11 +235,52 @@ Touch (landscape)
       <h2>Options</h2>
       <div class="options-grid" data-grid></div>
       <div class="btn-row">
-        <button class="btn half" data-action="controls">Controls...</button>
         <button class="btn half" data-action="reset">Reset to Defaults</button>
         <button class="btn half" data-action="done">Done</button>
       </div>`, { dirt: !inGame, dim: inGame, id: 'options' });
     const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
+    const { slider, toggle, link } = this.optionControls(grid, s);
+    const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
+    slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
+    slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
+    slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
+    slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
+    slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
+    slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
+    toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
+    toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
+    toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
+    toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
+    toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
+    toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
+    link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
+    link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+    el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
+      for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
+        (s as unknown as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
+        this.actions.settingsChanged(s, k);
+      }
+      this.options(back, inGame);
+    });
+  }
+
+  /** Mouse and touch settings, a sub-screen of Options (like vanilla's "Mouse Settings..."). */
+  mouseTouchOptions(back: () => void, inGame: boolean): void {
+    const s = this.settings();
+    const el = this.show(`
+      <h2>Mouse &amp; Touch Settings</h2>
+      <div class="options-grid" data-grid></div>
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'mouse-touch' });
+    const { slider, toggle } = this.optionControls(el.querySelector<HTMLDivElement>('[data-grid]')!, s);
+    toggle('invertY', (v) => `Invert Mouse: ${v ? 'ON' : 'OFF'}`, (v) => !v);
+    toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
+    slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+  }
+
+  /** Builders for option sliders, toggles and sub-screen buttons appended to `grid`. */
+  private optionControls(grid: HTMLDivElement, s: Settings) {
     const slider = (key: keyof typeof SETTING_LIMITS, label: (v: number) => string, step: number) => {
       const [lo, hi] = SETTING_LIMITS[key];
       const wrap = document.createElement('div');
@@ -275,30 +316,14 @@ Touch (landscape)
       });
       grid.appendChild(b);
     };
-    const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
-    slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
-    slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
-    slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
-    slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
-    slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
-    slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
-    toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
-    toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
-    toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
-    toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
-    toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
-    toggle('invertY', (v) => `Invert Mouse: ${onOff(v)}`, (v) => !v);
-    toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
-    toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
-    slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);
-    el.querySelector('[data-action=done]')!.addEventListener('click', back);
-    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.options(back, inGame), inGame));
-    el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
-      for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-        (s as unknown as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
-        this.actions.settingsChanged(s, k);
-      }
-      this.options(back, inGame);
-    });
+    const link = (action: string, text: string, open: () => void) => {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.action = action;
+      b.textContent = text;
+      b.addEventListener('click', open);
+      grid.appendChild(b);
+    };
+    return { slider, toggle, link };
   }
 }

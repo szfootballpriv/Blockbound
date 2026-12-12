@@ -80,7 +80,7 @@ when no GPU is available.
 | Pause | II button (top right) |
 
 Touch controls switch on automatically on touch devices. You can force them on
-or off under Options → Touch Controls.
+or off under Options → Mouse & Touch → Touch Controls.
 
 ## Game modes
 

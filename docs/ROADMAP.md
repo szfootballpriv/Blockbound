@@ -46,6 +46,10 @@ Order may change; each item lists what already exists to build on.
 - **Survival essentials:** item entities and drops, tools and tool tiers,
   crafting table and recipes, furnace and smelting, health, hunger, fall,
   drowning and lava damage, death and respawn.
+- **Hardcore mode:** a world option locked to hard difficulty with one life:
+  death ends the world (spectate or delete it, like Java Edition), shown with
+  hardcore hearts. It needs health, damage and death from the survival
+  essentials first; the world metadata already stores the game mode.
 - **Time:** day/night cycle (the shader already separates sky and block
   light, so night is a daylight value), sleeping, lightning and fire.
 - **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
