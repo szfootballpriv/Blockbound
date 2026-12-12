@@ -108,7 +108,9 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await clickSlot(page, 100);
   let cursor = await page.evaluate(() => window.__blockbound!.game!.inventory.cursor);
   expect(cursor).toEqual({ item: 'blockbound:stick', count: 4 });
-  await clickSlot(page, 8);
+  // Into an empty slot (shift-clicked results fill the hotbar from the end, like vanilla).
+  const empty = () => page.evaluate(() => window.__blockbound!.game!.inventory.slots.findIndex((x) => x === null));
+  await clickSlot(page, await empty());
   // Crafting table: four planks.
   const planksSlot = await slotOf(page, 'oak_planks');
   await clickSlot(page, planksSlot);
@@ -117,7 +119,7 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await clickSlot(page, 100);
   cursor = await page.evaluate(() => window.__blockbound!.game!.inventory.cursor);
   expect(cursor).toEqual({ item: 'blockbound:crafting_table', count: 1 });
-  await clickSlot(page, 7);
+  await clickSlot(page, await empty());
   await page.keyboard.press('KeyE');
   await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
   expect(await count(page, 'oak_planks')).toBe(6);
@@ -356,8 +358,11 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
   expect(after.stats.food).toBe(15);
   expect(after.inv).toEqual(before.inv);
   expect(after.inv.find((s) => s?.item === 'blockbound:golden_sword')?.damage).toBe(7);
-  expect(after.furnace?.[0]).toEqual({ item: 'blockbound:sand', count: 7 });
+  // The furnace kept its job and kept smelting while the world reloaded: no sand or glass lost.
+  const sand = after.furnace?.[0]?.count ?? 0, glass = after.furnace?.[2]?.count ?? 0;
   expect(after.furnace?.[2]?.item).toBe('blockbound:glass');
-  expect(after.cook).toBeGreaterThan(0);
+  expect(sand).toBeLessThanOrEqual(7);
+  expect(sand + glass).toBe(10);
+  expect(after.lit).toBeGreaterThan(0);
   expect(errors).toEqual([]);
 });
