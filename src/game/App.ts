@@ -160,10 +160,11 @@ export class App {
       this.hud.setVisible(true);
       this.input.releaseAll();
       this.kbm.enabled = true;
-      this.touch.enabled = this.touchMode;
-      this.touch.setVisible(this.touchMode);
+      const dead = game.state === 'dead';
+      this.touch.enabled = this.touchMode && !dead;
+      this.touch.setVisible(this.touchMode && !dead);
       this.touch.reset();
-      if (game.state === 'dead') this.deathScreen.show('Player died');
+      if (dead) this.deathScreen.show('Player died');
       else if (!this.touchMode) void this.kbm.lock();
       this.lastFrame = performance.now();
     } catch (e) {
@@ -234,6 +235,8 @@ export class App {
     g.setState('dead');
     this.kbm.unlock();
     this.touch.reset();
+    this.touch.enabled = false;
+    this.touch.setVisible(false);
     this.deathScreen.show(message);
   }
 
@@ -242,6 +245,8 @@ export class App {
     if (!g) return;
     this.deathScreen.hide();
     g.setState('playing');
+    this.touch.enabled = this.touchMode;
+    this.touch.setVisible(this.touchMode);
     if (!this.touchMode) void this.kbm.lock();
   }
 

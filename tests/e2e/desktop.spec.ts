@@ -239,9 +239,13 @@ test('survival: hold to break with progress, block goes to inventory, placing co
   await page.waitForTimeout(1300);
   await page.mouse.up();
   expect(await blockAt(page, t.x, t.y, t.z)).toBe('blockbound:air');
+  // The block pops out as a dropped item; walk over it to pick it up.
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.items.count)).toBe(1);
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await state(page)).slots.reduce((n, x) => n + (x?.count ?? 0), 0), { timeout: 4000 }).toBe(1);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(300);
   s = await state(page);
-  const total = s.slots.reduce((n, x) => n + (x?.count ?? 0), 0);
-  expect(total).toBe(1);
   await expect(page.locator('.hotbar .slot').first().locator('img')).toHaveCount(1);
 
   // Place it back: consumes the item.
@@ -285,7 +289,11 @@ test('hotbar selection with number keys and mouse wheel; inventory screen', asyn
   await page.waitForTimeout(100);
   // Search filters the palette.
   await page.fill('.inv-search', 'brick');
-  await expect(page.locator('[data-palette] .inv-slot')).toHaveCount(2);
+  // Only items whose name contains "brick" remain (Bricks, Brick, ...).
+  await expect(page.locator('[data-palette] [data-item="blockbound:bricks"]')).toHaveCount(1);
+  const ids = await page.locator('[data-palette] .inv-slot').evaluateAll((els) => els.map((e) => e.getAttribute('data-item') ?? ''));
+  expect(ids.length).toBeGreaterThanOrEqual(2);
+  for (const id of ids) expect(id).toContain('brick');
   await page.keyboard.press('Escape');
   await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
   s = await state(page);

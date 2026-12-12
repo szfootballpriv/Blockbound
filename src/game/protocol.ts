@@ -103,4 +103,6 @@ export type ServerMessage =
   | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
   /** Eating finished (or was cancelled when `done` is false). */
   | { t: 'useFinished'; done: boolean }
-  | { t: 'toolBroke'; item: string };
+  | { t: 'toolBroke'; item: string }
+  /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
+  | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string };

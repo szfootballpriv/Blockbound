@@ -1,9 +1,11 @@
-# BLOCKBOUND architecture (Stages 1–2)
+# BLOCKBOUND architecture (Stages 1–3)
 
 This document explains how the systems fit together, which formats and
 contracts later stages must keep, and where new content plugs in. Stage 1 built
 the core world; Stage 2 added the advanced generator, the light engine,
-fluids, the world simulation, weather and cave culling. See
+fluids, the world simulation, weather and cave culling. Stage 3 added the
+survival layer: item entities, tools, crafting, furnaces, health, hunger,
+damage, death and respawning (sections 8b–8e, 9). See
 [ROADMAP.md](ROADMAP.md) for progress by stage.
 
 ## 1. Overview
@@ -256,6 +258,36 @@ automatically.
   - Brightness follows vanilla's light curve `l / (4 − 3l)`, blended toward a
     brighter curve by the Brightness setting.
 
+### 5a. Items, particles and the first-person hand (Stage 3)
+
+- **Item models** (`itemModels.ts`): a block item is a small textured cube;
+  a flat item (tools, food, plants) is its 16×16 sprite extruded one texel
+  deep, with a side face on every opaque edge pixel (vanilla's
+  ItemModelGenerator). Models are built once per item and cached. They use
+  vanilla's two-light entity shading plus the world light at the item,
+  which is set per object just before drawing (`lightPerObject`).
+- **Dropped items** (`ItemEntities.ts`): the client replica of the server's
+  item entities. Positions are interpolated between server ticks. Items bob
+  and spin like vanilla's ItemEntityRenderer, and stacks show 1–5 copies by
+  count. A picked-up item flies into its collector over 3 ticks.
+- **Particles** (`Particles.ts`): vanilla TerrainParticle and
+  BreakingItemParticle.
+  - Breaking a block bursts a 4×4×4 grid of fragments. The server
+    broadcasts `blockBreakFx` (level event 2001) to players within 64
+    blocks, so others see it too.
+  - Every tick of mining chips a small fragment off the hit face.
+  - Eating sprays crumbs (5 every 4 ticks, then 16 on finishing), and a
+    breaking tool shatters.
+  - Each particle shows a random 4×4-texel window of its texture, uses
+    vanilla velocities, gravity and friction, collides with blocks, and is
+    lit where it is.
+  - State lives in flat typed arrays (up to 4096 particles), drawn with one
+    instanced draw call.
+- **First-person hand** (`HeldItem.ts`): an overlay scene drawn after the
+  world with a cleared depth buffer, so it never clips into walls. The
+  transforms replicate vanilla ItemInHandRenderer: equip, swing, eating,
+  view bob and sway, plus the bare arm from renderPlayerArm.
+
 ## 6. Player and physics (`player/physics.ts`)
 
 Vanilla constants per tick:
@@ -292,8 +324,14 @@ acceleration, ×0.5 drag, reduced gravity).
 - **Raycast:** a DDA voxel walk, then a ray–box test against each block's
   selection box. It returns the block hit and the face, which decides where a
   new block goes.
-- **Breaking:** the vanilla break-time formula, with 5 ticks of delay between
-  breaks when holding the button. Creative breaks instantly.
+- **Breaking:** the vanilla break-time formula including the held tool
+  (`breaking.ts`: tool speed by tier, harvest level, the ×1/3 penalty
+  without the right tool, ×5 underwater and ×5 airborne). There are 5 ticks
+  of delay between breaks when holding the button. Creative breaks
+  instantly, except with a sword (vanilla).
+- **Use:** right click (or a touch tap) opens a crafting table or furnace,
+  otherwise eats the held food (hold for 32 ticks), otherwise places the held
+  block.
 - **Placing:** a 4-tick repeat when holding. The new block goes on the face
   you're pointing at; replaceable blocks such as grass are replaced instead.
   Holding a lily pad, the ray also hits water sources, so the pad goes on the
@@ -308,10 +346,11 @@ example:
 
 - `move`
 - `startBreak`, `breakBlock`
-- `placeBlock`
+- `placeBlock` (also opens menu blocks)
 - `pickBlock`
-- `inventoryClick`
+- `openInventory`, `inventoryClick`, `closeInventory`
 - `creativeSetSlot`
+- `drop`, `startUse`, `stopUse`, `respawn`
 
 `GameServer` validates every message:
 
@@ -323,13 +362,29 @@ example:
 - **Inventory:** the player must own what they place, and creative-only
   actions are refused in survival.
 
-The server answers with `ServerMessage`s (`inventory`, `blockChange`,
-`actionRejected`, `weather`). Every message is plain JSON-safe data. In singleplayer the
-server runs in the same thread. A multiplayer stage can move `GameServer`
-behind a WebSocket without changing message shapes.
+The server answers with `ServerMessage`s:
 
-Survival drops go straight into the inventory for now. Item entities arrive
-in a later stage.
+- `inventory`, `menu`, `stats`
+- `blockChange`, `blockBreakFx`, `weather`
+- `entityAdd`, `entityMoves`, `entityRemove`, `itemPickup`
+- `hurt`, `death`, `teleport`
+- `useFinished`, `toolBroke`, `actionRejected`
+
+Every message is plain JSON-safe data. In singleplayer the server runs in the
+same thread. A multiplayer stage can move `GameServer` behind a WebSocket
+without changing message shapes.
+
+**Everything is per player.** Each `ServerPlayer` carries its own inventory,
+open menu, survival stats, item use, set of tracked entities, teleport id and
+dirty flags. After each `handle()` and each `tick()`, the server flushes
+changes to each player separately. Nothing assumes a single player.
+Broadcasts (pickups, block break effects, weather) go to every player in
+range. The unit tests run two players side by side.
+
+**Teleports and stale moves.** The server teleports a player on respawn and
+sends a `teleport` message with an increasing `tp` id. The client echoes the
+last id in every `move`. Moves that carry an older id were sent before the
+client heard of the teleport, so the server ignores them.
 
 ### 8a. World simulation (`server/WorldSim.ts`)
 
@@ -363,6 +418,92 @@ as block changes. Every 20 TPS tick it runs:
   in `WorldMeta.weather` and broadcast to players with the `weather` message.
   `setWeather` is the hook for a future `/weather` command.
 
+### 8b. Item entities (`server/entities.ts`)
+
+- `EntityManager` owns every dropped item, with vanilla rules:
+  - a 0.25 block box, gravity 0.04, drag 0.98, ground friction from the
+    block below;
+  - floating up in water, moving slowly in lava (items do not burn yet);
+  - merging with matching stacks nearby;
+  - a pickup delay of 10 ticks for block drops and 40 for thrown items;
+  - despawning after 6000 ticks or below y −64.
+- Players pick up items that touch their box inflated by (1, 0.5, 1).
+  Partial pickups leave the rest on the ground.
+- **Tracking:** each player tracks the items within 96 blocks. The server
+  sends `entityAdd` when an item comes into range, `entityMoves` in batches
+  (only items that moved), and `entityRemove` when it leaves range or
+  despawns.
+- **Persistence:** entities live in their chunk. When a chunk unloads they
+  are stored in its record, and when it loads they come back. Saving calls
+  `server.prepareSave()` first, which writes every loaded chunk's entities
+  without removing them.
+
+### 8c. Block entities and menus (`server/blockEntities.ts`, `server/menus.ts`)
+
+- **Furnaces** follow vanilla AbstractFurnaceBlockEntity:
+  - 200 ticks per smelt;
+  - fuel burn times from the vanilla table;
+  - no burning on the tick the furnace lights;
+  - cooking progress decays by 2 per tick while unlit.
+- A lit furnace swaps its block for the lit twin (light level 13) and keeps
+  its facing.
+- Breaking a furnace spills its contents as item entities.
+- Furnaces are stored in their chunk like entities.
+- **Menus** are server-side containers.
+  - `CraftingMenu` (2×2 in the inventory, 3×3 at a crafting table) and
+    `FurnaceMenu` add their own slots, addressed as 100+i, to the player's
+    36.
+  - Clicks follow vanilla: left and right click, shift-click quick-move,
+    taking a crafting result, and clicking outside the window to throw the
+    cursor stack.
+  - A menu closes when its block is broken or the player walks more than 8
+    blocks away. Closing returns the grid and cursor to the inventory, or
+    drops them if it is full.
+
+### 8d. Player survival (`server/PlayerStats.ts`)
+
+`PlayerStats` is one player's health, food, saturation, exhaustion, air, fire
+and immunity. The server ticks it each game tick with that player's
+environment (water at the eyes, lava, rain, inside a wall, cactus, below the
+world).
+
+- **FoodData:**
+  - 4 exhaustion uses 1 saturation, or 1 food when saturation is empty.
+  - With full food and saturation left, the player heals 1 every 10 ticks.
+  - With food 18 or more, the player heals 1 every 80 ticks.
+  - At 0 food, starvation does 1 damage every 80 ticks, down to 10 health
+    on Normal difficulty.
+  - Sprinting needs more than 6 food.
+- **Exhaustion:** sprinting costs 0.1 per metre, swimming 0.01 per metre,
+  jumping 0.05 (0.2 when sprinting), breaking a block 0.005, and taking
+  damage 0.1 for lava and cactus.
+- **Damage:**
+  - Fall damage is `ceil(fallDistance − 3)`. Water and vines reset the fall
+    distance.
+  - Lava does 4 damage and sets the player on fire for 15 s. Fire does 1
+    damage per second, and water or rain puts it out.
+  - Drowning does 2 damage once air runs out (300 ticks of air).
+  - Suffocating in a wall does 1, cactus 1, and the void 4 (the void also
+    hurts creative players).
+  - After a hit the player is immune for 20 ticks. A stronger hit during
+    the first half of that window deals only the difference (vanilla).
+- **Death** drops the whole inventory, scattered, with a 40-tick pickup
+  delay, and sends the vanilla death message. A dead player can only
+  respawn. Respawning restores full stats and teleports the player to a safe
+  spot near the world spawn.
+- Stats are saved in `PlayerData.stats`, and so is being dead: a world saved
+  on the death screen reopens on it.
+
+### 8e. Items, tools and recipes (`inventory/items.ts`, `inventory/recipes.ts`)
+
+- `ItemDef` covers the block items plus tools (wood, stone, iron, gold and
+  diamond pickaxes, axes, shovels, hoes and swords, and shears), food,
+  materials and fuels. Tools have vanilla durability and lose 1 per block
+  broken (2 for swords). A tool breaks with a toast and particles.
+- Crafting recipes are shaped (any position and mirror) or shapeless, with
+  tag ingredients such as `#planks`. Smelting recipes and fuel times follow
+  vanilla. Item counts and recipes are listed in the README.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory. There is also a
@@ -387,17 +528,20 @@ IndexedDB database `blockbound`, version 1:
 - **`WorldMeta`** holds the name, seed text and number, game mode,
   dimension, created and last-played times, play time, spawn, save version,
   generator version (missing means 1) and weather.
-- **`PlayerData`** holds position, rotation, flying state and the inventory
-  snapshot.
-- **Chunk codec v2** (`chunkCodec.ts`) stores:
+- **`PlayerData`** holds position, rotation, flying state, the inventory
+  snapshot (with the crafting grid folded back in) and, since save version 2,
+  the survival stats.
+- **Chunk codec v3** (`chunkCodec.ts`) stores:
   - a palette of string block ids
   - (palette index, run length) pairs over the sections up to the highest
     non-empty one
   - a biome palette with one biome per column (names go through an alias
     table, so renamed Stage 1 biomes still load)
   - pending scheduled ticks as (packed position, delay) pairs (new in v2)
-  - Light is not stored; it is recomputed on load. Version 1 chunks still
-    decode. Typical modified chunks are a few kilobytes.
+  - the chunk's item entities and block entities (furnaces) as JSON-safe
+    records (new in v3)
+  - Light is not stored; it is recomputed on load. Version 1 and 2 chunks
+    still decode. Typical modified chunks are a few kilobytes.
 - **When saving happens:**
   - every 30 s (autosave)
   - when pausing
@@ -422,8 +566,19 @@ IndexedDB database `blockbound`, version 1:
 - The UI is DOM-based and scales in whole steps, like vanilla's GUI scale.
   - `Menus`: title, world list, create world, loading, pause, options,
     controls.
-  - `Hud`: crosshair, hotbar, item name, debug overlay, toasts.
-  - `InventoryScreen`: survival grid, or the creative palette with search.
+  - `Hud`: crosshair, hotbar (with durability bars), item name, survival
+    bars, debug overlay and toasts.
+    - Hearts blink when hit, show lost health in white, and jiggle at low
+      health.
+    - Hunger icons shake when saturation runs out.
+    - Air bubbles appear underwater.
+    - There is a fire overlay and a red hurt flash.
+  - `InventoryScreen`: the survival inventory with its 2×2 crafting grid,
+    the 3×3 crafting table, the furnace (live flame and arrow gauges), or the
+    creative palette with search. On touch, a long press acts as a right
+    click.
+  - `DeathScreen`: "You died!", the death message, and Respawn and Title
+    Screen buttons that unlock after a second.
 - Settings are stored in `localStorage` (`blockbound.settings`) and clamped
   when loaded.
 
@@ -444,9 +599,12 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/inventory.test.ts` | Vanilla click semantics, stacking, sanitising |
 | `tests/unit/server.test.ts` | Reach, break-time, placement and support validation; refusing placement inside the player |
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
+| `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
+| `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
 | `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: touch joystick, look, tap and hold, hotbar, flying, multi-touch |
+| `tests/e2e/stage3.mobile.spec.ts` | Pixel 7 landscape: tapping a crafting table and crafting with taps and long presses, eating by holding, long-press throwing from the hotbar, respawning with a tap |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
 tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
@@ -455,13 +613,20 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- There are no item entities (drops go straight into the inventory), no tools
-  (so blocks that need a tool drop nothing in survival), no buckets, and no
-  health, hunger, drowning or fall damage. Lava does not burn.
-- Sand and gravel do not fall. Fire, lightning and thunder sounds are not
-  implemented (thunder only darkens the sky). There is no day/night cycle yet,
-  so daylight only changes with the weather.
-- Plants do not grow (sugar cane, cacti, saplings); there are no saplings.
+- There are no mobs, so there is no combat, knockback or armour, and no meat.
+  Food is apples (from oak leaves) and mushroom stew. Swords only mine.
+- Difficulty is fixed at Normal (starvation stops at 10 health). Hardcore is
+  on the roadmap and has not been started.
+- Players respawn at the world spawn; there are no beds.
+- There is no sneaking, so you cannot place a block against a crafting table
+  or furnace (clicking one always opens it).
+- There are no sounds.
+- Items do not burn in lava or fire. There is no fire block, and lava does
+  not ignite things.
+- There are no buckets, saplings, crops or plant growth. Sand and gravel do
+  not fall.
+- There is no day/night cycle yet, so daylight only changes with the weather.
+  Thunder only darkens the sky.
 - There are no structures (villages, mineshafts) or cave biomes (Deep Dark,
   lush caves) yet; the generator reserves stages for them.
 - Translucent quads are sorted per section, not per face, so overlapping

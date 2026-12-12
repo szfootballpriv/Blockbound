@@ -17,6 +17,8 @@ export interface InteractionContext {
   stats(): StatsSnapshot;
   /** Play the arm swing (breaking, placing, punching). */
   swing(): void;
+  /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
+  hit?(x: number, y: number, z: number, block: number, face: number): void;
 }
 
 const BREAK_DELAY = 5; // ticks between consecutive breaks while holding
@@ -176,6 +178,7 @@ export class InteractionController {
           // Conditions (tool, ground, water) are re-evaluated every tick, like vanilla.
           this.breaking!.progress += 1 / ticks;
           this.ctx.swing();
+          this.ctx.hit?.(t.x, t.y, t.z, t.block, t.face);
           if (this.breaking!.progress >= 1) {
             this.ctx.send({ t: 'breakBlock', x: t.x, y: t.y, z: t.z });
             this.breaking = null;

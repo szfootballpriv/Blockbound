@@ -11,6 +11,7 @@ import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
+import { Particles } from '../engine/Particles';
 import { HeldItem } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
@@ -19,7 +20,7 @@ import type { ClientMessage, DamageCause, MenuSnapshot, ServerMessage, StatsSnap
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
-import { biomeById, isColdAt } from '../world/biomes';
+import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 
@@ -65,6 +66,9 @@ export class Game {
   /** The open container menu (crafting grid, crafting table, furnace). */
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
+  readonly particles: Particles;
+  /** The food being eaten (for its crumbs). */
+  private eatingItem: string | null = null;
   readonly hand: HeldItem;
   /** Matches the server's teleport counter; moves sent before a teleport are ignored. */
   private teleportId = 0;
@@ -119,6 +123,8 @@ export class Game {
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.items.group);
+    this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
+    renderer.scene.add(this.particles.mesh);
     this.hand = new HeldItem(renderer.uniforms);
     this.interaction = new InteractionController({
       world: this.world,
@@ -129,6 +135,7 @@ export class Game {
       inventory: () => this.inventory,
       stats: () => this.stats,
       swing: () => this.hand.swingHand(),
+      hit: (x, y, z, block, face) => this.particles.blockHit(x, y, z, block, face),
     });
     this.playTimeBase = meta.playTime;
   }
@@ -171,13 +178,23 @@ export class Game {
         if (this.state === 'dead') this.hooks.onRespawn();
         break;
       }
-      case 'useFinished':
+      case 'useFinished': {
+        // Finishing a meal sprays a last burst of crumbs (vanilla completeUsingItem).
+        if (msg.done && this.eatingItem) this.itemParticles(this.eatingItem, 16);
+        this.eatingItem = null;
         this.interaction.useFinished();
         this.hand.setUse(null);
         break;
+      }
       case 'toolBroke':
         this.hooks.toast(`${getItem(msg.item)?.displayName ?? 'Tool'} broke`);
+        this.itemParticles(msg.item, 5);
         break;
+      case 'blockBreakFx': {
+        const def = B.blockByName(msg.id);
+        if (def) this.particles.blockBreak(msg.x, msg.y, msg.z, def.id);
+        break;
+      }
       case 'entityAdd':
         this.items.add(msg.entity);
         break;
@@ -281,6 +298,32 @@ export class Game {
     this.hooks.onFlyingChanged(this.physics.flying);
   }
 
+  /** Biome colour of a tint kind at a block column (0xRRGGBB). */
+  tintAt(x: number, z: number, kind: B.BlockDef['tint']): number {
+    const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+    const b = biomeById(c ? c.getBiome(x & 15, z & 15) : 0);
+    switch (kind) {
+      case 'grass': return b.grassColor;
+      case 'foliage': return b.foliageColor;
+      case 'birch': return BIRCH_FOLIAGE;
+      case 'spruce': return SPRUCE_FOLIAGE;
+      case 'water': return b.waterColor;
+      default: return 0xffffff;
+    }
+  }
+
+  /** Fragments of an item in front of the eyes (eating, a tool breaking). */
+  private itemParticles(item: string, count: number): void {
+    const cam = this.renderer.camera;
+    cam.updateMatrixWorld();
+    const e = cam.matrixWorld.elements;
+    const right = new THREE.Vector3(e[0], e[1], e[2]);
+    const up = new THREE.Vector3(e[4], e[5], e[6]);
+    const fwd = new THREE.Vector3(-e[8], -e[9], -e[10]);
+    const p = this.physics;
+    this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + EYE_HEIGHT, p.z), fwd, right, up);
+  }
+
   /** World light at a position as (sky, block) in 0..1 for entity and hand lighting. */
   lightAt(x: number, y: number, z: number): [number, number] {
     const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
@@ -365,6 +408,7 @@ export class Game {
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
     this.updateEnvironment(dt, cam.position);
     this.items.update(a);
+    this.particles.update(a);
 
     // Streaming.
     this.chunks.setCenter(this.chunkX(), this.chunkZ());
@@ -469,6 +513,7 @@ export class Game {
   selectSlot(slot: number): void {
     if (slot < 0 || slot > 8) return;
     this.inventory = { ...this.inventory, selected: slot };
+    this.hand.setItem(this.inventory.slots[slot]?.item ?? null);
     this.send({ t: 'selectSlot', slot });
     this.hooks.onInventory(this.inventory);
   }
@@ -478,6 +523,7 @@ export class Game {
     this.ticks++;
     this.server.tick();
     this.items.tick();
+    this.particles.tick();
     this.hand.tick();
     if (this.hurtTime > 0) this.hurtTime--;
     const p = this.physics;
@@ -511,6 +557,13 @@ export class Game {
       sprinting: p.sprinting, jumped: p.jumped, tp: this.teleportId,
     });
     if (playing) this.interaction.tick(this.input);
+    // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
+    const eating = this.interaction.eating;
+    if (eating !== null) {
+      this.eatingItem = this.inventory.slots[this.inventory.selected]?.item ?? this.eatingItem;
+      const remaining = 32 - eating;
+      if (this.eatingItem && remaining <= 25 && remaining > 0 && remaining % 4 === 0) this.itemParticles(this.eatingItem, 5);
+    }
   }
 
   /** Ask the server to respawn after death. */
@@ -569,6 +622,8 @@ export class Game {
     this.clouds.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
+    this.renderer.scene.remove(this.particles.mesh);
+    this.particles.dispose();
     this.hand.dispose();
     this.world.clear();
   }

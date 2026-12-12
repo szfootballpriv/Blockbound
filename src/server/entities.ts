@@ -170,7 +170,8 @@ export class EntityManager {
       if (e.onGround && Math.abs(e.vy) < 0.01) e.vy = 0;
     }
     e.age++;
-    if (e.age >= ITEM_LIFETIME) { this.remove(e); return; }
+    // Despawn after 5 minutes, or once fallen out of the world (vanilla discards below the void).
+    if (e.age >= ITEM_LIFETIME || e.y < -64) { this.remove(e); return; }
     const moved = Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4;
     if (e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
   }

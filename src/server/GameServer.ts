@@ -110,6 +110,7 @@ export class GameServer {
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;
       if (this.noDrop.delete(k)) return;
+      this.breakFx(ch.x, ch.y, ch.z, ch.prev);
       if (def.survive === 'double_upper') return; // the lower half carries the loot
       for (const s of lootFor(ch.prev, null, rand)) this.entities.popResource(ch.x, ch.y, ch.z, s);
     });
@@ -620,6 +621,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
+    this.breakFx(x, y, z, id);
     if (p.gameMode === 'survival') {
       for (const s of lootFor(lootId, held?.item ?? null, () => this.rng.next())) this.entities.popResource(x, lootY, z, s);
       p.stats.addExhaustion(0.005);
@@ -628,6 +630,15 @@ export class GameServer {
     // Plants that lose their support, fluids that can now flow, etc. are
     // handled by the world simulation's neighbour updates.
     return true;
+  }
+
+  /** Tell nearby players a block was destroyed so they show its break particles. */
+  private breakFx(x: number, y: number, z: number, id: number): void {
+    const name = getBlock(id).name;
+    for (const o of this.players.values()) {
+      const dx = o.x - x, dy = o.y - y, dz = o.z - z;
+      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send({ t: 'blockBreakFx', x, y, z, id: name });
+    }
   }
 
   /** Wear the selected tool; it breaks when its durability runs out. */

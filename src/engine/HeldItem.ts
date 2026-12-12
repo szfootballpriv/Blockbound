@@ -171,7 +171,7 @@ export class HeldItem {
         this.mul(this.t.makeScale(0.4, 0.4, 0.4));
       } else {
         this.tr(1.13 / 16, 3.2 / 16, 1.13 / 16);
-        this.mul(this.t.makeRotationFromEuler(new THREE.Euler(0, -90 * DEG, 25 * DEG, 'XYZ')));
+        this.mul(this.t.makeRotationFromEuler(new THREE.Euler(0, 90 * DEG, 25 * DEG, 'XYZ')));
         this.mul(this.t.makeScale(0.68, 0.68, 0.68));
       }
     }
@@ -194,7 +194,7 @@ export class HeldItem {
     this.rz(h * 30);
   }
 
-  /** The bare arm reaching in from the lower right (vanilla renderPlayerArm, simplified). */
+  /** The bare arm reaching in from the lower right (vanilla renderPlayerArm). */
   private armPose(equip: number, swing: number): void {
     const g = Math.sqrt(swing);
     const h = -0.3 * Math.sin(g * Math.PI);
@@ -206,11 +206,14 @@ export class HeldItem {
     const l = Math.sin(g * Math.PI);
     this.ry(l * 70);
     this.rz(k * -20);
-    // Lay the arm forward along -Z, tilted up towards the screen centre.
-    this.ry(-58);
-    this.rx(-70);
-    this.rz(-10);
-    this.tr(0, -0.25, 0);
+    this.tr(-1, 3.6, 3.5);
+    this.rz(120);
+    this.rx(200);
+    this.ry(-135);
+    this.tr(5.6, 0, 0);
+    // The arm model part: pivot (-5, 2, 0) px, cube x -8..-4, y 0..12 (y down, hand at 12).
+    this.tr(-6 / 16, 6 / 16, 0);
+    this.rz(180); // our arm mesh has the hand at +Y
   }
 
   dispose(): void {
