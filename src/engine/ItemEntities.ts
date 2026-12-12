@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { EntityState } from '../game/protocol';
 import type { ItemStack } from '../inventory/Inventory';
-import { createItemMaterial, itemModel, lightPerObject } from './itemModels';
+import { createItemMaterial, itemModel, type ItemModel } from './itemModels';
 import type { ChunkUniforms } from './materials';
 
 /** Light at a block position as (sky, block) in 0..1. */
@@ -16,7 +16,9 @@ interface Replica {
   x: number; y: number; z: number;
   /** Ticks since the client learned about it (drives bob and spin). */
   age: number;
-  group: THREE.Group;
+  model: ItemModel;
+  /** Offsets of the extra copies of a stack (model space, before scaling). */
+  copies: number[];
   /** Pickup animation: ticks into the flight and who collects it. */
   pickup: { t: number; sx: number; sy: number; sz: number; target: () => { x: number; y: number; z: number } | null } | null;
   light: [number, number];
@@ -29,18 +31,44 @@ export function renderedCount(count: number): number {
 
 const PICKUP_TICKS = 3;
 
+/** One InstancedMesh per item type: every copy of that item is one instance. */
+interface Pool {
+  mesh: THREE.InstancedMesh;
+  light: THREE.InstancedBufferAttribute;
+  capacity: number;
+  used: number;
+}
+
+const tmpM = new THREE.Matrix4();
+const tmpQ = new THREE.Quaternion();
+const tmpP = new THREE.Vector3();
+const tmpS = new THREE.Vector3();
+const tmpO = new THREE.Vector3();
+const UP = new THREE.Vector3(0, 1, 0);
+
 /**
  * Client replica of dropped items: positions from the server, interpolated
  * between ticks, drawn as spinning, bobbing 3D models lit by the world light
  * where they lie. Picked-up items fly into the collecting player.
+ *
+ * Rendering is instanced: all visible copies of one item type are one draw
+ * call, with the light at each item as a per-instance attribute.
  */
 export class ItemEntities {
   readonly group = new THREE.Group();
   private items = new Map<number, Replica>();
+  private pools = new Map<string, Pool>();
   private material: THREE.ShaderMaterial;
 
   constructor(uniforms: ChunkUniforms, private light: LightProbe) {
-    this.material = createItemMaterial(uniforms);
+    this.material = createItemMaterial(uniforms, true, true);
+  }
+
+  /** Draw calls the dropped items currently need (one per item type in use). */
+  get drawCalls(): number {
+    let n = 0;
+    for (const p of this.pools.values()) if (p.used > 0) n++;
+    return n;
   }
 
   get count(): number {
@@ -59,35 +87,47 @@ export class ItemEntities {
     }
     const r: Replica = {
       id: s.id, stack: s.stack, bob: s.bob, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
-      group: new THREE.Group(), pickup: null, light: [1, 0],
+      model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0],
     };
     r.light = this.light(s.x, s.y + 0.125, s.z);
     this.buildModel(r);
     this.items.set(s.id, r);
-    this.group.add(r.group);
   }
 
   private buildModel(r: Replica): void {
-    for (const c of [...r.group.children]) r.group.remove(c);
-    const model = itemModel(r.stack.item);
-    const copies = renderedCount(r.stack.count);
+    r.model = itemModel(r.stack.item);
+    const n = renderedCount(r.stack.count);
     // Deterministic per-entity scatter of the extra copies (vanilla seeds by item id).
     let seed = (r.id * 2654435761) >>> 0;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
-    for (let i = 0; i < copies; i++) {
-      const m = new THREE.Mesh(model.geometry, this.material);
-      lightPerObject(m, () => r.light);
-      if (model.cube) {
-        m.scale.setScalar(0.25);
-        if (i > 0) m.position.set((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5);
-      } else {
-        m.scale.setScalar(0.5);
-        if (i > 0) m.position.set((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, -i * 0.09375 * 0.5);
-      }
-      m.matrixAutoUpdate = true;
-      r.group.add(m);
+    r.copies = [0, 0, 0];
+    for (let i = 1; i < n; i++) {
+      if (r.model.cube) r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5);
+      else r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, -i * 0.09375 * 0.5);
     }
-    r.group.userData.cube = model.cube;
+  }
+
+  private pool(item: string, model: ItemModel, need: number): Pool {
+    let p = this.pools.get(item);
+    if (p && p.capacity >= need) return p;
+    const capacity = Math.max(16, p ? p.capacity * 2 : 16, need);
+    if (p) this.disposePool(p);
+    const mesh = new THREE.InstancedMesh(model.geometry, this.material, capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    const light = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
+    light.setUsage(THREE.DynamicDrawUsage);
+    // The geometry is shared with other users, so the per-instance light goes on a clone of its attribute set.
+    const g = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(model.geometry.attributes)) g.setAttribute(name, attr);
+    g.setIndex(model.geometry.index);
+    g.setAttribute('iLight', light);
+    mesh.geometry = g;
+    mesh.frustumCulled = false; // instances span the whole view; per-instance culling is not worth it
+    mesh.count = 0;
+    this.group.add(mesh);
+    p = { mesh, light, capacity, used: 0 };
+    this.pools.set(item, p);
+    return p;
   }
 
   /** Apply a server move batch: [id, x, y, z, ...]. */
@@ -115,7 +155,6 @@ export class ItemEntities {
   }
 
   private drop(r: Replica): void {
-    this.group.remove(r.group);
     this.items.delete(r.id);
   }
 
@@ -128,10 +167,17 @@ export class ItemEntities {
     }
   }
 
-  /** Per frame: interpolated transforms, bob and spin. `a` is the tick fraction. */
+  /** Per frame: interpolated transforms, bob and spin, written to the instance buffers. `a` is the tick fraction. */
   update(a: number): void {
+    // Instances needed per item type this frame.
+    const need = new Map<string, number>();
+    for (const r of this.items.values()) need.set(r.stack.item, (need.get(r.stack.item) ?? 0) + r.copies.length / 3);
+    for (const p of this.pools.values()) p.used = 0;
+    for (const [item, n] of need) {
+      const r = this.firstOf(item);
+      if (r) this.pool(item, r.model, n);
+    }
     for (const r of this.items.values()) {
-      const g = r.group;
       let x = r.px + (r.x - r.px) * a, y = r.py + (r.y - r.py) * a, z = r.pz + (r.z - r.pz) * a;
       if (r.pickup) {
         // vanilla ItemPickupParticle: ease towards the collector over 3 ticks.
@@ -146,12 +192,52 @@ export class ItemEntities {
       }
       const time = r.age + a;
       const bob = Math.sin(time / 10 + r.bob) * 0.1 + 0.1;
-      const cube = g.userData.cube as boolean;
-      g.position.set(x, y + bob + (cube ? 0.125 : 0.25), z);
-      g.rotation.y = time / 20 + r.bob;
+      const cube = r.model.cube;
       // Light is sampled a few times a second (it changes slowly).
       if ((r.age + r.id) % 5 === 0 || r.pickup) r.light = this.light(x, y + 0.2, z);
+      tmpP.set(x, y + bob + (cube ? 0.125 : 0.25), z);
+      tmpQ.setFromAxisAngle(UP, time / 20 + r.bob);
+      tmpS.setScalar(cube ? 0.25 : 0.5);
+      const pool = this.pools.get(r.stack.item)!;
+      for (let c = 0; c < r.copies.length; c += 3) {
+        // Group transform (position, spin) then the copy's offset, then the model scale.
+        tmpO.set(r.copies[c], r.copies[c + 1], r.copies[c + 2]).applyQuaternion(tmpQ).add(tmpP);
+        tmpM.compose(tmpO, tmpQ, tmpS);
+        const i = pool.used++;
+        pool.mesh.setMatrixAt(i, tmpM);
+        pool.light.setXY(i, r.light[0], r.light[1]);
+      }
     }
+    for (const p of this.pools.values()) {
+      p.mesh.count = p.used;
+      p.mesh.visible = p.used > 0;
+      if (p.used > 0) {
+        p.mesh.instanceMatrix.clearUpdateRanges();
+        p.mesh.instanceMatrix.addUpdateRange(0, p.used * 16);
+        p.mesh.instanceMatrix.needsUpdate = true;
+        p.light.clearUpdateRanges();
+        p.light.addUpdateRange(0, p.used * 2);
+        p.light.needsUpdate = true;
+      }
+    }
+  }
+
+  /**
+   * Free a pool. Its geometry shares buffers with the cached item model
+   * (also used by the hand), so only the per-instance light is released.
+   */
+  private disposePool(p: Pool): void {
+    this.group.remove(p.mesh);
+    const g = p.mesh.geometry;
+    for (const name of Object.keys(g.attributes)) if (name !== 'iLight') g.deleteAttribute(name);
+    g.setIndex(null);
+    g.dispose();
+    p.mesh.dispose();
+  }
+
+  private firstOf(item: string): Replica | undefined {
+    for (const r of this.items.values()) if (r.stack.item === item) return r;
+    return undefined;
   }
 
   clear(): void {
@@ -160,6 +246,8 @@ export class ItemEntities {
 
   dispose(): void {
     this.clear();
+    for (const p of this.pools.values()) this.disposePool(p);
+    this.pools.clear();
     this.material.dispose();
   }
 }

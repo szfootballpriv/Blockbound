@@ -144,17 +144,29 @@ export function itemModel(itemId: string): ItemModel {
 const VERT = /* glsl */ `
 in vec3 uvl;
 in vec3 tint;
+#ifdef INSTANCED_LIGHT
+in vec2 iLight;
+out vec2 vLight;
+#endif
 out vec3 vUv;
 out vec3 vTint;
 out float vShade;
 out float vFogDepth;
 void main() {
-  vec4 mv = modelViewMatrix * vec4(position, 1.0);
+#ifdef USE_INSTANCING
+  mat4 model = modelMatrix * instanceMatrix;
+#else
+  mat4 model = modelMatrix;
+#endif
+#ifdef INSTANCED_LIGHT
+  vLight = iLight;
+#endif
+  vec4 mv = viewMatrix * model * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
   vUv = uvl;
   vTint = tint;
   // Vanilla entity lighting: two fixed lights from above plus ambient.
-  vec3 n = normalize(mat3(modelMatrix) * normal);
+  vec3 n = normalize(mat3(model) * normal);
   vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
   vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
   vShade = min(1.0, 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0)));
@@ -173,6 +185,9 @@ uniform float uGamma;
 uniform vec2 uLight;
 uniform float uFog;
 uniform vec3 uFlash;
+#ifdef INSTANCED_LIGHT
+in vec2 vLight;
+#endif
 in vec3 vUv;
 in vec3 vTint;
 in float vShade;
@@ -182,7 +197,11 @@ void main() {
   vec4 c = texture(uAtlas, vUv);
   if (c.a < 0.3) discard;
   if (c.a < 0.9) c.rgb *= vTint;
+#ifdef INSTANCED_LIGHT
+  vec2 l = vec2(vLight.x * uDaylight, vLight.y);
+#else
   vec2 l = vec2(uLight.x * uDaylight, uLight.y);
+#endif
   vec2 b = l / (4.0 - 3.0 * l);
   b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
@@ -192,12 +211,15 @@ void main() {
 }`;
 
 /**
- * Material for item models. `uLight` (sky, block in 0..1) is set per object
- * just before it is drawn; `uFog` is 0 for the first-person hand.
+ * Material for item models. The light (sky, block in 0..1) is either the
+ * `uLight` uniform, set per object just before it is drawn, or, with
+ * `instanced`, a per-instance `iLight` attribute (dropped items are drawn as
+ * one InstancedMesh per item type). `uFog` is 0 for the first-person hand.
  */
-export function createItemMaterial(shared: ChunkUniforms, fog = true): THREE.ShaderMaterial {
+export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced = false): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
+    defines: instanced ? { INSTANCED_LIGHT: '' } : {},
     uniforms: {
       uAtlas: shared.uAtlas, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
       uDaylight: shared.uDaylight, uGamma: shared.uGamma,
