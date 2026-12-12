@@ -303,6 +303,7 @@ export class ChunkRenderer {
     m.position.set(cx * 16, sy * SECTION_SIZE, cz * 16);
     m.matrixAutoUpdate = false;
     m.updateMatrix();
+    m.userData.sectionHalf = SECTION_SIZE / 2; // see Renderer's transparent sort
     return m;
   }
 

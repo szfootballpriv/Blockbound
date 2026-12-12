@@ -2,9 +2,36 @@ import * as THREE from 'three';
 import { createAtlasTexture, createChunkMaterials, type ChunkUniforms } from './materials';
 import { tileIndex } from './tiles';
 
-const SKY_ZENITH = new THREE.Color(0x6f9fff);
-const SKY_HORIZON = new THREE.Color(0xbcd6ff);
-const WATER_FOG = new THREE.Color(0x1e3f8f);
+// Raw sRGB values (see setEnvironment).
+const SKY_ZENITH = new THREE.Color().setRGB(0x78 / 255, 0xa7 / 255, 1, THREE.LinearSRGBColorSpace);
+const SKY_HORIZON = new THREE.Color().setRGB(0xbc / 255, 0xd6 / 255, 1, THREE.LinearSRGBColorSpace);
+const LAVA_FOG = new THREE.Color().setRGB(0.6, 0.1, 0, THREE.LinearSRGBColorSpace);
+/** Vanilla overworld fog colour. */
+const FOG_BASE = 0xc0d8ff;
+
+export interface Environment {
+  submerged: 'none' | 'water' | 'lava';
+  /** Biome-blended sky colour (0xRRGGBB). */
+  skyColor: number;
+  waterColor: number;
+  waterFogColor: number;
+  /** Rain and thunder levels in [0, 1]. */
+  rain: number;
+  thunder: number;
+}
+
+/** 0xRRGGBB to sRGB components in [0, 1]. */
+function rgb(hex: number): number[] {
+  return [(hex >> 16 & 255) / 255, (hex >> 8 & 255) / 255, (hex & 255) / 255];
+}
+
+/** Vanilla rain/thunder desaturation (sRGB): mix towards a darkened luminance grey. */
+function weatherGrey(c: number[], level: number, greyScale: number): void {
+  if (level <= 0) return;
+  const g = (c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11) * greyScale;
+  const f = level * 0.75;
+  for (let i = 0; i < 3; i++) c[i] = c[i] * (1 - f) + g * f;
+}
 
 /**
  * Owns the WebGL renderer, scene graph, camera and world-independent visuals
@@ -23,6 +50,13 @@ export class Renderer {
   private crackLayer: { value: number };
   private renderScale = 1;
   private fogFar = 128;
+  private renderDistance = 8;
+  private skyTop = SKY_ZENITH.clone();
+  private skyBottom = SKY_HORIZON.clone();
+  private tmpSky = new THREE.Color();
+  private tmpFog = new THREE.Color();
+  private tmpWater = new THREE.Color();
+  private tmpWater2 = new THREE.Color();
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
@@ -30,6 +64,25 @@ export class Renderer {
     this.gl.setClearColor(SKY_HORIZON);
     this.camera = new THREE.PerspectiveCamera(70, 1, 0.05, 1200);
     this.camera.rotation.order = 'YXZ';
+    // Translucent chunk sections (water, ice) are drawn back to front by the
+    // distance to their centre, like vanilla. three.js would sort by the mesh
+    // origin, which is a section corner; at chunk borders that draws a nearer
+    // section first and the farther water then blends over the nearer ice.
+    const cam = this.camera.position;
+    const centreDist = (o: THREE.Object3D) => {
+      const e = o.matrixWorld.elements, h = (o.userData.sectionHalf as number | undefined) ?? 0;
+      const dx = e[12] + h - cam.x, dy = e[13] + h - cam.y, dz = e[14] + h - cam.z;
+      return dx * dx + dy * dy + dz * dz;
+    };
+    this.gl.setTransparentSort((a, b) => {
+      if (a.groupOrder !== b.groupOrder) return a.groupOrder - b.groupOrder;
+      if (a.renderOrder !== b.renderOrder) return a.renderOrder - b.renderOrder;
+      const da = a.object.userData.sectionHalf !== undefined ? centreDist(a.object) : NaN;
+      const db = b.object.userData.sectionHalf !== undefined ? centreDist(b.object) : NaN;
+      if (da === da && db === db && da !== db) return db - da;
+      if (a.z !== b.z) return b.z - a.z;
+      return a.id - b.id;
+    });
 
     const atlas = createAtlasTexture();
     this.uniforms = {
@@ -48,7 +101,7 @@ export class Renderer {
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
-      uniforms: { uTop: { value: SKY_ZENITH }, uBottom: { value: SKY_HORIZON } },
+      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom } },
       vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
       fragmentShader: 'uniform vec3 uTop; uniform vec3 uBottom; varying vec3 vPos; void main(){ float h = normalize(vPos).y; gl_FragColor = vec4(mix(uBottom, uTop, smoothstep(0.0, 0.5, h)), 1.0); }',
     });
@@ -107,27 +160,68 @@ export class Renderer {
 
   setRenderDistance(chunks: number): void {
     this.fogFar = Math.max(24, chunks * 16 - 4);
+    this.renderDistance = chunks;
   }
 
   setGamma(g: number): void {
     this.uniforms.uGamma.value = g;
   }
 
-  /** Underwater view: thick blue fog. */
-  setUnderwater(under: boolean): void {
-    if (under) {
-      this.uniforms.uFogColor.value.copy(WATER_FOG);
-      this.uniforms.uFogNear.value = 0;
-      this.uniforms.uFogFar.value = 24;
-      this.gl.setClearColor(WATER_FOG);
+  /**
+   * Sky, fog and light for the camera's surroundings (vanilla FogRenderer and
+   * ClientLevel.getSkyColor): biome sky colour at the zenith, a horizon/fog
+   * colour blended towards it by render distance, both greyed by rain and
+   * thunder; daylight reduced by weather (skyDarken); thick fog when the eye
+   * is inside water (biome water fog colour) or lava.
+   */
+  setEnvironment(env: Environment): void {
+    const rain = env.rain, thunder = env.thunder;
+    // Vanilla does this arithmetic on sRGB values; convert to linear at the end.
+    const sky = rgb(env.skyColor);
+    // Fog colour leans towards the sky colour as render distance grows.
+    const k = 1 - Math.pow(0.25 + 0.75 * Math.min(32, this.renderDistance) / 32, 0.25);
+    const fog = rgb(FOG_BASE).map((v, i) => v + (sky[i] - v) * k);
+    fog[0] *= 1 - rain * 0.5; fog[1] *= 1 - rain * 0.5; fog[2] *= 1 - rain * 0.4;
+    for (let i = 0; i < 3; i++) fog[i] *= 1 - thunder * 0.5;
+    weatherGrey(sky, rain, 0.6);
+    weatherGrey(sky, thunder, 0.2);
+    // The sky dome and chunk shaders write their result without an output
+    // colour-space conversion, so their uniforms take sRGB values as they are.
+    const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);
+    const fogC = this.tmpFog.setRGB(fog[0], fog[1], fog[2], THREE.LinearSRGBColorSpace);
+
+    // Vanilla skyDarken: rain and thunder each remove 5/16 of daylight from an 11-level range.
+    const d = (1 - rain * 5 / 16) * (1 - thunder * 5 / 16);
+    this.uniforms.uDaylight.value = 1 - (11 * (1 - d)) / 15;
+
+    const u = this.uniforms;
+    if (env.submerged === 'water') {
+      const wf = rgb(env.waterFogColor), wc = rgb(env.waterColor), b = 0.6 + 0.4 * u.uDaylight.value;
+      const w = this.tmpWater.setRGB((wf[0] * 0.5 + wc[0] * 0.35) * b, (wf[1] * 0.5 + wc[1] * 0.35) * b, (wf[2] * 0.5 + wc[2] * 0.35) * b, THREE.LinearSRGBColorSpace);
+      u.uFogColor.value.copy(w);
+      u.uFogNear.value = 0;
+      u.uFogFar.value = 40;
+      this.setClear(w);
+    } else if (env.submerged === 'lava') {
+      u.uFogColor.value.copy(LAVA_FOG);
+      u.uFogNear.value = 0;
+      u.uFogFar.value = 2;
+      this.setClear(LAVA_FOG);
     } else {
-      this.uniforms.uFogColor.value.copy(SKY_HORIZON);
-      this.uniforms.uFogNear.value = this.fogFar * 0.7;
-      this.uniforms.uFogFar.value = this.fogFar;
-      this.gl.setClearColor(SKY_HORIZON);
+      u.uFogColor.value.copy(fogC);
+      u.uFogNear.value = this.fogFar * 0.7;
+      u.uFogFar.value = this.fogFar;
+      this.setClear(fogC);
     }
-    this.sky.visible = !under;
-    this.sun.visible = !under;
+    this.skyTop.copy(skyC);
+    this.skyBottom.copy(fogC);
+    this.sky.visible = env.submerged === 'none';
+    this.sun.visible = env.submerged === 'none' && rain < 0.5;
+  }
+
+  /** Clear colour from a raw sRGB colour (three converts clear colours itself). */
+  private setClear(raw: THREE.Color): void {
+    this.gl.setClearColor(this.tmpWater2.setRGB(raw.r, raw.g, raw.b, THREE.SRGBColorSpace));
   }
 
   /** Show the selection outline around a block-space box (null hides it). */

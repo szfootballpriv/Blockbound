@@ -5,32 +5,26 @@ import { seedFromString } from '../src/world/gen/random';
 import { World } from '../src/world/World';
 import { Chunk } from '../src/world/Chunk';
 import { meshSection } from '../src/engine/mesher';
+// Dump translucent quads in one column of a section (ice/water at a chunk border).
 it('icemesh', () => {
+  const CX = 27, CZ = -30, SY = 3, COL = 15;
   const g = new OverworldGenerator(seedFromString('blockbound'));
   const w = new World();
-  for (let cz = -29; cz <= -27; cz++) for (let cx = 26; cx <= 28; cx++) { const r = g.generate(cx, cz); w.addChunk(new Chunk(cx, cz, r.sections, r.biomes)); }
+  for (let cz = CZ - 1; cz <= CZ + 1; cz++) for (let cx = CX - 1; cx <= CX + 1; cx++) { const r = g.generate(cx, cz); w.addChunk(new Chunk(cx, cz, r.sections, r.biomes, r.light)); }
   const lines: string[] = [];
-  for (const sy of [3]) {
-    const m = meshSection({ ...w.extractPadded(27, sy, -28), sectionY: sy, fancyLeaves: true, smoothLighting: true });
-    const wm = m.water!;
-    const grid: string[][] = Array.from({ length: 16 }, () => Array(16).fill(''));
-    for (let q = 0; q < wm.vertexCount; q += 4) {
-      const xs = [0, 1, 2, 3].map((k) => wm.position[(q + k) * 3]), ys = [0, 1, 2, 3].map((k) => wm.position[(q + k) * 3 + 1]), zs = [0, 1, 2, 3].map((k) => wm.position[(q + k) * 3 + 2]);
-      if (!ys.every((y) => y === ys[0])) { lines.push(`vertical quad x ${xs} y ${ys} z ${zs}`); continue; }
-      if (ys.every((y) => y === ys[0])) {
-        const x = Math.min(...xs) >> 4, z = Math.min(...zs) >> 4;
-        if (x < 16 && z < 16) grid[z][x] += `${ys[0]}:${wm.light[(q) * 4 + 1]},`;
-      }
+  const m = meshSection({ ...w.extractPadded(CX, SY, CZ), sectionY: SY, fancyLeaves: true, smoothLighting: true });
+  for (const [name, d] of [['water', m.water], ['opaque', m.opaque]] as const) {
+    if (!d) continue;
+    lines.push(`${name}: quads ${d.vertexCount / 4}  position scale check ${d.position.slice(0, 12)}`);
+    for (let q = 0; q < d.vertexCount; q += 4) {
+      const P = [0, 1, 2, 3].map((k) => [0, 1, 2].map((a) => d.position[(q + k) * 3 + a]));
+      const minx = Math.min(...P.map((p) => p[0]));
+      const maxx = Math.max(...P.map((p) => p[0]));
+      const s = d.position.constructor === Float32Array ? 1 : 16;
+      if (maxx / s < COL || minx / s > COL + 1) continue;
+      const L = [0, 1, 2, 3].map((k) => [...d.light.slice((q + k) * 4, (q + k) * 4 + 4)].join('/'));
+      lines.push(`${JSON.stringify(P.map((p) => p.map((v) => +(v / s).toFixed(2))))} light ${L.join(' ')}`);
     }
-    lines.push(`quads ${wm.vertexCount / 4}`);
-    // light values at ice level
-    const p = w.extractPadded(27, sy, -28);
-    const L: string[] = [];
-    for (let z = 0; z < 16; z++) { let s = ''; for (let x = 0; x < 16; x++) s += (p.light[((15 + 1) * 18 + z + 1) * 18 + x + 1] >> 4).toString(16); L.push(s); }
-    lines.push('sky light at y=63:', ...L);
-    const L2: string[] = [];
-    for (let z = 0; z < 16; z++) { let s = ''; for (let x = 0; x < 16; x++) s += (p.light[((14 + 1) * 18 + z + 1) * 18 + x + 1] >> 4).toString(16); L2.push(s); }
-    lines.push('sky light at y=62 (ice):', ...L2);
   }
   writeFileSync('/tmp/claude-0/s/940779227825/scratchpad/icemesh.txt', lines.join('\n'));
 });

@@ -3,10 +3,11 @@ import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
 import type { WorkerPool } from '../world/WorkerPool';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
-import type { Renderer } from '../engine/Renderer';
+import type { Environment, Renderer } from '../engine/Renderer';
+import { Precipitation } from '../engine/Precipitation';
 import { GameServer, type ServerPlayer } from '../server/GameServer';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, tickPhysics, type PhysicsState } from '../player/physics';
+import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
@@ -14,7 +15,7 @@ import type { ClientMessage, ServerMessage } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
-import { biomeById } from '../world/biomes';
+import { biomeById, isColdAt } from '../world/biomes';
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 
@@ -27,6 +28,8 @@ export interface GameHooks {
 }
 
 const DEG = Math.PI / 180;
+/** Natural ground the player may be (re)spawned on. */
+const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.STONE, B.GRAVEL, B.TERRACOTTA_BLOCK]);
 const AUTOSAVE_MS = 30_000;
 const CREATIVE_HOTBAR = [
   'blockbound:grass_block', 'blockbound:dirt', 'blockbound:stone', 'blockbound:cobblestone', 'blockbound:oak_log',
@@ -65,6 +68,11 @@ export class Game {
   private ticks = 0;
   private sessionStart = performance.now();
   private playTimeBase = 0;
+  /** Weather as last announced by the server, and the client's smoothed levels (vanilla ramps 0.01 per tick). */
+  private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
+  private precipitation = new Precipitation();
+  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0 };
+  private envRefresh = 0;
 
   constructor(
     readonly meta: WorldMeta,
@@ -76,10 +84,11 @@ export class Game {
     private hooks: GameHooks,
     savedKeys: Set<string>,
   ) {
-    this.server = new GameServer(this.world);
+    this.server = new GameServer(this.world, { weather: meta.weather, seed: meta.seed });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
+    renderer.scene.add(this.precipitation.mesh);
     this.physics = createPhysicsState(0, 100, 0);
     this.inventory = new Inventory().snapshot();
     this.interaction = new InteractionController({
@@ -107,6 +116,10 @@ export class Game {
       case 'actionRejected':
         if (msg.reason === 'player in the way' || msg.reason === 'needs support') this.hooks.toast(msg.reason === 'player in the way' ? "Can't place a block where you stand" : 'That needs suitable ground');
         break;
+      case 'weather':
+        this.weather.raining = msg.raining;
+        this.weather.thundering = msg.thundering;
+        break;
       case 'blockChange':
         break; // singleplayer shares the server world; multiplayer applies these to the replica
     }
@@ -122,7 +135,6 @@ export class Game {
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
     if (prev && meshChanged) this.chunkRenderer.remeshAll();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
-    this.renderer.setUnderwater(false);
   }
 
   private chunkX(): number { return Math.floor(this.physics.x / CHUNK_SIZE); }
@@ -196,10 +208,16 @@ export class Game {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         const px = x + dx, pz = z + dz;
         let y = WORLD_HEIGHT - 1;
-        while (y > 0 && this.world.getBlock(px, y, pz) === B.AIR) y--;
+        // Skip air and plants (grass, flowers, snow layers); stop at fluids and solid blocks.
+        while (y > 0) {
+          const id = this.world.getBlock(px, y, pz);
+          if (B.IS_SOLID[id] || B.FLUID_KIND[id]) break;
+          y--;
+        }
         const top = this.world.getBlock(px, y, pz);
-        if (top === B.GRASS_BLOCK || top === B.SAND || top === B.SNOW_BLOCK || top === B.DIRT || top === B.STONE) {
-          if (this.world.getBlock(px, y + 1, pz) === B.AIR && this.world.getBlock(px, y + 2, pz) === B.AIR) best = { x: px + 0.5, y: y + 1, z: pz + 0.5 };
+        if (SPAWN_GROUND.has(top)) {
+          const a = this.world.getBlock(px, y + 1, pz), b2 = this.world.getBlock(px, y + 2, pz);
+          if (!B.IS_SOLID[a] && !B.FLUID_KIND[a] && !B.IS_SOLID[b2] && !B.FLUID_KIND[b2]) best = { x: px + 0.5, y: y + 1, z: pz + 0.5 };
         }
       }
     }
@@ -270,7 +288,7 @@ export class Game {
     this.renderer.setOutline(t ? B.getBlock(t.block).selectionBox : null, t?.x, t?.y, t?.z);
     const b = this.interaction.breaking;
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
-    this.renderer.setUnderwater(this.world.getBlock(Math.floor(cam.position.x), Math.floor(cam.position.y), Math.floor(cam.position.z)) === B.WATER);
+    this.updateEnvironment(dt, cam.position);
 
     // Streaming.
     this.chunks.setCenter(this.chunkX(), this.chunkZ());
@@ -285,6 +303,67 @@ export class Game {
     }
     this.renderer.render(this.time);
   }
+
+  /**
+   * Weather levels, biome-blended sky, fog inside fluids and precipitation
+   * around the camera.
+   */
+  private updateEnvironment(dt: number, eye: THREE.Vector3): void {
+    const w = this.weather;
+    const step = dt * 0.2; // vanilla: 0.01 per tick
+    w.rain = Math.max(0, Math.min(1, w.rain + (w.raining ? step : -step)));
+    w.thunder = Math.max(0, Math.min(w.rain, w.thunder + (w.thundering ? step : -step)));
+    const env = this.env;
+    env.rain = w.rain;
+    env.thunder = w.thunder;
+
+    // Is the eye inside a fluid? Fluid fills its cell up to its surface, or fully under more of it.
+    const ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
+    const id = this.world.getBlock(ex, ey, ez);
+    const kind = B.FLUID_KIND[id];
+    let submerged: Environment['submerged'] = 'none';
+    if (kind) {
+      const full = B.FLUID_KIND[this.world.getBlock(ex, ey + 1, ez)] === kind;
+      if (eye.y - ey < (full ? 1 : fluidSurface(id))) submerged = kind === B.FLUID_WATER ? 'water' : 'lava';
+    }
+    env.submerged = submerged;
+
+    // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
+    if (--this.envRefresh <= 0) {
+      this.envRefresh = 10;
+      let sr = 0, sg = 0, sb = 0, wr = 0, wg = 0, wb = 0, fr = 0, fg = 0, fb = 0, n = 0;
+      for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
+        const x = ex + dx * 4, z = ez + dz * 4;
+        const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+        if (!c) continue;
+        const b = biomeById(c.getBiome(x & 15, z & 15));
+        sr += b.skyColor >> 16; sg += (b.skyColor >> 8) & 255; sb += b.skyColor & 255;
+        wr += b.waterColor >> 16; wg += (b.waterColor >> 8) & 255; wb += b.waterColor & 255;
+        fr += b.waterFogColor >> 16; fg += (b.waterFogColor >> 8) & 255; fb += b.waterFogColor & 255;
+        n++;
+      }
+      if (n > 0) {
+        const pack = (r: number, g: number, b: number) => (Math.round(r / n) << 16) | (Math.round(g / n) << 8) | Math.round(b / n);
+        env.skyColor = pack(sr, sg, sb);
+        env.waterColor = pack(wr, wg, wb);
+        env.waterFogColor = pack(fr, fg, fb);
+      }
+    }
+    this.renderer.setEnvironment(env);
+    this.precipitation.update(this.precipitationSource, eye.x, eye.y, eye.z, submerged === 'none' ? w.rain : 0, this.time, 0.35 + 0.65 * this.renderer.uniforms.uDaylight.value);
+  }
+
+  /** Client view of where rain or snow falls: the biome at each column's surface. */
+  private precipitationSource = {
+    kindAt: (x: number, z: number): 0 | 1 | 2 => {
+      const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+      if (!c) return 0;
+      const b = biomeById(c.getBiome(x & 15, z & 15));
+      if (b.precipitation === 'none') return 0;
+      return isColdAt(b, c.getHeight(x & 15, z & 15)) ? 2 : 1;
+    },
+    floorAt: (x: number, z: number): number => this.world.getHeight(x, z),
+  };
 
   private handleHotbarInput(): void {
     const inv = this.inventory;
@@ -363,6 +442,7 @@ export class Game {
           flying: this.physics.flying, inventory: this.serverPlayer.inventory.snapshot(),
         });
       }
+      this.meta.weather = { ...this.server.sim.weather };
       this.meta.lastPlayed = Date.now();
       this.meta.playTime = this.playTime;
       await this.storage.saveWorld(this.meta);
@@ -379,6 +459,8 @@ export class Game {
     this.pool.clearQueue();
     this.renderer.scene.remove(this.chunkRenderer.group);
     this.chunkRenderer.dispose();
+    this.renderer.scene.remove(this.precipitation.mesh);
+    this.precipitation.dispose();
     this.world.clear();
   }
 
@@ -404,7 +486,8 @@ export class Game {
       `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}  occluded sections: ${st.culled}`,
       `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
-      `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}`,
+      `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
+      `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Target: ${t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
       `Seed: ${this.meta.seed}`,
