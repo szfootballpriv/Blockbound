@@ -59,10 +59,26 @@ Prepared but not implemented (by design for this stage):
 Not in Stage 3:
 
 - Mobs, combat, armour.
-- Difficulty settings (fixed at Normal).
-- Beds and spawn points.
-- Sneaking.
+- Difficulty settings (fixed at Normal). *Done since; see below.*
+- Beds and spawn points. *Done since.*
+- Sneaking. *Done since.*
 - Sounds.
+
+## Stage 3 follow-up — closing the survival gaps (in progress, before Hardcore)
+
+| Area | Status |
+| --- | --- |
+| Difficulty: Peaceful/Easy/Normal/Hard at creation and in Options, operator-only, lockable, saved; starvation, regeneration and fire follow it | Done |
+| Sneaking: crouched pose and eye height, 30% speed, no walking off edges, places against menu blocks; desktop Shift and a touch toggle | Done |
+| Fire: 16 ages, vanilla spread/burn odds, rain, burnt blocks leave no loot, lava ignites, flint and steel, punching fire out, burning items, smoke and flame particles, animated fire and lava | Done |
+| Day and night: vanilla time curve, sun, 8-phase moon, stars, sunrise/sunset glow, darker blue-tinted nights, saved clock | Done |
+| Lightning: strikes in thunderstorms, fire on Normal/Hard, damage, vanilla bolt shape and sky flash | Done |
+| Torches: standing and wall torches, light 14, crafted from coal or charcoal, flame and smoke | Done |
+| Beds: placing, sleeping at night or in storms, skipping the night with every player asleep, respawn points (saved), Leave Bed screen and sleep fade | Done |
+| World behaviour: falling sand and gravel, buckets, plant growth, farming and bread | Next |
+| Sounds | Planned |
+| Mobs and combat (armour, meat, knockback) | Planned |
+| Hardcore | After the items above |
 
 ## Stage 4 and later (planned)
 
@@ -78,9 +94,6 @@ Order may change; each item lists what already exists to build on.
   passive and hostile mobs (spawning can use the light engine), melee
   damage, knockback, armour, meat and cooking (the furnace accepts new
   recipes).
-- **Time:** day/night cycle (the shader already separates sky and block
-  light, so night is a daylight value), sleeping and beds (respawn points),
-  lightning and fire.
 - **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
   cacti, saplings, crops, so bread), buckets (fluids are already real blocks
   with ticks), redstone basics.
@@ -100,3 +113,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 1 | Core World complete and pushed |
 | Stage 2 | Generator v2, light engine, fluids, world simulation, weather, cave culling, Stage 2 tests |
 | Stage 3 | Dropped items, tools, crafting, furnaces, health, hunger, damage, death and respawn, particles, first-person hand, Stage 3 tests |
+| Follow-up | Difficulty, sneaking, fire; day/night and lightning; torches, beds and respawn points |

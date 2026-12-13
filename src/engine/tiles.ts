@@ -42,9 +42,11 @@ export const TILE_NAMES = [
   'destroy_stage_5', 'destroy_stage_6', 'destroy_stage_7', 'destroy_stage_8', 'destroy_stage_9',
   // Fire and animated lava: consecutive frames (see ANIMATIONS).
   ...frames('fire', 32), ...frames('lava', 32),
-  'flint', 'flint_and_steel',
+  'flint', 'flint_and_steel', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'bucket', 'water_bucket', 'lava_bucket',
   // Particle sprites.
   ...frames('smoke', 8), 'flame', 'lava_spark',
+  // Torches and beds.
+  'torch', 'bed_head_top', 'bed_foot_top', 'bed_head_side', 'bed_foot_side', 'bed_head_end', 'bed_foot_end', 'bed_bottom', 'white_bed',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

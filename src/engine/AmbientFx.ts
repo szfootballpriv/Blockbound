@@ -14,12 +14,13 @@ export interface BlockGetter {
 }
 
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace. */
+/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
   else if (FLUID_KIND[b.id] === FLUID_LAVA) KIND[b.id] = 2;
   else if (b.menu === 'furnace' && b.lightEmission > 0) KIND[b.id] = 3;
+  else if (b.renderType === 'torch') KIND[b.id] = 4;
 }
 
 export class AmbientFx {
@@ -62,6 +63,17 @@ export class AmbientFx {
       if (above !== AIR || IS_SOLID[above]) return;
       if (rnd() < 0.01) { p.lavaPop(x + rnd(), y + 1, z + rnd()); this.sound?.('lavaPop', x + 0.5, y + 1, z + 0.5); }
       if (rnd() < 0.005) this.sound?.('lava', x + 0.5, y + 1, z + 0.5);
+    } else if (k === 4) {
+      // Vanilla TorchBlock / WallTorchBlock.animateTick: smoke and a flame at the tip,
+      // which leans 0.27 away from the wall and sits 0.22 higher on a wall torch.
+      const attach = BLOCKS[id].attach;
+      let tx = x + 0.5, ty = y + 0.7, tz = z + 0.5;
+      if (attach) {
+        const [sx, sz] = FURNACE_STEP[attach];
+        tx += sx * 0.27; tz += sz * 0.27; ty += 0.22;
+      }
+      p.smoke(tx, ty, tz);
+      p.flame(tx, ty, tz);
     } else {
       // Vanilla FurnaceBlock.animateTick: smoke and a flame at the mouth.
       if (rnd() < 0.1) this.sound?.('furnace', x + 0.5, y, z + 0.5);

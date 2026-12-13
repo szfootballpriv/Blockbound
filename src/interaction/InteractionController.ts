@@ -78,11 +78,14 @@ export class InteractionController {
   }
 
   /**
-   * Does using the target open its menu (crafting table, furnace)? Not while
-   * sneaking with something in hand: then the item is used instead (vanilla).
+   * Does using the target do something by itself (open a crafting table or
+   * furnace, sleep in a bed)? Not while sneaking with something in hand:
+   * then the item is used instead (vanilla).
    */
   targetHasMenu(): boolean {
-    if (!this.target || getBlock(this.target.block).menu === null) return false;
+    if (!this.target) return false;
+    const def = getBlock(this.target.block);
+    if (def.menu === null && def.renderType !== 'bed') return false;
     return !(this.ctx.sneaking?.() && this.held() !== null);
   }
 
@@ -157,8 +160,16 @@ export class InteractionController {
       this.ctx.send({ t: 'startUse' });
       return;
     }
-    // Lily pads target the water surface (vanilla uses a fluid-aware ray for them).
     const held = this.held();
+    // Buckets are used along the look direction; the server traces the ray (fluid sources included).
+    if (held && getItem(held)?.use === 'bucket') {
+      if (!this.lastRay) return;
+      const [, , , dx, dy, dz] = this.lastRay;
+      this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))) });
+      this.ctx.swing();
+      return;
+    }
+    // Lily pads target the water surface (vanilla uses a fluid-aware ray for them).
     if (held === 'blockbound:lily_pad' && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;
       const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);

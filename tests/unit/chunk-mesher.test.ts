@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Chunk } from '../../src/world/Chunk';
 import { World } from '../../src/world/World';
 import * as B from '../../src/world/blocks';
-import { meshSection } from '../../src/engine/mesher';
+import { decodePos, meshSection } from '../../src/engine/mesher';
 import { flatWorld } from './helpers';
 import { TILE_NAMES, FACE_TILES } from '../../src/engine/tiles';
 import { paintTiles } from '../../src/engine/TexturePainter';
@@ -88,7 +88,7 @@ describe('mesher', () => {
     expect(m.opaque).toBeNull();
     expect(m.water!.vertexCount).toBe(24);
     // A lone source averages its corners with the surrounding air (vanilla), so it sits below 14/16.
-    const maxY = Math.max(...m.water!.position.filter((_, i) => i % 3 === 1));
+    const maxY = Math.max(...Array.from(m.water!.position, decodePos).filter((_, i) => i % 3 === 1));
     expect(maxY).toBeLessThan(4 * 16 + 14);
     expect(maxY).toBeGreaterThan(4 * 16 + 8);
   });
@@ -97,7 +97,7 @@ describe('mesher', () => {
     const w = emptyWorld();
     for (let z = 2; z < 7; z++) for (let x = 2; x < 7; x++) { w.setBlock(x, 19, z, B.STONE); w.setBlock(x, 20, z, B.WATER); }
     const m = mesh(w, 0, 1, 0);
-    const ys = m.water!.position.filter((_, i) => i % 3 === 1);
+    const ys = Array.from(m.water!.position, decodePos).filter((_, i) => i % 3 === 1);
     // The centre block's top corners all sit at 14/16.
     expect(ys.filter((y) => y === 4 * 16 + 14).length).toBeGreaterThan(4);
     // 25 top faces + 20 outer side faces; no faces between water blocks.
@@ -110,7 +110,7 @@ describe('mesher', () => {
     w.setBlock(0, 20, 0, B.WATER);
     for (let l = 1; l < 8; l++) w.setBlock(l, 20, 0, B.WATER_LEVELS[l]);
     const m = mesh(w, 0, 1, 0);
-    const pos = m.water!.position;
+    const pos = Array.from(m.water!.position, decodePos);
     const topAt = (x: number) => {
       let max = 0;
       for (let i = 0; i < pos.length; i += 3) if (pos[i] === x * 16 + 8 || (pos[i] > x * 16 && pos[i] < x * 16 + 16)) max = Math.max(max, pos[i + 1]);

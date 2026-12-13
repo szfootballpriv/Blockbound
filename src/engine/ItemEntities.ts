@@ -11,6 +11,8 @@ interface Replica {
   id: number;
   stack: ItemStack;
   bob: number;
+  /** A falling sand or gravel block: full size, upright, no bob or spin. */
+  falling: boolean;
   /** Server positions at the previous and the latest tick (rendered interpolated). */
   px: number; py: number; pz: number;
   x: number; y: number; z: number;
@@ -49,7 +51,8 @@ const UP = new THREE.Vector3(0, 1, 0);
 /**
  * Client replica of dropped items: positions from the server, interpolated
  * between ticks, drawn as spinning, bobbing 3D models lit by the world light
- * where they lie. Picked-up items fly into the collecting player.
+ * where they lie. Picked-up items fly into the collecting player. Falling
+ * sand and gravel share this path, drawn as full-size upright blocks.
  *
  * Rendering is instanced: all visible copies of one item type are one draw
  * call, with the light at each item as a per-instance attribute.
@@ -86,7 +89,7 @@ export class ItemEntities {
       return;
     }
     const r: Replica = {
-      id: s.id, stack: s.stack, bob: s.bob, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
+      id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
       model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0],
     };
     r.light = this.light(s.x, s.y + 0.125, s.z);
@@ -101,7 +104,7 @@ export class ItemEntities {
     let seed = (r.id * 2654435761) >>> 0;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     r.copies = [0, 0, 0];
-    for (let i = 1; i < n; i++) {
+    for (let i = 1; i < n && !r.falling; i++) {
       if (r.model.cube) r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5);
       else r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, -i * 0.09375 * 0.5);
     }
@@ -190,6 +193,18 @@ export class ItemEntities {
           z = r.pickup.sz + (tgt.z - r.pickup.sz) * k;
         }
       }
+      const pool = this.pools.get(r.stack.item)!;
+      if (r.falling) {
+        // vanilla FallingBlockRenderer: the block model at full size, its base at the entity's feet.
+        r.light = this.light(x, y + 0.5, z);
+        tmpP.set(x, y + 0.5, z);
+        tmpQ.identity();
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(1));
+        const i = pool.used++;
+        pool.mesh.setMatrixAt(i, tmpM);
+        pool.light.setXY(i, r.light[0], r.light[1]);
+        continue;
+      }
       const time = r.age + a;
       const bob = Math.sin(time / 10 + r.bob) * 0.1 + 0.1;
       const cube = r.model.cube;
@@ -198,7 +213,6 @@ export class ItemEntities {
       tmpP.set(x, y + bob + (cube ? 0.125 : 0.25), z);
       tmpQ.setFromAxisAngle(UP, time / 20 + r.bob);
       tmpS.setScalar(cube ? 0.25 : 0.5);
-      const pool = this.pools.get(r.stack.item)!;
       for (let c = 0; c < r.copies.length; c += 3) {
         // Group transform (position, spin) then the copy's offset, then the model scale.
         tmpO.set(r.copies[c], r.copies[c + 1], r.copies[c + 2]).applyQuaternion(tmpQ).add(tmpP);

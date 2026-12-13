@@ -56,7 +56,7 @@ export function itemIcon(itemId: string): string {
   } else if (item && item.block !== null) {
     const def = BLOCKS[item.block];
     const tint = tintFor(def.tint);
-    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine';
+    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'bed';
     if (flat) {
       // Two-tall plants show their upper half, like vanilla.
       const partner = def.partner ? blockByName(def.partner) : undefined;

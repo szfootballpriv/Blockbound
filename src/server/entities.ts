@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID } from '../world/blocks';
+import { FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -17,6 +17,15 @@ export const PICKUP_DELAY_DROP = 10;
 export const PICKUP_DELAY_THROWN = 40;
 
 /** Persisted form of an entity, stored with its chunk (JSON-safe). */
+/** A falling block saved with its chunk (vanilla saves FallingBlockEntity too). */
+export interface SavedFallingBlock {
+  kind: 'fallingBlock';
+  block: string;
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  time: number;
+}
+
 export interface SavedEntity {
   kind: 'item';
   x: number; y: number; z: number;
@@ -98,8 +107,52 @@ export function fluidFlow(world: World, x: number, y: number, z: number): [numbe
  * it loads again. Nothing here assumes a single player: pickups go to whoever
  * is in range, and each player tracks the entities near them.
  */
+/** Blocks that fall when nothing holds them up (vanilla FallingBlock: sand, red sand, gravel). */
+export const GRAVITY = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) if (/:(sand|red_sand|gravel)$/.test(b.name)) GRAVITY[b.id] = 1;
+
+/** Can a falling block move into this cell (vanilla FallingBlock.isFree: air, fire, fluids, replaceable plants)? */
+export function isFree(id: number): boolean {
+  return id === AIR || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0 || IS_REPLACEABLE[id] === 1;
+}
+
+/** A falling block is 0.98 wide (vanilla FallingBlockEntity). */
+const FALL_HALF = 0.49, FALL_SIZE = 0.98;
+
+/**
+ * A block falling as an entity (vanilla FallingBlockEntity): gravity 0.04 a
+ * tick and 2% drag; when it lands it becomes a block again where it can,
+ * or drops as an item where it cannot (a torch, a slab of air in a plant...).
+ */
+export class FallingBlock {
+  readonly kind = 'fallingBlock' as const;
+  x: number; y: number; z: number;
+  vx = 0; vy = 0; vz = 0;
+  onGround = false;
+  time = 0;
+  removed = false;
+  stackChanged = false;
+  sentX = NaN; sentY = NaN; sentZ = NaN;
+  constructor(readonly id: number, readonly block: number, x: number, y: number, z: number) {
+    this.x = x; this.y = y; this.z = z;
+  }
+
+  get item(): string {
+    return BLOCKS[this.block].item ?? BLOCKS[this.block].name;
+  }
+
+  save(): SavedFallingBlock {
+    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time };
+  }
+
+  state(): EntityState {
+    return { id: this.id, kind: 'fallingBlock', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: 0 };
+  }
+}
+
 export class EntityManager {
   readonly items = new Map<number, ItemEntity>();
+  readonly falling = new Map<number, FallingBlock>();
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
@@ -129,11 +182,33 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity): void {
+  remove(e: ItemEntity | FallingBlock): void {
     if (e.removed) return;
     e.removed = true;
-    this.items.delete(e.id);
+    if (e.kind === 'item') this.items.delete(e.id);
+    else this.falling.delete(e.id);
     this.removedThisTick.push(e.id);
+  }
+
+  /** Every entity (for tracking and syncing). */
+  *all(): Generator<ItemEntity | FallingBlock> {
+    yield* this.items.values();
+    yield* this.falling.values();
+  }
+
+  /** Turn the block at (x, y, z) into a falling block entity (the cell becomes air). */
+  startFalling(x: number, y: number, z: number): FallingBlock | null {
+    const block = this.world.getBlock(x, y, z);
+    if (!GRAVITY[block]) return null;
+    const e = this.spawnFalling(block, x + 0.5, y, z + 0.5);
+    this.world.setBlock(x, y, z, AIR);
+    return e;
+  }
+
+  spawnFalling(block: number, x: number, y: number, z: number): FallingBlock {
+    const e = new FallingBlock(this.nextId++, block, x, y, z);
+    this.falling.set(e.id, e);
+    return e;
   }
 
   tick(): void {
@@ -142,6 +217,40 @@ export class EntityManager {
       if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen at the edge of loaded terrain
       this.tickItem(e);
     }
+    for (const e of this.falling.values()) {
+      if (e.removed) continue;
+      if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen like items until its chunk is saved
+      this.tickFalling(e);
+    }
+  }
+
+  /** Vanilla FallingBlockEntity.tick. */
+  private tickFalling(e: FallingBlock): void {
+    e.time++;
+    e.vy -= 0.04;
+    moveBody(e, FALL_HALF, FALL_SIZE, this.world, e.vx, e.vy, e.vz);
+    e.vx *= 0.98; e.vy *= 0.98; e.vz *= 0.98;
+    if (e.onGround) { this.land(e); return; }
+    if (e.time > 600 || e.y < -64) {
+      if (e.y >= -64) this.dropAsItem(e);
+      this.remove(e);
+    }
+  }
+
+  /** Become a block in the cell it rests in, or an item when that cell is taken. */
+  private land(e: FallingBlock): void {
+    const w = this.world;
+    const bx = Math.floor(e.x), by = Math.floor(e.y + 0.01), bz = Math.floor(e.z);
+    const here = w.getBlock(bx, by, bz);
+    this.remove(e);
+    // Air, fire, fluids and replaceable plants give way (vanilla replaces them without drops);
+    // anything else in the cell (a torch, a flower) leaves the block as an item.
+    if (isFree(here) && !isFree(w.getBlock(bx, by - 1, bz))) w.setBlock(bx, by, bz, e.block);
+    else this.dropAsItem(e);
+  }
+
+  private dropAsItem(e: FallingBlock): void {
+    this.spawnItem(e.x, e.y, e.z, { item: e.item, count: 1 });
   }
 
   private tickItem(e: ItemEntity): void {
@@ -230,7 +339,16 @@ export class EntityManager {
     chunk.entities = null;
     chunk.hasSavedEntities = !!saved && saved.length > 0;
     if (!saved) return;
-    for (const s of saved) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock)[]) {
+      if (s.kind === 'fallingBlock') {
+        const block = blockByName(s.block);
+        if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
+          const e = this.spawnFalling(block.id, s.x, s.y, s.z);
+          e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
+          e.time = Math.max(0, s.time | 0);
+        }
+        continue;
+      }
       if (s.kind !== 'item' || !getItem(s.stack?.item) || !(s.stack.count > 0)) continue;
       if (![s.x, s.y, s.z].every(Number.isFinite)) continue;
       const e = this.spawnItem(s.x, s.y, s.z, s.stack, [s.vx || 0, s.vy || 0, s.vz || 0], Math.max(0, s.pickupDelay | 0));
@@ -241,7 +359,7 @@ export class EntityManager {
     }
   }
 
-  private inChunk(e: ItemEntity, chunk: Chunk): boolean {
+  private inChunk(e: ItemEntity | FallingBlock, chunk: Chunk): boolean {
     return Math.floor(e.x / CHUNK_SIZE) === chunk.cx && Math.floor(e.z / CHUNK_SIZE) === chunk.cz;
   }
 
@@ -251,8 +369,8 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: SavedEntity[] = [];
-    for (const e of this.items.values()) {
+    const list: (SavedEntity | SavedFallingBlock)[] = [];
+    for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());
       if (unload) this.remove(e);

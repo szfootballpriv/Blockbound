@@ -193,16 +193,26 @@ automatically.
     curves separately (block light is warm-tinted) and scales sky light by
     daylight.
   - **Shapes:** cubes, cross plants, cacti (inset sides), snow layers, flat
-    lily pads, vines on any face, and liquids. Liquid corner heights average
+    lily pads, vines on any face, fire (leaning floor planes or sheets on
+    burning walls), torches (vanilla's 2×10-pixel model; wall torches tilted
+    22.5° away from the wall), beds (a 6-pixel mattress on four legs, turned
+    to the bed's facing; the face between the halves is never drawn) and
+    liquids. Liquid corner heights average
     the neighbouring fluid levels like vanilla, so flowing water slopes;
     water gets explicit back faces so it can be seen from below.
   - **Two meshes per section:** opaque (including cutout plants and lava, drawn
     at full brightness) and translucent (water and ice).
   - **Visibility graph:** for each section the mesher also records which pairs
     of its six faces are connected through non-opaque cells (a 15-bit mask).
-  - **Vertex format** (18 bytes): position `Uint16×3` (×16 fixed point), uv
-    plus texture layer `Uint8×4`, tint `Uint8×4` (alpha 255 marks water, which
-    enables waves), and light `Uint8×4` (shade·AO, sky, block).
+  - **Vertex format** (18 bytes): position `Uint16×3` (fixed point: model
+    pixels plus a 32-pixel bias, ×4, so tilted shapes keep quarter-pixel
+    corners and may reach 2 blocks past the section's low edges; see
+    `POS_SCALE`, `POS_BIAS`, `decodePos`), uv plus texture layer `Uint8×4`,
+    tint `Uint8×4` (in the translucent pass alpha 255 marks water, which
+    enables waves; in the opaque pass it encodes an animated texture's frame
+    count and speed), and light `Uint8×4` (shade·AO, sky, block).
+  - **Animated textures** (fire, lava): frames are consecutive texture-array
+    layers; the vertex shader picks the frame from the time.
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
@@ -253,7 +263,17 @@ automatically.
   - **Fade-in:** a section seen for the first time fades in from the fog over
     0.6 s (a per-mesh uniform set in `onBeforeRender`), so newly loaded
     terrain does not pop in. Re-meshing an already shown section does not fade.
-  - Also draws the sky dome, sun, fog, the selection outline and the crack
+  - **Day and night** (`world/daytime.ts`, `Celestial.ts`): vanilla's
+    time-of-day curve drives the sun and moon angle, sky darkening (with rain
+    and thunder), the sky and fog colours, the sunrise/sunset glow (also
+    tinting the fog when looking toward the sun) and the terrain's daylight.
+    The sun, an 8-phase pixel moon and 1500 stars are drawn additively in the
+    opaque pass before terrain, so hills and clouds cover them. Nights are
+    tinted slightly blue.
+  - **Lightning** (`Lightning.ts`): vanilla's bolt shape (a Java `Random`
+    port seeded by the server, 8 jagged segments with branches, 4 glowing
+    layers), shown for 2 ticks with 1–3 re-flashes that light the sky.
+  - Also draws the sky dome, fog, the selection outline and the crack
     overlay (10 destroy stages).
   - Brightness follows vanilla's light curve `l / (4 − 3l)`, blended toward a
     brighter curve by the Brightness setting.
@@ -416,10 +436,48 @@ as block changes. Every 20 TPS tick it runs:
   melt near block light.
 - **Precipitation ticks** (1 in 16 per chunk per tick): cold water freezes from
   the shore inwards; while it rains, snow layers settle in cold biomes.
+- **Fire** (`server/fire.ts`, vanilla `FireBlock`): 16 age states; a fire
+  tick every 30–39 game ticks ages it, lets rain put it out, burns away its
+  flammable neighbours (no loot) and spreads into air near flammable blocks
+  up to 4 blocks above. Odds follow vanilla's encouragement/flammability
+  table and the difficulty. Lava random ticks ignite air near flammable
+  blocks. Items in fire or lava burn up.
+- **Time:** the day clock and total game time advance every tick, are saved
+  in `WorldMeta.time` and sent to players every second (`time`).
+- **Lightning:** while it thunders, each loaded chunk has a 1 in 100000
+  chance per tick of a strike at its surface (where it is raining). On
+  Normal and Hard it sets fire; players within 3 blocks take 5 damage and
+  catch fire; items burn.
 - **Weather:** vanilla rain and thunder timers (rain lasts 12000–24000
   ticks, clear spells 12000–180000; thunder 3600–15600). The state is saved
   in `WorldMeta.weather` and broadcast to players with the `weather` message.
   `setWeather` is the hook for a future `/weather` command.
+
+### 8a2. Beds, sleeping and respawn points (`GameServer.useBed`)
+
+- A bed is two blocks, a foot and a head, per facing (foot → head). Each half
+  survives only while its partner is beside it, so breaking either half
+  removes both and drops one bed.
+- Using a bed (vanilla `BedBlock.use` / `ServerPlayer.startSleepInBed`):
+  refuses when more than 3 blocks away ("too far away") or under a solid
+  block ("obstructed"), otherwise makes the bed's head the player's
+  `spawnPoint` ("Respawn point set", saved with the player), then, unless it
+  is day (vanilla `isDay`: sky darkening below 4, so thunderstorms count as
+  night), lays the player on the head half. Moves are ignored while asleep.
+- The night passes when every living player has slept 100 ticks: the clock
+  jumps to the next morning (time 0 of the next day), rain and thunder stop,
+  and everyone wakes. With more than one player, "N/M players sleeping" is
+  shown as people lie down.
+- A sleeper gets up when they press "Leave Bed" (or Esc), take damage, die,
+  their bed breaks or day comes. They stand beside the bed (vanilla
+  `findStandUpPosition` order), or on it.
+- Respawning uses the bed while it stands; breaking a bed clears the respawn
+  points that used it, and a missing bed sends "You have no home bed…" and
+  falls back to the world spawn.
+- The client (`Game`) has a `sleeping` state: the camera lies at the head
+  looking along the bed, the hand is hidden, the view darkens like vanilla's
+  sleep overlay (colour `#101020`, up to 220/255) and fades back in after a
+  night's sleep, and `SleepScreen` shows the Leave Bed button.
 
 ### 8b. Item entities (`server/entities.ts`)
 
@@ -617,19 +675,16 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 ## 13. Known limitations (planned for later stages)
 
 - There are no mobs, so there is no combat, knockback or armour, and no meat.
-  Food is apples (from oak leaves) and mushroom stew. Swords only mine.
-- Difficulty is fixed at Normal (starvation stops at 10 health). Hardcore is
-  on the roadmap and has not been started.
-- Players respawn at the world spawn; there are no beds.
-- There is no sneaking, so you cannot place a block against a crafting table
-  or furnace (clicking one always opens it).
-- There are no sounds.
-- Items do not burn in lava or fire. There is no fire block, and lava does
-  not ignite things.
+  Food is apples (from oak leaves) and mushroom stew. Swords only mine. Beds
+  do not check for nearby monsters.
+- Hardcore is on the roadmap and has not been started.
+- There are no sounds yet (the ambient effects have a sound hook).
 - There are no buckets, saplings, crops or plant growth. Sand and gravel do
   not fall.
-- There is no day/night cycle yet, so daylight only changes with the weather.
-  Thunder only darkens the sky.
+- Beds come only in white (there are no dyes yet), and there is no
+  third-person view, so you never see yourself lying in one.
+- Torches are not knocked off by explosions (there are none) and there are
+  no soul or redstone torches.
 - There are no structures (villages, mineshafts) or cave biomes (Deep Dark,
   lush caves) yet; the generator reserves stages for them.
 - Translucent quads are sorted per section, not per face, so overlapping

@@ -1,10 +1,11 @@
 import { World } from '../world/World';
 import {
-  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS, FIRE_AGE,
+  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS, FIRE_AGE, FLUID_LAVA, IS_REPLACEABLE,
   blockByName, furnaceFacing, getBlock,
 } from '../world/blocks';
 import * as B from '../world/blocks';
-import { canSurvive, partnerOf, vineForSide } from '../world/rules';
+import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
+import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
 import { getItem, itemForBlock } from '../inventory/items';
@@ -12,9 +13,10 @@ import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerM
 import { DIFFICULTIES, SLOT_OUTSIDE } from '../game/protocol';
 import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
 import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
+import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
-import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
+import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity, type FallingBlock } from './entities';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
@@ -46,6 +48,12 @@ export interface ServerPlayer {
   using: { slot: number; item: string; ticks: number } | null;
   /** Item entities this player's client knows about. */
   tracked: Set<number>;
+  /** The head of the bed the player is lying in, or null. */
+  sleeping: { x: number; y: number; z: number } | null;
+  /** Ticks asleep, up to 100 (vanilla sleepCounter): the night passes when everyone reaches 100. */
+  sleepTimer: number;
+  /** Respawn point: the head of the bed last used, or null for the world spawn. */
+  spawnPoint: { x: number; y: number; z: number } | null;
   /** Moves sent before the latest teleport are ignored (their `tp` is stale). */
   teleportId: number;
   /** Last state sent, to send only changes. */
@@ -57,12 +65,13 @@ export interface ServerPlayer {
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
+  spawnPoint?: { x: number; y: number; z: number } | null;
 }): ServerPlayer {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: !!init.flying && init.gameMode === 'creative', sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    tracked: new Set(), teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -107,6 +116,7 @@ export class GameServer {
     this.difficultyLocked = !!opts.difficultyLocked;
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
     this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
+    this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
     };
@@ -129,6 +139,7 @@ export class GameServer {
     world.onChunkRemoved((c) => { this.entities.storeInChunk(c, true); this.blockEntities.storeInChunk(c, true); });
     // Plants that lose their support or are washed away by water drop their loot.
     world.onBlockChanged((ch) => {
+      if (BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
       if (def.survive === 'none' || def.fluid || FIRE_AGE[ch.prev] >= 0) return;
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
@@ -182,6 +193,7 @@ export class GameServer {
     const p = this.players.get(id);
     if (!p) return;
     this.closeMenu(p, false);
+    p.sleeping = null;
     this.players.delete(id);
   }
 
@@ -191,6 +203,7 @@ export class GameServer {
     this.blockEntities.tick();
     this.entities.tick();
     for (const p of this.players.values()) this.tickPlayer(p);
+    this.checkSleep();
     this.syncEntities();
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
@@ -323,11 +336,17 @@ export class GameServer {
       case 'startUse':
         this.startUsing(p);
         return;
+      case 'useItem':
+        if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch)) this.useItem(p, msg.yaw, msg.pitch);
+        return;
       case 'stopUse':
         if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
         if (p.stats.dead) this.respawn(p);
+        return;
+      case 'leaveBed':
+        if (p.sleeping) this.wake(p, false);
         return;
       case 'setDifficulty':
         if (!p.op) { this.reject(p, 'setDifficulty', 'not an operator'); return; }
@@ -341,6 +360,7 @@ export class GameServer {
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
+    if (p.sleeping) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed
     const dx = msg.x - p.x, dy = msg.y - p.y, dz = msg.z - p.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
@@ -383,7 +403,8 @@ export class GameServer {
     const h = PLAYER_WIDTH / 2;
     // Suffocation: a 0.8-wide slice at eye height inside a suffocating block (vanilla isInWall).
     let inWall = false;
-    if (!p.flying || p.gameMode !== 'creative') {
+    // (A sleeper lies on the bed with a tiny box: never inside a wall.)
+    if (!p.sleeping && (!p.flying || p.gameMode !== 'creative')) {
       const r = h * 0.8;
       for (const [ox, oz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
         const id = w.getBlock(Math.floor(p.x + ox), eyb, Math.floor(p.z + oz));
@@ -415,6 +436,8 @@ export class GameServer {
   damage(p: ServerPlayer, amount: number, cause: DamageCause): number {
     const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative');
     if (dealt > 0) {
+      // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
+      if (p.sleeping) this.wake(p, false);
       p.send({ t: 'hurt', amount: dealt, cause });
       if (p.stats.dead) this.die(p);
     }
@@ -427,6 +450,7 @@ export class GameServer {
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
+    if (p.sleeping) this.tickSleeping(p);
     if (!st.dead) this.pickUpItems(p);
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
     if (p.menu instanceof FurnaceMenu && p.menu.furnace.version !== p.sent.menuVersion) p.sent.menuDirty = true;
@@ -434,6 +458,7 @@ export class GameServer {
 
   private die(p: ServerPlayer): void {
     const st = p.stats;
+    if (p.sleeping) this.wake(p, false);
     this.closeMenu(p, false);
     p.using = null;
     p.breaking = null;
@@ -450,8 +475,151 @@ export class GameServer {
 
   respawn(p: ServerPlayer): void {
     p.stats.reset();
+    // At the bed when it is still there (vanilla ServerPlayer.findRespawnPositionAndUseSpawnBlock).
+    const bed = p.spawnPoint;
+    if (bed) {
+      if (!this.world.isLoadedAt(bed.x, bed.z)) {
+        // Unloaded chunks do not change, and breaking a bed clears the points using it: it is still there.
+        this.teleport(p, bed.x + 0.5, bed.y + 0.5625, bed.z + 0.5);
+        return;
+      }
+      const at = BLOCKS[this.world.getBlock(bed.x, bed.y, bed.z)].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : null;
+      if (at) { this.teleport(p, at.x, at.y, at.z); return; }
+      p.spawnPoint = null;
+      p.send({ t: 'message', text: 'You have no home bed or charged respawn anchor, or it was obstructed' });
+    }
     const s = this.world.isLoadedAt(this.spawn.x, this.spawn.z) ? this.findSpawnPoint(Math.floor(this.spawn.x), Math.floor(this.spawn.z)) : this.spawn;
     this.teleport(p, s.x, s.y, s.z);
+  }
+
+  // --- Beds and sleeping ------------------------------------------------------------
+
+  /** Is it day for sleeping right now (vanilla Level.isDay; thunderstorms count as night)? */
+  isDayNow(): boolean {
+    return isDay(this.sim.time.day, this.sim.weather.raining, this.sim.weather.thundering);
+  }
+
+  /** The head half of the bed at (x, y, z), or null when there is no bed there. */
+  bedHead(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
+    const id = this.world.getBlock(x, y, z);
+    const def = BLOCKS[id];
+    if (def.bedPart === 'head') return { x, y, z };
+    if (def.bedPart !== 'foot') return null;
+    const [dx, dz] = bedPartnerStep(id);
+    return BLOCKS[this.world.getBlock(x + dx, y, z + dz)].bedPart === 'head' ? { x: x + dx, y, z: z + dz } : null;
+  }
+
+  /**
+   * Right-click on a bed (vanilla BedBlock.use and ServerPlayer.startSleepInBed):
+   * too far or obstructed beds refuse; otherwise the bed becomes the respawn
+   * point, and at night (or in a thunderstorm) the player lies down.
+   */
+  useBed(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const head = this.bedHead(x, y, z);
+    if (!head || p.sleeping || p.stats.dead) return false;
+    const headId = this.world.getBlock(head.x, head.y, head.z);
+    const [fdx, fdz] = bedPartnerStep(headId);
+    const near = (bx: number, bz: number) => Math.abs(p.x - (bx + 0.5)) <= 3 && Math.abs(p.y - head.y) <= 2 && Math.abs(p.z - (bz + 0.5)) <= 3;
+    if (!near(head.x, head.z) && !near(head.x + fdx, head.z + fdz)) { p.send({ t: 'message', text: 'You may not rest now; the bed is too far away' }); return false; }
+    const above = this.world.getBlock(head.x, head.y + 1, head.z);
+    if (IS_SOLID[above] && IS_OPAQUE[above]) { p.send({ t: 'message', text: 'This bed is obstructed' }); return false; }
+    const sp = p.spawnPoint;
+    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z) {
+      p.spawnPoint = { ...head };
+      p.send({ t: 'message', text: 'Respawn point set' });
+    }
+    if (this.isDayNow()) { p.send({ t: 'message', text: 'You can sleep only at night' }); return false; }
+    for (const o of this.players.values()) {
+      const s = o.sleeping;
+      if (o !== p && s && s.x === head.x && s.y === head.y && s.z === head.z) { p.send({ t: 'message', text: 'This bed is occupied' }); return false; }
+    }
+    this.closeMenu(p, false);
+    if (p.using) this.stopUsing(p, false);
+    p.breaking = null;
+    p.sleeping = { ...head };
+    p.sleepTimer = 0;
+    p.sneaking = false; p.sprinting = false;
+    // Lie on the head half (vanilla setPosToBed: 0.6875 up, in the middle).
+    this.teleport(p, head.x + 0.5, head.y + 0.6875, head.z + 0.5);
+    p.send({ t: 'sleep', x: head.x, y: head.y, z: head.z, facing: BLOCKS[headId].facing ?? 'south' });
+    this.announceSleepers();
+    return true;
+  }
+
+  /** Get out of bed and stand up beside it (`slept`: the night was skipped). */
+  wake(p: ServerPlayer, slept: boolean): void {
+    const bed = p.sleeping;
+    if (!bed) return;
+    p.sleeping = null;
+    p.sleepTimer = 0;
+    const at = BLOCKS[this.world.getBlock(bed.x, bed.y, bed.z)].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : null;
+    const to = at ?? { x: p.x, y: bed.y + 0.5625, z: p.z };
+    this.teleport(p, to.x, to.y, to.z);
+    p.send({ t: 'wake', slept });
+  }
+
+  private tickSleeping(p: ServerPlayer): void {
+    const bed = p.sleeping!;
+    if (p.sleepTimer < 100) p.sleepTimer++;
+    // The bed was broken, or morning came (vanilla Player.tick).
+    if (BLOCKS[this.world.getBlock(bed.x, bed.y, bed.z)].bedPart !== 'head' || this.isDayNow()) this.wake(p, false);
+  }
+
+  /** "N/M players sleeping" for everyone, when more than one player is online (vanilla SleepStatus). */
+  private announceSleepers(): void {
+    const awake = [...this.players.values()].filter((o) => !o.stats.dead);
+    if (awake.length < 2) return;
+    const n = awake.filter((o) => o.sleeping).length;
+    for (const o of this.players.values()) o.send({ t: 'message', text: `${n}/${awake.length} players sleeping` });
+  }
+
+  /**
+   * When every living player has slept 100 ticks, skip to the next morning,
+   * clear the weather and wake everyone (vanilla ServerLevel.tick with
+   * playersSleepingPercentage 100).
+   */
+  private checkSleep(): void {
+    const living = [...this.players.values()].filter((o) => !o.stats.dead);
+    if (living.length === 0 || !living.every((o) => o.sleeping && o.sleepTimer >= 100)) return;
+    const next = this.sim.time.day + 24000;
+    this.setDayTime(next - (next % 24000));
+    this.sim.resetWeatherCycle();
+    for (const o of living) this.wake(o, true);
+  }
+
+  /** A bed head was removed: players using it as their respawn point lose it, sleepers wake. */
+  private bedRemoved(x: number, y: number, z: number): void {
+    for (const o of this.players.values()) {
+      const s = o.spawnPoint;
+      if (s && s.x === x && s.y === y && s.z === z) o.spawnPoint = null;
+    }
+  }
+
+  /**
+   * Where to stand when leaving or respawning at the bed whose head is at
+   * (x, y, z) (vanilla BedBlock.findStandUpPosition): beside the head, beside
+   * the foot, past either end, then on top of the bed.
+   */
+  standUpPosition(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
+    const w = this.world;
+    const headId = w.getBlock(x, y, z);
+    const [fx, fz] = B.FACING_STEP[BLOCKS[headId].facing ?? 'south'];
+    const [lx, lz] = [-fz, fx]; // the bed's side
+    const footX = x - fx, footZ = z - fz;
+    const free = (id: number) => !IS_SOLID[id] && !FLUID_KIND[id];
+    const fits = (cx: number, cy: number, cz: number) =>
+      free(w.getBlock(cx, cy, cz)) && free(w.getBlock(cx, cy + 1, cz)) && sturdyTop(w.getBlock(cx, cy - 1, cz));
+    const cells: [number, number][] = [
+      [x + lx, z + lz], [x - lx, z - lz], [footX + lx, footZ + lz], [footX - lx, footZ - lz],
+      [footX - fx, footZ - fz], [x + fx, z + fz],
+      [x + lx + fx, z + lz + fz], [x - lx + fx, z - lz + fz], [footX + lx - fx, footZ + lz - fz], [footX - lx - fx, footZ - lz - fz],
+    ];
+    for (const dy of [0, -1, 1]) {
+      for (const [cx, cz] of cells) if (fits(cx, y + dy, cz)) return { x: cx + 0.5, y: y + dy, z: cz + 0.5 };
+    }
+    // On the bed itself, if there is head room.
+    if (free(w.getBlock(x, y + 1, z)) && free(w.getBlock(x, y + 2, z))) return { x: x + 0.5, y: y + 0.5625, z: z + 0.5 };
+    return null;
   }
 
   teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number): void {
@@ -564,20 +732,21 @@ export class GameServer {
    * stack changes and removals. Each player tracks their own set.
    */
   private syncEntities(): void {
-    const items = this.entities.items;
+    const ents = this.entities;
+    const all = [...ents.all()];
     const range2 = ITEM_TRACKING_RANGE * ITEM_TRACKING_RANGE;
-    const moved: ItemEntity[] = [];
-    for (const e of items.values()) {
+    const moved: (ItemEntity | FallingBlock)[] = [];
+    for (const e of all) {
       if (Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4) moved.push(e);
     }
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = items.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id);
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
       if (removed.length) p.send({ t: 'entityRemove', ids: removed });
-      for (const e of items.values()) {
+      for (const e of all) {
         if (p.tracked.has(e.id)) {
           if (e.stackChanged) p.send({ t: 'entityAdd', entity: e.state() });
           continue;
@@ -591,7 +760,7 @@ export class GameServer {
       if (data.length) p.send({ t: 'entityMoves', data });
     }
     for (const e of moved) { e.sentX = e.x; e.sentY = e.y; e.sentZ = e.z; }
-    for (const e of items.values()) e.stackChanged = false;
+    for (const e of all) e.stackChanged = false;
     this.entities.removedThisTick.length = 0;
     const burned = this.entities.burnedThisTick;
     for (let i = 0; i < burned.length; i += 3) this.fx('itemBurn', burned[i], burned[i + 1], burned[i + 2]);
@@ -721,6 +890,11 @@ export class GameServer {
         if (def.survive === 'double_upper') { lootId = partnerOf(id); lootY = oy; }
       }
     }
+    // A bed drops once, whichever half is broken; the other half just goes.
+    if (def.survive === 'bed') {
+      const [dx, dz] = bedPartnerStep(id);
+      if (this.world.getBlock(x + dx, y, z + dz) === partnerOf(id)) this.noDrop.add(`${x + dx},${y},${z + dz}`);
+    }
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
     const ok = this.world.setBlock(x, y, z, AIR);
@@ -788,6 +962,10 @@ export class GameServer {
   useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
     const bypass = p.sneaking && p.inventory.selectedStack() !== null;
+    if (!bypass && BLOCKS[this.world.getBlock(x, y, z)].bedPart) {
+      if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+      return this.useBed(p, x, y, z);
+    }
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
@@ -817,6 +995,24 @@ export class GameServer {
       if (v < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
       def = BLOCKS[v];
     }
+    // Torches: on the clicked side of a wall, or standing on the floor (vanilla StandingAndWallBlockItem).
+    if (def.survive === 'torch') {
+      const t = this.torchFor(tx, ty, tz, face, p.yaw);
+      if (t < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
+      def = BLOCKS[t];
+    }
+    // Beds: the foot here, the head one block further in the look direction.
+    let bedHead: [number, number, number, number] | null = null;
+    if (def.survive === 'bed') {
+      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
+      const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : (lz > 0 ? 'south' : 'north');
+      const [fx, fz] = B.FACING_STEP[facing];
+      const hx = tx + fx, hz = tz + fz;
+      const hd = getBlock(this.world.getBlock(hx, ty, hz));
+      if (!this.world.isLoadedAt(hx, hz) || !hd.replaceable || hd.fluid) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+      def = BLOCKS[B.bedBlock('foot', facing)];
+      bedHead = [hx, ty, hz, B.bedBlock('head', facing)];
+    }
     // Furnaces face the player (vanilla: the opposite of the horizontal look direction).
     if (def.menu === 'furnace') {
       const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
@@ -824,7 +1020,7 @@ export class GameServer {
       def = BLOCKS[furnaceFacing(facing)];
     }
     if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
-    if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower') { this.reject(p, 'placeBlock', 'needs support'); return false; }
+    if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed') { this.reject(p, 'placeBlock', 'needs support'); return false; }
     // Two-tall plants need room for the upper half.
     let upper = -1;
     if (def.survive === 'double_lower') {
@@ -837,12 +1033,16 @@ export class GameServer {
     }
     if (def.collisionBox && def.solid) {
       const c = def.collisionBox;
-      const box = { minX: tx + c[0], minY: ty + c[1], minZ: tz + c[2], maxX: tx + c[3], maxY: ty + c[4], maxZ: tz + c[5] };
-      for (const other of this.players.values()) {
-        if (other.stats.dead) continue;
-        const h = PLAYER_WIDTH / 2;
-        const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
-        if (boxesIntersect(box, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
+      const cellsToCheck: [number, number, number][] = [[tx, ty, tz]];
+      if (bedHead) cellsToCheck.push([bedHead[0], bedHead[1], bedHead[2]]);
+      for (const [bx, by, bz] of cellsToCheck) {
+        const box = { minX: bx + c[0], minY: by + c[1], minZ: bz + c[2], maxX: bx + c[3], maxY: by + c[4], maxZ: bz + c[5] };
+        for (const other of this.players.values()) {
+          if (other.stats.dead) continue;
+          const h = PLAYER_WIDTH / 2;
+          const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
+          if (boxesIntersect(box, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
+        }
       }
     }
     // Replacing a plant (tall grass) does not drop it.
@@ -851,8 +1051,87 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
+    if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     if (p.gameMode === 'survival') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /**
+   * The torch block for placing at (x, y, z) after clicking `face`: against
+   * the clicked wall, else standing, else against another wall, preferring the
+   * one the player faces (vanilla getNearestLookingDirections). -1: nowhere.
+   */
+  private torchFor(x: number, y: number, z: number, face: number, yaw: number): number {
+    const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
+    const byLook = (['east', 'west', 'south', 'north'] as const)
+      .map((a) => ({ a, d: ATTACH_STEP[a][0] * lx + ATTACH_STEP[a][1] * lz }))
+      .sort((p, q) => q.d - p.d).map((e) => e.a);
+    // Clicked side face: the support is behind the new torch (face index: east, west, up, down, south, north).
+    const clickedWall = (['west', 'east', null, null, 'north', 'south'] as const)[face] ?? null;
+    const order: number[] = [];
+    if (clickedWall) order.push(B.WALL_TORCHES[clickedWall], B.TORCH);
+    else if (face === 2) order.push(B.TORCH, ...byLook.map((a) => B.WALL_TORCHES[a]));
+    else order.push(...byLook.map((a) => B.WALL_TORCHES[a]), B.TORCH);
+    for (const id of order) if (canSurvive(this.world, x, y, z, id)) return id;
+    return -1;
+  }
+
+  /**
+   * Use the held item along the player's look (vanilla Item.use). Buckets:
+   * an empty one scoops up the first fluid source the ray meets, a full one
+   * pours its fluid into the clicked cell when that can hold it, else in front
+   * of the clicked face (vanilla BucketItem.use / emptyContents). The ray is
+   * traced here from the server's own eye position; only the angles come
+   * from the client, as in vanilla's use-item packet.
+   */
+  useItem(p: ServerPlayer, yaw: number, pitch: number): boolean {
+    const stack = p.inventory.selectedStack();
+    const item = stack ? getItem(stack.item) : undefined;
+    if (!stack || item?.use !== 'bucket') return false;
+    const cp = Math.cos(pitch);
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const dx = -Math.sin(yaw) * cp, dy = Math.sin(pitch), dz = -Math.cos(yaw) * cp;
+    const reach = reachFor(p.gameMode);
+    const w = this.world;
+    const creative = p.gameMode === 'creative';
+    if (item.fluid === '') {
+      const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach, true);
+      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || !w.isLoadedAt(hit.x, hit.z)) return false;
+      const lava = FLUID_KIND[hit.block] === FLUID_LAVA;
+      w.setBlock(hit.x, hit.y, hit.z, AIR);
+      this.fx(lava ? 'fillLava' : 'fillWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      const filled = lava ? 'blockbound:lava_bucket' : 'blockbound:water_bucket';
+      // vanilla ItemUtils.createFilledResult: creative keeps the empty bucket and gains a full one it lacks.
+      if (creative) {
+        if (p.inventory.findSlot(filled) < 0) p.inventory.add(filled, 1);
+      } else if (stack.count === 1) {
+        p.inventory.slots[p.inventory.selected] = { item: filled, count: 1 };
+      } else {
+        stack.count--;
+        const left = p.inventory.add(filled, 1);
+        if (left > 0) this.throwItem(p, { item: filled, count: left });
+      }
+      this.markInv(p);
+      return true;
+    }
+    const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach);
+    if (!hit) return false;
+    const fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
+    const holds = (id: number) => id === AIR || IS_REPLACEABLE[id] === 1 || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0;
+    let [tx, ty, tz] = [hit.x, hit.y, hit.z];
+    if (!holds(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
+    if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz)) return false;
+    const there = w.getBlock(tx, ty, tz);
+    if (!holds(there)) { this.reject(p, 'useItem', 'occupied'); return false; }
+    // A plant in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
+    if (there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
+    w.setBlock(tx, ty, tz, fluid);
+    this.fx(item.fluid === 'lava' ? 'emptyLava' : 'emptyWater', tx + 0.5, ty + 0.5, tz + 0.5);
+    if (!creative) {
+      p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };
       this.markInv(p);
     }
     return true;

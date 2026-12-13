@@ -57,8 +57,12 @@ export interface ItemDef {
   food: FoodInfo | null;
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
-  /** What using the item on a block does when it does not place one. */
-  use: 'ignite' | null;
+  /** What using the item does when it does not place a block. */
+  use: 'ignite' | 'bucket' | null;
+  /** Buckets: the fluid this one holds ('' for an empty bucket). */
+  fluid?: 'water' | 'lava' | '';
+  /** Item left in the furnace's fuel slot once this fuel is used (a lava bucket leaves its bucket). */
+  craftRemainder?: string;
 }
 
 export const ITEMS = new Map<string, ItemDef>();
@@ -80,6 +84,11 @@ for (const b of BLOCKS) {
 {
   const north = BLOCKS.find((b) => b.name === 'blockbound:vine_north')!;
   add({ id: 'blockbound:vine', displayName: 'Vines', block: north.id, icon: 'vine' });
+}
+// Beds: the item places a foot and a head half facing the way the player looks.
+{
+  const foot = BLOCKS.find((b) => b.name === 'blockbound:white_bed_foot_south')!;
+  add({ id: 'blockbound:white_bed', displayName: 'White Bed', block: foot.id, icon: 'white_bed', maxStack: 1 });
 }
 
 const PLAIN_ITEMS: [string, string][] = [
@@ -114,12 +123,16 @@ for (const tier of Object.values(TIERS)) {
   }
 }
 add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack: 1, maxDamage: 64, use: 'ignite' });
+// Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
+add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
+add({ id: 'blockbound:water_bucket', displayName: 'Water Bucket', maxStack: 1, use: 'bucket', fluid: 'water', craftRemainder: 'blockbound:bucket' });
+add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1 } });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bowl', 100],
-  ['blockbound:crafting_table', 300],
+  ['blockbound:crafting_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const item of ITEMS.values()) {
@@ -145,6 +158,7 @@ export const TAGS: Record<string, string[]> = {
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log')),
   stone_tool_materials: ['blockbound:cobblestone'],
+  coals: ['blockbound:coal', 'blockbound:charcoal'],
 };
 
 /** Tool type of a block as used by tools (mineable/pickaxe etc.). */

@@ -6,6 +6,7 @@ import { canSurvive } from '../world/rules';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
+import { GRAVITY, isFree } from './entities';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
 /** Blocks that take random ticks (vanilla isRandomlyTicking). */
@@ -51,6 +52,8 @@ export class WorldSim {
   /** Counters for tests and the debug screen. */
   stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
+  /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
+  onFall: ((x: number, y: number, z: number) => void) | null = null;
   /** Lightning strikes at (x, y, z) during thunderstorms (the server applies the effects). */
   onLightning: ((x: number, y: number, z: number) => void) | null = null;
   readonly time: TimeState;
@@ -103,6 +106,11 @@ export class WorldSim {
       if (ny < 0 || ny >= WORLD_HEIGHT) continue;
       const id = w.getBlock(nx, ny, nz);
       const kind = FLUID_KIND[id];
+      // Sand and gravel with nothing under them fall 2 ticks later (vanilla FallingBlock.onPlace / updateShape).
+      if (GRAVITY[id]) {
+        if (ny > 0 && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, 2);
+        continue;
+      }
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind));
@@ -128,6 +136,8 @@ export class WorldSim {
       if (FLUID_KIND[id]) {
         this.stats.fluidTicks++;
         tickFluid(this.world, x, y, z);
+      } else if (GRAVITY[id]) {
+        if (y > 0 && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);
       } else if (B.FIRE_AGE[id] >= 0) {
         this.stats.fireTicks++;
         if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));
@@ -160,6 +170,14 @@ export class WorldSim {
     w.rainTime = duration;
     w.thunderTime = duration;
     this.onWeatherChanged?.(w);
+  }
+
+  /** Clear rain and thunder and let the weather cycle pick new durations (vanilla resetWeatherCycle, after sleeping). */
+  resetWeatherCycle(): void {
+    const w = this.weather;
+    const changed = w.raining || w.thundering;
+    w.raining = false; w.thundering = false; w.rainTime = 0; w.thunderTime = 0;
+    if (changed) this.onWeatherChanged?.(w);
   }
 
   private range(lo: number, hi: number): number {

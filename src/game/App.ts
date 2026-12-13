@@ -7,6 +7,7 @@ import { TouchControls } from '../input/TouchControls';
 import { Hud } from '../ui/Hud';
 import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
+import { SleepScreen } from '../ui/SleepScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
@@ -32,6 +33,7 @@ export class App {
   readonly hud: Hud;
   readonly inventoryScreen: InventoryScreen;
   readonly deathScreen: DeathScreen;
+  readonly sleepScreen: SleepScreen;
   readonly menus: Menus;
   game: Game | null = null;
   /** Block registry lookups (used by debugging tools and browser tests). */
@@ -60,6 +62,7 @@ export class App {
       respawn: () => this.game?.respawn(),
       title: () => void this.quitToTitle(),
     });
+    this.sleepScreen = new SleepScreen(uiRoot, { leave: () => this.game?.leaveBed() });
     this.inventoryScreen = new InventoryScreen(uiRoot, {
       click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
@@ -79,6 +82,7 @@ export class App {
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
     }, () => this.settings);
+    if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';
 
     window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
     window.addEventListener('pagehide', () => { void this.game?.save(); });
@@ -154,6 +158,7 @@ export class App {
         onMenu: (menu) => this.onMenu(menu),
         onDeath: (message) => this.onDeath(message),
         onRespawn: () => this.onRespawn(),
+        onSleep: (sleeping) => this.onSleep(sleeping),
       }, savedKeys);
       this.game = game;
       await game.load((text, p) => this.menus.loading(text, p));
@@ -256,6 +261,27 @@ export class App {
     if (!this.touchMode) void this.kbm.lock();
   }
 
+  /** Lying down shows the "Leave Bed" screen and frees the mouse; getting up returns to play. */
+  private onSleep(sleeping: boolean): void {
+    const g = this.game;
+    if (!g) return;
+    if (sleeping) {
+      if (g.state === 'inventory') this.inventoryScreen.close();
+      if (g.state === 'paused') this.menus.hide();
+      g.setState('sleeping');
+      this.kbm.unlock();
+      this.touch.reset();
+      this.touch.setVisible(false);
+      this.sleepScreen.show();
+      return;
+    }
+    this.sleepScreen.hide();
+    if (g.state !== 'sleeping') return;
+    g.setState('playing');
+    this.touch.setVisible(this.touchMode);
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
   closeInventory(): void {
     const g = this.game;
     if (!g || g.state !== 'inventory') return;
@@ -289,6 +315,8 @@ export class App {
     this.kbm.unlock();
     this.inventoryScreen.close();
     this.deathScreen.hide();
+    this.sleepScreen.hide();
+    this.sleepScreen.setDarkness(0);
     this.hud.setVisible(false);
     this.touch.setVisible(false);
     try {
@@ -320,8 +348,12 @@ export class App {
       if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
     } else if (g.state === 'paused') {
       if (this.input.consume('pause') && this.menus.visible) this.resume();
+    } else if (g.state === 'sleeping') {
+      // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
+      if (this.input.consume('pause')) g.leaveBed();
     }
     g.frame(dt);
+    this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {

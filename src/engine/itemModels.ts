@@ -124,7 +124,7 @@ export function itemModel(itemId: string): ItemModel {
   let model: ItemModel;
   if (item && item.block !== null) {
     const def = BLOCKS[item.block];
-    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine';
+    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'bed';
     if (flat) {
       const partner = def.partner ? blockByName(def.partner) : undefined;
       const tex = item.icon ?? (partner && def.survive === 'double_lower' ? partner.textures.top : def.textures.top);

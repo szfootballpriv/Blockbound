@@ -72,6 +72,9 @@ export class Menus {
     return el;
   }
 
+  /** Shown under the main menu buttons when worlds cannot be saved in this browser. */
+  saveNotice: string | null = null;
+
   mainMenu(): void {
     const splash = SPLASHES[Math.floor(Math.random() * SPLASHES.length)];
     const el = this.show(`
@@ -81,7 +84,8 @@ export class Menus {
       </div>
       <button class="btn" data-action="singleplayer">Singleplayer</button>
       <button class="btn" data-action="options">Options...</button>
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 1)</div>
+      ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 3)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));

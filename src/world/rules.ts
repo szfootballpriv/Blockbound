@@ -54,6 +54,23 @@ export function sturdyTop(id: number): boolean {
   return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
 }
 
+/** A full-cube collision shape: every face is sturdy (stone, glass, leaves...). */
+export function fullCube(id: number): boolean {
+  return sturdyTop(id) && COLLISION[id * 6 + 1] <= 0;
+}
+
+/** Offset of the block a wall torch rests against, per side. */
+export const ATTACH_STEP: Record<'north' | 'south' | 'east' | 'west', [number, number]> = {
+  north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0],
+};
+
+/** The other half of a bed: [dx, dz] from this half. */
+export function bedPartnerStep(id: number): [number, number] {
+  const def = BLOCKS[id];
+  const [fx, fz] = B.FACING_STEP[def.facing ?? 'south'];
+  return def.bedPart === 'foot' ? [fx, fz] : [-fx, -fz];
+}
+
 const SIDES6: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 /** Is any of the six neighbours flammable (vanilla FireBlock.isValidFireLocation)? */
@@ -67,6 +84,16 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
   switch (def.survive) {
     case 'none':
       return true;
+    case 'torch': {
+      // Vanilla: a standing torch needs a sturdy centre below; a wall torch a sturdy face behind it.
+      if (!def.attach) return sturdyTop(w.getBlock(x, y - 1, z));
+      const [dx, dz] = ATTACH_STEP[def.attach];
+      return fullCube(w.getBlock(x + dx, y, z + dz));
+    }
+    case 'bed': {
+      const [dx, dz] = bedPartnerStep(id);
+      return w.getBlock(x + dx, y, z + dz) === PARTNER[id];
+    }
     case 'fire':
       return sturdyTop(w.getBlock(x, y - 1, z)) || hasFlammableNeighbour(w, x, y, z);
     case 'soil':

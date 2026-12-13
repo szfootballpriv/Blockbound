@@ -48,13 +48,14 @@ export interface StatsSnapshot {
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'ignite';
+export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
 
 export interface EntityState {
   id: number;
-  kind: 'item';
+  /** A dropped item, or a falling sand/gravel block (`stack` holds the block's item). */
+  kind: 'item' | 'fallingBlock';
   x: number;
   y: number;
   z: number;
@@ -86,8 +87,12 @@ export type ClientMessage =
   | { t: 'drop'; all: boolean }
   /** Start using the held item (eating); held until 'stopUse'. */
   | { t: 'startUse' }
+  /** Use the held item where the player looks (buckets); the server traces its own ray along yaw/pitch. */
+  | { t: 'useItem'; yaw: number; pitch: number }
   | { t: 'stopUse' }
   | { t: 'respawn' }
+  /** Get out of bed (the "Leave Bed" button). */
+  | { t: 'leaveBed' }
   /** Punch out the fire at (x, y, z) (clicking the face of the block it burns on). */
   | { t: 'extinguish'; x: number; y: number; z: number }
   /** Change the world difficulty (operators only; refused when locked). */
@@ -122,4 +127,10 @@ export type ServerMessage =
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */
-  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number };
+  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number }
+  /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
+  | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
+  /** You got out of bed; `slept` when the night was skipped. */
+  | { t: 'wake'; slept: boolean }
+  /** A short status line for the player (vanilla overlay / system messages). */
+  | { t: 'message'; text: string };

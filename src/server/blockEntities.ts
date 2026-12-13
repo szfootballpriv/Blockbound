@@ -76,7 +76,11 @@ export class Furnace {
         this.litDuration = this.litTime;
         if (this.lit) {
           fuel.count--;
-          if (fuel.count <= 0) this.items[FURNACE_FUEL] = null;
+          if (fuel.count <= 0) {
+            // A lava bucket leaves its empty bucket behind (vanilla craftRemainder).
+            const rest = getItem(fuel.item)?.craftRemainder;
+            this.items[FURNACE_FUEL] = rest ? { item: rest, count: 1 } : null;
+          }
           changed = true;
         }
       }

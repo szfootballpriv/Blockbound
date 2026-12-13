@@ -31,6 +31,19 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   - Eating, death messages, a death screen and respawning.
   - Block-breaking, mining and eating particles, and a first-person hand and
     held item animated like vanilla.
+- **After Stage 3 (survival gaps, in progress):**
+  - Difficulty (Peaceful, Easy, Normal, Hard), chosen when creating a world
+    and changeable in Options. It changes starvation, regeneration and fire.
+  - Sneaking: a lower view, slow walking, no falling off edges, and placing
+    against crafting tables and furnaces.
+  - Fire: flint and steel, fire that spreads and burns wood, leaves and wool
+    away, lava that sets things alight, burning items, and smoke and flame
+    particles. Animated fire and lava textures.
+  - A day and night cycle with vanilla timing: the sun, a moon with 8
+    phases, stars, sunrise and sunset glow, darker nights and lightning bolts
+    in thunderstorms.
+  - Torches (standing and on walls) that light the night, and beds: sleeping
+    at night skips to morning and sets your respawn point.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft, and all textures are painted procedurally at startup.
@@ -70,14 +83,15 @@ when no GPU is available.
 | Look | Mouse (click the game to capture the pointer) |
 | Jump | Space |
 | Fly (creative) | Double-tap Space. Space rises, C descends |
-| Sprint | Left Shift, or double-tap W |
-| Break block | Left click (hold) |
-| Place block / use | Right click: places the held block, opens a crafting table or furnace, or eats (hold) |
+| Sprint | Left Ctrl, or double-tap W |
+| Sneak | Left Shift (hold) |
+| Break block | Left click (hold). Clicking a fire puts it out |
+| Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, or eats (hold) |
 | Drop item | Q (one), Ctrl+Q (whole stack) |
 | Pick block | Middle click |
 | Hotbar | 1 to 9, or the mouse wheel |
 | Inventory | E (2×2 crafting grid; shift-click moves stacks, right click splits, clicking outside the window throws) |
-| Pause | Esc |
+| Pause | Esc (in bed: gets you up) |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
 ### Mobile and tablet (landscape)
@@ -86,13 +100,14 @@ when no GPU is available.
 | --- | --- |
 | Move | Drag anywhere on the left half (floating joystick) |
 | Look | Drag on the right half |
-| Place block / use | Tap (opens crafting tables and furnaces) |
+| Place block / use | Tap (opens crafting tables and furnaces, sleeps in beds) |
 | Break block | Hold (a tap with an empty hand also breaks) |
 | Eat | Hold while holding food |
 | Drop a stack | Long-press its hotbar slot |
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |
 | Jump / fly | ▲ button (double-tap to toggle flight in creative) |
 | Sprint | » button (toggles) |
+| Sneak | ↧ button (toggles) |
 | Descend while flying | ▼ button (shown only while flying) |
 | Hotbar | Tap a slot |
 | Inventory | ⋯ button beside the hotbar |
@@ -108,8 +123,9 @@ or off under Options → Mouse & Touch → Touch Controls.
     drop as items. Blocks that need a tool, such as stone and ores, drop
     nothing without the right one.
   - You have health, hunger and air. Taking damage, starving and falling
-    work like Java Edition on Normal difficulty.
-  - When you die, your items scatter, and you respawn at the world spawn.
+    work like Java Edition at the world's difficulty.
+  - When you die, your items scatter, and you respawn at the bed you last
+    used, or at the world spawn if it is gone.
   - Bedrock cannot be broken.
 - **Hardcore** (one life) is planned and not started yet.
 - **Creative**: blocks break instantly, you have unlimited blocks, you can fly,

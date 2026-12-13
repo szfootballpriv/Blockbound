@@ -2,9 +2,10 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
+  RT_TORCH, RT_BED, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
-import { FACE_TILES, LAYER_ANIM } from './tiles';
+import { FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
 
 /**
  * Chunk-section mesher (pure; runs in workers and on the main thread).
@@ -20,12 +21,24 @@ import { FACE_TILES, LAYER_ANIM } from './tiles';
  * connected through non-opaque blocks.
  *
  * Vertex format (18 bytes/vertex, all integer attributes):
- *   position  Uint16 x3  block coords * 16 relative to section origin
+ *   position  Uint16 x3  (block coords * 16 + POS_BIAS) * POS_SCALE relative to
+ *                        the section origin: quarter-pixel steps keep tilted
+ *                        shapes (wall torches) exact; the bias lets them reach
+ *                        past the section's low edges without wrapping
+ *                        (see decodePos)
  *   tex       Uint8  x4  u*16, v*16, layer (lo, hi)
  *   tint      Uint8  x4  biome tint RGB; alpha 255 marks water (waves)
  *   light     Uint8  x4  face shade * AO, sky light * 17, block light * 17, unused
  */
 export const PAD = SECTION_SIZE + 2; // 18
+/** Stored position units per model pixel (1/16 block). */
+export const POS_SCALE = 4;
+/** Model pixels added before storing, so shapes may reach 2 blocks below/behind the section origin. */
+export const POS_BIAS = 32;
+/** Stored vertex coordinate to section-local model pixels (1/16 block). */
+export function decodePos(v: number): number {
+  return v / POS_SCALE - POS_BIAS;
+}
 export const PAD_AREA = PAD * PAD;
 export const PAD_VOLUME = PAD * PAD * PAD;
 
@@ -154,7 +167,10 @@ class Builder {
   }
   vertex(px: number, py: number, pz: number, u: number, v: number, layer: number, tr: number, tg: number, tb: number, ta: number, shade: number, sky: number, blk: number): void {
     const i = this.vc++;
-    this.position[i * 3] = px; this.position[i * 3 + 1] = py; this.position[i * 3 + 2] = pz;
+    // Emitters work in model pixels (1/16 block); store at POS_SCALE times that.
+    this.position[i * 3] = Math.round((px + POS_BIAS) * POS_SCALE);
+    this.position[i * 3 + 1] = Math.round((py + POS_BIAS) * POS_SCALE);
+    this.position[i * 3 + 2] = Math.round((pz + POS_BIAS) * POS_SCALE);
     this.tex[i * 4] = u; this.tex[i * 4 + 1] = v; this.tex[i * 4 + 2] = layer & 255; this.tex[i * 4 + 3] = layer >> 8;
     this.tint[i * 4] = tr; this.tint[i * 4 + 1] = tg; this.tint[i * 4 + 2] = tb; this.tint[i * 4 + 3] = ta;
     this.light[i * 4] = shade; this.light[i * 4 + 1] = sky; this.light[i * 4 + 2] = blk; this.light[i * 4 + 3] = 255;
@@ -247,6 +263,8 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_FLAT: ob.reserve(2); emitFlat(ob, id, x, y, z, i, input); continue;
           case RT_VINE: ob.reserve(2); emitVine(ob, id, x, y, z, i, input); continue;
           case RT_FIRE: ob.reserve(16); emitFire(ob, id, x, y, z, i, input); continue;
+          case RT_TORCH: ob.reserve(6); emitTorch(ob, id, x, y, z, i, input); continue;
+          case RT_BED: ob.reserve(24); emitBed(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -451,6 +469,147 @@ function emitFire(b: Builder, id: number, x: number, y: number, z: number, i: nu
     // Flames licking the underside of the block above.
     fireQuad(b, X, Y, Z, [0, 6, 16, 16, 6, 16, 16, 16, 0, 0, 16, 0], layer, anim, sky);
     fireQuad(b, X, Y, Z, [16, 6, 0, 0, 6, 0, 0, 16, 16, 16, 16, 16], layer, anim, sky);
+  }
+}
+
+// --- Torches and beds -----------------------------------------------------------
+
+/**
+ * Emit a quad from four model-space corners (1/16 units, any orientation;
+ * counter-clockwise seen from the front) and their UVs (texels, v up).
+ */
+function modelQuad(b: Builder, X: number, Y: number, Z: number, p: number[], uv: number[], layer: number, shade: number, sky: number, blk: number): void {
+  for (let c = 0; c < 4; c++) b.vertex(X + p[c * 3], Y + p[c * 3 + 1], Z + p[c * 3 + 2], uv[c * 2], uv[c * 2 + 1], layer, 255, 255, 255, 0, shade, sky, blk);
+  b.quad(false);
+}
+
+/** Rotate a model-space point about the block's vertical axis: local +x maps to (ox, oz). */
+function yaw(p: number[], ox: number, oz: number): number[] {
+  const out = p.slice();
+  for (let c = 0; c < p.length; c += 3) {
+    const lx = p[c] - 8, lz = p[c + 2] - 8;
+    out[c] = 8 + lx * ox - lz * oz;
+    out[c + 2] = 8 + lx * oz + lz * ox;
+  }
+  return out;
+}
+
+const TORCH_TILT = (-22.5 * Math.PI) / 180;
+const WALL_OUT: Record<string, [number, number]> = { west: [1, 0], east: [-1, 0], north: [0, 1], south: [0, -1] };
+const TORCH_ATTACH = new Array<string | null>(BLOCK_COUNT).fill(null);
+for (const b of BLOCKS) if (b.renderType === 'torch') TORCH_ATTACH[b.id] = b.attach;
+
+/**
+ * Torch (vanilla template_torch / template_torch_wall): four planes carrying
+ * the whole texture (only the 2-texel stick is opaque) plus a top cap and,
+ * on walls, an underside. A wall torch stands at the wall, tilted 22.5
+ * degrees away from it. Unshaded, like vanilla's "shade": false.
+ */
+function emitTorch(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const layer = FACE_TILES[id * 6 + 2];
+  const [sky, blk] = cellLight(input.light, i);
+  const X = x * 16, Y = y * 16, Z = z * 16;
+  const attach = TORCH_ATTACH[id];
+  // The model's four planes carry the whole texture, but only the stick's
+  // two texel columns (7..8) and rows 6..15 are opaque: emit just that part.
+  const lo = attach ? 3.5 : 0, hi = lo + 10, cx0 = attach ? -1 : 7, cx1 = attach ? 1 : 9, ox = attach ? 0 : 8;
+  const side = [7, 0, 9, 0, 9, 10, 7, 10];
+  const quads: [number[], number[]][] = [
+    [[cx0, lo, 7, cx0, lo, 9, cx0, hi, 9, cx0, hi, 7], side], // west
+    [[cx1, lo, 9, cx1, lo, 7, cx1, hi, 7, cx1, hi, 9], side], // east
+    [[ox - 1, lo, 9, ox + 1, lo, 9, ox + 1, hi, 9, ox - 1, hi, 9], side], // south
+    [[ox + 1, lo, 7, ox - 1, lo, 7, ox - 1, hi, 7, ox + 1, hi, 7], side], // north
+    // top cap: texels (7..9, rows 6..8 from the top)
+    [[cx0, hi, 9, cx1, hi, 9, cx1, hi, 7, cx0, hi, 7], [7, 8, 9, 8, 9, 10, 7, 10]],
+  ];
+  // The underside only shows on wall torches (rows 13..15).
+  if (attach) quads.push([[cx0, lo, 7, cx1, lo, 7, cx1, lo, 9, cx0, lo, 9], [7, 1, 9, 1, 9, 3, 7, 3]]);
+  const out = attach ? WALL_OUT[attach] : null;
+  const cos = Math.cos(TORCH_TILT), sin = Math.sin(TORCH_TILT);
+  for (const [p, uv] of quads) {
+    let q = p;
+    if (out) {
+      // Tilt about (0, 3.5, 8) around z, then turn the east-facing model to face away from its wall.
+      q = p.slice();
+      for (let c = 0; c < 12; c += 3) {
+        const dx = p[c], dy = p[c + 1] - 3.5;
+        q[c] = dx * cos - dy * sin;
+        q[c + 1] = 3.5 + dx * sin + dy * cos;
+      }
+      q = yaw(q, out[0], out[1]);
+    }
+    modelQuad(b, X, Y, Z, q, uv, layer, 255, sky, blk);
+  }
+}
+
+const BED_TILES = {
+  headEnd: 0, footEnd: 0, bottom: 0,
+};
+let bedTilesReady = false;
+function bedTiles(): typeof BED_TILES {
+  if (!bedTilesReady) {
+    BED_TILES.headEnd = tileIndex('bed_head_end');
+    BED_TILES.footEnd = tileIndex('bed_foot_end');
+    BED_TILES.bottom = tileIndex('bed_bottom');
+    bedTilesReady = true;
+  }
+  return BED_TILES;
+}
+const BED_INFO = new Int8Array(BLOCK_COUNT * 3); // [ox, oz] the local -z (head) direction, head flag
+for (const b of BLOCKS) {
+  if (b.renderType !== 'bed') continue;
+  const [fx, fz] = FACING_STEP[b.facing ?? 'south'];
+  BED_INFO[b.id * 3] = fx; BED_INFO[b.id * 3 + 1] = fz; BED_INFO[b.id * 3 + 2] = b.bedPart === 'head' ? 1 : 0;
+}
+
+/**
+ * One half of a bed (vanilla BedRenderer shape): a 6-pixel mattress from 3
+ * to 9 pixels up on two 3x3x3 legs at the outer corners. Modelled facing
+ * north (head towards -z) and turned to the bed's facing. The face between
+ * the halves is never drawn; outer faces against opaque blocks are culled.
+ */
+function emitBed(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const t = bedTiles();
+  const [sky, blk] = cellLight(light, i);
+  const X = x * 16, Y = y * 16, Z = z * 16;
+  const fx = BED_INFO[id * 3], fz = BED_INFO[id * 3 + 1], head = BED_INFO[id * 3 + 2] === 1;
+  // Local +x maps to world (-fz, fx) when local -z maps to the facing (fx, fz).
+  const ox = -fz, oz = fx;
+  const top = FACE_TILES[id * 6 + 2], side = FACE_TILES[id * 6 + 0];
+  // World face index for a local face, and whether an opaque neighbour hides it.
+  const worldFace = (f: number): number => {
+    const n = NORMALS[f];
+    const wx = n[0] * ox - n[2] * oz, wz = n[0] * oz + n[2] * ox;
+    return wx > 0.5 ? 0 : wx < -0.5 ? 1 : n[1] > 0 ? 2 : n[1] < 0 ? 3 : wz > 0.5 ? 4 : 5;
+  };
+  const hidden = (f: number) => IS_OPAQUE[blocks[i + FRONT_OFFSET[worldFace(f)]]] === 1;
+  const face = (f: number, box: number[], layer: number, uvFn: (px: number, py: number, pz: number) => [number, number]) => {
+    const corners = CORNERS[f];
+    const p: number[] = [], uv: number[] = [];
+    for (let c = 0; c < 4; c++) {
+      const k = corners[c];
+      const px = k[0] ? box[3] : box[0], py = k[1] ? box[4] : box[1], pz = k[2] ? box[5] : box[2];
+      p.push(px, py, pz);
+      const [u, v] = uvFn(px, py, pz);
+      uv.push(u, v);
+    }
+    modelQuad(b, X, Y, Z, yaw(p, ox, oz), uv, layer, Math.round(FACE_SHADE[worldFace(f)] * 255), sky, blk);
+  };
+  const m = [0, 3, 0, 16, 9, 16];
+  // Top: texture top row towards the head. Sides: u runs towards the head (u = 16 at the head end).
+  face(2, m, top, (px, _py, pz) => [px, 16 - pz]);
+  face(3, m, t.bottom, (px, _py, pz) => [px, pz]);
+  if (!hidden(0)) face(0, m, side, (_px, py, pz) => [16 - pz, py]);
+  if (!hidden(1)) face(1, m, side, (_px, py, pz) => [16 - pz, py]);
+  if (head && !hidden(5)) face(5, m, t.headEnd, (px, py) => [16 - px, py]);
+  if (!head && !hidden(4)) face(4, m, t.footEnd, (px, py) => [px, py]);
+  // Legs at the two outer corners of this half.
+  const lz0 = head ? 0 : 13;
+  for (const lx0 of [0, 13]) {
+    const leg = [lx0, 0, lz0, lx0 + 3, 3, lz0 + 3];
+    for (const f of [0, 1, 4, 5]) face(f, leg, t.bottom, (px, py, pz) => (f <= 1 ? [pz, py] : [px, py]));
+    face(3, leg, t.bottom, (px, _py, pz) => [px, pz]);
   }
 }
 

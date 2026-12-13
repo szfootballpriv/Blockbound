@@ -20,10 +20,6 @@ async function main(): Promise<void> {
     fatal('Your browser or device does not support WebGL 2, which BLOCKBOUND requires.');
     return;
   }
-  if (!('indexedDB' in window)) {
-    fatal('Your browser does not support IndexedDB, which BLOCKBOUND uses to save worlds.');
-    return;
-  }
   const storage = await WorldStorage.open();
   const app = new App(document.getElementById('game-canvas') as HTMLCanvasElement, document.getElementById('ui-root')!, storage);
   window.__blockbound = app;

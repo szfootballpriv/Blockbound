@@ -58,7 +58,7 @@ out vec3 vWorld;
 out vec2 vSlope;
 #endif
 void main() {
-  vec3 p = position / 16.0;
+  vec3 p = position / 64.0 - 2.0; // see mesher POS_SCALE / POS_BIAS
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
   float layer = tex.z + tex.w * 256.0;

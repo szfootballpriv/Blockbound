@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire';
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -93,12 +93,14 @@ export interface BlockDef {
   fluid: FluidInfo | null;
   /** For two-tall plants: the other half's block name. */
   partner: string | null;
-  /** For vines: the side of the cell the vine is attached to. */
+  /** For vines and wall torches: the side of the cell the block is attached to. */
   attach: 'north' | 'south' | 'east' | 'west' | null;
   /** Appears in the creative inventory. */
   creative: boolean;
-  /** Horizontal facing for blocks placed facing the player (furnace). */
+  /** Horizontal facing for blocks placed facing the player (furnace; bed: foot to head). */
   facing: 'north' | 'south' | 'east' | 'west' | null;
+  /** Beds: which half this block is (the partner is the other half). */
+  bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
   menu: 'crafting' | 'furnace' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
@@ -172,6 +174,7 @@ function register(init: BlockInit): BlockDef {
     attach: init.attach ?? null,
     creative: init.creative ?? true,
     facing: init.facing ?? null,
+    bedPart: init.bedPart ?? null,
     menu: init.menu ?? null,
     litTwin: init.litTwin ?? null,
     igniteOdds: init.igniteOdds ?? 0,
@@ -434,6 +437,103 @@ for (let age = 0; age <= 15; age++) {
 }
 export const FIRE = FIRE_AGES[0];
 
+// --- Torches and beds -----------------------------------------------------------
+/**
+ * Torches: a standing torch on top of a block and a wall torch per side
+ * (`attach` = the side of the cell its support is on; it leans away from it).
+ * Light 14, no collision, broken instantly and washed away by water.
+ */
+const TORCH_COMMON = {
+  displayName: 'Torch', renderType: 'torch' as const, solid: false, opaque: false, hardness: 0, lightEmission: 14,
+  survive: 'torch' as const, collisionBox: null, textures: { all: 'torch' }, item: 'blockbound:torch', drops: 'blockbound:torch',
+};
+export const TORCH = register({ ...TORCH_COMMON, name: 'blockbound:torch', selectionBox: [6 / 16, 0, 6 / 16, 10 / 16, 10 / 16, 10 / 16] }).id;
+/** Vanilla WallTorchBlock shapes, by the side the wall is on. */
+const WALL_TORCH_BOX: Record<'north' | 'south' | 'east' | 'west', Box6> = {
+  north: [5.5 / 16, 3 / 16, 0, 10.5 / 16, 13 / 16, 5 / 16],
+  south: [5.5 / 16, 3 / 16, 11 / 16, 10.5 / 16, 13 / 16, 1],
+  west: [0, 3 / 16, 5.5 / 16, 5 / 16, 13 / 16, 10.5 / 16],
+  east: [11 / 16, 3 / 16, 5.5 / 16, 1, 13 / 16, 10.5 / 16],
+};
+export const WALL_TORCHES: Record<'north' | 'south' | 'east' | 'west', number> = { north: 0, south: 0, east: 0, west: 0 };
+for (const attach of ['north', 'south', 'east', 'west'] as const) {
+  WALL_TORCHES[attach] = register({
+    ...TORCH_COMMON, name: `blockbound:wall_torch_${attach}`, attach, creative: false, selectionBox: WALL_TORCH_BOX[attach],
+  }).id;
+}
+
+/**
+ * Beds (white, from white wool): a foot and a head half per facing, where
+ * `facing` points from the foot to the head (the way the player looked when
+ * placing it). 9/16 tall; sleeping in one at night skips to morning and sets
+ * the sleeper's respawn point.
+ */
+export const BEDS: Record<string, number> = {};
+for (const facing of ['south', 'north', 'east', 'west'] as const) {
+  for (const part of ['foot', 'head'] as const) {
+    const other = part === 'foot' ? 'head' : 'foot';
+    BEDS[`${part}_${facing}`] = register({
+      name: `blockbound:white_bed_${part}_${facing}`, displayName: 'White Bed', renderType: 'bed', opaque: false, ao: false,
+      hardness: 0.2, survive: 'bed', facing, bedPart: part, partner: `blockbound:white_bed_${other}_${facing}`,
+      item: 'blockbound:white_bed', drops: 'blockbound:white_bed', creative: false, lightOpacity: 0,
+      textures: { top: `bed_${part}_top`, side: `bed_${part}_side`, bottom: 'bed_bottom' },
+      selectionBox: [0, 0, 0, 1, 9 / 16, 1], collisionBox: [0, 0, 0, 1, 9 / 16, 1],
+    }).id;
+  }
+}
+/** The bed half `part` facing `facing`. */
+export function bedBlock(part: 'foot' | 'head', facing: 'north' | 'south' | 'east' | 'west'): number {
+  return BEDS[`${part}_${facing}`];
+}
+/** Horizontal step for a facing. */
+export const FACING_STEP: Record<'north' | 'south' | 'east' | 'west', [number, number]> = {
+  north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0],
+};
+
+// --- Saplings and placed leaves -------------------------------------------------
+export type WoodKind = 'oak' | 'birch' | 'spruce' | 'jungle' | 'acacia' | 'dark_oak';
+export const WOOD_KINDS: WoodKind[] = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
+/**
+ * Saplings (vanilla stage 0 and 1): with light, a random tick advances the
+ * stage, then grows the tree. Stage 1 looks and drops the same.
+ */
+export const SAPLINGS = {} as Record<WoodKind, [number, number]>;
+/** Wood kind index + 1 of a sapling id (0 = not a sapling), and its stage. */
+export const SAPLING_KIND = new Uint8Array(4096);
+for (const kind of WOOD_KINDS) {
+  const name = `blockbound:${kind}_sapling`;
+  const common = {
+    renderType: 'cross' as const, solid: false, opaque: false, hardness: 0, supportedBy: SOIL,
+    displayName: `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Sapling`,
+    selectionBox: [0.1, 0, 0.1, 0.9, 0.8, 0.9] as Box6, textures: { all: `${kind}_sapling` }, item: name, drops: name,
+  };
+  const s0 = register({ ...common, name }).id;
+  const s1 = register({ ...common, name: `${name}_stage1`, creative: false }).id;
+  SAPLINGS[kind] = [s0, s1];
+  SAPLING_KIND[s0] = SAPLING_KIND[s1] = WOOD_KINDS.indexOf(kind) + 1;
+}
+/**
+ * Leaves a player placed (vanilla persistent=true): they never decay. They
+ * look, burn and drop like the natural leaves they were placed as.
+ */
+export const PERSISTENT_LEAVES = {} as Record<WoodKind, number>;
+export const NATURAL_LEAVES: Record<WoodKind, number> = {
+  oak: OAK_LEAVES, birch: BIRCH_LEAVES, spruce: SPRUCE_LEAVES, jungle: JUNGLE_LEAVES, acacia: ACACIA_LEAVES, dark_oak: DARK_OAK_LEAVES,
+};
+/** Logs of every kind (vanilla tag minecraft:logs, as far as this game has them). */
+export const IS_LOG = new Uint8Array(4096);
+/** Natural (decaying) leaves of every kind, and their wood kind index + 1. */
+export const LEAF_KIND = new Uint8Array(4096);
+for (const kind of WOOD_KINDS) {
+  const base = BLOCKS[NATURAL_LEAVES[kind]];
+  PERSISTENT_LEAVES[kind] = register({
+    ...LEAVES, name: `blockbound:persistent_${kind}_leaves`, displayName: base.displayName, tint: base.tint,
+    textures: { all: base.textures.top }, item: base.name, creative: false,
+  }).id;
+  LEAF_KIND[NATURAL_LEAVES[kind]] = WOOD_KINDS.indexOf(kind) + 1;
+  IS_LOG[blockByName(`blockbound:${kind}_log`)!.id] = 1;
+}
+
 // Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
 {
   const set = (pattern: RegExp, ignite: number, burn: number) => {
@@ -480,7 +580,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -504,7 +604,7 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

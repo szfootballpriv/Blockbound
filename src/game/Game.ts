@@ -27,7 +27,7 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/bio
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 
-export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'closed';
+export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
 
 export interface GameHooks {
   onInventory(snap: InventorySnapshot): void;
@@ -41,6 +41,8 @@ export interface GameHooks {
   onMenu(menu: MenuSnapshot | null): void;
   onDeath(message: string): void;
   onRespawn(): void;
+  /** The player lay down in a bed (true) or got up (false). */
+  onSleep(sleeping: boolean): void;
 }
 
 const DEG = Math.PI / 180;
@@ -119,6 +121,10 @@ export class Game {
   gameTime = 0;
   /** Lightning bolts in the sky. */
   readonly lightning = new Lightning();
+  /** The bed we lie in (its head block and foot-to-head facing), or null. */
+  sleeping: { x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' } | null = null;
+  /** Vanilla sleepCounter: 0..100 asleep; after a night's sleep it runs on to 110 as the view fades back in. */
+  private sleepTimer = 0;
   private envRefresh = 0;
 
   constructor(
@@ -224,6 +230,21 @@ export class Game {
       case 'lightning':
         this.lightning.strike(msg.x, msg.y, msg.z, msg.seed);
         break;
+      case 'sleep':
+        this.sleeping = { x: msg.x, y: msg.y, z: msg.z, facing: msg.facing };
+        this.sleepTimer = 0;
+        this.interaction.reset();
+        this.hooks.onSleep(true);
+        break;
+      case 'wake':
+        this.sleeping = null;
+        // A night slept through fades back in from black; leaving early is instant.
+        this.sleepTimer = msg.slept ? 100 : 0;
+        this.hooks.onSleep(false);
+        break;
+      case 'message':
+        this.hooks.toast(msg.text);
+        break;
       case 'fx':
         if (msg.kind === 'itemBurn') {
           // Burning up in fire or lava: a puff of smoke.
@@ -304,6 +325,7 @@ export class Game {
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.meta.gameMode, op: true, inventory: inv, stats, send: (m) => this.receive(m),
+      spawnPoint: saved?.spawnPoint ?? null,
     });
     this.server.addPlayer(this.serverPlayer);
     this.applySettings();
@@ -383,7 +405,7 @@ export class Game {
     if (!this.freezeAnimation) this.time += dt;
     const s = this.settings();
     // The world keeps running behind the inventory and the death screen (only pausing stops it).
-    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead';
+    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping';
     if (this.state === 'playing') {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
@@ -425,12 +447,19 @@ export class Game {
     const deathT = dead ? Math.min(this.deathTicks + a, 20) : 0;
     cam.position.set(px, py + this.eyeAt(a) - (dead ? 1.3 * Math.min(1, deathT / 20) : 0), pz);
     cam.rotation.set(this.pitch, this.yaw, 0);
+    const bed = this.sleeping;
+    if (bed) {
+      // Lying in bed (vanilla Camera.setup): eyes 0.2 above the body plus 0.3, looking level along the bed to its foot.
+      const [fx, fz] = B.FACING_STEP[bed.facing];
+      cam.position.set(bed.x + 0.5, bed.y + 0.6875 + 0.2 + 0.3, bed.z + 0.5);
+      cam.rotation.set(0, Math.atan2(fx, fz), 0);
+    }
     if (dead) cam.rotation.z = (40 - 8000 / (deathT + 200)) * DEG;
     else if (this.hurtTime > 0) {
       const f = Math.max(0, (this.hurtTime - a) / 10);
       cam.rotation.z = -Math.sin(f * f * f * f * Math.PI) * 14 * DEG;
     }
-    if (s.viewBobbing && !this.physics.flying && !dead) {
+    if (s.viewBobbing && !this.physics.flying && !dead && !bed) {
       const bob = this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a;
       const phase = this.bobPhase * Math.PI;
       const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
@@ -469,8 +498,8 @@ export class Game {
       this.lastAutosave = performance.now();
       void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
-    // First-person hand.
-    this.hand.visible = !dead;
+    // First-person hand (hidden in bed, like vanilla).
+    this.hand.visible = !dead && !bed;
     this.hand.setView(this.yaw, this.pitch);
     this.hand.setUse(this.interaction.eating);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
@@ -585,6 +614,13 @@ export class Game {
     const p = this.physics;
     this.prev = { x: p.x, y: p.y, z: p.z };
     if (this.state === 'dead') { this.deathTicks++; return; }
+    if (this.sleeping) {
+      if (this.sleepTimer < 100) this.sleepTimer++;
+      // Lie still; the server ignores positions while we sleep but still wants the view direction.
+      this.send({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: true, flying: false, tp: this.teleportId });
+      return;
+    }
+    if (this.sleepTimer >= 100 && ++this.sleepTimer >= 110) this.sleepTimer = 0;
     const wasFlying = p.flying;
     const creative = this.meta.gameMode === 'creative';
     const playing = this.state === 'playing';
@@ -627,6 +663,22 @@ export class Game {
     }
   }
 
+  /**
+   * Opacity of the dark sleep overlay (vanilla Gui.renderSleepOverlay: deep
+   * blue-black at 220/255 times sleepTimer/100, fading back out over 10 ticks).
+   */
+  sleepOverlay(): number {
+    const t = this.sleepTimer + (this.sleepTimer > 0 ? this.partialTick : 0);
+    if (t <= 0) return 0;
+    const f = t > 100 ? 1 - (t - 100) / 10 : Math.min(1, t / 100);
+    return Math.max(0, f) * (220 / 255);
+  }
+
+  /** Get out of bed (the "Leave Bed" button). */
+  leaveBed(): void {
+    if (this.sleeping) this.send({ t: 'leaveBed' });
+  }
+
   /** Ask the server to respawn after death. */
   respawn(): void {
     this.send({ t: 'respawn' });
@@ -658,6 +710,7 @@ export class Game {
           x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
+          spawnPoint: this.serverPlayer.spawnPoint,
         });
       }
       this.meta.weather = { ...this.server.sim.weather };

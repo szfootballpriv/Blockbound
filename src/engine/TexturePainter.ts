@@ -364,6 +364,8 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintStage2(make, r);
   paintStage3(make, r);
   paintFx(make, r);
+  paintBedsAndTorches(make, r);
+  paintSaplings(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -941,6 +943,50 @@ function paintFx(make: Make, r: Random): void {
     flintShard(t, 11.5, 11.5, 0.62);
   });
 
+  // Buckets: a steel pail seen a little from above, its opening an ellipse
+  // showing the dark inside, water or glowing lava.
+  const bucket = (t: Tile, fill: 'empty' | 'water' | 'lava') => {
+    clear(t);
+    const top = 4.5, bottom = 14, cx = 8;
+    const halfAt = (y: number) => 6.2 - (y - top) * 0.22; // tapers towards the base
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const px = x + 0.5, py = y + 0.5;
+      const rimRy = 2.1;
+      const rimD = ((px - cx) / 6.2) ** 2 + ((py - top) / rimRy) ** 2;
+      const inBody = py >= top && py <= bottom && Math.abs(px - cx) <= halfAt(py);
+      const baseD = ((px - cx) / halfAt(bottom)) ** 2 + ((py - bottom) / 1.4) ** 2;
+      if (rimD <= 1) {
+        if (rimD > 0.62) {
+          // The rolled rim: bright at the front, darker at the back.
+          t.set(x, y, py > top ? [232, 232, 238] : [186, 186, 194]);
+        } else if (fill === 'empty') {
+          // Inside: shadowed at the back wall, lit lower front.
+          t.set(x, y, scale([88, 88, 96], py < top - 0.3 ? 0.62 : 0.9));
+        } else if (fill === 'water') {
+          const hi = Math.sin(px * 1.3 + py * 2.1) > 0.75;
+          t.set(x, y, hi ? [120, 168, 255] : scale([48, 92, 214], 0.9 + 0.12 * Math.sin(px * 0.9)));
+        } else {
+          const hot = Math.sin(px * 1.1 - py * 1.7) > 0.4;
+          t.set(x, y, hot ? [255, 208, 84] : scale([232, 104, 18], 0.92 + 0.1 * Math.sin(px * 1.4 + py)));
+        }
+        continue;
+      }
+      if (inBody || (py > bottom - 0.2 && baseD <= 1)) {
+        // Cylinder lighting: highlight on the left third, shadow to the right.
+        const u = (px - cx) / halfAt(Math.min(py, bottom));
+        let k = 0.95 - u * 0.28 + (u > -0.75 && u < -0.45 ? 0.22 : 0);
+        if (Math.abs(u) > 0.86) k *= 0.62; // silhouette edge
+        if (py > bottom - 1) k *= 0.7; // the base turns away
+        // Two pressed rings around the pail.
+        if (Math.abs(py - 7.5) < 0.5 || Math.abs(py - 11.5) < 0.5) k *= 0.84;
+        t.set(x, y, scale([172, 172, 180], k));
+      }
+    }
+  };
+  make('bucket', (t) => bucket(t, 'empty'));
+  make('water_bucket', (t) => bucket(t, 'water'));
+  make('lava_bucket', (t) => bucket(t, 'lava'));
+
   // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
   // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).
   for (let k = 0; k < 8; k++) make(`smoke_${k}`, (t) => {
@@ -975,5 +1021,207 @@ function paintFx(make: Make, r: Random): void {
       if (d > 6.5) continue;
       t.set(x, y, d < 2.5 ? [255, 236, 140] : d < 4.5 ? [255, 160, 40] : [210, 70, 16]);
     }
+  });
+}
+
+/**
+ * Torch and white bed. Bed tiles share one layout: the mattress occupies
+ * rows 7..12 of side and end tiles (6 pixels, 3 to 9 above the floor),
+ * wood below the bedding; top tiles have the head end at row 0.
+ */
+function paintBedsAndTorches(make: Make, r: Random): void {
+  // --- Torch: a 2-texel stick (rows 8..15) under a glowing head (rows 6..7).
+  make('torch', (t) => {
+    clear(t);
+    const stick: RGB[][] = [
+      [[138, 104, 58], [104, 78, 44]], [[126, 95, 53], [96, 72, 40]], [[138, 104, 58], [104, 78, 44]], [[120, 90, 50], [92, 69, 38]],
+      [[132, 99, 55], [100, 75, 42]], [[124, 93, 52], [94, 71, 40]], [[116, 87, 48], [88, 66, 37]], [[104, 78, 43], [80, 60, 33]],
+    ];
+    for (let k = 0; k < 8; k++) { t.set(7, 8 + k, stick[k][0]); t.set(8, 8 + k, stick[k][1]); }
+    // The burning head: a hot core fading to orange where it meets the stick.
+    t.set(7, 6, [255, 255, 214]); t.set(8, 6, [255, 236, 150]);
+    t.set(7, 7, [255, 216, 96]); t.set(8, 7, [250, 172, 52]);
+  });
+
+  const wool: RGB = [236, 238, 238];
+  const sheet: RGB = [224, 219, 204];
+  const wood: RGB = [150, 116, 68];
+  const n = (c: RGB, k: number) => scale(c, k * (0.97 + r.next() * 0.05));
+  /** Blanket: woolly noise with faint quilting seams every 8 texels. */
+  const blanket = (x: number, y: number): RGB => {
+    const stitch = (x + 4) % 8 === 0 || (y + 4) % 8 === 0 ? 0.955 : 1;
+    return n(wool, stitch);
+  };
+  // Top of the foot half: blanket, edges shaded where it drapes, a hem at the foot (rows 14..15).
+  make('bed_foot_top', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let c = blanket(x, y);
+      if (x === 0 || x === 15) c = scale(c, 0.86);
+      if (y >= 14) c = scale(wool, y === 15 ? 0.84 : 0.92);
+      t.set(x, y, c);
+    }
+  });
+  // Top of the head half: a plump pillow on the cream sheet, then the turned-down blanket fold.
+  make('bed_head_top', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let c: RGB;
+      if (y < 7) {
+        c = n(sheet, 1);
+        const inPillow = x >= 2 && x <= 13 && y >= 1 && y <= 5;
+        const corner = (x === 2 || x === 13) && (y === 1 || y === 5);
+        if (inPillow && !corner) {
+          // Rounded: a soft grey rim, bright in the middle, a dimple along the centre.
+          const ex = Math.min(x - 2, 13 - x), ey = Math.min(y - 1, 5 - y);
+          const rim = ex === 0 || ey === 0;
+          c = n([253, 253, 251], rim ? 0.8 : ex === 1 || ey === 1 ? 0.95 : 1);
+          if (y === 3 && x > 4 && x < 11) c = scale(c, 0.93);
+        } else if ((y === 6 && x >= 2 && x <= 13) || (x === 14 && y >= 2 && y <= 5)) c = scale(c, 0.86); // pillow shadow
+        else if (y === 6) c = scale(c, 0.93); // shade cast by the fold
+      } else if (y <= 8) {
+        // The fold: a bright band with a shaded lower lip.
+        c = n(wool, y === 7 ? 1.04 : 0.9);
+      } else {
+        c = blanket(x, y);
+      }
+      if (x === 0 || x === 15) c = scale(c, 0.86);
+      t.set(x, y, c);
+    }
+  });
+  // Sides: the blanket drapes over rows 7..10 (towards the head the sheet shows), wooden frame on rows 11..12.
+  const sideTile = (head: boolean) => (t: Tile) => {
+    clear(t);
+    for (let y = 7; y <= 12; y++) for (let x = 0; x < S; x++) {
+      let c: RGB;
+      if (y >= 11) c = n(wood, y === 12 ? 0.78 : (x % 5 === 0 ? 0.88 : 1));
+      else if (head && x >= 10) c = n(sheet, y === 7 ? 1 : 0.94);
+      else c = n(wool, y === 7 ? 1.02 : y === 10 ? 0.84 : 0.95);
+      if (head && x === 9 && y < 11) c = scale(c, 0.85); // the blanket's edge
+      t.set(x, y, c);
+    }
+  };
+  make('bed_head_side', sideTile(true));
+  make('bed_foot_side', sideTile(false));
+  const endTile = (head: boolean) => (t: Tile) => {
+    clear(t);
+    for (let y = 7; y <= 12; y++) for (let x = 0; x < S; x++) {
+      let c: RGB;
+      if (y >= 11) c = n(wood, y === 12 ? 0.78 : 1);
+      else if (head) c = n(sheet, y === 7 ? 1 : 0.93);
+      else c = n(wool, y === 7 ? 1.02 : y === 10 ? 0.84 : 0.95);
+      if (x === 0 || x === 15) c = scale(c, 0.88);
+      t.set(x, y, c);
+    }
+  };
+  make('bed_head_end', endTile(true));
+  make('bed_foot_end', endTile(false));
+  make('bed_bottom', (t) => planks(t, r, [134, 104, 62]));
+
+  // Item icon: a three-quarter view of the bed, pillow to the left.
+  make('white_bed', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      // Top surface: a parallelogram (rows 5..8), front face (rows 9..11), legs (rows 12..13).
+      const sx = x - (8 - y) * 0.5; // shear for the receding top
+      let c: RGB | null = null;
+      if (y >= 5 && y <= 8 && sx >= 0.5 && sx <= 13.5) {
+        const pillow = sx < 4.5;
+        c = pillow ? [250, 250, 248] : blanket(x, y);
+        if (pillow && (y === 5 || sx < 1.5)) c = scale(c, 0.9);
+        if (!pillow && sx < 5.5) c = scale(wool, 1.03); // the fold
+      } else if (y >= 9 && y <= 10 && x >= 1 && x <= 14) {
+        c = x < 5 ? n(sheet, 0.88) : n(wool, y === 9 ? 0.9 : 0.8);
+      } else if (y === 11 && x >= 1 && x <= 14) {
+        c = n(wood, 0.92);
+      } else if ((y === 12 || y === 13) && (x === 1 || x === 2 || x === 13 || x === 14)) {
+        c = n(wood, y === 13 ? 0.7 : 0.82);
+      }
+      if (c) t.set(x, y, c);
+    }
+  });
+}
+
+/**
+ * Saplings: a short trunk and a crown in each tree's own shape and colours
+ * (not biome-tinted, like vanilla's sapling textures).
+ */
+function paintSaplings(make: Make, r: Random): void {
+  const leafPx = (t: Tile, x: number, y: number, c: RGB, light: number) => {
+    if (x < 0 || y < 0 || x >= S || y >= S) return;
+    t.set(x, y, scale(c, light * (0.86 + r.next() * 0.22)));
+  };
+  /** A lumpy crown: overlapping discs, lit from the top left, darker at the rim. */
+  const crown = (t: Tile, c: RGB, blobs: [number, number, number][], holes = 0.08) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let best = Infinity;
+      for (const [bx, by, br] of blobs) best = Math.min(best, Math.hypot(x + 0.5 - bx, y + 0.5 - by) / br);
+      if (best > 1) continue;
+      if (best > 0.55 && r.next() < holes) continue;
+      const lit = 1.12 - best * 0.3 - (y / S) * 0.25;
+      leafPx(t, x, y, c, lit);
+    }
+  };
+  const trunk = (t: Tile, c: RGB, from: number, x0 = 7, w = 2) => {
+    for (let y = from; y < S; y++) for (let x = x0; x < x0 + w; x++) t.set(x, y, scale(c, (x === x0 ? 1.08 : 0.85) * (0.92 + r.next() * 0.12)));
+  };
+  make('oak_sapling', (t) => {
+    clear(t);
+    trunk(t, [110, 84, 50], 9);
+    t.set(9, 11, [110, 84, 50]); t.set(10, 10, [110, 84, 50]); // a side twig
+    crown(t, [70, 130, 38], [[8, 5.5, 4.2], [4.8, 8, 2.8], [11.2, 7.5, 3], [8, 9.4, 2.6]]);
+  });
+  make('birch_sapling', (t) => {
+    clear(t);
+    for (let y = 8; y < S; y++) for (let x = 7; x < 9; x++) t.set(x, y, y % 3 === 0 && x === 7 ? [44, 40, 36] : scale([222, 220, 208], 0.9 + r.next() * 0.12));
+    crown(t, [112, 156, 62], [[8, 5, 3.6], [5.5, 7.5, 2.4], [10.6, 7, 2.6]]);
+  });
+  make('spruce_sapling', (t) => {
+    clear(t);
+    trunk(t, [78, 56, 34], 12);
+    // Three tiers of drooping needles, narrowing to a point.
+    const c: RGB = [46, 88, 52];
+    for (let y = 1; y < 13; y++) {
+      const tier = y < 5 ? (y - 1) / 4 : y < 9 ? (y - 5) / 4 : (y - 9) / 4;
+      const base = y < 5 ? 2 : y < 9 ? 4 : 6;
+      const half = 0.6 + tier * base;
+      for (let x = 0; x < S; x++) {
+        const d = Math.abs(x + 0.5 - 8);
+        if (d > half) continue;
+        leafPx(t, x, y, c, 1.1 - (d / (half + 0.5)) * 0.35 - tier * 0.15);
+      }
+    }
+  });
+  make('jungle_sapling', (t) => {
+    clear(t);
+    trunk(t, [92, 72, 34], 10);
+    // Broad leaves fanning out and drooping at the tips.
+    const c: RGB = [52, 138, 30];
+    for (const [ang, len] of [[-2.6, 6.5], [-2.0, 6], [-1.57, 5.5], [-1.1, 6], [-0.5, 6.5]] as [number, number][]) {
+      for (let k = 0; k <= len * 2; k++) {
+        const s2 = k / 2;
+        const x = 8 + Math.cos(ang) * s2, y = 9 + Math.sin(ang) * s2 + (s2 / len) ** 2 * 3;
+        const w = s2 < 1 ? 0.6 : Math.sin((s2 / len) * Math.PI) * 1.6;
+        for (let dx = -w; dx <= w; dx += 0.5) {
+          const px = Math.floor(x - Math.sin(ang) * dx), py = Math.floor(y + Math.cos(ang) * dx);
+          leafPx(t, px, py, c, dx > 0 ? 0.85 : 1.1);
+        }
+      }
+    }
+  });
+  make('acacia_sapling', (t) => {
+    clear(t);
+    // A leaning trunk under a flat umbrella crown.
+    const bark: RGB = [116, 104, 90];
+    for (let y = 7; y < S; y++) { const x = 8 - Math.floor((S - y) / 4); t.set(x, y, bark); t.set(x + 1, y, scale(bark, 0.82)); }
+    const c: RGB = [124, 140, 34];
+    for (let y = 2; y < 8; y++) for (let x = 0; x < S; x++) {
+      const dx = (x + 0.5 - 7.5) / 7, dy = (y + 0.5 - 4.5) / 2.8;
+      if (dx * dx + dy * dy > 1 || (y === 2 && r.next() < 0.5)) continue;
+      leafPx(t, x, y, c, 1.12 - (y - 2) * 0.07);
+    }
+  });
+  make('dark_oak_sapling', (t) => {
+    clear(t);
+    trunk(t, [66, 46, 24], 10);
+    crown(t, [40, 92, 26], [[8, 6, 4.6], [4.5, 8.5, 3], [11.5, 8.5, 3]], 0.03);
   });
 }

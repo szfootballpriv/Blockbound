@@ -117,6 +117,7 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
   white-space: nowrap;
 }
 @keyframes splash { from { transform: rotate(-18deg) scale(1); } to { transform: rotate(-18deg) scale(1.08); } }
+.save-notice { max-width: calc(200 * var(--px)); margin-top: calc(4 * var(--px)); font-size: calc(7 * var(--px)); color: #ffff55; text-align: center; text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
 .version { position: fixed; left: calc(2 * var(--px)); bottom: calc(2 * var(--px)); font-size: calc(7 * var(--px)); text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
 .footer-note { position: fixed; right: calc(2 * var(--px)); bottom: calc(2 * var(--px)); font-size: calc(7 * var(--px)); text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
 
@@ -382,3 +383,9 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 @keyframes death-in { from { opacity: 0; } to { opacity: 1; } }
 .death-title { font-size: calc(20 * var(--px)); font-weight: normal; margin: 0 0 calc(10 * var(--px)); text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #3f3f3f; }
 .death-message { font-size: calc(8 * var(--px)); margin-bottom: calc(24 * var(--px)); }
+
+/* ---------- Sleeping ---------- */
+/* Vanilla sleep overlay colour 0x101020; opacity driven by the game. */
+.sleep-overlay { position: fixed; inset: 0; background: #101020; opacity: 0; display: none; pointer-events: none; z-index: 3; }
+.sleep-screen { justify-content: flex-end; padding-bottom: calc(30 * var(--px)); }
+.sleep-screen::before, .sleep-screen::after { display: none; }

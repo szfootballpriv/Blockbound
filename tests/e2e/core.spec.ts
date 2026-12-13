@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { collectErrors, createWorld, ensurePointerLock, look, standOnFlatGround, state, waitPlaying } from './helpers';
+import { blockAt, collectErrors, createWorld, ensurePointerLock, look, standOnFlatGround, state, waitPlaying } from './helpers';
 
 /**
  * Post-Stage-3 core survival gaps, played with real keyboard and mouse input:
@@ -152,5 +152,94 @@ test('fire: flint and steel lights planks with a right click, fire spreads and s
   await page.mouse.click(640, 360);
   await page.waitForTimeout(300);
   expect(await isFire()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('torches light the night; a bed sets the spawn point, sleeps through the night and is saved', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'beds' });
+  await ensurePointerLock(page);
+  const spot = await standOnFlatGround(page);
+  await page.evaluate((s) => {
+    const g = window.__blockbound!.game!;
+    // Clear plants (tall grass would hide the bed once we stand up beside it).
+    for (let x = Math.floor(s.x) - 3; x <= Math.floor(s.x) + 3; x++)
+      for (let z = Math.floor(s.z) - 5; z <= Math.floor(s.z) + 1; z++)
+        for (let y = s.y; y < s.y + 3; y++) if (!window.__blockbound!.registry.blockName(g.world.getBlock(x, y, z)).match(/stone|dirt|grass_block|sand/)) g.world.setBlock(x, y, z, 0);
+    const p = g.server.players.get('local')!;
+    p.inventory.setSlot(0, { item: 'blockbound:torch', count: 4 });
+    p.inventory.setSlot(1, { item: 'blockbound:white_bed', count: 1 });
+    p.sent.invDirty = true;
+    g.server.setDayTime(13000); // dusk
+    g.server.tick();
+  }, spot);
+  const toast = page.locator('.toast');
+
+  // A torch on the ground ahead and to the left: light 14 where it stands.
+  await page.keyboard.press('Digit1');
+  await look(page, 35, -60);
+  let t = (await state(page)).target!;
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForTimeout(300);
+  const torchAt = { x: t.x + t.nx, y: t.y + t.ny, z: t.z + t.nz };
+  expect(await blockAt(page, torchAt.x, torchAt.y, torchAt.z)).toMatch(/^blockbound:(wall_)?torch/);
+  expect(await page.evaluate((c) => window.__blockbound!.game!.world.getBlockLight(c.x, c.y, c.z), torchAt)).toBe(14);
+
+  // The bed: foot two blocks ahead, head beyond it (the player looks north).
+  await page.keyboard.press('Digit2');
+  await look(page, 0, -40);
+  t = (await state(page)).target!;
+  await page.mouse.click(640, 360, { button: 'right' });
+  await page.waitForTimeout(300);
+  const foot = { x: t.x + t.nx, y: t.y + t.ny, z: t.z + t.nz };
+  expect(await blockAt(page, foot.x, foot.y, foot.z)).toBe('blockbound:white_bed_foot_north');
+  expect(await blockAt(page, foot.x, foot.y, foot.z - 1)).toBe('blockbound:white_bed_head_north');
+  await page.screenshot({ path: test.info().outputPath('bed-placed.png') });
+
+  // Too early: the bed only becomes the respawn point.
+  await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(6000));
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect(toast).toHaveText('You can sleep only at night');
+  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1 });
+
+  // At night: lie down, then get up with the Leave Bed button.
+  await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(18000));
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect(page.getByTestId('sleep-screen')).toBeVisible();
+  expect(await page.evaluate(() => window.__blockbound!.game!.state)).toBe('sleeping');
+  await page.getByTestId('leave-bed').click();
+  await expect(page.getByTestId('sleep-screen')).toBeHidden();
+  expect(await page.evaluate(() => window.__blockbound!.game!.state)).toBe('playing');
+
+  // Sleep for real: the screen darkens and morning comes after 100 ticks.
+  await ensurePointerLock(page);
+  // Aim at the middle of the bed's foot from wherever we stood up.
+  const s = await state(page);
+  const dx = foot.x + 0.5 - s.x, dy = foot.y + 0.5 - (s.y + 1.62), dz = foot.z + 0.5 - s.z;
+  await look(page, (Math.atan2(-dx, -dz) * 180) / Math.PI, (Math.atan2(dy, Math.hypot(dx, dz)) * 180) / Math.PI);
+  const aimed = (await state(page)).target!;
+  expect(await blockAt(page, aimed.x, aimed.y, aimed.z)).toMatch(/^blockbound:white_bed_/);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect(page.getByTestId('sleep-screen')).toBeVisible();
+  await page.waitForTimeout(3500);
+  expect(await page.evaluate(() => window.__blockbound!.game!.sleepOverlay())).toBeGreaterThan(0.5);
+  await page.screenshot({ path: test.info().outputPath('asleep.png') });
+  await page.waitForFunction(() => window.__blockbound!.game!.state === 'playing', null, { timeout: 15_000 });
+  const day = await page.evaluate(() => window.__blockbound!.game!.dayTime % 24000);
+  expect(day).toBeLessThan(1000);
+  // Standing beside the bed, not inside it.
+  const after = await state(page);
+  expect(Math.hypot(after.x - (foot.x + 0.5), after.z - (foot.z - 0.5))).toBeLessThan(2.5);
+
+  // The respawn point survives a save and reload.
+  await page.keyboard.press('Escape');
+  await page.click('[data-action=quit]');
+  await page.waitForSelector('[data-screen=main]');
+  await page.reload();
+  await page.click('[data-action=singleplayer]');
+  await page.locator('.world-entry').click();
+  await page.click('[data-action=play]');
+  await waitPlaying(page);
+  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1 });
   expect(errors).toEqual([]);
 });

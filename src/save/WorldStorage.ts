@@ -43,6 +43,8 @@ export interface PlayerData {
   inventory: InventorySnapshot;
   /** Health, food, air, fire (missing in Stage 1-2 saves: full health). */
   stats?: SavedStats;
+  /** Respawn point: the head of the bed last slept in (null or missing: world spawn). */
+  spawnPoint?: { x: number; y: number; z: number } | null;
 }
 
 interface StoredChunk extends EncodedChunk {
@@ -92,10 +94,26 @@ export function newWorldId(): string {
  * Unmodified chunks are never stored: they are regenerated from the seed.
  */
 export class WorldStorage {
-  private constructor(private db: IDBDatabase) {}
+  private constructor(private db: IDBDatabase, readonly persistent: boolean) {}
 
+  /**
+   * Open the save database. Where the browser refuses IndexedDB (a sandboxed
+   * frame, some private modes) the game still runs on an in-memory copy of
+   * it, loaded only then: worlds play normally but are gone when the page closes.
+   */
   static async open(name = 'blockbound'): Promise<WorldStorage> {
-    const open = indexedDB.open(name, DB_VERSION);
+    try {
+      if (typeof indexedDB === 'undefined') throw new Error('no IndexedDB');
+      return new WorldStorage(await WorldStorage.openWith(indexedDB, name), true);
+    } catch (e) {
+      console.warn('IndexedDB unavailable; worlds will not be saved after this page closes', e);
+      const { IDBFactory } = await import('fake-indexeddb');
+      return new WorldStorage(await WorldStorage.openWith(new IDBFactory(), name), false);
+    }
+  }
+
+  private static async openWith(factory: IDBFactory, name: string): Promise<IDBDatabase> {
+    const open = factory.open(name, DB_VERSION);
     open.onupgradeneeded = () => {
       const db = open.result;
       if (!db.objectStoreNames.contains('worlds')) db.createObjectStore('worlds', { keyPath: 'id' });
@@ -105,7 +123,7 @@ export class WorldStorage {
     const db = await req(open);
     // Ask the browser not to evict saves under storage pressure (best effort).
     try { await navigator.storage?.persist?.(); } catch { /* ignore */ }
-    return new WorldStorage(db);
+    return db;
   }
 
   close(): void {
