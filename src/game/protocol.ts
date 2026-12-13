@@ -50,7 +50,7 @@ export interface StatsSnapshot {
 /** World effects the server reports to nearby players. */
 export type FxKind = 'itemBurn' | 'extinguish' | 'ignite';
 
-export type DamageCause = 'fall' | 'lava' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
 
 export interface EntityState {
   id: number;
@@ -117,5 +117,9 @@ export type ServerMessage =
   | { t: 'difficulty'; difficulty: Difficulty; locked: boolean }
   /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
   | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string }
+  /** World clock (sent on join and every second; clients advance it between). */
+  | { t: 'time'; dayTime: number; gameTime: number }
+  /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
+  | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */
   | { t: 'fx'; kind: FxKind; x: number; y: number; z: number };

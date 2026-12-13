@@ -85,6 +85,8 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .screen.dirt { background-color: #2a1e15; background-size: calc(32 * var(--px)); image-rendering: pixelated; }
 .screen.dim { background: rgba(16, 16, 16, 0.6); }
 .screen h2 { font-size: calc(10 * var(--px)); font-weight: normal; margin: calc(6 * var(--px)) 0; text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
+/* Options carries up to eight rows in game (Difficulty included): a tighter title keeps Done on a 720p screen. */
+.screen[data-screen=options] h2 { margin: calc(2 * var(--px)) 0; }
 
 .logo {
   font-size: min(calc(34 * var(--px)), 12vw);

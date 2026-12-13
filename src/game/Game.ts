@@ -13,6 +13,8 @@ import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, eyeHeight, fluidSurface, 
 import { ItemEntities } from '../engine/ItemEntities';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
+import { Lightning } from '../engine/Lightning';
+import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
 import { HeldItem } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
@@ -109,7 +111,14 @@ export class Game {
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
   private clouds = new Clouds();
-  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0 };
+  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0 };
+  /** Fraction of the current tick elapsed (for smooth sky motion). */
+  private partialTick = 0;
+  /** World clock as last told by the server, advanced every client tick. */
+  dayTime = 0;
+  gameTime = 0;
+  /** Lightning bolts in the sky. */
+  readonly lightning = new Lightning();
   private envRefresh = 0;
 
   constructor(
@@ -122,7 +131,9 @@ export class Game {
     private hooks: GameHooks,
     savedKeys: Set<string>,
   ) {
-    this.server = new GameServer(this.world, { weather: meta.weather, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked });
+    this.dayTime = meta.time?.day ?? 0;
+    this.gameTime = meta.time?.game ?? 0;
+    this.server = new GameServer(this.world, { weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
@@ -134,6 +145,7 @@ export class Game {
     renderer.scene.add(this.items.group);
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
+    renderer.scene.add(this.lightning.group);
     this.ambient = new AmbientFx(this.world, this.particles);
     this.hand = new HeldItem(renderer.uniforms);
     this.interaction = new InteractionController({
@@ -204,6 +216,13 @@ export class Game {
       case 'difficulty':
         this.difficulty = msg.difficulty;
         this.difficultyLocked = msg.locked;
+        break;
+      case 'time':
+        this.dayTime = msg.dayTime;
+        this.gameTime = msg.gameTime;
+        break;
+      case 'lightning':
+        this.lightning.strike(msg.x, msg.y, msg.z, msg.seed);
         break;
       case 'fx':
         if (msg.kind === 'itemBurn') {
@@ -396,6 +415,7 @@ export class Game {
 
     // Camera (interpolated between physics ticks).
     const a = simulating ? this.acc / TICK_SECONDS : 1;
+    this.partialTick = simulating ? a : 0;
     const px = this.prev.x + (this.physics.x - this.prev.x) * a;
     const py = this.prev.y + (this.physics.y - this.prev.y) * a;
     const pz = this.prev.z + (this.physics.z - this.prev.z) * a;
@@ -473,6 +493,8 @@ export class Game {
     const env = this.env;
     env.rain = w.rain;
     env.thunder = w.thunder;
+    env.dayTime = this.dayTime + this.partialTick;
+    env.flash = this.lightning.flash > 0 ? Math.min(1, this.lightning.flash - this.partialTick) : 0;
 
     // Is the eye inside a fluid? Fluid fills its cell up to its surface, or fully under more of it.
     const ex = Math.floor(eye.x), ey = Math.floor(eye.y), ez = Math.floor(eye.z);
@@ -510,7 +532,9 @@ export class Game {
     const s = this.settings();
     this.clouds.group.visible = s.clouds && submerged === 'none';
     if (this.clouds.group.visible) {
-      this.clouds.update(eye.x, eye.y, eye.z, this.time, 0.25 + 0.75 * this.renderer.uniforms.uDaylight.value, w.rain, this.renderer.uniforms.uFogColor.value);
+      // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
+      const dayF = skyBrightness(timeOfDay(env.dayTime));
+      this.clouds.update(eye.x, eye.y, eye.z, this.time, (dayF * 0.9 + 0.1) * (1 - w.thunder * 0.3), w.rain, this.renderer.uniforms.uFogColor.value);
     }
     this.precipitation.update(this.precipitationSource, eye.x, eye.y, eye.z, submerged === 'none' ? w.rain : 0, this.time, 0.35 + 0.65 * this.renderer.uniforms.uDaylight.value);
   }
@@ -552,6 +576,9 @@ export class Game {
     this.server.tick();
     this.items.tick();
     this.particles.tick();
+    this.lightning.tick();
+    this.dayTime++;
+    this.gameTime++;
     this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
     this.hand.tick();
     if (this.hurtTime > 0) this.hurtTime--;
@@ -634,6 +661,7 @@ export class Game {
         });
       }
       this.meta.weather = { ...this.server.sim.weather };
+      this.meta.time = { ...this.server.sim.time };
       this.meta.difficulty = this.server.difficulty;
       this.meta.difficultyLocked = this.server.difficultyLocked;
       this.meta.lastPlayed = Date.now();
@@ -659,6 +687,8 @@ export class Game {
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
     this.renderer.scene.remove(this.particles.mesh);
+    this.renderer.scene.remove(this.lightning.group);
+    this.lightning.clear();
     this.particles.dispose();
     this.hand.dispose();
     this.world.clear();
@@ -687,6 +717,7 @@ export class Game {
       `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
       `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
+      `Day ${Math.floor(this.dayTime / DAY_LENGTH) + 1}, time ${Math.floor(this.dayTime % DAY_LENGTH)}  moon phase ${moonPhase(this.dayTime)}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
       `Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,

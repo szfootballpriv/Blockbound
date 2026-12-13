@@ -20,6 +20,12 @@ export interface WeatherState {
   thunderTime: number;
 }
 
+/** Persisted world time: the day clock (wraps through days) and total ticks played. */
+export interface TimeState {
+  day: number;
+  game: number;
+}
+
 export function defaultWeather(): WeatherState {
   return { raining: false, rainTime: 0, thundering: false, thunderTime: 0 };
 }
@@ -45,6 +51,9 @@ export class WorldSim {
   /** Counters for tests and the debug screen. */
   stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
+  /** Lightning strikes at (x, y, z) during thunderstorms (the server applies the effects). */
+  onLightning: ((x: number, y: number, z: number) => void) | null = null;
+  readonly time: TimeState;
   /** Difficulty id (0 peaceful .. 3 hard): fire spreads a little faster on harder difficulties. */
   difficultyId = 2;
   /**
@@ -54,8 +63,9 @@ export class WorldSim {
   removeWithoutLoot: (x: number, y: number, z: number) => void = (x, y, z) => { this.world.setBlock(x, y, z, B.AIR); };
   private fire: FireContext;
 
-  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1) {
+  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState) {
     this.weather = weather ?? defaultWeather();
+    this.time = { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
     this.rng = new Random(seed ^ 0x51a7e);
     world.onBlockChanged((ch) => this.onBlockChanged(ch));
     const sim = this;
@@ -123,6 +133,8 @@ export class WorldSim {
         if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));
       }
     }
+    this.time.game++;
+    this.time.day++;
     this.tickWeather();
     this.randomTicks();
   }
@@ -168,6 +180,8 @@ export class WorldSim {
       }
       if (!near) continue;
       if (this.rng.nextInt(16) === 0) this.precipitationTick(c.cx, c.cz);
+      // Vanilla ServerLevel.tickChunk: a 1 in 100000 chance per chunk per tick in a thunderstorm.
+      if (this.weather.thundering && this.weather.raining && this.rng.nextInt(100000) === 0) this.lightningIn(c.cx, c.cz);
       for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
         const s = c.sections[sy];
         if (!s) continue;
@@ -246,6 +260,15 @@ export class WorldSim {
     if (above !== B.AIR || this.world.getBlockLight(x, y + 1, z) >= 10) return;
     if (!IS_OPAQUE[top] && !B.getBlock(top).name.endsWith('_leaves')) return;
     if (canSurvive(this.reader, x, y + 1, z, B.SNOW)) { this.world.setBlock(x, y + 1, z, B.SNOW); this.stats.snowPlaced++; }
+  }
+
+  /** Pick a strike point in the chunk: the top of a random column, if rain falls there. */
+  private lightningIn(cx: number, cz: number): void {
+    const x = cx * 16 + this.rng.nextInt(16), z = cz * 16 + this.rng.nextInt(16);
+    const y = this.world.getHeight(x, z);
+    if (y <= 0 || y >= WORLD_HEIGHT) return;
+    if (!this.isRainingAt(x, y, z)) return;
+    this.onLightning?.(x, y, z);
   }
 
   /** Is rain falling on this cell (vanilla isRainingAt: open sky and a rainy, not snowy, biome)? */

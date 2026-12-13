@@ -5,7 +5,7 @@ import {
 } from '../world/blocks';
 import * as B from '../world/blocks';
 import { canSurvive, partnerOf, vineForSide } from '../world/rules';
-import { WorldSim, type WeatherState } from './WorldSim';
+import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
 import { getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
@@ -100,12 +100,13 @@ export class GameServer {
   difficultyLocked: boolean;
 
   constructor(readonly world: World, opts: {
-    weather?: WeatherState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
+    weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
     difficulty?: Difficulty; difficultyLocked?: boolean;
   } = {}) {
     this._difficulty = opts.difficulty ?? 'normal';
     this.difficultyLocked = !!opts.difficultyLocked;
-    this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed);
+    this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
+    this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
     };
@@ -171,6 +172,7 @@ export class GameServer {
     const left = p.inventory.returnCursor();
     if (left > 0) this.markInv(p);
     p.send({ t: 'weather', raining: this.sim.weather.raining, thundering: this.sim.weather.thundering });
+    this.sendTime(p);
     p.sent.invDirty = true;
     this.flush(p);
     if (p.stats.dead) p.send({ t: 'death', message: deathMessage(p.name, 'generic', 0) });
@@ -190,7 +192,56 @@ export class GameServer {
     this.entities.tick();
     for (const p of this.players.values()) this.tickPlayer(p);
     this.syncEntities();
+    // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
+    if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
     for (const p of this.players.values()) this.flush(p);
+  }
+
+  private sendTime(p: ServerPlayer): void {
+    p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game });
+  }
+
+  /** Set the day clock (the /time set command; tests). */
+  setDayTime(day: number): void {
+    this.sim.time.day = Math.max(0, Math.floor(day));
+    for (const p of this.players.values()) this.sendTime(p);
+  }
+
+  /**
+   * A lightning bolt (vanilla LightningBolt): on Normal and Hard it sets fire
+   * where it strikes and to up to four cells around; it hurts and ignites
+   * players within 3 blocks and burns up items. Everyone in range sees it.
+   */
+  lightning(x: number, y: number, z: number): void {
+    const w = this.world;
+    if (this._difficulty === 'normal' || this._difficulty === 'hard') {
+      const light = (fx: number, fy: number, fz: number) => {
+        if (w.getBlock(fx, fy, fz) !== AIR) return;
+        const f = fireStateAt(w, fx, fy, fz, 0);
+        if (f >= 0) w.setBlock(fx, fy, fz, f);
+      };
+      light(x, y, z);
+      for (let i = 0; i < 4; i++) light(x + this.rng.nextInt(3) - 1, y + this.rng.nextInt(3) - 1, z + this.rng.nextInt(3) - 1);
+    }
+    const cx = x + 0.5, cz = z + 0.5;
+    for (const p of this.players.values()) {
+      if (p.stats.dead) continue;
+      if (Math.abs(p.x - cx) <= 3.3 && Math.abs(p.z - cz) <= 3.3 && p.y + poseHeight(p.sneaking) >= y - 3 && p.y <= y + 6 + 3) {
+        if (p.gameMode !== 'creative') p.stats.ignite(160);
+        this.damage(p, 5, 'lightning');
+      }
+    }
+    for (const e of this.entities.items.values()) {
+      if (Math.abs(e.x - cx) <= 3.3 && Math.abs(e.z - cz) <= 3.3 && e.y >= y - 3 && e.y <= y + 9) {
+        this.entities.burnedThisTick.push(e.x, e.y, e.z);
+        this.entities.remove(e);
+      }
+    }
+    const seed = this.rng.nextInt(0x7fffffff);
+    for (const p of this.players.values()) {
+      // Vanilla: everyone within render range sees the bolt (thunder is heard everywhere).
+      if ((p.x - cx) ** 2 + (p.z - cz) ** 2 <= 512 * 512) p.send({ t: 'lightning', x: cx, y, z: cz, seed });
+    }
   }
 
   handle(playerId: string, msg: ClientMessage): void {

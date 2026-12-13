@@ -1,13 +1,13 @@
 import * as THREE from 'three';
 import { createAtlasTexture, createChunkMaterials, type ChunkUniforms } from './materials';
 import { tileIndex } from './tiles';
+import { Celestial } from './Celestial';
+import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
 
 // Raw sRGB values (see setEnvironment).
 const SKY_ZENITH = new THREE.Color().setRGB(0x78 / 255, 0xa7 / 255, 1, THREE.LinearSRGBColorSpace);
 const SKY_HORIZON = new THREE.Color().setRGB(0xbc / 255, 0xd6 / 255, 1, THREE.LinearSRGBColorSpace);
 const LAVA_FOG = new THREE.Color().setRGB(0.6, 0.1, 0, THREE.LinearSRGBColorSpace);
-/** Direction towards the sun. There is no day cycle yet: a fixed morning sun. */
-const SUN_DIR = new THREE.Vector3(250, 320, -120).normalize();
 /** Vanilla overworld fog colour. */
 const FOG_BASE = 0xc0d8ff;
 
@@ -20,6 +20,10 @@ export interface Environment {
   /** Rain and thunder levels in [0, 1]. */
   rain: number;
   thunder: number;
+  /** World day clock in ticks, including the fraction of the current tick. */
+  dayTime: number;
+  /** Lightning sky flash, 0..1 (vanilla skyFlashTime). */
+  flash: number;
 }
 
 /** 0xRRGGBB to sRGB components in [0, 1]. */
@@ -46,7 +50,10 @@ export class Renderer {
   readonly uniforms: ChunkUniforms;
   readonly materials: { opaque: THREE.ShaderMaterial; water: THREE.ShaderMaterial };
   private sky: THREE.Mesh;
-  private sun: THREE.Mesh;
+  readonly celestial = new Celestial();
+  private sunDir = new THREE.Vector3(0, 1, 0);
+  private sunrise = { value: new THREE.Vector4(0, 0, 0, 0) };
+  private look = new THREE.Vector3();
   private outline: THREE.LineSegments;
   private crack: THREE.Mesh;
   private crackLayer: { value: number };
@@ -98,9 +105,11 @@ export class Renderer {
       uDaylight: { value: 1 },
       uGamma: { value: 0.5 },
       uTime: { value: 0 },
-      uSunDir: { value: SUN_DIR.clone() },
+      uSunDir: { value: new THREE.Vector3(0, 1, 0) },
       uSkyColor: { value: SKY_ZENITH.clone() },
       uRain: { value: 0 },
+      uGlint: { value: 1 },
+      uSkyTint: { value: new THREE.Vector3(1, 1, 1) },
     };
     this.materials = createChunkMaterials(this.uniforms);
 
@@ -109,13 +118,20 @@ export class Renderer {
       side: THREE.BackSide,
       depthWrite: false,
       depthTest: false,
-      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: SUN_DIR }, uGlow: this.sunGlow },
+      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: this.sunDir }, uGlow: this.sunGlow, uSunrise: this.sunrise },
       vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      // Zenith-to-horizon gradient plus a soft warm halo around the sun.
-      fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; varying vec3 vPos;
+      // Zenith-to-horizon gradient, a soft warm halo around the sun and the
+      // sunrise/sunset glow over the horizon on the sun's side (vanilla's sunrise fan).
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; uniform vec4 uSunrise; varying vec3 vPos;
         void main(){
           vec3 d = normalize(vPos);
           vec3 c = mix(uBottom, uTop, smoothstep(0.0, 0.5, d.y));
+          if (uSunrise.a > 0.0) {
+            float side = uSunDir.x >= 0.0 ? 1.0 : -1.0;
+            float az = dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), vec3(side, 0.0, 0.0));
+            float g = uSunrise.a * pow(max(az, 0.0) * 0.5 + 0.5, 3.0) * (1.0 - smoothstep(-0.05, 0.45, abs(d.y - 0.03)));
+            c = mix(c, uSunrise.rgb, g);
+          }
           float s = max(dot(d, uSunDir), 0.0);
           c += vec3(1.0, 0.9, 0.7) * (pow(s, 6.0) * 0.18 + pow(s, 48.0) * 0.35) * uGlow;
           gl_FragColor = vec4(c, 1.0);
@@ -126,10 +142,7 @@ export class Renderer {
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
-    this.sun = new THREE.Mesh(new THREE.PlaneGeometry(60, 60), new THREE.MeshBasicMaterial({ color: 0xfff6c8, depthWrite: false, depthTest: false, fog: false }));
-    this.sun.renderOrder = -1;
-    this.sun.frustumCulled = false;
-    this.scene.add(this.sun);
+    this.scene.add(this.celestial.group);
 
     const box = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
     this.outline = new THREE.LineSegments(box, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.45 }));
@@ -192,23 +205,53 @@ export class Renderer {
    */
   setEnvironment(env: Environment): void {
     const rain = env.rain, thunder = env.thunder;
+    const angle = timeOfDay(env.dayTime);
+    const day = skyBrightness(angle);
     // Vanilla does this arithmetic on sRGB values; convert to linear at the end.
-    const sky = rgb(env.skyColor);
+    const sky = rgb(env.skyColor).map((v) => v * day);
+    const fog = rgb(FOG_BASE);
+    fog[0] *= day * 0.94 + 0.06; fog[1] *= day * 0.94 + 0.06; fog[2] *= day * 0.91 + 0.09;
+    // Looking towards a rising or setting sun tints the fog with the sunrise colour.
+    const sr = sunriseColor(angle);
+    const [sx, sy, sz] = sunDirection(angle);
+    this.sunDir.set(sx, sy, sz);
+    if (sr && this.renderDistance >= 4) {
+      this.camera.getWorldDirection(this.look);
+      const h = Math.max(0, this.look.x * Math.sign(sx || 1)) * sr[3];
+      for (let i = 0; i < 3; i++) fog[i] = fog[i] * (1 - h) + sr[i] * h;
+    }
     // Fog colour leans towards the sky colour as render distance grows.
     const k = 1 - Math.pow(0.25 + 0.75 * Math.min(32, this.renderDistance) / 32, 0.25);
-    const fog = rgb(FOG_BASE).map((v, i) => v + (sky[i] - v) * k);
+    for (let i = 0; i < 3; i++) fog[i] += (sky[i] - fog[i]) * k;
     fog[0] *= 1 - rain * 0.5; fog[1] *= 1 - rain * 0.5; fog[2] *= 1 - rain * 0.4;
     for (let i = 0; i < 3; i++) fog[i] *= 1 - thunder * 0.5;
     weatherGrey(sky, rain, 0.6);
     weatherGrey(sky, thunder, 0.2);
+    // Lightning lights up the whole sky for a moment.
+    if (env.flash > 0) {
+      const f = Math.min(1, env.flash) * 0.45;
+      sky[0] = sky[0] * (1 - f) + 0.8 * f; sky[1] = sky[1] * (1 - f) + 0.8 * f; sky[2] = sky[2] * (1 - f) + f;
+    }
     // The sky dome and chunk shaders write their result without an output
     // colour-space conversion, so their uniforms take sRGB values as they are.
     const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);
     const fogC = this.tmpFog.setRGB(fog[0], fog[1], fog[2], THREE.LinearSRGBColorSpace);
 
-    // Vanilla skyDarken: rain and thunder each remove 5/16 of daylight from an 11-level range.
-    const d = (1 - rain * 5 / 16) * (1 - thunder * 5 / 16);
-    this.uniforms.uDaylight.value = 1 - (11 * (1 - d)) / 15;
+    // Vanilla skyDarken: night removes up to 11 of the 15 sky light levels, rain and thunder 5/16 each.
+    const darken = skyDarken(angle, rain, thunder);
+    this.uniforms.uDaylight.value = Math.min(1, 1 - darken / 15 + env.flash * 0.25);
+    // Moonlight is a little blue (vanilla's lightmap blends sky light towards blue at night).
+    const night = Math.min(1, darken / 11);
+    this.uniforms.uSkyTint.value.set(1 - 0.2 * night, 1 - 0.14 * night, 1 + 0.12 * night);
+    // Water glints with the sun by day and faintly with the moon by night.
+    const sunUp = Math.max(0, Math.min(1, (sy + 0.05) / 0.15));
+    if (sy > -0.05) this.uniforms.uSunDir.value.set(sx, sy, sz);
+    else this.uniforms.uSunDir.value.set(-sx, -sy, -sz);
+    this.uniforms.uGlint.value = sy > -0.05 ? sunUp : 0.3 * Math.min(1, (-sy - 0.05) / 0.15);
+    this.sunGlow.value = (1 - rain) * sunUp;
+    const a = sr ? sr[3] * (1 - rain) : 0;
+    this.sunrise.value.set(sr ? sr[0] : 0, sr ? sr[1] : 0, sr ? sr[2] : 0, a);
+    this.celestial.update(this.camera.position, angle, moonPhase(env.dayTime), starBrightness(angle), rain);
 
     const u = this.uniforms;
     if (env.submerged === 'water') {
@@ -235,8 +278,7 @@ export class Renderer {
     u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
     u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
-    this.sun.visible = env.submerged === 'none' && rain < 0.5;
-    this.sunGlow.value = 1 - rain;
+    this.celestial.group.visible = env.submerged === 'none';
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */
@@ -266,8 +308,7 @@ export class Renderer {
     this.gl.info.reset();
     this.uniforms.uTime.value = time;
     this.sky.position.copy(this.camera.position);
-    this.sun.position.copy(this.camera.position).addScaledVector(SUN_DIR, 420);
-    this.sun.lookAt(this.camera.position);
+    this.celestial.group.position.copy(this.camera.position);
     this.gl.render(this.scene, this.camera);
     if (overlay) {
       this.gl.autoClear = false;

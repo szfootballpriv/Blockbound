@@ -1,4 +1,4 @@
-import type { WeatherState } from '../server/WorldSim';
+import type { TimeState, WeatherState } from '../server/WorldSim';
 import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
 import type { InventorySnapshot } from '../inventory/Inventory';
@@ -25,6 +25,8 @@ export interface WorldMeta {
   generator?: number;
   /** Rain/thunder state and timers (missing = clear, timers start fresh). */
   weather?: WeatherState;
+  /** World clock (day time and total ticks). */
+  time?: TimeState;
   /** World difficulty (missing in Stage 1-3 saves: normal). */
   difficulty?: Difficulty;
   /** Difficulty can no longer be changed (vanilla lock; always set in Hardcore). */

@@ -22,6 +22,10 @@ export interface ChunkUniforms {
   uSkyColor: THREE.IUniform<THREE.Color>;
   /** Rain level 0..1 (dulls reflections and the sun glint). */
   uRain: THREE.IUniform<number>;
+  /** Strength of the sun (or moon) glint on water. */
+  uGlint: THREE.IUniform<number>;
+  /** Colour of sky light (bluish by night). */
+  uSkyTint: THREE.IUniform<THREE.Vector3>;
 }
 
 export function createAtlasTexture(): THREE.DataArrayTexture {
@@ -90,6 +94,8 @@ uniform vec3 uSunDir;
 uniform vec3 uSkyColor;
 uniform float uRain;
 uniform float uTime;
+uniform float uGlint;
+uniform vec3 uSkyTint;
 in float vFade;
 in vec3 vUv;
 in vec4 vTint;
@@ -118,7 +124,7 @@ void main() {
   vec2 b = l / (4.0 - 3.0 * l);
   b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
   // Block light is slightly warm, like torch/lava light in Java Edition.
-  vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
+  vec3 lightCol = max(vec3(b.x) * uSkyTint, vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 brightness = mix(vec3(0.06), vec3(1.0), lightCol);
   vec3 col = c.rgb * vLight.x * brightness;
 #ifdef WATER
@@ -147,7 +153,7 @@ void main() {
     alpha = mix(alpha, 1.0, fresnel * 0.6);
     vec3 h = normalize(uSunDir + v);
     // A tight glint broken up by the ripples (a broad highlight reads as a blown-out blob).
-    float spec = pow(max(dot(n, h), 0.0), 1200.0) * 1.1 * skyVis * (1.0 - uRain);
+    float spec = pow(max(dot(n, h), 0.0), 1200.0) * 1.1 * skyVis * (1.0 - uRain) * uGlint;
     col += vec3(1.0, 0.96, 0.85) * spec;
     alpha = min(1.0, alpha + spec);
   }
