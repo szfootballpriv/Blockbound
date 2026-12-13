@@ -57,7 +57,13 @@ void main() {
   vec3 p = position / 16.0;
   vec4 mv = modelViewMatrix * vec4(p, 1.0);
   gl_Position = projectionMatrix * mv;
-  vUv = vec3(tex.x / 16.0, tex.y / 16.0, tex.z + tex.w * 256.0);
+  float layer = tex.z + tex.w * 256.0;
+#ifndef WATER
+  // Animated textures (fire, lava): tint alpha = frames | (ticksPerFrame - 1) << 6.
+  float anim = floor(tint.a * 255.0 + 0.5);
+  if (anim > 0.0) layer += mod(floor(uTime * 20.0 / (floor(anim / 64.0) + 1.0)), mod(anim, 64.0));
+#endif
+  vUv = vec3(tex.x / 16.0, tex.y / 16.0, layer);
   vTint = tint;
   vLight = light.xyz;
   vFogDepth = length(mv.xyz);

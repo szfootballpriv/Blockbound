@@ -230,6 +230,8 @@ describe('dropped items', () => {
     world.setBlock(8, 64, 8, B.LAVA);
     server.entities.spawnItem(8.5, 64.2, 8.5, S('stick'));
     const n = server.entities.count;
+    // Vanilla: 4 lava damage a tick against 5 item health, so it burns up on the second tick.
+    server.tick();
     server.tick();
     expect(server.entities.count).toBe(n - 1);
     const old = server.entities.spawnItem(-10.5, 64, -10.5, S('stick'))!;
@@ -431,5 +433,63 @@ describe('multiplayer readiness', () => {
     expect(p.inventory.count('blockbound:stick')).toBe(0);
     server.removePlayer('b');
     expect(server.players.size).toBe(1);
+  });
+});
+
+describe('difficulty', () => {
+  it('Peaceful heals and refills food; others starve to their difficulty limit', () => {
+    const env = { inWater: false, inRain: false, inLava: false, eyesInWater: false, inWall: false, touchingCactus: false, belowWorld: false };
+    const run = (d: 'peaceful' | 'easy' | 'normal' | 'hard', n: number) => {
+      const s = new PlayerStats(d);
+      s.health = 15; s.food = 0; s.saturation = 0;
+      const dmg = (a: number) => { s.health = Math.max(0, s.health - a); };
+      for (let i = 0; i < n; i++) s.tick(env as never, false, dmg);
+      return s;
+    };
+    const peaceful = run('peaceful', 200);
+    expect(peaceful.health).toBe(20);
+    expect(peaceful.food).toBe(20);
+    // 80 ticks per starvation hit: Easy stops at 10, Normal at 1, Hard keeps going.
+    expect(run('easy', 80 * 30).health).toBe(10);
+    expect(run('normal', 80 * 30).health).toBe(1);
+    expect(run('hard', 80 * 30).health).toBe(0);
+  });
+
+  it('only operators change difficulty, never when locked, and every player hears it', () => {
+    const { server, send, messages } = setup();
+    const other = join(server, 'q');
+    expect(messages.some((m) => m.t === 'difficulty' && m.difficulty === 'normal')).toBe(true);
+    // 'p' was created without op.
+    send({ t: 'setDifficulty', difficulty: 'hard' });
+    expect(server.difficulty).toBe('normal');
+    expect(messages.some((m) => m.t === 'actionRejected' && m.action === 'setDifficulty')).toBe(true);
+
+    const opMsgs: ServerMessage[] = [];
+    const op = createServerPlayer({ id: 'op', x: 0.5, y: 64, z: 0.5, gameMode: 'survival', op: true, send: (m) => { opMsgs.push(structuredClone(m)); } });
+    server.addPlayer(op);
+    server.handle('op', { t: 'setDifficulty', difficulty: 'peaceful' });
+    expect(server.difficulty).toBe('peaceful');
+    expect(other.p.stats.difficulty).toBe('peaceful');
+    expect(other.messages.some((m) => m.t === 'difficulty' && m.difficulty === 'peaceful')).toBe(true);
+
+    server.difficultyLocked = true;
+    server.handle('op', { t: 'setDifficulty', difficulty: 'hard' });
+    expect(server.difficulty).toBe('peaceful');
+    expect(opMsgs.some((m) => m.t === 'actionRejected' && m.action === 'setDifficulty')).toBe(true);
+  });
+
+  it('sneaking with an item in hand places it against a crafting table instead of opening it', () => {
+    const { world, p, send } = setup('survival');
+    world.setBlock(2, 64, 0, B.CRAFTING_TABLE);
+    send({ t: 'move', x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, onGround: true, flying: false, sneaking: true });
+    expect(p.sneaking).toBe(true);
+    // Empty hand: sneaking still opens it (vanilla only bypasses with an item).
+    send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
+    expect(p.menu?.kind).toBe('crafting');
+    send({ t: 'closeInventory' });
+    p.inventory.setSlot(0, S('cobblestone', 4));
+    send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
+    expect(p.menu).toBeFalsy();
+    expect(world.getBlock(2, 65, 0)).toBe(B.COBBLESTONE);
   });
 });

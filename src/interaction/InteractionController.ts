@@ -1,4 +1,4 @@
-import { getBlock, isWater } from '../world/blocks';
+import { FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -6,6 +6,8 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
+
+const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
 export interface InteractionContext {
   world: World;
@@ -17,6 +19,8 @@ export interface InteractionContext {
   stats(): StatsSnapshot;
   /** Play the arm swing (breaking, placing, punching). */
   swing(): void;
+  /** Sneaking: using a block with a menu while holding a block places it instead (vanilla). */
+  sneaking?(): boolean;
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
 }
@@ -59,9 +63,11 @@ export class InteractionController {
     return inv.slots[inv.selected]?.item ?? null;
   }
 
+  /** Does the held item do something when used on a block (place it, light a fire)? */
   private selectedPlacesBlock(): boolean {
     const h = this.held();
-    return !!h && (getItem(h)?.block ?? null) !== null;
+    const item = h ? getItem(h) : undefined;
+    return !!item && (item.block !== null || item.use !== null);
   }
 
   /** Is the held item food the player can eat now? */
@@ -71,9 +77,13 @@ export class InteractionController {
     return this.ctx.mode() === 'creative' || this.ctx.stats().food < 20;
   }
 
-  /** Does the crosshair point at a crafting table or furnace? */
+  /**
+   * Does using the target open its menu (crafting table, furnace)? Not while
+   * sneaking with something in hand: then the item is used instead (vanilla).
+   */
   targetHasMenu(): boolean {
-    return !!this.target && getBlock(this.target.block).menu !== null;
+    if (!this.target || getBlock(this.target.block).menu === null) return false;
+    return !(this.ctx.sneaking?.() && this.held() !== null);
   }
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
@@ -99,11 +109,28 @@ export class InteractionController {
     if (input.consume('use')) this.use();
   }
 
+  /**
+   * Clicking the face of a block with fire in front of it puts the fire out
+   * instead of mining (vanilla). Returns true when it did.
+   */
+  private punchFire(t: RayHit): boolean {
+    const n = FACE_NORMALS[t.face];
+    if (!n) return false;
+    const fx = t.x + n[0], fy = t.y + n[1], fz = t.z + n[2];
+    if (FIRE_AGE[this.ctx.world.getBlock(fx, fy, fz)] < 0) return false;
+    this.ctx.send({ t: 'extinguish', x: fx, y: fy, z: fz });
+    this.ctx.swing();
+    if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
+    this.attackCooldown = BREAK_DELAY;
+    return true;
+  }
+
   private attackPress(): void {
     if (this.eating !== null) return;
     this.ctx.swing();
     const t = this.target;
     if (!t) return;
+    if (this.punchFire(t)) return;
     const ticks = this.ticksFor(t.block);
     if (ticks === 0) {
       this.ctx.send({ t: 'breakBlock', x: t.x, y: t.y, z: t.z });
@@ -120,7 +147,7 @@ export class InteractionController {
     if (this.eating !== null) return;
     let t = this.target;
     this.useCooldown = PLACE_DELAY;
-    if (t && getBlock(t.block).menu) {
+    if (t && this.targetHasMenu()) {
       this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
       this.ctx.swing();
       return;
@@ -160,7 +187,7 @@ export class InteractionController {
       const t = this.target;
       if (!t) {
         if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
-      } else if (this.attackCooldown === 0) {
+      } else if (this.attackCooldown === 0 && !this.punchFire(t)) {
         const ticks = this.ticksFor(t.block);
         if (!Number.isFinite(ticks)) {
           this.breaking = null;

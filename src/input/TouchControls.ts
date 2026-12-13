@@ -12,7 +12,7 @@ const JOY_RADIUS = 52;
  *  - Right half: drag to look; tap to place, open a crafting table or
  *    furnace (or punch with an empty hand); hold to break the targeted
  *    block, or to eat while holding food.
- *  - Buttons: jump (double-tap to fly in creative), sprint toggle,
+ *  - Buttons: jump (double-tap to fly in creative), sprint and sneak toggles,
  *    descend (only while flying), inventory and pause.
  * Everything is small and translucent to keep the view clear.
  */
@@ -21,6 +21,8 @@ export class TouchControls {
   private joyBase: HTMLDivElement;
   private joyKnob: HTMLDivElement;
   private sprintBtn: HTMLDivElement;
+  private sneakBtn: HTMLDivElement;
+  private sneakOn = false;
   private descendBtn: HTMLDivElement;
   private joyId: number | null = null;
   private joyX = 0;
@@ -47,6 +49,7 @@ export class TouchControls {
       <div class="joy-base hidden"><div class="joy-knob"></div></div>
       <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9650;</div>
       <div class="touch-btn btn-sprint" data-btn="sprint" aria-label="Sprint">&#187;</div>
+      <div class="touch-btn btn-sneak" data-btn="sneak" aria-label="Sneak">&#8615;</div>
       <div class="touch-btn btn-descend hidden" data-btn="descend" aria-label="Descend">&#9660;</div>
       <div class="touch-btn btn-small btn-pause" data-btn="pause" aria-label="Pause">II</div>
       <div class="touch-btn btn-small btn-inventory" data-btn="inventory" aria-label="Inventory">&#8943;</div>`;
@@ -54,6 +57,7 @@ export class TouchControls {
     this.joyBase = this.root.querySelector('.joy-base')!;
     this.joyKnob = this.root.querySelector('.joy-knob')!;
     this.sprintBtn = this.root.querySelector('.btn-sprint')!;
+    this.sneakBtn = this.root.querySelector('.btn-sneak')!;
     this.descendBtn = this.root.querySelector('.btn-descend')!;
 
     const zone = this.root.querySelector<HTMLDivElement>('[data-zone]')!;
@@ -73,7 +77,7 @@ export class TouchControls {
       }, { passive: false });
       const up = (e: TouchEvent) => {
         e.preventDefault();
-        btn.classList.toggle('active', name === 'sprint' && this.sprintOn);
+        btn.classList.toggle('active', (name === 'sprint' && this.sprintOn) || (name === 'sneak' && this.sneakOn));
         this.buttonUp(name);
       };
       btn.addEventListener('touchend', up, { passive: false });
@@ -87,12 +91,16 @@ export class TouchControls {
 
   setFlying(flying: boolean): void {
     this.descendBtn.classList.toggle('hidden', !flying);
+    // Flying: the descend button takes the sneak button's role.
+    this.sneakBtn.classList.toggle('hidden', flying);
+    if (flying && this.sneakOn) this.toggleSneak();
   }
 
   private buttonDown(name: string, at: number): void {
     switch (name) {
       case 'jump': this.input.jump = true; this.input.press('jump', at); break;
       case 'descend': this.input.descend = true; break;
+      case 'sneak': this.toggleSneak(); break;
       case 'sprint':
         this.sprintOn = !this.sprintOn;
         this.input.sprint = this.sprintOn;
@@ -183,6 +191,13 @@ export class TouchControls {
     }
   }
 
+  /** Sneak is a toggle on touch screens (like Bedrock), so one thumb stays free. */
+  private toggleSneak(): void {
+    this.sneakOn = !this.sneakOn;
+    this.input.sneak = this.sneakOn;
+    this.sneakBtn.classList.toggle('active', this.sneakOn);
+  }
+
   reset(): void {
     this.joyId = this.lookId = null;
     this.joyBase.classList.add('hidden');
@@ -190,6 +205,8 @@ export class TouchControls {
     this.holdTimer = null;
     this.sprintOn = false;
     this.sprintBtn.classList.remove('active');
+    this.sneakOn = false;
+    this.input.sneak = false;
     for (const b of this.root.querySelectorAll('.active')) b.classList.remove('active');
   }
 

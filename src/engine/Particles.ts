@@ -16,8 +16,15 @@ import type { LightProbe } from './ItemEntities';
  *
  * Each fragment shows a random 4x4-texel window of the source texture as a
  * camera-facing square, falls with gravity, collides with blocks and is lit
- * by the world light where it is. All particles are drawn in one instanced
- * draw call; their state lives in flat typed arrays.
+ * by the world light where it is.
+ *
+ * Sprite particles show a whole tile instead: smoke (vanilla SmokeParticle
+ * and LargeSmoke: rises, slows and shrinks through 8 frames), flames
+ * (FlameParticle: full-bright, shrinking) and lava embers (LavaParticle:
+ * thrown up, falling, trailing smoke).
+ *
+ * All particles are drawn in one instanced draw call; their state lives in
+ * flat typed arrays.
  */
 
 /** Hard cap on live particles (vanilla caps at 16384; ours are cheaper to keep few). */
@@ -27,6 +34,10 @@ export const MAX_PARTICLES = 4096;
 export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number;
 
 const F = Float32Array;
+
+/** Particle kinds (behaviour in tick, size in update). */
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -39,10 +50,15 @@ export class Particles {
   private age = new Int32Array(MAX_PARTICLES); private life = new Int32Array(MAX_PARTICLES);
   /** Collision box size (vanilla 0.2, scaled with the particle). */
   private box = new F(MAX_PARTICLES);
+  private kind = new Uint8Array(MAX_PARTICLES);
+  /** Gravity (vanilla Particle.gravity, applied as vy -= 0.04 * g) and drag per tick. */
+  private grav = new F(MAX_PARTICLES); private fric = new F(MAX_PARTICLES);
+  /** Base half-size of sprite particles (their drawn size changes with age). */
+  private size = new F(MAX_PARTICLES);
   // Render attributes (one entry per particle instance).
   private aPos: THREE.InstancedBufferAttribute;
   private aSize: THREE.InstancedBufferAttribute;
-  private aTex: THREE.InstancedBufferAttribute; // u0, v0, layer
+  private aTex: THREE.InstancedBufferAttribute; // u0, v0, layer, window size (1/4 for fragments, 1 for sprites)
   private aColor: THREE.InstancedBufferAttribute;
   private aLight: THREE.InstancedBufferAttribute;
   private body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
@@ -56,7 +72,8 @@ export class Particles {
       a.setUsage(THREE.DynamicDrawUsage);
       return a;
     };
-    this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(3); this.aColor = inst(3); this.aLight = inst(2);
+    this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
+    if (SMOKE_BASE < 0) { SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark'); }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
     g.setAttribute('iTex', this.aTex);
@@ -101,9 +118,10 @@ export class Particles {
     this.age[i] = 0;
     this.life[i] = Math.floor(4 / (Math.random() * 0.9 + 0.1));
     this.box[i] = 0.2;
+    this.kind[i] = TERRAIN; this.grav[i] = 1; this.fric[i] = 0.98; this.size[i] = size;
     this.aSize.setX(i, size);
     // A random 4x4-texel window of the 16x16 texture (vanilla uo/vo in 0..3).
-    this.aTex.setXYZ(i, Math.random() * 3 / 4, Math.random() * 3 / 4, layer);
+    this.aTex.setXYZW(i, Math.random() * 3 / 4, Math.random() * 3 / 4, layer, 0.25);
     this.aColor.setXYZ(i, r, g, b);
     const [sky, blk] = this.light(x, y, z);
     this.aLight.setXY(i, sky, blk);
@@ -194,6 +212,50 @@ export class Particles {
     }
   }
 
+  /** A whole-tile sprite particle with its own physics. */
+  private sprite(kind: number, x: number, y: number, z: number, xa: number, ya: number, za: number, layer: number,
+    grey: number, size: number, life: number, grav: number, fric: number, fullBright: boolean): number {
+    const i = this.spawn(x, y, z, xa, ya, za, layer, grey, grey, grey, size);
+    this.kind[i] = kind; this.grav[i] = grav; this.fric[i] = fric; this.size[i] = size;
+    this.life[i] = Math.max(1, life);
+    this.aTex.setXYZW(i, 0, 0, layer, 1);
+    if (fullBright) this.aLight.setXY(i, 1, 1);
+    return i;
+  }
+
+  /**
+   * Smoke (vanilla SmokeParticle; `large` is LargeSmokeParticle, 2.5x):
+   * dark grey, rises slowly, slows down and shrinks through 8 frames.
+   */
+  smoke(x: number, y: number, z: number, xa = 0, ya = 0, za = 0, large = false): void {
+    const scale = large ? 2.5 : 1;
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.75 * scale;
+    const life = Math.floor(Math.floor(8 / (Math.random() * 0.8 + 0.2)) * scale);
+    const i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, Math.random() * 0.3, size, life, -0.1, 0.96, false);
+    // BaseAshSmokeParticle: the random start velocity damped to 10%, plus the given one.
+    this.vx[i] = this.vx[i] * 0.1 + xa; this.vy[i] = (this.vy[i] - 0.1) * 0.1 + ya; this.vz[i] = this.vz[i] * 0.1 + za;
+    this.box[i] = 0.1;
+  }
+
+  /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. */
+  flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5;
+    const life = Math.floor(8 / (Math.random() * 0.8 + 0.2)) + 4;
+    const i = this.sprite(FLAME, x, y, z, 0, 0, 0, FLAME_LAYER, 1, size, life, 0, 0.96, true);
+    this.vx[i] = this.vx[i] * 0.01 + xa; this.vy[i] = (this.vy[i] - 0.1) * 0.01 + ya; this.vz[i] = this.vz[i] * 0.01 + za;
+    this.box[i] = 0.05;
+  }
+
+  /** A lava ember (vanilla LavaParticle): popped up out of lava, falls, trails smoke. */
+  lavaPop(x: number, y: number, z: number): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * (Math.random() * 2 + 0.2) * 0.5;
+    const life = Math.floor(16 / (Math.random() * 0.8 + 0.2));
+    const i = this.sprite(LAVA, x, y, z, 0, 0, 0, LAVA_LAYER, 1, size, life, 0.75, 0.999, true);
+    this.vx[i] *= 0.8; this.vz[i] *= 0.8;
+    this.vy[i] = Math.random() * 0.4 + 0.05;
+    this.box[i] = 0.1;
+  }
+
   /** Once per client tick: vanilla Particle.tick (gravity 0.04, drag 0.98, ground friction 0.7). */
   tick(): void {
     const b = this.body;
@@ -204,16 +266,26 @@ export class Particles {
         continue;
       }
       this.px[i] = this.x[i]; this.py[i] = this.y[i]; this.pz[i] = this.z[i];
-      this.vy[i] -= 0.04;
+      const kind = this.kind[i];
+      if (kind === SMOKE) {
+        // Sprite from age: the big puff first, shrinking to a wisp (vanilla smoke.json lists generic_7..0).
+        this.aTex.setZ(i, SMOKE_BASE + 7 - Math.floor(this.age[i] * 7 / this.life[i]));
+      } else if (kind === LAVA && Math.random() > this.age[i] / this.life[i]) {
+        this.smoke(this.x[i], this.y[i], this.z[i], this.vx[i], this.vy[i], this.vz[i]);
+      }
+      this.vy[i] -= 0.04 * this.grav[i];
       const s = this.box[i];
       b.x = this.x[i]; b.y = this.y[i]; b.z = this.z[i];
       b.vx = this.vx[i]; b.vy = this.vy[i]; b.vz = this.vz[i];
       const { hitY } = moveBody(b, s / 2, s, this.world, b.vx, b.vy, b.vz);
       this.x[i] = b.x; this.y[i] = b.y; this.z[i] = b.z;
-      const fr = b.onGround ? 0.98 * 0.7 : 0.98;
+      const f = this.fric[i];
+      const fr = b.onGround ? f * 0.7 : f;
       this.vx[i] = b.vx * fr; this.vz[i] = b.vz * fr;
-      this.vy[i] = (hitY ? 0 : this.vy[i]) * 0.98;
-      if ((this.age[i] & 3) === 0) {
+      // Smoke that hits a ceiling spreads out sideways (vanilla speedUpWhenYMotionIsBlocked).
+      if (hitY && kind === SMOKE && this.vy[i] > 0) { this.vx[i] *= 1.1; this.vz[i] *= 1.1; }
+      this.vy[i] = (hitY ? 0 : this.vy[i]) * f;
+      if (kind !== FLAME && kind !== LAVA && (this.age[i] & 3) === 0) {
         const [sky, blk] = this.light(this.x[i], this.y[i] + s / 2, this.z[i]);
         this.aLight.setXY(i, sky, blk);
       }
@@ -228,8 +300,9 @@ export class Particles {
     this.px[i] = this.px[last]; this.py[i] = this.py[last]; this.pz[i] = this.pz[last];
     this.vx[i] = this.vx[last]; this.vy[i] = this.vy[last]; this.vz[i] = this.vz[last];
     this.age[i] = this.age[last]; this.life[i] = this.life[last]; this.box[i] = this.box[last];
+    this.kind[i] = this.kind[last]; this.grav[i] = this.grav[last]; this.fric[i] = this.fric[last]; this.size[i] = this.size[last];
     this.aSize.setX(i, this.aSize.getX(last));
-    this.aTex.setXYZ(i, this.aTex.getX(last), this.aTex.getY(last), this.aTex.getZ(last));
+    this.aTex.setXYZW(i, this.aTex.getX(last), this.aTex.getY(last), this.aTex.getZ(last), this.aTex.getW(last));
     this.aColor.setXYZ(i, this.aColor.getX(last), this.aColor.getY(last), this.aColor.getZ(last));
     this.aLight.setXY(i, this.aLight.getX(last), this.aLight.getY(last));
   }
@@ -241,7 +314,14 @@ export class Particles {
     this.mesh.visible = n > 0;
     if (n === 0) return;
     const p = this.aPos.array as Float32Array;
+    const sz = this.aSize.array as Float32Array;
     for (let i = 0; i < n; i++) {
+      const kind = this.kind[i];
+      if (kind !== TERRAIN) {
+        const t = (this.age[i] + a) / this.life[i];
+        // Smoke swells in over its first frames; flames and embers shrink as they die.
+        sz[i] = this.size[i] * (kind === SMOKE ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : 1 - t * t);
+      }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;
       p[i * 3 + 1] = this.py[i] + (this.y[i] - this.py[i]) * a + this.box[i] / 2;
@@ -269,7 +349,7 @@ export class Particles {
 const VERT = /* glsl */ `
 in vec3 iPos;
 in float iSize;
-in vec3 iTex;
+in vec4 iTex;
 in vec3 iColor;
 in vec2 iLight;
 out vec3 vUv;
@@ -281,8 +361,9 @@ void main() {
   vec4 mv = viewMatrix * vec4(iPos, 1.0);
   mv.xy += position.xy * iSize;
   gl_Position = projectionMatrix * mv;
-  // A quarter-size window of the tile starting at iTex.xy (atlas rows go down).
-  vUv = vec3(iTex.xy + vec2(position.x * 0.5 + 0.5, 0.5 - position.y * 0.5) * 0.25, iTex.z);
+  // A window of the tile starting at iTex.xy, iTex.w wide (1/4 for fragments, all of it for
+  // sprites). Layers are stored bottom row first, so v grows upwards like the quad.
+  vUv = vec3(iTex.xy + (position.xy * 0.5 + 0.5) * iTex.w, iTex.z);
   vColor = iColor;
   vLight = iLight;
   vFogDepth = length(mv.xyz);

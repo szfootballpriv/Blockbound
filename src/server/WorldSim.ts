@@ -6,6 +6,11 @@ import { canSurvive } from '../world/rules';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
+import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
+
+/** Blocks that take random ticks (vanilla isRandomlyTicking). */
+const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
+for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
 
 /** Persisted weather state (vanilla level data: rain and thunder timers). */
 export interface WeatherState {
@@ -38,16 +43,35 @@ export class WorldSim {
   private updates: number[] = [];
   private draining = false;
   /** Counters for tests and the debug screen. */
-  stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0 };
+  stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
+  /** Difficulty id (0 peaceful .. 3 hard): fire spreads a little faster on harder difficulties. */
+  difficultyId = 2;
+  /**
+   * Remove a block without loot (burnt blocks leave nothing). The server
+   * replaces this so its drop-on-removal hook skips the cell.
+   */
+  removeWithoutLoot: (x: number, y: number, z: number) => void = (x, y, z) => { this.world.setBlock(x, y, z, B.AIR); };
+  private fire: FireContext;
 
   constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1) {
     this.weather = weather ?? defaultWeather();
     this.rng = new Random(seed ^ 0x51a7e);
     world.onBlockChanged((ch) => this.onBlockChanged(ch));
+    const sim = this;
+    this.fire = {
+      world, rng: this.rng,
+      rainingAt: (x, y, z) => this.isRainingAt(x, y, z),
+      get raining() { return sim.weather.raining; },
+      get difficulty() { return sim.difficultyId; },
+      remove: (x, y, z) => this.removeWithoutLoot(x, y, z),
+      set: (x, y, z, id) => { this.world.setBlock(x, y, z, id); },
+    };
   }
 
   private onBlockChanged(ch: BlockChange): void {
+    // A new fire starts its burn cycle (vanilla FireBlock.onPlace).
+    if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     this.updates.push(ch.x, ch.y, ch.z);
     if (this.draining) return;
     this.draining = true;
@@ -94,6 +118,9 @@ export class WorldSim {
       if (FLUID_KIND[id]) {
         this.stats.fluidTicks++;
         tickFluid(this.world, x, y, z);
+      } else if (B.FIRE_AGE[id] >= 0) {
+        this.stats.fireTicks++;
+        if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));
       }
     }
     this.tickWeather();
@@ -147,7 +174,7 @@ export class WorldSim {
         for (let k = 0; k < RANDOM_TICK_SPEED; k++) {
           const i = this.rng.nextInt(4096);
           const id = s[i];
-          if (id !== B.GRASS_BLOCK && id !== B.ICE && id !== B.SNOW) continue;
+          if (!RANDOM_TICKING[id]) continue;
           this.stats.randomTicks++;
           this.randomTick(c.cx * 16 + (i & 15), sy * 16 + (i >> 8), c.cz * 16 + ((i >> 4) & 15), id);
         }
@@ -169,6 +196,7 @@ export class WorldSim {
 
   private randomTick(x: number, y: number, z: number, id: number): void {
     const w = this.world;
+    if (FLUID_KIND[id] === FLUID_LAVA) { lavaRandomTick(this.fire, x, y, z); return; }
     if (id === B.GRASS_BLOCK) {
       if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
       if (this.light(x, y + 1, z) < 9) return;
@@ -218,6 +246,19 @@ export class WorldSim {
     if (above !== B.AIR || this.world.getBlockLight(x, y + 1, z) >= 10) return;
     if (!IS_OPAQUE[top] && !B.getBlock(top).name.endsWith('_leaves')) return;
     if (canSurvive(this.reader, x, y + 1, z, B.SNOW)) { this.world.setBlock(x, y + 1, z, B.SNOW); this.stats.snowPlaced++; }
+  }
+
+  /** Is rain falling on this cell (vanilla isRainingAt: open sky and a rainy, not snowy, biome)? */
+  isRainingAt(x: number, y: number, z: number): boolean {
+    if (this.precipitationAt(x, y, z) !== 'rain') return false;
+    // Open to the sky: nothing that blocks motion above (vanilla MOTION_BLOCKING heightmap,
+    // which ignores fire, plants and other non-solid blocks but counts fluids and leaves).
+    const top = this.world.getHeight(x, z);
+    for (let yy = y + 1; yy < top; yy++) {
+      const id = this.world.getBlock(x, yy, z);
+      if (B.IS_SOLID[id] || FLUID_KIND[id] || B.BLOCKS[id].name.endsWith('_leaves')) return false;
+    }
+    return true;
   }
 
   /** Is it raining (or snowing) at this column right now? */

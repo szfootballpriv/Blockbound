@@ -70,6 +70,7 @@ shaped('sandstone', ['##', '##'], { '#': 'sand' }, 'sandstone');
 shaped('red_sandstone', ['##', '##'], { '#': 'red_sand' }, 'red_sandstone');
 shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
 shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');
+shapeless('flint_and_steel', ['iron_ingot', 'flint'], 'flint_and_steel');
 
 export const SMELTING: SmeltingRecipe[] = [];
 function smelt(input: string, result: string, xp: number): void {

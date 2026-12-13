@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID } from '../world/blocks';
+import { FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -24,6 +24,8 @@ export interface SavedEntity {
   stack: ItemStack;
   age: number;
   pickupDelay: number;
+  /** Vanilla ItemEntity health (5): fire and lava wear it down. */
+  health?: number;
 }
 
 export class ItemEntity {
@@ -34,6 +36,10 @@ export class ItemEntity {
   age = 0;
   pickupDelay = PICKUP_DELAY_DROP;
   removed = false;
+  /** Vanilla ItemEntity health: 1 damage per tick in fire, 4 in lava; at 0 it burns up. */
+  health = 5;
+  /** Ticks left on fire (set by lava; burns 1 health a second; water puts it out). */
+  fire = 0;
   /** The stack changed (merge, partial pickup): clients get the new state. */
   stackChanged = false;
   /** Position last sent to clients (to send moves only when changed). */
@@ -50,7 +56,7 @@ export class ItemEntity {
   }
 
   save(): SavedEntity {
-    return { kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), age: this.age, pickupDelay: this.pickupDelay };
+    return { kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), age: this.age, pickupDelay: this.pickupDelay, health: this.health };
   }
 }
 
@@ -97,6 +103,8 @@ export class EntityManager {
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
+  /** Where items burned up this tick (x, y, z triples), for the burn effect. */
+  readonly burnedThisTick: number[] = [];
 
   constructor(private world: World, private rand: () => number) {}
 
@@ -143,10 +151,21 @@ export class EntityManager {
     const fy = Math.floor(e.y + ITEM_HALF);
     const fid = w.getBlock(bx, fy, bz);
     const inFluid = FLUID_KIND[fid] !== 0 && e.y + ITEM_HALF < fy + fluidHeight(fid);
-    if (inFluid && FLUID_KIND[fid] === FLUID_LAVA) {
-      // Items burn up in lava (vanilla: they catch fire and are destroyed).
-      this.remove(e);
-      return;
+    // Fire and lava burn items (vanilla: fire 1 damage a tick, lava 4 and a hop).
+    const inLava = inFluid && FLUID_KIND[fid] === FLUID_LAVA;
+    const inFire = FIRE_AGE[fid] >= 0 || FIRE_AGE[w.getBlock(bx, Math.floor(e.y), bz)] >= 0;
+    let hurt = inLava ? 4 : inFire ? 1 : 0;
+    if (inFluid && !inLava) e.fire = 0;
+    if (inLava) e.fire = 300;
+    else if (e.fire > 0 && e.fire-- % 20 === 0) hurt += 1;
+    if (hurt > 0) {
+      e.health -= hurt;
+      if (e.health <= 0) {
+        this.burnedThisTick.push(e.x, e.y + ITEM_HALF, e.z);
+        this.remove(e);
+        return;
+      }
+      if (inLava) { e.vx = (this.rand() - this.rand()) * 0.2; e.vy = 0.2; e.vz = (this.rand() - this.rand()) * 0.2; }
     }
     if (inFluid) {
       // Float up gently and drift with the current (vanilla setUnderwaterMovement + fluid push).
@@ -215,7 +234,10 @@ export class EntityManager {
       if (s.kind !== 'item' || !getItem(s.stack?.item) || !(s.stack.count > 0)) continue;
       if (![s.x, s.y, s.z].every(Number.isFinite)) continue;
       const e = this.spawnItem(s.x, s.y, s.z, s.stack, [s.vx || 0, s.vy || 0, s.vz || 0], Math.max(0, s.pickupDelay | 0));
-      if (e) e.age = Math.max(0, Math.min(ITEM_LIFETIME - 1, s.age | 0));
+      if (e) {
+        e.age = Math.max(0, Math.min(ITEM_LIFETIME - 1, s.age | 0));
+        if (Number.isFinite(s.health) && s.health! > 0) e.health = Math.min(5, s.health!);
+      }
     }
   }
 

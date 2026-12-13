@@ -7,6 +7,9 @@ import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
  * structured-clone / JSON friendly (no class instances, no functions).
  */
 export type GameMode = 'survival' | 'creative';
+/** World difficulty (vanilla): hunger, starvation and, later, mob damage scale with it. */
+export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
+export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
 
 /**
  * Inventory click addresses: 0-35 are the player's own slots (0-8 hotbar),
@@ -44,7 +47,10 @@ export interface StatsSnapshot {
   dead: boolean;
 }
 
-export type DamageCause = 'fall' | 'lava' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
+/** World effects the server reports to nearby players. */
+export type FxKind = 'itemBurn' | 'extinguish' | 'ignite';
+
+export type DamageCause = 'fall' | 'lava' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
 
 export interface EntityState {
   id: number;
@@ -61,7 +67,7 @@ export interface EntityState {
 }
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; jumped?: boolean; tp?: number }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
@@ -81,7 +87,11 @@ export type ClientMessage =
   /** Start using the held item (eating); held until 'stopUse'. */
   | { t: 'startUse' }
   | { t: 'stopUse' }
-  | { t: 'respawn' };
+  | { t: 'respawn' }
+  /** Punch out the fire at (x, y, z) (clicking the face of the block it burns on). */
+  | { t: 'extinguish'; x: number; y: number; z: number }
+  /** Change the world difficulty (operators only; refused when locked). */
+  | { t: 'setDifficulty'; difficulty: Difficulty };
 
 export type ServerMessage =
   | { t: 'inventory'; inventory: InventorySnapshot }
@@ -104,5 +114,8 @@ export type ServerMessage =
   /** Eating finished (or was cancelled when `done` is false). */
   | { t: 'useFinished'; done: boolean }
   | { t: 'toolBroke'; item: string }
+  | { t: 'difficulty'; difficulty: Difficulty; locked: boolean }
   /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
-  | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string };
+  | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string }
+  /** A world effect at a position (particles now, sounds later). */
+  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number };

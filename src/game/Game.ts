@@ -9,14 +9,15 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
+import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, eyeHeight, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { Particles } from '../engine/Particles';
+import { AmbientFx } from '../engine/AmbientFx';
 import { HeldItem } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
-import type { ClientMessage, DamageCause, MenuSnapshot, ServerMessage, StatsSnapshot } from './protocol';
+import type { ClientMessage, DamageCause, Difficulty, MenuSnapshot, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
@@ -67,8 +68,13 @@ export class Game {
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
   readonly particles: Particles;
+  /** Ambient block effects: fire smoke, lava embers, furnace flames. */
+  readonly ambient: AmbientFx;
   /** The food being eaten (for its crumbs). */
   private eatingItem: string | null = null;
+  /** World difficulty as last told by the server. */
+  difficulty: Difficulty = 'normal';
+  difficultyLocked = false;
   readonly hand: HeldItem;
   /** Matches the server's teleport counter; moves sent before a teleport are ignored. */
   private teleportId = 0;
@@ -90,6 +96,9 @@ export class Game {
   private bobPhase = 0;
   private bobAmount = 0;
   private prevBobAmount = 0;
+  /** Eye height, easing between standing and crouching (vanilla Camera.eyeHeight). */
+  private eyeH = EYE_HEIGHT;
+  private prevEyeH = EYE_HEIGHT;
   private fovBoost = 1;
   private lastAutosave = performance.now();
   private saving: Promise<void> | null = null;
@@ -113,7 +122,7 @@ export class Game {
     private hooks: GameHooks,
     savedKeys: Set<string>,
   ) {
-    this.server = new GameServer(this.world, { weather: meta.weather, seed: meta.seed });
+    this.server = new GameServer(this.world, { weather: meta.weather, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
@@ -125,6 +134,7 @@ export class Game {
     renderer.scene.add(this.items.group);
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
+    this.ambient = new AmbientFx(this.world, this.particles);
     this.hand = new HeldItem(renderer.uniforms);
     this.interaction = new InteractionController({
       world: this.world,
@@ -135,6 +145,7 @@ export class Game {
       inventory: () => this.inventory,
       stats: () => this.stats,
       swing: () => this.hand.swingHand(),
+      sneaking: () => this.physics.crouching,
       hit: (x, y, z, block, face) => this.particles.blockHit(x, y, z, block, face),
     });
     this.playTimeBase = meta.playTime;
@@ -189,6 +200,18 @@ export class Game {
       case 'toolBroke':
         this.hooks.toast(`${getItem(msg.item)?.displayName ?? 'Tool'} broke`);
         this.itemParticles(msg.item, 5);
+        break;
+      case 'difficulty':
+        this.difficulty = msg.difficulty;
+        this.difficultyLocked = msg.locked;
+        break;
+      case 'fx':
+        if (msg.kind === 'itemBurn') {
+          // Burning up in fire or lava: a puff of smoke.
+          for (let i = 0; i < 6; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.3, msg.y + Math.random() * 0.2, msg.z + (Math.random() - 0.5) * 0.3, 0, 0.02, 0, i < 2);
+        } else if (msg.kind === 'extinguish') {
+          for (let i = 0; i < 4; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y - 0.4 + Math.random() * 0.3, msg.z + (Math.random() - 0.5) * 0.6, 0, 0.01, 0, true);
+        }
         break;
       case 'blockBreakFx': {
         const def = B.blockByName(msg.id);
@@ -261,7 +284,7 @@ export class Game {
     if (this.meta.spawn) this.server.spawn = { ...this.meta.spawn };
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
-      flying: this.physics.flying, gameMode: this.meta.gameMode, inventory: inv, stats, send: (m) => this.receive(m),
+      flying: this.physics.flying, gameMode: this.meta.gameMode, op: true, inventory: inv, stats, send: (m) => this.receive(m),
     });
     this.server.addPlayer(this.serverPlayer);
     this.applySettings();
@@ -298,6 +321,11 @@ export class Game {
     this.hooks.onFlyingChanged(this.physics.flying);
   }
 
+  /** Interpolated eye height (crouching lowers it smoothly). */
+  eyeAt(a = 1): number {
+    return this.prevEyeH + (this.eyeH - this.prevEyeH) * a;
+  }
+
   /** Biome colour of a tint kind at a block column (0xRRGGBB). */
   tintAt(x: number, z: number, kind: B.BlockDef['tint']): number {
     const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
@@ -321,7 +349,7 @@ export class Game {
     const up = new THREE.Vector3(e[4], e[5], e[6]);
     const fwd = new THREE.Vector3(-e[8], -e[9], -e[10]);
     const p = this.physics;
-    this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + EYE_HEIGHT, p.z), fwd, right, up);
+    this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + this.eyeH, p.z), fwd, right, up);
   }
 
   /** World light at a position as (sky, block) in 0..1 for entity and hand lighting. */
@@ -375,7 +403,7 @@ export class Game {
     const dead = this.state === 'dead';
     // Dying: the view sinks and rolls over (vanilla bobHurt death tilt).
     const deathT = dead ? Math.min(this.deathTicks + a, 20) : 0;
-    cam.position.set(px, py + EYE_HEIGHT - (dead ? 1.3 * Math.min(1, deathT / 20) : 0), pz);
+    cam.position.set(px, py + this.eyeAt(a) - (dead ? 1.3 * Math.min(1, deathT / 20) : 0), pz);
     cam.rotation.set(this.pitch, this.yaw, 0);
     if (dead) cam.rotation.z = (40 - 8000 / (deathT + 200)) * DEG;
     else if (this.hurtTime > 0) {
@@ -396,7 +424,7 @@ export class Game {
 
     // Targeting and interaction.
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
-    const ex = px, ey = py + EYE_HEIGHT, ez = pz;
+    const ex = px, ey = py + this.eyeAt(a), ez = pz;
     this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     if (this.state === 'playing') {
       this.interaction.frame(this.input);
@@ -425,7 +453,7 @@ export class Game {
     this.hand.visible = !dead;
     this.hand.setView(this.yaw, this.pitch);
     this.hand.setUse(this.interaction.eating);
-    const eye = this.lightAt(px, py + EYE_HEIGHT, pz);
+    const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     const bobOn = s.viewBobbing && !this.physics.flying;
     const handBob = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
@@ -524,6 +552,7 @@ export class Game {
     this.server.tick();
     this.items.tick();
     this.particles.tick();
+    this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
     this.hand.tick();
     if (this.hurtTime > 0) this.hurtTime--;
     const p = this.physics;
@@ -540,11 +569,16 @@ export class Game {
     if (this.world.isLoadedAt(p.x, p.z)) {
       tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
-        jump: playing && (this.input.jump || this.jumpQueued), descend: playing && this.input.descend,
+        jump: playing && (this.input.jump || this.jumpQueued),
+        // Sneak descends while flying (vanilla); C still works too.
+        descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
+        sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
       }, this.world);
     }
     this.jumpQueued = false;
+    this.prevEyeH = this.eyeH;
+    this.eyeH += (eyeHeight(p.crouching) - this.eyeH) * 0.5;
     if (wasFlying !== p.flying) this.hooks.onFlyingChanged(p.flying);
     // View bobbing follows horizontal distance walked on the ground.
     this.prevBobAmount = this.bobAmount;
@@ -554,7 +588,7 @@ export class Game {
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
-      sprinting: p.sprinting, jumped: p.jumped, tp: this.teleportId,
+      sprinting: p.sprinting, sneaking: p.crouching, jumped: p.jumped, tp: this.teleportId,
     });
     if (playing) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
@@ -600,6 +634,8 @@ export class Game {
         });
       }
       this.meta.weather = { ...this.server.sim.weather };
+      this.meta.difficulty = this.server.difficulty;
+      this.meta.difficultyLocked = this.server.difficultyLocked;
       this.meta.lastPlayed = Date.now();
       this.meta.playTime = this.playTime;
       await this.storage.saveWorld(this.meta);
@@ -652,7 +688,7 @@ export class Game {
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
       `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
-      `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}`,
+      `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
       `Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,
       `Target: ${t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,

@@ -17,6 +17,15 @@ export const PLAYER_WIDTH = 0.6;
 export const PLAYER_HEIGHT = 1.8;
 export const EYE_HEIGHT = 1.62;
 export const STEP_HEIGHT = 0.6;
+/** Crouching pose (vanilla 1.14+): a lower box and eyes. */
+export const SNEAK_HEIGHT = 1.5;
+export const SNEAK_EYE_HEIGHT = 1.27;
+/** Movement multiplier while sneaking (vanilla sneaking speed 0.3). */
+const SNEAK_SPEED = 0.3;
+
+/** Box height and eye height for a pose. */
+export function poseHeight(crouching: boolean): number { return crouching ? SNEAK_HEIGHT : PLAYER_HEIGHT; }
+export function eyeHeight(crouching: boolean): number { return crouching ? SNEAK_EYE_HEIGHT : EYE_HEIGHT; }
 
 const GRAVITY = 0.08;
 const DRAG = 0.98;
@@ -52,6 +61,8 @@ export interface PhysicsState {
   jumped: boolean;
   /** Inside a climbable block (vines) this tick. */
   climbing: boolean;
+  /** Crouching pose (sneak held, or no room to stand up). */
+  crouching: boolean;
 }
 
 export interface MoveInput {
@@ -60,21 +71,47 @@ export interface MoveInput {
   jump: boolean;
   descend: boolean;
   sprint: boolean;
+  /** Sneak held: slow, crouched, and no walking off edges. */
+  sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
   yaw: number;
 }
 
 export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
-  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, horizontalCollision: false, flying: false, sprinting: false, jumped: false, climbing: false };
+  return { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false, inWater: false, inLava: false, horizontalCollision: false, flying: false, sprinting: false, jumped: false, climbing: false, crouching: false };
 }
 
 export interface Box {
   minX: number; minY: number; minZ: number; maxX: number; maxY: number; maxZ: number;
 }
 
-export function playerBox(s: { x: number; y: number; z: number }): Box {
+export function playerBox(s: { x: number; y: number; z: number; crouching?: boolean }): Box {
   const h = PLAYER_WIDTH / 2;
-  return { minX: s.x - h, minY: s.y, minZ: s.z - h, maxX: s.x + h, maxY: s.y + PLAYER_HEIGHT, maxZ: s.z + h };
+  return { minX: s.x - h, minY: s.y, minZ: s.z - h, maxX: s.x + h, maxY: s.y + poseHeight(!!s.crouching), maxZ: s.z + h };
+}
+
+/** Would the player box fit at its position with the given pose? */
+export function fitsPose(world: BlockSource, s: { x: number; y: number; z: number }, crouching: boolean): boolean {
+  const b = playerBox({ x: s.x, y: s.y, z: s.z, crouching });
+  return collectCollisions(world, { minX: b.minX + 1e-7, minY: b.minY + 1e-7, minZ: b.minZ + 1e-7, maxX: b.maxX - 1e-7, maxY: b.maxY - 1e-7, maxZ: b.maxZ - 1e-7 }, []).length === 0;
+}
+
+/**
+ * Vanilla Player.maybeBackOffFromEdge: while sneaking on the ground, shrink
+ * the horizontal move until the box would still have ground within step
+ * height below it, so the player cannot walk off a ledge.
+ */
+function backOffFromEdge(s: PhysicsState, world: BlockSource, dx: number, dz: number): [number, number] {
+  const box = playerBox(s);
+  const step = 0.05;
+  const hasGround = (mx: number, mz: number) => collectCollisions(world, offset(box, mx, -STEP_HEIGHT, mz), []).length > 0;
+  while (dx !== 0 && !hasGround(dx, 0)) dx = Math.abs(dx) < step ? 0 : dx - Math.sign(dx) * step;
+  while (dz !== 0 && !hasGround(0, dz)) dz = Math.abs(dz) < step ? 0 : dz - Math.sign(dz) * step;
+  while (dx !== 0 && dz !== 0 && !hasGround(dx, dz)) {
+    dx = Math.abs(dx) < step ? 0 : dx - Math.sign(dx) * step;
+    dz = Math.abs(dz) < step ? 0 : dz - Math.sign(dz) * step;
+  }
+  return [dx, dz];
 }
 
 export function boxesIntersect(a: Box, b: Box): boolean {
@@ -260,9 +297,14 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
-  const forward = input.forward * 0.98;
-  const strafe = input.strafe * 0.98;
-  s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
+  // Pose: crouch while sneak is held (not flying or swimming); stand up only where there is room.
+  const wantCrouch = !!input.sneak && !s.flying && !s.inWater;
+  if (wantCrouch) s.crouching = true;
+  else if (s.crouching && fitsPose(world, s, false)) s.crouching = false;
+  const slow = s.crouching ? SNEAK_SPEED : 1;
+  const forward = input.forward * 0.98 * slow;
+  const strafe = input.strafe * 0.98 * slow;
+  s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !s.crouching && !(s.horizontalCollision && !s.flying);
   s.inWater = !s.flying && isInWater(world, s);
   s.inLava = !s.flying && !s.inWater && isInLava(world, s);
   s.jumped = false;
@@ -315,11 +357,12 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
   moveRelative(s, strafe, forward, accel, input.yaw);
+  if (input.sneak && s.onGround && !s.flying) [s.vx, s.vz] = backOffFromEdge(s, world, s.vx, s.vz);
   if (s.climbing) {
     // vanilla handleOnClimbable: slow sideways motion, fall at most 0.15 per tick, hold still while sneaking.
     s.vx = Math.max(-0.15, Math.min(0.15, s.vx));
     s.vz = Math.max(-0.15, Math.min(0.15, s.vz));
-    s.vy = Math.max(s.vy, input.descend && s.vy < 0 ? 0 : -0.15);
+    s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
   }
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;

@@ -1,5 +1,5 @@
 import * as B from './blocks';
-import { BLOCKS, FLUID_KIND, FLUID_LEVEL, IS_OPAQUE, IS_SOLID } from './blocks';
+import { BLOCKS, COLLISION, FLUID_KIND, FLUID_LEVEL, IGNITE_ODDS, IS_OPAQUE, IS_SOLID } from './blocks';
 
 /**
  * Block survival rules ("canSurvive" in Java Edition). The server checks
@@ -47,11 +47,28 @@ function sturdy(id: number): boolean {
   return IS_OPAQUE[id] === 1 || B.getBlock(id).name.endsWith('_leaves');
 }
 
+/** Does the block's top face fully support something (vanilla isFaceSturdy UP)? */
+export function sturdyTop(id: number): boolean {
+  if (!IS_SOLID[id]) return false;
+  const o = id * 6;
+  return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
+}
+
+const SIDES6: [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
+
+/** Is any of the six neighbours flammable (vanilla FireBlock.isValidFireLocation)? */
+export function hasFlammableNeighbour(w: BlockReader, x: number, y: number, z: number): boolean {
+  for (const [dx, dy, dz] of SIDES6) if (IGNITE_ODDS[w.getBlock(x + dx, y + dy, z + dz)] > 0) return true;
+  return false;
+}
+
 export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: number): boolean {
   const def = BLOCKS[id];
   switch (def.survive) {
     case 'none':
       return true;
+    case 'fire':
+      return sturdyTop(w.getBlock(x, y - 1, z)) || hasFlammableNeighbour(w, x, y, z);
     case 'soil':
     case 'dead_bush':
       return supportOk(id, w.getBlock(x, y - 1, z));

@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush';
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -103,6 +103,13 @@ export interface BlockDef {
   menu: 'crafting' | 'furnace' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
+  /**
+   * Fire spread (vanilla FireBlock.setFlammable): how readily fire next to
+   * this block spreads into the air around it ("encouragement") and how
+   * readily the block itself burns away ("flammability"). 0 = not flammable.
+   */
+  igniteOdds: number;
+  burnOdds: number;
 }
 
 type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
@@ -167,6 +174,8 @@ function register(init: BlockInit): BlockDef {
     facing: init.facing ?? null,
     menu: init.menu ?? null,
     litTwin: init.litTwin ?? null,
+    igniteOdds: init.igniteOdds ?? 0,
+    burnOdds: init.burnOdds ?? 0,
   };
   BLOCKS.push(def);
   byName.set(def.name, def);
@@ -222,7 +231,7 @@ function fluidBlocks(kind: 'water' | 'lava'): number[] {
   const common = {
     renderType: 'liquid' as const, solid: false, opaque: false, replaceable: true, hardness: 100, drops: null,
     creative: false, lightOpacity: water ? 1 : 15, lightEmission: water ? 0 : 15, tint: (water ? 'water' : 'none') as TintType,
-    textures: { all: kind },
+    textures: { all: water ? 'water' : 'lava_0' },
   };
   ids.push(register({ ...common, name: `blockbound:${kind}`, displayName: water ? 'Water' : 'Lava', fluid: { kind, level: 0 } }).id);
   for (let l = 1; l <= 7; l++) {
@@ -409,6 +418,37 @@ export function furnaceFacing(facing: 'north' | 'south' | 'east' | 'west', lit =
   return FURNACES[furnaceName(facing, lit)];
 }
 
+// --- Fire ------------------------------------------------------------------------
+/**
+ * Fire, one block per age (vanilla FireBlock AGE 0-15): ages as it burns and
+ * goes out sooner when old. No collision, replaceable, light 15; it never
+ * drops anything and has no item (flint and steel or lava start it).
+ */
+export const FIRE_AGES: number[] = [];
+for (let age = 0; age <= 15; age++) {
+  FIRE_AGES.push(register({
+    name: age === 0 ? 'blockbound:fire' : `blockbound:fire_age${age}`, displayName: 'Fire', renderType: 'fire',
+    solid: false, opaque: false, replaceable: true, hardness: 0, drops: null, item: null, creative: false,
+    survive: 'fire', lightEmission: 15, selectable: false, textures: { all: 'fire_0' },
+  }).id);
+}
+export const FIRE = FIRE_AGES[0];
+
+// Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
+{
+  const set = (pattern: RegExp, ignite: number, burn: number) => {
+    for (const b of BLOCKS) if (pattern.test(b.name)) { b.igniteOdds = ignite; b.burnOdds = burn; }
+  };
+  set(/_planks$/, 5, 20);
+  set(/_log$/, 5, 5);
+  set(/_leaves$/, 30, 60);
+  set(/_wool$/, 30, 60);
+  set(/:vine_/, 15, 100);
+  set(/:(short_grass|fern|dead_bush|tall_grass|tall_grass_upper|large_fern|large_fern_upper)$/, 60, 100);
+  set(/:(dandelion|poppy|blue_orchid|allium|azure_bluet|red_tulip|orange_tulip|white_tulip|pink_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/, 60, 100);
+  set(/:(lilac|rose_bush|peony)(_upper)?$/, 60, 100);
+}
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -440,7 +480,12 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire'];
+/** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
+export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
+export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
+/** Fire age of a fire block, or -1. */
+export const FIRE_AGE = new Int8Array(BLOCK_COUNT).fill(-1);
 for (const b of BLOCKS) {
   IS_SOLID[b.id] = b.solid && b.collisionBox ? 1 : 0;
   IS_OPAQUE[b.id] = b.opaque ? 1 : 0;
@@ -452,12 +497,19 @@ for (const b of BLOCKS) {
   FLUID_LEVEL[b.id] = b.fluid ? b.fluid.level : 0;
   IS_REPLACEABLE[b.id] = b.replaceable ? 1 : 0;
   SLIPPERINESS[b.id] = b.slipperiness;
+  IGNITE_ODDS[b.id] = b.igniteOdds;
+  BURN_ODDS[b.id] = b.burnOdds;
   const c = b.collisionBox;
   if (c && b.solid) COLLISION.set(c, b.id * 6);
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10;
+FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
+
+export function isFire(id: number): boolean {
+  return FIRE_AGE[id] >= 0;
+}
 export const FLUID_WATER = 1, FLUID_LAVA = 2;
 
 export function isWater(id: number): boolean {

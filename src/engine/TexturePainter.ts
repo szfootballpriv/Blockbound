@@ -363,6 +363,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   crackStages(tiles, r);
   paintStage2(make, r);
   paintStage3(make, r);
+  paintFx(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -529,12 +530,8 @@ function paintStage2(make: Make, r: Random): void {
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) t.set(x, y, scale([145, 183, 253], 0.94 + r.next() * 0.08), 165);
     for (let i = 0; i < 5; i++) { const x = r.nextInt(S), y = r.nextInt(S); for (let k = 0; k < 4; k++) t.set(x + k, y - k, [220, 236, 255], 185); }
   });
-  make('lava', (t) => {
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const w = Math.sin(x * 0.9 + Math.sin(y * 0.7) * 2) * 0.5 + 0.5;
-      t.set(x, y, mixc([196, 66, 10], [255, 186, 40], w * 0.8 + r.next() * 0.2));
-    }
-  });
+  // Lava is animated now (paintFx); keep the random stream the old static tile used so later tiles stay the same.
+  for (let i = 0; i < S * S; i++) r.next();
   make('coal_ore', (t) => oreTile(t, r, [36, 36, 36]));
   make('iron_ore', (t) => oreTile(t, r, [216, 175, 147], [175, 135, 110]));
   make('copper_ore', (t) => oreTile(t, r, [224, 128, 80], [96, 178, 140]));
@@ -832,4 +829,151 @@ export function buildTileArray(): Uint8Array {
     }
   });
   return data;
+}
+
+/**
+ * Run a heat simulation for `n` frames and make it loop: the last `blend`
+ * frames of the run are cross-faded into the first ones, so frame n-1 flows
+ * into frame 0 without a jump.
+ */
+function loopingFrames(n: number, blend: number, warmup: number, step: () => Float32Array): Float32Array[] {
+  for (let i = 0; i < warmup; i++) step();
+  const run: Float32Array[] = [];
+  for (let i = 0; i < n + blend; i++) run.push(step().slice());
+  const out: Float32Array[] = [];
+  for (let i = 0; i < n; i++) {
+    if (i >= blend) { out.push(run[i]); continue; }
+    const t = i / blend, a = run[n + i], b = run[i], f = new Float32Array(a.length);
+    for (let k = 0; k < f.length; k++) f[k] = a[k] * (1 - t) + b[k] * t;
+    out.push(f);
+  }
+  return out;
+}
+
+/**
+ * Fire, lava, flint and particle sprites.
+ *
+ * Fire and lava are animated with the heat simulations Minecraft used before
+ * textures became image files (FireTexture and LavaTexture): fire diffuses
+ * heat upwards from a randomly flickering bottom row; lava churns a warped,
+ * blurred heat field with drifting hot spots.
+ */
+function paintFx(make: Make, r: Random): void {
+  // --- Fire: 16 wide, 20 tall (the bottom rows are the hidden heat source).
+  const FH = 20;
+  let cur = new Float32Array(S * FH), next = new Float32Array(S * FH);
+  const fireStep = () => {
+    for (let x = 0; x < S; x++) for (let y = 0; y < FH; y++) {
+      let n = 18;
+      let f = cur[x + ((y + 1) % FH) * S] * n;
+      for (let i = x - 1; i <= x + 1; i++) for (let j = y; j <= y + 1; j++) {
+        if (i >= 0 && j >= 0 && i < S && j < FH) f += cur[i + j * S];
+        n++;
+      }
+      next[x + y * S] = f / (n * 1.06);
+      if (y >= FH - 1) next[x + y * S] = r.next() * r.next() * r.next() * 4 + r.next() * 0.1 + 0.2;
+    }
+    const t = cur; cur = next; next = t;
+    return cur;
+  };
+  const fire = loopingFrames(32, 8, 120, fireStep);
+  fire.forEach((heat, k) => make(`fire_${k}`, (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const f = Math.min(1, heat[x + y * S] * 1.8);
+      if (f < 0.5) continue;
+      // Hot white-yellow at the core, orange, then deep red at the tips.
+      const g = f * f * 255, b = f ** 10 * 255;
+      t.set(x, y, [Math.min(255, f * 155 + 100), Math.min(255, g * 1.02), b]);
+    }
+  }));
+
+  // --- Lava: a warped, blurred heat field fed by drifting hot spots.
+  let soup = new Float32Array(S * S), pot = new Float32Array(S * S);
+  const flame = new Float32Array(S * S), flameV = new Float32Array(S * S);
+  const lavaStep = () => {
+    for (let x = 0; x < S; x++) for (let y = 0; y < S; y++) {
+      let f = 0;
+      const ox = Math.trunc(Math.sin((y * Math.PI * 2) / S) * 1.2), oy = Math.trunc(Math.sin((x * Math.PI * 2) / S) * 1.2);
+      for (let i = x - 1; i <= x + 1; i++) for (let j = y - 1; j <= y + 1; j++) f += soup[((i + ox) & 15) + ((j + oy) & 15) * S];
+      const k = x + y * S;
+      pot[k] = f / 10 + (flame[(x & 15) + (y & 15) * S] + flame[((x + 1) & 15) + (y & 15) * S] + flame[((x + 1) & 15) + ((y + 1) & 15) * S] + flame[(x & 15) + ((y + 1) & 15) * S]) / 4 * 0.8;
+      flame[k] += flameV[k] * 0.01;
+      if (flame[k] < 0) flame[k] = 0;
+      flameV[k] -= 0.06;
+      if (r.next() < 0.005) flameV[k] = 1.5;
+    }
+    const t = soup; soup = pot; pot = t;
+    return soup;
+  };
+  const lava = loopingFrames(32, 10, 200, lavaStep);
+  lava.forEach((heat, k) => make(`lava_${k}`, (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const f = Math.max(0, Math.min(1, heat[x + y * S] * 2));
+      t.set(x, y, [f * 100 + 155, f * f * 255, f ** 4 * 128]);
+    }
+  }));
+
+  // --- Flint: a dark knapped shard; flint and steel: a C-shaped striker with the flint.
+  const flintShard = (t: Tile, ox: number, oy: number, sc: number) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = (x + 0.5 - ox) / sc, v = (y + 0.5 - oy) / sc;
+      // A rounded, slightly lopsided wedge.
+      const inside = v > -5.5 && v < 5 && Math.abs(u + v * 0.18) < 4.2 - Math.max(0, -v - 1) * 0.9 - Math.max(0, v - 2.5) * 0.8;
+      if (!inside) continue;
+      const facet = Math.sin(u * 1.7 + v * 0.9) > 0.3 ? 1.25 : Math.sin(u * 0.8 - v * 1.6) > 0.5 ? 0.82 : 1;
+      const edge = u + v * 0.18 < -3 || v > 4 ? 0.6 : 1;
+      t.set(x, y, scale([58, 58, 62], facet * edge));
+    }
+  };
+  make('flint', (t) => { clear(t); flintShard(t, 8, 8.5, 1.15); t.set(7, 4, [130, 130, 136]); t.set(6, 6, [110, 110, 116]); });
+  make('flint_and_steel', (t) => {
+    clear(t);
+    // The steel striker: a thick C opening to the lower right.
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - 6.5, dy = y + 0.5 - 6.5, d = Math.hypot(dx, dy);
+      const ang = Math.atan2(dy, dx);
+      if (d > 2.4 && d < 5.4 && !(ang > -0.2 && ang < 1.9)) {
+        const shade = dy < -1 ? [196, 196, 204] : dx < -1 ? [150, 150, 160] : [104, 104, 112];
+        t.set(x, y, d > 4.6 ? scale(shade as RGB, 0.75) : (shade as RGB));
+      }
+    }
+    flintShard(t, 11.5, 11.5, 0.62);
+  });
+
+  // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
+  // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).
+  for (let k = 0; k < 8; k++) make(`smoke_${k}`, (t) => {
+    clear(t);
+    const rad = 1 + k * 0.95;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - 8, dy = y + 0.5 - 8, d = Math.hypot(dx, dy);
+      const edge = rad * (0.78 + 0.32 * r.next());
+      if (d > edge) continue;
+      // A few holes towards the rim break up the silhouette.
+      if (k > 2 && d > rad * 0.55 && r.next() < 0.22) continue;
+      const shade = 0.72 + 0.2 * Math.max(0, -(dx + dy) / (2 * rad + 1)) + (r.next() - 0.5) * 0.14;
+      t.set(x, y, scale([255, 255, 255], Math.min(1, shade)));
+    }
+  });
+  make('flame', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const v = (y + 0.5) / S; // 0 top .. 1 bottom
+      const w = 5.2 * Math.sin(Math.PI * Math.min(1, v * 1.05)) * (0.35 + 0.65 * v);
+      const d = Math.abs(x + 0.5 - 8);
+      if (v < 0.08 || d > w) continue;
+      const core = 1 - d / (w + 0.01);
+      const heat = core * 0.7 + v * 0.45;
+      t.set(x, y, heat > 0.85 ? [255, 250, 214] : heat > 0.6 ? [255, 214, 86] : heat > 0.4 ? [250, 150, 36] : [214, 84, 20]);
+    }
+  });
+  make('lava_spark', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = Math.hypot(x + 0.5 - 8, y + 0.5 - 8);
+      if (d > 6.5) continue;
+      t.set(x, y, d < 2.5 ? [255, 236, 140] : d < 4.5 ? [255, 160, 40] : [210, 70, 16]);
+    }
+  });
 }

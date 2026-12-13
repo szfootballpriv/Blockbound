@@ -1,6 +1,6 @@
 import { World } from '../world/World';
 import {
-  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS,
+  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS, FIRE_AGE,
   blockByName, furnaceFacing, getBlock,
 } from '../world/blocks';
 import * as B from '../world/blocks';
@@ -8,13 +8,14 @@ import { canSurvive, partnerOf, vineForSide } from '../world/rules';
 import { WorldSim, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
 import { getItem, itemForBlock } from '../inventory/items';
-import type { ClientMessage, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
-import { SLOT_OUTSIDE } from '../game/protocol';
-import { EYE_HEIGHT, PLAYER_HEIGHT, PLAYER_WIDTH, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
+import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
+import { DIFFICULTIES, SLOT_OUTSIDE } from '../game/protocol';
+import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
 import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
+import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
 import { EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
@@ -31,7 +32,11 @@ export interface ServerPlayer {
   onGround: boolean;
   flying: boolean;
   sprinting: boolean;
+  /** Crouching pose (sneak): lower eyes and box, uses items on menu blocks. */
+  sneaking: boolean;
   gameMode: GameMode;
+  /** May use operator actions (difficulty). The singleplayer host is an operator. */
+  op: boolean;
   inventory: Inventory;
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number } | null;
@@ -51,15 +56,17 @@ export interface ServerPlayer {
 /** A new player record with default stats; the transport supplies `send`. */
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
-  gameMode: GameMode; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
+  gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
 }): ServerPlayer {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
-    onGround: false, flying: !!init.flying && init.gameMode === 'creative', sprinting: false, gameMode: init.gameMode,
+    onGround: false, flying: !!init.flying && init.gameMode === 'creative', sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
     tracked: new Set(), teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
+
+const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 
 /** How far (horizontally) clients are told about dropped items (vanilla: 6 chunks). */
 export const ITEM_TRACKING_RANGE = 96;
@@ -88,11 +95,27 @@ export class GameServer {
   private rng: Random;
   /** Positions whose removal must not drop loot (the other half of a broken double plant). */
   private noDrop = new Set<string>();
+  private _difficulty: Difficulty;
+  /** A locked difficulty cannot be changed (vanilla "Lock World Difficulty"; always locked in Hardcore). */
+  difficultyLocked: boolean;
 
-  constructor(readonly world: World, opts: { weather?: WeatherState; seed?: number; spawn?: { x: number; y: number; z: number } | null } = {}) {
+  constructor(readonly world: World, opts: {
+    weather?: WeatherState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
+    difficulty?: Difficulty; difficultyLocked?: boolean;
+  } = {}) {
+    this._difficulty = opts.difficulty ?? 'normal';
+    this.difficultyLocked = !!opts.difficultyLocked;
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed);
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
+    };
+    this.sim.difficultyId = DIFFICULTIES.indexOf(this._difficulty);
+    // Burnt blocks leave no loot.
+    this.sim.removeWithoutLoot = (x, y, z) => {
+      const k = `${x},${y},${z}`;
+      this.noDrop.add(k);
+      this.world.setBlock(x, y, z, AIR);
+      this.noDrop.delete(k);
     };
     this.rng = new Random((opts.seed ?? 1) ^ 0x17e3);
     this.spawn = opts.spawn ?? { x: 0.5, y: 100, z: 0.5 };
@@ -106,7 +129,7 @@ export class GameServer {
     // Plants that lose their support or are washed away by water drop their loot.
     world.onBlockChanged((ch) => {
       const def = getBlock(ch.prev);
-      if (def.survive === 'none' || def.fluid) return;
+      if (def.survive === 'none' || def.fluid || FIRE_AGE[ch.prev] >= 0) return;
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;
       if (this.noDrop.delete(k)) return;
@@ -124,8 +147,26 @@ export class GameServer {
     }
   }
 
+  get difficulty(): Difficulty {
+    return this._difficulty;
+  }
+
+  /** Change the world difficulty for everyone (returns false when locked). */
+  setDifficulty(d: Difficulty): boolean {
+    if (this.difficultyLocked && d !== this._difficulty) return false;
+    this._difficulty = d;
+    this.sim.difficultyId = DIFFICULTIES.indexOf(d);
+    for (const p of this.players.values()) {
+      p.stats.difficulty = d;
+      p.send({ t: 'difficulty', difficulty: d, locked: this.difficultyLocked });
+    }
+    return true;
+  }
+
   addPlayer(p: ServerPlayer): void {
     this.players.set(p.id, p);
+    p.stats.difficulty = this._difficulty;
+    p.send({ t: 'difficulty', difficulty: this._difficulty, locked: this.difficultyLocked });
     // A stack carried when the game was saved goes back into the inventory.
     const left = p.inventory.returnCursor();
     if (left > 0) this.markInv(p);
@@ -171,6 +212,9 @@ export class GameServer {
         return;
       case 'startBreak':
         p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount };
+        return;
+      case 'extinguish':
+        this.extinguish(p, msg.x, msg.y, msg.z);
         return;
       case 'abortBreak':
         p.breaking = null;
@@ -234,6 +278,10 @@ export class GameServer {
       case 'respawn':
         if (p.stats.dead) this.respawn(p);
         return;
+      case 'setDifficulty':
+        if (!p.op) { this.reject(p, 'setDifficulty', 'not an operator'); return; }
+        if (!DIFFICULTY_SET.has(msg.difficulty) || !this.setDifficulty(msg.difficulty)) this.reject(p, 'setDifficulty', 'difficulty is locked');
+        return;
     }
   }
 
@@ -249,6 +297,7 @@ export class GameServer {
     if (p.stats.dead) return;
     const creative = p.gameMode === 'creative';
     p.sprinting = !!msg.sprinting && p.stats.canSprint(creative);
+    p.sneaking = !!msg.sneaking && !p.flying;
     const inWater = isInWater(this.world, p);
     // Water and climbing vines break a fall.
     const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p), flying: p.flying });
@@ -272,7 +321,7 @@ export class GameServer {
   /** What the player's body is touching, for damage and fire (vanilla baseTick checks). */
   survivalEnv(p: ServerPlayer): SurvivalEnv {
     const w = this.world;
-    const ey = p.y + EYE_HEIGHT;
+    const ey = p.y + eyeHeight(p.sneaking);
     const ex = Math.floor(p.x), eyb = Math.floor(ey), ez = Math.floor(p.z);
     const eyeId = w.getBlock(ex, eyb, ez);
     let eyesInWater = false;
@@ -291,19 +340,22 @@ export class GameServer {
       }
     }
     // Cactus: any cactus cell overlapping the body (its collision box is inset, so touching counts).
-    let touchingCactus = false;
+    // Fire: any fire cell the body overlaps (vanilla entityInside).
+    let touchingCactus = false, inFire = false;
     const e = 1e-7;
-    for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + PLAYER_HEIGHT - e) && !touchingCactus; y++) {
-      for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e) && !touchingCactus; z++) {
+    for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking) - e); y++) {
+      for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
         for (let x = Math.floor(p.x - h + e); x <= Math.floor(p.x + h - e); x++) {
-          if (w.getBlock(x, y, z) === CACTUS) { touchingCactus = true; break; }
+          const id = w.getBlock(x, y, z);
+          if (id === CACTUS) touchingCactus = true;
+          else if (FIRE_AGE[id] >= 0) inFire = true;
         }
       }
     }
-    const headY = Math.floor(p.y + PLAYER_HEIGHT);
+    const headY = Math.floor(p.y + poseHeight(p.sneaking));
     const inRain = this.sim.precipitationAt(ex, headY, ez) === 'rain' && w.getHeight(ex, ez) <= headY;
     return {
-      eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inRain, inWall, touchingCactus,
+      eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, inRain, inWall, touchingCactus,
       belowWorld: p.y < -64,
     };
   }
@@ -438,13 +490,13 @@ export class GameServer {
       const cp = Math.cos(p.pitch), k = r() * Math.PI * 2, l = 0.02 * r();
       v = [-Math.sin(p.yaw) * cp * 0.3 + Math.cos(k) * l, Math.sin(p.pitch) * 0.3 + 0.1 + (r() - r()) * 0.1, -Math.cos(p.yaw) * cp * 0.3 + Math.sin(k) * l];
     }
-    return this.entities.spawnItem(p.x, p.y + EYE_HEIGHT - 0.3, p.z, stack, v, PICKUP_DELAY_THROWN);
+    return this.entities.spawnItem(p.x, p.y + eyeHeight(p.sneaking) - 0.3, p.z, stack, v, PICKUP_DELAY_THROWN);
   }
 
   /** Pick up items touching the player's box grown by (1, 0.5, 1) (vanilla Player.aiStep). */
   private pickUpItems(p: ServerPlayer): void {
     const h = PLAYER_WIDTH / 2;
-    for (const e of this.entities.itemsTouching(p.x - h - 1, p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + PLAYER_HEIGHT + 0.5, p.z + h + 1)) {
+    for (const e of this.entities.itemsTouching(p.x - h - 1, p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + poseHeight(p.sneaking) + 0.5, p.z + h + 1)) {
       if (e.pickupDelay > 0) continue;
       const before = e.stack.count;
       const left = p.inventory.addStack(e.stack);
@@ -490,6 +542,9 @@ export class GameServer {
     for (const e of moved) { e.sentX = e.x; e.sentY = e.y; e.sentZ = e.z; }
     for (const e of items.values()) e.stackChanged = false;
     this.entities.removedThisTick.length = 0;
+    const burned = this.entities.burnedThisTick;
+    for (let i = 0; i < burned.length; i += 3) this.fx('itemBurn', burned[i], burned[i + 1], burned[i + 2]);
+    burned.length = 0;
   }
 
   // --- Menus -------------------------------------------------------------------
@@ -528,7 +583,7 @@ export class GameServer {
   }
 
   private nearBlock(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    return (p.x - x - 0.5) ** 2 + (p.y + EYE_HEIGHT - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 <= MENU_RANGE * MENU_RANGE;
+    return (p.x - x - 0.5) ** 2 + (p.y + eyeHeight(p.sneaking) - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 <= MENU_RANGE * MENU_RANGE;
   }
 
   /** Open the menu of a crafting table or furnace. Returns false when the block has none. */
@@ -577,7 +632,7 @@ export class GameServer {
   }
 
   private inReach(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    const ex = p.x, ey = p.y + EYE_HEIGHT, ez = p.z;
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const dx = x + 0.5 - ex, dy = y + 0.5 - ey, dz = z + 0.5 - ez;
     // Distance to block centre; allow the half-diagonal of the block as slack.
     return Math.sqrt(dx * dx + dy * dy + dz * dz) <= reachFor(p.gameMode) + 0.87 + 0.5;
@@ -632,6 +687,23 @@ export class GameServer {
     return true;
   }
 
+  /** Punch out a fire (vanilla: clicking the block it burns on). */
+  extinguish(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    if (p.stats.dead || FIRE_AGE[this.world.getBlock(x, y, z)] < 0) return false;
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'extinguish', 'out of reach'); return false; }
+    this.world.setBlock(x, y, z, AIR);
+    this.fx('extinguish', x + 0.5, y + 0.5, z + 0.5);
+    return true;
+  }
+
+  /** Tell players within 64 blocks about an effect (particles, later sounds). */
+  fx(kind: FxKind, x: number, y: number, z: number): void {
+    for (const o of this.players.values()) {
+      const dx = o.x - x, dy = o.y - y, dz = o.z - z;
+      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send({ t: 'fx', kind, x, y, z });
+    }
+  }
+
   /** Tell nearby players a block was destroyed so they show its break particles. */
   private breakFx(x: number, y: number, z: number, id: number): void {
     const name = getBlock(id).name;
@@ -663,7 +735,9 @@ export class GameServer {
 
   /** Right-click on a block: open its menu, or place the held block. */
   useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
-    if (getBlock(this.world.getBlock(x, y, z)).menu) {
+    // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
+    const bypass = p.sneaking && p.inventory.selectedStack() !== null;
+    if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
     }
@@ -673,6 +747,7 @@ export class GameServer {
   placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
+    if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
     let def = BLOCKS[item.block];
@@ -715,7 +790,7 @@ export class GameServer {
       for (const other of this.players.values()) {
         if (other.stats.dead) continue;
         const h = PLAYER_WIDTH / 2;
-        const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + PLAYER_HEIGHT, maxZ: other.z + h };
+        const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
         if (boxesIntersect(box, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
       }
     }
@@ -729,6 +804,22 @@ export class GameServer {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     }
+    return true;
+  }
+
+  /** Flint and steel: set fire to the cell in front of the clicked face (vanilla FlintAndSteelItem.useOn). */
+  ignite(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+    const clicked = this.world.getBlock(x, y, z);
+    if (clicked === AIR || !getBlock(clicked).selectable) { this.reject(p, 'placeBlock', 'no target'); return false; }
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
+    const tx = x + n[0], ty = y + n[1], tz = z + n[2];
+    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    const fire = fireStateAt(this.world, tx, ty, tz, 0);
+    if (fire < 0) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
+    this.world.setBlock(tx, ty, tz, fire);
+    this.fx('ignite', tx + 0.5, ty + 0.5, tz + 0.5);
+    if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
     return true;
   }
 

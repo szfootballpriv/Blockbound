@@ -2,7 +2,7 @@ import type { WeatherState } from '../server/WorldSim';
 import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, type EncodedChunk } from './chunkCodec';
 import type { InventorySnapshot } from '../inventory/Inventory';
-import type { GameMode } from '../game/protocol';
+import type { Difficulty, GameMode } from '../game/protocol';
 import type { SavedStats } from '../server/PlayerStats';
 
 /** 2: Stage 3 (player survival stats, dropped items and furnaces in chunks). */
@@ -25,6 +25,10 @@ export interface WorldMeta {
   generator?: number;
   /** Rain/thunder state and timers (missing = clear, timers start fresh). */
   weather?: WeatherState;
+  /** World difficulty (missing in Stage 1-3 saves: normal). */
+  difficulty?: Difficulty;
+  /** Difficulty can no longer be changed (vanilla lock; always set in Hardcore). */
+  difficultyLocked?: boolean;
 }
 
 export interface PlayerData {

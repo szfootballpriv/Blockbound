@@ -253,13 +253,13 @@ test('health and hunger: fall damage, the hurt effects, eating an apple, and spr
   // Starving: no sprinting at 6 food or less.
   await page.evaluate(() => { const p = window.__blockbound!.game!.server.players.get('local')!; p.stats.food = 6; });
   await page.waitForTimeout(200);
-  await page.keyboard.down('ShiftLeft');
+  await page.keyboard.down('ControlLeft');
   await page.keyboard.down('KeyW');
   await page.waitForTimeout(500);
   expect((await state(page)).onGround).toBe(true);
   expect(await page.evaluate(() => window.__blockbound!.game!.physics.sprinting)).toBe(false);
   await page.keyboard.up('KeyW');
-  await page.keyboard.up('ShiftLeft');
+  await page.keyboard.up('ControlLeft');
   expect(errors).toEqual([]);
 });
 

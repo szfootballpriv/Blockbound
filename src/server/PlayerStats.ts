@@ -1,4 +1,6 @@
-import type { DamageCause, StatsSnapshot } from '../game/protocol';
+import type { DamageCause, Difficulty, StatsSnapshot } from '../game/protocol';
+
+export type { Difficulty };
 
 export const MAX_HEALTH = 20;
 export const MAX_FOOD = 20;
@@ -8,11 +10,10 @@ export const SPRINT_FOOD_LEVEL = 6;
 /** Ticks to eat a food item (vanilla 32). */
 export const EAT_TICKS = 32;
 
-export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, generic: 0,
+  fall: 0, lava: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, generic: 0,
 };
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
@@ -24,6 +25,8 @@ export interface SurvivalEnv {
   /** Body touching water (puts out fire, resets falling). */
   inWater: boolean;
   inLava: boolean;
+  /** Body overlapping a fire block. */
+  inFire?: boolean;
   /** Exposed to rain (puts out fire). */
   inRain: boolean;
   /** Head inside a suffocating block. */
@@ -70,6 +73,8 @@ export class PlayerStats {
   /** The cause and fall height of the latest damage, for the death message. */
   lastCause: DamageCause = 'generic';
   lastFall = 0;
+  /** Ticks counted for Peaceful's natural healing and food regain. */
+  private peacefulTicks = 0;
 
   constructor(public difficulty: Difficulty = 'normal') {}
 
@@ -170,6 +175,11 @@ export class PlayerStats {
         this.fire--;
       }
     }
+    if (env.inFire) {
+      // Vanilla BaseFireBlock.entityInside: set alight for 8 seconds and burn.
+      if (!creative && !env.inWater) this.ignite(160);
+      damage(1, 'inFire');
+    }
     if (env.inLava) {
       if (!creative) this.ignite(300);
       damage(4, 'lava');
@@ -188,6 +198,12 @@ export class PlayerStats {
     if (env.touchingCactus) damage(1, 'cactus');
     if (env.belowWorld) damage(4, 'outOfWorld');
     if (this.dead || creative) return;
+    if (this.difficulty === 'peaceful') {
+      // Vanilla Player.aiStep on Peaceful: heal 1 every second, regain food every half second.
+      this.peacefulTicks++;
+      if (this.peacefulTicks % 20 === 0) this.heal(1);
+      if (this.peacefulTicks % 10 === 0 && this.food < MAX_FOOD) this.food++;
+    }
     this.tickFood(damage);
   }
 
@@ -280,6 +296,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number): st
   switch (cause) {
     case 'fall': return fall > 5 ? `${name} fell from a high place` : `${name} hit the ground too hard`;
     case 'lava': return `${name} tried to swim in lava`;
+    case 'inFire': return `${name} went up in flames`;
     case 'onFire': return `${name} burned to death`;
     case 'drown': return `${name} drowned`;
     case 'inWall': return `${name} suffocated in a wall`;

@@ -3,8 +3,9 @@ import { degreesPerPixel, type Settings } from '../game/settings';
 
 /**
  * Keyboard + mouse controller with pointer lock.
- *   WASD move, Space jump (double-tap: fly in creative), Shift sprint
- *   (or double-tap W), C descend while flying, mouse look, left click break,
+ *   WASD move, Space jump (double-tap: fly in creative), Shift sneak
+ *   (descend while flying), Ctrl sprint (or double-tap W), C also descends
+ *   while flying, mouse look, left click break,
  *   right click place, middle click pick block, 1-9 / wheel hotbar,
  *   E inventory, Q drop one (Ctrl+Q the stack), Esc pause, F3 debug overlay.
  */
@@ -47,6 +48,10 @@ export class KeyboardMouse {
     if (this.locked) return true;
     try {
       await this.canvas.requestPointerLock();
+      // Where supported (fullscreen Chromium), capture Ctrl+W and friends so
+      // sprinting with Ctrl cannot close the tab.
+      const kb = (navigator as Navigator & { keyboard?: { lock?: (codes?: string[]) => Promise<void> } }).keyboard;
+      if (document.fullscreenElement && kb?.lock) void kb.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'Escape']).catch(() => undefined);
       return this.locked;
     } catch {
       return false;
@@ -62,6 +67,8 @@ export class KeyboardMouse {
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const code = e.code;
     if (['Space', 'Tab', 'F3', 'Escape', 'KeyQ'].includes(code) || code.startsWith('Digit')) e.preventDefault();
+    // Sprinting with Ctrl while moving must not trigger Ctrl+S (save page), Ctrl+D (bookmark) and the like.
+    if ((e.ctrlKey || e.metaKey) && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(code)) e.preventDefault();
     // Q repeats while held, like vanilla (drops one item per repeat).
     if (code === 'KeyQ') this.input.press(e.ctrlKey || e.metaKey ? 'dropAll' : 'drop');
     if (e.repeat) return;
@@ -94,7 +101,10 @@ export class KeyboardMouse {
     this.input.strafe = (k.has('KeyA') ? 1 : 0) - (k.has('KeyD') ? 1 : 0);
     this.input.jump = k.has('Space');
     this.input.descend = k.has('KeyC');
-    this.input.sprint = k.has('ShiftLeft') || k.has('ShiftRight') || this.sprintLatch;
+    // Java Edition defaults: Left Shift sneaks, Left Control sprints.
+    this.input.sneak = k.has('ShiftLeft') || k.has('ShiftRight');
+    this.input.sprintHeldWithCtrl = k.has('ControlLeft') || k.has('ControlRight');
+    this.input.sprint = this.input.sprintHeldWithCtrl || this.sprintLatch;
   }
 
   private mouseMove(e: MouseEvent): void {

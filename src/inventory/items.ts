@@ -57,6 +57,8 @@ export interface ItemDef {
   food: FoodInfo | null;
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
+  /** What using the item on a block does when it does not place one. */
+  use: 'ignite' | null;
 }
 
 export const ITEMS = new Map<string, ItemDef>();
@@ -64,7 +66,7 @@ export const ITEMS = new Map<string, ItemDef>();
 function add(def: Partial<ItemDef> & { id: string; displayName: string }): ItemDef {
   const full: ItemDef = {
     maxStack: 64, block: null, icon: def.id.replace('blockbound:', ''), creative: true, maxDamage: 0,
-    tool: null, food: null, fuel: 0, ...def,
+    tool: null, food: null, fuel: 0, use: null, ...def,
   };
   ITEMS.set(full.id, full);
   return full;
@@ -84,7 +86,7 @@ const PLAIN_ITEMS: [string, string][] = [
   ['coal', 'Coal'], ['charcoal', 'Charcoal'], ['raw_iron', 'Raw Iron'], ['raw_copper', 'Raw Copper'], ['raw_gold', 'Raw Gold'],
   ['iron_ingot', 'Iron Ingot'], ['copper_ingot', 'Copper Ingot'], ['gold_ingot', 'Gold Ingot'],
   ['redstone', 'Redstone Dust'], ['lapis_lazuli', 'Lapis Lazuli'], ['diamond', 'Diamond'], ['emerald', 'Emerald'],
-  ['stick', 'Stick'], ['bowl', 'Bowl'], ['clay_ball', 'Clay Ball'], ['brick', 'Brick'],
+  ['stick', 'Stick'], ['bowl', 'Bowl'], ['clay_ball', 'Clay Ball'], ['brick', 'Brick'], ['flint', 'Flint'],
 ];
 for (const [id, name] of PLAIN_ITEMS) add({ id: `blockbound:${id}`, displayName: name });
 
@@ -111,6 +113,7 @@ for (const tier of Object.values(TIERS)) {
     });
   }
 }
+add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack: 1, maxDamage: 64, use: 'ignite' });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1 } });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).

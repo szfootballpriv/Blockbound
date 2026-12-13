@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT, groundSlipperiness, isInWater, isInLava } from '../../src/player/physics';
+import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT, groundSlipperiness, isInWater, isInLava, poseHeight, eyeHeight, fitsPose } from '../../src/player/physics';
 import { fluidBlock, FLUID_WATER } from '../../src/world/blocks';
 import * as B from '../../src/world/blocks';
 import { flatWorld } from './helpers';
@@ -197,5 +197,57 @@ describe('player physics', () => {
     const fallen = s.y;
     expect(s.vy).toBeGreaterThan(-0.2); // heavily damped
     expect(fallen).toBeGreaterThanOrEqual(61);
+  });
+});
+
+describe('sneaking', () => {
+  it('lowers the pose and slows walking to 30%', () => {
+    const w = flatWorld(4);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, {}, 2);
+    run(s, w, { forward: 1, sneak: true }, 20);
+    expect(s.crouching).toBe(true);
+    const z0 = s.z;
+    run(s, w, { forward: 1, sneak: true }, 20);
+    expect(z0 - s.z).toBeCloseTo(4.317 * 0.3, 1);
+    expect(poseHeight(true)).toBe(1.5);
+    expect(eyeHeight(true)).toBeCloseTo(1.27, 5);
+    // Cannot sprint while sneaking.
+    run(s, w, { forward: 1, sneak: true, sprint: true }, 5);
+    expect(s.sprinting).toBe(false);
+  });
+
+  it('does not walk off a ledge while sneaking', () => {
+    const w = flatWorld(4);
+    // A pit on the -Z side: the ground ends at z = 0.
+    for (let x = -4; x <= 4; x++) for (let z = -8; z <= -1; z++) for (let y = 60; y < 64; y++) w.setBlock(x, y, z, B.AIR);
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, {}, 2);
+    run(s, w, { forward: 1, sneak: true }, 60); // walk toward -Z, over the pit edge at z=0
+    expect(s.y).toBe(64);
+    expect(s.onGround).toBe(true);
+    // The player's box may hang over the edge but its centre stays within 0.3 of the edge.
+    expect(s.z).toBeGreaterThan(-0.31);
+    // Without sneaking the player falls in.
+    run(s, w, { forward: 1 }, 40);
+    expect(s.y).toBeLessThan(64);
+  });
+
+  it('only stands up where the standing box fits', () => {
+    const w = flatWorld(4);
+    w.setBlock(0, 63, -2, B.AIR); // a pit, so a fractional floor height can be probed
+    w.setBlock(0, 65, -2, B.STONE);
+    // Standing (1.8) at y=63.5 reaches 65.3 and hits the ceiling; crouched (1.5) reaches 65.0 and fits.
+    expect(fitsPose(w, { x: 0.5, y: 63.5, z: -1.5 }, false)).toBe(false);
+    expect(fitsPose(w, { x: 0.5, y: 63.5, z: -1.5 }, true)).toBe(true);
+    // A crouching player who releases sneak under a ceiling stays crouched, then stands once it is gone.
+    const s = createPhysicsState(0.5, 64, 0.5);
+    run(s, w, { sneak: true }, 3);
+    w.setBlock(0, 65, 0, B.STONE);
+    run(s, w, {}, 3);
+    expect(s.crouching).toBe(true);
+    w.setBlock(0, 65, 0, B.AIR);
+    run(s, w, {}, 3);
+    expect(s.crouching).toBe(false);
   });
 });

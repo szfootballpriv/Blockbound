@@ -22,7 +22,7 @@ export const TILE_NAMES = [
   'red_sand', 'red_sandstone', 'red_sandstone_top', 'red_sandstone_bottom',
   'terracotta', 'white_terracotta', 'orange_terracotta', 'yellow_terracotta', 'light_gray_terracotta',
   'brown_terracotta', 'red_terracotta', 'coarse_dirt', 'podzol_top', 'podzol_side',
-  'granite', 'diorite', 'andesite', 'obsidian', 'ice', 'lava',
+  'granite', 'diorite', 'andesite', 'obsidian', 'ice',
   'coal_ore', 'iron_ore', 'copper_ore', 'gold_ore', 'redstone_ore', 'lapis_ore', 'diamond_ore', 'emerald_ore',
   'tall_grass_bottom', 'tall_grass_top', 'large_fern_bottom', 'large_fern_top',
   'lilac_bottom', 'lilac_top', 'rose_bush_bottom', 'rose_bush_top', 'peony_bottom', 'peony_top',
@@ -40,7 +40,26 @@ export const TILE_NAMES = [
   ...(['wooden', 'stone', 'iron', 'golden', 'diamond'] as const).flatMap((t) => (['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const).map((k) => `${t}_${k}` as const)),
   'destroy_stage_0', 'destroy_stage_1', 'destroy_stage_2', 'destroy_stage_3', 'destroy_stage_4',
   'destroy_stage_5', 'destroy_stage_6', 'destroy_stage_7', 'destroy_stage_8', 'destroy_stage_9',
+  // Fire and animated lava: consecutive frames (see ANIMATIONS).
+  ...frames('fire', 32), ...frames('lava', 32),
+  'flint', 'flint_and_steel',
+  // Particle sprites.
+  ...frames('smoke', 8), 'flame', 'lava_spark',
 ] as const;
+
+function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
+  return Array.from({ length: n }, (_, i) => `${base}_${i}` as `${N}_${number}`);
+}
+
+/**
+ * Animated textures: the first frame's tile, the frame count and game ticks
+ * per frame (vanilla .mcmeta "frametime"). Frames are consecutive layers; the
+ * chunk shader picks the current one from the time.
+ */
+export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }[] = [
+  { base: 'fire_0', frames: 32, ticksPerFrame: 1 },
+  { base: 'lava_0', frames: 32, ticksPerFrame: 2 },
+];
 
 export type TileName = (typeof TILE_NAMES)[number];
 export const TILE_INDEX = new Map<string, number>(TILE_NAMES.map((n, i) => [n, i]));
@@ -54,6 +73,13 @@ export function tileIndex(name: string): number {
 
 /** Face order used everywhere: +X(east) -X(west) +Y(up) -Y(down) +Z(south) -Z(north). */
 export const FACE_EAST = 0, FACE_WEST = 1, FACE_UP = 2, FACE_DOWN = 3, FACE_SOUTH = 4, FACE_NORTH = 5;
+
+/**
+ * Per layer: 0 when static, else frames | (ticksPerFrame - 1) << 6, as the
+ * mesher stores it in the vertex tint alpha of animated faces.
+ */
+export const LAYER_ANIM = new Uint8Array(TILE_COUNT);
+for (const a of ANIMATIONS) LAYER_ANIM[tileIndex(a.base)] = a.frames | ((a.ticksPerFrame - 1) << 6);
 
 /** layer index per (block id * 6 + face). */
 export const FACE_TILES = new Uint16Array(BLOCK_COUNT * 6);

@@ -13,7 +13,7 @@ import { isTouchDevice, loadSettings, saveSettings, type Settings } from './sett
 import { seedFromString } from '../world/gen/random';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
-import type { GameMode, MenuSnapshot } from './protocol';
+import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
 import { blockIdByName, getBlock } from '../world/blocks';
 
 /**
@@ -70,7 +70,9 @@ export class App {
       singleplayer: () => void this.menus.worldList(),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => void this.startWorld(meta),
-      createWorld: (name, seed, mode) => void this.createWorld(name, seed, mode),
+      createWorld: (name, seed, mode, difficulty) => void this.createWorld(name, seed, mode, difficulty),
+      difficulty: () => (this.game ? { value: this.game.difficulty, locked: this.game.difficultyLocked } : null),
+      setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
       listWorlds: () => this.storage.listWorlds(),
       resume: () => this.resume(),
@@ -80,6 +82,10 @@ export class App {
 
     window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
     window.addEventListener('pagehide', () => { void this.game?.save(); });
+    // Ctrl sprints (Java default), and Ctrl+W would close the tab: ask first while a world is open.
+    window.addEventListener('beforeunload', (e) => {
+      if (this.game && this.game.state !== 'closed' && this.input.sprintHeldWithCtrl) { e.preventDefault(); e.returnValue = ''; }
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.game && this.game.state === 'playing') this.pause();
       else if (document.hidden && this.game && this.game.state !== 'loading') void this.game.save();
@@ -120,12 +126,12 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal'): Promise<void> {
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
       id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
-      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR, difficulty,
     };
     await this.storage.saveWorld(meta);
     await this.startWorld(meta);

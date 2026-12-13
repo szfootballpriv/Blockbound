@@ -12,6 +12,10 @@ export class InputState {
   jump = false;
   descend = false;
   sprint = false;
+  /** Sprint is held with a Control key (Ctrl+W would close the browser tab). */
+  sprintHeldWithCtrl = false;
+  /** Sneak held (Shift; the touch sneak toggle). */
+  sneak = false;
   attack = false;
   use = false;
   /** Accumulated look deltas in degrees since last consumed. */
@@ -55,7 +59,7 @@ export class InputState {
   /** Release everything (used when a menu opens or focus is lost). */
   releaseAll(): void {
     this.forward = this.strafe = 0;
-    this.jump = this.descend = this.sprint = this.attack = this.use = false;
+    this.jump = this.descend = this.sprint = this.sneak = this.attack = this.use = false;
     this.lookYaw = this.lookPitch = 0;
     this.presses.length = 0;
     this.hotbarSelect = null;

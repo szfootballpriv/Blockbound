@@ -121,11 +121,11 @@ test('walking, sprinting, jumping, gravity and collision with real keyboard inpu
   await page.waitForTimeout(400);
   const measure = async (sprint: boolean) => {
     const a = await state(page);
-    if (sprint) await page.keyboard.down('ShiftLeft');
+    if (sprint) await page.keyboard.down('ControlLeft');
     await page.keyboard.down('KeyW');
     await page.waitForTimeout(1000);
     await page.keyboard.up('KeyW');
-    if (sprint) await page.keyboard.up('ShiftLeft');
+    if (sprint) await page.keyboard.up('ControlLeft');
     await page.waitForTimeout(400);
     return a.z - (await state(page)).z;
   };

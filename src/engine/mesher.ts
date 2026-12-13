@@ -1,10 +1,10 @@
 import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
-  RT_CACTUS, RT_CROSS, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE,
+  RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
-import { FACE_TILES } from './tiles';
+import { FACE_TILES, LAYER_ANIM } from './tiles';
 
 /**
  * Chunk-section mesher (pure; runs in workers and on the main thread).
@@ -246,6 +246,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_LAYER: ob.reserve(6); emitLayer(ob, id, x, y, z, i, input); continue;
           case RT_FLAT: ob.reserve(2); emitFlat(ob, id, x, y, z, i, input); continue;
           case RT_VINE: ob.reserve(2); emitVine(ob, id, x, y, z, i, input); continue;
+          case RT_FIRE: ob.reserve(16); emitFire(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -398,6 +399,61 @@ function emitVine(b: Builder, id: number, x: number, y: number, z: number, i: nu
   boxFace(b, f ^ 1, x, y, z, box, layer, 255, sky, blk, tint[0], tint[1], tint[2]);
 }
 
+/** A full-bright, animated, two-sided quad for fire (corners in 1/16 units, bottom edge first). */
+function fireQuad(b: Builder, X: number, Y: number, Z: number, p: number[], layer: number, anim: number, sky: number): void {
+  // p = [x0,y0,z0, x1,y1,z1, x2,y2,z2, x3,y3,z3]: bottom-left, bottom-right, top-right, top-left.
+  const uv = [[0, 0], [16, 0], [16, 16], [0, 16]];
+  for (let side = 0; side < 2; side++) {
+    for (let c = 0; c < 4; c++) {
+      const k = side ? [1, 0, 3, 2][c] : c;
+      b.vertex(X + p[k * 3], Y + p[k * 3 + 1], Z + p[k * 3 + 2], uv[k][0], uv[k][1], layer, 255, 255, 255, anim, 255, sky, 255);
+    }
+    b.quad(false);
+  }
+}
+
+/** Is the block's top face full and solid (fire burns on it as floor fire)? */
+function fireFloor(id: number): boolean {
+  if (IGNITE_ODDS[id] > 0) return true;
+  if (!IS_SOLID[id]) return false;
+  const o = id * 6;
+  return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
+}
+
+/**
+ * Fire (vanilla fire_floor / fire_side / fire_up models): on a floor, four
+ * planes leaning across each other in an X, 1.4 blocks tall; otherwise a
+ * sheet of flame against each flammable neighbour, and hanging from a
+ * flammable block above. Animated, two-sided and always full-bright.
+ */
+function emitFire(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const layer = FACE_TILES[id * 6 + 2];
+  const anim = LAYER_ANIM[layer];
+  const sky = (light[i] >> 4) * 17;
+  const X = x * 16, Y = y * 16, Z = z * 16;
+  const H = 22; // 1.4 blocks
+  if (fireFloor(blocks[i - PAD_AREA])) {
+    // Two leaning planes across each axis (vanilla rotates them 22.5 degrees).
+    fireQuad(b, X, Y, Z, [0, 0, 12, 16, 0, 12, 16, H, 3, 0, H, 3], layer, anim, sky);
+    fireQuad(b, X, Y, Z, [16, 0, 4, 0, 0, 4, 0, H, 13, 16, H, 13], layer, anim, sky);
+    fireQuad(b, X, Y, Z, [12, 0, 16, 12, 0, 0, 3, H, 0, 3, H, 16], layer, anim, sky);
+    fireQuad(b, X, Y, Z, [4, 0, 0, 4, 0, 16, 13, H, 16, 13, H, 0], layer, anim, sky);
+    return;
+  }
+  // Sheets against flammable sides (faces: east, west, south, north).
+  const e = 0; // flush with the neighbour's face, like vanilla's 0.01 offset
+  if (IGNITE_ODDS[blocks[i + 1]]) fireQuad(b, X, Y, Z, [16 - e, 0, 16, 16 - e, 0, 0, 16 - e, H, 0, 16 - e, H, 16], layer, anim, sky);
+  if (IGNITE_ODDS[blocks[i - 1]]) fireQuad(b, X, Y, Z, [e, 0, 0, e, 0, 16, e, H, 16, e, H, 0], layer, anim, sky);
+  if (IGNITE_ODDS[blocks[i + PAD]]) fireQuad(b, X, Y, Z, [0, 0, 16 - e, 16, 0, 16 - e, 16, H, 16 - e, 0, H, 16 - e], layer, anim, sky);
+  if (IGNITE_ODDS[blocks[i - PAD]]) fireQuad(b, X, Y, Z, [16, 0, e, 0, 0, e, 0, H, e, 16, H, e], layer, anim, sky);
+  if (IGNITE_ODDS[blocks[i + PAD_AREA]]) {
+    // Flames licking the underside of the block above.
+    fireQuad(b, X, Y, Z, [0, 6, 16, 16, 6, 16, 16, 16, 0, 0, 16, 0], layer, anim, sky);
+    fireQuad(b, X, Y, Z, [16, 6, 0, 0, 6, 0, 0, 16, 16, 16, 16, 16], layer, anim, sky);
+  }
+}
+
 // --- Fluids ------------------------------------------------------------------
 
 /** Surface height of a fluid cell in 1/16 units: sources 8/9, flowing (8 - level)/9. */
@@ -429,7 +485,8 @@ function emitLiquid(b: Builder, id: number, x: number, y: number, z: number, i: 
   const kind = FLUID_KIND[id];
   const lava = kind === FLUID_LAVA;
   if (lava) { tint[0] = tint[1] = tint[2] = 255; } else tintFor(5, biomes, x, z, tint);
-  const ta = lava ? 0 : 255;
+  // Lava is animated: the tint alpha carries its frame count (water's flags its own shading).
+  const ta = lava ? LAYER_ANIM[FACE_TILES[id * 6 + 2]] : 255;
   b.reserve(6);
   const above = blocks[i + PAD_AREA];
   const covered = FLUID_KIND[above] === kind;

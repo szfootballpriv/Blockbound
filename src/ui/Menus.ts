@@ -1,5 +1,5 @@
 import type { WorldMeta } from '../save/WorldStorage';
-import type { GameMode } from '../game/protocol';
+import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { DEFAULT_SETTINGS, SETTING_LIMITS, type Settings } from '../game/settings';
 import { tileDataUrl } from './icons';
 
@@ -10,6 +10,9 @@ const SPLASHES = [
 
 export const GAME_VERSION = '0.1.0';
 
+export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
+const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
+
 function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
@@ -18,7 +21,10 @@ export interface MenuActions {
   singleplayer(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty): void;
+  /** The open world's difficulty, or null on the title screen. */
+  difficulty(): { value: Difficulty; locked: boolean } | null;
+  setDifficulty(d: Difficulty): void;
   deleteWorld(meta: WorldMeta): Promise<void>;
   listWorlds(): Promise<WorldMeta[]>;
   resume(): void;
@@ -145,6 +151,7 @@ export class Menus {
 
   createWorld(): void {
     let mode: GameMode = 'survival';
+    let difficulty: Difficulty = 'normal';
     const el = this.show(`
       <h2>Create New World</h2>
       <div class="field">
@@ -156,7 +163,10 @@ export class Menus {
         <input id="world-seed" type="text" maxlength="64" placeholder="Leave blank for a random seed" autocomplete="off">
         <div class="hint">Numbers and text both work. The same seed always generates the same world.</div>
       </div>
-      <button class="btn" data-action="mode">Game Mode: Survival</button>
+      <div class="btn-row">
+        <button class="btn half" data-action="mode">Game Mode: Survival</button>
+        <button class="btn half" data-action="difficulty">Difficulty: Normal</button>
+      </div>
       <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(6*var(--px))"></div>
       <div class="btn-row">
         <button class="btn half" data-action="create">Create New World</button>
@@ -172,9 +182,11 @@ export class Menus {
     };
     updateMode();
     modeBtn.addEventListener('click', () => { mode = mode === 'survival' ? 'creative' : 'survival'; updateMode(); });
+    const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
+    diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); diffBtn.textContent = `Difficulty: ${DIFFICULTY_NAMES[difficulty]}`; });
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode);
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode, difficulty);
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
@@ -215,16 +227,20 @@ export class Menus {
       <h2>Controls</h2>
       <div class="mc-text" style="font-size:calc(7*var(--px));line-height:1.7;max-width:92vw;white-space:pre-wrap">PC
   W A S D ........ Move           Space ...... Jump (double-tap: fly, creative)
-  Shift .......... Sprint         C .......... Fly down
+  Shift .......... Sneak          Ctrl ....... Sprint (or double-tap W)
   Mouse .......... Look           Left click . Break block
-  Right click .... Place block    Middle click Pick block
+  Right click .... Use / place    Middle click Pick block
   1-9 / Wheel .... Hotbar         E .......... Inventory
-  Esc ............ Pause          F3 ......... Debug info
+  Q .............. Drop item      Ctrl+Q ..... Drop stack
+  Shift / C ...... Fly down       F3 ......... Debug info
+  Esc ............ Pause
 
 Touch (landscape)
   Left side ...... Movement joystick
-  Right side ..... Drag to look, tap to place, hold to break
-  Buttons ........ Jump (double-tap to fly), sprint toggle, inventory, pause</div>
+  Right side ..... Drag to look, tap to use/place, hold to break or eat
+  Hotbar ......... Tap to select, long-press to drop the stack
+  Buttons ........ Jump (double-tap to fly), sprint and sneak toggles,
+                   inventory, pause</div>
       <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
   }
@@ -253,6 +269,19 @@ Touch (landscape)
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
+    const diff = inGame ? this.actions.difficulty() : null;
+    if (diff) {
+      // Vanilla's in-game Options screen carries the world difficulty.
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.action = 'difficulty';
+      let value = diff.value;
+      const label = () => { b.textContent = `Difficulty: ${DIFFICULTY_NAMES[value]}${diff.locked ? ' (locked)' : ''}`; };
+      label();
+      b.disabled = diff.locked;
+      b.addEventListener('click', () => { value = nextDifficulty(value); this.actions.setDifficulty(value); label(); });
+      grid.appendChild(b);
+    }
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
