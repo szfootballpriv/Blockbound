@@ -1,4 +1,4 @@
-import { BLOCKS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
@@ -80,6 +80,8 @@ for (const b of BLOCKS) {
   if (!b.item || b.item !== b.name) continue; // variants are registered through their default block
   add({ id: b.name, displayName: b.displayName, block: b.id, icon: null, creative: b.creative });
 }
+// Leaves a player places never decay (vanilla sets persistent=true).
+for (const kind of WOOD_KINDS) ITEMS.get(BLOCKS[NATURAL_LEAVES[kind]].name)!.block = PERSISTENT_LEAVES[kind];
 // Vines: the item places an orientation chosen from the clicked face.
 {
   const north = BLOCKS.find((b) => b.name === 'blockbound:vine_north')!;

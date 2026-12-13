@@ -524,6 +524,8 @@ export const NATURAL_LEAVES: Record<WoodKind, number> = {
 export const IS_LOG = new Uint8Array(4096);
 /** Natural (decaying) leaves of every kind, and their wood kind index + 1. */
 export const LEAF_KIND = new Uint8Array(4096);
+/** Natural or placed leaves: wood kind index + 1 (0 = not leaves). */
+export const ANY_LEAF_KIND = new Uint8Array(4096);
 for (const kind of WOOD_KINDS) {
   const base = BLOCKS[NATURAL_LEAVES[kind]];
   PERSISTENT_LEAVES[kind] = register({
@@ -531,6 +533,7 @@ for (const kind of WOOD_KINDS) {
     textures: { all: base.textures.top }, item: base.name, creative: false,
   }).id;
   LEAF_KIND[NATURAL_LEAVES[kind]] = WOOD_KINDS.indexOf(kind) + 1;
+  ANY_LEAF_KIND[NATURAL_LEAVES[kind]] = ANY_LEAF_KIND[PERSISTENT_LEAVES[kind]] = WOOD_KINDS.indexOf(kind) + 1;
   IS_LOG[blockByName(`blockbound:${kind}_log`)!.id] = 1;
 }
 

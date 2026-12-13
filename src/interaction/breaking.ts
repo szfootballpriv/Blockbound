@@ -12,7 +12,8 @@ export function reachFor(mode: GameMode): number {
   return mode === 'creative' ? REACH_CREATIVE : REACH_SURVIVAL;
 }
 
-const LEAVES = new Set([B.OAK_LEAVES, B.BIRCH_LEAVES, B.SPRUCE_LEAVES, B.JUNGLE_LEAVES, B.ACACIA_LEAVES, B.DARK_OAK_LEAVES]);
+/** Natural and player-placed leaves of every kind. */
+const LEAVES = new Set(B.BLOCKS.filter((b) => B.ANY_LEAF_KIND[b.id]).map((b) => b.id));
 const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 /** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
 const SHEARABLE = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER]);
@@ -86,8 +87,11 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
   }
   if (LEAVES.has(blockId)) {
     const out: ItemStack[] = [];
+    // vanilla BlockLootSubProvider.createLeavesDrops: a sapling 1/20 (jungle 1/40), sticks 1/50, apples 1/200 (oak, dark oak).
+    const kind = B.WOOD_KINDS[B.ANY_LEAF_KIND[blockId] - 1];
+    if (rand() < (kind === 'jungle' ? 1 / 40 : 1 / 20)) out.push({ item: `blockbound:${kind}_sapling`, count: 1 });
     if (rand() < 0.02) out.push({ item: 'blockbound:stick', count: between(rand, 1, 2) });
-    if ((blockId === B.OAK_LEAVES || blockId === B.DARK_OAK_LEAVES) && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
+    if ((kind === 'oak' || kind === 'dark_oak') && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
   }
   switch (blockId) {

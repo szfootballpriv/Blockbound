@@ -117,6 +117,7 @@ export class GameServer {
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
     this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
     };

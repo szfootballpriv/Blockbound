@@ -7,11 +7,22 @@ import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
 import { GRAVITY, isFree } from './entities';
+import { growColumn, growSapling, leavesConnected, leavesNear } from './plants';
+import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
 /** Blocks that take random ticks (vanilla isRandomlyTicking). */
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
-for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
+for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
+for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
+
+/**
+ * Ticks until a cut-off leaf decays: vanilla decays it on its next random
+ * tick, which comes after 4096/3 ticks on average (an exponential wait).
+ */
+function decayDelay(r: Random): number {
+  return Math.min(4000, 1 + Math.floor(-Math.log(1 - r.next()) * (4096 / RANDOM_TICK_SPEED)));
+}
 
 /** Persisted weather state (vanilla level data: rain and thunder timers). */
 export interface WeatherState {
@@ -50,8 +61,10 @@ export class WorldSim {
   private updates: number[] = [];
   private draining = false;
   /** Counters for tests and the debug screen. */
-  stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0 };
+  stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0, leavesDecayed: 0, treesGrown: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
+  /** Leaves at (x, y, z) decayed: the server drops their loot (called before the block goes). */
+  onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
   onFall: ((x: number, y: number, z: number) => void) | null = null;
   /** Lightning strikes at (x, y, z) during thunderstorms (the server applies the effects). */
@@ -85,6 +98,13 @@ export class WorldSim {
   private onBlockChanged(ch: BlockChange): void {
     // A new fire starts its burn cycle (vanilla FireBlock.onPlace).
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
+    // A log or leaves gone: leaves that hung on through it may now be cut off (vanilla LeavesBlock distance updates).
+    if ((B.IS_LOG[ch.prev] || B.ANY_LEAF_KIND[ch.prev]) && !B.IS_LOG[ch.id] && !B.ANY_LEAF_KIND[ch.id]) {
+      const near = leavesNear(this.world, ch.x, ch.y, ch.z);
+      for (let i = 0; i < near.length; i += 3) {
+        if (!this.world.ticks.isScheduled(near[i], near[i + 1], near[i + 2])) this.world.ticks.schedule(near[i], near[i + 1], near[i + 2], decayDelay(this.rng));
+      }
+    }
     this.updates.push(ch.x, ch.y, ch.z);
     if (this.draining) return;
     this.draining = true;
@@ -138,6 +158,12 @@ export class WorldSim {
         tickFluid(this.world, x, y, z);
       } else if (GRAVITY[id]) {
         if (y > 0 && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);
+      } else if (B.LEAF_KIND[id]) {
+        if (!leavesConnected(this.world, x, y, z)) {
+          this.stats.leavesDecayed++;
+          this.onDecay?.(x, y, z, id);
+          this.world.setBlock(x, y, z, B.AIR);
+        }
       } else if (B.FIRE_AGE[id] >= 0) {
         this.stats.fireTicks++;
         if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));
@@ -218,6 +244,12 @@ export class WorldSim {
     return Math.max(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z));
   }
 
+  /** Light with the sky dimmed for the time of day and weather (vanilla getMaxLocalRawBrightness): plants grow by this. */
+  localLight(x: number, y: number, z: number): number {
+    const darken = Math.floor(skyDarken(timeOfDay(this.time.day), this.weather.raining ? 1 : 0, this.weather.thundering ? 1 : 0));
+    return Math.max(this.world.getSkyLight(x, y, z) - darken, this.world.getBlockLight(x, y, z));
+  }
+
   /** Grass needs a non-opaque, non-water block above (vanilla SpreadingSnowyDirtBlock). */
   private canBeGrass(x: number, y: number, z: number): boolean {
     const above = this.world.getBlock(x, y + 1, z);
@@ -229,6 +261,15 @@ export class WorldSim {
   private randomTick(x: number, y: number, z: number, id: number): void {
     const w = this.world;
     if (FLUID_KIND[id] === FLUID_LAVA) { lavaRandomTick(this.fire, x, y, z); return; }
+    if (B.SAPLING_KIND[id]) {
+      // vanilla SaplingBlock.randomTick: light 9+ and a 1 in 7 chance advance the stage, then grow.
+      if (this.localLight(x, y + 1, z) < 9 || this.rng.nextInt(7) !== 0) return;
+      const [s0, s1] = B.SAPLINGS[B.WOOD_KINDS[B.SAPLING_KIND[id] - 1]];
+      if (id === s0) w.setBlock(x, y, z, s1);
+      else if (growSapling(w, x, y, z, this.rng)) this.stats.treesGrown++;
+      return;
+    }
+    if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
     if (id === B.GRASS_BLOCK) {
       if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
       if (this.light(x, y + 1, z) < 9) return;
