@@ -10,6 +10,7 @@ import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
+import { SoundEngine } from '../audio/SoundEngine';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
@@ -35,6 +36,8 @@ export class App {
   readonly deathScreen: DeathScreen;
   readonly sleepScreen: SleepScreen;
   readonly menus: Menus;
+  /** One sound engine for the whole page: menus and every world share it. */
+  readonly sound = new SoundEngine();
   game: Game | null = null;
   /** Block registry lookups (used by debugging tools and browser tests). */
   readonly registry = { blockId: blockIdByName, blockName: (id: number) => getBlock(id).name };
@@ -82,6 +85,12 @@ export class App {
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
     }, () => this.settings);
+    this.sound.setVolume(this.settings.volume);
+    // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
+    uiRoot.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn');
+      if (b && !b.disabled) this.sound.play('click', { volume: 0.25 });
+    }, true);
     if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';
 
     window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
@@ -118,6 +127,7 @@ export class App {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'guiScale') this.applyUiScale();
+    if (key === 'volume') this.sound.setVolume(s.volume);
     if (key === 'touchControls') {
       document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
       if (this.game) {
@@ -160,7 +170,7 @@ export class App {
         onDeath: (message) => this.onDeath(message),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
-      }, savedKeys);
+      }, savedKeys, this.sound);
       this.game = game;
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;

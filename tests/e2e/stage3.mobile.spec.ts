@@ -68,9 +68,7 @@ test('touch: tap a crafting table, craft a pickaxe with taps and long presses', 
   expect((await state(page)).target?.block).toBe('blockbound:crafting_table');
   // A short tap on the world uses the targeted block: the 3x3 grid opens.
   const { width, height } = vp(page);
-  await touch.down(4, width * 0.75, height * 0.45);
-  await page.waitForTimeout(60);
-  await touch.up(4);
+  await touch.tap(4, width * 0.75, height * 0.45);
   await expect(page.locator('[data-testid=crafting-3x3]')).toBeVisible();
   const planks = await page.evaluate(() => window.__blockbound!.game!.inventory.slots.findIndex((s) => s?.item === 'blockbound:oak_planks'));
   const sticks = await page.evaluate(() => window.__blockbound!.game!.inventory.slots.findIndex((s) => s?.item === 'blockbound:stick'));

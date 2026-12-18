@@ -48,7 +48,7 @@ export interface StatsSnapshot {
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till';
+export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
 
@@ -127,7 +127,7 @@ export type ServerMessage =
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */
-  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number }
+  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string }
   /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
   /** You got out of bed; `slept` when the night was skipped. */

@@ -83,9 +83,7 @@ test('tap places a block, hold breaks the targeted block', async ({ page }) => {
   await look(page, 0, -35);
   const t = (await state(page)).target!;
   // Quick tap on the right side: place the selected grass block.
-  await touch.down(3, width * 0.75, height * 0.45);
-  await page.waitForTimeout(60);
-  await touch.up(3);
+  await touch.tap(3, width * 0.75, height * 0.45);
   await page.waitForTimeout(150);
   const placed: [number, number, number] = [t.x + t.nx, t.y + t.ny, t.z + t.nz];
   expect(await blockAt(page, ...placed)).toBe('blockbound:grass_block');
@@ -106,10 +104,11 @@ test('survival hold-to-break collects the block', async ({ page }) => {
   const { width, height } = vp(page);
   await look(page, 0, -35);
   const t = (await state(page)).target!;
+  // Hold until it breaks (0.3 s to become a hold, 0.9 s to dig grass by hand),
+  // then let go before the block below goes too.
   await touch.down(4, width * 0.75, height * 0.45);
-  await page.waitForTimeout(2200);
+  await expect.poll(() => blockAt(page, t.x, t.y, t.z), { timeout: 5000, intervals: [50] }).toBe('blockbound:air');
   await touch.up(4);
-  expect(await blockAt(page, t.x, t.y, t.z)).toBe('blockbound:air');
   // The block drops as an item; walk onto it with the joystick to collect it.
   // (Count only drops near this block: water elsewhere may be washing flowers away.)
   await expect.poll(() => page.evaluate((b) => [...window.__blockbound!.game!.server.entities.items.values()]

@@ -28,6 +28,20 @@ export class Touch {
     ];
     await Promise.all(sends);
   }
+  /**
+   * A quick tap of `ms` milliseconds, timed like a real finger: the end is
+   * sent `ms` after the start without waiting for the page to handle the
+   * start, and both carry their real times. (Waiting for each event to be
+   * handled first stretched taps past the tap limit whenever a software-
+   * rendered frame was slow.)
+   */
+  async tap(id: number, x: number, y: number, ms = 60) {
+    const pt = [{ x, y, id, radiusX: 2, radiusY: 2, force: 1 }];
+    const start = this.cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: pt, timestamp: Date.now() / 1000 });
+    await new Promise((r) => setTimeout(r, ms));
+    const end = this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: Date.now() / 1000 });
+    await Promise.all([start, end]);
+  }
   async up(id: number) {
     this.points.delete(id);
     // touchEnd lists the remaining touches; the ended one is inferred.

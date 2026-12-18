@@ -262,6 +262,7 @@ Touch (landscape)
     const { slider, toggle, link } = this.optionControls(grid, s);
     const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
     slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
+    slider('volume', (v) => `Master Volume: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);
     slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);

@@ -133,7 +133,9 @@ export class TouchControls {
         this.lookId = t.identifier;
         this.lookLastX = this.lookStartX = t.clientX;
         this.lookLastY = this.lookStartY = t.clientY;
-        this.lookStart = performance.now();
+        // The touch's own timestamp: a slow frame between touchstart and
+        // touchend must not turn a quick tap into a long one.
+        this.lookStart = e.timeStamp || performance.now();
         this.lookMoved = 0;
         this.holdTimer = window.setTimeout(() => {
           this.holdTimer = null;
@@ -183,7 +185,7 @@ export class TouchControls {
       } else if (t.identifier === this.lookId) {
         this.lookId = null;
         if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
-        const quick = performance.now() - this.lookStart < TAP_MS;
+        const quick = (e.timeStamp || performance.now()) - this.lookStart < TAP_MS;
         if (quick && this.lookMoved < TAP_SLOP && !this.input.attack && !this.input.use) this.input.press('tap');
         this.input.attack = false;
         this.input.use = false;

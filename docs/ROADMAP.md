@@ -62,7 +62,7 @@ Not in Stage 3:
 - Difficulty settings (fixed at Normal). *Done since; see below.*
 - Beds and spawn points. *Done since.*
 - Sneaking. *Done since.*
-- Sounds.
+- Sounds. *Done since.*
 
 ## Stage 3 follow-up — closing the survival gaps (in progress, before Hardcore)
 
@@ -76,8 +76,9 @@ Not in Stage 3:
 | Torches: standing and wall torches, light 14, crafted from coal or charcoal, flame and smoke | Done |
 | Beds: placing, sleeping at night or in storms, skipping the night with every player asleep, respawn points (saved), Leave Bed screen and sleep fade | Done |
 | World behaviour: falling sand and gravel (entities, saved), buckets (water, lava, lava fuel), saplings and tree growth, leaf decay with placed leaves kept, sugar cane and cactus growth, farming (hoe, farmland moisture, wheat stages, trampling) and bread | Done |
-| Sounds | Next |
-| Mobs and combat (armour, meat, knockback) | Planned |
+| Sounds: procedural block, step, mining, eating, damage, fall, fire, lava, furnace, bucket, rain and thunder sounds with vanilla volumes, pitches and timing; positional with 16-block falloff; rain muffled indoors; underwater muffling; master volume | Done |
+| Java-accurate first-person hand and attack cooldown | Done |
+| Mobs and combat (armour, meat, knockback) | Next |
 | Hardcore | After the items above |
 
 ## Stage 4 and later (planned)
@@ -103,8 +104,8 @@ Order may change; each item lists what already exists to build on.
 - **Other dimensions:** Nether and End (dimension registry already exists).
 - **Multiplayer:** move `GameServer` behind a WebSocket; the protocol is
   already message-based and JSON-safe, and all player state is per player.
-- **Audio:** footsteps, block sounds, eating, damage, ambience, rain and
-  thunder.
+- **Audio:** mob sounds and music once mobs exist. Block, player, weather
+  and ambient sounds are done.
 
 ## Progress log
 
@@ -116,3 +117,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Difficulty, sneaking, fire; day/night and lightning; torches, beds and respawn points |
 | Follow-up | Falling blocks, buckets, saplings and leaf decay, cane and cactus growth, farming and bread; in-memory saves where IndexedDB is blocked |
 | Follow-up | Java-accurate first-person hand: upright item models (atlas v fix), firstperson_righthand transform, attack strength with the equip dip and crosshair indicator, miss time, view bob, hurt and death roll as in vanilla, fixed 70° hand FOV |
+| Follow-up | Procedural sounds (synthesized in a worker) for blocks, steps, mining, eating, pickups, damage, falls, fire, lava, furnaces, buckets, rain and thunder; master volume |

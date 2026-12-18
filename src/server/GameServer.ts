@@ -928,11 +928,11 @@ export class GameServer {
     return true;
   }
 
-  /** Tell players within 64 blocks about an effect (particles, later sounds). */
-  fx(kind: FxKind, x: number, y: number, z: number): void {
+  /** Tell players within 64 blocks about an effect (particles and sounds); `id` names the block involved. */
+  fx(kind: FxKind, x: number, y: number, z: number, id?: string): void {
     for (const o of this.players.values()) {
       const dx = o.x - x, dy = o.y - y, dz = o.z - z;
-      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send({ t: 'fx', kind, x, y, z });
+      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send(id === undefined ? { t: 'fx', kind, x, y, z } : { t: 'fx', kind, x, y, z, id });
     }
   }
 
@@ -1060,6 +1060,8 @@ export class GameServer {
     if (!ok) return false;
     if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
+    // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
+    this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     if (p.gameMode === 'survival') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);

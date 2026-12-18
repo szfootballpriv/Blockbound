@@ -51,9 +51,20 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     logs decay (leaves you place stay). Sugar cane and cactus grow.
   - Farming: till grass with a hoe, keep farmland watered, plant seeds from
     grass, harvest wheat and bake bread.
+  - Sounds for footsteps, digging, placing, mining, eating, pickups, damage,
+    falls, fire, lava, furnaces, buckets, rain and thunder. Each block uses
+    its material's sound, at vanilla volumes, pitches and timings. Sounds
+    fade with distance and pan with your facing, rain is quieter under a
+    roof, everything is muffled underwater, and Options has a master volume
+    slider.
+  - The first-person hand matches Java Edition: how items are held, the
+    swing, eating, the dip and recovery after each attack (sword, axe and
+    other attack speeds, with the crosshair indicator), view bobbing, and
+    the hurt and death camera tilt.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
-Microsoft, and all textures are painted procedurally at startup.
+Microsoft. All textures are painted procedurally at startup, and all sounds
+are synthesized there too: there are no image or audio files.
 
 ## Running
 

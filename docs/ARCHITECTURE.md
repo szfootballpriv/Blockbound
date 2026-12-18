@@ -559,6 +559,60 @@ as block changes. Every 20 TPS tick it runs:
   9+ at vanilla `CropBlock` speed (moist farmland under and around it, halved
   in crossed rows).
 
+### 8a4. Sounds (`audio/`)
+
+There are no audio files. Every sound is synthesized from noise, RBJ biquad
+filters, damped resonators and formant pulse trains (`synth.ts`, pure and
+tested in Node).
+
+- **Synthesis:** each sound has 2–6 variants from different seeds, played
+  at random like vanilla's numbered sound files. All 148 variants of the 39
+  sounds take about 0.5 s of CPU. They are built in a worker
+  (`synth.worker.ts`) from page load, footsteps, digging and the UI click
+  first, and are usually ready before the first click. A sound needed
+  before its samples arrive is made on the spot (one variant).
+- **Block sound types** (`materials.ts`, vanilla SoundType): stone, wood,
+  gravel (dirt, farmland and clay too), grass (plants and leaves too),
+  sand, snow, wool (cactus too) and glass. Glass and ice shatter when
+  broken but otherwise use the stone sounds, as in vanilla.
+- **Playback** (`SoundEngine.ts`, Web Audio):
+  - The context starts on the first click, key or touch.
+  - Positional sounds fade linearly to silence at 16 × volume blocks
+    (vanilla attenuation) and pan by the listener's facing.
+  - At most 40 voices play at once.
+  - The context suspends while the tab is hidden.
+  - A lowpass at 520 Hz muffles everything with the eyes underwater.
+  - A master gain follows the Options slider ("Master Volume", OFF at 0).
+- **Rain:** one seamless loop. Its level follows the weather where it
+  rains (not in snowy or dry biomes) and fades out with less sky light at
+  the head (silent deep underground). Its lowpass closes indoors. It
+  fades out while paused.
+- **Events and vanilla values:**
+
+  | Event | Sound | Volume, pitch |
+  | --- | --- | --- |
+  | Footstep: moveDist += 0.6 per horizontal block, one at each whole number, block 0.2 below the feet | step | 0.15, 1 |
+  | Mining: on ticks 0, 4, 8, … of the same block | step | 0.25, 0.5 |
+  | Break (server `blockBreakFx`, heard by everyone within 64 blocks) | dig / glass shatter | 1, 0.8 |
+  | Place (server `fx 'place'` with the block name) | dig | 1, 0.8 |
+  | Eating: every 4 ticks once 25 or fewer remain | eat | 0.5 or 1, 1 ± 0.2 |
+  | Finished eating | burp | 0.5, 0.9–1.0 |
+  | Item pickup, at the item | pop | 0.2, 2 ± 1.4 |
+  | Damage | hurt | 1, 1 ± 0.2 |
+  | Fall damage | fall.small (≤ 4) or fall.big, plus the landing block's step sound | 1; 0.5, 0.75 |
+  | Tool breaks | tool.break | 0.8, 0.8–1.2 |
+  | Lightning | thunder; impact | 10000 (heard everywhere), 0.8–1.0; 2, 0.5–0.7 |
+  | Fire (1/24 per animate tick) | fire | 1–2, 0.3–1.0 |
+  | Lava pop and ambience | lava.pop, lava | 0.2–0.4, 0.9–1.05 |
+  | Lit furnace (1/10) | furnace | 1, 1 |
+  | Bucket fill / empty (water, lava) | bucket.* | 1, 1 |
+  | Flint and steel | fire.ignite | 1, 0.8–1.2 |
+  | Fire put out / item burnt | fizz | 0.5, 2.6 ± 0.8 / 0.4, 2–2.4 |
+  | Entering water | splash | from speed (doWaterSplashEffect), 1 ± 0.4 |
+  | Button | click | 0.25 |
+
+  `SoundEngine.played` counts every request (the browser tests check it).
+
 ### 8b. Item entities (`server/entities.ts`)
 
 - `EntityManager` owns every dropped item, with vanilla rules:
@@ -701,7 +755,9 @@ IndexedDB database `blockbound`, version 1:
   - `KeyboardMouse`: pointer lock, sensitivity follows vanilla's curve.
   - `TouchControls`: a floating joystick on the left half, look and tap or
     hold on the right half, plus jump, sprint, descend, inventory and pause
-    buttons.
+    buttons. A tap is under 250 ms and a hold starts at 300 ms. Taps are
+    timed with the touch events' own timestamps, so a slow frame between
+    finger down and finger up can't turn a quick tap into a long one.
 - Short presses (jump, inventory, pause, pick) are latched until the next tick
   reads them, so a tap shorter than one tick is never lost.
 - The UI is DOM-based and scales in whole steps, like vanilla's GUI scale.
@@ -758,7 +814,11 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   Food is apples (from oak leaves) and mushroom stew. Swords only mine. Beds
   do not check for nearby monsters.
 - Hardcore is on the roadmap and has not been started.
-- There are no sounds yet (the ambient effects have a sound hook).
+- Sounds are synthesized, not vanilla's recordings, so they are similar in
+  kind and timing but not identical. There is one hurt sound (no separate
+  burning or drowning voice), no swimming strokes (just the splash), and no
+  music yet. Rain is one loop shaped by the sky above, not vanilla's
+  per-raindrop sounds.
 - Bone meal does not exist yet (it needs skeletons), so crops and saplings
   only grow on their own. Wheat is the only crop. Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.

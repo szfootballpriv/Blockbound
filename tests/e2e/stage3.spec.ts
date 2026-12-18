@@ -241,6 +241,62 @@ test('attack cooldown: a swing at the air dips the sword and empties the crossha
   expect(errors).toEqual([]);
 });
 
+test('sounds: audio starts on the first click; footsteps, mining hits, breaking, the pickup pop and placing use the block\'s sound type', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'sounds' });
+  await waitIdle(page);
+  const spot = await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  const played = () => page.evaluate(() => ({ ...window.__blockbound!.sound.played }));
+  const count = (p: Record<string, number>, prefix: string) => Object.entries(p).filter(([k]) => k.startsWith(prefix)).reduce((n, [, v]) => n + v, 0);
+  expect(await page.evaluate(() => window.__blockbound!.sound.started)).toBe(true);
+  // Button clicks played on the way in.
+  expect((await played()).click).toBeGreaterThan(0);
+
+  // Footsteps: one per 1/0.6 blocks walked (vanilla moveDist).
+  const before = await played();
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(1200);
+  await page.keyboard.up('KeyW');
+  await page.waitForTimeout(300);
+  const end = await state(page);
+  const walked = Math.hypot(end.x - spot.x, end.z - spot.z);
+  expect(walked).toBeGreaterThan(3);
+  const steps = count(await played(), 'step.') - count(before, 'step.');
+  expect(steps).toBeGreaterThanOrEqual(Math.floor(walked * 0.6) - 1);
+  expect(steps).toBeLessThanOrEqual(Math.ceil(walked * 0.6) + 1);
+
+  // Punch a log: the wood hit sound every 4 ticks, then the wood break sound.
+  const log = await blockAhead(page, 'oak_log');
+  await look(page, 0, -25);
+  expect((await state(page)).target!.block).toBe('blockbound:oak_log');
+  const mining = await played();
+  await page.mouse.down();
+  await expect.poll(() => blockAt(page, log.x, log.y, log.z), { timeout: 8000 }).toBe('blockbound:air');
+  await page.mouse.up();
+  const mined = await played();
+  // 60 ticks of mining by hand: a hit on ticks 0, 4, 8, ... (15, give or take one at either end).
+  expect((mined['step.wood'] ?? 0) - (mining['step.wood'] ?? 0)).toBeGreaterThanOrEqual(13);
+  expect((mined['dig.wood'] ?? 0) - (mining['dig.wood'] ?? 0)).toBe(1);
+
+  // Walk onto the drop: the pickup pop.
+  await page.keyboard.down('KeyW');
+  await expect.poll(async () => (await played()).pop ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+  await page.keyboard.up('KeyW');
+
+  // Step back and place it on the ground ahead: the wood place sound.
+  await page.keyboard.down('KeyS');
+  await page.waitForTimeout(500);
+  await page.keyboard.up('KeyS');
+  await select(page, 'oak_log');
+  await look(page, 0, -35);
+  await page.waitForTimeout(200);
+  const placing = (await played())['dig.wood'] ?? 0;
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect.poll(async () => (await played())['dig.wood'] ?? 0).toBe(placing + 1);
+  expect(errors).toEqual([]);
+});
+
 test('health and hunger: fall damage, the hurt effects, eating an apple, and sprinting stops when starving', async ({ page }) => {
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'survive' });

@@ -150,6 +150,12 @@ export class ItemEntities {
     }
   }
 
+  /** Where an item entity is now, or null if unknown. */
+  positionOf(id: number): { x: number; y: number; z: number } | null {
+    const r = this.items.get(id);
+    return r ? { x: r.x, y: r.y, z: r.z } : null;
+  }
+
   /** Start the pickup flight towards whoever collected it. */
   pickup(id: number, target: () => { x: number; y: number; z: number } | null): void {
     const r = this.items.get(id);
