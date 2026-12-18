@@ -479,6 +479,44 @@ as block changes. Every 20 TPS tick it runs:
   sleep overlay (colour `#101020`, up to 220/255) and fades back in after a
   night's sleep, and `SleepScreen` shows the Leave Bed button.
 
+### 8a3. Falling blocks, buckets and plants
+
+- **Falling blocks** (`entities.ts`, `FallingBlock`): a sand or gravel block
+  with a free cell under it (air, fire, fluid or a replaceable plant) gets a
+  scheduled tick 2 ticks later (vanilla `FallingBlock`), then becomes an
+  entity: gravity 0.04, drag 0.98, a 0.98 box. On landing it becomes a block
+  again where the cell is free, replacing plants and fluids without drops,
+  or drops as an item (on a torch, say). After 600 ticks in the air it drops.
+  Falling blocks are tracked like items (`kind: 'fallingBlock'`, drawn by
+  `ItemEntities` at full size without bob or spin) and saved with their
+  chunk.
+- **Buckets** (`GameServer.useItem`): the client sends `useItem` with its
+  yaw and pitch; the server traces its own ray from the player's eye. An
+  empty bucket takes the first fluid source on the ray; a full one pours
+  into the clicked cell when it can hold fluid, else in front of the
+  clicked face (breaking a plant there with drops). Creative keeps the empty
+  bucket and never runs out. A lava bucket burns 20000 ticks in a furnace
+  and leaves the bucket (`craftRemainder`).
+- **Saplings** (`plants.ts`): six kinds, two stages each. A random tick with
+  local light 9+ (sky light dimmed for time and weather) and a 1 in 7 chance
+  advances the stage, then grows the tree with the generator's own shapes
+  (`growTree`) through the live world. Jungle and dark oak saplings in a 2x2
+  grow the big trees; dark oak needs the 2x2. No room for the trunk, no
+  tree.
+- **Leaf decay:** natural leaves need a log within 6 steps through leaves.
+  When a log or leaf is removed, the natural leaves within 6 steps of it get
+  a scheduled check after an exponential wait (mean 4096/3 ticks, like
+  vanilla's next random tick); a leaf still cut off then decays with its
+  loot. Leaves placed from the inventory are separate `persistent_*` blocks
+  that never decay but look, burn and drop the same.
+- **Farming:** hoes till grass and dirt into farmland (8 moisture levels,
+  15/16 tall). A random tick wets farmland with water within 4 blocks (level
+  or one above) or rain, otherwise dries it by one; dry, bare farmland
+  becomes dirt, as does farmland under a solid block or landed on from a
+  fall (chance fall distance − 0.5). Wheat has ages 0–7 and grows with light
+  9+ at vanilla `CropBlock` speed (moist farmland under and around it, halved
+  in crossed rows).
+
 ### 8b. Item entities (`server/entities.ts`)
 
 - `EntityManager` owns every dropped item, with vanilla rules:
@@ -679,8 +717,15 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   do not check for nearby monsters.
 - Hardcore is on the roadmap and has not been started.
 - There are no sounds yet (the ambient effects have a sound hook).
-- There are no buckets, saplings, crops or plant growth. Sand and gravel do
-  not fall.
+- Bone meal does not exist yet (it needs skeletons), so crops and saplings
+  only grow on their own. Wheat is the only crop. Big spruce trees (2x2
+  spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
+- Sugar cane and cactus grow with a 1-in-16 chance per random tick instead of
+  vanilla's 16-step age counter: the same average time, without 16 block
+  states each.
+- Leaf decay is event-driven (see 8a3) rather than vanilla's stored distance
+  states; the result is the same for leaves that change after a log goes.
+- There is no milk (no cows yet) and no powder snow or fish buckets.
 - Beds come only in white (there are no dyes yet), and there is no
   third-person view, so you never see yourself lying in one.
 - Torches are not knocked off by explosions (there are none) and there are

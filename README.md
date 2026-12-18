@@ -44,6 +44,13 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     in thunderstorms.
   - Torches (standing and on walls) that light the night, and beds: sleeping
     at night skips to morning and sets your respawn point.
+  - Sand and gravel fall when nothing holds them up.
+  - Buckets (three iron ingots): scoop up water and lava and pour them out;
+    a lava bucket is long-lasting furnace fuel.
+  - Saplings drop from leaves and grow into trees; leaves cut off from their
+    logs decay (leaves you place stay). Sugar cane and cactus grow.
+  - Farming: till grass with a hoe, keep farmland watered, plant seeds from
+    grass, harvest wheat and bake bread.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft, and all textures are painted procedurally at startup.
@@ -57,8 +64,10 @@ npm run build        # production build in dist/ (static, works from any path)
 npm run preview      # serve the production build at http://localhost:4173
 ```
 
-Requirements: a browser with WebGL2 and IndexedDB (any current Chrome, Edge,
-Firefox or Safari).
+Requirements: a browser with WebGL2 (any current Chrome, Edge, Firefox or
+Safari). Worlds are saved in IndexedDB; where a browser blocks it (some
+embedded or private views), the game still runs and says on the title screen
+that worlds last only until the page closes.
 
 ## Testing
 

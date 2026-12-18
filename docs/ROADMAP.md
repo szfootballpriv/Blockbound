@@ -75,8 +75,8 @@ Not in Stage 3:
 | Lightning: strikes in thunderstorms, fire on Normal/Hard, damage, vanilla bolt shape and sky flash | Done |
 | Torches: standing and wall torches, light 14, crafted from coal or charcoal, flame and smoke | Done |
 | Beds: placing, sleeping at night or in storms, skipping the night with every player asleep, respawn points (saved), Leave Bed screen and sleep fade | Done |
-| World behaviour: falling sand and gravel, buckets, plant growth, farming and bread | Next |
-| Sounds | Planned |
+| World behaviour: falling sand and gravel (entities, saved), buckets (water, lava, lava fuel), saplings and tree growth, leaf decay with placed leaves kept, sugar cane and cactus growth, farming (hoe, farmland moisture, wheat stages, trampling) and bread | Done |
+| Sounds | Next |
 | Mobs and combat (armour, meat, knockback) | Planned |
 | Hardcore | After the items above |
 
@@ -114,3 +114,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 2 | Generator v2, light engine, fluids, world simulation, weather, cave culling, Stage 2 tests |
 | Stage 3 | Dropped items, tools, crafting, furnaces, health, hunger, damage, death and respawn, particles, first-person hand, Stage 3 tests |
 | Follow-up | Difficulty, sneaking, fire; day/night and lightning; torches, beds and respawn points |
+| Follow-up | Falling blocks, buckets, saplings and leaf decay, cane and cactus growth, farming and bread; in-memory saves where IndexedDB is blocked |
