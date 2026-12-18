@@ -82,7 +82,9 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   // Drops near the log (elsewhere, water may be washing flowers away into drops).
   const logDrops = () => page.evaluate((b) => [...window.__blockbound!.game!.server.entities.items.values()]
     .filter((e) => Math.hypot(e.x - b.x - 0.5, e.z - b.z - 0.5) < 2.5).length, log);
-  await expect.poll(logDrops).toBe(1);
+  // Exactly one log comes out of it. Drops scatter with a random push, so it
+  // may already have rolled into pickup range.
+  await expect.poll(async () => (await logDrops()) + (await count(page, 'oak_log'))).toBe(1);
   // Walk onto it: picked up (with the fly-to-player animation) into the hotbar.
   await page.keyboard.down('KeyW');
   await expect.poll(() => count(page, 'oak_log'), { timeout: 5000 }).toBe(1);
@@ -213,6 +215,29 @@ test('furnace: faces the player, smelts raw iron with coal through the UI with l
   await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
   // It keeps smelting with the screen closed.
   await expect.poll(() => page.evaluate((p) => window.__blockbound!.game!.server.blockEntities.furnaceAt(p.x, p.y, p.z)?.items[2]?.count ?? 0, f), { timeout: 12_000 }).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test('attack cooldown: a swing at the air dips the sword and empties the crosshair indicator, which refill over 12.5 ticks', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'cooldown' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  await give(page, 'diamond_sword', 1);
+  await select(page, 'diamond_sword');
+  await look(page, 0, 80); // the sky: nothing in reach
+  await page.waitForTimeout(1000);
+  const indicator = page.locator('[data-testid=attack-indicator]');
+  await expect(indicator).toBeHidden();
+  const handHeight = () => page.evaluate(() => (window.__blockbound!.game!.hand as unknown as { height: number }).height);
+  expect(await handHeight()).toBe(1);
+  await page.mouse.click(640, 360);
+  await expect(indicator).toBeVisible();
+  await expect.poll(handHeight, { timeout: 2000 }).toBeLessThan(0.2);
+  // Recharged after 12.5 ticks (0.625 s): the bar goes away and the sword rises back.
+  await expect(indicator).toBeHidden({ timeout: 3000 });
+  await expect.poll(handHeight, { timeout: 3000 }).toBe(1);
   expect(errors).toEqual([]);
 });
 

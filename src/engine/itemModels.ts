@@ -43,13 +43,17 @@ class Builder {
   tint: number[] = [];
   idx: number[] = [];
 
-  /** A quad with corners a, b, c, d (counter-clockwise seen from outside) and matching UVs. */
+  /**
+   * A quad with corners a, b, c, d (counter-clockwise seen from outside) and
+   * matching UVs in image space ((0,0) is the tile's top-left texel). The
+   * atlas stores tiles bottom-up for WebGL, so v is flipped here.
+   */
   quad(a: number[], b: number[], c: number[], d: number[], n: number[], uv: number[][], layer: number, tint: number[]): void {
     const base = this.pos.length / 3;
     for (const [i, p] of [a, b, c, d].entries()) {
       this.pos.push(p[0], p[1], p[2]);
       this.nrm.push(n[0], n[1], n[2]);
-      this.uvl.push(uv[i][0], uv[i][1], layer);
+      this.uvl.push(uv[i][0], 1 - uv[i][1], layer);
       this.tint.push(tint[0], tint[1], tint[2]);
     }
     this.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
@@ -73,7 +77,7 @@ function cubeModel(def: BlockDef): THREE.BufferGeometry {
   const t = tintColor(def.tint);
   const L = (face: number) => FACE_TILES[def.id * 6 + face];
   const h = 0.5;
-  // UV (0,0) is the top-left texel (atlas rows go down).
+  // UVs are in image space: (0,0) is the top-left texel.
   const uv = [[0, 1], [1, 1], [1, 0], [0, 0]];
   b.quad([-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h], [0, 1, 0], [[0, 1], [1, 1], [1, 0], [0, 0]], L(FACE_UP), t);
   b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], uv, L(FACE_DOWN), t);

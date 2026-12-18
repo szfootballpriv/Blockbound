@@ -31,6 +31,8 @@ export interface ToolInfo {
   tier: ToolTier | null;
   /** Attack damage in half-hearts, including the base 1 (vanilla tooltip value). */
   attackDamage: number;
+  /** Attacks per second at full strength (vanilla attack_speed attribute with the item's modifier). */
+  attackSpeed: number;
 }
 
 export interface FoodInfo {
@@ -118,13 +120,23 @@ const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], numbe
   shovel: { wooden: 2.5, stone: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5 },
   hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1 },
 };
+// Vanilla attack speed per kind and tier (the player's base 4.0 plus the item's modifier).
+const SPEED: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
+  sword: { wooden: 1.6, stone: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6 },
+  axe: { wooden: 0.8, stone: 0.8, iron: 0.9, golden: 1, diamond: 1 },
+  pickaxe: { wooden: 1.2, stone: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2 },
+  shovel: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1 },
+  hoe: { wooden: 1, stone: 2, iron: 3, golden: 1, diamond: 4 },
+};
+/** Attack speed of the player with nothing (or a non-weapon) in hand (vanilla Attributes.ATTACK_SPEED). */
+export const BASE_ATTACK_SPEED = 4;
 const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond' };
 const KIND_NAMES: Record<Exclude<ToolKind, 'shears'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
 for (const tier of Object.values(TIERS)) {
   for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
     add({
       id: `blockbound:${tier.name}_${kind}`, displayName: `${TIER_NAMES[tier.name]} ${KIND_NAMES[kind]}`, maxStack: 1,
-      maxDamage: tier.uses, tool: { kind, tier, attackDamage: DAMAGE[kind][tier.name] },
+      maxDamage: tier.uses, tool: { kind, tier, attackDamage: DAMAGE[kind][tier.name], attackSpeed: SPEED[kind][tier.name] },
       fuel: tier.name === 'wooden' ? 200 : 0, use: kind === 'hoe' ? 'till' : null,
     });
   }
@@ -134,7 +146,7 @@ add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
 add({ id: 'blockbound:water_bucket', displayName: 'Water Bucket', maxStack: 1, use: 'bucket', fluid: 'water', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
-add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1 } });
+add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
@@ -169,6 +181,15 @@ export const TAGS: Record<string, string[]> = {
 };
 
 /** Tool type of a block as used by tools (mineable/pickaxe etc.). */
+/**
+ * Ticks for the attack strength to recharge after a swing with this item in
+ * hand (vanilla Player.getCurrentItemAttackStrengthDelay: 20 / attack speed).
+ */
+export function attackStrengthDelay(itemId: string | null | undefined): number {
+  const speed = (itemId ? ITEMS.get(itemId)?.tool?.attackSpeed : undefined) ?? BASE_ATTACK_SPEED;
+  return 20 / speed;
+}
+
 export function toolMatches(kind: ToolKind, blockTool: ToolType): boolean {
   return kind === blockTool;
 }

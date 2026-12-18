@@ -15,7 +15,7 @@ import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
 import { Lightning } from '../engine/Lightning';
 import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
-import { HeldItem } from '../engine/HeldItem';
+import { HAND_FOV, HeldItem, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
@@ -43,6 +43,8 @@ export interface GameHooks {
   onRespawn(): void;
   /** The player lay down in a bed (true) or got up (false). */
   onSleep(sleeping: boolean): void;
+  /** Attack strength 0-1 for the crosshair indicator (every frame). */
+  onAttackStrength?(f: number): void;
 }
 
 const DEG = Math.PI / 180;
@@ -97,7 +99,10 @@ export class Game {
   private lastJumpPress = -1e9;
   /** A jump press is latched until the next tick so very short taps are never lost. */
   private jumpQueued = false;
+  /** Distance walked (vanilla walkDist) and its previous tick's value. */
   private bobPhase = 0;
+  private prevBobPhase = 0;
+  private readonly shake = new THREE.Matrix4();
   private bobAmount = 0;
   private prevBobAmount = 0;
   /** Eye height, easing between standing and crouching (vanilla Camera.eyeHeight). */
@@ -454,22 +459,22 @@ export class Game {
       cam.position.set(bed.x + 0.5, bed.y + 0.6875 + 0.2 + 0.3, bed.z + 0.5);
       cam.rotation.set(0, Math.atan2(fx, fz), 0);
     }
-    if (dead) cam.rotation.z = (40 - 8000 / (deathT + 200)) * DEG;
-    else if (this.hurtTime > 0) {
-      const f = Math.max(0, (this.hurtTime - a) / 10);
-      cam.rotation.z = -Math.sin(f * f * f * f * Math.PI) * 14 * DEG;
-    }
-    if (s.viewBobbing && !this.physics.flying && !dead && !bed) {
-      const bob = this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a;
-      const phase = this.bobPhase * Math.PI;
-      const right = new THREE.Vector3(Math.cos(this.yaw), 0, -Math.sin(this.yaw));
-      cam.position.addScaledVector(right, Math.sin(phase) * bob * 0.5);
-      cam.position.y -= Math.abs(Math.cos(phase) * bob);
-      cam.rotation.z += Math.sin(phase) * bob * 0.05;
+    // Hurt shake, death roll and view bobbing (vanilla bobHurt + bobView, applied in view space).
+    const hurt = this.hurtTime > 0 ? Math.max(0, (this.hurtTime - a) / 10) : 0;
+    const walked = this.bobPhase + (this.bobPhase - this.prevBobPhase) * a;
+    const bobOn = s.viewBobbing && !this.physics.flying;
+    const bobAmt = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
+    if (!bed && (dead || hurt > 0 || bobAmt > 0)) {
+      viewBob(this.shake.identity(), hurt, 0, dead ? deathT : 0, walked, dead ? 0 : bobAmt);
+      cam.updateMatrix();
+      cam.matrix.multiply(this.shake.invert());
+      cam.matrix.decompose(cam.position, cam.quaternion, cam.scale);
     }
     const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1);
     this.fovBoost += (targetFov / s.fov - this.fovBoost) * Math.min(1, dt * 10);
-    this.renderer.setFov(s.fov * this.fovBoost);
+    // Vanilla getFov: water or lava at the eyes narrows the view to 6/7 (scaled by FOV effects).
+    const fluidFov = this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1;
+    this.renderer.setFov(s.fov * this.fovBoost * fluidFov);
 
     // Targeting and interaction.
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
@@ -503,10 +508,12 @@ export class Game {
     this.hand.setView(this.yaw, this.pitch);
     this.hand.setUse(this.interaction.eating);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
-    const bobOn = s.viewBobbing && !this.physics.flying;
-    const handBob = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
+    this.hand.setAttackStrength(this.interaction.attackStrength(1));
+    this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
+    // Vanilla draws the hand at 70 degrees whatever the FOV setting; inside water or lava it narrows (fovEffectScale).
+    const handFov = HAND_FOV * (this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
-      a, bobPhase: this.bobPhase, bob: handBob, light: eye, fov: s.fov, aspect: this.renderer.camera.aspect,
+      a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: 0, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
     }));
   }
 
@@ -646,6 +653,7 @@ export class Game {
     // View bobbing follows horizontal distance walked on the ground.
     this.prevBobAmount = this.bobAmount;
     const hd = Math.hypot(p.x - this.prev.x, p.z - this.prev.z);
+    this.prevBobPhase = this.bobPhase;
     this.bobPhase += hd * 0.6;
     const targetBob = p.onGround && !p.flying ? Math.min(0.1, hd) : 0;
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;

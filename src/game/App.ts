@@ -152,6 +152,7 @@ export class App {
           this.inventoryScreen.update(snap);
         },
         onFlyingChanged: (f) => this.touch.setFlying(f),
+        onAttackStrength: (f) => this.hud.setAttackStrength(f),
         toast: (m) => this.hud.toast(m),
         onStats: (st) => this.hud.setStats(st, meta.gameMode === 'creative'),
         onHurt: () => this.hud.hurtFlash(),

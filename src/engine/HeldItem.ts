@@ -11,15 +11,54 @@ const SWING_TICKS = 6;
 export interface HandFrame {
   /** Tick fraction for interpolation. */
   a: number;
-  /** View bobbing: phase (in half-turns) and amount, or amount 0 when off. */
+  /** View bobbing: distance walked (vanilla walkDist) and bob amount, or amount 0 when off. */
   bobPhase: number;
   bob: number;
+  /** Hurt shake: 0..1 through vanilla's hurt animation (1 just hit, 0 none), and the hit's direction in degrees. */
+  hurt: number;
+  hurtDir: number;
   /** World light at the eyes (sky, block) in 0..1. */
   light: [number, number];
-  /** Field of view (degrees) and aspect ratio. */
+  /**
+   * Field of view (degrees) and aspect ratio. Vanilla draws the hand at a
+   * fixed 70 degrees, whatever the FOV setting (only fluids narrow it).
+   */
   fov: number;
   aspect: number;
 }
+
+const _t = new THREE.Matrix4();
+/**
+ * Vanilla GameRenderer.bobHurt and bobView, multiplied onto `m` in view
+ * space. The same shake moves the hand and (inverted, as a camera transform)
+ * the world view.
+ * @param hurt 0..1 through the hurt animation (hurtTime - a) / 10, 0 for none
+ * @param hurtDir direction of the hit in degrees (vanilla getHurtDir; 0 for undirected damage)
+ * @param death death ticks so far (+a, capped at 20), 0 while alive
+ * @param walked distance walked (vanilla walkDist, interpolated)
+ * @param bob bob amount (0 when view bobbing is off)
+ */
+export function viewBob(m: THREE.Matrix4, hurt: number, hurtDir: number, death: number, walked: number, bob: number): THREE.Matrix4 {
+  const rz = (d: number) => m.multiply(_t.makeRotationZ(d * DEG));
+  const ry = (d: number) => m.multiply(_t.makeRotationY(d * DEG));
+  if (death > 0) rz(40 - 8000 / (Math.min(death, 20) + 200));
+  if (hurt > 0) {
+    const h = Math.sin(hurt ** 4 * Math.PI);
+    ry(-hurtDir);
+    rz(-h * 14);
+    ry(hurtDir);
+  }
+  if (bob > 0) {
+    const p = -walked * Math.PI; // vanilla: -(walkDist + delta * a)
+    m.multiply(_t.makeTranslation(Math.sin(p) * bob * 0.5, -Math.abs(Math.cos(p) * bob), 0));
+    rz(Math.sin(p) * bob * 3);
+    m.multiply(_t.makeRotationX(Math.abs(Math.cos(p - 0.2) * bob) * 5 * DEG));
+  }
+  return m;
+}
+
+/** Vanilla GameRenderer.getFov(useFovSetting = false): the hand's field of view. */
+export const HAND_FOV = 70;
 
 /**
  * The first-person hand: the held item (or the bare arm) with vanilla's
@@ -52,6 +91,8 @@ export class HeldItem {
   private prevSwayPitch = 0;
   private yaw = 0;
   private pitch = 0;
+  /** Attack strength 0-1 (vanilla getAttackStrengthScale(1)); the hand rises with it. */
+  private strength = 1;
   private m = new THREE.Matrix4();
   private t = new THREE.Matrix4();
   visible = true;
@@ -84,6 +125,11 @@ export class HeldItem {
     this.use = ticks === null ? null : { ticks, duration };
   }
 
+  /** Attack strength 0-1 for the next tick (the item dips after a swing and rises as it recharges). */
+  setAttackStrength(f: number): void {
+    this.strength = f;
+  }
+
   /** Current view angles (radians); the hand lags behind them slightly. */
   setView(yaw: number, pitch: number): void {
     this.yaw = yaw;
@@ -93,9 +139,11 @@ export class HeldItem {
   /** 20 Hz: equip height, swing progress and sway. */
   tick(): void {
     this.prevHeight = this.height;
-    // Lower the hand, swap the model at the bottom, raise it again (vanilla tick()).
+    // Lower the hand, swap the model at the bottom, raise it again as the
+    // attack strength recharges (vanilla ItemInHandRenderer.tick: target f^3).
     const same = this.wanted === this.shown;
-    this.height += Math.max(-0.4, Math.min(0.4, (same ? 1 : 0) - this.height));
+    const f = this.strength;
+    this.height += Math.max(-0.4, Math.min(0.4, (same ? f * f * f : 0) - this.height));
     if (!same && this.height < 0.1) {
       this.shown = this.wanted;
       this.mesh.geometry = this.shown ? itemModel(this.shown).geometry : this.armGeo;
@@ -134,17 +182,14 @@ export class HeldItem {
     if (this.swinging && this.swingTime === 0 && this.prevSwing > this.swing) swing = 0;
     this.m.identity();
 
-    // View bobbing and sway from turning (vanilla bobView, xBob/yBob).
-    if (f.bob > 0) {
-      const p = f.bobPhase * Math.PI;
-      this.tr(Math.sin(p) * f.bob * 0.5, -Math.abs(Math.cos(p) * f.bob), 0);
-      this.rz(Math.sin(p) * f.bob * 3);
-      this.rx(Math.abs(Math.cos(p - 0.2) * f.bob) * 5);
-    }
+    // Vanilla GameRenderer.renderItemInHand: bobHurt and bobView, then the sway.
+    viewBob(this.m, f.hurt, f.hurtDir, 0, f.bobPhase, f.bob);
+    // Sway (renderHandsWithItems). Vanilla's pitch (xRot) and yaw (yRot) run
+    // the other way to ours, hence the negated angles.
     const sy = this.prevSwayYaw + (this.swayYaw - this.prevSwayYaw) * a;
     const sp = this.prevSwayPitch + (this.swayPitch - this.prevSwayPitch) * a;
-    this.rx((this.pitch - sp) / DEG * 0.1);
-    this.ry((this.yaw - sy) / DEG * 0.1);
+    this.rx(-(this.pitch - sp) / DEG * 0.1);
+    this.ry(-(this.yaw - sy) / DEG * 0.1);
 
     const item = this.shown;
     if (!item) this.armPose(equip, swing);
@@ -165,13 +210,17 @@ export class HeldItem {
         this.rx(g * -80);
         this.ry(-45);
       }
-      // Display transform: firstperson_righthand.
+      // Display transform firstperson_righthand (vanilla ItemTransform.apply:
+      // translate, rotate XYZ, scale), then the model centred on the origin.
+      // block/block: rotation [0, 45, 0], scale 0.4. item/generated and
+      // item/handheld (tools): rotation [0, -90, 25], translation
+      // [1.13, 3.2, 1.13] px, scale 0.68.
       if (itemModel(item).cube) {
         this.ry(45);
         this.mul(this.t.makeScale(0.4, 0.4, 0.4));
       } else {
         this.tr(1.13 / 16, 3.2 / 16, 1.13 / 16);
-        this.mul(this.t.makeRotationFromEuler(new THREE.Euler(0, 90 * DEG, 25 * DEG, 'XYZ')));
+        this.mul(this.t.makeRotationFromEuler(new THREE.Euler(0, -90 * DEG, 25 * DEG, 'XYZ')));
         this.mul(this.t.makeScale(0.68, 0.68, 0.68));
       }
     }
@@ -211,9 +260,10 @@ export class HeldItem {
     this.rx(200);
     this.ry(-135);
     this.tr(5.6, 0, 0);
-    // The arm model part: pivot (-5, 2, 0) px, cube x -8..-4, y 0..12 (y down, hand at 12).
+    // The arm model part (renderHand draws it without the entity flip, so
+    // model y 0..12 runs up towards the hand): pivot (-5, 2, 0) px, cube
+    // x -8..-4, y 0..12; its centre is (-6, 6, 0).
     this.tr(-6 / 16, 6 / 16, 0);
-    this.rz(180); // our arm mesh has the hand at +Y
   }
 
   dispose(): void {
@@ -230,7 +280,8 @@ function armGeometry(): THREE.BufferGeometry {
   const pos: number[] = [], nrm: number[] = [], uvl: number[] = [], tint: number[] = [], idx: number[] = [];
   const quad = (pts: number[][], n: number[], uv: number[][]) => {
     const base = pos.length / 3;
-    pts.forEach((p, k) => { pos.push(...p); nrm.push(...n); uvl.push(uv[k][0], uv[k][1], layer); tint.push(1, 1, 1); });
+    // The atlas stores tiles bottom-up (v = 0 is the bottom row), so flip v: uv here is in image space.
+    pts.forEach((p, k) => { pos.push(...p); nrm.push(...n); uvl.push(uv[k][0], 1 - uv[k][1], layer); tint.push(1, 1, 1); });
     idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
   };
   // Sides: the sleeve rows (top of the tile) sit at the shoulder end (-Y).

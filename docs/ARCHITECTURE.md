@@ -283,7 +283,11 @@ automatically.
 - **Item models** (`itemModels.ts`): a block item is a small textured cube;
   a flat item (tools, food, plants) is its 16×16 sprite extruded one texel
   deep, with a side face on every opaque edge pixel (vanilla's
-  ItemModelGenerator). Models are built once per item and cached. They use
+  ItemModelGenerator). So a tool is 1/16 of its width thick, exactly like
+  vanilla: 0.68 × 1/16 of a block in the hand, 0.5 × 1/16 on the ground.
+  UVs are written in image space and flipped for the atlas, which stores
+  tiles bottom-up for WebGL (v = 0 is a tile's bottom row). Models are
+  built once per item and cached. They use
   vanilla's two-light entity shading plus the world light at the item,
   which is set per object just before drawing (`lightPerObject`).
 - **Dropped items** (`ItemEntities.ts`): the client replica of the server's
@@ -307,9 +311,47 @@ automatically.
   - State lives in flat typed arrays (up to 4096 particles), drawn with one
     instanced draw call.
 - **First-person hand** (`HeldItem.ts`): an overlay scene drawn after the
-  world with a cleared depth buffer, so it never clips into walls. The
-  transforms replicate vanilla ItemInHandRenderer: equip, swing, eating,
-  view bob and sway, plus the bare arm from renderPlayerArm.
+  world with a cleared depth buffer, so it never clips into walls. Every
+  step follows vanilla, in vanilla's order:
+  - `GameRenderer.renderItemInHand`: the hand's FOV is a fixed 70°
+    whatever the FOV setting (× 6/7 with the eyes in water or lava).
+    Then `bobHurt` and `bobView` (`viewBob()`).
+  - `renderHandsWithItems`: sway, rotating by 0.1 × (view angle − lagged
+    angle), with the lagged angle closing half the gap each tick.
+    Vanilla's pitch and yaw run opposite to ours, so the signs are
+    negated.
+  - `renderArmWithItem`: attack-swing translation,
+    `applyItemArmTransform` (0.56, −0.52 − 0.6 × equip, −0.72) and
+    `applyItemArmAttackTransform`. While eating, `applyEatTransform`
+    replaces the swing.
+  - Display transform `firstperson_righthand` (vanilla `ItemTransform`:
+    translate, rotate XYZ, scale):
+    - block items (block/block): [0, 45, 0], scale 0.4;
+    - flat items and tools (item/generated and item/handheld): rotation
+      [0, −90, 25], translation [1.13, 3.2, 1.13] px, scale 0.68.
+  - Equip: the hand lowers to swap items and then rises towards f³, where
+    f is the attack strength (`ItemInHandRenderer.tick`). After every
+    swing at the air, and after switching to a different item, the
+    weapon dips and comes back up as it recharges.
+  - Bare arm: `renderPlayerArm`, with the arm model part drawn without the
+    entity flip, like `renderHand`.
+- **Camera shake**: the world camera gets the same `bobHurt` and `bobView`
+  transform, inverted into a camera transform: hurt roll (14°), death
+  roll (40 − 8000 / (t + 200) degrees), and walking bob with its sideways
+  sway, dip, roll and 5° nod. Water or lava at the eyes narrows the FOV to
+  6/7 (scaled by FOV effects).
+- **Attack strength** (`InteractionController`, vanilla
+  `Player.attackStrengthTicker`): the ticker counts ticks and restarts on
+  a swing at the air (or, later, at an entity) and when a different item
+  is taken in hand. The strength is ticks / (20 / attack speed). Item
+  attack speeds use the vanilla attribute values: sword 1.6, pickaxe 1.2,
+  shovel 1.0; axe 0.8 / 0.8 / 0.9 / 1.0 / 1.0 and hoe 1 / 2 / 3 / 1 / 4
+  for wood / stone / iron / gold / diamond; anything else 4.0.
+  - A survival swing at the air also blocks attacking and mining for 10
+    ticks (`Minecraft.missTime`).
+  - The crosshair indicator (16×4 GUI pixels, 9 below the centre, filled
+    floor(f × 17) pixels) shows while the strength recharges.
+  - Damage scaling by strength arrives with mob combat.
 
 ## 6. Player and physics (`player/physics.ts`)
 

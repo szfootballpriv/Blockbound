@@ -5,7 +5,7 @@ import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
 import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
-import { getItem } from '../inventory/items';
+import { attackStrengthDelay, getItem } from '../inventory/items';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -41,6 +41,16 @@ export class InteractionController {
   eating: number | null = null;
   private attackCooldown = 0;
   private useCooldown = 0;
+  /**
+   * Ticks since the attack strength was last reset (vanilla
+   * Player.attackStrengthTicker): swinging at air or at an entity, or
+   * switching to a different item, resets it; the held item and the
+   * first-person hand height are driven by it.
+   */
+  private attackStrengthTicker = 0;
+  private lastHeld: string | null = null;
+  /** Ticks during which a missed swing blocks attacking and mining (vanilla Minecraft.missTime). */
+  private missTime = 0;
 
   constructor(private ctx: InteractionContext) {}
 
@@ -128,11 +138,25 @@ export class InteractionController {
     return true;
   }
 
+  /**
+   * Attack strength 0-1 (vanilla getAttackStrengthScale): `a` is added to the
+   * tick count (the hand uses 1, the crosshair indicator 0).
+   */
+  attackStrength(a = 0): number {
+    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held())));
+  }
+
+  /** Vanilla Minecraft.startAttack. */
   private attackPress(): void {
-    if (this.eating !== null) return;
+    if (this.eating !== null || this.missTime > 0) return;
     this.ctx.swing();
     const t = this.target;
-    if (!t) return;
+    if (!t) {
+      // A swing at the air: survival players can't attack again for 10 ticks.
+      if (this.ctx.mode() !== 'creative') this.missTime = 10;
+      this.attackStrengthTicker = 0;
+      return;
+    }
     if (this.punchFire(t)) return;
     const ticks = this.ticksFor(t.block);
     if (ticks === 0) {
@@ -189,12 +213,17 @@ export class InteractionController {
   /** Held actions, advanced at 20 ticks per second. */
   tick(input: InputState): void {
     if (this.attackCooldown > 0) this.attackCooldown--;
+    if (this.missTime > 0) this.missTime--;
+    // Vanilla Player.tick: the ticker counts up and restarts when a different item is taken in hand.
+    this.attackStrengthTicker++;
+    const held = this.held();
+    if (held !== this.lastHeld) { this.attackStrengthTicker = 0; this.lastHeld = held; }
     if (this.eating !== null) {
       // Eating continues while "use" is held; letting go cancels it.
       if (!input.use) { this.ctx.send({ t: 'stopUse' }); this.eating = null; }
       else this.eating++;
     }
-    if (input.attack && this.eating === null) {
+    if (input.attack && this.eating === null && this.missTime <= 0) {
       const t = this.target;
       if (!t) {
         if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }

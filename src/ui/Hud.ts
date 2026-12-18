@@ -46,6 +46,7 @@ export class Hud {
       <div class="hurt-flash"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="crosshair"></div>
+      <div class="attack-indicator hidden" data-testid="attack-indicator"><div></div></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
       <div class="mode-label"></div>
@@ -100,6 +101,18 @@ export class Hud {
     make('.hearts', this.hearts);
     make('.food', this.food);
     make('.air', this.bubbles);
+  }
+
+  /**
+   * The attack-strength bar under the crosshair (vanilla Gui.renderCrosshair
+   * with the indicator set to "Crosshair"): shown while recharging, filled
+   * floor(f * 17) of 16 pixels.
+   */
+  setAttackStrength(f: number): void {
+    const el = this.root.querySelector<HTMLDivElement>('.attack-indicator')!;
+    const show = f < 1;
+    el.classList.toggle('hidden', !show);
+    if (show) (el.firstElementChild as HTMLDivElement).style.width = `calc(${Math.min(16, Math.floor(f * 17))} * var(--px))`;
   }
 
   /** New stats from the server. Hearts blink and show lost health in white after damage. */

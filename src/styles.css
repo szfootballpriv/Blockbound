@@ -189,6 +189,15 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .crosshair::before, .crosshair::after { content: ''; position: absolute; background: #fff; }
 .crosshair::before { left: 50%; top: 0; width: var(--px); height: 100%; transform: translateX(-50%); }
 .crosshair::after { top: 50%; left: 0; height: var(--px); width: 100%; transform: translateY(-50%); }
+/* Attack strength bar, 16x4 GUI pixels, 9 below the centre (vanilla crosshair attack indicator). */
+.attack-indicator {
+  position: absolute; left: calc(50% - 8 * var(--px)); top: calc(50% + 9 * var(--px));
+  width: calc(16 * var(--px)); height: calc(4 * var(--px));
+  background: rgba(255, 255, 255, 0.28);
+  mix-blend-mode: difference;
+}
+.attack-indicator > div { height: 100%; width: 0; background: #fff; }
+body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 
 .hotbar {
   position: absolute; left: 50%; bottom: calc(2 * var(--px));
