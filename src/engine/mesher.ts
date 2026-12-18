@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -265,6 +265,8 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_FIRE: ob.reserve(16); emitFire(ob, id, x, y, z, i, input); continue;
           case RT_TORCH: ob.reserve(6); emitTorch(ob, id, x, y, z, i, input); continue;
           case RT_BED: ob.reserve(24); emitBed(ob, id, x, y, z, i, input); continue;
+          case RT_FARMLAND: ob.reserve(6); emitFarmland(ob, id, x, y, z, i, input); continue;
+          case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -334,6 +336,47 @@ function emitCross(b: Builder, id: number, x: number, y: number, z: number, i: n
       b.vertex(X + x1, Y, Z + z1, 16, 0, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
       b.vertex(X + x1, Y + 16, Z + z1, 16, 16, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
       b.vertex(X + x0, Y + 16, Z + z0, 0, 16, layer, tint[0], tint[1], tint[2], 0, 255, sky, blk);
+      b.quad(false);
+    }
+  }
+}
+
+/**
+ * Farmland: a full block 15/16 tall (vanilla FarmBlock shape). The sides
+ * show the lower 15 rows of the dirt texture; each face takes the light in
+ * front of it, and faces against opaque blocks are culled.
+ */
+function emitFarmland(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const box = [0, 0, 0, 16, 15, 16];
+  for (let f = 0; f < 6; f++) {
+    const fi = i + FRONT_OFFSET[f];
+    if (f !== 2 && IS_OPAQUE[blocks[fi]]) continue;
+    // Side neighbours that are farmland too hide the face (same height).
+    if (f !== 2 && f !== 3 && RENDER_TYPE[blocks[fi]] === RT_FARMLAND) continue;
+    const [sky, blk] = cellLight(light, f === 2 ? i : fi);
+    boxFace(b, f, x, y, z, box, FACE_TILES[id * 6 + f], 255, sky, blk);
+  }
+}
+
+/**
+ * Crops (vanilla template_crop): four planes in a # pattern at 4/16 and
+ * 12/16, sunk 1/16 so they stand on the lower farmland surface, drawn from
+ * both sides without face shading.
+ */
+function emitCrop(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const layer = FACE_TILES[id * 6 + 2];
+  const [sky, blk] = cellLight(input.light, i);
+  const X = x * 16, Y = y * 16 - 1, Z = z * 16;
+  // [x0, z0, x1, z1] for each plane.
+  const planes = [[4, 0, 4, 16], [12, 0, 12, 16], [0, 4, 16, 4], [0, 12, 16, 12]];
+  for (const [ax, az, bx, bz] of planes) {
+    for (let side = 0; side < 2; side++) {
+      const x0 = side ? bx : ax, z0 = side ? bz : az, x1 = side ? ax : bx, z1 = side ? az : bz;
+      b.vertex(X + x0, Y, Z + z0, side ? 16 : 0, 0, layer, 255, 255, 255, 0, 255, sky, blk);
+      b.vertex(X + x1, Y, Z + z1, side ? 0 : 16, 0, layer, 255, 255, 255, 0, 255, sky, blk);
+      b.vertex(X + x1, Y + 16, Z + z1, side ? 0 : 16, 16, layer, 255, 255, 255, 0, 255, sky, blk);
+      b.vertex(X + x0, Y + 16, Z + z0, side ? 16 : 0, 16, layer, 255, 255, 255, 0, 255, sky, blk);
       b.quad(false);
     }
   }

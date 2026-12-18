@@ -1,4 +1,4 @@
-import { BLOCKS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, WHEAT, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
@@ -57,8 +57,8 @@ export interface ItemDef {
   food: FoodInfo | null;
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
-  /** What using the item does when it does not place a block. */
-  use: 'ignite' | 'bucket' | null;
+  /** What using the item does when it does not place a block (hoes till soil). */
+  use: 'ignite' | 'bucket' | 'till' | null;
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
   fluid?: 'water' | 'lava' | '';
   /** Item left in the furnace's fuel slot once this fuel is used (a lava bucket leaves its bucket). */
@@ -101,8 +101,13 @@ const PLAIN_ITEMS: [string, string][] = [
 ];
 for (const [id, name] of PLAIN_ITEMS) add({ id: `blockbound:${id}`, displayName: name });
 
+// Farming: seeds plant wheat on farmland; wheat bakes into bread.
+add({ id: 'blockbound:wheat_seeds', displayName: 'Wheat Seeds', block: WHEAT[0], icon: 'wheat_seeds' });
+add({ id: 'blockbound:wheat', displayName: 'Wheat' });
+
 // Food (vanilla Foods values).
 add({ id: 'blockbound:apple', displayName: 'Apple', food: { nutrition: 4, saturationModifier: 0.3 } });
+add({ id: 'blockbound:bread', displayName: 'Bread', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:mushroom_stew', displayName: 'Mushroom Stew', maxStack: 1, food: { nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl' } });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
@@ -120,7 +125,7 @@ for (const tier of Object.values(TIERS)) {
     add({
       id: `blockbound:${tier.name}_${kind}`, displayName: `${TIER_NAMES[tier.name]} ${KIND_NAMES[kind]}`, maxStack: 1,
       maxDamage: tier.uses, tool: { kind, tier, attackDamage: DAMAGE[kind][tier.name] },
-      fuel: tier.name === 'wooden' ? 200 : 0,
+      fuel: tier.name === 'wooden' ? 200 : 0, use: kind === 'hoe' ? 'till' : null,
     });
   }
 }

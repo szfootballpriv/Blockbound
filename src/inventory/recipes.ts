@@ -69,6 +69,7 @@ shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');
 shaped('sandstone', ['##', '##'], { '#': 'sand' }, 'sandstone');
 shaped('red_sandstone', ['##', '##'], { '#': 'red_sand' }, 'red_sandstone');
 shaped('torch', ['C', '#'], { C: '#coals', '#': 'stick' }, 'torch', 4);
+shaped('bread', ['WWW'], { W: 'wheat' }, 'bread');
 shaped('bucket', ['I I', ' I '], { I: 'iron_ingot' }, 'bucket');
 shaped('white_bed', ['WWW', '###'], { W: 'white_wool', '#': '#planks' }, 'white_bed');
 shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);

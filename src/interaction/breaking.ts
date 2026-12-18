@@ -94,6 +94,17 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
     if ((kind === 'oak' || kind === 'dark_oak') && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
   }
+  // Grass and ferns sometimes hide wheat seeds (vanilla: 1 in 8, the lower half of tall ones).
+  if (blockId === B.SHORT_GRASS || blockId === B.FERN || blockId === B.TALL_GRASS || blockId === B.LARGE_FERN) {
+    return rand() < 0.125 ? one('blockbound:wheat_seeds') : [];
+  }
+  if (B.WHEAT_AGE[blockId] >= 0) {
+    // vanilla wheat loot: ripe gives wheat and 1 + binomial(3, 4/7) seeds; unripe gives the seed back.
+    if (B.WHEAT_AGE[blockId] < 7) return one('blockbound:wheat_seeds');
+    let seeds = 1;
+    for (let i = 0; i < 3; i++) if (rand() < 4 / 7) seeds++;
+    return [{ item: 'blockbound:wheat', count: 1 }, { item: 'blockbound:wheat_seeds', count: seeds }];
+  }
   switch (blockId) {
     case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
     case B.CLAY: return one('blockbound:clay_ball', 4);

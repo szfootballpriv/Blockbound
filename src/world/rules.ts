@@ -107,6 +107,13 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       const [dx, dz] = VINE_SUPPORT[id];
       return sturdy(w.getBlock(x + dx, y, z + dz)) || w.getBlock(x, y + 1, z) === id;
     }
+    case 'farmland': {
+      // vanilla FarmBlock.canSurvive: nothing solid on top.
+      const above = w.getBlock(x, y + 1, z);
+      return !B.IS_SOLID[above];
+    }
+    case 'crop':
+      return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;
     case 'cactus': {
       const below = w.getBlock(x, y - 1, z);
       if (below !== B.CACTUS && below !== B.SAND && below !== B.RED_SAND) return false;

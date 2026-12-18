@@ -42,7 +42,7 @@ export const TILE_NAMES = [
   'destroy_stage_5', 'destroy_stage_6', 'destroy_stage_7', 'destroy_stage_8', 'destroy_stage_9',
   // Fire and animated lava: consecutive frames (see ANIMATIONS).
   ...frames('fire', 32), ...frames('lava', 32),
-  'flint', 'flint_and_steel', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'bucket', 'water_bucket', 'lava_bucket',
+  'flint', 'flint_and_steel', 'farmland', 'farmland_moist', 'wheat_stage0', 'wheat_stage1', 'wheat_stage2', 'wheat_stage3', 'wheat_stage4', 'wheat_stage5', 'wheat_stage6', 'wheat_stage7', 'wheat_seeds', 'wheat', 'bread', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'bucket', 'water_bucket', 'lava_bucket',
   // Particle sprites.
   ...frames('smoke', 8), 'flame', 'lava_spark',
   // Torches and beds.

@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed';
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -537,6 +537,37 @@ for (const kind of WOOD_KINDS) {
   IS_LOG[blockByName(`blockbound:${kind}_log`)!.id] = 1;
 }
 
+// --- Farming --------------------------------------------------------------------
+/**
+ * Farmland made with a hoe, by moisture 0-7 (7 = watered: the dark top).
+ * 15/16 tall; it dries out without water within 4 blocks, and turns back
+ * to dirt when dry and bare, trampled, or covered by a solid block.
+ */
+export const FARMLAND: number[] = [];
+for (let m = 0; m <= 7; m++) {
+  FARMLAND.push(register({
+    name: m === 0 ? 'blockbound:farmland' : `blockbound:farmland_${m}`, displayName: 'Farmland', renderType: 'farmland',
+    solid: true, opaque: false, ao: false, hardness: 0.6, tool: 'shovel', survive: 'farmland', drops: 'blockbound:dirt', item: 'blockbound:farmland',
+    creative: m === 0, lightOpacity: 0, textures: { top: m === 7 ? 'farmland_moist' : 'farmland', side: 'dirt', bottom: 'dirt' },
+    selectionBox: [0, 0, 0, 1, 15 / 16, 1], collisionBox: [0, 0, 0, 1, 15 / 16, 1],
+  }).id);
+}
+/** Moisture of a farmland id (-1 = not farmland). */
+export const FARMLAND_MOISTURE = new Int8Array(4096).fill(-1);
+FARMLAND.forEach((id, m) => { FARMLAND_MOISTURE[id] = m; });
+/** Wheat by age 0-7 (vanilla CropBlock): planted from seeds on farmland, ripe at 7. */
+export const WHEAT: number[] = [];
+for (let age = 0; age <= 7; age++) {
+  WHEAT.push(register({
+    name: `blockbound:wheat_${age}`, displayName: 'Wheat Crops', renderType: 'crop', solid: false, opaque: false, hardness: 0,
+    survive: 'crop', drops: null, item: 'blockbound:wheat_seeds', creative: false, textures: { all: `wheat_stage${age}` },
+    selectionBox: [0, 0, 0, 1, (age + 1) * 2 / 16, 1], collisionBox: null,
+  }).id);
+}
+/** Age of a wheat id (-1 = not wheat). */
+export const WHEAT_AGE = new Int8Array(4096).fill(-1);
+WHEAT.forEach((id, a) => { WHEAT_AGE[id] = a; });
+
 // Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
 {
   const set = (pattern: RegExp, ignite: number, burn: number) => {
@@ -583,7 +614,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -607,7 +638,7 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

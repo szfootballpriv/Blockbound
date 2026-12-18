@@ -366,6 +366,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintFx(make, r);
   paintBedsAndTorches(make, r);
   paintSaplings(make, r);
+  paintFarming(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1223,5 +1224,112 @@ function paintSaplings(make: Make, r: Random): void {
     clear(t);
     trunk(t, [66, 46, 24], 10);
     crown(t, [40, 92, 26], [[8, 6, 4.6], [4.5, 8.5, 3], [11.5, 8.5, 3]], 0.03);
+  });
+}
+
+/**
+ * Farming: tilled soil with furrows (dry, and dark when watered), wheat in
+ * eight stages from green shoots to golden ears, seeds, wheat and bread.
+ */
+function paintFarming(make: Make, r: Random): void {
+  const soil = (t: Tile, wet: boolean) => {
+    const base: RGB = wet ? [82, 54, 34] : [140, 101, 70];
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      // Four furrows across the tile: a dark groove, then a lit ridge above it.
+      const row = y % 4;
+      let k = row === 3 ? 0.66 : row === 0 ? 1.12 : 1;
+      k *= 0.9 + r.next() * 0.18;
+      if (r.next() < 0.06) k *= 0.82; // clods
+      // A slightly raised rim around the plot.
+      if (x === 0 || y === 0) k *= 1.08;
+      if (x === S - 1 || y === S - 1) k *= 0.86;
+      t.set(x, y, scale(base, k));
+    }
+  };
+  make('farmland', (t) => soil(t, false));
+  make('farmland_moist', (t) => soil(t, true));
+
+  // Stalk columns, each with its own lean and length factor (shared by every stage so growth looks continuous).
+  const stalks = [[1, 0.8, 0.2], [3, 1, -0.15], [5, 0.9, 0.1], [7, 1.05, -0.05], [9, 0.95, 0.15], [11, 1, -0.2], [13, 0.85, 0.05], [15, 0.9, -0.1]];
+  for (let stage = 0; stage <= 7; stage++) make(`wheat_stage${stage}`, (t) => {
+    clear(t);
+    const ripe = stage / 7;
+    // Green shoots turn yellow-green and then gold as they ripen.
+    const green: RGB = [64, 150, 34], gold: RGB = [205, 176, 66];
+    const mix = Math.max(0, (stage - 3) / 4);
+    const stem: RGB = [green[0] + (gold[0] - green[0]) * mix, green[1] + (gold[1] - green[1]) * mix, green[2] + (gold[2] - green[2]) * mix].map(Math.round) as RGB;
+    const tall = 2 + stage * 1.85;
+    for (const [sx, len, lean] of stalks) {
+      const h = Math.max(1, Math.round(tall * len));
+      for (let k = 0; k < h; k++) {
+        const y = S - 1 - k;
+        const x = Math.round(sx + lean * k * 0.35);
+        if (x < 0 || x >= S || y < 0) continue;
+        t.set(x, y, scale(stem, 0.78 + (k / h) * 0.32 + r.next() * 0.08));
+        // Young plants have small leaves sticking out.
+        if (stage < 5 && k % 3 === 1 && x + 1 < S) t.set(x + (k % 2 ? 1 : -1 + (x === 0 ? 2 : 0)), y, scale(stem, 0.9));
+      }
+      // Ears on top from stage 5: a plump head with grain shading.
+      if (stage >= 5) {
+        const ear = stage === 7 ? 4 : 3;
+        const topX = Math.round(sx + lean * h * 0.35), topY = S - 1 - h;
+        for (let k = 0; k < ear; k++) {
+          const y = topY - k + 1;
+          if (y < 0) continue;
+          const c = scale(stage === 7 ? [222, 190, 82] : stem, k % 2 ? 0.86 : 1.08);
+          if (topX >= 0 && topX < S) t.set(topX, y, c);
+          if (stage === 7 && topX + 1 < S && k > 0 && k < ear - 1) t.set(topX + 1, y, scale(c, 0.8));
+        }
+        if (stage === 7 && topY - ear >= 0 && topX >= 0 && topX < S) t.set(topX, topY - ear + 1, [236, 214, 120]); // the awn tip
+      }
+    }
+    void ripe;
+  });
+
+  make('wheat_seeds', (t) => {
+    clear(t);
+    for (const [cx, cy] of [[5, 6], [10, 4], [8, 9], [4, 11], [11, 11], [7, 13]]) {
+      // A small oval seed, lit at its top left.
+      for (const [dx, dy, k] of [[0, 0, 1.1], [1, 0, 0.95], [0, 1, 0.9], [1, 1, 0.72]] as [number, number, number][]) {
+        t.set(cx + dx, cy + dy, scale([96, 152, 48], k * (0.92 + r.next() * 0.1)));
+      }
+      t.set(cx, cy - 1, [70, 112, 32]);
+    }
+  });
+
+  make('wheat', (t) => {
+    clear(t);
+    // A sheaf of three stalks leaning to the upper right, with golden ears.
+    for (const off of [-2, 0, 2]) {
+      for (let k = 0; k < 13; k++) {
+        const x = 3 + Math.floor(k * 0.62) + off, y = 15 - k;
+        if (x < 0 || x >= S) continue;
+        if (k < 7) t.set(x, y, scale([186, 156, 70], 0.85 + r.next() * 0.12));
+        else {
+          t.set(x, y, scale([224, 192, 84], k % 2 ? 0.84 : 1.06));
+          if (x + 1 < S) t.set(x + 1, y, scale([206, 172, 72], 0.8));
+        }
+      }
+    }
+    // The twine around the middle.
+    for (let x = 3; x <= 9; x++) t.set(x, 10, [132, 92, 44]);
+  });
+
+  make('bread', (t) => {
+    clear(t);
+    // A loaf seen from the side and slightly above, lying diagonally.
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = (x + 0.5 - 8) * 0.71 + (y + 0.5 - 8) * 0.71, v = -(x + 0.5 - 8) * 0.71 + (y + 0.5 - 8) * 0.71;
+      const d = (u / 7.4) ** 2 + (v / 3.6) ** 2;
+      if (d > 1) continue;
+      let c: RGB = [190, 120, 52];
+      if (v < -0.8) c = scale([214, 152, 74], 1.05); // the risen top catches the light
+      if (v > 2.2) c = scale([150, 88, 36], 0.9); // underside
+      // Three diagonal score marks across the crust, pale inside.
+      const score = Math.abs(((u + 9) % 4.2) - 2.1) < 0.45 && v < 0.6;
+      if (score) c = [236, 206, 150];
+      if (d > 0.8) c = scale(c, 0.8);
+      t.set(x, y, scale(c, 0.94 + r.next() * 0.1));
+    }
   });
 }

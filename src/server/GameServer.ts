@@ -372,7 +372,13 @@ export class GameServer {
     p.sneaking = !!msg.sneaking && !p.flying;
     const inWater = isInWater(this.world, p);
     // Water and climbing vines break a fall.
+    const falling = p.stats.fallDistance;
     const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p), flying: p.flying });
+    // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
+    if (p.onGround && falling > 0.5) {
+      const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
+      if (B.FARMLAND_MOISTURE[this.world.getBlock(bx, by, bz)] >= 0 && this.rng.next() < falling - 0.5) this.sim.turnToDirt(bx, by, bz);
+    }
     if (fall > 0) {
       const lastFall = p.stats.lastFall;
       this.damage(p, fall, 'fall');
@@ -978,6 +984,7 @@ export class GameServer {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
+    if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
     let def = BLOCKS[item.block];
@@ -1135,6 +1142,22 @@ export class GameServer {
       p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };
       this.markInv(p);
     }
+    return true;
+  }
+
+  /**
+   * Hoe on grass or dirt: farmland (coarse dirt becomes dirt). Not from
+   * below, and only with air above (vanilla HoeItem.useOn).
+   */
+  till(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+    const w = this.world;
+    const id = w.getBlock(x, y, z);
+    const to = id === B.GRASS_BLOCK || id === B.DIRT ? B.FARMLAND[0] : id === B.COARSE_DIRT ? B.DIRT : -1;
+    if (to < 0 || face === 3 /* bottom */ || y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    w.setBlock(x, y, z, to);
+    this.fx('till', x + 0.5, y + 1, z + 0.5);
+    if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
     return true;
   }
 

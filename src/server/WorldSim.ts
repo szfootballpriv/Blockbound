@@ -15,6 +15,7 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7)]) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -135,7 +136,10 @@ export class WorldSim {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind));
       } else if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
-        if (!canSurvive(this.reader, nx, ny, nz, id)) w.setBlock(nx, ny, nz, B.AIR);
+        if (!canSurvive(this.reader, nx, ny, nz, id)) {
+          if (B.FARMLAND_MOISTURE[id] >= 0) this.turnToDirt(nx, ny, nz);
+          else w.setBlock(nx, ny, nz, B.AIR);
+        }
       }
     }
   }
@@ -244,6 +248,40 @@ export class WorldSim {
     return Math.max(this.world.getSkyLight(x, y, z), this.world.getBlockLight(x, y, z));
   }
 
+  /** Farmland back to dirt (trampled, dried out or covered); a crop on it pops off. */
+  turnToDirt(x: number, y: number, z: number): void {
+    this.world.setBlock(x, y, z, B.DIRT);
+  }
+
+  /** Water within 4 blocks across, level with the farmland or one above (vanilla FarmBlock.isNearWater). */
+  private nearWater(x: number, y: number, z: number): boolean {
+    for (let dy = 0; dy <= 1; dy++) for (let dz = -4; dz <= 4; dz++) for (let dx = -4; dx <= 4; dx++) {
+      if (FLUID_KIND[this.world.getBlock(x + dx, y + dy, z + dz)] === FLUID_WATER) return true;
+    }
+    return false;
+  }
+
+  /**
+   * vanilla CropBlock.getGrowthSpeed: farmland under and around the crop
+   * (moist counts 3, dry 1, neighbours a quarter), halved when the same
+   * crop grows in rows on both axes or diagonally.
+   */
+  growthSpeed(x: number, y: number, z: number, crop: number): number {
+    const w = this.world;
+    let f = 1;
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) {
+      const m = B.FARMLAND_MOISTURE[w.getBlock(x + i, y - 1, z + j)];
+      let g = m < 0 ? 0 : m > 0 ? 3 : 1;
+      if (i !== 0 || j !== 0) g /= 4;
+      f += g;
+    }
+    const same = (dx: number, dz: number) => B.WHEAT_AGE[w.getBlock(x + dx, y, z + dz)] >= 0 && B.WHEAT_AGE[crop] >= 0;
+    const ew = same(-1, 0) || same(1, 0), ns = same(0, -1) || same(0, 1);
+    const diag = same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1);
+    if ((ew && ns) || diag) f /= 2;
+    return f;
+  }
+
   /** Light with the sky dimmed for the time of day and weather (vanilla getMaxLocalRawBrightness): plants grow by this. */
   localLight(x: number, y: number, z: number): number {
     const darken = Math.floor(skyDarken(timeOfDay(this.time.day), this.weather.raining ? 1 : 0, this.weather.thundering ? 1 : 0));
@@ -270,6 +308,20 @@ export class WorldSim {
       return;
     }
     if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
+    const moisture = B.FARMLAND_MOISTURE[id];
+    if (moisture >= 0) {
+      // vanilla FarmBlock.randomTick: wet by water nearby or rain, else dry out, then revert when bare.
+      if (this.nearWater(x, y, z) || this.isRainingAt(x, y + 1, z)) { if (moisture < 7) w.setBlock(x, y, z, B.FARMLAND[7]); }
+      else if (moisture > 0) w.setBlock(x, y, z, B.FARMLAND[moisture - 1]);
+      else if (B.WHEAT_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
+      return;
+    }
+    const age = B.WHEAT_AGE[id];
+    if (age >= 0 && age < 7 && this.localLight(x, y, z) >= 9) {
+      // vanilla CropBlock.randomTick: 1 in (25 / speed + 1).
+      if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) w.setBlock(x, y, z, B.WHEAT[age + 1]);
+      return;
+    }
     if (id === B.GRASS_BLOCK) {
       if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
       if (this.light(x, y + 1, z) < 9) return;
