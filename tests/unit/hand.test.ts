@@ -33,7 +33,7 @@ describe('attack strength and miss time (vanilla Player / Minecraft.startAttack)
       swing: () => { swings++; },
     });
     const input = { attack: false, use: false } as InputState;
-    const press = () => (ic as unknown as { attackPress(): void }).attackPress();
+    const press = (touch = false) => (ic as unknown as { attackPress(touch?: boolean): void }).attackPress(touch);
     return { ic, inv, input, press, swings: () => swings };
   };
 
@@ -59,6 +59,14 @@ describe('attack strength and miss time (vanilla Player / Minecraft.startAttack)
     ic.tick(input);
     press();
     expect(swings()).toBe(2);
+  });
+
+  it('lets touch taps through right after a miss (no miss lock on touch)', () => {
+    const { press, swings, ic } = setup(null);
+    press(true);
+    press(true);
+    expect(swings()).toBe(2);
+    expect(ic.attackStrength(0)).toBe(0); // the recharge still restarts
   });
 
   it('restarts the recharge when a different item is taken in hand', () => {

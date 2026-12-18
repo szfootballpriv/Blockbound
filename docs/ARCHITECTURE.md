@@ -347,8 +347,11 @@ automatically.
   attack speeds use the vanilla attribute values: sword 1.6, pickaxe 1.2,
   shovel 1.0; axe 0.8 / 0.8 / 0.9 / 1.0 / 1.0 and hoe 1 / 2 / 3 / 1 / 4
   for wood / stone / iron / gold / diamond; anything else 4.0.
-  - A survival swing at the air also blocks attacking and mining for 10
-    ticks (`Minecraft.missTime`).
+  - A survival click at the air also blocks attacking and mining for 10
+    ticks (`Minecraft.missTime`). Touch taps skip this lock, as Bedrock's
+    touch controls do: on a phone it only made quick taps go missing.
+  - A swing restarted part-way carries the old swing on to its end over
+    the tick instead of snapping back (vanilla `getAttackAnim`).
   - The crosshair indicator (16×4 GUI pixels, 9 below the centre, filled
     floor(f × 17) pixels) shows while the strength recharges.
   - Damage scaling by strength arrives with mob combat.

@@ -178,8 +178,11 @@ export class HeldItem {
     if (cam.fov !== f.fov || cam.aspect !== f.aspect) { cam.fov = f.fov; cam.aspect = f.aspect; cam.updateProjectionMatrix(); }
     const a = f.a;
     const equip = 1 - (this.prevHeight + (this.height - this.prevHeight) * a);
-    let swing = this.prevSwing + (this.swing - this.prevSwing) * a;
-    if (this.swinging && this.swingTime === 0 && this.prevSwing > this.swing) swing = 0;
+    // Vanilla getAttackAnim: when the swing wraps back to 0 (it ended, or was
+    // restarted part-way), the old swing is carried on to 1 rather than snapping.
+    let dSwing = this.swing - this.prevSwing;
+    if (dSwing < 0) dSwing += 1;
+    const swing = this.prevSwing + dSwing * a;
     this.m.identity();
 
     // Vanilla GameRenderer.renderItemInHand: bobHurt and bobView, then the sway.

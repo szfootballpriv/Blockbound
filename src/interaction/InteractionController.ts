@@ -116,7 +116,7 @@ export class InteractionController {
     }
     if (input.consume('tap')) {
       if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
-      else this.attackPress();
+      else this.attackPress(true);
     }
     if (input.consume('attack')) this.attackPress();
     if (input.consume('use')) this.use();
@@ -146,14 +146,18 @@ export class InteractionController {
     return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held())));
   }
 
-  /** Vanilla Minecraft.startAttack. */
-  private attackPress(): void {
-    if (this.eating !== null || this.missTime > 0) return;
+  /**
+   * Vanilla Minecraft.startAttack. The 10-tick lock after a miss guards
+   * against mouse-click spam (Java); touch taps skip it, as on Bedrock's
+   * touch controls, where it only made quick taps go missing.
+   */
+  private attackPress(touch = false): void {
+    if (this.eating !== null || (this.missTime > 0 && !touch)) return;
     this.ctx.swing();
     const t = this.target;
     if (!t) {
       // A swing at the air: survival players can't attack again for 10 ticks.
-      if (this.ctx.mode() !== 'creative') this.missTime = 10;
+      if (this.ctx.mode() !== 'creative' && !touch) this.missTime = 10;
       this.attackStrengthTicker = 0;
       return;
     }
