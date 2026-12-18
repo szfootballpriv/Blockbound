@@ -11,6 +11,8 @@ import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, eyeHeight, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
+import { MobRenderer } from '../engine/mobs/MobRenderer';
+import { MOBS, type MobType } from '../mobs/defs';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
 import { Lightning } from '../engine/Lightning';
@@ -19,7 +21,7 @@ import { HAND_FOV, HeldItem, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
-import type { ClientMessage, DamageCause, Difficulty, MenuSnapshot, ServerMessage, StatsSnapshot } from './protocol';
+import type { ClientMessage, DamageCause, Difficulty, MenuSnapshot, MobEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
@@ -27,7 +29,7 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/bio
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
-import type { SoundName } from '../audio/synth';
+import type { Animal, SoundName } from '../audio/synth';
 import { soundTypeOf } from '../audio/materials';
 
 export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
@@ -57,6 +59,9 @@ const CREATIVE_HOTBAR = [
   'blockbound:oak_planks', 'blockbound:glass', 'blockbound:bricks', 'blockbound:sand',
 ];
 
+/** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
+const ANIMAL_SOUNDS: Partial<Record<MobType, number>> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1 };
+
 /**
  * One play session in one world: owns the world replica, the integrated
  * server, chunk streaming, the local player and the frame/tick loop.
@@ -76,6 +81,7 @@ export class Game {
   /** The open container menu (crafting grid, crafting table, furnace). */
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
+  readonly mobs: MobRenderer;
   readonly particles: Particles;
   /** Ambient block effects: fire smoke, lava embers, furnace flames. */
   readonly ambient: AmbientFx;
@@ -96,6 +102,8 @@ export class Game {
   private teleportId = 0;
   /** Hurt camera shake (vanilla hurtTime, 10 ticks) and death tilt. */
   private hurtTime = 0;
+  /** Direction the last hit came from, relative to the view (vanilla hurtDir, degrees). */
+  private hurtDir = 0;
   private deathTicks = 0;
   yaw = 0;
   pitch = 0;
@@ -165,6 +173,17 @@ export class Game {
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.items.group);
+    this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
+    renderer.scene.add(this.mobs.group);
+    // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
+    this.mobs.onStep = (type, x, y, z) => { if (type in ANIMAL_SOUNDS) this.sfx(`${type as Animal}.step`, { x, y, z, volume: 0.15 }); };
+    this.mobs.onPoof = (x, y, z, w, h) => {
+      // vanilla LivingEntity.makePoofParticles: 20 poofs spread over the body.
+      const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.8;
+      for (let i = 0; i < 20; i++) {
+        this.particles.poof(x + (Math.random() * 2 - 1) * w, y + Math.random() * h, z + (Math.random() * 2 - 1) * w, g() * 0.02, g() * 0.02, g() * 0.02);
+      }
+    };
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
     renderer.scene.add(this.lightning.group);
@@ -188,6 +207,12 @@ export class Game {
       stats: () => this.stats,
       swing: () => this.hand.swingHand(),
       sneaking: () => this.physics.crouching,
+      pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.mobs.pick(ex, ey, ez, dx, dy, dz, reach),
+      attacked: (_id, strength) => {
+        // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
+        const p = this.physics;
+        if (p.sprinting && strength > 0.9) { p.vx *= 0.6; p.vz *= 0.6; }
+      },
       hit: (x, y, z, block, face) => {
         this.particles.blockHit(x, y, z, block, face);
         // Vanilla continueDestroyBlock: the hit sound every 4 ticks, volume (v + 1) / 8, pitch 0.5.
@@ -221,6 +246,8 @@ export class Game {
         break;
       case 'hurt': {
         this.hurtTime = 10;
+        // vanilla LocalPlayer.animateHurt: the shake tilts away from where the hit came from.
+        this.hurtDir = msg.dir === undefined ? 0 : msg.dir - (180 - this.yaw / DEG);
         this.sfx('hurt', { pitch: Game.jitter(0.2) });
         if (msg.cause === 'fall') {
           // Vanilla causeFallDamage: fall.big above 4 damage, and the landing block's fall sound (volume 0.5, pitch 0.75).
@@ -293,6 +320,14 @@ export class Game {
         break;
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id);
+        if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'damageIndicator') {
+          // vanilla sendParticles(DAMAGE_INDICATOR, count, spread 0.1/0/0.1, speed 0.2).
+          for (let i = 0; i < (msg.count ?? 1); i++) {
+            const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.8;
+            this.particles.crit(msg.x + g() * 0.1, msg.y, msg.z + g() * 0.1, g() * 0.2, Math.random() * 0.2, g() * 0.2, true);
+          }
+        }
         if (msg.kind === 'itemBurn') {
           // Burning up in fire or lava: a puff of smoke.
           for (let i = 0; i < 6; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.3, msg.y + Math.random() * 0.2, msg.z + (Math.random() - 0.5) * 0.3, 0, 0.02, 0, i < 2);
@@ -317,7 +352,31 @@ export class Game {
         break;
       case 'entityRemove':
         this.items.remove(msg.ids);
+        this.mobs.remove(msg.ids);
         break;
+      case 'mobAdd':
+        this.mobs.add(msg.mob);
+        break;
+      case 'mobMoves':
+        this.mobs.moves(msg.data);
+        break;
+      case 'mobData':
+        this.mobs.setFlags(msg.id, msg.flags);
+        break;
+      case 'mobEvent':
+        this.mobEvent(msg.id, msg.event);
+        break;
+      case 'knockback': {
+        // vanilla LivingEntity.knockback: halve the motion and push away from the attacker.
+        const p = this.physics;
+        const d = Math.hypot(msg.x, msg.z);
+        if (d < 1e-5) break;
+        const k = msg.strength / d;
+        p.vx = p.vx / 2 - msg.x * k;
+        p.vz = p.vz / 2 - msg.z * k;
+        if (p.onGround) p.vy = Math.min(0.4, p.vy / 2 + msg.strength);
+        break;
+      }
       case 'itemPickup': {
         // Vanilla handleTakeItemEntity: a pop at the item, volume 0.2, pitch 2 + (r - r) * 1.4.
         const at = this.items.positionOf(msg.id);
@@ -505,6 +564,43 @@ export class Game {
       case 'emptyWater': this.sfx('bucket.empty', at); break;
       case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
+      // vanilla Player.attack sounds: volume 1, pitch 1 (the player's own sound source).
+      case 'attackStrong': this.sfx('attack.strong', at); break;
+      case 'attackWeak': this.sfx('attack.weak', at); break;
+      case 'attackCrit': this.sfx('attack.crit', at); break;
+      case 'attackSweep': this.sfx('attack.sweep', at); break;
+      case 'attackKnockback': this.sfx('attack.knockback', at); break;
+      case 'attackNoDamage': this.sfx('attack.nodamage', at); break;
+    }
+  }
+
+  /** Sounds and particles of a mob event (vanilla volumes and pitches). */
+  private mobEvent(id: number, ev: MobEvent): void {
+    const at = this.mobs.positionOf(id);
+    this.mobs.event(id, ev);
+    if (!at) return;
+    const type = at.type;
+    const voice = type in ANIMAL_SOUNDS ? (type as Animal) : null;
+    // vanilla getSoundVolume (cows 0.4) and getVoicePitch ((r - r) * 0.2 + 1).
+    const volume = ANIMAL_SOUNDS[type] ?? 1;
+    const pitch = Game.jitter(0.2);
+    const pos = { x: at.x, y: at.y + MOBS[type].height * 0.5, z: at.z };
+    switch (ev) {
+      case 'hurt': if (voice) this.sfx(`${voice}.hurt`, { ...pos, volume, pitch }); break;
+      case 'death': if (voice) this.sfx(`${voice}.death`, { ...pos, volume, pitch }); break;
+      case 'ambient': if (voice) this.sfx(`${voice}.say`, { ...pos, volume, pitch }); break;
+      case 'shear': this.sfx('sheep.shear', { ...pos, volume: 1, pitch: 1 }); break;
+      case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
+      case 'crit': {
+        // vanilla crit emitter: bursts of crit stars flying out of the body.
+        const d = MOBS[type];
+        for (let i = 0; i < 16; i++) {
+          const vx = Math.random() * 2 - 1, vy = Math.random() * 2 - 1, vz = Math.random() * 2 - 1;
+          if (vx * vx + vy * vy + vz * vz > 1) continue;
+          this.particles.crit(at.x + vx * d.width / 4, at.y + d.height * 0.5 + vy * d.height / 4, at.z + vz * d.width / 4, vx, vy + 0.2, vz);
+        }
+        break;
+      }
     }
   }
 
@@ -530,7 +626,10 @@ export class Game {
 
   /** World light at a position as (sky, block) in 0..1 for entity and hand lighting. */
   lightAt(x: number, y: number, z: number): [number, number] {
-    const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+    const bx = Math.floor(x), bz = Math.floor(z);
+    let by = Math.floor(y);
+    // Inside an opaque block (break particles, a sheep's grass turning to dirt) use the light just above it.
+    if (B.IS_OPAQUE[this.world.getBlock(bx, by, bz)]) by++;
     return [this.world.getSkyLight(bx, by, bz) / 15, this.world.getBlockLight(bx, by, bz) / 15];
   }
 
@@ -595,7 +694,7 @@ export class Game {
     const bobOn = s.viewBobbing && !this.physics.flying;
     const bobAmt = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
     if (!bed && (dead || hurt > 0 || bobAmt > 0)) {
-      viewBob(this.shake.identity(), hurt, 0, dead ? deathT : 0, walked, dead ? 0 : bobAmt);
+      viewBob(this.shake.identity(), hurt, this.hurtDir, dead ? deathT : 0, walked, dead ? 0 : bobAmt);
       cam.updateMatrix();
       cam.matrix.multiply(this.shake.invert());
       cam.matrix.decompose(cam.position, cam.quaternion, cam.scale);
@@ -620,6 +719,8 @@ export class Game {
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
     this.updateEnvironment(dt, cam.position);
     this.items.update(a);
+    this.mobs.shadows = s.entityShadows;
+    this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.particles.update(a);
 
     // Streaming.
@@ -644,7 +745,7 @@ export class Game {
     const handFov = HAND_FOV * (this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1);
     this.updateSound(cam.position);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
-      a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: 0, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
+      a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
     }));
   }
 
@@ -742,6 +843,7 @@ export class Game {
     this.ticks++;
     this.server.tick();
     this.items.tick();
+    this.mobs.tick();
     this.particles.tick();
     this.lightning.tick();
     this.dayTime++;
@@ -884,6 +986,8 @@ export class Game {
     this.clouds.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
+    this.renderer.scene.remove(this.mobs.group);
+    this.mobs.dispose();
     this.renderer.scene.remove(this.particles.mesh);
     this.renderer.scene.remove(this.lightning.group);
     this.lightning.clear();
@@ -918,8 +1022,8 @@ export class Game {
       `Day ${Math.floor(this.dayTime / DAY_LENGTH) + 1}, time ${Math.floor(this.dayTime % DAY_LENGTH)}  moon phase ${moonPhase(this.dayTime)}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
-      `Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,
-      `Target: ${t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
+      `Mobs: ${this.server.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,
+      `Target: ${this.interaction.entityTarget ? `mob #${this.interaction.entityTarget.id} (${this.mobs.positionOf(this.interaction.entityTarget.id)?.type ?? '?'})` : t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
       `Seed: ${this.meta.seed}`,
     ];

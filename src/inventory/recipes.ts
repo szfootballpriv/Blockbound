@@ -87,6 +87,10 @@ smelt('sand', 'glass', 0.1);
 smelt('red_sand', 'glass', 0.1);
 smelt('cobblestone', 'stone', 0.1);
 smelt('clay_ball', 'brick', 0.3);
+smelt('porkchop', 'cooked_porkchop', 0.35);
+smelt('beef', 'cooked_beef', 0.35);
+smelt('mutton', 'cooked_mutton', 0.35);
+smelt('chicken', 'cooked_chicken', 0.35);
 smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
 

@@ -353,13 +353,20 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
       }
     }
   });
-  make('white_wool', (t) => {
-    noiseFill(t, r, [232, 235, 235], 0.92, 1.03);
+  // Wool: soft noise with short diagonal fibres, in each natural sheep colour.
+  const woolTile = (base: RGB) => (t: Tile) => {
+    noiseFill(t, r, base, 0.92, 1.03);
     for (let i = 0; i < 20; i++) {
       const x = r.nextInt(S), y = r.nextInt(S);
-      t.set(x, y, [210, 212, 214]); t.set(x + 1, y + 1, [210, 212, 214]);
+      t.set(x, y, scale(base, 0.9)); t.set(x + 1, y + 1, scale(base, 0.9));
     }
-  });
+  };
+  make('white_wool', woolTile([232, 235, 235]));
+  make('black_wool', woolTile([30, 30, 36]));
+  make('gray_wool', woolTile([66, 72, 76]));
+  make('light_gray_wool', woolTile([146, 146, 138]));
+  make('brown_wool', woolTile([118, 76, 44]));
+  make('pink_wool', woolTile([238, 144, 174]));
   crackStages(tiles, r);
   paintStage2(make, r);
   paintStage3(make, r);
@@ -367,6 +374,8 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintBedsAndTorches(make, r);
   paintSaplings(make, r);
   paintFarming(make, r);
+  paintMobDrops(make, r);
+  paintCombatParticles(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1330,6 +1339,215 @@ function paintFarming(make: Make, r: Random): void {
       if (score) c = [236, 206, 150];
       if (d > 0.8) c = scale(c, 0.8);
       t.set(x, y, scale(c, 0.94 + r.next() * 0.1));
+    }
+  });
+}
+
+/**
+ * Mob drops: raw and cooked meats, leather, feathers, eggs, string, bones,
+ * rotten flesh and spider eyes. Shapes come from signed-distance style tests
+ * so the outlines are clean, then shading gives each a lit top-left edge and
+ * a dark rim, like the other item sprites.
+ */
+function paintCombatParticles(make: Make, r: Random): void {
+  // Crit: a four-pointed spark, bright at the centre (white, tinted per particle).
+  make('crit', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = Math.abs(x + 0.5 - 8), dy = Math.abs(y + 0.5 - 8);
+      const star = Math.min(dx, dy) < 1.2 && Math.max(dx, dy) < 6.5 - Math.min(dx, dy) * 2;
+      const core = dx + dy < 3.2;
+      if (!star && !core) continue;
+      const v = core ? 255 : 255 - Math.max(dx, dy) * 14;
+      t.set(x, y, [v, v, v * 0.92]);
+    }
+  });
+  // Sweep: a crescent slash that thins and fades out over 4 frames.
+  for (let k = 0; k < 4; k++) make(`sweep_${k}`, (t) => {
+    clear(t);
+    const outer = 7.6, inner = 5.2 + k * 0.55;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - 8, dy = y + 0.5 - 11;
+      const d = Math.hypot(dx, dy);
+      if (dy > 0.5 || d > outer || d < inner) continue;
+      // Taper towards the tips; the leading edge is brightest.
+      const tip = Math.abs(dx) / outer;
+      if (tip > 0.97 - k * 0.12) continue;
+      const lead = (d - inner) / (outer - inner);
+      const v = 160 + 95 * lead * (1 - k * 0.18);
+      if (r.next() < k * 0.12) continue;
+      t.set(x, y, [v, v, v]);
+    }
+  });
+  // Damage indicator: a small dark-red heart.
+  make('damage', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = (x + 0.5 - 8) / 5, v = (8 - (y + 0.5)) / 5 + 0.2;
+      const heart = (u * u + v * v - 1) ** 3 - u * u * v * v * v;
+      if (heart > 0) continue;
+      const shine = u < -0.2 && v > 0.3;
+      t.set(x, y, shine ? [210, 70, 70] : heart > -0.08 ? [70, 10, 10] : [140, 20, 24]);
+    }
+  });
+}
+
+function paintMobDrops(make: Make, r: Random): void {
+  /** Fill a shape: `inside(x, y)` gives a distance-like value (< 0 inside, around -1 at the rim). */
+  const shape = (t: Tile, inside: (x: number, y: number) => number, colour: (x: number, y: number, edge: number) => RGB, outline: RGB | null = null) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = inside(x + 0.5, y + 0.5);
+      if (d >= 0) continue;
+      t.set(x, y, colour(x, y, d));
+    }
+    if (outline) {
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        if (t.alpha(x, y)) continue;
+        const near = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => x + dx >= 0 && y + dy >= 0 && x + dx < S && y + dy < S && t.alpha(x + dx, y + dy) && inside(x + dx + 0.5, y + dy + 0.5) < 0);
+        if (near) t.set(x, y, outline);
+      }
+    }
+  };
+  /** Light from the top left: brighter there, darker at the bottom right and the rim. */
+  const lit = (x: number, y: number, edge: number, k = 0.22) => {
+    const dir = ((S - x) + (S - y)) / (2 * S) - 0.5;
+    return (1 + dir * k * 2) * (edge > -1.1 ? 0.78 : 1) * (0.95 + r.next() * 0.1);
+  };
+  const ellipse = (cx: number, cy: number, rx: number, ry: number, rot = 0) => (x: number, y: number) => {
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    const dx = x - cx, dy = y - cy;
+    const u = (dx * c + dy * sn) / rx, v = (-dx * sn + dy * c) / ry;
+    return (Math.sqrt(u * u + v * v) - 1) * Math.min(rx, ry);
+  };
+
+  // A chop: a rounded slab of meat with a fat rim and a bone end.
+  const chop = (t: Tile, meat: RGB, fat: RGB, cooked: boolean) => {
+    const body = ellipse(7.5, 8.5, 6.2, 4.6, -0.55);
+    shape(t, body, (x, y, e) => {
+      const rim = e > -1.6;
+      const base = rim ? fat : meat;
+      let c = scale(base, lit(x, y, e));
+      // Marbling of fat through the meat (raw) or grill lines (cooked).
+      if (!rim && !cooked && r.next() < 0.12) c = mixc(c, fat, 0.55);
+      if (!rim && cooked && (x + y) % 5 === 0) c = scale(c, 0.68);
+      return c;
+    }, scale(meat, 0.42));
+    // The bone poking out of the narrow end.
+    for (let i = 0; i < 3; i++) { t.set(12 + i, 3 - i, [236, 228, 208]); t.set(13 + i, 3 - i, [196, 186, 162]); }
+    t.set(15, 0, [236, 228, 208]); t.set(14, 0, [236, 228, 208]);
+  };
+  make('porkchop', (t) => chop(t, [232, 128, 124], [250, 214, 206], false));
+  make('cooked_porkchop', (t) => chop(t, [176, 104, 62], [222, 174, 120], true));
+  // Beef: a thick steak cut with an off-centre fat streak.
+  const steak = (t: Tile, meat: RGB, fat: RGB, cooked: boolean) => {
+    const body = (x: number, y: number) => Math.min(ellipse(8, 8.5, 6.6, 5, 0.35)(x, y), ellipse(5.5, 10.5, 3.5, 3, 0)(x, y));
+    shape(t, body, (x, y, e) => {
+      let c = scale(meat, lit(x, y, e));
+      const streak = Math.abs((x - 4) * 0.6 - (y - 6)) < 0.8 && x > 3 && x < 11;
+      if (streak) c = scale(fat, lit(x, y, e));
+      else if (!cooked && r.next() < 0.1) c = mixc(c, fat, 0.4);
+      if (cooked && (x * 2 + y) % 6 === 0) c = scale(c, 0.65);
+      return c;
+    }, scale(meat, 0.4));
+  };
+  make('beef', (t) => steak(t, [200, 52, 52], [244, 206, 196], false));
+  make('cooked_beef', (t) => steak(t, [120, 66, 36], [196, 150, 100], true));
+  // Mutton: a curved cut with a thick fat cap along the top.
+  const mutton = (t: Tile, meat: RGB, fat: RGB, cooked: boolean) => {
+    shape(t, ellipse(8, 9, 6.4, 4.4, -0.2), (x, y, e) => {
+      const cap = y < 7 - x * 0.12 + 1;
+      let c = scale(cap ? fat : meat, lit(x, y, e));
+      if (!cap && !cooked && r.next() < 0.14) c = mixc(c, fat, 0.5);
+      if (cooked && (x + 2 * y) % 5 === 0) c = scale(c, 0.7);
+      return c;
+    }, scale(meat, 0.42));
+  };
+  make('mutton', (t) => mutton(t, [214, 70, 70], [238, 228, 214], false));
+  make('cooked_mutton', (t) => mutton(t, [140, 74, 40], [210, 170, 120], true));
+  // Chicken: a drumstick-shaped body and a knobbly leg.
+  const chicken = (t: Tile, skin: RGB, cooked: boolean) => {
+    const body = (x: number, y: number) => Math.min(ellipse(7, 7.5, 5.6, 4.6, 0.25)(x, y), ellipse(11.5, 12, 1.4, 2.6, -0.7)(x, y));
+    shape(t, body, (x, y, e) => {
+      let c = scale(skin, lit(x, y, e, 0.3));
+      if (!cooked && r.next() < 0.18) c = scale(c, 0.9); // goose bumps
+      if (cooked && r.next() < 0.2) c = scale(c, 1.1);
+      return c;
+    }, scale(skin, 0.45));
+    t.set(13, 14, [236, 226, 204]); t.set(14, 14, [236, 226, 204]); t.set(13, 15, [200, 188, 166]); t.set(14, 13, [236, 226, 204]);
+  };
+  make('chicken', (t) => chicken(t, [246, 206, 182], false));
+  make('cooked_chicken', (t) => chicken(t, [208, 142, 70], true));
+  // Rotten flesh: a ragged grey-green strip with dark rot spots.
+  make('rotten_flesh', (t) => {
+    const strip = (x: number, y: number) => {
+      const wob = Math.sin(x * 1.7) * 0.9 + Math.sin(x * 0.6 + 1) * 0.7;
+      return Math.max(Math.abs(y - 8 - (x - 8) * 0.35 - wob) - 3.2, Math.abs(x - 8) - 6.4);
+    };
+    shape(t, strip, (x, y, e) => {
+      const c = r.next() < 0.18 ? [92, 64, 48] as RGB : r.next() < 0.3 ? [168, 102, 84] as RGB : [124, 126, 82] as RGB;
+      return scale(c, lit(x, y, e));
+    }, [52, 44, 30]);
+  });
+  // Spider eye: a glossy red bead with dark pupils.
+  make('spider_eye', (t) => {
+    shape(t, ellipse(8, 8.5, 5, 5.2), (x, y, e) => {
+      const spec = (x - 6) ** 2 + (y - 6) ** 2 < 2.2;
+      if (spec) return [255, 190, 190];
+      return scale([170, 24, 44], lit(x, y, e, 0.35));
+    }, [70, 10, 20]);
+    for (const [x, y] of [[8, 9], [10, 8], [7, 11]]) t.set(x, y, [40, 4, 12]);
+  });
+  // Leather: a stretched hide with notched edges.
+  make('leather', (t) => {
+    const hide = (x: number, y: number) => {
+      const notch = Math.sin(x * 1.9) * 0.6 + Math.cos(y * 2.1) * 0.6;
+      return Math.max(Math.abs(x - 8) - 5.6 - notch * 0.5, Math.abs(y - 8) - 5.2 - notch * 0.5) + (Math.abs(x - 8) + Math.abs(y - 8) > 9.5 ? 2 : 0);
+    };
+    shape(t, hide, (x, y, e) => scale([156, 92, 50], lit(x, y, e) * (r.next() < 0.15 ? 0.86 : 1)), [84, 46, 22]);
+  });
+  // Feather: a white vane along a curved quill.
+  make('feather', (t) => {
+    clear(t);
+    for (let i = 0; i < 13; i++) {
+      const x = 3 + i * 0.78, y = 13 - i * 0.95;
+      const qx = Math.round(x), qy = Math.round(y);
+      const half = i < 2 ? 0 : Math.min(2.4, (13 - i) * 0.32 + 0.6);
+      for (let k = -Math.ceil(half); k <= Math.ceil(half); k++) {
+        if (Math.abs(k) > half) continue;
+        const px = qx + k, py = qy + k; // the vane spreads across the quill
+        t.set(px, py - k * 2, k < 0 ? [250, 250, 250] : [214, 214, 222]);
+      }
+      t.set(qx, qy, [150, 150, 158]);
+    }
+    t.set(2, 14, [120, 120, 126]);
+  });
+  // Egg: a speckled cream oval.
+  make('egg', (t) => {
+    shape(t, (x, y) => ellipse(8, y < 9 ? 8.6 : 9, 4.4, y < 9 ? 5.6 : 5)(x, y), (x, y, e) => {
+      let c = scale([232, 218, 176], lit(x, y, e, 0.3));
+      if (r.next() < 0.08) c = scale(c, 0.86);
+      if ((x - 6.5) ** 2 + (y - 6) ** 2 < 1.6) c = [255, 250, 232];
+      return c;
+    }, [140, 124, 92]);
+  });
+  // String: a loose loop of thread.
+  make('string', (t) => {
+    clear(t);
+    for (let a = 0; a < 80; a++) {
+      const u = a / 80 * Math.PI * 2.6;
+      const x = 8 + Math.cos(u) * (4.5 - u * 0.4) + u * 0.6 - 2;
+      const y = 8 + Math.sin(u) * (4 - u * 0.3);
+      t.set(Math.round(x), Math.round(y), a % 7 === 0 ? [180, 180, 186] : [236, 236, 240]);
+    }
+  });
+  // Bone: a shaft with knobbed ends, on the diagonal.
+  make('bone', (t) => {
+    clear(t);
+    for (let i = 3; i <= 12; i++) { t.set(i, 15 - i, [236, 230, 212]); t.set(i + 1, 15 - i, [196, 188, 166]); }
+    for (const [cx, cy] of [[3, 12], [12, 3]]) {
+      for (const [dx, dy] of [[-1, 0], [0, -1], [1, 1], [-1, -1], [0, 1], [1, 0]]) t.set(cx + dx, cy + dy, [244, 238, 222]);
+      t.set(cx + 1, cy + 1, [190, 182, 160]);
     }
   });
 }

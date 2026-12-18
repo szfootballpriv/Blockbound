@@ -36,8 +36,8 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -73,7 +73,10 @@ export class Particles {
       return a;
     };
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
-    if (SMOKE_BASE < 0) { SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark'); }
+    if (SMOKE_BASE < 0) {
+      SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
+      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage');
+    }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
     g.setAttribute('iTex', this.aTex);
@@ -238,6 +241,45 @@ export class Particles {
     this.box[i] = 0.1;
   }
 
+  /**
+   * The puff a mob leaves when its body vanishes (vanilla POOF, an
+   * ExplodeParticle): light grey smoke that drifts with the given motion.
+   */
+  poof(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+    const size = 0.1 * (Math.random() * Math.random() * 6 + 1);
+    const life = Math.floor(16 / (Math.random() * 0.8 + 0.2)) + 2;
+    const i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, Math.random() * 0.3 + 0.7, size, life, -0.1, 0.9, false);
+    this.vx[i] = xa + (Math.random() * 2 - 1) * 0.05;
+    this.vy[i] = ya + (Math.random() * 2 - 1) * 0.05;
+    this.vz[i] = za + (Math.random() * 2 - 1) * 0.05;
+    this.box[i] = 0.1;
+  }
+
+  /**
+   * Critical-hit sparks (vanilla CritParticle via a tracking emitter): shot
+   * out of the target's box, slowing quickly and falling a little.
+   */
+  crit(x: number, y: number, z: number, xa: number, ya: number, za: number, damage = false): void {
+    const size = 0.1 * 0.75 * (damage ? 1 : 1);
+    const life = Math.max(1, Math.floor(6 / (Math.random() * 0.8 + 0.6)));
+    const grey = Math.random() * 0.3 + 0.6;
+    const i = this.sprite(CRIT, x, y, z, 0, 0, 0, damage ? DAMAGE_LAYER : CRIT_LAYER, damage ? 1 : grey, size * 1.5, life, 0.5, 0.7, false);
+    // vanilla: the random start motion is damped to 10% and the emitter's added on top.
+    this.vx[i] = this.vx[i] * 0.1 + xa * 0.4;
+    this.vy[i] = this.vy[i] * 0.1 + ya * 0.4;
+    this.vz[i] = this.vz[i] * 0.1 + za * 0.4;
+    if (!damage) this.aColor.setXYZ(i, grey, grey * 0.96, grey * 0.8);
+    this.box[i] = 0.05;
+  }
+
+  /** The sword's sweep arc (vanilla SweepAttackParticle): a big full-bright slash, 4 frames. */
+  sweep(x: number, y: number, z: number): void {
+    const grey = Math.random() * 0.4 + 0.6;
+    const i = this.sprite(SWEEP, x, y, z, 0, 0, 0, SWEEP_BASE, grey, 1, 4, 0, 0, true);
+    this.vx[i] = 0; this.vy[i] = 0; this.vz[i] = 0;
+    this.box[i] = 0;
+  }
+
   /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. */
   flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5;
@@ -271,6 +313,9 @@ export class Particles {
       if (kind === SMOKE) {
         // Sprite from age: the big puff first, shrinking to a wisp (vanilla smoke.json lists generic_7..0).
         this.aTex.setZ(i, SMOKE_BASE + 7 - Math.floor(this.age[i] * 7 / this.life[i]));
+      } else if (kind === SWEEP) {
+        this.aTex.setZ(i, SWEEP_BASE + Math.min(3, Math.floor(this.age[i] * 4 / this.life[i])));
+        continue; // it hangs in the air
       } else if (kind === LAVA && Math.random() > this.age[i] / this.life[i]) {
         this.smoke(this.x[i], this.y[i], this.z[i], this.vx[i], this.vy[i], this.vz[i]);
       }
@@ -321,7 +366,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SMOKE ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SMOKE ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

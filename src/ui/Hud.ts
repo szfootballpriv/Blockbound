@@ -160,6 +160,8 @@ export class Hud {
     const hp = Math.ceil(st.health);
     const lost = Math.ceil(this.shownHealth);
     const low = hp <= 4;
+    const poisoned = st.effects.includes('poison');
+    const hungry = st.effects.includes('hunger');
     for (let i = 0; i < 10; i++) {
       const v = i * 2;
       let kind: Parameters<typeof heartIcon>[0] = 'empty';
@@ -168,7 +170,7 @@ export class Hud {
       else if (blinking && lost >= v + 2) kind = 'flash';
       else if (blinking && lost === v + 1) kind = 'flashHalf';
       const img = this.hearts[i];
-      const src = heartIcon(kind, flashOutline);
+      const src = heartIcon(kind, flashOutline, poisoned);
       if (img.getAttribute('src') !== src) img.src = src;
       // Low health: hearts jiggle up and down at random each tick.
       const dy = low && !st.dead ? Math.floor(Math.random() * 2) : 0;
@@ -180,7 +182,7 @@ export class Hud {
       const v = i * 2;
       const kind = st.food >= v + 2 ? 'full' : st.food === v + 1 ? 'half' : 'empty';
       const img = this.food[i];
-      const src = foodIcon(kind);
+      const src = foodIcon(kind, hungry);
       if (img.getAttribute('src') !== src) img.src = src;
       const dy = shake ? Math.floor(Math.random() * 3) - 1 : 0;
       img.style.transform = dy ? `translateY(calc(${dy} * var(--px)))` : '';

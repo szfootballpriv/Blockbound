@@ -42,7 +42,12 @@ export interface FoodInfo {
   saturationModifier: number;
   /** Item left behind after eating (mushroom stew leaves a bowl). */
   remainder?: string;
+  /** Status effects eating may give (vanilla FoodProperties effects): id, ticks, amplifier, chance. */
+  effects?: { id: EffectId; duration: number; amplifier: number; chance: number }[];
 }
+
+/** Status effects (vanilla MobEffects) the game uses so far. */
+export type EffectId = 'hunger' | 'poison';
 
 export interface ItemDef {
   id: string;
@@ -111,6 +116,22 @@ add({ id: 'blockbound:wheat', displayName: 'Wheat' });
 add({ id: 'blockbound:apple', displayName: 'Apple', food: { nutrition: 4, saturationModifier: 0.3 } });
 add({ id: 'blockbound:bread', displayName: 'Bread', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:mushroom_stew', displayName: 'Mushroom Stew', maxStack: 1, food: { nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl' } });
+// Meat from animals (raw and cooked) and monster drops.
+add({ id: 'blockbound:porkchop', displayName: 'Raw Porkchop', food: { nutrition: 3, saturationModifier: 0.3 } });
+add({ id: 'blockbound:cooked_porkchop', displayName: 'Cooked Porkchop', food: { nutrition: 8, saturationModifier: 0.8 } });
+add({ id: 'blockbound:beef', displayName: 'Raw Beef', food: { nutrition: 3, saturationModifier: 0.3 } });
+add({ id: 'blockbound:cooked_beef', displayName: 'Steak', food: { nutrition: 8, saturationModifier: 0.8 } });
+add({ id: 'blockbound:mutton', displayName: 'Raw Mutton', food: { nutrition: 2, saturationModifier: 0.3 } });
+add({ id: 'blockbound:cooked_mutton', displayName: 'Cooked Mutton', food: { nutrition: 6, saturationModifier: 0.8 } });
+add({ id: 'blockbound:chicken', displayName: 'Raw Chicken', food: { nutrition: 2, saturationModifier: 0.3, effects: [{ id: 'hunger', duration: 600, amplifier: 0, chance: 0.3 }] } });
+add({ id: 'blockbound:cooked_chicken', displayName: 'Cooked Chicken', food: { nutrition: 6, saturationModifier: 0.6 } });
+add({ id: 'blockbound:rotten_flesh', displayName: 'Rotten Flesh', food: { nutrition: 4, saturationModifier: 0.1, effects: [{ id: 'hunger', duration: 600, amplifier: 0, chance: 0.8 }] } });
+add({ id: 'blockbound:spider_eye', displayName: 'Spider Eye', food: { nutrition: 2, saturationModifier: 0.8, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 1 }] } });
+add({ id: 'blockbound:leather', displayName: 'Leather' });
+add({ id: 'blockbound:feather', displayName: 'Feather' });
+add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16 });
+add({ id: 'blockbound:string', displayName: 'String' });
+add({ id: 'blockbound:bone', displayName: 'Bone' });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {

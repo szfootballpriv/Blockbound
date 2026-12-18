@@ -1,0 +1,92 @@
+/**
+ * Mob types and their stats, shared by the server (simulation) and the
+ * client (models, sounds, picking). Sizes, health, speeds, attack values and
+ * spawn rules follow the current Java Edition attributes; models, textures
+ * and sounds are this game's own.
+ */
+export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton'];
+
+export type MobCategory = 'creature' | 'monster';
+
+export interface MobDef {
+  type: MobType;
+  displayName: string;
+  category: MobCategory;
+  maxHealth: number;
+  /** Bounding box width and height in blocks (vanilla EntityType.sized). */
+  width: number;
+  height: number;
+  eyeHeight: number;
+  /** Movement speed attribute (blocks per tick before friction scaling). */
+  speed: number;
+  /** Melee damage in half-hearts (vanilla attack_damage). */
+  attack: number;
+  /** Armor points (vanilla armor attribute). */
+  armor: number;
+  /** How far the mob looks for targets (vanilla follow_range). */
+  followRange: number;
+  /** Speed multiplier while fleeing after being hurt (vanilla PanicGoal). */
+  panicSpeed: number;
+  /** Items that make it follow a player holding them (vanilla TemptGoal), with the speed multiplier. */
+  tempt: readonly string[];
+  temptSpeed: number;
+  /** Burns in daylight (vanilla Zombie/Skeleton isSunSensitive). */
+  sunBurns: boolean;
+  /** Can climb walls (vanilla Spider). */
+  climbs: boolean;
+  /** Takes no fall damage (vanilla Chicken flaps its wings). */
+  noFallDamage: boolean;
+  /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
+  ambientInterval: number;
+}
+
+function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
+  return {
+    eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], temptSpeed: 1,
+    sunBurns: false, climbs: false, noFallDamage: false, ambientInterval: 80, ...d,
+  };
+}
+
+export const MOBS: Record<MobType, MobDef> = {
+  pig: def({ type: 'pig', displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: [], temptSpeed: 1.2 }),
+  cow: def({ type: 'cow', displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
+  sheep: def({ type: 'sheep', displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
+  chicken: def({ type: 'chicken', displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true }),
+  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true }),
+  spider: def({ type: 'spider', displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true }),
+  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true }),
+};
+
+/** Mob state flags sent to clients. */
+export const MOB_ON_FIRE = 1;
+export const MOB_SHEARED = 2;
+/** Hostile and chasing a target: zombies raise their arms (vanilla isAggressive). */
+export const MOB_AGGRESSIVE = 4;
+export const MOB_CLIMBING = 8;
+export const MOB_BABY = 16;
+
+/** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
+export function entityReach(creative: boolean): number {
+  return creative ? 5 : 3;
+}
+
+/**
+ * Damage after armor (vanilla CombatRules.getDamageAfterAbsorb):
+ * each armor point blocks 4%, reduced against big hits, at most 80%.
+ */
+export function damageAfterArmor(damage: number, armor: number, toughness = 0): number {
+  const f = 2 + toughness / 4;
+  const g = Math.max(0, Math.min(20, Math.max(armor - damage / f, armor * 0.2)));
+  return damage * (1 - g / 25);
+}
+
+/**
+ * Player attack damage (vanilla Player.attack): the weapon's damage scaled by
+ * the attack strength f as 0.2 + 0.8 f^2; a critical hit (falling, f > 0.9,
+ * not sprinting) multiplies it by 1.5.
+ */
+export function playerAttackDamage(base: number, strength: number, critical: boolean): number {
+  const d = base * (0.2 + strength * strength * 0.8);
+  return critical ? d * 1.5 : d;
+}

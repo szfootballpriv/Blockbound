@@ -1,0 +1,364 @@
+import type { World } from '../../world/World';
+import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
+import { randomWalkTarget } from './pathfinding';
+import { yawTowards, type Mob } from './Mob';
+
+/**
+ * Mob AI as prioritised goals (vanilla GoalSelector): each tick, running
+ * goals that can no longer continue stop, then idle goals that can start
+ * take their control flags (move, look, jump, target) from lower-priority
+ * goals. Each mob type registers the same goals, priorities and speeds as
+ * its vanilla counterpart.
+ */
+export const MOVE = 1, LOOK = 2, JUMP = 4, TARGET = 8;
+
+/** What goals may ask of the world and the players. */
+export interface MobEnv {
+  world: World;
+  rand(): number;
+  /** Players mobs can see and react to (alive, not spectating). */
+  players(): Iterable<MobPlayer>;
+  player(id: string): MobPlayer | null;
+  /** Combined block and sky brightness 0..1 at a cell (vanilla getLightLevelDependentMagicValue). */
+  brightness(x: number, y: number, z: number): number;
+  /** Sky light can reach the cell (vanilla canSeeSky). */
+  seesSky(x: number, y: number, z: number): boolean;
+  isDay(): boolean;
+  /** May mobs change blocks (vanilla mobGriefing)? */
+  griefing: boolean;
+  /** Something a client should show: a sound, an animation. */
+  event(m: Mob, event: 'eatGrass' | 'attack'): void;
+  /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
+  blockBroken(x: number, y: number, z: number, block: number): void;
+  /** Melee hit on a player; returns whether it hurt. */
+  attack(m: Mob, p: MobPlayer): boolean;
+  /** Is there a clear line from the mob's eyes to the point (vanilla hasLineOfSight)? */
+  canSee(m: Mob, x: number, y: number, z: number): boolean;
+}
+
+export interface MobPlayer {
+  id: string;
+  x: number;
+  y: number;
+  z: number;
+  eyeY: number;
+  /** Survival players can be targeted; creative ones are ignored. */
+  attackable: boolean;
+  held: string | null;
+  sneaking: boolean;
+}
+
+export abstract class Goal {
+  abstract readonly flags: number;
+  constructor(protected m: Mob, protected env: MobEnv) {}
+  abstract canUse(): boolean;
+  canContinue(): boolean { return this.canUse(); }
+  start(): void {}
+  stop(): void {}
+  tick(): void {}
+  interruptible(): boolean { return true; }
+}
+
+interface Slot { priority: number; goal: Goal; running: boolean }
+
+export class GoalSelector {
+  private slots: Slot[] = [];
+  /** Which running goal holds each flag. */
+  private locks = new Map<number, Slot>();
+
+  add(priority: number, goal: Goal): void {
+    this.slots.push({ priority, goal, running: false });
+    this.slots.sort((a, b) => a.priority - b.priority);
+  }
+
+  tick(): void {
+    for (const s of this.slots) {
+      if (s.running && !s.goal.canContinue()) this.stopSlot(s);
+    }
+    for (const s of this.slots) {
+      if (s.running) continue;
+      let free = true;
+      for (const f of [MOVE, LOOK, JUMP, TARGET]) {
+        if (!(s.goal.flags & f)) continue;
+        const holder = this.locks.get(f);
+        if (holder && (holder.priority <= s.priority || !holder.goal.interruptible())) { free = false; break; }
+      }
+      if (!free || !s.goal.canUse()) continue;
+      for (const f of [MOVE, LOOK, JUMP, TARGET]) {
+        if (!(s.goal.flags & f)) continue;
+        const holder = this.locks.get(f);
+        if (holder) this.stopSlot(holder);
+        this.locks.set(f, s);
+      }
+      s.running = true;
+      s.goal.start();
+    }
+    for (const s of this.slots) if (s.running) s.goal.tick();
+  }
+
+  private stopSlot(s: Slot): void {
+    s.running = false;
+    s.goal.stop();
+    for (const [f, holder] of this.locks) if (holder === s) this.locks.delete(f);
+  }
+
+  stopAll(): void {
+    for (const s of this.slots) if (s.running) this.stopSlot(s);
+  }
+
+  running(): Goal[] {
+    return this.slots.filter((s) => s.running).map((s) => s.goal);
+  }
+}
+
+/** Swim up in water and lava (vanilla FloatGoal: jump 80% of ticks while deep enough). */
+export class FloatGoal extends Goal {
+  readonly flags = JUMP;
+  canUse(): boolean {
+    if (!this.m.inWater && !this.m.inLava) return false;
+    // Deep enough: fluid above the threshold (vanilla getFluidJumpThreshold 0.4 of the height, at most 0.4).
+    const thr = Math.min(0.4, this.m.height < 0.4 ? 0.2 : 0.4);
+    const w = this.env.world;
+    const id = w.getBlockOr(Math.floor(this.m.x), Math.floor(this.m.y + thr), Math.floor(this.m.z), 0);
+    return FLUID_KIND[id] !== 0 || this.m.inLava;
+  }
+  tick(): void {
+    if (this.env.rand() < 0.8) this.m.jump();
+  }
+}
+
+/** Run to random spots for a while after being hurt or while burning (vanilla PanicGoal). */
+export class PanicGoal extends Goal {
+  readonly flags = MOVE;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  private shouldPanic(): boolean {
+    return this.m.lastHurtBy !== null || this.m.fire > 0;
+  }
+  canUse(): boolean {
+    if (!this.shouldPanic()) return false;
+    return this.pick();
+  }
+  private target: { x: number; y: number; z: number } | null = null;
+  private pick(): boolean {
+    const p = randomWalkTarget(this.env.world, this.m, () => this.env.rand(), 5, 4, () => 0, false);
+    this.target = p;
+    return p !== null;
+  }
+  start(): void {
+    const t = this.target;
+    if (t) this.m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed);
+  }
+  canContinue(): boolean {
+    return this.m.navigating;
+  }
+  stop(): void {
+    this.m.stopNavigation();
+  }
+}
+
+/** Follow a player holding a favourite food (vanilla TemptGoal: within 10 blocks, stops 2.5 away). */
+export class TemptGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private player: MobPlayer | null = null;
+  private calmDown = 0;
+  constructor(m: Mob, env: MobEnv, private speed: number, private items: readonly string[]) { super(m, env); }
+  private find(): MobPlayer | null {
+    let best: MobPlayer | null = null, bestD = 100;
+    for (const p of this.env.players()) {
+      if (!p.held || !this.items.includes(p.held)) continue;
+      const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    return best;
+  }
+  canUse(): boolean {
+    if (this.items.length === 0) return false;
+    if (this.calmDown > 0) { this.calmDown--; return false; }
+    this.player = this.find();
+    return this.player !== null;
+  }
+  canContinue(): boolean {
+    const p = this.player ? this.env.player(this.player.id) : null;
+    if (!p || !p.held || !this.items.includes(p.held)) return false;
+    this.player = p;
+    return (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2 < 100;
+  }
+  stop(): void {
+    this.player = null;
+    this.m.stopNavigation();
+    this.calmDown = 100;
+  }
+  tick(): void {
+    const p = this.player!;
+    this.m.lookAt(p.x, p.eyeY, p.z, 30 * Math.PI / 180, 40 * Math.PI / 180);
+    if ((p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2 < 6.25) this.m.stopNavigation();
+    else if (this.m.age % 10 === 0 || !this.m.navigating) this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed);
+  }
+}
+
+/** Wander to a random nearby spot now and then (vanilla WaterAvoidingRandomStrollGoal, 1 in 120 ticks). */
+export class StrollGoal extends Goal {
+  readonly flags = MOVE;
+  private target: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private speed: number, private interval = 120) { super(m, env); }
+  canUse(): boolean {
+    // Mobs far from every player stay put (vanilla: noActionTime >= 100 stops random strolling).
+    if (this.m.noActionTime >= 100 && this.m.def.category === 'monster') return false;
+    if (Math.floor(this.env.rand() * this.interval) !== 0) return false;
+    const monster = this.m.def.category === 'monster';
+    // Animals prefer grass; monsters prefer the dark (vanilla getWalkTargetValue).
+    const value = (x: number, y: number, z: number) => {
+      if (!monster && this.env.world.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK) return 10;
+      const b = this.env.brightness(x, y, z);
+      return monster ? 0.5 - b : b - 0.5;
+    };
+    this.target = randomWalkTarget(this.env.world, this.m, () => this.env.rand(), 10, 7, value, true);
+    return this.target !== null;
+  }
+  start(): void {
+    const t = this.target!;
+    this.m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed);
+  }
+  canContinue(): boolean {
+    return this.m.navigating;
+  }
+  stop(): void {
+    this.m.stopNavigation();
+  }
+}
+
+/** Look at a nearby player for a few seconds (vanilla LookAtPlayerGoal: 2% chance, 40-80 ticks). */
+export class LookAtPlayerGoal extends Goal {
+  readonly flags = LOOK;
+  private player: MobPlayer | null = null;
+  private time = 0;
+  constructor(m: Mob, env: MobEnv, private range: number, private chance = 0.02) { super(m, env); }
+  canUse(): boolean {
+    if (this.env.rand() >= this.chance) return false;
+    let best: MobPlayer | null = null, bestD = this.range * this.range;
+    for (const p of this.env.players()) {
+      const d = (p.x - this.m.x) ** 2 + (p.eyeY - this.m.eyeY) ** 2 + (p.z - this.m.z) ** 2;
+      if (d < bestD) { bestD = d; best = p; }
+    }
+    this.player = best;
+    return best !== null;
+  }
+  canContinue(): boolean {
+    const p = this.player ? this.env.player(this.player.id) : null;
+    if (!p || this.time <= 0) return false;
+    this.player = p;
+    return (p.x - this.m.x) ** 2 + (p.z - this.m.z) ** 2 <= this.range * this.range;
+  }
+  start(): void {
+    this.time = 40 + Math.floor(this.env.rand() * 40);
+  }
+  tick(): void {
+    const p = this.player!;
+    this.m.lookAt(p.x, p.eyeY, p.z);
+    this.time--;
+  }
+}
+
+/** Glance around at random (vanilla RandomLookAroundGoal: 2% chance, 20-40 ticks). */
+export class RandomLookAroundGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private dx = 0;
+  private dz = 0;
+  private time = 0;
+  canUse(): boolean {
+    return this.env.rand() < 0.02;
+  }
+  canContinue(): boolean {
+    return this.time >= 0;
+  }
+  start(): void {
+    const a = Math.PI * 2 * this.env.rand();
+    this.dx = Math.cos(a); this.dz = Math.sin(a);
+    this.time = 20 + Math.floor(this.env.rand() * 20);
+  }
+  tick(): void {
+    this.time--;
+    this.m.lookAt(this.m.x + this.dx, this.m.eyeY, this.m.z + this.dz);
+  }
+}
+
+/**
+ * Sheep graze (vanilla EatBlockGoal): now and then (1 in 1000 ticks) a sheep
+ * standing on grass lowers its head for 2 seconds, then eats the short grass
+ * at its feet or turns the grass block below into dirt, and its wool grows
+ * back.
+ */
+export class EatGrassGoal extends Goal {
+  readonly flags = MOVE | LOOK | JUMP;
+  private time = 0;
+  canUse(): boolean {
+    if (Math.floor(this.env.rand() * 1000) !== 0) return false;
+    const x = Math.floor(this.m.x), y = Math.floor(this.m.y), z = Math.floor(this.m.z);
+    const w = this.env.world;
+    return w.getBlockOr(x, y, z, AIR) === SHORT_GRASS || w.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK;
+  }
+  start(): void {
+    this.time = 40;
+    this.m.eatTime = 40;
+    this.m.stopNavigation();
+    this.env.event(this.m, 'eatGrass');
+  }
+  stop(): void {
+    this.time = 0;
+  }
+  canContinue(): boolean {
+    return this.time > 0;
+  }
+  tick(): void {
+    this.time = Math.max(0, this.time - 1);
+    if (this.time !== 4) return;
+    const x = Math.floor(this.m.x), y = Math.floor(this.m.y), z = Math.floor(this.m.z);
+    const w = this.env.world;
+    if (w.getBlockOr(x, y, z, AIR) === SHORT_GRASS) {
+      if (this.env.griefing) { this.env.blockBroken(x, y, z, SHORT_GRASS); w.setBlock(x, y, z, AIR); }
+      this.m.sheared = false;
+    } else if (w.getBlockOr(x, y - 1, z, AIR) === GRASS_BLOCK) {
+      if (this.env.griefing) { this.env.blockBroken(x, y - 1, z, GRASS_BLOCK); w.setBlock(x, y - 1, z, DIRT); }
+      this.m.sheared = false;
+    }
+  }
+}
+
+/** Face along (dx, dz) at once (used when a goal wants an immediate turn). */
+export function faceTowards(m: Mob, x: number, z: number): void {
+  m.yaw = yawTowards(x - m.x, z - m.z);
+}
+
+/** The goals each mob type runs, with vanilla priorities and speeds. */
+export function registerGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
+  const d = m.def;
+  switch (m.type) {
+    case 'pig':
+    case 'cow':
+    case 'chicken':
+    case 'sheep': {
+      goals.add(0, new FloatGoal(m, env));
+      goals.add(1, new PanicGoal(m, env, d.panicSpeed));
+      goals.add(3, new TemptGoal(m, env, d.temptSpeed, d.tempt));
+      if (m.type === 'sheep') goals.add(5, new EatGrassGoal(m, env));
+      goals.add(6, new StrollGoal(m, env, 1));
+      goals.add(7, new LookAtPlayerGoal(m, env, 6));
+      goals.add(8, new RandomLookAroundGoal(m, env));
+      break;
+    }
+    default:
+      registerMonsterGoals(m, env, goals, targets);
+  }
+}
+
+/** Filled in by monsters.ts (kept apart so animals do not depend on combat AI). */
+export let registerMonsterGoals: (m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector) => void = (m, env, goals) => {
+  goals.add(0, new FloatGoal(m, env));
+  goals.add(7, new StrollGoal(m, env, 1));
+  goals.add(8, new LookAtPlayerGoal(m, env, 8));
+  goals.add(8, new RandomLookAroundGoal(m, env));
+};
+
+export function setMonsterGoals(fn: typeof registerMonsterGoals): void {
+  registerMonsterGoals = fn;
+}

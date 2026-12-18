@@ -1,0 +1,260 @@
+import { COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import type { BlockSource } from '../../player/physics';
+
+/**
+ * Ground pathfinding for mobs (after vanilla's PathFinder and
+ * WalkNodeEvaluator): A* over block cells where a node is the cell the mob's
+ * feet stand in. A mob may walk to a neighbour at the same height, step or
+ * jump up one block, drop down up to three, and swim through water at a
+ * cost. Lava, fire and cactus are never entered. Mobs wider than a block
+ * (spiders) check a 2x2 footprint.
+ */
+export interface PathNode {
+  x: number;
+  y: number;
+  z: number;
+}
+
+export interface Path {
+  nodes: PathNode[];
+  /** The path ends at the target (otherwise at the closest reachable node). */
+  reached: boolean;
+}
+
+export interface PathMob {
+  x: number;
+  y: number;
+  z: number;
+  width: number;
+  height: number;
+}
+
+/** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
+const MAX_FALL = 3;
+/** Extra cost of a node in water (vanilla PathType.WATER malus 8). */
+const WATER_COST = 8;
+/** Extra cost next to fire, lava or cactus (vanilla DANGER_* malus 8). */
+const DANGER_COST = 8;
+
+function hasCollision(id: number): boolean {
+  return !Number.isNaN(COLLISION[id * 6]);
+}
+
+/** Top of a block's collision box (0 when it has none). */
+function collisionTop(id: number): number {
+  const o = id * 6;
+  return Number.isNaN(COLLISION[o]) ? 0 : COLLISION[o + 4];
+}
+
+function harmful(id: number): boolean {
+  return FLUID_KIND[id] === FLUID_LAVA || FIRE_AGE[id] >= 0 || id === CACTUS;
+}
+
+/** Cell footprint of a mob: 1 for up to a block wide, 2 for spiders (vanilla floor(width + 1)). */
+export function footprint(width: number): number {
+  return Math.max(1, Math.floor(width + 1));
+}
+
+/** Where a mob stands at a node (vanilla getEntityPosAtNode). */
+export function nodeCentre(n: PathNode, width: number): [number, number, number] {
+  const half = footprint(width) * 0.5;
+  return [n.x + half, n.y, n.z + half];
+}
+
+class Evaluator {
+  readonly fw: number;
+  readonly fh: number;
+  constructor(private world: BlockSource, mob: PathMob) {
+    this.fw = footprint(mob.width);
+    this.fh = Math.max(1, Math.ceil(mob.height));
+  }
+
+  block(x: number, y: number, z: number): number {
+    return this.world.getBlockOr(x, y, z, BEDROCK);
+  }
+
+  /** The body fits with its feet in cell y (nothing solid, nothing that burns or pricks). */
+  bodyFree(x: number, y: number, z: number): boolean {
+    for (let dy = 0; dy < this.fh; dy++) for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
+      const id = this.block(x + dx, y + dy, z + dz);
+      if (hasCollision(id) || harmful(id)) return false;
+    }
+    return true;
+  }
+
+  /** Something to stand on under the footprint (at least one column, like an overhanging mob). */
+  floor(x: number, y: number, z: number): 'solid' | 'water' | 'none' | 'danger' {
+    let solid = false, water = false;
+    for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
+      const feet = this.block(x + dx, y, z + dz);
+      if (FLUID_KIND[feet] === FLUID_WATER) water = true;
+      const below = this.block(x + dx, y - 1, z + dz);
+      if (harmful(below)) return 'danger';
+      if (collisionTop(below) >= 0.5) solid = true;
+    }
+    return water ? 'water' : solid ? 'solid' : 'none';
+  }
+
+  /** Fire, lava or cactus right beside the body. */
+  nearDanger(x: number, y: number, z: number): boolean {
+    for (let dz = -1; dz <= this.fw; dz++) for (let dx = -1; dx <= this.fw; dx++) {
+      if (dx >= 0 && dx < this.fw && dz >= 0 && dz < this.fw) continue;
+      if (harmful(this.block(x + dx, y, z + dz))) return true;
+    }
+    return false;
+  }
+
+  /** The node a mob reaches moving from (x, y, z) into the column (nx, nz), or null. */
+  neighbour(x: number, y: number, z: number, nx: number, nz: number): PathNode | null {
+    if (this.bodyFree(nx, y, nz)) {
+      // Level, or drop down to the ground below.
+      for (let ny = y; ny >= y - MAX_FALL; ny--) {
+        if (ny < y && !this.bodyFree(nx, ny, nz)) return null;
+        const f = this.floor(nx, ny, nz);
+        if (f === 'danger') return null;
+        if (f !== 'none') return { x: nx, y: ny, z: nz };
+      }
+      return null;
+    }
+    // Blocked: jump up one block if there is head room above us and the step is free.
+    if (!this.bodyFree(x, y + 1, z) || !this.bodyFree(nx, y + 1, nz)) return null;
+    const f = this.floor(nx, y + 1, nz);
+    return f === 'solid' || f === 'water' ? { x: nx, y: y + 1, z: nz } : null;
+  }
+
+  /** The cell a mob at (x, y, z) stands in, settling onto the ground below. */
+  start(m: PathMob): PathNode | null {
+    const half = (this.fw - 1) * 0.5;
+    const x = Math.floor(m.x - half), z = Math.floor(m.z - half);
+    let y = Math.floor(m.y + 1e-3);
+    if (!this.bodyFree(x, y, z)) {
+      if (this.bodyFree(x, y + 1, z)) y++;
+      else return { x, y, z };
+    }
+    for (let i = 0; i < 8 && this.floor(x, y, z) === 'none' && this.bodyFree(x, y - 1, z); i++) y--;
+    return { x, y, z };
+  }
+}
+
+interface Open extends PathNode {
+  g: number;
+  f: number;
+  h: number;
+  parent: Open | null;
+  closed: boolean;
+  heap: number;
+}
+
+const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+
+/**
+ * Find a path for `mob` to the cell (tx, ty, tz). Explores at most
+ * `maxNodes` nodes (vanilla: follow range x 16). When the target is out of
+ * reach the path leads to the explored node closest to it, like vanilla's
+ * partial paths, so a mob still heads the right way.
+ */
+export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: number, tz: number, maxNodes = 256, reach = 0): Path | null {
+  const ev = new Evaluator(world, mob);
+  const s = ev.start(mob);
+  if (!s) return null;
+  const key = (x: number, y: number, z: number) => ((x - s.x + 512) * 1024 + (z - s.z + 512)) * 1024 + (y + 512);
+  const dist = (x: number, y: number, z: number) => Math.hypot(x - tx, y - ty, z - tz);
+  const nodes = new Map<number, Open>();
+  const heap: Open[] = [];
+  const push = (n: Open) => { n.heap = heap.length; heap.push(n); up(n.heap); };
+  const swap = (i: number, j: number) => { const a = heap[i], b = heap[j]; heap[i] = b; heap[j] = a; a.heap = j; b.heap = i; };
+  const up = (i: number) => { while (i > 0) { const p = (i - 1) >> 1; if (heap[p].f <= heap[i].f) break; swap(i, p); i = p; } };
+  const down = (i: number) => {
+    for (;;) {
+      const l = i * 2 + 1, r = l + 1;
+      let m = i;
+      if (l < heap.length && heap[l].f < heap[m].f) m = l;
+      if (r < heap.length && heap[r].f < heap[m].f) m = r;
+      if (m === i) return;
+      swap(i, m); i = m;
+    }
+  };
+  const pop = (): Open => {
+    const top = heap[0];
+    const last = heap.pop()!;
+    if (heap.length > 0) { heap[0] = last; last.heap = 0; down(0); }
+    top.heap = -1;
+    return top;
+  };
+  const h0 = dist(s.x, s.y, s.z);
+  const start: Open = { ...s, g: 0, h: h0, f: h0, parent: null, closed: false, heap: -1 };
+  nodes.set(key(s.x, s.y, s.z), start);
+  push(start);
+  let best = start;
+  let visited = 0;
+  let reached: Open | null = null;
+  while (heap.length > 0 && visited < maxNodes) {
+    const cur = pop();
+    cur.closed = true;
+    visited++;
+    if (cur.h <= reach + 0.5 || (cur.x === tx && cur.z === tz && Math.abs(cur.y - ty) <= 1)) { reached = cur; break; }
+    if (cur.h < best.h) best = cur;
+    for (const [dx, dz] of DIRS) {
+      const nx = cur.x + dx, nz = cur.z + dz;
+      let n: PathNode | null;
+      if (dx !== 0 && dz !== 0) {
+        // Diagonals only where both straight neighbours are open at this height (no corner cutting).
+        const a = ev.neighbour(cur.x, cur.y, cur.z, cur.x + dx, cur.z);
+        const b = ev.neighbour(cur.x, cur.y, cur.z, cur.x, cur.z + dz);
+        if (!a || !b || a.y !== cur.y || b.y !== cur.y) continue;
+        n = ev.neighbour(cur.x, cur.y, cur.z, nx, nz);
+        if (!n || n.y > cur.y) continue;
+      } else {
+        n = ev.neighbour(cur.x, cur.y, cur.z, nx, nz);
+      }
+      if (!n) continue;
+      const k = key(n.x, n.y, n.z);
+      let o = nodes.get(k);
+      if (o?.closed) continue;
+      const inWater = ev.floor(n.x, n.y, n.z) === 'water';
+      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0);
+      const g = cur.g + cost;
+      if (!o) {
+        const h = dist(n.x, n.y, n.z);
+        o = { ...n, g, h, f: g + h, parent: cur, closed: false, heap: -1 };
+        nodes.set(k, o);
+        push(o);
+      } else if (g < o.g) {
+        o.g = g; o.f = g + o.h; o.parent = cur;
+        up(o.heap);
+      }
+    }
+  }
+  const end = reached ?? best;
+  if (end === start && !reached) return null;
+  const out: PathNode[] = [];
+  for (let n: Open | null = end; n; n = n.parent) out.push({ x: n.x, y: n.y, z: n.z });
+  out.reverse();
+  return { nodes: out, reached: !!reached };
+}
+
+/** A random walkable spot within `h` blocks horizontally and `v` vertically (vanilla RandomPos/LandRandomPos). */
+export function randomWalkTarget(
+  world: BlockSource, mob: PathMob, rand: () => number, h: number, v: number,
+  value: (x: number, y: number, z: number) => number, avoidWater: boolean,
+): PathNode | null {
+  const ev = new Evaluator(world, mob);
+  let best: PathNode | null = null, bestValue = -Infinity;
+  for (let i = 0; i < 10; i++) {
+    const x = Math.floor(mob.x + Math.floor(rand() * (2 * h + 1)) - h);
+    const z = Math.floor(mob.z + Math.floor(rand() * (2 * h + 1)) - h);
+    let y = Math.floor(mob.y + Math.floor(rand() * (2 * v + 1)) - v);
+    // Settle onto the ground: move up out of blocks, then down onto something solid.
+    let k = 0;
+    while (!ev.bodyFree(x, y, z) && k++ < v) y++;
+    if (!ev.bodyFree(x, y, z)) continue;
+    k = 0;
+    while (ev.floor(x, y, z) === 'none' && k++ < v + 4) y--;
+    const f = ev.floor(x, y, z);
+    if (f === 'none' || f === 'danger' || !ev.bodyFree(x, y, z)) continue;
+    if (f === 'water' && avoidWater && rand() > 0.001) continue;
+    const val = value(x, y, z);
+    if (val > bestValue) { bestValue = val; best = { x, y, z }; }
+  }
+  return best;
+}

@@ -1,4 +1,5 @@
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
+import type { MobType } from '../mobs/defs';
 
 /**
  * Client <-> server message protocol. Singleplayer runs an integrated server
@@ -45,12 +46,16 @@ export interface StatsSnapshot {
   maxAir: number;
   onFire: boolean;
   dead: boolean;
+  /** Active status effects (poison tints the hearts, hunger the food bar). */
+  effects: string[];
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place';
+export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
+  /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
+  | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'generic';
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'magic' | 'generic';
 
 export interface EntityState {
   id: number;
@@ -66,6 +71,29 @@ export interface EntityState {
   /** Seconds-based seed for the bob/spin animation so clients agree. */
   bob: number;
 }
+
+/** A mob as clients first learn of it (vanilla ClientboundAddEntityPacket plus its data). */
+export interface MobState {
+  id: number;
+  mob: MobType;
+  x: number;
+  y: number;
+  z: number;
+  /** Body yaw, head yaw and head pitch in radians (yaw 0 faces -Z, like the player). */
+  yaw: number;
+  headYaw: number;
+  pitch: number;
+  health: number;
+  /** MOB_* flags (mobs/defs.ts): on fire, sheared, aggressive, climbing. */
+  flags: number;
+  /** Ticks into its death (it falls over over 20 ticks), 0 while alive. */
+  deathTime: number;
+  /** Sheep: wool colour, an index into SHEEP_WOOL_COLOURS. */
+  colour?: number;
+}
+
+/** One-off things a mob does that clients show (vanilla entity events). */
+export type MobEvent = 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
@@ -95,6 +123,12 @@ export type ClientMessage =
   | { t: 'leaveBed' }
   /** Punch out the fire at (x, y, z) (clicking the face of the block it burns on). */
   | { t: 'extinguish'; x: number; y: number; z: number }
+  /** Attack the entity `id` (vanilla ServerboundInteractPacket ATTACK); the server checks reach. */
+  | { t: 'attack'; id: number }
+  /** Use the held item on the entity `id` (shears on a sheep). */
+  | { t: 'interact'; id: number }
+  /** The arm swung at nothing (vanilla ServerboundSwingPacket after a miss). */
+  | { t: 'swing' }
   /** Change the world difficulty (operators only; refused when locked). */
   | { t: 'setDifficulty'; difficulty: Difficulty };
 
@@ -112,7 +146,16 @@ export type ServerMessage =
   /** An item entity was picked up by a player (clients animate it flying to them). */
   | { t: 'itemPickup'; id: number; playerId: string; count: number }
   | { t: 'stats'; stats: StatsSnapshot }
-  | { t: 'hurt'; amount: number; cause: DamageCause }
+  /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
+  | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
+  /** You were knocked back (vanilla LivingEntity.knockback): strength and the direction away from the attacker. */
+  | { t: 'knockback'; strength: number; x: number; z: number }
+  | { t: 'mobAdd'; mob: MobState }
+  /** Tracked mobs that moved or turned this tick: [id, x, y, z, yaw, headYaw, pitch, ...]. */
+  | { t: 'mobMoves'; data: number[] }
+  /** A mob's flags changed (fire, sheared, aggression). */
+  | { t: 'mobData'; id: number; flags: number }
+  | { t: 'mobEvent'; id: number; event: MobEvent }
   | { t: 'death'; message: string }
   /** Server moved the player (respawn); the client snaps its physics there. */
   | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
@@ -127,7 +170,7 @@ export type ServerMessage =
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */
-  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string }
+  | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string; count?: number }
   /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
   /** You got out of bed; `slept` when the night was skipped. */

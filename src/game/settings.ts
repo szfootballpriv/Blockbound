@@ -11,6 +11,7 @@ export interface Settings {
   smoothLighting: boolean;
   clouds: boolean;
   viewBobbing: boolean;
+  entityShadows: boolean;
   fovEffects: boolean;
   brightness: number; // 0 (moody) .. 1 (bright)
   showFps: boolean;
@@ -30,6 +31,7 @@ export const DEFAULT_SETTINGS: Settings = {
   smoothLighting: true,
   clouds: true,
   viewBobbing: true,
+  entityShadows: true,
   fovEffects: true,
   brightness: 0.5,
   showFps: false,

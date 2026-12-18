@@ -564,6 +564,16 @@ for (let age = 0; age <= 7; age++) {
     selectionBox: [0, 0, 0, 1, (age + 1) * 2 / 16, 1], collisionBox: null,
   }).id);
 }
+/**
+ * Wool in the natural sheep colours besides white (vanilla Sheep.getRandomSheepColor):
+ * sheared from coloured sheep, otherwise just like white wool.
+ */
+export const SHEEP_WOOL_COLOURS = ['white', 'black', 'gray', 'light_gray', 'brown', 'pink'] as const;
+export type SheepColour = (typeof SHEEP_WOOL_COLOURS)[number];
+const COLOUR_NAMES: Record<SheepColour, string> = { white: 'White', black: 'Black', gray: 'Gray', light_gray: 'Light Gray', brown: 'Brown', pink: 'Pink' };
+for (const c of SHEEP_WOOL_COLOURS) {
+  if (c !== 'white') register({ name: `blockbound:${c}_wool`, displayName: `${COLOUR_NAMES[c]} Wool`, hardness: 0.8, tool: 'shears' });
+}
 /** Age of a wheat id (-1 = not wheat). */
 export const WHEAT_AGE = new Int8Array(4096).fill(-1);
 WHEAT.forEach((id, a) => { WHEAT_AGE[id] = a; });

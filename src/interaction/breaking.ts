@@ -31,7 +31,7 @@ export function toolSpeed(blockId: number, held: ItemDef | null | undefined): nu
   const def = getBlock(blockId);
   if (tool.kind === 'shears') {
     if (LEAVES.has(blockId)) return 15;
-    if (def.name === 'blockbound:white_wool') return 5;
+    if (def.name.endsWith('_wool')) return 5;
     if (VINES.has(blockId)) return 2;
     return 1;
   }
@@ -121,7 +121,7 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
 export function durabilityCost(blockId: number, held: ItemDef | null | undefined): number {
   const tool = held?.tool;
   if (!tool || !held?.maxDamage) return 0;
-  if (tool.kind === 'shears') return SHEARABLE.has(blockId) || getBlock(blockId).name === 'blockbound:white_wool' ? 1 : 0;
+  if (tool.kind === 'shears') return SHEARABLE.has(blockId) || getBlock(blockId).name.endsWith('_wool') ? 1 : 0;
   if (getBlock(blockId).hardness === 0) return 0;
   return tool.kind === 'sword' ? 2 : 1;
 }

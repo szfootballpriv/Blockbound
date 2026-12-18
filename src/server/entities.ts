@@ -6,6 +6,8 @@ import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inve
 import { getItem } from '../inventory/items';
 import type { EntityState } from '../game/protocol';
 import { CHUNK_SIZE } from '../world/constants';
+import type { MobManager } from './mobs/manager';
+import type { SavedMob } from './mobs/Mob';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
 export const ITEM_HALF = 0.125;
@@ -159,7 +161,15 @@ export class EntityManager {
   /** Where items burned up this tick (x, y, z triples), for the burn effect. */
   readonly burnedThisTick: number[] = [];
 
+  /** Mobs, which share the id space and are stored with chunks too (set by the server). */
+  mobs: MobManager | null = null;
+
   constructor(private world: World, private rand: () => number) {}
+
+  /** A fresh entity id (items, falling blocks and mobs share one sequence). */
+  allocId(): number {
+    return this.nextId++;
+  }
 
   get count(): number {
     return this.items.size;
@@ -338,8 +348,11 @@ export class EntityManager {
     const saved = chunk.entities as unknown as SavedEntity[] | null;
     chunk.entities = null;
     chunk.hasSavedEntities = !!saved && saved.length > 0;
+    // A chunk never stored is freshly generated: it comes with its animals.
+    if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock)[]) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob)[]) {
+      if (s.kind === 'mob') { this.mobs?.load(s); continue; }
       if (s.kind === 'fallingBlock') {
         const block = blockByName(s.block);
         if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
@@ -359,7 +372,7 @@ export class EntityManager {
     }
   }
 
-  private inChunk(e: ItemEntity | FallingBlock, chunk: Chunk): boolean {
+  private inChunk(e: { x: number; z: number }, chunk: Chunk): boolean {
     return Math.floor(e.x / CHUNK_SIZE) === chunk.cx && Math.floor(e.z / CHUNK_SIZE) === chunk.cz;
   }
 
@@ -369,11 +382,19 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedEntity | SavedFallingBlock)[] = [];
+    const list: (SavedEntity | SavedFallingBlock | SavedMob)[] = [];
     for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());
       if (unload) this.remove(e);
+    }
+    if (this.mobs) {
+      for (const m of this.mobs.mobs.values()) {
+        if (m.removed || !this.inChunk(m, chunk)) continue;
+        // Dying mobs are gone for good; their loot has already dropped.
+        if (!m.dead) list.push(m.save());
+        if (unload) this.mobs.remove(m);
+      }
     }
     if (list.length > 0 || chunk.hasSavedEntities) {
       chunk.entities = list as unknown as Chunk['entities'];

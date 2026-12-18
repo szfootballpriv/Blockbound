@@ -272,6 +272,7 @@ Touch (landscape)
     toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
     toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
+    toggle('entityShadows', (v) => `Entity Shadows: ${onOff(v)}`, (v) => !v);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
     const diff = inGame ? this.actions.difficulty() : null;

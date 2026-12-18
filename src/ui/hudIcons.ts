@@ -45,15 +45,19 @@ const HEART_PAL = { K: '#1a0505', A: '#d8202a', W: '#ffd0d0', S: '#8c0f16', E: '
 
 export type HeartKind = 'full' | 'half' | 'empty' | 'flash' | 'flashHalf';
 
-export function heartIcon(kind: HeartKind, outlineFlash = false): string {
-  const pal = { ...HEART_PAL, K: outlineFlash ? '#ffffff' : HEART_PAL.K };
+/** Poisoned hearts turn a sickly yellow-green (vanilla HeartType.POISIONED). */
+const POISON_PAL = { A: '#94a51c', W: '#e2ec9a', S: '#566312' };
+
+export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = false): string {
+  const pal = { ...HEART_PAL, ...(poisoned ? POISON_PAL : {}), K: outlineFlash ? '#ffffff' : HEART_PAL.K };
   const flashPal = { ...pal, A: '#ffffff', W: '#ffffff', S: '#d8d8d8' };
+  const key = `${outlineFlash}-${poisoned}`;
   switch (kind) {
-    case 'full': return sprite(`heart-full-${outlineFlash}`, HEART, pal);
-    case 'empty': return sprite(`heart-empty-${outlineFlash}`, HEART.map((r) => r.replace(/[AWS]/g, 'E')), pal);
-    case 'half': return sprite(`heart-half-${outlineFlash}`, halves(HEART, 5, 'A', 'E'), pal);
-    case 'flash': return sprite(`heart-flash-${outlineFlash}`, HEART, flashPal);
-    case 'flashHalf': return sprite(`heart-flashhalf-${outlineFlash}`, halves(HEART, 5, 'A', 'E'), { ...flashPal, E: pal.E });
+    case 'full': return sprite(`heart-full-${key}`, HEART, pal);
+    case 'empty': return sprite(`heart-empty-${key}`, HEART.map((r) => r.replace(/[AWS]/g, 'E')), pal);
+    case 'half': return sprite(`heart-half-${key}`, halves(HEART, 5, 'A', 'E'), pal);
+    case 'flash': return sprite(`heart-flash-${key}`, HEART, flashPal);
+    case 'flashHalf': return sprite(`heart-flashhalf-${key}`, halves(HEART, 5, 'A', 'E'), { ...flashPal, E: pal.E });
   }
 }
 
@@ -70,12 +74,17 @@ const FOOD = [
 ];
 const FOOD_PAL = { K: '#2a1206', M: '#c26a2c', H: '#f0b070', D: '#8a4418', B: '#eee6d6', E: '#3a2a20' };
 
-export function foodIcon(kind: 'full' | 'half' | 'empty'): string {
-  if (kind === 'full') return sprite('food-full', FOOD, FOOD_PAL);
+/** With the Hunger effect the shanks go a rotten green (vanilla food_full_hunger). */
+const HUNGER_PAL = { ...FOOD_PAL, M: '#7f8e2e', H: '#b9c46a', D: '#4c5a16', B: '#c9cfa6', E: '#2e3418' };
+
+export function foodIcon(kind: 'full' | 'half' | 'empty', hunger = false): string {
+  const pal = hunger ? HUNGER_PAL : FOOD_PAL;
+  const key = hunger ? '-hunger' : '';
+  if (kind === 'full') return sprite(`food-full${key}`, FOOD, pal);
   const empty = FOOD.map((r) => r.replace(/[MHDB]/g, 'E'));
-  if (kind === 'empty') return sprite('food-empty', empty, FOOD_PAL);
+  if (kind === 'empty') return sprite(`food-empty${key}`, empty, pal);
   // Half: the right half stays filled (the bar drains from the left of each shank).
-  return sprite('food-half', FOOD.map((r) => [...r].map((ch, x) => (x < 4 && 'MHDB'.includes(ch) ? 'E' : ch)).join('')), FOOD_PAL);
+  return sprite(`food-half${key}`, FOOD.map((r) => [...r].map((ch, x) => (x < 4 && 'MHDB'.includes(ch) ? 'E' : ch)).join('')), pal);
 }
 
 const BUBBLE = [

@@ -1,4 +1,5 @@
 import type { DamageCause, Difficulty, StatsSnapshot } from '../game/protocol';
+import type { EffectId } from '../inventory/items';
 
 export type { Difficulty };
 
@@ -13,7 +14,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, generic: 0,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, magic: 0, generic: 0,
 };
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
@@ -45,7 +46,12 @@ export interface SavedStats {
   air: number;
   fire: number;
   fallDistance: number;
+  effects?: SavedEffect[];
 }
+
+/** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
+export interface SavedEffect { id: EffectId; duration: number; amplifier: number }
+const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison']);
 
 /**
  * Health, hunger, air and fire of one player (vanilla LivingEntity, Player
@@ -73,6 +79,10 @@ export class PlayerStats {
   /** The cause and fall height of the latest damage, for the death message. */
   lastCause: DamageCause = 'generic';
   lastFall = 0;
+  /** Status effects in force, by id. */
+  readonly effects = new Map<EffectId, { duration: number; amplifier: number }>();
+  /** Who dealt the latest mob damage (for "was slain by"). */
+  lastAttacker = '';
   /** Ticks counted for Peaceful's natural healing and food regain. */
   private peacefulTicks = 0;
 
@@ -108,6 +118,26 @@ export class PlayerStats {
   eat(nutrition: number, saturationModifier: number): void {
     this.food = Math.min(MAX_FOOD, this.food + nutrition);
     this.saturation = Math.min(this.food, this.saturation + nutrition * saturationModifier * 2);
+  }
+
+  /**
+   * Give a status effect (vanilla MobEffectInstance.update): a stronger one
+   * replaces the current one, an equal one only extends it.
+   */
+  addEffect(id: EffectId, duration: number, amplifier = 0): void {
+    if (this.dead) return;
+    const cur = this.effects.get(id);
+    if (!cur || amplifier > cur.amplifier || (amplifier === cur.amplifier && duration > cur.duration)) this.effects.set(id, { duration, amplifier });
+  }
+
+  /** Vanilla difficulty scaling of damage from mobs (Player.hurt: scalesWithDifficulty). */
+  scaleMobDamage(amount: number): number {
+    switch (this.difficulty) {
+      case 'peaceful': return 0;
+      case 'easy': return Math.min(amount / 2 + 1, amount);
+      case 'hard': return amount * 1.5;
+      default: return amount;
+    }
   }
 
   /** Light the player for at least `ticks` (vanilla setSecondsOnFire keeps the longer). */
@@ -194,6 +224,7 @@ export class PlayerStats {
       this.air = Math.min(MAX_AIR, this.air + 4);
     }
 
+    this.tickEffects(creative, damage);
     if (env.inWall) damage(1, 'inWall');
     if (env.touchingCactus) damage(1, 'cactus');
     if (env.belowWorld) damage(4, 'outOfWorld');
@@ -205,6 +236,18 @@ export class PlayerStats {
       if (this.peacefulTicks % 10 === 0 && this.food < MAX_FOOD) this.food++;
     }
     this.tickFood(damage);
+  }
+
+  /** Vanilla LivingEntity.tickEffects: hunger drains food, poison hurts down to half a heart. */
+  private tickEffects(creative: boolean, damage: (amount: number, cause: DamageCause) => void): void {
+    for (const [id, e] of this.effects) {
+      if (id === 'hunger') this.addExhaustion(0.005 * (e.amplifier + 1), creative);
+      else if (id === 'poison') {
+        const interval = 25 >> e.amplifier;
+        if ((interval <= 0 || e.duration % interval === 0) && this.health > 1) damage(1, 'magic');
+      }
+      if (--e.duration <= 0) this.effects.delete(id);
+    }
   }
 
   /** Vanilla FoodData.tick. */
@@ -254,24 +297,26 @@ export class PlayerStats {
     this.fallDistance = 0;
     this.dead = false;
     this.deathTime = 0;
+    this.effects.clear();
   }
 
   snapshot(): StatsSnapshot {
     return {
       health: this.health, maxHealth: MAX_HEALTH, food: this.food, saturation: this.saturation,
-      air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead,
+      air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead, effects: [...this.effects.keys()].sort(),
     };
   }
 
   /** Something the client displays changed since `prev`? */
   static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
-    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead;
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join();
   }
 
   save(): SavedStats {
     return {
       health: this.health, food: this.food, saturation: this.saturation, exhaustion: this.exhaustion,
       foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
+      effects: [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier })),
     };
   }
 
@@ -286,14 +331,22 @@ export class PlayerStats {
     this.air = Math.round(num(s.air, -19, MAX_AIR, MAX_AIR));
     this.fire = Math.round(num(s.fire, 0, 32767, 0));
     this.fallDistance = num(s.fallDistance, 0, 1024, 0);
+    this.effects.clear();
+    if (Array.isArray(s.effects)) {
+      for (const e of s.effects) {
+        if (e && EFFECT_IDS.has(e.id)) this.effects.set(e.id, { duration: Math.round(num(e.duration, 1, 1e6, 1)), amplifier: Math.round(num(e.amplifier, 0, 255, 0)) });
+      }
+    }
     // A save made on the death screen loads dead; the player respawns from there.
     this.dead = this.health <= 0;
   }
 }
 
 /** Vanilla-style death message for the last damage taken. */
-export function deathMessage(name: string, cause: DamageCause, fall: number): string {
+export function deathMessage(name: string, cause: DamageCause, fall: number, attacker = ''): string {
   switch (cause) {
+    case 'mob': return `${name} was slain by ${attacker || 'a mob'}`;
+    case 'magic': return `${name} was killed by magic`;
     case 'fall': return fall > 5 ? `${name} fell from a high place` : `${name} hit the ground too hard`;
     case 'lava': return `${name} tried to swim in lava`;
     case 'lightning': return `${name} was struck by lightning`;

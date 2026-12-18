@@ -188,13 +188,31 @@ const scratch: Box[] = [];
 
 /** Move the entity with collision, updating position, contacts and velocity. */
 export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: number, dy: number, dz: number): void {
-  const box = playerBox(s);
+  moveBox(s, PLAYER_WIDTH / 2, poseHeight(s.crouching), world, dx, dy, dz, !s.flying);
+}
+
+/** What moveBox needs of a moving body (players and mobs). */
+export interface MovingBody {
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  onGround: boolean;
+  horizontalCollision: boolean;
+}
+
+/**
+ * Vanilla Entity.move for a box of half width `hw` and height `h` with its
+ * feet at y: clips the motion against block shapes, steps up ledges of up
+ * to STEP_HEIGHT when `step` is set and the body is on (or lands on) the
+ * ground, and zeroes the velocity on blocked axes.
+ */
+export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number, step: boolean): void {
+  const box: Box = { minX: s.x - hw, minY: s.y, minZ: s.z - hw, maxX: s.x + hw, maxY: s.y + h, maxZ: s.z + hw };
   const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
   let [mx, my, mz] = collide(boxes, box, dx, dy, dz);
   const collidedX = mx !== dx, collidedZ = mz !== dz;
   const landing = my !== dy && dy < 0;
   // Step up small ledges (slabs, paths) when walking into them on the ground.
-  if ((s.onGround || landing) && (collidedX || collidedZ) && !s.flying) {
+  if ((s.onGround || landing) && (collidedX || collidedZ) && step) {
     const stepBoxes = collectCollisions(world, expandTowards(box, dx, STEP_HEIGHT, dz), []);
     let [sx, sy, sz] = collide(stepBoxes, box, dx, STEP_HEIGHT, dz);
     const raised = offset(box, sx, sy, sz);
@@ -248,8 +266,8 @@ export function fluidSurface(id: number): number {
 }
 
 /** Is the lower body (feet to 0.8 up) inside fluid of `kind` (any level)? */
-export function isInFluid(world: BlockSource, s: { x: number; y: number; z: number }, kind: number): boolean {
-  const b = playerBox(s);
+export function isInFluid(world: BlockSource, s: { x: number; y: number; z: number }, kind: number, hw = PLAYER_WIDTH / 2): boolean {
+  const b = { minX: s.x - hw, minY: s.y, minZ: s.z - hw, maxX: s.x + hw, maxZ: s.z + hw };
   const top = b.minY + 0.8;
   const x0 = Math.floor(b.minX + 0.001), x1 = Math.floor(b.maxX - 0.001);
   const y0 = Math.floor(b.minY + 0.001), y1 = Math.floor(top);
@@ -263,12 +281,12 @@ export function isInFluid(world: BlockSource, s: { x: number; y: number; z: numb
   return false;
 }
 
-export function isInWater(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
-  return isInFluid(world, s, FLUID_WATER);
+export function isInWater(world: BlockSource, s: { x: number; y: number; z: number }, hw?: number): boolean {
+  return isInFluid(world, s, FLUID_WATER, hw);
 }
 
-export function isInLava(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
-  return isInFluid(world, s, FLUID_LAVA);
+export function isInLava(world: BlockSource, s: { x: number; y: number; z: number }, hw?: number): boolean {
+  return isInFluid(world, s, FLUID_LAVA, hw);
 }
 
 /** Friction of the block under the feet (vanilla samples 0.5 below the feet). */

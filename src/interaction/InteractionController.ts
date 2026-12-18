@@ -6,6 +6,7 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
+import { entityReach } from '../mobs/defs';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -23,6 +24,10 @@ export interface InteractionContext {
   sneaking?(): boolean;
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
+  /** The nearest entity along a ray within `reach` (unit direction), or null. */
+  pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null;
+  /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
+  attacked?(id: number, strength: number): void;
 }
 
 const BREAK_DELAY = 5; // ticks between consecutive breaks while holding
@@ -36,6 +41,8 @@ const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanil
  */
 export class InteractionController {
   target: RayHit | null = null;
+  /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
+  entityTarget: { id: number; distance: number } | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
   /** Ticks spent eating, or null when not eating. */
   eating: number | null = null;
@@ -59,6 +66,11 @@ export class InteractionController {
   updateTarget(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number): void {
     this.lastRay = [ex, ey, ez, dx, dy, dz];
     this.target = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()));
+    // Vanilla GameRenderer.pick: an entity within entity reach wins when it is nearer than the block hit.
+    const reach = Math.min(entityReach(this.ctx.mode() === 'creative'), this.target?.distance ?? Infinity);
+    const e = this.ctx.pickEntity?.(ex, ey, ez, dx, dy, dz, reach) ?? null;
+    this.entityTarget = e;
+    if (e) this.target = null;
   }
 
   /** Crack overlay stage 0-9, or -1. */
@@ -115,7 +127,9 @@ export class InteractionController {
       this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z });
     }
     if (input.consume('tap')) {
-      if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
+      // Touch: a tap on a mob hits it, unless the held item does something to it (shears on a sheep).
+      if (this.entityTarget) { if (this.held() === 'blockbound:shears') this.use(); else this.attackPress(true); }
+      else if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
       else this.attackPress(true);
     }
     if (input.consume('attack')) this.attackPress();
@@ -154,11 +168,21 @@ export class InteractionController {
   private attackPress(touch = false): void {
     if (this.eating !== null || (this.missTime > 0 && !touch)) return;
     this.ctx.swing();
+    const e = this.entityTarget;
+    if (e) {
+      // Vanilla Player.attack: the server judges the hit with its own attack-strength clock; both restart now.
+      if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
+      this.ctx.send({ t: 'attack', id: e.id });
+      this.ctx.attacked?.(e.id, this.attackStrength(0.5));
+      this.attackStrengthTicker = 0;
+      return;
+    }
     const t = this.target;
     if (!t) {
       // A swing at the air: survival players can't attack again for 10 ticks.
       if (this.ctx.mode() !== 'creative' && !touch) this.missTime = 10;
       this.attackStrengthTicker = 0;
+      this.ctx.send({ t: 'swing' });
       return;
     }
     if (this.punchFire(t)) return;
@@ -178,6 +202,12 @@ export class InteractionController {
     if (this.eating !== null) return;
     let t = this.target;
     this.useCooldown = PLACE_DELAY;
+    const e = this.entityTarget;
+    if (e) {
+      // Vanilla interactAt/interact first; shears on a sheep shear it. Anything else falls through to using the item.
+      this.ctx.send({ t: 'interact', id: e.id });
+      if (this.held() === 'blockbound:shears') { this.ctx.swing(); return; }
+    }
     if (t && this.targetHasMenu()) {
       this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
       this.ctx.swing();

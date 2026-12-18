@@ -8,9 +8,9 @@ import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForS
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
-import { getItem, itemForBlock } from '../inventory/items';
+import { attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
-import { DIFFICULTIES, SLOT_OUTSIDE } from '../game/protocol';
+import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
 import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
@@ -21,6 +21,11 @@ import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
 import { EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
+import { MobManager } from './mobs/manager';
+import type { Mob } from './mobs/Mob';
+import type { MobPlayer } from './mobs/goals';
+import { entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { skyDarken, timeOfDay } from '../world/daytime';
 
 export interface ServerPlayer {
   id: string;
@@ -56,6 +61,10 @@ export interface ServerPlayer {
   spawnPoint: { x: number; y: number; z: number } | null;
   /** Moves sent before the latest teleport are ignored (their `tp` is stale). */
   teleportId: number;
+  /** Ticks since the last attack or item switch (vanilla attackStrengthTicker, tracked by the server too). */
+  attackTicker: number;
+  /** Item held last tick (switching items restarts the attack strength). */
+  lastHeld: string | null;
   /** Last state sent, to send only changes. */
   sent: { stats: StatsSnapshot | null; menuVersion: number; invDirty: boolean; menuDirty: boolean };
   send: (msg: ServerMessage) => void;
@@ -71,7 +80,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: !!init.flying && init.gameMode === 'creative', sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    tracked: new Set(), sleeping: null, sleepTimer: 0, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, lastHeld: null, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -79,6 +88,8 @@ const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 
 /** How far (horizontally) clients are told about dropped items (vanilla: 6 chunks). */
 export const ITEM_TRACKING_RANGE = 96;
+/** How far clients are told about mobs (vanilla tracking range: animals 10 chunks, monsters 8). */
+export const MOB_TRACKING_RANGE = 128;
 /** Menus close when the player is further than this from their block (vanilla 8). */
 const MENU_RANGE = 8;
 /** Natural ground the player may be (re)spawned on. */
@@ -98,6 +109,7 @@ export class GameServer {
   /** Fluids, neighbour updates, random ticks and weather. */
   readonly sim: WorldSim;
   readonly entities: EntityManager;
+  readonly mobs: MobManager;
   readonly blockEntities: BlockEntityManager;
   /** World spawn: new and respawning players appear here. */
   spawn: { x: number; y: number; z: number };
@@ -133,6 +145,21 @@ export class GameServer {
     this.spawn = opts.spawn ?? { x: 0.5, y: 100, z: 0.5 };
     const rand = () => this.rng.next();
     this.entities = new EntityManager(world, rand);
+    const seed = opts.seed ?? 1;
+    this.mobs = new MobManager({
+      world, rand, seed,
+      players: () => this.mobPlayers(),
+      player: (id) => { const p = this.players.get(id); return p ? this.mobPlayer(p) : null; },
+      isDay: () => this.isDayNow(),
+      skyDarken: () => Math.floor(skyDarken(timeOfDay(this.sim.time.day), this.sim.weather.raining ? 1 : 0, this.sim.weather.thundering ? 1 : 0)),
+      rainingAt: (x, y, z) => this.sim.weather.raining && this.sim.precipitationAt(x, y, z) === 'rain' && this.world.getHeight(x, z) <= y,
+      difficulty: () => this._difficulty,
+      attackPlayer: (m, p) => this.mobAttack(m, p),
+      spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
+      blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
+      allocId: () => this.entities.allocId(),
+    }, this.entities.removedThisTick);
+    this.entities.mobs = this.mobs;
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     // Entities and block entities live in chunks: restore on load, store on unload.
@@ -203,8 +230,10 @@ export class GameServer {
     this.sim.tick();
     this.blockEntities.tick();
     this.entities.tick();
+    this.mobs.tick();
     for (const p of this.players.values()) this.tickPlayer(p);
     this.checkSleep();
+    this.syncMobs();
     this.syncEntities();
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
@@ -349,6 +378,16 @@ export class GameServer {
       case 'leaveBed':
         if (p.sleeping) this.wake(p, false);
         return;
+      case 'attack':
+        this.attackEntity(p, msg.id);
+        return;
+      case 'interact':
+        this.interactEntity(p, msg.id);
+        return;
+      case 'swing':
+        // A swing at the air restarts the attack strength, as on the client.
+        p.attackTicker = 0;
+        return;
       case 'setDifficulty':
         if (!p.op) { this.reject(p, 'setDifficulty', 'not an operator'); return; }
         if (!DIFFICULTY_SET.has(msg.difficulty) || !this.setDifficulty(msg.difficulty)) this.reject(p, 'setDifficulty', 'difficulty is locked');
@@ -440,12 +479,13 @@ export class GameServer {
   }
 
   /** Deal damage through the player's stats; reports it and handles death. */
-  damage(p: ServerPlayer, amount: number, cause: DamageCause): number {
+  damage(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }): number {
     const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative');
     if (dealt > 0) {
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
-      p.send({ t: 'hurt', amount: dealt, cause });
+      const dir = from ? Math.atan2(from.z - p.z, from.x - p.x) * 180 / Math.PI : undefined;
+      p.send({ t: 'hurt', amount: dealt, cause, dir });
       if (p.stats.dead) this.die(p);
     }
     return dealt;
@@ -453,6 +493,10 @@ export class GameServer {
 
   private tickPlayer(p: ServerPlayer): void {
     const st = p.stats;
+    // vanilla Player.tick: the attack strength ticker counts up and restarts on an item switch.
+    p.attackTicker++;
+    const held = p.inventory.selectedStack()?.item ?? null;
+    if (held !== p.lastHeld) { p.attackTicker = 0; p.lastHeld = held; }
     if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
@@ -477,7 +521,7 @@ export class GameServer {
       if (s) { this.throwItem(p, s, true); inv.slots[i] = null; }
     }
     this.markInv(p);
-    p.send({ t: 'death', message: deathMessage(p.name, st.lastCause, st.lastFall) });
+    p.send({ t: 'death', message: deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker) });
   }
 
   respawn(p: ServerPlayer): void {
@@ -685,6 +729,8 @@ export class GameServer {
     const food = getItem(s.item)?.food;
     if (food) {
       p.stats.eat(food.nutrition, food.saturationModifier);
+      // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
+      for (const e of food.effects ?? []) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
       if (p.gameMode !== 'creative') {
         p.inventory.removeFromSlot(u.slot, 1);
         if (food.remainder) {
@@ -750,6 +796,7 @@ export class GameServer {
       const removed: number[] = [];
       for (const id of p.tracked) {
         const e = ents.items.get(id) ?? ents.falling.get(id);
+        if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
       if (removed.length) p.send({ t: 'entityRemove', ids: removed });
@@ -772,6 +819,165 @@ export class GameServer {
     const burned = this.entities.burnedThisTick;
     for (let i = 0; i < burned.length; i += 3) this.fx('itemBurn', burned[i], burned[i + 1], burned[i + 2]);
     burned.length = 0;
+  }
+
+  // --- Mobs and combat ---------------------------------------------------------
+
+  /** A player as mobs see them. */
+  private mobPlayer(p: ServerPlayer): MobPlayer {
+    return {
+      id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
+      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking,
+    };
+  }
+
+  private *mobPlayers(): Generator<MobPlayer> {
+    for (const p of this.players.values()) if (!p.stats.dead) yield this.mobPlayer(p);
+  }
+
+  /** Spawn a mob (spawn eggs and commands later; tests now). */
+  spawnMob(type: MobType, x: number, y: number, z: number, yaw?: number): Mob {
+    return this.mobs.spawn(type, x, y, z, yaw);
+  }
+
+  /**
+   * A player attacks a mob (vanilla Player.attack): damage scales with the
+   * attack strength, a falling full-strength hit is critical (x1.5), a
+   * sprinting full-strength hit knocks back further, and a full-strength
+   * sword hit on the ground sweeps the mobs beside the target.
+   */
+  attackEntity(p: ServerPlayer, id: number): boolean {
+    if (p.stats.dead || p.sleeping) return false;
+    const m = this.mobs.mobs.get(id);
+    if (!m || !m.alive) return false;
+    const creative = p.gameMode === 'creative';
+    // Reach to the mob's box from the eyes, with a block of slack for latency (vanilla allows more).
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const h = m.width / 2;
+    const cx = Math.max(m.x - h, Math.min(ex, m.x + h)), cy = Math.max(m.y, Math.min(ey, m.y + m.height)), cz = Math.max(m.z - h, Math.min(ez, m.z + h));
+    const reach = entityReach(creative) + 1;
+    if ((cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 > reach * reach) { this.reject(p, 'attack', 'too far'); return false; }
+    const held = p.inventory.selectedStack();
+    const item = held ? getItem(held.item) : undefined;
+    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item)));
+    p.attackTicker = 0;
+    const strong = f > 0.9;
+    const sprintHit = p.sprinting && strong;
+    const inWater = isInWater(this.world, p);
+    const crit = strong && p.stats.fallDistance > 0 && !p.onGround && !isClimbing(this.world, p) && !inWater && !p.sprinting;
+    const damage = playerAttackDamage(item?.tool?.attackDamage ?? 1, f, crit);
+    const sweep = strong && !crit && !sprintHit && p.onGround && item?.tool?.kind === 'sword';
+    const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
+    const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
+    const at = { x: p.x, y: ey, z: p.z };
+    if (dealt <= 0) {
+      this.fxAt('attackNoDamage', at.x, at.y, at.z);
+      return false;
+    }
+    if (sprintHit) {
+      // vanilla: +1 knockback along the look, and the attacker stops sprinting.
+      this.mobs.knockback(m, 0.5, look[0], look[1]);
+      p.sprinting = false;
+      this.fxAt('attackKnockback', at.x, at.y, at.z);
+    }
+    if (sweep) {
+      for (const o of this.mobs.touching(m.x - h - 1, m.y - 0.25, m.z - h - 1, m.x + h + 1, m.y + m.height + 0.25, m.z + h + 1)) {
+        if (o === m || (o.x - p.x) ** 2 + (o.y - p.y) ** 2 + (o.z - p.z) ** 2 >= 9) continue;
+        this.mobs.knockback(o, 0.4, look[0], look[1]);
+        this.mobs.hurt(o, 1, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
+      }
+      // The sweep arc in front of the player (vanilla sweepAttack particle at the look, half height).
+      this.fxAt('attackSweep', p.x - look[0], p.y + poseHeight(p.sneaking) * 0.5, p.z - look[1]);
+    }
+    if (crit) { this.fxAt('attackCrit', at.x, at.y, at.z); this.mobEvent(m, 'crit'); }
+    else if (!sweep) this.fxAt(strong ? 'attackStrong' : 'attackWeak', at.x, at.y, at.z);
+    // Damage indicator hearts for a hit of more than 2 (vanilla: one per 2 damage, at half height).
+    if (dealt > 2) this.fxAt('damageIndicator', m.x, m.y + m.height * 0.5, m.z, Math.floor(dealt * 0.5));
+    p.stats.addExhaustion(0.1, creative);
+    // Weapons wear: swords 1 per hit, other tools 2 (vanilla Tool component damage per attack).
+    if (item?.tool && item.tool.kind !== 'shears') this.damageHeldItem(p, item.tool.kind === 'sword' ? 1 : 2);
+    return true;
+  }
+
+  /** Use the held item on a mob: shears on a sheep. */
+  interactEntity(p: ServerPlayer, id: number): boolean {
+    if (p.stats.dead || p.sleeping) return false;
+    const m = this.mobs.mobs.get(id);
+    if (!m || !m.alive) return false;
+    if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
+    const held = p.inventory.selectedStack();
+    if (held?.item === 'blockbound:shears' && m.type === 'sheep' && this.mobs.shear(m)) {
+      this.damageHeldItem(p, 1);
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * A monster's melee hit (vanilla Mob.doHurtTarget): its attack damage,
+   * scaled by difficulty, knockback away from it, and a burning zombie may
+   * set the player alight.
+   */
+  private mobAttack(m: Mob, mp: MobPlayer): boolean {
+    const p = this.players.get(mp.id);
+    if (!p || p.stats.dead || p.gameMode === 'creative') return false;
+    const amount = p.stats.scaleMobDamage(m.def.attack);
+    this.mobEvent(m, 'attack');
+    if (amount <= 0) return false;
+    p.stats.lastAttacker = m.def.displayName;
+    const dealt = this.damage(p, amount, 'mob', m);
+    if (dealt <= 0) return false;
+    p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
+    const level = DIFFICULTIES.indexOf(this._difficulty);
+    if (m.fire > 0 && this.rng.next() < level * 0.3) p.stats.ignite(2 * level * 20);
+    return true;
+  }
+
+  private mobEvent(m: Mob, event: MobEvent): void {
+    this.mobs.events.push({ id: m.id, event });
+  }
+
+  /** An effect at a position for every player within 64 blocks. */
+  private fxAt(kind: FxKind, x: number, y: number, z: number, count?: number): void {
+    for (const o of this.players.values()) {
+      if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 <= 64 * 64) o.send(count === undefined ? { t: 'fx', kind, x, y, z } : { t: 'fx', kind, x, y, z, count });
+    }
+  }
+
+  /**
+   * Tell every player about the mobs near them: new ones, moves and turns,
+   * flag changes and one-off events. Removals go out with the other
+   * entities' (syncEntities).
+   */
+  private syncMobs(): void {
+    const mobs = this.mobs;
+    const range2 = MOB_TRACKING_RANGE * MOB_TRACKING_RANGE;
+    const moved: Mob[] = [];
+    const flagged: Mob[] = [];
+    for (const m of mobs.mobs.values()) {
+      if (Math.abs(m.x - m.sentX) + Math.abs(m.y - m.sentY) + Math.abs(m.z - m.sentZ) > 1e-4
+        || Math.abs(m.yaw - m.sentYaw) + Math.abs(m.headYaw - m.sentHead) + Math.abs(m.pitch - m.sentPitch) > 1e-3) moved.push(m);
+      if (m.flags !== m.sentFlags) flagged.push(m);
+    }
+    for (const p of this.players.values()) {
+      for (const id of p.tracked) {
+        const m = mobs.mobs.get(id);
+        if (m && (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); p.send({ t: 'entityRemove', ids: [id] }); }
+      }
+      for (const m of mobs.mobs.values()) {
+        if (p.tracked.has(m.id) || (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range2) continue;
+        p.tracked.add(m.id);
+        p.send({ t: 'mobAdd', mob: m.state() });
+      }
+      const data: number[] = [];
+      for (const m of moved) if (p.tracked.has(m.id)) data.push(m.id, m.x, m.y, m.z, m.yaw, m.headYaw, m.pitch);
+      if (data.length) p.send({ t: 'mobMoves', data });
+      for (const m of flagged) if (p.tracked.has(m.id)) p.send({ t: 'mobData', id: m.id, flags: m.flags });
+      for (const e of mobs.events) if (p.tracked.has(e.id)) p.send({ t: 'mobEvent', id: e.id, event: e.event });
+    }
+    for (const m of moved) { m.sentX = m.x; m.sentY = m.y; m.sentZ = m.z; m.sentYaw = m.yaw; m.sentHead = m.headYaw; m.sentPitch = m.pitch; }
+    for (const m of flagged) m.sentFlags = m.flags;
+    mobs.events.length = 0;
   }
 
   // --- Menus -------------------------------------------------------------------
