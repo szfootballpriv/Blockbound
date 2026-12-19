@@ -92,9 +92,16 @@ export class InteractionController {
     return !!item && (item.block !== null || item.use !== null);
   }
 
-  /** Is the held item food the player can eat now? */
+  /** Items that act on the mob they are used on: shears shear sheep, a bucket milks a cow. */
+  private usesOnMob(): boolean {
+    const h = this.held();
+    return h === 'blockbound:shears' || h === 'blockbound:bucket';
+  }
+
+  /** Is the held item food the player can eat now (or milk, which can always be drunk)? */
   canEatHeld(): boolean {
     const h = this.held();
+    if (h && getItem(h)?.use === 'drink') return true;
     if (!h || !getItem(h)?.food) return false;
     return this.ctx.mode() === 'creative' || this.ctx.stats().food < 20;
   }
@@ -106,9 +113,10 @@ export class InteractionController {
   }
 
   /** What the held "use" is doing: eating, drawing a bow, or nothing. */
-  get useKind(): 'eat' | 'bow' | null {
+  get useKind(): 'eat' | 'drink' | 'bow' | null {
     if (this.eating === null) return null;
-    return this.held() === 'blockbound:bow' ? 'bow' : 'eat';
+    const h = this.held();
+    return h === 'blockbound:bow' ? 'bow' : h && getItem(h)?.use === 'drink' ? 'drink' : 'eat';
   }
 
   /**
@@ -140,7 +148,7 @@ export class InteractionController {
     }
     if (input.consume('tap')) {
       // Touch: a tap on a mob hits it, unless the held item does something to it (shears on a sheep).
-      if (this.entityTarget) { if (this.held() === 'blockbound:shears') this.use(); else this.attackPress(true); }
+      if (this.entityTarget) { if (this.usesOnMob()) this.use(); else this.attackPress(true); }
       else if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
       else this.attackPress(true);
     }
@@ -218,7 +226,7 @@ export class InteractionController {
     if (e) {
       // Vanilla interactAt/interact first; shears on a sheep shear it. Anything else falls through to using the item.
       this.ctx.send({ t: 'interact', id: e.id });
-      if (this.held() === 'blockbound:shears') { this.ctx.swing(); return; }
+      if (this.usesOnMob()) { this.ctx.swing(); return; }
     }
     if (t && this.targetHasMenu()) {
       this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });

@@ -66,6 +66,7 @@ shaped('shears', [' #', '# '], { '#': 'iron_ingot' }, 'shears');
 shaped('bow', [' #X', '# X', ' #X'], { '#': 'stick', X: 'string' }, 'bow');
 shaped('arrow', ['X', '#', 'Y'], { X: 'flint', '#': 'stick', Y: 'feather' }, 'arrow', 4);
 shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
+shapeless('bone_meal', ['bone'], 'bone_meal', 3);
 shapeless('mushroom_stew', ['bowl', 'brown_mushroom', 'red_mushroom'], 'mushroom_stew');
 shaped('clay', ['##', '##'], { '#': 'clay_ball' }, 'clay');
 shaped('bricks', ['##', '##'], { '#': 'brick' }, 'bricks');

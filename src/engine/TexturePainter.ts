@@ -956,7 +956,7 @@ function paintFx(make: Make, r: Random): void {
 
   // Buckets: a steel pail seen a little from above, its opening an ellipse
   // showing the dark inside, water or glowing lava.
-  const bucket = (t: Tile, fill: 'empty' | 'water' | 'lava') => {
+  const bucket = (t: Tile, fill: 'empty' | 'water' | 'lava' | 'milk') => {
     clear(t);
     const top = 4.5, bottom = 14, cx = 8;
     const halfAt = (y: number) => 6.2 - (y - top) * 0.22; // tapers towards the base
@@ -976,6 +976,10 @@ function paintFx(make: Make, r: Random): void {
         } else if (fill === 'water') {
           const hi = Math.sin(px * 1.3 + py * 2.1) > 0.75;
           t.set(x, y, hi ? [120, 168, 255] : scale([48, 92, 214], 0.9 + 0.12 * Math.sin(px * 0.9)));
+        } else if (fill === 'milk') {
+          // Creamy white with a soft sheen towards the front.
+          const sheen = Math.sin(px * 0.9 + py * 1.6) > 0.7;
+          t.set(x, y, sheen ? [255, 255, 255] : scale([236, 234, 226], py < top ? 0.9 : 1));
         } else {
           const hot = Math.sin(px * 1.1 - py * 1.7) > 0.4;
           t.set(x, y, hot ? [255, 208, 84] : scale([232, 104, 18], 0.92 + 0.1 * Math.sin(px * 1.4 + py)));
@@ -997,6 +1001,7 @@ function paintFx(make: Make, r: Random): void {
   make('bucket', (t) => bucket(t, 'empty'));
   make('water_bucket', (t) => bucket(t, 'water'));
   make('lava_bucket', (t) => bucket(t, 'lava'));
+  make('milk_bucket', (t) => bucket(t, 'milk'));
 
   // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
   // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).
@@ -1391,6 +1396,18 @@ function paintCombatParticles(make: Make, r: Random): void {
       t.set(x, y, shine ? [210, 70, 70] : heart > -0.08 ? [70, 10, 10] : [140, 20, 24]);
     }
   });
+  // Growth sparkle (bone meal): a small four-pointed star, white tinted green per particle.
+  make('happy', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = Math.abs(x + 0.5 - 8), dy = Math.abs(y + 0.5 - 8);
+      const arm = Math.min(dx, dy) < 1 && Math.max(dx, dy) < 5.5;
+      const core = Math.max(dx, dy) < 2;
+      if (!arm && !core) continue;
+      const v = core ? 255 : 230 - Math.max(dx, dy) * 18;
+      t.set(x, y, [v, v, v]);
+    }
+  });
 }
 
 function paintMobDrops(make: Make, r: Random): void {
@@ -1602,6 +1619,19 @@ function paintMobDrops(make: Make, r: Random): void {
   make('bow_pulling_1', (t) => bow(t, 2));
   make('bow_pulling_2', (t) => bow(t, 3));
   // Bone: a shaft with knobbed ends, on the diagonal.
+  // Bone meal: a little heap of white powder with a few loose grains.
+  make('bone_meal', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const px = x + 0.5 - 8, py = y + 0.5;
+      const top = 7 + Math.abs(px) * 0.55 + Math.sin(px * 1.7) * 0.5;
+      if (Math.abs(px) > 6.5 || py < top || py > 13.5) continue;
+      const k = 1.02 - (px + 6) * 0.025 - (py - top) * 0.02 + (r.next() - 0.5) * 0.12;
+      const edge = py > 12.8 || Math.abs(px) > 5.8 || py < top + 0.8;
+      t.set(x, y, scale(edge ? [196, 194, 184] : [242, 240, 232], k));
+    }
+    for (const [x, y] of [[2, 12], [13, 13], [12, 5], [4, 6], [9, 4]]) t.set(x, y, [228, 226, 216]);
+  });
   make('bone', (t) => {
     clear(t);
     for (let i = 3; i <= 12; i++) { t.set(i, 15 - i, [236, 230, 212]); t.set(i + 1, 15 - i, [196, 188, 166]); }

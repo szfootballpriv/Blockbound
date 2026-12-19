@@ -79,7 +79,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | null;
   /** Armor pieces: where they are worn and how much they protect. */
   armor?: ArmorInfo;
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
@@ -148,6 +148,8 @@ add({ id: 'blockbound:feather', displayName: 'Feather' });
 add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16 });
 add({ id: 'blockbound:string', displayName: 'String' });
 add({ id: 'blockbound:bone', displayName: 'Bone' });
+// Bone meal (vanilla BoneMealItem): grows crops, saplings and grass.
+add({ id: 'blockbound:bone_meal', displayName: 'Bone Meal', use: 'fertilize' });
 add({ id: 'blockbound:arrow', displayName: 'Arrow' });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).
 add({ id: 'blockbound:bow', displayName: 'Bow', maxStack: 1, maxDamage: 384 });
@@ -211,6 +213,8 @@ add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack
 // Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
 add({ id: 'blockbound:water_bucket', displayName: 'Water Bucket', maxStack: 1, use: 'bucket', fluid: 'water', craftRemainder: 'blockbound:bucket' });
+// Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
+add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 

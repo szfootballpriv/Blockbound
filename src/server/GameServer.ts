@@ -28,6 +28,8 @@ import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { skyDarken, timeOfDay } from '../world/daytime';
+import { FLOWER_FOREST, PLAINS } from '../world/biomes';
+import { growSapling } from './plants';
 
 export interface ServerPlayer {
   id: string;
@@ -815,6 +817,11 @@ export class GameServer {
       p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
       return;
     }
+    // Milk can always be drunk (vanilla MilkBucketItem: ItemUtils.startUsingInstantly).
+    if (s && getItem(s.item)?.use === 'drink') {
+      p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
+      return;
+    }
     const food = s ? getItem(s.item)?.food : null;
     if (!s || !food || !p.stats.canEat(p.gameMode === 'creative')) {
       p.send({ t: 'useFinished', done: false });
@@ -835,7 +842,15 @@ export class GameServer {
     if (u.item === 'blockbound:bow') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     if (++u.ticks < EAT_TICKS) return;
     const food = getItem(s.item)?.food;
-    if (food) {
+    if (getItem(s.item)?.use === 'drink') {
+      // vanilla MilkBucketItem.finishUsingItem: clear every effect, leave the empty bucket.
+      p.stats.effects.clear();
+      if (p.gameMode !== 'creative') {
+        p.inventory.slots[u.slot] = s.count > 1 ? { ...s, count: s.count - 1 } : { item: 'blockbound:bucket', count: 1 };
+        if (s.count > 1 && p.inventory.add('blockbound:bucket', 1) > 0) this.throwItem(p, { item: 'blockbound:bucket', count: 1 });
+        this.markInv(p);
+      }
+    } else if (food) {
       p.stats.eat(food.nutrition, food.saturationModifier);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
       for (const e of food.effects ?? []) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
@@ -1051,6 +1066,21 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    // vanilla Cow.mobInteract: a bucket on a grown cow fills with milk (creative keeps the empty bucket).
+    if (held?.item === 'blockbound:bucket' && m.type === 'cow' && !m.baby) {
+      this.fx('milk', m.x, m.y + 1, m.z);
+      const inv = p.inventory;
+      if (p.gameMode === 'creative') {
+        if (inv.findSlot('blockbound:milk_bucket') < 0) inv.add('blockbound:milk_bucket', 1);
+      } else if (held.count === 1) {
+        inv.slots[inv.selected] = { item: 'blockbound:milk_bucket', count: 1 };
+      } else {
+        held.count--;
+        if (inv.add('blockbound:milk_bucket', 1) > 0) this.throwItem(p, { item: 'blockbound:milk_bucket', count: 1 });
+      }
+      this.markInv(p);
+      return true;
+    }
     return false;
   }
 
@@ -1157,9 +1187,12 @@ export class GameServer {
   }
 
   /** An effect at a position for every player within 64 blocks. */
-  private fxAt(kind: FxKind, x: number, y: number, z: number, count?: number): void {
+  private fxAt(kind: FxKind, x: number, y: number, z: number, count?: number, id?: string): void {
+    const msg: ServerMessage = { t: 'fx', kind, x, y, z };
+    if (count !== undefined) msg.count = count;
+    if (id !== undefined) msg.id = id;
     for (const o of this.players.values()) {
-      if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 <= 64 * 64) o.send(count === undefined ? { t: 'fx', kind, x, y, z } : { t: 'fx', kind, x, y, z, count });
+      if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 <= 64 * 64) o.send(msg);
     }
   }
 
@@ -1413,6 +1446,7 @@ export class GameServer {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
+    if (item?.use === 'fertilize') return this.fertilize(p, x, y, z);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
@@ -1617,6 +1651,82 @@ export class GameServer {
     this.fx('till', x + 0.5, y + 1, z + 0.5);
     if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
     return true;
+  }
+
+  /**
+   * Bone meal on a block (vanilla BoneMealItem.growCrop): crops gain 2-5
+   * stages, saplings have a 45% chance to grow a stage (or into a tree),
+   * short grass and ferns grow tall, and a grass block sprouts grass and
+   * flowers around it. Used up (outside creative) whenever the block could
+   * grow, whether or not it did, with green sparkles.
+   */
+  fertilize(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const w = this.world;
+    const id = w.getBlock(x, y, z);
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    const rng = this.rng;
+    let wide = false;
+    const age = B.WHEAT_AGE[id];
+    if (age >= 0) {
+      if (age >= 7) return false;
+      w.setBlock(x, y, z, B.WHEAT[Math.min(7, age + 2 + rng.nextInt(4))]);
+    } else if (B.SAPLING_KIND[id]) {
+      if (rng.next() < 0.45) {
+        const [s0, s1] = B.SAPLINGS[B.WOOD_KINDS[B.SAPLING_KIND[id] - 1]];
+        if (id === s0) w.setBlock(x, y, z, s1);
+        else growSapling(w, x, y, z, rng);
+      }
+    } else if (id === B.SHORT_GRASS || id === B.FERN) {
+      // vanilla TallGrassBlock.performBonemeal: the double-tall version, when there is room above.
+      if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+      const [lower, upper] = id === B.FERN ? [B.LARGE_FERN, B.LARGE_FERN_UPPER] : [B.TALL_GRASS, B.TALL_GRASS_UPPER];
+      w.setBlock(x, y, z, lower);
+      w.setBlock(x, y + 1, z, upper);
+    } else if (id === B.GRASS_BLOCK) {
+      if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+      this.spreadGrass(x, y, z);
+      wide = true;
+    } else return false;
+    this.fxAt('bonemeal', x + 0.5, y + (wide ? 1 : 0.5), z + 0.5, wide ? 30 : 15, wide ? 'wide' : undefined);
+    if (p.gameMode !== 'creative') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /**
+   * Grass and flowers sprout around a bone-mealed grass block (vanilla
+   * GrassBlock.performBonemeal): 128 short random walks over grass from the
+   * block above; each ends by planting short grass, or a flower 1 time in 8,
+   * where there is air; short grass already there may grow tall.
+   */
+  private spreadGrass(x: number, y: number, z: number): void {
+    const w = this.world, rng = this.rng;
+    const chunk = w.getChunk(Math.floor(x / 16), Math.floor(z / 16));
+    const biome = chunk ? chunk.getBiome(((x % 16) + 16) % 16, ((z % 16) + 16) % 16) : PLAINS;
+    const flowers = biome === FLOWER_FOREST
+      ? [B.DANDELION, B.POPPY, B.ALLIUM, B.AZURE_BLUET, B.RED_TULIP, B.ORANGE_TULIP, B.WHITE_TULIP, B.PINK_TULIP, B.OXEYE_DAISY, B.CORNFLOWER, B.LILY_OF_THE_VALLEY]
+      : biome === PLAINS ? [B.DANDELION, B.POPPY, B.AZURE_BLUET, B.OXEYE_DAISY, B.CORNFLOWER] : [B.DANDELION, B.POPPY];
+    outer: for (let i = 0; i < 128; i++) {
+      let px = x, py = y + 1, pz = z;
+      for (let j = 0; j < i / 16; j++) {
+        px += rng.nextInt(3) - 1;
+        py += Math.floor(((rng.nextInt(3) - 1) * rng.nextInt(3)) / 2);
+        pz += rng.nextInt(3) - 1;
+        if (py < 1 || py >= WORLD_HEIGHT || !w.isLoadedAt(px, pz)) continue outer;
+        if (w.getBlock(px, py - 1, pz) !== B.GRASS_BLOCK || getBlock(w.getBlock(px, py, pz)).solid) continue outer;
+      }
+      const here = w.getBlock(px, py, pz);
+      if (here === B.SHORT_GRASS && rng.nextInt(10) === 0 && py + 1 < WORLD_HEIGHT && w.getBlock(px, py + 1, pz) === AIR) {
+        w.setBlock(px, py, pz, B.TALL_GRASS);
+        w.setBlock(px, py + 1, pz, B.TALL_GRASS_UPPER);
+        continue;
+      }
+      if (here !== AIR) continue;
+      const plant = rng.nextInt(8) === 0 ? flowers[rng.nextInt(flowers.length)] : B.SHORT_GRASS;
+      if (canSurvive(w, px, py, pz, plant)) w.setBlock(px, py, pz, plant);
+    }
   }
 
   /** Flint and steel: set fire to the cell in front of the clicked face (vanilla FlintAndSteelItem.useOn). */

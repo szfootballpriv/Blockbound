@@ -20,7 +20,7 @@ export type SoundName =
   | 'glass.break' | 'pop' | 'hurt' | 'fall.small' | 'fall.big' | 'eat' | 'burp'
   | 'fire' | 'fire.ignite' | 'fizz' | 'lava' | 'lava.pop' | 'furnace'
   | 'splash' | 'bucket.fill' | 'bucket.empty' | 'bucket.fill_lava' | 'bucket.empty_lava'
-  | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click'
+  | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click' | 'bonemeal' | 'milk' | 'drink'
   | `${Animal | Monster}.say` | `${Animal | Monster}.hurt` | `${Animal | Monster}.death` | `${Animal | Monster}.step`
   | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit'
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
@@ -290,6 +290,41 @@ function eat(r: Rng): Float32Array {
   }
   biquad(buf, 'bandpass', r.range(2000, 3200), 0.8);
   return finish(buf, 0.8);
+}
+
+/** Bone meal (vanilla item.bone_meal.use): a dry, gritty crunch of powder. */
+function boneMeal(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.28));
+  for (let g = 0; g < 40; g++) grain(buf, r, r.range(0, 0.16) * r.range(0.4, 1), 0.0006, r.range(0.002, 0.008), r.range(0.15, 0.6));
+  biquad(buf, 'highpass', 1800);
+  biquad(buf, 'lowpass', 9000);
+  return finish(buf, 0.6);
+}
+
+/** Milking (vanilla entity.cow.milk): two squirts of milk ringing into a pail. */
+function milk(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.5));
+  for (const at of [0.02, 0.24 + r.range(0, 0.04)]) {
+    const s = Math.round(at * SAMPLE_RATE), n = len(0.16);
+    for (let i = 0; i < n && s + i < buf.length; i++) {
+      const t = i / n;
+      buf[s + i] += r.noise() * Math.sin(Math.PI * t) * (1 - t * 0.5) * 0.6;
+    }
+    ring(buf, at + 0.05, r.range(620, 760), 0.06, 0.35, 1.15);
+  }
+  biquad(buf, 'bandpass', 2400, 0.7);
+  bubbles(buf, r, 5, 0.5, 500, 900, 0.15);
+  return finish(buf, 0.7);
+}
+
+/** Drinking (vanilla entity.generic.drink): a gulp, a throat bubble rising in pitch. */
+function drink(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.24));
+  ring(buf, 0.01, r.range(180, 240), 0.05, 0.8, 1.9);
+  ring(buf, 0.06, r.range(320, 420), 0.03, 0.4, 1.6);
+  grain(buf, r, 0, 0.004, 0.02, 0.25);
+  biquad(buf, 'lowpass', 1600);
+  return finish(buf, 0.75);
 }
 
 function fire(r: Rng): Float32Array {
@@ -816,7 +851,7 @@ function attack(kind: 'strong' | 'weak' | 'crit' | 'sweep' | 'knockback' | 'noda
  * brighter for gold and glassier for diamond.
  */
 function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
-  const buf = new Float32Array(len(0.45));
+  const buf = new Float32Array(len(0.4));
   // Every kind starts with the rustle of the piece being pulled on.
   for (let i = 0; i < buf.length; i++) {
     const t = i / SAMPLE_RATE;
@@ -856,6 +891,7 @@ function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
 /** How many variants each sound has. */
 export function variantCount(name: SoundName): number {
   if (name === 'rain' || name === 'click') return 1;
+  if (name === 'bonemeal' || name === 'milk' || name === 'drink') return 2;
   if (name === 'thunder' || name === 'lightning.impact') return 3;
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
   if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
@@ -909,6 +945,9 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     case 'rain': return rain(r);
     case 'tool.break': return toolBreak(r);
     case 'click': return click(r);
+    case 'bonemeal': return boneMeal(r);
+    case 'milk': return milk(r);
+    case 'drink': return drink(r);
     case 'chicken.egg': return eggPlop(r);
     case 'sheep.shear': return shear(r);
     case 'bow.shoot': return bowShoot(r);
@@ -922,7 +961,7 @@ export const ALL_SOUNDS: SoundName[] = [
   ...MATERIALS.flatMap((m) => [`dig.${m}`, `step.${m}`] as SoundName[]),
   'glass.break', 'pop', 'hurt', 'fall.small', 'fall.big', 'eat', 'burp', 'fire', 'fire.ignite', 'fizz', 'lava', 'lava.pop',
   'furnace', 'splash', 'bucket.fill', 'bucket.empty', 'bucket.fill_lava', 'bucket.empty_lava', 'thunder', 'lightning.impact',
-  'rain', 'tool.break', 'click',
+  'rain', 'tool.break', 'click', 'bonemeal', 'milk', 'drink',
   ...ANIMALS.flatMap((a) => [`${a}.say`, `${a}.hurt`, `${a}.death`, `${a}.step`] as SoundName[]),
   'chicken.egg', 'sheep.shear',
   ...MONSTERS.flatMap((m) => [`${m}.say`, `${m}.hurt`, `${m}.death`, `${m}.step`] as SoundName[]),

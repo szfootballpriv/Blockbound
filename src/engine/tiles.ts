@@ -49,13 +49,13 @@ export const TILE_NAMES = [
   'torch', 'bed_head_top', 'bed_foot_top', 'bed_head_side', 'bed_foot_side', 'bed_head_end', 'bed_foot_end', 'bed_bottom', 'white_bed',
   // Mob drops.
   'porkchop', 'cooked_porkchop', 'beef', 'cooked_beef', 'mutton', 'cooked_mutton', 'chicken', 'cooked_chicken',
-  'rotten_flesh', 'spider_eye', 'leather', 'feather', 'egg', 'string', 'bone',
+  'rotten_flesh', 'spider_eye', 'leather', 'feather', 'egg', 'string', 'bone', 'bone_meal', 'milk_bucket',
   'arrow', 'bow', 'bow_pulling_0', 'bow_pulling_1', 'bow_pulling_2',
   'black_wool', 'gray_wool', 'light_gray_wool', 'brown_wool', 'pink_wool',
   // Armor: every material's helmet, chestplate, leggings and boots.
   ...(['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const).flatMap((m) => (['helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `${m}_${k}` as const)),
   // Combat particles: crit sparks, the sword sweep arc (4 frames) and damage hearts.
-  'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage',
+  'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage', 'happy',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

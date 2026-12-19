@@ -58,6 +58,10 @@ export interface StatsSnapshot {
 export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
+  /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
+  | 'bonemeal'
+  /** A cow was milked. */
+  | 'milk'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
   | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator'
   /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */

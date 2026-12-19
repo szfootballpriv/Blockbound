@@ -37,7 +37,7 @@ const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
 const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -75,7 +75,7 @@ export class Particles {
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
       SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
-      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage');
+      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy');
     }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
@@ -277,6 +277,22 @@ export class Particles {
     const grey = Math.random() * 0.4 + 0.6;
     const i = this.sprite(SWEEP, x, y, z, 0, 0, 0, SWEEP_BASE, grey, 1, 4, 0, 0, true);
     this.vx[i] = 0; this.vy[i] = 0; this.vz[i] = 0;
+    this.box[i] = 0;
+  }
+
+  /**
+   * A growth sparkle (vanilla HAPPY_VILLAGER, a SuspendedTownParticle):
+   * full-bright green, drifting up slowly and shrinking away.
+   */
+  happy(x: number, y: number, z: number): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2.6;
+    const life = Math.floor(8 / (Math.random() * 0.8 + 0.2)) + 4;
+    const i = this.sprite(CRIT, x, y, z, 0, 0, 0, HAPPY_LAYER, 1, size, life, -0.02, 0.9, true);
+    this.vx[i] = (Math.random() - 0.5) * 0.02;
+    this.vy[i] = Math.random() * 0.02 + 0.01;
+    this.vz[i] = (Math.random() - 0.5) * 0.02;
+    const g = 0.75 + Math.random() * 0.25;
+    this.aColor.setXYZ(i, 0.35 * g, 1 * g, 0.4 * g);
     this.box[i] = 0;
   }
 

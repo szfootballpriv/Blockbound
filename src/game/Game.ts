@@ -286,7 +286,7 @@ export class Game {
       }
       case 'useFinished': {
         // Finishing a meal sprays a last burst of crumbs (vanilla completeUsingItem).
-        if (msg.done && this.eatingItem) {
+        if (msg.done && this.eatingItem && getItem(this.eatingItem)?.food) {
           this.itemParticles(this.eatingItem, 16);
           this.sfx('burp', { volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
         }
@@ -335,6 +335,13 @@ export class Game {
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'bonemeal') {
+          // vanilla ParticleUtils.spawnParticleInBlock / spawnParticles: around the block, or over the 3x3 above grass.
+          const spread = msg.id === 'wide' ? 3 : 1;
+          for (let i = 0; i < (msg.count ?? 15); i++) {
+            this.particles.happy(msg.x + (Math.random() - 0.5) * spread, msg.y + (Math.random() - 0.5) * (spread > 1 ? 0.6 : 1), msg.z + (Math.random() - 0.5) * spread);
+          }
+        }
         else if (msg.kind === 'damageIndicator') {
           // vanilla sendParticles(DAMAGE_INDICATOR, count, spread 0.1/0/0.1, speed 0.2).
           for (let i = 0; i < (msg.count ?? 1); i++) {
@@ -604,6 +611,8 @@ export class Game {
       case 'emptyWater': this.sfx('bucket.empty', at); break;
       case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
+      case 'bonemeal': this.sfx('bonemeal', at); break;
+      case 'milk': this.sfx('milk', at); break;
       case 'equip': {
         const sound = ({ leather: 'leather', chainmail: 'chain', iron: 'iron', golden: 'gold', diamond: 'diamond' } as Record<string, string>)[id ?? ''];
         if (sound) this.sfx(`armor.equip_${sound}` as SoundName, at);
@@ -799,7 +808,8 @@ export class Game {
     // First-person hand (hidden in bed, like vanilla).
     this.hand.visible = !dead && !bed && !this.spectating;
     this.hand.setView(this.yaw, this.pitch);
-    this.hand.setUse(this.interaction.eating, 32, this.interaction.useKind ?? 'eat');
+    // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
+    this.hand.setUse(this.interaction.eating, 32, this.interaction.useKind === 'bow' ? 'bow' : 'eat');
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
@@ -960,6 +970,11 @@ export class Game {
     });
     if (playing && !this.spectating) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
+    if (this.interaction.useKind === 'drink' && this.interaction.eating !== null) {
+      // Gulps every 4 ticks (vanilla: entity.generic.drink, volume 0.5, pitch 0.9-1.0).
+      const remaining = 32 - this.interaction.eating;
+      if (remaining <= 25 && remaining > 0 && remaining % 4 === 0) this.sfx('drink', { volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
+    }
     const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
       this.eatingItem = this.inventory.slots[this.inventory.selected]?.item ?? this.eatingItem;
