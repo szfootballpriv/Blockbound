@@ -43,6 +43,8 @@ test('main menu, world creation, loading screen and HUD', async ({ page }) => {
 });
 
 test('same seed generates the same terrain in the browser; other seeds differ', async ({ page }) => {
+  // Three worlds are created and fully loaded one after another: 2.7-3 minutes on software rendering.
+  test.setTimeout(300_000);
   // Hash freshly generated chunks from the page's own chunk workers. (The live
   // world keeps changing after load, like vanilla: grass spreads, snow falls,
   // springs flow, so it is not a fixed function of the seed.)

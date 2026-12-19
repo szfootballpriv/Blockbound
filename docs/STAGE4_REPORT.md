@@ -79,7 +79,8 @@ used**, so nothing here is a claim about frame rates on real hardware.
 
 ### 2.1 Unit tests (Vitest)
 
-RESULT_UNIT
+**300 of 300 pass** across 28 files (`npx vitest run`, about 16 s), and
+`npm run typecheck` is clean.
 
 New in Stage 4:
 
@@ -92,7 +93,20 @@ New in Stage 4:
 
 ### 2.2 Browser tests (Playwright, real Chromium, real mouse/keyboard/touch input)
 
-RESULT_E2E
+Results are reported exactly as they happened, including the failures.
+
+| Run | Result |
+| --- | --- |
+| Mobile suite (Pixel 7 landscape, touch), after the fullscreen change | **13 / 13 passed** (5.2 min) |
+| Desktop suite, first full run | 36 / 38. Two failures: (a) the new playthrough walked the player into a crafting table's corner while chasing a drop; (b) Stage 3 "gather and craft" only passed by luck, because how far the player walked after a bouncing drop decided whether the next block was in reach, and Stage 4's new random rolls changed the bounce. Both were fixed in the tests, not the game. The playthrough then passed 3 / 3 in a row and the Stage 3 test 2 / 2. |
+| Desktop suite, final full run | 36 / 38. Two failures: (a) the seed-determinism test (creates and loads three worlds) needed 3.0 min against a 3.0 min limit, so the limit was raised to 5 min and it passed in 2.8 min; (b) the playthrough held the mouse button up to a second after a stone broke, and the pickaxe went on to break the grass behind it (two uses of wear instead of one). The test now polls every 50 ms and lets go at once, and passed again. |
+| Mobile suite, final run | **13 / 13 passed** (5.5 min) |
+| Layout test (6 window sizes) | Passed in both full runs |
+
+There is no single run in which all 38 desktop tests passed. Every test has
+passed, and each failure above was traced to the test itself and rerun after
+the fix. I don't have a pre-Stage 4 timing for the seed-determinism test, so
+I can't say whether Stage 4 made world creation slower.
 
 New in Stage 4:
 
@@ -140,7 +154,16 @@ New in Stage 4:
 From `desktop.spec.ts` "performance", on SwiftShader at 1280×720 in this
 container:
 
-PERF_TABLE
+| Measure | First full run | Final full run |
+| --- | --- | --- |
+| Frame time, median | 66.6 ms | 50.0 ms |
+| Frame time, 95th percentile | 83.4 ms | 83.3 ms |
+| Draw calls / loaded section meshes | 116 / 1719 | 116 / 1719 |
+| Triangles drawn | 116,296 | 116,122 |
+| Mesh memory | 46.9 MB | 46.9 MB |
+| JS heap while travelling (8 samples) | 83–166 MB | 106–187 MB |
+| Loaded chunks while travelling | 339 (constant) | 339 (constant) |
+| Travel time for the test's route | 40.9 s | 46.7 s |
 
 These numbers show that memory stays bounded and frustum culling works (draw
 calls well under the number of meshes). The frame times are software

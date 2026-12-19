@@ -189,7 +189,7 @@ test('a fresh-world survival run: gather, craft, smelt, build, wear, farm, eat, 
   await aim(page, X + 0.5, H + 0.5, Z);
   expect((await state(page)).target?.block).toBe('blockbound:oak_log');
   await page.mouse.down();
-  await expect.poll(() => blockAt(page, X, H, Z - 1), { timeout: 6000 }).toBe('blockbound:air');
+  await expect.poll(() => blockAt(page, X, H, Z - 1), { timeout: 6000, intervals: [50] }).toBe('blockbound:air');
   await page.mouse.up();
   await page.keyboard.down('KeyW');
   await expect.poll(() => count(page, 'oak_log'), { timeout: 6000 }).toBe(1);
@@ -247,7 +247,7 @@ test('a fresh-world survival run: gather, craft, smelt, build, wear, farm, eat, 
   await aim(page, X + 1.5, H + 0.5, Z - 1);
   expect((await state(page)).target?.block).toBe('blockbound:stone');
   await page.mouse.down();
-  await expect.poll(() => blockAt(page, X + 1, H, Z - 2), { timeout: 4000 }).toBe('blockbound:air');
+  await expect.poll(() => blockAt(page, X + 1, H, Z - 2), { timeout: 4000, intervals: [50] }).toBe('blockbound:air'); // let go at once: a held button starts on the next block
   await page.mouse.up();
   // Step into the middle of the lane (clear of the table's corner) and walk up to the drop.
   await page.evaluate(([x, y, z]) => Object.assign(window.__blockbound!.game!.physics, { x, y, z, vx: 0, vy: 0, vz: 0 }), [X + 1.5, H, Z + 0.5]);
