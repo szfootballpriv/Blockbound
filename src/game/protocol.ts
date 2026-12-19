@@ -53,14 +53,16 @@ export interface StatsSnapshot {
 /** World effects the server reports to nearby players. */
 export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
-  | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator';
+  | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator'
+  /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */
+  | 'arrowHit';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'magic' | 'generic';
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic';
 
 export interface EntityState {
   id: number;
-  /** A dropped item, or a falling sand/gravel block (`stack` holds the block's item). */
-  kind: 'item' | 'fallingBlock';
+  /** A dropped item, a falling sand/gravel block (`stack` holds the block's item) or an arrow. */
+  kind: 'item' | 'fallingBlock' | 'arrow';
   x: number;
   y: number;
   z: number;
@@ -70,6 +72,10 @@ export interface EntityState {
   stack: ItemStack;
   /** Seconds-based seed for the bob/spin animation so clients agree. */
   bob: number;
+  /** Arrows: facing (radians, yaw 0 faces -Z) and whether it is stuck in a block. */
+  yaw?: number;
+  pitch?: number;
+  inGround?: boolean;
 }
 
 /** A mob as clients first learn of it (vanilla ClientboundAddEntityPacket plus its data). */
@@ -93,7 +99,7 @@ export interface MobState {
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
-export type MobEvent = 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep';
+export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }

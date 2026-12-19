@@ -132,6 +132,9 @@ add({ id: 'blockbound:feather', displayName: 'Feather' });
 add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16 });
 add({ id: 'blockbound:string', displayName: 'String' });
 add({ id: 'blockbound:bone', displayName: 'Bone' });
+add({ id: 'blockbound:arrow', displayName: 'Arrow' });
+// Bow: drawn by holding use, 384 durability (vanilla BowItem).
+add({ id: 'blockbound:bow', displayName: 'Bow', maxStack: 1, maxDamage: 384 });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {

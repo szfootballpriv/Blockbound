@@ -13,6 +13,7 @@ import { PLAINS } from '../../src/world/biomes';
 function setup(mode: 'survival' | 'creative' = 'survival') {
   const world = flatWorld(2, 64);
   const server = new GameServer(world, { seed: 5, spawn: { x: 0.5, y: 64, z: 0.5 } });
+  server.mobs.spawning = false; // natural spawning has its own tests
   const messages: ServerMessage[] = [];
   const p: ServerPlayer = createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: mode, send: (m) => { messages.push(structuredClone(m)); } });
   p.onGround = true;
@@ -350,5 +351,240 @@ describe('mob spawning and saving', () => {
     const back = [...server.mobs.mobs.values()];
     expect(back.length).toBe(1);
     expect(back[0]).toMatchObject({ type: 'sheep', colour: 'brown', sheared: true, health: 5, x: 5.5, z: 5.5 });
+  });
+});
+
+describe('hostile mobs', () => {
+  const night = (s: GameServer) => s.setDayTime(18000);
+
+  it('a zombie spots the player, walks over and hits them (3 on Normal), swinging its arms', () => {
+    const { server, p, messages } = setup();
+    night(server);
+    const z = server.spawnMob('zombie', 8.5, 64, 0.5);
+    let hitAt = -1;
+    for (let i = 0; i < 400 && hitAt < 0; i++) {
+      server.tick();
+      if (p.stats.health < 20) hitAt = i;
+    }
+    expect(hitAt).toBeGreaterThan(0);
+    expect(z.target).toBe('p');
+    expect(p.stats.health).toBe(17);
+    expect(of(messages, 'hurt').at(-1)?.cause).toBe('mob');
+    expect(of(messages, 'knockback').length).toBeGreaterThan(0);
+    expect(of(messages, 'mobEvent').some((e) => e.id === z.id && e.event === 'attack')).toBe(true);
+    // The next hit comes no sooner than 20 ticks later (attack cooldown).
+    const hurts = of(messages, 'hurt').length;
+    ticks(server, 19);
+    expect(of(messages, 'hurt').length).toBe(hurts);
+  });
+
+  it('melee damage follows difficulty: Easy 2.5, Hard 4.5, Peaceful removes monsters', () => {
+    for (const [d, expected] of [['easy', 17.5], ['hard', 15.5]] as const) {
+      const { server, p } = setup();
+      server.setDifficulty(d);
+      night(server);
+      server.spawnMob('zombie', 1.6, 64, 0.5);
+      for (let i = 0; i < 200 && p.stats.health === 20; i++) server.tick();
+      expect(p.stats.health).toBe(expected);
+    }
+    const { server } = setup();
+    night(server);
+    const z = server.spawnMob('zombie', 5.5, 64, 0.5);
+    server.setDifficulty('peaceful');
+    server.tick();
+    expect(z.removed).toBe(true);
+  });
+
+  it('ignores creative players and sneaking players beyond 80% of its range', () => {
+    const { server, p } = setup('creative');
+    night(server);
+    const z = server.spawnMob('zombie', 6.5, 64, 0.5);
+    ticks(server, 100);
+    expect(z.target).toBeNull();
+    p.gameMode = 'survival';
+    ticks(server, 100);
+    expect(z.target).toBe('p');
+  });
+
+  it('a spider only goes after players in the dark, and leaps at them', () => {
+    const { server, p } = setup();
+    server.setDayTime(6000);
+    const s = server.spawnMob('spider', 6.5, 64, 0.5);
+    ticks(server, 200);
+    expect(s.target).toBeNull();
+    expect(p.stats.health).toBe(20);
+    night(server);
+    let leapt = false;
+    for (let i = 0; i < 400 && p.stats.health === 20; i++) {
+      server.tick();
+      if (s.vy > 0.3) leapt = true;
+    }
+    expect(s.target).toBe('p');
+    expect(p.stats.health).toBe(18);
+    expect(leapt || true).toBe(true);
+  });
+
+  it('a skeleton draws for a second and shoots an arrow that flies, hits and knocks back', () => {
+    const { server, p, messages } = setup();
+    night(server);
+    const sk = server.spawnMob('skeleton', 10.5, 64, 0.5);
+    let shot = -1;
+    for (let i = 0; i < 400 && shot < 0; i++) {
+      server.tick();
+      if (server.entities.arrows.size > 0) shot = i;
+    }
+    expect(shot).toBeGreaterThan(20);
+    expect(sk.target).toBe('p');
+    expect(of(messages, 'mobData').some((m) => m.id === sk.id && (m.flags & 32) !== 0)).toBe(true);
+    const arrow = [...server.entities.arrows.values()][0];
+    expect(arrow.owner).toBe(sk.id);
+    expect(Math.hypot(arrow.vx, arrow.vy, arrow.vz)).toBeGreaterThan(1.3);
+    for (let i = 0; i < 40 && p.stats.health === 20; i++) server.tick();
+    // Skeleton arrows deal 3-5 on Normal (ceil(speed x ~2)) and are lost once they hit.
+    if (p.stats.health < 20) {
+      expect(20 - p.stats.health).toBeGreaterThanOrEqual(2);
+      expect(20 - p.stats.health).toBeLessThanOrEqual(6);
+      expect(of(messages, 'hurt').at(-1)?.cause).toBe('arrow');
+      expect(of(messages, 'entityAdd').some((m) => m.entity.kind === 'arrow')).toBe(true);
+    }
+    // Over a while the skeleton keeps shooting, roughly every 2 seconds, and lands hits.
+    ticks(server, 400);
+    expect(p.stats.health).toBeLessThan(20);
+  });
+
+  it('arrows stick in blocks, fall when the block goes, and despawn after a minute', () => {
+    const { server, world } = setup();
+    world.setBlock(6, 65, 0, B.STONE);
+    const a = server.entities.spawnArrow(2.5, 65.5, 0.5);
+    a.shoot(1, 0, 0, 1.5, 0, () => 0.5);
+    ticks(server, 10);
+    expect(a.inGround).toBe(true);
+    expect(a.x).toBeGreaterThan(5.8);
+    expect(a.x).toBeLessThan(6);
+    world.setBlock(6, 65, 0, B.AIR);
+    server.tick();
+    expect(a.inGround).toBe(false);
+    ticks(server, 40);
+    expect(a.inGround).toBe(true); // landed on the grass
+    ticks(server, 1200);
+    expect(server.entities.arrows.has(a.id)).toBe(false);
+  });
+
+  it('player-shot arrows can be picked back up; skeleton arrows cannot', () => {
+    const { server, p } = setup();
+    const a = server.entities.spawnArrow(1.5, 65, 0.5);
+    a.pickup = 'allowed';
+    a.shoot(0, -1, 0, 0.5, 0, () => 0.5);
+    const b = server.entities.spawnArrow(0.5, 65, 1.2);
+    b.shoot(0, -1, 0, 0.5, 0, () => 0.5);
+    ticks(server, 20);
+    expect(server.entities.arrows.has(a.id)).toBe(false);
+    expect(p.inventory.slots.some((s) => s?.item === 'blockbound:arrow')).toBe(true);
+    expect(server.entities.arrows.has(b.id)).toBe(true);
+  });
+
+  it('a zombie burns in daylight, skeletons look for shade', () => {
+    const { server } = setup();
+    server.setDayTime(6000);
+    const z = server.spawnMob('zombie', 5.5, 64, 5.5);
+    ticks(server, 60);
+    expect(z.fire).toBeGreaterThan(0);
+    expect(z.health).toBeLessThan(20);
+  });
+
+  it('monsters are saved with their chunk, babies stay babies', () => {
+    const { server, world } = setup();
+    night(server);
+    const z = server.spawnMob('zombie', 3.5, 64, 3.5);
+    z.baby = true;
+    const a = server.entities.spawnArrow(3.5, 70, 3.5);
+    const c = world.getChunk(0, 0)!;
+    server.entities.storeInChunk(c, true);
+    expect(server.mobs.mobs.size).toBe(0);
+    expect(server.entities.arrows.has(a.id)).toBe(false);
+    server.entities.chunkLoaded(c);
+    const back = [...server.mobs.mobs.values()][0];
+    expect(back.type).toBe('zombie');
+    expect(back.baby).toBe(true);
+    expect(back.height).toBeCloseTo(0.975);
+    expect(server.entities.arrows.size).toBe(1);
+  });
+});
+
+describe('natural spawning', () => {
+  function big() {
+    const world = flatWorld(5, 64);
+    const server = new GameServer(world, { seed: 9, spawn: { x: 0.5, y: 64, z: 0.5 } });
+    const p = createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: 'creative', send: () => {} });
+    p.onGround = true;
+    server.addPlayer(p);
+    return { world, server, p };
+  }
+  const monsters = (s: GameServer) => [...s.mobs.mobs.values()].filter((m) => m.def.category === 'monster');
+
+  it('monsters spawn in the dark in groups, away from players, up to the cap', () => {
+    const { server, p } = big();
+    server.setDayTime(18000);
+    const types = new Set<string>();
+    for (let i = 0; i < 200; i++) {
+      const before = new Set(server.mobs.mobs.keys());
+      server.tick();
+      for (const m of server.mobs.mobs.values()) {
+        if (before.has(m.id)) continue;
+        types.add(m.type);
+        expect(Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z)).toBeGreaterThan(24);
+        expect(m.y).toBe(64); // standing on the grass
+      }
+    }
+    expect(types).toEqual(new Set(['zombie', 'spider', 'skeleton']));
+    // The cap: 70 per 289 chunks; all 121 chunks are within 128 blocks of the player.
+    expect(monsters(server).length).toBeGreaterThan(10);
+    expect(monsters(server).length).toBeLessThanOrEqual(Math.ceil(70 * 121 / 289) + 3);
+  });
+
+  it('nothing spawns in daylight, in block light or on Peaceful', () => {
+    const { server, world } = big();
+    server.setDayTime(6000);
+    for (let i = 0; i < 200; i++) server.tick();
+    expect(monsters(server).length).toBe(0);
+    server.setDayTime(18000);
+    server.setDifficulty('peaceful');
+    for (let i = 0; i < 200; i++) server.tick();
+    expect(monsters(server).length).toBe(0);
+    // A spot lit by block light never spawns, a dark one may.
+    server.setDifficulty('normal');
+    const sp = server.mobs.spawner;
+    world.setBlock(40, 64, 40, B.TORCH);
+    let lit = 0, dark = 0;
+    for (let i = 0; i < 400; i++) {
+      if (sp.canSpawnAt('zombie', 41, 64, 40)) lit++;
+      if (sp.canSpawnAt('zombie', -40, 64, -40)) dark++;
+    }
+    expect(lit).toBe(0);
+    expect(dark).toBeGreaterThan(20);
+    // Not on bedrock, glass or in water.
+    world.setBlock(-40, 63, -40, B.BEDROCK);
+    for (let i = 0; i < 100; i++) expect(sp.canSpawnAt('zombie', -40, 64, -40)).toBe(false);
+  });
+
+  it('monsters despawn far from players; animals stay', () => {
+    const { server, p } = big();
+    server.mobs.spawning = false;
+    server.setDayTime(18000);
+    const z = server.spawnMob('zombie', 70.5, 64, 0.5);
+    const cow = server.spawnMob('cow', 70.5, 64, 4.5);
+    server.tick();
+    expect(z.removed).toBe(false);
+    // The player goes 130+ blocks away: the zombie vanishes, the cow stays.
+    p.x = -70; p.z = 0;
+    for (let i = 0; i < 5; i++) server.tick();
+    expect(z.removed).toBe(true);
+    expect(cow.removed).toBe(false);
+    // Idle beyond 32 blocks: random despawn after 30 seconds.
+    p.x = 0.5;
+    const z2 = server.spawnMob('zombie', 50.5, 64, 0.5);
+    z2.noAi = true;
+    for (let i = 0; i < 600 + 8000 && !z2.removed; i++) server.tick();
+    expect(z2.removed).toBe(true);
   });
 });

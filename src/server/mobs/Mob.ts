@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import { CLIMBABLE, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
-import { MOBS, MOB_AGGRESSIVE, MOB_CLIMBING, MOB_ON_FIRE, MOB_SHEARED, type MobDef, type MobType } from '../../mobs/defs';
+import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_DRAWING, MOB_ON_FIRE, MOB_SHEARED, type MobDef, type MobType } from '../../mobs/defs';
 import type { MobState } from '../../game/protocol';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
 
@@ -48,6 +48,7 @@ export interface SavedMob {
   sheared?: boolean;
   colour?: SheepColour;
   eggTime?: number;
+  baby?: boolean;
   air?: number;
   fallDistance?: number;
 }
@@ -106,6 +107,12 @@ export class Mob implements MovingBody {
   target: string | null = null;
   aggressive = false;
   climbing = false;
+  /** Baby zombie (vanilla isBaby): half size, faster. */
+  baby = false;
+  /** Arm swing after a melee attack (vanilla swingTime, 6 ticks). */
+  swingTime = 0;
+  /** Ticks spent drawing a bow (skeletons), or -1 when not drawing (vanilla useItemRemaining). */
+  drawTicks = -1;
 
   // --- Controls driven by the AI -------------------------------------------
   /** Movement input (vanilla zza / xxa) and the speed it moves at. */
@@ -140,13 +147,16 @@ export class Mob implements MovingBody {
     this.persistent = this.def.category === 'creature';
   }
 
-  get width(): number { return this.def.width; }
-  get height(): number { return this.def.height; }
-  get eyeY(): number { return this.y + this.def.eyeHeight; }
+  get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
+  get height(): number { return this.baby ? this.def.height / 2 : this.def.height; }
+  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight); }
+  /** Movement speed attribute (baby zombies get +50%, vanilla SPEED_MODIFIER_BABY). */
+  get moveSpeed(): number { return this.baby ? this.def.speed * 1.5 : this.def.speed; }
   get alive(): boolean { return !this.dead && !this.removed; }
 
   get flags(): number {
-    return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0);
+    return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
+      | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0);
   }
 
   state(): MobState {
@@ -164,6 +174,7 @@ export class Mob implements MovingBody {
     };
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if (this.type === 'chicken') s.eggTime = this.eggTime;
+    if (this.baby) s.baby = true;
     return s;
   }
 
@@ -190,6 +201,17 @@ export class Mob implements MovingBody {
   /** JumpControl.jump: jump on the next tick. */
   jump(): void {
     this.jumpRequested = true;
+  }
+
+  /**
+   * Turn the body and head straight towards a point by at most `maxYaw`
+   * (vanilla Mob.lookAt, used by attacking skeletons while they strafe).
+   */
+  faceTowards(x: number, y: number, z: number, maxYaw: number, maxPitch: number): void {
+    const dx = x - this.x, dz = z - this.z, dy = y - this.eyeY;
+    this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), maxYaw);
+    this.headYaw = this.yaw;
+    this.pitch = rotateTowards(this.pitch, -Math.atan2(dy, Math.hypot(dx, dz)), maxPitch);
   }
 
   /** LookControl.setLookAt. */
@@ -248,7 +270,7 @@ export class Mob implements MovingBody {
   private tickMove(): void {
     const s = this.strafing;
     if (s) {
-      this.speed = s.speed * this.def.speed;
+      this.speed = s.speed * this.moveSpeed;
       this.forward = s.forward;
       this.strafe = s.strafe;
       this.strafing = null;
@@ -258,7 +280,7 @@ export class Mob implements MovingBody {
     this.strafe = 0;
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
-      this.speed = m.speed * this.def.speed;
+      this.speed = m.speed * this.moveSpeed;
       this.forward = this.speed;
       if (this.onGround || this.inWater) this.move = null;
       return;
@@ -266,7 +288,7 @@ export class Mob implements MovingBody {
     const dx = m.x - this.x, dz = m.z - this.z, dy = m.y - this.y;
     if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.move = null; return; }
     this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
-    this.speed = m.speed * this.def.speed;
+    this.speed = m.speed * this.moveSpeed;
     this.forward = this.speed;
     // Jump up onto the next block (vanilla: more than a step higher and close by).
     if (dy > 0.6 && dx * dx + dz * dz < Math.max(1, this.width)) {

@@ -2,6 +2,7 @@ import type { World } from '../../world/World';
 import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
 import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
+import type { Difficulty } from '../../game/protocol';
 
 /**
  * Mob AI as prioritised goals (vanilla GoalSelector): each tick, running
@@ -34,6 +35,9 @@ export interface MobEnv {
   attack(m: Mob, p: MobPlayer): boolean;
   /** Is there a clear line from the mob's eyes to the point (vanilla hasLineOfSight)? */
   canSee(m: Mob, x: number, y: number, z: number): boolean;
+  difficulty(): Difficulty;
+  /** Loose an arrow at a player with a bow drawn to `power` (vanilla AbstractSkeleton.performRangedAttack). */
+  shoot(m: Mob, p: MobPlayer, power: number): void;
 }
 
 export interface MobPlayer {

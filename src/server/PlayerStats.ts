@@ -14,7 +14,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, magic: 0, generic: 0,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0,
 };
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
@@ -346,6 +346,7 @@ export class PlayerStats {
 export function deathMessage(name: string, cause: DamageCause, fall: number, attacker = ''): string {
   switch (cause) {
     case 'mob': return `${name} was slain by ${attacker || 'a mob'}`;
+    case 'arrow': return `${name} was shot by ${attacker || 'an arrow'}`;
     case 'magic': return `${name} was killed by magic`;
     case 'fall': return fall > 5 ? `${name} fell from a high place` : `${name} hit the ground too hard`;
     case 'lava': return `${name} tried to swim in lava`;

@@ -11,6 +11,8 @@ import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { DEATH_TICKS, INVULNERABLE_TICKS, Mob, type SavedMob } from './Mob';
 import { GoalSelector, registerGoals, type MobEnv, type MobPlayer } from './goals';
+import './monsters'; // hostile AI registers itself with the goal tables
+import { NaturalSpawner } from './spawner';
 
 /** What the mob system needs from the server. */
 export interface MobHost {
@@ -25,8 +27,13 @@ export interface MobHost {
   /** Is rain falling on this cell? */
   rainingAt(x: number, y: number, z: number): boolean;
   difficulty(): Difficulty;
+  thundering(): boolean;
+  /** The world spawn (no natural spawning within 24 blocks of it). */
+  worldSpawn(): { x: number; z: number };
   /** A monster's melee hit on a player (difficulty scaling, knockback). */
   attackPlayer(m: Mob, p: MobPlayer): boolean;
+  /** A skeleton looses an arrow at a player. */
+  shootArrow(m: Mob, p: MobPlayer, power: number): void;
   spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
   /** Break particles and sound of a block a mob destroyed. */
   blockBroken(x: number, y: number, z: number, block: number): void;
@@ -38,6 +45,8 @@ export interface MobDamage {
   cause: DamageCause | 'player';
   /** The attacking player (knockback direction, panic, player-only loot). */
   player?: { id: string; x: number; z: number };
+  /** Where the knockback comes from when it is not the player's position (an arrow's flight). */
+  from?: { x: number; z: number };
 }
 
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
@@ -83,10 +92,32 @@ export class MobManager implements MobEnv {
   /** Things clients should show this tick (sounds, animations). */
   readonly events: { id: number; event: MobEvent }[] = [];
   griefing = true;
+  /** Natural spawning on (vanilla doMobSpawning). */
+  spawning = true;
+  readonly spawner: NaturalSpawner;
   readonly world: World;
 
   constructor(private host: MobHost, private removedThisTick: number[]) {
     this.world = host.world;
+    this.spawner = new NaturalSpawner({
+      world: host.world,
+      rand: () => host.rand(),
+      players: () => host.players(),
+      difficulty: () => host.difficulty(),
+      skyDarken: () => host.skyDarken(),
+      thundering: () => host.thundering(),
+      worldSpawn: () => host.worldSpawn(),
+      animalsAt: (x, z) => {
+        const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+        return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
+      },
+      count: (cat) => {
+        let n = 0;
+        for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat === 'monster' && m.persistent)) n++;
+        return n;
+      },
+      spawn: (type, x, y, z, yaw) => this.spawn(type, x, y, z, yaw),
+    });
   }
 
   // --- MobEnv --------------------------------------------------------------
@@ -111,6 +142,13 @@ export class MobManager implements MobEnv {
   }
   attack(m: Mob, p: MobPlayer): boolean {
     return this.host.attackPlayer(m, p);
+  }
+  difficulty(): Difficulty {
+    return this.host.difficulty();
+  }
+  shoot(m: Mob, p: MobPlayer, power: number): void {
+    this.event(m, 'shoot');
+    this.host.shootArrow(m, p, power);
   }
   canSee(m: Mob, x: number, y: number, z: number): boolean {
     // March through the cells on the line (vanilla clips against block colliders).
@@ -162,14 +200,32 @@ export class MobManager implements MobEnv {
 
   tick(): void {
     const players = [...this.host.players()];
+    const peaceful = this.host.difficulty() === 'peaceful';
     for (const m of this.mobs.values()) {
       if (m.removed || !this.world.isLoadedAt(m.x, m.z)) continue;
+      if (this.checkDespawn(m, players, peaceful)) continue;
       // Far from everyone: frozen, like vanilla entities outside the simulation distance.
       let near = Infinity;
       for (const p of players) near = Math.min(near, (p.x - m.x) ** 2 + (p.z - m.z) ** 2);
       if (near > 128 * 128 && players.length > 0) continue;
       this.tickMob(m, near);
     }
+    if (this.spawning) this.spawner.tick();
+  }
+
+  /**
+   * vanilla Mob.checkDespawn: Peaceful clears monsters; mobs that may
+   * despawn vanish beyond 128 blocks from every player, and past 32 blocks
+   * have a 1-in-800 chance each tick once idle for 30 seconds.
+   */
+  private checkDespawn(m: Mob, players: MobPlayer[], peaceful: boolean): boolean {
+    if (peaceful && m.def.category === 'monster') { this.remove(m); return true; }
+    if (m.persistent || players.length === 0 || m.dead) return false;
+    let d2 = Infinity;
+    for (const p of players) d2 = Math.min(d2, (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2);
+    if (d2 > 128 * 128) { this.remove(m); return true; }
+    if (m.noActionTime > 600 && Math.floor(this.rand() * 800) === 0 && d2 > 32 * 32) { this.remove(m); return true; }
+    return false;
   }
 
   private tickMob(m: Mob, nearest2: number): void {
@@ -248,7 +304,7 @@ export class MobManager implements MobEnv {
       const b = this.brightness(bx, by, bz);
       if (b > 0.5 && this.rand() * 30 < (b - 0.4) * 2 && !m.inWater && !this.host.rainingAt(bx, by, bz) && this.seesSky(bx, by, bz)) m.fire = 160;
     }
-    if (m.eyesInWater(w)) {
+    if (m.eyesInWater(w) && !m.def.undead) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
@@ -284,10 +340,9 @@ export class MobManager implements MobEnv {
     if (src.player) {
       m.lastHurtBy = src.player.id;
       m.lastHurtByTime = m.age;
-      // Monsters turn on whoever hits them (vanilla HurtByTargetGoal).
-      if (m.def.category === 'monster') m.target = src.player.id;
-      if (fresh) this.knockback(m, 0.4, src.player.x - m.x, src.player.z - m.z);
     }
+    const from = src.from ?? src.player;
+    if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
     if (m.health <= 0) this.die(m, src);
     return before - m.health;
@@ -443,6 +498,7 @@ export class MobManager implements MobEnv {
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';
     }
     if (m.type === 'chicken') m.eggTime = Math.max(1, Math.round(num(s.eggTime, 6000)));
+    if (m.type === 'zombie') m.baby = s.baby === true;
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     this.add(m);
     return m;

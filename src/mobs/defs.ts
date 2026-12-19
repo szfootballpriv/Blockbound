@@ -35,6 +35,8 @@ export interface MobDef {
   sunBurns: boolean;
   /** Can climb walls (vanilla Spider). */
   climbs: boolean;
+  /** Undead: breathes under water (vanilla MobType.UNDEAD canBreatheUnderwater). */
+  undead: boolean;
   /** Takes no fall damage (vanilla Chicken flaps its wings). */
   noFallDamage: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
@@ -44,7 +46,7 @@ export interface MobDef {
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, noFallDamage: false, ambientInterval: 80, ...d,
+    sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80, ...d,
   };
 }
 
@@ -53,9 +55,9 @@ export const MOBS: Record<MobType, MobDef> = {
   cow: def({ type: 'cow', displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
   sheep: def({ type: 'sheep', displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
   chicken: def({ type: 'chicken', displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true }),
-  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true }),
+  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true }),
   spider: def({ type: 'spider', displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true }),
-  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true }),
+  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true }),
 };
 
 /** Mob state flags sent to clients. */
@@ -65,6 +67,8 @@ export const MOB_SHEARED = 2;
 export const MOB_AGGRESSIVE = 4;
 export const MOB_CLIMBING = 8;
 export const MOB_BABY = 16;
+/** A skeleton drawing its bow. */
+export const MOB_DRAWING = 32;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

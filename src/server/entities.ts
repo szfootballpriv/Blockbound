@@ -8,6 +8,7 @@ import type { EntityState } from '../game/protocol';
 import { CHUNK_SIZE } from '../world/constants';
 import type { MobManager } from './mobs/manager';
 import type { SavedMob } from './mobs/Mob';
+import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
 export const ITEM_HALF = 0.125;
@@ -155,6 +156,9 @@ export class FallingBlock {
 export class EntityManager {
   readonly items = new Map<number, ItemEntity>();
   readonly falling = new Map<number, FallingBlock>();
+  readonly arrows = new Map<number, Arrow>();
+  /** Hits on mobs and players, set by the server. */
+  arrowHost: ArrowHost | null = null;
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
@@ -192,18 +196,28 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity | FallingBlock): void {
-    if (e.removed) return;
+  remove(e: ItemEntity | FallingBlock | Arrow): void {
+    if (e.removed && e.kind !== 'arrow') return;
+    if (e.kind === 'arrow' && !this.arrows.has(e.id)) return;
     e.removed = true;
     if (e.kind === 'item') this.items.delete(e.id);
+    else if (e.kind === 'arrow') this.arrows.delete(e.id);
     else this.falling.delete(e.id);
     this.removedThisTick.push(e.id);
   }
 
   /** Every entity (for tracking and syncing). */
-  *all(): Generator<ItemEntity | FallingBlock> {
+  *all(): Generator<ItemEntity | FallingBlock | Arrow> {
     yield* this.items.values();
     yield* this.falling.values();
+    yield* this.arrows.values();
+  }
+
+  /** A new arrow at (x, y, z); the caller launches it. */
+  spawnArrow(x: number, y: number, z: number): Arrow {
+    const a = new Arrow(this.nextId++, x, y, z);
+    this.arrows.set(a.id, a);
+    return a;
   }
 
   /** Turn the block at (x, y, z) into a falling block entity (the cell becomes air). */
@@ -231,6 +245,13 @@ export class EntityManager {
       if (e.removed) continue;
       if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen like items until its chunk is saved
       this.tickFalling(e);
+    }
+    if (this.arrowHost) {
+      for (const a of this.arrows.values()) {
+        if (!this.world.isLoadedAt(a.x, a.z)) continue;
+        tickArrow(a, this.world, this.arrowHost);
+        if (a.removed) this.remove(a);
+      }
     }
   }
 
@@ -351,8 +372,13 @@ export class EntityManager {
     // A chunk never stored is freshly generated: it comes with its animals.
     if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob)[]) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow)[]) {
       if (s.kind === 'mob') { this.mobs?.load(s); continue; }
+      if (s.kind === 'arrow') {
+        const a = Arrow.load(this.nextId, s);
+        if (a) { this.nextId++; this.arrows.set(a.id, a); this.restoreGround(a); }
+        continue;
+      }
       if (s.kind === 'fallingBlock') {
         const block = blockByName(s.block);
         if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
@@ -372,6 +398,15 @@ export class EntityManager {
     }
   }
 
+  /** A loaded stuck arrow sticks to the block it points into. */
+  private restoreGround(a: Arrow): void {
+    if (!a.inGround) return;
+    const c = Math.cos(a.pitch);
+    const fx = -Math.sin(a.yaw) * c, fy = Math.sin(a.pitch), fz = -Math.cos(a.yaw) * c;
+    a.groundX = Math.floor(a.x + fx * 0.1); a.groundY = Math.floor(a.y + fy * 0.1); a.groundZ = Math.floor(a.z + fz * 0.1);
+    a.groundBlock = this.world.getBlockOr(a.groundX, a.groundY, a.groundZ, 0);
+  }
+
   private inChunk(e: { x: number; z: number }, chunk: Chunk): boolean {
     return Math.floor(e.x / CHUNK_SIZE) === chunk.cx && Math.floor(e.z / CHUNK_SIZE) === chunk.cz;
   }
@@ -382,7 +417,7 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedEntity | SavedFallingBlock | SavedMob)[] = [];
+    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow)[] = [];
     for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());

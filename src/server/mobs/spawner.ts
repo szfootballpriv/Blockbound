@@ -1,0 +1,169 @@
+import type { World } from '../../world/World';
+import { AIR, BEDROCK, COLLISION, FLUID_KIND, GRASS_BLOCK, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
+import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
+import { MOBS, type MobType } from '../../mobs/defs';
+import type { Difficulty } from '../../game/protocol';
+import type { Mob } from './Mob';
+import type { MobPlayer } from './goals';
+
+/**
+ * Natural spawning (vanilla NaturalSpawner): every tick, monsters may spawn
+ * in dark places in each chunk near a player while the loaded monster count
+ * is under the cap; every 400 ticks animals may spawn on lit grass. Each
+ * attempt picks a random column and height in the chunk, then up to three
+ * groups wander from it, each member a few blocks from the last, spawning
+ * where the spot passes the distance, block and light rules.
+ */
+
+/** Vanilla MobCategory caps (per 289 chunks, the area of a 17 x 17 square). */
+export const MONSTER_CAP = 70;
+export const CREATURE_CAP = 10;
+const MAGIC_NUMBER = 289;
+/** Players are this close (blocks, chunk centre) for a chunk to spawn (vanilla 8 chunks). */
+const SPAWN_RANGE = 128;
+/** No spawning this close to a player, or to the world spawn (vanilla 24). */
+const MIN_PLAYER_DIST = 24;
+
+/** Monster spawn weights of the overworld biomes (vanilla BiomeDefaultFeatures.monsters, the creatures this game has). */
+const MONSTER_WEIGHTS: [MobType, number][] = [['spider', 100], ['zombie', 100], ['skeleton', 100]];
+
+export interface SpawnerHost {
+  world: World;
+  rand(): number;
+  players(): Iterable<MobPlayer>;
+  difficulty(): Difficulty;
+  /** Vanilla skyDarken (0-11). */
+  skyDarken(): number;
+  thundering(): boolean;
+  worldSpawn(): { x: number; z: number };
+  /** Animals that may spawn on grass in the column's biome, or none. */
+  animalsAt(x: number, z: number): [MobType, number][] | null;
+  /** Living mobs of a category that count towards its cap. */
+  count(category: 'monster' | 'creature'): number;
+  spawn(type: MobType, x: number, y: number, z: number, yaw: number): Mob;
+}
+
+/** A block a mob can stand on (vanilla BlockStateBase.isValidSpawn: solid, opaque, not bedrock). */
+export function validFloor(id: number): boolean {
+  return IS_SOLID[id] === 1 && IS_OPAQUE[id] === 1 && id !== BEDROCK && COLLISION[id * 6 + 4] >= 1;
+}
+
+/** A block a mob may spawn inside (vanilla NaturalSpawner.isValidEmptySpawnBlock): no collision, no fluid. */
+export function emptySpawnBlock(id: number): boolean {
+  return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0;
+}
+
+export class NaturalSpawner {
+  ticks = 0;
+  constructor(private host: SpawnerHost) {}
+
+  tick(): void {
+    this.ticks++;
+    const h = this.host;
+    const players = [...h.players()];
+    if (players.length === 0) return;
+    const monsters = h.difficulty() !== 'peaceful';
+    const animals = this.ticks % 400 === 0;
+    if (!monsters && !animals) return;
+    // Chunks close enough to a player to spawn in.
+    const chunks: [number, number][] = [];
+    for (const c of h.world.allChunks()) {
+      const mx = c.cx * CHUNK_SIZE + 8, mz = c.cz * CHUNK_SIZE + 8;
+      if (players.some((p) => (p.x - mx) ** 2 + (p.z - mz) ** 2 < SPAWN_RANGE * SPAWN_RANGE)) chunks.push([c.cx, c.cz]);
+    }
+    if (chunks.length === 0) return;
+    // Vanilla visits the chunks in a random order.
+    for (let i = chunks.length - 1; i > 0; i--) {
+      const j = Math.floor(h.rand() * (i + 1));
+      [chunks[i], chunks[j]] = [chunks[j], chunks[i]];
+    }
+    const cap = (n: number) => n * chunks.length / MAGIC_NUMBER;
+    let monsterCount = monsters ? h.count('monster') : 0;
+    let creatureCount = animals ? h.count('creature') : 0;
+    for (const [cx, cz] of chunks) {
+      if (monsters && monsterCount < cap(MONSTER_CAP)) monsterCount += this.spawnInChunk('monster', cx, cz, players);
+      if (animals && creatureCount < cap(CREATURE_CAP)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
+    }
+  }
+
+  /** vanilla spawnCategoryForChunk + spawnCategoryForPosition. Returns how many spawned. */
+  spawnInChunk(category: 'monster' | 'creature', cx: number, cz: number, players: MobPlayer[]): number {
+    const h = this.host, w = h.world, r = () => h.rand();
+    const x0 = cx * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
+    const z0 = cz * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
+    const top = w.getHeight(x0, z0);
+    if (top < 0) return 0;
+    const y = Math.floor(r() * (Math.min(WORLD_HEIGHT - 2, top + 1) + 1));
+    if (y < 1) return 0;
+    const start = w.getBlockOr(x0, y, z0, BEDROCK);
+    if (IS_SOLID[start] && IS_OPAQUE[start]) return 0; // vanilla isRedstoneConductor
+    const spawn = h.worldSpawn();
+    let spawned = 0;
+    for (let group = 0; group < 3; group++) {
+      let x = x0, z = z0;
+      let type: MobType | null = null;
+      let size = Math.ceil(r() * 4);
+      for (let i = 0; i < size; i++) {
+        x += Math.floor(r() * 6) - Math.floor(r() * 6);
+        z += Math.floor(r() * 6) - Math.floor(r() * 6);
+        const px = x + 0.5, pz = z + 0.5;
+        let d2 = Infinity;
+        for (const p of players) d2 = Math.min(d2, (p.x - px) ** 2 + (p.y - y) ** 2 + (p.z - pz) ** 2);
+        if (d2 <= MIN_PLAYER_DIST * MIN_PLAYER_DIST) continue;
+        if ((spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < MIN_PLAYER_DIST * MIN_PLAYER_DIST) continue;
+        if (!w.isLoadedAt(px, pz)) continue;
+        if (type === null) {
+          type = this.pick(category, x, z);
+          if (!type) break;
+          size = 4; // vanilla spawn entries: groups of 4
+        }
+        // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
+        if (category === 'monster' && d2 > 128 * 128) continue;
+        if (!this.canSpawnAt(type, x, y, z)) continue;
+        const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
+        if (type === 'zombie' && r() < 0.05) m.baby = true; // vanilla Zombie.getSpawnAsBabyOdds
+        spawned++;
+        if (spawned >= 4) return spawned; // vanilla max spawn cluster size
+      }
+    }
+    return spawned;
+  }
+
+  private pick(category: 'monster' | 'creature', x: number, z: number): MobType | null {
+    const table = category === 'monster' ? MONSTER_WEIGHTS : this.host.animalsAt(x, z);
+    if (!table || table.length === 0) return null;
+    let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
+    for (const [t, wt] of table) if ((roll -= wt) < 0) return t;
+    return table[table.length - 1][0];
+  }
+
+  /** Block, room and light checks (vanilla SpawnPlacements ON_GROUND + the type's spawn rules). */
+  canSpawnAt(type: MobType, x: number, y: number, z: number): boolean {
+    const h = this.host, w = h.world;
+    const def = MOBS[type];
+    const below = w.getBlockOr(x, y - 1, z, AIR);
+    if (!validFloor(below)) return false;
+    // Room for the body (vanilla checks the two blocks of the spawn spot and the mob's box).
+    const hw = def.width / 2;
+    const cx = x + 0.5, cz = z + 0.5;
+    for (let by = y; by < y + Math.max(2, Math.ceil(def.height)); by++) {
+      for (let bx = Math.floor(cx - hw); bx <= Math.floor(cx + hw - 1e-6); bx++) {
+        for (let bz = Math.floor(cz - hw); bz <= Math.floor(cz + hw - 1e-6); bz++) {
+          const id = w.getBlockOr(bx, by, bz, BEDROCK);
+          if (by < y + Math.ceil(def.height) ? !emptySpawnBlock(id) : FLUID_KIND[id] !== 0) return false;
+        }
+      }
+    }
+    if (def.category === 'monster') {
+      // vanilla Monster.isDarkEnoughToSpawn.
+      if (w.getSkyLight(x, y, z) > Math.floor(h.rand() * 32)) return false;
+      const block = w.getBlockLight(x, y, z);
+      if (block > 0) return false;
+      const sky = w.getSkyLight(x, y, z) - (h.thundering() ? 10 : h.skyDarken());
+      return Math.max(sky, block) <= Math.floor(h.rand() * 8);
+    }
+    // vanilla Animal.checkAnimalSpawnRules: on grass, in light above 8.
+    if (below !== GRASS_BLOCK) return false;
+    return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;
+  }
+}

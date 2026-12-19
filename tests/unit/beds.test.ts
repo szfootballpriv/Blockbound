@@ -143,6 +143,24 @@ describe('beds', () => {
     expect(p.sleeping).toEqual({ x: 2, y: 64, z: -1 });
   });
 
+  it('refuse to let you rest with monsters within 8 blocks, unless in creative', () => {
+    const ctx = setup();
+    const { server, p, send, texts } = ctx;
+    placeBed(ctx, 2, 0);
+    server.mobs.spawning = false;
+    server.setDayTime(18000);
+    const z = server.spawnMob('zombie', 9, 64, -1);
+    z.noAi = true;
+    send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
+    expect(texts().at(-1)).toBe('You may not rest now; there are monsters nearby');
+    expect(p.sleeping).toBeNull();
+    // A cow is no threat, and a zombie 12 blocks off is far enough.
+    z.x = 15;
+    server.spawnMob('cow', 4, 64, 2).noAi = true;
+    send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
+    expect(p.sleeping).toEqual({ x: 2, y: 64, z: -1 });
+  });
+
   it('sleeping through the night skips to morning, clears the weather and wakes you beside the bed', () => {
     const ctx = setup();
     const { server, p, send, messages } = ctx;

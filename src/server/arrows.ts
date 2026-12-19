@@ -1,0 +1,236 @@
+import type { World } from '../world/World';
+import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
+import { collectCollisions, type Box } from '../player/physics';
+import { rayBox } from '../interaction/raycast';
+import type { EntityState } from '../game/protocol';
+
+/**
+ * Arrows (vanilla AbstractArrow / Arrow): a 0.5 x 0.5 projectile that flies
+ * with drag and gravity, hits the first entity or block along each tick's
+ * movement, sticks in blocks and despawns a minute after landing.
+ */
+
+export const ARROW_HALF = 0.25;
+/** Vanilla AbstractArrow: despawns 1200 ticks after sticking in the ground. */
+export const ARROW_GROUND_LIFE = 1200;
+
+/** Who may pick a landed arrow up (vanilla AbstractArrow.Pickup). */
+export type ArrowPickup = 'disallowed' | 'allowed' | 'creativeOnly';
+
+export interface SavedArrow {
+  kind: 'arrow';
+  x: number; y: number; z: number;
+  vx: number; vy: number; vz: number;
+  yaw: number; pitch: number;
+  inGround: boolean;
+  life: number;
+  damage: number;
+  crit: boolean;
+  pickup: ArrowPickup;
+}
+
+/** Something an arrow can hit: a mob or a player. */
+export interface ArrowTarget {
+  kind: 'mob' | 'player';
+  id: number | string;
+  /** Feet position and size of the target's box. */
+  x: number; y: number; z: number;
+  halfWidth: number; height: number;
+}
+
+export interface ArrowHost {
+  /** Mobs and players whose box (grown by 0.3, like vanilla) the segment passes through. */
+  targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Iterable<ArrowTarget>;
+  /** Apply the hit; false when the target shrugged it off (hurt immunity), so the arrow bounces. */
+  hit(a: Arrow, t: ArrowTarget, damage: number): boolean;
+  /** The arrow struck a block (sound). */
+  landed(a: Arrow): void;
+  rand(): number;
+}
+
+export class Arrow {
+  readonly kind = 'arrow' as const;
+  x: number; y: number; z: number;
+  vx = 0; vy = 0; vz = 0;
+  /** Facing, radians, in our mob convention (yaw 0 faces -Z); pitch up is positive. */
+  yaw = 0; pitch = 0;
+  inGround = false;
+  /** The block it is stuck in (it falls again if that block goes). */
+  groundX = 0; groundY = 0; groundZ = 0; groundBlock = 0;
+  /** Ticks since it stuck (vanilla `life`), for despawning. */
+  life = 0;
+  /** Ticks since it was fired; the shooter cannot be hit until it has flown clear. */
+  age = 0;
+  /** Vanilla shakeTime: wobbles for 7 ticks after sticking; cannot be picked up meanwhile. */
+  shake = 0;
+  /** Vanilla baseDamage (2 for a plain arrow). */
+  damage = 2;
+  crit = false;
+  pickup: ArrowPickup = 'disallowed';
+  removed = false;
+  /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
+  owner: number | string | null = null;
+  ownerName = '';
+  /** Position last sent to clients. */
+  sentX = NaN; sentY = NaN; sentZ = NaN;
+  /** Stuck or freed this tick: clients get the full state again. */
+  stackChanged = false;
+
+  constructor(readonly id: number, x: number, y: number, z: number) {
+    this.x = x; this.y = y; this.z = z;
+  }
+
+  /**
+   * Launch along (dx, dy, dz) at `speed` blocks a tick with vanilla's
+   * triangle-distributed inaccuracy (Projectile.shoot).
+   */
+  shoot(dx: number, dy: number, dz: number, speed: number, inaccuracy: number, rand: () => number): void {
+    const l = Math.hypot(dx, dy, dz) || 1;
+    const tri = () => (rand() - rand()) * 0.0172275 * inaccuracy;
+    const x = dx / l + tri(), y = dy / l + tri(), z = dz / l + tri();
+    const m = Math.hypot(x, y, z) || 1;
+    this.vx = x / m * speed; this.vy = y / m * speed; this.vz = z / m * speed;
+    this.face();
+  }
+
+  /** Point along the velocity. */
+  face(): void {
+    const h = Math.hypot(this.vx, this.vz);
+    this.yaw = Math.atan2(-this.vx, -this.vz);
+    this.pitch = Math.atan2(this.vy, h);
+  }
+
+  state(): EntityState {
+    return {
+      id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
+      stack: { item: 'blockbound:arrow', count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
+    };
+  }
+
+  save(): SavedArrow {
+    return {
+      kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
+      yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
+    };
+  }
+
+  static load(id: number, s: SavedArrow): Arrow | null {
+    if (![s.x, s.y, s.z, s.vx, s.vy, s.vz].every(Number.isFinite)) return null;
+    const a = new Arrow(id, s.x, s.y, s.z);
+    a.vx = s.vx; a.vy = s.vy; a.vz = s.vz;
+    a.yaw = Number.isFinite(s.yaw) ? s.yaw : 0;
+    a.pitch = Number.isFinite(s.pitch) ? s.pitch : 0;
+    a.inGround = !!s.inGround;
+    a.life = Math.max(0, s.life | 0);
+    a.damage = Number.isFinite(s.damage) ? s.damage : 2;
+    a.crit = !!s.crit;
+    a.pickup = s.pickup === 'allowed' || s.pickup === 'creativeOnly' ? s.pickup : 'disallowed';
+    a.age = 100; // long clear of whoever shot it
+    return a;
+  }
+}
+
+/** First block collision box along the segment (vanilla ClipContext.Block.COLLIDER). */
+function clipBlocks(world: World, x0: number, y0: number, z0: number, dx: number, dy: number, dz: number): { t: number; bx: number; by: number; bz: number; block: number } | null {
+  const len = Math.hypot(dx, dy, dz);
+  if (len < 1e-9) return null;
+  const ux = dx / len, uy = dy / len, uz = dz / len;
+  let x = Math.floor(x0), y = Math.floor(y0), z = Math.floor(z0);
+  const sx = ux > 0 ? 1 : -1, sy = uy > 0 ? 1 : -1, sz = uz > 0 ? 1 : -1;
+  const tdx = ux !== 0 ? Math.abs(1 / ux) : Infinity;
+  const tdy = uy !== 0 ? Math.abs(1 / uy) : Infinity;
+  const tdz = uz !== 0 ? Math.abs(1 / uz) : Infinity;
+  let tx = ux !== 0 ? (ux > 0 ? x + 1 - x0 : x0 - x) * tdx : Infinity;
+  let ty = uy !== 0 ? (uy > 0 ? y + 1 - y0 : y0 - y) * tdy : Infinity;
+  let tz = uz !== 0 ? (uz > 0 ? z + 1 - z0 : z0 - z) * tdz : Infinity;
+  const boxes: Box[] = [];
+  const cell: Box = { minX: 0, minY: 0, minZ: 0, maxX: 0, maxY: 0, maxZ: 0 };
+  for (let guard = 0; guard < 64; guard++) {
+    cell.minX = x; cell.minY = y; cell.minZ = z; cell.maxX = x + 1; cell.maxY = y + 1; cell.maxZ = z + 1;
+    collectCollisions(world, cell, boxes);
+    let best = Infinity;
+    for (const b of boxes) {
+      const h = rayBox(x0, y0, z0, ux, uy, uz, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
+      if (h && h.t < best) best = h.t;
+    }
+    if (best <= len) return { t: best / len, bx: x, by: y, bz: z, block: world.getBlockOr(x, y, z, 0) };
+    const next = Math.min(tx, ty, tz);
+    if (next > len) return null;
+    if (tx === next) { x += sx; tx += tdx; }
+    else if (ty === next) { y += sy; ty += tdy; }
+    else { z += sz; tz += tdz; }
+  }
+  return null;
+}
+
+/** Vanilla AbstractArrow.tick. */
+export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
+  a.age++;
+  if (a.inGround) {
+    if (world.getBlockOr(a.groundX, a.groundY, a.groundZ, a.groundBlock) !== a.groundBlock) {
+      // The block went: drop out of it (vanilla startFalling).
+      a.inGround = false;
+      const r = () => host.rand() * 0.2;
+      a.vx *= r(); a.vy *= r(); a.vz *= r();
+      a.life = 0;
+      a.stackChanged = true;
+    } else {
+      if (a.shake > 0) a.shake--;
+      if (++a.life >= ARROW_GROUND_LIFE) a.removed = true;
+      return;
+    }
+  }
+  let dx = a.vx, dy = a.vy, dz = a.vz;
+  const block = clipBlocks(world, a.x, a.y, a.z, dx, dy, dz);
+  const reach = block ? block.t : 1;
+  // Entities along the way, up to the block hit (vanilla ProjectileUtil.getEntityHitResult, boxes grown by 0.3).
+  const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
+  let hitT = Infinity, hit: { t: ArrowTarget; } | null = null;
+  for (const t of host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1)) {
+    if (t.id === a.owner && a.age < 5) continue;
+    const g = t.halfWidth + 0.3;
+    const r = rayBox(a.x, a.y, a.z, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);
+    if (r && r.t <= reach && r.t < hitT) { hitT = r.t; hit = { t }; }
+  }
+  if (hit) {
+    const speed = Math.hypot(dx, dy, dz);
+    let dmg = Math.ceil(Math.max(0, speed * a.damage));
+    if (a.crit) dmg = Math.min(dmg + Math.floor(host.rand() * (dmg / 2 + 2)), 0x7fffffff);
+    if (host.hit(a, hit.t, dmg)) { a.removed = true; return; }
+    // Shrugged off: bounce back (vanilla deflect on a failed hurt).
+    a.vx *= -0.1; a.vy *= -0.1; a.vz *= -0.1;
+    a.yaw += Math.PI;
+    if (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz < 1e-7) { a.removed = true; }
+    return;
+  }
+  if (block) {
+    // Stick: stop just short of the surface along the flight (vanilla onHitBlock).
+    a.x += dx * block.t; a.y += dy * block.t; a.z += dz * block.t;
+    const l = Math.hypot(dx, dy, dz);
+    a.x -= dx / l * 0.05; a.y -= dy / l * 0.05; a.z -= dz / l * 0.05;
+    a.face();
+    a.vx = a.vy = a.vz = 0;
+    a.inGround = true;
+    a.groundX = block.bx; a.groundY = block.by; a.groundZ = block.bz; a.groundBlock = block.block;
+    a.shake = 7;
+    a.crit = false;
+    a.stackChanged = true;
+    host.landed(a);
+    return;
+  }
+  a.x += dx; a.y += dy; a.z += dz;
+  // Turn smoothly towards the flight direction (vanilla lerpRotation 0.2).
+  const h = Math.hypot(dx, dz);
+  const ty = Math.atan2(-dx, -dz), tp = Math.atan2(dy, h);
+  let d = ty - a.yaw;
+  while (d > Math.PI) d -= 2 * Math.PI;
+  while (d < -Math.PI) d += 2 * Math.PI;
+  a.yaw += d * 0.2;
+  a.pitch += (tp - a.pitch) * 0.2;
+  const inWater = FLUID_KIND[world.getBlockOr(Math.floor(a.x), Math.floor(a.y), Math.floor(a.z), 0)] === FLUID_WATER;
+  const drag = inWater ? 0.6 : 0.99;
+  dx *= drag; dy *= drag; dz *= drag;
+  dy -= 0.05;
+  a.vx = dx; a.vy = dy; a.vz = dz;
+  if (a.y < -64) a.removed = true;
+}

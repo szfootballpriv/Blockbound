@@ -17,6 +17,7 @@ import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity, type FallingBlock } from './entities';
+import type { Arrow, ArrowTarget } from './arrows';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
@@ -154,12 +155,21 @@ export class GameServer {
       skyDarken: () => Math.floor(skyDarken(timeOfDay(this.sim.time.day), this.sim.weather.raining ? 1 : 0, this.sim.weather.thundering ? 1 : 0)),
       rainingAt: (x, y, z) => this.sim.weather.raining && this.sim.precipitationAt(x, y, z) === 'rain' && this.world.getHeight(x, z) <= y,
       difficulty: () => this._difficulty,
+      thundering: () => this.sim.weather.thundering,
+      worldSpawn: () => this.spawn,
       attackPlayer: (m, p) => this.mobAttack(m, p),
+      shootArrow: (m, p, power) => this.mobShoot(m, p, power),
       spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
       blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
       allocId: () => this.entities.allocId(),
     }, this.entities.removedThisTick);
     this.entities.mobs = this.mobs;
+    this.entities.arrowHost = {
+      rand,
+      targets: (x0, y0, z0, x1, y1, z1) => this.arrowTargets(x0, y0, z0, x1, y1, z1),
+      hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
+      landed: (a) => this.fxAt('arrowHit', a.x, a.y, a.z),
+    };
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     // Entities and block entities live in chunks: restore on load, store on unload.
@@ -502,7 +512,7 @@ export class GameServer {
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
     if (p.sleeping) this.tickSleeping(p);
-    if (!st.dead) this.pickUpItems(p);
+    if (!st.dead) { this.pickUpItems(p); this.pickUpArrows(p); }
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
     if (p.menu instanceof FurnaceMenu && p.menu.furnace.version !== p.sent.menuVersion) p.sent.menuDirty = true;
   }
@@ -580,6 +590,13 @@ export class GameServer {
       p.send({ t: 'message', text: 'Respawn point set' });
     }
     if (this.isDayNow()) { p.send({ t: 'message', text: 'You can sleep only at night' }); return false; }
+    // Monsters within 8 blocks across and 5 up or down keep survival players awake (vanilla Player.startSleepInBed).
+    if (p.gameMode !== 'creative') {
+      const bx = head.x + 0.5, by = head.y, bz = head.z + 0.5;
+      for (const m of this.mobs.touching(bx - 8, by - 5, bz - 8, bx + 8, by + 5, bz + 8)) {
+        if (m.def.category === 'monster') { p.send({ t: 'message', text: 'You may not rest now; there are monsters nearby' }); return false; }
+      }
+    }
     for (const o of this.players.values()) {
       const s = o.sleeping;
       if (o !== p && s && s.x === head.x && s.y === head.y && s.z === head.z) { p.send({ t: 'message', text: 'This bed is occupied' }); return false; }
@@ -788,14 +805,14 @@ export class GameServer {
     const ents = this.entities;
     const all = [...ents.all()];
     const range2 = ITEM_TRACKING_RANGE * ITEM_TRACKING_RANGE;
-    const moved: (ItemEntity | FallingBlock)[] = [];
+    const moved: (ItemEntity | FallingBlock | Arrow)[] = [];
     for (const e of all) {
       if (Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4) moved.push(e);
     }
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = ents.items.get(id) ?? ents.falling.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id);
         if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
@@ -922,7 +939,6 @@ export class GameServer {
     const p = this.players.get(mp.id);
     if (!p || p.stats.dead || p.gameMode === 'creative') return false;
     const amount = p.stats.scaleMobDamage(m.def.attack);
-    this.mobEvent(m, 'attack');
     if (amount <= 0) return false;
     p.stats.lastAttacker = m.def.displayName;
     const dealt = this.damage(p, amount, 'mob', m);
@@ -931,6 +947,85 @@ export class GameServer {
     const level = DIFFICULTIES.indexOf(this._difficulty);
     if (m.fire > 0 && this.rng.next() < level * 0.3) p.stats.ignite(2 * level * 20);
     return true;
+  }
+
+  /**
+   * A skeleton looses an arrow (vanilla AbstractSkeleton.performRangedAttack):
+   * from just below its eyes at the target's lower third, aimed a little high
+   * for the drop, at 1.6 blocks a tick with less scatter on harder
+   * difficulties; base damage 2 plus a small difficulty-weighted random part.
+   */
+  private mobShoot(m: Mob, mp: MobPlayer, power: number): void {
+    const level = DIFFICULTIES.indexOf(this._difficulty);
+    const a = this.entities.spawnArrow(m.x, m.eyeY - 0.1, m.z);
+    a.owner = m.id;
+    a.ownerName = m.def.displayName;
+    const tri = (mode: number, dev: number) => mode + dev * (this.rng.next() - this.rng.next());
+    a.damage = power * 2 + tri(level * 0.11, 0.57425);
+    const p = this.players.get(mp.id);
+    const ty = mp.y + poseHeight(p?.sneaking ?? false) / 3;
+    const dx = mp.x - m.x, dz = mp.z - m.z;
+    a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4, () => this.rng.next());
+  }
+
+  /** Mobs and living, non-spectating players near an arrow's path. */
+  private *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Generator<ArrowTarget> {
+    for (const m of this.mobs.touching(x0, y0, z0, x1, y1, z1)) {
+      yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
+    }
+    const h = PLAYER_WIDTH / 2;
+    for (const p of this.players.values()) {
+      if (p.stats.dead) continue;
+      const ht = poseHeight(p.sneaking);
+      if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
+      yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };
+    }
+  }
+
+  /**
+   * An arrow hits a mob or player: damage, and knockback along its flight
+   * (vanilla Projectile.calculateHorizontalHurtKnockbackDirection). Mob-shot
+   * arrows scale with difficulty against players like any mob attack.
+   */
+  private arrowHit(a: Arrow, t: ArrowTarget, damage: number): boolean {
+    const back = { x: -a.vx, z: -a.vz };
+    if (t.kind === 'mob') {
+      const m = this.mobs.mobs.get(t.id as number);
+      if (!m) return false;
+      const shooter = typeof a.owner === 'string' ? this.players.get(a.owner) : undefined;
+      const dealt = this.mobs.hurt(m, damage, {
+        cause: 'arrow', from: { x: m.x + back.x, z: m.z + back.z },
+        player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
+      });
+      return dealt > 0;
+    }
+    const p = this.players.get(t.id as string);
+    if (!p || p.stats.dead) return false;
+    const amount = typeof a.owner === 'number' ? p.stats.scaleMobDamage(damage) : damage;
+    if (amount <= 0) return true; // Peaceful: the arrow breaks harmlessly
+    const prevAttacker = p.stats.lastAttacker;
+    p.stats.lastAttacker = a.ownerName || 'Arrow';
+    const dealt = this.damage(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
+    if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
+    if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
+    return true;
+  }
+
+  /** Pick up landed arrows the player may take (vanilla AbstractArrow.playerTouch). */
+  private pickUpArrows(p: ServerPlayer): void {
+    const h = PLAYER_WIDTH / 2, ht = poseHeight(p.sneaking);
+    for (const a of this.entities.arrows.values()) {
+      if (!a.inGround || a.shake > 0 || a.removed) continue;
+      if (a.x < p.x - h - 1 || a.x > p.x + h + 1 || a.z < p.z - h - 1 || a.z > p.z + h + 1 || a.y < p.y - 0.5 || a.y > p.y + ht + 0.5) continue;
+      if (a.pickup === 'disallowed') continue;
+      if (a.pickup === 'allowed' && p.gameMode !== 'creative') {
+        const st = { item: 'blockbound:arrow', count: 1 };
+        if (p.inventory.addStack(st) > 0) continue; // no room
+        this.markInv(p);
+      } else if (a.pickup === 'creativeOnly' && p.gameMode !== 'creative') continue;
+      for (const o of this.players.values()) if (o.tracked.has(a.id)) o.send({ t: 'itemPickup', id: a.id, playerId: p.id, count: 1 });
+      this.entities.remove(a);
+    }
   }
 
   private mobEvent(m: Mob, event: MobEvent): void {

@@ -21,7 +21,7 @@ export interface BlockReader {
 }
 
 /** Ray vs axis-aligned box (slab method). Returns entry distance and axis. */
-function rayBox(
+export function rayBox(
   ox: number, oy: number, oz: number, dx: number, dy: number, dz: number,
   minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number,
 ): { t: number; axis: number } | null {

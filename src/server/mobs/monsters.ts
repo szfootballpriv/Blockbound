@@ -1,0 +1,376 @@
+import type { Mob } from './Mob';
+import {
+  FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
+  setMonsterGoals, type GoalSelector, type MobEnv, type MobPlayer,
+} from './goals';
+import { randomWalkTarget } from './pathfinding';
+
+/**
+ * Hostile mob AI (vanilla Zombie, Spider and Skeleton registerGoals):
+ * finding and keeping a target, chasing and hitting it, spiders leaping and
+ * losing interest in daylight, skeletons strafing around a target while
+ * they draw and loose arrows, and hiding from the sun.
+ */
+
+const DEG = Math.PI / 180;
+
+/** Vanilla Mob DEFAULT_ATTACK_REACH: the attack box is the body grown by this much sideways. */
+export const ATTACK_REACH = Math.sqrt(2.04) - 0.6;
+
+/** Player size, for hit boxes (vanilla Player dimensions). */
+const PLAYER_HALF = 0.3;
+const PLAYER_HEIGHT = 1.8;
+
+/** Is the player inside the mob's attack box (vanilla Mob.isWithinMeleeAttackRange)? */
+export function inMeleeRange(m: Mob, p: MobPlayer): boolean {
+  const h = m.width / 2 + ATTACK_REACH;
+  return p.x + PLAYER_HALF > m.x - h && p.x - PLAYER_HALF < m.x + h
+    && p.z + PLAYER_HALF > m.z - h && p.z - PLAYER_HALF < m.z + h
+    && p.y + PLAYER_HEIGHT > m.y && p.y < m.y + m.height;
+}
+
+/** The mob's current target, if it is still a valid player. */
+function targetOf(m: Mob, env: MobEnv): MobPlayer | null {
+  if (!m.target) return null;
+  const p = env.player(m.target);
+  return p && p.attackable ? p : null;
+}
+
+/**
+ * Look for the nearest player in range (vanilla NearestAttackableTargetGoal
+ * for players): every tick a 1-in-10 chance to look; the player must be in
+ * the follow range (only 4 blocks up or down), visible, and sneaking players
+ * are only noticed at 80% of the range. A target out of sight for 3 seconds,
+ * out of range, or in creative mode is dropped.
+ */
+export class NearestPlayerTargetGoal extends Goal {
+  readonly flags = TARGET;
+  private unseen = 0;
+  private candidate: MobPlayer | null = null;
+  constructor(m: Mob, env: MobEnv, private mustSee = true) { super(m, env); }
+  canUse(): boolean {
+    if (Math.floor(this.env.rand() * 10) !== 0) return false;
+    const range = this.m.def.followRange;
+    let best: MobPlayer | null = null, bestD = Infinity;
+    for (const p of this.env.players()) {
+      if (!p.attackable) continue;
+      if (Math.abs(p.y - this.m.y) > 4 + this.m.height) continue;
+      const r = range * (p.sneaking ? 0.8 : 1);
+      const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
+      if (d > r * r || d >= bestD) continue;
+      if (this.mustSee && !this.env.canSee(this.m, p.x, p.eyeY, p.z)) continue;
+      best = p; bestD = d;
+    }
+    this.candidate = best;
+    return best !== null;
+  }
+  start(): void {
+    this.m.target = this.candidate!.id;
+    this.unseen = 0;
+  }
+  canContinue(): boolean {
+    return keepTarget(this.m, this.env, this.mustSee, () => ++this.unseen, () => { this.unseen = 0; });
+  }
+  stop(): void {
+    this.m.target = null;
+  }
+}
+
+/** vanilla TargetGoal.canContinueToUse. */
+function keepTarget(m: Mob, env: MobEnv, mustSee: boolean, unseen: () => number, seen: () => void): boolean {
+  const p = targetOf(m, env);
+  if (!p) return false;
+  const range = m.def.followRange;
+  if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 > range * range) return false;
+  if (mustSee) {
+    if (env.canSee(m, p.x, p.eyeY, p.z)) seen();
+    else if (unseen() > 60) return false;
+  }
+  return true;
+}
+
+/** Turn on whoever hurt it (vanilla HurtByTargetGoal). */
+export class HurtByTargetGoal extends Goal {
+  readonly flags = TARGET;
+  private seenHurt = -1;
+  private unseen = 0;
+  canUse(): boolean {
+    const by = this.m.lastHurtBy;
+    if (!by || this.m.lastHurtByTime === this.seenHurt) return false;
+    const p = this.env.player(by);
+    return !!p && p.attackable;
+  }
+  start(): void {
+    this.m.target = this.m.lastHurtBy;
+    this.seenHurt = this.m.lastHurtByTime;
+    this.unseen = 0;
+  }
+  canContinue(): boolean {
+    return keepTarget(this.m, this.env, false, () => ++this.unseen, () => { this.unseen = 0; });
+  }
+  stop(): void {
+    this.m.target = null;
+  }
+}
+
+/** Spiders only pick fights in the dark (vanilla Spider.SpiderTargetGoal). */
+export class SpiderTargetGoal extends NearestPlayerTargetGoal {
+  canUse(): boolean {
+    if (this.env.brightness(Math.floor(this.m.x), Math.floor(this.m.eyeY), Math.floor(this.m.z)) >= 0.5) return false;
+    return super.canUse();
+  }
+}
+
+/**
+ * Chase the target and hit it (vanilla MeleeAttackGoal): re-plan the path
+ * every 4-10 ticks (less often when far or unreachable), hit once the
+ * target is in the attack box and in sight, then wait 20 ticks.
+ * Zombies give up when the target is out of sight; spiders keep going.
+ */
+export class MeleeAttackGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private repath = 0;
+  private cooldown = 0;
+  private lastCheck = -100;
+  private pathed: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private speed: number, private followUnseen: boolean) { super(m, env); }
+  canUse(): boolean {
+    // vanilla: at most one attempt a second.
+    if (this.m.age - this.lastCheck < 20) return false;
+    this.lastCheck = this.m.age;
+    const p = targetOf(this.m, this.env);
+    if (!p) return false;
+    return this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed) || inMeleeRange(this.m, p);
+  }
+  canContinue(): boolean {
+    const p = targetOf(this.m, this.env);
+    if (!p) return false;
+    if (!this.followUnseen) return this.m.navigating || inMeleeRange(this.m, p);
+    return true;
+  }
+  start(): void {
+    this.m.aggressive = true;
+    this.repath = 0;
+    this.cooldown = 0;
+    this.pathed = null;
+  }
+  stop(): void {
+    this.m.aggressive = false;
+    this.m.stopNavigation();
+    if (!targetOf(this.m, this.env)) this.m.target = null;
+  }
+  tick(): void {
+    const p = targetOf(this.m, this.env);
+    if (!p) return;
+    this.m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    const d2 = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
+    this.repath = Math.max(this.repath - 1, 0);
+    const sees = this.env.canSee(this.m, p.x, p.eyeY, p.z);
+    const moved = !this.pathed || (p.x - this.pathed.x) ** 2 + (p.y - this.pathed.y) ** 2 + (p.z - this.pathed.z) ** 2 >= 1;
+    if ((this.followUnseen || sees) && this.repath <= 0 && (moved || this.env.rand() < 0.05)) {
+      this.pathed = { x: p.x, y: p.y, z: p.z };
+      this.repath = 4 + Math.floor(this.env.rand() * 7);
+      if (d2 > 1024) this.repath += 10;
+      else if (d2 > 256) this.repath += 5;
+      if (!this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed)) this.repath += 15;
+    }
+    this.cooldown = Math.max(this.cooldown - 1, 0);
+    if (this.cooldown <= 0 && inMeleeRange(this.m, p) && sees) {
+      this.cooldown = 20;
+      this.m.swingTime = 6;
+      this.env.event(this.m, 'attack');
+      this.env.attack(this.m, p);
+    }
+    // Zombies raise their arms when a hit is near (vanilla ZombieAttackGoal).
+    if (this.m.type === 'zombie') this.m.aggressive = this.cooldown < 10;
+  }
+}
+
+/** Spiders let go of a target now and then in daylight (vanilla Spider.SpiderAttackGoal). */
+export class SpiderAttackGoal extends MeleeAttackGoal {
+  canContinue(): boolean {
+    const b = this.env.brightness(Math.floor(this.m.x), Math.floor(this.m.eyeY), Math.floor(this.m.z));
+    if (b >= 0.5 && Math.floor(this.env.rand() * 100) === 0) { this.m.target = null; return false; }
+    return super.canContinue();
+  }
+}
+
+/**
+ * Pounce at a target 2-4 blocks away (vanilla LeapAtTargetGoal): a hop of
+ * 0.4 up and 0.4 towards it, plus a fifth of its current motion.
+ */
+export class LeapAtTargetGoal extends Goal {
+  readonly flags = JUMP | MOVE;
+  constructor(m: Mob, env: MobEnv, private yd: number) { super(m, env); }
+  canUse(): boolean {
+    const p = targetOf(this.m, this.env);
+    if (!p || !this.m.onGround) return false;
+    const d2 = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
+    if (d2 < 4 || d2 > 16) return false;
+    return Math.floor(this.env.rand() * 5) === 0;
+  }
+  canContinue(): boolean {
+    return !this.m.onGround;
+  }
+  start(): void {
+    const p = targetOf(this.m, this.env)!;
+    let dx = p.x - this.m.x, dz = p.z - this.m.z;
+    const len = Math.hypot(dx, dz);
+    if (len > 1e-4) { dx = dx / len * 0.4 + this.m.vx * 0.2; dz = dz / len * 0.4 + this.m.vz * 0.2; }
+    this.m.vx = dx; this.m.vz = dz;
+    this.m.vy = this.yd;
+  }
+}
+
+/**
+ * The skeleton's bow (vanilla RangedBowAttackGoal): close in until the
+ * target is within 15 blocks and has been in sight for a second, then
+ * strafe around it - switching direction now and then, backing off when
+ * closer than a quarter of the range - while drawing the bow for a full
+ * second and loosing; then wait 2 seconds (1 on Hard).
+ */
+export class RangedBowAttackGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private seeTime = 0;
+  private attackTime = -1;
+  private strafingTime = -1;
+  private clockwise = false;
+  private backwards = false;
+  constructor(m: Mob, env: MobEnv, private speed: number, private radius: number) { super(m, env); }
+  private get interval(): number {
+    return this.env.difficulty() === 'hard' ? 20 : 40;
+  }
+  canUse(): boolean {
+    return targetOf(this.m, this.env) !== null;
+  }
+  canContinue(): boolean {
+    return this.canUse() || this.m.navigating;
+  }
+  start(): void {
+    this.m.aggressive = true;
+  }
+  stop(): void {
+    this.m.aggressive = false;
+    this.seeTime = 0;
+    this.attackTime = -1;
+    this.m.drawTicks = -1;
+    this.m.stopNavigation();
+  }
+  tick(): void {
+    const p = targetOf(this.m, this.env);
+    if (!p) return;
+    const m = this.m;
+    const d2 = (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2;
+    const sees = this.env.canSee(m, p.x, p.eyeY, p.z);
+    if (sees !== this.seeTime > 0) this.seeTime = 0;
+    this.seeTime += sees ? 1 : -1;
+    const r2 = this.radius * this.radius;
+    if (d2 <= r2 && this.seeTime >= 20) {
+      m.stopNavigation();
+      this.strafingTime++;
+    } else {
+      if (m.age % 10 === 0 || !m.navigating) m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed);
+      this.strafingTime = -1;
+    }
+    if (this.strafingTime >= 20) {
+      if (this.env.rand() < 0.3) this.clockwise = !this.clockwise;
+      if (this.env.rand() < 0.3) this.backwards = !this.backwards;
+      this.strafingTime = 0;
+    }
+    if (this.strafingTime > -1) {
+      if (d2 > r2 * 0.75) this.backwards = false;
+      else if (d2 < r2 * 0.25) this.backwards = true;
+      m.strafeAt(this.backwards ? -0.5 : 0.5, this.clockwise ? 0.5 : -0.5, 0.25);
+      m.faceTowards(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    } else {
+      m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    }
+    if (m.drawTicks >= 0) {
+      if (!sees && this.seeTime < -60) m.drawTicks = -1;
+      else if (sees) {
+        m.drawTicks++;
+        if (m.drawTicks >= 20) {
+          m.drawTicks = -1;
+          this.env.shoot(m, p, bowPower(20));
+          this.attackTime = this.interval;
+        }
+      } else m.drawTicks++;
+    } else if (--this.attackTime <= 0 && this.seeTime >= -60) {
+      m.drawTicks = 0;
+    }
+  }
+}
+
+/** vanilla BowItem.getPowerForTime: how hard a bow drawn for `ticks` shoots (0..1). */
+export function bowPower(ticks: number): number {
+  let f = ticks / 20;
+  f = (f * f + f * 2) / 3;
+  return Math.min(1, f);
+}
+
+/**
+ * Burning in daylight with no target, run for shade (vanilla FleeSunGoal):
+ * a nearby spot the sky cannot reach, picked from ten tries.
+ */
+export class FleeSunGoal extends Goal {
+  readonly flags = MOVE;
+  private spot: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m;
+    if (m.target !== null || !this.env.isDay() || m.fire <= 0) return false;
+    if (!this.env.seesSky(Math.floor(m.x), Math.floor(m.eyeY), Math.floor(m.z))) return false;
+    this.spot = randomWalkTarget(this.env.world, m, () => this.env.rand(), 10, 3,
+      (x, y, z) => (this.env.seesSky(x, y, z) ? -1 : 1), false);
+    return this.spot !== null && !this.env.seesSky(this.spot.x, this.spot.y, this.spot.z);
+  }
+  canContinue(): boolean {
+    return this.m.navigating;
+  }
+  start(): void {
+    const s = this.spot!;
+    this.m.navigateTo(this.env.world, s.x, s.y, s.z, this.speed);
+  }
+  stop(): void {
+    this.m.stopNavigation();
+  }
+}
+
+/** The goals of each monster, with vanilla priorities and speeds. */
+export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
+  switch (m.type) {
+    case 'zombie':
+      // Undead: no FloatGoal, zombies sink and walk along the bottom.
+      goals.add(2, new MeleeAttackGoal(m, env, 1, false));
+      goals.add(7, new StrollGoal(m, env, 1));
+      goals.add(8, new LookAtPlayerGoal(m, env, 8));
+      goals.add(8, new RandomLookAroundGoal(m, env));
+      targets.add(1, new HurtByTargetGoal(m, env));
+      targets.add(2, new NearestPlayerTargetGoal(m, env));
+      break;
+    case 'spider':
+      goals.add(1, new FloatGoal(m, env));
+      goals.add(3, new LeapAtTargetGoal(m, env, 0.4));
+      goals.add(4, new SpiderAttackGoal(m, env, 1, true));
+      goals.add(5, new StrollGoal(m, env, 0.8));
+      goals.add(6, new LookAtPlayerGoal(m, env, 8));
+      goals.add(6, new RandomLookAroundGoal(m, env));
+      targets.add(1, new HurtByTargetGoal(m, env));
+      targets.add(2, new SpiderTargetGoal(m, env));
+      break;
+    case 'skeleton':
+      goals.add(3, new FleeSunGoal(m, env, 1));
+      goals.add(4, new RangedBowAttackGoal(m, env, 1, 15));
+      goals.add(5, new StrollGoal(m, env, 1));
+      goals.add(6, new LookAtPlayerGoal(m, env, 8));
+      goals.add(6, new RandomLookAroundGoal(m, env));
+      targets.add(1, new HurtByTargetGoal(m, env));
+      targets.add(2, new NearestPlayerTargetGoal(m, env));
+      break;
+    default:
+      goals.add(0, new FloatGoal(m, env));
+      goals.add(7, new StrollGoal(m, env, 1));
+  }
+}
+
+setMonsterGoals(registerMonsters);
