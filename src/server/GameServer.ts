@@ -226,6 +226,8 @@ export class GameServer {
     // A stack carried when the game was saved goes back into the inventory.
     const left = p.inventory.returnCursor();
     if (left > 0) this.markInv(p);
+    // Stacks saved with nowhere to go land at the player's feet.
+    for (const s of p.inventory.overflow.splice(0)) this.throwItem(p, s, true);
     p.send({ t: 'weather', raining: this.sim.weather.raining, thundering: this.sim.weather.thundering });
     this.sendTime(p);
     p.sent.invDirty = true;
@@ -1666,6 +1668,7 @@ export class GameServer {
     for (const s of extra) {
       const left = inv.addStack(s);
       if (left > 0 && !inv.cursor) inv.cursor = copyStack(s, left);
+      else if (left > 0) inv.overflow.push(copyStack(s, left));
     }
     return inv.snapshot();
   }

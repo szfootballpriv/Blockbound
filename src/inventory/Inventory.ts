@@ -29,6 +29,13 @@ export interface InventorySnapshot {
   armor?: (ItemStack | null)[];
   selected: number;
   cursor: ItemStack | null;
+  /**
+   * Saves only: stacks that had nowhere to go when the player was saved (a
+   * crafting grid's contents with the inventory and cursor full). They are
+   * dropped at the player's feet when the player joins again, as closing the
+   * grid would have done.
+   */
+  overflow?: ItemStack[];
 }
 
 export function maxStack(item: string): number {
@@ -54,6 +61,8 @@ export class Inventory {
   slots: (ItemStack | null)[] = new Array(INVENTORY_SIZE).fill(null);
   /** Worn armor, head to feet (vanilla Inventory.armor; the HUD and damage read it). */
   armor: (ItemStack | null)[] = new Array(ARMOR_COUNT).fill(null);
+  /** Loaded overflow stacks waiting to be dropped (see InventorySnapshot.overflow). */
+  overflow: ItemStack[] = [];
   selected = 0;
   cursor: ItemStack | null = null;
 
@@ -209,7 +218,9 @@ export class Inventory {
   }
 
   snapshot(): InventorySnapshot {
-    return { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor), armor: this.armor.map(clone) };
+    const snap: InventorySnapshot = { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor), armor: this.armor.map(clone) };
+    if (this.overflow.length) snap.overflow = this.overflow.map((s) => copyStack(s));
+    return snap;
   }
 
   load(snap: Partial<InventorySnapshot> | undefined): void {
@@ -227,5 +238,6 @@ export class Inventory {
     this.selected = Math.max(0, Math.min(HOTBAR_SIZE - 1, snap.selected ?? 0));
     const c = snap.cursor;
     this.cursor = c && getItem(c.item) && c.count > 0 ? sanitize(c) : null;
+    this.overflow = (Array.isArray(snap.overflow) ? snap.overflow : []).filter((s) => s && getItem(s.item) && s.count > 0).map(sanitize);
   }
 }

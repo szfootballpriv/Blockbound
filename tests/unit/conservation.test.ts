@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
-import { ARMOR_SLOT_BASE, type ItemStack } from '../../src/inventory/Inventory';
+import { ARMOR_SLOT_BASE, Inventory, type ItemStack } from '../../src/inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../../src/inventory/items';
 import { FurnaceMenu } from '../../src/server/menus';
 import * as B from '../../src/world/blocks';
@@ -154,5 +154,50 @@ describe('item conservation under random clicking', () => {
     const count = (id: string) => [...saved.slots, saved.cursor].reduce((n, s) => n + (s?.item === `blockbound:${id}` ? s.count : 0), 0);
     expect(count('dirt')).toBe(87);
     expect(count('iron_helmet')).toBe(1);
+  });
+
+  it('a crafting grid that cannot fit back into a full inventory is saved as overflow and dropped on joining', () => {
+    const { server, a } = setup();
+    for (let i = 0; i < 36; i++) if (!a.inventory.slots[i]) a.inventory.setSlot(i, S('stick', 64));
+    server.handle('a', { t: 'openInventory' });
+    // Put a stick into the grid, then hold a full stack of eggs on the cursor.
+    server.handle('a', { t: 'inventoryClick', slot: 3, button: 0, shift: false });
+    server.handle('a', { t: 'inventoryClick', slot: MENU_SLOT_BASE + 2, button: 0, shift: false });
+    server.handle('a', { t: 'inventoryClick', slot: 11, button: 0, shift: false });
+    // A stick took slot 3's place in the grid; slot 3 is empty, so fill it to make the inventory full again.
+    a.inventory.setSlot(3, S('dirt', 64));
+    expect(a.inventory.cursor?.item).toBe('blockbound:egg');
+    a.inventory.setSlot(11, S('dirt', 64));
+    const saved = JSON.parse(JSON.stringify(server.savedInventory(a)));
+    expect(saved.overflow).toEqual([S('stick', 64)]);
+    // Joining again with that save: the sticks land on the ground, nothing is lost.
+    const world2 = flatWorld(2, 64);
+    const server2 = new GameServer(world2, { seed: 1, spawn: { x: 0.5, y: 64, z: 0.5 }, difficulty: 'normal' });
+    const inv = new Inventory();
+    inv.load(saved);
+    const p2 = createServerPlayer({ id: 'a', x: 0.5, y: 64, z: 0.5, gameMode: 'survival', inventory: inv, send: () => undefined });
+    server2.addPlayer(p2);
+    const dropped = [...server2.entities.items.values()].map((e) => e.stack);
+    expect(dropped).toContainEqual(S('stick', 64));
+    expect(server2.savedInventory(p2).overflow).toBeUndefined();
+  });
+
+  it('two players keep separate inventories, armor, stats and deaths', () => {
+    const { server, a, b } = setup();
+    const bBefore = JSON.stringify([b.inventory.snapshot(), b.stats.save()]);
+    a.inventory.armor[0] = S('iron_helmet');
+    server.damage(a, 6, 'mob');
+    a.stats.food = 3;
+    server.handle('a', { t: 'drop', all: true });
+    server.damage(a, 100, 'generic');
+    expect(a.stats.dead).toBe(true);
+    expect(a.inventory.slots.every((s) => !s) && a.inventory.armor.every((s) => !s)).toBe(true);
+    // Player b is untouched by all of it.
+    expect(b.stats.dead).toBe(false);
+    expect(JSON.stringify([b.inventory.snapshot(), b.stats.save()])).toBe(bBefore);
+    // a respawns with full stats; b's items are still b's.
+    server.handle('a', { t: 'respawn' });
+    expect([a.stats.health, a.stats.food]).toEqual([20, 20]);
+    expect(b.inventory.slots[0]).toEqual(S('cobblestone', 50));
   });
 });
