@@ -75,6 +75,26 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   - Hardcore worlds: survival locked at Hard with one life and hardcore
     hearts. After "Game over!" you can only spectate, flying through blocks
     without touching anything.
+- **Stage 4, Advanced Survival, World Interaction & Progression:**
+  - Armor in leather, chainmail, iron, gold and diamond. Craft it, then put
+    it on with a right click or through the armor slots in the inventory.
+    It soaks up damage by Java Edition's rules, wears out with each hit and
+    shows in the armor bar. The inventory shows a 3D model of you wearing
+    it, turning to follow the mouse.
+  - Repair: two damaged tools or armor pieces of the same kind in a
+    crafting grid make one with their durability combined, plus 5%.
+  - Bone meal (from bones) grows crops and saplings and makes grass,
+    flowers and tall grass sprout.
+  - Milk cows with a bucket. Drinking milk clears poison and hunger.
+  - Logs lie on their side when placed against the side of a block.
+  - On Hard, hurt zombies can call more zombies. Skeletons keep to the
+    shade by day.
+  - Burning and drowning have their own hurt sounds. The mouse wheel sets a
+    spectator's flying speed. On phones and tablets, the game goes
+    fullscreen in landscape where the browser allows it.
+  - Reliability: no item can be duplicated or lost through clicks, shared
+    furnaces or saving (tested with thousands of random actions), and items
+    left in a crafting grid when quitting come back.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -120,11 +140,11 @@ when no GPU is available.
 | Sprint | Left Ctrl, or double-tap W |
 | Sneak | Left Shift (hold) |
 | Break block | Left click (hold). Clicking a fire puts it out |
-| Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, or eats (hold) |
+| Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, puts on armor, uses bone meal, milks a cow with a bucket, or eats and drinks (hold) |
 | Drop item | Q (one), Ctrl+Q (whole stack) |
 | Pick block | Middle click |
-| Hotbar | 1 to 9, or the mouse wheel |
-| Inventory | E (2×2 crafting grid; shift-click moves stacks, right click splits, clicking outside the window throws) |
+| Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed) |
+| Inventory | E (armor slots and 2×2 crafting grid; shift-click moves stacks and puts armor on, right click splits, clicking outside the window throws) |
 | Pause | Esc (in bed: gets you up) |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 

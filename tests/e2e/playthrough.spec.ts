@@ -89,6 +89,18 @@ async function collect(page: Page, item: string, n: number): Promise<void> {
       await page.keyboard.up('KeyW');
     } else await page.waitForTimeout(120);
   }
+  if ((await count(page, item)) !== n) {
+    console.log('COLLECT-FAIL', JSON.stringify(await page.evaluate((id) => {
+      const g = window.__blockbound!.game!;
+      const sp = g.server.players.get('local')!;
+      return {
+        server: sp.inventory.slots.filter((s) => s?.item === id), client: g.inventory.slots.filter((s) => s?.item === id),
+        items: [...g.server.entities.items.values()].filter((e) => Math.hypot(e.x - g.physics.x, e.z - g.physics.z) < 10).map((e) => [e.stack.item, e.x.toFixed(2), e.y.toFixed(2), e.z.toFixed(2)]),
+        p: [g.physics.x.toFixed(2), g.physics.y.toFixed(2), g.physics.z.toFixed(2)],
+        pick: sp.inventory.slots.find((s) => s?.item === 'blockbound:wooden_pickaxe'),
+      };
+    }, id)));
+  }
   expect(await count(page, item)).toBe(n);
 }
 
@@ -237,6 +249,8 @@ test('a fresh-world survival run: gather, craft, smelt, build, wear, farm, eat, 
   await page.mouse.down();
   await expect.poll(() => blockAt(page, X + 1, H, Z - 2), { timeout: 4000 }).toBe('blockbound:air');
   await page.mouse.up();
+  // Step into the middle of the lane (clear of the table's corner) and walk up to the drop.
+  await page.evaluate(([x, y, z]) => Object.assign(window.__blockbound!.game!.physics, { x, y, z, vx: 0, vy: 0, vz: 0 }), [X + 1.5, H, Z + 0.5]);
   await collect(page, 'cobblestone', 1);
   await recentre();
   const pickaxeDamage = () => page.evaluate(() => {

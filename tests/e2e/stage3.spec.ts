@@ -65,7 +65,7 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'stage3-craft' });
   await waitIdle(page);
-  await standOnFlatGround(page);
+  const spot = await standOnFlatGround(page);
   await ensurePointerLock(page);
 
   // Punch a log by hand: 3 seconds (hardness 2, no tool), and it drops as an item entity.
@@ -90,6 +90,9 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await expect.poll(() => count(page, 'oak_log'), { timeout: 5000 }).toBe(1);
   await page.keyboard.up('KeyW');
   await expect.poll(logDrops).toBe(0);
+  // Step back onto the flat spot: how far the walk went depends on how the drop bounced,
+  // and the ground beyond the spot may step down out of reach of the next look.
+  await page.evaluate((s) => Object.assign(window.__blockbound!.game!.physics, { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0 }), spot);
 
   await give(page, 'oak_log', 2);
   // 2x2 crafting in the inventory: logs -> planks (shift-click crafts all).
