@@ -16,6 +16,8 @@ export const EAT_TICKS = 32;
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
   fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0,
 };
+/** Damage that armor does not reduce (vanilla #bypasses_armor). */
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
 
@@ -147,9 +149,10 @@ export class PlayerStats {
 
   /**
    * Apply damage (vanilla LivingEntity.hurt). Returns the health actually
-   * lost, or 0 when immune.
+   * lost, or 0 when immune. `absorb` turns the damage that gets through the
+   * immunity frames into what reaches health (armor, vanilla actuallyHurt).
    */
-  hurt(amount: number, cause: DamageCause, creative: boolean): number {
+  hurt(amount: number, cause: DamageCause, creative: boolean, absorb?: (dealt: number) => number): number {
     if (this.dead || amount <= 0) return 0;
     if (creative && !BYPASSES_CREATIVE.has(cause)) return 0;
     let dealt: number;
@@ -164,6 +167,7 @@ export class PlayerStats {
       this.invulnerable = 20;
     }
     this.addExhaustion(DAMAGE_EXHAUSTION[cause], creative);
+    if (absorb) dealt = absorb(dealt);
     const before = this.health;
     this.health = Math.max(0, this.health - dealt);
     this.lastCause = cause;

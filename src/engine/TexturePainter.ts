@@ -1,5 +1,6 @@
 import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
+import { armorPixel } from './armorShapes';
 
 /**
  * Procedurally paints every texture tile as 16x16 RGBA pixel art.
@@ -1585,6 +1586,18 @@ function paintMobDrops(make: Make, r: Random): void {
     if (pull > 0) arrowAt(t, Math.round(nx) - 1, Math.round(ny) + 1, 9 + pull);
   };
   make('bow', (t) => bow(t, 0));
+  // Armor pieces in every material (shapes and colours in armorShapes.ts).
+  for (const material of ['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const) {
+    for (const [slot, piece] of [['head', 'helmet'], ['chest', 'chestplate'], ['legs', 'leggings'], ['feet', 'boots']] as const) {
+      make(`${material}_${piece}`, (t) => {
+        clear(t);
+        for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+          const c = armorPixel(slot, material, x, y);
+          if (c) t.set(x, y, c);
+        }
+      });
+    }
+  }
   make('bow_pulling_0', (t) => bow(t, 1));
   make('bow_pulling_1', (t) => bow(t, 2));
   make('bow_pulling_2', (t) => bow(t, 3));

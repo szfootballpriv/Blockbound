@@ -231,6 +231,12 @@ export class InteractionController {
       return;
     }
     const held = this.held();
+    // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
+    if (held && getItem(held)?.use === 'equip') {
+      this.ctx.send({ t: 'useItem', yaw: 0, pitch: 0 });
+      this.ctx.swing();
+      return;
+    }
     // Buckets are used along the look direction; the server traces the ray (fluid sources included).
     if (held && getItem(held)?.use === 'bucket') {
       if (!this.lastRay) return;

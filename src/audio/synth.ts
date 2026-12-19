@@ -23,7 +23,12 @@ export type SoundName =
   | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click'
   | `${Animal | Monster}.say` | `${Animal | Monster}.hurt` | `${Animal | Monster}.death` | `${Animal | Monster}.step`
   | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit'
-  | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage';
+  | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
+  | `armor.equip_${ArmorSound}`;
+
+/** Armor materials with their own equip sound (vanilla item.armor.equip_*). */
+export type ArmorSound = 'leather' | 'chain' | 'iron' | 'gold' | 'diamond';
+export const ARMOR_SOUNDS: ArmorSound[] = ['leather', 'chain', 'iron', 'gold', 'diamond'];
 
 /** Animals with their own voices. */
 export type Animal = 'pig' | 'cow' | 'sheep' | 'chicken';
@@ -805,6 +810,49 @@ function attack(kind: 'strong' | 'weak' | 'crit' | 'sweep' | 'knockback' | 'noda
   }
 }
 
+/**
+ * Putting armor on (vanilla item.armor.equip_*): a cloth rustle for leather,
+ * a jingle of links for chainmail, and metal plates settling for the rest,
+ * brighter for gold and glassier for diamond.
+ */
+function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.45));
+  // Every kind starts with the rustle of the piece being pulled on.
+  for (let i = 0; i < buf.length; i++) {
+    const t = i / SAMPLE_RATE;
+    const env = Math.min(1, t / 0.04) * Math.exp(-t / 0.09) + 0.5 * Math.exp(-Math.abs(t - 0.16) / 0.03);
+    buf[i] = r.noise() * env * (kind === 'leather' ? 0.6 : 0.25);
+  }
+  biquad(buf, 'bandpass', kind === 'leather' ? 1300 : 2200, 0.6);
+  if (kind === 'leather') {
+    // A second soft flap as it settles.
+    grain(buf, r, 0.2 + r.range(0, 0.04), 0.01, 0.03, 0.35);
+    biquad(buf, 'lowpass', 3200);
+    return finish(buf, 0.7);
+  }
+  if (kind === 'chain') {
+    // Dozens of small rings tinkling against each other.
+    for (let k = 0; k < 26; k++) {
+      const at = r.range(0, 0.3) * r.range(0.3, 1);
+      ring(buf, at, r.range(3200, 6800), r.range(0.006, 0.02), r.range(0.05, 0.16));
+    }
+    biquad(buf, 'highpass', 1500);
+    return finish(buf, 0.65);
+  }
+  // Plates: two knocks (on, then settling), each a cluster of inharmonic partials.
+  const base = kind === 'gold' ? r.range(1500, 1800) : kind === 'diamond' ? r.range(1900, 2300) : r.range(900, 1100);
+  const tau = kind === 'gold' ? 0.05 : kind === 'diamond' ? 0.07 : 0.06;
+  for (const [at, amp] of [[0.012, 0.55], [0.15 + r.range(0, 0.04), 0.4]] as const) {
+    grain(buf, r, at, 0.0008, 0.006, amp * 0.6);
+    ring(buf, at, base, tau, amp);
+    ring(buf, at, base * 1.53, tau * 0.7, amp * 0.5);
+    ring(buf, at, base * 2.31, tau * 0.5, amp * 0.3);
+    if (kind === 'diamond') ring(buf, at, base * 3.4, tau * 0.6, amp * 0.25);
+  }
+  biquad(buf, 'highpass', 300);
+  return finish(buf, 0.65);
+}
+
 /** How many variants each sound has. */
 export function variantCount(name: SoundName): number {
   if (name === 'rain' || name === 'click') return 1;
@@ -814,7 +862,7 @@ export function variantCount(name: SoundName): number {
   if (name === 'fire') return 2;
   // Mob voices: about as many takes as vanilla has (pig death 1, cow moo 4, the rest 2-3).
   if (name === 'pig.death') return 1;
-  if (name.endsWith('.death') || name.endsWith('.hurt')) return 2;
+  if (name.endsWith('.death') || name.endsWith('.hurt') || name.startsWith('armor.')) return 2;
   if (name === 'cow.say') return 4;
   if (name.endsWith('.say') || name.startsWith('attack.') || name === 'chicken.egg' || name === 'sheep.shear') return 3;
   return 4;
@@ -836,6 +884,7 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     if (sub === 'say' || sub === 'hurt' || sub === 'death') return monster(group as Monster, sub, r);
   }
   if (group === 'attack' && sub) return attack(sub as Parameters<typeof attack>[0], r);
+  if (group === 'armor' && sub?.startsWith('equip_')) return armorEquip(sub.slice(6) as ArmorSound, r);
   switch (name) {
     case 'glass.break': return glassBreak(r);
     case 'pop': return pop(r);
@@ -879,4 +928,5 @@ export const ALL_SOUNDS: SoundName[] = [
   ...MONSTERS.flatMap((m) => [`${m}.say`, `${m}.hurt`, `${m}.death`, `${m}.step`] as SoundName[]),
   'bow.shoot', 'arrow.hit',
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',
+  ...ARMOR_SOUNDS.map((a) => `armor.equip_${a}` as SoundName),
 ];

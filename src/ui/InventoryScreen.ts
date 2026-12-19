@@ -1,9 +1,10 @@
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
-import { HOTBAR_SIZE, INVENTORY_SIZE } from '../inventory/Inventory';
-import { creativeItems, getItem } from '../inventory/items';
+import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE } from '../inventory/Inventory';
+import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
+import { armorSlotOutline, playerDoll } from './playerDoll';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -124,12 +125,19 @@ export class InventoryScreen {
       <div class="grid" data-hotbar></div>`;
     let top = '';
     if (L === 'inventory') {
+      // Vanilla InventoryScreen: armor down the left, the player beside it, the 2x2 grid on the right.
       top = `
-        <div class="title">Crafting</div>
-        <div class="craft-area small" data-testid="crafting-2x2">
-          <div class="craft-grid g2" data-menu-grid="1-4"></div>
-          <img class="arrow" src="${arrowIcon(false)}" alt="">
-          <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
+        <div class="inv-top">
+          <div class="armor-col" data-testid="armor-slots"></div>
+          <div class="player-preview" data-testid="player-preview"><img alt=""></div>
+          <div class="craft-col">
+            <div class="title">Crafting</div>
+            <div class="craft-area small" data-testid="crafting-2x2">
+              <div class="craft-grid g2" data-menu-grid="1-4"></div>
+              <img class="arrow" src="${arrowIcon(false)}" alt="">
+              <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
+            </div>
+          </div>
         </div>`;
     } else if (L === 'crafting') {
       top = `
@@ -191,6 +199,18 @@ export class InventoryScreen {
       const i = Number(el.dataset.menuSlot);
       el.dataset.slot = String(MENU_SLOT_BASE + i);
       this.bindSlot(el, (b, shift) => this.actions.click(MENU_SLOT_BASE + i, b, shift), () => itemName(this.menu?.slots[i]));
+    }
+    const armorCol = this.root.querySelector<HTMLElement>('.armor-col');
+    if (armorCol) {
+      for (let i = 0; i < ARMOR_COUNT; i++) {
+        const el = document.createElement('div');
+        el.className = 'inv-slot armor-slot';
+        el.dataset.slot = String(ARMOR_SLOT_BASE + i);
+        el.dataset.armor = ARMOR_SLOTS[i];
+        el.style.setProperty('--outline', `url(${armorSlotOutline(ARMOR_SLOTS[i])})`);
+        this.bindSlot(el, (b, shift) => this.actions.click(ARMOR_SLOT_BASE + i, b, shift), () => itemName(this.snap?.armor?.[i]));
+        armorCol.appendChild(el);
+      }
     }
     if (creative) this.renderPalette();
     this.renderSlots();
@@ -260,6 +280,17 @@ export class InventoryScreen {
     };
     fill(this.root.querySelector('[data-main]'), HOTBAR_SIZE, INVENTORY_SIZE);
     fill(this.root.querySelector('[data-hotbar]'), 0, HOTBAR_SIZE);
+    const armor = snap.armor ?? [];
+    for (const el of this.root.querySelectorAll<HTMLElement>('.armor-slot')) {
+      const s = armor[Number(el.dataset.slot) - ARMOR_SLOT_BASE] ?? null;
+      el.innerHTML = stackHtml(s);
+      el.classList.toggle('empty', !s);
+    }
+    const doll = this.root.querySelector<HTMLImageElement>('.player-preview img');
+    if (doll) {
+      const src = playerDoll(armor);
+      if (doll.getAttribute('src') !== src) doll.src = src;
+    }
     const m = this.menu;
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
       const i = Number(el.dataset.menuSlot);

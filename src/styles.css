@@ -340,6 +340,8 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .survival-bars .food img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
 .survival-bars .air { right: 0; bottom: calc(10 * var(--px)); flex-direction: row-reverse; }
 .survival-bars .air img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
+.survival-bars .armor { left: 0; bottom: calc(10 * var(--px)); }
+.survival-bars .armor.hidden { display: none; }
 .hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
 .hud.survival-on .mode-label { display: none; }
 /* Spectators see only the world (vanilla hides the hotbar, crosshair and bars in spectator mode). */
@@ -379,6 +381,23 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 /* ---------- Stage 3: crafting & furnace ---------- */
 .craft-area, .furnace-area { display: flex; align-items: center; gap: calc(8 * var(--px)); margin: calc(2 * var(--px)) 0 calc(6 * var(--px)) calc(24 * var(--px)); }
 .craft-area.small { margin-left: calc(80 * var(--px)); }
+/* Survival inventory: armor column, player figure, then the 2x2 grid (vanilla layout). */
+.inv-top { display: flex; align-items: flex-start; gap: 0; margin-bottom: calc(5 * var(--px)); }
+.armor-col { display: flex; flex-direction: column; }
+.armor-slot.empty::before { content: ''; position: absolute; inset: var(--px); background: var(--outline) center / 100% no-repeat; image-rendering: pixelated; pointer-events: none; padding: var(--px); background-origin: content-box; }
+.player-preview {
+  width: calc(49 * var(--px)); height: calc(72 * var(--px)); margin-left: calc(1 * var(--px));
+  background: radial-gradient(ellipse at 50% 92%, #2a2a2a 0 22%, #000 60%);
+  box-shadow: inset var(--px) var(--px) 0 #373737, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #fff;
+  display: flex; align-items: flex-end; justify-content: center; overflow: hidden;
+}
+.player-preview img {
+  width: calc(30 * var(--px)); height: calc(54 * var(--px)); margin-bottom: calc(8 * var(--px));
+  image-rendering: pixelated; transform-origin: 50% 100%; animation: doll-breathe 3.2s ease-in-out infinite;
+}
+@keyframes doll-breathe { 0%, 100% { transform: scaleY(1); } 50% { transform: scaleY(1.012) translateY(calc(-0.3 * var(--px))); } }
+.inv-top .craft-col { margin-left: calc(5 * var(--px)); padding-top: calc(6 * var(--px)); }
+.inv-top .craft-area.small { margin: calc(2 * var(--px)) 0 0 0; gap: calc(2 * var(--px)); }
 .craft-grid { display: grid; }
 .craft-grid.g2 { grid-template-columns: repeat(2, calc(18 * var(--px))); }
 .craft-grid.g3 { grid-template-columns: repeat(3, calc(18 * var(--px))); }

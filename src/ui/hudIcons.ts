@@ -104,6 +104,26 @@ export function foodIcon(kind: 'full' | 'half' | 'empty', hunger = false): strin
   return sprite(`food-half${key}`, FOOD.map((r) => [...r].map((ch, x) => (x < 4 && 'MHDB'.includes(ch) ? 'E' : ch)).join('')), pal);
 }
 
+/** Armor points: a chestplate, two points per icon (vanilla armor_full / half / empty sprites). */
+const ARMOR = [
+  '.KK...KK.',
+  'KWAK.KABK',
+  'KAAAKAABK',
+  'KKAAAAAKK',
+  '.KWAAAAK.',
+  '.KAAAABK.',
+  '.KAAAABK.',
+  '.KAAAABK.',
+  '.KKKKKKK.',
+];
+const ARMOR_PAL = { K: '#1b1b1b', A: '#c6c9cc', W: '#ffffff', B: '#7f8488', E: '#3a3a3a' };
+
+export function armorIcon(kind: 'full' | 'half' | 'empty'): string {
+  if (kind === 'full') return sprite('armor-full', ARMOR, ARMOR_PAL);
+  if (kind === 'empty') return sprite('armor-empty', ARMOR.map((r) => r.replace(/[AWB]/g, 'E')), ARMOR_PAL);
+  return sprite('armor-half', ARMOR.map((r) => [...r].map((ch, x) => (x >= 5 && 'AWB'.includes(ch) ? 'E' : ch)).join('')), ARMOR_PAL);
+}
+
 const BUBBLE = [
   '..OOOOO..',
   '.OBBBBBO.',

@@ -11,8 +11,8 @@ export interface MenuOwner {
   drop(stack: ItemStack): void;
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
-  /** Worn armor changed (equip sound, HUD). */
-  onArmorChanged?(): void;
+  /** Worn armor changed (equip sound, HUD): the slot index 0-3 and what was there before. */
+  onArmorChanged?(slot: number, before: ItemStack | null, after: ItemStack | null): void;
 }
 
 type SlotKind = 'normal' | 'result' | 'fuel' | 'output';
@@ -68,7 +68,12 @@ export abstract class Menu {
 
   private setAt(addr: number, s: ItemStack | null): void {
     if (s && s.count <= 0) s = null;
-    if (Menu.isArmorAddr(addr)) { this.inv.armor[addr - ARMOR_SLOT_BASE] = s; this.owner.onArmorChanged?.(); return; }
+    if (Menu.isArmorAddr(addr)) {
+      const i = addr - ARMOR_SLOT_BASE, before = this.inv.armor[i] ?? null;
+      this.inv.armor[i] = s;
+      this.owner.onArmorChanged?.(i, before, s);
+      return;
+    }
     if (addr < MENU_SLOT_BASE) { this.inv.slots[addr] = s; return; }
     const i = addr - MENU_SLOT_BASE;
     const prev = this.slots[i];

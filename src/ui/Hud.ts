@@ -2,7 +2,7 @@ import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { stackHtml } from './icons';
-import { bubbleIcon, foodIcon, heartIcon } from './hudIcons';
+import { armorIcon, bubbleIcon, foodIcon, heartIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -27,6 +27,9 @@ export class Hud {
   private hearts: HTMLImageElement[] = [];
   private food: HTMLImageElement[] = [];
   private bubbles: HTMLImageElement[] = [];
+  private armorIcons: HTMLImageElement[] = [];
+  /** Armor points worn (vanilla Player.getArmorValue), drawn above the hearts when above 0. */
+  private armor = 0;
   private fire: HTMLDivElement;
   private hurtEl: HTMLDivElement;
   private stats: StatsSnapshot | null = null;
@@ -57,6 +60,7 @@ export class Hud {
         <div class="bar hearts" data-testid="hearts"></div>
         <div class="bar food" data-testid="food"></div>
         <div class="bar air" data-testid="air"></div>
+        <div class="bar armor hidden" data-testid="armor"></div>
       </div>
       <div class="hotbar" data-testid="hotbar"></div>
       <div class="toast" style="opacity:0"></div>
@@ -103,6 +107,7 @@ export class Hud {
     make('.hearts', this.hearts);
     make('.food', this.food);
     make('.air', this.bubbles);
+    make('.armor', this.armorIcons);
   }
 
   /**
@@ -205,6 +210,20 @@ export class Hud {
     void force;
   }
 
+  /** Armor bar: one chestplate per two points, half for an odd point (vanilla Gui.renderArmor). */
+  private setArmor(points: number): void {
+    if (points === this.armor && this.armorIcons[0].getAttribute('src')) return;
+    this.armor = points;
+    const bar = this.armorIcons[0].parentElement!;
+    bar.classList.toggle('hidden', points <= 0);
+    bar.dataset.points = String(points);
+    for (let i = 0; i < 10; i++) {
+      const v = i * 2 + 1;
+      const src = armorIcon(v < points ? 'full' : v === points ? 'half' : 'empty');
+      if (this.armorIcons[i].getAttribute('src') !== src) this.armorIcons[i].src = src;
+    }
+  }
+
   setVisible(v: boolean): void {
     this.root.classList.toggle('hidden', !v);
   }
@@ -228,6 +247,7 @@ export class Hud {
   }
 
   setInventory(snap: InventorySnapshot, showName: boolean): void {
+    this.setArmor((snap.armor ?? []).reduce((n, s) => n + (s ? getItem(s.item)?.armor?.defense ?? 0 : 0), 0));
     const sig = JSON.stringify([snap.slots.slice(0, 9), snap.selected]);
     if (sig === this.lastSnap) return;
     const prevSelected = this.lastSnap ? JSON.parse(this.lastSnap)[1] : -1;

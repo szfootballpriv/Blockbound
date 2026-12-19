@@ -604,6 +604,11 @@ export class Game {
       case 'emptyWater': this.sfx('bucket.empty', at); break;
       case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
+      case 'equip': {
+        const sound = ({ leather: 'leather', chainmail: 'chain', iron: 'iron', golden: 'gold', diamond: 'diamond' } as Record<string, string>)[id ?? ''];
+        if (sound) this.sfx(`armor.equip_${sound}` as SoundName, at);
+        break;
+      }
       // vanilla AbstractArrow.onHitBlock: volume 1, pitch 1.2 / (r * 0.2 + 0.9).
       // vanilla BowItem.releaseUsing: entity.arrow.shoot, pitch 1 / (r * 0.4 + 1.2) + power / 2.
       case 'bowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + (power ?? 1) * 0.5 }); break;

@@ -8,7 +8,7 @@ import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForS
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
-import { attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
+import { ARMOR_SLOTS, attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
@@ -22,11 +22,11 @@ import { bowPower } from './mobs/monsters';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
-import { EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
+import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
-import { entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { skyDarken, timeOfDay } from '../world/daytime';
 
 export interface ServerPlayer {
@@ -505,7 +505,8 @@ export class GameServer {
   damage(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }): number {
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
     if (p.gameMode === 'spectator') return 0;
-    const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative');
+    const absorb = BYPASSES_ARMOR.has(cause) ? undefined : (d: number) => this.armorAbsorb(p, d);
+    const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative', absorb);
     if (dealt > 0) {
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
@@ -514,6 +515,37 @@ export class GameServer {
       if (p.stats.dead) this.die(p);
     }
     return dealt;
+  }
+
+  /**
+   * Armor takes the hit (vanilla LivingEntity.getDamageAfterArmorAbsorb):
+   * every worn piece first loses max(1, damage / 4) durability, then what is
+   * still worn reduces the damage by its armor points and toughness.
+   */
+  private armorAbsorb(p: ServerPlayer, amount: number): number {
+    this.hurtArmor(p, amount);
+    const { defense, toughness } = p.inventory.armorValue();
+    return defense > 0 ? damageAfterArmor(amount, defense, toughness) : amount;
+  }
+
+  /** Wear every worn piece (vanilla Inventory.hurtArmor); a piece that runs out breaks. */
+  private hurtArmor(p: ServerPlayer, amount: number): void {
+    if (amount <= 0 || p.gameMode === 'creative') return;
+    const wear = Math.floor(Math.max(1, amount / 4));
+    const armor = p.inventory.armor;
+    let changed = false;
+    for (let i = 0; i < armor.length; i++) {
+      const s = armor[i];
+      const def = s ? getItem(s.item) : undefined;
+      if (!s || !def || def.maxDamage <= 0) continue;
+      s.damage = (s.damage ?? 0) + wear;
+      changed = true;
+      if (s.damage >= def.maxDamage) {
+        armor[i] = null;
+        p.send({ t: 'toolBroke', item: s.item });
+      }
+    }
+    if (changed) this.markInv(p);
   }
 
   private tickPlayer(p: ServerPlayer): void {
@@ -547,6 +579,10 @@ export class GameServer {
     for (let i = 0; i < inv.slots.length; i++) {
       const s = inv.slots[i];
       if (s) { this.throwItem(p, s, true); inv.slots[i] = null; }
+    }
+    for (let i = 0; i < inv.armor.length; i++) {
+      const s = inv.armor[i];
+      if (s) { this.throwItem(p, s, true); inv.armor[i] = null; }
     }
     this.markInv(p);
     p.send({ t: 'death', message: deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker) });
@@ -1168,6 +1204,10 @@ export class GameServer {
       inventory: p.inventory,
       drop: (s) => { this.throwItem(p, s); },
       onCrafted: () => { this.markInv(p); },
+      onArmorChanged: (_slot, before, after) => {
+        this.markInv(p);
+        if (after && before?.item !== after.item) this.equipFx(p, after.item);
+      },
     };
   }
 
@@ -1487,6 +1527,7 @@ export class GameServer {
   useItem(p: ServerPlayer, yaw: number, pitch: number): boolean {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
+    if (stack && item?.armor) return this.equipHeld(p);
     if (!stack || item?.use !== 'bucket') return false;
     const cp = Math.cos(pitch);
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
@@ -1532,6 +1573,32 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
+  }
+
+  /**
+   * Put on the held armor, swapping with whatever that slot holds (vanilla
+   * Equipable.swapWithEquipmentSlot, 1.19.4+). In creative the hand keeps
+   * its item and a copy is worn. Fails when the same item is already worn.
+   */
+  equipHeld(p: ServerPlayer): boolean {
+    const inv = p.inventory, held = inv.selectedStack();
+    const piece = held ? getItem(held.item)?.armor : undefined;
+    if (!held || !piece) return false;
+    const slot = ARMOR_SLOTS.indexOf(piece.slot);
+    const worn = inv.armor[slot] ?? null;
+    if (worn && worn.item === held.item && (worn.damage ?? 0) === (held.damage ?? 0)) { this.reject(p, 'useItem', 'already worn'); return false; }
+    const creative = p.gameMode === 'creative';
+    inv.armor[slot] = copyStack(held);
+    if (creative) { if (worn) inv.slots[inv.selected] = worn; } else inv.slots[inv.selected] = worn;
+    this.equipFx(p, held.item);
+    this.markInv(p);
+    return true;
+  }
+
+  /** The equip sound of a piece of armor, heard by everyone near the wearer. */
+  private equipFx(p: ServerPlayer, item: string): void {
+    const material = getItem(item)?.armor?.material;
+    if (material) this.fx('equip', p.x, p.y + 1, p.z, material);
   }
 
   /**
