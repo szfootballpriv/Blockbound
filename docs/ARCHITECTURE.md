@@ -869,6 +869,98 @@ current Java Edition. Models, skins and sounds are this game's own.
     - On touch, the inventory button goes and the descend button replaces
       sneak.
 
+### 8h. Stage 4: armor, repair, bone meal, milk, log axis
+
+- **Armor** (`inventory/items.ts` `armor` field, `mobs/defs.ts`
+  `damageAfterArmor`, `GameServer.armorAbsorb`):
+  - Leather, chainmail, iron, golden and diamond pieces for head, chest,
+    legs and feet, with vanilla points ([1,3,2,1], [2,5,4,1], [2,6,5,2],
+    [2,5,3,1], [3,8,6,3]) and toughness (diamond 2).
+  - Durability is the slot base (11, 16, 15, 13) times the material
+    multiplier (5, 15, 15, 7, 33).
+  - The inventory snapshot holds `armor[4]`. Click addresses 36–39 are
+    head, chest, legs and feet. Only the matching piece fits a slot, one at
+    a time.
+  - Using a held piece (right click or tap) equips it, swapping with what
+    is worn. In creative the held piece is copied.
+  - Damage not in `BYPASSES_ARMOR` (fall, fire ticks, suffocation, drowning,
+    starving, the void, magic, generic) is reduced by vanilla's
+    points-and-toughness formula.
+  - Each hit first wears every worn piece by max(1, floor(damage / 4)). A
+    piece that breaks plays the break sound and no longer counts for that
+    hit.
+  - Death drops worn armor with the rest of the inventory.
+  - The HUD armor bar sits above the hearts: one chestplate per two
+    points, a half one for an odd point. It shows only while armor is worn
+    (`data-points` for tests).
+- **Inventory screen**:
+  - Four armor slots with outline silhouettes.
+  - A live 3D player (`ui/PlayerPreview.ts`) wearing the armor. It uses the
+    mob box-model system (`engine/player/playerModel.ts`: the `PLAYER`
+    model, plus `armorModel(slot, material)` as inflated cubes painted with
+    plates, rims, rivets and see-through mail).
+  - The preview follows the mouse like vanilla's inventory player and
+    breathes. It has its own small WebGL canvas, and falls back to a 2D
+    image without WebGL.
+- **Repair** (`inventory/recipes.ts` `repairResult`): two damaged items of
+  the same kind, alone in a crafting grid, make one with remaining +
+  remaining + 5% of max durability (vanilla `RepairItemRecipe`).
+  Enchantments do not exist, so nothing is lost. Crafting now leaves
+  container remainders, such as the empty bucket from a milk bucket.
+- **Inventory overflow** (`Inventory.overflow`):
+  - When saving, crafting-grid items that do not fit back into the
+    inventory are stored with the player.
+  - On load they are thrown at the player's feet, so nothing is lost when
+    quitting with a full inventory and a busy grid.
+  - Slot numbers must be integers, which closes a NaN or fractional-slot
+    duplication bug.
+  - `tests/unit/conservation.test.ts` runs 15,000 random clicks,
+    shift-clicks, drags, drops and menu opens by two players sharing a
+    furnace, and checks that no item is created or lost. Taking crafting
+    results is left to the crafting tests.
+- **Bone meal** (`GameServer.fertilize`), crafted from a bone (×3):
+  - Crops grow 2–5 stages.
+  - Saplings have a 45% chance to advance to the next growth stage. After
+    two successes the tree grows if it has room.
+  - Grass blocks spread short grass and the biome's flowers with 128
+    random walks (vanilla `GrassBlock.performBonemeal`). Short grass and
+    ferns become tall.
+  - Fully grown or unsuitable targets use nothing.
+  - Green sparkles and the bone meal sound are sent as `fx` to nearby
+    players.
+- **Milk**: a bucket used on an adult cow becomes a milk bucket (one per
+  slot, creative keeps the bucket). Drinking takes 32 ticks with gulping
+  sounds, clears every effect (poison, hunger) and leaves the bucket.
+- **Log axis** (`world/blocks.ts` `LOG_AXES`):
+  - Each wood kind has `_log_x` and `_log_z` states next to the upright log.
+  - Placing on an east or west face lays the log along X. North or south
+    lays it along Z. Top or bottom keeps it upright, as in vanilla
+    `RotatedPillarBlock`.
+  - The states drop, pick and burn as the plain log and count as logs for
+    leaf decay.
+  - The mesher rotates the bark texture 90° on the faces listed in
+    `BlockDef.rotatedFaces` (`FACE_ROT`), so the grain follows the log.
+- **Zombie reinforcements** (`MobManager.callReinforcements`):
+  - On Hard, a hurt zombie with a target, or one hurt by a player, rolls
+    its reinforcement chance. A new zombie's chance is 0–10%, and it is
+    saved.
+  - On success it tries 50 spots 7–40 blocks away on each axis that pass
+    the zombie spawn rules and have no player within 7 blocks.
+  - The new zombie targets the same player, and both zombies lose 0.05 of
+    their chance.
+- **Sun avoidance**: skeletons run `RestrictSunGoal` by day, which sets
+  `Mob.avoidSun`. A skeleton standing in shade cuts every new path at its
+  first sunlit cell (vanilla `GroundPathNavigation.trimPath`).
+  `FleeSunGoal` still sends a burning skeleton to shade.
+- **Smaller pieces**:
+  - Burning and lava damage play `hurt.fire`, and drowning plays
+    `hurt.drown` (vanilla `DamageEffects`).
+  - A spectator's scroll wheel sets flying speed, 0.005 a notch from 0 to
+    0.2 (default 0.05). A game-mode change resets it.
+  - On touch screens, opening a world asks for fullscreen and a landscape
+    orientation lock, inside the tap's user gesture. Browsers that refuse
+    either one keep the rotate hint.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory. There is also a
@@ -967,8 +1059,12 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/server.test.ts` | Reach, break-time, placement and support validation; refusing placement inside the player |
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
 | `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
-| `tests/unit/mobs.test.ts` | Mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
+| `tests/unit/mobs.test.ts` | Zombie reinforcements on Hard; skeletons keeping paths out of the sun by day; mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
+| `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
+| `tests/unit/conservation.test.ts` | 5 seeds × 3000 random clicks, shift-clicks, drags, drops and furnace use by two players: every item accounted for, stacks valid, non-integer slots rejected; crafting-grid overflow saved and given back; two players' inventories kept apart |
+| `tests/unit/bonemeal-milk.test.ts` | Bone meal on crops, saplings, grass and short plants (and nothing on grown crops); the recipe; milking adult cows only; drinking clears effects and leaves the bucket; log axis from the clicked face, drops and leaf-decay membership |
+| `tests/e2e/armor.spec.ts` | Real Chromium: crafting a chestplate at a table, equipping it by right-click and the rest through the armor slots, the 3D player preview, the armor bar, reduced damage, save and reload |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
@@ -990,35 +1086,33 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 - Mobs are limited to pig, cow, sheep, chicken, zombie, spider and
   skeleton. Creepers, endermen and other Minecraft-specific characters are
   left out on purpose. There are no husks, strays or drowned, no spider
-  jockeys, and no zombie reinforcements or door breaking.
-- Mobs never spawn with equipment or armor, and there is no player armor
-  yet (armor only exists as the zombie's natural 2 points).
+  jockeys, no zombie door breaking and no "leader" zombies (vanilla's
+  rare extra reinforcement chance).
+- Mobs never spawn with equipment or armor. Player armor has no
+  enchantments or trims, and there are no turtle or netherite pieces.
+- The creative inventory has no armor slots (vanilla shows them only on its
+  survival-inventory tab). Creative players equip armor by using it.
 - Arrows do not stick visibly in mobs or players. Bows have no
   enchantments, and there are no crossbows, shields or tipped arrows.
 - There is no third-person view, so other players have no body model yet.
-- Skeletons fleeing the sun look for any shaded spot nearby. They do not
-  use vanilla's RestrictSun pathing, which keeps a mob's path out of the
-  sun.
 - Hardcore follows vanilla's current behaviour: after a death you can only
   spectate. There is no "delete world" button on the death screen, and the
   world list delete button is the way to remove the world. Spectators
   cannot use the spectator hotbar menu, cannot fly through other players'
-  eyes, and do not change flying speed with the scroll wheel.
+  eyes, and have no on-screen speed indicator (vanilla has none either).
 - Sounds are synthesized, not vanilla's recordings, so they are similar in
-  kind and timing but not identical. There is one hurt sound (no separate
-  burning or drowning voice), no swimming strokes (just the splash), and no
-  music yet. Rain is one loop shaped by the sky above, not vanilla's
+  kind and timing but not identical. There are no swimming strokes (just
+  the splash) and no music yet. Rain is one loop shaped by the sky above, not vanilla's
   per-raindrop sounds.
-- Bone meal does not exist yet (skeletons drop bones, but there is no
-  recipe for it), so crops and saplings
-  only grow on their own. Wheat is the only crop. Big spruce trees (2x2
+- Bone meal does not work on sugar cane or cactus (as in vanilla) and has
+  no dispenser use (there are no dispensers). Wheat is the only crop. Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
 - Sugar cane and cactus grow with a 1-in-16 chance per random tick instead of
   vanilla's 16-step age counter: the same average time, without 16 block
   states each.
 - Leaf decay is event-driven (see 8a3) rather than vanilla's stored distance
   states; the result is the same for leaves that change after a log goes.
-- There is no milk (cows cannot be milked yet) and no powder snow or fish buckets.
+- There are no powder snow or fish buckets.
 - Beds come only in white (there are no dyes yet), and there is no
   third-person view, so you never see yourself lying in one.
 - Torches are not knocked off by explosions (there are none) and there are
@@ -1027,6 +1121,15 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   lush caves) yet; the generator reserves stages for them.
 - Translucent quads are sorted per section, not per face, so overlapping
   water and ice seen from below can blend in the wrong order.
-- Logs have no axis orientation.
-- Mobile has no fullscreen or orientation lock. A rotate-device hint is shown
-  in portrait.
+- Only logs have an axis. There are no stripped logs or wood blocks.
+- iPhone Safari has no element fullscreen and no orientation lock, so
+  there the game stays in the browser frame and relies on the
+  rotate-device hint.
+- There is no experience (XP), so there are no anvils, enchanting or XP
+  drops.
+- The block texture array has about 330 layers. That is more than WebGL2's
+  guaranteed minimum of 256 (`MAX_ARRAY_TEXTURE_LAYERS`). Desktop GPUs and
+  SwiftShader allow 2048, but a GPU that allows only 256 would fail to
+  load the textures. Real devices have not been tested.
+- Items in a chunk that unloads stop where they are (their despawn timer
+  pauses), as in vanilla.

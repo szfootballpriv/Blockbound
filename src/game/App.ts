@@ -75,8 +75,8 @@ export class App {
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
       options: (back) => this.menus.options(back, !!this.game),
-      playWorld: (meta) => void this.startWorld(meta),
-      createWorld: (name, seed, mode, difficulty, hardcore) => void this.createWorld(name, seed, mode, difficulty, hardcore),
+      playWorld: (meta) => { this.enterFullscreen(); void this.startWorld(meta); },
+      createWorld: (name, seed, mode, difficulty, hardcore) => { this.enterFullscreen(); void this.createWorld(name, seed, mode, difficulty, hardcore); },
       difficulty: () => (this.game ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
@@ -107,6 +107,22 @@ export class App {
     document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
     this.menus.mainMenu();
     requestAnimationFrame((t) => this.loop(t));
+  }
+
+  /**
+   * On touch screens, go fullscreen and hold landscape while playing. Both
+   * need the tap that opens the world (a user gesture), so this runs inside
+   * the button's click; browsers that refuse either (iPhone Safari has no
+   * element fullscreen) keep the page as it is, and the rotate hint still
+   * covers portrait.
+   */
+  private enterFullscreen(): void {
+    if (!this.touchMode || document.fullscreenElement) return;
+    const el = document.documentElement;
+    if (!el.requestFullscreen) return;
+    el.requestFullscreen({ navigationUI: 'hide' })
+      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
+      .catch(() => undefined);
   }
 
   get touchMode(): boolean {

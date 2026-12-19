@@ -81,15 +81,29 @@ Not in Stage 3:
 | Mobs and combat: pig, cow, sheep, chicken, zombie, spider and skeleton with vanilla stats and goal AI, A* pathfinding, natural spawning and despawning, melee combat (crits, sweeps, knockback, armor), loot and cooked meat, arrows and the player bow, monsters blocking sleep; original models, skins and sounds | Done (no player armor or mob equipment yet) |
 | Hardcore: a world option locked at Hard with one life, hardcore hearts, "Game over!" and spectating afterwards (spectator mode: no-clip flight, no interaction, ignored by mobs), world list badge | Done |
 
-## Stage 4 and later (planned)
+## Stage 4 — Advanced Survival, World Interaction & Progression ✅
+
+| Area | Status |
+| --- | --- |
+| Stage 3 audit: duplication and loss fuzzing (two players, furnaces, crafting, throwing), non-integer slot bug fixed, crafting-grid overflow kept on save | Done |
+| Tools: durability, effectiveness, repair in the crafting grid (vanilla RepairItemRecipe), container remainders | Done |
+| Armor: 20 pieces in 5 materials, vanilla points, toughness and durability, equip by use or slot, wear per hit, armor bar, death drops, saved | Done |
+| Inventory: armor slots, a 3D player preview wearing the armor, redrawn armor icons | Done |
+| World interaction: bone meal (crops, saplings, grass, tall plants), milking cows and drinking milk, logs placed on their side | Done |
+| Mobs: zombie reinforcements on Hard, skeletons keeping their paths out of the sun | Done |
+| Sounds: burning and drowning hurt voices, armor equip sounds, bone meal, milk and drinking | Done |
+| Spectator scroll-wheel flight speed; touch fullscreen and landscape lock | Done |
+| Tests: unit, e2e desktop and mobile, a fresh-world survival playthrough with repeated save and reload | See the Stage 4 report |
+
+## Stage 5 and later (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **More mobs and combat:** player armor, mob equipment, more mobs, shields
-  and crossbows. Mobs, AI, spawning, melee and bows are done.
-- **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
-  cacti, saplings, crops, so bread), buckets (fluids are already real blocks
-  with ticks), redstone basics.
+- **More mobs and combat:** mob equipment, more mobs, shields and
+  crossbows. Mobs, AI, spawning, melee, bows and player armor are done.
+- **Progression:** experience, enchanting and anvils.
+- **Block behaviour:** redstone basics, stripped logs and wood blocks.
+  Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
 - **Taller world and cave biomes:** −64 to 319 world height, Deep Dark, lush
   and dripstone caves.
@@ -111,3 +125,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Procedural sounds (synthesized in a worker) for blocks, steps, mining, eating, pickups, damage, falls, fire, lava, furnaces, buckets, rain and thunder; master volume |
 | Follow-up | Farm animals and melee combat; zombies, spiders and skeletons with vanilla AI, natural spawning and despawning; arrows and the player bow; monster sounds |
 | Follow-up | Hardcore worlds and spectator mode |
+| Stage 4 | Armor and the 3D inventory player, repair, item-conservation fuzzing and fixes, bone meal, milk, log axis, zombie reinforcements, sun avoidance, hurt voices, spectator flight speed, touch fullscreen |

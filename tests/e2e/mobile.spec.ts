@@ -14,7 +14,16 @@ test.beforeEach(async ({ page }) => {
 
 test('touch controls appear in landscape and keep the centre of the view clear', async ({ page }) => {
   const errors = collectErrors(page);
+  // Record the fullscreen and landscape-lock requests the world's Create tap makes.
+  await page.addInitScript(() => {
+    const calls: string[] = ((window as unknown as { __fs: string[] }).__fs = []);
+    const fs = Element.prototype.requestFullscreen;
+    Element.prototype.requestFullscreen = function (this: Element, o?: FullscreenOptions) { calls.push('fullscreen'); return fs.call(this, o); };
+    const o = screen.orientation as ScreenOrientation & { lock?: (x: string) => Promise<void> };
+    if (o) o.lock = (x: string) => { calls.push(`lock:${x}`); return Promise.resolve(); };
+  });
   await createTouchWorld(page);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __fs: string[] }).__fs)).toEqual(['fullscreen', 'lock:landscape']);
   expect(await page.evaluate(() => window.__blockbound!.touchMode)).toBe(true);
   await expect(page.locator('.touch-controls')).toBeVisible();
   await expect(page.locator('#rotate-hint')).toBeHidden();
