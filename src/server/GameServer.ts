@@ -1484,6 +1484,9 @@ export class GameServer {
       def = BLOCKS[B.bedBlock('foot', facing)];
       bedHead = [hx, ty, hz, B.bedBlock('head', facing)];
     }
+    // Logs lie along the axis of the clicked face (vanilla RotatedPillarBlock.getStateForPlacement).
+    const axes = B.LOG_AXES.get(def.id);
+    if (axes) def = BLOCKS[axes[face === 0 || face === 1 ? 1 : face === 4 || face === 5 ? 2 : 0]];
     // Furnaces face the player (vanilla: the opposite of the horizontal look direction).
     if (def.menu === 'furnace') {
       const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);

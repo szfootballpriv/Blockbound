@@ -120,3 +120,24 @@ describe('milk', () => {
     expect(p.inventory.slots[0]).toEqual({ item: 'blockbound:bucket', count: 1 });
   });
 });
+
+describe('log orientation', () => {
+  it('a log lies along the axis of the clicked face and still drops and picks as the log', async () => {
+    const { lootFor } = await import('../../src/interaction/breaking');
+    const { world, p, send, hold } = setup();
+    hold('oak_log', 10);
+    // Clicking the top of a block: upright. Clicking an east/west face: along X. North/south: along Z.
+    send({ t: 'placeBlock', x: 1, y: 63, z: -1, face: FACE_UP });
+    expect(B.getBlock(world.getBlock(1, 64, -1)).name).toBe('blockbound:oak_log');
+    send({ t: 'placeBlock', x: 1, y: 64, z: -1, face: 0 });
+    expect(B.getBlock(world.getBlock(2, 64, -1)).name).toBe('blockbound:oak_log_x');
+    send({ t: 'placeBlock', x: 1, y: 64, z: -1, face: 5 });
+    expect(B.getBlock(world.getBlock(1, 64, -2)).name).toBe('blockbound:oak_log_z');
+    const x = world.getBlock(2, 64, -1);
+    expect(B.IS_LOG[x]).toBe(1);
+    expect(lootFor(x, null, () => 0.5).map((s) => s.item)).toEqual(['blockbound:oak_log']);
+    expect(B.getBlock(x).item).toBe('blockbound:oak_log');
+    expect(B.getBlock(x).burnOdds).toBeGreaterThan(0);
+    void p;
+  });
+});

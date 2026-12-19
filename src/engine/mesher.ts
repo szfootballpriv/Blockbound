@@ -5,7 +5,7 @@ import {
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
-import { FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
+import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
 
 /**
  * Chunk-section mesher (pure; runs in workers and on the main thread).
@@ -84,6 +84,8 @@ const CORNERS = [
   [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
 ];
 const UVS = [[0, 0], [1, 0], [1, 1], [0, 1]];
+/** The same corners with the texture turned a quarter. */
+const UVS_ROT = [[0, 1], [0, 0], [1, 0], [1, 1]];
 const FACE_SHADE = [0.6, 0.6, 1.0, 0.5, 0.8, 0.8];
 const AO_CURVE = [1.0, 0.78, 0.62, 0.5];
 /** Bit index for each unordered pair of distinct faces (15 pairs). */
@@ -300,9 +302,10 @@ export function meshSection(input: MeshInput): MeshResult {
             }
           }
           const corners = CORNERS[f];
+          const uvs = FACE_ROT[id * 6 + f] ? UVS_ROT : UVS;
           for (let c = 0; c < 4; c++) {
             const k = corners[c];
-            b.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, UVS[c][0] * 16, UVS[c][1] * 16, layer,
+            b.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, uvs[c][0] * 16, uvs[c][1] * 16, layer,
               tint[0], tint[1], tint[2], 0, cornerShade[c], cornerSky[c], cornerBlk[c]);
           }
           const b0 = cornerShade[0] * (cornerSky[0] + cornerBlk[0] + 1), b1 = cornerShade[1] * (cornerSky[1] + cornerBlk[1] + 1);

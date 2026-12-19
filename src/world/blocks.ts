@@ -112,6 +112,11 @@ export interface BlockDef {
    */
   igniteOdds: number;
   burnOdds: number;
+  /**
+   * Faces whose texture is turned a quarter (bit per face in mesher order:
+   * east, west, top, bottom, south, north), for logs lying on their side.
+   */
+  rotatedFaces: number;
 }
 
 type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
@@ -179,6 +184,7 @@ function register(init: BlockInit): BlockDef {
     litTwin: init.litTwin ?? null,
     igniteOdds: init.igniteOdds ?? 0,
     burnOdds: init.burnOdds ?? 0,
+    rotatedFaces: init.rotatedFaces ?? 0,
   };
   BLOCKS.push(def);
   byName.set(def.name, def);
@@ -537,6 +543,28 @@ for (const kind of WOOD_KINDS) {
   IS_LOG[blockByName(`blockbound:${kind}_log`)!.id] = 1;
 }
 
+/**
+ * Logs lying along X or Z (vanilla RotatedPillarBlock axis): the rings on the
+ * ends, the bark turned so its grain runs along the log. They drop and pick
+ * as the ordinary log. LOG_AXES maps any log to its [y, x, z] variants.
+ */
+export const LOG_AXES = new Map<number, [number, number, number]>();
+for (const kind of WOOD_KINDS) {
+  const base = blockByName(`blockbound:${kind}_log`)!;
+  const ring = base.textures.top, bark = base.textures.north;
+  // Bits: east 1, west 2, top 4, bottom 8, south 16, north 32.
+  const x = register({
+    name: `blockbound:${kind}_log_x`, displayName: base.displayName, hardness: 2, tool: 'axe', drops: base.name, item: base.name, creative: false,
+    textures: { east: ring, west: ring, top: bark, bottom: bark, north: bark, south: bark }, rotatedFaces: 4 | 8 | 16 | 32,
+  }).id;
+  const z = register({
+    name: `blockbound:${kind}_log_z`, displayName: base.displayName, hardness: 2, tool: 'axe', drops: base.name, item: base.name, creative: false,
+    textures: { north: ring, south: ring, top: bark, bottom: bark, east: bark, west: bark }, rotatedFaces: 1 | 2,
+  }).id;
+  IS_LOG[x] = IS_LOG[z] = 1;
+  for (const id of [base.id, x, z]) LOG_AXES.set(id, [base.id, x, z]);
+}
+
 // --- Farming --------------------------------------------------------------------
 /**
  * Farmland made with a hoe, by moisture 0-7 (7 = watered: the dark top).
@@ -584,7 +612,7 @@ WHEAT.forEach((id, a) => { WHEAT_AGE[id] = a; });
     for (const b of BLOCKS) if (pattern.test(b.name)) { b.igniteOdds = ignite; b.burnOdds = burn; }
   };
   set(/_planks$/, 5, 20);
-  set(/_log$/, 5, 5);
+  set(/_log(_x|_z)?$/, 5, 5);
   set(/_leaves$/, 30, 60);
   set(/_wool$/, 30, 60);
   set(/:vine_/, 15, 100);

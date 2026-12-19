@@ -100,3 +100,6 @@ for (const b of BLOCKS) {
   const faces = [t.east, t.west, t.top, t.bottom, t.south, t.north];
   for (let f = 0; f < 6; f++) FACE_TILES[b.id * 6 + f] = tileIndex(faces[f]);
 }
+/** 1 where a block face's texture is turned a quarter (logs on their side). */
+export const FACE_ROT = new Uint8Array(BLOCK_COUNT * 6);
+for (const b of BLOCKS) for (let f = 0; f < 6; f++) if (b.rotatedFaces & (1 << f)) FACE_ROT[b.id * 6 + f] = 1;
