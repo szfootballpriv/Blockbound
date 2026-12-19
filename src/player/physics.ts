@@ -65,6 +65,8 @@ export interface PhysicsState {
   crouching: boolean;
   /** Spectator: always flying, passing through blocks and fluids (vanilla Entity.noPhysics). */
   noClip?: boolean;
+  /** Flying speed (vanilla Abilities.flyingSpeed, 0.05; a spectator's scroll wheel sets it, 0 to 0.2). */
+  flySpeed?: number;
 }
 
 export interface MoveInput {
@@ -335,7 +337,7 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
     s.inWater = s.inLava = s.climbing = s.crouching = false;
   }
   if (s.flying) {
-    const speed = FLY_SPEED * (s.sprinting ? 2 : 1);
+    const speed = (s.flySpeed ?? FLY_SPEED) * (s.sprinting ? 2 : 1);
     if (input.jump) s.vy += speed * 3;
     if (input.descend) s.vy -= speed * 3;
     moveRelative(s, strafe, forward, speed, input.yaw);

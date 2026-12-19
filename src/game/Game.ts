@@ -259,7 +259,9 @@ export class Game {
         this.hurtTime = 10;
         // vanilla LocalPlayer.animateHurt: the shake tilts away from where the hit came from.
         this.hurtDir = msg.dir === undefined ? 0 : msg.dir - (180 - this.yaw / DEG);
-        this.sfx('hurt', { pitch: Game.jitter(0.2) });
+        // vanilla Player.getHurtSound: burning and drowning damage have their own voices.
+        const burning = msg.cause === 'onFire' || msg.cause === 'inFire' || msg.cause === 'lava';
+        this.sfx(burning ? 'hurt.fire' : msg.cause === 'drown' ? 'hurt.drown' : 'hurt', { pitch: Game.jitter(0.2) });
         if (msg.cause === 'fall') {
           // Vanilla causeFallDamage: fall.big above 4 damage, and the landing block's fall sound (volume 0.5, pitch 0.75).
           this.sfx(msg.amount > 4 ? 'fall.big' : 'fall.small');
@@ -509,6 +511,7 @@ export class Game {
     this.mode = mode;
     const p = this.physics;
     p.noClip = mode === 'spectator';
+    p.flySpeed = undefined; // vanilla resets abilities on a game mode change
     if (mode === 'spectator') {
       p.flying = true;
       p.crouching = false;
@@ -704,7 +707,7 @@ export class Game {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
       this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
-      if (!this.spectating) this.handleHotbarInput();
+      this.handleHotbarInput();
       // Every queued jump press counts, timed when it happened (not per frame).
       for (let at = this.input.consumeTime('jump'); at !== null; at = this.input.consumeTime('jump')) {
         this.jumpQueued = true;
@@ -895,6 +898,13 @@ export class Game {
     const inv = this.inventory;
     let slot = inv.selected;
     if (this.input.hotbarSelect !== null) { slot = this.input.hotbarSelect; this.input.hotbarSelect = null; }
+    if (this.input.hotbarScroll !== 0 && this.spectating) {
+      // vanilla MouseHandler.onScroll: a spectator's wheel changes flying speed by 0.005 a notch, 0 to 0.2.
+      const p = this.physics;
+      p.flySpeed = Math.min(0.2, Math.max(0, (p.flySpeed ?? 0.05) - this.input.hotbarScroll * 0.005));
+      this.input.hotbarScroll = 0;
+    }
+    if (this.spectating) { this.input.hotbarSelect = null; return; } // no hotbar while spectating
     if (this.input.hotbarScroll !== 0) {
       slot = (((slot + this.input.hotbarScroll) % 9) + 9) % 9;
       this.input.hotbarScroll = 0;

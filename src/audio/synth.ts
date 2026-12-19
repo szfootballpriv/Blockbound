@@ -17,7 +17,7 @@ export const MATERIALS: Material[] = ['stone', 'wood', 'gravel', 'grass', 'sand'
 
 export type SoundName =
   | `dig.${Material}` | `step.${Material}`
-  | 'glass.break' | 'pop' | 'hurt' | 'fall.small' | 'fall.big' | 'eat' | 'burp'
+  | 'glass.break' | 'pop' | 'hurt' | 'hurt.fire' | 'hurt.drown' | 'fall.small' | 'fall.big' | 'eat' | 'burp'
   | 'fire' | 'fire.ignite' | 'fizz' | 'lava' | 'lava.pop' | 'furnace'
   | 'splash' | 'bucket.fill' | 'bucket.empty' | 'bucket.fill_lava' | 'bucket.empty_lava'
   | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click' | 'bonemeal' | 'milk' | 'drink'
@@ -262,6 +262,28 @@ function hurt(r: Rng): Float32Array {
   // A short grunt ("uh"): a falling pitch through an open vowel.
   const f = r.range(150, 190);
   return finish(voice(r, 0.24, f * 1.15, f * 0.8, [[650, 4, 1], [1150, 5, 0.6], [2500, 6, 0.25]], 0.18));
+}
+
+/** Hurt by fire (vanilla player.hurt_on_fire): a sharper, strained grunt over a sizzle. */
+function hurtFire(r: Rng): Float32Array {
+  const f = r.range(185, 220);
+  const buf = voice(r, 0.28, f * 1.2, f * 0.85, [[750, 4, 1], [1300, 5, 0.7], [2700, 6, 0.3]], 0.22);
+  const sizzle = new Float32Array(buf.length);
+  grain(sizzle, r, 0, 0.004, 0.2, 0.5);
+  for (let k = 0; k < 9; k++) grain(sizzle, r, r.range(0.01, 0.24), 0.0003, 0.0015, r.range(0.15, 0.35));
+  biquad(sizzle, 'highpass', 3000);
+  for (let i = 0; i < buf.length; i++) buf[i] += sizzle[i];
+  return finish(buf, 0.85);
+}
+
+/** Hurt by drowning (vanilla player.hurt_drown): a muffled, choked grunt with bubbles. */
+function hurtDrown(r: Rng): Float32Array {
+  const f = r.range(140, 170);
+  const buf = voice(r, 0.3, f * 1.05, f * 0.75, [[480, 4, 1], [900, 5, 0.5]], 0.12);
+  biquad(buf, 'lowpass', 1100);
+  for (let i = 0; i < buf.length; i++) buf[i] *= 0.75 + 0.25 * Math.sin(i / 90);
+  bubbles(buf, r, 7, 0.26, 300, 700, 0.35);
+  return finish(buf, 0.85);
 }
 
 function burp(r: Rng): Float32Array {
@@ -891,7 +913,7 @@ function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
 /** How many variants each sound has. */
 export function variantCount(name: SoundName): number {
   if (name === 'rain' || name === 'click') return 1;
-  if (name === 'bonemeal' || name === 'milk' || name === 'drink') return 2;
+  if (name === 'bonemeal' || name === 'milk' || name === 'drink' || name === 'hurt.fire' || name === 'hurt.drown') return 2;
   if (name === 'thunder' || name === 'lightning.impact') return 3;
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
   if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
@@ -925,6 +947,8 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     case 'glass.break': return glassBreak(r);
     case 'pop': return pop(r);
     case 'hurt': return hurt(r);
+    case 'hurt.fire': return hurtFire(r);
+    case 'hurt.drown': return hurtDrown(r);
     case 'fall.small': return fall(r, false);
     case 'fall.big': return fall(r, true);
     case 'eat': return eat(r);
@@ -959,7 +983,7 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
 /** Every sound the game uses. */
 export const ALL_SOUNDS: SoundName[] = [
   ...MATERIALS.flatMap((m) => [`dig.${m}`, `step.${m}`] as SoundName[]),
-  'glass.break', 'pop', 'hurt', 'fall.small', 'fall.big', 'eat', 'burp', 'fire', 'fire.ignite', 'fizz', 'lava', 'lava.pop',
+  'glass.break', 'pop', 'hurt', 'hurt.fire', 'hurt.drown', 'fall.small', 'fall.big', 'eat', 'burp', 'fire', 'fire.ignite', 'fizz', 'lava', 'lava.pop',
   'furnace', 'splash', 'bucket.fill', 'bucket.empty', 'bucket.fill_lava', 'bucket.empty_lava', 'thunder', 'lightning.impact',
   'rain', 'tool.break', 'click', 'bonemeal', 'milk', 'drink',
   ...ANIMALS.flatMap((a) => [`${a}.say`, `${a}.hurt`, `${a}.death`, `${a}.step`] as SoundName[]),

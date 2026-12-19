@@ -251,3 +251,18 @@ describe('sneaking', () => {
     expect(s.crouching).toBe(false);
   });
 });
+
+describe('spectator flying speed', () => {
+  it('a faster flying speed covers more ground', () => {
+    const w = flatWorld(1, 64);
+    const dist = (speed?: number) => {
+      const s = createPhysicsState(0.5, 70, 0.5);
+      s.noClip = true; s.flySpeed = speed;
+      run(s, w, { forward: 1 }, 40);
+      return Math.hypot(s.x - 0.5, s.z - 0.5);
+    };
+    const normal = dist(), fast = dist(0.2), still = dist(0);
+    expect(fast).toBeGreaterThan(normal * 3.5);
+    expect(still).toBeCloseTo(0);
+  });
+});

@@ -107,6 +107,11 @@ test('hardcore: created at Hard, one life, then spectating through walls; saved 
   await page.keyboard.press('KeyE');
   await page.waitForTimeout(300);
   expect((await game(page)).state).toBe('playing');
+  // The scroll wheel sets flying speed (0.05 by default, 0.005 a notch) instead of the hotbar slot.
+  const selected = await page.evaluate(() => window.__blockbound!.game!.inventory.selected);
+  for (let i = 0; i < 4; i++) { await page.mouse.wheel(0, -100); await page.waitForTimeout(80); }
+  expect(await page.evaluate(() => window.__blockbound!.game!.physics.flySpeed)).toBeCloseTo(0.07);
+  expect(await page.evaluate(() => window.__blockbound!.game!.inventory.selected)).toBe(selected);
 
   // Save and quit: the world list says "Hardcore Mode!", and reopening spectates again.
   await page.keyboard.press('Escape');
