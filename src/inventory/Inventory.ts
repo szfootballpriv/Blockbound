@@ -1,4 +1,4 @@
-import { getItem } from './items';
+import { ARMOR_SLOTS, getItem } from './items';
 
 export interface ItemStack {
   item: string;
@@ -19,9 +19,14 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
 export const HOTBAR_SIZE = 9;
 export const MAIN_SIZE = 27;
 export const INVENTORY_SIZE = HOTBAR_SIZE + MAIN_SIZE; // slots 0-8 hotbar, 9-35 main
+/** Armor slots are addressed 36-39: head, chest, legs, feet. */
+export const ARMOR_SLOT_BASE = INVENTORY_SIZE;
+export const ARMOR_COUNT = 4;
 
 export interface InventorySnapshot {
   slots: (ItemStack | null)[];
+  /** Worn armor, head to feet (missing in saves from before armor). */
+  armor?: (ItemStack | null)[];
   selected: number;
   cursor: ItemStack | null;
 }
@@ -47,6 +52,8 @@ export function sanitize(s: ItemStack): ItemStack {
  */
 export class Inventory {
   slots: (ItemStack | null)[] = new Array(INVENTORY_SIZE).fill(null);
+  /** Worn armor, head to feet (vanilla Inventory.armor; the HUD and damage read it). */
+  armor: (ItemStack | null)[] = new Array(ARMOR_COUNT).fill(null);
   selected = 0;
   cursor: ItemStack | null = null;
 
@@ -191,15 +198,31 @@ export class Inventory {
     this.cursor = stack && getItem(stack.item) && stack.count > 0 ? sanitize(stack) : null;
   }
 
+  /** Total armor points and toughness of what is worn (vanilla armor and armor_toughness attributes). */
+  armorValue(): { defense: number; toughness: number } {
+    let defense = 0, toughness = 0;
+    for (const s of this.armor) {
+      const a = s ? getItem(s.item)?.armor : undefined;
+      if (a) { defense += a.defense; toughness += a.toughness; }
+    }
+    return { defense, toughness };
+  }
+
   snapshot(): InventorySnapshot {
-    return { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor) };
+    return { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor), armor: this.armor.map(clone) };
   }
 
   load(snap: Partial<InventorySnapshot> | undefined): void {
     this.slots = new Array(INVENTORY_SIZE).fill(null);
+    this.armor = new Array(ARMOR_COUNT).fill(null);
     if (!snap) return;
     (snap.slots ?? []).forEach((s, i) => {
       if (i < INVENTORY_SIZE && s && getItem(s.item) && s.count > 0) this.slots[i] = sanitize(s);
+    });
+    this.armor = new Array(ARMOR_COUNT).fill(null);
+    (snap.armor ?? []).forEach((s, i) => {
+      // Only a piece made for that slot may be worn there.
+      if (i < ARMOR_COUNT && s && getItem(s.item)?.armor?.slot === ARMOR_SLOTS[i] && s.count > 0) this.armor[i] = sanitize(s);
     });
     this.selected = Math.max(0, Math.min(HOTBAR_SIZE - 1, snap.selected ?? 0));
     const c = snap.cursor;

@@ -74,6 +74,13 @@ shaped('red_sandstone', ['##', '##'], { '#': 'red_sand' }, 'red_sandstone');
 shaped('torch', ['C', '#'], { C: '#coals', '#': 'stick' }, 'torch', 4);
 shaped('bread', ['WWW'], { W: 'wheat' }, 'bread');
 shaped('bucket', ['I I', ' I '], { I: 'iron_ingot' }, 'bucket');
+// Armor (vanilla): leather, iron ingots, gold ingots or diamonds in the piece's shape. Chainmail has no recipe.
+for (const [material, x] of [['leather', 'leather'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']] as const) {
+  shaped(`${material}_helmet`, ['XXX', 'X X'], { X: x }, `${material}_helmet`);
+  shaped(`${material}_chestplate`, ['X X', 'XXX', 'XXX'], { X: x }, `${material}_chestplate`);
+  shaped(`${material}_leggings`, ['XXX', 'X X', 'X X'], { X: x }, `${material}_leggings`);
+  shaped(`${material}_boots`, ['X X', 'X X'], { X: x }, `${material}_boots`);
+}
 shaped('white_bed', ['WWW', '###'], { W: 'white_wool', '#': '#planks' }, 'white_bed');
 shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
 shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');

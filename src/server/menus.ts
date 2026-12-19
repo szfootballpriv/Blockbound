@@ -1,4 +1,5 @@
-import { HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { findCraftingRecipe, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Furnace } from './blockEntities';
@@ -10,6 +11,8 @@ export interface MenuOwner {
   drop(stack: ItemStack): void;
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
+  /** Worn armor changed (equip sound, HUD). */
+  onArmorChanged?(): void;
 }
 
 type SlotKind = 'normal' | 'result' | 'fuel' | 'output';
@@ -42,16 +45,30 @@ export abstract class Menu {
   /** Return what the menu holds for the player (crafting grids) when it closes. */
   close(): void { /* furnaces keep their items */ }
 
+  /** The player's own inventory screen shows the four armor slots (addresses 36-39). */
+  protected get armorSlots(): boolean { return false; }
+
   protected get inv(): Inventory {
     return this.owner.inventory;
   }
 
+  private static isArmorAddr(addr: number): boolean {
+    return addr >= ARMOR_SLOT_BASE && addr < ARMOR_SLOT_BASE + ARMOR_COUNT;
+  }
+
+  /** May this stack go into the armor slot at `addr` (vanilla ArmorSlot.mayPlace)? */
+  private static fitsArmor(addr: number, stack: ItemStack): boolean {
+    return getItem(stack.item)?.armor?.slot === ARMOR_SLOTS[addr - ARMOR_SLOT_BASE];
+  }
+
   private getAt(addr: number): ItemStack | null {
+    if (Menu.isArmorAddr(addr)) return this.inv.armor[addr - ARMOR_SLOT_BASE] ?? null;
     return addr < MENU_SLOT_BASE ? this.inv.slots[addr] ?? null : this.slots[addr - MENU_SLOT_BASE] ?? null;
   }
 
   private setAt(addr: number, s: ItemStack | null): void {
     if (s && s.count <= 0) s = null;
+    if (Menu.isArmorAddr(addr)) { this.inv.armor[addr - ARMOR_SLOT_BASE] = s; this.owner.onArmorChanged?.(); return; }
     if (addr < MENU_SLOT_BASE) { this.inv.slots[addr] = s; return; }
     const i = addr - MENU_SLOT_BASE;
     const prev = this.slots[i];
@@ -61,6 +78,7 @@ export abstract class Menu {
 
   private validAddr(addr: number): boolean {
     if (addr >= 0 && addr < INVENTORY_SIZE) return true;
+    if (Menu.isArmorAddr(addr)) return this.armorSlots;
     const i = addr - MENU_SLOT_BASE;
     return i >= 0 && i < this.slots.length;
   }
@@ -89,7 +107,7 @@ export abstract class Menu {
       else { this.setAt(addr, null); this.owner.onCrafted?.(taken); }
       return;
     }
-    const may = (st: ItemStack) => menuSlot < 0 || this.mayPlace(menuSlot, st);
+    const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
     const max = (item: string) => maxStack(item);
     if (button === 0) {
       if (!c) { if (s) { inv.cursor = s; this.setAt(addr, null); } return; }
@@ -175,6 +193,22 @@ export abstract class Menu {
       this.setAt(addr, left > 0 ? copyStack(s, left) : null);
       return;
     }
+    if (Menu.isArmorAddr(addr)) {
+      // Off with it: into the main inventory, then the hotbar (vanilla InventoryMenu.quickMoveStack).
+      const left = this.moveInto(copyStack(s), [...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE), ...Menu.range(0, HOTBAR_SIZE)]);
+      this.setAt(addr, left > 0 ? copyStack(s, left) : null);
+      return;
+    }
+    // A piece of armor goes on when its slot is free.
+    const piece = getItem(s.item)?.armor;
+    if (this.armorSlots && piece) {
+      const a = ARMOR_SLOT_BASE + ARMOR_SLOTS.indexOf(piece.slot);
+      if (!this.getAt(a)) {
+        this.setAt(a, copyStack(s));
+        this.inv.slots[addr] = null;
+        return;
+      }
+    }
     const menuTargets = this.quickMoveTargets(s);
     let left = s.count;
     if (menuTargets && menuTargets.length > 0) left = this.moveInto(copyStack(s), menuTargets.map((i) => MENU_SLOT_BASE + i));
@@ -200,6 +234,7 @@ export class CraftingMenu extends Menu {
     this.grid = this.slots; // grid = slots[1..]
   }
 
+  protected get armorSlots(): boolean { return this.kind === 'inventory'; }
   protected slotKind(i: number): SlotKind { return i === 0 ? 'result' : 'normal'; }
   protected mayPlace(i: number): boolean { return i !== 0; }
   protected quickMoveTargets(): number[] | null { return null; }

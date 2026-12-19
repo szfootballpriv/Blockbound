@@ -46,6 +46,20 @@ export interface FoodInfo {
   effects?: { id: EffectId; duration: number; amplifier: number; chance: number }[];
 }
 
+/** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
+export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
+export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
+export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond';
+
+export interface ArmorInfo {
+  slot: ArmorSlot;
+  material: ArmorMaterial;
+  /** Armor points (half chestplates on the HUD). */
+  defense: number;
+  /** Armor toughness: lessens how much big hits get through. */
+  toughness: number;
+}
+
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison';
 
@@ -65,7 +79,9 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | null;
+  /** Armor pieces: where they are worn and how much they protect. */
+  armor?: ArmorInfo;
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
   fluid?: 'water' | 'lava' | '';
   /** Item left in the furnace's fuel slot once this fuel is used (a lava bucket leaves its bucket). */
@@ -165,6 +181,32 @@ for (const tier of Object.values(TIERS)) {
     });
   }
 }
+// Armor (vanilla ArmorMaterials): points per slot, toughness, and durability = slot base x material multiplier.
+const ARMOR: Record<ArmorMaterial, { name: string; defense: [number, number, number, number]; toughness: number; durability: number }> = {
+  leather: { name: 'Leather', defense: [1, 3, 2, 1], toughness: 0, durability: 5 },
+  chainmail: { name: 'Chainmail', defense: [2, 5, 4, 1], toughness: 0, durability: 15 },
+  iron: { name: 'Iron', defense: [2, 6, 5, 2], toughness: 0, durability: 15 },
+  golden: { name: 'Golden', defense: [2, 5, 3, 1], toughness: 0, durability: 7 },
+  diamond: { name: 'Diamond', defense: [3, 8, 6, 3], toughness: 2, durability: 33 },
+};
+const ARMOR_PIECES: { slot: ArmorSlot; id: string; name: string; base: number }[] = [
+  { slot: 'head', id: 'helmet', name: 'Helmet', base: 11 },
+  { slot: 'chest', id: 'chestplate', name: 'Chestplate', base: 16 },
+  { slot: 'legs', id: 'leggings', name: 'Leggings', base: 15 },
+  { slot: 'feet', id: 'boots', name: 'Boots', base: 13 },
+];
+const LEATHER_NAMES: Record<ArmorSlot, string> = { head: 'Leather Cap', chest: 'Leather Tunic', legs: 'Leather Pants', feet: 'Leather Boots' };
+for (const [material, m] of Object.entries(ARMOR) as [ArmorMaterial, (typeof ARMOR)[ArmorMaterial]][]) {
+  ARMOR_PIECES.forEach((piece, i) => {
+    add({
+      id: `blockbound:${material}_${piece.id}`,
+      displayName: material === 'leather' ? LEATHER_NAMES[piece.slot] : `${m.name} ${piece.name}`,
+      maxStack: 1, maxDamage: piece.base * m.durability, use: 'equip',
+      armor: { slot: piece.slot, material, defense: m.defense[i], toughness: m.toughness },
+    });
+  });
+}
+
 add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack: 1, maxDamage: 64, use: 'ignite' });
 // Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
