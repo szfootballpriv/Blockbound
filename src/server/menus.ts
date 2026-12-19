@@ -1,6 +1,6 @@
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
-import { findCraftingRecipe, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
+import { craftingResult, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Furnace } from './blockEntities';
 
@@ -255,8 +255,7 @@ export class CraftingMenu extends Menu {
   }
 
   updateResult(): void {
-    const r = findCraftingRecipe(this.gridStacks(), this.size);
-    this.slots[0] = r ? copyStack(r.result) : null;
+    this.slots[0] = craftingResult(this.gridStacks(), this.size);
   }
 
   protected onTakeResult(_i: number, taken: ItemStack): void {
@@ -265,6 +264,12 @@ export class CraftingMenu extends Menu {
       if (!s) continue;
       s.count--;
       if (s.count <= 0) this.slots[k] = null;
+      // A container ingredient leaves its container (vanilla craftRemainder): in the slot if it emptied, else in the inventory.
+      const rest = getItem(s.item)?.craftRemainder;
+      if (rest) {
+        if (!this.slots[k]) this.slots[k] = { item: rest, count: 1 };
+        else if (this.inv.add(rest, 1) > 0) this.owner.drop({ item: rest, count: 1 });
+      }
     }
     this.updateResult();
     this.owner.onCrafted?.(taken);

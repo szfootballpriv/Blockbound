@@ -164,6 +164,30 @@ function shapelessMatch(ings: Ingredient[], items: string[]): boolean {
   return go(0);
 }
 
+/**
+ * Tool repair (vanilla RepairItemRecipe): exactly two damageable items of
+ * the same kind, anywhere in the grid, make one with their remaining
+ * durability added together plus a 5% bonus of the maximum.
+ */
+export function repairResult(grid: (ItemStack | null)[]): ItemStack | null {
+  const filled = grid.filter((s): s is ItemStack => !!s);
+  if (filled.length !== 2) return null;
+  const [a, b] = filled;
+  const def = getItem(a.item);
+  if (a.item !== b.item || !def || def.maxDamage <= 0 || def.maxStack !== 1 || a.count !== 1 || b.count !== 1) return null;
+  const max = def.maxDamage;
+  const remaining = (max - (a.damage ?? 0)) + (max - (b.damage ?? 0)) + Math.floor((max * 5) / 100);
+  const damage = Math.max(0, max - remaining);
+  return damage > 0 ? { item: a.item, count: 1, damage } : { item: a.item, count: 1 };
+}
+
+/** What a crafting grid makes: a recipe's result, or a repaired tool. */
+export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
+  const r = findCraftingRecipe(grid, size);
+  if (r) return { ...r.result };
+  return repairResult(grid);
+}
+
 export function findSmeltingRecipe(item: string): SmeltingRecipe | null {
   return SMELTING.find((r) => matches(r.input, item)) ?? null;
 }

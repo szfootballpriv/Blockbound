@@ -208,3 +208,37 @@ describe('damage', () => {
     expect(saved.armor?.[1]).toEqual({ item: 'blockbound:diamond_chestplate', count: 1, damage: 12 });
   });
 });
+
+describe('repairing in the crafting grid', () => {
+  it('two worn tools of the same kind combine their durability plus 5% (vanilla RepairItemRecipe)', async () => {
+    const { repairResult, craftingResult } = await import('../../src/inventory/recipes');
+    const pick = (damage: number) => ({ item: 'blockbound:iron_pickaxe', count: 1, damage });
+    // Iron pickaxe: 250 uses. 250-200 + 250-180 + floor(12.5) = 132 left -> damage 118.
+    expect(repairResult([pick(200), null, null, pick(180)])).toEqual({ item: 'blockbound:iron_pickaxe', count: 1, damage: 118 });
+    // Combined past the maximum: a fresh tool.
+    expect(repairResult([pick(10), pick(20)])).toEqual({ item: 'blockbound:iron_pickaxe', count: 1 });
+    // Different tools, three tools, or non-damageable items do not combine.
+    expect(repairResult([pick(10), { item: 'blockbound:stone_pickaxe', count: 1, damage: 3 }])).toBeNull();
+    expect(repairResult([pick(10), pick(10), pick(10)])).toBeNull();
+    expect(repairResult([{ item: 'blockbound:stick', count: 1 }, { item: 'blockbound:stick', count: 1 }])).toBeNull();
+    // Armor repairs the same way; recipes still win where they match.
+    expect(craftingResult([{ ...S('iron_boots'), damage: 150 }, null, null, { ...S('iron_boots'), damage: 100 }], 2)).toEqual({ item: 'blockbound:iron_boots', count: 1, damage: 46 });
+    expect(craftingResult([S('oak_log'), null, null, null], 2)?.item).toBe('blockbound:oak_planks');
+  });
+
+  it('taking the repaired tool uses up both worn ones', () => {
+    const { p, send } = setup();
+    send({ t: 'openInventory' });
+    p.inventory.setSlot(9, { ...S('stone_sword'), damage: 100 });
+    p.inventory.setSlot(10, { ...S('stone_sword'), damage: 90 });
+    send({ t: 'inventoryClick', slot: 9, button: 0, shift: false });
+    send({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 1, button: 0, shift: false });
+    send({ t: 'inventoryClick', slot: 10, button: 0, shift: false });
+    send({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 4, button: 0, shift: false });
+    // Stone sword: 131 uses. 31 + 41 + 6 = 78 left -> damage 53.
+    send({ t: 'inventoryClick', slot: MENU_SLOT_BASE, button: 0, shift: true });
+    const swords = p.inventory.slots.filter((s) => s?.item === 'blockbound:stone_sword');
+    expect(swords).toEqual([{ item: 'blockbound:stone_sword', count: 1, damage: 53 }]);
+    expect(p.menu?.slots.every((s) => s === null)).toBe(true);
+  });
+});
