@@ -492,6 +492,61 @@ describe('hostile mobs', () => {
     expect(z.health).toBeLessThan(20);
   });
 
+  it('on Hard, a hurt zombie may call a reinforcement 7-40 blocks away that targets the player', () => {
+    const { server, p } = setup();
+    night(server);
+    const z = server.spawnMob('zombie', 3.5, 64, 0.5);
+    z.target = 'p';
+    // Normal difficulty: never.
+    z.reinforce = 1;
+    server.mobs.spawning = true;
+    server.mobs.hurt(z, 1, { cause: 'player', player: p });
+    expect([...server.mobs.mobs.values()].filter((m) => m !== z && m.target === 'p')).toHaveLength(0);
+    server.setDifficulty('hard');
+    let called = null;
+    for (let i = 0; i < 20 && !called; i++) {
+      z.health = 20; z.invulnerable = 0; z.reinforce = 1;
+      called = server.mobs.callReinforcements(z, { cause: 'player', player: p });
+    }
+    expect(called).not.toBeNull();
+    expect(called!.type).toBe('zombie');
+    expect(called!.target).toBe('p');
+    const d = Math.hypot(called!.x - p.x, called!.y - p.y, called!.z - p.z);
+    expect(d).toBeGreaterThanOrEqual(7);
+    // Both lose 0.05 of their chance.
+    expect(z.reinforce).toBeCloseTo(0.95);
+    expect(called!.reinforce).toBeLessThanOrEqual(0.05);
+    // A fresh zombie's chance is 0-10%, and it is saved.
+    const fresh = server.spawnMob('zombie', 1.5, 64, 1.5);
+    expect(fresh.reinforce).toBeGreaterThanOrEqual(0);
+    expect(fresh.reinforce).toBeLessThan(0.1);
+    expect(fresh.save().reinforce).toBe(fresh.reinforce);
+    // A zero chance never calls.
+    z.reinforce = 0;
+    expect(server.mobs.callReinforcements(z, { cause: 'player', player: p })).toBeNull();
+  });
+
+  it('by day a skeleton in shade will not path out into the sun', () => {
+    const { server, world } = setup();
+    server.setDayTime(6000);
+    // A roof over x -2..2, z -2..2; open sky beyond.
+    const plank = B.blockIdByName('blockbound:oak_planks');
+    for (let x = -3; x <= 3; x++) for (let z = -3; z <= 3; z++) world.setBlock(x, 67, z, plank);
+    server.tick();
+    const s = server.spawnMob('skeleton', 0.5, 64, 0.5);
+    ticks(server, 2);
+    expect(s.avoidSun).not.toBeNull();
+    expect(s.navigateTo(world, 12, 64, 0, 1)).toBe(true);
+    // The path stops at the roof's edge.
+    expect(s.pathEnd!.x).toBeLessThanOrEqual(3);
+    // At night the same walk goes all the way.
+    server.setDayTime(18000);
+    ticks(server, 2);
+    expect(s.avoidSun).toBeNull();
+    expect(s.navigateTo(world, 12, 64, 0, 1)).toBe(true);
+    expect(s.pathEnd!.x).toBe(12);
+  });
+
   it('monsters are saved with their chunk, babies stay babies', () => {
     const { server, world } = setup();
     night(server);

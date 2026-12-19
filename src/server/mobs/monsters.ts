@@ -336,6 +336,17 @@ export class FleeSunGoal extends Goal {
   }
 }
 
+/**
+ * Keep out of the sun by day (vanilla RestrictSunGoal): no flags of its
+ * own, it only makes the mob's paths stop short of sunlit ground.
+ */
+export class RestrictSunGoal extends Goal {
+  readonly flags = 0;
+  canUse(): boolean { return this.env.isDay(); }
+  start(): void { this.m.avoidSun = (x, y, z) => this.env.seesSky(x, y, z); }
+  stop(): void { this.m.avoidSun = null; }
+}
+
 /** The goals of each monster, with vanilla priorities and speeds. */
 export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   switch (m.type) {
@@ -359,6 +370,7 @@ export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targe
       targets.add(2, new SpiderTargetGoal(m, env));
       break;
     case 'skeleton':
+      goals.add(2, new RestrictSunGoal(m, env));
       goals.add(3, new FleeSunGoal(m, env, 1));
       goals.add(4, new RangedBowAttackGoal(m, env, 1, 15));
       goals.add(5, new StrollGoal(m, env, 1));

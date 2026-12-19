@@ -179,6 +179,7 @@ export class MobManager implements MobEnv {
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
+    if (type === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
     this.add(m);
     return m;
   }
@@ -345,7 +346,39 @@ export class MobManager implements MobEnv {
     if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
     if (m.health <= 0) this.die(m, src);
+    if (m.type === 'zombie' && before > m.health) this.callReinforcements(m, src);
     return before - m.health;
+  }
+
+  /**
+   * vanilla Zombie.hurt: on Hard, a zombie hurt while it has a target (or by
+   * a player) may call another zombie within 7-40 blocks on each axis. The
+   * spot must pass the zombie's spawn rules (solid floor, room, darkness),
+   * fluid-free room, darkness) and have no player within 7 blocks. Caller and callee both
+   * lose 0.05 of their own reinforcement chance.
+   */
+  callReinforcements(m: Mob, src: MobDamage): Mob | null {
+    if (this.host.difficulty() !== 'hard' || !this.spawning) return null;
+    const target = this.player(m.target ?? src.player?.id ?? '');
+    if (!target || !target.attackable) return null;
+    if (this.rand() >= m.reinforce) return null;
+    const between = (a: number, b: number) => a + Math.floor(this.rand() * (b - a + 1));
+    const players = [...this.players()];
+    for (let i = 0; i < 50; i++) {
+      const x = Math.floor(m.x) + between(7, 40) * between(-1, 1);
+      const y = Math.floor(m.y) + between(7, 40) * between(-1, 1);
+      const z = Math.floor(m.z) + between(7, 40) * between(-1, 1);
+      if (y < 1 || y >= WORLD_HEIGHT - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
+      if (!this.spawner.canSpawnAt('zombie', x, y, z)) continue;
+      if (players.some((p) => (p.x - x - 0.5) ** 2 + (p.y - y) ** 2 + (p.z - z - 0.5) ** 2 < 49)) continue;
+      const z2 = this.spawn('zombie', x + 0.5, y, z + 0.5);
+      if (this.rand() < 0.05) z2.baby = true; // vanilla Zombie.getSpawnAsBabyOdds
+      z2.target = target.id;
+      m.reinforce = Math.max(0, m.reinforce - 0.05);
+      z2.reinforce = Math.max(0, z2.reinforce - 0.05);
+      return z2;
+    }
+    return null;
   }
 
   /**
@@ -498,7 +531,10 @@ export class MobManager implements MobEnv {
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';
     }
     if (m.type === 'chicken') m.eggTime = Math.max(1, Math.round(num(s.eggTime, 6000)));
-    if (m.type === 'zombie') m.baby = s.baby === true;
+    if (m.type === 'zombie') {
+      m.baby = s.baby === true;
+      m.reinforce = Math.max(0, Math.min(1, num(s.reinforce, this.rand() * 0.1)));
+    }
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     this.add(m);
     return m;

@@ -49,6 +49,8 @@ export interface SavedMob {
   colour?: SheepColour;
   eggTime?: number;
   baby?: boolean;
+  /** A zombie's chance to call reinforcements on Hard (vanilla spawn_reinforcements attribute). */
+  reinforce?: number;
   air?: number;
   fallDistance?: number;
 }
@@ -132,6 +134,13 @@ export class Mob implements MovingBody {
   private headStableTime = 0;
   /** PathNavigation. */
   path: PathNode[] | null = null;
+  /** Zombies: the chance a hit on Hard calls another zombie (vanilla spawn_reinforcements, 0..0.1 at spawn). */
+  reinforce = 0;
+  /**
+   * Set while RestrictSunGoal runs (vanilla GroundPathNavigation.avoidSun):
+   * a mob standing in shade cuts every new path at its first sunlit cell.
+   */
+  avoidSun: ((x: number, y: number, z: number) => boolean) | null = null;
   pathIndex = 0;
   pathSpeed = 1;
   private pathProgressTick = 0;
@@ -175,6 +184,7 @@ export class Mob implements MovingBody {
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
+    if (this.type === 'zombie') s.reinforce = this.reinforce;
     return s;
   }
 
@@ -223,6 +233,10 @@ export class Mob implements MovingBody {
   navigateTo(world: World, x: number, y: number, z: number, speed: number, maxNodes?: number, reach = 0): boolean {
     const nodes = maxNodes ?? Math.max(64, Math.round(this.def.followRange * 16));
     const p = findPath(world, this, Math.floor(x), Math.floor(y), Math.floor(z), nodes, reach);
+    if (p && this.avoidSun && !this.avoidSun(Math.floor(this.x), Math.floor(this.y + 0.5), Math.floor(this.z))) {
+      const i = p.nodes.findIndex((n) => this.avoidSun!(n.x, n.y, n.z));
+      if (i >= 0) p.nodes.length = i;
+    }
     if (!p || p.nodes.length < 2) { this.stopNavigation(); return false; }
     this.path = p.nodes;
     this.pathIndex = 1;
