@@ -16,7 +16,7 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
-export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' } = {}): Promise<void> {
+export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' | 'hardcore' } = {}): Promise<void> {
   await page.goto('/');
   await page.waitForSelector('[data-screen=main]');
   await page.click('[data-action=singleplayer]');
@@ -24,7 +24,9 @@ export async function createWorld(page: Page, opts: { name?: string; seed?: stri
   await page.click('[data-action=create]');
   await page.fill('#world-name', opts.name ?? 'Test World');
   await page.fill('#world-seed', opts.seed ?? 'e2e-seed');
-  if (opts.mode === 'creative') await page.click('[data-action=mode]');
+  // The Game Mode button cycles Survival, Hardcore, Creative (vanilla's order).
+  const clicks = { survival: 0, hardcore: 1, creative: 2 }[opts.mode ?? 'survival'];
+  for (let i = 0; i < clicks; i++) await page.click('[data-action=mode]');
   await page.click('[data-screen=create] [data-action=create]');
   await waitPlaying(page);
 }
@@ -109,6 +111,10 @@ export async function standOnFlatGround(page: Page): Promise<{ x: number; y: num
   await page.evaluate((s) => {
     const g = window.__blockbound!.game!;
     Object.assign(g.physics, { x: s.x, y: s.y, z: s.z, vx: 0, vy: 0, vz: 0, flying: false });
+    // Wandering animals or monsters must not step between the player and the blocks a test aims at:
+    // mobs have their own tests, which spawn exactly the mobs they need.
+    g.server.mobs.spawning = false;
+    for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m);
   }, spot!);
   await page.waitForTimeout(300);
   return spot!;

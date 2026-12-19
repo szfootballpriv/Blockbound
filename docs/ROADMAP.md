@@ -64,7 +64,7 @@ Not in Stage 3:
 - Sneaking. *Done since.*
 - Sounds. *Done since.*
 
-## Stage 3 follow-up — closing the survival gaps (in progress, before Hardcore)
+## Stage 3 follow-up — closing the survival gaps (done)
 
 | Area | Status |
 | --- | --- |
@@ -79,17 +79,12 @@ Not in Stage 3:
 | Sounds: procedural block, step, mining, eating, damage, fall, fire, lava, furnace, bucket, rain and thunder sounds with vanilla volumes, pitches and timing; positional with 16-block falloff; rain muffled indoors; underwater muffling; master volume | Done |
 | Java-accurate first-person hand and attack cooldown | Done |
 | Mobs and combat: pig, cow, sheep, chicken, zombie, spider and skeleton with vanilla stats and goal AI, A* pathfinding, natural spawning and despawning, melee combat (crits, sweeps, knockback, armor), loot and cooked meat, arrows and the player bow, monsters blocking sleep; original models, skins and sounds | Done (no player armor or mob equipment yet) |
-| Hardcore | Next |
+| Hardcore: a world option locked at Hard with one life, hardcore hearts, "Game over!" and spectating afterwards (spectator mode: no-clip flight, no interaction, ignored by mobs), world list badge | Done |
 
 ## Stage 4 and later (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **Hardcore mode:** a world option locked to hard difficulty with one life:
-  death ends the world (spectate or delete it, like Java Edition), shown with
-  hardcore hearts. Health, damage, death and the death screen now exist, so
-  this needs a difficulty setting, a hardcore world flag in `WorldMeta`, and
-  the death screen's spectate/delete path. **Not started.**
 - **More mobs and combat:** player armor, mob equipment, more mobs, shields
   and crossbows. Mobs, AI, spawning, melee and bows are done.
 - **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
@@ -115,3 +110,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Java-accurate first-person hand: upright item models (atlas v fix), firstperson_righthand transform, attack strength with the equip dip and crosshair indicator, miss time, view bob, hurt and death roll as in vanilla, fixed 70° hand FOV |
 | Follow-up | Procedural sounds (synthesized in a worker) for blocks, steps, mining, eating, pickups, damage, falls, fire, lava, furnaces, buckets, rain and thunder; master volume |
 | Follow-up | Farm animals and melee combat; zombies, spiders and skeletons with vanilla AI, natural spawning and despawning; arrows and the player bow; monster sounds |
+| Follow-up | Hardcore worlds and spectator mode |

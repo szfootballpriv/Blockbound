@@ -183,6 +183,8 @@ test('first run on a phone uses the lighter mobile view distance and streams onl
   await page.tap('[data-action=singleplayer]');
   await page.tap('[data-action=create]');
   await page.fill('#world-seed', 'touch-seed');
+  // Survival -> Hardcore -> Creative.
+  await page.tap('[data-action=mode]');
   await page.tap('[data-action=mode]');
   await page.tap('[data-screen=create] [data-action=create]');
   await waitPlaying(page);

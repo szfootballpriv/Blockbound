@@ -31,7 +31,7 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   - Eating, death messages, a death screen and respawning.
   - Block-breaking, mining and eating particles, and a first-person hand and
     held item animated like vanilla.
-- **After Stage 3 (survival gaps, in progress):**
+- **After Stage 3 (survival gaps, done):**
   - Difficulty (Peaceful, Easy, Normal, Hard), chosen when creating a world
     and changeable in Options. It changes starvation, regeneration and fire.
   - Sneaking: a lower view, slow walking, no falling off edges, and placing
@@ -72,6 +72,9 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     food. Monsters keep you from sleeping.
   - Bows and arrows: draw to charge (with the zoom and pulling stages),
     arrows that arc, stick in blocks and can be picked up again.
+  - Hardcore worlds: survival locked at Hard with one life and hardcore
+    hearts. After "Game over!" you can only spectate, flying through blocks
+    without touching anything.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds

@@ -63,6 +63,8 @@ export interface PhysicsState {
   climbing: boolean;
   /** Crouching pose (sneak held, or no room to stand up). */
   crouching: boolean;
+  /** Spectator: always flying, passing through blocks and fluids (vanilla Entity.noPhysics). */
+  noClip?: boolean;
 }
 
 export interface MoveInput {
@@ -328,11 +330,24 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   s.jumped = false;
   s.climbing = !s.flying && isClimbing(world, s);
 
+  if (s.noClip) {
+    s.flying = true;
+    s.inWater = s.inLava = s.climbing = s.crouching = false;
+  }
   if (s.flying) {
     const speed = FLY_SPEED * (s.sprinting ? 2 : 1);
     if (input.jump) s.vy += speed * 3;
     if (input.descend) s.vy -= speed * 3;
     moveRelative(s, strafe, forward, speed, input.yaw);
+    if (s.noClip) {
+      s.x += s.vx; s.y += s.vy; s.z += s.vz;
+      s.onGround = false;
+      s.horizontalCollision = false;
+      s.vy *= 0.6;
+      s.vx *= 0.91;
+      s.vz *= 0.91;
+      return;
+    }
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
     s.vy *= 0.6;
     s.vx *= 0.91;

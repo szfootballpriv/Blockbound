@@ -87,6 +87,12 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .screen h2 { font-size: calc(10 * var(--px)); font-weight: normal; margin: calc(6 * var(--px)) 0; text-shadow: var(--px) var(--px) 0 var(--text-shadow); }
 /* Options carries up to eight rows in game (Difficulty included): a tighter title keeps Done on a 720p screen. */
 .screen[data-screen=options] h2 { margin: calc(2 * var(--px)) 0; }
+/* When the controls outgrow the screen, the list scrolls between a fixed title and Done row (vanilla OptionsList). */
+.screen[data-screen=options] { overflow-y: hidden; }
+.screen[data-screen=options] .options-grid {
+  flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  scrollbar-width: thin; scrollbar-color: #8b8b8b #000;
+}
 
 .logo {
   font-size: min(calc(34 * var(--px)), 12vw);
@@ -141,6 +147,7 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 }
 .world-entry .name { font-size: calc(8 * var(--px)); color: #fff; }
 .world-entry .meta { color: #808080; }
+.world-entry .hardcore-label { color: #aa0000; }
 .world-entry.selected { border-color: #c0c0c0; background: rgba(0, 0, 0, 0.6); }
 .world-empty { color: #a0a0a0; text-align: center; padding: calc(30 * var(--px)) 0; font-size: calc(8 * var(--px)); }
 
@@ -335,6 +342,9 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .survival-bars .air img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
 .hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
 .hud.survival-on .mode-label { display: none; }
+/* Spectators see only the world (vanilla hides the hotbar, crosshair and bars in spectator mode). */
+.hud.spectator .crosshair, .hud.spectator .attack-indicator, .hud.spectator .item-name,
+.hud.spectator .survival-bars, .hud.spectator .hotbar, .hud.spectator .fire-overlay { display: none !important; }
 .hotbar .slot .dura, .inv-slot .dura, .cursor-stack .dura {
   position: absolute; left: 15%; bottom: 12%; width: 72%; height: calc(2 * var(--px)); background: #000; pointer-events: none; z-index: 1;
 }

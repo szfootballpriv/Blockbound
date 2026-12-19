@@ -830,6 +830,45 @@ current Java Edition. Models, skins and sounds are this game's own.
   - `ArrowRenderer` draws flying and stuck arrows (shaft, flint head and
     crossed fletching) with the stuck-arrow shake.
 
+### 8g. Hardcore and spectator mode
+
+- **Hardcore** is a world flag (`WorldMeta.hardcore`), not a game mode,
+  as in vanilla.
+  - The create screen's Game Mode button cycles Survival, Hardcore and
+    Creative. In Hardcore the difficulty button is greyed out and reads
+    "Hardcore".
+  - The server (`GameServer.hardcore`) forces Hard difficulty and locks
+    it. The in-game Options button is disabled too.
+  - The HUD draws hardcore hearts, this game's own sprite with a thorned
+    top.
+  - Dying drops the inventory as usual. The death screen reads "Game
+    over!" and offers "Spectate World" or "Title Screen".
+  - Spectating sends `respawn`. The server respawns the player at their
+    bed or the world spawn, then sets them to spectator (vanilla
+    `handleClientCommand`).
+  - Leaving from the death screen keeps the player dead in the save, so
+    the world reopens on it.
+  - The world list shows "Hardcore Mode!" in dark red.
+- **Spectator** is a per-player `GameMode`.
+  - The player's own mode is saved in `PlayerData.gameMode` when it
+    differs from the world's. The server tells the client about changes
+    with a `gameMode` message.
+  - Server (`setGameMode`): a spectator wakes up, menus close, item use
+    stops, and mobs drop them as a target.
+    - Spectators accept only move, close, respawn, leave-bed,
+      slot-select and operator difficulty messages. Others are rejected.
+    - They take no damage and get no hunger, air or fire. They pick
+      nothing up.
+    - Mobs and arrows ignore them. They do not count for sleeping or for
+      mob spawning and despawning (vanilla `EntitySelector.NO_SPECTATORS`).
+  - Client: physics runs with `noClip`, always flying, with no collision
+    and no landing, so the player passes through blocks and fluids.
+    - The hotbar, crosshair, bars and hand are hidden.
+    - The mode label reads "Spectator Mode".
+    - E, Q and the hotbar keys do nothing.
+    - On touch, the inventory button goes and the descend button replaces
+      sneak.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory. There is also a
@@ -929,6 +968,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
 | `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
 | `tests/unit/mobs.test.ts` | Mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
+| `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
@@ -937,6 +977,8 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/mobs.spec.ts` | Real Chromium: animals spawned with the world, rendered and roaming; a sword hit with knockback, a kill with loot and smoke; shearing; spider-eye poison and green hearts |
 | `tests/e2e/hostile-mobs.spec.ts` | Real Chromium: a zombie at night targets you, raises its arms and hits; a skeleton draws and its arrows render, fly and hurt; zombies burn by day and spiders ignore you in daylight; drawing a bow zooms the view and the released arrow hurts a zombie, using an arrow and bow durability |
 | `tests/e2e/mobs.mobile.spec.ts` | Pixel 7 landscape: tapping a pig hits it; tapping a sheep with shears shears it |
+| `tests/e2e/hardcore.spec.ts` | Real Chromium: creating a Hardcore world (difficulty fixed), hardcore hearts, the disabled Options difficulty, "Game over!" and Spectate World, a spectator HUD, flying down through the ground, nothing breakable, no inventory, "Hardcore Mode!" in the world list and reopening as a spectator |
+| `tests/e2e/hardcore.mobile.spec.ts` | Pixel 7 landscape: a hardcore death spectated with a tap, no inventory button, the descend button flying through the ground |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
 tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
@@ -957,7 +999,11 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 - Skeletons fleeing the sun look for any shaded spot nearby. They do not
   use vanilla's RestrictSun pathing, which keeps a mob's path out of the
   sun.
-- Hardcore is on the roadmap and has not been started.
+- Hardcore follows vanilla's current behaviour: after a death you can only
+  spectate. There is no "delete world" button on the death screen, and the
+  world list delete button is the way to remove the world. Spectators
+  cannot use the spectator hotbar menu, cannot fly through other players'
+  eyes, and do not change flying speed with the scroll wheel.
 - Sounds are synthesized, not vanilla's recordings, so they are similar in
   kind and timing but not identical. There is one hurt sound (no separate
   burning or drowning voice), no swimming strokes (just the splash), and no

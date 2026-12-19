@@ -76,8 +76,8 @@ export class App {
       singleplayer: () => void this.menus.worldList(),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => void this.startWorld(meta),
-      createWorld: (name, seed, mode, difficulty) => void this.createWorld(name, seed, mode, difficulty),
-      difficulty: () => (this.game ? { value: this.game.difficulty, locked: this.game.difficultyLocked } : null),
+      createWorld: (name, seed, mode, difficulty, hardcore) => void this.createWorld(name, seed, mode, difficulty, hardcore),
+      difficulty: () => (this.game ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
       listWorlds: () => this.storage.listWorlds(),
@@ -140,12 +140,14 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal'): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false): Promise<void> {
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
       id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
-      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR, difficulty,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
+      // Hardcore (vanilla): survival, Hard and locked.
+      difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}),
     };
     await this.storage.saveWorld(meta);
     await this.startWorld(meta);
@@ -164,7 +166,8 @@ export class App {
         onFlyingChanged: (f) => this.touch.setFlying(f),
         onAttackStrength: (f) => this.hud.setAttackStrength(f),
         toast: (m) => this.hud.toast(m),
-        onStats: (st) => this.hud.setStats(st, meta.gameMode === 'creative'),
+        onStats: (st) => this.hud.setStats(st, (this.game?.mode ?? meta.gameMode) !== 'survival'),
+        onGameMode: () => this.applyGameMode(),
         onHurt: () => this.hud.hurtFlash(),
         onMenu: (menu) => this.onMenu(menu),
         onDeath: (message) => this.onDeath(message),
@@ -177,8 +180,8 @@ export class App {
       this.menus.hide();
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
-      this.hud.setModeLabel(meta.gameMode === 'creative' ? 'Creative Mode' : '');
-      this.hud.setStats(game.stats, meta.gameMode === 'creative');
+      this.hud.setHardcore(!!meta.hardcore);
+      this.applyGameMode();
       this.hud.setVisible(true);
       this.input.releaseAll();
       this.kbm.enabled = true;
@@ -186,7 +189,7 @@ export class App {
       this.touch.enabled = this.touchMode && !dead;
       this.touch.setVisible(this.touchMode && !dead);
       this.touch.reset();
-      if (dead) this.deathScreen.show('Player died');
+      if (dead) this.deathScreen.show('Player died', !!meta.hardcore);
       else if (!this.touchMode) void this.kbm.lock();
       this.lastFrame = performance.now();
     } catch (e) {
@@ -196,6 +199,17 @@ export class App {
       if (g) await g.close().catch(() => undefined);
       this.menus.message('Failed to load world', String(e instanceof Error ? e.message : e), 'Back to title', () => this.menus.mainMenu());
     }
+  }
+
+  /** HUD and touch controls for the player's game mode (spectators see only the world). */
+  private applyGameMode(): void {
+    const g = this.game;
+    if (!g) return;
+    const labels: Record<GameMode, string> = { survival: '', creative: 'Creative Mode', spectator: 'Spectator Mode' };
+    this.hud.setModeLabel(labels[g.mode]);
+    this.hud.setSpectator(g.mode === 'spectator');
+    this.hud.setStats(g.stats, g.mode !== 'survival');
+    this.touch.setSpectator(g.mode === 'spectator');
   }
 
   pause(): void {
@@ -222,7 +236,8 @@ export class App {
 
   openInventory(): void {
     const g = this.game;
-    if (!g || g.state !== 'playing') return;
+    // Spectators have no inventory to open.
+    if (!g || g.state !== 'playing' || g.spectating) return;
     // The server answers with the 2x2 crafting menu (synchronously in singleplayer).
     g.send({ t: 'openInventory' });
     this.showInventory();
@@ -234,7 +249,7 @@ export class App {
     g.setState('inventory');
     this.kbm.unlock();
     this.touch.reset();
-    this.inventoryScreen.open(g.meta.gameMode, g.inventory, g.menu);
+    this.inventoryScreen.open(g.mode, g.inventory, g.menu);
   }
 
   /** The server opened, updated or closed a menu (crafting table, furnace, 2x2 grid). */
@@ -259,7 +274,7 @@ export class App {
     this.touch.reset();
     this.touch.enabled = false;
     this.touch.setVisible(false);
-    this.deathScreen.show(message);
+    this.deathScreen.show(message, !!g.meta.hardcore);
   }
 
   private onRespawn(): void {

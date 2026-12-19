@@ -80,13 +80,15 @@ export function createServerPlayer(init: {
 }): ServerPlayer {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
-    onGround: false, flying: !!init.flying && init.gameMode === 'creative', sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
+    onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, lastHeld: null, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
+/** What a spectator may still send: moving and looking, closing screens, and operator settings. */
+const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
 
 /** How far (horizontally) clients are told about dropped items (vanilla: 6 chunks). */
 export const ITEM_TRACKING_RANGE = 96;
@@ -121,13 +123,16 @@ export class GameServer {
   private _difficulty: Difficulty;
   /** A locked difficulty cannot be changed (vanilla "Lock World Difficulty"; always locked in Hardcore). */
   difficultyLocked: boolean;
+  /** Hardcore (vanilla): Hard difficulty for good, and a player who dies can only spectate. */
+  readonly hardcore: boolean;
 
   constructor(readonly world: World, opts: {
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean;
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean;
   } = {}) {
-    this._difficulty = opts.difficulty ?? 'normal';
-    this.difficultyLocked = !!opts.difficultyLocked;
+    this.hardcore = !!opts.hardcore;
+    this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
+    this.difficultyLocked = this.hardcore || !!opts.difficultyLocked;
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
     this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
@@ -307,6 +312,8 @@ export class GameServer {
 
   private handleMessage(p: ServerPlayer, msg: ClientMessage): void {
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
+    // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
+    if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
     switch (msg.t) {
       case 'move':
         this.handleMove(p, msg);
@@ -386,7 +393,10 @@ export class GameServer {
         else if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
-        if (p.stats.dead) this.respawn(p);
+        if (!p.stats.dead) return;
+        this.respawn(p);
+        // vanilla ServerGamePacketListenerImpl.handleClientCommand: in Hardcore the respawned player spectates.
+        if (this.hardcore) this.setGameMode(p, 'spectator');
         return;
       case 'leaveBed':
         if (p.sleeping) this.wake(p, false);
@@ -417,8 +427,8 @@ export class GameServer {
     const dx = msg.x - p.x, dy = msg.y - p.y, dz = msg.z - p.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
-    p.flying = msg.flying && p.gameMode === 'creative';
-    if (p.stats.dead) return;
+    p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
+    if (p.stats.dead || p.gameMode === 'spectator') return;
     const creative = p.gameMode === 'creative';
     p.sprinting = !!msg.sprinting && p.stats.canSprint(creative);
     p.sneaking = !!msg.sneaking && !p.flying;
@@ -493,6 +503,8 @@ export class GameServer {
 
   /** Deal damage through the player's stats; reports it and handles death. */
   damage(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }): number {
+    // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
+    if (p.gameMode === 'spectator') return 0;
     const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative');
     if (dealt > 0) {
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
@@ -510,12 +522,15 @@ export class GameServer {
     p.attackTicker++;
     const held = p.inventory.selectedStack()?.item ?? null;
     if (held !== p.lastHeld) { p.attackTicker = 0; p.lastHeld = held; }
-    if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
+    if (p.gameMode === 'spectator') {
+      // No hunger, air, fire or damage while spectating.
+      st.fire = 0;
+    } else if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
     if (p.sleeping) this.tickSleeping(p);
-    if (!st.dead) { this.pickUpItems(p); this.pickUpArrows(p); }
+    if (!st.dead && p.gameMode !== 'spectator') { this.pickUpItems(p); this.pickUpArrows(p); }
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
     if (p.menu instanceof FurnaceMenu && p.menu.furnace.version !== p.sent.menuVersion) p.sent.menuDirty = true;
   }
@@ -535,6 +550,30 @@ export class GameServer {
     }
     this.markInv(p);
     p.send({ t: 'death', message: deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker) });
+  }
+
+  /**
+   * Change a player's game mode (vanilla ServerPlayer.setGameMode). Becoming
+   * a spectator drops whatever the player was doing and makes them fly.
+   */
+  setGameMode(p: ServerPlayer, mode: GameMode): void {
+    if (p.gameMode === mode) return;
+    p.gameMode = mode;
+    if (mode === 'spectator') {
+      if (p.sleeping) this.wake(p, false);
+      this.closeMenu(p, false);
+      this.returnCursor(p);
+      p.using = null;
+      p.breaking = null;
+      p.sneaking = false;
+      p.flying = true;
+      p.stats.fire = 0;
+      p.stats.fallDistance = 0;
+      // Mobs chasing them lose interest.
+      for (const m of this.mobs.mobs.values()) if (m.target === p.id) m.target = null;
+    } else if (mode === 'survival') p.flying = false;
+    p.sent.stats = null;
+    p.send({ t: 'gameMode', mode });
   }
 
   respawn(p: ServerPlayer): void {
@@ -638,7 +677,7 @@ export class GameServer {
 
   /** "N/M players sleeping" for everyone, when more than one player is online (vanilla SleepStatus). */
   private announceSleepers(): void {
-    const awake = [...this.players.values()].filter((o) => !o.stats.dead);
+    const awake = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
     if (awake.length < 2) return;
     const n = awake.filter((o) => o.sleeping).length;
     for (const o of this.players.values()) o.send({ t: 'message', text: `${n}/${awake.length} players sleeping` });
@@ -650,7 +689,8 @@ export class GameServer {
    * playersSleepingPercentage 100).
    */
   private checkSleep(): void {
-    const living = [...this.players.values()].filter((o) => !o.stats.dead);
+    // Spectators do not need to sleep (vanilla SleepStatus counts only non-spectators).
+    const living = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
     if (living.length === 0 || !living.every((o) => o.sleeping && o.sleepTimer >= 100)) return;
     const next = this.sim.time.day + 24000;
     this.setDayTime(next - (next % 24000));
@@ -894,7 +934,8 @@ export class GameServer {
   }
 
   private *mobPlayers(): Generator<MobPlayer> {
-    for (const p of this.players.values()) if (!p.stats.dead) yield this.mobPlayer(p);
+    // Mobs neither see, target, spawn around nor stay loaded for spectators (vanilla EntitySelector.NO_SPECTATORS).
+    for (const p of this.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator') yield this.mobPlayer(p);
   }
 
   /** Spawn a mob (spawn eggs and commands later; tests now). */
@@ -1020,7 +1061,7 @@ export class GameServer {
     }
     const h = PLAYER_WIDTH / 2;
     for (const p of this.players.values()) {
-      if (p.stats.dead) continue;
+      if (p.stats.dead || p.gameMode === 'spectator') continue;
       const ht = poseHeight(p.sneaking);
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };

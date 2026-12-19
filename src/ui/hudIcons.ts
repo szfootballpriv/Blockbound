@@ -41,23 +41,40 @@ function halves(rows: string[], cut: number, left: string, right: string): strin
   return rows.map((r) => [...r].map((ch, x) => (ch === 'K' || ch === '.' ? ch : x < cut ? (ch === 'A' ? left : ch) : right)).join(''));
 }
 
-const HEART_PAL = { K: '#1a0505', A: '#d8202a', W: '#ffd0d0', S: '#8c0f16', E: '#3a2020' };
+/**
+ * Hardcore heart (this game's own design): a thorned crown along the top
+ * and two dark marks, so a hardcore world reads as different at a glance.
+ */
+const HARDCORE_HEART = [
+  'K.K...K.K',
+  'KAKK.KKAK',
+  'KAWAKAAAK',
+  'KAAAAAAAK',
+  'KADAAADSK',
+  '.KAAAASK.',
+  '..KAASK..',
+  '...KSK...',
+  '....K....',
+];
+
+const HEART_PAL = { K: '#1a0505', A: '#d8202a', W: '#ffd0d0', S: '#8c0f16', E: '#3a2020', D: '#5a0a10' };
 
 export type HeartKind = 'full' | 'half' | 'empty' | 'flash' | 'flashHalf';
 
 /** Poisoned hearts turn a sickly yellow-green (vanilla HeartType.POISIONED). */
-const POISON_PAL = { A: '#94a51c', W: '#e2ec9a', S: '#566312' };
+const POISON_PAL = { A: '#94a51c', W: '#e2ec9a', S: '#566312', D: '#3c4608' };
 
-export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = false): string {
+export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = false, hardcore = false): string {
   const pal = { ...HEART_PAL, ...(poisoned ? POISON_PAL : {}), K: outlineFlash ? '#ffffff' : HEART_PAL.K };
-  const flashPal = { ...pal, A: '#ffffff', W: '#ffffff', S: '#d8d8d8' };
-  const key = `${outlineFlash}-${poisoned}`;
+  const flashPal = { ...pal, A: '#ffffff', W: '#ffffff', S: '#d8d8d8', D: '#c8c8c8' };
+  const key = `${outlineFlash}-${poisoned}-${hardcore}`;
+  const shape = hardcore ? HARDCORE_HEART : HEART;
   switch (kind) {
-    case 'full': return sprite(`heart-full-${key}`, HEART, pal);
-    case 'empty': return sprite(`heart-empty-${key}`, HEART.map((r) => r.replace(/[AWS]/g, 'E')), pal);
-    case 'half': return sprite(`heart-half-${key}`, halves(HEART, 5, 'A', 'E'), pal);
-    case 'flash': return sprite(`heart-flash-${key}`, HEART, flashPal);
-    case 'flashHalf': return sprite(`heart-flashhalf-${key}`, halves(HEART, 5, 'A', 'E'), { ...flashPal, E: pal.E });
+    case 'full': return sprite(`heart-full-${key}`, shape, pal);
+    case 'empty': return sprite(`heart-empty-${key}`, shape.map((r) => r.replace(/[AWSD]/g, 'E')), pal);
+    case 'half': return sprite(`heart-half-${key}`, halves(shape, 5, 'A', 'E'), pal);
+    case 'flash': return sprite(`heart-flash-${key}`, shape, flashPal);
+    case 'flashHalf': return sprite(`heart-flashhalf-${key}`, halves(shape, 5, 'A', 'E'), { ...flashPal, E: pal.E });
   }
 }
 

@@ -318,7 +318,8 @@ test('health and hunger: fall damage, the hurt effects, eating an apple, and spr
   // Eat an apple: hold right click for 1.6 s.
   await page.evaluate(() => {
     const p = window.__blockbound!.game!.server.players.get('local')!;
-    p.stats.food = 12; p.stats.saturation = 0;
+    // Exhaustion left over from regenerating after the fall would eat into the food.
+    p.stats.food = 12; p.stats.saturation = 0; p.stats.exhaustion = 0;
   });
   await give(page, 'apple', 3);
   await select(page, 'apple');

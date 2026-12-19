@@ -31,6 +31,8 @@ export interface WorldMeta {
   difficulty?: Difficulty;
   /** Difficulty can no longer be changed (vanilla lock; always set in Hardcore). */
   difficultyLocked?: boolean;
+  /** Hardcore world (vanilla): survival locked at Hard, and a death leaves the player spectating. */
+  hardcore?: boolean;
 }
 
 export interface PlayerData {
@@ -45,6 +47,8 @@ export interface PlayerData {
   stats?: SavedStats;
   /** Respawn point: the head of the bed last slept in (null or missing: world spawn). */
   spawnPoint?: { x: number; y: number; z: number } | null;
+  /** The player's own game mode when it differs from the world's (spectator after a hardcore death). */
+  gameMode?: GameMode;
 }
 
 interface StoredChunk extends EncodedChunk {

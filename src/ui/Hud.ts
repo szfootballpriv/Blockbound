@@ -31,6 +31,8 @@ export class Hud {
   private hurtEl: HTMLDivElement;
   private stats: StatsSnapshot | null = null;
   private creative = false;
+  /** Hardcore world: hearts get the hardcore look (vanilla Gui.renderHearts with isHardcore). */
+  private hardcore = false;
   /** Health shown as white "lost" hearts while they blink after damage. */
   private shownHealth = 20;
   private blinkUntil = 0;
@@ -170,7 +172,7 @@ export class Hud {
       else if (blinking && lost >= v + 2) kind = 'flash';
       else if (blinking && lost === v + 1) kind = 'flashHalf';
       const img = this.hearts[i];
-      const src = heartIcon(kind, flashOutline, poisoned);
+      const src = heartIcon(kind, flashOutline, poisoned, this.hardcore);
       if (img.getAttribute('src') !== src) img.src = src;
       // Low health: hearts jiggle up and down at random each tick.
       const dy = low && !st.dead ? Math.floor(Math.random() * 2) : 0;
@@ -205,6 +207,20 @@ export class Hud {
 
   setVisible(v: boolean): void {
     this.root.classList.toggle('hidden', !v);
+  }
+
+  setHardcore(on: boolean): void {
+    if (this.hardcore === on) return;
+    this.hardcore = on;
+    this.renderBars(true);
+  }
+
+  /**
+   * Spectators see no hotbar, crosshair or bars (vanilla Gui hides them in
+   * spectator mode), only the world.
+   */
+  setSpectator(on: boolean): void {
+    this.root.classList.toggle('spectator', on);
   }
 
   setModeLabel(text: string): void {

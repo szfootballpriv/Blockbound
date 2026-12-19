@@ -22,7 +22,7 @@ import { HAND_FOV, HeldItem, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
-import type { ClientMessage, DamageCause, Difficulty, MenuSnapshot, MobEvent, ServerMessage, StatsSnapshot } from './protocol';
+import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
@@ -51,6 +51,8 @@ export interface GameHooks {
   onSleep(sleeping: boolean): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
   onAttackStrength?(f: number): void;
+  /** The local player's game mode changed (spectating after a hardcore death). */
+  onGameMode?(mode: GameMode): void;
 }
 
 const DEG = Math.PI / 180;
@@ -99,6 +101,8 @@ export class Game {
   /** World difficulty as last told by the server. */
   difficulty: Difficulty = 'normal';
   difficultyLocked = false;
+  /** This player's game mode: the world's, or spectator after dying in Hardcore. */
+  mode: GameMode;
   readonly hand: HeldItem;
   /** Matches the server's teleport counter; moves sent before a teleport are ignored. */
   private teleportId = 0;
@@ -163,9 +167,12 @@ export class Game {
     savedKeys: Set<string>,
     private sound: SoundEngine | null = null,
   ) {
+    this.mode = meta.gameMode;
     this.dayTime = meta.time?.day ?? 0;
     this.gameTime = meta.time?.game ?? 0;
-    this.server = new GameServer(this.world, { weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked });
+    this.server = new GameServer(this.world, {
+      weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
+    });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
@@ -204,7 +211,7 @@ export class Game {
     this.interaction = new InteractionController({
       world: this.world,
       send: (m) => this.send(m),
-      mode: () => this.meta.gameMode,
+      mode: () => this.mode,
       onGround: () => this.physics.onGround,
       inWater: () => this.physics.inWater,
       inventory: () => this.inventory,
@@ -292,6 +299,9 @@ export class Game {
         this.hooks.toast(`${getItem(msg.item)?.displayName ?? 'Tool'} broke`);
         this.itemParticles(msg.item, 5);
         this.sfx('tool.break', { volume: 0.8, pitch: 0.8 + Math.random() * 0.4 });
+        break;
+      case 'gameMode':
+        this.setMode(msg.mode);
         break;
       case 'difficulty':
         this.difficulty = msg.difficulty;
@@ -431,7 +441,8 @@ export class Game {
       stats.load(saved.stats);
       this.physics.x = saved.x; this.physics.y = saved.y; this.physics.z = saved.z;
       this.yaw = saved.yaw; this.pitch = saved.pitch;
-      this.physics.flying = saved.flying && this.meta.gameMode === 'creative';
+      this.mode = saved.gameMode ?? this.meta.gameMode;
+      this.physics.flying = saved.flying && this.mode === 'creative';
       inv.load(saved.inventory);
     } else {
       const spawn = this.meta.spawn ?? (() => {
@@ -446,7 +457,7 @@ export class Game {
     if (this.meta.spawn) this.server.spawn = { ...this.meta.spawn };
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
-      flying: this.physics.flying, gameMode: this.meta.gameMode, op: true, inventory: inv, stats, send: (m) => this.receive(m),
+      flying: this.physics.flying, gameMode: this.mode, op: true, inventory: inv, stats, send: (m) => this.receive(m),
       spawnPoint: saved?.spawnPoint ?? null,
     });
     this.server.addPlayer(this.serverPlayer);
@@ -481,7 +492,28 @@ export class Game {
     }
     this.state = this.stats.dead ? 'dead' : 'playing';
     this.sessionStart = performance.now();
+    this.setMode(this.mode, true);
     this.hooks.onFlyingChanged(this.physics.flying);
+  }
+
+  /** A spectator flies through blocks and cannot touch anything (vanilla GameType.SPECTATOR). */
+  private setMode(mode: GameMode, force = false): void {
+    if (mode === this.mode && !force) return;
+    this.mode = mode;
+    const p = this.physics;
+    p.noClip = mode === 'spectator';
+    if (mode === 'spectator') {
+      p.flying = true;
+      p.crouching = false;
+      this.interaction.reset();
+      this.hand.setUse(null);
+    } else if (mode === 'survival') p.flying = false;
+    this.hooks.onFlyingChanged(p.flying);
+    this.hooks.onGameMode?.(mode);
+  }
+
+  get spectating(): boolean {
+    return this.mode === 'spectator';
   }
 
   /** Interpolated eye height (crouching lowers it smoothly). */
@@ -658,17 +690,21 @@ export class Game {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
       this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
-      this.handleHotbarInput();
+      if (!this.spectating) this.handleHotbarInput();
       // Every queued jump press counts, timed when it happened (not per frame).
       for (let at = this.input.consumeTime('jump'); at !== null; at = this.input.consumeTime('jump')) {
         this.jumpQueued = true;
-        if (this.meta.gameMode !== 'creative') continue;
+        if (this.mode !== 'creative') continue;
         if (at - this.lastJumpPress < 350) {
           this.physics.flying = !this.physics.flying;
           this.physics.vy = 0;
           this.hooks.onFlyingChanged(this.physics.flying);
           this.lastJumpPress = -1e9;
         } else this.lastJumpPress = at;
+      }
+      if (this.spectating) {
+        // Nothing to drop while spectating: swallow the presses.
+        while (this.input.consume('drop') || this.input.consume('dropAll')) continue;
       }
       while (this.input.consume('drop')) { this.send({ t: 'drop', all: false }); this.hand.swingHand(); }
       while (this.input.consume('dropAll')) { this.send({ t: 'drop', all: true }); this.hand.swingHand(); }
@@ -756,7 +792,7 @@ export class Game {
       void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
     // First-person hand (hidden in bed, like vanilla).
-    this.hand.visible = !dead && !bed;
+    this.hand.visible = !dead && !bed && !this.spectating;
     this.hand.setView(this.yaw, this.pitch);
     this.hand.setUse(this.interaction.eating, 32, this.interaction.useKind ?? 'eat');
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
@@ -884,7 +920,7 @@ export class Game {
     }
     if (this.sleepTimer >= 100 && ++this.sleepTimer >= 110) this.sleepTimer = 0;
     const wasFlying = p.flying;
-    const creative = this.meta.gameMode === 'creative';
+    const creative = this.mode !== 'survival';
     const playing = this.state === 'playing';
     // Eating slows you to a fifth and stops sprinting; sprinting needs more than 6 food (vanilla).
     const using = this.interaction.eating !== null;
@@ -917,7 +953,7 @@ export class Game {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
       sprinting: p.sprinting, sneaking: p.crouching, jumped: p.jumped, tp: this.teleportId,
     });
-    if (playing) this.interaction.tick(this.input);
+    if (playing && !this.spectating) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
     const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
@@ -979,6 +1015,7 @@ export class Game {
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
           spawnPoint: this.serverPlayer.spawnPoint,
+          gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
         });
       }
       this.meta.weather = { ...this.server.sim.weather };
@@ -1042,7 +1079,7 @@ export class Game {
       `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}  occluded sections: ${st.culled}`,
       `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
-      `Mode: ${this.meta.gameMode}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
+      `Mode: ${this.mode}${this.meta.hardcore ? ' (hardcore)' : ''}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
       `Day ${Math.floor(this.dayTime / DAY_LENGTH) + 1}, time ${Math.floor(this.dayTime % DAY_LENGTH)}  moon phase ${moonPhase(this.dayTime)}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,

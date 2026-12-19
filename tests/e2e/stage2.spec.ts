@@ -166,8 +166,13 @@ test('cave culling: underground, sealed-off sections are not drawn', async ({ pa
   // On the surface, culling must not change the picture (it only hides what is behind terrain).
   const shot = () => page.screenshot({ clip: { x: 0, y: 0, width: 1280, height: 560 } });
   await page.waitForTimeout(800); // let new-terrain fade-in finish
-  // Freeze waves, ripples and cloud drift so the two pictures differ only by culling.
-  await page.evaluate(() => { window.__blockbound!.game!.freezeAnimation = true; });
+  // Freeze waves, ripples and cloud drift, and send the animals away, so the two pictures differ only by culling.
+  await page.evaluate(() => {
+    const g = window.__blockbound!.game!;
+    g.freezeAnimation = true;
+    g.server.mobs.spawning = false;
+    for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m);
+  });
   await page.waitForTimeout(200);
   const withCulling = await shot();
   await page.evaluate(() => {

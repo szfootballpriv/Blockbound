@@ -96,6 +96,11 @@ export class TouchControls {
     if (flying && this.sneakOn) this.toggleSneak();
   }
 
+  /** Spectators have no inventory: its button goes. */
+  setSpectator(on: boolean): void {
+    this.root.querySelector('.btn-inventory')!.classList.toggle('hidden', on);
+  }
+
   private buttonDown(name: string, at: number): void {
     switch (name) {
       case 'jump': this.input.jump = true; this.input.press('jump', at); break;

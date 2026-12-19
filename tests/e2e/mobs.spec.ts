@@ -98,12 +98,13 @@ test('a sword hit hurts and knocks back; the kill drops loot and puffs smoke', a
   expect(await page.evaluate(() => window.__blockbound!.game!.interaction.target)).toBeNull();
   const before = await mob(page, pig);
   await page.mouse.click(640, 360);
+  // The sweep arc and damage hearts burst at once (short-lived, so look straight away).
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.particles.liveCount), { timeout: 2000, intervals: [30] }).toBeGreaterThan(0);
   // Iron sword at full strength: 6 damage (vanilla), and the pig is pushed away from the player (-Z).
   await expect.poll(async () => (await mob(page, pig)).server!.health).toBe(4);
   await expect.poll(async () => (await mob(page, pig)).client!.z).toBeLessThan(before.client!.z - 0.5);
-  // Sword wear (1 per hit), and the sweep arc / damage hearts as particles.
+  // Sword wear (1 per hit).
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.inventory.slots[0]?.damage)).toBe(1);
-  expect(await page.evaluate(() => window.__blockbound!.game!.particles.liveCount)).toBeGreaterThan(0);
   // Once its hurt immunity has worn off, a second full hit kills it.
   await expect.poll(async () => (await mob(page, pig)).server!.invulnerable, { timeout: 10_000 }).toBeLessThanOrEqual(10);
   await page.waitForTimeout(700);
@@ -115,7 +116,12 @@ test('a sword hit hurts and knocks back; the kill drops loot and puffs smoke', a
   await page.screenshot({ path: test.info().outputPath('dying.png') });
   await expect.poll(async () => (await mob(page, pig)).client, { timeout: 10_000 }).toBeNull();
   expect(await page.evaluate(() => window.__blockbound!.game!.particles.liveCount)).toBeGreaterThan(0);
-  const drops = await page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].filter((e) => e.stack.item === 'blockbound:porkchop').reduce((n, e) => n + e.stack.count, 0));
+  // On the ground, or already picked up when the pig died close by.
+  const drops = await page.evaluate(() => {
+    const g = window.__blockbound!.game!;
+    const ground = [...g.server.entities.items.values()].filter((e) => e.stack.item === 'blockbound:porkchop').reduce((n, e) => n + e.stack.count, 0);
+    return ground + g.inventory.slots.reduce((n, s) => n + (s?.item === 'blockbound:porkchop' ? s.count : 0), 0);
+  });
   expect(drops).toBeGreaterThanOrEqual(1);
   expect(drops).toBeLessThanOrEqual(3);
   expect(errors).toEqual([]);

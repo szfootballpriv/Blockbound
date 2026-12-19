@@ -21,9 +21,9 @@ export interface MenuActions {
   singleplayer(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean): void;
   /** The open world's difficulty, or null on the title screen. */
-  difficulty(): { value: Difficulty; locked: boolean } | null;
+  difficulty(): { value: Difficulty; locked: boolean; hardcore?: boolean } | null;
   setDifficulty(d: Difficulty): void;
   deleteWorld(meta: WorldMeta): Promise<void>;
   listWorlds(): Promise<WorldMeta[]>;
@@ -124,7 +124,7 @@ export class Menus {
       entry.dataset.worldId = w.id;
       const date = new Date(w.lastPlayed).toLocaleString();
       entry.innerHTML = `<div class="name">${esc(w.name)}</div>
-        <div class="meta">${esc(date)} &middot; ${w.gameMode === 'creative' ? 'Creative' : 'Survival'}</div>
+        <div class="meta">${esc(date)} &middot; ${w.hardcore ? '<span class="hardcore-label">Hardcore Mode!</span>' : w.gameMode === 'creative' ? 'Creative' : 'Survival'}</div>
         <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}</div>`;
       entry.addEventListener('click', () => {
         list.querySelectorAll('.selected').forEach((n) => n.classList.remove('selected'));
@@ -154,7 +154,9 @@ export class Menus {
   }
 
   createWorld(): void {
-    let mode: GameMode = 'survival';
+    // Game modes in vanilla's order: Survival, Hardcore (survival with one life at Hard), Creative.
+    const modes = ['survival', 'hardcore', 'creative'] as const;
+    let mode: (typeof modes)[number] = 'survival';
     let difficulty: Difficulty = 'normal';
     const el = this.show(`
       <h2>Create New World</h2>
@@ -167,30 +169,33 @@ export class Menus {
         <input id="world-seed" type="text" maxlength="64" placeholder="Leave blank for a random seed" autocomplete="off">
         <div class="hint">Numbers and text both work. The same seed always generates the same world.</div>
       </div>
-      <div class="btn-row">
-        <button class="btn half" data-action="mode">Game Mode: Survival</button>
-        <button class="btn half" data-action="difficulty">Difficulty: Normal</button>
-      </div>
-      <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(6*var(--px))"></div>
+      <button class="btn" data-action="mode">Game Mode: Survival</button>
+      <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(4*var(--px))"></div>
+      <button class="btn" data-action="difficulty" style="margin-bottom:calc(6*var(--px))">Difficulty: Normal</button>
       <div class="btn-row">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
       </div>`, { dirt: true, id: 'create' });
     const modeBtn = el.querySelector<HTMLButtonElement>('[data-action=mode]')!;
     const hint = el.querySelector<HTMLDivElement>('[data-mode-hint]')!;
+    const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
     const updateMode = () => {
-      modeBtn.textContent = `Game Mode: ${mode === 'survival' ? 'Survival' : 'Creative'}`;
-      hint.textContent = mode === 'survival'
-        ? 'Gather blocks by breaking them. Hardness and tool rules apply.'
-        : 'Unlimited blocks, instant breaking, double-tap jump to fly.';
+      modeBtn.textContent = `Game Mode: ${{ survival: 'Survival', hardcore: 'Hardcore', creative: 'Creative' }[mode]}`;
+      hint.textContent = {
+        survival: 'Gather blocks by breaking them. Hardness and tool rules apply.',
+        hardcore: 'Same as Survival Mode, locked at hardest difficulty, and one life only.',
+        creative: 'Unlimited blocks, instant breaking, double-tap jump to fly.',
+      }[mode];
+      // Hardcore fixes the difficulty (vanilla greys the button out).
+      diffBtn.disabled = mode === 'hardcore';
+      diffBtn.textContent = `Difficulty: ${mode === 'hardcore' ? 'Hardcore' : DIFFICULTY_NAMES[difficulty]}`;
     };
     updateMode();
-    modeBtn.addEventListener('click', () => { mode = mode === 'survival' ? 'creative' : 'survival'; updateMode(); });
-    const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
-    diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); diffBtn.textContent = `Difficulty: ${DIFFICULTY_NAMES[difficulty]}`; });
+    modeBtn.addEventListener('click', () => { mode = modes[(modes.indexOf(mode) + 1) % modes.length]; updateMode(); });
+    diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); updateMode(); });
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode, difficulty);
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore');
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
@@ -282,7 +287,9 @@ Touch (landscape)
       b.className = 'btn';
       b.dataset.action = 'difficulty';
       let value = diff.value;
-      const label = () => { b.textContent = `Difficulty: ${DIFFICULTY_NAMES[value]}${diff.locked ? ' (locked)' : ''}`; };
+      const label = () => {
+        b.textContent = diff.hardcore ? 'Difficulty: Hardcore' : `Difficulty: ${DIFFICULTY_NAMES[value]}${diff.locked ? ' (locked)' : ''}`;
+      };
       label();
       b.disabled = diff.locked;
       b.addEventListener('click', () => { value = nextDifficulty(value); this.actions.setDifficulty(value); label(); });

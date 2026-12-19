@@ -49,13 +49,14 @@ export class Touch {
   }
 }
 
-export async function createTouchWorld(page: Page, mode: 'survival' | 'creative' = 'creative', seed = 'touch-seed'): Promise<Touch> {
+export async function createTouchWorld(page: Page, mode: 'survival' | 'creative' | 'hardcore' = 'creative', seed = 'touch-seed'): Promise<Touch> {
   await page.goto('/');
   await page.waitForSelector('[data-screen=main]');
   await page.tap('[data-action=singleplayer]');
   await page.tap('[data-action=create]');
   await page.fill('#world-seed', seed);
-  if (mode === 'creative') await page.tap('[data-action=mode]');
+  // The Game Mode button cycles Survival, Hardcore, Creative (vanilla's order).
+  for (let i = 0; i < { survival: 0, hardcore: 1, creative: 2 }[mode]; i++) await page.tap('[data-action=mode]');
   await page.tap('[data-screen=create] [data-action=create]');
   await waitPlaying(page);
   return new Touch(await page.context().newCDPSession(page));

@@ -7,7 +7,11 @@ import type { MobType } from '../mobs/defs';
  * serialises the very same messages over a WebSocket. All messages must stay
  * structured-clone / JSON friendly (no class instances, no functions).
  */
-export type GameMode = 'survival' | 'creative';
+/**
+ * A player's game mode. Hardcore is not a mode but a world flag (survival
+ * locked at Hard with one life); a hardcore player who dies spectates.
+ */
+export type GameMode = 'survival' | 'creative' | 'spectator';
 /** World difficulty (vanilla): hunger, starvation and, later, mob damage scale with it. */
 export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
 export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
@@ -171,6 +175,8 @@ export type ServerMessage =
   | { t: 'useFinished'; done: boolean }
   | { t: 'toolBroke'; item: string }
   | { t: 'difficulty'; difficulty: Difficulty; locked: boolean }
+  /** The player's game mode changed (a hardcore player who died now spectates). */
+  | { t: 'gameMode'; mode: GameMode }
   /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
   | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string }
   /** World clock (sent on join and every second; clients advance it between). */

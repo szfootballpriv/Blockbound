@@ -1,12 +1,15 @@
 /**
  * "You died!" screen (vanilla DeathScreen): a red gradient over the world,
  * the death message and Respawn / Title Screen buttons, enabled after one
- * second so a click meant for the game cannot skip it.
+ * second so a click meant for the game cannot skip it. In Hardcore it reads
+ * "Game over!" and the only way back into the world is to spectate it.
  */
 export class DeathScreen {
   readonly root: HTMLDivElement;
   private message: HTMLDivElement;
   private buttons: HTMLButtonElement[];
+  private title: HTMLHeadingElement;
+  private respawnBtn: HTMLButtonElement;
   private enableTimer = 0;
 
   constructor(parent: HTMLElement, actions: { respawn(): void; title(): void }) {
@@ -25,14 +28,18 @@ export class DeathScreen {
     respawn.addEventListener('click', () => actions.respawn());
     title.addEventListener('click', () => actions.title());
     this.buttons = [respawn, title];
+    this.title = this.root.querySelector('.death-title')!;
+    this.respawnBtn = respawn;
   }
 
   get visible(): boolean {
     return !this.root.classList.contains('hidden');
   }
 
-  show(message: string): void {
+  show(message: string, hardcore = false): void {
     this.message.textContent = message;
+    this.title.textContent = hardcore ? 'Game over!' : 'You died!';
+    this.respawnBtn.textContent = hardcore ? 'Spectate World' : 'Respawn';
     this.root.classList.remove('hidden');
     this.root.classList.remove('in');
     void this.root.offsetWidth;
