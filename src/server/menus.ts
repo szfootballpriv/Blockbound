@@ -82,6 +82,7 @@ export abstract class Menu {
   }
 
   private validAddr(addr: number): boolean {
+    if (!Number.isInteger(addr)) return false;
     if (addr >= 0 && addr < INVENTORY_SIZE) return true;
     if (Menu.isArmorAddr(addr)) return this.armorSlots;
     const i = addr - MENU_SLOT_BASE;

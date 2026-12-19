@@ -131,7 +131,7 @@ export class Inventory {
    * shift moves the stack between hotbar and main inventory.
    */
   click(slot: number, button: 0 | 1, shift: boolean): void {
-    if (slot < 0 || slot >= INVENTORY_SIZE) return;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= INVENTORY_SIZE) return;
     const s = this.slots[slot];
     if (shift) {
       if (!s) return;
@@ -189,7 +189,7 @@ export class Inventory {
 
   /** Creative mode: directly set a slot (validated item id). */
   setSlot(slot: number, stack: ItemStack | null): void {
-    if (slot < 0 || slot >= INVENTORY_SIZE) return;
+    if (!Number.isInteger(slot) || slot < 0 || slot >= INVENTORY_SIZE) return;
     if (stack && (!getItem(stack.item) || stack.count <= 0)) return;
     this.slots[slot] = stack ? sanitize(stack) : null;
   }
