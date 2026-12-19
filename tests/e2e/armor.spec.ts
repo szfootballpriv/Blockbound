@@ -83,7 +83,7 @@ test('armor: craft, equip by right-click and by slot, armor bar, reduced damage,
   await give(page, 'iron_boots', 1);
   await page.keyboard.press('KeyE');
   await expect(page.locator('[data-testid=armor-slots]')).toBeVisible();
-  await expect(page.locator('[data-testid=player-preview] img')).toBeVisible();
+  await expect(page.locator('[data-testid=player-preview] canvas')).toBeVisible();
   await clickSlot(page, await slotOf(page, 'diamond_helmet'));
   await clickSlot(page, 36);
   await clickSlot(page, await slotOf(page, 'iron_boots'), { shift: true });

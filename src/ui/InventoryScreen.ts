@@ -5,6 +5,7 @@ import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '
 import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
 import { armorSlotOutline, playerDoll } from './playerDoll';
+import { PlayerPreview } from './PlayerPreview';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -41,6 +42,8 @@ export class InventoryScreen {
   private search = '';
   private mouseX = 0;
   private mouseY = 0;
+  /** The 3D player beside the armor slots (created on first use). */
+  private preview: PlayerPreview | null = null;
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
 
@@ -93,6 +96,7 @@ export class InventoryScreen {
   }
 
   close(): void {
+    this.preview?.unmount();
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
@@ -286,10 +290,19 @@ export class InventoryScreen {
       el.innerHTML = stackHtml(s);
       el.classList.toggle('empty', !s);
     }
-    const doll = this.root.querySelector<HTMLImageElement>('.player-preview img');
-    if (doll) {
-      const src = playerDoll(armor);
-      if (doll.getAttribute('src') !== src) doll.src = src;
+    const host = this.root.querySelector<HTMLElement>('[data-testid=player-preview]');
+    if (host) {
+      this.preview ??= new PlayerPreview();
+      if (this.preview.ok) {
+        this.preview.setArmor(armor);
+        this.preview.mount(host);
+        host.classList.add('live');
+      } else {
+        // No WebGL for a second canvas: a flat picture of the player instead.
+        const doll = host.querySelector('img')!;
+        const src = playerDoll(armor);
+        if (doll.getAttribute('src') !== src) doll.src = src;
+      }
     }
     const m = this.menu;
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
