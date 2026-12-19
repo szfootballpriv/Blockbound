@@ -26,7 +26,7 @@ describe('sound synthesis', () => {
       }
     }
     // The whole set stays small and quick to build at start-up.
-    expect(total / SAMPLE_RATE).toBeLessThan(120);
+    expect(total / SAMPLE_RATE).toBeLessThan(130);
     expect(ms).toBeLessThan(1500);
   });
 

@@ -99,6 +99,18 @@ export class InteractionController {
     return this.ctx.mode() === 'creative' || this.ctx.stats().food < 20;
   }
 
+  /** A bow can be drawn with an arrow in the inventory, or always in creative (vanilla BowItem.use). */
+  canDrawHeld(): boolean {
+    if (this.held() !== 'blockbound:bow') return false;
+    return this.ctx.mode() === 'creative' || this.ctx.inventory().slots.some((s) => s?.item === 'blockbound:arrow');
+  }
+
+  /** What the held "use" is doing: eating, drawing a bow, or nothing. */
+  get useKind(): 'eat' | 'bow' | null {
+    if (this.eating === null) return null;
+    return this.held() === 'blockbound:bow' ? 'bow' : 'eat';
+  }
+
   /**
    * Does using the target do something by itself (open a crafting table or
    * furnace, sleep in a bed)? Not while sneaking with something in hand:
@@ -113,7 +125,7 @@ export class InteractionController {
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
   holdAction(): 'attack' | 'use' {
-    return this.canEatHeld() && !this.targetHasMenu() ? 'use' : 'attack';
+    return (this.canEatHeld() || this.canDrawHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
   }
 
   private ticksFor(block: number): number {
@@ -213,7 +225,7 @@ export class InteractionController {
       this.ctx.swing();
       return;
     }
-    if (this.canEatHeld()) {
+    if (this.canEatHeld() || this.canDrawHeld()) {
       this.eating = 0;
       this.ctx.send({ t: 'startUse' });
       return;

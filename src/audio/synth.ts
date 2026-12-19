@@ -21,13 +21,16 @@ export type SoundName =
   | 'fire' | 'fire.ignite' | 'fizz' | 'lava' | 'lava.pop' | 'furnace'
   | 'splash' | 'bucket.fill' | 'bucket.empty' | 'bucket.fill_lava' | 'bucket.empty_lava'
   | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click'
-  | `${Animal}.say` | `${Animal}.hurt` | `${Animal}.death` | `${Animal}.step`
-  | 'chicken.egg' | 'sheep.shear'
+  | `${Animal | Monster}.say` | `${Animal | Monster}.hurt` | `${Animal | Monster}.death` | `${Animal | Monster}.step`
+  | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit'
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage';
 
 /** Animals with their own voices. */
 export type Animal = 'pig' | 'cow' | 'sheep' | 'chicken';
 export const ANIMALS: Animal[] = ['pig', 'cow', 'sheep', 'chicken'];
+/** Monsters with their own voices. */
+export type Monster = 'zombie' | 'skeleton' | 'spider';
+export const MONSTERS: Monster[] = ['zombie', 'skeleton', 'spider'];
 
 /** Small deterministic random stream (so the same seed always gives the same variant). */
 class Rng {
@@ -600,6 +603,116 @@ function animalStep(name: Animal, r: Rng): Float32Array {
   return finish(buf, 0.7);
 }
 
+// --- Monsters ------------------------------------------------------------------
+
+/** A throaty groan: a low, rough voice through slack "uh-oh" formants, wavering. */
+function groan(r: Rng, seconds: number, f0: number, f1: number, rough: number): Float32Array {
+  const wob = r.range(3, 5);
+  const src = source(r, seconds, (t) => (f0 + (f1 - f0) * t) * (1 + 0.06 * Math.sin(t * seconds * wob * 2 * Math.PI)), rough, 4);
+  const v = formants(src, [[420, 330, 4, 1], [880, 650, 5, 0.6], [2300, 2000, 6, 0.18]]);
+  // Gravel in the throat: slow amplitude flutter.
+  envelope(v, 0.15, 0.4, 0.35, r.range(11, 17));
+  return v;
+}
+
+/** A hollow bone knock: a few short wooden resonances. */
+function clack(buf: Float32Array, r: Rng, at: number, amp: number): void {
+  const f = r.range(650, 1300);
+  ring(buf, at, f, 0.012, amp);
+  ring(buf, at, f * r.range(1.9, 2.4), 0.007, amp * 0.5);
+  grain(buf, r, at, 0.0004, 0.003, amp * 0.5);
+}
+
+/** Hiss with a chitter of mandible clicks. */
+function hiss(r: Rng, seconds: number, clicks: number, fall: number): Float32Array {
+  const n = len(seconds);
+  const buf = new Float32Array(n);
+  for (let i = 0; i < n; i++) buf[i] = r.noise();
+  sweep(buf, 'bandpass', r.range(3800, 4600), r.range(3800, 4600) * fall, 1.4);
+  envelope(buf, 0.12, 0.45, 0.5, r.range(18, 26));
+  for (let k = 0; k < clicks; k++) {
+    const at = r.range(0, seconds * 0.8);
+    ring(buf, at, r.range(1800, 2600), 0.004, r.range(0.3, 0.6));
+  }
+  return buf;
+}
+
+function monster(name: Monster, kind: 'say' | 'hurt' | 'death', r: Rng): Float32Array {
+  switch (name) {
+    case 'zombie':
+      if (kind === 'say') return finish(groan(r, r.range(0.85, 1.1), r.range(88, 100), r.range(70, 80), 0.35), 0.85);
+      if (kind === 'hurt') return finish(groan(r, 0.32, r.range(150, 165), 105, 0.5), 0.85);
+      return finish(groan(r, 1.15, 120, 52, 0.45), 0.85);
+    case 'skeleton': {
+      const seconds = kind === 'say' ? 0.55 : kind === 'hurt' ? 0.3 : 0.9;
+      const buf = new Float32Array(len(seconds));
+      const count = kind === 'say' ? 5 + Math.floor(r.next() * 4) : kind === 'hurt' ? 7 : 16;
+      for (let k = 0; k < count; k++) {
+        // The death clatter tumbles faster and quieter as the bones settle.
+        const t = kind === 'death' ? (1 - Math.pow(1 - k / count, 1.6)) * seconds * 0.85 : r.range(0, seconds * 0.8);
+        clack(buf, r, t, kind === 'death' ? 1 - k / count * 0.6 : r.range(0.5, 1));
+      }
+      if (kind !== 'say') {
+        // A dry, hollow exhale behind the rattle.
+        const air = new Float32Array(buf.length);
+        grain(air, r, 0, 0.02, seconds * 0.3, 0.35);
+        biquad(air, 'bandpass', 900, 1.2);
+        for (let i = 0; i < buf.length; i++) buf[i] += air[i];
+      }
+      return finish(buf, 0.8);
+    }
+    case 'spider':
+      if (kind === 'say') return finish(hiss(r, r.range(0.55, 0.75), 6, 0.8), 0.75);
+      if (kind === 'hurt') return finish(hiss(r, 0.3, 4, 1.2), 0.8);
+      return finish(hiss(r, 0.95, 12, 0.45), 0.8);
+  }
+}
+
+function monsterStep(name: Monster, r: Rng): Float32Array {
+  if (name === 'spider') {
+    // Many small feet: a quick patter of soft ticks.
+    const buf = crunch(r, 0.15, 6, 0.1, [0.002, 0.005], [0.3, 0.7]);
+    biquad(buf, 'bandpass', 2200, 0.9);
+    return finish(buf, 0.45);
+  }
+  if (name === 'skeleton') {
+    const buf = new Float32Array(len(0.15));
+    clack(buf, r, 0, 1);
+    clack(buf, r, r.range(0.02, 0.04), 0.4);
+    return finish(buf, 0.55);
+  }
+  // A heavy, dragging foot.
+  const buf = new Float32Array(len(0.26));
+  ring(buf, 0, r.range(70, 90), 0.035, 1, 0.8);
+  grain(buf, r, 0, 0.003, 0.03, 0.4);
+  biquad(buf, 'lowpass', 700);
+  const scuff = crunch(r, 0.26, 10, 0.16, [0.004, 0.015], [0.1, 0.25]);
+  biquad(scuff, 'bandpass', 1800, 0.7);
+  for (let i = 0; i < buf.length; i++) buf[i] += scuff[i];
+  return finish(buf, 0.7);
+}
+
+/** A bow loosing: the string's low twang and the arrow's whoosh. */
+function bowShoot(r: Rng): Float32Array {
+  const buf = whoosh(r, 0.45, 600, 2400, 1.2);
+  for (let i = 0; i < buf.length; i++) buf[i] *= 0.35;
+  ring(buf, 0, r.range(180, 210), 0.06, 1, 0.92);
+  ring(buf, 0, r.range(410, 450), 0.03, 0.4);
+  grain(buf, r, 0, 0.0005, 0.004, 0.5);
+  return finish(buf, 0.85);
+}
+
+/** An arrow thunking into something: a woody knock with a short shaft quiver. */
+function arrowHit(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.25));
+  ring(buf, 0, r.range(180, 240), 0.02, 1, 0.85);
+  grain(buf, r, 0, 0.0005, 0.006, 0.7);
+  const f = r.range(90, 120);
+  for (let i = 0; i < buf.length; i++) buf[i] += Math.sin(i / SAMPLE_RATE * f * 2 * Math.PI) * Math.sin(i / SAMPLE_RATE * 1100 * 2 * Math.PI) * 0.2 * Math.exp(-i / (0.05 * SAMPLE_RATE));
+  biquad(buf, 'lowpass', 3000);
+  return finish(buf, 0.75);
+}
+
 function eggPlop(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.18));
   ring(buf, 0, r.range(380, 460), 0.025, 1, 0.45);
@@ -696,6 +809,9 @@ function attack(kind: 'strong' | 'weak' | 'crit' | 'sweep' | 'knockback' | 'noda
 export function variantCount(name: SoundName): number {
   if (name === 'rain' || name === 'click') return 1;
   if (name === 'thunder' || name === 'lightning.impact') return 3;
+  // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
+  if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
+  if (name === 'fire') return 2;
   // Mob voices: about as many takes as vanilla has (pig death 1, cow moo 4, the rest 2-3).
   if (name === 'pig.death') return 1;
   if (name.endsWith('.death') || name.endsWith('.hurt')) return 2;
@@ -714,6 +830,10 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
   if ((ANIMALS as string[]).includes(group)) {
     if (sub === 'step') return animalStep(group as Animal, r);
     if (sub === 'say' || sub === 'hurt' || sub === 'death') return animal(group as Animal, sub, r);
+  }
+  if ((MONSTERS as string[]).includes(group)) {
+    if (sub === 'step') return monsterStep(group as Monster, r);
+    if (sub === 'say' || sub === 'hurt' || sub === 'death') return monster(group as Monster, sub, r);
   }
   if (group === 'attack' && sub) return attack(sub as Parameters<typeof attack>[0], r);
   switch (name) {
@@ -742,6 +862,8 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     case 'click': return click(r);
     case 'chicken.egg': return eggPlop(r);
     case 'sheep.shear': return shear(r);
+    case 'bow.shoot': return bowShoot(r);
+    case 'arrow.hit': return arrowHit(r);
   }
   return new Float32Array(1);
 }
@@ -754,5 +876,7 @@ export const ALL_SOUNDS: SoundName[] = [
   'rain', 'tool.break', 'click',
   ...ANIMALS.flatMap((a) => [`${a}.say`, `${a}.hurt`, `${a}.death`, `${a}.step`] as SoundName[]),
   'chicken.egg', 'sheep.shear',
+  ...MONSTERS.flatMap((m) => [`${m}.say`, `${m}.hurt`, `${m}.death`, `${m}.step`] as SoundName[]),
+  'bow.shoot', 'arrow.hit',
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',
 ];

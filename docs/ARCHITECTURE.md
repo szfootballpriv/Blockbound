@@ -702,6 +702,134 @@ world).
   tag ingredients such as `#planks`. Smelting recipes and fuel times follow
   vanilla. Item counts and recipes are listed in the README.
 
+### 8f. Mobs and combat (`mobs/defs.ts`, `server/mobs/`, `server/arrows.ts`, `engine/mobs/`)
+
+There are seven mob types, chosen to be generic creatures: pig, cow, sheep
+and chicken (creatures), and zombie, spider and skeleton (monsters). Their
+sizes, health, speeds, attack values, armor and spawn rules follow the
+current Java Edition. Models, skins and sounds are this game's own.
+
+- **Definitions (`mobs/defs.ts`):** one `MobDef` per type, shared by the
+  server and the client. It also holds the state flags sent to clients
+  (on fire, sheared, aggressive, climbing, baby, drawing a bow), entity
+  reach (3, or 5 in creative), armor reduction
+  (`CombatRules.getDamageAfterAbsorb`) and player attack damage
+  (`0.2 + 0.8 f²` of the weapon, ×1.5 for a critical hit).
+- **Simulation (`server/mobs/Mob.ts`, `manager.ts`):**
+  - The server ticks mobs at 20 TPS with the player's physics constants.
+    Mobs more than 128 blocks from every player are frozen.
+  - Mobs take damage from fire, lava, drowning (not undead), suffocation,
+    cactus, the void and falls (not chickens). Zombies and skeletons catch
+    fire in daylight unless they are in water or rain or under cover.
+  - `hurt` follows `LivingEntity.hurt`: 20 ticks of immunity, where a
+    bigger hit in the first half deals only the excess. A hit flashes the
+    mob red and knocks it back from the attacker (or along an arrow's
+    flight).
+  - Mobs drop vanilla loot when they die, with meat cooked if they died
+    burning. Chickens lay an egg every 5 to 10 minutes. Sheep can be
+    sheared and regrow wool by eating grass.
+  - Mobs are saved with their chunk and sent to each player who tracks
+    that chunk. `MobEvent`s (hurt, death, ambient, attack, shoot) become
+    animations and sounds on the client.
+- **AI (`server/mobs/goals.ts`, `monsters.ts`):**
+  - A vanilla-style `GoalSelector` runs movement goals and target goals by
+    priority, with the same goals, priorities and speeds as each vanilla
+    mob.
+  - Animals: Float, Panic, Tempt (wheat, seeds or carrots), Stroll,
+    EatGrass (sheep), LookAtPlayer and RandomLookAround.
+  - Monster targets:
+    - NearestAttackableTarget checks 1 tick in 10. It needs line of sight,
+      a vertical range of 4 plus the mob's height, and the range is ×0.8
+      for a sneaking player. A target unseen for 60 ticks is lost.
+    - HurtByTarget makes a mob go after whoever hit it.
+  - Zombies: MeleeAttack with a 20-tick cooldown and a 6-tick arm swing.
+    The path is recomputed every 4–10 ticks, more often when far away.
+    Zombies raise their arms while they chase.
+  - Spiders:
+    - They climb walls and only pick targets when the light is below 0.5.
+    - In bright light they have a 1-in-100 chance per tick to give up a
+      target.
+    - LeapAtTarget leaps at 0.4.
+  - Skeletons: RangedBowAttack with a 15-block radius. They shoot every 20
+    ticks on Hard and every 40 otherwise, draw for 20 ticks first, and
+    strafe around their target. FleeSun sends them to shade when burning.
+  - Pathfinding (`pathfinding.ts`) is A* over block cells, after
+    `WalkNodeEvaluator`:
+    - mobs step up 1 block, drop up to 3, and swim at extra cost;
+    - they avoid lava, fire and cactus;
+    - spiders check a 2×2 footprint.
+- **Arrows (`server/arrows.ts`):**
+  - Arrows are entities beside dropped items and falling blocks. They have
+    vanilla drag (0.99 in air, 0.6 in water) and gravity 0.05.
+  - Damage is `ceil(speed × base)`. A critical arrow adds a random bonus of
+    up to `damage / 2 + 2`. A hit knocks the target back by 0.4 along the
+    flight.
+  - An arrow that hits an immune target bounces off at -0.1× its speed.
+  - Arrows stick in blocks with a shake and fall out when the block goes.
+    They despawn after 1200 ticks stuck in a block.
+  - Pickup is allowed, creative-only, or disallowed (vanilla
+    `AbstractArrow.Pickup`).
+  - Skeleton arrows are aimed at the target's lower third, plus a lift of
+    0.2 per block of distance. Their speed is 1.6, their spread is
+    `14 − 4 × difficulty` and their base damage depends on the difficulty.
+- **Player bow (`GameServer.startUsing` / `releaseBow`):**
+  - Drawing needs an arrow, except in creative.
+  - Power is `min(1, (f² + 2f) / 3)` with `f = ticks / 20`. A shot below
+    power 0.1 does not fire.
+  - The arrow flies at `power × 3` with a spread of 1, and is critical at
+    full power.
+  - In survival a shot uses 1 arrow and 1 of the bow's 384 durability. A
+    creative shot leaves a creative-only arrow.
+  - On the client the FOV narrows by `f² × 0.15`, the bow icon steps
+    through three pulling stages, and the hand uses vanilla's first-person
+    bow transform.
+- **Player combat (`GameServer.attackMob`):**
+  - Hits use attack strength. A falling full-strength hit is critical.
+  - A sprint hit adds knockback.
+  - A sword hit on the ground sweeps nearby mobs.
+  - Weapons wear.
+  - Mob melee damage is scaled by difficulty: Easy `min(d/2 + 1, d)`,
+    Hard ×1.5. Damage is reduced by armor.
+  - Spider eyes poison you. Raw chicken and rotten flesh can give Hunger.
+- **Spawning (`server/mobs/spawner.ts`, `manager.chunkGenerated`):**
+  - Animals: groups are placed when a chunk is generated (chance 0.1 per
+    group, biome tables). Later, every 400 ticks, animals spawn on lit
+    grass (light above 8).
+  - Monsters follow `NaturalSpawner`:
+    - The cap is 70 (10 for creatures), scaled by the number of chunks
+      within 128 blocks of a player divided by 289.
+    - Each tick, 3 groups wander from a random point in each chunk, with
+      at most 4 mobs per chunk.
+    - Mobs spawn 24 to 128 blocks from players and never within 24 blocks
+      of the world spawn.
+    - They need a solid, opaque floor that is not bedrock.
+    - The light check is vanilla's: any block light fails; sky light fails
+      at random above `rand(32)`; the remaining level must be at most
+      `rand(8)`, with the sky darker during thunder.
+    - 5% of zombies are babies (faster, half size).
+  - Despawning: Peaceful removes monsters. A mob vanishes beyond 128 blocks
+    from every player. Beyond 32 blocks it has a 1-in-800 chance each tick
+    once idle for 30 s.
+  - Beds refuse sleep while a monster is within 8 blocks horizontally and
+    5 vertically.
+- **Rendering (`engine/mobs/`):**
+  - Models are boxes with procedurally painted skins (`animals.ts`,
+    `monsters.ts`). They use vanilla model proportions converted to this
+    engine's axes.
+  - `MobRenderer` skins each mob on the GPU with up to 24 bones, so each
+    mob is a single draw call. Texels with alpha below 0.8 are drawn unlit,
+    for the spiders' glowing eyes.
+  - Animation:
+    - vanilla walk cycle and head look;
+    - zombie arms raised, skeletons aiming their bow, attack swings;
+    - spider leg gait, grazing and chicken wings;
+    - a red hurt flash, and a death fall (spiders roll onto their back)
+      followed by a puff.
+  - Burning mobs show vanilla's stacked fire sheets.
+  - Soft shadows can be turned off with the Entity Shadows setting.
+  - `ArrowRenderer` draws flying and stuck arrows (shaft, flint head and
+    crossed fletching) with the stuck-arrow shake.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory. There is also a
@@ -800,11 +928,15 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/server.test.ts` | Reach, break-time, placement and support validation; refusing placement inside the player |
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
 | `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
+| `tests/unit/mobs.test.ts` | Mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
 | `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: touch joystick, look, tap and hold, hotbar, flying, multi-touch |
 | `tests/e2e/stage3.mobile.spec.ts` | Pixel 7 landscape: tapping a crafting table and crafting with taps and long presses, eating by holding, long-press throwing from the hotbar, respawning with a tap |
+| `tests/e2e/mobs.spec.ts` | Real Chromium: animals spawned with the world, rendered and roaming; a sword hit with knockback, a kill with loot and smoke; shearing; spider-eye poison and green hearts |
+| `tests/e2e/hostile-mobs.spec.ts` | Real Chromium: a zombie at night targets you, raises its arms and hits; a skeleton draws and its arrows render, fly and hurt; zombies burn by day and spiders ignore you in daylight; drawing a bow zooms the view and the released arrow hurts a zombie, using an arrow and bow durability |
+| `tests/e2e/mobs.mobile.spec.ts` | Pixel 7 landscape: tapping a pig hits it; tapping a sheep with shears shears it |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
 tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
@@ -813,16 +945,26 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- There are no mobs, so there is no combat, knockback or armour, and no meat.
-  Food is apples (from oak leaves) and mushroom stew. Swords only mine. Beds
-  do not check for nearby monsters.
+- Mobs are limited to pig, cow, sheep, chicken, zombie, spider and
+  skeleton. Creepers, endermen and other Minecraft-specific characters are
+  left out on purpose. There are no husks, strays or drowned, no spider
+  jockeys, and no zombie reinforcements or door breaking.
+- Mobs never spawn with equipment or armor, and there is no player armor
+  yet (armor only exists as the zombie's natural 2 points).
+- Arrows do not stick visibly in mobs or players. Bows have no
+  enchantments, and there are no crossbows, shields or tipped arrows.
+- There is no third-person view, so other players have no body model yet.
+- Skeletons fleeing the sun look for any shaded spot nearby. They do not
+  use vanilla's RestrictSun pathing, which keeps a mob's path out of the
+  sun.
 - Hardcore is on the roadmap and has not been started.
 - Sounds are synthesized, not vanilla's recordings, so they are similar in
   kind and timing but not identical. There is one hurt sound (no separate
   burning or drowning voice), no swimming strokes (just the splash), and no
   music yet. Rain is one loop shaped by the sky above, not vanilla's
   per-raindrop sounds.
-- Bone meal does not exist yet (it needs skeletons), so crops and saplings
+- Bone meal does not exist yet (skeletons drop bones, but there is no
+  recipe for it), so crops and saplings
   only grow on their own. Wheat is the only crop. Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
 - Sugar cane and cactus grow with a 1-in-16 chance per random tick instead of
@@ -830,7 +972,7 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   states each.
 - Leaf decay is event-driven (see 8a3) rather than vanilla's stored distance
   states; the result is the same for leaves that change after a log goes.
-- There is no milk (no cows yet) and no powder snow or fish buckets.
+- There is no milk (cows cannot be milked yet) and no powder snow or fish buckets.
 - Beds come only in white (there are no dyes yet), and there is no
   third-person view, so you never see yourself lying in one.
 - Torches are not knocked off by explosions (there are none) and there are

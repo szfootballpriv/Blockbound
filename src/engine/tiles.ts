@@ -50,6 +50,7 @@ export const TILE_NAMES = [
   // Mob drops.
   'porkchop', 'cooked_porkchop', 'beef', 'cooked_beef', 'mutton', 'cooked_mutton', 'chicken', 'cooked_chicken',
   'rotten_flesh', 'spider_eye', 'leather', 'feather', 'egg', 'string', 'bone',
+  'arrow', 'bow', 'bow_pulling_0', 'bow_pulling_1', 'bow_pulling_2',
   'black_wool', 'gray_wool', 'light_gray_wool', 'brown_wool', 'pink_wool',
   // Combat particles: crit sparks, the sword sweep arc (4 frames) and damage hearts.
   'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage',

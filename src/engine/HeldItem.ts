@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createItemMaterial, itemModel, lightPerObject } from './itemModels';
+import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
 import { tileIndex } from './tiles';
 import type { ChunkUniforms } from './materials';
 
@@ -83,7 +83,9 @@ export class HeldItem {
   private prevSwing = 0;
   private swing = 0;
   /** Eating: ticks used so far and the item's use duration, or null. */
-  private use: { ticks: number; duration: number } | null = null;
+  private use: { ticks: number; duration: number; kind: 'eat' | 'bow' } | null = null;
+  /** Bow pulling stage shown (-1 = the plain bow). */
+  private pullStage = -1;
   /** Smoothed view angles for the hand's sway (vanilla xBob/yBob). */
   private swayYaw = 0;
   private swayPitch = 0;
@@ -121,8 +123,8 @@ export class HeldItem {
   }
 
   /** Eating progress, or null when not using an item. */
-  setUse(ticks: number | null, duration = 32): void {
-    this.use = ticks === null ? null : { ticks, duration };
+  setUse(ticks: number | null, duration = 32, kind: 'eat' | 'bow' = 'eat'): void {
+    this.use = ticks === null ? null : { ticks, duration, kind };
   }
 
   /** Attack strength 0-1 for the next tick (the item dips after a swing and rises as it recharges). */
@@ -146,6 +148,7 @@ export class HeldItem {
     this.height += Math.max(-0.4, Math.min(0.4, (same ? f * f * f : 0) - this.height));
     if (!same && this.height < 0.1) {
       this.shown = this.wanted;
+      this.pullStage = -1;
       this.mesh.geometry = this.shown ? itemModel(this.shown).geometry : this.armGeo;
     }
     this.prevSwing = this.swing;
@@ -155,6 +158,14 @@ export class HeldItem {
     } else this.swingTime = 0;
     this.swing = this.swingTime / SWING_TICKS;
     if (this.use) this.use.ticks++;
+    // vanilla bow model overrides: pulling_0 while drawn, pulling_1 from 0.65, pulling_2 from 0.9 (pull = ticks / 20).
+    const bowDrawn = this.shown === 'blockbound:bow' && this.use?.kind === 'bow';
+    const pull = bowDrawn ? this.use!.ticks / 20 : 0;
+    const stage = !bowDrawn ? -1 : pull >= 0.9 ? 2 : pull >= 0.65 ? 1 : 0;
+    if (stage !== this.pullStage && this.shown) {
+      this.pullStage = stage;
+      this.mesh.geometry = stage < 0 ? itemModel(this.shown).geometry : iconModel(`bow_pulling_${stage}`).geometry;
+    }
     this.prevSwayYaw = this.swayYaw;
     this.prevSwayPitch = this.swayPitch;
     this.swayYaw += (this.yaw - this.swayYaw) * 0.5;
@@ -197,14 +208,16 @@ export class HeldItem {
     const item = this.shown;
     if (!item) this.armPose(equip, swing);
     else {
-      if (this.use) this.eatPose(a);
-      else {
+      const bow = this.use?.kind === 'bow';
+      if (this.use && !bow) this.eatPose(a);
+      else if (!bow) {
         const g = Math.sqrt(swing);
         this.tr(-0.4 * Math.sin(g * Math.PI), 0.2 * Math.sin(g * Math.PI * 2), -0.2 * Math.sin(swing * Math.PI));
       }
       // applyItemArmTransform
       this.tr(0.56, -0.52 + equip * -0.6, -0.72);
-      if (!this.use) {
+      if (bow) this.bowPose(a);
+      else if (!this.use) {
         // applyItemArmAttackTransform
         const s = Math.sin(swing * swing * Math.PI);
         this.ry(45 + s * -20);
@@ -231,6 +244,26 @@ export class HeldItem {
     this.mesh.matrixWorldNeedsUpdate = true;
     gl.clearDepth();
     gl.render(this.scene, cam);
+  }
+
+  /**
+   * vanilla ItemInHandRenderer, UseAnim.BOW: the bow swings across in front
+   * of the eyes, is pulled back and stretched as the draw builds up, and
+   * trembles once drawn past a tenth.
+   */
+  private bowPose(a: number): void {
+    const u = this.use!;
+    this.tr(-0.2785682, 0.18344387, 0.15731531);
+    this.rx(-13.935);
+    this.ry(35.3);
+    this.rz(-9.785);
+    const t = u.ticks + a;
+    let f = t / 20;
+    f = Math.min(1, (f * f + f * 2) / 3);
+    if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
+    this.tr(0, 0, f * 0.04);
+    this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));
+    this.ry(-45);
   }
 
   /** vanilla applyEatTransform: bob at the mouth while eating. */

@@ -588,3 +588,97 @@ describe('natural spawning', () => {
     expect(z2.removed).toBe(true);
   });
 });
+
+describe('bow and arrows', () => {
+  it('drawing needs an arrow; a full draw shoots a critical arrow at 3 blocks a tick that kills a zombie in a few hits', () => {
+    const { server, p, send, messages } = setup();
+    p.inventory.setSlot(0, { item: 'blockbound:bow', count: 1 });
+    p.inventory.select(0);
+    send({ t: 'startUse' });
+    expect(p.using).toBeNull(); // no arrows
+    expect(of(messages, 'useFinished').at(-1)?.done).toBe(false);
+    p.inventory.setSlot(5, { item: 'blockbound:arrow', count: 2 });
+    p.yaw = Math.PI / 2; p.pitch = 0; // facing -X
+    const z = server.spawnMob('zombie', -8.5, 64, 0.5);
+    z.noAi = true;
+    send({ t: 'startUse' });
+    expect(p.using?.item).toBe('blockbound:bow');
+    ticks(server, 20);
+    send({ t: 'stopUse' });
+    const a = [...server.entities.arrows.values()][0];
+    expect(a.crit).toBe(true);
+    expect(a.pickup).toBe('allowed');
+    expect(Math.hypot(a.vx, a.vy, a.vz)).toBeCloseTo(3, 0);
+    expect(a.vx).toBeLessThan(-2.9);
+    expect(p.inventory.slots[5]?.count).toBe(1);
+    expect(p.inventory.slots[0]?.damage).toBe(1);
+    expect(of(messages, 'fx').some((m) => m.kind === 'bowShoot')).toBe(true);
+    ticks(server, 4);
+    // ceil(3 x 2) = 6, crit adds up to 4, less the zombie's armor.
+    expect(z.health).toBeLessThanOrEqual(20 - 5.5);
+    expect(z.health).toBeGreaterThanOrEqual(20 - 10);
+    expect(server.entities.arrows.has(a.id)).toBe(false);
+    expect(z.lastHurtBy).toBe('p');
+  });
+
+  it('a short tap does not shoot; a half draw is weaker and not critical', () => {
+    const { server, p, send } = setup();
+    p.inventory.setSlot(0, { item: 'blockbound:bow', count: 1 });
+    p.inventory.setSlot(1, { item: 'blockbound:arrow', count: 5 });
+    p.inventory.select(0);
+    send({ t: 'startUse' });
+    server.tick();
+    send({ t: 'stopUse' });
+    expect(server.entities.arrows.size).toBe(0);
+    expect(p.inventory.slots[1]?.count).toBe(5);
+    send({ t: 'startUse' });
+    ticks(server, 10);
+    send({ t: 'stopUse' });
+    const a = [...server.entities.arrows.values()][0];
+    expect(a.crit).toBe(false);
+    // power(10) = (0.25 + 1) / 3 = 0.4167 -> 1.25 blocks a tick.
+    expect(Math.hypot(a.vx, a.vy, a.vz)).toBeCloseTo(1.25, 1);
+  });
+
+  it('creative players shoot without arrows; their arrows are not left for others', () => {
+    const { server, p, send } = setup('creative');
+    p.inventory.setSlot(0, { item: 'blockbound:bow', count: 1 });
+    p.inventory.select(0);
+    send({ t: 'startUse' });
+    ticks(server, 20);
+    send({ t: 'stopUse' });
+    const a = [...server.entities.arrows.values()][0];
+    expect(a.pickup).toBe('creativeOnly');
+    expect(p.inventory.slots[0]?.damage ?? 0).toBe(0);
+  });
+
+  it('switching away cancels the draw without shooting', () => {
+    const { server, p, send } = setup();
+    p.inventory.setSlot(0, { item: 'blockbound:bow', count: 1 });
+    p.inventory.setSlot(1, { item: 'blockbound:arrow', count: 5 });
+    p.inventory.select(0);
+    send({ t: 'startUse' });
+    ticks(server, 20);
+    send({ t: 'selectSlot', slot: 3 });
+    server.tick();
+    expect(p.using).toBeNull();
+    send({ t: 'stopUse' });
+    expect(server.entities.arrows.size).toBe(0);
+  });
+});
+
+describe('archery recipes', () => {
+  it('a bow from sticks and string, four arrows from flint, a stick and a feather', async () => {
+    const { findCraftingRecipe } = await import('../../src/inventory/recipes');
+    const st = (item: string) => ({ item: `blockbound:${item}`, count: 1 });
+    const bow = findCraftingRecipe([null, st('stick'), st('string'), st('stick'), null, st('string'), null, st('stick'), st('string')], 3);
+    expect(bow?.result).toEqual({ item: 'blockbound:bow', count: 1 });
+    // Mirrored works too.
+    const mirrored = findCraftingRecipe([st('string'), st('stick'), null, st('string'), null, st('stick'), st('string'), st('stick'), null], 3);
+    expect(mirrored?.result.item).toBe('blockbound:bow');
+    const arrows = findCraftingRecipe([st('flint'), null, st('stick'), null], 2);
+    expect(arrows).toBeNull();
+    const arrows2 = findCraftingRecipe([null, st('flint'), null, null, st('stick'), null, null, st('feather'), null], 3);
+    expect(arrows2?.result).toEqual({ item: 'blockbound:arrow', count: 4 });
+  });
+});

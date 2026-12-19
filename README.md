@@ -61,6 +61,17 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     swing, eating, the dip and recovery after each attack (sword, axe and
     other attack speeds, with the crosshair indicator), view bobbing, and
     the hurt and death camera tilt.
+  - Mobs: pigs, cows, sheep and chickens graze, wander, panic when hit and
+    follow you for their favourite food. Zombies, spiders and skeletons
+    spawn in the dark and hunt you. Zombies raise their arms and swing,
+    spiders climb walls and leap, and skeletons strafe and shoot arrows.
+    Undead burn in daylight. Mob stats, AI, spawning and despawning follow
+    Java Edition; models, skins and sounds are this game's own.
+  - Combat: attack strength, critical hits, sprint knockback, sword sweeps,
+    loot (cooked when the mob burned), shearing, poison and hunger from bad
+    food. Monsters keep you from sleeping.
+  - Bows and arrows: draw to charge (with the zoom and pulling stages),
+    arrows that arc, stick in blocks and can be picked up again.
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -158,12 +169,15 @@ src/
   main.ts                 entry: capability checks, boots App
   game/                   App shell (menus, lifecycle), Game session, settings, protocol
   server/                 GameServer (authoritative rules), WorldSim (fluids, random ticks, weather),
-                          entities (dropped items), blockEntities (furnaces), menus, PlayerStats
+                          entities (dropped items, falling blocks, arrows), blockEntities (furnaces), menus, PlayerStats
+server/mobs/            mobs, goals (AI), pathfinding, monsters, natural spawning
+mobs/defs.ts            mob types and stats shared by server and client
   world/                  blocks, biomes, chunks, World, light engine, fluids, survival rules,
                           scheduled ticks, ChunkManager, workers
   world/gen/              climate, terrain, caves, ores, trees and vegetation (generator v2; v1 in legacy/)
   engine/                 renderer, chunk meshing, cave culling, weather, shaders, procedural textures,
-                          item models, dropped items, particles, first-person hand
+                          item models, dropped items, particles, first-person hand,
+                          mobs/ (mob models, GPU-skinned mob and arrow renderers)
   player/physics.ts       movement and collision (20 TPS, vanilla constants)
   interaction/            raycast, break timing, interaction controller
   inventory/              items, tools, food, recipes and the inventory model
@@ -171,7 +185,7 @@ src/
   save/                   IndexedDB storage, chunk codec
   ui/                     HUD (hearts, hunger, air), inventory/crafting/furnace screens, death screen, menus, icons
 tests/unit/               Vitest
-tests/e2e/                Playwright (desktop, stage2, stage3, mobile, stage3.mobile)
+tests/e2e/                Playwright (desktop, core, stage2, stage3, mobs, hostile-mobs, and mobile specs)
 tools/                    world analysis scripts (biome finder, world statistics, leak checks)
 docs/ARCHITECTURE.md      how the systems fit together
 docs/ROADMAP.md           stages and progress

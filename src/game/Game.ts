@@ -12,6 +12,7 @@ import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, eyeHeight, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
+import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
@@ -29,7 +30,7 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/bio
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
-import type { Animal, SoundName } from '../audio/synth';
+import type { SoundName } from '../audio/synth';
 import { soundTypeOf } from '../audio/materials';
 
 export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
@@ -60,7 +61,7 @@ const CREATIVE_HOTBAR = [
 ];
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Partial<Record<MobType, number>> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1 };
 
 /**
  * One play session in one world: owns the world replica, the integrated
@@ -82,6 +83,7 @@ export class Game {
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
   readonly mobs: MobRenderer;
+  readonly arrows: ArrowRenderer;
   readonly particles: Particles;
   /** Ambient block effects: fire smoke, lava embers, furnace flames. */
   readonly ambient: AmbientFx;
@@ -176,7 +178,9 @@ export class Game {
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
-    this.mobs.onStep = (type, x, y, z) => { if (type in ANIMAL_SOUNDS) this.sfx(`${type as Animal}.step`, { x, y, z, volume: 0.15 }); };
+    this.mobs.onStep = (type, x, y, z) => { this.sfx(`${type}.step`, { x, y, z, volume: 0.15 }); };
+    this.arrows = new ArrowRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.arrows.group);
     this.mobs.onPoof = (x, y, z, w, h) => {
       // vanilla LivingEntity.makePoofParticles: 20 poofs spread over the body.
       const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.8;
@@ -319,7 +323,7 @@ export class Game {
         this.hooks.toast(msg.text);
         break;
       case 'fx':
-        this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id);
+        this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'damageIndicator') {
           // vanilla sendParticles(DAMAGE_INDICATOR, count, spread 0.1/0/0.1, speed 0.2).
@@ -345,14 +349,17 @@ export class Game {
         break;
       }
       case 'entityAdd':
-        this.items.add(msg.entity);
+        if (msg.entity.kind === 'arrow') this.arrows.add(msg.entity);
+        else this.items.add(msg.entity);
         break;
       case 'entityMoves':
         this.items.moves(msg.data);
+        this.arrows.moves(msg.data);
         break;
       case 'entityRemove':
         this.items.remove(msg.ids);
         this.mobs.remove(msg.ids);
+        this.arrows.remove(msg.ids);
         break;
       case 'mobAdd':
         this.mobs.add(msg.mob);
@@ -379,8 +386,9 @@ export class Game {
       }
       case 'itemPickup': {
         // Vanilla handleTakeItemEntity: a pop at the item, volume 0.2, pitch 2 + (r - r) * 1.4.
-        const at = this.items.positionOf(msg.id);
+        const at = this.items.positionOf(msg.id) ?? this.arrows.positionOf(msg.id);
         if (at) this.sfx('pop', { ...at, volume: 0.2, pitch: Game.jitter(0.7) * 2 });
+        if (this.arrows.has(msg.id)) { this.arrows.remove([msg.id]); break; }
         this.items.pickup(msg.id, () => (msg.playerId === this.playerId ? this.physics : null));
         break;
       }
@@ -548,7 +556,7 @@ export class Game {
   }
 
   /** Sounds for server effects (vanilla volumes and pitches). */
-  private fxSound(kind: string, x: number, y: number, z: number, id?: string): void {
+  private fxSound(kind: string, x: number, y: number, z: number, id?: string, power?: number): void {
     const at = { x, y, z };
     switch (kind) {
       case 'place': {
@@ -564,6 +572,10 @@ export class Game {
       case 'emptyWater': this.sfx('bucket.empty', at); break;
       case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
+      // vanilla AbstractArrow.onHitBlock: volume 1, pitch 1.2 / (r * 0.2 + 0.9).
+      // vanilla BowItem.releaseUsing: entity.arrow.shoot, pitch 1 / (r * 0.4 + 1.2) + power / 2.
+      case 'bowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + (power ?? 1) * 0.5 }); break;
+      case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;
       // vanilla Player.attack sounds: volume 1, pitch 1 (the player's own sound source).
       case 'attackStrong': this.sfx('attack.strong', at); break;
       case 'attackWeak': this.sfx('attack.weak', at); break;
@@ -580,10 +592,10 @@ export class Game {
     this.mobs.event(id, ev);
     if (!at) return;
     const type = at.type;
-    const voice = type in ANIMAL_SOUNDS ? (type as Animal) : null;
-    // vanilla getSoundVolume (cows 0.4) and getVoicePitch ((r - r) * 0.2 + 1).
-    const volume = ANIMAL_SOUNDS[type] ?? 1;
-    const pitch = Game.jitter(0.2);
+    const voice = type;
+    // vanilla getSoundVolume (cows 0.4) and getVoicePitch ((r - r) * 0.2 + 1, babies 1.5).
+    const volume = ANIMAL_SOUNDS[type];
+    const pitch = Game.jitter(0.2) + (at.baby ? 0.5 : 0);
     const pos = { x: at.x, y: at.y + MOBS[type].height * 0.5, z: at.z };
     switch (ev) {
       case 'hurt': if (voice) this.sfx(`${voice}.hurt`, { ...pos, volume, pitch }); break;
@@ -591,6 +603,8 @@ export class Game {
       case 'ambient': if (voice) this.sfx(`${voice}.say`, { ...pos, volume, pitch }); break;
       case 'shear': this.sfx('sheep.shear', { ...pos, volume: 1, pitch: 1 }); break;
       case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
+      // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
+      case 'shoot': this.sfx('bow.shoot', { ...pos, volume: 1, pitch: 1 / (Math.random() * 0.4 + 0.8) }); break;
       case 'crit': {
         // vanilla crit emitter: bursts of crit stars flying out of the body.
         const d = MOBS[type];
@@ -699,7 +713,13 @@ export class Game {
       cam.matrix.multiply(this.shake.invert());
       cam.matrix.decompose(cam.position, cam.quaternion, cam.scale);
     }
-    const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1);
+    // vanilla AbstractClientPlayer.getFieldOfViewModifier: drawing a bow narrows the view by up to 15%.
+    let bowZoom = 1;
+    if (this.interaction.useKind === 'bow' && s.fovEffects) {
+      const f = Math.min(1, (this.interaction.eating ?? 0) / 20);
+      bowZoom = 1 - f * f * 0.15;
+    }
+    const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1) * bowZoom;
     this.fovBoost += (targetFov / s.fov - this.fovBoost) * Math.min(1, dt * 10);
     // Vanilla getFov: water or lava at the eyes narrows the view to 6/7 (scaled by FOV effects).
     const fluidFov = this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1;
@@ -719,6 +739,7 @@ export class Game {
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
     this.updateEnvironment(dt, cam.position);
     this.items.update(a);
+    this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
     this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.particles.update(a);
@@ -737,7 +758,7 @@ export class Game {
     // First-person hand (hidden in bed, like vanilla).
     this.hand.visible = !dead && !bed;
     this.hand.setView(this.yaw, this.pitch);
-    this.hand.setUse(this.interaction.eating);
+    this.hand.setUse(this.interaction.eating, 32, this.interaction.useKind ?? 'eat');
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
@@ -843,6 +864,7 @@ export class Game {
     this.ticks++;
     this.server.tick();
     this.items.tick();
+    this.arrows.tick();
     this.mobs.tick();
     this.particles.tick();
     this.lightning.tick();
@@ -897,7 +919,7 @@ export class Game {
     });
     if (playing) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
-    const eating = this.interaction.eating;
+    const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
       this.eatingItem = this.inventory.slots[this.inventory.selected]?.item ?? this.eatingItem;
       const remaining = 32 - eating;
@@ -988,6 +1010,8 @@ export class Game {
     this.items.dispose();
     this.renderer.scene.remove(this.mobs.group);
     this.mobs.dispose();
+    this.renderer.scene.remove(this.arrows.group);
+    this.arrows.dispose();
     this.renderer.scene.remove(this.particles.mesh);
     this.renderer.scene.remove(this.lightning.group);
     this.lightning.clear();

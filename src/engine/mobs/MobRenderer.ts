@@ -1,20 +1,22 @@
 import * as THREE from 'three';
 import type { MobEvent, MobState } from '../../game/protocol';
-import { MOBS, MOB_AGGRESSIVE, MOB_CLIMBING, MOB_ON_FIRE, MOB_SHEARED, type MobType } from '../../mobs/defs';
+import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_ON_FIRE, MOB_SHEARED, type MobType } from '../../mobs/defs';
 import type { ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
+import { SKELETON, SPIDER, ZOMBIE } from './monsters';
+import { tileIndex } from '../tiles';
 import { COLLISION, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
-const MAX_BONES = 16;
+export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5 };
 
-const VERT = /* glsl */ `
+export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
 uniform float uHideWool;
 in float bone;
@@ -38,7 +40,7 @@ void main() {
   vFogDepth = length(mv.xyz);
 }`;
 
-const FRAG = /* glsl */ `
+export const MOB_FRAG = /* glsl */ `
 precision highp float;
 uniform sampler2D uSkin;
 uniform vec3 uFogColor;
@@ -65,6 +67,8 @@ void main() {
   b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol);
+  // Glowing texels (spider eyes) ignore the light, like vanilla's emissive eye layer.
+  if (c.a < 0.8) col = c.rgb;
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
   outColor = vec4(mix(col, uFogColor, fog), 1.0);
 }`;
@@ -99,6 +103,40 @@ void main() {
   float a = vA * (1.0 - smoothstep(0.45, 1.0, d)) * (1.0 - smoothstep(uFogNear, uFogFar, vFogDepth));
   outColor = vec4(0.0, 0.0, 0.0, a);
 }`;
+
+const FIRE_VERT = /* glsl */ `
+in vec3 uvl;
+out vec3 vUv;
+out float vFogDepth;
+void main() {
+  vUv = uvl;
+  vec4 mv = viewMatrix * vec4(position, 1.0);
+  gl_Position = projectionMatrix * mv;
+  vFogDepth = length(mv.xyz);
+}`;
+
+const FIRE_FRAG = /* glsl */ `
+precision highp float;
+precision highp sampler2DArray;
+uniform sampler2DArray uAtlas;
+uniform float uTime;
+uniform float uFire0;
+uniform vec3 uFogColor;
+uniform float uFogNear;
+uniform float uFogFar;
+in vec3 vUv;
+in float vFogDepth;
+layout(location = 0) out highp vec4 outColor;
+void main() {
+  float frame = mod(floor(uTime * 20.0) + vUv.z, 32.0);
+  vec4 c = texture(uAtlas, vec3(vUv.xy, uFire0 + frame));
+  if (c.a < 0.5) discard;
+  float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
+  outColor = vec4(mix(c.rgb, uFogColor, fog), 1.0);
+}`;
+
+/** Fire quads drawn per burning mob, at most (vanilla stacks one every 0.45 of the scaled height). */
+const FIRE_MAX_QUADS = 256;
 
 interface Replica {
   id: number;
@@ -142,7 +180,11 @@ interface TypeAssets {
   material: THREE.ShaderMaterial;
 }
 
-const MODELS: Partial<Record<MobType, ModelDef>> = { pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN };
+const MODELS: Record<MobType, ModelDef> = { pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER };
+/** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
+const SWING_TICKS = 6;
+
+const _scale = new THREE.Matrix4();
 
 /** Linear interpolation of angles the short way round. */
 function lerpAngle(a: number, b: number, t: number): number {
@@ -173,6 +215,9 @@ export class MobRenderer {
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
+  private fireMesh: THREE.Mesh;
+  private firePos: THREE.BufferAttribute;
+  private fireUv: THREE.BufferAttribute;
 
   constructor(private uniforms: ChunkUniforms, private light: LightProbe, private world: BlockSource) {
     const g = new THREE.InstancedBufferGeometry();
@@ -196,6 +241,30 @@ export class MobRenderer {
     this.shadowMesh.frustumCulled = false;
     this.shadowMesh.renderOrder = 1;
     this.group.add(this.shadowMesh);
+    // Burning mobs: stacked camera-facing sheets of the animated fire texture (vanilla renderFlame).
+    const fg = new THREE.BufferGeometry();
+    this.firePos = new THREE.BufferAttribute(new Float32Array(FIRE_MAX_QUADS * 4 * 3), 3);
+    this.fireUv = new THREE.BufferAttribute(new Float32Array(FIRE_MAX_QUADS * 4 * 3), 3);
+    this.firePos.setUsage(THREE.DynamicDrawUsage);
+    this.fireUv.setUsage(THREE.DynamicDrawUsage);
+    fg.setAttribute('position', this.firePos);
+    fg.setAttribute('uvl', this.fireUv);
+    const fi: number[] = [];
+    for (let q = 0; q < FIRE_MAX_QUADS; q++) fi.push(q * 4, q * 4 + 1, q * 4 + 2, q * 4, q * 4 + 2, q * 4 + 3);
+    fg.setIndex(fi);
+    fg.setDrawRange(0, 0);
+    const fm = new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3,
+      uniforms: {
+        uAtlas: uniforms.uAtlas, uTime: uniforms.uTime, uFire0: { value: tileIndex('fire_0') },
+        uFogColor: uniforms.uFogColor, uFogNear: uniforms.uFogNear, uFogFar: uniforms.uFogFar,
+      },
+      vertexShader: FIRE_VERT, fragmentShader: FIRE_FRAG, side: THREE.DoubleSide,
+    });
+    this.fireMesh = new THREE.Mesh(fg, fm);
+    this.fireMesh.frustumCulled = false;
+    this.fireMesh.visible = false;
+    this.group.add(this.fireMesh);
   }
 
   get count(): number {
@@ -219,7 +288,7 @@ export class MobRenderer {
         uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
         uHideWool: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
       },
-      vertexShader: VERT, fragmentShader: FRAG,
+      vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
     });
     const a = { model, material };
     this.assets.set(type, a);
@@ -274,14 +343,14 @@ export class MobRenderer {
       case 'hurt': r.hurtTime = 10; break;
       case 'death': r.dying = true; r.deathTime = 0; r.hurtTime = 10; break;
       case 'eatGrass': r.eat = 40; break;
-      case 'attack': r.attack = 10; break;
+      case 'attack': r.attack = SWING_TICKS; break;
     }
   }
 
   /** Where a mob is now (for sounds and particles), or null. */
-  positionOf(id: number): { x: number; y: number; z: number; type: MobType } | null {
+  positionOf(id: number): { x: number; y: number; z: number; type: MobType; baby: boolean } | null {
     const r = this.mobs.get(id);
-    return r ? { x: r.x, y: r.y, z: r.z, type: r.type } : null;
+    return r ? { x: r.x, y: r.y, z: r.z, type: r.type, baby: (r.flags & MOB_BABY) !== 0 } : null;
   }
 
   remove(ids: number[]): void {
@@ -309,8 +378,9 @@ export class MobRenderer {
     for (const r of this.mobs.values()) {
       if (r.dying) continue;
       const d = MOBS[r.type];
-      const h = d.width / 2;
-      const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height, r.z + h);
+      const k = r.flags & MOB_BABY ? 0.5 : 1;
+      const h = d.width / 2 * k;
+      const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height * k, r.z + h);
       if (t !== null && t <= reach && (!best || t < best.distance)) best = { id: r.id, distance: t };
     }
     return best;
@@ -353,6 +423,7 @@ export class MobRenderer {
   /** Per frame: pose and place every mob, and lay their shadows. `a` is the tick fraction. */
   update(a: number, camX: number, camY: number, camZ: number): void {
     let shadows = 0;
+    let fireQuads = 0;
     if (this.mobs.size > this.shadowCap) this.growShadows(this.mobs.size);
     const sh = this.aShadow.array as Float32Array, al = this.aAlpha.array as Float32Array;
     for (const r of this.mobs.values()) {
@@ -365,24 +436,33 @@ export class MobRenderer {
       const m = r.mesh.matrix;
       m.makeRotationY(yaw);
       m.setPosition(x, y, z);
+      const baby = (r.flags & MOB_BABY) !== 0;
+      if (baby) m.multiply(_scale.makeScale(0.5, 0.5, 0.5));
       if (r.dying) {
-        // vanilla setupRotations: fall onto its side over the first ~13 ticks of dying.
+        // vanilla setupRotations: fall onto its side over the first ~13 ticks of dying (spiders flip right over).
         const f = Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6)));
-        m.multiply(new THREE.Matrix4().makeRotationZ(f * 90 * DEG));
+        m.multiply(_scale.makeRotationZ(f * (r.type === 'spider' ? 180 : 90) * DEG));
       }
       r.mesh.matrixWorldNeedsUpdate = true;
       const u = r.material.uniforms;
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
       u.uHurt.value = r.hurtTime > 0 || r.dying ? 1 : 0;
       u.uHideWool.value = r.flags & MOB_SHEARED ? 1 : 0;
+      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r, x, y, z, baby ? 0.5 : 1, camX, camZ);
       if (this.shadows && !r.dying) {
         const s = this.shadowFor(r.type, x, y, z, camX, camY, camZ);
         if (s) {
-          sh[shadows * 4] = x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = z; sh[shadows * 4 + 3] = SHADOW_RADIUS[r.type];
+          sh[shadows * 4] = x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = z; sh[shadows * 4 + 3] = SHADOW_RADIUS[r.type] * (baby ? 0.5 : 1);
           al[shadows] = s.alpha;
           shadows++;
         }
       }
+    }
+    this.fireMesh.visible = fireQuads > 0;
+    if (fireQuads > 0) {
+      this.fireMesh.geometry.setDrawRange(0, fireQuads * 6);
+      this.firePos.clearUpdateRanges(); this.firePos.addUpdateRange(0, fireQuads * 12); this.firePos.needsUpdate = true;
+      this.fireUv.clearUpdateRanges(); this.fireUv.addUpdateRange(0, fireQuads * 12); this.fireUv.needsUpdate = true;
     }
     this.shadowGeo.instanceCount = shadows;
     this.shadowMesh.visible = shadows > 0;
@@ -390,6 +470,44 @@ export class MobRenderer {
       this.aShadow.clearUpdateRanges(); this.aShadow.addUpdateRange(0, shadows * 4); this.aShadow.needsUpdate = true;
       this.aAlpha.clearUpdateRanges(); this.aAlpha.addUpdateRange(0, shadows); this.aAlpha.needsUpdate = true;
     }
+  }
+
+  /**
+   * Lay the fire sheets of one burning mob (vanilla EntityRenderDispatcher.renderFlame):
+   * sheets 1.4 x the mob's width, each 0.45 higher, 10% narrower and a little
+   * further back than the last, until they pass its height; alternate sheets
+   * are mirrored and start at a different frame.
+   */
+  private flame(q: number, r: Replica, x: number, y: number, z: number, k: number, camX: number, camZ: number): number {
+    const def = MOBS[r.type];
+    const f = def.width * 1.4 * k;
+    let dx = x - camX, dz = z - camZ;
+    const l = Math.hypot(dx, dz) || 1;
+    dx /= l; dz /= l;
+    // Sheet axes: right across the view, depth towards the camera.
+    const rx = -dz, rz = dx;
+    let half = 0.5, rise = 0, depth = -0.3 + Math.floor(def.height * k / f) * 0.02;
+    let left = def.height * k / f;
+    const pos = this.firePos.array as Float32Array, uv = this.fireUv.array as Float32Array;
+    for (let i = 0; left > 0 && q < FIRE_MAX_QUADS; i++, q++) {
+      const cx = x + dx * depth * f, cz = z + dz * depth * f;
+      const y0 = y + rise * f, y1 = y + (rise + 1.4) * f;
+      const hw = half * f;
+      const mirror = Math.floor(i / 2) % 2 === 0;
+      const u0 = mirror ? 1 : 0, u1 = 1 - u0;
+      const frame = (i * 11 + r.id * 7) % 32;
+      const o = q * 12;
+      pos[o] = cx - rx * hw; pos[o + 1] = y0; pos[o + 2] = cz - rz * hw;
+      pos[o + 3] = cx + rx * hw; pos[o + 4] = y0; pos[o + 5] = cz + rz * hw;
+      pos[o + 6] = cx + rx * hw; pos[o + 7] = y1; pos[o + 8] = cz + rz * hw;
+      pos[o + 9] = cx - rx * hw; pos[o + 10] = y1; pos[o + 11] = cz - rz * hw;
+      uv[o] = u0; uv[o + 1] = 1; uv[o + 2] = frame;
+      uv[o + 3] = u1; uv[o + 4] = 1; uv[o + 5] = frame;
+      uv[o + 6] = u1; uv[o + 7] = 0; uv[o + 8] = frame;
+      uv[o + 9] = u0; uv[o + 10] = 0; uv[o + 11] = frame;
+      left -= 0.45; rise += 0.45; half *= 0.9; depth += 0.03;
+    }
+    return q;
   }
 
   private growShadows(n: number): void {
@@ -467,8 +585,60 @@ export class MobRenderer {
         p.get('wingL').rz = -bob;
         break;
       }
+      case 'zombie': case 'skeleton': {
+        // vanilla HumanoidModel.setupAnim: legs and arms swing opposite, arms bob gently.
+        const legR = p.get('legR'), legL = p.get('legL'), armR = p.get('armR'), armL = p.get('armL');
+        legR.rx = -Math.cos(pos * 0.6662) * 1.4 * amt;
+        legL.rx = -Math.cos(pos * 0.6662 + Math.PI) * 1.4 * amt;
+        armR.rx = -Math.cos(pos * 0.6662 + Math.PI) * amt;
+        armL.rx = -Math.cos(pos * 0.6662) * amt;
+        const age = r.age + a;
+        const swingT = r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0;
+        const aggressive = (r.flags & MOB_AGGRESSIVE) !== 0;
+        if (r.type === 'zombie' && !r.dying) {
+          // vanilla AnimationUtils.animateZombieArms: reaching forward, higher when about to strike.
+          const f = Math.sin(swingT * Math.PI);
+          const f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);
+          const reach = -Math.PI / (aggressive ? 1.5 : 2.25);
+          armR.rz = 0; armL.rz = 0;
+          armR.ry = 0.1 - f * 0.6;
+          armL.ry = -(0.1 - f * 0.6);
+          armR.rx = -(reach + f * 1.2 - f1 * 0.4);
+          armL.rx = -(reach + f * 1.2 - f1 * 0.4);
+        } else if (r.type === 'skeleton' && aggressive && !r.dying) {
+          // vanilla HumanoidModel BOW_AND_ARROW: both arms up along the aim, the bow arm a little out.
+          armR.ry = headYaw + 0.1;
+          armL.ry = headYaw - 0.5;
+          armR.rx = Math.PI / 2 - pitch;
+          armL.rx = Math.PI / 2 - pitch;
+        } else if (swingT > 0) {
+          // vanilla HumanoidModel.setupAttackAnimation: the right arm chops down.
+          const f = 1 - swingT;
+          const s1 = Math.sin((1 - f * f * f * f) * Math.PI);
+          armR.rx += s1 * 1.2 + Math.sin(swingT * Math.PI) * 0.75;
+        }
+        // vanilla AnimationUtils.bobArms.
+        armR.rz += Math.cos(age * 0.09) * 0.05 + 0.05;
+        armL.rz -= Math.cos(age * 0.09) * 0.05 + 0.05;
+        armR.rx += Math.sin(age * 0.067) * 0.05;
+        armL.rx -= Math.sin(age * 0.067) * 0.05;
+        if (r.flags & MOB_BABY) head.scale = 1.5;
+        break;
+      }
+      case 'spider': {
+        // vanilla SpiderModel.setupAnim: legs swing fore and aft and lift in a four-phase gait.
+        const w = pos * 0.6662 * 2;
+        const phase = [Math.PI * 1.5, Math.PI * 0.5, Math.PI, 0];
+        for (let i = 0; i < 4; i++) {
+          const yawSwing = -Math.cos(w + phase[i]) * 0.4 * amt;
+          const lift = Math.abs(Math.sin(pos * 0.6662 + phase[i])) * 0.4 * amt;
+          const R = p.get(`legR${i}`), L = p.get(`legL${i}`);
+          R.ry = -yawSwing; L.ry = yawSwing;
+          R.rz = lift; L.rz = -lift;
+        }
+        break;
+      }
     }
-    void MOB_AGGRESSIVE; void MOB_CLIMBING; void MOB_ON_FIRE;
   }
 
   clear(): void {
@@ -481,6 +651,8 @@ export class MobRenderer {
     this.assets.clear();
     this.shadowGeo.dispose();
     (this.shadowMesh.material as THREE.Material).dispose();
+    this.fireMesh.geometry.dispose();
+    (this.fireMesh.material as THREE.Material).dispose();
   }
 }
 

@@ -58,3 +58,44 @@ test('touch: tapping a pig hits it; tapping a sheep with shears shears it', asyn
   await page.screenshot({ path: test.info().outputPath('sheep-sheared.png') });
   expect(errors).toEqual([]);
 });
+
+test('touch: holding with a bow draws it and letting go shoots a zombie', async ({ page }) => {
+  const errors = collectErrors(page);
+  const touch = await createTouchWorld(page, 'survival', 'touch-bow');
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  // Night, a cleared lane ahead, a bow and 4 arrows, and a still zombie 6 blocks away.
+  const zombie = await page.evaluate(() => {
+    const g = window.__blockbound!.game!, w = g.world, id = window.__blockbound!.registry.blockId;
+    g.server.mobs.spawning = false;
+    for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m);
+    g.server.setDayTime(18000);
+    const p = g.physics;
+    const x = Math.floor(p.x), y0 = Math.floor(p.y + 1e-3), z0 = Math.floor(p.z);
+    for (let z = z0 - 8; z <= z0; z++) {
+      w.setBlock(x, y0 - 1, z, id('blockbound:grass_block'));
+      for (let y = y0; y < y0 + 4; y++) w.setBlock(x, y, z, id('blockbound:air'));
+    }
+    const sp = g.server.players.get('local')!;
+    sp.inventory.setSlot(0, { item: 'blockbound:bow', count: 1 });
+    sp.inventory.setSlot(1, { item: 'blockbound:arrow', count: 4 });
+    sp.inventory.select(0);
+    sp.sent.invDirty = true;
+    g.server.tick();
+    const m = g.server.spawnMob('zombie', x + 0.5, y0, z0 - 5.5, 0);
+    m.noAi = true;
+    return m.id;
+  });
+  await look(page, 0, 4);
+  const fov0 = await page.evaluate(() => window.__blockbound!.game!.renderer.camera.fov);
+  const { width, height } = vp(page);
+  await touch.down(4, width * 0.75, height * 0.45);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.eating ?? 0), { timeout: 20_000 }).toBeGreaterThanOrEqual(22);
+  expect(await page.evaluate(() => window.__blockbound!.game!.interaction.useKind)).toBe('bow');
+  expect(await page.evaluate(() => window.__blockbound!.game!.renderer.camera.fov)).toBeLessThan(fov0 * 0.95);
+  await page.screenshot({ path: test.info().outputPath('bow-drawn.png') });
+  await touch.up(4);
+  await expect.poll(() => health(page, zombie), { timeout: 20_000 }).toBeLessThan(20);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.inventory.slots[1]?.count)).toBe(3);
+  expect(errors).toEqual([]);
+});

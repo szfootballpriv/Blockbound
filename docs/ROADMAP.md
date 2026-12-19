@@ -58,7 +58,7 @@ Prepared but not implemented (by design for this stage):
 
 Not in Stage 3:
 
-- Mobs, combat, armour.
+- Mobs, combat, armour. *Mobs and combat done since; armour not yet.*
 - Difficulty settings (fixed at Normal). *Done since; see below.*
 - Beds and spawn points. *Done since.*
 - Sneaking. *Done since.*
@@ -78,8 +78,8 @@ Not in Stage 3:
 | World behaviour: falling sand and gravel (entities, saved), buckets (water, lava, lava fuel), saplings and tree growth, leaf decay with placed leaves kept, sugar cane and cactus growth, farming (hoe, farmland moisture, wheat stages, trampling) and bread | Done |
 | Sounds: procedural block, step, mining, eating, damage, fall, fire, lava, furnace, bucket, rain and thunder sounds with vanilla volumes, pitches and timing; positional with 16-block falloff; rain muffled indoors; underwater muffling; master volume | Done |
 | Java-accurate first-person hand and attack cooldown | Done |
-| Mobs and combat (armour, meat, knockback) | Next |
-| Hardcore | After the items above |
+| Mobs and combat: pig, cow, sheep, chicken, zombie, spider and skeleton with vanilla stats and goal AI, A* pathfinding, natural spawning and despawning, melee combat (crits, sweeps, knockback, armor), loot and cooked meat, arrows and the player bow, monsters blocking sleep; original models, skins and sounds | Done (no player armor or mob equipment yet) |
+| Hardcore | Next |
 
 ## Stage 4 and later (planned)
 
@@ -90,11 +90,8 @@ Order may change; each item lists what already exists to build on.
   hardcore hearts. Health, damage, death and the death screen now exist, so
   this needs a difficulty setting, a hardcore world flag in `WorldMeta`, and
   the death screen's spectate/delete path. **Not started.**
-- **Mobs and combat:** entity system (item entities already have
-  per-player tracking, chunk persistence and server physics), pathfinding,
-  passive and hostile mobs (spawning can use the light engine), melee
-  damage, knockback, armour, meat and cooking (the furnace accepts new
-  recipes).
+- **More mobs and combat:** player armor, mob equipment, more mobs, shields
+  and crossbows. Mobs, AI, spawning, melee and bows are done.
 - **Block behaviour:** falling sand and gravel, plant growth (sugar cane,
   cacti, saplings, crops, so bread), buckets (fluids are already real blocks
   with ticks), redstone basics.
@@ -104,8 +101,7 @@ Order may change; each item lists what already exists to build on.
 - **Other dimensions:** Nether and End (dimension registry already exists).
 - **Multiplayer:** move `GameServer` behind a WebSocket; the protocol is
   already message-based and JSON-safe, and all player state is per player.
-- **Audio:** mob sounds and music once mobs exist. Block, player, weather
-  and ambient sounds are done.
+- **Audio:** music. Block, player, weather, ambient and mob sounds are done.
 
 ## Progress log
 
@@ -118,3 +114,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Falling blocks, buckets, saplings and leaf decay, cane and cactus growth, farming and bread; in-memory saves where IndexedDB is blocked |
 | Follow-up | Java-accurate first-person hand: upright item models (atlas v fix), firstperson_righthand transform, attack strength with the equip dip and crosshair indicator, miss time, view bob, hurt and death roll as in vanilla, fixed 70° hand FOV |
 | Follow-up | Procedural sounds (synthesized in a worker) for blocks, steps, mining, eating, pickups, damage, falls, fire, lava, furnaces, buckets, rain and thunder; master volume |
+| Follow-up | Farm animals and melee combat; zombies, spiders and skeletons with vanilla AI, natural spawning and despawning; arrows and the player bow; monster sounds |

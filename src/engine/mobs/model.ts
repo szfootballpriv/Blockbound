@@ -17,6 +17,10 @@ export type Face = 'front' | 'back' | 'left' | 'right' | 'top' | 'bottom';
 export const FACES: Face[] = ['front', 'back', 'left', 'right', 'top', 'bottom'];
 
 export type RGB = [number, number, number];
+/** A colour with alpha: below 255 marks a glowing texel (drawn unlit, like vanilla eye layers). */
+export type RGBA = [number, number, number, number];
+/** Alpha that marks a glowing texel. */
+export const GLOW = 160;
 
 export interface CubeDef {
   /** Minimum corner and size in pixels, in model space. */
@@ -37,6 +41,8 @@ export interface PartDef {
   pivot: [number, number, number];
   /** Rest rotation in degrees (x, y, z; applied Z, then Y, then X like vanilla). */
   rest?: [number, number, number];
+  /** Rotation order (three.js Euler order; default 'ZYX' like vanilla). 'YZX' turns a limb about Y after lifting it. */
+  order?: 'ZYX' | 'YZX';
   cubes: CubeDef[];
 }
 
@@ -45,7 +51,7 @@ export interface PartDef {
  * texel's centre in model space (pixels), so patterns can run seamlessly
  * across faces and parts.
  */
-export type Painter = (part: string, cube: number, face: Face, u: number, v: number, w: number, h: number, p: [number, number, number]) => RGB | null;
+export type Painter = (part: string, cube: number, face: Face, u: number, v: number, w: number, h: number, p: [number, number, number]) => RGB | RGBA | null;
 
 export interface ModelDef {
   parts: PartDef[];
@@ -130,7 +136,7 @@ export function buildModel(def: ModelDef): BuiltModel {
       data[i] = Math.max(0, Math.min(255, c[0]));
       data[i + 1] = Math.max(0, Math.min(255, c[1]));
       data[i + 2] = Math.max(0, Math.min(255, c[2]));
-      data[i + 3] = 255;
+      data[i + 3] = c.length > 3 ? (c as RGBA)[3] : 255;
     }
   }
   const texture = new THREE.DataTexture(data, size, size, THREE.RGBAFormat, THREE.UnsignedByteType);
@@ -214,7 +220,7 @@ export function poseMatrices(pose: Pose, out: Float32Array): void {
     const p = parts[i], e = pose.entries[i];
     const rest = p.rest ?? [0, 0, 0];
     const px = (p.pivot[0] + e.ox) / 16, py = (p.pivot[1] + e.oy) / 16, pz = (p.pivot[2] + e.oz) / 16;
-    _e.set(rest[0] * DEG + e.rx, rest[1] * DEG + e.ry, rest[2] * DEG + e.rz, 'ZYX');
+    _e.set(rest[0] * DEG + e.rx, rest[1] * DEG + e.ry, rest[2] * DEG + e.rz, p.order ?? 'ZYX');
     const w = world[i];
     if (parents[i] >= 0) w.copy(world[parents[i]]); else w.identity();
     w.multiply(_m.makeTranslation(px, py, pz));

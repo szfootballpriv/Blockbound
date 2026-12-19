@@ -121,6 +121,16 @@ function spriteModel(tile: string, tint: [number, number, number]): THREE.Buffer
 }
 
 /** The model for an item id (cached). Unknown items get a stone cube. */
+/** A flat sprite model of a texture tile by name (bow pulling stages). */
+export function iconModel(tile: string): ItemModel {
+  const key = `icon:${tile}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const model = { geometry: spriteModel(tile, [1, 1, 1]), cube: false };
+  cache.set(key, model);
+  return model;
+}
+
 export function itemModel(itemId: string): ItemModel {
   const hit = cache.get(itemId);
   if (hit) return hit;

@@ -1541,6 +1541,53 @@ function paintMobDrops(make: Make, r: Random): void {
       t.set(Math.round(x), Math.round(y), a % 7 === 0 ? [180, 180, 186] : [236, 236, 240]);
     }
   });
+  // Arrow: flint head at the top right, a pale shaft, white fletching at the bottom left.
+  const arrowAt = (t: Tile, ox: number, oy: number, len: number) => {
+    for (let i = 0; i < len; i++) {
+      const x = ox + i, y = oy - i;
+      if (i < 3) {
+        // Fletching: feather vanes either side of the shaft.
+        t.set(x, y, [120, 92, 60]);
+        t.set(x - 1, y, [236, 236, 232]); t.set(x, y + 1, [206, 206, 212]);
+        if (i < 2) { t.set(x - 1, y - 1 + 0, [250, 250, 248]); t.set(x + 1, y + 1, [190, 190, 198]); }
+      } else if (i >= len - 3) {
+        // Knapped flint head.
+        t.set(x, y, i === len - 1 ? [150, 150, 158] : [82, 82, 92]);
+        if (i === len - 3) { t.set(x - 1, y - 1, [104, 104, 114]); t.set(x + 1, y + 1, [58, 58, 66]); }
+      } else {
+        t.set(x, y, [178, 140, 92]);
+        t.set(x + 1, y + 1 > oy ? y : y + 1, [134, 102, 64]);
+      }
+    }
+  };
+  make('arrow', (t) => { clear(t); arrowAt(t, 2, 13, 12); });
+  // Bow: a curved stave from top left to bottom right, bulging up and right, with its string.
+  // The pulling stages draw the string back towards the bottom left with an arrow nocked.
+  const bow = (t: Tile, pull: number) => {
+    clear(t);
+    for (let i = 0; i <= 40; i++) {
+      const s = i / 40;
+      const bx = 1.5 + s * 12, by = 1.5 + s * 12;
+      const bulge = Math.sin(s * Math.PI) * (4.2 - pull * 0.5);
+      const x = Math.round(bx + bulge * 0.7071), y = Math.round(by - bulge * 0.7071);
+      const grip = Math.abs(s - 0.5) < 0.1;
+      t.set(x, y, grip ? [92, 64, 44] : s < 0.08 || s > 0.92 ? [176, 168, 156] : [150, 104, 60]);
+      if (!grip && s > 0.08 && s < 0.92) t.set(x - 1, y, [112, 78, 46]);
+    }
+    // String: straight at rest, pulled to a point when drawn.
+    const nx = 7.5 - pull * 1.6, ny = 7.5 + pull * 1.6;
+    for (let i = 0; i <= 24; i++) {
+      const s = i / 24;
+      const [ax, ay] = s < 0.5 ? [1.5, 1.5] : [13.5, 13.5];
+      const k = s < 0.5 ? s * 2 : (1 - s) * 2;
+      t.set(Math.round(ax + (nx - ax) * k), Math.round(ay + (ny - ay) * k), [226, 224, 216]);
+    }
+    if (pull > 0) arrowAt(t, Math.round(nx) - 1, Math.round(ny) + 1, 9 + pull);
+  };
+  make('bow', (t) => bow(t, 0));
+  make('bow_pulling_0', (t) => bow(t, 1));
+  make('bow_pulling_1', (t) => bow(t, 2));
+  make('bow_pulling_2', (t) => bow(t, 3));
   // Bone: a shaft with knobbed ends, on the diagonal.
   make('bone', (t) => {
     clear(t);

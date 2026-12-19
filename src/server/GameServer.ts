@@ -18,6 +18,7 @@ import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity, type FallingBlock } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
+import { bowPower } from './mobs/monsters';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
@@ -380,7 +381,9 @@ export class GameServer {
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch)) this.useItem(p, msg.yaw, msg.pitch);
         return;
       case 'stopUse':
-        if (p.using) this.stopUsing(p, false);
+        // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
+        if (p.using?.item === 'blockbound:bow') this.releaseBow(p);
+        else if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
         if (p.stats.dead) this.respawn(p);
@@ -725,6 +728,15 @@ export class GameServer {
 
   private startUsing(p: ServerPlayer): void {
     const s = p.inventory.selectedStack();
+    // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
+    if (s?.item === 'blockbound:bow') {
+      if (p.gameMode !== 'creative' && !p.inventory.slots.some((o) => o?.item === 'blockbound:arrow')) {
+        p.send({ t: 'useFinished', done: false });
+        return;
+      }
+      p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
+      return;
+    }
     const food = s ? getItem(s.item)?.food : null;
     if (!s || !food || !p.stats.canEat(p.gameMode === 'creative')) {
       p.send({ t: 'useFinished', done: false });
@@ -742,6 +754,7 @@ export class GameServer {
     const u = p.using!;
     const s = p.inventory.slots[u.slot];
     if (p.inventory.selected !== u.slot || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    if (u.item === 'blockbound:bow') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     if (++u.ticks < EAT_TICKS) return;
     const food = getItem(s.item)?.food;
     if (food) {
@@ -761,6 +774,38 @@ export class GameServer {
       }
     }
     this.stopUsing(p, true);
+  }
+
+  /**
+   * Loose an arrow from a drawn bow (vanilla BowItem.releaseUsing): power
+   * from the draw time, too weak below 0.1; three blocks a tick at full draw
+   * with a little scatter, critical when fully drawn. Uses an arrow and wears
+   * the bow in survival; creative arrows cannot be picked up by others.
+   */
+  private releaseBow(p: ServerPlayer): void {
+    const u = p.using!;
+    const creative = p.gameMode === 'creative';
+    this.stopUsing(p, true);
+    const power = bowPower(u.ticks);
+    if (power < 0.1) return;
+    const inv = p.inventory;
+    const ammo = inv.slots.findIndex((o) => o?.item === 'blockbound:arrow');
+    if (ammo < 0 && !creative) return;
+    const ey = p.y + eyeHeight(p.sneaking) - 0.1;
+    const a = this.entities.spawnArrow(p.x, ey, p.z);
+    a.owner = p.id;
+    a.ownerName = p.name;
+    a.pickup = creative ? 'creativeOnly' : 'allowed';
+    a.crit = power >= 1;
+    const cp = Math.cos(p.pitch);
+    a.shoot(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, power * 3, 1, () => this.rng.next());
+    if (!creative) {
+      inv.removeFromSlot(ammo, 1);
+      this.damageHeldItem(p, 1);
+      this.markInv(p);
+    }
+    // vanilla: entity.arrow.shoot at volume 1, pitch 1 / (r * 0.4 + 1.2) + power / 2, heard by everyone near.
+    this.fxAt('bowShoot', p.x, ey, p.z, power);
   }
 
   // --- Items in the world ------------------------------------------------------

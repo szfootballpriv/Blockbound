@@ -55,7 +55,9 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
   | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator'
   /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */
-  | 'arrowHit';
+  | 'arrowHit'
+  /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
+  | 'bowShoot';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic';
 
