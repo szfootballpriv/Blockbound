@@ -423,6 +423,7 @@ test('a fresh-world survival run: gather, craft, smelt, build, wear, farm, eat, 
   expect(await census(page, spot)).toEqual(atSave);
   expect((await inv(page)).stats.health).toBe(20);
   expect(await blockAt(page, X, H, Z - 1)).toBe('blockbound:crafting_table');
-  expect(await blockAt(page, X, H + 1, Z - 2)).toBe('blockbound:furnace');
+  // Lit or not, depending on whether the coal (80 s) has burnt out by now.
+  expect(await blockAt(page, X, H + 1, Z - 2)).toMatch(/^blockbound:(lit_)?furnace$/);
   expect(errors).toEqual([]);
 });
