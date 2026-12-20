@@ -75,6 +75,22 @@ used**, so nothing here is a claim about frame rates on real hardware.
 - Touch screens go fullscreen and lock landscape when a world opens, where
   the browser allows it.
 
+### 1.6 After the first report
+
+- **Texture atlas on devices with few array layers.** The atlas has about
+  330 tiles, more than the 256 array layers WebGL2 guarantees. Where the
+  device allows fewer layers than tiles, tiles are packed two per layer and
+  every shader reads through `atlasAt` / `atlasTexture`. A browser test
+  forces this (`?atlas=packed`) and compares a wall of every static opaque cube block with the
+  normal atlas: identical close up (0 of 921,600 pixels differ), and from 30
+  blocks away 180 pixels (0.12% of the compared area) differ, all in two
+  single-pixel columns on block seams where SwiftShader blends mip levels a
+  shade differently for explicit gradients.
+- **Armor slots in the creative inventory**, in a row under the hotbar.
+- **New creative worlds start with an empty hotbar**, as in vanilla (they
+  used to get nine starter blocks). Tests that build now fill the hotbar
+  themselves.
+
 ## 2. Tests and their actual results
 
 ### 2.1 Unit tests (Vitest)
