@@ -318,6 +318,7 @@ Touch (landscape)
     toggle('invertY', (v) => `Invert Mouse: ${v ? 'ON' : 'OFF'}`, (v) => !v);
     toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
     slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);
+    slider('touchButtonSize', (v) => `Button Size: ${Math.round(v * 100)}%`, 0.05);
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
   }
 

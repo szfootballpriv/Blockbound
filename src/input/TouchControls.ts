@@ -4,29 +4,43 @@ import type { Settings } from '../game/settings';
 const TAP_MS = 250;
 const HOLD_MS = 300;
 const TAP_SLOP = 12;
-const JOY_RADIUS = 52;
+/** Two presses of forward this close together start sprinting (vanilla: within 7 ticks). */
+export const SPRINT_DOUBLE_TAP_MS = 350;
+
+/** D-pad cells, row by row (3 x 3): diagonals only show while walking forward. */
+type Cell = 'upLeft' | 'up' | 'upRight' | 'left' | 'centre' | 'right' | null | 'down';
+const GRID: Cell[] = ['upLeft', 'up', 'upRight', 'left', 'centre', 'right', null, 'down', null];
 
 /**
- * Touch controls for phones and tablets (landscape).
- *  - Left half: floating movement joystick (appears where the thumb lands).
- *  - Right half: drag to look; tap to place, open a crafting table or
- *    furnace (or punch with an empty hand); hold to break the targeted
- *    block, or to eat while holding food.
- *  - Buttons: jump (double-tap to fly in creative), sprint and sneak toggles,
- *    descend (only while flying), inventory and pause.
- * Everything is small and translucent to keep the view clear.
+ * Touch controls for phones and tablets (landscape), laid out like the
+ * classic pocket controls:
+ *  - Bottom left: a D-pad of forward, back, left and right buttons. The
+ *    thumb can slide from button to button; while forward is held, two
+ *    diagonal buttons appear above it for walking forward and to the side.
+ *    Double-tap forward and keep holding it to sprint.
+ *  - The middle of the D-pad toggles sneaking; while flying it is held to
+ *    fly down.
+ *  - Bottom right: jump (hold to fly up; double-tap to fly in creative).
+ *  - Everywhere else ("split controls"): drag to look; actions aim at the
+ *    crosshair. Tap to hit or place, hold to break, or to eat while holding
+ *    food.
+ *  - Pause and inventory buttons.
+ * Button size is a setting (Options > Mouse & Touch > Button Size).
  */
 export class TouchControls {
   readonly root: HTMLDivElement;
-  private joyBase: HTMLDivElement;
-  private joyKnob: HTMLDivElement;
-  private sprintBtn: HTMLDivElement;
+  private dpad: HTMLDivElement;
+  private cells = new Map<Exclude<Cell, null>, HTMLDivElement>();
   private sneakBtn: HTMLDivElement;
-  private sneakOn = false;
   private descendBtn: HTMLDivElement;
-  private joyId: number | null = null;
-  private joyX = 0;
-  private joyY = 0;
+  private sneakOn = false;
+  private flying = false;
+  /** The finger on the D-pad and the button under it. */
+  private padId: number | null = null;
+  private padCell: Cell = null;
+  /** When forward was last pressed (performance.now() clock), for double-tap sprinting. */
+  private lastForward = -Infinity;
+  private sprinting = false;
   private lookId: number | null = null;
   private lookLastX = 0;
   private lookLastY = 0;
@@ -35,7 +49,6 @@ export class TouchControls {
   private lookStart = 0;
   private lookMoved = 0;
   private holdTimer: number | null = null;
-  private sprintOn = false;
   enabled = false;
 
   /** What holding a finger still does: break (attack) or use the held item (eat). */
@@ -44,27 +57,36 @@ export class TouchControls {
   constructor(parent: HTMLElement, private input: InputState, private settings: () => Settings) {
     this.root = document.createElement('div');
     this.root.className = 'touch-controls hidden';
+    const glyph: Record<Exclude<Cell, null>, string> = {
+      upLeft: '&#9700;', up: '&#9650;', upRight: '&#9701;', left: '&#9664;', centre: '', right: '&#9654;', down: '&#9660;',
+    };
     this.root.innerHTML = `
       <div class="touch-zone" data-zone></div>
-      <div class="joy-base hidden"><div class="joy-knob"></div></div>
-      <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9650;</div>
-      <div class="touch-btn btn-sprint" data-btn="sprint" aria-label="Sprint">&#187;</div>
-      <div class="touch-btn btn-sneak" data-btn="sneak" aria-label="Sneak">&#8615;</div>
-      <div class="touch-btn btn-descend hidden" data-btn="descend" aria-label="Descend">&#9660;</div>
+      <div class="dpad" data-dpad>
+        ${GRID.map((c) => (c === null ? '<div class="dpad-gap"></div>'
+          : c === 'centre' ? '<div class="dpad-cell dpad-centre"><div class="touch-btn btn-sneak" aria-label="Sneak">&#9673;</div><div class="touch-btn btn-descend hidden" aria-label="Fly down">&#9660;</div></div>'
+          : `<div class="touch-btn dpad-cell dpad-${c}${c === 'upLeft' || c === 'upRight' ? ' dpad-diagonal dpad-off' : ''}" data-cell="${c}" aria-label="${c}">${glyph[c]}</div>`)).join('')}
+      </div>
+      <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9651;</div>
       <div class="touch-btn btn-small btn-pause" data-btn="pause" aria-label="Pause">II</div>
       <div class="touch-btn btn-small btn-inventory" data-btn="inventory" aria-label="Inventory">&#8943;</div>`;
     parent.appendChild(this.root);
-    this.joyBase = this.root.querySelector('.joy-base')!;
-    this.joyKnob = this.root.querySelector('.joy-knob')!;
-    this.sprintBtn = this.root.querySelector('.btn-sprint')!;
+    this.dpad = this.root.querySelector('[data-dpad]')!;
+    for (const el of this.dpad.querySelectorAll<HTMLDivElement>('[data-cell]')) this.cells.set(el.dataset.cell as Exclude<Cell, null>, el);
     this.sneakBtn = this.root.querySelector('.btn-sneak')!;
     this.descendBtn = this.root.querySelector('.btn-descend')!;
+    this.cells.set('centre', this.root.querySelector('.dpad-centre')!);
 
     const zone = this.root.querySelector<HTMLDivElement>('[data-zone]')!;
     zone.addEventListener('touchstart', (e) => this.zoneStart(e), { passive: false });
     zone.addEventListener('touchmove', (e) => this.zoneMove(e), { passive: false });
     zone.addEventListener('touchend', (e) => this.zoneEnd(e), { passive: false });
     zone.addEventListener('touchcancel', (e) => this.zoneEnd(e), { passive: false });
+
+    this.dpad.addEventListener('touchstart', (e) => this.padStart(e), { passive: false });
+    this.dpad.addEventListener('touchmove', (e) => this.padMove(e), { passive: false });
+    this.dpad.addEventListener('touchend', (e) => this.padEnd(e), { passive: false });
+    this.dpad.addEventListener('touchcancel', (e) => this.padEnd(e), { passive: false });
 
     for (const btn of this.root.querySelectorAll<HTMLDivElement>('[data-btn]')) {
       const name = btn.dataset.btn!;
@@ -77,23 +99,32 @@ export class TouchControls {
       }, { passive: false });
       const up = (e: TouchEvent) => {
         e.preventDefault();
-        btn.classList.toggle('active', (name === 'sprint' && this.sprintOn) || (name === 'sneak' && this.sneakOn));
+        btn.classList.remove('active');
         this.buttonUp(name);
       };
       btn.addEventListener('touchend', up, { passive: false });
       btn.addEventListener('touchcancel', up, { passive: false });
     }
+    this.applySize();
+  }
+
+  /** Scale the buttons by the Button Size setting. */
+  applySize(): void {
+    this.root.style.setProperty('--touch-scale', String(this.settings().touchButtonSize ?? 1));
   }
 
   setVisible(v: boolean): void {
     this.root.classList.toggle('hidden', !v);
+    if (v) this.applySize();
   }
 
   setFlying(flying: boolean): void {
+    this.flying = flying;
+    // Flying: the middle of the D-pad flies down instead of toggling sneak.
     this.descendBtn.classList.toggle('hidden', !flying);
-    // Flying: the descend button takes the sneak button's role.
     this.sneakBtn.classList.toggle('hidden', flying);
     if (flying && this.sneakOn) this.toggleSneak();
+    if (!flying) this.input.descend = false;
   }
 
   /** Spectators have no inventory: its button goes. */
@@ -104,13 +135,6 @@ export class TouchControls {
   private buttonDown(name: string, at: number): void {
     switch (name) {
       case 'jump': this.input.jump = true; this.input.press('jump', at); break;
-      case 'descend': this.input.descend = true; break;
-      case 'sneak': this.toggleSneak(); break;
-      case 'sprint':
-        this.sprintOn = !this.sprintOn;
-        this.input.sprint = this.sprintOn;
-        this.sprintBtn.classList.toggle('active', this.sprintOn);
-        break;
       case 'pause': this.input.press('pause'); break;
       case 'inventory': this.input.press('inventory'); break;
     }
@@ -118,38 +142,95 @@ export class TouchControls {
 
   private buttonUp(name: string): void {
     if (name === 'jump') this.input.jump = false;
-    if (name === 'descend') this.input.descend = false;
   }
+
+  // --- D-pad -------------------------------------------------------------------
+
+  /** The D-pad button under a point, or null (diagonals count only while shown). */
+  private cellAt(x: number, y: number): Cell {
+    const r = this.dpad.getBoundingClientRect();
+    const col = Math.floor((x - r.left) / (r.width / 3)), row = Math.floor((y - r.top) / (r.height / 3));
+    if (col < 0 || col > 2 || row < 0 || row > 2) return null;
+    const c = GRID[row * 3 + col];
+    if ((c === 'upLeft' || c === 'upRight') && !(this.padCell === 'up' || this.padCell === 'upLeft' || this.padCell === 'upRight')) return null;
+    return c;
+  }
+
+  private padStart(e: TouchEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!this.enabled || this.padId !== null) return;
+    const t = e.changedTouches[0];
+    this.padId = t.identifier;
+    const c = this.cellAt(t.clientX, t.clientY);
+    // A fresh press in the middle toggles sneaking (on the ground).
+    if (c === 'centre' && !this.flying) this.toggleSneak();
+    this.setCell(c, e.timeStamp || performance.now());
+  }
+
+  private padMove(e: TouchEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier !== this.padId) continue;
+      const c = this.cellAt(t.clientX, t.clientY);
+      // Sliding onto the middle does not toggle sneaking; it just stops walking.
+      if (c !== this.padCell) this.setCell(c, e.timeStamp || performance.now());
+    }
+  }
+
+  private padEnd(e: TouchEvent): void {
+    e.preventDefault();
+    e.stopPropagation();
+    for (const t of Array.from(e.changedTouches)) {
+      if (t.identifier !== this.padId) continue;
+      this.padId = null;
+      this.setCell(null, e.timeStamp || performance.now());
+    }
+  }
+
+  /** Move with the button under the thumb. */
+  private setCell(c: Cell, at: number): void {
+    const wasForward = this.padCell === 'up' || this.padCell === 'upLeft' || this.padCell === 'upRight';
+    this.padCell = c;
+    const forward = c === 'up' || c === 'upLeft' || c === 'upRight';
+    this.input.forward = forward ? 1 : c === 'down' ? -1 : 0;
+    this.input.strafe = c === 'left' || c === 'upLeft' ? 1 : c === 'right' || c === 'upRight' ? -1 : 0;
+    this.input.descend = c === 'centre' && this.flying;
+    if (forward && !wasForward) {
+      // Double-tap forward and keep holding it: sprint (like double-tapping W).
+      if (at - this.lastForward < SPRINT_DOUBLE_TAP_MS) this.sprinting = true;
+      this.lastForward = at;
+    }
+    if (!forward) this.sprinting = false;
+    this.input.sprint = this.sprinting;
+    for (const [name, el] of this.cells) el.classList.toggle('active', name === c);
+    this.sneakBtn.classList.toggle('active', this.sneakOn);
+    for (const d of ['upLeft', 'upRight'] as const) this.cells.get(d)!.classList.toggle('dpad-off', !forward);
+    this.dpad.classList.toggle('sprinting', this.sprinting);
+  }
+
+  // --- Look, tap and hold --------------------------------------------------------
 
   private zoneStart(e: TouchEvent): void {
     e.preventDefault();
     if (!this.enabled) return;
     for (const t of Array.from(e.changedTouches)) {
-      const leftSide = t.clientX < window.innerWidth * 0.45;
-      if (leftSide && this.joyId === null) {
-        this.joyId = t.identifier;
-        this.joyX = t.clientX;
-        this.joyY = t.clientY;
-        this.joyBase.style.left = `${t.clientX}px`;
-        this.joyBase.style.top = `${t.clientY}px`;
-        this.joyKnob.style.transform = 'translate(-50%, -50%)';
-        this.joyBase.classList.remove('hidden');
-      } else if (!leftSide && this.lookId === null) {
-        this.lookId = t.identifier;
-        this.lookLastX = this.lookStartX = t.clientX;
-        this.lookLastY = this.lookStartY = t.clientY;
-        // The touch's own timestamp: a slow frame between touchstart and
-        // touchend must not turn a quick tap into a long one.
-        this.lookStart = e.timeStamp || performance.now();
-        this.lookMoved = 0;
-        this.holdTimer = window.setTimeout(() => {
-          this.holdTimer = null;
-          if (this.lookId !== null && this.lookMoved < TAP_SLOP * 2) {
-            if (this.holdAction() === 'use') this.input.use = true;
-            else this.input.attack = true;
-          }
-        }, HOLD_MS);
-      }
+      if (this.lookId !== null) continue;
+      this.lookId = t.identifier;
+      this.lookLastX = this.lookStartX = t.clientX;
+      this.lookLastY = this.lookStartY = t.clientY;
+      // The touch's own timestamp: a slow frame between touchstart and
+      // touchend must not turn a quick tap into a long one.
+      this.lookStart = e.timeStamp || performance.now();
+      this.lookMoved = 0;
+      this.holdTimer = window.setTimeout(() => {
+        this.holdTimer = null;
+        if (this.lookId !== null && this.lookMoved < TAP_SLOP * 2) {
+          if (this.holdAction() === 'use') this.input.use = true;
+          else this.input.attack = true;
+        }
+      }, HOLD_MS);
     }
   }
 
@@ -157,48 +238,32 @@ export class TouchControls {
     e.preventDefault();
     if (!this.enabled) return;
     for (const t of Array.from(e.changedTouches)) {
-      if (t.identifier === this.joyId) {
-        let dx = t.clientX - this.joyX, dy = t.clientY - this.joyY;
-        const len = Math.hypot(dx, dy);
-        if (len > JOY_RADIUS) { dx *= JOY_RADIUS / len; dy *= JOY_RADIUS / len; }
-        this.joyKnob.style.transform = `translate(calc(-50% + ${dx}px), calc(-50% + ${dy}px))`;
-        const dead = 0.15;
-        const nx = dx / JOY_RADIUS, ny = -dy / JOY_RADIUS;
-        this.input.strafe = Math.abs(nx) < dead ? 0 : -nx;
-        this.input.forward = Math.abs(ny) < dead ? 0 : ny;
-      } else if (t.identifier === this.lookId) {
-        const dx = t.clientX - this.lookLastX, dy = t.clientY - this.lookLastY;
-        this.lookLastX = t.clientX;
-        this.lookLastY = t.clientY;
-        this.lookMoved = Math.max(this.lookMoved, Math.hypot(t.clientX - this.lookStartX, t.clientY - this.lookStartY));
-        const s = this.settings();
-        const k = 0.15 + s.touchSensitivity * 0.5; // degrees per pixel
-        this.input.lookYaw += dx * k;
-        this.input.lookPitch += dy * k * (s.invertY ? -1 : 1);
-      }
+      if (t.identifier !== this.lookId) continue;
+      const dx = t.clientX - this.lookLastX, dy = t.clientY - this.lookLastY;
+      this.lookLastX = t.clientX;
+      this.lookLastY = t.clientY;
+      this.lookMoved = Math.max(this.lookMoved, Math.hypot(t.clientX - this.lookStartX, t.clientY - this.lookStartY));
+      const s = this.settings();
+      const k = 0.15 + s.touchSensitivity * 0.5; // degrees per pixel
+      this.input.lookYaw += dx * k;
+      this.input.lookPitch += dy * k * (s.invertY ? -1 : 1);
     }
   }
 
   private zoneEnd(e: TouchEvent): void {
     e.preventDefault();
     for (const t of Array.from(e.changedTouches)) {
-      if (t.identifier === this.joyId) {
-        this.joyId = null;
-        this.input.forward = 0;
-        this.input.strafe = 0;
-        this.joyBase.classList.add('hidden');
-      } else if (t.identifier === this.lookId) {
-        this.lookId = null;
-        if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
-        const quick = (e.timeStamp || performance.now()) - this.lookStart < TAP_MS;
-        if (quick && this.lookMoved < TAP_SLOP && !this.input.attack && !this.input.use) this.input.press('tap');
-        this.input.attack = false;
-        this.input.use = false;
-      }
+      if (t.identifier !== this.lookId) continue;
+      this.lookId = null;
+      if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
+      const quick = (e.timeStamp || performance.now()) - this.lookStart < TAP_MS;
+      if (quick && this.lookMoved < TAP_SLOP && !this.input.attack && !this.input.use) this.input.press('tap');
+      this.input.attack = false;
+      this.input.use = false;
     }
   }
 
-  /** Sneak is a toggle on touch screens (like Bedrock), so one thumb stays free. */
+  /** Sneak is a toggle on touch screens (classic pocket controls), so the thumb stays free. */
   private toggleSneak(): void {
     this.sneakOn = !this.sneakOn;
     this.input.sneak = this.sneakOn;
@@ -206,12 +271,13 @@ export class TouchControls {
   }
 
   reset(): void {
-    this.joyId = this.lookId = null;
-    this.joyBase.classList.add('hidden');
+    this.lookId = this.padId = null;
     if (this.holdTimer !== null) clearTimeout(this.holdTimer);
     this.holdTimer = null;
-    this.sprintOn = false;
-    this.sprintBtn.classList.remove('active');
+    this.sprinting = false;
+    this.lastForward = -Infinity;
+    this.setCell(null, -Infinity);
+    this.input.sprint = false;
     this.sneakOn = false;
     this.input.sneak = false;
     for (const b of this.root.querySelectorAll('.active')) b.classList.remove('active');

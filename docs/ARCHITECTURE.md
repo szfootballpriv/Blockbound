@@ -1028,9 +1028,13 @@ IndexedDB database `blockbound`, version 1:
 
 - `InputState` is the one structure the game reads. Two sources write to it:
   - `KeyboardMouse`: pointer lock, sensitivity follows vanilla's curve.
-  - `TouchControls`: a floating joystick on the left half, look and tap or
-    hold on the right half, plus jump, sprint, descend, inventory and pause
-    buttons. A tap is under 250 ms and a hold starts at 300 ms. Taps are
+  - `TouchControls`: classic pocket-style controls. A fixed D-pad (bottom
+    left) is hit-tested as one 3x3 grid, so the thumb can slide between
+    buttons; diagonals appear while forward is held, double-tapping forward
+    and holding it sprints (350 ms window), and the middle toggles sneak (or
+    flies down while flying). Jump is bottom right. Any other touch looks and
+    taps or holds at the crosshair (split controls). Buttons scale with the
+    `touchButtonSize` setting through the `--touch-scale` CSS variable. A tap is under 250 ms and a hold starts at 300 ms. Taps are
     timed with the touch events' own timestamps, so a slow frame between
     finger down and finger up can't turn a quick tap into a long one.
 - Short presses (jump, inventory, pause, pick) are latched until the next tick
@@ -1087,7 +1091,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
-| `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: touch joystick, look, tap and hold, hotbar, flying, multi-touch |
+| `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: D-pad (slide, diagonals), double-tap sprint, sneak toggle, button size, look, tap and hold, hotbar, flying, multi-touch |
 | `tests/e2e/stage3.mobile.spec.ts` | Pixel 7 landscape: tapping a crafting table and crafting with taps and long presses, eating by holding, long-press throwing from the hotbar, respawning with a tap |
 | `tests/e2e/mobs.spec.ts` | Real Chromium: animals spawned with the world, rendered and roaming; a sword hit with knockback, a kill with loot and smoke; shearing; spider-eye poison and green hearts |
 | `tests/e2e/hostile-mobs.spec.ts` | Real Chromium: a zombie at night targets you, raises its arms and hits; a skeleton draws and its arrows render, fly and hurt; zombies burn by day and spiders ignore you in daylight; drawing a bow zooms the view and the released arrow hurts a zombie, using an arrow and bow durability |

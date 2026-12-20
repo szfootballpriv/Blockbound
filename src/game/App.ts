@@ -149,6 +149,7 @@ export class App {
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'volume') this.sound.setVolume(s.volume);
+    if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
       document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
       if (this.game) {

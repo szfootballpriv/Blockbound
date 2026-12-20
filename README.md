@@ -160,17 +160,18 @@ when no GPU is available.
 
 | Action | Control |
 | --- | --- |
-| Move | Drag anywhere on the left half (floating joystick) |
-| Look | Drag on the right half |
+| Move | D-pad, bottom left: ▲ ▼ ◀ ▶ (slide your thumb between them; while walking forward, two diagonal buttons appear above ▲) |
+| Look | Drag anywhere off the buttons (split controls: actions aim at the crosshair) |
 | Place block / use | Tap (opens crafting tables and furnaces, sleeps in beds) |
 | Break block | Hold (a tap with an empty hand also breaks) |
 | Eat | Hold while holding food |
 | Drop a stack | Long-press its hotbar slot |
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |
-| Jump / fly | ▲ button (double-tap to toggle flight in creative) |
-| Sprint | » button (toggles) |
-| Sneak | ↧ button (toggles) |
-| Descend while flying | ▼ button (shown only while flying) |
+| Jump / fly up | △ button, bottom right (double-tap to toggle flight in creative) |
+| Sprint | Double-tap ▲ and keep holding it |
+| Sneak | Middle of the D-pad (toggles) |
+| Descend while flying | Hold the middle of the D-pad (▼ while flying) |
+| Button size | Options → Mouse & Touch Settings → Button Size (60–160%) |
 | Hotbar | Tap a slot |
 | Inventory | ⋯ button beside the hotbar |
 | Pause | II button (top right) |

@@ -296,28 +296,33 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 /* ---------- Touch ---------- */
 .touch-controls { position: fixed; inset: 0; pointer-events: none !important; z-index: 1; }
 .touch-zone { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }
-.joy-base {
-  position: absolute; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%;
-  border: 2px solid rgba(255,255,255,0.35); background: rgba(0,0,0,0.12); pointer-events: none;
-}
-.joy-knob {
-  position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; border-radius: 50%;
-  background: rgba(255,255,255,0.35); transform: translate(-50%, -50%);
-}
 .touch-btn {
   position: absolute; pointer-events: auto; touch-action: none;
-  width: 58px; height: 58px; border-radius: 8px;
-  background: rgba(0,0,0,0.25); border: 2px solid rgba(255,255,255,0.35);
-  color: rgba(255,255,255,0.8); font-size: 22px;
+  width: var(--tb); height: var(--tb); border-radius: calc(6px * var(--touch-scale));
+  background: rgba(0,0,0,0.28); border: 2px solid rgba(255,255,255,0.32);
+  color: rgba(255,255,255,0.82); font-size: calc(var(--tb) * 0.4);
   display: flex; align-items: center; justify-content: center;
-  font-family: var(--font);
+  font-family: var(--font); user-select: none; -webkit-user-select: none;
 }
-.touch-btn.active { background: rgba(255,255,255,0.35); }
-.btn-jump { right: 24px; bottom: 70px; }
-.btn-sprint { right: 92px; bottom: 70px; width: 46px; height: 46px; font-size: 20px; }
-.btn-descend { right: 24px; bottom: 138px; }
-.btn-sneak { right: 92px; bottom: 124px; width: 46px; height: 46px; font-size: 22px; }
-.btn-small { width: 38px; height: 38px; font-size: 14px; }
+.touch-controls { --touch-scale: 1; --tb: calc(50px * var(--touch-scale)); }
+.touch-btn.active { background: rgba(255,255,255,0.38); color: #fff; }
+/* Classic pocket D-pad: a 3x3 grid, diagonals only while walking forward. */
+.dpad {
+  position: absolute; left: calc(14px + env(safe-area-inset-left)); bottom: 14px; pointer-events: auto; touch-action: none;
+  display: grid; grid-template-columns: repeat(3, var(--tb)); grid-template-rows: repeat(3, var(--tb)); gap: calc(3px * var(--touch-scale));
+}
+.dpad .touch-btn { position: relative; pointer-events: none; }
+.dpad-cell { width: var(--tb); height: var(--tb); }
+.dpad-centre { position: relative; }
+.dpad-centre .touch-btn { position: absolute; inset: 0; width: auto; height: auto; border-radius: 50%; font-size: calc(var(--tb) * 0.34); }
+.dpad-diagonal { font-size: calc(var(--tb) * 0.32); opacity: 0.85; }
+.dpad-off { visibility: hidden; }
+.dpad.sprinting .dpad-up, .dpad.sprinting .dpad-upLeft, .dpad.sprinting .dpad-upRight { border-color: rgba(255,255,255,0.75); }
+.btn-jump {
+  right: calc(26px + env(safe-area-inset-right)); bottom: calc(14px + var(--tb) * 0.55);
+  width: calc(var(--tb) * 1.2); height: calc(var(--tb) * 1.2); border-radius: 50%;
+}
+.btn-small { width: 38px; height: 38px; font-size: 14px; border-radius: 8px; }
 .btn-pause { right: 10px; top: 10px; }
 .btn-inventory { left: calc(50% + 100 * var(--px) + 8px); bottom: 6px; }
 .rotate-hint {
