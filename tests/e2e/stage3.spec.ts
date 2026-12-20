@@ -418,7 +418,7 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     p.stats.health = 13.5; p.stats.food = 15; p.stats.saturation = 1.5; p.stats.air = 300;
     s.tick();
     const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: e.x, z: e.z }));
-    items.sort((a, b) => a.count - b.count);
+    items.sort((a, b) => a.count - b.count || a.z - b.z || a.x - b.x);
     return { furnace: { x: fx, y: fy, z: fz }, items, stats: g.stats, inv: g.inventory.slots, cook: f.cookTime };
   });
   expect(before.items.reduce((n, i) => n + i.count, 0)).toBe(10);
@@ -438,7 +438,7 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     const s = g.server;
     const f = s.blockEntities.furnaceAt(fp.x, fp.y, fp.z);
     const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: e.x, z: e.z }));
-    items.sort((a, b) => a.count - b.count);
+    items.sort((a, b) => a.count - b.count || a.z - b.z || a.x - b.x);
     return { items, stats: g.stats, inv: g.inventory.slots, furnace: f ? f.items : null, cook: f?.cookTime, lit: f?.litTime };
   }, before.furnace);
   // Same stacks in the same places. A drop still sliding when the snapshot was taken can move a
