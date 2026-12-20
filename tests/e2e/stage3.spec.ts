@@ -165,13 +165,15 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await look(page, 0, -25);
   expect((await state(page)).target?.block).toBe('blockbound:stone');
   await page.mouse.down();
-  await page.waitForTimeout(1100);
+  // Let go as soon as it breaks (about 0.6 s), or the pickaxe goes on to the block behind.
+  await expect.poll(() => blockAt(page, stone.x, stone.y, stone.z), { intervals: [50], timeout: 5000 }).toBe('blockbound:air');
   await page.mouse.up();
-  expect(await blockAt(page, stone.x, stone.y, stone.z)).toBe('blockbound:air');
   const pick = await page.evaluate(() => window.__blockbound!.game!.inventory.slots.find((s) => s?.item === 'blockbound:stone_pickaxe'));
   expect(pick?.damage).toBe(1);
   await expect(page.locator('.hotbar .slot .dura')).toHaveCount(1);
-  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].map((e) => e.stack.item))).toContain('blockbound:cobblestone');
+  // The cobblestone drops; standing next to it, the player may already have picked it up.
+  await expect.poll(async () => (await count(page, 'cobblestone')) > 0 || await page.evaluate(() =>
+    [...window.__blockbound!.game!.server.entities.items.values()].some((e) => e.stack.item === 'blockbound:cobblestone'))).toBe(true);
   await page.screenshot({ path: 'test-results/stage3-mined.png' });
   expect(errors).toEqual([]);
 });
