@@ -1,6 +1,8 @@
-# Stage 5 proposal — Expanded Mobs & Entity AI
+# Stage 5 plan — Expanded Mobs & Entity AI
 
-**Status: proposed, awaiting approval. Nothing here has been implemented.**
+**Status: approved, in progress.** The scope below is the approved one: the
+four open questions were answered yes (section 3), which adds the mob
+variants, wooden doors, carrots and potatoes, and dyes.
 
 Stage 5 expands the seven mobs that already exist (pig, cow, sheep, chicken,
 zombie, spider, skeleton). It does not add a second copy of any of them and
@@ -193,30 +195,23 @@ These stay recorded as limitations:
 - netherite and turtle armor;
 - structures, other dimensions, shields and crossbows.
 
-## 3. Open questions for approval
+## 3. Decisions (approved)
 
-The scope above assumes the answers in **bold**. Each one changes what gets
-built.
-
-1. **Zombie, skeleton and spider variants (husk, drowned, stray, cave
-   spider):**
-   - They're variants of the existing mobs rather than new species. Each
-     brings biome spawning and conversion rules, such as a zombie becoming
-     a drowned after 30 s underwater.
-   - Assumed: **left out**, unless you want them.
-2. **Doors:**
-   - Zombie door breaking needs wooden doors, which don't exist yet. Adding
-     them means a new block with opening and hinges, placing, pathfinding
-     through doors and sounds.
-   - Assumed: **add oak doors (plus the other wood types) as a
-     prerequisite**, so door breaking can be done properly.
-3. **Carrots, potatoes and baked potatoes:**
-   - Needed for pig breeding and tempting. They're also vanilla zombies'
-     rare drops. They'd be crops on farmland, reusing the wheat crop
-     system.
-   - Assumed: **add them**; beetroot is left out.
-4. **Dyes and dyeing sheep:**
-   - Flowers, bone meal and lapis would give most of the 16 dyes, and
-     dyed sheep would pass their colour on to lambs.
-   - Assumed: **left out**, so lambs take their natural colour from their
-     parents.
+1. **Variants: yes.** Husks, drowned, strays and cave spiders are added as
+   variants of the existing mobs, with vanilla biome spawning and
+   conversions (zombie to drowned after 30 s underwater, husk to zombie
+   underwater). Limits that follow from what the game lacks: drowned carry
+   no tridents, nautilus shells or fishing rods (none exist); skeletons do
+   not turn into strays (no powder snow); cave spiders spawn naturally only
+   from mineshaft spawners in vanilla, and there are no structures yet, so
+   until then they come from **creative spawn eggs** (added for every mob,
+   as in vanilla).
+2. **Doors: yes.** Wooden doors in all six wood types (two blocks tall,
+   facing, hinge side, open and closed, recipes, sounds, pathfinding), and
+   zombies break them on Hard.
+3. **Carrots, potatoes and baked potatoes: yes**, as crops on farmland, pig
+   food (tempting and breeding) and zombies' rare drops. No beetroot.
+4. **Dyes and sheep dyeing: yes.** The 16 dyes from their vanilla sources
+   where those exist in the game, all 16 wool colours, dyed wool crafting,
+   dyeing sheep, coloured wool drops and lamb colours mixed from the
+   parents.

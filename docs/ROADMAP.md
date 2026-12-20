@@ -167,14 +167,14 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - Multiplayer is prepared (per-player server state, JSON protocol) but the
   server is not yet behind a network transport.
 
-## Stage 5 — Expanded Mobs & Entity AI (proposed, awaiting approval)
+## Stage 5 — Expanded Mobs & Entity AI (approved, in progress)
 
 Builds on the existing pig, cow, sheep, chicken, zombie, spider and
 skeleton: an audit of their implementation and a work-package plan are in
-[STAGE5_PROPOSAL.md](STAGE5_PROPOSAL.md). **Not started**; it begins only
-once the scope is approved.
+[STAGE5_PROPOSAL.md](STAGE5_PROPOSAL.md). Approved with mob variants (husk,
+drowned, stray, cave spider), wooden doors, carrots and potatoes, and dyes.
 
-Summary of the proposed scope:
+Summary of the scope:
 
 - Shared entity foundations: mob-to-mob and mob-to-player pushing, targets
   that can be mobs as well as players, a riding (passenger) system, and
