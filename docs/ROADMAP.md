@@ -93,15 +93,112 @@ Not in Stage 3:
 | Mobs: zombie reinforcements on Hard, skeletons keeping their paths out of the sun | Done |
 | Sounds: burning and drowning hurt voices, armor equip sounds, bone meal, milk and drinking | Done |
 | Spectator scroll-wheel flight speed; touch fullscreen and landscape lock | Done |
-| Tests: unit, e2e desktop and mobile, a fresh-world survival playthrough with repeated save and reload | See the Stage 4 report |
+| Texture atlas packed two tiles per layer on GPUs with fewer than ~330 array layers (WebGL2 guarantees 256) | Done (tested on SwiftShader with packing forced; no real 256-layer device tried) |
+| Creative inventory armor slots | Done |
+| New creative worlds start with an empty hotbar, as in vanilla | Done |
+| Tests: unit, e2e desktop and mobile, a fresh-world survival playthrough with repeated save and reload, packed-atlas pixel comparison | Done: 303/303 unit; all 53 browser tests passed on the final code (see the Stage 4 report for every run, including failures) |
 
-## Stage 5 and later (planned)
+Full details, test results and measured performance:
+[STAGE4_REPORT.md](STAGE4_REPORT.md).
+
+## Known limitations after Stage 4
+
+Everything below is missing or simplified on purpose, and recorded so later
+stages can pick it up. Nothing here is a bug in an existing system.
+
+**Progression**
+
+- No experience (XP): no XP orbs, levels or XP drops from mobs, mining,
+  smelting or breeding.
+- No enchanting, enchanting tables, bookshelves' enchanting use, or
+  enchanted books. No anvils: repair works only in the crafting grid.
+- No brewing: no brewing stands, potions, splash or lingering potions.
+  Status effects exist only as poison and hunger (from food), and milk
+  clears them.
+
+**Armor, tools and items**
+
+- No netherite (no Nether) and no turtle shells (no turtles).
+- No armor trims or dyed leather armor.
+- No shields, crossbows, tridents or tipped arrows; bows have no
+  enchantments.
+- Repeated gathering in the long playthrough test is stood in for by giving
+  items (each kind of gathering is done for real once).
+
+**Mobs** (seven: pig, cow, sheep, chicken, zombie, spider, skeleton)
+
+- Mobs never spawn with or pick up equipment (no armored zombies, no
+  sword-wielding zombies, no helmets shading undead from the sun).
+- No zombie door breaking (there are no doors yet).
+- No rare "leader" zombies (vanilla's extra-health, extra-reinforcement
+  zombies).
+- No breeding, baby animals or growing up; only zombies have babies.
+- Thrown eggs: eggs are laid but cannot be thrown, so chicks never hatch.
+- Pigs follow no food (carrots, potatoes and beetroot do not exist yet).
+- No dyes, so sheep keep their natural colours and cannot be dyed.
+- No riding: no spider jockeys, chicken jockeys or saddled pigs.
+- No zombie, skeleton or spider variants (husk, drowned, stray, cave
+  spider), and no mob status effects (vanilla Hard spiders' random effects).
+- Mobs do not push each other or the player apart.
+- Mobs only fight players: a skeleton's arrow hitting another mob does not
+  start a fight.
+- No name tags or leads (they need anvils and slimeballs).
+- Creepers, endermen and other Minecraft-specific characters are left out
+  on purpose.
+
+**World and blocks**
+
+- No doors, trapdoors, fence gates, chests or other containers besides the
+  furnace and crafting grid.
+- No structures (villages, mineshafts, dungeons, temples) and no cave
+  biomes (Deep Dark, lush and dripstone caves); the world is 0–255 high.
+- No redstone, stripped logs or wood blocks; only logs have an axis.
+- Wheat is the only crop. Big (2×2) spruce trees do not grow.
+- No powder snow or fish buckets. Beds come only in white.
+
+**Platform, rendering and audio**
+
+- No real GPU, phone or tablet has been tested; all measurements are
+  software rendering (SwiftShader).
+- iPhone Safari cannot go fullscreen or lock orientation.
+- No third-person view, so other players have no body model yet.
+- Translucent water and ice are sorted per section, not per face.
+- Sounds are synthesized, not vanilla recordings; there is no music.
+- Multiplayer is prepared (per-player server state, JSON protocol) but the
+  server is not yet behind a network transport.
+
+## Stage 5 — Expanded Mobs & Entity AI (proposed, awaiting approval)
+
+Builds on the existing pig, cow, sheep, chicken, zombie, spider and
+skeleton: an audit of their implementation and a work-package plan are in
+[STAGE5_PROPOSAL.md](STAGE5_PROPOSAL.md). **Not started**; it begins only
+once the scope is approved.
+
+Summary of the proposed scope:
+
+- Shared entity foundations: mob-to-mob and mob-to-player pushing, targets
+  that can be mobs as well as players, a riding (passenger) system, and
+  equipment slots for mobs.
+- Animals: breeding, baby animals that grow up and follow their parents,
+  thrown eggs hatching chicks, and the foods that make it work.
+- Monsters: equipment by local difficulty and item pickup, leader zombies,
+  spider and chicken jockeys, Hard-mode spider effects, mob infighting,
+  helmets shading undead from the sun.
+- AI and navigation: the new goals, path handling around the new
+  behaviour, and a measured performance budget for many mobs.
+- Visuals and sound: baby models, equipment on mob models, jockeys, egg and
+  breeding particles, new sounds.
+- Saving, sync and multiplayer safety for all of it; full regression and a
+  Stage 5 report.
+
+## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **More mobs and combat:** mob equipment, more mobs, shields and
-  crossbows. Mobs, AI, spawning, melee, bows and player armor are done.
-- **Progression:** experience, enchanting and anvils.
+- **Combat additions:** shields and crossbows. Melee, bows and player armor
+  are done.
+- **Progression:** experience, enchanting, anvils and brewing (status
+  effects exist for food; potions would extend them).
 - **Block behaviour:** redstone basics, stripped logs and wood blocks.
   Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
@@ -126,3 +223,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Farm animals and melee combat; zombies, spiders and skeletons with vanilla AI, natural spawning and despawning; arrows and the player bow; monster sounds |
 | Follow-up | Hardcore worlds and spectator mode |
 | Stage 4 | Armor and the 3D inventory player, repair, item-conservation fuzzing and fixes, bone meal, milk, log axis, zombie reinforcements, sun avoidance, hurt voices, spectator flight speed, touch fullscreen |
+| Stage 4 follow-up | Packed texture atlas for GPUs with few array layers, creative armor slots, empty hotbar in new creative worlds, test hardening; roadmap and limitations updated; Stage 5 proposed |

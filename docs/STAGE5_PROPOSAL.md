@@ -1,0 +1,222 @@
+# Stage 5 proposal — Expanded Mobs & Entity AI
+
+**Status: proposed, awaiting approval. Nothing here has been implemented.**
+
+Stage 5 expands the seven mobs that already exist (pig, cow, sheep, chicken,
+zombie, spider, skeleton). It does not add a second copy of any of them and
+does not rebuild systems that work. Every rule follows the newest Java
+Edition; models, textures and sounds stay original and procedural.
+
+## 1. Audit of the current mob implementation
+
+What exists today, read from the code (`src/server/mobs/`, `src/mobs/defs.ts`,
+`src/engine/mobs/`), so Stage 5 extends it instead of replacing it.
+
+### 1.1 Shared entity layer (keep, extend)
+
+| Part | Where | State |
+| --- | --- | --- |
+| `Mob` entity: vanilla physics, health, 10-tick immunity, fire, air, falling, knockback, death animation | `Mob.ts` (471 lines) | Solid. Extend with age/love, equipment, passengers. |
+| Goal system: priority `GoalSelector` with MOVE/LOOK/JUMP/TARGET flags, separate target selector | `goals.ts` | Matches vanilla's design. New goals plug straight in. |
+| A* pathfinding (256 nodes), footprint by width, harmful blocks avoided, stuck detection after 4 s | `pathfinding.ts` | Works. Needs only additions for the new behaviours. |
+| Natural spawning: monster cap 70, creature cap 10, groups of 4, light rules, vanilla weights; despawning by distance | `spawner.ts`, `manager.ts` | Works. Extend with equipment and jockeys at spawn. |
+| Save/load per mob (health, fire, age, persistence, air, sheared, colour, egg timer, baby, reinforcement chance) | `manager.ts` | Works. Add the new fields with defaults so old saves load. |
+| Sync to clients: state flags (fire, sheared, aggressive, climbing, baby, drawing), events | `defs.ts`, `manager.ts` | Works. Add equipment and passenger messages. |
+| Rendering: original models, skins, walk animation, head look, hurt flash, death fall, shadows, fire overlay, sheep grazing | `MobRenderer.ts`, `animals.ts`, `monsters.ts`, `model.ts` | Works. Add baby models, armor and held items, riders. |
+
+### 1.2 Per mob
+
+| Mob | Has now | Missing (vanilla) |
+| --- | --- | --- |
+| Pig | Float, panic, stroll, look; loot (cooked if burning) | Food to follow and breed with (carrot, potato, beetroot do not exist); babies |
+| Cow | Same, follows wheat; milking | Breeding, calves |
+| Sheep | Same, follows wheat; natural colours; shearing; eats grass to regrow wool | Breeding, lambs (and lamb wool colour from parents), dyeing (no dyes) |
+| Chicken | Same, follows seeds; slow fall, no fall damage; lays an egg every 5–10 min | Breeding, chicks, thrown eggs hatching chicks |
+| Zombie | Melee, targets players, burns by day, sinks in water, 5% babies, reinforcements on Hard | Equipment and item pickup, leader zombies, door breaking (no doors), chicken jockeys, helmet sun protection |
+| Spider | Climbs walls, leaps, hostile only in the dark | Spider jockeys, Hard-mode random effects |
+| Skeleton | Bow attack with strafing, keeps out of the sun, burns by day | Equipment and pickup, melee when holding a non-bow, infighting from arrows |
+
+### 1.3 Gaps across all mobs
+
+- Mobs never push each other or the player (they can stand inside each other).
+- A mob's target can only be a player, so mob-vs-mob fights are impossible.
+- There is no riding.
+- Mobs have no equipment slots.
+- Mobs have no status effects.
+
+## 2. Proposed scope
+
+Work packages are in build order. Each ends with unit tests, and the
+user-facing ones with real-browser tests.
+
+### A. Shared foundations
+
+1. **Entity pushing** (vanilla `pushEntities`): mobs and players push each
+   other apart, at vanilla strength. Includes `maxEntityCramming` (24): more
+   than 24 mobs in one spot take cramming damage.
+2. **Targets that can be mobs or players.** One target reference type for
+   goals, attacks and projectiles, so retaliation between mobs works.
+3. **Riding (passengers).** A vehicle carries passengers at its riding
+   offset. The rider steers where vanilla says it does (a skeleton on a
+   spider: the spider moves, the skeleton aims). Riding is saved and synced.
+   Used for jockeys; built so pigs and players could use it later.
+4. **Mob equipment.** Main hand plus four armor slots per mob, each with a
+   drop chance (vanilla 8.5% for spawned gear, 100% for picked-up items).
+   Mob armor reduces damage with the same formulas as player armor.
+5. **Mob status effects.** The player's effect system, extended to mobs
+   (speed, strength, regeneration, invisibility; poison already exists).
+6. **Local difficulty** (vanilla `DifficultyInstance`): from world age,
+   time spent in each chunk (tracked and saved per chunk) and moon phase.
+   It drives equipment and spawn odds as in vanilla.
+
+### B. Animals
+
+1. **Breeding.** Right-clicking with the right food puts an adult in love
+   (vanilla 600 ticks, heart particles). Two animals of the same kind in love
+   find each other (`BreedGoal`) and make a baby. Parents get a 5-minute
+   cooldown. In creative the food is not used up. Foods: wheat for cows and
+   sheep, seeds for chickens, carrots/potatoes/beetroot for pigs (see C).
+2. **Babies.** Babies take 20 minutes (24,000 ticks) to grow up. Feeding a
+   baby speeds this up by 10% of what is left. Babies follow an adult of
+   their kind (`FollowParentGoal`) and drop no loot. A lamb's wool colour
+   comes from its parents.
+3. **Thrown eggs.** Right-click throws an egg as a projectile. On impact a
+   chick hatches 1 time in 8, and 4 chicks 1 time in 32 of those. Egg-crack
+   particles and the throw sound.
+4. **Tempt and breed food for pigs.** Carrots, potatoes and baked potatoes
+   (see the open questions), so pigs follow food and breed.
+
+### C. Monsters
+
+1. **Equipment at spawn**, as vanilla `populateDefaultEquipmentSlots`:
+   - Zombies and skeletons may wear armor. The chance and material tier
+     scale with local difficulty: leather and gold are common, then chain,
+     iron and diamond.
+   - On Hard, zombies sometimes carry an iron sword or iron shovel.
+   - Skeletons always have a bow.
+2. **Item pickup.** Some zombies and skeletons can pick up items: vanilla
+   chance 55% × the local difficulty multiplier. They take weapons and armor
+   that are better than what they have, and a mob that has picked something
+   up no longer despawns.
+3. **Helmets shade undead.** A zombie or skeleton wearing a helmet doesn't
+   burn in sunlight; instead the helmet takes the wear.
+4. **Leader zombies.** These are rare zombies (vanilla odds) with extra
+   health, a longer follow range and a higher chance of calling
+   reinforcements.
+5. **Jockeys.**
+   - **Spider jockeys:** 1 in 100 spiders spawns with a skeleton riding it.
+   - **Chicken jockeys:** some baby zombies ride a nearby chicken, or spawn
+     with one, at vanilla's odds.
+6. **Hard-mode spiders** sometimes spawn with a random lasting effect:
+   speed, strength, regeneration or invisibility (vanilla
+   `Spider.finalizeSpawn`).
+7. **Infighting.** A mob hurt by another mob (for example, a skeleton's
+   stray arrow) fights back (`HurtByTargetGoal` for mob attackers). A
+   skeleton holding a sword or other non-bow weapon fights in melee.
+8. **Door breaking** (only if doors are approved, see question 2): on Hard,
+   zombies break wooden doors over vanilla's 240 ticks, with crack stages
+   and the door-bang sound.
+
+### D. AI and navigation
+
+- The new goals: `BreedGoal`, `FollowParentGoal`, item pickup and
+  `BreakDoorGoal` (if doors are approved). They slot into the existing
+  priority lists, in vanilla order.
+- **Navigation:** riders follow their vehicle's path, and babies fit
+  through one-block gaps because of their smaller hitbox. Pathfinding treats
+  doors as passable for door-breakers (if doors are approved).
+- **Performance budget:**
+  - A stress test with 150 mobs (monsters at the cap plus animals) will
+    record server tick time and the client frame time.
+  - The pathfinding node count and AI tick costs will be measured and
+    reported. As before, these are SwiftShader numbers only.
+
+### E. Visuals, animation and sound
+
+- **Baby models** for each animal, with vanilla proportions (bigger heads,
+  shorter legs). Babies grow to adult size smoothly.
+- **Armor and held items on zombies and skeletons**, reusing the player's
+  armor shapes and held-item models. Skeletons draw the bow with their
+  pose.
+- **Riders** sit correctly on their mounts and animate with them.
+- **Particles:** hearts for love mode and breeding, egg cracks, an
+  effect-coloured swirl on spiders with an effect, and "angry" smoke where
+  vanilla uses it.
+- **Sounds,** synthesized like the rest: eating when fed, the egg throw,
+  chick hatching, mob armor equip, and the door bang (if doors are
+  approved).
+- **Polish pass:** the walk and idle animations, head and body turning, and
+  tails of the existing mobs, checked against screenshots.
+
+### F. Saving, sync and multiplayer
+
+- **Saving:** every new field is saved per mob with defaults, so Stage 1–4
+  worlds load unchanged. That covers age, love, equipment with drop
+  chances, effects, leader status, riding links, and per-chunk inhabited
+  time.
+- **Sync:** new protocol messages for equipment, passengers and effects,
+  sent by tracking range.
+- **Multiplayer:** all interactions (feeding, throwing, shearing) stay
+  server-authoritative and per-player. They're tested with two players in
+  unit tests, as Stage 3 did.
+
+### G. Tests and deliverables
+
+- **Unit tests:**
+  - breeding: love, pairing, cooldown and creative feeding;
+  - babies: growing up and following a parent;
+  - eggs: hatching odds and the projectile;
+  - spawn equipment: odds by local difficulty, drop chances and pickup;
+  - helmet sun protection and leader zombies;
+  - jockeys: spawning, riding physics, saving, dismount on death;
+  - spider effects, infighting, pushing and cramming;
+  - saving and loading every new field, plus loading old saves.
+- **Browser tests (desktop and touch):**
+  - feeding two cows with real right-clicks and watching a calf appear;
+  - throwing eggs;
+  - an armored zombie rendered and fought;
+  - a spider jockey rendered;
+  - screenshots of the baby models.
+- **Full regression** of all Stage 1–4 tests, the survival playthrough,
+  performance measurements, an updated artifact, a ZIP and a Stage 5
+  report. All results reported exactly as they happen.
+
+### Not in Stage 5
+
+These stay recorded as limitations:
+
+- XP (so breeding gives no XP), enchanting, anvils, brewing;
+- name tags and leads (they need anvils and slimeballs), saddles and pig
+  riding (saddles come only from structure loot);
+- new mob species, including creepers, endermen, villagers, golems,
+  wolves, cats and horses;
+- netherite and turtle armor;
+- structures, other dimensions, shields and crossbows.
+
+## 3. Open questions for approval
+
+The scope above assumes the answers in **bold**. Each one changes what gets
+built.
+
+1. **Zombie, skeleton and spider variants (husk, drowned, stray, cave
+   spider):**
+   - They're variants of the existing mobs rather than new species. Each
+     brings biome spawning and conversion rules, such as a zombie becoming
+     a drowned after 30 s underwater.
+   - Assumed: **left out**, unless you want them.
+2. **Doors:**
+   - Zombie door breaking needs wooden doors, which don't exist yet. Adding
+     them means a new block with opening and hinges, placing, pathfinding
+     through doors and sounds.
+   - Assumed: **add oak doors (plus the other wood types) as a
+     prerequisite**, so door breaking can be done properly.
+3. **Carrots, potatoes and baked potatoes:**
+   - Needed for pig breeding and tempting. They're also vanilla zombies'
+     rare drops. They'd be crops on farmland, reusing the wheat crop
+     system.
+   - Assumed: **add them**; beetroot is left out.
+4. **Dyes and dyeing sheep:**
+   - Flowers, bone meal and lapis would give most of the 16 dyes, and
+     dyed sheep would pass their colour on to lambs.
+   - Assumed: **left out**, so lambs take their natural colour from their
+     parents.

@@ -1147,6 +1147,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   rotate-device hint.
 - There is no experience (XP), so there are no anvils, enchanting or XP
   drops.
+- There is no brewing: no brewing stands or potions. Status effects exist
+  only as poison and hunger (from food), and milk clears them.
 - The packed texture atlas (for GPUs with fewer than about 330 array
   layers, see section 5) is tested only on SwiftShader with `?atlas=packed`
   forced. No real device with a 256-layer limit has been tried.

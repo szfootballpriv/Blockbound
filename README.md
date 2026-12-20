@@ -95,6 +95,14 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   - Reliability: no item can be duplicated or lost through clicks, shared
     furnaces or saving (tested with thousands of random actions), and items
     left in a crafting grid when quitting come back.
+  - The creative inventory has armor slots, and new creative worlds start
+    with an empty hotbar, as in Java Edition.
+  - On graphics chips that allow fewer texture layers than the game has
+    block textures, two textures share each layer, so the game still loads.
+- **Next, Stage 5 (proposed, not started):** expanded mobs and entity AI,
+  building on the existing seven mobs. See
+  [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md). What is still missing
+  is listed in the roadmap's "Known limitations after Stage 4".
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
