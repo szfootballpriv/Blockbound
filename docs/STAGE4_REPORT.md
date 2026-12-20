@@ -95,8 +95,9 @@ used**, so nothing here is a claim about frame rates on real hardware.
 
 ### 2.1 Unit tests (Vitest)
 
-**300 of 300 pass** across 28 files (`npx vitest run`, about 16 s), and
-`npm run typecheck` is clean.
+**303 of 303 pass** across 29 files (`npx vitest run`, about 13 s), and
+`npm run typecheck` is clean. (300 of 300 across 28 files at the first
+report; the atlas packing tests and the creative armor slot test came after.)
 
 New in Stage 4:
 
@@ -118,8 +119,13 @@ Results are reported exactly as they happened, including the failures.
 | Desktop suite, final full run | 36 / 38. Two failures: (a) the seed-determinism test (creates and loads three worlds) needed 3.0 min against a 3.0 min limit, so the limit was raised to 5 min and it passed in 2.8 min; (b) the playthrough held the mouse button up to a second after a stone broke, and the pickaxe went on to break the grass behind it (two uses of wear instead of one). The test now polls every 50 ms and lets go at once, and passed again. |
 | Mobile suite, final run | **13 / 13 passed** (5.5 min) |
 | Layout test (6 window sizes) | Passed in both full runs |
+| **After the first report** (packed atlas, creative armor slots, empty creative hotbar): full suite, 53 tests | 51 / 53. All 13 mobile tests passed. Two Stage 3 tests failed on test races: (a) "gather and craft" looked for the mined cobblestone on the ground after the player, standing next to it, had already picked it up; (b) the save-and-reload test compared dropped items' positions rounded to 0.1, and an item still sliding crossed a rounding boundary (z read 7.5 before and 7.4 after). Both tests were fixed. |
+| Full suite again, on the final game code | Interrupted by a container restart after 28 tests: 27 passed, and the playthrough failed on its last line, which expected the furnace to have gone out, but its coal (80 s) was still burning because this run was faster. That check now accepts a lit or unlit furnace. |
+| The 26 tests the restart cut off (playthrough, Stage 2, Stage 3, mobile), on the same code | **26 / 26 passed** (18.8 min) |
 
-There is no single run in which all 38 desktop tests passed. Every test has
+On the final game code every one of the 53 browser tests has passed: the first
+27 in one run and the other 26 in the run after the restart. There is still
+no single uninterrupted run of all 53 that passed. At the first report there was no single run in which all 38 desktop tests passed. Every test has
 passed, and each failure above was traced to the test itself and rerun after
 the fix. I don't have a pre-Stage 4 timing for the seed-determinism test, so
 I can't say whether Stage 4 made world creation slower.
@@ -149,6 +155,10 @@ New in Stage 4:
   at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440.
   Everything stays inside the window, with no overlapping slots, HUD pieces
   or buttons, and slots at least 24 px.
+- `atlas.spec.ts` (after the first report): the normal and the packed
+  texture atlas render the same wall of blocks, close up and from 30 blocks
+  back.
+- `armor.spec.ts` (after the first report): creative armor slots.
 - `hardcore.spec.ts`: now also checks the spectator scroll speed.
 - `mobile.spec.ts`: now also checks the fullscreen and landscape-lock
   requests.
