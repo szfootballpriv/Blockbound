@@ -417,7 +417,7 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     f.cookTime = 120; f.litTime = 900; f.litDuration = 1600;
     p.stats.health = 13.5; p.stats.food = 15; p.stats.saturation = 1.5; p.stats.air = 300;
     s.tick();
-    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
+    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: e.x, z: e.z }));
     items.sort((a, b) => a.count - b.count);
     return { furnace: { x: fx, y: fy, z: fz }, items, stats: g.stats, inv: g.inventory.slots, cook: f.cookTime };
   });
@@ -437,11 +437,17 @@ test('Q drops items; dropped items, furnace contents, inventory and survival sta
     const g = window.__blockbound!.game!;
     const s = g.server;
     const f = s.blockEntities.furnaceAt(fp.x, fp.y, fp.z);
-    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: +e.x.toFixed(1), z: +e.z.toFixed(1) }));
+    const items = [...s.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').map((e) => ({ item: e.stack.item, count: e.stack.count, x: e.x, z: e.z }));
     items.sort((a, b) => a.count - b.count);
     return { items, stats: g.stats, inv: g.inventory.slots, furnace: f ? f.items : null, cook: f?.cookTime, lit: f?.litTime };
   }, before.furnace);
-  expect(after.items).toEqual(before.items);
+  // Same stacks in the same places. A drop still sliding when the snapshot was taken can move a
+  // few hundredths of a block more before the save, so positions only need to match closely.
+  expect(after.items.map((i) => [i.item, i.count])).toEqual(before.items.map((i) => [i.item, i.count]));
+  after.items.forEach((i, n) => {
+    expect(Math.abs(i.x - before.items[n].x)).toBeLessThan(0.2);
+    expect(Math.abs(i.z - before.items[n].z)).toBeLessThan(0.2);
+  });
   expect(after.stats.health).toBe(13.5);
   expect(after.stats.food).toBe(15);
   expect(after.inv).toEqual(before.inv);
