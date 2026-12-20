@@ -384,6 +384,9 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 /* Survival inventory: armor column, player figure, then the 2x2 grid (vanilla layout). */
 .inv-top { display: flex; align-items: flex-start; gap: 0; margin-bottom: calc(5 * var(--px)); }
 .armor-col { display: flex; flex-direction: column; }
+/* Creative: the armor slots in a row beside the trash (vanilla shows them on its survival tab). */
+.creative-bottom { display: flex; justify-content: space-between; margin-top: calc(3 * var(--px)); }
+.armor-col.armor-row { flex-direction: row; }
 .armor-slot.empty::before { content: ''; position: absolute; inset: var(--px); background: var(--outline) center / 100% no-repeat; image-rendering: pixelated; pointer-events: none; padding: var(--px); background-origin: content-box; }
 .player-preview {
   width: calc(49 * var(--px)); height: calc(72 * var(--px)); margin-left: calc(1 * var(--px));

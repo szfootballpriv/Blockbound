@@ -242,3 +242,24 @@ describe('repairing in the crafting grid', () => {
     expect(p.menu?.slots.every((s) => s === null)).toBe(true);
   });
 });
+
+describe('creative armor slots', () => {
+  it('a creative player takes armor from the palette onto the cursor and clicks it into its slot, and back out', () => {
+    const { p, send } = setup('creative');
+    send({ t: 'openInventory' }); // E opens the player's inventory menu in creative too
+    send({ t: 'creativeSetCursor', stack: S('diamond_helmet') });
+    send({ t: 'inventoryClick', slot: HEAD, button: 0, shift: false });
+    expect(p.inventory.armor[0]).toMatchObject(S('diamond_helmet'));
+    expect(p.inventory.cursor).toBeNull();
+    // The wrong piece does not fit.
+    send({ t: 'creativeSetCursor', stack: S('iron_boots') });
+    send({ t: 'inventoryClick', slot: CHEST, button: 0, shift: false });
+    expect(p.inventory.armor[1]).toBeNull();
+    send({ t: 'inventoryClick', slot: FEET, button: 0, shift: false });
+    expect(p.inventory.armor[3]).toMatchObject(S('iron_boots'));
+    // Taking the helmet off again.
+    send({ t: 'inventoryClick', slot: HEAD, button: 0, shift: false });
+    expect(p.inventory.armor[0]).toBeNull();
+    expect(p.inventory.cursor).toMatchObject(S('diamond_helmet'));
+  });
+});

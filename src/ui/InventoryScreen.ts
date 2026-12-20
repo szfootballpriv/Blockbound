@@ -173,9 +173,12 @@ export class InventoryScreen {
           <div class="grid palette" data-palette></div>
           <div class="title" style="margin-top:calc(5*var(--px))">Hotbar</div>
           <div class="grid" data-hotbar></div>
-          <div class="grid" style="margin-top:calc(3*var(--px))"><div class="inv-slot trash" data-trash title="Destroy Item"></div></div>
+          <div class="creative-bottom">
+            <div class="armor-col armor-row" data-testid="armor-slots"></div>
+            <div class="inv-slot trash" data-trash title="Destroy Item"></div>
+          </div>
         ` : `${top}${playerGrids}`}
-        <div class="inv-hint">${creative ? 'Click an item to pick it up, click a hotbar slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
+        <div class="inv-hint">${creative ? 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>`;
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());

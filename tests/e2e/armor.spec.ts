@@ -130,3 +130,32 @@ test('armor: craft, equip by right-click and by slot, armor bar, reduced damage,
   await expect(page.locator('[data-testid=armor]')).toHaveAttribute('data-points', '11');
   expect(errors).toEqual([]);
 });
+
+test('creative inventory: armor slots take pieces from the item list', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { mode: 'creative', seed: 'creative-armor' });
+  await waitIdle(page);
+  await page.keyboard.press('KeyE');
+  const slots = page.locator('[data-testid=inventory-screen] [data-testid=armor-slots]');
+  await expect(slots).toBeVisible();
+  await expect(slots.locator('[data-slot]')).toHaveCount(4);
+  await page.fill('[data-testid=inventory-screen] .inv-search', 'diamond');
+  await page.locator('[data-testid=inventory-screen] [data-item="blockbound:diamond_helmet"]').click();
+  await clickSlot(page, 36);
+  await page.locator('[data-testid=inventory-screen] [data-item="blockbound:diamond_boots"]').click();
+  // Boots do not fit the head slot; the feet slot takes them.
+  await clickSlot(page, 36);
+  await expect.poll(() => armor(page)).toEqual(['diamond_helmet', null, null, null]);
+  await clickSlot(page, 39);
+  await expect.poll(() => armor(page)).toEqual(['diamond_helmet', null, null, 'diamond_boots']);
+  await expect(page.locator('[data-testid=inventory-screen] [data-slot="36"] img')).toBeVisible();
+  await page.screenshot({ path: 'test-results/armor-creative-inventory.png' });
+  // Taking a piece off works too: it goes to the cursor, and the trash slot destroys it.
+  await clickSlot(page, 36);
+  await expect.poll(() => armor(page)).toEqual([null, null, null, 'diamond_boots']);
+  await page.locator('[data-testid=inventory-screen] [data-trash]').click();
+  // The search box has focus, so E types into it (as in vanilla): close with Done.
+  await page.locator('[data-testid=inventory-screen] [data-close]').click();
+  await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
+  expect(errors).toEqual([]);
+});
