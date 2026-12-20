@@ -57,10 +57,6 @@ export interface GameHooks {
 
 const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
-const CREATIVE_HOTBAR = [
-  'blockbound:grass_block', 'blockbound:dirt', 'blockbound:stone', 'blockbound:cobblestone', 'blockbound:oak_log',
-  'blockbound:oak_planks', 'blockbound:glass', 'blockbound:bricks', 'blockbound:sand',
-];
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
 const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1 };
@@ -460,7 +456,7 @@ export class Game {
       })();
       this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
       needsSpawn = !this.meta.spawn;
-      if (this.meta.gameMode === 'creative') CREATIVE_HOTBAR.forEach((id, i) => inv.setSlot(i, { item: id, count: 1 }));
+      // A new world starts with an empty inventory in every mode, as in vanilla.
     }
     this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
     if (this.meta.spawn) this.server.spawn = { ...this.meta.spawn };

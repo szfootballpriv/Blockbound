@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blockAt, collectErrors, createWorld, ensurePointerLock, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
+import { blockAt, collectErrors, createWorld, ensurePointerLock, fillHotbar, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
 
 async function canvasVariety(page: Page): Promise<number> {
   // Count distinct colours in a downscaled screenshot of the 3D view.
@@ -168,6 +168,7 @@ test('mouse look changes the view and respects sensitivity', async ({ page }) =>
 test('creative: break with left click, place with right click, no placing inside the player', async ({ page }) => {
   await createWorld(page, { seed: 'build', mode: 'creative' });
   await waitIdle(page);
+  await fillHotbar(page);
   const spot = await standOnFlatGround(page);
   await ensurePointerLock(page);
 
@@ -265,6 +266,9 @@ test('survival: hold to break with progress, block goes to inventory, placing co
 
 test('hotbar selection with number keys and mouse wheel; inventory screen', async ({ page }) => {
   await createWorld(page, { seed: 'hotbar', mode: 'creative' });
+  // A new world's hotbar is empty, as in vanilla.
+  expect((await state(page)).slots.every((x) => x === null)).toBe(true);
+  await fillHotbar(page);
   await ensurePointerLock(page);
   await page.keyboard.press('Digit5');
   await page.waitForTimeout(100);
@@ -379,6 +383,7 @@ test('pause menu, options (FOV, render distance) and settings persistence', asyn
 test('world saving and loading: blocks, position, rotation, inventory survive a full reload', async ({ page }) => {
   await createWorld(page, { name: 'Persistent', seed: 'persist', mode: 'creative' });
   await waitIdle(page);
+  await fillHotbar(page);
   const spot = await standOnFlatGround(page);
   await ensurePointerLock(page);
   // Place a stone block and break the ground block next to us.

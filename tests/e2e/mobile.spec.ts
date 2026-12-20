@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createTouchWorld } from './touch';
-import { blockAt, collectErrors, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
+import { blockAt, collectErrors, fillHotbar, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
 
 const vp = (page: Page) => page.viewportSize()!;
 
@@ -87,6 +87,7 @@ test('left joystick moves the player; right-side drag turns the camera', async (
 test('tap places a block, hold breaks the targeted block', async ({ page }) => {
   const touch = await createTouchWorld(page);
   await waitIdle(page);
+  await fillHotbar(page);
   await standOnFlatGround(page);
   const { width, height } = vp(page);
   await look(page, 0, -35);

@@ -1048,7 +1048,9 @@ IndexedDB database `blockbound`, version 1:
   - `InventoryScreen`: the survival inventory with its 2×2 crafting grid,
     the 3×3 crafting table, the furnace (live flame and arrow gauges), or the
     creative palette with search. On touch, a long press acts as a right
-    click.
+    click. A new world starts with an empty inventory in every mode, as in
+    vanilla: creative players take blocks from the palette (or middle-click
+    a block in the world).
   - `DeathScreen`: "You died!", the death message, and Respawn and Title
     Screen buttons that unlock after a second.
 - Settings are stored in `localStorage` (`blockbound.settings`) and clamped

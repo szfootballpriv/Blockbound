@@ -119,3 +119,16 @@ export async function standOnFlatGround(page: Page): Promise<{ x: number; y: num
   await page.waitForTimeout(300);
   return spot!;
 }
+
+/**
+ * Fill the hotbar (creative only) with the blocks the building tests use:
+ * new worlds start with an empty inventory, as in vanilla.
+ */
+export const BUILD_HOTBAR = ['grass_block', 'dirt', 'stone', 'cobblestone', 'oak_log', 'oak_planks', 'glass', 'bricks', 'sand'];
+export async function fillHotbar(page: Page, items: string[] = BUILD_HOTBAR): Promise<void> {
+  await page.evaluate((items) => {
+    const g = window.__blockbound!.game!;
+    items.forEach((item, slot) => g.send({ t: 'creativeSetSlot', slot, stack: { item: `blockbound:${item}`, count: 1 } }));
+  }, items);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.inventory.slots.slice(0, 9).filter(Boolean).length)).toBe(items.length);
+}
