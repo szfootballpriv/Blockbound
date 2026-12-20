@@ -9,6 +9,7 @@ import { CHUNK_SIZE } from '../world/constants';
 import type { MobManager } from './mobs/manager';
 import type { SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
+import { Thrown, tickThrown, type ThrownHost, type SavedThrown } from './thrown';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
 export const ITEM_HALF = 0.125;
@@ -157,8 +158,11 @@ export class EntityManager {
   readonly items = new Map<number, ItemEntity>();
   readonly falling = new Map<number, FallingBlock>();
   readonly arrows = new Map<number, Arrow>();
+  /** Thrown eggs in flight. */
+  readonly thrown = new Map<number, Thrown>();
   /** Hits on mobs and players, set by the server. */
   arrowHost: ArrowHost | null = null;
+  thrownHost: ThrownHost | null = null;
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
@@ -196,21 +200,31 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity | FallingBlock | Arrow): void {
-    if (e.removed && e.kind !== 'arrow') return;
+  remove(e: ItemEntity | FallingBlock | Arrow | Thrown): void {
+    if (e.removed && e.kind !== 'arrow' && e.kind !== 'thrown') return;
     if (e.kind === 'arrow' && !this.arrows.has(e.id)) return;
+    if (e.kind === 'thrown' && !this.thrown.has(e.id)) return;
     e.removed = true;
     if (e.kind === 'item') this.items.delete(e.id);
     else if (e.kind === 'arrow') this.arrows.delete(e.id);
+    else if (e.kind === 'thrown') this.thrown.delete(e.id);
     else this.falling.delete(e.id);
     this.removedThisTick.push(e.id);
   }
 
   /** Every entity (for tracking and syncing). */
-  *all(): Generator<ItemEntity | FallingBlock | Arrow> {
+  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown> {
     yield* this.items.values();
     yield* this.falling.values();
     yield* this.arrows.values();
+    yield* this.thrown.values();
+  }
+
+  /** A thrown item (an egg) at (x, y, z); the caller launches it. */
+  spawnThrown(item: string, x: number, y: number, z: number): Thrown {
+    const t = new Thrown(this.nextId++, item, x, y, z);
+    this.thrown.set(t.id, t);
+    return t;
   }
 
   /** A new arrow at (x, y, z); the caller launches it. */
@@ -251,6 +265,13 @@ export class EntityManager {
         if (!this.world.isLoadedAt(a.x, a.z)) continue;
         tickArrow(a, this.world, this.arrowHost);
         if (a.removed) this.remove(a);
+      }
+    }
+    if (this.thrownHost) {
+      for (const t of this.thrown.values()) {
+        if (!this.world.isLoadedAt(t.x, t.z)) continue;
+        tickThrown(t, this.world, this.thrownHost);
+        if (t.removed) { t.removed = false; this.remove(t); }
       }
     }
   }
@@ -372,11 +393,16 @@ export class EntityManager {
     // A chunk never stored is freshly generated: it comes with its animals.
     if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow)[]) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown)[]) {
       if (s.kind === 'mob') { this.mobs?.load(s); continue; }
       if (s.kind === 'arrow') {
         const a = Arrow.load(this.nextId, s);
         if (a) { this.nextId++; this.arrows.set(a.id, a); this.restoreGround(a); }
+        continue;
+      }
+      if (s.kind === 'thrown') {
+        const t = getItem(s.item) ? Thrown.load(this.nextId, s) : null;
+        if (t) { this.nextId++; this.thrown.set(t.id, t); }
         continue;
       }
       if (s.kind === 'fallingBlock') {
@@ -417,7 +443,7 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow)[] = [];
+    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown)[] = [];
     for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());

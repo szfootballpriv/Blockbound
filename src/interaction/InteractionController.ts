@@ -6,7 +6,7 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
-import { entityReach } from '../mobs/defs';
+import { entityReach, itemActsOnMob, type MobType } from '../mobs/defs';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -25,7 +25,7 @@ export interface InteractionContext {
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
   /** The nearest entity along a ray within `reach` (unit direction), or null. */
-  pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null;
+  pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type?: MobType } | null;
   /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
   attacked?(id: number, strength: number): void;
 }
@@ -42,7 +42,7 @@ const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanil
 export class InteractionController {
   target: RayHit | null = null;
   /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
-  entityTarget: { id: number; distance: number } | null = null;
+  entityTarget: { id: number; distance: number; type?: MobType } | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
   /** Ticks spent eating, or null when not eating. */
   eating: number | null = null;
@@ -92,10 +92,14 @@ export class InteractionController {
     return !!item && (item.block !== null || item.use !== null);
   }
 
-  /** Items that act on the mob they are used on: shears shear sheep, a bucket milks a cow. */
+  /**
+   * Items that act on the mob they are used on (shears on a sheep, a bucket
+   * on a cow, dye on a sheep, breeding food, a spawn egg of the same animal):
+   * using them there does not also eat or throw them.
+   */
   private usesOnMob(): boolean {
-    const h = this.held();
-    return h === 'blockbound:shears' || h === 'blockbound:bucket';
+    const e = this.entityTarget;
+    return !!e?.type && itemActsOnMob(this.held(), e.type);
   }
 
   /** Is the held item food the player can eat now (or milk, which can always be drunk)? */
@@ -248,6 +252,14 @@ export class InteractionController {
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
     if (held && getItem(held)?.use === 'equip') {
       this.ctx.send({ t: 'useItem', yaw: 0, pitch: 0 });
+      this.ctx.swing();
+      return;
+    }
+    // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
+    if (held && getItem(held)?.use === 'throw') {
+      if (!this.lastRay) return;
+      const [, , , dx, dy, dz] = this.lastRay;
+      this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))) });
       this.ctx.swing();
       return;
     }

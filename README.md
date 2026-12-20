@@ -67,6 +67,11 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     spiders climb walls and leap, and skeletons strafe and shoot arrows.
     Undead burn in daylight. Mob stats, AI, spawning and despawning follow
     Java Edition; models, skins and sounds are this game's own.
+  - Animal farming: feed two animals their breeding food (wheat for cows
+    and sheep, carrots or potatoes for pigs, seeds for chickens) and they
+    fall in love, find each other and have a baby that grows up in 20
+    minutes (faster if you feed it). Dye sheep any of 16 colours; lambs mix
+    their parents' wool colours. Throw eggs: one in eight hatches a chick.
   - Combat: attack strength, critical hits, sprint knockback, sword sweeps,
     loot (cooked when the mob burned), shearing, poison and hunger from bad
     food. Monsters keep you from sleeping.

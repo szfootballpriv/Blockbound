@@ -80,7 +80,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | null;
   /** Spawn eggs: the mob they hatch. */
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
@@ -148,7 +148,7 @@ add({ id: 'blockbound:rotten_flesh', displayName: 'Rotten Flesh', food: { nutrit
 add({ id: 'blockbound:spider_eye', displayName: 'Spider Eye', food: { nutrition: 2, saturationModifier: 0.8, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 1 }] } });
 add({ id: 'blockbound:leather', displayName: 'Leather' });
 add({ id: 'blockbound:feather', displayName: 'Feather' });
-add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16 });
+add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16, use: 'throw' });
 add({ id: 'blockbound:string', displayName: 'String' });
 add({ id: 'blockbound:bone', displayName: 'Bone' });
 // Bone meal (vanilla BoneMealItem): grows crops, saplings and grass.

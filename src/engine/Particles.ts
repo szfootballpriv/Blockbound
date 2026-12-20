@@ -36,8 +36,8 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -75,7 +75,7 @@ export class Particles {
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
       SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
-      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy');
+      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart');
     }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
@@ -297,6 +297,33 @@ export class Particles {
     this.box[i] = 0;
   }
 
+  /**
+   * A love heart (vanilla HeartParticle): floats up briskly, slows with
+   * friction 0.86 and swells in over its first frames; 16 ticks.
+   */
+  heart(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 1.5 * 0.75;
+    const i = this.sprite(HEART, x, y, z, 0, 0, 0, HEART_LAYER, 1, size, 16, 0, 0.86, false);
+    this.vx[i] = this.vx[i] * 0.01 + xa;
+    this.vy[i] = this.vy[i] * 0.01 + ya + 0.1;
+    this.vz[i] = this.vz[i] * 0.01 + za;
+    this.box[i] = 0;
+  }
+
+  /** Crumbs of an item breaking in the world (vanilla ItemParticle: a thrown egg breaking). */
+  itemCrumbs(itemId: string, x: number, y: number, z: number, count: number): void {
+    const item = getItem(itemId);
+    const flat = item ? flatIcon(item) : null;
+    if (!flat) return;
+    const layer = tileIndex(flat);
+    for (let n = 0; n < count; n++) {
+      const i = this.spawn(x, y, z, 0, 0, 0, layer, 1, 1, 1, 0.1 * (Math.random() * 0.5 + 0.5));
+      this.vx[i] = (Math.random() - 0.5) * 0.08;
+      this.vy[i] = (Math.random() - 0.5) * 0.08;
+      this.vz[i] = (Math.random() - 0.5) * 0.08;
+    }
+  }
+
   /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. */
   flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5;
@@ -346,7 +373,7 @@ export class Particles {
       const fr = b.onGround ? f * 0.7 : f;
       this.vx[i] = b.vx * fr; this.vz[i] = b.vz * fr;
       // Smoke that hits a ceiling spreads out sideways (vanilla speedUpWhenYMotionIsBlocked).
-      if (hitY && kind === SMOKE && this.vy[i] > 0) { this.vx[i] *= 1.1; this.vz[i] *= 1.1; }
+      if (hitY && (kind === SMOKE || kind === HEART) && this.vy[i] > 0) { this.vx[i] *= 1.1; this.vz[i] *= 1.1; }
       this.vy[i] = (hitY ? 0 : this.vy[i]) * f;
       if (kind !== FLAME && kind !== LAVA && (this.age[i] & 3) === 0) {
         const [sky, blk] = this.light(this.x[i], this.y[i] + s / 2, this.z[i]);
@@ -383,7 +410,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SMOKE ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

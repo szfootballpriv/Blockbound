@@ -13,6 +13,8 @@ interface Replica {
   bob: number;
   /** A falling sand or gravel block: full size, upright, no bob or spin. */
   falling: boolean;
+  /** A thrown egg: a flat sprite always facing the camera (vanilla ThrownItemRenderer). */
+  thrown: boolean;
   /** Server positions at the previous and the latest tick (rendered interpolated). */
   px: number; py: number; pz: number;
   x: number; y: number; z: number;
@@ -62,9 +64,16 @@ export class ItemEntities {
   private items = new Map<number, Replica>();
   private pools = new Map<string, Pool>();
   private material: THREE.ShaderMaterial;
+  private flatMaterial: THREE.ShaderMaterial;
 
   constructor(uniforms: ChunkUniforms, private light: LightProbe) {
     this.material = createItemMaterial(uniforms, true, true);
+    this.flatMaterial = createItemMaterial(uniforms, true, true, true);
+  }
+
+  /** Thrown items draw from their own pool (flat-lit sprites), keyed apart from dropped ones. */
+  private static key(r: Replica): string {
+    return r.thrown ? 'thrown|' + r.stack.item : r.stack.item;
   }
 
   /** Draw calls the dropped items currently need (one per item type in use). */
@@ -89,7 +98,7 @@ export class ItemEntities {
       return;
     }
     const r: Replica = {
-      id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
+      id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', thrown: s.kind === 'thrown', px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
       model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0],
     };
     r.light = this.light(s.x, s.y + 0.125, s.z);
@@ -104,18 +113,18 @@ export class ItemEntities {
     let seed = (r.id * 2654435761) >>> 0;
     const rnd = () => { seed = (seed * 1664525 + 1013904223) >>> 0; return seed / 4294967296; };
     r.copies = [0, 0, 0];
-    for (let i = 1; i < n && !r.falling; i++) {
+    for (let i = 1; i < n && !r.falling && !r.thrown; i++) {
       if (r.model.cube) r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5);
       else r.copies.push((rnd() * 2 - 1) * 0.15 * 0.5, (rnd() * 2 - 1) * 0.15 * 0.5, -i * 0.09375 * 0.5);
     }
   }
 
-  private pool(item: string, model: ItemModel, need: number): Pool {
+  private pool(item: string, model: ItemModel, need: number, flat = false): Pool {
     let p = this.pools.get(item);
     if (p && p.capacity >= need) return p;
     const capacity = Math.max(16, p ? p.capacity * 2 : 16, need);
     if (p) this.disposePool(p);
-    const mesh = new THREE.InstancedMesh(model.geometry, this.material, capacity);
+    const mesh = new THREE.InstancedMesh(model.geometry, flat ? this.flatMaterial : this.material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const light = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
     light.setUsage(THREE.DynamicDrawUsage);
@@ -177,14 +186,19 @@ export class ItemEntities {
   }
 
   /** Per frame: interpolated transforms, bob and spin, written to the instance buffers. `a` is the tick fraction. */
-  update(a: number): void {
+  update(a: number, camera?: THREE.Camera): void {
     // Instances needed per item type this frame.
     const need = new Map<string, number>();
-    for (const r of this.items.values()) need.set(r.stack.item, (need.get(r.stack.item) ?? 0) + r.copies.length / 3);
+    const first = new Map<string, Replica>();
+    for (const r of this.items.values()) {
+      const k = ItemEntities.key(r);
+      need.set(k, (need.get(k) ?? 0) + r.copies.length / 3);
+      if (!first.has(k)) first.set(k, r);
+    }
     for (const p of this.pools.values()) p.used = 0;
-    for (const [item, n] of need) {
-      const r = this.firstOf(item);
-      if (r) this.pool(item, r.model, n);
+    for (const [k, n] of need) {
+      const r = first.get(k)!;
+      this.pool(k, r.model, n, r.thrown);
     }
     for (const r of this.items.values()) {
       let x = r.px + (r.x - r.px) * a, y = r.py + (r.y - r.py) * a, z = r.pz + (r.z - r.pz) * a;
@@ -199,13 +213,26 @@ export class ItemEntities {
           z = r.pickup.sz + (tgt.z - r.pickup.sz) * k;
         }
       }
-      const pool = this.pools.get(r.stack.item)!;
+      const pool = this.pools.get(ItemEntities.key(r))!;
       if (r.falling) {
         // vanilla FallingBlockRenderer: the block model at full size, its base at the entity's feet.
         r.light = this.light(x, y + 0.5, z);
         tmpP.set(x, y + 0.5, z);
         tmpQ.identity();
         tmpM.compose(tmpP, tmpQ, tmpS.setScalar(1));
+        const i = pool.used++;
+        pool.mesh.setMatrixAt(i, tmpM);
+        pool.light.setXY(i, r.light[0], r.light[1]);
+        continue;
+      }
+      if (r.thrown) {
+        // vanilla ThrownItemRenderer: the item at ground size (0.5), turned to face the camera.
+        // Not drawn for its first two ticks while still at the thrower's face (vanilla ThrownItemRenderer).
+        if (camera && r.age < 2 && camera.position.distanceToSquared(tmpO.set(x, y, z)) < 12.25) continue;
+        if ((r.age + r.id) % 3 === 0) r.light = this.light(x, y, z);
+        tmpP.set(x, y, z);
+        if (camera) tmpQ.copy(camera.quaternion); else tmpQ.identity();
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
         pool.light.setXY(i, r.light[0], r.light[1]);
@@ -255,11 +282,6 @@ export class ItemEntities {
     p.mesh.dispose();
   }
 
-  private firstOf(item: string): Replica | undefined {
-    for (const r of this.items.values()) if (r.stack.item === item) return r;
-    return undefined;
-  }
-
   clear(): void {
     for (const r of [...this.items.values()]) this.drop(r);
   }
@@ -269,5 +291,6 @@ export class ItemEntities {
     for (const p of this.pools.values()) this.disposePool(p);
     this.pools.clear();
     this.material.dispose();
+    this.flatMaterial.dispose();
   }
 }

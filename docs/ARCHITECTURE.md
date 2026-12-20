@@ -741,6 +741,21 @@ current Java Edition. Models, skins and sounds are this game's own.
   - Mobs drop vanilla loot when they die, with meat cooked if they died
     burning. Chickens lay an egg every 5 to 10 minutes. Sheep can be
     sheared and regrow wool by eating grass.
+  - Breeding (`MobManager.feed`, `canMate`, `breed`): an animal's
+    `growAge` counts up from −24000 to 0 as a baby (feeding adds a tenth of
+    the remaining time) and down from 6000 to 0 after breeding. Breeding
+    food (`MobDef.food`) sets `inLove` to 600 ticks, shown with heart
+    particles; two animals of a kind in love breed after 60 ticks together
+    (`BreedGoal`). Babies follow an adult (`FollowParentGoal`), drop no
+    loot and chicks lay no eggs. 5% of animals in a natural spawn group
+    after the first are babies. `growAge` and `inLove` are saved.
+  - Sheep dyeing (`MobManager.dye`) changes an unsheared sheep's wool; the
+    colour goes to clients in `mobData`. A lamb's colour is the dye two
+    parent colours craft into (`mixedColour`), else one parent's.
+  - Thrown items (`server/thrown.ts`): eggs fly like vanilla snowballs
+    (gravity 0.03, drag 0.99), knock back what they hit for no damage, and
+    break with crumbs; one in eight hatches a chick, and one in 32 of those
+    hatches four. Thrown items save with their chunk.
   - Mobs are saved with their chunk and sent to each player who tracks
     that chunk. `MobEvent`s (hurt, death, ambient, attack, shoot) become
     animations and sounds on the client.
@@ -748,8 +763,9 @@ current Java Edition. Models, skins and sounds are this game's own.
   - A vanilla-style `GoalSelector` runs movement goals and target goals by
     priority, with the same goals, priorities and speeds as each vanilla
     mob.
-  - Animals: Float, Panic, Tempt (wheat, seeds or carrots), Stroll,
-    EatGrass (sheep), LookAtPlayer and RandomLookAround.
+  - Animals: Float, Panic, Breed, Tempt (wheat, seeds, carrots or
+    potatoes), FollowParent, Stroll, EatGrass (sheep), LookAtPlayer and
+    RandomLookAround.
   - Monster targets:
     - NearestAttackableTarget checks 1 tick in 10. It needs line of sight,
       a vertical range of 4 plus the mob's height, and the range is ×0.8
@@ -1079,6 +1095,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/storage.test.ts` | IndexedDB round trips (fake-indexeddb) |
 | `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
 | `tests/unit/mobs.test.ts` | Zombie reinforcements on Hard; skeletons keeping paths out of the sun by day; mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
+| `tests/unit/animals.test.ts` | Breeding food and temptation; love mode, hearts and its end; breeding, parent cooldown and creative feeding; babies growing up, feeding babies, following an adult, no loot or eggs from babies; spawn eggs on animals; age and love saved; sheep dyeing, dyed wool from shearing and death, colour sync, lamb colour mixing; thrown eggs (hatch odds, consumption, knockback without damage, saving) |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
 | `tests/unit/conservation.test.ts` | 5 seeds × 3000 random clicks, shift-clicks, drags, drops and furnace use by two players: every item accounted for, stacks valid, non-integer slots rejected; crafting-grid overflow saved and given back; two players' inventories kept apart |

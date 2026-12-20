@@ -1658,6 +1658,19 @@ export const DYE_RGB: Record<string, RGB> = {
  * a lit top-left, a darker rim and a little noise.
  */
 function paintStage5(make: Make, r: Random): void {
+  // Love heart particle: a plump red heart with a dark rim and a bright shine, top left.
+  make('heart', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const u = (x + 0.5 - 8) / 6.2, v = (8.6 - (y + 0.5)) / 6.2;
+      const h = (u * u + v * v - 1) ** 3 - u * u * v * v * v;
+      if (h > 0) continue;
+      const rim = h > -0.05;
+      const shine = (u + 0.45) ** 2 + (v - 0.45) ** 2 < 0.05;
+      const k = 1.08 - (v + 1) * 0.06 - u * 0.05;
+      t.set(x, y, rim ? [96, 8, 20] : shine ? [255, 196, 206] : [Math.min(255, 232 * k), 36 * k, 58 * k]);
+    }
+  });
   const lit = (x: number, y: number, k = 0.22) => 1 + (((S - x) + (S - y)) / (2 * S) - 0.5) * k * 2;
   /** Fill where `inside` < 0, outline the rim in `outline`. */
   const blob = (t: Tile, inside: (x: number, y: number) => number, colour: (x: number, y: number, d: number) => RGB, outline: RGB | null) => {

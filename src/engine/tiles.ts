@@ -57,7 +57,8 @@ export const TILE_NAMES = [
   ...(['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const).flatMap((m) => (['helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `${m}_${k}` as const)),
   // Combat particles: crit sparks, the sword sweep arc (4 frames) and damage hearts.
   'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage', 'happy',
-  // Stage 5: crops, dyes, wool, doors and spawn eggs.
+  // Stage 5: crops, dyes, wool, doors and spawn eggs, and the love heart particle.
+  'heart',
   'carrots_stage0', 'carrots_stage1', 'carrots_stage2', 'carrots_stage3', 'potatoes_stage0', 'potatoes_stage1', 'potatoes_stage2', 'potatoes_stage3',
   'carrot', 'potato', 'baked_potato', 'poisonous_potato',
   ...DYE_COLOURS.map((c) => `${c}_dye` as const),

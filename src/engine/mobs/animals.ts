@@ -1,4 +1,6 @@
 import type { Face, ModelDef, RGB } from './model';
+import { DYE_RGB } from '../TexturePainter';
+import { SHEEP_WOOL_COLOURS } from '../../world/blocks';
 
 /**
  * The farm animals' models and skins: original blocky designs sized to the
@@ -161,10 +163,13 @@ export const COW: ModelDef = {
 
 // --- Sheep --------------------------------------------------------------------
 
-/** Natural wool colours, in the order of SHEEP_WOOL_COLOURS (the shader multiplies the white wool texture by these). */
-export const WOOL_TINTS: RGB[] = [
-  [255, 255, 255], [42, 42, 50], [92, 100, 106], [168, 168, 160], [150, 100, 62], [250, 168, 196],
-];
+/**
+ * Wool colours in the order of SHEEP_WOOL_COLOURS (all 16 dye colours; the
+ * shader multiplies the white wool texture by these). Taken from the wool
+ * blocks' own colours, brightened so white wool stays white, so a dyed sheep
+ * matches the wool it drops.
+ */
+export const WOOL_TINTS: RGB[] = SHEEP_WOOL_COLOURS.map((c) => DYE_RGB[c].map((v) => Math.min(255, Math.round(v * 255 / 236))) as RGB);
 
 const SHEEP_FACE: RGB = [84, 70, 64];
 const SHEEP_SKIN: RGB = [214, 188, 172];

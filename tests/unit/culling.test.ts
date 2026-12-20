@@ -60,5 +60,5 @@ describe('occlusion (cave) culling', () => {
     // Standing inside the cave, the cave is drawn.
     r.cull(8, 40, 8);
     expect(r.isSectionVisible(8, 40, 8)).toBe(true);
-  });
+  }, 20000); // builds and lights real chunks: about 4 s here, close to the 5 s default
 });

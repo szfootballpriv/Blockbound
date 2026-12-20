@@ -182,6 +182,10 @@ void main() {
   vec3 l0 = normalize(vec3(0.2, 1.0, -0.7));
   vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));
   vShade = min(1.0, 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0)));
+#ifdef FLAT_SHADE
+  // A camera-facing sprite (thrown items): lit like an icon, its face is never turned from the light.
+  vShade = n.y < -0.5 ? 0.5 : 1.0;
+#endif
   vFogDepth = length(mv.xyz);
 }`;
 
@@ -228,11 +232,15 @@ void main() {
  * `uLight` uniform, set per object just before it is drawn, or, with
  * `instanced`, a per-instance `iLight` attribute (dropped items are drawn as
  * one InstancedMesh per item type). `uFog` is 0 for the first-person hand.
+ * `flat` lights every face fully (camera-facing sprites such as thrown eggs).
  */
-export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced = false): THREE.ShaderMaterial {
+export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced = false, flat = false): THREE.ShaderMaterial {
+  const defines: Record<string, string> = {};
+  if (instanced) defines.INSTANCED_LIGHT = '';
+  if (flat) defines.FLAT_SHADE = '';
   return new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
-    defines: instanced ? { INSTANCED_LIGHT: '' } : {},
+    defines,
     uniforms: {
       uAtlas: shared.uAtlas, uAtlasPack: shared.uAtlasPack, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
       uDaylight: shared.uDaylight, uGamma: shared.uGamma,

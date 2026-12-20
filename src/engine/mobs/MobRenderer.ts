@@ -339,6 +339,15 @@ export class MobRenderer {
     if (r) r.flags = flags;
   }
 
+  /** A sheep was dyed: retint its wool. */
+  setColour(id: number, colour: number): void {
+    const r = this.mobs.get(id);
+    if (!r) return;
+    r.colour = colour;
+    const tint = WOOL_TINTS[colour] ?? WOOL_TINTS[0];
+    (r.material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
+  }
+
   setExtra(id: number, extra: MobExtra | null): void {
     const r = this.mobs.get(id);
     if (r) r.extra = extra;
@@ -394,15 +403,15 @@ export class MobRenderer {
    * The mob the ray from (ox, oy, oz) along (dx, dy, dz) hits first within
    * `reach` (vanilla ProjectileUtil.getEntityHitResult on the boxes), or null.
    */
-  pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null {
-    let best: { id: number; distance: number } | null = null;
+  pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type: MobType } | null {
+    let best: { id: number; distance: number; type: MobType } | null = null;
     for (const r of this.mobs.values()) {
       if (r.dying) continue;
       const d = MOBS[r.type];
       const k = r.flags & MOB_BABY ? 0.5 : 1;
       const h = d.width / 2 * k;
       const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height * k, r.z + h);
-      if (t !== null && t <= reach && (!best || t < best.distance)) best = { id: r.id, distance: t };
+      if (t !== null && t <= reach && (!best || t < best.distance)) best = { id: r.id, distance: t, type: r.type };
     }
     return best;
   }

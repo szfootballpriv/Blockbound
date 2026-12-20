@@ -22,7 +22,7 @@ export type SoundName =
   | 'splash' | 'bucket.fill' | 'bucket.empty' | 'bucket.fill_lava' | 'bucket.empty_lava'
   | 'thunder' | 'lightning.impact' | 'rain' | 'tool.break' | 'click' | 'bonemeal' | 'milk' | 'drink'
   | `${Animal | Monster}.say` | `${Animal | Monster}.hurt` | `${Animal | Monster}.death` | `${Animal | Monster}.step`
-  | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit'
+  | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit' | 'dye.use'
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
   | `armor.equip_${ArmorSound}`
   | 'door.open' | 'door.close' | 'door.bang' | 'door.break';
@@ -322,6 +322,21 @@ function boneMeal(r: Rng): Float32Array {
   biquad(buf, 'highpass', 1800);
   biquad(buf, 'lowpass', 9000);
   return finish(buf, 0.6);
+}
+
+/** Dyeing a sheep (vanilla item.dye.use): a soft, wet brush stroke through wool. */
+function dyeUse(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.32));
+  const n = buf.length;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    // A swell and fade of breathy noise, with a little flutter like bristles.
+    buf[i] = r.noise() * Math.sin(Math.PI * Math.min(1, t * 1.6)) ** 1.5 * (1 - t) * (0.75 + 0.25 * Math.sin(t * 90 + r.range(0, 6)));
+  }
+  biquad(buf, 'bandpass', r.range(1300, 1700), 0.9);
+  for (let g = 0; g < 10; g++) grain(buf, r, r.range(0.03, 0.22), 0.004, r.range(0.004, 0.01), r.range(0.1, 0.3));
+  biquad(buf, 'lowpass', 5200);
+  return finish(buf, 0.55);
 }
 
 /** Milking (vanilla entity.cow.milk): two squirts of milk ringing into a pail. */
@@ -919,6 +934,7 @@ export function variantCount(name: SoundName): number {
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
   if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
   if (name === 'door.break') return 1;
+  if (name === 'dye.use') return 2;
   if (name.startsWith('door.')) return 3;
   if (name === 'fire') return 2;
   // Mob voices: about as many takes as vanilla has (pig death 1, cow moo 4, the rest 2-3).
@@ -976,6 +992,7 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     case 'milk': return milk(r);
     case 'drink': return drink(r);
     case 'chicken.egg': return eggPlop(r);
+    case 'dye.use': return dyeUse(r);
     case 'sheep.shear': return shear(r);
     case 'bow.shoot': return bowShoot(r);
     case 'arrow.hit': return arrowHit(r);
@@ -994,7 +1011,7 @@ export const ALL_SOUNDS: SoundName[] = [
   'furnace', 'splash', 'bucket.fill', 'bucket.empty', 'bucket.fill_lava', 'bucket.empty_lava', 'thunder', 'lightning.impact',
   'rain', 'tool.break', 'click', 'bonemeal', 'milk', 'drink',
   ...ANIMALS.flatMap((a) => [`${a}.say`, `${a}.hurt`, `${a}.death`, `${a}.step`] as SoundName[]),
-  'chicken.egg', 'sheep.shear',
+  'chicken.egg', 'sheep.shear', 'dye.use',
   ...MONSTERS.flatMap((m) => [`${m}.say`, `${m}.hurt`, `${m}.death`, `${m}.step`] as SoundName[]),
   'bow.shoot', 'arrow.hit',
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',

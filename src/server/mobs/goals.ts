@@ -40,6 +40,12 @@ export interface MobEnv {
   shoot(m: Mob, p: MobPlayer, power: number): void;
   /** Vanilla local difficulty at a position (0 to 6.75). */
   localDifficulty(x: number, y: number, z: number): number;
+  /** Living mobs whose feet are within the box around (x, y, z) (vanilla getEntitiesOfClass with an inflated box). */
+  mobsNear(x: number, y: number, z: number, dx: number, dy: number, dz: number): Iterable<Mob>;
+  /** Two animals in love that may have young (vanilla Animal.canMate). */
+  canMate(a: Mob, b: Mob): boolean;
+  /** Have young (vanilla Animal.spawnChildFromBreeding). */
+  breed(a: Mob, b: Mob): void;
 }
 
 export interface MobPlayer {
@@ -210,6 +216,86 @@ export class TemptGoal extends Goal {
   }
 }
 
+/**
+ * Seek out a partner in love and have young (vanilla BreedGoal): the
+ * nearest animal of the same kind in love within 8 blocks; walk up to it,
+ * and after 3 seconds close together (within 3 blocks) a baby is born.
+ */
+export class BreedGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private partner: Mob | null = null;
+  private loveTime = 0;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  private find(): Mob | null {
+    let best: Mob | null = null, bestD = Infinity;
+    for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 8, 8, 8)) {
+      if (!this.env.canMate(this.m, o)) continue;
+      const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
+      if (d < bestD) { bestD = d; best = o; }
+    }
+    return best;
+  }
+  canUse(): boolean {
+    if (this.m.inLove <= 0) return false;
+    this.partner = this.find();
+    return this.partner !== null;
+  }
+  canContinue(): boolean {
+    const p = this.partner;
+    // A panicking partner (hurt or burning) breaks it off (vanilla partner.isPanicking()).
+    return !!p && p.alive && p.inLove > 0 && this.loveTime < 60 && p.lastHurtBy === null && p.fire <= 0;
+  }
+  stop(): void {
+    this.partner = null;
+    this.loveTime = 0;
+  }
+  tick(): void {
+    const p = this.partner!;
+    this.m.lookAt(p.x, p.eyeY, p.z, 10 * Math.PI / 180, 40 * Math.PI / 180);
+    if (this.m.age % 10 === 0 || !this.m.navigating) this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed);
+    this.loveTime++;
+    if (this.loveTime >= 60 && (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2 < 9) this.env.breed(this.m, p);
+  }
+}
+
+/**
+ * A baby keeps near a grown-up of its kind (vanilla FollowParentGoal): the
+ * nearest adult within 8 blocks (4 up or down); it walks over when more than
+ * 3 blocks away and gives up beyond 16.
+ */
+export class FollowParentGoal extends Goal {
+  readonly flags = MOVE;
+  private parent: Mob | null = null;
+  private recalc = 0;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  canUse(): boolean {
+    if (!this.m.baby) return false;
+    let best: Mob | null = null, bestD = Infinity;
+    for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 8, 4, 8)) {
+      if (o === this.m || o.type !== this.m.type || o.baby || !o.alive) continue;
+      const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
+      if (d < bestD) { bestD = d; best = o; }
+    }
+    if (!best || bestD < 9) return false;
+    this.parent = best;
+    return true;
+  }
+  canContinue(): boolean {
+    const p = this.parent;
+    if (!this.m.baby || !p || !p.alive) return false;
+    const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
+    return d >= 9 && d <= 256;
+  }
+  start(): void { this.recalc = 0; }
+  stop(): void { this.parent = null; this.m.stopNavigation(); }
+  tick(): void {
+    if (--this.recalc > 0) return;
+    this.recalc = 10;
+    const p = this.parent!;
+    this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed);
+  }
+}
+
 /** Wander to a random nearby spot now and then (vanilla WaterAvoidingRandomStrollGoal, 1 in 120 ticks). */
 export class StrollGoal extends Goal {
   readonly flags = MOVE;
@@ -353,7 +439,10 @@ export function registerGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets:
     case 'sheep': {
       goals.add(0, new FloatGoal(m, env));
       goals.add(1, new PanicGoal(m, env, d.panicSpeed));
+      goals.add(2, new BreedGoal(m, env, 1));
       goals.add(3, new TemptGoal(m, env, d.temptSpeed, d.tempt));
+      // vanilla: cows follow their parent a little faster (1.25) than pigs, sheep and chickens (1.1).
+      goals.add(4, new FollowParentGoal(m, env, m.type === 'cow' ? 1.25 : 1.1));
       if (m.type === 'sheep') goals.add(5, new EatGrassGoal(m, env));
       goals.add(6, new StrollGoal(m, env, 1));
       goals.add(7, new LookAtPlayerGoal(m, env, 6));

@@ -131,7 +131,7 @@ export class Arrow {
 }
 
 /** First block collision box along the segment (vanilla ClipContext.Block.COLLIDER). */
-function clipBlocks(world: World, x0: number, y0: number, z0: number, dx: number, dy: number, dz: number): { t: number; bx: number; by: number; bz: number; block: number } | null {
+export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx: number, dy: number, dz: number): { t: number; bx: number; by: number; bz: number; block: number } | null {
   const len = Math.hypot(dx, dy, dz);
   if (len < 1e-9) return null;
   const ux = dx / len, uy = dy / len, uz = dz / len;

@@ -66,7 +66,18 @@ export interface SavedMob {
   effects?: { id: EffectId; duration: number; amplifier: number }[];
   /** Mobs riding this one (vanilla Passengers), saved inside their vehicle. */
   passengers?: SavedMob[];
+  /** Animals: vanilla AgeableMob Age (negative while a baby, positive while breeding is on cooldown). */
+  growAge?: number;
+  /** Animals: ticks of love mode left (vanilla InLove). */
+  inLove?: number;
 }
+
+/** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
+export const BABY_START_AGE = -24000;
+/** Breeding cooldown after having young (vanilla Animal: setAge(6000)). */
+export const BREED_COOLDOWN = 6000;
+/** Love mode length after being fed (vanilla Animal.setInLove: 600). */
+export const LOVE_TICKS = 600;
 
 /** Vanilla Mob.DEFAULT_EQUIPMENT_DROP_CHANCE; 2 means "always, undamaged" (picked-up items). */
 export const DEFAULT_DROP_CHANCE = 0.085;
@@ -131,8 +142,18 @@ export class Mob implements MovingBody {
   target: string | null = null;
   aggressive = false;
   climbing = false;
-  /** Baby zombie (vanilla isBaby): half size, faster. */
+  /** A baby (vanilla isBaby): half size; baby monsters are faster, baby animals grow up. */
   baby = false;
+  /**
+   * Animals (vanilla AgeableMob.age): below 0 a baby counting up to 0, when
+   * it grows up; above 0 an adult that cannot breed yet, counting down.
+   */
+  growAge = 0;
+  /** Animals: ticks of love mode left (vanilla inLove), and the player who fed it. */
+  inLove = 0;
+  loveCause: string | null = null;
+  /** Animals: ticks of green sparkles after being fed as a baby (vanilla forcedAgeTimer). */
+  forcedAge = 0;
   /** Arm swing after a melee attack (vanilla swingTime, 6 ticks). */
   swingTime = 0;
   /** Ticks spent drawing a bow (skeletons), or -1 when not drawing (vanilla useItemRemaining). */
@@ -190,6 +211,16 @@ export class Mob implements MovingBody {
     this.sentX = x; this.sentY = y; this.sentZ = z;
     this.health = this.def.maxHealth;
     this.persistent = this.def.category === 'creature';
+  }
+
+  /** Breeds and grows up (vanilla Animal; passive creatures). */
+  get isAnimal(): boolean { return this.def.category === 'creature'; }
+
+  /** Set an animal's age (vanilla AgeableMob.setAge): it is a baby exactly while the age is negative. */
+  setGrowAge(age: number): void {
+    this.growAge = age;
+    const baby = age < 0;
+    if (baby !== this.baby) this.baby = baby;
   }
 
   get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
@@ -349,6 +380,10 @@ export class Mob implements MovingBody {
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
+    if (this.isAnimal) {
+      if (this.growAge !== 0) s.growAge = this.growAge;
+      if (this.inLove > 0) s.inLove = this.inLove;
+    }
     if (this.type === 'zombie') s.reinforce = this.reinforce;
     for (const slot of EQUIP_SLOTS) {
       const st = this.equipment[slot];

@@ -62,6 +62,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   | 'bonemeal'
   /** A cow was milked. */
   | 'milk'
+  /** A sheep was dyed (vanilla item.dye.use); an egg was thrown, and broke (`id`: the item, for crumbs). */
+  | 'dye' | 'eggThrow' | 'thrownBreak'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
   | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator'
   /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */
@@ -76,7 +78,7 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
 export interface EntityState {
   id: number;
   /** A dropped item, a falling sand/gravel block (`stack` holds the block's item) or an arrow. */
-  kind: 'item' | 'fallingBlock' | 'arrow';
+  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown';
   x: number;
   y: number;
   z: number;
@@ -124,7 +126,9 @@ export interface MobExtra {
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
-export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep';
+export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep'
+  /** Animals: fell in love or had young (a burst of hearts), a heart while in love, a baby fed (green sparkles). */
+  | 'love' | 'heart' | 'grow';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }

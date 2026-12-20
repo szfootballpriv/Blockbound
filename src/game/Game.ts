@@ -106,6 +106,8 @@ export class Game {
   private hurtTime = 0;
   /** Direction the last hit came from, relative to the view (vanilla hurtDir, degrees). */
   private hurtDir = 0;
+  /** Fed babies still sparkling: mob id to ticks left (vanilla forcedAgeTimer). */
+  private growFx = new Map<number, number>();
   private deathTicks = 0;
   yaw = 0;
   pitch = 0;
@@ -334,6 +336,7 @@ export class Game {
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'thrownBreak' && msg.id) this.particles.itemCrumbs(msg.id, msg.x, msg.y, msg.z, 8);
         else if (msg.kind === 'bonemeal') {
           // vanilla ParticleUtils.spawnParticleInBlock / spawnParticles: around the block, or over the 3x3 above grass.
           const spread = msg.id === 'wide' ? 3 : 1;
@@ -386,6 +389,7 @@ export class Game {
       case 'mobData':
         this.mobs.setFlags(msg.id, msg.flags);
         if (msg.extra !== undefined) this.mobs.setExtra(msg.id, msg.extra);
+        if (msg.colour !== undefined) this.mobs.setColour(msg.id, msg.colour);
         break;
       case 'mobEvent':
         this.mobEvent(msg.id, msg.event);
@@ -614,6 +618,9 @@ export class Game {
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
       case 'bonemeal': this.sfx('bonemeal', at); break;
       case 'milk': this.sfx('milk', at); break;
+      case 'dye': this.sfx('dye.use', at); break;
+      // vanilla entity.egg.throw: volume 0.5, pitch 0.4 / (r * 0.4 + 0.8).
+      case 'eggThrow': this.sfx('bow.shoot', { ...at, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) }); break;
       // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
       case 'doorOpen': this.sfx('door.open', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'doorClose': this.sfx('door.close', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
@@ -657,6 +664,20 @@ export class Game {
       case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
       // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
       case 'shoot': this.sfx('bow.shoot', { ...pos, volume: 1, pitch: 1 / (Math.random() * 0.4 + 0.8) }); break;
+      case 'love':
+      case 'heart': {
+        // vanilla Animal.handleEntityEvent(18): 7 hearts around the body; in love, one every half second.
+        const d = MOBS[type], k = at.baby ? 0.5 : 1;
+        for (let i = ev === 'love' ? 7 : 1; i > 0; i--) {
+          const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.02;
+          this.particles.heart(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + Math.random() * d.height * k + 0.5, at.z + (Math.random() * 2 - 1) * d.width * k, g(), g(), g());
+        }
+        break;
+      }
+      case 'grow':
+        // vanilla AgeableMob.forcedAgeTimer: green sparkles around a fed baby for 2 seconds.
+        this.growFx.set(id, 40);
+        break;
       case 'crit': {
         // vanilla crit emitter: bursts of crit stars flying out of the body.
         const d = MOBS[type];
@@ -794,7 +815,7 @@ export class Game {
     const b = this.interaction.breaking;
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
     this.updateEnvironment(dt, cam.position);
-    this.items.update(a);
+    this.items.update(a, cam);
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
     this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
@@ -931,6 +952,14 @@ export class Game {
     this.arrows.tick();
     this.mobs.tick();
     this.particles.tick();
+    for (const [id, left] of this.growFx) {
+      const at = this.mobs.positionOf(id);
+      if (!at || left <= 0) { this.growFx.delete(id); continue; }
+      this.growFx.set(id, left - 1);
+      if (left % 4 !== 0) continue;
+      const d = MOBS[at.type], k = at.baby ? 0.5 : 1;
+      this.particles.happy(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + 0.5 + Math.random() * d.height * k, at.z + (Math.random() * 2 - 1) * d.width * k);
+    }
     this.lightning.tick();
     this.dayTime++;
     this.gameTime++;

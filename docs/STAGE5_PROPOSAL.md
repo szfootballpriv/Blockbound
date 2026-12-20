@@ -296,6 +296,20 @@ is recorded as a limitation.
    not send it (vanilla uses it only when walls and neighbours tie).
 3. Breeding, babies and eggs for the existing animals; monster equipment,
    jockeys, door breaking; the four variants.
+   - Animals: **Done** (commit "Stage 5 C"): breeding food (pig carrot and
+     potato, cow and sheep wheat, chicken seeds), love mode with hearts for
+     30 seconds, partners walking together and breeding after 3 seconds,
+     a 5-minute parent cooldown, babies that take 20 minutes to grow and
+     grow 10% per feeding, babies following an adult, no loot from babies,
+     no eggs from chicks, 5% babies in natural spawn groups, spawn eggs on
+     an animal making a baby, sheep dyeing (unsheared, other colour; wool
+     and shearing drop the dyed colour), lamb colours mixed like two dyes
+     craft, thrown eggs (no damage, knockback, 1/8 hatch, 1/32 of those
+     four chicks), all saved with the chunk and synced to clients.
+     Known gaps: the extra age from feeding a baby that is about to grow up
+     (vanilla `forcedAge`) is not saved; babies use the adult model scaled
+     to half (bigger baby heads come with the visuals package).
+   - Monsters and the four variants: still to do.
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
    1. land animals;

@@ -57,7 +57,7 @@ function setup() {
   return { world, server, a, b };
 }
 
-/** Every item in the game: inventories, cursors, armor, open crafting grids, the furnace and dropped items. */
+/** Every item in the game: inventories, cursors, armor, open crafting grids, the furnace, dropped items and thrown eggs. */
 function census(server: GameServer, players: ServerPlayer[]): Map<string, number> {
   const out = new Map<string, number>();
   const add = (s: ItemStack | null | undefined) => {
@@ -74,6 +74,8 @@ function census(server: GameServer, players: ServerPlayer[]): Map<string, number
   }
   server.blockEntities.furnaceAt(FURNACE_AT.x, FURNACE_AT.y, FURNACE_AT.z, true)!.items.forEach(add);
   for (const e of server.entities.items.values()) add(e.stack);
+  // Thrown eggs still in flight (the server is not ticked here, so none has broken yet).
+  for (const t of server.entities.thrown.values()) add({ item: t.item, count: 1 });
   return out;
 }
 

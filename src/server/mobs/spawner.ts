@@ -3,7 +3,7 @@ import { AIR, BEDROCK, COLLISION, FLUID_KIND, GRASS_BLOCK, IS_OPAQUE, IS_SOLID }
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { MOBS, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
-import type { Mob } from './Mob';
+import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
 
 /**
@@ -103,6 +103,7 @@ export class NaturalSpawner {
       let x = x0, z = z0;
       let type: MobType | null = null;
       let size = Math.ceil(r() * 4);
+      let inGroup = 0;
       for (let i = 0; i < size; i++) {
         x += Math.floor(r() * 6) - Math.floor(r() * 6);
         z += Math.floor(r() * 6) - Math.floor(r() * 6);
@@ -122,6 +123,8 @@ export class NaturalSpawner {
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
         if (type === 'zombie' && r() < 0.05) m.baby = true; // vanilla Zombie.getSpawnAsBabyOdds
+        // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
+        if (m.isAnimal && inGroup++ > 0 && r() <= 0.05) m.setGrowAge(BABY_START_AGE);
         spawned++;
         if (spawned >= 4) return spawned; // vanilla max spawn cluster size
       }

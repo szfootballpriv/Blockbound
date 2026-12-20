@@ -11,7 +11,8 @@ import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
 import { getItem, type EffectId } from '../../inventory/items';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
-import { DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, Mob, type SavedMob } from './Mob';
+import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
+import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
 import { NaturalSpawner } from './spawner';
@@ -46,7 +47,7 @@ export interface MobHost {
 
 /** Who or what hurt a mob. */
 export interface MobDamage {
-  cause: DamageCause | 'player';
+  cause: DamageCause | 'player' | 'thrown';
   /** The attacking player (knockback direction, panic, player-only loot). */
   player?: { id: string; x: number; z: number };
   /** The attacking mob (a melee hit, or the shooter of an arrow): revenge and panic. */
@@ -83,6 +84,20 @@ export function randomSheepColour(rand: () => number): SheepColour {
   if (i < 15) return 'light_gray';
   if (i < 18) return 'brown';
   return Math.floor(rand() * 500) === 0 ? 'pink' : 'white';
+}
+
+/** Chance for each animal after the first of a spawning group to be a baby (vanilla AgeableMobGroupData). */
+export const BABY_SPAWN_CHANCE = 0.05;
+
+/**
+ * A lamb's colour (vanilla DyeColor.getMixedColor): what the parents' two
+ * dyes craft into, when that is a dye; otherwise one parent's colour.
+ */
+export function mixedColour(a: SheepColour, b: SheepColour, rand: () => number): SheepColour {
+  const r = findCraftingRecipe([{ item: `blockbound:${a}_dye`, count: 1 }, { item: `blockbound:${b}_dye`, count: 1 }, null, null], 2);
+  const out = r?.result.item.replace('blockbound:', '').replace(/_dye$/, '');
+  if (r && r.result.item.endsWith('_dye') && (SHEEP_WOOL_COLOURS as readonly string[]).includes(out!)) return out as SheepColour;
+  return rand() < 0.5 ? a : b;
 }
 
 /** Vanilla dimension brightness curve: raw light 0-15 to 0..1. */
@@ -149,6 +164,13 @@ export class MobManager implements MobEnv {
       mob: o, halfWidth: o.width / 2, height: o.height,
     };
   }
+  *mobsNear(x: number, y: number, z: number, dx: number, dy: number, dz: number): Iterable<Mob> {
+    for (const m of this.mobs.values()) {
+      if (!m.alive || Math.abs(m.x - x) > dx || Math.abs(m.y - y) > dy || Math.abs(m.z - z) > dz) continue;
+      yield m;
+    }
+  }
+
   localDifficulty(x: number, y: number, z: number): number {
     return this.host.localDifficulty(x, y, z);
   }
@@ -364,6 +386,7 @@ export class MobManager implements MobEnv {
     if (m.lastHurtByPlayer !== null && m.age - m.lastHurtByPlayerTime > HURT_MEMORY) m.lastHurtByPlayer = null;
     if (m.vehicle && !m.vehicle.alive) m.dismount();
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
+    if (m.isAnimal) this.tickAnimal(m);
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
@@ -397,7 +420,7 @@ export class MobManager implements MobEnv {
     }
     m.turnBody(m.x - ox, m.z - oz);
     if (m.eatTime > 0) m.eatTime--;
-    if (m.type === 'chicken' && --m.eggTime <= 0) {
+    if (m.type === 'chicken' && !m.baby && --m.eggTime <= 0) {
       // vanilla Chicken.aiStep: an egg every 5-10 minutes.
       this.host.spawnItem(m.x, m.y, m.z, { item: 'blockbound:egg', count: 1 });
       this.event(m, 'egg');
@@ -457,7 +480,8 @@ export class MobManager implements MobEnv {
    * health lost.
    */
   hurt(m: Mob, amount: number, src: MobDamage): number {
-    if (!m.alive || amount <= 0) return 0;
+    // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
+    if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
     let dealt: number;
     let fresh = false;
     if (m.invulnerable > INVULNERABLE_TICKS / 2) {
@@ -549,7 +573,8 @@ export class MobManager implements MobEnv {
     m.dismount();
     this.event(m, 'death');
     const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
-    for (const s of this.loot(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
+    // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
+    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of this.equipmentDrops(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
   }
 
@@ -650,6 +675,95 @@ export class MobManager implements MobEnv {
     return out;
   }
 
+  /**
+   * Animals age and love (vanilla AgeableMob.aiStep and Animal.aiStep): a
+   * baby counts up to 0 and grows up, a parent counts its cooldown down to
+   * 0; love mode wears off, sending a heart every half second.
+   */
+  private tickAnimal(m: Mob): void {
+    if (m.growAge < 0) m.setGrowAge(m.growAge + 1);
+    else if (m.growAge > 0) m.growAge--;
+    if (m.growAge !== 0) m.inLove = 0;
+    if (m.inLove > 0) {
+      m.inLove--;
+      if (m.inLove % 10 === 0) this.event(m, 'heart');
+    }
+    if (m.inLove <= 0) m.loveCause = null;
+  }
+
+  /**
+   * Feed an animal its breeding food (vanilla Animal.mobInteract): a grown
+   * animal off cooldown falls in love; a baby grows up a tenth of the time it
+   * has left. False when it takes nothing (in love already, or on cooldown).
+   */
+  feed(m: Mob, playerId: string | null): boolean {
+    if (!m.isAnimal || !m.alive) return false;
+    if (m.growAge === 0 && m.inLove <= 0) {
+      m.inLove = LOVE_TICKS;
+      m.loveCause = playerId;
+      this.event(m, 'love');
+      return true;
+    }
+    if (m.baby) {
+      // vanilla AgeableMob.ageUp(getSpeedUpSecondsWhenFeeding(-age), true)
+      const seconds = Math.floor(Math.floor(-m.growAge / 20) * 0.1);
+      const before = m.growAge;
+      const age = Math.min(0, before + seconds * 20);
+      m.forcedAge += age - before;
+      m.setGrowAge(age);
+      // Grown up by feeding: the forced growth becomes its breeding cooldown (vanilla quirk).
+      if (m.growAge === 0) { m.setGrowAge(m.forcedAge); m.forcedAge = 0; }
+      this.event(m, 'grow');
+      return true;
+    }
+    return false;
+  }
+
+  /** Two animals in love that may breed (vanilla Animal.canMate). */
+  canMate(a: Mob, b: Mob): boolean {
+    return a !== b && a.type === b.type && a.alive && b.alive && a.inLove > 0 && b.inLove > 0 && !a.baby && !b.baby;
+  }
+
+  /**
+   * Two animals have young (vanilla Animal.spawnChildFromBreeding): a baby
+   * at the first parent, both parents on a 5-minute cooldown and out of
+   * love. A lamb's wool mixes its parents' colours the way two dyes craft,
+   * or takes one parent's colour when they do not mix.
+   */
+  breed(a: Mob, b: Mob): Mob | null {
+    if (!this.canMate(a, b)) return null;
+    const child = this.offspring(a, b);
+    a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
+    a.inLove = b.inLove = 0;
+    a.loveCause = b.loveCause = null;
+    this.event(a, 'love');
+    return child;
+  }
+
+  /** A baby of `a`'s kind at `a` (sheep colour from both parents). */
+  private offspring(a: Mob, b: Mob): Mob {
+    const child = this.spawn(a.type, a.x, a.y, a.z, a.yaw);
+    child.setGrowAge(BABY_START_AGE);
+    if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
+    return child;
+  }
+
+  /** A spawn egg used on an animal of its own kind makes a baby (vanilla Mob.spawnOffspringFromSpawnEgg). */
+  spawnBabyFromEgg(m: Mob): Mob | null {
+    if (!m.isAnimal || !m.alive) return null;
+    const child = this.offspring(m, m);
+    child.yaw = 0;
+    return child;
+  }
+
+  /** Dye a sheep (vanilla DyeItem.interactLivingEntity): only an unsheared sheep of another colour. */
+  dye(m: Mob, colour: SheepColour): boolean {
+    if (m.type !== 'sheep' || !m.alive || m.sheared || m.colour === colour) return false;
+    m.colour = colour;
+    m.extraVersion++; // clients get the new colour with the next mobData
+    return true;
+  }
+
   /** Shear a sheep (vanilla Sheep.shear): 1-3 wool popping out, and it is bare until it eats grass. */
   shear(m: Mob): boolean {
     if (m.type !== 'sheep' || m.sheared || !m.alive) return false;
@@ -687,6 +801,7 @@ export class MobManager implements MobEnv {
     const total = table.reduce((a, [, w]) => a + w, 0);
     let spawned = 0;
     for (let groups = 0; r() < CREATURE_PROBABILITY && groups < 4; groups++) {
+      let inGroup = 0;
       let pick = r() * total;
       let type = table[0][0];
       for (const [t, w] of table) { if ((pick -= w) < 0) { type = t; break; } }
@@ -699,6 +814,8 @@ export class MobManager implements MobEnv {
           if (y !== null) {
             const m = this.spawn(type, x0 + lx + 0.5, y, z0 + lz + 0.5, r() * Math.PI * 2);
             if (type === 'sheep') m.colour = randomSheepColour(r);
+            // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
+            if (inGroup++ > 0 && r() <= BABY_SPAWN_CHANCE) m.setGrowAge(BABY_START_AGE);
             spawned++;
             break;
           }
@@ -746,6 +863,10 @@ export class MobManager implements MobEnv {
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';
     }
     if (m.type === 'chicken') m.eggTime = Math.max(1, Math.round(num(s.eggTime, 6000)));
+    if (m.isAnimal) {
+      m.setGrowAge(Math.round(Math.max(BABY_START_AGE, Math.min(BREED_COOLDOWN, num(s.growAge, 0)))));
+      m.inLove = m.growAge === 0 ? Math.max(0, Math.min(LOVE_TICKS, Math.round(num(s.inLove, 0)))) : 0;
+    }
     if (m.type === 'zombie') {
       m.baby = s.baby === true;
       m.reinforce = Math.max(0, Math.min(1, num(s.reinforce, this.rand() * 0.1)));

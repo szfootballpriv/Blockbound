@@ -30,6 +30,8 @@ export interface MobDef {
   panicSpeed: number;
   /** Items that make it follow a player holding them (vanilla TemptGoal), with the speed multiplier. */
   tempt: readonly string[];
+  /** Breeding food (vanilla Animal.isFood): fed to make it fall in love or grow. */
+  food: readonly string[];
   temptSpeed: number;
   /** Burns in daylight (vanilla Zombie/Skeleton isSunSensitive). */
   sunBurns: boolean;
@@ -57,17 +59,17 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
-    eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], temptSpeed: 1,
+    eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], ...d,
   };
 }
 
 export const MOBS: Record<MobType, MobDef> = {
-  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: [], temptSpeed: 1.2 }),
-  cow: def({ type: 'cow', eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
-  sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
-  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
+  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato'], food: ['blockbound:carrot', 'blockbound:potato'], temptSpeed: 1.2 }),
+  cow: def({ type: 'cow', eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 }),
+  sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),
+  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
   skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
@@ -108,4 +110,19 @@ export function damageAfterArmor(damage: number, armor: number, toughness = 0): 
 export function playerAttackDamage(base: number, strength: number, critical: boolean): number {
   const d = base * (0.2 + strength * strength * 0.8);
   return critical ? d * 1.5 : d;
+}
+
+/**
+ * Does using `item` on a mob of `type` act on the mob rather than being used
+ * as usual (vanilla Mob.interact returning a consuming result on the client)?
+ * Shears on sheep, a bucket on a cow, dye on sheep, a spawn egg on an animal
+ * of its own kind, and breeding food on its animal. Shared by the client (to
+ * not eat the carrot it is feeding to a pig) and the server.
+ */
+export function itemActsOnMob(item: string | null, type: MobType): boolean {
+  if (!item) return false;
+  if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
+  if (item === 'blockbound:bucket') return type === 'cow';
+  if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && MOBS[type].category === 'creature';
+  return MOBS[type].food.includes(item);
 }

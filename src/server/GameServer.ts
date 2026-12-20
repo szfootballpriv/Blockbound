@@ -4,6 +4,7 @@ import {
   blockByName, furnaceFacing, getBlock,
 } from '../world/blocks';
 import * as B from '../world/blocks';
+import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
@@ -16,8 +17,10 @@ import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/br
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
-import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity, type FallingBlock } from './entities';
+import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
+import type { Thrown } from './thrown';
+import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
@@ -187,6 +190,11 @@ export class GameServer {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
       landed: (a) => this.fxAt('arrowHit', a.x, a.y, a.z),
+    };
+    this.entities.thrownHost = {
+      targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
+      hitEntity: (t, target) => this.thrownHit(t, target),
+      broke: (t) => this.thrownBroke(t),
     };
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
@@ -954,14 +962,14 @@ export class GameServer {
     const ents = this.entities;
     const all = [...ents.all()];
     const range2 = ITEM_TRACKING_RANGE * ITEM_TRACKING_RANGE;
-    const moved: (ItemEntity | FallingBlock | Arrow)[] = [];
+    const moved: ReturnType<typeof ents.all> extends Generator<infer E> ? E[] : never = [];
     for (const e of all) {
       if (Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4) moved.push(e);
     }
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id);
         if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
@@ -1119,6 +1127,32 @@ export class GameServer {
       this.markInv(p);
       return true;
     }
+    if (!held) return false;
+    const useOne = () => {
+      if (p.gameMode === 'creative') return;
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    };
+    // vanilla DyeItem.interactLivingEntity: recolour an unsheared sheep.
+    if (held.item.endsWith('_dye') && m.type === 'sheep') {
+      const colour = held.item.slice('blockbound:'.length, -'_dye'.length) as B.SheepColour;
+      if (!SHEEP_WOOL_COLOURS.includes(colour) || !this.mobs.dye(m, colour)) return false;
+      this.fx('dye', m.x, m.y + 0.6, m.z);
+      useOne();
+      return true;
+    }
+    // vanilla Mob.spawnOffspringFromSpawnEgg: an egg of the animal's own kind makes a baby.
+    if (held.item === `blockbound:${m.type}_spawn_egg`) {
+      if (!this.mobs.spawnBabyFromEgg(m)) return false;
+      useOne();
+      return true;
+    }
+    // vanilla Animal.mobInteract: breeding food makes it fall in love, or helps a baby grow.
+    if (m.def.food.includes(held.item)) {
+      if (!this.mobs.feed(m, p.id)) return false;
+      useOne();
+      return true;
+    }
     return false;
   }
 
@@ -1210,6 +1244,56 @@ export class GameServer {
     return true;
   }
 
+  /**
+   * Throw the held egg (vanilla EggItem.use): from just below the eyes along
+   * the look at 1.5 blocks a tick with a little spread, with a throw sound;
+   * one is used up outside creative.
+   */
+  throwHeld(p: ServerPlayer, yaw: number, pitch: number): boolean {
+    const stack = p.inventory.selectedStack();
+    if (!stack || p.stats.dead || p.gameMode === 'spectator') return false;
+    const cp = Math.cos(pitch);
+    const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
+    t.owner = p.id;
+    t.shoot(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, 1.5, 1, () => this.rng.next());
+    this.fx('eggThrow', p.x, p.y + 1.5, p.z);
+    if (p.gameMode !== 'creative') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /** A thrown egg struck someone: no damage, but it still knocks back and startles (vanilla hurt for 0). */
+  private thrownHit(t: Thrown, target: ArrowTarget): void {
+    const back = { x: -t.vx, z: -t.vz };
+    if (target.kind === 'mob') {
+      const m = this.mobs.mobs.get(target.id as number);
+      const thrower = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
+      if (m) this.mobs.hurt(m, 0, { cause: 'thrown', from: { x: m.x + back.x, z: m.z + back.z }, player: thrower ? { id: thrower.id, x: thrower.x, z: thrower.z } : undefined });
+      return;
+    }
+    const p = this.players.get(target.id as string);
+    if (!p || p.stats.dead || p.gameMode === 'creative' || p.gameMode === 'spectator') return;
+    if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
+  }
+
+  /**
+   * A thrown egg broke (vanilla ThrownEgg.onHit): crumbs, and 1 time in 8 a
+   * chick hatches - 1 time in 32 of those, four.
+   */
+  private thrownBroke(t: Thrown): void {
+    this.fx('thrownBreak', t.x, t.y, t.z, t.item);
+    if (t.item !== 'blockbound:egg') return;
+    if (Math.floor(this.rng.next() * 8) !== 0) return;
+    const n = Math.floor(this.rng.next() * 32) === 0 ? 4 : 1;
+    const yaw = Math.atan2(-t.vx, -t.vz);
+    for (let i = 0; i < n; i++) {
+      const chick = this.mobs.spawn('chicken', t.x, t.y, t.z, yaw);
+      chick.setGrowAge(BABY_START_AGE);
+    }
+  }
+
   /** Pick up landed arrows the player may take (vanilla AbstractArrow.playerTouch). */
   private pickUpArrows(p: ServerPlayer): void {
     const h = PLAYER_WIDTH / 2, ht = poseHeight(p.sneaking);
@@ -1271,7 +1355,7 @@ export class GameServer {
       if (data.length) p.send({ t: 'mobMoves', data });
       for (const m of flagged) {
         if (!p.tracked.has(m.id)) continue;
-        if (m.extraVersion !== m.sentExtraVersion) p.send({ t: 'mobData', id: m.id, flags: m.flags, extra: m.extra() ?? null });
+        if (m.extraVersion !== m.sentExtraVersion) p.send({ t: 'mobData', id: m.id, flags: m.flags, extra: m.extra() ?? null, ...(m.type === 'sheep' ? { colour: SHEEP_WOOL_COLOURS.indexOf(m.colour) } : {}) });
         else p.send({ t: 'mobData', id: m.id, flags: m.flags });
       }
       for (const e of mobs.events) if (p.tracked.has(e.id)) p.send({ t: 'mobEvent', id: e.id, event: e.event });
@@ -1727,6 +1811,7 @@ export class GameServer {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
+    if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     if (!stack || item?.use !== 'bucket') return false;
     const cp = Math.cos(pitch);
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
