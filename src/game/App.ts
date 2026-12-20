@@ -16,7 +16,7 @@ import { seedFromString } from '../world/gen/random';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
-import { blockIdByName, getBlock } from '../world/blocks';
+import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
 /**
  * Top-level application: boot, menus, and the lifecycle of game sessions.
@@ -40,7 +40,12 @@ export class App {
   readonly sound = new SoundEngine();
   game: Game | null = null;
   /** Block registry lookups (used by debugging tools and browser tests). */
-  readonly registry = { blockId: blockIdByName, blockName: (id: number) => getBlock(id).name };
+  readonly registry = {
+    blockId: blockIdByName,
+    blockName: (id: number) => getBlock(id).name,
+    blockCount: () => BLOCKS.length,
+    opaque: (id: number) => getBlock(id).opaque,
+  };
   private showDebug = false;
   private lastFrame = performance.now();
   private fpsFrames = 0;

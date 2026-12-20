@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MobEvent, MobState } from '../../game/protocol';
 import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_ON_FIRE, MOB_SHEARED, type MobType } from '../../mobs/defs';
-import type { ChunkUniforms } from '../materials';
+import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
@@ -119,6 +119,7 @@ const FIRE_FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uAtlas;
+${ATLAS_GLSL}
 uniform float uTime;
 uniform float uFire0;
 uniform vec3 uFogColor;
@@ -129,7 +130,7 @@ in float vFogDepth;
 layout(location = 0) out highp vec4 outColor;
 void main() {
   float frame = mod(floor(uTime * 20.0) + vUv.z, 32.0);
-  vec4 c = texture(uAtlas, vec3(vUv.xy, uFire0 + frame));
+  vec4 c = atlasTexture(uAtlas, vec3(vUv.xy, uFire0 + frame));
   if (c.a < 0.5) discard;
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
   outColor = vec4(mix(c.rgb, uFogColor, fog), 1.0);
@@ -256,7 +257,7 @@ export class MobRenderer {
     const fm = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
-        uAtlas: uniforms.uAtlas, uTime: uniforms.uTime, uFire0: { value: tileIndex('fire_0') },
+        uAtlas: uniforms.uAtlas, uAtlasPack: uniforms.uAtlasPack, uTime: uniforms.uTime, uFire0: { value: tileIndex('fire_0') },
         uFogColor: uniforms.uFogColor, uFogNear: uniforms.uFogNear, uFogFar: uniforms.uFogFar,
       },
       vertexShader: FIRE_VERT, fragmentShader: FIRE_FRAG, side: THREE.DoubleSide,

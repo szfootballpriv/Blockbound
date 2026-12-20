@@ -3,7 +3,7 @@ import { BLOCKS, GRASS_BLOCK, type BlockDef } from '../world/blocks';
 import { getItem } from '../inventory/items';
 import { moveBody, type BlockSource, type Body } from '../player/physics';
 import { FACE_NORTH, FACE_TILES, FACE_UP, tileIndex } from './tiles';
-import type { ChunkUniforms } from './materials';
+import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 import type { LightProbe } from './ItemEntities';
 
 /**
@@ -87,7 +87,7 @@ export class Particles {
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       uniforms: {
-        uAtlas: uniforms.uAtlas, uFogColor: uniforms.uFogColor, uFogNear: uniforms.uFogNear, uFogFar: uniforms.uFogFar,
+        uAtlas: uniforms.uAtlas, uAtlasPack: uniforms.uAtlasPack, uFogColor: uniforms.uFogColor, uFogNear: uniforms.uFogNear, uFogFar: uniforms.uFogFar,
         uDaylight: uniforms.uDaylight, uGamma: uniforms.uGamma,
       },
       vertexShader: VERT,
@@ -435,6 +435,7 @@ const FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uAtlas;
+${ATLAS_GLSL}
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
@@ -447,7 +448,7 @@ in float vFogDepth;
 layout(location = 0) out highp vec4 outColor;
 void main() {
   // Base level only: tiny quads would otherwise sample blurry mips.
-  vec4 c = textureLod(uAtlas, vUv, 0.0);
+  vec4 c = textureLod(uAtlas, atlasAt(vUv), 0.0);
   if (c.a < 0.1) discard;
   vec2 l = vec2(vLight.x * uDaylight, vLight.y);
   vec2 b = l / (4.0 - 3.0 * l);

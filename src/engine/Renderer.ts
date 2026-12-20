@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createAtlasTexture, createChunkMaterials, type ChunkUniforms } from './materials';
+import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms } from './materials';
 import { tileIndex } from './tiles';
 import { Celestial } from './Celestial';
 import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
@@ -96,9 +96,10 @@ export class Renderer {
       return a.id - b.id;
     });
 
-    const atlas = createAtlasTexture();
+    const atlas = createAtlasTexture(this.gl);
     this.uniforms = {
-      uAtlas: { value: atlas },
+      uAtlas: { value: atlas.texture },
+      uAtlasPack: { value: atlas.pack },
       uFogColor: { value: SKY_HORIZON.clone() },
       uFogNear: { value: 80 },
       uFogFar: { value: 128 },
@@ -157,9 +158,9 @@ export class Renderer {
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
-      uniforms: { uAtlas: this.uniforms.uAtlas, uLayer: this.crackLayer },
+      uniforms: { uAtlas: this.uniforms.uAtlas, uAtlasPack: this.uniforms.uAtlasPack, uLayer: this.crackLayer },
       vertexShader: 'out vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: 'precision highp sampler2DArray; uniform sampler2DArray uAtlas; uniform float uLayer; in vec2 vUv; layout(location = 0) out highp vec4 outColor; void main(){ vec4 c = texture(uAtlas, vec3(vUv, uLayer)); if (c.a < 0.1) discard; outColor = vec4(c.rgb, 0.75); }',
+      fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uAtlas; ${ATLAS_GLSL} uniform float uLayer; in vec2 vUv; layout(location = 0) out highp vec4 outColor; void main(){ vec4 c = atlasTexture(uAtlas, vec3(vUv, uLayer)); if (c.a < 0.1) discard; outColor = vec4(c.rgb, 0.75); }`,
     });
     this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), crackMat);
     this.crack.visible = false;

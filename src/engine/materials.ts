@@ -10,6 +10,8 @@ import { TILE_COUNT, TILE_SIZE } from './tiles';
 export interface ChunkUniforms {
   [k: string]: THREE.IUniform;
   uAtlas: THREE.IUniform<THREE.DataArrayTexture>;
+  /** Tiles per atlas layer: 1, or 2 on devices with too few array layers (see createAtlasTexture). */
+  uAtlasPack: THREE.IUniform<number>;
   uFogColor: THREE.IUniform<THREE.Color>;
   uFogNear: THREE.IUniform<number>;
   uFogFar: THREE.IUniform<number>;
@@ -28,9 +30,24 @@ export interface ChunkUniforms {
   uSkyTint: THREE.IUniform<THREE.Vector3>;
 }
 
-export function createAtlasTexture(): THREE.DataArrayTexture {
-  const data = buildTileArray();
-  const tex = new THREE.DataArrayTexture(data, TILE_SIZE, TILE_SIZE, TILE_COUNT);
+/**
+ * The block texture array: one 16x16 tile per layer. WebGL2 only promises 256
+ * array layers (MAX_ARRAY_TEXTURE_LAYERS) and there are more tiles than that,
+ * so where the device allows fewer layers than tiles, two tiles share each
+ * 32x16 layer side by side. Shaders read through `atlasAt` (ATLAS_GLSL), which
+ * maps a tile index to its layer and half. Mip levels stop at 4 there (1x1
+ * per tile): level 5 would blend the two tiles of a layer. `?atlas=packed`
+ * forces the packed layout for testing.
+ */
+export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: THREE.DataArrayTexture; pack: number } {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
+  const forced = typeof location !== 'undefined' && new URLSearchParams(location.search).get('atlas') === 'packed';
+  const pack = forced || maxLayers < TILE_COUNT ? 2 : 1;
+  const tiles = buildTileArray();
+  const data = pack === 1 ? tiles : packTiles(tiles, TILE_COUNT);
+  const layers = Math.ceil(TILE_COUNT / pack);
+  const tex = new THREE.DataArrayTexture(data, TILE_SIZE * pack, TILE_SIZE, layers);
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
   tex.magFilter = THREE.NearestFilter;
@@ -38,8 +55,55 @@ export function createAtlasTexture(): THREE.DataArrayTexture {
   tex.generateMipmaps = true;
   tex.colorSpace = THREE.NoColorSpace;
   tex.needsUpdate = true;
-  return tex;
+  if (pack > 1) {
+    renderer.initTexture(tex);
+    const glTex = (renderer.properties.get(tex) as { __webglTexture?: WebGLTexture }).__webglTexture;
+    if (glTex) {
+      renderer.state.bindTexture(gl.TEXTURE_2D_ARRAY, glTex);
+      gl.texParameteri(gl.TEXTURE_2D_ARRAY, gl.TEXTURE_MAX_LEVEL, Math.log2(TILE_SIZE));
+      renderer.state.unbindTexture();
+    }
+  }
+  return { texture: tex, pack };
 }
+
+/** Two 16x16 tiles side by side per layer: tile t goes to layer t >> 1, left half if even. */
+export function packTiles(tiles: Uint8Array, count: number): Uint8Array {
+  const T = TILE_SIZE, row = T * 4;
+  const out = new Uint8Array(Math.ceil(count / 2) * T * 2 * T * 4);
+  for (let t = 0; t < count; t++) {
+    const layer = t >> 1, xoff = (t & 1) * row;
+    for (let y = 0; y < T; y++) {
+      const src = (t * T + y) * row;
+      out.set(tiles.subarray(src, src + row), (layer * T + y) * row * 2 + xoff);
+    }
+  }
+  return out;
+}
+
+/**
+ * GLSL: where a tile-space atlas coordinate (u, v in 0..1, tile index) lives
+ * in the texture array. Needs `uniform float uAtlasPack`.
+ */
+export const ATLAS_GLSL = /* glsl */ `
+uniform float uAtlasPack;
+vec3 atlasAt(vec3 c) {
+  if (uAtlasPack < 1.5) return c;
+  float t = floor(c.z + 0.5);
+  float half_ = mod(t, 2.0);
+  // Clamp like ClampToEdge does for one tile, so a 1.0 never reads the neighbour.
+  return vec3((clamp(c.x, 0.0, 0.99999) + half_) * 0.5, c.y, floor(t * 0.5));
+}
+// A mipmapped atlas lookup. Packed, the mip level comes from the unpacked
+// coordinates' gradients (halved in u, where the layer is twice as wide): the
+// same texel footprint as one tile per layer, even on a 2x2 pixel quad that
+// straddles two faces, where the packed u would jump by a different amount.
+vec4 atlasTexture(sampler2DArray s, vec3 c) {
+  if (uAtlasPack < 1.5) return texture(s, c);
+  vec2 k = vec2(0.5, 1.0);
+  return textureGrad(s, atlasAt(c), dFdx(c.xy) * k, dFdy(c.xy) * k);
+}
+`;
 
 const VERT = /* glsl */ `
 in vec4 tex;
@@ -85,6 +149,7 @@ const FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uAtlas;
+${ATLAS_GLSL}
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
@@ -108,7 +173,7 @@ in vec2 vSlope;
 #endif
 layout(location = 0) out highp vec4 outColor;
 void main() {
-  vec4 c = texture(uAtlas, vUv);
+  vec4 c = atlasTexture(uAtlas, vUv);
 #ifdef WATER
   // Translucent pass: water (tint.a = 1, biome-tinted, animated) and ice.
   float alpha = c.a;

@@ -16,8 +16,8 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
-export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' | 'hardcore' } = {}): Promise<void> {
-  await page.goto('/');
+export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' | 'hardcore'; query?: string } = {}): Promise<void> {
+  await page.goto('/' + (opts.query ?? ''));
   await page.waitForSelector('[data-screen=main]');
   await page.click('[data-action=singleplayer]');
   await page.waitForSelector('[data-screen=worlds]');

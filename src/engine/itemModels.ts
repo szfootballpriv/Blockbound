@@ -4,7 +4,7 @@ import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE
 import { getItem } from '../inventory/items';
 import { BLOCKS, blockByName, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
-import type { ChunkUniforms } from './materials';
+import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 
 /**
  * 3D models of items, used for dropped items and the item in the player's
@@ -191,6 +191,7 @@ const FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
 uniform sampler2DArray uAtlas;
+${ATLAS_GLSL}
 uniform vec3 uFogColor;
 uniform float uFogNear;
 uniform float uFogFar;
@@ -208,7 +209,7 @@ in float vShade;
 in float vFogDepth;
 layout(location = 0) out highp vec4 outColor;
 void main() {
-  vec4 c = texture(uAtlas, vUv);
+  vec4 c = atlasTexture(uAtlas, vUv);
   if (c.a < 0.3) discard;
   if (c.a < 0.9) c.rgb *= vTint;
 #ifdef INSTANCED_LIGHT
@@ -235,7 +236,7 @@ export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced 
     glslVersion: THREE.GLSL3,
     defines: instanced ? { INSTANCED_LIGHT: '' } : {},
     uniforms: {
-      uAtlas: shared.uAtlas, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
+      uAtlas: shared.uAtlas, uAtlasPack: shared.uAtlasPack, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
       uDaylight: shared.uDaylight, uGamma: shared.uGamma,
       uLight: { value: new THREE.Vector2(1, 0) }, uFog: { value: fog ? 1 : 0 }, uFlash: { value: new THREE.Vector3() },
     },
