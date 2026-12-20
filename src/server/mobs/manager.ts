@@ -6,11 +6,13 @@ import {
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { MOBS, MOB_TYPES, damageAfterArmor, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, damageAfterArmor, type MobType } from '../../mobs/defs';
+import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
+import { getItem, type EffectId } from '../../inventory/items';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
-import { DEATH_TICKS, INVULNERABLE_TICKS, Mob, type SavedMob } from './Mob';
-import { GoalSelector, registerGoals, type MobEnv, type MobPlayer } from './goals';
+import { DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, Mob, type SavedMob } from './Mob';
+import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
 import { NaturalSpawner } from './spawner';
 
@@ -32,8 +34,10 @@ export interface MobHost {
   worldSpawn(): { x: number; z: number };
   /** A monster's melee hit on a player (difficulty scaling, knockback). */
   attackPlayer(m: Mob, p: MobPlayer): boolean;
-  /** A skeleton looses an arrow at a player. */
+  /** A skeleton looses an arrow at a target (a player or a mob). */
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
+  /** Vanilla local difficulty at a position (DifficultyInstance.getEffectiveDifficulty). */
+  localDifficulty(x: number, y: number, z: number): number;
   spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
   /** Break particles and sound of a block a mob destroyed. */
   blockBroken(x: number, y: number, z: number, block: number): void;
@@ -45,12 +49,19 @@ export interface MobDamage {
   cause: DamageCause | 'player';
   /** The attacking player (knockback direction, panic, player-only loot). */
   player?: { id: string; x: number; z: number };
+  /** The attacking mob (a melee hit, or the shooter of an arrow): revenge and panic. */
+  mob?: Mob;
   /** Where the knockback comes from when it is not the player's position (an arrow's flight). */
   from?: { x: number; z: number };
 }
 
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic']);
+const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming']);
+
+/** Vanilla maxEntityCramming game rule. */
+export const MAX_CRAMMING = 24;
+/** Ticks a hurt mob remembers who hit it (vanilla lastHurtByMob / lastHurtByPlayerMemoryTime). */
+const HURT_MEMORY = 100;
 
 /** Farm animals and their spawn weights (vanilla BiomeDefaultFeatures.farmAnimals, groups of 4). */
 const FARM_ANIMALS: [MobType, number][] = [['sheep', 12], ['pig', 10], ['chicken', 10], ['cow', 8]];
@@ -123,7 +134,24 @@ export class MobManager implements MobEnv {
   // --- MobEnv --------------------------------------------------------------
   rand(): number { return this.host.rand(); }
   players(): Iterable<MobPlayer> { return this.host.players(); }
-  player(id: string): MobPlayer | null { return this.host.player(id); }
+  /** A player by id, or a mob by `mob:<id>`, as a target view. */
+  player(id: string): MobPlayer | null {
+    if (id.startsWith('mob:')) {
+      const o = this.mobs.get(Number(id.slice(4)));
+      return o && o.alive ? this.view(o) : null;
+    }
+    return this.host.player(id);
+  }
+  /** A mob as other mobs see it when it is their target. */
+  view(o: Mob): MobPlayer {
+    return {
+      id: `mob:${o.id}`, x: o.x, y: o.y, z: o.z, eyeY: o.eyeY, attackable: o.alive, held: o.held, sneaking: false,
+      mob: o, halfWidth: o.width / 2, height: o.height,
+    };
+  }
+  localDifficulty(x: number, y: number, z: number): number {
+    return this.host.localDifficulty(x, y, z);
+  }
   isDay(): boolean { return this.host.isDay(); }
   brightness(x: number, y: number, z: number): number {
     const sky = this.world.getSkyLight(x, y, z) - this.host.skyDarken();
@@ -141,7 +169,22 @@ export class MobManager implements MobEnv {
     this.events.push({ id: m.id, event });
   }
   attack(m: Mob, p: MobPlayer): boolean {
+    if (p.mob) return this.mobAttackMob(m, p.mob);
     return this.host.attackPlayer(m, p);
+  }
+
+  /**
+   * One mob's melee hit on another (vanilla Mob.doHurtTarget): its attack
+   * damage with no difficulty scaling, knockback away from it, and a
+   * burning, empty-handed zombie may set the target alight.
+   */
+  mobAttackMob(m: Mob, t: Mob): boolean {
+    if (!t.alive || t === m) return false;
+    const dealt = this.hurt(t, m.attackDamage, { cause: 'mob', mob: m });
+    if (dealt <= 0) return false;
+    const f = this.localDifficulty(m.x, m.y, m.z);
+    if (m.def.undead && m.type !== 'skeleton' && !m.held && m.fire > 0 && this.rand() < f * 0.3) t.fire = Math.max(t.fire, 2 * Math.floor(f) * 20);
+    return true;
   }
   difficulty(): Difficulty {
     return this.host.difficulty();
@@ -193,6 +236,8 @@ export class MobManager implements MobEnv {
 
   remove(m: Mob): void {
     if (m.removed) return;
+    for (const r of [...m.passengers]) { if (r.removed) r.dismount(); else this.remove(r); }
+    m.dismount();
     m.removed = true;
     this.mobs.delete(m.id);
     this.ai.delete(m.id);
@@ -202,16 +247,93 @@ export class MobManager implements MobEnv {
   tick(): void {
     const players = [...this.host.players()];
     const peaceful = this.host.difficulty() === 'peaceful';
+    const ticked: Mob[] = [];
     for (const m of this.mobs.values()) {
-      if (m.removed || !this.world.isLoadedAt(m.x, m.z)) continue;
+      // Riders tick right after their vehicle (vanilla ServerLevel.tickPassenger).
+      if (m.vehicle || m.removed || !this.world.isLoadedAt(m.x, m.z)) continue;
       if (this.checkDespawn(m, players, peaceful)) continue;
       // Far from everyone: frozen, like vanilla entities outside the simulation distance.
       let near = Infinity;
       for (const p of players) near = Math.min(near, (p.x - m.x) ** 2 + (p.z - m.z) ** 2);
       if (near > 128 * 128 && players.length > 0) continue;
       this.tickMob(m, near);
+      ticked.push(m);
+      if (m.passengers.length) this.tickRiders(m, near);
     }
+    this.push(ticked, players);
     if (this.spawning) this.spawner.tick();
+  }
+
+  private tickRiders(v: Mob, near: number): void {
+    for (const r of [...v.passengers]) {
+      if (r.removed) { r.dismount(); continue; }
+      this.tickMob(r, near);
+      if (r.vehicle && r.passengers.length) this.tickRiders(r, near);
+    }
+  }
+
+  /**
+   * Entity pushing (vanilla LivingEntity.pushEntities and Entity.push): mobs
+   * whose boxes overlap push each other apart, weaker the further apart
+   * their centres are; players push mobs too (players are pushed on their
+   * own client). Riders move with their vehicle and are not pushed. With
+   * more than maxEntityCramming mobs in one box, it takes cramming damage
+   * (6, a 1-in-4 chance each tick).
+   */
+  private push(list: Mob[], players: MobPlayer[]): void {
+    const grid = new Map<number, Mob[]>();
+    const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
+    const pushable = (m: Mob) => m.alive && !m.noAi && !m.vehicle;
+    for (const m of list) {
+      if (!pushable(m)) continue;
+      const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
+      const cell = grid.get(k);
+      if (cell) cell.push(m); else grid.set(k, [m]);
+    }
+    if (grid.size === 0) return;
+    const shove = (a: { x: number; z: number }, b: Mob, both: Mob | null) => {
+      let dx = b.x - a.x, dz = b.z - a.z;
+      let d = Math.max(Math.abs(dx), Math.abs(dz));
+      if (d < 0.01) return;
+      d = Math.sqrt(d);
+      dx /= d; dz /= d;
+      const e = Math.min(1, 1 / d);
+      // Both mobs run pushEntities each tick, so a pair is pushed twice.
+      dx *= e * 0.05 * 2; dz *= e * 0.05 * 2;
+      if (!b.passengers.length) { b.vx += dx; b.vz += dz; }
+      if (both && !both.passengers.length) { both.vx -= dx; both.vz -= dz; }
+    };
+    for (const [k, cell] of grid) {
+      const cx = (k >> 16) << 16 >> 16, cz = (k << 16) >> 16;
+      for (const a of cell) {
+        const h = a.width / 2;
+        let crowd = 0;
+        for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
+          const other = grid.get(key(gx, gz));
+          if (!other) continue;
+          for (const b of other) {
+            if (b === a || !b.alive) continue;
+            const hb = b.width / 2;
+            if (Math.abs(a.x - b.x) >= h + hb || Math.abs(a.z - b.z) >= h + hb || b.y >= a.y + a.height || b.y + b.height <= a.y) continue;
+            crowd++;
+            if (b.id > a.id) shove(a, b, a);
+          }
+        }
+        if (crowd >= MAX_CRAMMING && Math.floor(this.rand() * 4) === 0) this.hurt(a, 6, { cause: 'cramming' });
+      }
+    }
+    for (const p of players) {
+      if (p.halfWidth === undefined) continue;
+      const ph = p.halfWidth, pt = p.height ?? 1.8;
+      const cx = Math.floor(p.x / 4), cz = Math.floor(p.z / 4);
+      for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
+        for (const b of grid.get(key(gx, gz)) ?? []) {
+          const hb = b.width / 2;
+          if (Math.abs(p.x - b.x) >= ph + hb || Math.abs(p.z - b.z) >= ph + hb || b.y >= p.y + pt || b.y + b.height <= p.y) continue;
+          shove(p, b, null);
+        }
+      }
+    }
   }
 
   /**
@@ -238,7 +360,10 @@ export class MobManager implements MobEnv {
       if (++m.deathTime >= DEATH_TICKS) this.remove(m);
       return;
     }
-    if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > 100) m.lastHurtBy = null;
+    if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > HURT_MEMORY) m.lastHurtBy = null;
+    if (m.lastHurtByPlayer !== null && m.age - m.lastHurtByPlayerTime > HURT_MEMORY) m.lastHurtByPlayer = null;
+    if (m.vehicle && !m.vehicle.alive) m.dismount();
+    if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
@@ -251,9 +376,18 @@ export class MobManager implements MobEnv {
     if (m.noAi) { m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
+      // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
+      ai.goals.disabled = m.controller ? MOVE | LOOK | JUMP : 0;
       ai.targets.tick();
       ai.goals.tick();
       m.tickControls(this.world);
+    }
+    if (m.vehicle) {
+      // vanilla Mob.rideTick: sit on the vehicle, body turned with it.
+      m.positionOnVehicle();
+      m.yaw = m.vehicle.yaw;
+      m.turnBody(0, 0);
+      return;
     }
     const ox = m.x, oz = m.z;
     const fell = m.travel(this.world);
@@ -305,6 +439,8 @@ export class MobManager implements MobEnv {
       const b = this.brightness(bx, by, bz);
       if (b > 0.5 && this.rand() * 30 < (b - 0.4) * 2 && !m.inWater && !this.host.rainingAt(bx, by, bz) && this.seesSky(bx, by, bz)) m.fire = 160;
     }
+    // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
+    if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || m.vehicle.type === 'spider')) m.dismount();
     if (m.eyesInWater(w) && !m.def.undead) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
@@ -335,14 +471,23 @@ export class MobManager implements MobEnv {
       m.hurtTime = 10;
       fresh = true;
     }
-    if (!BYPASSES_ARMOR.has(src.cause) && m.def.armor > 0) dealt = damageAfterArmor(dealt, m.def.armor);
+    if (!BYPASSES_ARMOR.has(src.cause)) {
+      this.wearArmor(m, dealt);
+      const armor = m.armor;
+      if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness);
+    }
     const before = m.health;
     m.health = Math.max(0, m.health - dealt);
     if (src.player) {
       m.lastHurtBy = src.player.id;
       m.lastHurtByTime = m.age;
+      m.lastHurtByPlayer = src.player.id;
+      m.lastHurtByPlayerTime = m.age;
+    } else if (src.mob && src.mob !== m && src.mob.alive) {
+      m.lastHurtBy = `mob:${src.mob.id}`;
+      m.lastHurtByTime = m.age;
     }
-    const from = src.from ?? src.player;
+    const from = src.from ?? src.player ?? src.mob;
     if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
     if (m.health <= 0) this.die(m, src);
@@ -400,9 +545,79 @@ export class MobManager implements MobEnv {
     m.deathTime = 0;
     m.stopNavigation();
     this.ai.get(m.id)?.goals.stopAll();
+    for (const r of [...m.passengers]) r.dismount();
+    m.dismount();
     this.event(m, 'death');
-    const byPlayer = !!src.player || m.lastHurtBy !== null;
+    const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
     for (const s of this.loot(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
+    for (const s of this.equipmentDrops(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
+  }
+
+  /**
+   * vanilla Mob.dropCustomDeathLoot: each item drops with its slot's chance
+   * when a player had a hand in the kill (always for picked-up items, which
+   * have a chance above 1). Items that were not picked up come out worn: a
+   * random part of their durability is used up.
+   */
+  equipmentDrops(m: Mob, byPlayer: boolean): ItemStack[] {
+    const out: ItemStack[] = [];
+    for (const slot of EQUIP_SLOTS) {
+      const st = m.equipment[slot];
+      if (!st) continue;
+      const chance = m.dropChances[slot];
+      const always = chance > 1;
+      if (!always && !(byPlayer && this.rand() < chance)) continue;
+      const drop = { ...st };
+      const max = getItem(st.item)?.maxDamage ?? 0;
+      if (!always && max > 0) {
+        const a = Math.max(max - 25, 1);
+        const used = max - Math.floor(this.rand() * Math.floor(this.rand() * a + 1)) - 1;
+        drop.damage = Math.max(0, Math.min(max - 1, used));
+      }
+      out.push(drop);
+    }
+    return out;
+  }
+
+  /**
+   * Worn armor wears with the damage it blocks (vanilla
+   * LivingEntity.hurtArmor: a quarter of the damage, at least 1, per piece);
+   * a piece that runs out breaks.
+   */
+  private wearArmor(m: Mob, damage: number): void {
+    const wear = Math.max(1, Math.floor(damage / 4));
+    for (const slot of ARMOR_EQUIP_SLOTS) {
+      const st = m.equipment[slot];
+      if (!st) continue;
+      const item = getItem(st.item);
+      if (!item?.armor || item.maxDamage <= 0) continue;
+      st.damage = (st.damage ?? 0) + wear;
+      if (st.damage >= item.maxDamage) m.setEquip(slot, null);
+    }
+  }
+
+  /**
+   * Status effects tick down (vanilla LivingEntity.tickEffects): poison
+   * deals 1 every 25 ticks (faster at higher levels) but never kills,
+   * regeneration heals 1 every 50. Effects with a duration of -1 last
+   * forever.
+   */
+  private tickEffects(m: Mob): void {
+    for (const [id, e] of [...m.effects]) {
+      if (m.def.undead && UNDEAD_IMMUNE.has(id)) { m.removeEffect(id); continue; }
+      const clock = e.duration < 0 ? m.age : e.duration;
+      if (effectTicks(id, clock, e.amplifier)) {
+        if (id === 'poison' && m.health > 1) this.hurt(m, 1, { cause: 'magic' });
+        else if (id === 'regeneration' && m.health < m.def.maxHealth) m.health = Math.min(m.def.maxHealth, m.health + 1);
+      }
+      if (e.duration > 0 && --e.duration === 0) m.removeEffect(id);
+    }
+  }
+
+  /** Give a mob an effect it can take (undead ignore poison and regeneration). */
+  addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
+    if (!m.alive || (m.def.undead && UNDEAD_IMMUNE.has(id))) return false;
+    return m.addEffect(id, duration, amplifier);
   }
 
   /** Vanilla entity loot tables; meat comes out cooked when the mob died burning. */
@@ -535,8 +750,27 @@ export class MobManager implements MobEnv {
       m.baby = s.baby === true;
       m.reinforce = Math.max(0, Math.min(1, num(s.reinforce, this.rand() * 0.1)));
     }
+    if (s.equipment && typeof s.equipment === 'object') {
+      for (const slot of EQUIP_SLOTS) {
+        const st = s.equipment[slot];
+        if (!st || !getItem(st.item) || !(st.count > 0)) continue;
+        const max = getItem(st.item)!.maxDamage;
+        m.equipment[slot] = { item: st.item, count: Math.min(64, Math.floor(st.count)), ...(st.damage && max > 0 ? { damage: Math.max(0, Math.min(max - 1, Math.floor(st.damage))) } : {}) };
+        const c = s.dropChances?.[slot];
+        m.dropChances[slot] = typeof c === 'number' && Number.isFinite(c) ? c : DEFAULT_DROP_CHANCE;
+      }
+    }
+    m.canPickUpLoot = s.canPickUpLoot === true;
+    for (const e of Array.isArray(s.effects) ? s.effects : []) {
+      if (!EFFECT_IDS.includes(e.id) || !Number.isFinite(e.duration) || e.duration === 0) continue;
+      m.effects.set(e.id, { duration: Math.floor(e.duration), amplifier: Math.max(0, Math.min(255, Math.floor(e.amplifier) || 0)) });
+    }
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     this.add(m);
+    for (const ps of Array.isArray(s.passengers) ? s.passengers : []) {
+      const r = this.load({ ...ps, x: m.x, y: m.y, z: m.z });
+      if (r) r.mount(m);
+    }
     return m;
   }
 }

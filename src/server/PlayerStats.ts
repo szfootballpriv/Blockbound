@@ -14,7 +14,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic']);
@@ -362,6 +362,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'cactus': return `${name} was pricked to death`;
     case 'starve': return `${name} starved to death`;
     case 'outOfWorld': return `${name} fell out of the world`;
+    case 'cramming': return `${name} was squished too much`;
     default: return `${name} died`;
   }
 }

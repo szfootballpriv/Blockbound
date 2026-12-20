@@ -40,7 +40,7 @@ export interface ArrowTarget {
 
 export interface ArrowHost {
   /** Mobs and players whose box (grown by 0.3, like vanilla) the segment passes through. */
-  targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Iterable<ArrowTarget>;
+  targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, owner?: number | string | null): Iterable<ArrowTarget>;
   /** Apply the hit; false when the target shrugged it off (hurt immunity), so the arrow bounces. */
   hit(a: Arrow, t: ArrowTarget, damage: number): boolean;
   /** The arrow struck a block (sound). */
@@ -186,7 +186,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
   // Entities along the way, up to the block hit (vanilla ProjectileUtil.getEntityHitResult, boxes grown by 0.3).
   const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
   let hitT = Infinity, hit: { t: ArrowTarget; } | null = null;
-  for (const t of host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1)) {
+  for (const t of host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)) {
     if (t.id === a.owner && a.age < 5) continue;
     const g = t.halfWidth + 0.3;
     const r = rayBox(a.x, a.y, a.z, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);

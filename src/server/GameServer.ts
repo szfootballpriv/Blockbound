@@ -27,7 +27,9 @@ import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
-import { skyDarken, timeOfDay } from '../world/daytime';
+import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
+import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
+import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
 import { growSapling } from './plants';
 
@@ -119,6 +121,12 @@ export class GameServer {
   readonly blockEntities: BlockEntityManager;
   /** World spawn: new and respawning players appear here. */
   spawn: { x: number; y: number; z: number };
+  /**
+   * Ticks players have spent near each chunk (vanilla LevelChunk
+   * inhabitedTime), keyed "cx,cz"; saved with the world. Local difficulty
+   * grows with it.
+   */
+  readonly inhabited = new Map<string, number>();
   private rng: Random;
   /** Positions whose removal must not drop loot (the other half of a broken double plant). */
   private noDrop = new Set<string>();
@@ -130,8 +138,9 @@ export class GameServer {
 
   constructor(readonly world: World, opts: {
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean;
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>;
   } = {}) {
+    for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
     this.difficultyLocked = this.hardcore || !!opts.difficultyLocked;
@@ -167,6 +176,7 @@ export class GameServer {
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p) => this.mobAttack(m, p),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
+      localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
       spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
       blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
       allocId: () => this.entities.allocId(),
@@ -174,7 +184,7 @@ export class GameServer {
     this.entities.mobs = this.mobs;
     this.entities.arrowHost = {
       rand,
-      targets: (x0, y0, z0, x1, y1, z1) => this.arrowTargets(x0, y0, z0, x1, y1, z1),
+      targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
       landed: (a) => this.fxAt('arrowHit', a.x, a.y, a.z),
     };
@@ -251,6 +261,7 @@ export class GameServer {
     this.blockEntities.tick();
     this.entities.tick();
     this.mobs.tick();
+    if (this.tickCount % 20 === 0) this.tickInhabited();
     for (const p of this.players.values()) this.tickPlayer(p);
     this.checkSleep();
     this.syncMobs();
@@ -978,11 +989,38 @@ export class GameServer {
 
   // --- Mobs and combat ---------------------------------------------------------
 
+  /**
+   * Chunks within 128 blocks of a player gain inhabited time (vanilla
+   * ServerChunkCache.tickChunks: chunks in spawning range), counted here
+   * once a second.
+   */
+  private tickInhabited(): void {
+    const seen = new Set<string>();
+    for (const p of this.players.values()) {
+      if (p.gameMode === 'spectator') continue;
+      const pcx = Math.floor(p.x / CHUNK_SIZE), pcz = Math.floor(p.z / CHUNK_SIZE);
+      for (let dx = -8; dx <= 8; dx++) for (let dz = -8; dz <= 8; dz++) {
+        const k = `${pcx + dx},${pcz + dz}`;
+        if (seen.has(k) || !this.world.getChunk(pcx + dx, pcz + dz)) continue;
+        seen.add(k);
+        this.inhabited.set(k, (this.inhabited.get(k) ?? 0) + 20);
+      }
+    }
+  }
+
+  /** Vanilla local difficulty at a column (DifficultyInstance for its chunk). */
+  localDifficultyAt(x: number, z: number): number {
+    const k = `${Math.floor(x / CHUNK_SIZE)},${Math.floor(z / CHUNK_SIZE)}`;
+    const moon = MOON_BRIGHTNESS[moonPhase(this.sim.time.day)];
+    return localDifficulty(this._difficulty, this.sim.time.game, this.inhabited.get(k) ?? 0, moon);
+  }
+
   /** A player as mobs see them. */
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking,
+      halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking),
     };
   }
 
@@ -1092,14 +1130,15 @@ export class GameServer {
   private mobAttack(m: Mob, mp: MobPlayer): boolean {
     const p = this.players.get(mp.id);
     if (!p || p.stats.dead || p.gameMode === 'creative') return false;
-    const amount = p.stats.scaleMobDamage(m.def.attack);
+    const amount = p.stats.scaleMobDamage(m.attackDamage);
     if (amount <= 0) return false;
     p.stats.lastAttacker = m.def.displayName;
     const dealt = this.damage(p, amount, 'mob', m);
     if (dealt <= 0) return false;
     p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
-    const level = DIFFICULTIES.indexOf(this._difficulty);
-    if (m.fire > 0 && this.rng.next() < level * 0.3) p.stats.ignite(2 * level * 20);
+    // vanilla Zombie.doHurtTarget: a burning, empty-handed zombie may set you alight, by local difficulty.
+    const f = this.localDifficultyAt(m.x, m.z);
+    if (m.def.undead && m.type !== 'skeleton' && !m.held && m.fire > 0 && this.rng.next() < f * 0.3) p.stats.ignite(2 * Math.floor(f) * 20);
     return true;
   }
 
@@ -1116,15 +1155,18 @@ export class GameServer {
     a.ownerName = m.def.displayName;
     const tri = (mode: number, dev: number) => mode + dev * (this.rng.next() - this.rng.next());
     a.damage = power * 2 + tri(level * 0.11, 0.57425);
-    const p = this.players.get(mp.id);
-    const ty = mp.y + poseHeight(p?.sneaking ?? false) / 3;
+    const ty = mp.y + (mp.height ?? 1.8) / 3;
     const dx = mp.x - m.x, dz = mp.z - m.z;
     a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4, () => this.rng.next());
   }
 
   /** Mobs and living, non-spectating players near an arrow's path. */
-  private *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Generator<ArrowTarget> {
+  private *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, owner?: number | string | null): Generator<ArrowTarget> {
+    // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
+    const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
+    const root = shooter?.rootVehicle;
     for (const m of this.mobs.touching(x0, y0, z0, x1, y1, z1)) {
+      if (root && m !== shooter && m.rootVehicle === root) continue;
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
     }
     const h = PLAYER_WIDTH / 2;
@@ -1147,9 +1189,12 @@ export class GameServer {
       const m = this.mobs.mobs.get(t.id as number);
       if (!m) return false;
       const shooter = typeof a.owner === 'string' ? this.players.get(a.owner) : undefined;
+      // A mob's arrow: the mob that shot it is who the victim turns on (vanilla skeleton infighting).
+      const mobShooter = typeof a.owner === 'number' ? this.mobs.mobs.get(a.owner) : undefined;
       const dealt = this.mobs.hurt(m, damage, {
         cause: 'arrow', from: { x: m.x + back.x, z: m.z + back.z },
         player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
+        mob: mobShooter?.alive ? mobShooter : undefined,
       });
       return dealt > 0;
     }
@@ -1209,7 +1254,7 @@ export class GameServer {
     for (const m of mobs.mobs.values()) {
       if (Math.abs(m.x - m.sentX) + Math.abs(m.y - m.sentY) + Math.abs(m.z - m.sentZ) > 1e-4
         || Math.abs(m.yaw - m.sentYaw) + Math.abs(m.headYaw - m.sentHead) + Math.abs(m.pitch - m.sentPitch) > 1e-3) moved.push(m);
-      if (m.flags !== m.sentFlags) flagged.push(m);
+      if (m.flags !== m.sentFlags || m.extraVersion !== m.sentExtraVersion) flagged.push(m);
     }
     for (const p of this.players.values()) {
       for (const id of p.tracked) {
@@ -1224,11 +1269,15 @@ export class GameServer {
       const data: number[] = [];
       for (const m of moved) if (p.tracked.has(m.id)) data.push(m.id, m.x, m.y, m.z, m.yaw, m.headYaw, m.pitch);
       if (data.length) p.send({ t: 'mobMoves', data });
-      for (const m of flagged) if (p.tracked.has(m.id)) p.send({ t: 'mobData', id: m.id, flags: m.flags });
+      for (const m of flagged) {
+        if (!p.tracked.has(m.id)) continue;
+        if (m.extraVersion !== m.sentExtraVersion) p.send({ t: 'mobData', id: m.id, flags: m.flags, extra: m.extra() ?? null });
+        else p.send({ t: 'mobData', id: m.id, flags: m.flags });
+      }
       for (const e of mobs.events) if (p.tracked.has(e.id)) p.send({ t: 'mobEvent', id: e.id, event: e.event });
     }
     for (const m of moved) { m.sentX = m.x; m.sentY = m.y; m.sentZ = m.z; m.sentYaw = m.yaw; m.sentHead = m.headYaw; m.sentPitch = m.pitch; }
-    for (const m of flagged) m.sentFlags = m.flags;
+    for (const m of flagged) { m.sentFlags = m.flags; m.sentExtraVersion = m.extraVersion; }
     mobs.events.length = 0;
   }
 

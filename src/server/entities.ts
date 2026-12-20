@@ -425,7 +425,8 @@ export class EntityManager {
     }
     if (this.mobs) {
       for (const m of this.mobs.mobs.values()) {
-        if (m.removed || !this.inChunk(m, chunk)) continue;
+        // Riders are saved inside their vehicle and stored with the chunk it stands in.
+        if (m.removed || m.vehicle || !this.inChunk(m, chunk)) continue;
         // Dying mobs are gone for good; their loot has already dropped.
         if (!m.dead) list.push(m.save());
         if (unload) this.mobs.remove(m);

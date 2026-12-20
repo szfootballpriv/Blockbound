@@ -41,12 +41,23 @@ export interface MobDef {
   noFallDamage: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
   ambientInterval: number;
+  /** Where a rider sits, above the feet and behind the centre (vanilla passenger attachment). */
+  seatHeight: number;
+  seatBack: number;
+  /** How far below its own feet it sits on a vehicle (vanilla ridingOffset: -0.7 for zombies and skeletons). */
+  ridingOffset: number;
 }
+
+/** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
+export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
+export type EquipSlot = (typeof EQUIP_SLOTS)[number];
+export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80, ...d,
+    sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80,
+    seatHeight: d.height, seatBack: 0, ridingOffset: 0, ...d,
   };
 }
 
@@ -54,10 +65,10 @@ export const MOBS: Record<MobType, MobDef> = {
   pig: def({ type: 'pig', displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: [], temptSpeed: 1.2 }),
   cow: def({ type: 'cow', displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
   sheep: def({ type: 'sheep', displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
-  chicken: def({ type: 'chicken', displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true }),
-  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true }),
-  spider: def({ type: 'spider', displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true }),
-  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true }),
+  chicken: def({ type: 'chicken', displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
+  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  spider: def({ type: 'spider', displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
+  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
 };
 
 /** Mob state flags sent to clients. */
@@ -69,6 +80,8 @@ export const MOB_CLIMBING = 8;
 export const MOB_BABY = 16;
 /** A skeleton drawing its bow. */
 export const MOB_DRAWING = 32;
+/** Under an invisibility effect: only worn items show. */
+export const MOB_INVISIBLE = 64;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

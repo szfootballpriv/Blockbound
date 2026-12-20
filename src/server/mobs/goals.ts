@@ -38,6 +38,8 @@ export interface MobEnv {
   difficulty(): Difficulty;
   /** Loose an arrow at a player with a bow drawn to `power` (vanilla AbstractSkeleton.performRangedAttack). */
   shoot(m: Mob, p: MobPlayer, power: number): void;
+  /** Vanilla local difficulty at a position (0 to 6.75). */
+  localDifficulty(x: number, y: number, z: number): number;
 }
 
 export interface MobPlayer {
@@ -50,6 +52,11 @@ export interface MobPlayer {
   attackable: boolean;
   held: string | null;
   sneaking: boolean;
+  /** Set when the target is a mob (id `mob:<id>`). */
+  mob?: Mob;
+  /** Body size for hit boxes and pushing (players: 0.3 and their pose height). */
+  halfWidth?: number;
+  height?: number;
 }
 
 export abstract class Goal {
@@ -69,6 +76,8 @@ export class GoalSelector {
   private slots: Slot[] = [];
   /** Which running goal holds each flag. */
   private locks = new Map<number, Slot>();
+  /** Flags no goal may use (vanilla setControlFlag false): a ridden mob's moving and looking. */
+  disabled = 0;
 
   add(priority: number, goal: Goal): void {
     this.slots.push({ priority, goal, running: false });
@@ -77,10 +86,10 @@ export class GoalSelector {
 
   tick(): void {
     for (const s of this.slots) {
-      if (s.running && !s.goal.canContinue()) this.stopSlot(s);
+      if (s.running && ((s.goal.flags & this.disabled) !== 0 || !s.goal.canContinue())) this.stopSlot(s);
     }
     for (const s of this.slots) {
-      if (s.running) continue;
+      if (s.running || (s.goal.flags & this.disabled) !== 0) continue;
       let free = true;
       for (const f of [MOVE, LOOK, JUMP, TARGET]) {
         if (!(s.goal.flags & f)) continue;
@@ -136,6 +145,7 @@ export class PanicGoal extends Goal {
   readonly flags = MOVE;
   constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
   private shouldPanic(): boolean {
+    // Hurt by anyone, a player or another mob (vanilla getLastHurtByMob), or burning.
     return this.m.lastHurtBy !== null || this.m.fire > 0;
   }
   canUse(): boolean {

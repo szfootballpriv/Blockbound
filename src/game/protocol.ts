@@ -1,5 +1,5 @@
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
-import type { MobType } from '../mobs/defs';
+import type { EquipSlot, MobType } from '../mobs/defs';
 
 /**
  * Client <-> server message protocol. Singleplayer runs an integrated server
@@ -69,7 +69,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic';
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming';
 
 export interface EntityState {
   id: number;
@@ -108,6 +108,17 @@ export interface MobState {
   deathTime: number;
   /** Sheep: wool colour, an index into SHEEP_WOOL_COLOURS. */
   colour?: number;
+  extra?: MobExtra;
+}
+
+/** What a mob wears and holds, what it rides and its effect swirls. */
+export interface MobExtra {
+  /** Item ids by equipment slot (mainhand, head, chest, legs, feet). */
+  equip?: Partial<Record<EquipSlot, string>>;
+  /** The mob it rides. */
+  vehicle?: number;
+  /** Swirl particle colour (0xRRGGBB) of its status effects. */
+  effectColour?: number;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
@@ -171,8 +182,8 @@ export type ServerMessage =
   | { t: 'mobAdd'; mob: MobState }
   /** Tracked mobs that moved or turned this tick: [id, x, y, z, yaw, headYaw, pitch, ...]. */
   | { t: 'mobMoves'; data: number[] }
-  /** A mob's flags changed (fire, sheared, aggression). */
-  | { t: 'mobData'; id: number; flags: number }
+  /** A mob's flags changed (fire, sheared, aggression), or its equipment, riding or effects (`extra`, sent whole). */
+  | { t: 'mobData'; id: number; flags: number; extra?: MobExtra | null; colour?: number }
   | { t: 'mobEvent'; id: number; event: MobEvent }
   | { t: 'death'; message: string }
   /** Server moved the player (respawn); the client snaps its physics there. */

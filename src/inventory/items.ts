@@ -61,7 +61,7 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility';
 
 export interface ItemDef {
   id: string;

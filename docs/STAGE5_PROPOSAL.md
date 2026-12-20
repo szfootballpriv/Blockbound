@@ -1,8 +1,11 @@
 # Stage 5 plan — Expanded Mobs & Entity AI
 
-**Status: approved, in progress.** The scope below is the approved one: the
-four open questions were answered yes (section 3), which adds the mob
-variants, wooden doors, carrots and potatoes, and dyes.
+**Status: in progress.** Sections 1–3 are the plan approved first (the four
+open questions were answered yes: mob variants, wooden doors, carrots and
+potatoes, dyes). The full Stage 5 brief that followed widens it to every
+standard Overworld mob; section 4 records that expanded scope, what is left
+out on purpose, and the build order. Where section 2 says "not in Stage 5"
+for new species, section 4 replaces it.
 
 Stage 5 expands the seven mobs that already exist (pig, cow, sheep, chicken,
 zombie, spider, skeleton). It does not add a second copy of any of them and
@@ -190,8 +193,7 @@ These stay recorded as limitations:
 - XP (so breeding gives no XP), enchanting, anvils, brewing;
 - name tags and leads (they need anvils and slimeballs), saddles and pig
   riding (saddles come only from structure loot);
-- new mob species, including creepers, endermen, villagers, golems,
-  wolves, cats and horses;
+- new mob species (superseded: see section 4, which adds them);
 - netherite and turtle armor;
 - structures, other dimensions, shields and crossbows.
 
@@ -215,3 +217,75 @@ These stay recorded as limitations:
    where those exist in the game, all 16 wool colours, dyed wool crafting,
    dyeing sheep, coloured wool drops and lamb colours mixed from the
    parents.
+
+## 4. Expanded scope (full Stage 5 brief)
+
+The brief asks for every standard Overworld mob, with real behaviour,
+breeding, sounds, models and spawning. The audit of the target version
+(newest Java Edition) gives this roster.
+
+### 4.1 Mobs added
+
+| Group | Mobs |
+| --- | --- |
+| Farm and land animals | rabbit, wolf, cat, ocelot, fox, goat, polar bear, panda, armadillo, parrot, frog and tadpole, bat |
+| Mounts | horse, donkey, mule, skeleton horse (thunderstorm trap), llama, trader llama, camel |
+| Water | squid, glow squid, cod, salmon, pufferfish, tropical fish, dolphin, turtle, axolotl |
+| Bees | bee, with bee nests, beehives, pollination and honey |
+| People and others | villager, zombie villager, wandering trader, witch, slime, silverfish, bogged |
+| Variants (approved) | husk, drowned, stray, cave spider |
+
+### 4.2 Left out on purpose
+
+Creatures that are Minecraft's own invented characters are not recreated.
+This continues the rule already in the roadmap that left out creepers and
+endermen:
+
+- sniffer, allay, creeper, enderman, warden, phantom, guardian and elder
+  guardian;
+- the illagers (pillager, vindicator, evoker, vex, ravager);
+- iron and snow golems, mooshroom.
+
+Real animals and generic creatures (zombies, skeletons, witches, slimes)
+are in. Villagers and wandering traders are in as generic traders with an
+original look, not a copy of Minecraft's villager design.
+
+Also not in Stage 5, as the brief says: Nether and End mobs, XP, enchanting,
+brewing and beetroot.
+
+### 4.3 Dependencies the new mobs bring
+
+Each mob comes with the items and blocks its vanilla behaviour needs. Most
+are needed anyway:
+
+- **Fish:** raw and cooked cod and salmon, pufferfish, tropical fish, and
+  fish and axolotl buckets.
+- **Animal products:** ink sacs and glow ink sacs (black dye), rabbit hide,
+  rabbit's foot, raw and cooked rabbit, and rabbit stew.
+- **Bees:** honeycomb, honey bottles, bee nests and beehives.
+- **Turtles:** turtle eggs, turtle scutes and the turtle shell helmet.
+- **Pandas and foxes:** bamboo and sweet berry bushes.
+- **Taming, riding and trading:** saddles, horse armor, leads and name tags,
+  armadillo scutes and wolf armor, and emeralds for trading.
+
+Things that need structures (villages, ocean monuments, trial chambers) wait
+for the Structures stage. Without villages, villagers come from spawn eggs,
+breeding, curing zombie villagers and the wandering trader's visits; this
+is recorded as a limitation.
+
+### 4.4 Build order
+
+1. Shared foundations: targets that can be mobs, pushing and cramming,
+   equipment, effects, local difficulty, riding. **Done** (commit "Stage 5
+   A").
+2. Items and blocks: carrots, potatoes, dyes and wool, doors, spawn eggs.
+3. Breeding, babies and eggs for the existing animals; monster equipment,
+   jockeys, door breaking; the four variants.
+4. New mobs in groups, each with model, texture, animation, sounds,
+   spawning, drops, saving and tests:
+   1. land animals;
+   2. mounts, with player riding;
+   3. water mobs, with swimming navigation;
+   4. bees;
+   5. villagers, traders, witches, slimes, silverfish and bogged.
+5. Polish, performance with many mobs, full regression and the report.

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { MobEvent, MobState } from '../../game/protocol';
+import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_ON_FIRE, MOB_SHEARED, type MobType } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
@@ -150,6 +150,8 @@ interface Replica {
   ppitch: number; pitch: number;
   flags: number;
   colour: number;
+  /** Equipment, vehicle and effect colour (protocol MobExtra). */
+  extra: MobExtra | null;
   hurtTime: number;
   /** Ticks into the death animation (0 = alive). */
   deathTime: number;
@@ -311,7 +313,7 @@ export class MobRenderer {
     const r: Replica = {
       id: s.id, type: s.mob, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z,
       pyaw: s.yaw, yaw: s.yaw, phead: s.headYaw, head: s.headYaw, ppitch: s.pitch, pitch: s.pitch,
-      flags: s.flags, colour: s.colour ?? 0, hurtTime: 0, deathTime: s.deathTime, dying: s.deathTime > 0,
+      flags: s.flags, colour: s.colour ?? 0, extra: s.extra ?? null, hurtTime: 0, deathTime: s.deathTime, dying: s.deathTime > 0,
       walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, eat: 0, attack: 0,
       flap: 0, oFlap: 0, flapSpeed: 0, oFlapSpeed: 0, flapping: 1, onGround: true, age: 0, light: this.light(s.x, s.y + 0.5, s.z),
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
@@ -335,6 +337,24 @@ export class MobRenderer {
   setFlags(id: number, flags: number): void {
     const r = this.mobs.get(id);
     if (r) r.flags = flags;
+  }
+
+  setExtra(id: number, extra: MobExtra | null): void {
+    const r = this.mobs.get(id);
+    if (r) r.extra = extra;
+  }
+
+  /**
+   * Living mobs' boxes at their latest server position, for pushing the
+   * local player out of them (vanilla LocalPlayer pushEntities). Riders
+   * move with their vehicle and are left out.
+   */
+  *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {
+    for (const r of this.mobs.values()) {
+      if (r.dying || r.extra?.vehicle !== undefined) continue;
+      const d = MOBS[r.type], baby = (r.flags & MOB_BABY) !== 0;
+      yield { x: r.x, y: r.y, z: r.z, halfWidth: (baby ? d.width / 2 : d.width) / 2, height: baby ? d.height / 2 : d.height };
+    }
   }
 
   event(id: number, ev: MobEvent): void {

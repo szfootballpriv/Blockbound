@@ -21,12 +21,20 @@ export const ATTACK_REACH = Math.sqrt(2.04) - 0.6;
 const PLAYER_HALF = 0.3;
 const PLAYER_HEIGHT = 1.8;
 
-/** Is the player inside the mob's attack box (vanilla Mob.isWithinMeleeAttackRange)? */
+/**
+ * Is the target inside the mob's attack box (vanilla
+ * Mob.isWithinMeleeAttackRange)? A rider attacks from the box of its
+ * vehicle and itself together (vanilla getAttackBoundingBox).
+ */
 export function inMeleeRange(m: Mob, p: MobPlayer): boolean {
-  const h = m.width / 2 + ATTACK_REACH;
-  return p.x + PLAYER_HALF > m.x - h && p.x - PLAYER_HALF < m.x + h
-    && p.z + PLAYER_HALF > m.z - h && p.z - PLAYER_HALF < m.z + h
-    && p.y + PLAYER_HEIGHT > m.y && p.y < m.y + m.height;
+  const ph = p.halfWidth ?? PLAYER_HALF, pt = p.height ?? PLAYER_HEIGHT;
+  const v = m.vehicle;
+  const h = Math.max(m.width, v ? v.width : 0) / 2 + ATTACK_REACH;
+  const cx = v ? v.x : m.x, cz = v ? v.z : m.z;
+  const y0 = v ? Math.min(v.y, m.y) : m.y, y1 = Math.max(m.y + m.height, v ? v.y + v.height : -Infinity);
+  return p.x + ph > cx - h && p.x - ph < cx + h
+    && p.z + ph > cz - h && p.z - ph < cz + h
+    && p.y + pt > y0 && p.y < y1;
 }
 
 /** The mob's current target, if it is still a valid player. */
@@ -98,6 +106,8 @@ export class HurtByTargetGoal extends Goal {
     const by = this.m.lastHurtBy;
     if (!by || this.m.lastHurtByTime === this.seenHurt) return false;
     const p = this.env.player(by);
+    // Not the mob it rides or that rides it (vanilla: same vehicle).
+    if (p?.mob && p.mob.rootVehicle === this.m.rootVehicle) return false;
     return !!p && p.attackable;
   }
   start(): void {

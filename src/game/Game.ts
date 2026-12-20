@@ -168,6 +168,7 @@ export class Game {
     this.gameTime = meta.time?.game ?? 0;
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
+      inhabited: meta.inhabited,
     });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
@@ -384,6 +385,7 @@ export class Game {
         break;
       case 'mobData':
         this.mobs.setFlags(msg.id, msg.flags);
+        if (msg.extra !== undefined) this.mobs.setExtra(msg.id, msg.extra);
         break;
       case 'mobEvent':
         this.mobEvent(msg.id, msg.event);
@@ -949,6 +951,7 @@ export class Game {
     const canSprint = (creative || this.stats.food > 6) && !using;
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
+      if (this.mode !== 'spectator') this.pushFromMobs(p);
       tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
         jump: playing && (this.input.jump || this.jumpQueued),
@@ -1046,6 +1049,7 @@ export class Game {
       }
       this.meta.weather = { ...this.server.sim.weather };
       this.meta.time = { ...this.server.sim.time };
+      this.meta.inhabited = Object.fromEntries(this.server.inhabited);
       this.meta.difficulty = this.server.difficulty;
       this.meta.difficultyLocked = this.server.difficultyLocked;
       this.meta.lastPlayed = Date.now();
@@ -1054,6 +1058,25 @@ export class Game {
     };
     this.saving = run();
     try { await this.saving; } finally { this.saving = null; }
+  }
+
+  /**
+   * Mobs push the player out of their bodies (vanilla LivingEntity.push
+   * from the local player's pushEntities): 0.05 a tick, weaker the further
+   * apart the centres are.
+   */
+  private pushFromMobs(p: PhysicsState): void {
+    const h = 0.3, ht = p.crouching ? 1.5 : 1.8;
+    for (const b of this.mobs.bodies()) {
+      if (Math.abs(p.x - b.x) >= h + b.halfWidth || Math.abs(p.z - b.z) >= h + b.halfWidth || b.y >= p.y + ht || b.y + b.height <= p.y) continue;
+      let dx = b.x - p.x, dz = b.z - p.z;
+      let d = Math.max(Math.abs(dx), Math.abs(dz));
+      if (d < 0.01) continue;
+      d = Math.sqrt(d);
+      const e = Math.min(1, 1 / d);
+      dx = dx / d * e * 0.05; dz = dz / d * e * 0.05;
+      p.vx -= dx; p.vz -= dz;
+    }
   }
 
   /** Save and release all resources. */

@@ -27,6 +27,8 @@ export interface WorldMeta {
   weather?: WeatherState;
   /** World clock (day time and total ticks). */
   time?: TimeState;
+  /** Ticks players spent near each chunk ("cx,cz"), for local difficulty (vanilla InhabitedTime). */
+  inhabited?: Record<string, number>;
   /** World difficulty (missing in Stage 1-3 saves: normal). */
   difficulty?: Difficulty;
   /** Difficulty can no longer be changed (vanilla lock; always set in Hardcore). */

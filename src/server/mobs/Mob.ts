@@ -1,8 +1,14 @@
 import type { World } from '../../world/World';
 import { CLIMBABLE, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
-import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_DRAWING, MOB_ON_FIRE, MOB_SHEARED, type MobDef, type MobType } from '../../mobs/defs';
-import type { MobState } from '../../game/protocol';
+import {
+  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_DRAWING, MOB_INVISIBLE, MOB_ON_FIRE, MOB_SHEARED,
+  type EquipSlot, type MobDef, type MobType,
+} from '../../mobs/defs';
+import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
+import type { MobExtra, MobState } from '../../game/protocol';
+import type { ItemStack } from '../../inventory/Inventory';
+import { getItem, type EffectId } from '../../inventory/items';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
 
 const DEG = Math.PI / 180;
@@ -53,7 +59,17 @@ export interface SavedMob {
   reinforce?: number;
   air?: number;
   fallDistance?: number;
+  /** Worn and held items, with their drop chances when they differ from the default. */
+  equipment?: Partial<Record<EquipSlot, ItemStack>>;
+  dropChances?: Partial<Record<EquipSlot, number>>;
+  canPickUpLoot?: boolean;
+  effects?: { id: EffectId; duration: number; amplifier: number }[];
+  /** Mobs riding this one (vanilla Passengers), saved inside their vehicle. */
+  passengers?: SavedMob[];
 }
+
+/** Vanilla Mob.DEFAULT_EQUIPMENT_DROP_CHANCE; 2 means "always, undamaged" (picked-up items). */
+export const DEFAULT_DROP_CHANCE = 0.085;
 
 /**
  * A living mob on the server (vanilla Mob / LivingEntity): position and
@@ -102,10 +118,16 @@ export class Mob implements MovingBody {
   eatTime = 0;
   /** Ticks counting towards the next ambient sound (vanilla ambientSoundTime). */
   ambientTime = 0;
-  /** The player that last hurt it and when (vanilla lastHurtByPlayer / lastHurtByMob). */
+  /**
+   * Who last hurt it and when (vanilla lastHurtByMob): a player id, or
+   * `mob:<id>` for another mob. Panic and revenge follow this.
+   */
   lastHurtBy: string | null = null;
   lastHurtByTime = 0;
-  /** The player it is hunting (monsters). */
+  /** The player who last hurt it (vanilla lastHurtByPlayer): player-only loot and equipment drops. */
+  lastHurtByPlayer: string | null = null;
+  lastHurtByPlayerTime = 0;
+  /** What it is hunting: a player id or `mob:<id>` (monsters). */
   target: string | null = null;
   aggressive = false;
   climbing = false;
@@ -115,6 +137,20 @@ export class Mob implements MovingBody {
   swingTime = 0;
   /** Ticks spent drawing a bow (skeletons), or -1 when not drawing (vanilla useItemRemaining). */
   drawTicks = -1;
+  /** Held and worn items (vanilla equipment slots). */
+  readonly equipment: Partial<Record<EquipSlot, ItemStack>> = {};
+  /** Chance each item drops on death (vanilla handDropChances / armorDropChances). */
+  readonly dropChances: Record<EquipSlot, number> = { mainhand: DEFAULT_DROP_CHANCE, head: DEFAULT_DROP_CHANCE, chest: DEFAULT_DROP_CHANCE, legs: DEFAULT_DROP_CHANCE, feet: DEFAULT_DROP_CHANCE };
+  /** Picks up items it walks over (vanilla canPickUpLoot). */
+  canPickUpLoot = false;
+  /** Status effects in force (vanilla activeEffects). */
+  readonly effects = new Map<EffectId, EffectInstance>();
+  /** The mob it rides and the mobs riding it (vanilla vehicle / passengers). */
+  vehicle: Mob | null = null;
+  readonly passengers: Mob[] = [];
+  /** Bumped when equipment, effects or riding change, so clients hear about it. */
+  extraVersion = 0;
+  sentExtraVersion = 0;
 
   // --- Controls driven by the AI -------------------------------------------
   /** Movement input (vanilla zza / xxa) and the speed it moves at. */
@@ -159,13 +195,141 @@ export class Mob implements MovingBody {
   get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
   get height(): number { return this.baby ? this.def.height / 2 : this.def.height; }
   get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight); }
-  /** Movement speed attribute (baby zombies get +50%, vanilla SPEED_MODIFIER_BABY). */
-  get moveSpeed(): number { return this.baby ? this.def.speed * 1.5 : this.def.speed; }
+  /**
+   * Movement speed attribute: baby zombies get +50% (vanilla
+   * SPEED_MODIFIER_BABY), speed and slowness scale it.
+   */
+  get moveSpeed(): number {
+    const base = this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
+    return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
+  }
   get alive(): boolean { return !this.dead && !this.removed; }
+
+  /** The held item's id, if any. */
+  get held(): string | null {
+    return this.equipment.mainhand?.item ?? null;
+  }
+
+  /** Armor points: the mob's own plus what it wears (vanilla armor attribute with item modifiers). */
+  get armor(): number {
+    let a = this.def.armor;
+    for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) a += getItem(st.item)?.armor?.defense ?? 0; }
+    return Math.min(30, a);
+  }
+
+  get toughness(): number {
+    let t = 0;
+    for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) t += getItem(st.item)?.armor?.toughness ?? 0; }
+    return t;
+  }
+
+  /**
+   * Melee damage (vanilla attack_damage attribute): the mob's own, plus
+   * what the held weapon adds over a bare hand, plus strength, less weakness.
+   */
+  get attackDamage(): number {
+    const st = this.equipment.mainhand;
+    const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
+    const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
+    return Math.max(0, this.def.attack + weapon + fx);
+  }
+
+  /** Put an item in a slot (null empties it). */
+  setEquip(slot: EquipSlot, stack: ItemStack | null): void {
+    if (stack) this.equipment[slot] = stack;
+    else delete this.equipment[slot];
+    this.extraVersion++;
+  }
+
+  /** Give an effect (vanilla MobEffectInstance.update: stronger replaces, equal extends). */
+  addEffect(id: EffectId, duration: number, amplifier = 0): boolean {
+    const cur = this.effects.get(id);
+    const longer = (a: number, b: number) => (a < 0 ? b >= 0 : b >= 0 && a > b);
+    if (cur && !(amplifier > cur.amplifier || (amplifier === cur.amplifier && longer(duration, cur.duration)))) return false;
+    this.effects.set(id, { duration, amplifier });
+    this.extraVersion++;
+    return true;
+  }
+
+  removeEffect(id: EffectId): void {
+    if (this.effects.delete(id)) this.extraVersion++;
+  }
+
+  /** The mob at the bottom of a stack of riders. */
+  get rootVehicle(): Mob {
+    let v: Mob = this;
+    while (v.vehicle) v = v.vehicle;
+    return v;
+  }
+
+  /** The mob steering this one: its first rider (vanilla getControllingPassenger). */
+  get controller(): Mob | null {
+    const p = this.passengers[0];
+    return p && !p.noAi ? p : null;
+  }
+
+  /** Climb on (vanilla startRiding). */
+  mount(v: Mob): void {
+    if (v === this || this.vehicle === v) return;
+    this.dismount();
+    this.vehicle = v;
+    v.passengers.push(this);
+    this.stopNavigation();
+    v.stopNavigation();
+    this.vx = this.vy = this.vz = 0;
+    this.extraVersion++; v.extraVersion++;
+    this.positionOnVehicle();
+  }
+
+  /** Get off (vanilla stopRiding / removeVehicle), stepping down beside the vehicle. */
+  dismount(): void {
+    const v = this.vehicle;
+    if (!v) return;
+    this.vehicle = null;
+    const i = v.passengers.indexOf(this);
+    if (i >= 0) v.passengers.splice(i, 1);
+    this.y = v.y + Math.max(0, Math.min(v.height, this.y - v.y));
+    this.fallDistance = 0;
+    this.extraVersion++; v.extraVersion++;
+  }
+
+  /**
+   * Where a rider sits (vanilla passenger and vehicle attachments): on a
+   * spider 0.765 up, on a chicken 0.7 up and 0.1 back; zombies and
+   * skeletons sit 0.7 lower than their feet (half that as babies).
+   */
+  positionOnVehicle(): void {
+    const v = this.vehicle;
+    if (!v) return;
+    const seat = v.def.seatHeight * (v.baby ? 0.5 : 1);
+    const back = v.def.seatBack * (v.baby ? 0.5 : 1);
+    const offset = this.def.ridingOffset * (this.baby ? 0.5 : 1);
+    this.x = v.x + Math.sin(v.yaw) * back;
+    this.z = v.z + Math.cos(v.yaw) * back;
+    // The rider's own attachment point is -ridingOffset above its feet.
+    this.y = v.y + seat + offset;
+    this.vx = v.vx; this.vy = v.vy; this.vz = v.vz;
+    this.onGround = v.onGround;
+    this.fallDistance = 0;
+  }
 
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
-      | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0);
+      | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0);
+  }
+
+  /** Equipment, vehicle and effect swirl colour for clients. */
+  extra(): MobExtra | undefined {
+    const e: MobExtra = {};
+    let any = false;
+    for (const s of EQUIP_SLOTS) {
+      const st = this.equipment[s];
+      if (st) { (e.equip ??= {})[s] = st.item; any = true; }
+    }
+    if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
+    const c = this.effects.size ? effectColour(this.effects) : null;
+    if (c !== null) { e.effectColour = c; any = true; }
+    return any ? e : undefined;
   }
 
   state(): MobState {
@@ -173,6 +337,7 @@ export class Mob implements MovingBody {
       id: this.id, mob: this.type, x: this.x, y: this.y, z: this.z, yaw: this.yaw, headYaw: this.headYaw, pitch: this.pitch,
       health: this.health, flags: this.flags, deathTime: this.deathTime,
       colour: this.type === 'sheep' ? SHEEP_WOOL_COLOURS.indexOf(this.colour) : undefined,
+      extra: this.extra(),
     };
   }
 
@@ -185,6 +350,15 @@ export class Mob implements MovingBody {
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
     if (this.type === 'zombie') s.reinforce = this.reinforce;
+    for (const slot of EQUIP_SLOTS) {
+      const st = this.equipment[slot];
+      if (!st) continue;
+      (s.equipment ??= {})[slot] = { ...st };
+      if (this.dropChances[slot] !== DEFAULT_DROP_CHANCE) (s.dropChances ??= {})[slot] = this.dropChances[slot];
+    }
+    if (this.canPickUpLoot) s.canPickUpLoot = true;
+    if (this.effects.size) s.effects = [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier }));
+    if (this.passengers.length) s.passengers = this.passengers.filter((p) => p.alive).map((p) => p.save());
     return s;
   }
 
@@ -196,20 +370,38 @@ export class Mob implements MovingBody {
 
   // --- AI controls ---------------------------------------------------------
 
+  /**
+   * The mob this one's movement orders go to: a rider steers its vehicle
+   * (vanilla: a vehicle with a mob passenger has its own movement goals
+   * switched off and follows the rider's navigation).
+   */
+  private get steered(): Mob | null {
+    const v = this.vehicle;
+    return v && v.controller === this && !v.noAi ? v : null;
+  }
+
   /** MoveControl.setWantedPosition. */
   moveTo(x: number, y: number, z: number, speed: number): void {
+    const v = this.steered;
+    if (v) { v.moveTo(x, y, z, speed); return; }
+    if (this.vehicle) return;
     this.move = { x, y, z, speed, jumping: false };
     this.strafing = null;
   }
 
   /** MoveControl.strafe (skeletons circling a target). */
   strafeAt(forward: number, strafe: number, speed: number): void {
+    const v = this.steered;
+    if (v) { v.strafeAt(forward, strafe, speed); return; }
+    if (this.vehicle) return;
     this.strafing = { forward, strafe, speed };
     this.move = null;
   }
 
   /** JumpControl.jump: jump on the next tick. */
   jump(): void {
+    const v = this.steered;
+    if (v) { v.jump(); return; }
     this.jumpRequested = true;
   }
 
@@ -219,6 +411,8 @@ export class Mob implements MovingBody {
    */
   faceTowards(x: number, y: number, z: number, maxYaw: number, maxPitch: number): void {
     const dx = x - this.x, dz = z - this.z, dy = y - this.eyeY;
+    const v = this.steered;
+    if (v) v.yaw = rotateTowards(v.yaw, yawTowards(dx, dz), maxYaw);
     this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), maxYaw);
     this.headYaw = this.yaw;
     this.pitch = rotateTowards(this.pitch, -Math.atan2(dy, Math.hypot(dx, dz)), maxPitch);
@@ -231,6 +425,9 @@ export class Mob implements MovingBody {
 
   /** PathNavigation.moveTo: find a path to a cell and follow it. */
   navigateTo(world: World, x: number, y: number, z: number, speed: number, maxNodes?: number, reach = 0): boolean {
+    const v = this.steered;
+    if (v) return v.navigateTo(world, x, y, z, speed, maxNodes ?? Math.max(64, Math.round(this.def.followRange * 16)), reach);
+    if (this.vehicle) return false;
     const nodes = maxNodes ?? Math.max(64, Math.round(this.def.followRange * 16));
     const p = findPath(world, this, Math.floor(x), Math.floor(y), Math.floor(z), nodes, reach);
     if (p && this.avoidSun && !this.avoidSun(Math.floor(this.x), Math.floor(this.y + 0.5), Math.floor(this.z))) {
@@ -246,18 +443,23 @@ export class Mob implements MovingBody {
   }
 
   stopNavigation(): void {
+    const v = this.steered;
+    if (v) v.stopNavigation();
     this.path = null;
     this.move = null;
     this.forward = 0;
   }
 
   get navigating(): boolean {
-    return this.path !== null;
+    const v = this.steered;
+    return v ? v.path !== null : this.path !== null;
   }
 
   /** The destination of the current path. */
   get pathEnd(): PathNode | null {
-    return this.path ? this.path[this.path.length - 1] : null;
+    const v = this.steered;
+    const path = v ? v.path : this.path;
+    return path ? path[path.length - 1] : null;
   }
 
   /** PathNavigation.tick: advance along the path and steer towards the next node. */
