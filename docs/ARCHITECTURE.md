@@ -216,6 +216,19 @@ automatically.
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
+  - **Packed atlas** (`materials.ts`): there are about 330 tiles, but WebGL2
+    only guarantees 256 array layers (`MAX_ARRAY_TEXTURE_LAYERS`). When the
+    device allows fewer layers than there are tiles (or the URL has
+    `?atlas=packed`), tiles are packed two per 32×16 layer: tile t is layer
+    t>>1, left or right half by t&1. Mip levels stop at 4 (2×1), so the
+    halves never mix, and filtering is nearest within a level, so they never
+    bleed. The `uAtlasPack` uniform (1 or 2) tells the shaders.
+  - Every shader that samples the atlas includes `ATLAS_GLSL`: `atlasAt()`
+    maps a (u, v, tile) coordinate to the packed one, and `atlasTexture()`
+    samples it with the unpacked coordinate's gradients halved in u, so the
+    mip level is the one a single-tile layer would use, even on a 2×2 pixel
+    quad that straddles two faces. Particles sample level 0 with
+    `textureLod`.
 - **ChunkRenderer**
   - Builds one opaque mesh and one translucent mesh per section.
   - A column is meshed only once all 8 of its neighbours are loaded, so edge
@@ -1061,11 +1074,13 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/survival.test.ts` | Tool tiers and loot, tool wear, recipes, 2×2 and 3×3 crafting menus, clicking outside to throw, furnace timing, lighting and spilling, item physics, merging, pickup, despawn and tracking, entities and furnaces saved in chunks, FoodData, immunity, fall, drowning, lava, fire, death and respawn, eating, stats round trip, block-break effects, two players at once |
 | `tests/unit/mobs.test.ts` | Zombie reinforcements on Hard; skeletons keeping paths out of the sun by day; mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
-| `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
+| `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
 | `tests/unit/conservation.test.ts` | 5 seeds × 3000 random clicks, shift-clicks, drags, drops and furnace use by two players: every item accounted for, stacks valid, non-integer slots rejected; crafting-grid overflow saved and given back; two players' inventories kept apart |
 | `tests/unit/bonemeal-milk.test.ts` | Bone meal on crops, saplings, grass and short plants (and nothing on grown crops); the recipe; milking adult cows only; drinking clears effects and leaves the bucket; log axis from the clicked face, drops and leaf-decay membership |
-| `tests/e2e/armor.spec.ts` | Real Chromium: crafting a chestplate at a table, equipping it by right-click and the rest through the armor slots, the 3D player preview, the armor bar, reduced damage, save and reload |
+| `tests/e2e/armor.spec.ts` | Real Chromium: crafting a chestplate at a table, equipping it by right-click and the rest through the armor slots, the 3D player preview, the armor bar, reduced damage, save and reload; in creative, wearing and removing pieces from the item list through the armor row |
 | `tests/e2e/playthrough.spec.ts` | Real Chromium: one survival run in a fresh world (punch a log, craft planks, a table, sticks and a pickaxe, mine stone, craft and fill a furnace, place logs on their side, smelt iron, craft and wear boots, bone meal a crop, eat, take a hit, repair a pickaxe, die and respawn), saved and reloaded three times with everything checked after each reload, including an item census across death |
+| `tests/unit/atlas.test.ts` | Packing two tiles per layer puts every pixel in the right half and layer; the tile count needs packing to fit in 256 layers and fits once packed |
+| `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas and with `?atlas=packed`, close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
@@ -1092,8 +1107,9 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   rare extra reinforcement chance).
 - Mobs never spawn with equipment or armor. Player armor has no
   enchantments or trims, and there are no turtle or netherite pieces.
-- The creative inventory has no armor slots (vanilla shows them only on its
-  survival-inventory tab). Creative players equip armor by using it.
+- The creative inventory has no tabs. Its armor slots sit in a row under the
+  hotbar, beside the destroy slot (vanilla shows them on the
+  survival-inventory tab).
 - Arrows do not stick visibly in mobs or players. Bows have no
   enchantments, and there are no crossbows, shields or tipped arrows.
 - There is no third-person view, so other players have no body model yet.
@@ -1129,9 +1145,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   rotate-device hint.
 - There is no experience (XP), so there are no anvils, enchanting or XP
   drops.
-- The block texture array has about 330 layers. That is more than WebGL2's
-  guaranteed minimum of 256 (`MAX_ARRAY_TEXTURE_LAYERS`). Desktop GPUs and
-  SwiftShader allow 2048, but a GPU that allows only 256 would fail to
-  load the textures. Real devices have not been tested.
+- The packed texture atlas (for GPUs with fewer than about 330 array
+  layers, see section 5) is tested only on SwiftShader with `?atlas=packed`
+  forced. No real device with a 256-layer limit has been tried.
 - Items in a chunk that unloads stop where they are (their despawn timer
   pauses), as in vanilla.

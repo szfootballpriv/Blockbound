@@ -181,17 +181,18 @@ See 2.2 for the results.
 
 ## 5. Known bugs and limitations
 
-- **Texture array size:** the block texture array has about 330 layers.
-  WebGL2 only guarantees 256. Desktop GPUs and SwiftShader allow 2048, but a
-  device that allows only 256 would fail to load textures. Real devices were
-  not tested. Splitting the array is the fix if it ever matters.
+- **Texture array size (fixed after the first report):** the atlas has
+  about 330 tiles and WebGL2 only guarantees 256 array layers. Where a
+  device allows fewer, tiles are now packed two per layer. The packed path
+  is tested on SwiftShader (forced with `?atlas=packed`); no real device with
+  a 256-layer limit has been tried.
 - There is no experience (XP), so there are no anvils, enchanting or XP
   drops. Repair works only in the crafting grid.
 - Armor has no enchantments or trims, and there is no netherite or turtle
   armor.
 - Mobs never wear equipment.
-- The creative inventory has no armor slots. Creative players equip armor by
-  using it.
+- (Fixed after the first report) the creative inventory now has armor
+  slots, in a row under the hotbar.
 - Zombies have no door breaking and no rare "leader" zombies.
 - iPhone Safari cannot go fullscreen or lock orientation. The
   rotate-device hint covers portrait there.
