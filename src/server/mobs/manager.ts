@@ -638,8 +638,8 @@ export class MobManager implements MobEnv {
       case 'chicken': add('blockbound:feather', upTo(2)); add(cook('chicken'), 1); break;
       case 'zombie':
         add('blockbound:rotten_flesh', upTo(2));
-        // Rare drop for a player kill: one of iron, carrot or potato at 2.5% (only iron exists here).
-        if (byPlayer && r() < 0.025 && r() < 1 / 3) add('blockbound:iron_ingot', 1);
+        // vanilla zombie loot: a rare drop for a player kill, 2.5%: an iron ingot, a carrot or a potato.
+        if (byPlayer && r() < 0.025) add(['blockbound:iron_ingot', 'blockbound:carrot', 'blockbound:potato'][Math.floor(r() * 3)], 1);
         break;
       case 'spider':
         add('blockbound:string', upTo(2));

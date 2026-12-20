@@ -279,6 +279,21 @@ is recorded as a limitation.
    equipment, effects, local difficulty, riding. **Done** (commit "Stage 5
    A").
 2. Items and blocks: carrots, potatoes, dyes and wool, doors, spawn eggs.
+   **Done** (commit "Stage 5 B"):
+   - carrots and potatoes (8 ages, 4 drawn stages, vanilla loot with the 2%
+     poisonous potato, bone meal, planting before eating on farmland), baked
+     potatoes, and a 2.5% carrot/potato/iron rare drop from zombies;
+   - 16 dyes from flowers, bone meal, lapis and cactus smelting, vanilla
+     mixes, and 16 wool colours with one-dye wool recipes;
+   - wooden doors for all six woods (192 states), vanilla AABBs, hinge
+     choice (walls, double doors), open/close from either half, drops once,
+     pop off without support, procedural sounds, and pathfinding that walks
+     through open doors and through closed ones only for mobs that open
+     doors;
+   - a spawn egg for every mob type.
+   Known gaps: brown and black dye have no source until cocoa and squids
+   arrive; the hinge ignores the click position because the client does
+   not send it (vanilla uses it only when walls and neighbours tie).
 3. Breeding, babies and eggs for the existing animals; monster equipment,
    jockeys, door breaking; the four variants.
 4. New mobs in groups, each with model, texture, animation, sounds,

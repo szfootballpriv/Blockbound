@@ -1,4 +1,5 @@
-import { BLOCKS, BLOCK_COUNT } from '../world/blocks';
+import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
+import { MOB_TYPES } from '../mobs/defs';
 
 /**
  * Texture tile registry. Tiles are layers in a WebGL2 texture array, so each
@@ -56,6 +57,13 @@ export const TILE_NAMES = [
   ...(['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const).flatMap((m) => (['helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `${m}_${k}` as const)),
   // Combat particles: crit sparks, the sword sweep arc (4 frames) and damage hearts.
   'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage', 'happy',
+  // Stage 5: crops, dyes, wool, doors and spawn eggs.
+  'carrots_stage0', 'carrots_stage1', 'carrots_stage2', 'carrots_stage3', 'potatoes_stage0', 'potatoes_stage1', 'potatoes_stage2', 'potatoes_stage3',
+  'carrot', 'potato', 'baked_potato', 'poisonous_potato',
+  ...DYE_COLOURS.map((c) => `${c}_dye` as const),
+  ...DYE_COLOURS.filter((c) => !['white', 'black', 'gray', 'light_gray', 'brown', 'pink'].includes(c)).map((c) => `${c}_wool` as const),
+  ...WOOD_KINDS.flatMap((k) => [`${k}_door_top`, `${k}_door_bottom`, `${k}_door`] as const),
+  ...MOB_TYPES.map((t) => `${t}_spawn_egg` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

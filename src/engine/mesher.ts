@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, DOOR_STATE, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -269,6 +269,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_BED: ob.reserve(24); emitBed(ob, id, x, y, z, i, input); continue;
           case RT_FARMLAND: ob.reserve(6); emitFarmland(ob, id, x, y, z, i, input); continue;
           case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
+          case RT_DOOR: ob.reserve(6); emitDoor(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -385,8 +386,31 @@ function emitCrop(b: Builder, id: number, x: number, y: number, z: number, i: nu
   }
 }
 
-/** Axis-aligned box face emitter used by cactus, snow layers and vines. */
-function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, shade: number, sky: number, blk: number, tr = 255, tg = 255, tb = 255): void {
+/**
+ * Doors (vanilla door models): a 3/16 slab along one side of the cell. The
+ * broad faces show the whole door texture, mirrored for a right-hand hinge
+ * so the handle sits away from the hinge; the thin edges show a strip of it.
+ */
+function emitDoor(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { light } = input;
+  const st = DOOR_STATE[id];
+  const sel = BLOCKS[id].selectionBox;
+  const box = sel.map((v) => v * 16);
+  const layer = FACE_TILES[id * 6 + 2];
+  const [sky, blk] = cellLight(light, i);
+  // The broad faces are those across the thin axis.
+  const thinX = box[3] - box[0] < 8;
+  const mirror = st?.hinge === 'right';
+  for (let f = 0; f < 6; f++) {
+    const broad = thinX ? f <= 1 : f >= 4;
+    const fi = i + FRONT_OFFSET[f];
+    const [s2, b2] = f === 2 || f === 3 ? cellLight(light, fi) : [sky, blk];
+    boxFace(b, f, x, y, z, box, layer, 255, Math.max(sky, s2), Math.max(blk, b2), 255, 255, 255, broad && mirror !== (f === 1 || f === 5));
+  }
+}
+
+/** Axis-aligned box face emitter used by cactus, snow layers, vines and doors (`mirror` flips u). */
+function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, shade: number, sky: number, blk: number, tr = 255, tg = 255, tb = 255, mirror = false): void {
   // box in 1/16 units: [x0,y0,z0,x1,y1,z1]
   const corners = CORNERS[f];
   for (let c = 0; c < 4; c++) {
@@ -397,6 +421,7 @@ function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: nu
     if (f <= 1) { u = f === 0 ? 16 - pz : pz; v = py; }
     else if (f <= 3) { u = px; v = f === 2 ? 16 - pz : pz; }
     else { u = f === 4 ? px : 16 - px; v = py; }
+    if (mirror) u = 16 - u;
     b.vertex(x * 16 + px, y * 16 + py, z * 16 + pz, u, v, layer, tr, tg, tb, 0, Math.round(FACE_SHADE[f] * shade), sky, blk);
   }
   b.quad(false);

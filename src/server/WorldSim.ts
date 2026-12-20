@@ -15,7 +15,7 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7)]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7)]) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -275,7 +275,8 @@ export class WorldSim {
       if (i !== 0 || j !== 0) g /= 4;
       f += g;
     }
-    const same = (dx: number, dz: number) => B.WHEAT_AGE[w.getBlock(x + dx, y, z + dz)] >= 0 && B.WHEAT_AGE[crop] >= 0;
+    // vanilla CropBlock.getGrowthSpeed: rows of the same crop grow faster than a crop surrounded by its own kind.
+    const same = (dx: number, dz: number) => B.CROP_KIND[w.getBlock(x + dx, y, z + dz)] === B.CROP_KIND[crop] && B.CROP_KIND[crop] > 0;
     const ew = same(-1, 0) || same(1, 0), ns = same(0, -1) || same(0, 1);
     const diag = same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1);
     if ((ew && ns) || diag) f /= 2;
@@ -313,13 +314,13 @@ export class WorldSim {
       // vanilla FarmBlock.randomTick: wet by water nearby or rain, else dry out, then revert when bare.
       if (this.nearWater(x, y, z) || this.isRainingAt(x, y + 1, z)) { if (moisture < 7) w.setBlock(x, y, z, B.FARMLAND[7]); }
       else if (moisture > 0) w.setBlock(x, y, z, B.FARMLAND[moisture - 1]);
-      else if (B.WHEAT_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
+      else if (B.CROP_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
       return;
     }
-    const age = B.WHEAT_AGE[id];
+    const age = B.CROP_AGE[id];
     if (age >= 0 && age < 7 && this.localLight(x, y, z) >= 9) {
       // vanilla CropBlock.randomTick: 1 in (25 / speed + 1).
-      if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) w.setBlock(x, y, z, B.WHEAT[age + 1]);
+      if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][age + 1]);
       return;
     }
     if (id === B.GRASS_BLOCK) {

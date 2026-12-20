@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { paintTiles } from './TexturePainter';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
-import { getItem } from '../inventory/items';
-import { BLOCKS, blockByName, type BlockDef } from '../world/blocks';
+import { flatIcon, getItem, iconTinted } from '../inventory/items';
+import { BLOCKS, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 
@@ -138,11 +138,9 @@ export function itemModel(itemId: string): ItemModel {
   let model: ItemModel;
   if (item && item.block !== null) {
     const def = BLOCKS[item.block];
-    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'bed';
+    const flat = flatIcon(item);
     if (flat) {
-      const partner = def.partner ? blockByName(def.partner) : undefined;
-      const tex = item.icon ?? (partner && def.survive === 'double_lower' ? partner.textures.top : def.textures.top);
-      model = { geometry: spriteModel(tex, tintColor(def.tint)), cube: false };
+      model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
       model = { geometry: cubeModel(def), cube: true };
     }

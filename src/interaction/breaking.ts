@@ -105,6 +105,16 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
     for (let i = 0; i < 3; i++) if (rand() < 4 / 7) seeds++;
     return [{ item: 'blockbound:wheat', count: 1 }, { item: 'blockbound:wheat_seeds', count: seeds }];
   }
+  if (B.CROP_KIND[blockId] === 2 || B.CROP_KIND[blockId] === 3) {
+    // vanilla carrots / potatoes loot: one back while growing; ripe, 1 + binomial(3, 4/7), and ripe potatoes 2% a poisonous one.
+    const item = B.CROP_KIND[blockId] === 2 ? 'blockbound:carrot' : 'blockbound:potato';
+    if (B.CROP_AGE[blockId] < 7) return one(item);
+    let n = 1;
+    for (let i = 0; i < 3; i++) if (rand() < 4 / 7) n++;
+    const out = [{ item, count: n }];
+    if (B.CROP_KIND[blockId] === 3 && rand() < 0.02) out.push({ item: 'blockbound:poisonous_potato', count: 1 });
+    return out;
+  }
   switch (blockId) {
     case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
     case B.CLAY: return one('blockbound:clay_ball', 4);

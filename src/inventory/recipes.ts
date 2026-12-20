@@ -87,6 +87,41 @@ shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
 shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');
 shapeless('flint_and_steel', ['iron_ingot', 'flint'], 'flint_and_steel');
 
+// Stage 5: doors (vanilla: six planks of one wood make three doors).
+for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) shaped(`${wood}_door`, ['##', '##', '##'], { '#': `${wood}_planks` }, `${wood}_door`, 3);
+// Dyes from flowers and materials, and mixed dyes (vanilla dye recipes; beetroot and the Nether's wither rose are not in the game).
+const DYE_SOURCES: [string, string, number][] = [
+  ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],
+  ['orange', 'orange_tulip', 1],
+  ['magenta', 'allium', 1], ['magenta', 'lilac', 2],
+  ['light_blue', 'blue_orchid', 1],
+  ['yellow', 'dandelion', 1],
+  ['pink', 'pink_tulip', 1], ['pink', 'peony', 2],
+  ['light_gray', 'azure_bluet', 1], ['light_gray', 'oxeye_daisy', 1], ['light_gray', 'white_tulip', 1],
+  ['blue', 'lapis_lazuli', 1], ['blue', 'cornflower', 1],
+  ['red', 'poppy', 1], ['red', 'red_tulip', 1], ['red', 'rose_bush', 2],
+];
+for (const [c, from, n] of DYE_SOURCES) shapeless(`${c}_dye_from_${from}`, [from], `${c}_dye`, n);
+const DYE_MIXES: [string, string[]][] = [
+  ['orange', ['red_dye', 'yellow_dye']],
+  ['magenta', ['purple_dye', 'pink_dye']],
+  ['magenta', ['blue_dye', 'red_dye', 'pink_dye']],
+  ['magenta', ['blue_dye', 'red_dye', 'red_dye', 'white_dye']],
+  ['light_blue', ['blue_dye', 'white_dye']],
+  ['lime', ['green_dye', 'white_dye']],
+  ['pink', ['red_dye', 'white_dye']],
+  ['gray', ['black_dye', 'white_dye']],
+  ['light_gray', ['gray_dye', 'white_dye']],
+  ['light_gray', ['black_dye', 'white_dye', 'white_dye']],
+  ['cyan', ['blue_dye', 'green_dye']],
+  ['purple', ['blue_dye', 'red_dye']],
+];
+for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings[0]}`, ings, `${c}_dye`, ings.length);
+// Dyeing wool (vanilla 1.20+: one dye and one wool of another colour).
+for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
+  shapeless(`dye_${c}_wool`, [`${c}_dye`, '#wool'], `${c}_wool`);
+}
+
 export const SMELTING: SmeltingRecipe[] = [];
 function smelt(input: string, result: string, xp: number): void {
   SMELTING.push({ input: ns(input), result: ns(result), xp, time: 200 });
@@ -104,6 +139,8 @@ smelt('mutton', 'cooked_mutton', 0.35);
 smelt('chicken', 'cooked_chicken', 0.35);
 smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
+smelt('potato', 'baked_potato', 0.35);
+smelt('cactus', 'green_dye', 1);
 
 // Validate every referenced item at startup so a typo fails loudly in tests.
 for (const r of CRAFTING) {

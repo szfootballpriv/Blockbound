@@ -1,4 +1,4 @@
-import { COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { COLLISION, DOOR_STATE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 /**
@@ -7,7 +7,8 @@ import type { BlockSource } from '../../player/physics';
  * feet stand in. A mob may walk to a neighbour at the same height, step or
  * jump up one block, drop down up to three, and swim through water at a
  * cost. Lava, fire and cactus are never entered. Mobs wider than a block
- * (spiders) check a 2x2 footprint.
+ * (spiders) check a 2x2 footprint. Open doors are walked through (vanilla
+ * PathType.DOOR_OPEN); closed ones block unless the mob can open them.
  */
 export interface PathNode {
   x: number;
@@ -27,6 +28,11 @@ export interface PathMob {
   z: number;
   width: number;
   height: number;
+  /**
+   * Closed wooden doors count as open (vanilla setCanOpenDoors: villagers,
+   * and zombies that can break doors on Hard). Open doors are always passable.
+   */
+  canOpenDoors?: boolean;
 }
 
 /** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
@@ -64,9 +70,18 @@ export function nodeCentre(n: PathNode, width: number): [number, number, number]
 class Evaluator {
   readonly fw: number;
   readonly fh: number;
+  readonly doors: boolean;
   constructor(private world: BlockSource, mob: PathMob) {
     this.fw = footprint(mob.width);
     this.fh = Math.max(1, Math.ceil(mob.height));
+    this.doors = mob.canOpenDoors === true;
+  }
+
+  /** The cell blocks a body: collision, except doors that are open (or that this mob opens). */
+  blocks(id: number): boolean {
+    const door = DOOR_STATE[id];
+    if (door) return !door.open && !this.doors;
+    return hasCollision(id);
   }
 
   block(x: number, y: number, z: number): number {
@@ -77,7 +92,7 @@ class Evaluator {
   bodyFree(x: number, y: number, z: number): boolean {
     for (let dy = 0; dy < this.fh; dy++) for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
       const id = this.block(x + dx, y + dy, z + dz);
-      if (hasCollision(id) || harmful(id)) return false;
+      if (this.blocks(id) || harmful(id)) return false;
     }
     return true;
   }
@@ -90,7 +105,8 @@ class Evaluator {
       if (FLUID_KIND[feet] === FLUID_WATER) water = true;
       const below = this.block(x + dx, y - 1, z + dz);
       if (harmful(below)) return 'danger';
-      if (collisionTop(below) >= 0.5) solid = true;
+      // A door is no floor (vanilla: the top of a door panel is never a walkable node).
+      if (collisionTop(below) >= 0.5 && !DOOR_STATE[below]) solid = true;
     }
     return water ? 'water' : solid ? 'solid' : 'none';
   }

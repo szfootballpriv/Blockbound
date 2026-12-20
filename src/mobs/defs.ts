@@ -46,6 +46,8 @@ export interface MobDef {
   seatBack: number;
   /** How far below its own feet it sits on a vehicle (vanilla ridingOffset: -0.7 for zombies and skeletons). */
   ridingOffset: number;
+  /** Spawn egg colours: shell and spots (0xRRGGBB, close to vanilla's so eggs read at a glance). */
+  eggColours: [number, number];
 }
 
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
@@ -57,18 +59,18 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   return {
     eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80,
-    seatHeight: d.height, seatBack: 0, ridingOffset: 0, ...d,
+    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], ...d,
   };
 }
 
 export const MOBS: Record<MobType, MobDef> = {
-  pig: def({ type: 'pig', displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: [], temptSpeed: 1.2 }),
-  cow: def({ type: 'cow', displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
-  sheep: def({ type: 'sheep', displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
-  chicken: def({ type: 'chicken', displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
-  zombie: def({ type: 'zombie', displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
-  spider: def({ type: 'spider', displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
-  skeleton: def({ type: 'skeleton', displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: [], temptSpeed: 1.2 }),
+  cow: def({ type: 'cow', eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], temptSpeed: 1.25 }),
+  sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], temptSpeed: 1.1 }),
+  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
+  zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
+  skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
 };
 
 /** Mob state flags sent to clients. */

@@ -24,7 +24,8 @@ export type SoundName =
   | `${Animal | Monster}.say` | `${Animal | Monster}.hurt` | `${Animal | Monster}.death` | `${Animal | Monster}.step`
   | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit'
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
-  | `armor.equip_${ArmorSound}`;
+  | `armor.equip_${ArmorSound}`
+  | 'door.open' | 'door.close' | 'door.bang' | 'door.break';
 
 /** Armor materials with their own equip sound (vanilla item.armor.equip_*). */
 export type ArmorSound = 'leather' | 'chain' | 'iron' | 'gold' | 'diamond';
@@ -917,6 +918,8 @@ export function variantCount(name: SoundName): number {
   if (name === 'thunder' || name === 'lightning.impact') return 3;
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
   if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
+  if (name === 'door.break') return 1;
+  if (name.startsWith('door.')) return 3;
   if (name === 'fire') return 2;
   // Mob voices: about as many takes as vanilla has (pig death 1, cow moo 4, the rest 2-3).
   if (name === 'pig.death') return 1;
@@ -976,6 +979,10 @@ export function synthesize(name: SoundName, variant: number): Float32Array {
     case 'sheep.shear': return shear(r);
     case 'bow.shoot': return bowShoot(r);
     case 'arrow.hit': return arrowHit(r);
+    case 'door.open': return door(r, true);
+    case 'door.close': return door(r, false);
+    case 'door.bang': return doorBang(r, false);
+    case 'door.break': return doorBang(r, true);
   }
   return new Float32Array(1);
 }
@@ -992,4 +999,60 @@ export const ALL_SOUNDS: SoundName[] = [
   'bow.shoot', 'arrow.hit',
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',
   ...ARMOR_SOUNDS.map((a) => `armor.equip_${a}` as SoundName),
+  'door.open', 'door.close', 'door.bang', 'door.break',
 ];
+
+/**
+ * A wooden door (vanilla block.wooden_door.open / close): opening is a short
+ * hinge creak - a scraped, rising squeak - then a soft knock; closing is the
+ * knock of the door meeting its frame and the latch clicking.
+ */
+function door(r: Rng, open: boolean): Float32Array {
+  const buf = new Float32Array(len(open ? 0.42 : 0.3));
+  if (open) {
+    // Creak: a train of tiny grains whose rate glides up, through a resonant band.
+    const n = len(0.26);
+    let next = 0, rate = r.range(140, 180);
+    for (let i = 0; i < n; i++) {
+      if (i >= next) {
+        const t = i / SAMPLE_RATE;
+        grain(buf, r, t, 0.0004, 0.0018, 0.5 * Math.sin(Math.PI * i / n));
+        rate *= 1.004;
+        next = i + Math.round(SAMPLE_RATE / rate);
+      }
+    }
+    biquad(buf, 'bandpass', r.range(900, 1200), 3.5);
+    ring(buf, 0.27, r.range(150, 190), 0.05, 0.7);
+    grain(buf, r, 0.27, 0.001, 0.01, 0.4);
+  } else {
+    ring(buf, 0.005, r.range(110, 140), 0.07, 1);
+    ring(buf, 0.005, r.range(260, 320), 0.03, 0.5);
+    grain(buf, r, 0.005, 0.001, 0.012, 0.7);
+    // The latch.
+    ring(buf, 0.09, r.range(2200, 2600), 0.008, 0.3);
+    grain(buf, r, 0.09, 0.0003, 0.002, 0.25);
+    biquad(buf, 'lowpass', 3800);
+  }
+  return finish(buf, 0.75);
+}
+
+/**
+ * A zombie pounding on a door (vanilla entity.zombie.attack_wooden_door) and
+ * the door splintering (entity.zombie.break_wooden_door): a heavy, boomy
+ * thump; breaking adds a crack and falling splinters.
+ */
+function doorBang(r: Rng, broken: boolean): Float32Array {
+  const buf = new Float32Array(len(broken ? 0.9 : 0.45));
+  ring(buf, 0.004, r.range(70, 90), 0.12, 1, 0.8);
+  ring(buf, 0.004, r.range(180, 220), 0.06, 0.6, 0.85);
+  grain(buf, r, 0.003, 0.001, 0.03, 0.9);
+  biquad(buf, 'lowpass', 1400);
+  if (broken) {
+    const crack = new Float32Array(buf.length);
+    grain(crack, r, 0.02, 0.0005, 0.04, 1);
+    for (let k = 0; k < 14; k++) grain(crack, r, 0.06 + r.range(0, 0.6), 0.0005, r.range(0.004, 0.012), r.range(0.2, 0.5));
+    biquad(crack, 'bandpass', 1800, 0.8);
+    for (let i = 0; i < buf.length; i++) buf[i] += crack[i];
+  }
+  return finish(buf, 0.85);
+}

@@ -26,7 +26,7 @@ import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv 
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
-import { damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { MOB_TYPES, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
@@ -1408,6 +1408,16 @@ export class GameServer {
         if (def.survive === 'double_upper') { lootId = partnerOf(id); lootY = oy; }
       }
     }
+    // A door drops once (from its lower half), whichever half is broken; the other half just goes.
+    const door = B.DOOR_STATE[id];
+    if (door) {
+      const oy = door.half === 'upper' ? y - 1 : y + 1;
+      const other = B.DOOR_STATE[this.world.getBlock(x, oy, z)];
+      if (other && other.kind === door.kind && other.half !== door.half) {
+        this.noDrop.add(`${x},${oy},${z}`);
+        if (door.half === 'upper') { lootId = this.world.getBlock(x, oy, z); lootY = oy; }
+      }
+    }
     // A bed drops once, whichever half is broken; the other half just goes.
     if (def.survive === 'bed') {
       const [dx, dz] = bedPartnerStep(id);
@@ -1427,6 +1437,100 @@ export class GameServer {
     }
     // Plants that lose their support, fluids that can now flow, etc. are
     // handled by the world simulation's neighbour updates.
+    return true;
+  }
+
+  /**
+   * Open or close a door (vanilla DoorBlock.useWithoutItem): both halves
+   * swing together, with the door sound for everyone nearby.
+   */
+  toggleDoor(x: number, y: number, z: number): boolean {
+    const w = this.world;
+    const st = B.DOOR_STATE[w.getBlock(x, y, z)];
+    if (!st) return false;
+    const ly = st.half === 'lower' ? y : y - 1;
+    const lower = B.DOOR_STATE[w.getBlock(x, ly, z)], upper = B.DOOR_STATE[w.getBlock(x, ly + 1, z)];
+    if (!lower || !upper) return false;
+    const open = !lower.open;
+    // Set the upper half first so the lower half never sees a mismatched partner.
+    w.setBlock(x, ly + 1, z, B.doorBlock({ ...upper, open }));
+    w.setBlock(x, ly, z, B.doorBlock({ ...lower, open }));
+    this.fx(open ? 'doorOpen' : 'doorClose', x + 0.5, ly + 0.5, z + 0.5);
+    return true;
+  }
+
+  /**
+   * Place a door: the lower half at (x, y, z) and the upper above, facing
+   * the player's look, hinged by vanilla DoorBlock.getHinge: towards solid
+   * blocks beside it, and so that two doors side by side make a double door.
+   */
+  private placeDoor(p: ServerPlayer, x: number, y: number, z: number, base: number, existing: number): boolean {
+    const w = this.world;
+    const kind = B.DOOR_STATE[base]!.kind;
+    if (y + 1 >= WORLD_HEIGHT || !getBlock(w.getBlock(x, y + 1, z)).replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    if (!sturdyTop(w.getBlock(x, y - 1, z))) { this.reject(p, 'placeBlock', 'needs support'); return false; }
+    const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
+    const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : (lz > 0 ? 'south' : 'north');
+    const ccw = { north: 'west', west: 'south', south: 'east', east: 'north' } as const;
+    const cw = { north: 'east', east: 'south', south: 'west', west: 'north' } as const;
+    const [lsx, lsz] = B.FACING_STEP[ccw[facing]], [rsx, rsz] = B.FACING_STEP[cw[facing]];
+    const full = (bx: number, by: number, bz: number) => {
+      const b = BLOCKS[w.getBlock(bx, by, bz)];
+      const c = b.collisionBox;
+      return b.solid && !!c && c[0] <= 0 && c[1] <= 0 && c[2] <= 0 && c[3] >= 1 && c[4] >= 1 && c[5] >= 1;
+    };
+    const lowerDoor = (bx: number, bz: number) => { const d = B.DOOR_STATE[w.getBlock(bx, y, bz)]; return !!d && d.kind === kind && d.half === 'lower'; };
+    const score = (full(x + lsx, y, z + lsz) ? -1 : 0) + (full(x + lsx, y + 1, z + lsz) ? -1 : 0) + (full(x + rsx, y, z + rsz) ? 1 : 0) + (full(x + rsx, y + 1, z + rsz) ? 1 : 0);
+    const leftDoor = lowerDoor(x + lsx, z + lsz), rightDoor = lowerDoor(x + rsx, z + rsz);
+    const hinge: 'left' | 'right' = (leftDoor && !rightDoor) || score > 0 ? 'right' : 'left';
+    const st = { kind, facing, hinge, open: false } as const;
+    // Room for both halves: no player inside the closed door.
+    const box = B.doorBox(facing, hinge, false);
+    for (const other of this.players.values()) {
+      if (other.stats.dead || other.gameMode === 'spectator') continue;
+      const h = PLAYER_WIDTH / 2;
+      const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
+      const db = { minX: x + box[0], minY: y, minZ: z + box[2], maxX: x + box[3], maxY: y + 2, maxZ: z + box[5] };
+      if (boxesIntersect(db, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
+    }
+    if (existing !== AIR) this.noDrop.add(`${x},${y},${z}`);
+    const above = w.getBlock(x, y + 1, z);
+    if (above !== AIR) this.noDrop.add(`${x},${y + 1},${z}`);
+    // The upper half goes in first so the lower half is valid the moment it appears.
+    w.setBlock(x, y + 1, z, B.doorBlock({ ...st, half: 'upper' }));
+    const ok = w.setBlock(x, y, z, B.doorBlock({ ...st, half: 'lower' }));
+    this.noDrop.clear();
+    if (!ok) { w.setBlock(x, y + 1, z, AIR); return false; }
+    this.fx('place', x + 0.5, y + 0.5, z + 0.5, BLOCKS[base].name);
+    if (p.gameMode === 'survival') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /**
+   * A spawn egg used on a block (vanilla SpawnEggItem.useOn): the mob
+   * appears in the clicked cell if it has no collision (grass, flowers),
+   * else in front of the clicked face, standing on the ground there. The
+   * egg is used up outside creative.
+   */
+  private useSpawnEgg(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+    const stack = p.inventory.selectedStack();
+    const type = stack ? getItem(stack.item)?.spawns : undefined;
+    if (!stack || !type || !(MOB_TYPES as readonly string[]).includes(type)) return false;
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    const clicked = this.world.getBlock(x, y, z);
+    const empty = !B.IS_SOLID[clicked];
+    const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
+    const [tx, ty, tz] = empty ? [x, y, z] : [x + n[0], y + n[1], z + n[2]];
+    if (B.IS_SOLID[this.world.getBlock(tx, ty, tz)] || !this.world.isLoadedAt(tx, tz)) return false;
+    // Mob physics settles it onto partial blocks (farmland, slabs) on its first tick.
+    this.mobs.spawn(type as MobType, tx + 0.5, ty, tz + 0.5, p.yaw + Math.PI);
+    if (p.gameMode !== 'creative') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
     return true;
   }
 
@@ -1484,6 +1588,10 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.useBed(p, x, y, z);
     }
+    if (B.DOOR_STATE[this.world.getBlock(x, y, z)] && !bypass) {
+      if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+      return this.toggleDoor(x, y, z);
+    }
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
@@ -1497,6 +1605,7 @@ export class GameServer {
     if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
     if (item?.use === 'fertilize') return this.fertilize(p, x, y, z);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
+    if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
     let def = BLOCKS[item.block];
@@ -1521,6 +1630,8 @@ export class GameServer {
       if (t < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
       def = BLOCKS[t];
     }
+    // Doors: the lower half here, the upper above, facing the way the player looks (vanilla DoorBlock.getStateForPlacement).
+    if (def.survive === 'door') return this.placeDoor(p, tx, ty, tz, def.id, existing);
     // Beds: the foot here, the head one block further in the look direction.
     let bedHead: [number, number, number, number] | null = null;
     if (def.survive === 'bed') {
@@ -1718,10 +1829,10 @@ export class GameServer {
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     const rng = this.rng;
     let wide = false;
-    const age = B.WHEAT_AGE[id];
+    const age = B.CROP_AGE[id];
     if (age >= 0) {
       if (age >= 7) return false;
-      w.setBlock(x, y, z, B.WHEAT[Math.min(7, age + 2 + rng.nextInt(4))]);
+      w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][Math.min(7, age + 2 + rng.nextInt(4))]);
     } else if (B.SAPLING_KIND[id]) {
       if (rng.next() < 0.45) {
         const [s0, s1] = B.SAPLINGS[B.WOOD_KINDS[B.SAPLING_KIND[id] - 1]];

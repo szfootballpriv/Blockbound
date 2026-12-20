@@ -114,6 +114,16 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     }
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;
+    case 'door': {
+      // vanilla DoorBlock: the lower half stands on a sturdy top with its upper half above; the upper half needs its lower half.
+      const st = B.DOOR_STATE[id]!;
+      if (st.half === 'upper') {
+        const below = B.DOOR_STATE[w.getBlock(x, y - 1, z)];
+        return !!below && below.half === 'lower' && below.kind === st.kind;
+      }
+      const above = B.DOOR_STATE[w.getBlock(x, y + 1, z)];
+      return !!above && above.half === 'upper' && above.kind === st.kind && sturdyTop(w.getBlock(x, y - 1, z));
+    }
     case 'cactus': {
       const below = w.getBlock(x, y - 1, z);
       if (below !== B.CACTUS && below !== B.SAND && below !== B.RED_SAND) return false;

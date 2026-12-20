@@ -1,6 +1,7 @@
 import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
+import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
  * Procedurally paints every texture tile as 16x16 RGBA pixel art.
@@ -377,6 +378,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintFarming(make, r);
   paintMobDrops(make, r);
   paintCombatParticles(make, r);
+  paintStage5(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1640,4 +1642,241 @@ function paintMobDrops(make: Make, r: Random): void {
       t.set(cx + 1, cy + 1, [190, 182, 160]);
     }
   });
+}
+
+/** Vanilla-like dye swatches: the colour each dye, wool and dyed sheep uses (original values). */
+export const DYE_RGB: Record<string, RGB> = {
+  white: [236, 238, 238], orange: [240, 118, 20], magenta: [190, 68, 180], light_blue: [58, 176, 218],
+  yellow: [248, 198, 40], lime: [112, 186, 26], pink: [238, 144, 174], gray: [66, 72, 76],
+  light_gray: [146, 146, 138], cyan: [22, 138, 146], purple: [122, 42, 172], blue: [52, 58, 160],
+  brown: [118, 76, 44], green: [86, 110, 28], red: [162, 38, 34], black: [30, 30, 36],
+};
+
+/**
+ * Stage 5 tiles: carrot and potato crops and items, the sixteen dyes and
+ * wools, wooden doors and spawn eggs. Painted in the same style as the rest:
+ * a lit top-left, a darker rim and a little noise.
+ */
+function paintStage5(make: Make, r: Random): void {
+  const lit = (x: number, y: number, k = 0.22) => 1 + (((S - x) + (S - y)) / (2 * S) - 0.5) * k * 2;
+  /** Fill where `inside` < 0, outline the rim in `outline`. */
+  const blob = (t: Tile, inside: (x: number, y: number) => number, colour: (x: number, y: number, d: number) => RGB, outline: RGB | null) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = inside(x + 0.5, y + 0.5);
+      if (d < 0) t.set(x, y, colour(x, y, d));
+    }
+    if (!outline) return;
+    const fill = new Set<number>();
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (t.alpha(x, y)) fill.add(y * S + x);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (fill.has(y * S + x)) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => fill.has((y + dy) * S + x + dx) && x + dx >= 0 && x + dx < S)) t.set(x, y, outline);
+    }
+  };
+  const ellipse = (cx: number, cy: number, rx: number, ry: number, rot = 0) => (x: number, y: number) => {
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    const dx = x - cx, dy = y - cy;
+    const u = (dx * c + dy * sn) / rx, v = (-dx * sn + dy * c) / ry;
+    return (Math.sqrt(u * u + v * v) - 1) * Math.min(rx, ry);
+  };
+
+  // --- Crops: four growth stages each -----------------------------------------
+  const leafGreen: RGB = [58, 142, 38];
+  for (let stage = 0; stage < 4; stage++) {
+    make(`carrots_stage${stage}`, (t) => {
+      clear(t);
+      // Feathery tops in tufts that grow taller with each stage.
+      const tufts = [3, 6, 10, 13];
+      const h = 3 + stage * 3;
+      for (const tx of tufts) {
+        for (let k = 0; k < h; k++) {
+          const y = S - 1 - k;
+          const sway = Math.round(Math.sin((k + tx) * 0.9) * (k / h) * 1.5);
+          const c = scale(leafGreen, 0.75 + (k / h) * 0.4 + r.next() * 0.1);
+          t.set(tx + sway, y, c);
+          if (k > 1 && k % 2 === 0) { t.set(tx + sway - 1, y, scale(c, 0.85)); t.set(tx + sway + 1, y - 1, scale(c, 0.9)); }
+        }
+      }
+      // Ripe: the orange shoulders of the roots peek out of the soil.
+      if (stage === 3) for (const tx of tufts) { t.set(tx - 1, 15, [236, 128, 30]); t.set(tx, 15, [250, 150, 40]); t.set(tx + 1, 15, [206, 104, 22]); }
+    });
+    make(`potatoes_stage${stage}`, (t) => {
+      clear(t);
+      // Bushy leaves: rounded leaflets on short stems.
+      const plants = [[3, 0], [8, 1], [12, 0]];
+      const h = 3 + stage * 2.5;
+      for (const [px, off] of plants) {
+        for (let k = 0; k < h; k++) t.set(px + (k % 3 === 2 ? 1 : 0), S - 1 - k - off, scale([52, 118, 34], 0.8 + r.next() * 0.15));
+        const top = S - 1 - Math.round(h) - off;
+        for (let dy = -1; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+          if (dx * dx + dy * dy > 5 || r.next() < 0.15) continue;
+          t.set(px + dx, top + dy, scale([74, 150, 46], lit(px + dx, top + dy, 0.4) * (0.85 + r.next() * 0.15)));
+        }
+        // Small white flowers on the grown plant.
+        if (stage === 3) t.set(px, top - 2, [236, 232, 214]);
+      }
+      if (stage === 3) for (const [x, c] of [[2, [196, 158, 92]], [9, [210, 170, 100]], [13, [186, 148, 84]]] as [number, RGB][]) { t.set(x, 15, c); t.set(x + 1, 15, scale(c, 0.85)); }
+    });
+  }
+  make('carrot', (t) => {
+    blob(t, (x, y) => {
+      // A tapering root on the diagonal: wide at the top right, pointed at the bottom left.
+      const u = (x - 3) * 0.71 + (13 - y) * 0.71, v = -(x - 3) * 0.71 + (13 - y) * 0.71;
+      if (u < 0 || u > 11) return 1;
+      return Math.abs(v) - (0.4 + u * 0.22);
+    }, (x, y) => {
+      const ring = ((x + y) % 4 === 0) ? 0.84 : 1;
+      return scale([238, 128, 30], lit(x, y, 0.3) * ring * (0.95 + r.next() * 0.08));
+    }, [120, 56, 10]);
+    // The green top.
+    for (const [x, y, k] of [[11, 4, 1], [12, 3, 1.1], [13, 2, 1.2], [12, 1, 1], [14, 3, 0.9], [13, 4, 0.85], [11, 2, 1.05], [10, 3, 0.95]] as [number, number, number][]) {
+      t.set(x, y, scale([70, 160, 44], k));
+    }
+  });
+  make('potato', (t) => blob(t, ellipse(8, 9, 5.6, 4.2, -0.4), (x, y) => {
+    let c = scale([206, 166, 98], lit(x, y, 0.3) * (0.94 + r.next() * 0.08));
+    if (r.next() < 0.07) c = [140, 108, 60]; // eyes
+    return c;
+  }, [104, 78, 40]));
+  make('baked_potato', (t) => blob(t, ellipse(8, 9, 5.8, 4.4, -0.4), (x, y) => {
+    let c = scale([214, 160, 72], lit(x, y, 0.35) * (0.94 + r.next() * 0.08));
+    // A split top with soft yellow inside.
+    if (Math.abs((x - 8) * 0.4 + (y - 8)) < 0.9 && Math.abs(x - 8) < 3.5) c = [250, 226, 140];
+    return c;
+  }, [112, 72, 28]));
+  make('poisonous_potato', (t) => blob(t, ellipse(8, 9, 5.4, 4, -0.4), (x, y) => {
+    let c = scale([176, 180, 86], lit(x, y, 0.3) * (0.94 + r.next() * 0.08));
+    if (r.next() < 0.1) c = [116, 138, 50];
+    return c;
+  }, [78, 86, 30]));
+
+  // --- Dyes: a heap of pigment powder in its colour ----------------------------
+  for (const [name, rgb] of Object.entries(DYE_RGB)) {
+    make(`${name}_dye`, (t) => {
+      clear(t);
+      const dark = scale(rgb, 0.55);
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const px = x + 0.5 - 8, py = y + 0.5;
+        const top = 5.5 + Math.abs(px) * 0.75 + Math.sin(px * 1.9) * 0.4;
+        if (Math.abs(px) > 6.2 || py < top || py > 13.5) continue;
+        const edge = py > 12.8 || Math.abs(px) > 5.6 || py < top + 0.8;
+        const k = (1.08 - (px + 6) * 0.03 - (py - top) * 0.025) * (0.94 + r.next() * 0.1);
+        t.set(x, y, edge ? dark : scale(rgb, k));
+      }
+      // A highlight on the heap and loose grains around it.
+      t.set(6, 7, mixc(rgb, [255, 255, 255], 0.45)); t.set(7, 6, mixc(rgb, [255, 255, 255], 0.3));
+      for (const [x, y] of [[2, 14], [13, 14], [14, 11], [1, 11]]) t.set(x, y, scale(rgb, 0.9));
+    });
+  }
+
+  // --- Wool in the remaining dye colours ----------------------------------------
+  for (const [name, rgb] of Object.entries(DYE_RGB)) {
+    if (['white', 'black', 'gray', 'light_gray', 'brown', 'pink'].includes(name)) continue;
+    make(`${name}_wool`, (t) => {
+      noiseFill(t, r, rgb, 0.92, 1.03);
+      for (let i = 0; i < 20; i++) {
+        const x = r.nextInt(S), y = r.nextInt(S);
+        t.set(x, y, scale(rgb, 0.9)); t.set(x + 1, y + 1, scale(rgb, 0.9));
+      }
+    });
+  }
+
+  // --- Doors: two halves per wood, with their own panel and window designs -------
+  const WOODS: Record<string, { base: RGB; frame: RGB; style: 'twin' | 'grid' | 'bands' | 'arch' | 'slats' | 'heavy' }> = {
+    oak: { base: [164, 132, 80], frame: [118, 92, 52], style: 'twin' },
+    birch: { base: [210, 194, 140], frame: [168, 150, 100], style: 'grid' },
+    spruce: { base: [116, 86, 50], frame: [78, 56, 30], style: 'bands' },
+    jungle: { base: [170, 122, 84], frame: [122, 84, 54], style: 'arch' },
+    acacia: { base: [172, 94, 54], frame: [124, 64, 34], style: 'slats' },
+    dark_oak: { base: [74, 50, 24], frame: [46, 30, 12], style: 'heavy' },
+  };
+  /** One pixel of a whole door (16 wide, 32 tall, y down from the top). Null = see-through. */
+  const doorPixel = (w: (typeof WOODS)[string], x: number, y: number, n: number): RGB | null => {
+    const edge = x === 0 || x === 15 || y === 0 || y === 31;
+    const grain = 0.92 + ((x * 7 + Math.floor(y / 3) * 13) % 5) * 0.025 + n * 0.06;
+    if (edge) return scale(w.frame, 0.92 + n * 0.08);
+    const plank = x % 4 === 3 ? 0.84 : 1;
+    switch (w.style) {
+      case 'twin': {
+        // Two square windows at the top, panels below.
+        if (y >= 3 && y <= 10 && ((x >= 2 && x <= 6) || (x >= 9 && x <= 13))) return null;
+        if (y === 2 || y === 11 || ((x === 1 || x === 7 || x === 8 || x === 14) && y < 12)) return scale(w.frame, 1);
+        if (y === 20 || y === 21) return scale(w.frame, 1.05);
+        return scale(w.base, grain * plank);
+      }
+      case 'grid': {
+        // A grid of small panes over the upper two thirds.
+        if (y >= 2 && y <= 19 && x >= 2 && x <= 13) {
+          if ((x - 2) % 4 === 3 || (y - 2) % 6 === 5) return scale(w.frame, 1.05);
+          return null;
+        }
+        return scale(w.base, grain * (y % 4 === 0 ? 0.88 : 1));
+      }
+      case 'bands': {
+        // Solid planks with iron-dark cross bands and studs.
+        if (y === 6 || y === 25 || y === 15) return x % 5 === 2 ? [86, 86, 90] : scale(w.frame, 0.9);
+        return scale(w.base, grain * plank);
+      }
+      case 'arch': {
+        // A round-topped window.
+        const dx = x - 7.5, dy = y - 8;
+        if ((y >= 8 && y <= 13 && x >= 4 && x <= 11) || (y < 8 && dx * dx + dy * dy < 13)) return (x === 7 || x === 8) ? scale(w.frame, 1) : null;
+        if (y > 15 && (x === 3 || x === 12)) return scale(w.frame, 1);
+        return scale(w.base, grain * plank);
+      }
+      case 'slats': {
+        // Two narrow vertical windows between slats.
+        if (y >= 3 && y <= 13 && (x === 4 || x === 5 || x === 10 || x === 11)) return null;
+        if (y === 18 || y === 19) return scale(w.frame, 1);
+        return scale(w.base, grain * (x % 3 === 0 ? 0.86 : 1));
+      }
+      default: {
+        // Heavy dark planks with a small barred window.
+        if (y >= 4 && y <= 8 && x >= 5 && x <= 10) return (x === 7 || x === 8) ? [70, 70, 74] : null;
+        if (y === 14 || y === 26) return scale(w.frame, 1);
+        return scale(w.base, grain * plank);
+      }
+    }
+  };
+  for (const [kind, w] of Object.entries(WOODS)) {
+    const noise: number[] = [];
+    for (let i = 0; i < 16 * 32; i++) noise.push(r.next());
+    const paintHalf = (t: Tile, y0: number) => {
+      for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+        const c = doorPixel(w, x, y + y0, noise[(y + y0) * 16 + x]);
+        if (c) t.set(x, y, c); else t.set(x, y, [0, 0, 0], 0);
+      }
+      // A handle on the side away from the hinge (the left edge is the hinge in texture space).
+      if (y0 === 16) { t.set(12, 1, [60, 60, 64]); t.set(12, 2, [96, 96, 100]); t.set(13, 2, [60, 60, 64]); }
+    };
+    make(`${kind}_door_top`, (t) => paintHalf(t, 0));
+    make(`${kind}_door_bottom`, (t) => paintHalf(t, 16));
+    // The item: the whole door squeezed to 8 wide, centred.
+    make(`${kind}_door`, (t) => {
+      clear(t);
+      for (let y = 0; y < S; y++) for (let x = 0; x < 8; x++) {
+        const c = doorPixel(w, Math.min(15, x * 2), y * 2, noise[y * 2 * 16 + x * 2]);
+        if (c) t.set(x + 4, y, c);
+      }
+    });
+  }
+
+  // --- Spawn eggs: an egg in the mob's colours with its spots --------------------
+  for (const type of MOB_TYPES) {
+    const [base, spot] = MOBS[type].eggColours.map((c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255] as RGB);
+    make(`${type}_spawn_egg`, (t) => {
+      // Spots: a few round patches, placed the same way every run.
+      const er = new Random(type.length * 977 + type.charCodeAt(0) * 31 + type.charCodeAt(type.length - 1));
+      const spots: [number, number, number][] = [];
+      for (let i = 0; i < 6; i++) spots.push([4.5 + er.next() * 7, 4 + er.next() * 9, 0.8 + er.next() * 1.2]);
+      blob(t, (x, y) => ellipse(8, y < 9 ? 8.6 : 9, 4.6, y < 9 ? 6 : 5.2)(x, y), (x, y) => {
+        let c = base;
+        for (const [sx, sy, rad] of spots) if ((x + 0.5 - sx) ** 2 + (y + 0.5 - sy) ** 2 < rad * rad) c = spot;
+        const k = lit(x, y, 0.35);
+        if ((x - 6) ** 2 + (y - 5.5) ** 2 < 1.5) return mixc(c, [255, 255, 255], 0.4);
+        return scale(c, k);
+      }, scale(base, 0.45));
+    });
+  }
 }

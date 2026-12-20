@@ -67,7 +67,9 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */
   | 'arrowHit'
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
-  | 'bowShoot';
+  | 'bowShoot'
+  /** A door opened or closed, a zombie pounded on one, or broke it down. */
+  | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming';
 

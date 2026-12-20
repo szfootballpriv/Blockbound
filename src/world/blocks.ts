@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop';
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -593,18 +593,113 @@ for (let age = 0; age <= 7; age++) {
   }).id);
 }
 /**
- * Wool in the natural sheep colours besides white (vanilla Sheep.getRandomSheepColor):
- * sheared from coloured sheep, otherwise just like white wool.
+ * The 16 dye colours in vanilla DyeColor order. Sheep, wool and dyes use
+ * these names; the first six are the colours sheep are born with.
  */
-export const SHEEP_WOOL_COLOURS = ['white', 'black', 'gray', 'light_gray', 'brown', 'pink'] as const;
-export type SheepColour = (typeof SHEEP_WOOL_COLOURS)[number];
-const COLOUR_NAMES: Record<SheepColour, string> = { white: 'White', black: 'Black', gray: 'Gray', light_gray: 'Light Gray', brown: 'Brown', pink: 'Pink' };
-for (const c of SHEEP_WOOL_COLOURS) {
-  if (c !== 'white') register({ name: `blockbound:${c}_wool`, displayName: `${COLOUR_NAMES[c]} Wool`, hardness: 0.8, tool: 'shears' });
+export const DYE_COLOURS = [
+  'white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray',
+  'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black',
+] as const;
+export type DyeColour = (typeof DYE_COLOURS)[number];
+export const COLOUR_NAMES: Record<DyeColour, string> = {
+  white: 'White', orange: 'Orange', magenta: 'Magenta', light_blue: 'Light Blue', yellow: 'Yellow', lime: 'Lime', pink: 'Pink', gray: 'Gray',
+  light_gray: 'Light Gray', cyan: 'Cyan', purple: 'Purple', blue: 'Blue', brown: 'Brown', green: 'Green', red: 'Red', black: 'Black',
+};
+/** Sheep wool colours: any dye colour (sheep can be dyed). Synced as an index into this list. */
+export const SHEEP_WOOL_COLOURS = DYE_COLOURS;
+export type SheepColour = DyeColour;
+// Wool: white came first (Stage 1); the natural sheep colours next (Stage 4), then the rest (Stage 5).
+for (const c of ['black', 'gray', 'light_gray', 'brown', 'pink'] as const) {
+  register({ name: `blockbound:${c}_wool`, displayName: `${COLOUR_NAMES[c]} Wool`, hardness: 0.8, tool: 'shears' });
 }
 /** Age of a wheat id (-1 = not wheat). */
 export const WHEAT_AGE = new Int8Array(4096).fill(-1);
 WHEAT.forEach((id, a) => { WHEAT_AGE[id] = a; });
+
+// --- Stage 5: more wool colours, carrots and potatoes, doors ---------------------
+for (const c of DYE_COLOURS) {
+  if (!byName.has(`blockbound:${c}_wool`)) register({ name: `blockbound:${c}_wool`, displayName: `${COLOUR_NAMES[c]} Wool`, hardness: 0.8, tool: 'shears' });
+}
+/** Wool block id by colour. */
+export const WOOL = {} as Record<DyeColour, number>;
+for (const c of DYE_COLOURS) WOOL[c] = byName.get(`blockbound:${c}_wool`)!.id;
+
+/**
+ * Carrots and potatoes by age 0-7 (vanilla CarrotBlock / PotatoBlock): they
+ * grow like wheat but show four stages (ages 0-1, 2-3, 4-5, 6-7) and are
+ * planted from the crop itself.
+ */
+export const CARROTS: number[] = [];
+export const POTATOES: number[] = [];
+const ROOT_HEIGHTS = [2, 3, 4, 5, 6, 7, 8, 9];
+for (const [list, kind, display] of [[CARROTS, 'carrots', 'Carrots'], [POTATOES, 'potatoes', 'Potatoes']] as const) {
+  for (let age = 0; age <= 7; age++) {
+    list.push(register({
+      name: `blockbound:${kind}_${age}`, displayName: display, renderType: 'crop', solid: false, opaque: false, hardness: 0,
+      survive: 'crop', drops: null, item: kind === 'carrots' ? 'blockbound:carrot' : 'blockbound:potato', creative: false,
+      textures: { all: `${kind}_stage${age >> 1}` }, selectionBox: [0, 0, 0, 1, ROOT_HEIGHTS[age] / 16, 1], collisionBox: null,
+    }).id);
+  }
+}
+/** Crops: kind (1 wheat, 2 carrots, 3 potatoes; 0 = not a crop) and age 0-7 of every crop block. */
+export const CROP_KIND = new Uint8Array(4096);
+export const CROP_AGE = new Int8Array(4096).fill(-1);
+/** Crop block ids by kind, ages 0-7. */
+export const CROPS: Record<number, number[]> = { 1: WHEAT, 2: CARROTS, 3: POTATOES };
+for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CROP_KIND[id] = Number(kind); CROP_AGE[id] = age; });
+
+/**
+ * Wooden doors (vanilla DoorBlock), one block per state: the lower and
+ * upper half, the facing (the side the door sits against when closed is the
+ * opposite one), the hinge side and open or closed. Both halves drop one
+ * door. Players open and close them; on Hard, zombies break them.
+ */
+export interface DoorState { kind: WoodKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean }
+export const DOOR_STATE: (DoorState | undefined)[] = [];
+const doorIds = new Map<string, number>();
+const doorKey = (s: DoorState) => `${s.kind}|${s.half}|${s.facing}|${s.hinge}|${s.open ? 1 : 0}`;
+/**
+ * The thin box a door fills (vanilla DoorBlock shapes): 3/16 thick, against
+ * the side it faces away from when closed; open, it swings to the hinge side.
+ */
+export function doorBox(facing: DoorState['facing'], hinge: DoorState['hinge'], open: boolean): Box6 {
+  const t = 3 / 16;
+  // The direction the door's thin box sits against (vanilla: facing when closed, rotated by the hinge when open).
+  let side: 'north' | 'south' | 'east' | 'west' = facing;
+  if (open) {
+    const cw = { north: 'east', east: 'south', south: 'west', west: 'north' } as const;
+    const ccw = { north: 'west', west: 'south', south: 'east', east: 'north' } as const;
+    side = hinge === 'right' ? ccw[facing] : cw[facing];
+  }
+  switch (side) {
+    case 'north': return [0, 0, 1 - t, 1, 1, 1];
+    case 'south': return [0, 0, 0, 1, 1, t];
+    case 'west': return [1 - t, 0, 0, 1, 1, 1];
+    default: return [0, 0, 0, t, 1, 1];
+  }
+}
+for (const kind of WOOD_KINDS) {
+  const display = `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Door`;
+  for (const half of ['lower', 'upper'] as const) for (const facing of ['north', 'south', 'east', 'west'] as const)
+    for (const hinge of ['left', 'right'] as const) for (const open of [false, true]) {
+      const st: DoorState = { kind, half, facing, hinge, open };
+      const box = doorBox(facing, hinge, open);
+      const first = half === 'lower' && facing === 'north' && hinge === 'left' && !open;
+      const id = register({
+        name: first ? `blockbound:${kind}_door` : `blockbound:${kind}_door_${half}_${facing}_${hinge}${open ? '_open' : ''}`,
+        displayName: display, renderType: 'door', solid: true, opaque: false, ao: false, hardness: 3, tool: 'axe',
+        survive: 'door', facing, drops: half === 'lower' ? `blockbound:${kind}_door` : null, item: `blockbound:${kind}_door`,
+        creative: first, lightOpacity: 0, igniteOdds: 0, burnOdds: 0,
+        textures: { all: `${kind}_door_${half === 'lower' ? 'bottom' : 'top'}` }, selectionBox: box, collisionBox: box,
+      }).id;
+      DOOR_STATE[id] = st;
+      doorIds.set(doorKey(st), id);
+    }
+}
+/** The door block for a state. */
+export function doorBlock(s: DoorState): number {
+  return doorIds.get(doorKey(s))!;
+}
 
 // Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
 {
@@ -652,7 +747,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -676,7 +771,7 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

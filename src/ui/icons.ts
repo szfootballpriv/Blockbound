@@ -1,7 +1,7 @@
 import { paintTiles, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
-import { getItem } from '../inventory/items';
-import { BLOCKS, blockByName } from '../world/blocks';
+import { flatIcon, getItem, iconTinted } from '../inventory/items';
+import { BLOCKS } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, PLAINS } from '../world/biomes';
 
 /**
@@ -51,17 +51,15 @@ export function itemIcon(itemId: string): string {
   c.width = c.height = 64;
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-  if (item && item.block === null && item.icon) {
-    ctx.drawImage(tileCanvas(item.icon, 0xffffff, 1), 8, 8, 48, 48);
+  const flat = item ? flatIcon(item) : null;
+  if (item && item.block === null && flat) {
+    ctx.drawImage(tileCanvas(flat, 0xffffff, 1), 8, 8, 48, 48);
   } else if (item && item.block !== null) {
     const def = BLOCKS[item.block];
-    const tint = tintFor(def.tint);
-    const flat = def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'bed';
+    // Item sprites (seeds, carrots, doors) are never biome-tinted; plants are.
+    const tint = flat && !iconTinted(item, flat) ? 0xffffff : tintFor(def.tint);
     if (flat) {
-      // Two-tall plants show their upper half, like vanilla.
-      const partner = def.partner ? blockByName(def.partner) : undefined;
-      const tex = item.icon ?? (partner && def.survive === 'double_lower' ? partner.textures.top : def.textures.top);
-      ctx.drawImage(tileCanvas(tex, tint, 1), 8, 8, 48, 48);
+      ctx.drawImage(tileCanvas(flat, tint, 1), 8, 8, 48, 48);
     } else {
       const k = 30 / 16;
       ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17);

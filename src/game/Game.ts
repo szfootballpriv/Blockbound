@@ -614,6 +614,11 @@ export class Game {
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
       case 'bonemeal': this.sfx('bonemeal', at); break;
       case 'milk': this.sfx('milk', at); break;
+      // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
+      case 'doorOpen': this.sfx('door.open', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
+      case 'doorClose': this.sfx('door.close', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
+      case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
+      case 'doorBreak': this.sfx('door.break', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
       case 'equip': {
         const sound = ({ leather: 'leather', chainmail: 'chain', iron: 'iron', golden: 'gold', diamond: 'diamond' } as Record<string, string>)[id ?? ''];
         if (sound) this.sfx(`armor.equip_${sound}` as SoundName, at);

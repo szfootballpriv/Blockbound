@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { BLOCKS, GRASS_BLOCK, type BlockDef } from '../world/blocks';
-import { getItem } from '../inventory/items';
+import { flatIcon, getItem } from '../inventory/items';
 import { moveBody, type BlockSource, type Body } from '../player/physics';
 import { FACE_NORTH, FACE_TILES, FACE_UP, tileIndex } from './tiles';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
@@ -196,8 +196,9 @@ export class Particles {
     const item = getItem(itemId);
     if (!item) return;
     let layer: number;
-    if (item.block !== null) layer = this.blockLook(BLOCKS[item.block], eye.x, eye.z).layer;
-    else if (item.icon) layer = tileIndex(item.icon);
+    const flat = flatIcon(item);
+    if (item.icon && flat) layer = tileIndex(flat);
+    else if (item.block !== null) layer = this.blockLook(BLOCKS[item.block], eye.x, eye.z).layer;
     else return;
     for (let n = 0; n < count; n++) {
       // Velocity: a little sideways scatter and upwards, in view space.

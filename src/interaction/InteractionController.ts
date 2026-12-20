@@ -1,4 +1,4 @@
-import { FIRE_AGE, getBlock, isWater } from '../world/blocks';
+import { CROP_KIND, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -127,7 +127,7 @@ export class InteractionController {
   targetHasMenu(): boolean {
     if (!this.target) return false;
     const def = getBlock(this.target.block);
-    if (def.menu === null && def.renderType !== 'bed') return false;
+    if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
     return !(this.ctx.sneaking?.() && this.held() !== null);
   }
 
@@ -233,6 +233,12 @@ export class InteractionController {
       this.ctx.swing();
       return;
     }
+    // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).
+    if (t && this.plantsOnTarget()) {
+      this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
+      this.ctx.swing();
+      return;
+    }
     if (this.canEatHeld() || this.canDrawHeld()) {
       this.eating = 0;
       this.ctx.send({ t: 'startUse' });
@@ -262,6 +268,13 @@ export class InteractionController {
     if (!t || !this.selectedPlacesBlock()) return;
     this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
     this.ctx.swing();
+  }
+
+  /** Is the held item a crop's seed (wheat seeds, a carrot, a potato) aimed at the top of farmland? */
+  private plantsOnTarget(): boolean {
+    const t = this.target, h = this.held();
+    const block = h ? getItem(h)?.block ?? null : null;
+    return !!t && block !== null && CROP_KIND[block] > 0 && t.face === 2 && FARMLAND_MOISTURE[t.block] >= 0;
   }
 
   /** The server finished (or refused) eating. */

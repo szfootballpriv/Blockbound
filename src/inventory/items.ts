@@ -1,4 +1,5 @@
-import { BLOCKS, WHEAT, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
@@ -79,7 +80,9 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | null;
+  /** Spawn eggs: the mob they hatch. */
+  spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
   armor?: ArmorInfo;
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
@@ -151,6 +154,14 @@ add({ id: 'blockbound:bone', displayName: 'Bone' });
 // Bone meal (vanilla BoneMealItem): grows crops, saplings and grass.
 add({ id: 'blockbound:bone_meal', displayName: 'Bone Meal', use: 'fertilize' });
 add({ id: 'blockbound:arrow', displayName: 'Arrow' });
+
+// Stage 5: carrots and potatoes plant themselves on farmland and are eaten raw (vanilla Foods).
+add({ id: 'blockbound:carrot', displayName: 'Carrot', block: CARROTS[0], food: { nutrition: 3, saturationModifier: 0.6 } });
+add({ id: 'blockbound:potato', displayName: 'Potato', block: POTATOES[0], food: { nutrition: 1, saturationModifier: 0.3 } });
+add({ id: 'blockbound:baked_potato', displayName: 'Baked Potato', food: { nutrition: 5, saturationModifier: 0.6 } });
+add({ id: 'blockbound:poisonous_potato', displayName: 'Poisonous Potato', food: { nutrition: 2, saturationModifier: 0.3, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 0.6 }] } });
+// The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
+for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).
 add({ id: 'blockbound:bow', displayName: 'Bow', maxStack: 1, maxDamage: 384 });
 
@@ -218,12 +229,41 @@ add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
+/** Block shapes whose items show a flat sprite rather than a little cube. */
+const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door']);
+
+/**
+ * The texture tile an item shows as a flat sprite (in slots, in the hand,
+ * dropped, and in eating crumbs), or null when it shows as a cube.
+ */
+export function flatIcon(item: ItemDef): string | null {
+  if (item.block === null) return item.icon;
+  const def = BLOCKS[item.block];
+  if (!FLAT_RENDER.has(def.renderType)) return null;
+  if (item.icon) return item.icon;
+  // Two-tall plants show their upper half, like vanilla.
+  const partner = def.partner ? blockByName(def.partner) : undefined;
+  return partner && def.survive === 'double_lower' ? partner.textures.top : def.textures.top;
+}
+
+/** A flat item sprite takes the block's biome tint only when it is the block's own texture (vines, grass), not an item icon (seeds, carrots). */
+export function iconTinted(item: ItemDef, tile: string): boolean {
+  if (item.block === null) return false;
+  return Object.values(BLOCKS[item.block].textures).includes(tile);
+}
+
+// Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
+for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
+// Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
+for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
+
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bowl', 100],
   ['blockbound:crafting_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
+for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
 for (const item of ITEMS.values()) {
   if (/_(log|planks)$/.test(item.id)) item.fuel = 300;
 }
@@ -248,6 +288,7 @@ export const TAGS: Record<string, string[]> = {
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log')),
   stone_tool_materials: ['blockbound:cobblestone'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
+  wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
 };
 
 /** Tool type of a block as used by tools (mineable/pickaxe etc.). */
