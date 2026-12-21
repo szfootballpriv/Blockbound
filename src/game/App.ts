@@ -89,12 +89,13 @@ export class App {
       resume: () => this.resume(),
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
+      playSound: (name) => { this.sound.unlock(); this.sound.play(name); },
     }, () => this.settings);
     this.sound.setVolume(this.settings.volume);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn');
-      if (b && !b.disabled) this.sound.play('click', { volume: 0.25 });
+      if (b && !b.disabled && !b.dataset.sound) this.sound.play('click', { volume: 0.25 });
     }, true);
     if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';
 

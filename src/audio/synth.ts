@@ -120,43 +120,109 @@ function ring(buf: Float32Array, at: number, freq: number, tau: number, amp: num
   }
 }
 
-/** Highest harmonic a voice keeps: above this a real throat has little energy, and it is where buzz turns harsh. */
-const VOICE_TOP = 4200;
+/** How a voice is produced (see `pulses`). */
+interface Phonation {
+  /** Random change in each cycle's length (0.02 a steady voice, 0.08 a rough one). */
+  jitter: number;
+  /** Random change in each cycle's strength. */
+  shimmer: number;
+  /** Creak: every other pulse weaker and later (vocal fry, a grunt's rattle), 0..1. */
+  creak: number;
+  /** Breath noise mixed in while the glottis is open (aspiration), relative to the pulses. */
+  breath: number;
+  /** Fraction of each cycle the glottis is open (0.5 pressed and bright .. 0.8 lax and soft). */
+  open: number;
+}
 
 /**
- * A band-limited glottal source (additive: harmonics up to VOICE_TOP with a
- * natural spectral tilt), so voices never alias into a digital buzz however
- * high they go. `tilt` is the roll-off per harmonic (1 is a bright buzz,
- * 2 a soft hum). A slow random wander in pitch and loudness (jitter and
- * shimmer) keeps it from sounding like a machine.
+ * A voice source built one glottal cycle at a time: each cycle is a smooth
+ * Rosenberg flow pulse (rising over 70% of the open phase, closing over
+ * the rest), differentiated for the lips' radiation. Every cycle gets its
+ * own small random length and strength, and breath noise flows only while
+ * the glottis is open, so it sounds like air through a throat rather than
+ * an oscillator. `pitch(t)` is the fundamental over the sound (t 0..1).
  */
-function glottal(r: Rng, n: number, pitch: (t: number) => number, tilt: number, breath: number): Float32Array {
+function pulses(r: Rng, n: number, pitch: (t: number) => number, ph: Phonation): Float32Array {
   const out = new Float32Array(n);
-  let phase = 0;
-  let jit = 0, jitTarget = 0, shim = 1, shimTarget = 1;
-  const amps: number[] = [];
-  for (let k = 1; k <= 64; k++) amps.push(1 / Math.pow(k, tilt));
+  let start = 0, period = 1, amp = 1, prev = 0, k = 0;
+  let lp = 0;
   for (let i = 0; i < n; i++) {
-    if (i % 441 === 0) { jitTarget = r.range(-0.012, 0.012); shimTarget = r.range(0.88, 1); }
-    jit += (jitTarget - jit) * 0.004;
-    shim += (shimTarget - shim) * 0.004;
-    const f = Math.max(20, pitch(i / n) * (1 + jit));
-    phase += (2 * Math.PI * f) / SAMPLE_RATE;
-    if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
-    const K = Math.min(64, Math.floor(VOICE_TOP / f));
-    // sin(k x) by the Chebyshev recurrence: s(k) = 2 cos(x) s(k-1) - s(k-2).
-    const c2 = 2 * Math.cos(phase);
-    let s0 = 0, s1 = Math.sin(phase), sum = 0;
-    for (let k = 1; k <= K; k++) {
-      sum += s1 * amps[k - 1];
-      const s2 = c2 * s1 - s0;
-      s0 = s1; s1 = s2;
+    if (i >= start + period || i === 0) {
+      if (i > 0) start += period;
+      const f = Math.max(25, pitch(i / n));
+      const fry = ph.creak > 0 && (k & 1) ? 1 + ph.creak * 0.35 : 1;
+      period = Math.max(8, (SAMPLE_RATE / f) * fry * (1 + ph.jitter * r.noise()));
+      amp = (1 + ph.shimmer * r.noise()) * (ph.creak > 0 && (k & 1) ? 1 - ph.creak * 0.6 : 1);
+      k++;
     }
-    out[i] = sum * 0.6 * shim + r.noise() * breath * 0.5;
+    const x = (i - start) / period;
+    const tp = ph.open * 0.7, tn = ph.open * 0.3;
+    // Glottal flow over the cycle.
+    let g = 0;
+    if (x < tp) g = 0.5 * (1 - Math.cos(Math.PI * x / tp));
+    else if (x < tp + tn) g = Math.cos((Math.PI / 2) * (x - tp) / tn);
+    g *= amp;
+    // Aspiration: noise gated by the flow, darkened a little.
+    lp += (r.noise() - lp) * 0.35;
+    const v = g - prev;
+    prev = g;
+    out[i] = v * 8 + lp * g * ph.breath;
   }
-  // The breath is kept below the hiss region.
-  if (breath > 0) biquad(out, 'lowpass', 3500, 0.6);
+  // The sharp closure aliases a little at high pitch: keep the top clean.
+  biquad(out, 'lowpass', 5200, 0.6);
   return out;
+}
+
+/** A formant: centre frequency and bandwidth (Hz) at the start and end of the sound. */
+type Formant = [f0: number, f1: number, bw0: number, bw1: number];
+
+/**
+ * A vocal tract as a cascade of two-pole resonators (the Klatt cascade), so
+ * formant levels fall into place on their own the way they do in a throat.
+ * Each formant glides over the sound. `zero` adds a nasal anti-resonance
+ * (a notch) at a frequency, for nasal sounds (a pig's snout, a closed-mouth
+ * hum).
+ */
+function tract(src: Float32Array, formants: Formant[], zero?: [hz: number, bw: number]): Float32Array {
+  const out = src.slice();
+  const n = out.length, T = 1 / SAMPLE_RATE, block = 64;
+  for (const [fa, fb, ba, bb] of formants) {
+    let y1 = 0, y2 = 0;
+    for (let s0 = 0; s0 < n; s0 += block) {
+      const t = s0 / Math.max(1, n - 1);
+      const f = fa * Math.pow(fb / fa, t), bw = ba + (bb - ba) * t;
+      const C = -Math.exp(-2 * Math.PI * bw * T), B = 2 * Math.exp(-Math.PI * bw * T) * Math.cos(2 * Math.PI * Math.min(f, SAMPLE_RATE * 0.45) * T);
+      const A = 1 - B - C;
+      for (let i = s0; i < Math.min(n, s0 + block); i++) {
+        const y = A * out[i] + B * y1 + C * y2;
+        y2 = y1; y1 = y; out[i] = y;
+      }
+    }
+  }
+  if (zero) {
+    // Klatt anti-resonator: the inverse of a resonator.
+    const [f, bw] = zero;
+    const C = -Math.exp(-2 * Math.PI * bw * T), B = 2 * Math.exp(-Math.PI * bw * T) * Math.cos(2 * Math.PI * f * T);
+    const A = 1 - B - C;
+    let x1 = 0, x2 = 0;
+    for (let i = 0; i < n; i++) {
+      const x = out[i];
+      out[i] = (x - B * x1 - C * x2) / A;
+      x2 = x1; x1 = x;
+    }
+  }
+  return out;
+}
+
+/** A smooth swell and fade: rises over `attack` and falls over `release` (fractions of the length). */
+function swell(buf: Float32Array, attack: number, release: number): void {
+  const n = buf.length;
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    const a = t < attack ? Math.sin((Math.PI / 2) * t / attack) ** 2 : 1;
+    const d = t > 1 - release ? Math.cos((Math.PI / 2) * (t - (1 - release)) / release) ** 2 : 1;
+    buf[i] *= a * d;
+  }
 }
 
 /** Scale to a peak of `peak`, with a few samples of fade at both ends so nothing clicks. */
@@ -191,10 +257,11 @@ function material(m: Material, step: boolean, r: Rng): Float32Array {
     case 'stone': {
       // A sharp knock: a few hard grains through a mid band, plus a dull thump.
       const buf = crunch(r, step ? 0.16 : 0.28, step ? 2 : 4, step ? 0.02 : 0.06, [0.006, 0.02], [0.6, 1]);
-      biquad(buf, 'bandpass', r.range(1500, 2300), 0.9);
+      biquad(buf, 'bandpass', r.range(900, 1400), 0.8);
+      biquad(buf, 'lowpass', 3200, 0.6);
       const body = new Float32Array(buf.length);
-      ring(body, 0, r.range(150, 210), 0.03, 0.8 * quiet, 0.8);
-      for (let i = 0; i < buf.length; i++) buf[i] = buf[i] * 2.2 + body[i];
+      ring(body, 0, r.range(120, 170), 0.035, 1.0 * quiet, 0.8);
+      for (let i = 0; i < buf.length; i++) buf[i] = buf[i] * 1.6 + body[i];
       return finish(buf);
     }
     case 'wood': {
@@ -212,19 +279,23 @@ function material(m: Material, step: boolean, r: Rng): Float32Array {
     case 'gravel': {
       // Many small stones shifting: dense short grains, bright then darker.
       const buf = crunch(r, step ? 0.22 : 0.38, step ? 8 : 18, step ? 0.12 : 0.24, [0.002, 0.008], [0.3, 1]);
-      biquad(buf, 'lowpass', r.range(2000, 2800), 0.7);
-      biquad(buf, 'highpass', 250);
+      biquad(buf, 'lowpass', r.range(1300, 1800), 0.7);
+      biquad(buf, 'highpass', 150);
+      const thud = new Float32Array(buf.length);
+      grain(thud, r, 0, 0.004, 0.03, 0.6);
+      biquad(thud, 'lowpass', 280);
+      for (let i = 0; i < buf.length; i++) buf[i] += thud[i];
       return finish(buf);
     }
     case 'grass': {
       // A soft rustle: lots of faint grains through a high band, gently faded in.
       // A soft, leafy crunch: grains through a warm mid band over a faint footfall, not a hiss.
       const buf = crunch(r, step ? 0.22 : 0.34, step ? 12 : 22, step ? 0.13 : 0.22, [0.004, 0.014], [0.2, 0.8]);
-      biquad(buf, 'highpass', 450);
-      biquad(buf, 'bandpass', r.range(1300, 2100), 0.55);
-      biquad(buf, 'lowpass', 4200, 0.6);
+      biquad(buf, 'highpass', 250);
+      biquad(buf, 'bandpass', r.range(750, 1150), 0.6);
+      biquad(buf, 'lowpass', 2600, 0.6);
       const thud = new Float32Array(buf.length);
-      grain(thud, r, 0, 0.004, 0.025, 0.5);
+      grain(thud, r, 0, 0.004, 0.03, 0.8);
       biquad(thud, 'lowpass', 300);
       for (let i = 0; i < buf.length; i++) buf[i] += thud[i];
       return finish(buf, 0.7);
@@ -232,21 +303,22 @@ function material(m: Material, step: boolean, r: Rng): Float32Array {
     case 'sand': {
       // A dry hiss with a little grit.
       const buf = crunch(r, step ? 0.24 : 0.36, step ? 10 : 20, step ? 0.16 : 0.26, [0.008, 0.03], [0.3, 0.8]);
-      biquad(buf, 'highpass', 400);
-      biquad(buf, 'lowpass', 3200, 0.6);
+      biquad(buf, 'highpass', 250);
+      biquad(buf, 'lowpass', 2000, 0.6);
       return finish(buf, 0.65);
     }
     case 'snow': {
       // A squeaky crunch: grains through a narrow upper-mid band.
       const buf = crunch(r, step ? 0.24 : 0.34, step ? 9 : 16, step ? 0.15 : 0.22, [0.003, 0.012], [0.3, 1]);
-      biquad(buf, 'bandpass', r.range(1800, 2600), 1.6);
+      biquad(buf, 'bandpass', r.range(1000, 1500), 1.1);
+      biquad(buf, 'lowpass', 3000, 0.6);
       return finish(buf, 0.75);
     }
     case 'glass': {
       // Glass taps like stone but brighter and with a short ring.
       const buf = crunch(r, step ? 0.16 : 0.24, step ? 2 : 3, 0.03, [0.004, 0.012], [0.6, 1]);
-      biquad(buf, 'bandpass', 3200, 1);
-      ring(buf, 0, r.range(2400, 3200), 0.04, 0.3);
+      biquad(buf, 'bandpass', 2400, 1);
+      ring(buf, 0, r.range(1800, 2600), 0.04, 0.2);
       return finish(buf);
     }
     case 'wool': {
@@ -279,57 +351,51 @@ function pop(r: Rng): Float32Array {
   return finish(buf, 0.8);
 }
 
-/** A glottal pulse train through vowel formants: the basis of the player's hurt and burp sounds. */
-function voice(r: Rng, seconds: number, f0: number, f0End: number, formants: [number, number, number][], breath = 0.1): Float32Array {
-  const n = len(seconds);
-  const src = glottal(r, n, (t) => f0 * Math.pow(f0End / f0, t), 1.25, breath);
-  const out = new Float32Array(n);
-  for (const [freq, q, gain] of formants) {
-    const band = src.slice();
-    biquad(band, 'bandpass', freq, q);
-    for (let i = 0; i < n; i++) out[i] += band[i] * gain;
-  }
-  // Envelope: quick attack, held, then a fall.
-  for (let i = 0; i < n; i++) {
-    const t = i / n;
-    out[i] *= Math.min(1, t * 25) * (t < 0.55 ? 1 : Math.max(0, 1 - (t - 0.55) / 0.45) ** 1.5);
-  }
-  return out;
-}
-
 function hurt(r: Rng): Float32Array {
-  // A short grunt ("uh"): a falling pitch through an open vowel.
-  const f = r.range(150, 190);
-  return finish(voice(r, 0.24, f * 1.15, f * 0.8, [[650, 4, 1], [1150, 5, 0.6], [2500, 6, 0.25]], 0.18));
+  // A short grunt ("uh"), the breath knocked out: a falling pitch through a lax open vowel.
+  const f = r.range(150, 180);
+  const n = len(r.range(0.2, 0.26));
+  const src = pulses(r, n, (t) => f * (1.12 - 0.3 * t), { jitter: 0.03, shimmer: 0.12, creak: 0.15, breath: 0.6, open: 0.62 });
+  const v = tract(src, [[660, 560, 90, 120], [1200, 1100, 110, 130], [2400, 2350, 170, 200], [3300, 3300, 250, 250]]);
+  swell(v, 0.08, 0.6);
+  return finish(v, 0.85);
 }
 
 /** Hurt by fire (vanilla player.hurt_on_fire): a sharper, strained grunt over a sizzle. */
 function hurtFire(r: Rng): Float32Array {
-  const f = r.range(185, 220);
-  const buf = voice(r, 0.28, f * 1.2, f * 0.85, [[750, 4, 1], [1300, 5, 0.7], [2700, 6, 0.3]], 0.22);
+  const f = r.range(180, 210);
+  const n = len(0.28);
+  const src = pulses(r, n, (t) => f * (1.15 - 0.3 * t), { jitter: 0.04, shimmer: 0.12, creak: 0.1, breath: 0.7, open: 0.55 });
+  const buf = tract(src, [[720, 640, 100, 120], [1300, 1200, 120, 140], [2500, 2450, 180, 200], [3400, 3400, 260, 260]]);
+  swell(buf, 0.06, 0.55);
   const sizzle = new Float32Array(buf.length);
-  grain(sizzle, r, 0, 0.004, 0.2, 0.5);
-  for (let k = 0; k < 9; k++) grain(sizzle, r, r.range(0.01, 0.24), 0.0003, 0.0015, r.range(0.15, 0.35));
-  biquad(sizzle, 'highpass', 3000);
+  grain(sizzle, r, 0, 0.004, 0.18, 0.12);
+  for (let k = 0; k < 9; k++) grain(sizzle, r, r.range(0.01, 0.24), 0.0003, 0.0015, r.range(0.04, 0.1));
+  biquad(sizzle, 'bandpass', 2600, 0.8);
   for (let i = 0; i < buf.length; i++) buf[i] += sizzle[i];
   return finish(buf, 0.85);
 }
 
 /** Hurt by drowning (vanilla player.hurt_drown): a muffled, choked grunt with bubbles. */
 function hurtDrown(r: Rng): Float32Array {
-  const f = r.range(140, 170);
-  const buf = voice(r, 0.3, f * 1.05, f * 0.75, [[480, 4, 1], [900, 5, 0.5]], 0.12);
+  const f = r.range(135, 160);
+  const n = len(0.3);
+  const src = pulses(r, n, (t) => f * (1.05 - 0.25 * t), { jitter: 0.05, shimmer: 0.15, creak: 0.3, breath: 0.4, open: 0.7 });
+  const buf = tract(src, [[480, 420, 120, 140], [900, 820, 140, 160], [2300, 2300, 250, 250]]);
   biquad(buf, 'lowpass', 1100);
+  swell(buf, 0.1, 0.5);
   for (let i = 0; i < buf.length; i++) buf[i] *= 0.75 + 0.25 * Math.sin(i / 90);
-  bubbles(buf, r, 7, 0.26, 300, 700, 0.35);
+  bubbles(buf, r, 7, 0.26, 300, 700, 0.25);
   return finish(buf, 0.85);
 }
 
 function burp(r: Rng): Float32Array {
-  const f = r.range(70, 90);
-  const buf = voice(r, 0.42, f, f * 0.85, [[420, 3, 1], [900, 4, 0.5], [2200, 5, 0.15]], 0.3);
-  // A rough flutter.
-  for (let i = 0; i < buf.length; i++) buf[i] *= 0.7 + 0.3 * Math.sin(i / 260);
+  // A low, rattling belch: deep creaky voice through a slack "aw".
+  const f = r.range(72, 88);
+  const n = len(0.42);
+  const src = pulses(r, n, (t) => f * (1 - 0.15 * t), { jitter: 0.08, shimmer: 0.25, creak: 0.6, breath: 0.5, open: 0.7 });
+  const buf = tract(src, [[560, 600, 120, 140], [880, 950, 140, 150], [2300, 2300, 250, 250]]);
+  swell(buf, 0.1, 0.45);
   return finish(buf, 0.8);
 }
 
@@ -349,7 +415,7 @@ function eat(r: Rng): Float32Array {
     const at = k * 0.06 + r.range(0, 0.02);
     for (let g = 0; g < 6; g++) grain(buf, r, at + r.range(0, 0.03), 0.001, r.range(0.002, 0.006), r.range(0.4, 1));
   }
-  biquad(buf, 'bandpass', r.range(2000, 3200), 0.8);
+  biquad(buf, 'bandpass', r.range(1300, 2000), 0.8);
   return finish(buf, 0.8);
 }
 
@@ -357,8 +423,8 @@ function eat(r: Rng): Float32Array {
 function boneMeal(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.28));
   for (let g = 0; g < 40; g++) grain(buf, r, r.range(0, 0.16) * r.range(0.4, 1), 0.0006, r.range(0.002, 0.008), r.range(0.15, 0.6));
-  biquad(buf, 'highpass', 1800);
-  biquad(buf, 'lowpass', 9000);
+  biquad(buf, 'highpass', 900);
+  biquad(buf, 'lowpass', 4000);
   return finish(buf, 0.6);
 }
 
@@ -388,7 +454,7 @@ function milk(r: Rng): Float32Array {
     }
     ring(buf, at + 0.05, r.range(620, 760), 0.06, 0.35, 1.15);
   }
-  biquad(buf, 'bandpass', 2400, 0.7);
+  biquad(buf, 'bandpass', 1600, 0.7);
   bubbles(buf, r, 5, 0.5, 500, 900, 0.15);
   return finish(buf, 0.7);
 }
@@ -422,7 +488,7 @@ function ignite(r: Rng): Float32Array {
   // Flint on steel: a bright scrape and a couple of sparks.
   const buf = new Float32Array(len(0.22));
   grain(buf, r, 0, 0.004, 0.02, 1);
-  biquad(buf, 'bandpass', r.range(2800, 3600), 1.5);
+  biquad(buf, 'bandpass', r.range(2000, 2600), 1.3);
   for (let k = 0; k < 3; k++) grain(buf, r, r.range(0.02, 0.12), 0.0003, 0.001, 0.5);
   return finish(buf, 0.8);
 }
@@ -431,7 +497,7 @@ function fizz(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.6));
   grain(buf, r, 0, 0.01, 0.09, 1);
   for (let k = 0; k < 10; k++) grain(buf, r, r.range(0.02, 0.4), 0.0005, 0.002, 0.3);
-  sweep(buf, 'bandpass', 2200, 3600, 0.7);
+  sweep(buf, 'bandpass', 1500, 2600, 0.7);
   return finish(buf, 0.6);
 }
 
@@ -538,10 +604,10 @@ function rain(r: Rng): Float32Array {
   const buf = new Float32Array(n + xf);
   for (let i = 0; i < buf.length; i++) buf[i] = r.noise() * 0.35;
   biquad(buf, 'highpass', 500);
-  biquad(buf, 'lowpass', 7000);
+  biquad(buf, 'lowpass', 5000);
   const drops = new Float32Array(buf.length);
   for (let k = 0; k < 900; k++) grain(drops, r, r.range(0, (n + xf) / SAMPLE_RATE - 0.01), 0.0002, r.range(0.0006, 0.002), r.range(0.1, 0.6));
-  biquad(drops, 'bandpass', 3500, 0.7);
+  biquad(drops, 'bandpass', 2600, 0.7);
   for (let i = 0; i < buf.length; i++) buf[i] += drops[i];
   const out = buf.slice(0, n);
   for (let i = 0; i < xf; i++) {
@@ -555,7 +621,7 @@ function toolBreak(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.5));
   grain(buf, r, 0, 0.0005, 0.01, 0.8);
   biquad(buf, 'highpass', 2000);
-  const f = r.range(1900, 2300);
+  const f = r.range(1500, 1800);
   ring(buf, 0, f, 0.08, 0.6);
   ring(buf, 0, f * 1.47, 0.06, 0.4);
   ring(buf, 0, f * 2.09, 0.04, 0.3);
@@ -570,26 +636,6 @@ function click(r: Rng): Float32Array {
 }
 
 // --- Animals -------------------------------------------------------------------
-
-/**
- * A voiced source: a pulse train whose pitch follows `pitch(t)` (t from 0
- * to 1), shaped by `shape` (higher is buzzier) with some breath noise.
- */
-function source(r: Rng, seconds: number, pitch: (t: number) => number, breath: number, shape = 3): Float32Array {
-  // Buzzier shapes keep more of their upper harmonics.
-  return glottal(r, len(seconds), pitch, shape >= 5 ? 1.05 : shape >= 4 ? 1.2 : 1.35, breath);
-}
-
-/** Sum of formant bands, each gliding from one centre frequency to another over the sound. */
-function formants(src: Float32Array, bands: [number, number, number, number][]): Float32Array {
-  const out = new Float32Array(src.length);
-  for (const [f0, f1, q, gain] of bands) {
-    const band = src.slice();
-    sweep(band, 'bandpass', f0, f1, q);
-    for (let i = 0; i < out.length; i++) out[i] += band[i] * gain;
-  }
-  return out;
-}
 
 /** Attack, hold and release envelope (fractions of the length), with an optional tremolo. */
 function envelope(buf: Float32Array, attack: number, release: number, tremolo = 0, rate = 0): void {
@@ -607,51 +653,63 @@ function place(buf: Float32Array, part: Float32Array, at: number, gain = 1): voi
   for (let i = 0; i < part.length && s + i < buf.length; i++) buf[s + i] += part[i] * gain;
 }
 
+/** A pig's grunt: a low, creaky, nasal voice and a lot of air through the snout. */
 function oink(r: Rng, seconds: number): Float32Array {
-  // A nasal grunt: low buzz through closed, nasal formants, chopped by a fast flutter, plus a snort of breath.
   const f = r.range(95, 125);
-  const src = source(r, seconds, (t) => f * (1.25 - 0.4 * t), 0.25, 5);
-  const v = formants(src, [[300, 380, 3, 1], [950, 800, 5, 0.7], [2400, 2200, 6, 0.2]]);
-  envelope(v, 0.08, 0.5, 0.3, r.range(18, 24));
-  const snort = new Float32Array(v.length);
-  grain(snort, r, 0, 0.01, seconds * 0.25, 0.25);
-  biquad(snort, 'bandpass', 700, 1.5);
-  for (let i = 0; i < v.length; i++) v[i] += snort[i];
+  const n = len(seconds);
+  const src = pulses(r, n, (t) => f * (1.2 - 0.35 * t), { jitter: 0.07, shimmer: 0.22, creak: 0.45, breath: 1.1, open: 0.72 });
+  const v = tract(src, [[330, 290, 150, 170], [1050, 900, 220, 240], [2300, 2200, 300, 300]], [760, 160]);
+  swell(v, 0.12, 0.55);
+  // The snort: air blown through the snout at the start.
+  const snort = new Float32Array(n);
+  grain(snort, r, 0, 0.008, seconds * 0.22, 0.35);
+  biquad(snort, 'bandpass', r.range(650, 900), 1.2);
+  biquad(snort, 'lowpass', 2000);
+  for (let i = 0; i < n; i++) v[i] += snort[i];
   return v;
 }
 
+/** A pig's squeal: a high, strained cry. */
 function squeal(r: Rng, seconds: number, from: number, to: number): Float32Array {
-  const src = source(r, seconds, (t) => from + (to - from) * t + 40 * Math.sin(t * 9), 0.2, 3);
-  const v = formants(src, [[1000, 850, 4, 1], [2000, 1700, 5, 0.6], [3200, 3000, 6, 0.3]]);
-  envelope(v, 0.05, 0.45);
+  const n = len(seconds);
+  const src = pulses(r, n, (t) => from + (to - from) * t + 30 * Math.sin(t * 9), { jitter: 0.04, shimmer: 0.15, creak: 0, breath: 0.8, open: 0.5 });
+  const v = tract(src, [[1000, 850, 260, 300], [1900, 1700, 320, 340], [3000, 2900, 400, 400]]);
+  swell(v, 0.08, 0.5);
   return v;
 }
 
+/** A cow's low: "mmm" through the nose opening out into a long "ooo-aw", the pitch rising and sagging. */
 function moo(r: Rng, seconds: number, f: number, rise: number): Float32Array {
-  // "Mmm-ooo-aaw": the mouth opens while the pitch rises a little and then sags.
-  const src = source(r, seconds, (t) => f * (1 + rise * Math.sin(Math.min(1, t * 1.6) * Math.PI) - 0.15 * t), 0.08, 3);
-  const v = formants(src, [[260, 700, 4, 1], [800, 1150, 5, 0.55], [2300, 2500, 6, 0.15]]);
-  // A closed-mouth hum at the start.
-  const hum = src.slice();
-  biquad(hum, 'lowpass', 280);
-  for (let i = 0; i < v.length; i++) v[i] += hum[i] * 0.6 * Math.max(0, 1 - (i / v.length) * 5);
-  envelope(v, 0.12, 0.35, 0.08, 5);
-  return v;
+  const n = len(seconds);
+  const src = pulses(r, n, (t) => f * (1 + rise * Math.sin(Math.min(1, t * 1.6) * Math.PI) - 0.15 * t), { jitter: 0.02, shimmer: 0.07, creak: 0.12, breath: 0.4, open: 0.66 });
+  const open = tract(src, [[300, 640, 90, 120], [720, 1050, 100, 130], [2250, 2450, 180, 220], [3200, 3300, 280, 300]]);
+  const hum = tract(src, [[230, 250, 70, 80], [1300, 1300, 200, 200]], [780, 140]);
+  for (let i = 0; i < n; i++) {
+    // The mouth opens over the first third.
+    const m = Math.min(1, Math.max(0, (i / n - 0.05) / 0.3));
+    open[i] = open[i] * m + hum[i] * (1 - m) * 1.4;
+  }
+  swell(open, 0.14, 0.38);
+  return open;
 }
 
+/** A sheep's bleat: "baa" with the quavering tremor of a bleat, through an open "ae". */
 function bleat(r: Rng, seconds: number, f: number): Float32Array {
-  // "Baa": a quavering pitch (the bleat's goat-like vibrato) through an open "ae".
-  const rate = r.range(7, 9);
-  const src = source(r, seconds, (t) => f * (1 + 0.09 * Math.sin(t * seconds * rate * 2 * Math.PI)) * (1 - 0.12 * t), 0.15, 3);
-  const v = formants(src, [[500, 820, 4, 1], [1300, 1750, 5, 0.7], [2600, 2700, 6, 0.3]]);
-  envelope(v, 0.06, 0.4, 0.15, rate);
+  const n = len(seconds);
+  const rate = r.range(7, 9.5);
+  const src = pulses(r, n, (t) => f * (1 + 0.05 * Math.sin(t * seconds * rate * 2 * Math.PI)) * (1 - 0.1 * t), { jitter: 0.03, shimmer: 0.12, creak: 0.05, breath: 0.6, open: 0.56 });
+  const v = tract(src, [[520, 760, 110, 130], [1350, 1650, 140, 160], [2550, 2650, 220, 230], [3500, 3500, 300, 300]]);
+  for (let i = 0; i < n; i++) v[i] *= 1 - 0.32 * (0.5 + 0.5 * Math.sin((i / SAMPLE_RATE) * rate * 2 * Math.PI));
+  swell(v, 0.07, 0.4);
   return v;
 }
 
+/** One cluck: a short, throaty "buk". */
 function cluck(r: Rng, seconds: number, f: number): Float32Array {
-  const src = source(r, seconds, (t) => f * (1.1 - 0.25 * t), 0.3, 5);
-  const v = formants(src, [[900, 800, 4, 1], [2300, 2100, 6, 0.6]]);
-  envelope(v, 0.1, 0.6);
+  const n = len(seconds);
+  const src = pulses(r, n, (t) => f * (1.1 - 0.3 * t), { jitter: 0.05, shimmer: 0.15, creak: 0.1, breath: 0.8, open: 0.55 });
+  const v = tract(src, [[850, 750, 220, 240], [1900, 1800, 280, 300], [3000, 3000, 380, 380]]);
+  swell(v, 0.12, 0.6);
   return v;
 }
 
@@ -685,9 +743,10 @@ function animal(name: Animal, kind: 'say' | 'hurt' | 'death', r: Rng): Float32Ar
         return finish(buf, 0.8);
       }
       // A squawk: high, rough and rising.
-      const src = source(r, kind === 'hurt' ? 0.22 : 0.4, (t) => 850 + 400 * t, 0.6, 5);
-      const v = formants(src, [[1200, 1500, 3, 1], [2800, 3200, 5, 0.6]]);
-      envelope(v, 0.05, 0.4, 0.15, 30);
+      const n = len(kind === 'hurt' ? 0.22 : 0.4);
+      const src = pulses(r, n, (t) => 700 + 300 * t, { jitter: 0.08, shimmer: 0.2, creak: 0.25, breath: 1, open: 0.5 });
+      const v = tract(src, [[1100, 1300, 260, 300], [2300, 2600, 320, 360], [3400, 3500, 420, 420]]);
+      swell(v, 0.06, 0.45);
       return finish(v, 0.85);
     }
   }
@@ -697,7 +756,7 @@ function animalStep(name: Animal, r: Rng): Float32Array {
   if (name === 'chicken') {
     // Little scratchy toes.
     const buf = crunch(r, 0.12, 4, 0.05, [0.002, 0.006], [0.3, 0.7]);
-    biquad(buf, 'bandpass', 1500, 0.8);
+    biquad(buf, 'bandpass', 1100, 0.8);
     return finish(buf, 0.45);
   }
   // A soft hoof or trotter on the ground: a muffled knock and a brush of grass.
@@ -706,7 +765,7 @@ function animalStep(name: Animal, r: Rng): Float32Array {
   ring(buf, 0, knock, 0.03, 0.9, 0.8);
   grain(buf, r, 0, 0.002, 0.02, 0.5);
   const brush = crunch(r, 0.2, 6, 0.06, [0.004, 0.012], [0.1, 0.25]);
-  biquad(brush, 'bandpass', 2500, 0.8);
+  biquad(brush, 'bandpass', 1500, 0.8);
   biquad(buf, 'lowpass', 900);
   for (let i = 0; i < buf.length; i++) buf[i] += brush[i];
   return finish(buf, 0.7);
@@ -714,13 +773,17 @@ function animalStep(name: Animal, r: Rng): Float32Array {
 
 // --- Monsters ------------------------------------------------------------------
 
-/** A throaty groan: a low, rough voice through slack "uh-oh" formants, wavering. */
+/** A throaty groan: a low, creaking, breathy voice through a slack "uh" closing to "oh", wavering. */
 function groan(r: Rng, seconds: number, f0: number, f1: number, rough: number): Float32Array {
+  const n = len(seconds);
   const wob = r.range(3, 5);
-  const src = source(r, seconds, (t) => (f0 + (f1 - f0) * t) * (1 + 0.06 * Math.sin(t * seconds * wob * 2 * Math.PI)), rough, 4);
-  const v = formants(src, [[420, 330, 4, 1], [880, 650, 5, 0.6], [2300, 2000, 6, 0.18]]);
-  // Gravel in the throat: slow amplitude flutter.
-  envelope(v, 0.15, 0.4, 0.2, r.range(8, 12));
+  const src = pulses(r, n, (t) => (f0 + (f1 - f0) * t) * (1 + 0.05 * Math.sin(t * seconds * wob * 2 * Math.PI)),
+    { jitter: 0.04 + rough * 0.06, shimmer: 0.18, creak: 0.25 + rough * 0.4, breath: 0.6 + rough, open: 0.7 });
+  const v = tract(src, [[540, 430, 100, 130], [1080, 820, 120, 140], [2400, 2250, 200, 220], [3300, 3200, 300, 300]]);
+  // Gravel in the throat: a slow flutter.
+  const rate = r.range(8, 12);
+  for (let i = 0; i < n; i++) v[i] *= 1 - 0.18 * (0.5 + 0.5 * Math.sin((i / SAMPLE_RATE) * rate * 2 * Math.PI));
+  swell(v, 0.15, 0.4);
   return v;
 }
 
@@ -738,12 +801,12 @@ function hiss(r: Rng, seconds: number, clicks: number, fall: number): Float32Arr
   const buf = new Float32Array(n);
   for (let i = 0; i < n; i++) buf[i] = r.noise();
   // A breathy hiss low in the upper mids (a high one reads as static), fluttering gently.
-  sweep(buf, 'bandpass', r.range(2200, 2800), r.range(2200, 2800) * fall, 0.9);
-  biquad(buf, 'lowpass', 4500, 0.6);
+  sweep(buf, 'bandpass', r.range(1400, 1900), r.range(1400, 1900) * fall, 0.9);
+  biquad(buf, 'lowpass', 3200, 0.6);
   envelope(buf, 0.15, 0.45, 0.25, r.range(10, 14));
   for (let k = 0; k < clicks; k++) {
     const at = r.range(0, seconds * 0.8);
-    ring(buf, at, r.range(1800, 2600), 0.004, r.range(0.3, 0.6));
+    ring(buf, at, r.range(1200, 1800), 0.004, r.range(0.3, 0.6));
   }
   return buf;
 }
@@ -793,7 +856,7 @@ function monsterStep(name: Monster, r: Rng): Float32Array {
   if (name === 'spider') {
     // Many small feet: a quick patter of soft ticks.
     const buf = crunch(r, 0.15, 6, 0.1, [0.002, 0.005], [0.3, 0.7]);
-    biquad(buf, 'bandpass', 2200, 0.9);
+    biquad(buf, 'bandpass', 1400, 0.9);
     return finish(buf, 0.45);
   }
   if (name === 'skeleton') {
@@ -808,7 +871,7 @@ function monsterStep(name: Monster, r: Rng): Float32Array {
   grain(buf, r, 0, 0.003, 0.03, 0.4);
   biquad(buf, 'lowpass', 700);
   const scuff = crunch(r, 0.26, 10, 0.16, [0.004, 0.015], [0.1, 0.25]);
-  biquad(scuff, 'bandpass', 1800, 0.7);
+  biquad(scuff, 'bandpass', 1200, 0.7);
   for (let i = 0; i < buf.length; i++) buf[i] += scuff[i];
   return finish(buf, 0.7);
 }
@@ -847,8 +910,8 @@ function shear(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.3));
   for (const at of [0, r.range(0.1, 0.14)]) {
     grain(buf, r, at, 0.0004, 0.004, 0.8);
-    ring(buf, at, r.range(3200, 3800), 0.012, 0.35);
-    ring(buf, at, r.range(5200, 6000), 0.008, 0.25);
+    ring(buf, at, r.range(2600, 3000), 0.012, 0.3);
+    ring(buf, at, r.range(3800, 4400), 0.008, 0.18);
   }
   biquad(buf, 'highpass', 1500);
   // The tuft of wool being cut.
@@ -950,7 +1013,7 @@ function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
     // Dozens of small rings tinkling against each other.
     for (let k = 0; k < 26; k++) {
       const at = r.range(0, 0.3) * r.range(0.3, 1);
-      ring(buf, at, r.range(3200, 6800), r.range(0.006, 0.02), r.range(0.05, 0.16));
+      ring(buf, at, r.range(2500, 5000), r.range(0.006, 0.02), r.range(0.05, 0.16));
     }
     biquad(buf, 'highpass', 1500);
     return finish(buf, 0.65);
@@ -988,8 +1051,69 @@ export function variantCount(name: SoundName): number {
   return 4;
 }
 
+/**
+ * How loud each kind of sound is made (dBFS of its loudest 100 ms), so the
+ * mix is balanced by how loud things sound rather than by their peaks:
+ * footsteps sit low, voices well below blows and impacts, the UI click
+ * quietest, thunder loudest. Every sound used to be scaled to the same
+ * peak, which left dense voices 10 dB louder than footsteps.
+ */
+export function loudnessFor(name: SoundName): number {
+  const [group, sub] = name.split('.') as [string, string | undefined];
+  if (group === 'step') return -19;
+  if (group === 'dig') return -17;
+  if (sub === 'step') return -20;
+  if (sub === 'say') return -19;
+  if (sub === 'hurt') return -17;
+  if (sub === 'death') return -18;
+  switch (name) {
+    case 'hurt': case 'hurt.fire': case 'hurt.drown': return -16;
+    case 'attack.nodamage': return -24;
+    case 'click': return -22;
+    case 'pop': return -18;
+    case 'fall.small': return -16;
+    case 'fall.big': return -13;
+    case 'thunder': case 'lightning.impact': return -9;
+    case 'fire': return -24;
+    case 'furnace': return -26;
+    case 'lava': return -15;
+    case 'rain': return -18;
+    case 'door.bang': case 'door.break': return -14;
+  }
+  if (group === 'attack') return -16;
+  if (group === 'armor') return -18;
+  return -17;
+}
+
+/** The loudest 100 ms of a sound, in dBFS (RMS). */
+export function shortTermLoudness(buf: Float32Array): number {
+  const w = Math.min(buf.length, Math.round(0.1 * SAMPLE_RATE));
+  let acc = 0, best = 0;
+  for (let i = 0; i < buf.length; i++) {
+    acc += buf[i] * buf[i];
+    if (i >= w) acc -= buf[i - w] * buf[i - w];
+    if (acc > best) best = acc;
+  }
+  return 10 * Math.log10(best / w + 1e-12);
+}
+
+/** Scale to a loudness (dBFS), keeping peaks under 0.97 (a sound that cannot get there stays quieter). */
+function level(buf: Float32Array, db: number): Float32Array {
+  const now = shortTermLoudness(buf);
+  let k = Math.pow(10, (db - now) / 20);
+  let peak = 0;
+  for (const v of buf) peak = Math.max(peak, Math.abs(v));
+  if (peak * k > 0.97) k = 0.97 / peak;
+  for (let i = 0; i < buf.length; i++) buf[i] *= k;
+  return buf;
+}
+
 /** Build one variant of a sound. Deterministic for a given name and variant. */
 export function synthesize(name: SoundName, variant: number): Float32Array {
+  return level(build(name, variant), loudnessFor(name));
+}
+
+function build(name: SoundName, variant: number): Float32Array {
   let h = 2166136261;
   for (let i = 0; i < name.length; i++) h = Math.imul(h ^ name.charCodeAt(i), 16777619) >>> 0;
   const r = new Rng((h ^ Math.imul(variant + 1, 0x9e3779b1)) >>> 0);

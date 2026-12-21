@@ -488,3 +488,30 @@ test('performance: streaming, draw calls and bounded memory while travelling', a
   console.log('PERF', JSON.stringify({ travelMs: elapsed, samples, frame }));
   expect(frame.calls).toBeLessThan(frame.sections + 10); // frustum culling: never more draws than meshes
 });
+
+test('Options > Sound Test lists every sound by group and plays the one pressed', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.click('[data-action=options]');
+  await page.click('[data-action=soundTest]');
+  let total = 0;
+  const groups: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    groups.push((await page.textContent('[data-action=group]'))!);
+    const n = await page.locator('[data-sound]').count();
+    expect(n).toBeGreaterThan(0);
+    total += n;
+    await page.click('[data-action=group]');
+  }
+  expect(groups).toEqual(['Blocks', 'Player', 'Animals', 'Monsters', 'Combat', 'World'].map((g) => `Group: ${g}`));
+  expect(total).toBeGreaterThanOrEqual(96);
+  const before = await page.evaluate(() => ({ ...(window as any).__blockbound.sound.played }));
+  await page.click('[data-sound="step.grass"]');
+  const after = await page.evaluate(() => ({ ...(window as any).__blockbound.sound.played }));
+  expect(after['step.grass'] ?? 0).toBe((before['step.grass'] ?? 0) + 1);
+  // A sound button plays its sound, not the button click on top of it.
+  expect(after.click ?? 0).toBe(before.click ?? 0);
+  await page.click('[data-screen=sound-test] [data-action=done]');
+  await expect(page.locator('[data-screen=options]')).toBeVisible();
+  expect(errors).toEqual([]);
+});

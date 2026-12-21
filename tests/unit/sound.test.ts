@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { ALL_SOUNDS, SAMPLE_RATE, synthesize, variantCount } from '../../src/audio/synth';
+import { ALL_SOUNDS, SAMPLE_RATE, loudnessFor, shortTermLoudness, synthesize, variantCount } from '../../src/audio/synth';
 import { soundTypeOf } from '../../src/audio/materials';
 import * as B from '../../src/world/blocks';
+import { soundGroup } from '../../src/ui/Menus';
 
 describe('sound synthesis', () => {
   it('builds every variant of every sound: finite, audible, within range, no clicks at the ends', () => {
@@ -19,7 +20,11 @@ describe('sound synthesis', () => {
         for (const s of buf) { finite &&= Number.isFinite(s); peak = Math.max(peak, Math.abs(s)); energy += s * s; }
         expect(finite, name).toBe(true);
         expect(peak, name).toBeLessThanOrEqual(1);
-        expect(peak, name).toBeGreaterThan(0.3);
+        // Levelled by loudness, not peak: each sound reaches its category's level,
+        // unless its peak would clip first (then it stays a little quieter).
+        const loud = shortTermLoudness(buf);
+        if (peak < 0.96) expect(Math.abs(loud - loudnessFor(name)), name).toBeLessThan(0.5);
+        else expect(loud, name).toBeLessThan(loudnessFor(name) + 0.5);
         expect(Math.sqrt(energy / buf.length), name).toBeGreaterThan(0.005);
         expect(Math.abs(buf[0]), name).toBeLessThan(0.01);
         expect(Math.abs(buf[buf.length - 1]), name).toBeLessThan(0.01);
@@ -29,7 +34,31 @@ describe('sound synthesis', () => {
     // (Raised from 130 s to 132 s in Stage 4 for the burning and drowning hurt voices,
     // to 140 s in Stage 5 for the door sounds, and to 150 s for the drowned voice.)
     expect(total / SAMPLE_RATE).toBeLessThan(150);
-    expect(ms).toBeLessThan(1500);
+    // About 1.4 s alone, off the main thread in a worker (most frequent sounds first).
+    // The budget leaves room for the parallel test run sharing the CPU.
+    expect(ms).toBeLessThan(2500);
+  });
+
+  it('the mix is balanced: footsteps under voices under blows, the click and fire quietest, thunder loudest', () => {
+    expect(loudnessFor('step.grass')).toBeLessThan(loudnessFor('dig.grass'));
+    expect(loudnessFor('pig.step')).toBeLessThan(loudnessFor('pig.say'));
+    expect(loudnessFor('cow.say')).toBeLessThan(loudnessFor('cow.hurt'));
+    expect(loudnessFor('zombie.say')).toBeLessThan(loudnessFor('attack.strong'));
+    expect(loudnessFor('click')).toBeLessThan(loudnessFor('step.stone'));
+    expect(loudnessFor('furnace')).toBeLessThan(loudnessFor('fire'));
+    for (const name of ALL_SOUNDS) expect(loudnessFor(name), name).toBeLessThanOrEqual(loudnessFor('thunder'));
+  });
+
+  it('the Sound Test screen lists every sound in a sensible group', () => {
+    const groups = new Map<string, number>();
+    for (const n of ALL_SOUNDS) groups.set(soundGroup(n), (groups.get(soundGroup(n)) ?? 0) + 1);
+    expect([...groups.keys()].sort()).toEqual(['Animals', 'Blocks', 'Combat', 'Monsters', 'Player', 'World']);
+    expect(soundGroup('step.grass')).toBe('Blocks');
+    expect(soundGroup('cow.say')).toBe('Animals');
+    expect(soundGroup('drowned.hurt')).toBe('Monsters');
+    expect(soundGroup('attack.crit')).toBe('Combat');
+    expect(soundGroup('hurt.fire')).toBe('Player');
+    expect(soundGroup('thunder')).toBe('World');
   });
 
   it('variants differ, and the same variant is identical every time', () => {

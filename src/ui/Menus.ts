@@ -2,6 +2,7 @@ import type { WorldMeta } from '../save/WorldStorage';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { DEFAULT_SETTINGS, SETTING_LIMITS, type Settings } from '../game/settings';
 import { tileDataUrl } from './icons';
+import { ALL_SOUNDS, type SoundName } from '../audio/synth';
 
 const SPLASHES = [
   'Now in 3D!', 'Block by block!', 'Seeded and deterministic!', '100% procedural!', 'Chunk-based!',
@@ -17,6 +18,21 @@ function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
+const SOUND_GROUPS = [
+  { name: 'Blocks' }, { name: 'Player' }, { name: 'Animals' }, { name: 'Monsters' }, { name: 'Combat' }, { name: 'World' },
+] as const;
+
+/** The Sound Test group a sound is listed under. */
+export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number]['name'] {
+  const head = name.split('.')[0];
+  if (head === 'step' || head === 'dig' || name === 'glass.break' || head === 'door') return 'Blocks';
+  if (['pig', 'cow', 'sheep', 'chicken'].includes(head) || name === 'dye.use') return 'Animals';
+  if (['zombie', 'skeleton', 'spider', 'drowned'].includes(head)) return 'Monsters';
+  if (head === 'attack' || head === 'bow' || head === 'arrow' || head === 'armor') return 'Combat';
+  if (head === 'hurt' || head === 'fall' || ['eat', 'burp', 'drink', 'milk', 'pop', 'click', 'tool'].includes(head)) return 'Player';
+  return 'World';
+}
+
 export interface MenuActions {
   singleplayer(): void;
   options(back: () => void): void;
@@ -30,6 +46,8 @@ export interface MenuActions {
   resume(): void;
   saveAndQuit(): void;
   settingsChanged(s: Settings, key: keyof Settings): void;
+  /** Play a sound by name, for the Sound Test screen. */
+  playSound(name: SoundName): void;
 }
 
 /**
@@ -297,6 +315,7 @@ Touch (landscape)
     }
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
+    link('soundTest', 'Sound Test...', () => this.soundTest(() => this.options(back, inGame), inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
       for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
@@ -305,6 +324,32 @@ Touch (landscape)
       }
       this.options(back, inGame);
     });
+  }
+
+  /**
+   * Every sound in the game, grouped, each a button that plays it (a random
+   * variant, like in play), so the sounds can be judged in the game itself.
+   */
+  soundTest(back: () => void, inGame: boolean, group = 0): void {
+    const el = this.show(`
+      <h2>Sound Test</h2>
+      <div class="btn-row"><button class="btn" data-action="group"></button></div>
+      <div class="options-grid sound-grid" data-grid></div>
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sound-test' });
+    const g = SOUND_GROUPS[group];
+    const groupBtn = el.querySelector<HTMLButtonElement>('[data-action=group]')!;
+    groupBtn.textContent = `Group: ${g.name}`;
+    groupBtn.addEventListener('click', () => this.soundTest(back, inGame, (group + 1) % SOUND_GROUPS.length));
+    const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
+    for (const name of ALL_SOUNDS.filter((n) => soundGroup(n) === g.name)) {
+      const b = document.createElement('button');
+      b.className = 'btn';
+      b.dataset.sound = name;
+      b.textContent = name;
+      b.addEventListener('click', () => this.actions.playSound(name));
+      grid.appendChild(b);
+    }
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
   }
 
   /** Mouse and touch settings, a sub-screen of Options (like vanilla's "Mouse Settings..."). */

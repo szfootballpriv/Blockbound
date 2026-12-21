@@ -89,7 +89,7 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .screen[data-screen=options] h2 { margin: calc(2 * var(--px)) 0; }
 /* When the controls outgrow the screen, the list scrolls between a fixed title and Done row (vanilla OptionsList). */
 .screen[data-screen=options] { overflow-y: hidden; }
-.screen[data-screen=options] .options-grid {
+.screen[data-screen=options] .options-grid, .screen[data-screen=sound-test] .options-grid {
   flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: #8b8b8b #000;
 }
@@ -179,6 +179,8 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .slider:hover .thumb { background: var(--btn-hover); border-color: #fff; }
 .options-grid { display: flex; flex-wrap: wrap; justify-content: center; max-width: calc(320 * var(--px)); }
 .options-grid .btn { width: calc(150 * var(--px)); max-width: 44vw; display: inline-block; margin: calc(2 * var(--px)); }
+.sound-grid { max-width: calc(400 * var(--px)); }
+.sound-grid .btn { width: calc(96 * var(--px)); max-width: 30vw; }
 
 /* Loading */
 .progress { width: min(calc(180 * var(--px)), 80vw); height: calc(4 * var(--px)); background: #444; margin-top: calc(8 * var(--px)); border: var(--px) solid #000; }

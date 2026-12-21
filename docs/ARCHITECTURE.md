@@ -578,12 +578,36 @@ as block changes. Every 20 TPS tick it runs:
 ### 8a4. Sounds (`audio/`)
 
 There are no audio files. Every sound is synthesized from noise, RBJ biquad
-filters, damped resonators and formant pulse trains (`synth.ts`, pure and
-tested in Node).
+filters and damped resonators (`synth.ts`, pure and tested in Node).
 
+- **Voices** (players, animals, zombies, drowned) use a small source-filter
+  speech model, redone in Stage 5 F because the earlier voices (a sum of
+  sine harmonics through parallel band-passes) sounded buzzy and harsh:
+  - `pulses`: a train of glottal flow pulses (Rosenberg shape,
+    differentiated) with per-cycle jitter and shimmer, optional creak
+    (alternate pulses longer and weaker, for groans and grunts) and
+    breath noise riding on the airflow.
+  - `tract`: a cascade of two-pole resonators (Klatt style) whose formant
+    frequencies and bandwidths glide over the sound, plus an optional
+    anti-resonance for nasal sounds (pig oinks, the cow's closed-mouth
+    start).
+  - `swell`: smooth sin² onsets and cos² releases, so voices never click.
+- **Tone:** footsteps, digging and other noisy sounds are kept dark
+  (lowpassed around 2–3 kHz, little energy above 5 kHz) with a soft body
+  thud, instead of bright hiss.
+- **Loudness:** each sound is levelled to a target for its kind — the RMS of
+  its loudest 100 ms (`loudnessFor`, `shortTermLoudness`) — not to a common
+  peak, which had made dense voices about 10 dB louder than footsteps. In
+  dBFS: footsteps −19, mob footsteps −20, digging −17, mob voices −19
+  (hurt −17, death −18), player hurt −16, blows −16, the no-damage tap −24,
+  click −22, fire −24, furnace −26, impacts and bangs −13/−14, thunder −9.
+  A sound whose peak would pass 0.97 first stays a little quieter.
+- **Sound Test:** Options › Sound Test lists every sound in six groups
+  (Blocks, Player, Animals, Monsters, Combat, World); a button plays a random
+  variant, as heard in play.
 - **Synthesis:** each sound has 2–6 variants from different seeds, played
-  at random like vanilla's numbered sound files. All 289 variants of the 96
-  sounds take about 1.3 s of CPU (measured in Node). They are built in a worker
+  at random like vanilla's numbered sound files. All variants of the 96
+  sounds (142 s of audio) take about 1.4 s of CPU (measured in Node). They are built in a worker
   (`synth.worker.ts`) from page load, footsteps, digging and the UI click
   first, and are usually ready before the first click. A sound needed
   before its samples arrive is made on the spot (one variant).
@@ -1148,6 +1172,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/animals.test.ts` | Breeding food and temptation; love mode, hearts and its end; breeding, parent cooldown and creative feeding; babies growing up, feeding babies, following an adult, no loot or eggs from babies; spawn eggs on animals; age and love saved; sheep dyeing, dyed wool from shearing and death, colour sync, lamb colour mixing; thrown eggs (hatch odds, consumption, knockback without damage, saving) |
 | `tests/unit/monsters.test.ts` | Spawn equipment rates by local difficulty (armor tiers and stop chances, weapons, pickup, door breakers, leaders, spider effects, spider jockeys); chicken jockeys; canReplaceCurrentItem; zombies and skeletons picking up items (skeletons switch to melee); helmets in the sun; zombies breaking doors on Hard only, with cracks and no drop |
 | `tests/unit/variants.test.ts` | Variant stats and families; drowned and cave spider spawn equipment; biome tables; husks and strays needing open sky; drowned water placement; husk hunger, cave spider poison and stray slowness arrows (and the player's walking speed); zombie-to-drowned and husk-to-zombie conversion with equipment and saving; variant loot; drowned target rules, going to water by day and swimming after a target |
+| `tests/unit/sound.test.ts` | Every variant of every sound finite, click-free at both ends and at its category's loudness; the mix ordering (footsteps under voices under blows, thunder loudest); every sound listed in a Sound Test group; seamless rain loop; build time and total length |
 | `tests/unit/mob-visuals.test.ts` | How each item is held; the held item at the fist of a hanging arm and a sword pointing forward; the skeleton's carved bow marked as a held item on the right arm; armor built on the humanoid bones in the same order; tipped arrows sending their swirl colour |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
@@ -1158,7 +1183,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/atlas.test.ts` | Packing two tiles per layer puts every pixel in the right half and layer; the tile count needs packing to fit in 256 layers and fits once packed |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas and with `?atlas=packed`, close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
-| `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, performance |
+| `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, the Sound Test screen, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
 | `tests/e2e/stage3.spec.ts` | Real Chromium, mouse and keyboard: punching a log and collecting the drop, crafting planks, sticks, a crafting table and a pickaxe through the UI, mining stone with it; a furnace smelting through the UI; fall damage, eating and starving; death, the death screen and respawning; Q drops and saving/reloading items, furnaces, inventory and stats |
 | `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: D-pad (slide, diagonals), double-tap sprint, sneak toggle, button size, look, tap and hold, hotbar, flying, multi-touch |

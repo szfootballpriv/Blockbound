@@ -330,6 +330,12 @@ is recorded as a limitation.
      husk-to-zombie conversion; vanilla loot. Known gaps: the stray's
      tipped-arrow drop is left out (no tipped arrows yet). Stray arrows
      and mobs with effects show swirl particles since package F.
+   - Package F sound: **Done**. Every voice was rebuilt on a pulse and
+     vocal-tract model (pulses with jitter, creak and breath through gliding
+     cascade formants); footsteps, digging and hissy sounds were darkened;
+     each sound is levelled to a loudness for its kind, not a common peak;
+     Options › Sound Test plays any sound. They are still synthesized, so
+     how they sound is a matter of listening, not tests.
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
    1. land animals;
