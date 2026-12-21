@@ -52,6 +52,8 @@ export interface StatsSnapshot {
   dead: boolean;
   /** Active status effects (poison tints the hearts, hunger the food bar). */
   effects: string[];
+  /** Walking speed from effects (vanilla movement speed: speed +20% and slowness -15% a level); 1 when none. */
+  speed?: number;
 }
 
 /** World effects the server reports to nearby players. */
@@ -132,7 +134,9 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** Animals: fell in love or had young (a burst of hearts), a heart while in love, a baby fed (green sparkles). */
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
-  | 'itemBreak';
+  | 'itemBreak'
+  /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
+  | 'converted';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }

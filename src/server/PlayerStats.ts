@@ -308,12 +308,19 @@ export class PlayerStats {
     return {
       health: this.health, maxHealth: MAX_HEALTH, food: this.food, saturation: this.saturation,
       air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead, effects: [...this.effects.keys()].sort(),
+      speed: this.speedFactor(),
     };
+  }
+
+  /** Vanilla movement speed modifiers (ADD_MULTIPLIED_TOTAL): speed +0.2 and slowness -0.15 a level. */
+  speedFactor(): number {
+    const sp = this.effects.get('speed'), sl = this.effects.get('slowness');
+    return Math.max(0, (1 + (sp ? 0.2 * (sp.amplifier + 1) : 0)) * (1 - (sl ? 0.15 * (sl.amplifier + 1) : 0)));
   }
 
   /** Something the client displays changed since `prev`? */
   static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
-    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join();
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join() || a.speed !== b.speed;
   }
 
   save(): SavedStats {

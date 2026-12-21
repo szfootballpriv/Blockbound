@@ -25,6 +25,8 @@ export interface MobEnv {
   /** Sky light can reach the cell (vanilla canSeeSky). */
   seesSky(x: number, y: number, z: number): boolean;
   isDay(): boolean;
+  /** Is the player or mob in water (vanilla isInWater)? */
+  inWater(p: MobPlayer): boolean;
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */

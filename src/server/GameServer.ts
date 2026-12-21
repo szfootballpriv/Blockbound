@@ -1175,9 +1175,8 @@ export class GameServer {
     const dealt = this.damage(p, amount, 'mob', m);
     if (dealt <= 0) return false;
     p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
-    // vanilla Zombie.doHurtTarget: a burning, empty-handed zombie may set you alight, by local difficulty.
-    const f = this.localDifficultyAt(m.x, m.z);
-    if (m.def.undead && m.type !== 'skeleton' && !m.held && m.fire > 0 && this.rng.next() < f * 0.3) p.stats.ignite(2 * Math.floor(f) * 20);
+    // vanilla doHurtTarget: burning zombies set you alight, husks leave you hungry, cave spiders poison.
+    this.mobs.hitEffects(m, p.x, p.z, (ticks) => p.stats.ignite(ticks), (id, ticks) => { if (ticks > 0) p.stats.addEffect(id, ticks, 0); });
     return true;
   }
 
@@ -1197,6 +1196,8 @@ export class GameServer {
     const ty = mp.y + (mp.height ?? 1.8) / 3;
     const dx = mp.x - m.x, dz = mp.z - m.z;
     a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4, () => this.rng.next());
+    // vanilla Stray.getArrow: its arrows carry Slowness for 30 seconds.
+    if (m.type === 'stray') a.effect = { id: 'slowness', duration: 600 };
   }
 
   /** Mobs and living, non-spectating players near an arrow's path. */
@@ -1235,6 +1236,7 @@ export class GameServer {
         player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
         mob: mobShooter?.alive ? mobShooter : undefined,
       });
+      if (dealt > 0 && a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
       return dealt > 0;
     }
     const p = this.players.get(t.id as string);
@@ -1246,6 +1248,7 @@ export class GameServer {
     const dealt = this.damage(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
     if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
+    if (a.effect) p.stats.addEffect(a.effect.id, a.effect.duration, 0);
     return true;
   }
 

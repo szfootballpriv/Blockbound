@@ -251,3 +251,210 @@ export const SPIDER: ModelDef = {
     return shade(c, face, u, v, w, h, 0.1);
   },
 };
+
+// --- Variants ---------------------------------------------------------------------
+// Each variant keeps its family's shape and has its own skin. Original designs:
+// the husk is a sun-cured desert corpse in sand-bleached wrappings, the drowned
+// a waterlogged body in a sea-rotted shirt with weed in its hair and pale
+// glowing eyes, the stray a frost-bleached skeleton in a tattered, rime-crusted
+// mantle, and the cave spider a smaller, glossy blue-black hunter.
+
+const HUSK_SKIN: RGB = [124, 104, 72];
+const HUSK_DARK: RGB = [92, 74, 50];
+const WRAP: RGB = [196, 178, 140];
+
+/** Leathery, cracked desert skin. */
+function huskSkin(p: [number, number, number]): RGB {
+  let c = mix(HUSK_SKIN, HUSK_DARK, Math.max(0, noise3(p[0], p[1], p[2], 2.2, 61) - 0.4) * 1.6);
+  if (noise3(p[0] * 2, p[1] * 2, p[2] * 2, 1, 62) > 0.86) c = mul(c, 0.78); // cracks
+  return grain(c, p, 0.1, 63);
+}
+
+/** Sand-bleached wrappings in bands, frayed and stained. */
+function wrapping(p: [number, number, number], slant: number): RGB {
+  const band = Math.floor(p[1] * 1.3 + p[0] * slant) % 3 === 0;
+  let c = mix(WRAP, mul(WRAP, 0.82), noise3(p[0], p[1], p[2], 2, 64));
+  if (band) c = mul(c, 0.88);
+  if (noise3(p[0], p[1], p[2], 1.4, 65) > 0.78) c = mix(c, [150, 120, 80], 0.5);
+  return grain(c, p, 0.08, 66);
+}
+
+export const HUSK: ModelDef = {
+  parts: humanoid(4),
+  paint(part, _cube, face, u, v, w, h, p) {
+    if (part === 'head') {
+      let c = huskSkin(p);
+      if (face === 'front') {
+        // A heavy brow over deep, shadowed sockets with ember-dull eyes, a shrunken mouth.
+        if (v === 2 && u >= 1 && u <= 6) c = mul(c, 0.72);
+        const eye = (v === 3 || v === 4) && ((u >= 1 && u <= 2) || (u >= 5 && u <= 6));
+        if (eye) c = v === 4 && (u === 2 || u === 5) ? [196, 150, 60] : [30, 24, 18];
+        if (v === 5 && (u === 3 || u === 4)) c = mul(c, 0.66);
+        if (v === 6 && u >= 2 && u <= 5) c = [46, 32, 24];
+      }
+      // A ragged head wrap over the crown.
+      if (face === 'top' || (v <= 1 && face !== 'bottom') || (face === 'back' && v < 5)) c = wrapping(p, 0.4);
+      return shade(c, face, u, v, w, h, 0.1);
+    }
+    if (part === 'body') {
+      let c = wrapping(p, 0.6);
+      // Gaps in the wrappings show dried skin; a cord sash.
+      if (noise3(p[0], p[1], p[2], 2.2, 67) > 0.72) c = huskSkin(p);
+      if (Math.abs(p[1] - 14 - p[0] * 0.3) < 0.5) c = [110, 82, 50];
+      return shade(c, face, u, v, w, h, 0.12);
+    }
+    if (part.startsWith('arm')) {
+      let c = p[1] > 19 ? wrapping(p, 0.3) : huskSkin(p);
+      if (p[1] < 13) c = mul(c, 0.8);
+      return shade(c, face, u, v, w, h, 0.1);
+    }
+    let c = wrapping(p, -0.4);
+    if (p[1] < 3.5) c = huskSkin(p);
+    if (p[1] < 1.2 || face === 'bottom') c = [92, 72, 50];
+    return shade(c, face, u, v, w, h, 0.12);
+  },
+};
+
+const DROWNED_SKIN: RGB = [92, 140, 132];
+const DROWNED_DARK: RGB = [60, 98, 96];
+const SHIRT: RGB = [62, 102, 128];
+const WEED: RGB = [44, 96, 52];
+
+/** Swollen, blue-green skin with dark mottling and pale barnacle flecks. */
+function drownedSkin(p: [number, number, number]): RGB {
+  let c = mix(DROWNED_SKIN, DROWNED_DARK, Math.max(0, noise3(p[0], p[1], p[2], 2.4, 71) - 0.35) * 1.5);
+  if (hash3(Math.round(p[0] * 2), Math.round(p[1] * 2), Math.round(p[2] * 2), 72) > 0.95) c = [196, 204, 186];
+  return grain(c, p, 0.1, 73);
+}
+
+export const DROWNED: ModelDef = {
+  parts: humanoid(4),
+  paint(part, _cube, face, u, v, w, h, p): RGB | RGBA | null {
+    if (part === 'head') {
+      let c = drownedSkin(p);
+      if (face === 'front') {
+        // Pale, glowing sea-glass eyes in dark sockets; a gaping mouth.
+        const eye = (v === 3 || v === 4) && ((u >= 1 && u <= 2) || (u >= 5 && u <= 6));
+        if (eye) return v === 3 && (u === 1 || u === 5) ? [210, 255, 248, GLOW] : [96, 220, 210, GLOW];
+        if (v === 2 && u >= 1 && u <= 6) c = mul(c, 0.8);
+        if (v === 6 && u >= 2 && u <= 5) c = [26, 40, 40];
+        if (v === 7 && u >= 3 && u <= 4) c = [26, 40, 40];
+      }
+      // Lank hair tangled with weed, hanging down the sides and back.
+      const hairLine = face === 'top' || (face === 'back' && v < 6) || ((face === 'left' || face === 'right') && v < 3 + (u % 3)) || (face === 'front' && v === 0);
+      if (hairLine) {
+        const strand = hash3(Math.round(p[0] * 2), 0, Math.round(p[2] * 2), 74);
+        c = strand > 0.6 ? grain(WEED, p, 0.25, 75) : grain([34, 46, 40], p, 0.2, 76);
+      }
+      return shade(c, face, u, v, w, h, 0.1);
+    }
+    if (part === 'body') {
+      let c = grain(mix(SHIRT, mul(SHIRT, 0.72), noise3(p[0], p[1], p[2], 2.5, 77)), p, 0.14, 78);
+      // Sea-rotted holes and weed caught on the shirt.
+      if (noise3(p[0], p[1], p[2], 2, 79) > 0.7 || torn(p, 14, true) && p[1] < 14) c = drownedSkin(p);
+      if (noise3(p[0] + 9, p[1], p[2], 1.5, 80) > 0.8) c = grain(WEED, p, 0.2, 81);
+      return shade(c, face, u, v, w, h, 0.12);
+    }
+    if (part.startsWith('arm')) {
+      let c = torn(p, 20, false) && p[1] > 19 ? grain(SHIRT, p, 0.14, 82) : drownedSkin(p);
+      if (p[1] < 13) c = mul(c, 0.85);
+      return shade(c, face, u, v, w, h, 0.1);
+    }
+    // Sodden trousers torn to the knee, bare feet.
+    let c = grain(mix([66, 74, 70], [44, 52, 50], noise3(p[0], p[1], p[2], 2.5, 83)), p, 0.12, 84);
+    if (torn(p, 6, true)) c = drownedSkin(p);
+    if (p[1] < 1.2 || face === 'bottom') c = [48, 70, 66];
+    return shade(c, face, u, v, w, h, 0.12);
+  },
+};
+
+const STRAY_BONE: RGB = [196, 208, 210];
+const MANTLE: RGB = [90, 104, 112];
+const FROST: RGB = [214, 232, 240];
+
+/** Frost-bleached bone with a blue tinge and rime in the hollows. */
+function strayBone(p: [number, number, number], face: Face, u: number, v: number, w: number, h: number): RGB {
+  let c = mix(STRAY_BONE, [140, 152, 158], noise3(p[0] * 2, p[1] * 0.5, p[2] * 2, 2, 91) * 0.35);
+  if (noise3(p[0] * 3, p[1] * 3, p[2] * 3, 1, 92) > 0.8) c = mix(c, FROST, 0.6);
+  return shade(grain(c, p, 0.08, 93), face, u, v, w, h, 0.15);
+}
+
+/** A tattered mantle, ragged at its edges, crusted with frost. */
+function mantle(p: [number, number, number], face: Face, u: number, v: number, w: number, h: number): RGB {
+  let c = grain(mix(MANTLE, mul(MANTLE, 0.7), noise3(p[0], p[1], p[2], 2.2, 94)), p, 0.14, 95);
+  if (noise3(p[0], p[1] * 1.5, p[2], 1.6, 96) > 0.74) c = mix(c, FROST, 0.55);
+  return shade(c, face, u, v, w, h, 0.14);
+}
+
+export const STRAY: ModelDef = {
+  parts: SKELETON_PARTS,
+  paint(part, cube, face, u, v, w, h, p): RGB | RGBA | null {
+    if (part === 'armR' && cube > 0) return SKELETON.paint(part, cube, face, u, v, w, h, p);
+    if (part === 'head') {
+      let c = strayBone(p, face, u, v, w, h);
+      if (face === 'front') {
+        // Sockets with a faint icy glint, a nasal hole and frost-split teeth.
+        if ((v === 3 || v === 4) && ((u >= 1 && u <= 2) || (u >= 5 && u <= 6))) return v === 4 && (u === 2 || u === 5) ? [150, 200, 220, GLOW] : [18, 22, 26];
+        if (v === 5 && (u === 3 || u === 4)) return [30, 34, 38];
+        if (v === 6 && u >= 1 && u <= 6) return u % 2 ? [220, 230, 232] : [50, 56, 60];
+      }
+      // A ragged hood over the crown and back.
+      if (face === 'top' || (face === 'back') || ((face === 'left' || face === 'right') && v < 3 + (u % 2)) || (face === 'front' && v === 0)) c = mantle(p, face, u, v, w, h);
+      return c;
+    }
+    if (part === 'body') {
+      // A ragged mantle: down the back and sides to a torn hem, over the shoulders in
+      // front as a collar, with one torn flap hanging down the left of the chest.
+      const rag = hash3(Math.round(p[0] * 2), 0, Math.round(p[2] * 2), 97);
+      const hem = 13 + rag * 3;
+      if ((face === 'back' || face === 'left' || face === 'right') && p[1] > hem) return mantle(p, face, u, v, w, h);
+      if (face === 'top') return mantle(p, face, u, v, w, h);
+      if (face === 'front' && (p[1] > 22 - rag * 1.5 || (p[0] > 1.5 && p[1] > hem + 2))) return mantle(p, face, u, v, w, h);
+      const spine = Math.abs(p[0]) < 1.01;
+      const rib = p[1] > 15 && p[1] < 23.5 && Math.floor(p[1]) % 2 === 1;
+      if (face === 'bottom' || spine || rib || p[1] < 14) return strayBone(p, face, u, v, w, h);
+      return null;
+    }
+    if (part.startsWith('arm') && p[1] > 19) return mantle(p, face, u, v, w, h);
+    // Thin bones, strips of cloth wound round the shins.
+    if (part.startsWith('leg') && p[1] > 2 && p[1] < 6 && Math.floor(p[1] * 2) % 2 === 0) return mantle(p, face, u, v, w, h);
+    return strayBone(p, face, u, v, w, h);
+  },
+};
+
+const CAVE_DARK: RGB = [20, 40, 48];
+const CAVE_MID: RGB = [32, 64, 74];
+const CAVE_MARK: RGB = [60, 120, 128];
+
+export const CAVE_SPIDER: ModelDef = {
+  parts: SPIDER.parts,
+  paint(part, cube, face, u, v, w, h, p): RGB | RGBA | null {
+    if (part === 'head') {
+      if (cube > 0) return shade(v === h - 1 ? [20, 26, 30] : [150, 170, 160], face, u, v, w, h, 0.3);
+      if (face === 'front') {
+        const big = (v === 3 || v === 4) && ((u >= 1 && u <= 2) || (u >= 5 && u <= 6));
+        const small = (v === 2 && (u === 3 || u === 4)) || (v === 5 && (u === 0 || u === 7)) || (v === 1 && (u === 1 || u === 6));
+        if (big) return (v === 3 && (u === 1 || u === 5)) ? [255, 140, 140, GLOW] : [200, 20, 40, GLOW];
+        if (small) return [170, 20, 36, GLOW];
+        if (v === 7 && u >= 2 && u <= 5) return [12, 18, 20];
+      }
+      return shade(hair(mix(CAVE_DARK, CAVE_MID, 0.4), p, 101), face, u, v, w, h, 0.1);
+    }
+    if (part === 'neck') return shade(hair(CAVE_DARK, p, 102), face, u, v, w, h, 0.1);
+    if (part === 'body') {
+      // Glossy: a sheen along the top, and a pale teal hourglass mark.
+      let c = mix(CAVE_DARK, CAVE_MID, noise3(p[0], p[1], p[2], 2.5, 103) * 0.8);
+      if (face === 'top') {
+        const zz = p[2] - 9;
+        if (Math.abs(p[0]) < 1.6 - Math.abs(zz) * 0.12 + Math.abs(zz) * 0.05 && Math.abs(zz) < 4.5 && Math.abs(Math.abs(p[0]) - Math.abs(zz) * 0.3) < 0.9) c = mix(c, CAVE_MARK, 0.85);
+        c = mix(c, [90, 140, 150], 0.12);
+      }
+      return shade(hair(c, p, 104), face, u, v, w, h, 0.15);
+    }
+    let c = hair(CAVE_DARK, p, 105);
+    const lower = part.endsWith('b');
+    if (!lower && Math.abs(p[0]) > 11.6) c = mix(c, CAVE_MARK, 0.5);
+    if (lower && Math.abs(p[0]) - 13 > 12) c = [10, 14, 16];
+    return shade(c, face, u, v, w, h, 0.1);
+  },
+};

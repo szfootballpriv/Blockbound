@@ -2,7 +2,7 @@ import { getItem, type ArmorSlot, type EffectId } from '../../inventory/items';
 import type { ItemStack } from '../../inventory/Inventory';
 import { specialMultiplier } from '../../mobs/difficulty';
 import type { Difficulty } from '../../game/protocol';
-import type { EquipSlot } from '../../mobs/defs';
+import { familyOf, type EquipSlot } from '../../mobs/defs';
 import type { Mob } from './Mob';
 
 /**
@@ -66,12 +66,30 @@ export function randomSpiderEffect(rand: () => number): EffectId {
   return 'invisibility';
 }
 
+/**
+ * vanilla Zombie.handleAttributes: a wider follow range now and then, and a
+ * rare leader with more health, more reinforcements and door breaking
+ * (where its kind can break doors: not the drowned).
+ */
+export function zombieAttributes(m: Mob, env: FinalizeEnv, sm: number): void {
+  const r = () => env.rand();
+  const range = r() * 1.5 * sm;
+  if (range > 1) m.followBonus = 1 + range;
+  if (r() < sm * 0.05) {
+    m.reinforce += r() * 0.25 + 0.5;
+    m.healthBonus = 1 + r() * 3 + 1;
+    if (m.type !== 'drowned') m.canBreakDoors = true;
+  }
+}
+
 /** Give a monster what vanilla gives it when it spawns. */
 export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): void {
   const r = () => env.rand();
   const effective = env.localDifficulty(m.x, m.y, m.z);
   const sm = specialMultiplier(effective);
-  switch (m.type) {
+  // Cave spiders get nothing (vanilla CaveSpider.finalizeSpawn skips the spider's).
+  if (m.type === 'cave_spider') return;
+  switch (familyOf(m.type)) {
     case 'zombie': {
       m.canPickUpLoot = r() < 0.55 * sm;
       // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.
@@ -87,20 +105,17 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
           m.mount(chicken);
         }
       }
-      m.canBreakDoors = r() < sm * 0.1;
-      populateArmor(m, env, sm);
+      // Drowned cannot break doors, and spawn with nothing (vanilla Drowned.populateDefaultEquipmentSlots;
+      // its trident, nautilus shell and fishing rod are left out).
+      const drowned = m.type === 'drowned';
+      const doors = r() < sm * 0.1;
+      if (!drowned) m.canBreakDoors = doors;
+      if (!drowned) populateArmor(m, env, sm);
       // vanilla Zombie.populateDefaultEquipmentSlots: an iron sword or shovel, 1% (5% on Hard).
-      if (r() < (env.difficulty() === 'hard' ? 0.05 : 0.01)) {
+      if (!drowned && r() < (env.difficulty() === 'hard' ? 0.05 : 0.01)) {
         m.setEquip('mainhand', { item: Math.floor(r() * 3) === 0 ? 'blockbound:iron_sword' : 'blockbound:iron_shovel', count: 1 });
       }
-      // vanilla Zombie.handleAttributes: a wider follow range, and now and then a leader.
-      const range = r() * 1.5 * sm;
-      if (range > 1) m.followBonus = 1 + range;
-      if (r() < sm * 0.05) {
-        m.reinforce += r() * 0.25 + 0.5;
-        m.healthBonus = 1 + r() * 3 + 1;
-        m.canBreakDoors = true;
-      }
+      zombieAttributes(m, env, sm);
       break;
     }
     case 'skeleton':

@@ -1,4 +1,6 @@
-import { DOOR_STATE } from '../../world/blocks';
+import { COLLISION, DOOR_STATE, FLUID_KIND, FLUID_WATER } from '../../world/blocks';
+import { SEA_LEVEL } from '../../world/constants';
+import { familyOf } from '../../mobs/defs';
 import type { Mob } from './Mob';
 import {
   FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
@@ -62,7 +64,7 @@ export class NearestPlayerTargetGoal extends Goal {
     const range = this.m.followRange;
     let best: MobPlayer | null = null, bestD = Infinity;
     for (const p of this.env.players()) {
-      if (!p.attackable) continue;
+      if (!p.attackable || !this.accepts(p)) continue;
       if (Math.abs(p.y - this.m.y) > 4 + this.m.height) continue;
       const r = range * (p.sneaking ? 0.8 : 1);
       const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
@@ -73,6 +75,8 @@ export class NearestPlayerTargetGoal extends Goal {
     this.candidate = best;
     return best !== null;
   }
+  /** The goal's own condition on a target (vanilla targetConditions selector). */
+  protected accepts(p: MobPlayer): boolean { void p; return true; }
   start(): void {
     this.m.target = this.candidate!.id;
     this.unseen = 0;
@@ -193,7 +197,7 @@ export class MeleeAttackGoal extends Goal {
       this.env.attack(this.m, p);
     }
     // Zombies raise their arms when a hit is near (vanilla ZombieAttackGoal).
-    if (this.m.type === 'zombie') this.m.aggressive = this.cooldown < 10;
+    if (familyOf(this.m.type) === 'zombie') this.m.aggressive = this.cooldown < 10;
   }
 }
 
@@ -434,9 +438,163 @@ export class BreakDoorGoal extends Goal {
   }
 }
 
+// --- Drowned -----------------------------------------------------------------------
+
+/** vanilla Drowned.okTarget: by day a drowned only goes for what is in the water. */
+function drownedOk(env: MobEnv, p: MobPlayer | null): boolean {
+  return !!p && (!env.isDay() || env.inWater(p));
+}
+
+const isWater = (env: MobEnv, x: number, y: number, z: number) => FLUID_KIND[env.world.getBlockOr(x, y, z, 0)] === FLUID_WATER;
+
+/** vanilla NearestAttackableTargetGoal(Player) with the okTarget selector. */
+export class DrownedTargetGoal extends NearestPlayerTargetGoal {
+  protected accepts(p: MobPlayer): boolean { return drownedOk(this.env, p); }
+}
+
+/** vanilla DrownedAttackGoal: a zombie's attack, only while the target is fair game. */
+export class DrownedAttackGoal extends MeleeAttackGoal {
+  canUse(): boolean { return drownedOk(this.env, targetOf(this.m, this.env)) && super.canUse(); }
+  canContinue(): boolean { return drownedOk(this.env, targetOf(this.m, this.env)) && super.canContinue(); }
+}
+
+/** vanilla DrownedGoToWaterGoal: caught on land by day, it heads for water within ten blocks. */
+export class DrownedGoToWaterGoal extends Goal {
+  readonly flags = MOVE;
+  private spot: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  canUse(): boolean {
+    if (!this.env.isDay() || this.m.inWater) return false;
+    const r = () => this.env.rand();
+    const bx = Math.floor(this.m.x), by = Math.floor(this.m.y), bz = Math.floor(this.m.z);
+    this.spot = null;
+    for (let i = 0; i < 10; i++) {
+      const x = bx + Math.floor(r() * 20) - 10, y = by + 2 - Math.floor(r() * 8), z = bz + Math.floor(r() * 20) - 10;
+      if (isWater(this.env, x, y, z)) { this.spot = { x, y, z }; break; }
+    }
+    return this.spot !== null;
+  }
+  canContinue(): boolean { return this.m.navigating && !this.m.inWater; }
+  start(): void {
+    const s = this.spot!;
+    if (!this.m.navigateTo(this.env.world, s.x, s.y, s.z, this.speed, undefined, 1)) this.m.moveTo(s.x + 0.5, s.y, s.z + 0.5, this.speed);
+  }
+  stop(): void { this.m.stopNavigation(); }
+}
+
+/**
+ * vanilla DrownedGoToBeachGoal (a MoveToBlockGoal, range 8 across and 2 up
+ * or down): at night, near the surface, it makes for dry ground with room
+ * to stand.
+ */
+export class DrownedGoToBeachGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  private nextStart = 0;
+  private spot: { x: number; y: number; z: number } | null = null;
+  private tries = 0;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  canUse(): boolean {
+    if (this.nextStart > 0) { this.nextStart--; return false; }
+    this.nextStart = 200 + Math.floor(this.env.rand() * 200);
+    if (this.env.isDay() || !this.m.inWater || this.m.y < SEA_LEVEL - 3) return false;
+    this.spot = this.find();
+    return this.spot !== null;
+  }
+  /** vanilla MoveToBlockGoal.findNearestBlock: rings outward at heights 0, 1, -1, 2, -2. */
+  private find(): { x: number; y: number; z: number } | null {
+    const bx = Math.floor(this.m.x), by = Math.floor(this.m.y), bz = Math.floor(this.m.z);
+    for (let k = 0; k <= 2; k = k > 0 ? -k : 1 - k) {
+      for (let ring = 0; ring < 8; ring++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          for (let dz = -ring; dz <= ring; dz++) {
+            if (Math.abs(dx) !== ring && Math.abs(dz) !== ring) continue;
+            const x = bx + dx, y = by + k - 1, z = bz + dz;
+            if (this.valid(x, y, z)) return { x, y, z };
+          }
+        }
+      }
+    }
+    return null;
+  }
+  private valid(x: number, y: number, z: number): boolean {
+    const w = this.env.world;
+    const free = (yy: number) => { const id = w.getBlockOr(x, yy, z, 0); return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0; };
+    const ground = w.getBlockOr(x, y, z, 0);
+    return free(y + 1) && free(y + 2) && !Number.isNaN(COLLISION[ground * 6]) && COLLISION[ground * 6 + 4] >= 1 && FLUID_KIND[ground] === 0;
+  }
+  canContinue(): boolean {
+    const s = this.spot;
+    return !!s && this.tries < 1200 && this.valid(s.x, s.y, s.z) && !this.env.isDay();
+  }
+  start(): void {
+    this.m.searchingForLand = false;
+    this.tries = 0;
+    this.go();
+  }
+  private go(): void {
+    const s = this.spot!;
+    if (!this.m.navigateTo(this.env.world, s.x, s.y + 1, s.z, this.speed)) this.m.moveTo(s.x + 0.5, s.y + 1, s.z + 0.5, this.speed);
+  }
+  tick(): void {
+    const s = this.spot!;
+    const d2 = (s.x + 0.5 - this.m.x) ** 2 + (s.y + 1 - this.m.y) ** 2 + (s.z + 0.5 - this.m.z) ** 2;
+    if (d2 <= 1) { this.spot = null; return; }
+    this.tries++;
+    // vanilla shouldRecalculatePath: every 40 ticks; and bob up through the water towards the bank.
+    if (this.tries % 40 === 0 || !this.m.navigating) this.go();
+    if (this.m.inWater && s.y + 1 > this.m.y - 0.5) this.m.jump();
+  }
+  stop(): void { this.m.stopNavigation(); }
+}
+
+/** vanilla DrownedSwimUpGoal: at night, deep down, it swims up towards the surface. */
+export class DrownedSwimUpGoal extends Goal {
+  readonly flags = MOVE;
+  private stuck = false;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  canUse(): boolean {
+    return !this.env.isDay() && this.m.inWater && this.m.y < SEA_LEVEL - 2;
+  }
+  canContinue(): boolean { return this.canUse() && !this.stuck; }
+  start(): void {
+    this.m.searchingForLand = true;
+    this.stuck = false;
+  }
+  stop(): void {
+    this.m.searchingForLand = false;
+    this.m.stopNavigation();
+  }
+  tick(): void {
+    if (this.m.y >= SEA_LEVEL - 1 || this.m.navigating) return;
+    // vanilla DefaultRandomPos.getPosTowards(4, 8, the surface above it): a nearby open spot higher up.
+    const r = () => this.env.rand();
+    for (let i = 0; i < 10; i++) {
+      const x = Math.floor(this.m.x + (r() * 2 - 1) * 4), z = Math.floor(this.m.z + (r() * 2 - 1) * 4);
+      const y = Math.min(SEA_LEVEL - 1, Math.floor(this.m.y) + 1 + Math.floor(r() * 8));
+      if (!isWater(this.env, x, y, z)) continue;
+      this.m.navigateTo(this.env.world, x + 0.5, y, z + 0.5, this.speed);
+      return;
+    }
+    this.stuck = true;
+  }
+}
+
 /** The goals of each monster, with vanilla priorities and speeds. */
 export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
-  switch (m.type) {
+  if (m.type === 'drowned') {
+    // vanilla Drowned.addBehaviourGoals: no door breaking; water by day, the shore by night.
+    goals.add(1, new DrownedGoToWaterGoal(m, env, 1));
+    goals.add(2, new DrownedAttackGoal(m, env, 1, false));
+    goals.add(5, new DrownedGoToBeachGoal(m, env, 1));
+    goals.add(6, new DrownedSwimUpGoal(m, env, 1));
+    goals.add(7, new StrollGoal(m, env, 1));
+    goals.add(8, new LookAtPlayerGoal(m, env, 8));
+    goals.add(8, new RandomLookAroundGoal(m, env));
+    targets.add(1, new HurtByTargetGoal(m, env));
+    targets.add(2, new DrownedTargetGoal(m, env));
+    return;
+  }
+  switch (familyOf(m.type)) {
     case 'zombie':
       // Undead: no FloatGoal, zombies sink and walk along the bottom.
       goals.add(1, new BreakDoorGoal(m, env));

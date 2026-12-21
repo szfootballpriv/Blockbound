@@ -65,8 +65,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     follow you for their favourite food. Zombies, spiders and skeletons
     spawn in the dark and hunt you. Zombies raise their arms and swing,
     spiders climb walls and leap, and skeletons strafe and shoot arrows.
-    Undead burn in daylight. Mob stats, AI, spawning and despawning follow
-    Java Edition; models, skins and sounds are this game's own.
+    Undead burn in daylight. Husks roam deserts and leave you hungry,
+    strays haunt snowy plains with slowing arrows, drowned lurk in rivers
+    and oceans and swim after you, and cave spiders poison. Zombies left
+    under water turn into drowned, and husks into zombies. Mob stats, AI,
+    spawning and despawning follow Java Edition; models, skins and sounds
+    are this game's own.
   - Animal farming: feed two animals their breeding food (wheat for cows
     and sheep, carrots or potatoes for pigs, seeds for chickens) and they
     fall in love, find each other and have a baby that grows up in 20

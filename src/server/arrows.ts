@@ -1,3 +1,5 @@
+import type { EffectId } from '../inventory/items';
+import { EFFECT_IDS } from '../mobs/effects';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
 import { collectCollisions, type Box } from '../player/physics';
@@ -27,6 +29,8 @@ export interface SavedArrow {
   damage: number;
   crit: boolean;
   pickup: ArrowPickup;
+  /** A tipped arrow's effect (a stray's slowness). */
+  effect?: { id: EffectId; duration: number };
 }
 
 /** Something an arrow can hit: a mob or a player. */
@@ -67,6 +71,8 @@ export class Arrow {
   damage = 2;
   crit = false;
   pickup: ArrowPickup = 'disallowed';
+  /** Applied to whatever it hits (vanilla Arrow effects; a stray's arrows carry slowness). */
+  effect: { id: EffectId; duration: number } | null = null;
   removed = false;
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;
@@ -111,6 +117,7 @@ export class Arrow {
     return {
       kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
+      ...(this.effect ? { effect: { ...this.effect } } : {}),
     };
   }
 
@@ -125,6 +132,7 @@ export class Arrow {
     a.damage = Number.isFinite(s.damage) ? s.damage : 2;
     a.crit = !!s.crit;
     a.pickup = s.pickup === 'allowed' || s.pickup === 'creativeOnly' ? s.pickup : 'disallowed';
+    if (s.effect && EFFECT_IDS.includes(s.effect.id) && s.effect.duration > 0) a.effect = { id: s.effect.id, duration: Math.min(1e6, Math.floor(s.effect.duration)) };
     a.age = 100; // long clear of whoever shot it
     return a;
   }

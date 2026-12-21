@@ -4,13 +4,23 @@
  * spawn rules follow the current Java Edition attributes; models, textures
  * and sounds are this game's own.
  */
-export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton'];
+export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider'];
+
+/** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
+export type MobFamily = 'zombie' | 'skeleton' | 'spider';
 
 export type MobCategory = 'creature' | 'monster';
 
 export interface MobDef {
   type: MobType;
+  /** The family a monster belongs to (zombie for husks and drowned), or null for animals. */
+  family: MobFamily | null;
+  /** Drawn this much larger than its family's model (vanilla scale: husk 1.0625, cave spider 0.7). */
+  scale: number;
+  /** Swims through water after targets instead of walking the bottom (drowned). */
+  swims: boolean;
   displayName: string;
   category: MobCategory;
   maxHealth: number;
@@ -59,7 +69,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
-    eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
+    family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], ...d,
   };
@@ -73,7 +83,20 @@ export const MOBS: Record<MobType, MobDef> = {
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
   skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  // Variants (vanilla Husk, Drowned, Stray, CaveSpider): their family's stats with these differences.
+  husk: def({ type: 'husk', eggColours: [0x797061, 0xe6cc94], displayName: 'Husk', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, undead: true, ridingOffset: -0.7, scale: 1.0625 }),
+  drowned: def({ type: 'drowned', eggColours: [0x8ff1d7, 0x799c65], displayName: 'Drowned', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7, swims: true }),
+  stray: def({ type: 'stray', eggColours: [0x617677, 0xdde4e3], displayName: 'Stray', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
+MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
+MOBS.skeleton.family = MOBS.stray.family = 'skeleton';
+MOBS.spider.family = MOBS.cave_spider.family = 'spider';
+
+/** A mob's family, or its own type for animals. */
+export function familyOf(type: MobType): MobFamily | MobType {
+  return MOBS[type].family ?? type;
+}
 
 /** Mob state flags sent to clients. */
 export const MOB_ON_FIRE = 1;
@@ -86,6 +109,8 @@ export const MOB_BABY = 16;
 export const MOB_DRAWING = 32;
 /** Under an invisibility effect: only worn items show. */
 export const MOB_INVISIBLE = 64;
+/** Turning into another mob (a zombie drowning into a drowned): it shakes (vanilla isUnderWaterConverting). */
+export const MOB_CONVERTING = 128;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

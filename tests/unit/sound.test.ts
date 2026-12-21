@@ -27,8 +27,8 @@ describe('sound synthesis', () => {
     }
     // The whole set stays small and quick to build at start-up.
     // (Raised from 130 s to 132 s in Stage 4 for the burning and drowning hurt voices,
-    // and to 140 s in Stage 5 for the door sounds.)
-    expect(total / SAMPLE_RATE).toBeLessThan(140);
+    // to 140 s in Stage 5 for the door sounds, and to 150 s for the drowned voice.)
+    expect(total / SAMPLE_RATE).toBeLessThan(150);
     expect(ms).toBeLessThan(1500);
   });
 

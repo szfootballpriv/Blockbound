@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
-import { AIR, BEDROCK, COLLISION, FLUID_KIND, GRASS_BLOCK, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
+import { AIR, BEDROCK, COLLISION, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
+import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { MOBS, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
@@ -24,8 +24,30 @@ const SPAWN_RANGE = 128;
 /** No spawning this close to a player, or to the world spawn (vanilla 24). */
 const MIN_PLAYER_DIST = 24;
 
-/** Monster spawn weights of the overworld biomes (vanilla BiomeDefaultFeatures.monsters, the creatures this game has). */
-const MONSTER_WEIGHTS: [MobType, number][] = [['spider', 100], ['zombie', 100], ['skeleton', 100]];
+/** A spawn entry: the mob, its weight and its group size (vanilla SpawnerData, min = max here). */
+export type SpawnEntry = [MobType, number, number?];
+
+/** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has; zombie villagers count as zombies). */
+const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100]];
+/**
+ * Biomes with their own monsters (vanilla OverworldBiomes): husks in the
+ * desert, strays on snowy plains, drowned in rivers (rarely frozen ones) and
+ * oceans, one at a time.
+ */
+const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
+const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
+export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
+  desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80]],
+  snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80]],
+  river: RIVER,
+  frozen_river: [...COMMON, ['drowned', 1, 1]],
+  ocean: OCEAN, deep_ocean: OCEAN, warm_ocean: OCEAN, lukewarm_ocean: OCEAN, deep_lukewarm_ocean: OCEAN,
+  cold_ocean: OCEAN, deep_cold_ocean: OCEAN, frozen_ocean: OCEAN, deep_frozen_ocean: OCEAN,
+};
+/** Monsters of a biome (by name without the namespace). */
+export function monstersOf(biome: string): SpawnEntry[] {
+  return BIOME_MONSTERS[biome] ?? COMMON;
+}
 
 export interface SpawnerHost {
   world: World;
@@ -38,6 +60,8 @@ export interface SpawnerHost {
   worldSpawn(): { x: number; z: number };
   /** Animals that may spawn on grass in the column's biome, or none. */
   animalsAt(x: number, z: number): [MobType, number][] | null;
+  /** The column's biome name, without the namespace. */
+  biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
   count(category: 'monster' | 'creature'): number;
   spawn(type: MobType, x: number, y: number, z: number, yaw: number): Mob;
@@ -91,8 +115,10 @@ export class NaturalSpawner {
     const h = this.host, w = h.world, r = () => h.rand();
     const x0 = cx * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
     const z0 = cz * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
-    const top = w.getHeight(x0, z0);
+    let top = w.getHeight(x0, z0);
     if (top < 0) return 0;
+    // vanilla WORLD_SURFACE counts water: attempts reach up through a lake or sea.
+    while (top < WORLD_HEIGHT - 2 && FLUID_KIND[w.getBlockOr(x0, top, z0, AIR)] !== 0) top++;
     const y = Math.floor(r() * (Math.min(WORLD_HEIGHT - 2, top + 1) + 1));
     if (y < 1) return 0;
     const start = w.getBlockOr(x0, y, z0, BEDROCK);
@@ -114,9 +140,10 @@ export class NaturalSpawner {
         if ((spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < MIN_PLAYER_DIST * MIN_PLAYER_DIST) continue;
         if (!w.isLoadedAt(px, pz)) continue;
         if (type === null) {
-          type = this.pick(category, x, z);
-          if (!type) break;
-          size = 4; // vanilla spawn entries: groups of 4
+          const entry = this.pick(category, x, z);
+          if (!entry) break;
+          type = entry[0];
+          size = entry[2] ?? 4; // vanilla spawn entries: groups of 4, drowned one at a time
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
         if (category === 'monster' && d2 > 128 * 128) continue;
@@ -131,18 +158,46 @@ export class NaturalSpawner {
     return spawned;
   }
 
-  private pick(category: 'monster' | 'creature', x: number, z: number): MobType | null {
-    const table = category === 'monster' ? MONSTER_WEIGHTS : this.host.animalsAt(x, z);
+  private pick(category: 'monster' | 'creature', x: number, z: number): SpawnEntry | null {
+    const biome = this.host.biomeAt(x, z);
+    const table: SpawnEntry[] | null = category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
-    for (const [t, wt] of table) if ((roll -= wt) < 0) return t;
-    return table[table.length - 1][0];
+    for (const e of table) if ((roll -= e[1]) < 0) return e;
+    return table[table.length - 1];
+  }
+
+  /** Dark enough for a monster (vanilla Monster.isDarkEnoughToSpawn). */
+  private darkEnough(x: number, y: number, z: number): boolean {
+    const h = this.host, w = h.world;
+    if (w.getSkyLight(x, y, z) > Math.floor(h.rand() * 32)) return false;
+    const block = w.getBlockLight(x, y, z);
+    if (block > 0) return false;
+    const sky = w.getSkyLight(x, y, z) - (h.thundering() ? 10 : h.skyDarken());
+    return Math.max(sky, block) <= Math.floor(h.rand() * 8);
+  }
+
+  /**
+   * vanilla SpawnPlacementTypes.IN_WATER and Drowned.checkDrownedSpawnRules:
+   * in water over water, under a block that is not solid, in the dark;
+   * then 1 in 15 in a river, else 1 in 40 and more than 5 below sea level.
+   */
+  private drownedSpawn(x: number, y: number, z: number): boolean {
+    const w = this.host.world;
+    if (FLUID_KIND[w.getBlockOr(x, y, z, AIR)] !== FLUID_WATER || FLUID_KIND[w.getBlockOr(x, y - 1, z, AIR)] !== FLUID_WATER) return false;
+    const above = w.getBlockOr(x, y + 1, z, AIR);
+    if (IS_SOLID[above] && IS_OPAQUE[above]) return false;
+    if (!this.darkEnough(x, y, z)) return false;
+    const biome = this.host.biomeAt(x, z) ?? '';
+    if (biome === 'river' || biome === 'frozen_river') return Math.floor(this.host.rand() * 15) === 0;
+    return Math.floor(this.host.rand() * 40) === 0 && y < SEA_LEVEL - 5;
   }
 
   /** Block, room and light checks (vanilla SpawnPlacements ON_GROUND + the type's spawn rules). */
   canSpawnAt(type: MobType, x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
     const def = MOBS[type];
+    if (def.swims) return this.drownedSpawn(x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
     if (!validFloor(below)) return false;
     // Room for the body (vanilla checks the two blocks of the spawn spot and the mob's box).
@@ -157,12 +212,10 @@ export class NaturalSpawner {
       }
     }
     if (def.category === 'monster') {
-      // vanilla Monster.isDarkEnoughToSpawn.
-      if (w.getSkyLight(x, y, z) > Math.floor(h.rand() * 32)) return false;
-      const block = w.getBlockLight(x, y, z);
-      if (block > 0) return false;
-      const sky = w.getSkyLight(x, y, z) - (h.thundering() ? 10 : h.skyDarken());
-      return Math.max(sky, block) <= Math.floor(h.rand() * 8);
+      if (!this.darkEnough(x, y, z)) return false;
+      // vanilla Husk/Stray spawn rules: only under the open sky.
+      if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;
+      return true;
     }
     // vanilla Animal.checkAnimalSpawnRules: on grass, in light above 8.
     if (below !== GRASS_BLOCK) return false;

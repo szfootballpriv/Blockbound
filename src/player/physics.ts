@@ -79,6 +79,8 @@ export interface MoveInput {
   sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
   yaw: number;
+  /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
+  speed?: number;
 }
 
 export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
@@ -389,7 +391,7 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
     }
   }
   const slip = s.onGround ? groundSlipperiness(world, s) : 1;
-  const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1);
+  const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
   moveRelative(s, strafe, forward, accel, input.yaw);
   if (input.sneak && s.onGround && !s.flying) [s.vx, s.vz] = backOffFromEdge(s, world, s.vx, s.vz);

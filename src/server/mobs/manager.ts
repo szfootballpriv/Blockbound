@@ -6,10 +6,12 @@ import {
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, damageAfterArmor, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, damageAfterArmor, familyOf, type MobType } from '../../mobs/defs';
+import { isInWater } from '../../player/physics';
+import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
 import { getItem, type EffectId } from '../../inventory/items';
-import { finalizeSpawn, pickupSlot, type FinalizeEnv, type SpawnReason } from './finalize';
+import { finalizeSpawn, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
@@ -148,6 +150,10 @@ export class MobManager implements MobEnv {
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
         return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
       },
+      biomeAt: (x, z) => {
+        const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+        return c ? biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '') : null;
+      },
       count: (cat) => {
         let n = 0;
         for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat === 'monster' && m.persistent)) n++;
@@ -205,6 +211,26 @@ export class MobManager implements MobEnv {
     if (p.mob) return this.mobAttackMob(m, p.mob);
     return this.host.attackPlayer(m, p);
   }
+  inWater(p: MobPlayer): boolean {
+    return p.mob ? p.mob.inWater : isInWater(this.world, p, p.halfWidth ?? 0.3);
+  }
+
+  /**
+   * What a hit does besides damage (vanilla doHurtTarget overrides): a
+   * burning, empty-handed zombie may set the target alight; a husk's bare
+   * hand leaves it hungry; a cave spider poisons it on Normal and Hard.
+   */
+  hitEffects(m: Mob, x: number, z: number, ignite: (ticks: number) => void, effect: (id: EffectId, ticks: number) => void): void {
+    const f = this.localDifficulty(m.x, m.y, m.z);
+    if (familyOf(m.type) === 'zombie' && !m.held && m.fire > 0 && this.rand() < f * 0.3) ignite(2 * Math.floor(f) * 20);
+    if (m.type === 'husk' && !m.held) effect('hunger', 140 * Math.floor(f));
+    if (m.type === 'cave_spider') {
+      const d = this.host.difficulty();
+      if (d === 'normal') effect('poison', 7 * 20);
+      else if (d === 'hard') effect('poison', 15 * 20);
+    }
+    void x; void z;
+  }
 
   /**
    * One mob's melee hit on another (vanilla Mob.doHurtTarget): its attack
@@ -215,8 +241,7 @@ export class MobManager implements MobEnv {
     if (!t.alive || t === m) return false;
     const dealt = this.hurt(t, m.attackDamage, { cause: 'mob', mob: m });
     if (dealt <= 0) return false;
-    const f = this.localDifficulty(m.x, m.y, m.z);
-    if (m.def.undead && m.type !== 'skeleton' && !m.held && m.fire > 0 && this.rand() < f * 0.3) t.fire = Math.max(t.fire, 2 * Math.floor(f) * 20);
+    this.hitEffects(m, t.x, t.z, (ticks) => { t.fire = Math.max(t.fire, ticks); }, (id, ticks) => { if (ticks > 0) t.addEffect(id, ticks, 0); });
     return true;
   }
   difficulty(): Difficulty {
@@ -305,8 +330,8 @@ export class MobManager implements MobEnv {
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
-    if (type === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
-    if (type === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
+    if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
+    if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
     this.add(m);
     return m;
   }
@@ -457,6 +482,13 @@ export class MobManager implements MobEnv {
     }
     this.tickSurroundings(m);
     if (m.dead) return;
+    if (familyOf(m.type) === 'zombie' && !m.noAi && this.tickConversion(m)) return;
+    if (m.def.swims) {
+      // vanilla Drowned.wantsToSwim: heading for land, or chasing something in the water.
+      const t = m.target ? this.player(m.target) : null;
+      m.wantsToSwim = m.searchingForLand || (!!t && this.inWater(t));
+      m.swimTargetY = t ? t.y : null;
+    }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.noAi) { m.forward = m.strafe = 0; m.jumping = false; }
     else {
@@ -491,9 +523,61 @@ export class MobManager implements MobEnv {
     }
   }
 
+  /**
+   * vanilla Zombie.tick: thirty seconds with its eyes under water starts a
+   * fifteen-second conversion, a zombie into a drowned and a husk into a
+   * zombie (drowned do not convert). Returns true when it converted.
+   */
+  private tickConversion(m: Mob): boolean {
+    if (m.conversionTime >= 0) {
+      if (--m.conversionTime < 0) { this.convert(m, m.type === 'husk' ? 'zombie' : 'drowned'); return true; }
+    } else if (m.type !== 'drowned') {
+      if (m.eyesInWater(this.world)) {
+        if (++m.inWaterTime >= 600) { m.conversionTime = 300; m.inWaterTime = -1; }
+      } else m.inWaterTime = -1;
+    }
+    return false;
+  }
+
+  /**
+   * vanilla Mob.convertTo (keeping equipment) and Zombie.convertToZombieType:
+   * the new mob takes the old one's place, age, persistence, equipment, drop
+   * chances, effects, rider and mount; its zombie attributes are rolled
+   * afresh and it keeps door breaking where its kind can break doors.
+   */
+  convert(m: Mob, to: MobType): Mob {
+    const n = this.spawn(to, m.x, m.y, m.z, m.yaw);
+    n.headYaw = m.headYaw; n.pitch = m.pitch;
+    n.vx = m.vx; n.vy = m.vy; n.vz = m.vz;
+    n.baby = m.baby;
+    n.persistent = m.persistent;
+    n.noAi = m.noAi;
+    n.canPickUpLoot = m.canPickUpLoot;
+    n.fire = m.fire;
+    for (const slot of EQUIP_SLOTS) {
+      const st = m.equipment[slot];
+      n.setEquip(slot, st ? { ...st } : null);
+      n.dropChances[slot] = m.dropChances[slot];
+    }
+    for (const [id, e] of m.effects) n.effects.set(id, { ...e });
+    zombieAttributes(n, this.finalizeEnv, specialMultiplier(this.localDifficulty(n.x, n.y, n.z)));
+    n.canBreakDoors = to !== 'drowned' && m.canBreakDoors;
+    const vehicle = m.vehicle;
+    const riders = [...m.passengers];
+    for (const r of riders) r.dismount();
+    m.dismount();
+    this.event(n, 'converted');
+    this.remove(m);
+    if (vehicle?.alive) n.mount(vehicle);
+    for (const r of riders) if (r.alive) r.mount(n);
+    return n;
+  }
+
   /** Fire, lava, water, air, suffocation, cactus, the void and sunlight (vanilla Entity/LivingEntity.baseTick). */
   private tickSurroundings(m: Mob): void {
     const w = this.world;
+    // vanilla baseTick updateInWaterStateAndDoFluidPushing: before the AI, so goals see where it is now.
+    if (!m.vehicle) m.inWater = isInWater(w, m, m.width / 2);
     if (m.y < -64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
@@ -536,7 +620,7 @@ export class MobManager implements MobEnv {
       }
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
-    if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || m.vehicle.type === 'spider')) m.dismount();
+    if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || familyOf(m.vehicle.type) === 'spider')) m.dismount();
     if (m.eyesInWater(w) && !m.def.undead) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
@@ -588,7 +672,7 @@ export class MobManager implements MobEnv {
     if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
     if (m.health <= 0) this.die(m, src);
-    if (m.type === 'zombie' && before > m.health) this.callReinforcements(m, src);
+    if (familyOf(m.type) === 'zombie' && before > m.health) this.callReinforcements(m, src);
     return before - m.health;
   }
 
@@ -611,9 +695,10 @@ export class MobManager implements MobEnv {
       const y = Math.floor(m.y) + between(7, 40) * between(-1, 1);
       const z = Math.floor(m.z) + between(7, 40) * between(-1, 1);
       if (y < 1 || y >= WORLD_HEIGHT - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
-      if (!this.spawner.canSpawnAt('zombie', x, y, z)) continue;
+      // vanilla: another of its own kind, where that kind may spawn (a drowned in water).
+      if (!this.spawner.canSpawnAt(m.type, x, y, z)) continue;
       if (players.some((p) => (p.x - x - 0.5) ** 2 + (p.y - y) ** 2 + (p.z - z - 0.5) ** 2 < 49)) continue;
-      const z2 = this.spawnFinalized('zombie', x + 0.5, y, z + 0.5, this.rand() * Math.PI * 2, 'reinforcement');
+      const z2 = this.spawnFinalized(m.type, x + 0.5, y, z + 0.5, this.rand() * Math.PI * 2, 'reinforcement');
       z2.target = target.id;
       m.reinforce = Math.max(0, m.reinforce - 0.05);
       z2.reinforce = Math.max(0, z2.reinforce - 0.05);
@@ -733,16 +818,21 @@ export class MobManager implements MobEnv {
         add(cook('mutton'), between(1, 2));
         break;
       case 'chicken': add('blockbound:feather', upTo(2)); add(cook('chicken'), 1); break;
-      case 'zombie':
+      case 'zombie': case 'husk':
         add('blockbound:rotten_flesh', upTo(2));
         // vanilla zombie loot: a rare drop for a player kill, 2.5%: an iron ingot, a carrot or a potato.
         if (byPlayer && r() < 0.025) add(['blockbound:iron_ingot', 'blockbound:carrot', 'blockbound:potato'][Math.floor(r() * 3)], 1);
         break;
-      case 'spider':
+      case 'drowned':
+        // vanilla drowned loot: rotten flesh, and 11% a copper ingot for a player kill.
+        add('blockbound:rotten_flesh', upTo(2));
+        if (byPlayer && r() < 0.11) add('blockbound:copper_ingot', 1);
+        break;
+      case 'spider': case 'cave_spider':
         add('blockbound:string', upTo(2));
         if (byPlayer) add('blockbound:spider_eye', Math.max(0, between(-1, 1)));
         break;
-      case 'skeleton': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
+      case 'skeleton': case 'stray': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
     }
     return out;
   }
@@ -926,7 +1016,7 @@ export class MobManager implements MobEnv {
     m.yaw = num(s.yaw, 0); m.headYaw = m.yaw;
     m.healthBonus = Math.max(1, Math.min(4, num(s.healthBonus, 1)));
     m.followBonus = Math.max(0.5, Math.min(3, num(s.followBonus, 1)));
-    m.canBreakDoors = m.type === 'zombie' && s.canBreakDoors === true;
+    m.canBreakDoors = familyOf(m.type) === 'zombie' && m.type !== 'drowned' && s.canBreakDoors === true;
     m.chickenJockey = m.type === 'chicken' && s.chickenJockey === true;
     m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
     m.fire = Math.max(0, Math.round(num(s.fire, 0)));
@@ -943,9 +1033,11 @@ export class MobManager implements MobEnv {
       m.setGrowAge(Math.round(Math.max(BABY_START_AGE, Math.min(BREED_COOLDOWN, num(s.growAge, 0)))));
       m.inLove = m.growAge === 0 ? Math.max(0, Math.min(LOVE_TICKS, Math.round(num(s.inLove, 0)))) : 0;
     }
-    if (m.type === 'zombie') {
+    if (familyOf(m.type) === 'zombie') {
       m.baby = s.baby === true;
       m.reinforce = Math.max(0, Math.min(1, num(s.reinforce, this.rand() * 0.1)));
+      m.inWaterTime = Math.max(-1, Math.min(600, Math.round(num(s.inWaterTime, 0))));
+      m.conversionTime = Math.max(-1, Math.min(300, Math.round(num(s.conversionTime, -1))));
     }
     if (s.equipment && typeof s.equipment === 'object') {
       for (const slot of EQUIP_SLOTS) {
@@ -958,8 +1050,8 @@ export class MobManager implements MobEnv {
       }
     }
     // Skeletons saved before mobs had equipment carried their bow implicitly.
-    if (m.type === 'skeleton' && !s.equipment) m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
-    else if (m.type === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
+    if (familyOf(m.type) === 'skeleton' && !s.equipment) m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
+    else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
     m.canPickUpLoot = s.canPickUpLoot === true;
     for (const e of Array.isArray(s.effects) ? s.effects : []) {
       if (!EFFECT_IDS.includes(e.id) || !Number.isFinite(e.duration) || e.duration === 0) continue;

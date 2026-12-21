@@ -2,7 +2,7 @@ import type { World } from '../../world/World';
 import { CLIMBABLE, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
-  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_DRAWING, MOB_INVISIBLE, MOB_ON_FIRE, MOB_SHEARED,
+  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INVISIBLE, MOB_ON_FIRE, MOB_SHEARED,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -57,6 +57,9 @@ export interface SavedMob {
   baby?: boolean;
   /** A zombie's chance to call reinforcements on Hard (vanilla spawn_reinforcements attribute). */
   reinforce?: number;
+  /** Zombies: ticks under water, and the conversion countdown (vanilla InWaterTime, DrownedConversionTime). */
+  inWaterTime?: number;
+  conversionTime?: number;
   air?: number;
   fallDistance?: number;
   /** Worn and held items, with their drop chances when they differ from the default. */
@@ -209,6 +212,18 @@ export class Mob implements MovingBody {
   canBreakDoors = false;
   /** Chickens: a chicken jockey's mount (no eggs, may despawn; vanilla Chicken.isChickenJockey). */
   chickenJockey = false;
+  /** Zombies and husks: ticks with eyes under water, -1 when out (vanilla Zombie.inWaterTime). */
+  inWaterTime = 0;
+  /** Ticks left until it turns into a drowned (or a husk into a zombie); -1 when not converting. */
+  conversionTime = -1;
+  /** Drowned: heading for the surface or the shore (vanilla Drowned.searchingForLand). */
+  searchingForLand = false;
+  /** Drowned: swimming this tick, set by the manager from searchingForLand and the target (vanilla wantsToSwim). */
+  wantsToSwim = false;
+  /** Eyes under water, as of the last physics tick. */
+  underWater = false;
+  /** Swimming navigation: straight for the spot through open water (vanilla WaterBoundPathNavigation). */
+  private swimGoal: { x: number; y: number; z: number; speed: number; since: number } | null = null;
   /**
    * Set while RestrictSunGoal runs (vanilla GroundPathNavigation.avoidSun):
    * a mob standing in shade cuts every new path at its first sunlit cell.
@@ -368,7 +383,8 @@ export class Mob implements MovingBody {
 
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
-      | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0);
+      | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
+      | (this.conversionTime >= 0 ? MOB_CONVERTING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -406,7 +422,9 @@ export class Mob implements MovingBody {
       if (this.growAge !== 0) s.growAge = this.growAge;
       if (this.inLove > 0) s.inLove = this.inLove;
     }
-    if (this.type === 'zombie') s.reinforce = this.reinforce;
+    if (this.def.family === 'zombie') s.reinforce = this.reinforce;
+    if (this.inWaterTime > 0) s.inWaterTime = this.inWaterTime;
+    if (this.conversionTime >= 0) s.conversionTime = this.conversionTime;
     if (this.healthBonus !== 1) s.healthBonus = this.healthBonus;
     if (this.followBonus !== 1) s.followBonus = this.followBonus;
     if (this.canBreakDoors) s.canBreakDoors = true;
@@ -489,6 +507,13 @@ export class Mob implements MovingBody {
     const v = this.steered;
     if (v) return v.navigateTo(world, x, y, z, speed, maxNodes ?? Math.max(64, Math.round(this.followRange * 16)), reach);
     if (this.vehicle) return false;
+    if (this.swimNav) {
+      // vanilla Drowned: a swimming drowned uses water navigation, straight through open water.
+      this.path = null;
+      this.swimGoal = { x, y, z, speed, since: this.age };
+      return true;
+    }
+    this.swimGoal = null;
     const nodes = maxNodes ?? Math.max(64, Math.round(this.followRange * 16));
     const p = findPath(world, this, Math.floor(x), Math.floor(y), Math.floor(z), nodes, reach);
     if (p && this.avoidSun && !this.avoidSun(Math.floor(this.x), Math.floor(this.y + 0.5), Math.floor(this.z))) {
@@ -507,13 +532,19 @@ export class Mob implements MovingBody {
     const v = this.steered;
     if (v) v.stopNavigation();
     this.path = null;
+    this.swimGoal = null;
     this.move = null;
     this.forward = 0;
   }
 
   get navigating(): boolean {
     const v = this.steered;
-    return v ? v.path !== null : this.path !== null;
+    return v ? v.path !== null : this.path !== null || this.swimGoal !== null;
+  }
+
+  /** Is it swimming, and so navigating through water rather than along the bottom (vanilla Drowned.updateSwimming)? */
+  get swimNav(): boolean {
+    return this.def.swims && this.wantsToSwim && this.inWater;
   }
 
   /** The destination of the current path. */
@@ -525,6 +556,14 @@ export class Mob implements MovingBody {
 
   /** PathNavigation.tick: advance along the path and steer towards the next node. */
   private followPath(): void {
+    const sg = this.swimGoal;
+    if (sg) {
+      // Out of the water, or there (vanilla WaterBoundPathNavigation), or stuck for 4 seconds: done.
+      const d2 = (sg.x - this.x) ** 2 + (sg.y - this.y) ** 2 + (sg.z - this.z) ** 2;
+      if (!this.swimNav || d2 < 1 || this.age - sg.since > 80) { this.swimGoal = null; this.move = null; this.forward = 0; return; }
+      this.move = { x: sg.x, y: sg.y, z: sg.z, speed: sg.speed, jumping: false };
+      return;
+    }
     const path = this.path;
     if (!path) return;
     const w = this.width;
@@ -555,6 +594,7 @@ export class Mob implements MovingBody {
     }
     const m = this.move;
     this.strafe = 0;
+    if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
       this.speed = m.speed * this.moveSpeed;
@@ -574,6 +614,44 @@ export class Mob implements MovingBody {
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
   }
+
+  /**
+   * vanilla DrownedMoveControl: under water it rises a touch when its target
+   * is above or it is heading for land, steers in three dimensions towards
+   * the wanted spot, and sinks slowly when it has nowhere to go.
+   */
+  private tickSwimMove(): void {
+    this.zeroSmallMotion();
+    const m = this.move;
+    const t = this.swimTargetY;
+    if ((t !== null && t > this.y) || this.searchingForLand) this.vy += 0.002;
+    if (!m) {
+      this.speed = 0; this.forward = 0;
+      if (!this.onGround) this.vy -= 0.008;
+      return;
+    }
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z;
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < 1e-4) { this.forward = 0; this.move = null; return; }
+    this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    this.speed += (m.speed * this.moveSpeed - this.speed) * 0.125;
+    this.forward = this.speed;
+    // Vanilla adds speed * dx * 0.005 sideways, so a far goal pulls harder.
+    this.vx += this.speed * dx * 0.005;
+    this.vy += this.speed * dy / d * 0.1;
+    this.vz += this.speed * dz * 0.005;
+    if (this.path === null && !this.swimGoal) this.move = null;
+  }
+
+  /** vanilla LivingEntity.aiStep: motion under 0.003 on an axis stops. */
+  private zeroSmallMotion(): void {
+    if (Math.abs(this.vx) < 0.003) this.vx = 0;
+    if (Math.abs(this.vz) < 0.003) this.vz = 0;
+    if (Math.abs(this.vy) < 0.003) this.vy = 0;
+  }
+
+  /** The height of the target it is chasing, if any (set by the manager for swimming). */
+  swimTargetY: number | null = null;
 
   /** LookControl.tick plus the head-to-body clamp (vanilla max head turn 75 degrees). */
   private tickLook(): void {
@@ -661,12 +739,18 @@ export class Mob implements MovingBody {
       if (this.inWater || this.inLava) this.vy += 0.04;
       else if (this.onGround && this.jumpDelay === 0) { this.vy = JUMP_POWER; this.jumpDelay = 10; }
     } else this.jumpDelay = 0;
-    if (Math.abs(this.vx) < 0.003) this.vx = 0;
-    if (Math.abs(this.vz) < 0.003) this.vz = 0;
-    if (Math.abs(this.vy) < 0.003) this.vy = 0;
+    const swimming = this.def.swims && this.underWater && this.wantsToSwim;
+    // (A swimmer's move control already did this before steering, as vanilla aiStep does before serverAiStep.)
+    if (!swimming) this.zeroSmallMotion();
     const oldY = this.y;
     const wasOnGround = this.onGround;
-    if (this.inWater || this.inLava) {
+    if (swimming) {
+      // vanilla Drowned.travel: swimming under water, no gravity, drag 0.9.
+      this.moveRelative(0.01);
+      moveBox(this, h, this.height, world, this.vx, this.vy, this.vz, true);
+      this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
+      this.fallDistance = 0;
+    } else if (this.inWater || this.inLava) {
       this.moveRelative(0.02);
       moveBox(this, h, this.height, world, this.vx, this.vy, this.vz, true);
       const k = this.inWater ? 0.8 : 0.5;
@@ -695,6 +779,7 @@ export class Mob implements MovingBody {
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       if (this.def.noFallDamage && !this.onGround && this.vy < 0) this.vy *= 0.6;
     }
+    this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
     if (this.def.climbs) this.climbing = this.horizontalCollision;
     // Falling (vanilla Entity.checkFallDamage).

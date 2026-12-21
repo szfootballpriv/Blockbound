@@ -35,8 +35,8 @@ export const ARMOR_SOUNDS: ArmorSound[] = ['leather', 'chain', 'iron', 'gold', '
 export type Animal = 'pig' | 'cow' | 'sheep' | 'chicken';
 export const ANIMALS: Animal[] = ['pig', 'cow', 'sheep', 'chicken'];
 /** Monsters with their own voices. */
-export type Monster = 'zombie' | 'skeleton' | 'spider';
-export const MONSTERS: Monster[] = ['zombie', 'skeleton', 'spider'];
+export type Monster = 'zombie' | 'skeleton' | 'spider' | 'drowned';
+export const MONSTERS: Monster[] = ['zombie', 'skeleton', 'spider', 'drowned'];
 
 /** Small deterministic random stream (so the same seed always gives the same variant). */
 class Rng {
@@ -771,6 +771,16 @@ function monster(name: Monster, kind: 'say' | 'hurt' | 'death', r: Rng): Float32
         for (let i = 0; i < buf.length; i++) buf[i] += air[i];
       }
       return finish(buf, 0.8);
+    }
+    case 'drowned': {
+      // A waterlogged groan: the zombie's throat, muffled and bubbling.
+      const seconds = kind === 'say' ? r.range(0.8, 1) : kind === 'hurt' ? 0.32 : 1.05;
+      const g = kind === 'say' ? groan(r, seconds, r.range(80, 92), r.range(64, 72), 0.3)
+        : kind === 'hurt' ? groan(r, seconds, r.range(140, 155), 100, 0.4) : groan(r, seconds, 110, 50, 0.4);
+      biquad(g, 'lowpass', 1300, 0.8);
+      for (let i = 0; i < g.length; i++) g[i] *= 0.8 + 0.2 * Math.sin(i / 120);
+      bubbles(g, r, kind === 'death' ? 10 : 5, seconds * 0.9, 250, 600, 0.3);
+      return finish(g, 0.85);
     }
     case 'spider':
       if (kind === 'say') return finish(hiss(r, r.range(0.55, 0.75), 6, 0.8), 0.75);

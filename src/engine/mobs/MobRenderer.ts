@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
-import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_ON_FIRE, MOB_SHEARED, type MobType } from '../../mobs/defs';
+import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CONVERTING, MOB_ON_FIRE, MOB_SHEARED, familyOf, type MobType } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
-import { SKELETON, SPIDER, ZOMBIE } from './monsters';
+import { CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, ZOMBIE } from './monsters';
 import { tileIndex } from '../tiles';
 import { COLLISION, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
@@ -14,7 +14,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -183,7 +183,10 @@ interface TypeAssets {
   material: THREE.ShaderMaterial;
 }
 
-const MODELS: Record<MobType, ModelDef> = { pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER };
+const MODELS: Record<MobType, ModelDef> = {
+  pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
+  husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
+};
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -458,7 +461,9 @@ export class MobRenderer {
     const sh = this.aShadow.array as Float32Array, al = this.aAlpha.array as Float32Array;
     for (const r of this.mobs.values()) {
       const x = r.px + (r.x - r.px) * a, y = r.py + (r.y - r.py) * a, z = r.pz + (r.z - r.pz) * a;
-      const yaw = lerpAngle(r.pyaw, r.yaw, a);
+      let yaw = lerpAngle(r.pyaw, r.yaw, a);
+      // vanilla isShaking (a zombie turning into a drowned): the body trembles about its axis.
+      if (r.flags & MOB_CONVERTING) yaw += Math.cos((r.age + a) * 3.25) * Math.PI * 0.4 * DEG;
       const head = lerpAngle(r.phead, r.head, a);
       const pitch = r.ppitch + (r.pitch - r.ppitch) * a;
       this.animate(r, a, head - yaw, pitch);
@@ -467,18 +472,20 @@ export class MobRenderer {
       m.makeRotationY(yaw);
       m.setPosition(x, y, z);
       const baby = (r.flags & MOB_BABY) !== 0;
-      if (baby) m.multiply(_scale.makeScale(0.5, 0.5, 0.5));
+      // Variants share their family's model at their own size (a cave spider is 0.7 of a spider).
+      const k = (baby ? 0.5 : 1) * MOBS[r.type].scale;
+      if (k !== 1) m.multiply(_scale.makeScale(k, k, k));
       if (r.dying) {
         // vanilla setupRotations: fall onto its side over the first ~13 ticks of dying (spiders flip right over).
         const f = Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6)));
-        m.multiply(_scale.makeRotationZ(f * (r.type === 'spider' ? 180 : 90) * DEG));
+        m.multiply(_scale.makeRotationZ(f * (familyOf(r.type) === 'spider' ? 180 : 90) * DEG));
       }
       r.mesh.matrixWorldNeedsUpdate = true;
       const u = r.material.uniforms;
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
       u.uHurt.value = r.hurtTime > 0 || r.dying ? 1 : 0;
       u.uHideWool.value = r.flags & MOB_SHEARED ? 1 : 0;
-      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r, x, y, z, baby ? 0.5 : 1, camX, camZ);
+      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r, x, y, z, k, camX, camZ);
       if (this.shadows && !r.dying) {
         const s = this.shadowFor(r.type, x, y, z, camX, camY, camZ);
         if (s) {
@@ -585,7 +592,8 @@ export class MobRenderer {
     head.rx = -pitch;
     head.ry = headYaw;
     const swing = (phase: number) => Math.cos(pos * 0.6662 + phase) * 1.4 * amt;
-    switch (r.type) {
+    const fam = familyOf(r.type);
+    switch (fam) {
       case 'pig': case 'cow': case 'sheep': {
         p.get('legBR').rx = swing(0);
         p.get('legBL').rx = swing(Math.PI);
@@ -625,7 +633,7 @@ export class MobRenderer {
         const age = r.age + a;
         const swingT = r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0;
         const aggressive = (r.flags & MOB_AGGRESSIVE) !== 0;
-        if (r.type === 'zombie' && !r.dying) {
+        if (fam === 'zombie' && !r.dying) {
           // vanilla AnimationUtils.animateZombieArms: reaching forward, higher when about to strike.
           const f = Math.sin(swingT * Math.PI);
           const f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);
@@ -635,7 +643,7 @@ export class MobRenderer {
           armL.ry = -(0.1 - f * 0.6);
           armR.rx = -(reach + f * 1.2 - f1 * 0.4);
           armL.rx = -(reach + f * 1.2 - f1 * 0.4);
-        } else if (r.type === 'skeleton' && aggressive && !r.dying) {
+        } else if (fam === 'skeleton' && aggressive && !r.dying) {
           // vanilla HumanoidModel BOW_AND_ARROW: both arms up along the aim, the bow arm a little out.
           armR.ry = headYaw + 0.1;
           armL.ry = headYaw - 0.5;

@@ -582,8 +582,8 @@ filters, damped resonators and formant pulse trains (`synth.ts`, pure and
 tested in Node).
 
 - **Synthesis:** each sound has 2–6 variants from different seeds, played
-  at random like vanilla's numbered sound files. All 148 variants of the 39
-  sounds take about 0.5 s of CPU. They are built in a worker
+  at random like vanilla's numbered sound files. All 289 variants of the 96
+  sounds take about 1.3 s of CPU (measured in Node). They are built in a worker
   (`synth.worker.ts`) from page load, footsteps, digging and the UI click
   first, and are usually ready before the first click. A sound needed
   before its samples arrive is made on the spot (one variant).
@@ -858,6 +858,37 @@ current Java Edition. Models, skins and sounds are this game's own.
   - Soft shadows can be turned off with the Entity Shadows setting.
   - `ArrowRenderer` draws flying and stuck arrows (shaft, flint head and
     crossed fletching) with the stuck-arrow shake.
+- **Variants (Stage 5, `MobDef.family`, `familyOf`):** husk, drowned,
+  stray and cave spider share their family's AI, model shape and
+  animation; most `type === 'zombie'` checks are family checks.
+  - Husk: no sun burning, 3 damage, 2 armor; a bare-handed hit gives
+    Hunger for 140 ticks per level of local difficulty; spawns in deserts
+    (husk 80, zombie 20), only under open sky; drawn 1.0625 times larger.
+  - Stray: a skeleton whose arrows carry Slowness for 30 s (`Arrow.effect`,
+    saved); spawns on snowy plains (stray 80, skeleton 20) under open sky.
+  - Cave spider: 12 health, 0.7 x 0.5 box, model at 0.7; poisons for 7 s on
+    Normal and 15 s on Hard; spawns with no effects or riders.
+  - Drowned: spawns with no armor or weapons and never breaks doors. Spawn
+    placement is in water over water, in the dark: rivers 1 in 15 (weight
+    100, frozen rivers 1), oceans 1 in 40 and more than 5 below sea level
+    (weight 5), one at a time. Drops rotten flesh and, for a player kill,
+    a copper ingot 11% of the time. Its goals are vanilla `Drowned`'s:
+    by day it heads for water and only attacks targets in water; at night
+    it hunts anything, swims up from the depths and makes for the shore.
+    While chasing something in water, or heading up, it swims
+    (`Mob.wantsToSwim`): straight-line water navigation and vanilla's
+    `DrownedMoveControl` (3D steering, 0.9 drag, no gravity).
+  - Conversion (vanilla `Zombie.tick`): 600 ticks with the eyes under water
+    start a 300-tick conversion. The mob shakes (`MOB_CONVERTING`), then a
+    zombie becomes a drowned and a husk a zombie, keeping its equipment,
+    drop chances, age, persistence, effects, rider and mount; zombie
+    attributes are rolled again. Both timers are saved.
+  - Reinforcements are the caller's own type, placed by its own rules.
+  - Player movement speed: `StatsSnapshot.speed` (speed +20% and slowness
+    -15% a level, multiplied) scales the client's ground speed and FOV.
+  - Natural spawning reaches up through water (vanilla's `WORLD_SURFACE`
+    heightmap) and uses the column's biome table; spawn entries carry a
+    group size.
 
 ### 8g. Hardcore and spectator mode
 
@@ -1097,6 +1128,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/mobs.test.ts` | Zombie reinforcements on Hard; skeletons keeping paths out of the sun by day; mob physics, goals, pathfinding, damage and immunity, knockback, loot, shearing, save and load, sync; monster targeting, melee, spider light rules, skeleton shooting, arrow flight, sticking and pickup, difficulty scaling; natural spawning caps, light and distance rules and despawning; the player bow (power, ammo, durability, creative) and archery recipes |
 | `tests/unit/animals.test.ts` | Breeding food and temptation; love mode, hearts and its end; breeding, parent cooldown and creative feeding; babies growing up, feeding babies, following an adult, no loot or eggs from babies; spawn eggs on animals; age and love saved; sheep dyeing, dyed wool from shearing and death, colour sync, lamb colour mixing; thrown eggs (hatch odds, consumption, knockback without damage, saving) |
 | `tests/unit/monsters.test.ts` | Spawn equipment rates by local difficulty (armor tiers and stop chances, weapons, pickup, door breakers, leaders, spider effects, spider jockeys); chicken jockeys; canReplaceCurrentItem; zombies and skeletons picking up items (skeletons switch to melee); helmets in the sun; zombies breaking doors on Hard only, with cracks and no drop |
+| `tests/unit/variants.test.ts` | Variant stats and families; drowned and cave spider spawn equipment; biome tables; husks and strays needing open sky; drowned water placement; husk hunger, cave spider poison and stray slowness arrows (and the player's walking speed); zombie-to-drowned and husk-to-zombie conversion with equipment and saving; variant loot; drowned target rules, going to water by day and swimming after a target |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
 | `tests/unit/conservation.test.ts` | 5 seeds × 3000 random clicks, shift-clicks, drags, drops and furnace use by two players: every item accounted for, stacks valid, non-integer slots rejected; crafting-grid overflow saved and given back; two players' inventories kept apart |
@@ -1124,13 +1156,15 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, zombie, spider and
-  skeleton. Creepers, endermen and other Minecraft-specific characters are
-  left out on purpose. There are no husks, strays or drowned, no spider
-  jockeys, no zombie door breaking and no "leader" zombies (vanilla's
-  rare extra reinforcement chance).
-- Mobs never spawn with equipment or armor. Player armor has no
-  enchantments or trims, and there are no turtle or netherite pieces.
+- Mobs are limited to pig, cow, sheep, chicken, zombie, husk, drowned,
+  spider, cave spider, skeleton and stray (more come later in Stage 5).
+  Creepers, endermen and other Minecraft-specific characters are left out
+  on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
+  skeletons do not turn into strays (no powder snow); cave spiders come
+  only from spawn eggs (no mineshafts).
+- Mob armor and held items are not drawn on the models yet. Player armor
+  has no enchantments or trims, and there are no turtle or netherite
+  pieces.
 - The creative inventory has no tabs. Its armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).

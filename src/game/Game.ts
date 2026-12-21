@@ -30,7 +30,7 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/bio
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
-import type { SoundName } from '../audio/synth';
+import type { Animal, Monster, SoundName } from '../audio/synth';
 import { soundTypeOf } from '../audio/materials';
 
 export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
@@ -59,7 +59,20 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1 };
+/**
+ * Which voice a mob uses and at what pitch: variants share their family's
+ * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
+ * outright); the drowned has its own gurgling voice.
+ */
+const VOICES: Record<MobType, { voice: Animal | Monster; pitch: number; step: Animal | Monster }> = {
+  pig: { voice: 'pig', pitch: 1, step: 'pig' }, cow: { voice: 'cow', pitch: 1, step: 'cow' },
+  sheep: { voice: 'sheep', pitch: 1, step: 'sheep' }, chicken: { voice: 'chicken', pitch: 1, step: 'chicken' },
+  zombie: { voice: 'zombie', pitch: 1, step: 'zombie' }, skeleton: { voice: 'skeleton', pitch: 1, step: 'skeleton' },
+  spider: { voice: 'spider', pitch: 1, step: 'spider' },
+  husk: { voice: 'zombie', pitch: 0.8, step: 'zombie' }, drowned: { voice: 'drowned', pitch: 1, step: 'zombie' },
+  stray: { voice: 'skeleton', pitch: 0.85, step: 'skeleton' }, cave_spider: { voice: 'spider', pitch: 1, step: 'spider' },
+};
 
 /**
  * One play session in one world: owns the world replica, the integrated
@@ -184,7 +197,7 @@ export class Game {
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
-    this.mobs.onStep = (type, x, y, z) => { this.sfx(`${type}.step`, { x, y, z, volume: 0.15 }); };
+    this.mobs.onStep = (type, x, y, z) => { this.sfx(`${VOICES[type].step}.step`, { x, y, z, volume: 0.15 }); };
     this.arrows = new ArrowRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.arrows.group);
     this.mobs.onPoof = (x, y, z, w, h) => {
@@ -660,10 +673,10 @@ export class Game {
     this.mobs.event(id, ev);
     if (!at) return;
     const type = at.type;
-    const voice = type;
+    const voice = VOICES[type].voice;
     // vanilla getSoundVolume (cows 0.4) and getVoicePitch ((r - r) * 0.2 + 1, babies 1.5).
     const volume = ANIMAL_SOUNDS[type];
-    const pitch = Game.jitter(0.2) + (at.baby ? 0.5 : 0);
+    const pitch = (Game.jitter(0.2) + (at.baby ? 0.5 : 0)) * VOICES[type].pitch;
     const pos = { x: at.x, y: at.y + MOBS[type].height * 0.5, z: at.z };
     switch (ev) {
       case 'hurt': if (voice) this.sfx(`${voice}.hurt`, { ...pos, volume, pitch }); break;
@@ -671,6 +684,8 @@ export class Game {
       case 'itemBreak': this.sfx('tool.break', { ...pos, volume: 0.8, pitch: 0.8 + Math.random() * 0.4 }); break;
       case 'death': if (voice) this.sfx(`${voice}.death`, { ...pos, volume, pitch }); break;
       case 'ambient': if (voice) this.sfx(`${voice}.say`, { ...pos, volume, pitch }); break;
+      // vanilla level events 1040/1041 (converted_to_drowned, husk converted_to_zombie): its new voice, loud and low.
+      case 'converted': if (voice) this.sfx(`${voice}.say`, { ...pos, volume: 2, pitch: 0.8 + Math.random() * 0.2 }); break;
       case 'shear': this.sfx('sheep.shear', { ...pos, volume: 1, pitch: 1 }); break;
       case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
       // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
@@ -807,7 +822,9 @@ export class Game {
       const f = Math.min(1, (this.interaction.eating ?? 0) / 20);
       bowZoom = 1 - f * f * 0.15;
     }
-    const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1) * bowZoom;
+    // vanilla: the view widens and narrows with walking speed, (speed / walk + 1) / 2 (slowness narrows it).
+    const speedFov = s.fovEffects && !this.physics.flying ? ((this.stats.speed ?? 1) + 1) / 2 : 1;
+    const targetFov = s.fov * (s.fovEffects && this.physics.sprinting ? 1.1 : 1) * (s.fovEffects && this.physics.flying && this.physics.sprinting ? 1.05 : 1) * bowZoom * speedFov;
     this.fovBoost += (targetFov / s.fov - this.fovBoost) * Math.min(1, dt * 10);
     // Vanilla getFov: water or lava at the eyes narrows the view to 6/7 (scaled by FOV effects).
     const fluidFov = this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1;
@@ -1004,6 +1021,7 @@ export class Game {
         descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
         sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
+        speed: p.flying ? 1 : this.stats.speed ?? 1,
       }, this.world);
     }
     this.jumpQueued = false;

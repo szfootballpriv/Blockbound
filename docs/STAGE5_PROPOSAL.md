@@ -322,7 +322,15 @@ is recorded as a limitation.
      Still to do: armor and held items drawn on mob models, and the
      ridden-mob poses (package F); knockback resistance from spawn is not
      modelled.
-   - The four variants: still to do.
+   - The four variants: **Done** (commit "Stage 5 E"): husk, drowned,
+     stray and cave spider as families of the zombie, skeleton and spider,
+     with their own skins and voices; husk hunger, stray slowness arrows
+     (and player speed effects on the client), cave spider poison; biome
+     spawning (desert, snowy plains, rivers, oceans) with open-sky and
+     in-water placement; drowned AI and swimming; zombie-to-drowned and
+     husk-to-zombie conversion; vanilla loot. Known gaps: the stray's
+     tipped-arrow drop is left out (no tipped arrows yet); stray arrows
+     show no effect particles yet (package F).
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
    1. land animals;
