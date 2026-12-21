@@ -68,12 +68,57 @@ export class SoundEngine {
         this.muffle.frequency.value = 20000;
         this.master = this.ctx.createGain();
         this.master.gain.value = this.volume;
-        this.muffle.connect(this.master).connect(this.ctx.destination);
+        this.muffle.connect(this.mastering(this.ctx)).connect(this.master).connect(this.ctx.destination);
         for (const s of this.samples) this.store(s.name, s.variant, s.data);
         this.samples = [];
       }
       if (this.ctx.state === 'suspended' && !document.hidden) void this.ctx.resume();
     } catch { /* no audio on this device */ }
+  }
+
+  /**
+   * The mix bus every sound goes through: a gentle cut of the top end (the
+   * synthetic fizz above ~5 kHz that tires the ear), a little room - a
+   * short, dark reverb so sounds sit in a space instead of buzzing dry
+   * against the ear - and a soft limiter so a crowd of sounds at once
+   * squeezes together instead of clipping. Returns the node to feed.
+   */
+  private mastering(ctx: AudioContext): AudioNode {
+    const input = ctx.createGain();
+    const shelf = ctx.createBiquadFilter();
+    shelf.type = 'highshelf';
+    shelf.frequency.value = 5000;
+    shelf.gain.value = -5;
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -16;
+    limiter.knee.value = 12;
+    limiter.ratio.value = 4;
+    limiter.attack.value = 0.004;
+    limiter.release.value = 0.2;
+    const out = ctx.createGain();
+    out.gain.value = 0.9;
+    input.connect(shelf).connect(limiter).connect(out);
+    // Room: a procedural impulse (decaying, darkening noise, a touch different per ear).
+    const seconds = 0.9, n = Math.floor(ctx.sampleRate * seconds);
+    const ir = ctx.createBuffer(2, n, ctx.sampleRate);
+    for (let ch = 0; ch < 2; ch++) {
+      const d = ir.getChannelData(ch);
+      let lp = 0;
+      const pre = Math.floor(ctx.sampleRate * 0.012);
+      for (let i = pre; i < n; i++) {
+        const t = (i - pre) / ctx.sampleRate;
+        // Darker as it decays, like real air and walls absorbing the highs.
+        const k = 0.5 * Math.exp(-t * 5);
+        lp += (Math.random() * 2 - 1 - lp) * (0.08 + k);
+        d[i] = lp * Math.exp(-t / 0.22);
+      }
+    }
+    const room = ctx.createConvolver();
+    room.buffer = ir;
+    const wet = ctx.createGain();
+    wet.gain.value = 0.22;
+    input.connect(room).connect(wet).connect(limiter);
+    return input;
   }
 
   /** Ask the worker for every variant, footsteps, digging and the UI click first. */

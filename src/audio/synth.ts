@@ -120,8 +120,49 @@ function ring(buf: Float32Array, at: number, freq: number, tau: number, amp: num
   }
 }
 
+/** Highest harmonic a voice keeps: above this a real throat has little energy, and it is where buzz turns harsh. */
+const VOICE_TOP = 4200;
+
+/**
+ * A band-limited glottal source (additive: harmonics up to VOICE_TOP with a
+ * natural spectral tilt), so voices never alias into a digital buzz however
+ * high they go. `tilt` is the roll-off per harmonic (1 is a bright buzz,
+ * 2 a soft hum). A slow random wander in pitch and loudness (jitter and
+ * shimmer) keeps it from sounding like a machine.
+ */
+function glottal(r: Rng, n: number, pitch: (t: number) => number, tilt: number, breath: number): Float32Array {
+  const out = new Float32Array(n);
+  let phase = 0;
+  let jit = 0, jitTarget = 0, shim = 1, shimTarget = 1;
+  const amps: number[] = [];
+  for (let k = 1; k <= 64; k++) amps.push(1 / Math.pow(k, tilt));
+  for (let i = 0; i < n; i++) {
+    if (i % 441 === 0) { jitTarget = r.range(-0.012, 0.012); shimTarget = r.range(0.88, 1); }
+    jit += (jitTarget - jit) * 0.004;
+    shim += (shimTarget - shim) * 0.004;
+    const f = Math.max(20, pitch(i / n) * (1 + jit));
+    phase += (2 * Math.PI * f) / SAMPLE_RATE;
+    if (phase > 2 * Math.PI) phase -= 2 * Math.PI;
+    const K = Math.min(64, Math.floor(VOICE_TOP / f));
+    // sin(k x) by the Chebyshev recurrence: s(k) = 2 cos(x) s(k-1) - s(k-2).
+    const c2 = 2 * Math.cos(phase);
+    let s0 = 0, s1 = Math.sin(phase), sum = 0;
+    for (let k = 1; k <= K; k++) {
+      sum += s1 * amps[k - 1];
+      const s2 = c2 * s1 - s0;
+      s0 = s1; s1 = s2;
+    }
+    out[i] = sum * 0.6 * shim + r.noise() * breath * 0.5;
+  }
+  // The breath is kept below the hiss region.
+  if (breath > 0) biquad(out, 'lowpass', 3500, 0.6);
+  return out;
+}
+
 /** Scale to a peak of `peak`, with a few samples of fade at both ends so nothing clicks. */
 function finish(buf: Float32Array, peak = 0.9): Float32Array {
+  // Every sound loses its harshest top end (the synthetic fizz above ~9 kHz that tires the ear).
+  biquad(buf, 'lowpass', 9000, 0.6);
   let m = 0;
   for (const v of buf) m = Math.max(m, Math.abs(v));
   const k = m > 0 ? peak / m : 0;
@@ -171,23 +212,29 @@ function material(m: Material, step: boolean, r: Rng): Float32Array {
     case 'gravel': {
       // Many small stones shifting: dense short grains, bright then darker.
       const buf = crunch(r, step ? 0.22 : 0.38, step ? 8 : 18, step ? 0.12 : 0.24, [0.002, 0.008], [0.3, 1]);
-      biquad(buf, 'lowpass', r.range(2800, 3800), 0.8);
-      biquad(buf, 'highpass', 300);
+      biquad(buf, 'lowpass', r.range(2000, 2800), 0.7);
+      biquad(buf, 'highpass', 250);
       return finish(buf);
     }
     case 'grass': {
       // A soft rustle: lots of faint grains through a high band, gently faded in.
-      const buf = crunch(r, step ? 0.22 : 0.34, step ? 14 : 26, step ? 0.14 : 0.24, [0.004, 0.015], [0.2, 0.8]);
-      biquad(buf, 'highpass', 1400);
-      biquad(buf, 'bandpass', r.range(3200, 4800), 0.6);
-      return finish(buf, 0.75);
+      // A soft, leafy crunch: grains through a warm mid band over a faint footfall, not a hiss.
+      const buf = crunch(r, step ? 0.22 : 0.34, step ? 12 : 22, step ? 0.13 : 0.22, [0.004, 0.014], [0.2, 0.8]);
+      biquad(buf, 'highpass', 450);
+      biquad(buf, 'bandpass', r.range(1300, 2100), 0.55);
+      biquad(buf, 'lowpass', 4200, 0.6);
+      const thud = new Float32Array(buf.length);
+      grain(thud, r, 0, 0.004, 0.025, 0.5);
+      biquad(thud, 'lowpass', 300);
+      for (let i = 0; i < buf.length; i++) buf[i] += thud[i];
+      return finish(buf, 0.7);
     }
     case 'sand': {
       // A dry hiss with a little grit.
       const buf = crunch(r, step ? 0.24 : 0.36, step ? 10 : 20, step ? 0.16 : 0.26, [0.008, 0.03], [0.3, 0.8]);
-      biquad(buf, 'highpass', 900);
-      biquad(buf, 'lowpass', 6000);
-      return finish(buf, 0.7);
+      biquad(buf, 'highpass', 400);
+      biquad(buf, 'lowpass', 3200, 0.6);
+      return finish(buf, 0.65);
     }
     case 'snow': {
       // A squeaky crunch: grains through a narrow upper-mid band.
@@ -235,16 +282,7 @@ function pop(r: Rng): Float32Array {
 /** A glottal pulse train through vowel formants: the basis of the player's hurt and burp sounds. */
 function voice(r: Rng, seconds: number, f0: number, f0End: number, formants: [number, number, number][], breath = 0.1): Float32Array {
   const n = len(seconds);
-  const src = new Float32Array(n);
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    const t = i / n;
-    const f = f0 * Math.pow(f0End / f0, t) * (1 + 0.02 * Math.sin(i / 300));
-    phase += f / SAMPLE_RATE;
-    if (phase >= 1) phase -= 1;
-    // A sharp sawtooth-like pulse rich in harmonics, plus a little breath.
-    src[i] = (1 - 2 * phase) ** 3 + r.noise() * breath;
-  }
+  const src = glottal(r, n, (t) => f0 * Math.pow(f0End / f0, t), 1.25, breath);
   const out = new Float32Array(n);
   for (const [freq, q, gain] of formants) {
     const band = src.slice();
@@ -372,7 +410,7 @@ function fire(r: Rng): Float32Array {
   biquad(buf, 'lowpass', 500);
   const crackles = new Float32Array(buf.length);
   for (let k = 0; k < 22; k++) grain(crackles, r, r.range(0, 1.5), 0.0003, r.range(0.0008, 0.003), r.range(0.3, 1));
-  biquad(crackles, 'highpass', 1500);
+  biquad(crackles, 'bandpass', 1800, 0.7);
   for (let i = 0; i < buf.length; i++) {
     const t = i / buf.length;
     buf[i] = (buf[i] * Math.sin(Math.PI * t) + crackles[i]);
@@ -384,7 +422,7 @@ function ignite(r: Rng): Float32Array {
   // Flint on steel: a bright scrape and a couple of sparks.
   const buf = new Float32Array(len(0.22));
   grain(buf, r, 0, 0.004, 0.02, 1);
-  biquad(buf, 'bandpass', r.range(4200, 5600), 2);
+  biquad(buf, 'bandpass', r.range(2800, 3600), 1.5);
   for (let k = 0; k < 3; k++) grain(buf, r, r.range(0.02, 0.12), 0.0003, 0.001, 0.5);
   return finish(buf, 0.8);
 }
@@ -393,8 +431,8 @@ function fizz(r: Rng): Float32Array {
   const buf = new Float32Array(len(0.6));
   grain(buf, r, 0, 0.01, 0.09, 1);
   for (let k = 0; k < 10; k++) grain(buf, r, r.range(0.02, 0.4), 0.0005, 0.002, 0.3);
-  sweep(buf, 'highpass', 2600, 4800);
-  return finish(buf, 0.7);
+  sweep(buf, 'bandpass', 2200, 3600, 0.7);
+  return finish(buf, 0.6);
 }
 
 /** Bubbles: short sine chirps rising in pitch, as in water and lava. */
@@ -538,15 +576,8 @@ function click(r: Rng): Float32Array {
  * to 1), shaped by `shape` (higher is buzzier) with some breath noise.
  */
 function source(r: Rng, seconds: number, pitch: (t: number) => number, breath: number, shape = 3): Float32Array {
-  const n = len(seconds);
-  const src = new Float32Array(n);
-  let phase = 0;
-  for (let i = 0; i < n; i++) {
-    phase += pitch(i / n) / SAMPLE_RATE;
-    phase -= Math.floor(phase);
-    src[i] = (1 - 2 * phase) ** shape + r.noise() * breath;
-  }
-  return src;
+  // Buzzier shapes keep more of their upper harmonics.
+  return glottal(r, len(seconds), pitch, shape >= 5 ? 1.05 : shape >= 4 ? 1.2 : 1.35, breath);
 }
 
 /** Sum of formant bands, each gliding from one centre frequency to another over the sound. */
@@ -581,7 +612,7 @@ function oink(r: Rng, seconds: number): Float32Array {
   const f = r.range(95, 125);
   const src = source(r, seconds, (t) => f * (1.25 - 0.4 * t), 0.25, 5);
   const v = formants(src, [[300, 380, 3, 1], [950, 800, 5, 0.7], [2400, 2200, 6, 0.2]]);
-  envelope(v, 0.08, 0.5, 0.55, r.range(22, 30));
+  envelope(v, 0.08, 0.5, 0.3, r.range(18, 24));
   const snort = new Float32Array(v.length);
   grain(snort, r, 0, 0.01, seconds * 0.25, 0.25);
   biquad(snort, 'bandpass', 700, 1.5);
@@ -613,7 +644,7 @@ function bleat(r: Rng, seconds: number, f: number): Float32Array {
   const rate = r.range(7, 9);
   const src = source(r, seconds, (t) => f * (1 + 0.09 * Math.sin(t * seconds * rate * 2 * Math.PI)) * (1 - 0.12 * t), 0.15, 3);
   const v = formants(src, [[500, 820, 4, 1], [1300, 1750, 5, 0.7], [2600, 2700, 6, 0.3]]);
-  envelope(v, 0.06, 0.4, 0.25, rate);
+  envelope(v, 0.06, 0.4, 0.15, rate);
   return v;
 }
 
@@ -656,7 +687,7 @@ function animal(name: Animal, kind: 'say' | 'hurt' | 'death', r: Rng): Float32Ar
       // A squawk: high, rough and rising.
       const src = source(r, kind === 'hurt' ? 0.22 : 0.4, (t) => 850 + 400 * t, 0.6, 5);
       const v = formants(src, [[1200, 1500, 3, 1], [2800, 3200, 5, 0.6]]);
-      envelope(v, 0.05, 0.4, 0.4, 45);
+      envelope(v, 0.05, 0.4, 0.15, 30);
       return finish(v, 0.85);
     }
   }
@@ -666,8 +697,8 @@ function animalStep(name: Animal, r: Rng): Float32Array {
   if (name === 'chicken') {
     // Little scratchy toes.
     const buf = crunch(r, 0.12, 4, 0.05, [0.002, 0.006], [0.3, 0.7]);
-    biquad(buf, 'highpass', 1800);
-    return finish(buf, 0.5);
+    biquad(buf, 'bandpass', 1500, 0.8);
+    return finish(buf, 0.45);
   }
   // A soft hoof or trotter on the ground: a muffled knock and a brush of grass.
   const buf = new Float32Array(len(0.2));
@@ -689,7 +720,7 @@ function groan(r: Rng, seconds: number, f0: number, f1: number, rough: number): 
   const src = source(r, seconds, (t) => (f0 + (f1 - f0) * t) * (1 + 0.06 * Math.sin(t * seconds * wob * 2 * Math.PI)), rough, 4);
   const v = formants(src, [[420, 330, 4, 1], [880, 650, 5, 0.6], [2300, 2000, 6, 0.18]]);
   // Gravel in the throat: slow amplitude flutter.
-  envelope(v, 0.15, 0.4, 0.35, r.range(11, 17));
+  envelope(v, 0.15, 0.4, 0.2, r.range(8, 12));
   return v;
 }
 
@@ -706,8 +737,10 @@ function hiss(r: Rng, seconds: number, clicks: number, fall: number): Float32Arr
   const n = len(seconds);
   const buf = new Float32Array(n);
   for (let i = 0; i < n; i++) buf[i] = r.noise();
-  sweep(buf, 'bandpass', r.range(3800, 4600), r.range(3800, 4600) * fall, 1.4);
-  envelope(buf, 0.12, 0.45, 0.5, r.range(18, 26));
+  // A breathy hiss low in the upper mids (a high one reads as static), fluttering gently.
+  sweep(buf, 'bandpass', r.range(2200, 2800), r.range(2200, 2800) * fall, 0.9);
+  biquad(buf, 'lowpass', 4500, 0.6);
+  envelope(buf, 0.15, 0.45, 0.25, r.range(10, 14));
   for (let k = 0; k < clicks; k++) {
     const at = r.range(0, seconds * 0.8);
     ring(buf, at, r.range(1800, 2600), 0.004, r.range(0.3, 0.6));
