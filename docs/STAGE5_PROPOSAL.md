@@ -307,8 +307,8 @@ is recorded as a limitation.
      craft, thrown eggs (no damage, knockback, 1/8 hatch, 1/32 of those
      four chicks), all saved with the chunk and synced to clients.
      Known gaps: the extra age from feeding a baby that is about to grow up
-     (vanilla `forcedAge`) is not saved; babies use the adult model scaled
-     to half (bigger baby heads come with the visuals package).
+     (vanilla `forcedAge`) is not saved. Baby animals got their full-size
+     heads in package F.
    - Monsters: **Done on the server** (commit "Stage 5 D"): spawn
      equipment by local difficulty (armor from the boots up, zombie iron
      swords and shovels, skeleton bows), 55% item pickup (vanilla
@@ -319,9 +319,8 @@ is recorded as a limitation.
      skeletons fighting hand to hand without a bow, and zombies breaking
      wooden doors on Hard (12 s with cracks, bangs, no drop). Spawn eggs
      and reinforcements finalize their mobs too.
-     Still to do: armor and held items drawn on mob models, and the
-     ridden-mob poses (package F); knockback resistance from spawn is not
-     modelled.
+     Armor, held items and riding poses are drawn since package F.
+     Knockback resistance from spawn is not modelled.
    - The four variants: **Done** (commit "Stage 5 E"): husk, drowned,
      stray and cave spider as families of the zombie, skeleton and spider,
      with their own skins and voices; husk hunger, stray slowness arrows
@@ -329,8 +328,8 @@ is recorded as a limitation.
      spawning (desert, snowy plains, rivers, oceans) with open-sky and
      in-water placement; drowned AI and swimming; zombie-to-drowned and
      husk-to-zombie conversion; vanilla loot. Known gaps: the stray's
-     tipped-arrow drop is left out (no tipped arrows yet); stray arrows
-     show no effect particles yet (package F).
+     tipped-arrow drop is left out (no tipped arrows yet). Stray arrows
+     and mobs with effects show swirl particles since package F.
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
    1. land animals;

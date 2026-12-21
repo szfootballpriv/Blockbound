@@ -1,5 +1,5 @@
 import type { EffectId } from '../inventory/items';
-import { EFFECT_IDS } from '../mobs/effects';
+import { EFFECT_COLOURS, EFFECT_IDS } from '../mobs/effects';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
 import { collectCollisions, type Box } from '../player/physics';
@@ -110,6 +110,7 @@ export class Arrow {
     return {
       id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       stack: { item: 'blockbound:arrow', count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
+      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : {}),
     };
   }
 

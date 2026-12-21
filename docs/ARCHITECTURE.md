@@ -855,6 +855,25 @@ current Java Edition. Models, skins and sounds are this game's own.
     - a red hurt flash, and a death fall (spiders roll onto their back)
       followed by a puff.
   - Burning mobs show vanilla's stacked fire sheets.
+  - Equipment (Stage 5): zombies and skeletons (and their variants) wear
+    their armor as separate meshes built from the player's armor layers
+    (`armorModel`). Those meshes share the mob's bone uniform and light, so
+    they move and darken with it and, like vanilla's armor layer, do not
+    flash red. The held item is an `itemModel` mesh on the right arm. Its
+    matrix is vanilla's ItemInHandLayer chain (turn the arm frame, move to
+    the fist, the thirdperson_righthand display transform for block,
+    generated, handheld or bow items), carried into this engine's axes by a
+    half turn about z at the arm's pivot (`heldMatrix`). The skeleton's bow
+    is carved into its model (cubes marked `held`), and shows only while it
+    holds a bow.
+  - Baby animals keep a full-size head on a half-size body (vanilla
+    BabyModelTransform offsets per animal). Riders sit with vanilla's riding
+    pose (legs forward and splayed, arms raised) and do not walk.
+  - Status effects show vanilla's swirl particles (`Particles.effect`, an
+    original 8-frame sprite tinted by the effect colour). Mobs with effects
+    make one a tick in four, the player too (only below the shoulders, so
+    none are born at the camera), and tipped arrows two a tick in flight
+    and one every 5 ticks once stuck.
   - Soft shadows can be turned off with the Entity Shadows setting.
   - `ArrowRenderer` draws flying and stuck arrows (shaft, flint head and
     crossed fletching) with the stuck-arrow shake.
@@ -1129,6 +1148,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/animals.test.ts` | Breeding food and temptation; love mode, hearts and its end; breeding, parent cooldown and creative feeding; babies growing up, feeding babies, following an adult, no loot or eggs from babies; spawn eggs on animals; age and love saved; sheep dyeing, dyed wool from shearing and death, colour sync, lamb colour mixing; thrown eggs (hatch odds, consumption, knockback without damage, saving) |
 | `tests/unit/monsters.test.ts` | Spawn equipment rates by local difficulty (armor tiers and stop chances, weapons, pickup, door breakers, leaders, spider effects, spider jockeys); chicken jockeys; canReplaceCurrentItem; zombies and skeletons picking up items (skeletons switch to melee); helmets in the sun; zombies breaking doors on Hard only, with cracks and no drop |
 | `tests/unit/variants.test.ts` | Variant stats and families; drowned and cave spider spawn equipment; biome tables; husks and strays needing open sky; drowned water placement; husk hunger, cave spider poison and stray slowness arrows (and the player's walking speed); zombie-to-drowned and husk-to-zombie conversion with equipment and saving; variant loot; drowned target rules, going to water by day and swimming after a target |
+| `tests/unit/mob-visuals.test.ts` | How each item is held; the held item at the fist of a hanging arm and a sword pointing forward; the skeleton's carved bow marked as a held item on the right arm; armor built on the humanoid bones in the same order; tipped arrows sending their swirl colour |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
 | `tests/unit/conservation.test.ts` | 5 seeds × 3000 random clicks, shift-clicks, drags, drops and furnace use by two players: every item accounted for, stacks valid, non-integer slots rejected; crafting-grid overflow saved and given back; two players' inventories kept apart |
@@ -1144,7 +1164,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/mobile.spec.ts` | Pixel 7 landscape: D-pad (slide, diagonals), double-tap sprint, sneak toggle, button size, look, tap and hold, hotbar, flying, multi-touch |
 | `tests/e2e/stage3.mobile.spec.ts` | Pixel 7 landscape: tapping a crafting table and crafting with taps and long presses, eating by holding, long-press throwing from the hotbar, respawning with a tap |
 | `tests/e2e/mobs.spec.ts` | Real Chromium: animals spawned with the world, rendered and roaming; a sword hit with knockback, a kill with loot and smoke; shearing; spider-eye poison and green hearts |
-| `tests/e2e/hostile-mobs.spec.ts` | Real Chromium: a zombie at night targets you, raises its arms and hits; a skeleton draws and its arrows render, fly and hurt; zombies burn by day and spiders ignore you in daylight; drawing a bow zooms the view and the released arrow hurts a zombie, using an arrow and bow durability |
+| `tests/e2e/hostile-mobs.spec.ts` | Real Chromium: a zombie at night targets you, raises its arms and hits; a skeleton draws and its arrows render, fly and hurt; zombies burn by day and spiders ignore you in daylight; drawing a bow zooms the view and the released arrow hurts a zombie, using an arrow and bow durability; armor and held items reach the mob replicas, a skeleton's carved bow hides when it holds a sword, and effect swirls appear |
 | `tests/e2e/mobs.mobile.spec.ts` | Pixel 7 landscape: tapping a pig hits it; tapping a sheep with shears shears it |
 | `tests/e2e/hardcore.spec.ts` | Real Chromium: creating a Hardcore world (difficulty fixed), hardcore hearts, the disabled Options difficulty, "Game over!" and Spectate World, a spectator HUD, flying down through the ground, nothing breakable, no inventory, "Hardcore Mode!" in the world list and reopening as a spectator |
 | `tests/e2e/hardcore.mobile.spec.ts` | Pixel 7 landscape: a hardcore death spectated with a tap, no inventory button, the descend button flying through the ground |
@@ -1162,9 +1182,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
   skeletons do not turn into strays (no powder snow); cave spiders come
   only from spawn eggs (no mineshafts).
-- Mob armor and held items are not drawn on the models yet. Player armor
-  has no enchantments or trims, and there are no turtle or netherite
-  pieces.
+- Player armor has no enchantments or trims, and there are no turtle or
+  netherite pieces. Mobs hold items in the right hand only (no off-hand).
 - The creative inventory has no tabs. Its armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).

@@ -110,14 +110,14 @@ const BOW_WOOD: RGB = [122, 84, 48];
 const SKELETON_PARTS = humanoid(2);
 // The bow in the right hand: a stave curving back to its tips, held across the fist, and its string.
 SKELETON_PARTS[2].cubes.push(
-  { from: [4.5, 10.5, -1.5], size: [1, 1.5, 3] },
-  { from: [4.5, 11.25, -4.5], size: [1, 1, 3] },
-  { from: [4.5, 11.25, 1.5], size: [1, 1, 3] },
-  { from: [4.5, 12, -6.5], size: [1, 1, 2] },
-  { from: [4.5, 12, 4.5], size: [1, 1, 2] },
-  { from: [4.5, 13, -7.5], size: [1, 1, 1] },
-  { from: [4.5, 13, 6.5], size: [1, 1, 1] },
-  { from: [4.75, 13.5, -6.5], size: [0.5, 0.5, 13] },
+  { from: [4.5, 10.5, -1.5], size: [1, 1.5, 3], held: true },
+  { from: [4.5, 11.25, -4.5], size: [1, 1, 3], held: true },
+  { from: [4.5, 11.25, 1.5], size: [1, 1, 3], held: true },
+  { from: [4.5, 12, -6.5], size: [1, 1, 2], held: true },
+  { from: [4.5, 12, 4.5], size: [1, 1, 2], held: true },
+  { from: [4.5, 13, -7.5], size: [1, 1, 1], held: true },
+  { from: [4.5, 13, 6.5], size: [1, 1, 1], held: true },
+  { from: [4.75, 13.5, -6.5], size: [0.5, 0.5, 13], held: true },
 );
 
 export const SKELETON: ModelDef = {

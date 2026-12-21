@@ -143,3 +143,37 @@ test('drawing a bow narrows the view and the released arrow hits a zombie', asyn
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.renderer.camera.fov)).toBeGreaterThan(fov0 * 0.97);
   expect(errors).toEqual([]);
 });
+
+test('worn armor, held items, a skeleton’s bow and effect swirls are drawn on mobs', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'hostile-e2e' });
+  await waitIdle(page);
+  const at = await field(page);
+  const ids = await page.evaluate((at) => {
+    const g = window.__blockbound!.game!;
+    const z = g.server.spawnMob('zombie', at.x - 1.5, at.y, at.z - 5, Math.PI);
+    for (const [slot, piece] of [['head', 'helmet'], ['chest', 'chestplate'], ['legs', 'leggings'], ['feet', 'boots']] as const) z.setEquip(slot, { item: `blockbound:iron_${piece}`, count: 1 });
+    z.setEquip('mainhand', { item: 'blockbound:iron_sword', count: 1 });
+    const s = g.server.spawnMob('skeleton', at.x + 1.5, at.y, at.z - 5, Math.PI);
+    s.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
+    const sp = g.server.spawnMob('spider', at.x, at.y, at.z - 8, Math.PI);
+    sp.addEffect('speed', -1, 0);
+    for (const m of [z, s, sp]) m.noAi = true;
+    return { z: z.id, s: s.id };
+  }, at);
+  await look(page, 0, -5);
+  type R = { armorKey: (string | null)[]; heldId: string | null; held: unknown; material: { uniforms: { uHideHeld: { value: number } } } };
+  const replica = (id: number) => page.evaluate((id) => {
+    const r = (window.__blockbound!.game!.mobs as unknown as { mobs: Map<number, R> }).mobs.get(id);
+    return r ? { armor: r.armorKey, held: r.heldId, mesh: !!r.held, hideBow: r.material.uniforms.uHideHeld.value } : null;
+  }, id);
+  await expect.poll(() => replica(ids.z), { timeout: 10_000 }).toEqual({ armor: ['head:iron', 'chest:iron', 'legs:iron', 'feet:iron'], held: 'blockbound:iron_sword', mesh: true, hideBow: 1 });
+  // The skeleton's own carved bow shows; swapping it for a sword hides the bow and draws the sword.
+  expect(await replica(ids.s)).toEqual({ armor: [null, null, null, null], held: null, mesh: false, hideBow: 0 });
+  await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.setEquip('mainhand', { item: 'blockbound:stone_sword', count: 1 }), ids.s);
+  await expect.poll(() => replica(ids.s), { timeout: 10_000 }).toEqual({ armor: [null, null, null, null], held: 'blockbound:stone_sword', mesh: true, hideBow: 1 });
+  // The spider's speed swirls rise around it.
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.particles.liveCount), { timeout: 10_000 }).toBeGreaterThan(0);
+  await page.screenshot({ path: test.info().outputPath('equipment.png') });
+  expect(errors).toEqual([]);
+});

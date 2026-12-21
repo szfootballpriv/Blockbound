@@ -36,8 +36,8 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -75,7 +75,7 @@ export class Particles {
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
       SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
-      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart');
+      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); EFFECT_BASE = tileIndex('effect_0');
     }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
@@ -310,6 +310,22 @@ export class Particles {
     this.box[i] = 0;
   }
 
+  /**
+   * A status-effect swirl (vanilla SpellParticle, ENTITY_EFFECT) in the
+   * effect's colour: drifts up and slows (gravity -0.1, friction 0.96),
+   * passes through blocks and winds down from the full swirl to a spark.
+   * `still` damps its sideways drift (vanilla: no motion given, as for arrows).
+   */
+  effect(x: number, y: number, z: number, colour: number, still = false): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.75;
+    const life = Math.floor(8 / (Math.random() * 0.8 + 0.2));
+    const i = this.sprite(EFFECT, x, y, z, 0.5 - Math.random(), 1, 0.5 - Math.random(), EFFECT_BASE + 7, 1, size, life, -0.1, 0.96, false);
+    this.vy[i] *= 0.2;
+    if (still) { this.vx[i] *= 0.1; this.vz[i] *= 0.1; }
+    this.aColor.setXYZ(i, ((colour >> 16) & 255) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
+    this.box[i] = 0;
+  }
+
   /** Crumbs of an item breaking in the world (vanilla ItemParticle: a thrown egg breaking). */
   itemCrumbs(itemId: string, x: number, y: number, z: number, count: number): void {
     const item = getItem(itemId);
@@ -357,6 +373,14 @@ export class Particles {
       if (kind === SMOKE) {
         // Sprite from age: the big puff first, shrinking to a wisp (vanilla smoke.json lists generic_7..0).
         this.aTex.setZ(i, SMOKE_BASE + 7 - Math.floor(this.age[i] * 7 / this.life[i]));
+      } else if (kind === EFFECT) {
+        // vanilla setSpriteFromAge over effect_7..effect_0, and no collisions (hasPhysics false).
+        this.aTex.setZ(i, EFFECT_BASE + 7 - Math.floor(this.age[i] * 7 / this.life[i]));
+        this.vy[i] -= 0.04 * this.grav[i];
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
+        this.vx[i] *= this.fric[i]; this.vy[i] *= this.fric[i]; this.vz[i] *= this.fric[i];
+        if ((this.age[i] & 3) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
+        continue;
       } else if (kind === SWEEP) {
         this.aTex.setZ(i, SWEEP_BASE + Math.min(3, Math.floor(this.age[i] * 4 / this.life[i])));
         continue; // it hangs in the air
@@ -410,7 +434,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

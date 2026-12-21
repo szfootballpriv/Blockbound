@@ -1387,6 +1387,25 @@ function paintCombatParticles(make: Make, r: Random): void {
       t.set(x, y, [v, v, v]);
     }
   });
+  // Effect swirl (potion effects, tipped arrows): a little vortex of two curling arms around a
+  // bright glint, drawn white and tinted per particle. effect_7 is the full swirl; the frames
+  // shrink and lose their arms down to a single spark at effect_0.
+  for (let k = 0; k < 8; k++) make(`effect_${k}`, (t) => {
+    clear(t);
+    const R = 1.6 + k * 0.72;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - 8, dy = y + 0.5 - 8, d = Math.hypot(dx, dy);
+      if (d > R + 0.5) continue;
+      const a = Math.atan2(dy, dx);
+      // Two arms on a spiral: angle advances with radius.
+      const phase = (((a - d * 0.85) % Math.PI) + Math.PI) % Math.PI;
+      const arm = k >= 2 && d > 1.2 && Math.min(phase, Math.PI - phase) < 0.55 - d * 0.03;
+      const core = d < 1.25 + k * 0.08;
+      if (!arm && !core) continue;
+      const v = core ? 255 : Math.round(250 - (d / (R + 0.5)) * 70);
+      t.set(x, y, [v, v, v]);
+    }
+  });
   // Damage indicator: a small dark-red heart.
   make('damage', (t) => {
     clear(t);

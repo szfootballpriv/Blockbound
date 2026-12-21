@@ -7,6 +7,10 @@ import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from '
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
 import { CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, ZOMBIE } from './monsters';
 import { tileIndex } from '../tiles';
+import { armorModel } from '../player/playerModel';
+import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
+import { ARMOR_EQUIP_SLOTS } from '../../mobs/defs';
+import { getItem, type ArmorMaterial, type ArmorSlot } from '../../inventory/items';
 import { COLLISION, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
@@ -19,6 +23,7 @@ const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7,
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
 uniform float uHideWool;
+uniform float uHideHeld;
 in float bone;
 in float wool;
 out vec2 vUv;
@@ -26,7 +31,8 @@ out float vWool;
 out float vShade;
 out float vFogDepth;
 void main() {
-  if (wool > 0.5 && uHideWool > 0.5) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
+  // 'wool' marks wool (1, tinted, hidden when sheared) and baked held items (2, hidden when not held).
+  if ((wool > 0.5 && wool < 1.5 && uHideWool > 0.5) || (wool > 1.5 && uHideHeld > 0.5)) { gl_Position = vec4(0.0, 0.0, 2.0, 1.0); return; }
   mat4 b = uBones[int(bone + 0.5)];
   vec4 mv = viewMatrix * modelMatrix * (b * vec4(position, 1.0));
   gl_Position = projectionMatrix * mv;
@@ -59,7 +65,7 @@ layout(location = 0) out highp vec4 outColor;
 void main() {
   vec4 c = texture(uSkin, vUv);
   if (c.a < 0.5) discard;
-  if (vWool > 0.5) c.rgb *= uTint;
+  if (vWool > 0.5 && vWool < 1.5) c.rgb *= uTint;
   // Hurt and dying: a red overlay mixed in before lighting (vanilla OverlayTexture, 30% red).
   c.rgb = mix(c.rgb, vec3(1.0, 0.0, 0.0), uHurt * 0.3);
   vec2 l = vec2(uLight.x * uDaylight, uLight.y);
@@ -176,6 +182,14 @@ interface Replica {
   material: THREE.ShaderMaterial;
   pose: Pose;
   bones: Float32Array;
+  /** Worn armor (head, chest, legs, feet): a mesh per piece on the mob's bones, and what it shows. */
+  armor: (THREE.Mesh | null)[];
+  armorKey: (string | null)[];
+  /** The item in the right hand, drawn on the arm (null when empty or baked into the model). */
+  held: THREE.Mesh | null;
+  heldId: string | null;
+  /** Equipment changed since the meshes were last made. */
+  equipDirty: boolean;
 }
 
 interface TypeAssets {
@@ -187,10 +201,56 @@ const MODELS: Record<MobType, ModelDef> = {
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
 };
+/** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset). */
+const BABY_HEAD: Partial<Record<string, [number, number]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2] };
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
 const _scale = new THREE.Matrix4();
+const _t = new THREE.Matrix4();
+
+/** Vanilla model space (y down, the right arm at -x) to ours (y up, the right arm at +x) turns a half turn about z. */
+const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
+
+/** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow';
+const HELD_TRANSFORMS: Record<HeldKind, { r: [number, number, number]; t: [number, number, number]; s: number }> = {
+  block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
+  generated: { r: [0, 0, 0], t: [0, 3, 1], s: 0.55 },
+  handheld: { r: [0, -90, 55], t: [0, 4, 0.5], s: 0.85 },
+  bow: { r: [-80, 260, -40], t: [-1, -2, 2.5], s: 0.9 },
+};
+/** Items drawn like tools (vanilla item/handheld): tools, weapons and sticks. */
+const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:blaze_rod']);
+
+export function heldKind(id: string): HeldKind {
+  if (id === 'blockbound:bow') return 'bow';
+  if (itemModel(id).cube) return 'block';
+  const item = getItem(id);
+  return item?.tool || HANDHELD.has(id) ? 'handheld' : 'generated';
+}
+
+/**
+ * The held item's matrix relative to the right arm's bone (vanilla
+ * ItemInHandLayer then ItemTransform.apply). Vanilla works in the arm's own
+ * frame, at its pivot: turn it to point the item forward, move to the fist
+ * and apply the item's display transform. Our bones carry vanilla's over
+ * (B = S Bv S^-1, S the half turn about z and the 24-pixel drop), so the
+ * same chain in our space starts at our pivot and adds the half turn.
+ * `pivot` is the arm's pivot in pixels.
+ */
+export function heldMatrix(kind: HeldKind, pivot: readonly number[], out: THREE.Matrix4): THREE.Matrix4 {
+  const d = HELD_TRANSFORMS[kind];
+  out.makeTranslation(pivot[0] / 16, pivot[1] / 16, pivot[2] / 16);
+  out.multiply(HALF_TURN_Z);
+  out.multiply(_t.makeRotationX(-Math.PI / 2));
+  out.multiply(_t.makeRotationY(Math.PI));
+  out.multiply(_t.makeTranslation(1 / 16, 0.125, -0.625));
+  out.multiply(_t.makeTranslation(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16));
+  out.multiply(_t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * DEG, d.r[2] * DEG, 'XYZ')));
+  return out.multiply(_t.makeScale(d.s, d.s, d.s));
+}
+const HELD_MATRICES = new Map<string, THREE.Matrix4>();
 
 /** Linear interpolation of angles the short way round. */
 function lerpAngle(a: number, b: number, t: number): number {
@@ -219,9 +279,15 @@ export class MobRenderer {
   /** Sounds and particles the renderer leaves to the game. */
   onStep: ((type: MobType, x: number, y: number, z: number) => void) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
+  /** A status-effect swirl in a colour (0xRRGGBB). */
+  onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
   private fireMesh: THREE.Mesh;
+  /** Armor pieces by slot and material, built on first sight. */
+  private armorAssets = new Map<string, { model: BuiltModel; material: THREE.ShaderMaterial }>();
+  /** Items in mobs' hands share one material; each mesh sets its light before drawing. */
+  private itemMaterial: THREE.ShaderMaterial;
   private firePos: THREE.BufferAttribute;
   private fireUv: THREE.BufferAttribute;
 
@@ -271,6 +337,7 @@ export class MobRenderer {
     this.fireMesh.frustumCulled = false;
     this.fireMesh.visible = false;
     this.group.add(this.fireMesh);
+    this.itemMaterial = createItemMaterial(uniforms);
   }
 
   get count(): number {
@@ -292,7 +359,7 @@ export class MobRenderer {
         uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
         uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
         uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
-        uHideWool: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
+        uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
       },
       vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
     });
@@ -320,6 +387,7 @@ export class MobRenderer {
       walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, eat: 0, attack: 0,
       flap: 0, oFlap: 0, flapSpeed: 0, oFlapSpeed: 0, flapping: 1, onGround: true, age: 0, light: this.light(s.x, s.y + 0.5, s.z),
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, equipDirty: true,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
@@ -353,7 +421,75 @@ export class MobRenderer {
 
   setExtra(id: number, extra: MobExtra | null): void {
     const r = this.mobs.get(id);
-    if (r) r.extra = extra;
+    if (r) { r.extra = extra; r.equipDirty = true; }
+  }
+
+  /**
+   * Make the meshes for what a humanoid wears and holds (vanilla
+   * HumanoidArmorLayer and ItemInHandLayer). Armor pieces share the mob's
+   * bones and light, so they move and darken with it; like vanilla's armor
+   * layer they do not flash red when it is hurt. A skeleton's bow is carved
+   * into its model and shown only while it holds one.
+   */
+  private syncEquip(r: Replica): void {
+    r.equipDirty = false;
+    const fam = familyOf(r.type);
+    if (fam !== 'zombie' && fam !== 'skeleton') return;
+    const equip = r.extra?.equip ?? {};
+    ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
+      const id = equip[slot];
+      const m = id ? getItem(id)?.armor?.material ?? null : null;
+      const key = m ? `${slot}:${m}` : null;
+      if (key === r.armorKey[i]) return;
+      r.armorKey[i] = key;
+      const old = r.armor[i];
+      if (old) { r.mesh.remove(old); (old.material as THREE.Material).dispose(); r.armor[i] = null; }
+      if (!m) return;
+      const asset = this.armorAsset(slot, m);
+      const material = asset.material.clone();
+      material.uniforms.uSkin = asset.material.uniforms.uSkin;
+      for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uLight', 'uBones'] as const) material.uniforms[k] = r.material.uniforms[k];
+      const mesh = new THREE.Mesh(asset.model.geometry, material);
+      mesh.matrixAutoUpdate = false;
+      r.armor[i] = mesh;
+      r.mesh.add(mesh);
+    });
+    let held = equip.mainhand ?? null;
+    const baked = fam === 'skeleton' && held === 'blockbound:bow';
+    r.material.uniforms.uHideHeld.value = baked ? 0 : 1;
+    if (baked) held = null;
+    if (held === r.heldId) return;
+    r.heldId = held;
+    if (r.held) { r.mesh.remove(r.held); r.held = null; }
+    if (!held) return;
+    const mesh = new THREE.Mesh(itemModel(held).geometry, this.itemMaterial);
+    mesh.matrixAutoUpdate = false;
+    lightPerObject(mesh, () => r.light);
+    r.held = mesh;
+    r.mesh.add(mesh);
+  }
+
+  private armorAsset(slot: ArmorSlot, m: ArmorMaterial): { model: BuiltModel; material: THREE.ShaderMaterial } {
+    const key = `${slot}:${m}`;
+    let a = this.armorAssets.get(key);
+    if (!a) {
+      const model = buildModel(armorModel(slot, m));
+      model.geometry.boundingSphere!.radius += 0.75;
+      const material = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: {
+          uSkin: { value: model.texture },
+          uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
+          uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
+          uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
+        },
+        vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
+      });
+      a = { model, material };
+      this.armorAssets.set(key, a);
+    }
+    return a;
   }
 
   /**
@@ -399,6 +535,7 @@ export class MobRenderer {
   private drop(r: Replica): void {
     this.group.remove(r.mesh);
     r.material.dispose();
+    for (const m of r.armor) if (m) (m.material as THREE.Material).dispose();
     this.mobs.delete(r.id);
   }
 
@@ -450,6 +587,12 @@ export class MobRenderer {
         if (r.moveDist > r.nextStep) { r.nextStep = r.moveDist + 1; this.onStep?.(r.type, r.x, r.y, r.z); }
       }
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + MOBS[r.type].height * 0.5, r.z);
+      // vanilla LivingEntity.tickEffects: a swirl one tick in four somewhere in its box.
+      const fx = r.extra?.effectColour;
+      if (fx !== undefined && !r.dying && Math.random() < 0.25) {
+        const d = MOBS[r.type], k = (r.flags & MOB_BABY ? 0.5 : 1) * d.scale;
+        this.onEffect?.(r.x + (Math.random() * 2 - 1) * d.width * k * 0.5, r.y + Math.random() * d.height * k, r.z + (Math.random() * 2 - 1) * d.width * k * 0.5, fx);
+      }
     }
   }
 
@@ -467,7 +610,9 @@ export class MobRenderer {
       const head = lerpAngle(r.phead, r.head, a);
       const pitch = r.ppitch + (r.pitch - r.ppitch) * a;
       this.animate(r, a, head - yaw, pitch);
+      if (r.equipDirty) this.syncEquip(r);
       poseMatrices(r.pose, r.bones);
+      if (r.held) this.placeHeld(r);
       const m = r.mesh.matrix;
       m.makeRotationY(yaw);
       m.setPosition(x, y, z);
@@ -507,6 +652,23 @@ export class MobRenderer {
       this.aShadow.clearUpdateRanges(); this.aShadow.addUpdateRange(0, shadows * 4); this.aShadow.needsUpdate = true;
       this.aAlpha.clearUpdateRanges(); this.aAlpha.addUpdateRange(0, shadows); this.aAlpha.needsUpdate = true;
     }
+  }
+
+  /** Put the held item in the right fist for this frame's pose. */
+  private placeHeld(r: Replica): void {
+    const kind = heldKind(r.heldId!);
+    const thin = familyOf(r.type) === 'skeleton';
+    const key = `${kind}:${thin}`;
+    let hand = HELD_MATRICES.get(key);
+    if (!hand) {
+      const arm = r.pose.model.parts[r.pose.model.index.get('armR')!];
+      // vanilla SkeletonModel.translateToHand: the thin arm's hand sits a pixel further in.
+      const pivot = thin ? [arm.pivot[0] - 1, arm.pivot[1], arm.pivot[2]] : arm.pivot;
+      hand = heldMatrix(kind, pivot, new THREE.Matrix4());
+      HELD_MATRICES.set(key, hand);
+    }
+    r.held!.matrix.multiplyMatrices(r.pose.world[r.pose.model.index.get('armR')!], hand);
+    r.held!.matrixWorldNeedsUpdate = true;
   }
 
   /**
@@ -586,8 +748,10 @@ export class MobRenderer {
   private animate(r: Replica, a: number, headYaw: number, pitch: number): void {
     const p = r.pose;
     p.reset();
-    const pos = r.dying ? 0 : r.walkPos - r.walkSpeed * (1 - a);
-    const amt = r.dying ? 0 : Math.min(1, r.walkSpeedOld + (r.walkSpeed - r.walkSpeedOld) * a);
+    // vanilla LivingEntityRenderer: a rider sits still, its legs do not walk.
+    const riding = r.extra?.vehicle !== undefined;
+    const pos = r.dying || riding ? 0 : r.walkPos - r.walkSpeed * (1 - a);
+    const amt = r.dying || riding ? 0 : Math.min(1, r.walkSpeedOld + (r.walkSpeed - r.walkSpeedOld) * a);
     const head = p.get('head');
     head.rx = -pitch;
     head.ry = headYaw;
@@ -630,6 +794,12 @@ export class MobRenderer {
         legL.rx = -Math.cos(pos * 0.6662 + Math.PI) * 1.4 * amt;
         armR.rx = -Math.cos(pos * 0.6662 + Math.PI) * amt;
         armL.rx = -Math.cos(pos * 0.6662) * amt;
+        if (riding) {
+          // vanilla HumanoidModel riding pose: legs forward and splayed astride the mount, arms raised a little.
+          armR.rx += Math.PI / 5; armL.rx += Math.PI / 5;
+          legR.rx = 1.4137167; legR.ry = -Math.PI / 10; legR.rz = 0.07853982;
+          legL.rx = 1.4137167; legL.ry = Math.PI / 10; legL.rz = -0.07853982;
+        }
         const age = r.age + a;
         const swingT = r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0;
         const aggressive = (r.flags & MOB_AGGRESSIVE) !== 0;
@@ -677,6 +847,17 @@ export class MobRenderer {
         break;
       }
     }
+    const babyHead = BABY_HEAD[fam];
+    if (babyHead && r.flags & MOB_BABY) {
+      // vanilla BabyModelTransform: a baby animal's body is half size but its head stays
+      // full size, a few pixels lower and further back. The whole model is drawn at half
+      // size here, so the head is doubled about a pivot moved to match.
+      const pv = p.model.parts[p.model.index.get('head')!].pivot;
+      head.scale = 2;
+      head.ox = pv[0] + head.ox * 2;
+      head.oy = pv[1] - babyHead[0] * 2 + head.oy * 2;
+      head.oz = pv[2] + babyHead[1] * 2 + head.oz * 2;
+    }
   }
 
   clear(): void {
@@ -687,6 +868,9 @@ export class MobRenderer {
     this.clear();
     for (const a of this.assets.values()) { a.model.geometry.dispose(); a.model.texture.dispose(); a.material.dispose(); }
     this.assets.clear();
+    for (const a of this.armorAssets.values()) { a.model.geometry.dispose(); a.model.texture.dispose(); a.material.dispose(); }
+    this.armorAssets.clear();
+    this.itemMaterial.dispose();
     this.shadowGeo.dispose();
     (this.shadowMesh.material as THREE.Material).dispose();
     this.fireMesh.geometry.dispose();

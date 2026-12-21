@@ -14,6 +14,8 @@ import { ItemEntities } from '../engine/ItemEntities';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
+import { EFFECT_IDS, effectColour } from '../mobs/effects';
+import type { EffectId } from '../inventory/items';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
 import { Lightning } from '../engine/Lightning';
@@ -209,6 +211,8 @@ export class Game {
     };
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
+    this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
+    this.arrows.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour, true);
     renderer.scene.add(this.lightning.group);
     this.ambient = new AmbientFx(this.world, this.particles);
     // Ambient block sounds (vanilla animateTick volumes and pitches).
@@ -980,6 +984,14 @@ export class Game {
     this.arrows.tick();
     this.mobs.tick();
     this.particles.tick();
+    // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
+    // Seen from inside the box, only those starting below the shoulders are made: one born at the eyes
+    // would fill the view (they rise from below into sight, as in vanilla's first person).
+    if (this.stats.effects.length && this.state === 'playing' && Math.random() < 0.25) {
+      const c = effectColour(this.stats.effects.filter((e): e is EffectId => (EFFECT_IDS as readonly string[]).includes(e)).map((e) => [e, { duration: 1, amplifier: 0 }]));
+      const p = this.physics;
+      if (c !== null) this.particles.effect(p.x + (Math.random() * 2 - 1) * 0.3, p.y + Math.random() * 1.0, p.z + (Math.random() * 2 - 1) * 0.3, c);
+    }
     for (const [id, left] of this.growFx) {
       const at = this.mobs.positionOf(id);
       if (!at || left <= 0) { this.growFx.delete(id); continue; }

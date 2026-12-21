@@ -96,6 +96,8 @@ export interface EntityState {
   yaw?: number;
   pitch?: number;
   inGround?: boolean;
+  /** Tipped arrows: the swirl colour of their effect (0xRRGGBB). */
+  colour?: number;
 }
 
 /** A mob as clients first learn of it (vanilla ClientboundAddEntityPacket plus its data). */

@@ -55,6 +55,8 @@ interface ArrowReplica {
   /** Wobble after sticking (vanilla shakeTime, 7 ticks). */
   shake: number;
   age: number;
+  /** Tipped arrows: their effect's swirl colour. */
+  colour: number | null;
   light: [number, number];
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
@@ -77,6 +79,9 @@ export class ArrowRenderer {
   private arrows = new Map<number, ArrowReplica>();
   private model: BuiltModel | null = null;
   private base: THREE.ShaderMaterial | null = null;
+
+  /** A tipped arrow's swirl particle. */
+  onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
 
   constructor(private uniforms: ChunkUniforms, private light: LightProbe) {}
 
@@ -128,7 +133,7 @@ export class ArrowRenderer {
     const yaw = s.yaw ?? 0, pitch = s.pitch ?? 0;
     const r: ArrowReplica = {
       id: s.id, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: yaw, yaw, ppitch: pitch, pitch,
-      inGround: !!s.inGround, shake: 0, age: 0, light: this.light(s.x, s.y, s.z), mesh, material,
+      inGround: !!s.inGround, shake: 0, age: 0, colour: s.colour ?? null, light: this.light(s.x, s.y, s.z), mesh, material,
     };
     this.arrows.set(s.id, r);
     this.group.add(mesh);
@@ -169,6 +174,11 @@ export class ArrowRenderer {
       r.pyaw = r.yaw; r.ppitch = r.pitch;
       if (r.shake > 0) r.shake--;
       if (++r.age % 4 === 0) r.light = this.light(r.x, r.y, r.z);
+      // vanilla Arrow.tick: two swirls a tick in flight, one every 5 ticks once stuck (0.5 x 0.5 box).
+      if (r.colour !== null && this.onEffect) {
+        const n = r.inGround ? (r.age % 5 === 0 ? 1 : 0) : 2;
+        for (let k = 0; k < n; k++) this.onEffect(r.x + (Math.random() - 0.5) * 0.5, r.y + Math.random() * 0.5, r.z + (Math.random() - 0.5) * 0.5, r.colour);
+      }
     }
   }
 

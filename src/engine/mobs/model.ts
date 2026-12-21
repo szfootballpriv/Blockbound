@@ -30,6 +30,8 @@ export interface CubeDef {
   inflate?: number;
   /** Wool: tinted by the sheep's colour and hidden when sheared. */
   wool?: boolean;
+  /** Part of an item baked into the model (the skeleton's bow): hidden while the mob holds something else. */
+  held?: boolean;
   /** Faces to leave out (hidden inside the body). */
   skip?: Face[];
 }
@@ -164,7 +166,7 @@ export function buildModel(def: ModelDef): BuiltModel {
       // Texture coordinates of the region (v flipped: the texture is stored bottom-up).
       uv.push((r.x + a * fw) / size, 1 - (r.y + b * fh) / size);
       bone.push(r.part);
-      wool.push(c.wool ? 1 : 0);
+      wool.push(c.wool ? 1 : c.held ? 2 : 0);
     }
     // Corners go top-left, top-right, bottom-right, bottom-left seen from outside: clockwise on screen,
     // so the triangles are wound (0, 2, 1) (0, 3, 2) to face outwards counter-clockwise.
