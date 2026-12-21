@@ -122,7 +122,6 @@ export class NaturalSpawner {
         if (category === 'monster' && d2 > 128 * 128) continue;
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
-        if (type === 'zombie' && r() < 0.05) m.baby = true; // vanilla Zombie.getSpawnAsBabyOdds
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && inGroup++ > 0 && r() <= 0.05) m.setGrowAge(BABY_START_AGE);
         spawned++;

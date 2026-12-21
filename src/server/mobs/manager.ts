@@ -9,6 +9,7 @@ import { Random } from '../../world/gen/random';
 import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, damageAfterArmor, type MobType } from '../../mobs/defs';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
 import { getItem, type EffectId } from '../../inventory/items';
+import { finalizeSpawn, pickupSlot, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
@@ -40,6 +41,16 @@ export interface MobHost {
   /** Vanilla local difficulty at a position (DifficultyInstance.getEffectiveDifficulty). */
   localDifficulty(x: number, y: number, z: number): number;
   spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
+  /** Dropped items whose box touches the box given. */
+  itemsTouching(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Iterable<{ stack: ItemStack; pickupDelay: number }>;
+  /** A mob took `count` of a dropped item (the item flies to it; the rest stays). */
+  itemTaken(e: { stack: ItemStack; pickupDelay: number }, m: Mob, count: number): void;
+  /** A zombie works at a door: crack stage 0-9, or -1 when it stops. */
+  doorProgress(m: Mob, x: number, y: number, z: number, stage: number): void;
+  /** A zombie bangs on a door (vanilla level event 1019). */
+  doorBang(x: number, y: number, z: number): void;
+  /** A zombie breaks a door down: both halves go, without a drop (vanilla levelEvents 1021 and 2001). */
+  breakDoor(x: number, y: number, z: number): void;
   /** Break particles and sound of a block a mob destroyed. */
   blockBroken(x: number, y: number, z: number, block: number): void;
   allocId(): number;
@@ -142,7 +153,7 @@ export class MobManager implements MobEnv {
         for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat === 'monster' && m.persistent)) n++;
         return n;
       },
-      spawn: (type, x, y, z, yaw) => this.spawn(type, x, y, z, yaw),
+      spawn: (type, x, y, z, yaw) => this.spawnFinalized(type, x, y, z, yaw, 'natural'),
     });
   }
 
@@ -211,6 +222,15 @@ export class MobManager implements MobEnv {
   difficulty(): Difficulty {
     return this.host.difficulty();
   }
+  doorProgress(m: Mob, x: number, y: number, z: number, stage: number): void {
+    this.host.doorProgress(m, x, y, z, stage);
+  }
+  doorBang(x: number, y: number, z: number): void {
+    this.host.doorBang(x, y, z);
+  }
+  breakDoor(x: number, y: number, z: number): void {
+    this.host.breakDoor(x, y, z);
+  }
   shoot(m: Mob, p: MobPlayer, power: number): void {
     this.event(m, 'shoot');
     this.host.shootArrow(m, p, power);
@@ -238,6 +258,47 @@ export class MobManager implements MobEnv {
   }
 
   /** Spawn a mob with its feet at (x, y, z). */
+  /**
+   * Spawn a mob and give it what vanilla gives a new mob of its kind
+   * (armor, weapons, babies, jockeys, leaders, spider effects; see
+   * finalize.ts). Natural spawning, spawn eggs and reinforcements use this.
+   */
+  spawnFinalized(type: MobType, x: number, y: number, z: number, yaw: number, reason: SpawnReason): Mob {
+    const m = this.spawn(type, x, y, z, yaw);
+    finalizeSpawn(m, this.finalizeEnv, reason);
+    return m;
+  }
+
+  private readonly finalizeEnv: FinalizeEnv = {
+    rand: () => this.rand(),
+    difficulty: () => this.host.difficulty(),
+    localDifficulty: (x, y, z) => this.localDifficulty(x, y, z),
+    spawnFinalized: (type, x, y, z, yaw, reason) => this.spawnFinalized(type, x, y, z, yaw, reason),
+    chickensNear: (x, y, z) => [...this.mobsNear(x, y, z, 5, 3, 5)].filter((c) => c.type === 'chicken' && c.alive && c.passengers.length === 0),
+  };
+
+  /**
+   * vanilla Mob.aiStep pickup: a mob that can pick up loot takes items
+   * touching its box grown by (1, 0, 1) when they are better than what it
+   * has (see finalize.ts pickupSlot). What it held before drops (with its
+   * slot's chance less 0.1); a picked-up item always drops on death and the
+   * mob no longer despawns.
+   */
+  private pickUpLoot(m: Mob): void {
+    const h = m.width / 2;
+    for (const e of this.host.itemsTouching(m.x - h - 1, m.y, m.z - h - 1, m.x + h + 1, m.y + m.height, m.z + h + 1)) {
+      if (e.pickupDelay > 0 || e.stack.count <= 0) continue;
+      const got = pickupSlot(m, e.stack);
+      if (!got) continue;
+      const cur = m.equipment[got.slot];
+      if (cur && Math.max(this.rand() - 0.1, 0) < m.dropChances[got.slot]) this.host.spawnItem(m.x, m.y, m.z, { ...cur });
+      m.setEquip(got.slot, { ...e.stack, count: got.count });
+      m.dropChances[got.slot] = 2;
+      m.persistent = true;
+      this.host.itemTaken(e, m, got.count);
+    }
+  }
+
   spawn(type: MobType, x: number, y: number, z: number, yaw = this.rand() * Math.PI * 2): Mob {
     const m = new Mob(this.host.allocId(), type, x, y, z);
     m.yaw = yaw; m.headYaw = yaw;
@@ -245,6 +306,7 @@ export class MobManager implements MobEnv {
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (type === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
+    if (type === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
     this.add(m);
     return m;
   }
@@ -419,8 +481,9 @@ export class MobManager implements MobEnv {
       if (dmg > 0) this.hurt(m, dmg, { cause: 'fall' });
     }
     m.turnBody(m.x - ox, m.z - oz);
+    if (m.canPickUpLoot && m.alive) this.pickUpLoot(m);
     if (m.eatTime > 0) m.eatTime--;
-    if (m.type === 'chicken' && !m.baby && --m.eggTime <= 0) {
+    if (m.type === 'chicken' && !m.baby && !m.chickenJockey && --m.eggTime <= 0) {
       // vanilla Chicken.aiStep: an egg every 5-10 minutes.
       this.host.spawnItem(m.x, m.y, m.z, { item: 'blockbound:egg', count: 1 });
       this.event(m, 'egg');
@@ -458,9 +521,19 @@ export class MobManager implements MobEnv {
     }
     if (m.dead) return;
     // Burning in daylight (vanilla isSunBurnTick).
-    if (m.def.sunBurns && this.host.isDay() && m.fire < 20) {
+    if (m.def.sunBurns && this.host.isDay()) {
       const b = this.brightness(bx, by, bz);
-      if (b > 0.5 && this.rand() * 30 < (b - 0.4) * 2 && !m.inWater && !this.host.rainingAt(bx, by, bz) && this.seesSky(bx, by, bz)) m.fire = 160;
+      if (b > 0.5 && this.rand() * 30 < (b - 0.4) * 2 && !m.inWater && !this.host.rainingAt(bx, by, bz) && this.seesSky(bx, by, bz)) {
+        // vanilla Zombie/AbstractSkeleton.aiStep: a helmet shades the head and wears instead (0 or 1 a burn tick).
+        const helmet = m.equipment.head;
+        if (helmet) {
+          const max = getItem(helmet.item)?.maxDamage ?? 0;
+          if (max > 0) {
+            helmet.damage = (helmet.damage ?? 0) + Math.floor(this.rand() * 2);
+            if (helmet.damage >= max) { m.setEquip('head', null); this.event(m, 'itemBreak'); }
+          }
+        } else m.fire = Math.max(m.fire, 160);
+      }
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
     if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || m.vehicle.type === 'spider')) m.dismount();
@@ -540,8 +613,7 @@ export class MobManager implements MobEnv {
       if (y < 1 || y >= WORLD_HEIGHT - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
       if (!this.spawner.canSpawnAt('zombie', x, y, z)) continue;
       if (players.some((p) => (p.x - x - 0.5) ** 2 + (p.y - y) ** 2 + (p.z - z - 0.5) ** 2 < 49)) continue;
-      const z2 = this.spawn('zombie', x + 0.5, y, z + 0.5);
-      if (this.rand() < 0.05) z2.baby = true; // vanilla Zombie.getSpawnAsBabyOdds
+      const z2 = this.spawnFinalized('zombie', x + 0.5, y, z + 0.5, this.rand() * Math.PI * 2, 'reinforcement');
       z2.target = target.id;
       m.reinforce = Math.max(0, m.reinforce - 0.05);
       z2.reinforce = Math.max(0, z2.reinforce - 0.05);
@@ -633,7 +705,7 @@ export class MobManager implements MobEnv {
       const clock = e.duration < 0 ? m.age : e.duration;
       if (effectTicks(id, clock, e.amplifier)) {
         if (id === 'poison' && m.health > 1) this.hurt(m, 1, { cause: 'magic' });
-        else if (id === 'regeneration' && m.health < m.def.maxHealth) m.health = Math.min(m.def.maxHealth, m.health + 1);
+        else if (id === 'regeneration' && m.health < m.maxHealth) m.health = Math.min(m.maxHealth, m.health + 1);
       }
       if (e.duration > 0 && --e.duration === 0) m.removeEffect(id);
     }
@@ -852,7 +924,11 @@ export class MobManager implements MobEnv {
     const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
     m.vx = num(s.vx, 0); m.vy = num(s.vy, 0); m.vz = num(s.vz, 0);
     m.yaw = num(s.yaw, 0); m.headYaw = m.yaw;
-    m.health = Math.max(0.5, Math.min(m.def.maxHealth, num(s.health, m.def.maxHealth)));
+    m.healthBonus = Math.max(1, Math.min(4, num(s.healthBonus, 1)));
+    m.followBonus = Math.max(0.5, Math.min(3, num(s.followBonus, 1)));
+    m.canBreakDoors = m.type === 'zombie' && s.canBreakDoors === true;
+    m.chickenJockey = m.type === 'chicken' && s.chickenJockey === true;
+    m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
     m.fire = Math.max(0, Math.round(num(s.fire, 0)));
     m.age = Math.max(0, Math.round(num(s.age, 0)));
     m.air = Math.max(-19, Math.min(300, Math.round(num(s.air, 300))));
@@ -881,6 +957,9 @@ export class MobManager implements MobEnv {
         m.dropChances[slot] = typeof c === 'number' && Number.isFinite(c) ? c : DEFAULT_DROP_CHANCE;
       }
     }
+    // Skeletons saved before mobs had equipment carried their bow implicitly.
+    if (m.type === 'skeleton' && !s.equipment) m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
+    else if (m.type === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
     m.canPickUpLoot = s.canPickUpLoot === true;
     for (const e of Array.isArray(s.effects) ? s.effects : []) {
       if (!EFFECT_IDS.includes(e.id) || !Number.isFinite(e.duration) || e.duration === 0) continue;

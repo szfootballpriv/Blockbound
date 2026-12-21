@@ -181,6 +181,11 @@ export class GameServer {
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
       spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
+      itemsTouching: (x0, y0, z0, x1, y1, z1) => this.entities.itemsTouching(x0, y0, z0, x1, y1, z1),
+      itemTaken: (e, m, count) => this.mobTookItem(e as ItemEntity, m, count),
+      doorProgress: (m, x, y, z, stage) => this.sendNear(x, y, z, 32, { t: 'blockCrack', id: m.id, x, y, z, stage }),
+      doorBang: (x, y, z) => this.fxAt('doorBang', x + 0.5, y + 0.5, z + 0.5),
+      breakDoor: (x, y, z) => this.zombieBreaksDoor(x, y, z),
       blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
       allocId: () => this.entities.allocId(),
     }, this.entities.removedThisTick);
@@ -1316,6 +1321,34 @@ export class GameServer {
   }
 
   /** An effect at a position for every player within 64 blocks. */
+  /** Send a message to every player within `range` blocks of a point. */
+  private sendNear(x: number, y: number, z: number, range: number, msg: ServerMessage): void {
+    for (const o of this.players.values()) if ((o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 <= range * range) o.send(msg);
+  }
+
+  /** A mob picked up (part of) a dropped item: it flies to the mob for everyone tracking it. */
+  private mobTookItem(e: ItemEntity, m: Mob, count: number): void {
+    for (const o of this.players.values()) if (o.tracked.has(e.id)) o.send({ t: 'itemPickup', id: e.id, playerId: '', count, mobId: m.id });
+    if (count >= e.stack.count) this.entities.remove(e);
+    else { e.stack.count -= count; e.stackChanged = true; }
+  }
+
+  /** A zombie broke a door: both halves go without loot, with break particles and the door-break sound. */
+  private zombieBreaksDoor(x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z);
+    const st = B.DOOR_STATE[id];
+    if (!st) return;
+    const oy = st.half === 'lower' ? y + 1 : y - 1;
+    const other = B.DOOR_STATE[this.world.getBlock(x, oy, z)];
+    const cells: [number, number, number][] = [[x, y, z]];
+    if (other && other.kind === st.kind && other.half !== st.half) cells.push([x, oy, z]);
+    for (const [cx, cy, cz] of cells) this.noDrop.add(`${cx},${cy},${cz}`);
+    this.breakFx(x, Math.min(y, oy), z, id);
+    for (const [cx, cy, cz] of cells) this.world.setBlock(cx, cy, cz, AIR);
+    this.noDrop.clear();
+    this.fxAt('doorBreak', x + 0.5, y + 0.5, z + 0.5);
+  }
+
   private fxAt(kind: FxKind, x: number, y: number, z: number, count?: number, id?: string): void {
     const msg: ServerMessage = { t: 'fx', kind, x, y, z };
     if (count !== undefined) msg.count = count;
@@ -1610,7 +1643,7 @@ export class GameServer {
     const [tx, ty, tz] = empty ? [x, y, z] : [x + n[0], y + n[1], z + n[2]];
     if (B.IS_SOLID[this.world.getBlock(tx, ty, tz)] || !this.world.isLoadedAt(tx, tz)) return false;
     // Mob physics settles it onto partial blocks (farmland, slabs) on its first tick.
-    this.mobs.spawn(type as MobType, tx + 0.5, ty, tz + 0.5, p.yaw + Math.PI);
+    this.mobs.spawnFinalized(type as MobType, tx + 0.5, ty, tz + 0.5, p.yaw + Math.PI, 'egg');
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);

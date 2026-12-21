@@ -36,6 +36,10 @@ export interface MobEnv {
   /** Is there a clear line from the mob's eyes to the point (vanilla hasLineOfSight)? */
   canSee(m: Mob, x: number, y: number, z: number): boolean;
   difficulty(): Difficulty;
+  /** Door breaking (vanilla BreakDoorGoal): crack stage 0-9 or -1, the bang, and the door going. */
+  doorProgress(m: Mob, x: number, y: number, z: number, stage: number): void;
+  doorBang(x: number, y: number, z: number): void;
+  breakDoor(x: number, y: number, z: number): void;
   /** Loose an arrow at a player with a bow drawn to `power` (vanilla AbstractSkeleton.performRangedAttack). */
   shoot(m: Mob, p: MobPlayer, power: number): void;
   /** Vanilla local difficulty at a position (0 to 6.75). */

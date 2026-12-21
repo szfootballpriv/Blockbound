@@ -1,3 +1,4 @@
+import { DOOR_STATE } from '../../world/blocks';
 import type { Mob } from './Mob';
 import {
   FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
@@ -58,7 +59,7 @@ export class NearestPlayerTargetGoal extends Goal {
   constructor(m: Mob, env: MobEnv, private mustSee = true) { super(m, env); }
   canUse(): boolean {
     if (Math.floor(this.env.rand() * 10) !== 0) return false;
-    const range = this.m.def.followRange;
+    const range = this.m.followRange;
     let best: MobPlayer | null = null, bestD = Infinity;
     for (const p of this.env.players()) {
       if (!p.attackable) continue;
@@ -88,7 +89,7 @@ export class NearestPlayerTargetGoal extends Goal {
 function keepTarget(m: Mob, env: MobEnv, mustSee: boolean, unseen: () => number, seen: () => void): boolean {
   const p = targetOf(m, env);
   if (!p) return false;
-  const range = m.def.followRange;
+  const range = m.followRange;
   if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 > range * range) return false;
   if (mustSee) {
     if (env.canSee(m, p.x, p.eyeY, p.z)) seen();
@@ -251,10 +252,11 @@ export class RangedBowAttackGoal extends Goal {
     return this.env.difficulty() === 'hard' ? 20 : 40;
   }
   canUse(): boolean {
-    return targetOf(this.m, this.env) !== null;
+    // vanilla AbstractSkeleton.reassessWeaponGoal: the bow goal only while holding a bow.
+    return this.m.held === 'blockbound:bow' && targetOf(this.m, this.env) !== null;
   }
   canContinue(): boolean {
-    return this.canUse() || this.m.navigating;
+    return this.m.held === 'blockbound:bow' && (targetOf(this.m, this.env) !== null || this.m.navigating);
   }
   start(): void {
     this.m.aggressive = true;
@@ -357,11 +359,87 @@ export class RestrictSunGoal extends Goal {
   stop(): void { this.m.avoidSun = null; }
 }
 
+/** A skeleton without a bow fights hand to hand (vanilla AbstractSkeleton meleeGoal, speed 1.2). */
+export class SkeletonMeleeGoal extends MeleeAttackGoal {
+  canUse(): boolean { return this.m.held !== 'blockbound:bow' && super.canUse(); }
+  canContinue(): boolean { return this.m.held !== 'blockbound:bow' && super.canContinue(); }
+}
+
+/** Ticks a zombie takes to break a door down (vanilla BreakDoorGoal DEFAULT_DOOR_BREAK_TIME). */
+export const DOOR_BREAK_TICKS = 240;
+
+/**
+ * Zombies break wooden doors on Hard (vanilla BreakDoorGoal and
+ * DoorInteractGoal): a zombie that can break doors, bumping into a closed
+ * wooden door on its path, hammers on it for 12 seconds, cracking it as it
+ * goes, then knocks it down. It gives up when it walks away (more than 2
+ * blocks from the door) or the door opens.
+ */
+export class BreakDoorGoal extends Goal {
+  readonly flags = 0;
+  private door: { x: number; y: number; z: number } | null = null;
+  private time = 0;
+  private stage = -1;
+  canUse(): boolean {
+    if (!this.m.canBreakDoors || this.env.difficulty() !== 'hard' || !this.m.horizontalCollision) return false;
+    this.door = this.findDoor();
+    return this.door !== null;
+  }
+  /** The closed wooden door just ahead on its path, or at its own feet (vanilla DoorInteractGoal.canUse). */
+  private findDoor(): { x: number; y: number; z: number } | null {
+    const m = this.m, path = m.path;
+    if (path) {
+      for (let i = 0; i < Math.min(m.pathIndex + 2, path.length); i++) {
+        const n = path[i];
+        const c = { x: n.x, y: n.y + 1, z: n.z };
+        if ((c.x + 0.5 - m.x) ** 2 + (c.y - m.y) ** 2 + (c.z + 0.5 - m.z) ** 2 > 2.25) continue;
+        if (this.closedDoor(c.x, c.y, c.z)) return c;
+      }
+    }
+    const c = { x: Math.floor(m.x), y: Math.floor(m.y) + 1, z: Math.floor(m.z) };
+    return this.closedDoor(c.x, c.y, c.z) ? c : null;
+  }
+  private closedDoor(x: number, y: number, z: number): boolean {
+    const st = DOOR_STATE[this.env.world.getBlock(x, y, z)];
+    return !!st && !st.open;
+  }
+  canContinue(): boolean {
+    const d = this.door;
+    if (!d || this.time > DOOR_BREAK_TICKS || this.env.difficulty() !== 'hard') return false;
+    // vanilla isOpen check and closerToCenterThan(pos, 2.0).
+    return this.closedDoor(d.x, d.y, d.z) && (d.x + 0.5 - this.m.x) ** 2 + (d.y + 0.5 - this.m.y) ** 2 + (d.z + 0.5 - this.m.z) ** 2 < 4;
+  }
+  start(): void {
+    this.time = 0;
+    this.stage = -1;
+  }
+  stop(): void {
+    const d = this.door;
+    if (d) this.env.doorProgress(this.m, d.x, d.y, d.z, -1);
+    this.door = null;
+  }
+  tick(): void {
+    const d = this.door!;
+    if (Math.floor(this.env.rand() * 20) === 0) {
+      this.env.doorBang(d.x, d.y, d.z);
+      if (this.m.swingTime <= 0) { this.m.swingTime = 6; this.env.event(this.m, 'attack'); }
+    }
+    this.time++;
+    const stage = Math.floor(this.time / DOOR_BREAK_TICKS * 10);
+    if (stage !== this.stage) { this.env.doorProgress(this.m, d.x, d.y, d.z, stage); this.stage = stage; }
+    if (this.time === DOOR_BREAK_TICKS && this.env.difficulty() === 'hard') {
+      this.env.doorProgress(this.m, d.x, d.y, d.z, -1);
+      this.env.breakDoor(d.x, d.y, d.z);
+    }
+  }
+}
+
 /** The goals of each monster, with vanilla priorities and speeds. */
 export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   switch (m.type) {
     case 'zombie':
       // Undead: no FloatGoal, zombies sink and walk along the bottom.
+      goals.add(1, new BreakDoorGoal(m, env));
       goals.add(2, new MeleeAttackGoal(m, env, 1, false));
       goals.add(7, new StrollGoal(m, env, 1));
       goals.add(8, new LookAtPlayerGoal(m, env, 8));
@@ -383,6 +461,7 @@ export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targe
       goals.add(2, new RestrictSunGoal(m, env));
       goals.add(3, new FleeSunGoal(m, env, 1));
       goals.add(4, new RangedBowAttackGoal(m, env, 1, 15));
+      goals.add(4, new SkeletonMeleeGoal(m, env, 1.2, false));
       goals.add(5, new StrollGoal(m, env, 1));
       goals.add(6, new LookAtPlayerGoal(m, env, 8));
       goals.add(6, new RandomLookAroundGoal(m, env));

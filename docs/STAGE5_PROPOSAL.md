@@ -309,7 +309,20 @@ is recorded as a limitation.
      Known gaps: the extra age from feeding a baby that is about to grow up
      (vanilla `forcedAge`) is not saved; babies use the adult model scaled
      to half (bigger baby heads come with the visuals package).
-   - Monsters and the four variants: still to do.
+   - Monsters: **Done on the server** (commit "Stage 5 D"): spawn
+     equipment by local difficulty (armor from the boots up, zombie iron
+     swords and shovels, skeleton bows), 55% item pickup (vanilla
+     canReplaceCurrentItem; picked-up items always drop and stop
+     despawning), helmets shading undead from the sun and wearing out,
+     zombie leaders (health, reinforcements, door breaking), wider follow
+     range, chicken jockeys and spider jockeys, spider effects on Hard,
+     skeletons fighting hand to hand without a bow, and zombies breaking
+     wooden doors on Hard (12 s with cracks, bangs, no drop). Spawn eggs
+     and reinforcements finalize their mobs too.
+     Still to do: armor and held items drawn on mob models, and the
+     ridden-mob poses (package F); knockback resistance from spawn is not
+     modelled.
+   - The four variants: still to do.
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
    1. land animals;

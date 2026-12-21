@@ -70,6 +70,14 @@ export interface SavedMob {
   growAge?: number;
   /** Animals: ticks of love mode left (vanilla InLove). */
   inLove?: number;
+  /** Zombies: max health multiplier (a leader's bonus, vanilla leader_zombie_bonus). */
+  healthBonus?: number;
+  /** Follow range multiplier (vanilla random_spawn_bonus). */
+  followBonus?: number;
+  /** Zombies: break wooden doors on Hard (vanilla CanBreakDoors). */
+  canBreakDoors?: boolean;
+  /** Chickens: carrying a baby zombie (vanilla IsChickenJockey). */
+  chickenJockey?: boolean;
 }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
@@ -193,6 +201,14 @@ export class Mob implements MovingBody {
   path: PathNode[] | null = null;
   /** Zombies: the chance a hit on Hard calls another zombie (vanilla spawn_reinforcements, 0..0.1 at spawn). */
   reinforce = 0;
+  /** Max health multiplier: 1, or more for a zombie leader (vanilla leader_zombie_bonus). */
+  healthBonus = 1;
+  /** Follow range multiplier (vanilla random_spawn_bonus on zombies). */
+  followBonus = 1;
+  /** Zombies: break wooden doors on Hard (vanilla Zombie.canBreakDoors); such zombies path through closed doors. */
+  canBreakDoors = false;
+  /** Chickens: a chicken jockey's mount (no eggs, may despawn; vanilla Chicken.isChickenJockey). */
+  chickenJockey = false;
   /**
    * Set while RestrictSunGoal runs (vanilla GroundPathNavigation.avoidSun):
    * a mob standing in shade cuts every new path at its first sunlit cell.
@@ -223,6 +239,12 @@ export class Mob implements MovingBody {
     if (baby !== this.baby) this.baby = baby;
   }
 
+  /** Max health attribute (vanilla MAX_HEALTH with its modifiers). */
+  get maxHealth(): number { return this.def.maxHealth * this.healthBonus; }
+  /** Follow range attribute: how far it notices and paths to targets. */
+  get followRange(): number { return this.def.followRange * this.followBonus; }
+  /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
+  get canOpenDoors(): boolean { return this.canBreakDoors; }
   get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
   get height(): number { return this.baby ? this.def.height / 2 : this.def.height; }
   get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight); }
@@ -385,6 +407,10 @@ export class Mob implements MovingBody {
       if (this.inLove > 0) s.inLove = this.inLove;
     }
     if (this.type === 'zombie') s.reinforce = this.reinforce;
+    if (this.healthBonus !== 1) s.healthBonus = this.healthBonus;
+    if (this.followBonus !== 1) s.followBonus = this.followBonus;
+    if (this.canBreakDoors) s.canBreakDoors = true;
+    if (this.chickenJockey) s.chickenJockey = true;
     for (const slot of EQUIP_SLOTS) {
       const st = this.equipment[slot];
       if (!st) continue;
@@ -461,9 +487,9 @@ export class Mob implements MovingBody {
   /** PathNavigation.moveTo: find a path to a cell and follow it. */
   navigateTo(world: World, x: number, y: number, z: number, speed: number, maxNodes?: number, reach = 0): boolean {
     const v = this.steered;
-    if (v) return v.navigateTo(world, x, y, z, speed, maxNodes ?? Math.max(64, Math.round(this.def.followRange * 16)), reach);
+    if (v) return v.navigateTo(world, x, y, z, speed, maxNodes ?? Math.max(64, Math.round(this.followRange * 16)), reach);
     if (this.vehicle) return false;
-    const nodes = maxNodes ?? Math.max(64, Math.round(this.def.followRange * 16));
+    const nodes = maxNodes ?? Math.max(64, Math.round(this.followRange * 16));
     const p = findPath(world, this, Math.floor(x), Math.floor(y), Math.floor(z), nodes, reach);
     if (p && this.avoidSun && !this.avoidSun(Math.floor(this.x), Math.floor(this.y + 0.5), Math.floor(this.z))) {
       const i = p.nodes.findIndex((n) => this.avoidSun!(n.x, n.y, n.z));

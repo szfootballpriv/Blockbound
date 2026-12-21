@@ -57,6 +57,7 @@ export class Renderer {
   private outline: THREE.LineSegments;
   private crack: THREE.Mesh;
   private crackLayer: { value: number };
+  private mobCracks = new Map<number, { mesh: THREE.Mesh; layer: { value: number } }>();
   private renderScale = 1;
   private fogFar = 128;
   private renderDistance = 8;
@@ -297,6 +298,32 @@ export class Renderer {
   }
 
   /** Breaking progress overlay; stage in [0, 9] or -1 to hide. */
+  /**
+   * Cracks on blocks other entities are breaking (vanilla
+   * destroyBlockProgress, a zombie at a door), keyed by the breaker; stage
+   * -1 removes one. Each is its own box with its own crack stage.
+   */
+  setMobCrack(id: number, stage: number, x: number, y: number, z: number): void {
+    let c = this.mobCracks.get(id);
+    if (stage < 0 || stage > 9) {
+      if (c) { this.scene.remove(c.mesh); (c.mesh.material as THREE.Material).dispose(); this.mobCracks.delete(id); }
+      return;
+    }
+    if (!c) {
+      const layer = { value: 0 };
+      const mat = (this.crack.material as THREE.ShaderMaterial).clone();
+      mat.uniforms.uLayer = layer;
+      mat.uniforms.uAtlas = this.uniforms.uAtlas;
+      mat.uniforms.uAtlasPack = this.uniforms.uAtlasPack;
+      const mesh = new THREE.Mesh(this.crack.geometry, mat);
+      this.scene.add(mesh);
+      c = { mesh, layer };
+      this.mobCracks.set(id, c);
+    }
+    c.mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+    c.layer.value = tileIndex(`destroy_stage_${stage}`);
+  }
+
   setCrack(stage: number, x = 0, y = 0, z = 0): void {
     if (stage < 0) { this.crack.visible = false; return; }
     this.crack.visible = true;

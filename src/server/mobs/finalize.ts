@@ -1,0 +1,174 @@
+import { getItem, type ArmorSlot, type EffectId } from '../../inventory/items';
+import type { ItemStack } from '../../inventory/Inventory';
+import { specialMultiplier } from '../../mobs/difficulty';
+import type { Difficulty } from '../../game/protocol';
+import type { EquipSlot } from '../../mobs/defs';
+import type { Mob } from './Mob';
+
+/**
+ * What a monster gets when it first appears (vanilla Mob.finalizeSpawn and
+ * its overrides in Zombie, AbstractSkeleton and Spider): armor, weapons,
+ * item pickup, babies, leaders, jockeys and spider effects, all scaled by
+ * the local difficulty where it spawns.
+ */
+
+/** Why a mob appeared (vanilla EntitySpawnReason, the ones this game has). */
+export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding';
+
+/** Armor tiers in vanilla order (Mob.getEquipmentForSlot): leather, gold, chainmail, iron, diamond. */
+export const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond'] as const;
+const PIECE: Record<ArmorSlot, string> = { head: 'helmet', chest: 'chestplate', legs: 'leggings', feet: 'boots' };
+/** Armor slots in vanilla EquipmentSlot.VALUES order: feet first, so boots are the likeliest piece. */
+const ARMOR_ORDER: ArmorSlot[] = ['feet', 'legs', 'chest', 'head'];
+
+export function armorFor(slot: ArmorSlot, tier: number): string {
+  return `blockbound:${ARMOR_TIERS[tier]}_${PIECE[slot]}`;
+}
+
+export interface FinalizeEnv {
+  rand(): number;
+  difficulty(): Difficulty;
+  /** Effective local difficulty at the mob. */
+  localDifficulty(x: number, y: number, z: number): number;
+  /** Spawn another mob (a jockey's mount or rider) and finalize it. */
+  spawnFinalized(type: Mob['type'], x: number, y: number, z: number, yaw: number, reason: SpawnReason): Mob;
+  /** Adult or baby chickens near a point that nobody rides. */
+  chickensNear(x: number, y: number, z: number): Iterable<Mob>;
+}
+
+/**
+ * vanilla Mob.populateDefaultEquipmentSlots: with a chance of 15% times the
+ * special multiplier a monster wears armor of one tier: from the boots up,
+ * stopping after each piece with 25% chance (10% on Hard).
+ */
+export function populateArmor(m: Mob, env: FinalizeEnv, sm: number): void {
+  const r = () => env.rand();
+  if (!(r() < 0.15 * sm)) return;
+  let tier = Math.floor(r() * 2);
+  const stop = env.difficulty() === 'hard' ? 0.1 : 0.25;
+  if (r() < 0.095) tier++;
+  if (r() < 0.095) tier++;
+  if (r() < 0.095) tier++;
+  let first = true;
+  for (const slot of ARMOR_ORDER) {
+    if (!first && r() < stop) break;
+    first = false;
+    if (!m.equipment[slot]) m.setEquip(slot, { item: armorFor(slot, tier), count: 1 });
+  }
+}
+
+/** Spider effects (vanilla Spider.SpiderEffectsGroupData.setRandomEffect). */
+export function randomSpiderEffect(rand: () => number): EffectId {
+  const i = Math.floor(rand() * 5);
+  if (i <= 1) return 'speed';
+  if (i <= 2) return 'strength';
+  if (i <= 3) return 'regeneration';
+  return 'invisibility';
+}
+
+/** Give a monster what vanilla gives it when it spawns. */
+export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): void {
+  const r = () => env.rand();
+  const effective = env.localDifficulty(m.x, m.y, m.z);
+  const sm = specialMultiplier(effective);
+  switch (m.type) {
+    case 'zombie': {
+      m.canPickUpLoot = r() < 0.55 * sm;
+      // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.
+      if (reason !== 'jockey' && r() < 0.05) {
+        m.baby = true;
+        if (r() < 0.05) {
+          const chicken = [...env.chickensNear(m.x, m.y, m.z)][0];
+          if (chicken) { chicken.chickenJockey = true; chicken.persistent = false; m.mount(chicken); }
+        } else if (r() < 0.05) {
+          const chicken = env.spawnFinalized('chicken', m.x, m.y, m.z, m.yaw, 'jockey');
+          chicken.chickenJockey = true;
+          chicken.persistent = false;
+          m.mount(chicken);
+        }
+      }
+      m.canBreakDoors = r() < sm * 0.1;
+      populateArmor(m, env, sm);
+      // vanilla Zombie.populateDefaultEquipmentSlots: an iron sword or shovel, 1% (5% on Hard).
+      if (r() < (env.difficulty() === 'hard' ? 0.05 : 0.01)) {
+        m.setEquip('mainhand', { item: Math.floor(r() * 3) === 0 ? 'blockbound:iron_sword' : 'blockbound:iron_shovel', count: 1 });
+      }
+      // vanilla Zombie.handleAttributes: a wider follow range, and now and then a leader.
+      const range = r() * 1.5 * sm;
+      if (range > 1) m.followBonus = 1 + range;
+      if (r() < sm * 0.05) {
+        m.reinforce += r() * 0.25 + 0.5;
+        m.healthBonus = 1 + r() * 3 + 1;
+        m.canBreakDoors = true;
+      }
+      break;
+    }
+    case 'skeleton':
+      // vanilla AbstractSkeleton.finalizeSpawn: armor, a bow, and item pickup.
+      populateArmor(m, env, sm);
+      m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
+      m.canPickUpLoot = r() < 0.55 * sm;
+      break;
+    case 'spider': {
+      // vanilla Spider.finalizeSpawn: 1 in 100 carries a skeleton.
+      if (Math.floor(r() * 100) === 0 && reason !== 'jockey') {
+        const rider = env.spawnFinalized('skeleton', m.x, m.y, m.z, m.yaw, 'jockey');
+        rider.mount(m);
+      }
+      if (env.difficulty() === 'hard' && r() < 0.1 * sm) m.addEffect(randomSpiderEffect(r), -1, 0);
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/**
+ * Picking up items (vanilla Mob.equipItemIfPossible and
+ * canReplaceCurrentItem): armor goes to its slot when it is better than
+ * what is worn, anything else to the hand when the hand is empty or the new
+ * item is a better weapon or tool. Returns the slot and how many it takes,
+ * or null.
+ */
+export function pickupSlot(m: Mob, stack: ItemStack): { slot: EquipSlot; count: number } | null {
+  const item = getItem(stack.item);
+  if (!item) return null;
+  let slot: EquipSlot = item.armor ? item.armor.slot : 'mainhand';
+  let ok = canReplace(stack, m.equipment[slot] ?? null, slot);
+  if (slot !== 'mainhand' && !ok) {
+    slot = 'mainhand';
+    ok = !m.equipment.mainhand;
+  }
+  if (!ok) return null;
+  return { slot, count: slot === 'mainhand' ? stack.count : 1 };
+}
+
+/** Is the new item worth swapping in (vanilla Mob.canReplaceCurrentItem)? */
+export function canReplace(next: ItemStack, cur: ItemStack | null, slot: EquipSlot): boolean {
+  if (!cur) return true;
+  const n = getItem(next.item), c = getItem(cur.item);
+  if (!n || !c) return false;
+  const lessWorn = (next.damage ?? 0) < (cur.damage ?? 0);
+  if (slot !== 'mainhand') {
+    if (!n.armor || !c.armor) return false;
+    if (n.armor.defense !== c.armor.defense) return n.armor.defense > c.armor.defense;
+    if (n.armor.toughness !== c.armor.toughness) return n.armor.toughness > c.armor.toughness;
+    return lessWorn;
+  }
+  const isSword = (i: typeof n) => i.tool?.kind === 'sword';
+  const isDigger = (i: typeof n) => i.tool && ['pickaxe', 'axe', 'shovel', 'hoe'].includes(i.tool.kind);
+  if (isSword(n)) {
+    if (!isSword(c)) return true;
+    if (n.tool!.attackDamage !== c.tool!.attackDamage) return n.tool!.attackDamage > c.tool!.attackDamage;
+    return lessWorn;
+  }
+  if (next.item === 'blockbound:bow' && cur.item === 'blockbound:bow') return lessWorn;
+  if (isDigger(n)) {
+    if (c.block) return true;
+    if (isDigger(c)) {
+      if (n.tool!.attackDamage !== c.tool!.attackDamage) return n.tool!.attackDamage > c.tool!.attackDamage;
+      return lessWorn;
+    }
+  }
+  return false;
+}

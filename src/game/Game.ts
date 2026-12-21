@@ -410,9 +410,15 @@ export class Game {
         const at = this.items.positionOf(msg.id) ?? this.arrows.positionOf(msg.id);
         if (at) this.sfx('pop', { ...at, volume: 0.2, pitch: Game.jitter(0.7) * 2 });
         if (this.arrows.has(msg.id)) { this.arrows.remove([msg.id]); break; }
-        this.items.pickup(msg.id, () => (msg.playerId === this.playerId ? this.physics : null));
+        if (msg.mobId !== undefined) {
+          const mid = msg.mobId;
+          this.items.pickup(msg.id, () => { const m = this.mobs.positionOf(mid); return m ? { x: m.x, y: m.y, z: m.z } : null; });
+        } else this.items.pickup(msg.id, () => (msg.playerId === this.playerId ? this.physics : null));
         break;
       }
+      case 'blockCrack':
+        this.renderer.setMobCrack(msg.id, msg.stage, msg.x, msg.y, msg.z);
+        break;
       case 'actionRejected':
         if (msg.reason === 'player in the way' || msg.reason === 'needs support') this.hooks.toast(msg.reason === 'player in the way' ? "Can't place a block where you stand" : 'That needs suitable ground');
         break;
@@ -619,6 +625,9 @@ export class Game {
       case 'bonemeal': this.sfx('bonemeal', at); break;
       case 'milk': this.sfx('milk', at); break;
       case 'dye': this.sfx('dye.use', at); break;
+      // vanilla level events 1019 / 1021: volume 2, pitch (r - r) * 0.2 + 1.
+      case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
+      case 'doorBreak': this.sfx('door.break', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
       // vanilla entity.egg.throw: volume 0.5, pitch 0.4 / (r * 0.4 + 0.8).
       case 'eggThrow': this.sfx('bow.shoot', { ...at, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) }); break;
       // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
@@ -658,6 +667,8 @@ export class Game {
     const pos = { x: at.x, y: at.y + MOBS[type].height * 0.5, z: at.z };
     switch (ev) {
       case 'hurt': if (voice) this.sfx(`${voice}.hurt`, { ...pos, volume, pitch }); break;
+      // vanilla LivingEntity.breakItem: entity.item.break at 0.8, pitch 0.8-1.2.
+      case 'itemBreak': this.sfx('tool.break', { ...pos, volume: 0.8, pitch: 0.8 + Math.random() * 0.4 }); break;
       case 'death': if (voice) this.sfx(`${voice}.death`, { ...pos, volume, pitch }); break;
       case 'ambient': if (voice) this.sfx(`${voice}.say`, { ...pos, volume, pitch }); break;
       case 'shear': this.sfx('sheep.shear', { ...pos, volume: 1, pitch: 1 }); break;

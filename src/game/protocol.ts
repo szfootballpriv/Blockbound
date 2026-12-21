@@ -64,6 +64,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   | 'milk'
   /** A sheep was dyed (vanilla item.dye.use); an egg was thrown, and broke (`id`: the item, for crumbs). */
   | 'dye' | 'eggThrow' | 'thrownBreak'
+  /** A zombie bangs on a wooden door, and breaks it down (vanilla entity.zombie.attack_wooden_door / break_wooden_door). */
+  | 'doorBang' | 'doorBreak'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
   | 'attackStrong' | 'attackWeak' | 'attackCrit' | 'attackSweep' | 'attackKnockback' | 'attackNoDamage' | 'damageIndicator'
   /** An arrow struck a block (vanilla entity.arrow.hit) or a player (entity.arrow.hit_player for the shooter). */
@@ -128,7 +130,9 @@ export interface MobExtra {
 /** One-off things a mob does that clients show (vanilla entity events). */
 export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep'
   /** Animals: fell in love or had young (a burst of hearts), a heart while in love, a baby fed (green sparkles). */
-  | 'love' | 'heart' | 'grow';
+  | 'love' | 'heart' | 'grow'
+  /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
+  | 'itemBreak';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
@@ -179,7 +183,9 @@ export type ServerMessage =
   | { t: 'entityMoves'; data: number[] }
   | { t: 'entityRemove'; ids: number[] }
   /** An item entity was picked up by a player (clients animate it flying to them). */
-  | { t: 'itemPickup'; id: number; playerId: string; count: number }
+  | { t: 'itemPickup'; id: number; playerId: string; count: number; /** A mob took it rather than a player. */ mobId?: number }
+  /** A mob is breaking a block (a zombie at a door): crack stage 0-9, or -1 when it stops (vanilla destroyBlockProgress). */
+  | { t: 'blockCrack'; id: number; x: number; y: number; z: number; stage: number }
   | { t: 'stats'; stats: StatsSnapshot }
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
