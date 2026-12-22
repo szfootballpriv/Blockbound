@@ -1,6 +1,7 @@
 import type { WorldMeta } from '../save/WorldStorage';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
-import { DEFAULT_SETTINGS, SETTING_LIMITS, type Settings } from '../game/settings';
+import { DEFAULT_SETTINGS, SETTING_LIMITS, isTouchDevice, type Settings } from '../game/settings';
+import { canFullscreen } from './fullscreen';
 import { tileDataUrl } from './icons';
 import { ALL_SOUNDS, type SoundName } from '../audio/synth';
 
@@ -9,7 +10,7 @@ const SPLASHES = [
   'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
 ];
 
-export const GAME_VERSION = '0.6.0';
+export const GAME_VERSION = '0.6.5';
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
@@ -109,7 +110,7 @@ export class Menus {
       <button class="btn" data-action="pvp">PvP Bot</button>
       <button class="btn" data-action="options">Options...</button>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 6)</div>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 6.5)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
@@ -269,18 +270,24 @@ export class Menus {
   Right click .... Use / place    Middle click Pick block
   1-9 / Wheel .... Hotbar         E .......... Inventory
   Q .............. Drop item      Ctrl+Q ..... Drop stack
-  F .............. Swap hands     Hold right . Eat, draw a bow, block
+  F .............. Swap hands     Hold right . Eat, draw, load, block
   Shift / C ...... Fly down       F3 ......... Debug info
-  Esc ............ Pause
+  Esc ............ Pause          F11 ........ Fullscreen
 
 Touch (landscape)
   Left side ...... Direction pad (double-tap forward to sprint), sneak in its middle
   Right side ..... Drag to look, tap to use/place/attack, hold to break or eat
   Right button ... Jump (double-tap to fly in creative)
-  Item button .... Hold to raise a shield, draw a bow or eat
+  Item button .... Hold to raise a shield, draw a bow, load a crossbow or eat
   Hotbar ......... Tap to select, long-press to drop, tap the slot beside it to swap hands</div>
       <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
+  }
+
+  /** F11 was pressed: the button in Options, if that is open, says so. */
+  refreshFullscreen(): void {
+    const b = document.querySelector('[data-screen=options] [data-setting=fullscreen]');
+    if (b) b.textContent = `Fullscreen: ${this.settings().fullscreen ? 'ON' : 'OFF'}`;
   }
 
   options(back: () => void, inGame: boolean): void {
@@ -302,6 +309,8 @@ Touch (landscape)
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
     slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
     slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
+    toggle('fullscreen', (v) => (canFullscreen() ? `Fullscreen: ${onOff(v)}` : isTouchDevice() ? 'Fullscreen: Not Available' : 'Fullscreen: Press F11'), (v) => !v);
+    grid.querySelector<HTMLButtonElement>('[data-setting=fullscreen]')!.disabled = !canFullscreen();
     toggle('fancyLeaves', (v) => `Graphics: ${v ? 'Fancy' : 'Fast'}`, (v) => !v);
     toggle('smoothLighting', (v) => `Smooth Lighting: ${onOff(v)}`, (v) => !v);
     toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
@@ -330,7 +339,7 @@ Touch (landscape)
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
       for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-        (s as unknown as Record<string, unknown>)[k] = DEFAULT_SETTINGS[k];
+        (s as unknown as Record<string, unknown>)[k] = k === 'fullscreen' ? isTouchDevice() : DEFAULT_SETTINGS[k];
         this.actions.settingsChanged(s, k);
       }
       this.options(back, inGame);

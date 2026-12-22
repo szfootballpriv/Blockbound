@@ -1478,7 +1478,7 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.6.0 (Stage 6)`,
+      `BLOCKBOUND 0.6.5 (Stage 6.5)`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,

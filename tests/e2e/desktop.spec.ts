@@ -516,3 +516,57 @@ test('Options > Sound Test lists every sound by group and plays the one pressed'
   await expect(page.locator('[data-screen=options]')).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test('fullscreen: the option and F11 turn it on and off, it is remembered and comes back with the next world', async ({ page }) => {
+  const errors = collectErrors(page);
+  await page.goto('/');
+  await page.waitForSelector('[data-screen=main]');
+  const full = () => page.evaluate(() => !!document.fullscreenElement);
+  await page.click('[data-action=options]');
+  const b = page.locator('[data-setting=fullscreen]');
+  await expect(b).toHaveText('Fullscreen: OFF');
+  await b.click();
+  await expect(b).toHaveText('Fullscreen: ON');
+  await expect.poll(full).toBe(true);
+  await page.keyboard.press('F11');
+  await expect(b).toHaveText('Fullscreen: OFF');
+  await expect.poll(full).toBe(false);
+  await page.keyboard.press('F11');
+  await expect(b).toHaveText('Fullscreen: ON');
+  await expect.poll(full).toBe(true);
+  // After a reload the browser wants a click first: opening a world is one.
+  await createWorld(page, { seed: 'full', mode: 'creative' });
+  await expect.poll(full).toBe(true);
+  await ensurePointerLock(page);
+  // In the middle of playing: the game goes on and the mouse stays with it.
+  await page.keyboard.press('F11');
+  await expect.poll(full).toBe(false);
+  await page.keyboard.press('F11');
+  await expect.poll(full).toBe(true);
+  // Left some other way (Esc, in browsers that insist): going on with the game brings it back.
+  await page.evaluate(() => { document.exitPointerLock(); return document.exitFullscreen(); });
+  await expect(page.locator('[data-screen=pause]')).toBeVisible();
+  await page.click('[data-action=resume]');
+  await expect.poll(full).toBe(true);
+  expect((await state(page)).state).toBe('playing');
+  // Turned off, it stays off.
+  await page.evaluate(() => document.exitPointerLock());
+  await page.click('[data-screen=pause] [data-action=options]');
+  await page.click('[data-setting=fullscreen]');
+  await expect.poll(full).toBe(false);
+  await page.click('[data-screen=options] [data-action=done]');
+  await page.click('[data-action=resume]');
+  await page.waitForTimeout(300);
+  expect(await full()).toBe(false);
+  expect(errors).toEqual([]);
+});
+
+test('fullscreen that the page is not allowed is shown as such, and F11 is left to the browser', async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(Document.prototype, 'fullscreenEnabled', { get: () => false }));
+  await page.goto('/');
+  await page.waitForSelector('[data-screen=main]');
+  await page.click('[data-action=options]');
+  await expect(page.locator('[data-setting=fullscreen]')).toHaveText('Fullscreen: Press F11');
+  await expect(page.locator('[data-setting=fullscreen]')).toBeDisabled();
+  expect(await page.evaluate(() => window.dispatchEvent(new KeyboardEvent('keydown', { code: 'F11', cancelable: true })))).toBe(true);
+});

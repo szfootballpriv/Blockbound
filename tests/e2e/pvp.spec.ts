@@ -51,13 +51,16 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
   await cycle('food', ['None', 'Steak', 'Gold Apples']);
   await cycle('webs', ['None', '10', '16', '32', '64']);
   await cycle('rounds', ['First to 1', 'First to 3', 'First to 5', 'First to 10']);
-  for (const k of ['shield', 'water', 'lava', 'bow', 'flint']) await cycle(k, ['ON', 'OFF']);
+  for (const k of ['shield', 'water', 'lava', 'bow', 'crossbow', 'flint']) await cycle(k, ['ON', 'OFF']);
+  await cycle('snowballs', ['None', '8', '16']);
   // Amounts only matter with the thing itself.
   await choose(page, 'food', 'Steak');
   await expect(opt(page, 'gaps')).toBeDisabled();
   await choose(page, 'food', 'Gold Apples');
   await cycle('gaps', ['10', '16', '32', '64']);
   await choose(page, 'bow', 'OFF');
+  await expect(opt(page, 'arrows')).toBeEnabled(); // still for the crossbow
+  await choose(page, 'crossbow', 'OFF');
   await expect(opt(page, 'arrows')).toBeDisabled();
   // Right click goes back one.
   await choose(page, 'webs', '16');

@@ -25,6 +25,7 @@ export class KeyboardMouse {
     this.on(canvas, 'mousedown', (e) => this.mouseDown(e as MouseEvent));
     this.on(window, 'mouseup', (e) => this.mouseUp(e as MouseEvent));
     this.on(canvas, 'wheel', (e) => this.wheel(e as WheelEvent), { passive: false });
+    this.on(document, 'fullscreenchange', () => this.keepKeys());
     this.on(canvas, 'contextmenu', (e) => e.preventDefault());
     this.on(document, 'pointerlockchange', () => {
       this.grabbed = this.locked;
@@ -61,14 +62,21 @@ export class KeyboardMouse {
     if (this.locked) return true;
     try {
       await this.canvas.requestPointerLock();
-      // Where supported (fullscreen Chromium), capture Ctrl+W and friends so
-      // sprinting with Ctrl cannot close the tab.
-      const kb = (navigator as Navigator & { keyboard?: { lock?: (codes?: string[]) => Promise<void> } }).keyboard;
-      if (document.fullscreenElement && kb?.lock) void kb.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'Escape']).catch(() => undefined);
+      this.keepKeys();
       return this.locked;
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Where supported (fullscreen Chromium), capture Ctrl+W and friends so
+   * sprinting with Ctrl cannot close the tab, and Esc so that it pauses
+   * instead of leaving full screen (held down, it still leaves).
+   */
+  private keepKeys(): void {
+    const kb = (navigator as Navigator & { keyboard?: { lock?: (codes?: string[]) => Promise<void> } }).keyboard;
+    if (document.fullscreenElement && kb?.lock) void kb.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'Escape', 'F11']).catch(() => undefined);
   }
 
   unlock(): void {

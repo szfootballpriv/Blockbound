@@ -17,6 +17,7 @@ export interface Settings {
   brightness: number; // 0 (moody) .. 1 (bright)
   showFps: boolean;
   renderScale: number; // 0.5 .. 1
+  fullscreen: boolean; // while playing; on by default on phones and tablets
   guiScale: number; // 0 = auto, 1..4
   touchControls: 'auto' | 'on' | 'off';
   touchSensitivity: number; // 0..1
@@ -39,6 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
   brightness: 0.5,
   showFps: false,
   renderScale: 1,
+  fullscreen: false,
   guiScale: 0,
   touchControls: 'auto',
   touchSensitivity: 0.5,
@@ -63,7 +65,7 @@ const KEY = 'blockbound.settings';
 export const MOBILE_RENDER_DISTANCE = 6;
 
 export function loadSettings(): Settings {
-  const s: Settings = { ...DEFAULT_SETTINGS };
+  const s: Settings = { ...DEFAULT_SETTINGS, fullscreen: isTouchDevice() };
   try {
     const raw = localStorage.getItem(KEY);
     // First run on a phone or tablet: a lighter default view distance (the

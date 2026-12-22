@@ -23,6 +23,7 @@ import { PvpMenus } from '../ui/PvpMenus';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
+import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
@@ -123,6 +124,12 @@ export class App {
     }, true);
     if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';
 
+    window.addEventListener('keydown', (e) => {
+      // Without it the browser's own F11 does what it always does.
+      if (e.code !== 'F11' || !canFullscreen()) return;
+      e.preventDefault();
+      if (!e.repeat) this.toggleFullscreen();
+    });
     window.addEventListener('resize', () => { this.renderer.resize(); this.applyUiScale(); });
     window.addEventListener('pagehide', () => { void this.game?.save(); });
     // Ctrl sprints (Java default), and Ctrl+W would close the tab: ask first while a world is open.
@@ -140,19 +147,24 @@ export class App {
   }
 
   /**
-   * On touch screens, go fullscreen and hold landscape while playing. Both
-   * need the tap that opens the world (a user gesture), so this runs inside
-   * the button's click; browsers that refuse either (iPhone Safari has no
-   * element fullscreen) keep the page as it is, and the rotate hint still
-   * covers portrait.
+   * With the Fullscreen option on, go full screen while playing, and on touch
+   * screens hold landscape. Both need the tap that opens the world (a user
+   * gesture), so this runs inside the button's click; browsers that refuse
+   * either (iPhone Safari has no element fullscreen) keep the page as it is,
+   * and the rotate hint still covers portrait.
    */
   private enterFullscreen(): void {
-    if (!this.touchMode || document.fullscreenElement) return;
-    const el = document.documentElement;
-    if (!el.requestFullscreen) return;
-    el.requestFullscreen({ navigationUI: 'hide' })
-      .then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape'))
-      .catch(() => undefined);
+    if (!this.settings.fullscreen || isFullscreen() || !document.documentElement.requestFullscreen) return;
+    void setFullscreen(true).then((on) => {
+      if (on && this.touchMode) return (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+    }).catch(() => undefined);
+  }
+
+  /** F11 (vanilla): full screen on or off, wherever one is. */
+  private toggleFullscreen(): void {
+    this.settings.fullscreen = !isFullscreen();
+    this.onSettingsChanged(this.settings, 'fullscreen');
+    this.menus.refreshFullscreen();
   }
 
   get touchMode(): boolean {
@@ -173,6 +185,7 @@ export class App {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'guiScale') this.applyUiScale();
+    if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (key === 'volume') this.sound.setVolume(s.volume);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
@@ -334,6 +347,8 @@ export class App {
     this.menus.hide();
     g.setState('playing');
     if (!this.touchMode) void this.kbm.lock();
+    // (In some browsers Esc leaves full screen as well as the game.)
+    this.enterFullscreen();
   }
 
   private onPointerLockLost(): void {
