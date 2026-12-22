@@ -127,6 +127,11 @@ for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings
 // Stage 5 H: rabbit hide tans into leather; rabbit stew with either mushroom (vanilla rabbit_stew_from_*_mushroom).
 shaped('leather_from_rabbit_hide', ['HH', 'HH'], { H: 'rabbit_hide' }, 'leather');
 for (const m of ['brown', 'red']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
+// Stage 5 K: beekeeping.
+shaped('beehive', ['###', 'HHH', '###'], { '#': '#planks', H: 'honeycomb' }, 'beehive');
+shaped('honeycomb_block', ['##', '##'], { '#': 'honeycomb' }, 'honeycomb_block');
+shaped('glass_bottle', ['# #', ' # '], { '#': 'glass' }, 'glass_bottle', 3);
+shapeless('sugar_from_honey', ['honey_bottle'], 'sugar', 3);
 // Stage 5 I: hay, chests, nuggets, and what riding needs (saddle 1.21.6, lead 1.21.6, name tag 26.1).
 shaped('hay_block', ['WWW', 'WWW', 'WWW'], { W: 'wheat' }, 'hay_block');
 shapeless('wheat_from_hay_block', ['hay_block'], 'wheat', 9);

@@ -67,6 +67,29 @@ export function growTree(t: TreeSpec, w: TreeWriter): void {
   }
 }
 
+/**
+ * Where bees would build on a tree (vanilla BeehiveDecorator): against the
+ * trunk just under the lowest leaves around it, on any side but the back,
+ * with its hole to the south; null when it is too low or crowded.
+ */
+export function nestSpot(t: TreeSpec): { x: number; y: number; z: number } | null {
+  const taken = new Set<string>();
+  let low = Infinity;
+  const put = (x: number, y: number, z: number) => { taken.add(`${x},${y},${z}`); };
+  growTree(t, {
+    log: put, vine: put, ground: () => undefined,
+    leaf: (x, y, z) => { put(x, y, z); if (Math.abs(x - t.x) <= 1 && z - t.z >= 0 && z - t.z <= 2) low = Math.min(low, y); },
+  });
+  const y = low - 1;
+  if (!Number.isFinite(low) || y < t.y) return null;
+  const sides = [[1, 0], [0, 1], [-1, 0]], first = mix32(t.salt ^ 0xbee) % 3;
+  for (let i = 0; i < 3; i++) {
+    const [dx, dz] = sides[(first + i) % 3], x = t.x + dx, z = t.z + dz;
+    if (!taken.has(`${x},${y},${z}`) && !taken.has(`${x},${y},${z + 1}`)) return { x, y, z };
+  }
+  return null;
+}
+
 /** Vanilla "blob" foliage: 4 layers, radius 2,2,1,1 with random missing corners. */
 function blobTree(t: TreeSpec, w: TreeWriter, r: Rng, log: number, leaves: number, vines: boolean): void {
   const top = t.y + t.height - 1;

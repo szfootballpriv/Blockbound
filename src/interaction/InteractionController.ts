@@ -1,4 +1,4 @@
-import { CROP_KIND, IS_FENCE, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
+import { CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -141,6 +141,8 @@ export class InteractionController {
     const at = this.target;
     // A fence takes what the player leads, and gives back what is tied to it.
     if (IS_FENCE[at.block] && (this.ctx.leading?.() || this.ctx.knotAt?.(at.x, at.y, at.z))) return !(this.ctx.sneaking?.() && this.held() !== null);
+    // Shears and bottles take the honey from a full hive.
+    if (HIVE_STATE[at.block]?.honey === MAX_HONEY && (this.held() === 'blockbound:shears' || this.held() === 'blockbound:glass_bottle')) return !this.ctx.sneaking?.();
     const def = getBlock(this.target.block);
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
     return !(this.ctx.sneaking?.() && this.held() !== null);

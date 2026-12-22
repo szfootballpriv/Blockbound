@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN,
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, EGG_STATE, IS_FENCE, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, IS_FENCE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
@@ -32,6 +32,8 @@ import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
 import './llama';
+import type { Hive } from '../hive';
+import { loadBee, newBee, sting, tickBee } from './bee';
 import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
 import { cleanName } from '../../inventory/Inventory';
 import { tickCamel, standAtOnce } from './camel';
@@ -97,6 +99,13 @@ export interface MobHost {
   /** Break particles and sound of a block a mob destroyed. */
   blockBroken(x: number, y: number, z: number, block: number): void;
   allocId(): number;
+  raining(): boolean;
+  beesStayHome(): boolean;
+  hiveAt(x: number, y: number, z: number): Hive | null;
+  hivesNear(x: number, y: number, z: number, r: number): Hive[];
+  enterHive(m: Mob): boolean;
+  /** Sparkles over something that just grew. */
+  grew(x: number, y: number, z: number): void;
 }
 
 /** Who or what hurt a mob. */
@@ -260,6 +269,33 @@ export class MobManager implements MobEnv {
     }
   }
 
+  raining(): boolean { return this.host.raining(); }
+  beesStayHome(): boolean { return this.host.beesStayHome(); }
+  hiveAt(x: number, y: number, z: number): Hive | null { return this.host.hiveAt(x, y, z); }
+  hivesNear(x: number, y: number, z: number, r: number): Hive[] { return this.host.hivesNear(x, y, z, r); }
+  enterHive(m: Mob): void {
+    if (m.leash) this.unleash(m, true);
+    if (this.host.enterHive(m)) this.remove(m);
+  }
+  growCrop(x: number, y: number, z: number): boolean {
+    const id = this.world.getBlockOr(x, y, z, AIR), age = CROP_AGE[id], berry = BERRY_AGE[id];
+    if (age >= 0 && age < 7) this.world.setBlock(x, y, z, CROPS[CROP_KIND[id]][age + 1]);
+    else if (berry >= 0 && berry < 3) this.world.setBlock(x, y, z, SWEET_BERRY_BUSH[berry + 1]);
+    else return false;
+    this.host.grew(x, y, z);
+    return true;
+  }
+  /** Bees whose hive was robbed or broken go for a player near them; `now`: those that just came out (vanilla emptyAllLivingFromHive, angerNearbyBees). */
+  angerBees(x: number, y: number, z: number, now: Mob[], playerId: string | null): void {
+    const p = playerId ? this.player(playerId) : null;
+    if (p?.attackable) for (const m of now) {
+      if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 <= 16) m.target = p.id;
+    }
+    const near = [...this.players()].filter((q) => q.attackable && Math.abs(q.x - x) <= 8.5 && Math.abs(q.y - y) <= 6.5 && Math.abs(q.z - z) <= 8.5);
+    if (!near.length) return;
+    for (const m of this.mobsNear(x, y, z, 8.5, 6.5, 8.5)) if (m.bee && !m.bee.stung && !m.target) m.target = near[Math.floor(this.rand() * near.length)].id;
+  }
+
   localDifficulty(x: number, y: number, z: number): number {
     return this.host.localDifficulty(x, y, z);
   }
@@ -335,6 +371,12 @@ export class MobManager implements MobEnv {
       const d = this.host.difficulty();
       if (d === 'normal') effect('poison', 7 * 20);
       else if (d === 'hard') effect('poison', 15 * 20);
+    }
+    if (m.type === 'bee') {
+      const d = this.host.difficulty();
+      if (d === 'normal') effect('poison', 10 * 20);
+      else if (d === 'hard') effect('poison', 18 * 20);
+      sting(m);
     }
     void x; void z;
   }
@@ -557,6 +599,7 @@ export class MobManager implements MobEnv {
     if (type === 'tropical_fish') m.variant = randomTropical(() => this.rand());
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
     if (m.def.dolphin) { m.air = DOLPHIN_AIR; m.canPickUpLoot = true; }
+    if (type === 'bee') m.bee = newBee(() => this.rand());
     if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
@@ -567,6 +610,13 @@ export class MobManager implements MobEnv {
     if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
     this.add(m);
     return m;
+  }
+
+  /** A mob as it would be saved, without ever being in the world (the bees of a nest that grew). */
+  unborn(type: MobType, x: number, y: number, z: number): SavedMob {
+    const m = new Mob(0, type, x + 0.5, y, z + 0.5);
+    if (type === 'bee') m.bee = { ...newBee(() => this.rand()), hive: { x, y, z } };
+    return m.save();
   }
 
   private add(m: Mob): void {
@@ -734,6 +784,14 @@ export class MobManager implements MobEnv {
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
     if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
     if (m.type === 'polar_bear') this.tickAnger(m);
+    if (m.bee) {
+      this.tickAnger(m);
+      // vanilla Bee.customServerAiStep: one that has stung does not live long, nor one under water.
+      if (m.bee.stung && ++m.bee.stungFor % 5 === 0 && Math.floor(this.rand() * Math.max(1, Math.min(1200, 1200 - m.bee.stungFor))) === 0) { this.hurt(m, m.health, { cause: 'generic' }); if (m.dead) return; }
+      m.bee.wet = m.underWater ? m.bee.wet + 1 : 0;
+      if (m.bee.wet > 20) { this.hurt(m, 1, { cause: 'drown' }); if (m.dead) return; }
+      if (!m.noAi) tickBee(m, this);
+    }
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
     if (m.type === 'pufferfish' && !m.noAi) tickPufferfish(m, this);
@@ -770,6 +828,7 @@ export class MobManager implements MobEnv {
       ai.goals.disabled = m.controller ? MOVE | LOOK | JUMP : taut ? MOVE : 0;
       ai.targets.tick();
       ai.goals.tick();
+      if (m.removed) return; // a bee gone into its hive
       if (m.type === 'panda' && !pandaFree(m, this)) m.stopNavigation(); // vanilla PandaMoveControl: it stays put
       m.tickControls(this.world);
       if (m.type === 'bat') {
@@ -1763,6 +1822,7 @@ export class MobManager implements MobEnv {
       m.home = Array.isArray(h) && h.length === 3 && h.every(Number.isFinite) ? { x: h[0], y: h[1], z: h[2] } : { x: Math.floor(m.x), y: Math.floor(m.y), z: Math.floor(m.z) };
       m.pregnant = s.pregnant === true;
     }
+    if (m.type === 'bee') m.bee = loadBee(s.bee, () => this.rand());
     if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
     if (m.def.dolphin) m.moisture = Math.max(0, Math.min(2400, Math.round(num(s.moisture, 2400))));
@@ -1774,7 +1834,7 @@ export class MobManager implements MobEnv {
       m.variant = (FOX_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'red';
       m.trusted = (Array.isArray(s.trusted) ? s.trusted : []).filter((t): t is string => typeof t === 'string' && t !== '').slice(0, 2);
     }
-    if (m.type === 'wolf' || m.type === 'polar_bear') {
+    if (m.type === 'wolf' || m.type === 'polar_bear' || m.type === 'bee') {
       if (m.type === 'wolf') m.variant = (WOLF_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'pale';
       // Mob ids change between sessions, so only anger at a player carries over.
       if (typeof s.angryAt === 'string' && !s.angryAt.startsWith('mob:')) { m.angryAt = s.angryAt; m.angerTime = Math.max(0, Math.min(780, Math.round(num(s.angerTime, 0)))); }

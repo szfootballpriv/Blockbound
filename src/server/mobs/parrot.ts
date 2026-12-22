@@ -18,6 +18,33 @@ const PERCH: ReadonlySet<number> = new Set(BLOCKS.filter((b) => b.name.endsWith(
 /** Ticks off a shoulder before it may land on one again (vanilla ShoulderRidingEntity). */
 export const SHOULDER_COOLDOWN = 100;
 
+const openAir = (env: MobEnv, x: number, y: number, z: number): boolean => {
+  const id = env.world.getBlockOr(x, y, z, 1);
+  return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0;
+};
+
+/**
+ * A free spot in the air within `spread` radians of `yaw`, up to `reach`
+ * blocks off and `rise` up or down of `lift`; one inside the ground moves up
+ * out of it, by up to `clear` blocks more (vanilla HoverRandomPos, AirRandomPos).
+ */
+export function airSpot(m: Mob, env: MobEnv, yaw: number, spread: number, reach: number, rise: number, lift: number, clear = 1): { x: number; y: number; z: number } | null {
+  const r = () => env.rand(), w = env.world;
+  for (let i = 0; i < 10; i++) {
+    const a = yaw + (r() * 2 - 1) * spread, d = Math.sqrt(r()) * reach;
+    const x = Math.floor(m.x - Math.sin(a) * d), z = Math.floor(m.z - Math.cos(a) * d);
+    if (!w.isLoadedAt(x, z)) continue;
+    let y = Math.floor(m.y) + Math.floor(r() * (rise * 2 + 1)) - rise + lift;
+    if (IS_SOLID[w.getBlockOr(x, y, z, 0)]) {
+      let up = 0;
+      while (up < 16 && IS_SOLID[w.getBlockOr(x, y, z, 0)]) { y++; up++; }
+      y += Math.floor(r() * clear);
+    }
+    if (openAir(env, x, y, z)) return { x: x + 0.5, y, z: z + 0.5 };
+  }
+  return null;
+}
+
 /**
  * Fly somewhere now and then (vanilla WaterAvoidingRandomFlyingGoal and
  * ParrotWanderGoal): nearly always a perch on a tree within 3 blocks across
@@ -27,35 +54,18 @@ export class FlyWanderGoal extends Goal {
   readonly flags = MOVE;
   private target: { x: number; y: number; z: number } | null = null;
   constructor(m: Mob, env: MobEnv, private speed: number, private perches: boolean) { super(m, env); }
-  private free(x: number, y: number, z: number): boolean {
-    const id = this.env.world.getBlockOr(x, y, z, 1);
-    return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0;
-  }
   private perch(): { x: number; y: number; z: number } | null {
     const m = this.m, w = this.env.world;
     const bx = Math.floor(m.x), by = Math.floor(m.y), bz = Math.floor(m.z);
     for (let y = by - 6; y <= by + 6; y++) for (let z = bz - 3; z <= bz + 3; z++) for (let x = bx - 3; x <= bx + 3; x++) {
       if (x === bx && y === by && z === bz) continue;
-      if (PERCH.has(w.getBlockOr(x, y - 1, z, 0)) && this.free(x, y, z) && this.free(x, y + 1, z)) return { x: x + 0.5, y, z: z + 0.5 };
+      if (PERCH.has(w.getBlockOr(x, y - 1, z, 0)) && openAir(this.env, x, y, z) && openAir(this.env, x, y + 1, z)) return { x: x + 0.5, y, z: z + 0.5 };
     }
     return null;
   }
   /** vanilla HoverRandomPos: up to 8 blocks off within 90 degrees of where it looks, lifted clear of the ground. */
   private hover(): { x: number; y: number; z: number } | null {
-    const m = this.m, r = () => this.env.rand(), w = this.env.world;
-    for (let i = 0; i < 10; i++) {
-      const yaw = m.yaw + (r() * 2 - 1) * Math.PI / 2, d = Math.sqrt(r()) * 8;
-      const x = Math.floor(m.x - Math.sin(yaw) * d), z = Math.floor(m.z - Math.cos(yaw) * d);
-      if (!w.isLoadedAt(x, z)) continue;
-      let y = Math.floor(m.y) + Math.floor(r() * 15) - 7;
-      if (IS_SOLID[w.getBlockOr(x, y, z, 0)]) {
-        let up = 0;
-        while (up < 16 && IS_SOLID[w.getBlockOr(x, y, z, 0)]) { y++; up++; }
-        y += Math.floor(r() * 3);
-      }
-      if (this.free(x, y, z)) return { x: x + 0.5, y, z: z + 0.5 };
-    }
-    return null;
+    return airSpot(this.m, this.env, this.m.yaw, Math.PI / 2, 8, 7, 0, 3);
   }
   canUse(): boolean {
     if (Math.floor(this.env.rand() * 120) !== 0) return false;

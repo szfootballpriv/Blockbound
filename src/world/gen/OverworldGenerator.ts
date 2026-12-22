@@ -9,7 +9,7 @@ import { Climate, newColumnClimate, type ColumnClimate } from './climate';
 import {
   F_CHEESE, F_NOODLE_A, F_NOODLE_B, F_SPAG_A, F_SPAG_B, F_TERRAIN, F_WIDTH, FIELDS, LAT_H, NoiseLattice, columnLevels, levelValue,
 } from './lattice';
-import { growTree, MAX_TREE_REACH, type TreeKind, type TreeSpec, type TreeWriter } from './features/trees';
+import { growTree, nestSpot, MAX_TREE_REACH, type TreeKind, type TreeSpec, type TreeWriter } from './features/trees';
 import { ORE_FEATURES, placeBlob, type BlobFeature } from './features/ores';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 
@@ -775,6 +775,32 @@ export class OverworldGenerator implements ChunkGenerator {
         growTree(t, w);
       }
     }
+    // Bee nests hang on some of them, after every tree so that no other's leaves cover one.
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      for (const t of this.treesIn(chunk.cx + dx, chunk.cz + dz)) this.placeNest(chunk, t);
+    }
+  }
+
+  /** Chance that a tree carries a bee nest (vanilla TREES_PLAINS, FLOWER_FOREST, MEADOW, BIRCH and OAK_AND_BIRCH bees). */
+  private nestChance(biome: number): number {
+    switch (biome) {
+      case BIO.MEADOW: return 1;
+      case BIO.PLAINS: return 0.05;
+      case BIO.FLOWER_FOREST: return 0.02;
+      case BIO.FOREST: case BIO.BIRCH_FOREST: return 0.002;
+      default: return 0;
+    }
+  }
+
+  private placeNest(chunk: ProtoChunk, t: TreeSpec): void {
+    if (!/oak$|birch$/.test(t.kind) || t.x < chunk.cx * 16 - 1 || t.x > chunk.cx * 16 + 16 || t.z < chunk.cz * 16 - 1 || t.z > chunk.cz * 16 + 15) return;
+    if (hashF(this.seed, t.x, t.z, 0xbee5) >= this.nestChance(this.climateAt(t.x, t.z).biome)) return;
+    const n = nestSpot(t);
+    if (!n || this.surfaceAt(n.x, n.z) >= n.y || this.surfaceAt(n.x, n.z + 1) >= n.y) return;
+    chunk.setWorld(n.x, n.y, n.z, B.BEE_NEST, canLeaf);
+    const x = n.x - chunk.cx * 16, z = n.z - chunk.cz * 16;
+    // Its bees move in with the chunk's first tick (WorldSim.onNest).
+    if (x >= 0 && x < 16 && z >= 0 && z < 16 && chunk.get(x, n.y, z) === B.BEE_NEST) chunk.fluidTicks.push((n.y << 8) | (z << 4) | x);
   }
 
   // ---------------------------------------------------------------------------

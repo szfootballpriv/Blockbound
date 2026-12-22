@@ -1,6 +1,7 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { BLOCKS, CHEST_STATE, blockByName, chestBlock, chestPartnerStep, getBlock } from '../world/blocks';
+import { Hive, type HiveHost, type SavedHive } from './hive';
+import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, chestPartnerStep, getBlock, type HiveState } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
@@ -163,13 +164,17 @@ export class Chest {
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
- * Block entities (furnaces and chests) of loaded chunks. Like entities, they are saved
+ * Block entities (furnaces, chests and hives) of loaded chunks. Like entities, they are saved
  * with their chunk and restored when it loads. One whose block is removed
  * drops its contents.
  */
 export class BlockEntityManager {
   readonly furnaces = new Map<string, Furnace>();
   readonly chests = new Map<string, Chest>();
+  readonly hives = new Map<string, Hive>();
+  /** Lets bees in and out (set by the server). */
+  hiveHost: HiveHost | null = null;
+  private ticks = 0;
   /** Spill items into the world (set by the server). */
   spill: (x: number, y: number, z: number, stack: ItemStack) => void = () => undefined;
 
@@ -178,6 +183,9 @@ export class BlockEntityManager {
       const was = getBlock(ch.prev).menu === 'furnace', now = getBlock(ch.id).menu === 'furnace';
       if (was && !now) this.removeFurnace(ch.x, ch.y, ch.z, true);
       else if (!was && now) this.furnaceAt(ch.x, ch.y, ch.z, true);
+      const hive = HIVE_STATE[ch.prev];
+      if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
+      else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
       const chest = CHEST_STATE[ch.prev];
       if (chest && !CHEST_STATE[ch.id]) {
         this.removeChest(ch.x, ch.y, ch.z);
@@ -208,6 +216,23 @@ export class BlockEntityManager {
     return c;
   }
 
+  /** The hive or nest at (x, y, z), or null. */
+  hiveAt(x: number, y: number, z: number): Hive | null {
+    if (!HIVE_STATE[this.world.getBlockOr(x, y, z, 0)]) return null;
+    let h = this.hives.get(key(x, y, z));
+    if (!h) this.hives.set(key(x, y, z), h = new Hive(x, y, z));
+    return h;
+  }
+
+  /** A hive that is gone lets its bees out, whatever the weather. */
+  private removeHive(x: number, y: number, z: number, was: HiveState): void {
+    const h = this.hives.get(key(x, y, z));
+    if (!h) return;
+    h.removed = true;
+    this.hives.delete(key(x, y, z));
+    if (this.hiveHost) h.empty(this.hiveHost, was);
+  }
+
   private removeChest(x: number, y: number, z: number): void {
     const c = this.chests.get(key(x, y, z));
     if (!c) return;
@@ -235,6 +260,12 @@ export class BlockEntityManager {
       }
       if (changed) this.markDirty(f);
     }
+    this.ticks++;
+    if (this.hiveHost) for (const h of this.hives.values()) {
+      if (h.bees.length === 0) continue;
+      const fire = this.ticks % 20 === 0 && h.nearFire(this.world); // vanilla: fire beside it drives them out
+      if (fire ? h.empty(this.hiveHost).length > 0 : h.tick(this.hiveHost)) this.markDirty(h);
+    }
   }
 
   markDirty(f: { x: number; z: number }): void {
@@ -243,13 +274,17 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
       if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
       if (s.type === 'chest') {
         if (CHEST_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.chests.set(key(s.x, s.y, s.z), Chest.load(s));
+        continue;
+      }
+      if (s.type === 'hive') {
+        if (HIVE_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.hives.set(key(s.x, s.y, s.z), Hive.load(s));
         continue;
       }
       if (s.type !== 'furnace') continue;
@@ -260,11 +295,11 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest)[] = [];
-    for (const f of [...this.furnaces.values(), ...this.chests.values()]) {
+    const list: (SavedFurnace | SavedChest | SavedHive)[] = [];
+    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : this.furnaces).delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;

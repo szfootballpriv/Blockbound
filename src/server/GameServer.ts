@@ -28,6 +28,7 @@ import { kneelTo } from './mobs/camel';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
+import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MountMenu, type Menu, type MenuOwner } from './menus';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
@@ -167,6 +168,12 @@ export class GameServer {
       else this.lightning(x, y, z);
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.sim.onNest = (x, y, z) => {
+      const h = this.blockEntities.hiveAt(x, y, z);
+      // vanilla BeehiveDecorator: two or three bees, some way into their stay.
+      if (h && h.bees.length === 0) for (let i = 2 + this.rng.nextInt(2); i > 0; i--) h.settle(this.mobs.unborn('bee', x, y, z), this.rng.nextInt(599));
+      if (h) this.blockEntities.markDirty(h);
+    };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
     this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
     this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
@@ -225,6 +232,20 @@ export class GameServer {
       harvestBerries: (x, y, z) => this.harvestBerries(x, y, z),
       blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
       allocId: () => this.entities.allocId(),
+      raining: () => this.sim.weather.raining,
+      beesStayHome: () => this.sim.weather.raining || !this.isDayNow(),
+      hiveAt: (x, y, z) => this.blockEntities.hiveAt(x, y, z),
+      hivesNear: (x, y, z, r) => {
+        const d = (h: Hive) => (h.x + 0.5 - x) ** 2 + (h.y + 0.5 - y) ** 2 + (h.z + 0.5 - z) ** 2;
+        return [...this.blockEntities.hives.values()].filter((h) => !h.full && d(h) <= r * r).sort((a, b) => d(a) - d(b));
+      },
+      enterHive: (m) => {
+        const c = m.bee?.hive, h = c && this.blockEntities.hiveAt(c.x, c.y, c.z);
+        if (!h || !h.enter(m, this.blockEntities.hiveHost!)) return false;
+        this.blockEntities.markDirty(h);
+        return true;
+      },
+      grew: (x, y, z) => this.fxAt('bonemeal', x + 0.5, y + 0.5, z + 0.5, 15),
     }, this.entities.removedThisTick);
     this.entities.mobs = this.mobs;
     this.entities.arrowHost = {
@@ -239,6 +260,12 @@ export class GameServer {
       broke: (t) => this.thrownBroke(t),
     };
     this.blockEntities = new BlockEntityManager(world);
+    this.blockEntities.hiveHost = {
+      world, rand,
+      beesStayHome: () => this.sim.weather.raining || !this.isDayNow(),
+      release: (bee) => this.mobs.load(bee),
+      fx: (kind, x, y, z) => this.fx(kind, x, y, z),
+    };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     // Entities and block entities live in chunks: restore on load, store on unload.
     world.onChunkAdded((c) => { this.entities.chunkLoaded(c); this.blockEntities.chunkLoaded(c); });
@@ -1088,8 +1115,8 @@ export class GameServer {
     const s = p.inventory.slots[u.slot];
     if (p.inventory.selected !== u.slot || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
     if (u.item === 'blockbound:bow') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
-    if (++u.ticks < EAT_TICKS) return;
     const food = getItem(s.item)?.food;
+    if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
     if (getItem(s.item)?.use === 'drink') {
       // vanilla MilkBucketItem.finishUsingItem: clear every effect, leave the empty bucket.
       p.stats.effects.clear();
@@ -1100,6 +1127,7 @@ export class GameServer {
       }
     } else if (food) {
       p.stats.eat(food.nutrition, food.saturationModifier);
+      if (food.cures) p.stats.effects.delete(food.cures);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
       for (const e of food.effects ?? []) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
       if (p.gameMode !== 'creative') {
@@ -1917,6 +1945,9 @@ export class GameServer {
       const [dx, dz] = bedPartnerStep(id);
       if (this.world.getBlock(x + dx, y, z + dz) === partnerOf(id)) this.noDrop.add(`${x + dx},${y},${z + dz}`);
     }
+    // A broken hive sets its bees on whoever broke it (vanilla BeehiveBlock.playerDestroy).
+    const hive = B.HIVE_STATE[id] ? this.blockEntities.hiveAt(x, y, z) : null;
+    const bees = hive?.empty(this.blockEntities.hiveHost!) ?? [];
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
@@ -1926,6 +1957,7 @@ export class GameServer {
     if (!ok) return false;
     p.breaking = null;
     this.breakFx(x, y, z, id);
+    if (hive) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
     if (p.gameMode === 'survival') {
       for (const s of lootFor(lootId, held?.item ?? null, () => this.rng.next())) this.entities.popResource(x, lootY, z, s);
       p.stats.addExhaustion(0.005);
@@ -1933,6 +1965,35 @@ export class GameServer {
     }
     // Plants that lose their support, fluids that can now flow, etc. are
     // handled by the world simulation's neighbour updates.
+    return true;
+  }
+
+  /**
+   * Take the honey from a full hive (vanilla BeehiveBlock.useItemOn): three
+   * honeycombs with shears, a bottle of honey with a glass bottle. The bees
+   * come out and are not pleased. (Smoke would calm them; there are no campfires yet.)
+   */
+  private takeHoney(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const held = p.inventory.selectedStack(), st = B.HIVE_STATE[this.world.getBlock(x, y, z)]!;
+    if (held?.item !== 'blockbound:shears' && held?.item !== 'blockbound:glass_bottle') return false;
+    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    if (held.item === 'blockbound:shears') {
+      this.entities.popResource(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
+      this.damageHeldItem(p, 1);
+      this.fx('shearHive', x + 0.5, y + 0.5, z + 0.5);
+    } else {
+      if (p.gameMode !== 'creative') p.inventory.removeFromSlot(p.inventory.selected, 1);
+      if (!p.inventory.slots[p.inventory.selected]) p.inventory.slots[p.inventory.selected] = { item: 'blockbound:honey_bottle', count: 1 };
+      else if (p.inventory.add('blockbound:honey_bottle', 1) > 0 && p.gameMode !== 'creative') this.throwItem(p, { item: 'blockbound:honey_bottle', count: 1 });
+      this.markInv(p);
+      this.fx('fillBottle', x + 0.5, y + 0.5, z + 0.5);
+    }
+    this.world.setBlock(x, y, z, B.hiveBlock({ ...st, honey: 0 }));
+    const h = this.blockEntities.hiveAt(x, y, z)!;
+    if (h.bees.length > 0) { // vanilla: with nobody home, nobody minds
+      this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, h.empty(this.blockEntities.hiveHost!), p.id);
+      this.blockEntities.markDirty(h);
+    }
     return true;
   }
 
@@ -2109,6 +2170,7 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.toggleDoor(x, y, z);
     }
+    if (B.HIVE_STATE[this.world.getBlock(x, y, z)]?.honey === B.MAX_HONEY && !bypass && this.takeHoney(p, x, y, z)) return true;
     // Picking sweet berries (vanilla SweetBerryBushBlock.useItemOn / useWithoutItem): bone meal grows a bush that is not ripe yet instead.
     const berryAge = B.BERRY_AGE[this.world.getBlock(x, y, z)];
     if (berryAge > 1 && !bypass && !(berryAge < 3 && p.inventory.selectedStack()?.item === 'blockbound:bone_meal')) {
@@ -2185,6 +2247,12 @@ export class GameServer {
       const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
       const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
       def = BLOCKS[furnaceFacing(facing)];
+    }
+    // So do bee nests and hives, with their hole towards whoever puts them down.
+    const hive = B.HIVE_STATE[def.id];
+    if (hive) {
+      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
+      def = BLOCKS[B.hiveBlock({ ...hive, facing: Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south') })];
     }
     // Chests face the player too, and join a single one beside them that faces the same way.
     let joins: [number, number, number] | null = null;

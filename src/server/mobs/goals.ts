@@ -5,6 +5,7 @@ import { yawTowards, type Mob } from './Mob';
 import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import type { EffectId } from '../../inventory/items';
+import type { Hive } from '../hive';
 
 /**
  * Mob AI as prioritised goals (vanilla GoalSelector): each tick, running
@@ -83,6 +84,16 @@ export interface MobEnv {
   itemsNear(x: number, y: number, z: number, r: number, item?: string): Iterable<{ x: number; y: number; z: number }>;
   /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */
   foxPicksBerries(m: Mob, x: number, y: number, z: number): void;
+  /** Is it raining anywhere; do bees keep to their hives now (night or rain)? */
+  raining(): boolean;
+  beesStayHome(): boolean;
+  /** The hive at a cell, and those with room within `r` blocks, nearest first. */
+  hiveAt(x: number, y: number, z: number): Hive | null;
+  hivesNear(x: number, y: number, z: number, r: number): Hive[];
+  /** A bee goes into its hive, and out of the world. */
+  enterHive(m: Mob): void;
+  /** Pollen falls on a cell: a crop or berry bush there grows by one stage. */
+  growCrop(x: number, y: number, z: number): boolean;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
   combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null;
 }

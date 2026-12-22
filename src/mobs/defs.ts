@@ -10,8 +10,8 @@ export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
-  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl'];
+  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
@@ -111,6 +111,8 @@ export interface MobDef {
   flutters: boolean;
   /** Speed in the air for mobs that fly (vanilla flying_speed); 0: it cannot. */
   flySpeed: number;
+  /** Hangs in the air wherever it is (vanilla setNoGravity: bees). */
+  hovers: boolean;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
   bushProof: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
@@ -312,10 +314,13 @@ export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as cons
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
 export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
+/** What bees are fed (vanilla #bee_food). */
+const FLOWERS: readonly string[] = ['dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower', 'lily_of_the_valley', 'lilac', 'rose_bush', 'peony'].map((f) => `blockbound:${f}`);
+
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, hovers: false, bushProof: false, ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
@@ -415,6 +420,11 @@ export const MOBS: Record<MobType, MobDef> = {
     spawnOn: ['blockbound:sand'],
   }),
   // vanilla Axolotl: 14 health, attack 2. Its speed attribute of 1 is halved on land, where it also dawdles (0.15 here); in water see tickSmoothSwim.
+  // It never lands for long: it hangs in the air with no weight at all (vanilla Bee.setNoGravity).
+  bee: def({
+    type: 'bee', displayName: 'Bee', category: 'creature', eggColours: [0xedc343, 0x43241b], maxHealth: 10, width: 0.7, height: 0.6, eyeHeight: 0.3,
+    speed: 0.3, flySpeed: 0.6, hovers: true, attack: 2, tempt: FLOWERS, food: FLOWERS, temptSpeed: 1.25, noFallDamage: true, bushProof: true,
+  }),
   axolotl: def({
     type: 'axolotl', eggColours: [0xfbc1e3, 0xa62d74], displayName: 'Axolotl', category: 'creature', maxHealth: 14, width: 0.75, height: 0.42, eyeHeight: 0.2751, speed: 0.15, attack: 2,
     tempt: ['blockbound:tropical_fish_bucket'], food: ['blockbound:tropical_fish_bucket'], stepHeight: 1, swimmer: 'amphibious', young: true, ambientInterval: 120, spawnOn: ['blockbound:clay'],

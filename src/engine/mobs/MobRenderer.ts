@@ -16,6 +16,7 @@ import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { LeadRenderer, NameLabels } from './leads';
+import { beeModel, poseBee } from './bee';
 import { TURTLE, axolotlModel, poseAxolotl, poseTurtle } from './turtle';
 import { COD, DOLPHIN, PUFFERFISH, SALMON, poseDolphin, posePufferfish, poseSquid, squidModel, tropicalFishModel } from './water';
 import { horseArmorModel, horseModel, poseHorse } from './horse';
@@ -38,7 +39,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -240,6 +241,7 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'panda') return extra?.variant ?? 'normal';
   if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
   if (type === 'axolotl') return (AXOLOTL_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'lucy';
+  if (type === 'bee') return `${flags & MOB_ANGRY ? 'angry' : ''}${(extra?.stage ?? 0) & 1 ? 'nectar' : ''}${(extra?.stage ?? 0) & 2 ? 'stung' : ''}`;
   if (type === 'goat') return `horns${extra?.horns ?? 3}`;
   if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
   if (type !== 'wolf') return '';
@@ -262,6 +264,7 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'glow_squid' ? squidModel(true, skin === 'dark')
             : type === 'frog' ? frogModel(skin as FrogVariant)
             : type === 'axolotl' ? axolotlModel(skin as AxolotlVariant)
+            : type === 'bee' ? beeModel(skin.includes('angry'), skin.includes('nectar'), skin.includes('stung'))
             : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
 }
 
@@ -278,12 +281,12 @@ const MODELS: Record<MobType, ModelDef> = {
   frog: frogModel('temperate'), tadpole: TADPOLE, bat: BAT,
   horse: horseModel('horse'), donkey: horseModel('donkey'), mule: horseModel('mule'), skeleton_horse: horseModel('skeleton_horse'),
   llama: llamaModel(), trader_llama: llamaModel(), camel: camelModel(),
-  cod: COD, salmon: SALMON, tropical_fish: tropicalFishModel(''), pufferfish: PUFFERFISH, squid: squidModel(false), glow_squid: squidModel(true), dolphin: DOLPHIN, turtle: TURTLE, axolotl: axolotlModel('lucy'),
+  cod: COD, salmon: SALMON, tropical_fish: tropicalFishModel(''), pufferfish: PUFFERFISH, squid: squidModel(false), glow_squid: squidModel(true), dolphin: DOLPHIN, turtle: TURTLE, axolotl: axolotlModel('lucy'), bee: beeModel(false, false, false),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -395,6 +398,8 @@ export class MobRenderer {
   /** A status-effect swirl in a colour (0xRRGGBB). */
   /** Drops flying off a wolf shaking itself dry. */
   onShake: ((x: number, y: number, z: number, width: number) => void) | null = null;
+  /** A drop of nectar falling from a bee. */
+  onNectar: ((x: number, y: number, z: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
@@ -811,6 +816,13 @@ export class MobRenderer {
         r.oSit = r.sit; r.oCrouch = r.crouch;
         r.sit = r.flags & MOB_SITTING ? Math.min(1, r.sit + 1 / 40) : Math.max(0, r.sit - 1 / 52);
         r.crouch += ((r.extra?.dashWait && !r.onGround ? 1 : 0) - r.crouch) * 0.35;
+      }
+      if (r.type === 'bee') {
+        // vanilla Bee.updateRollAmount, and nectar falling off one that carries it.
+        r.onGround = !(r.flags & MOB_FLYING);
+        r.oCrouch = r.crouch;
+        r.crouch = r.flags & MOB_STANDING ? Math.min(1, r.crouch + 0.2) : Math.max(0, r.crouch - 0.24);
+        if ((r.extra?.stage ?? 0) & 1 && !r.dying && Math.random() < 0.05) this.onNectar?.(r.x + (Math.random() * 0.6 - 0.3), r.y + 0.25, r.z + (Math.random() * 0.6 - 0.3));
       }
       if (r.type === 'polar_bear') {
         r.oCrouch = r.crouch;
@@ -1410,6 +1422,10 @@ export class MobRenderer {
         if (r.flags & MOB_BABY) p.get('head').scale = 1.35;
         break;
       }
+      case 'bee':
+        head.rx = head.ry = 0;
+        poseBee(p, { age: r.age + a + r.id * 7, flying: !!(r.flags & MOB_FLYING), angry: !!(r.flags & MOB_ANGRY), flip: r.oCrouch + (r.crouch - r.oCrouch) * a });
+        break;
       case 'tadpole': {
         // vanilla TadpoleModel.setupAnim: the tail wags, wider out of water.
         head.rx = head.ry = 0;

@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -84,7 +84,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
   llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
   cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
-  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' },
+  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' }, bee: { voice: null, pitch: 1, step: 'chicken' },
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -232,6 +232,7 @@ export class Game {
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
     this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
+    this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
     // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
     this.mobs.onShake = (x, y, z, w) => {
       for (let i = Math.floor(Math.random() * 4); i > 0; i--) this.particles.effect(x + (Math.random() * 2 - 1) * w, y, z + (Math.random() * 2 - 1) * w, 0x5f8fe0);
@@ -680,6 +681,8 @@ export class Game {
       case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
       case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
       case 'bonemeal': this.sfx('bonemeal', at); break;
+      case 'shearHive': this.sfx('sheep.shear', at); break;
+      case 'fillBottle': this.sfx('milk', at); break;
       case 'milk': this.sfx('milk', at); break;
       case 'dye': this.sfx('dye.use', at); break;
       // vanilla level events 1019 / 1021: volume 2, pitch (r - r) * 0.2 + 1.
@@ -965,7 +968,7 @@ export class Game {
     this.hand.visible = !dead && !bed && !this.spectating;
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, 32, this.interaction.useKind === 'bow' ? 'bow' : 'eat');
+    this.hand.setUse(this.interaction.eating, this.useTicks(), this.interaction.useKind === 'bow' ? 'bow' : 'eat');
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
@@ -1171,6 +1174,9 @@ export class Game {
     this.useTick();
   }
 
+  /** How long what is in the hand takes to eat or drink. */
+  private useTicks(): number { return getItem(this.inventory.slots[this.inventory.selected]?.item ?? '')?.food?.ticks ?? 32; }
+
   /** Mining, eating and the like, once a tick. */
   private useTick(): void {
     if (this.state === 'playing' && !this.spectating) this.interaction.tick(this.input);
@@ -1183,7 +1189,7 @@ export class Game {
     const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
       this.eatingItem = this.inventory.slots[this.inventory.selected]?.item ?? this.eatingItem;
-      const remaining = 32 - eating;
+      const remaining = this.useTicks() - eating;
       if (this.eatingItem && remaining <= 25 && remaining > 0 && remaining % 4 === 0) {
         this.itemParticles(this.eatingItem, 5);
         // Vanilla triggerItemUseEffects: the eating sound, volume 0.5 or 1, pitch 1 +- 0.2.

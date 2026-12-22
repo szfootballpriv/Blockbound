@@ -525,6 +525,17 @@ is recorded as a limitation.
       Known gaps: axolotls come only from spawn eggs (no lush caves); no
       kelp or coral; dolphins lead to no treasure (no structures); no sounds
       of their own.
-   4. bees;
+   4. bees: **Done** (commit "Stage 5 K"):
+      - bees gather pollen by day, help the crops below them on the way home
+        to grow, and make honey; they stay in at night and in the rain;
+      - hurting one, or robbing or breaking its hive, sets them all on you:
+        a sting poisons on Normal and Hard, and the bee dies of it;
+      - bee nests on oaks and birches (nearly every meadow tree, some in
+        plains and forests, and on saplings grown beside flowers), beehives
+        to craft, honeycomb with shears, honey bottles, honeycomb blocks.
+      Known gaps: nothing calms bees (no campfires); no silk touch, so a
+      broken nest is lost and a broken hive always comes out empty; no honey
+      blocks or candles; nests only in chunks generated from now on; no
+      sounds of their own.
    5. villagers, traders, witches, slimes, silverfish and bogged.
 5. Polish, performance with many mobs, full regression and the report.

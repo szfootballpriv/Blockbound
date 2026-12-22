@@ -115,8 +115,9 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   horses, donkeys, mules, skeleton horses, llamas and camels to ride, with
   saddles, armor, chests, leads, fences and name tags.
   And life in the water: fish, squid, dolphins, turtles with their eggs, and
-  axolotls, over floors of seagrass.
-  Still to come: bees and villagers. Progress and known gaps are in
+  axolotls, over floors of seagrass. And bees, with nests on trees, hives,
+  honey and honeycomb.
+  Still to come: villagers and the last monsters. Progress and known gaps are in
   [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or

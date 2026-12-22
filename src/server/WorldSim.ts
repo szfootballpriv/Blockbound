@@ -70,6 +70,8 @@ export class WorldSim {
   onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
   onHatch: ((x: number, y: number, z: number) => void) | null = null;
+  /** A nest that grew with its tree gets its bees. */
+  onNest: ((x: number, y: number, z: number) => void) | null = null;
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
   onFall: ((x: number, y: number, z: number) => void) | null = null;
@@ -176,6 +178,8 @@ export class WorldSim {
           this.onDecay?.(x, y, z, id);
           this.world.setBlock(x, y, z, B.AIR);
         }
+      } else if (B.HIVE_STATE[id]) {
+        this.onNest?.(x, y, z);
       } else if (id === B.FROGSPAWN) {
         const ok = canSurvive(this.reader, x, y, z, id);
         this.world.setBlock(x, y, z, B.AIR);

@@ -36,7 +36,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8;
 let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -349,6 +349,23 @@ export class Particles {
     this.box[i] = 0.05;
   }
 
+  /**
+   * Honey dripping off a full hive (vanilla DripParticle honey: it hangs,
+   * then falls), or a drop of nectar from a bee.
+   */
+  honey(x: number, y: number, z: number, hangs = true): void {
+    const size = 0.1 * (Math.random() * 0.5 + 0.5) * 0.8;
+    const i = this.spawn(x, y, z, 0, 0, 0, tileIndex('honeycomb_block'), 1, 1, 1, size);
+    this.vx[i] = this.vy[i] = this.vz[i] = 0;
+    this.kind[i] = hangs ? DRIP : TERRAIN;
+    this.aTex.setXYZW(i, 0.31, 0.06, tileIndex('honeycomb_block'), 0.06);
+    if (!hangs) this.aColor.setXYZ(i, 1, 1.25, 1.6);
+    this.box[i] = 0.05;
+    this.grav[i] = hangs ? 0 : 0.15; this.fric[i] = 0.98;
+    this.life[i] = hangs ? 60 + Math.floor(Math.random() * 40) : 24 + Math.floor(Math.random() * 40);
+    this.size[i] = size;
+  }
+
   /** A lava ember (vanilla LavaParticle): popped up out of lava, falls, trails smoke. */
   lavaPop(x: number, y: number, z: number): void {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * (Math.random() * 2 + 0.2) * 0.5;
@@ -384,6 +401,9 @@ export class Particles {
       } else if (kind === SWEEP) {
         this.aTex.setZ(i, SWEEP_BASE + Math.min(3, Math.floor(this.age[i] * 4 / this.life[i])));
         continue; // it hangs in the air
+      } else if (kind === DRIP) {
+        // It swells for a second or two before it lets go.
+        if (this.grav[i] === 0) { if (this.age[i] < 40) continue; this.grav[i] = 0.4; }
       } else if (kind === LAVA && Math.random() > this.age[i] / this.life[i]) {
         this.smoke(this.x[i], this.y[i], this.z[i], this.vx[i], this.vy[i], this.vz[i]);
       }
@@ -434,7 +454,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT ? 1 : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

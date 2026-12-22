@@ -998,6 +998,12 @@ current Java Edition. Models, skins and sounds are this game's own.
 - Axolotl (`server/mobs/axolotl.ts`): `Mob.playDead` makes it no valid target;
   `Mob.huntWait` is its hunting cooldown. `MobExtra.stage` tells clients about
   playing dead, and for turtles about eggs and digging.
+- Bee (`server/mobs/bee.ts`): `Mob.bee` holds pollen, sting, hive and flower.
+  `MobDef.hovers` takes its weight away. `BlockEntityManager.hives` keeps a
+  `Hive` (`server/hive.ts`) for every nest and hive block; a bee that goes in
+  leaves the world and waits there as a `SavedMob`. Honey and facing are in the
+  block id (`HIVE_STATE`, `hiveBlock`). Nests in new terrain come from the pure
+  `nestSpot` (trees.ts) and get their bees through `WorldSim.onNest`.
 - Seagrass: plants that are water. Its blocks have a fluid level, so flow,
   swimming and drawing treat them as a source; `remnant` is what is left when
   one goes. The mesher draws the liquid and the plant.
@@ -1306,6 +1312,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/panda.test.ts` | Pandas: genes and inheritance, fetching, eating and being fed, breeding near bamboo, each personality, saving and drops |
 | `tests/unit/frog.test.ts` | Frogs, tadpoles and bats: kinds by climate, swimming, finding land, leaping onto lily pads, croaking, laying spawn, hatching, water-only paths, drying out, growing up, buckets that keep the age, bats flying, roosting, waking and spawning, saving |
 | `tests/unit/water.test.ts` | Fish, squid and dolphins: schooling, fleeing, flopping, kinds, buckets, swelling, ink, breathing, leaping, grace, spawning, saving |
+| `tests/unit/bee.test.ts` | Bees: flight, pollen and honey, home at night, crops, stings, breeding, saving; hives robbed, broken, burnt, saved; nests in the world |
 | `tests/unit/turtle.test.ts` | Turtles and axolotls: laying at home, hatching, hunters and egg stamping, scutes, saving; hunting, playing dead, drying out, breeding, buckets; seagrass |
 | `tests/unit/horse.test.ts` | Horses, donkeys, mules and skeleton horses: taming, gear, riding, foals, saving |
 | `tests/unit/packAnimals.test.ts` | Llamas and camels: carpets, chests, spitting, sitting, dashing, two riders; carpets as blocks; skeleton horse traps |
@@ -1327,6 +1334,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
+| `tests/e2e/bees.spec.ts` | Real Chromium: honey bottled and drunk, combs cut, the bees' revenge, a bee pollinating |
 | `tests/e2e/water.spec.ts` | Real Chromium, mouse and keyboard: fish and axolotls in and out of buckets, a pufferfish's sting, a dolphin's grace, feeding an axolotl, laying down and hatching turtle eggs |
 | `tests/e2e/mounts.spec.ts` | Real Chromium, mouse and keyboard: saddling, riding, leaping and getting off a horse; a donkey's chest and saving while riding; leading a cow, tying it to a fence and naming it; a llama's carpet and a camel's dash |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
@@ -1348,7 +1356,7 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, horse, donkey, mule, skeleton horse, llama, trader llama, camel, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, turtle, axolotl, zombie, husk, drowned,
+- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, horse, donkey, mule, skeleton horse, llama, trader llama, camel, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, turtle, axolotl, bee, zombie, husk, drowned,
   spider, cave spider, skeleton and stray (more come later in Stage 5).
   Creepers, endermen and other Minecraft-specific characters are left out
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;

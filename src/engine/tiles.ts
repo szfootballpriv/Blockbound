@@ -74,6 +74,9 @@ export const TILE_NAMES = [
   'tropical_fish', 'pufferfish', 'ink_sac', 'glow_ink_sac', 'cod_bucket', 'salmon_bucket', 'tropical_fish_bucket', 'pufferfish_bucket', 'axolotl_bucket',
   ...frames('seagrass', 12), ...frames('tall_seagrass_bottom', 12), ...frames('tall_seagrass_top', 12),
   'turtle_egg', 'turtle_egg_slightly_cracked', 'turtle_egg_very_cracked', 'turtle_egg_item', 'turtle_scute', 'turtle_helmet',
+  // Stage 5 K: bees.
+  'bee_nest_top', 'bee_nest_bottom', 'bee_nest_side', 'bee_nest_front', 'bee_nest_front_honey', 'beehive_end', 'beehive_side', 'beehive_front', 'beehive_front_honey',
+  'honeycomb_block', 'honeycomb', 'glass_bottle', 'honey_bottle',
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',

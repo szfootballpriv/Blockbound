@@ -11,6 +11,7 @@ import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from 
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { getItem, type EffectId } from '../../inventory/items';
+import { saveBee, type BeeData, type SavedBee } from './bee';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
 
@@ -101,6 +102,7 @@ export interface SavedMob {
   pregnant?: boolean;
   tadAge?: number;
   resting?: boolean;
+  bee?: SavedBee;
   /** Pandas: the main and the hidden gene. */
   genes?: string[];
   jumpWait?: number;
@@ -270,6 +272,8 @@ export class Mob implements MovingBody {
   deflate = 0;
   /** Squid: its heading, where its arms are in their beat and how hard it pushes (vanilla tentacleMovement, tentacleSpeed, speed). */
   squid: { tx: number; ty: number; tz: number; beat: number; rate: number; push: number } | null = null;
+  /** Bees: what it carries, where it lives and what it is up to. */
+  bee: BeeData | null = null;
   /** Glow squid: ticks it stays dark after a hit. */
   darkTicks = 0;
   /** Dolphins: ticks until their skin is dry. */
@@ -655,7 +659,7 @@ export class Mob implements MovingBody {
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
     if (this.puff) { e.puff = this.puff; any = true; }
-    const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.playDead > 0 ? 1 : 0;
+    const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
     if (stage) { e.stage = stage; any = true; }
     if (this.leash) { e.leash = this.leash.holder; any = true; }
     if (this.customName) { e.name = this.customName; any = true; }
@@ -711,6 +715,7 @@ export class Mob implements MovingBody {
     if (this.genes) s.genes = [...this.genes];
     if (this.type === 'armadillo') s.scuteTime = this.scuteTime;
     if (this.pregnant) s.pregnant = true;
+    if (this.bee) s.bee = saveBee(this.bee);
     if (this.type === 'tadpole') s.tadAge = this.tadAge;
     if (this.type === 'bat' && this.sleeping) s.resting = true;
     if (this.trusting) s.trusting = true;
@@ -1284,7 +1289,7 @@ export class Mob implements MovingBody {
       this.moveSelf(world);
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
-      this.vy = (this.vy - (this.hovering ? 0 : GRAVITY)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
+      this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : GRAVITY)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
       if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)

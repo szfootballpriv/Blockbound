@@ -67,6 +67,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   | 'equip'
   /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
   | 'bonemeal'
+  /** Bees go in and out of a hive; its honey is cut out or bottled. */
+  | 'hiveEnter' | 'hiveExit' | 'shearHive' | 'fillBottle'
   /** A cow was milked. */
   | 'milk'
   /** A sheep was dyed (vanilla item.dye.use); an egg was thrown, and broke (`id`: the item, for crumbs). */
@@ -156,7 +158,7 @@ export interface MobExtra {
   body?: string;
   /** Pufferfish: how blown up it is (1 or 2). */
   puff?: number;
-  /** Turtles: carrying eggs (1) or digging a nest for them (2); axolotls: playing dead (1). */
+  /** Turtles: carrying eggs (1) or digging a nest for them (2); axolotls: playing dead (1); bees: covered in pollen (1), without a sting (2). */
   stage?: number;
   /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
   leash?: string;

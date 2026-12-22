@@ -2,7 +2,7 @@ import type { World } from '../world/World';
 import * as B from '../world/blocks';
 import { WORLD_HEIGHT } from '../world/constants';
 import { canSurvive } from '../world/rules';
-import { growTree, type TreeKind, type TreeWriter } from '../world/gen/features/trees';
+import { growTree, nestSpot, type TreeKind, type TreeWriter } from '../world/gen/features/trees';
 
 /**
  * Plant growth on the live world (vanilla SaplingBlock, TreeGrower,
@@ -133,11 +133,19 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
     vine: (bx, by, bz, id) => { if (by >= 0 && by < WORLD_HEIGHT && w.isLoadedAt(bx, bz) && w.getBlock(bx, by, bz) === B.AIR) w.setBlock(bx, by, bz, id); },
     ground: (bx, by, bz) => { const g = w.getBlock(bx, by, bz); if (g === B.GRASS_BLOCK || g === B.PODZOL) w.setBlock(bx, by, bz, B.DIRT); },
   };
-  growTree({ kind: choice.kind, x: tx, y, z: tz, height: choice.height, salt: (r.next() * 4294967296) >>> 0 }, writer);
+  // vanilla AbstractTreeGrower: an oak or birch with a flower within two blocks may grow with a bee nest.
+  let nearFlower = false;
+  if (kind === 'oak' || kind === 'birch') for (let dy = -1; dy <= 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (B.IS_FLOWER[w.getBlock(x + dx, y + dy, z + dz)]) nearFlower = true;
+  const spec = { kind: choice.kind, x: tx, y, z: tz, height: choice.height, salt: (r.next() * 4294967296) >>> 0 };
+  growTree(spec, writer);
   // A shape that put no log where the sapling was failed to grow: put the saplings back.
   if (!B.IS_LOG[w.getBlock(tx, y, tz)]) {
     foot.forEach(([dx, dz], i) => { if (w.getBlock(tx + dx, y, tz + dz) === B.AIR) w.setBlock(tx + dx, y, tz + dz, saplings[i]); });
     return false;
+  }
+  if (nearFlower && r.next() < 0.05) {
+    const n = nestSpot(spec);
+    if (n && w.getBlock(n.x, n.y, n.z) === B.AIR && w.getBlock(n.x, n.y, n.z + 1) === B.AIR) { w.setBlock(n.x, n.y, n.z, B.BEE_NEST); w.ticks.schedule(n.x, n.y, n.z, 1); }
   }
   return true;
 }

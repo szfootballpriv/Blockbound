@@ -904,6 +904,37 @@ for (let eggs = 1; eggs <= 4; eggs++) {
 }
 export const TURTLE_EGG = TURTLE_EGGS[1][0];
 
+/**
+ * Bee nests and beehives (vanilla BeehiveBlock): the hole faces `facing`, and
+ * honey builds up from 0 to 5, when it shows and can be taken.
+ */
+export const MAX_HONEY = 5;
+export type HiveKind = 'bee_nest' | 'beehive';
+export interface HiveState { kind: HiveKind; facing: Horizontal; honey: number }
+export const HIVE_STATE: (HiveState | undefined)[] = [];
+const HIVE_IDS = new Map<string, number>();
+for (const kind of ['bee_nest', 'beehive'] as const) for (const facing of ['south', 'west', 'north', 'east'] as const) for (let honey = 0; honey <= MAX_HONEY; honey++) {
+  const first = facing === 'south' && honey === 0, nest = kind === 'bee_nest';
+  const id = register({
+    name: first ? `blockbound:${kind}` : `blockbound:${kind}_${facing}_${honey}`, displayName: nest ? 'Bee Nest' : 'Beehive',
+    hardness: nest ? 0.3 : 0.6, tool: 'axe', facing, creative: first, item: `blockbound:${kind}`,
+    // A nest falls to pieces; only silk touch would keep it whole.
+    drops: nest ? null : 'blockbound:beehive', igniteOdds: nest ? 30 : 5, burnOdds: 20,
+    textures: { side: `${kind}_side`, top: nest ? 'bee_nest_top' : 'beehive_end', bottom: nest ? 'bee_nest_bottom' : 'beehive_end', [facing]: `${kind}_front${honey === MAX_HONEY ? '_honey' : ''}` },
+  }).id;
+  HIVE_STATE[id] = { kind, facing, honey };
+  HIVE_IDS.set(`${kind}:${facing}:${honey}`, id);
+}
+export const hiveBlock = (s: HiveState): number => HIVE_IDS.get(`${s.kind}:${s.facing}:${s.honey}`)!;
+export const BEE_NEST = hiveBlock({ kind: 'bee_nest', facing: 'south', honey: 0 });
+export const BEEHIVE = hiveBlock({ kind: 'beehive', facing: 'south', honey: 0 });
+export const HONEYCOMB_BLOCK = register({ name: 'blockbound:honeycomb_block', displayName: 'Honeycomb Block', hardness: 0.6 }).id;
+
+/** Small flowers (vanilla #small_flowers), and all the flowers bees feed at and are fed (vanilla #flowers). */
+export const SMALL_FLOWERS = [DANDELION, POPPY, BLUE_ORCHID, ALLIUM, AZURE_BLUET, RED_TULIP, ORANGE_TULIP, WHITE_TULIP, PINK_TULIP, OXEYE_DAISY, CORNFLOWER, LILY_OF_THE_VALLEY];
+export const IS_FLOWER = new Uint8Array(4096);
+for (const id of [...SMALL_FLOWERS, LILAC, LILAC_UPPER, ROSE_BUSH, ROSE_BUSH_UPPER, PEONY, PEONY_UPPER]) IS_FLOWER[id] = 1;
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {

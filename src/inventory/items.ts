@@ -45,6 +45,10 @@ export interface FoodInfo {
   remainder?: string;
   /** Status effects eating may give (vanilla FoodProperties effects): id, ticks, amplifier, chance. */
   effects?: { id: EffectId; duration: number; amplifier: number; chance: number }[];
+  /** An effect it takes away (honey: poison). */
+  cures?: EffectId;
+  /** Ticks it takes to get down, when not the usual 32. */
+  ticks?: number;
   /** Can be eaten on a full stomach (vanilla FoodProperties.canAlwaysEat). */
   alwaysEdible?: boolean;
 }
@@ -268,6 +272,10 @@ add({ id: 'blockbound:ink_sac', displayName: 'Ink Sac' });
 add({ id: 'blockbound:glow_ink_sac', displayName: 'Glow Ink Sac' });
 for (const [fish, name] of [['cod', 'Cod'], ['salmon', 'Salmon'], ['tropical_fish', 'Tropical Fish'], ['pufferfish', 'Pufferfish']]) add({ id: `blockbound:${fish}_bucket`, displayName: `Bucket of ${name}`, maxStack: 1, use: 'bucket', fluid: 'water', holds: fish });
 add({ id: 'blockbound:turtle_scute', displayName: 'Turtle Scute' });
+// Stage 5 K: honey (vanilla HoneyBottleItem: sweet, filling, cures poison, leaves its bottle).
+add({ id: 'blockbound:honeycomb', displayName: 'Honeycomb' });
+add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle' });
+add({ id: 'blockbound:honey_bottle', displayName: 'Honey Bottle', maxStack: 16, craftRemainder: 'blockbound:glass_bottle', food: { nutrition: 6, saturationModifier: 0.1, remainder: 'blockbound:glass_bottle', alwaysEdible: true, cures: 'poison', ticks: 40 } });
 add({ id: 'blockbound:axolotl_bucket', displayName: 'Bucket of Axolotl', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'axolotl' });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
