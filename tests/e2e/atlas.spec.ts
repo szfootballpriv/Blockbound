@@ -14,6 +14,9 @@ async function settle(page: Page): Promise<void> {
   await waitIdle(page);
   await page.waitForTimeout(500);
   await page.evaluate(() => {
+    // Empty the nests first, or a bee comes out between this and the picture.
+    const hives = (window.__blockbound!.game!.server.blockEntities as unknown as { hives: Map<string, { bees: unknown[] }> }).hives;
+    for (const h of hives.values()) h.bees.length = 0;
     const e = window.__blockbound!.game!.server.entities;
     for (const it of [...e.items.values(), ...e.falling.values()]) e.remove(it);
     const mobs = window.__blockbound!.game!.server.mobs;

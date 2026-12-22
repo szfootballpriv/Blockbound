@@ -123,6 +123,7 @@ game explodes yet.
 | Fault | Now |
 | --- | --- |
 | Arrows could be drawn black: their shader missed a value | Fixed |
+| A click that missed blocked every click for half a second, so fast clicking hardly worked | As in Java, letting go of the button ends that. Every click swings; one in half a second lands, for about a fifth of the damage |
 
 **Made and found during this stage**
 
@@ -138,7 +139,7 @@ game explodes yet.
 **Older tests that were changed, and why:** one now switches monsters off, because
 one woke the sleepers it was watching; one allows a witch among night monsters, which was
 always possible; the trader test knows its new goods; the name tag test names its tag
-at the anvil, since that is now the way; the kit test counts potions too. No limit was
+at the anvil, since that is now the way; the kit test counts potions too; the test that compares textures now empties the bee nests, because a bee had flown into one of its pictures. No limit was
 loosened to get a pass.
 
 ## 11. Limitations

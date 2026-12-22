@@ -68,7 +68,7 @@ export class InteractionController {
    */
   private attackStrengthTicker = 0;
   private lastHeld: string | null = null;
-  /** Ticks during which a missed swing blocks attacking and mining (vanilla Minecraft.missTime). */
+  /** Ticks a missed swing blocks attacking and mining while the button stays down; letting go ends it (vanilla Minecraft.missTime). */
   private missTime = 0;
 
   constructor(private ctx: InteractionContext) {}
@@ -210,7 +210,7 @@ export class InteractionController {
       else if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
       else this.attackPress(true);
     }
-    if (input.consume('attack')) this.attackPress();
+    while (input.consume('attack')) this.attackPress(); // every click counts, however slow the frames (vanilla)
     // F: the hands trade what they hold (vanilla keySwapOffhand); whatever was in use is let go.
     if (input.consume('swapHands')) { this.eating = null; this.ctx.send({ t: 'swapHands' }); }
     if (input.consume('use')) this.use();
@@ -246,9 +246,9 @@ export class InteractionController {
   }
 
   /**
-   * Vanilla Minecraft.startAttack. The 10-tick lock after a miss guards
-   * against mouse-click spam (Java); touch taps skip it, as on Bedrock's
-   * touch controls, where it only made quick taps go missing.
+   * Vanilla Minecraft.startAttack. After a miss nothing happens for 10 ticks
+   * unless the button is let go, so fast clicking is never stopped; touch
+   * taps have no button to let go and skip it.
    */
   private attackPress(touch = false): void {
     if (this.eating !== null || (this.missTime > 0 && !touch)) return;
@@ -264,7 +264,7 @@ export class InteractionController {
     }
     const t = this.target;
     if (!t) {
-      // A swing at the air: survival players can't attack again for 10 ticks.
+      // A swing at the air: a button held down does nothing for 10 ticks.
       if (this.ctx.mode() !== 'creative' && !touch) this.missTime = 10;
       this.attackStrengthTicker = 0;
       this.ctx.send({ t: 'swing' });
@@ -370,7 +370,8 @@ export class InteractionController {
   /** Held actions, advanced at 20 ticks per second. */
   tick(input: InputState): void {
     if (this.attackCooldown > 0) this.attackCooldown--;
-    if (this.missTime > 0) this.missTime--;
+    if (!input.attack) this.missTime = 0; // vanilla continueAttack: a click of its own is never held up
+    else if (this.missTime > 0) this.missTime--;
     // Vanilla Player.tick: the ticker counts up and restarts when a different item is taken in hand.
     this.attackStrengthTicker++;
     const held = this.held();
