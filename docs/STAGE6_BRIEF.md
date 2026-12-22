@@ -21,7 +21,7 @@ Each option is a button that cycles through its choices.
 | Option | Choices |
 | --- | --- |
 | Armor | none, then every armor in the game (leather, chainmail, iron, golden, diamond; turtle shell is a helmet only) |
-| Weapon | none, then every weapon in the game |
+| Sword | none, then every sword in the game (the user: "weapon as in sword") |
 | Axe | none, then every axe (wooden, stone, iron, golden, diamond) |
 | Shield | on / off |
 | Food | none, steak, golden apples (gaps) |
@@ -29,6 +29,9 @@ Each option is a button that cycles through its choices.
 | Webs | none, 10, then larger amounts like the gaps. **Cobwebs are not in the game yet**, so Stage 6 adds them |
 | Water bucket | on / off |
 | Lava bucket | on / off |
+| Bow | on / off, with an arrow amount |
+| Flint and steel | on / off |
+| Rounds | first to 1, 3, 5 or 10 |
 
 Rules that go with it:
 
@@ -37,15 +40,21 @@ Rules that go with it:
 - Every new round starts with the arena exactly as it was and every kit full
   again: items, wear, health, hunger and effects.
 
-Suggested in addition (the user asked for "anything else u can think of"):
+Decided by the user:
 
-- Bow with an arrow amount, and flint and steel.
-- The bot's kit: the same as the player's, or set separately.
-- First to 1, 3, 5 or 10 rounds, with the score shown.
-- A choice of arenas (open floor, one with cover and height).
-- Natural healing on / off, and an optional round timer.
-- Remembering the last setup, and saving a few named kits.
-- Quick presets, such as sword, axe and shield, gaps, and no armor.
+- The bot **always** has the same kit as the player. There is no separate setup
+  for it.
+- A **kit editor**: the player arranges the kit's items in the inventory, the
+  hotbar and the offhand, and the layout is kept for every round.
+- There is an **offhand** slot, for a shield, gaps and so on.
+- Natural healing is always on. It is not a setting.
+- How smart the bot is depends on the difficulty level.
+- Fire must not burn the arena or open a way out: arena blocks never burn, and
+  fire goes out with the reset. Test this, along with escape by water, lava,
+  webs and block edges.
+
+Suggested, not yet confirmed: a choice of arenas, an optional round timer,
+quick presets, several saved kits, and remembering the last setup.
 
 The bot has to use whatever it is given: eat gaps at the right time, web and
 bucket the player, and get itself out of webs, water and lava.
