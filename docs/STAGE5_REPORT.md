@@ -179,4 +179,18 @@ unit tests, not by a network, which the game does not have yet.
 
 ## 12. Files and systems changed
 
-@@FILES@@
+@@STAT@@ The main places:
+
+| System | Files |
+| --- | --- |
+| Mob entity, manager, spawning, path finding | `src/server/mobs/{Mob,manager,spawner,pathfinding,goals,finalize,difficulty}.ts` |
+| Behaviour by kind | `src/server/mobs/{monsters,tamable,cat,fox,rabbit,parrot,goat,panda,armadillo,frog,horse,llama,leash,water,turtle,bee,slime,witch,villager,trader,places}.ts` |
+| Definitions, trades, effects | `src/mobs/{defs,trades,effects}.ts`, `src/inventory/{items,recipes,potions}.ts` |
+| Server rules around them | `src/server/{GameServer,WorldSim,menus,blockEntities,thrown,hive,composting}.ts` |
+| Models, animation, textures | `src/engine/mobs/*`, `src/engine/{TexturePainter,workTiles,mountTiles,beeTiles,waterTiles,monsterTiles}.ts` |
+| Blocks and world generation | `src/world/blocks.ts`, `src/world/gen/OverworldGenerator.ts`, `src/engine/mesher.ts` |
+| Client, controls, screens | `src/game/{Game,App,protocol}.ts`, `src/input/TouchControls.ts`, `src/ui/*` |
+| Sound engine and Sound Test | `src/audio/*` |
+
+Also changed on request: the touch controls, now a D-pad with sneak in the
+middle and jump on the right.
