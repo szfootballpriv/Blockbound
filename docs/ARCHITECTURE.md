@@ -216,7 +216,7 @@ automatically.
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
-  - **Packed atlas** (`materials.ts`): there are 445 tiles, but WebGL2
+  - **Packed atlas** (`materials.ts`): there are 632 tiles, but WebGL2
     only guarantees 256 array layers (`MAX_ARRAY_TEXTURE_LAYERS`). When the
     device allows fewer layers than there are tiles, `atlasPack()` picks the
     smallest packing that fits: 2 tiles per 32×16 layer (up to 512 tiles at
@@ -1363,6 +1363,9 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
 | `tests/unit/swamp-monsters.test.ts` | Slimes: size, hopping, touch damage, splitting, slime chunks, saving, frogs; silverfish: infested blocks, alarm, hiding; bogged: arrows and shearing; witches: what they throw, drink, resist and drop; potions drunk, splashed, saved, and strength and weakness; models and tiles |
 | `tests/unit/villagers.test.ts` | Trade lists (real items, no profit loop), jobs, beds, doors, schedule, trading and restocking, levels, grudges, farming, children, sharing, saving; turning into zombies and the cure; the wandering trader; composter, cauldron, stonecutter, grindstone, smoker, barrel |
+| `tests/unit/crowd.test.ts` | Every kind of mob, grown and young, living together by day and by night without errors; each saved and reloaded three times, once and unchanged; 150 mobs within a server tick |
+| `tests/e2e/farm.spec.ts` | Real Chromium, mouse: a wooden door placed, opened, saved and shut, holding a zombie on Normal and broken down on Hard; carrots and potatoes from planting to harvest; pigs bred; a sheep dyed and shorn; all of it after a reload |
+| `tests/e2e/crowd.spec.ts` | Real Chromium, desktop and Pixel 7: frame time, tick time, draw calls and memory with 0, 50 and 150 mobs in view |
 | `tests/e2e/villagers.spec.ts` | Real Chromium, mouse: a villager taking up a trade, buying and selling at its counter, curing a zombie villager, cutting stone |
 | `tests/e2e/monsters.spec.ts` | Real Chromium, mouse: shearing a bogged, splitting a slime with a splash potion, mining out a silverfish, a witch throwing and drinking |
 | `tests/e2e/bees.spec.ts` | Real Chromium: honey bottled and drunk, combs cut, the bees' revenge, a bee pollinating |
@@ -1383,7 +1386,8 @@ IndexedDB database `blockbound`, version 1:
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
 tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
 counts and generation speed), `lightperf`, `findbiomes` (coordinates of each
-biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
+biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air), `mobperf` (what mobs cost
+the server: ticks by population, path finding, saving).
 
 ## 13. Known limitations (planned for later stages)
 

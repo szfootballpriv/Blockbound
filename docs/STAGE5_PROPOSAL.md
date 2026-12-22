@@ -1,6 +1,6 @@
 # Stage 5 plan — Expanded Mobs & Entity AI
 
-**Status: in progress.** Sections 1–3 are the plan approved first (the four
+**Status: done** (see [STAGE5_REPORT.md](STAGE5_REPORT.md)). Sections 1–3 are the plan approved first (the four
 open questions were answered yes: mob variants, wooden doors, carrots and
 potatoes, dyes). The full Stage 5 brief that followed widens it to every
 standard Overworld mob; section 4 records that expanded scope, what is left
@@ -576,4 +576,5 @@ is recorded as a limitation.
       meeting bell; wandering traders do not open doors; cauldrons do not
       fill in the rain and collide as full blocks, like composters; barrels
       have no open look; no sounds of their own.
-5. Polish, performance with many mobs, full regression and the report.
+5. Performance with many mobs, full regression and the report: **Done**
+   (package G).

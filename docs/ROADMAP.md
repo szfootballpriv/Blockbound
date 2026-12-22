@@ -101,7 +101,7 @@ Not in Stage 3:
 Full details, test results and measured performance:
 [STAGE4_REPORT.md](STAGE4_REPORT.md).
 
-## Known limitations after Stage 4
+## Known limitations (Stages 1–4, brought up to date)
 
 Everything below is missing or simplified on purpose, and recorded so later
 stages can pick it up. Nothing here is a bug in an existing system.
@@ -113,8 +113,7 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - No enchanting, enchanting tables, bookshelves' enchanting use, or
   enchanted books. No anvils: repair works only in the crafting grid.
 - No brewing: potions come from witches, trades and the creative inventory.
-  Status effects exist only as poison and hunger (from food), and milk
-  clears them.
+  Milk clears every effect.
 
 **Armor, tools and items**
 
@@ -125,24 +124,9 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - Repeated gathering in the long playthrough test is stood in for by giving
   items (each kind of gathering is done for real once).
 
-**Mobs** (seven: pig, cow, sheep, chicken, zombie, spider, skeleton)
+**Mobs** (48 kinds since Stage 5; its own gaps are in
+[STAGE5_REPORT.md](STAGE5_REPORT.md) section 11)
 
-- Mobs never spawn with or pick up equipment (no armored zombies, no
-  sword-wielding zombies, no helmets shading undead from the sun).
-- No zombie door breaking (there are no doors yet).
-- No rare "leader" zombies (vanilla's extra-health, extra-reinforcement
-  zombies).
-- No breeding, baby animals or growing up; only zombies have babies.
-- Thrown eggs: eggs are laid but cannot be thrown, so chicks never hatch.
-- Pigs follow no food (carrots, potatoes and beetroot do not exist yet).
-- No dyes, so sheep keep their natural colours and cannot be dyed.
-- No riding: no spider jockeys, chicken jockeys or saddled pigs.
-- No zombie, skeleton or spider variants (husk, drowned, stray, cave
-  spider), and no mob status effects (vanilla Hard spiders' random effects).
-- Mobs do not push each other or the player apart.
-- Mobs only fight players: a skeleton's arrow hitting another mob does not
-  start a fight.
-- No name tags or leads (added in Stage 5).
 - Creepers, endermen and other Minecraft-specific characters are left out
   on purpose.
 
@@ -168,12 +152,15 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - Multiplayer is prepared (per-player server state, JSON protocol) but the
   server is not yet behind a network transport.
 
-## Stage 5 — Expanded Mobs & Entity AI (approved, in progress)
+## Stage 5 — Expanded Mobs & Entity AI ✅
 
 Builds on the existing pig, cow, sheep, chicken, zombie, spider and
 skeleton: an audit of their implementation and a work-package plan are in
 [STAGE5_PROPOSAL.md](STAGE5_PROPOSAL.md). Approved with mob variants (husk,
 drowned, stray, cave spider), wooden doors, carrots and potatoes, and dyes.
+What came of it, with test results, measurements and known gaps:
+[STAGE5_REPORT.md](STAGE5_REPORT.md). Still open from this stage: the sound
+rework, which has its own go-ahead to wait for.
 
 Summary of the scope:
 
