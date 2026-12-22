@@ -159,6 +159,7 @@ export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx:
     collectCollisions(world, cell, boxes);
     let best = Infinity;
     for (const b of boxes) {
+      if (b.minY < y) continue; // the unseen top half of a fence below: arrows fly over it
       const h = rayBox(x0, y0, z0, ux, uy, uz, b.minX, b.minY, b.minZ, b.maxX, b.maxY, b.maxZ);
       if (h && h.t < best) best = h.t;
     }

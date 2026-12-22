@@ -111,8 +111,10 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
 - **Stage 5 (in progress):** expanded mobs and entity AI. Done so far:
   breeding and baby animals, monster equipment and variants (husk, drowned,
   stray, cave spider), and the new land animals: wolf, cat, ocelot, parrot,
-  fox, rabbit, goat, polar bear, panda, armadillo, frog, tadpole and bat.
-  Still to come: mounts, water mobs, bees and villagers. Progress and known
+  fox, rabbit, goat, polar bear, panda, armadillo, frog, tadpole and bat;
+  horses, donkeys, mules, skeleton horses, llamas and camels to ride, with
+  saddles, armor, chests, leads, fences and name tags.
+  Still to come: water mobs, bees and villagers. Progress and known
   gaps are in [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or

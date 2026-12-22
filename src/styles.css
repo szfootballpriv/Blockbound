@@ -443,6 +443,8 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .sleep-screen { justify-content: flex-end; padding-bottom: calc(30 * var(--px)); }
 .sleep-screen::before, .sleep-screen::after { display: none; }
 
+.name-screen h2 { text-align: center; }
+
 /* ---------- Riding ---------- */
 .hud.jump-ready .survival-bars { bottom: calc(31 * var(--px)); }
 .hud.riding .survival-bars .food { display: none; }

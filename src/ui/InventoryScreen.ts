@@ -22,7 +22,7 @@ const LONG_PRESS_MS = 400;
 function itemName(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item);
-  const name = def?.displayName ?? s.item;
+  const name = s.name ?? def?.displayName ?? s.item;
   if (def && def.maxDamage > 0 && s.damage) return `${name}\nDurability: ${def.maxDamage - s.damage} / ${def.maxDamage}`;
   return name;
 }

@@ -62,7 +62,7 @@ export interface StatsSnapshot {
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
+export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
   /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
@@ -154,6 +154,9 @@ export interface MobExtra {
   saddle?: boolean;
   chest?: boolean;
   body?: string;
+  /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
+  leash?: string;
+  name?: string;
   /** Camels: ticks until the next dash. */
   dashWait?: number;
 }
@@ -211,6 +214,8 @@ export type ClientMessage =
   | { t: 'startUse' }
   /** Use the held item where the player looks (buckets); the server traces its own ray along yaw/pitch. */
   | { t: 'useItem'; yaw: number; pitch: number }
+  /** Write a name on the held name tags (empty: wipe it off). */
+  | { t: 'nameTag'; name: string }
   | { t: 'stopUse' }
   | { t: 'respawn' }
   /** Get out of bed (the "Leave Bed" button). */

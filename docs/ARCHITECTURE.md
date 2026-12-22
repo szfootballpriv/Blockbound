@@ -988,6 +988,21 @@ current Java Edition. Models, skins and sounds are this game's own.
 - Bat (`server/mobs/bat.ts`): category `ambient`, with its own spawn table and
   cap (`AMBIENT_CAP`). It has no goals; `tickBat` steers it directly, and
   `Mob.sleeping` means it hangs from the block above.
+- Mounts (`server/mobs/horse.ts`, `llama.ts`, `camel.ts`): `MobDef.mount`
+  says how many seats there are and what gear fits; `Mob.steed` holds the
+  gear, temper, speed and jump. The rider sends its input, the server moves
+  the mount (`Mob.controller`), and the client predicts nothing but the view.
+- Leads (`server/mobs/leash.ts`): `Mob.leash.holder` is a player's id,
+  `knot:x,y,z` or `mob:<id>`. Knots are not entities: one exists while a lead
+  ends in it. `tickLeash` runs before the AI and turns the movement goals off
+  while the mob is dragged. `CaravanGoal` links llamas through `caravanHead`
+  and `caravanTail`. `engine/mobs/leads.ts` draws every rope and knot in one
+  mesh, and the name of the mob looked at.
+- Name tags: `ItemStack.name` (at most 50 characters, cleaned by the server)
+  becomes `Mob.customName`, which is saved, sent in `extra` and stops
+  despawning. `ui/NameTagScreen.ts` stands in for the anvil.
+- Fences: `fenceBoxes` in `world/blocks.ts` gives the post and rails for
+  drawing and picking, and the 1.5 block high shape for collisions.
 - Armadillo (`server/mobs/armadillo.ts`): `Mob.danger` counts down from the last
   scare and `BallUpGoal` walks `Mob.roll` through its states. `MOB_ROLLED` tells
   clients, which swap the body for the ball part.
@@ -1274,6 +1289,9 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/bamboo.test.ts` | Bamboo: growth and leaves, light and ground, planting, bone meal and falling canes, sticks and fuel, the off-centre stalk, bamboo jungles |
 | `tests/unit/panda.test.ts` | Pandas: genes and inheritance, fetching, eating and being fed, breeding near bamboo, each personality, saving and drops |
 | `tests/unit/frog.test.ts` | Frogs, tadpoles and bats: kinds by climate, swimming, finding land, leaping onto lily pads, croaking, laying spawn, hatching, water-only paths, drying out, growing up, buckets that keep the age, bats flying, roosting, waking and spawning, saving |
+| `tests/unit/horse.test.ts` | Horses, donkeys, mules and skeleton horses: taming, gear, riding, foals, saving |
+| `tests/unit/packAnimals.test.ts` | Llamas and camels: carpets, chests, spitting, sitting, dashing, two riders; carpets as blocks; skeleton horse traps |
+| `tests/unit/leads.test.ts` | Fence shapes, recipe and penning animals in; leads going on and off without loss, following, dragging, snapping, knots, shears, saving, absent holders, llama caravans; name tags |
 | `tests/unit/armadillo.test.ts` | Armadillos: curling up, scutes, brushing. Wolf armor: wearing, absorbing, cracking, mending, shearing |
 | `tests/unit/goat.test.ts` | Goats: charging, horns, leaping, kids, milk, saving. Polar bears: anger, rearing up, cubs, foxes, drops, ice |
 | `tests/unit/parrot.test.ts` | Parrots: paths through the air, landing on treetops, perching, company; taming, sitting, following; shoulders (two at most, shaken off, saved); plumages, spawning, feathers |
@@ -1291,6 +1309,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
+| `tests/e2e/mounts.spec.ts` | Real Chromium, mouse and keyboard: saddling, riding, leaping and getting off a horse; a donkey's chest and saving while riding; leading a cow, tying it to a fence and naming it; a llama's carpet and a camel's dash |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, the Sound Test screen, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
@@ -1310,7 +1329,7 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, zombie, husk, drowned,
+- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, horse, donkey, mule, skeleton horse, llama, trader llama, camel, zombie, husk, drowned,
   spider, cave spider, skeleton and stray (more come later in Stage 5).
   Creepers, endermen and other Minecraft-specific characters are left out
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;

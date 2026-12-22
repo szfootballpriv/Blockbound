@@ -1,4 +1,4 @@
-import { CROP_KIND, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
+import { CROP_KIND, IS_FENCE, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -26,6 +26,11 @@ export interface InteractionContext {
   hit?(x: number, y: number, z: number, block: number, face: number): void;
   /** The nearest entity along a ray within `reach` (unit direction), or null. */
   pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type?: MobType; view?: MobInteractView } | null;
+  /** This player leads an animal; and this block is a fence with one tied to it. */
+  leading?(): boolean;
+  knotAt?(x: number, y: number, z: number): boolean;
+  /** The held name tag wants a name. */
+  nameTag?(): void;
   /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
   attacked?(id: number, strength: number): void;
 }
@@ -99,7 +104,10 @@ export class InteractionController {
    */
   private usesOnMob(): boolean {
     const e = this.entityTarget;
-    return !!e?.type && itemActsOnMob(this.held(), e.type, e.view);
+    if (!e?.type) return false;
+    const inv = this.ctx.inventory();
+    const view = { ...e.view, tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!inv.slots[inv.selected]?.name };
+    return itemActsOnMob(this.held(), e.type, view);
   }
 
   /** Is the held item food the player can eat now (or milk, which can always be drunk)? */
@@ -130,6 +138,9 @@ export class InteractionController {
    */
   targetHasMenu(): boolean {
     if (!this.target) return false;
+    const at = this.target;
+    // A fence takes what the player leads, and gives back what is tied to it.
+    if (IS_FENCE[at.block] && (this.ctx.leading?.() || this.ctx.knotAt?.(at.x, at.y, at.z))) return !(this.ctx.sneaking?.() && this.held() !== null);
     const def = getBlock(this.target.block);
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
     return !(this.ctx.sneaking?.() && this.held() !== null);
@@ -251,6 +262,8 @@ export class InteractionController {
       return;
     }
     const held = this.held();
+    // (Vanilla writes names at an anvil; here a tag used on nothing in particular asks for one.)
+    if (held === 'blockbound:name_tag') { this.ctx.nameTag?.(); return; }
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
     if (held && getItem(held)?.use === 'equip') {
       this.ctx.send({ t: 'useItem', yaw: 0, pitch: 0 });

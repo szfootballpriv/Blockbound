@@ -191,8 +191,8 @@ user-facing ones with real-browser tests.
 These stay recorded as limitations:
 
 - XP (so breeding gives no XP), enchanting, anvils, brewing;
-- name tags and leads (they need anvils and slimeballs), saddles and pig
-  riding (saddles come only from structure loot);
+- anvils (names are written on tags in a small prompt instead) and riding
+  pigs (it needs a carrot on a stick, so fishing rods);
 - new mob species (superseded: see section 4, which adds them);
 - netherite and turtle armor;
 - structures, other dimensions, shields and crossbows.
@@ -490,7 +490,23 @@ is recorded as a limitation.
       Known gaps: frogs do not hunt with their tongue until slimes exist, so
       there are no froglights either; frogs that wander onto lily pads on
       foot treat them as ground; no sounds of their own (croaks are silent).
-   2. mounts, with player riding;
+   2. mounts, with player riding: **Done** (commits "Stage 5 I1" to "I3"):
+      - horses (35 coats), donkeys, mules, skeleton horses, llamas, trader
+        llamas and camels, with vanilla's speed, jump and health ranges and
+        how foals inherit them; taming by riding, saddles (craftable, as in
+        the newest version), horse armor, chests, carpets on llamas;
+      - the server owns the mount and checks the rider's movement; charged
+        jumps, the camel's dash and sitting down, two riders on a camel;
+      - skeleton horse traps in thunderstorms; llamas spit back;
+      - leads: animals follow, are dragged past 6 blocks, break free past
+        12; they tie to fences and to each other, and llamas form caravans;
+      - wooden fences (six woods), which leads need, and name tags.
+      Known gaps: no anvil, so using a tag asks for its name; knots cannot
+      be punched off (use the fence, shears or break it); camels and trader
+      llamas come only from spawn eggs until there are desert villages and
+      wandering traders; horse armor other than leather is creative-only
+      (vanilla finds it in structures); no fence gates; chests on animals
+      do not open visibly; pigs cannot be ridden; no sounds of their own.
    3. water mobs, with swimming navigation;
    4. bees;
    5. villagers, traders, witches, slimes, silverfish and bogged.

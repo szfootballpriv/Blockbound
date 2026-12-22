@@ -156,3 +156,106 @@ test('donkey: carries a chest, and saving while riding puts you back in the sadd
   expect(back.chest?.[0]).toBe('blockbound:wheat');
   expect(errors).toEqual([]);
 });
+
+const aim = (page: Page) => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id ?? null);
+
+test('leads and name tags: lead a cow, tie it to a fence, name it', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'leads' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  const id = await field(page, 'cow', false);
+  const leash = () => page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.leash?.holder ?? null, id);
+  await give(page, 'lead');
+  await give(page, 'name_tag');
+  await look(page, 0, -15);
+  await expect.poll(() => aim(page)).toBe(id);
+  await select(page, 'lead');
+  await rightClick(page);
+  expect(await leash()).toBe('local');
+
+  // Walk away: it comes along.
+  await page.evaluate((id) => { window.__blockbound!.game!.server.mobs.mobs.get(id)!.noAi = false; }, id);
+  await look(page, 0, 0);
+  await page.evaluate(() => { const g = window.__blockbound!.game!; const p = g.server.players.get('local')!; g.server.teleport(p, p.x, 140, p.z - 7); });
+  await page.waitForTimeout(100);
+  const start = await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.z, id);
+  await page.keyboard.down('KeyW');
+  await page.waitForTimeout(2200);
+  await page.keyboard.up('KeyW');
+  await expect.poll(() => page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.z, id)).toBeLessThan(start - 4);
+  expect(await leash()).toBe('local');
+
+  // A fence two blocks ahead takes it.
+  const fence = await page.evaluate((id) => {
+    const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id)!;
+    const x = Math.floor(g.physics.x), z = Math.floor(g.physics.z) + 2;
+    m.x = x + 3.5; m.z = z - 1; m.noAi = true;
+    g.world.setBlock(x, 140, z, window.__blockbound!.registry.blockId('blockbound:oak_fence'));
+    const p = g.server.players.get('local')!;
+    g.server.teleport(p, x + 0.5, 140, z - 1.5);
+    return `knot:${x},140,${z}`;
+  }, id);
+  await look(page, 180, -28);
+  await page.waitForTimeout(400);
+  await rightClick(page);
+  expect(await leash()).toBe(fence);
+  await page.screenshot({ path: 'test-results/i3-knot.png' });
+  // And gives it back.
+  await rightClick(page);
+  expect(await leash()).toBe('local');
+
+  // A tag used on nothing asks for a name; letters typed there do not move the player.
+  await select(page, 'name_tag');
+  await look(page, 0, 60);
+  await rightClick(page);
+  await expect(page.getByTestId('name-screen')).toBeVisible();
+  await page.keyboard.type('Wendy');
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('name-screen')).toBeHidden();
+  await expect.poll(() => page.evaluate(() => { const i = window.__blockbound!.game!.inventory; return i.slots[i.selected]?.name; })).toBe('Wendy');
+  await ensurePointerLock(page);
+  await page.evaluate((id) => { const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id)!; m.x = g.physics.x; m.z = g.physics.z - 2.5; m.y = 140; }, id);
+  await look(page, 0, -15);
+  await expect.poll(() => aim(page)).toBe(id);
+  await rightClick(page);
+  expect(await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.customName, id)).toBe('Wendy');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/i3-named.png' });
+  expect(errors).toEqual([]);
+});
+
+test('llama and camel: a carpet on a llama, a camel that dashes', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'mounts3' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  const llama = await field(page, 'llama');
+  await give(page, 'red_carpet');
+  await look(page, 0, -10);
+  await expect.poll(() => aim(page)).toBe(llama);
+  await select(page, 'red_carpet');
+  await rightClick(page);
+  expect((await mob(page, llama)).body).toBe('blockbound:red_carpet');
+  const camel = await field(page, 'camel');
+  await give(page, 'saddle');
+  await look(page, 0, -5);
+  await expect.poll(() => aim(page)).toBe(camel);
+  await select(page, 'saddle');
+  await rightClick(page);
+  expect((await mob(page, camel)).saddle).toBe('blockbound:saddle');
+  await select(page, null);
+  await rightClick(page);
+  await expect.poll(() => mount(page)).toBe(camel);
+  await look(page, 0, 0);
+  const a = await mob(page, camel);
+  await page.keyboard.down('Space');
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.mountHud()?.jump ?? 0)).toBeGreaterThan(0.75);
+  await page.keyboard.up('Space');
+  await expect.poll(async () => a.z - (await mob(page, camel)).z).toBeGreaterThan(4);
+  expect(errors).toEqual([]);
+});

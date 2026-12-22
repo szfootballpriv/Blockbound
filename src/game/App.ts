@@ -8,6 +8,7 @@ import { Hud } from '../ui/Hud';
 import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
+import { NameTagScreen } from '../ui/NameTagScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { SoundEngine } from '../audio/SoundEngine';
@@ -35,6 +36,7 @@ export class App {
   readonly inventoryScreen: InventoryScreen;
   readonly deathScreen: DeathScreen;
   readonly sleepScreen: SleepScreen;
+  readonly nameScreen: NameTagScreen;
   readonly menus: Menus;
   /** One sound engine for the whole page: menus and every world share it. */
   readonly sound = new SoundEngine();
@@ -77,6 +79,7 @@ export class App {
       creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
       close: () => this.closeInventory(),
     });
+    this.nameScreen = new NameTagScreen(uiRoot, { done: (name) => this.nameTagDone(name) });
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
       options: (back) => this.menus.options(back, !!this.game),
@@ -198,6 +201,7 @@ export class App {
         onSleep: (sleeping) => this.onSleep(sleeping),
       }, savedKeys, this.sound);
       this.game = game;
+      game.onNameTag = () => this.openNameTag();
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
       this.menus.hide();
@@ -341,6 +345,25 @@ export class App {
     if (!this.touchMode) void this.kbm.lock();
   }
 
+  /** The held name tags want a name (vanilla: at an anvil). */
+  private openNameTag(): void {
+    const g = this.game;
+    if (!g || g.state !== 'playing') return;
+    g.setState('naming');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.nameScreen.open(g.inventory.slots[g.inventory.selected]?.name ?? '');
+  }
+
+  private nameTagDone(name: string | null): void {
+    const g = this.game;
+    if (!g || g.state !== 'naming') return;
+    if (name !== null) g.send({ t: 'nameTag', name });
+    this.nameScreen.hide();
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
   private creativeTake(item: string, button: 0 | 1, shift: boolean): void {
     const g = this.game;
     if (!g) return;
@@ -396,6 +419,8 @@ export class App {
       else if (this.input.consume('inventory')) this.openInventory();
     } else if (g.state === 'inventory') {
       if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
+    } else if (g.state === 'naming') {
+      if (this.input.consume('pause')) this.nameTagDone(null);
     } else if (g.state === 'paused') {
       if (this.input.consume('pause') && this.menus.visible) this.resume();
     } else if (g.state === 'sleeping') {

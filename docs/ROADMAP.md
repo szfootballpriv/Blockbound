@@ -142,14 +142,15 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - Mobs do not push each other or the player apart.
 - Mobs only fight players: a skeleton's arrow hitting another mob does not
   start a fight.
-- No name tags or leads (they need anvils and slimeballs).
+- No name tags or leads (added in Stage 5).
 - Creepers, endermen and other Minecraft-specific characters are left out
   on purpose.
 
 **World and blocks**
 
-- No doors, trapdoors, fence gates, chests or other containers besides the
-  furnace and crafting grid.
+- No trapdoors, fence gates or placeable chests (Stage 5 added doors and
+  fences; a chest can only be put on a donkey, mule or llama). Fence gates
+  are left for a later stage.
 - No structures (villages, mineshafts, dungeons, temples) and no cave
   biomes (Deep Dark, lush and dripstone caves); the world is 0–255 high.
 - No redstone, stripped logs or wood blocks; only logs have an axis.
@@ -188,8 +189,8 @@ Summary of the scope:
   behaviour, and a measured performance budget for many mobs.
 - Visuals and sound: baby models, equipment on mob models, jockeys, egg and
   breeding particles, new sounds.
-- New mobs: land animals (done, from the wolf to the frog and the bat), then
-  mounts, water mobs, bees, villagers and the remaining monsters.
+- New mobs: land animals (done, from the wolf to the frog and the bat),
+  mounts with leads and name tags (done), then water mobs, bees, villagers and the remaining monsters.
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 

@@ -10,6 +10,7 @@ import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from 
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { getItem, type EffectId } from '../../inventory/items';
+import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
 
 const DEG = Math.PI / 180;
@@ -104,6 +105,8 @@ export interface SavedMob {
   jumpWait?: number;
   /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
   mount?: SavedMount;
+  leash?: SavedLeash;
+  name?: string;
   trap?: boolean;
   trapTime?: number;
   riders?: string[];
@@ -253,6 +256,13 @@ export class Mob implements MovingBody {
   kneel = 0;
   poseSince = 0;
   dashWait = 0;
+  /** The lead on it, the mob holding the other end (kept for saving), and the name on its tag. */
+  leash: Leash | null = null;
+  leashMob: Mob | null = null;
+  customName: string | null = null;
+  /** Llamas in a line: the one ahead and the one behind. */
+  caravanHead: Mob | null = null;
+  caravanTail: Mob | null = null;
   /** Skeleton horses: a thunderstorm's trap, waiting for someone to come near (vanilla isTrap), and for how long it has. */
   trap = false;
   trapTime = 0;
@@ -420,6 +430,8 @@ export class Mob implements MovingBody {
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
   get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
+  /** What messages call it. */
+  get displayName(): string { return this.customName ?? this.def.displayName; }
   get tame(): boolean { return this.owner !== null; }
   /** Lets itself be ridden and dressed: tamed, or gentle by nature. */
   get broken(): boolean { return this.owner !== null || !!this.def.mount?.gentle; }
@@ -615,6 +627,8 @@ export class Mob implements MovingBody {
     if (this.riders.length) { e.riders = [...this.riders]; any = true; }
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
+    if (this.leash) { e.leash = this.leash.holder; any = true; }
+    if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
     if (this.def.tameable || this.steed) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
@@ -657,6 +671,8 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.leash) s.leash = saveLeash(this, null);
+    if (this.customName) s.name = this.customName;
     if (this.variant) s.variant = this.variant;
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
     if (this.genes) s.genes = [...this.genes];

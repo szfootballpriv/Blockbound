@@ -71,6 +71,23 @@ export function itemIcon(itemId: string): string {
       ctx.setTransform(k, -15 / 16, 0, k, 30.1, 30.3);
       part('chest_side', 0.62, 1, 2, 14, 14);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else if (def.renderType === 'fence') {
+      // Two posts and their rails, drawn from the far end to the near one.
+      const k = 30 / 16, tile = def.textures.south;
+      const [lit, front, end] = [tileCanvas(tile, tint, 1), tileCanvas(tile, tint, 0.8), tileCanvas(tile, tint, 0.62)];
+      /** A box from (a0, b0) to (a1, b1) on the ground - `a` runs down to the right, `b` up to the right - and h0 to h1 high. */
+      const box = (a0: number, b0: number, h0: number, a1: number, b1: number, h1: number) => {
+        ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17 + k * (16 - h1));
+        ctx.drawImage(lit, 0, 0, b1 - b0, a1 - a0, b0, a0, b1 - b0, a1 - a0);
+        ctx.setTransform(k, 15 / 16, 0, k, 2 + k * b0, 17 - 15 / 16 * b0);
+        ctx.drawImage(front, a0, 16 - h1, a1 - a0, h1 - h0, a0, 16 - h1, a1 - a0, h1 - h0);
+        ctx.setTransform(k, -15 / 16, 0, k, 2 + k * a1, 17 + 15 / 16 * a1);
+        ctx.drawImage(end, b0, 16 - h1, b1 - b0, h1 - h0, b0, 16 - h1, b1 - b0, h1 - h0);
+      };
+      box(6, 12, 0, 10, 16, 16);
+      box(7, 4, 5, 9, 12, 8); box(7, 4, 12, 9, 12, 15);
+      box(6, 0, 0, 10, 4, 16);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else if (def.renderType === 'carpet') {
       // A slab one pixel high, lifted to the middle of the slot.
       const k = 30 / 16, top = tileCanvas(def.textures.top, tint, 1);

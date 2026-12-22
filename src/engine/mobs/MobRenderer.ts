@@ -15,6 +15,7 @@ import { foxModel } from './fox';
 import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
+import { LeadRenderer, NameLabels } from './leads';
 import { horseArmorModel, horseModel, poseHorse } from './horse';
 import { llamaDecorModel, llamaModel, poseLlama } from './llama';
 import { camelModel, poseCamel } from './camel';
@@ -373,6 +374,13 @@ export class MobRenderer {
   private aAlpha: THREE.InstancedBufferAttribute;
   private shadowCap = 64;
   /** Sounds and particles the renderer leaves to the game. */
+  /** Ropes and names, drawn over all mobs (see leads.ts). */
+  private leads: LeadRenderer;
+  private names: NameLabels;
+  /** The mob under the crosshair shows its name. */
+  lookedAt: number | null = null;
+  /** Where a player holds the leads they carry: the local one's id, and a point by its hand each frame. */
+  leadHand: { id: string; x: number; y: number; z: number } | null = null;
   onStep: ((type: MobType, x: number, y: number, z: number) => void) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   /** A status-effect swirl in a colour (0xRRGGBB). */
@@ -390,6 +398,9 @@ export class MobRenderer {
   private fireUv: THREE.BufferAttribute;
 
   constructor(private uniforms: ChunkUniforms, private light: LightProbe, private world: BlockSource) {
+    this.leads = new LeadRenderer(uniforms, light);
+    this.names = new NameLabels();
+    this.group.add(this.leads.group, this.names.group);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
     g.setIndex([0, 2, 1, 0, 3, 2]);
@@ -712,7 +723,8 @@ export class MobRenderer {
       const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
-        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, full: (r.extra?.riders?.length ?? 0) >= (d.mount?.seats ?? 1) } };
+        const leash = r.extra?.leash;
+        best = { id: r.id, distance: t, type: r.type, view: { leash: leash ? (leash === me ? 'mine' : 'other') : undefined, holding: this.tiedTo(`mob:${r.id}`), leashable: d.leashable && !(r.type === 'wolf' && r.flags & MOB_ANGRY) && (!leash || /^(mob|knot):/.test(leash)), tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, full: (r.extra?.riders?.length ?? 0) >= (d.mount?.seats ?? 1) } };
       }
     }
     return best;
@@ -868,6 +880,7 @@ export class MobRenderer {
         }
       }
     }
+    this.drawLeads(a);
     this.fireMesh.visible = fireQuads > 0;
     if (fireQuads > 0) {
       this.fireMesh.geometry.setDrawRange(0, fireQuads * 6);
@@ -880,6 +893,43 @@ export class MobRenderer {
       this.aShadow.clearUpdateRanges(); this.aShadow.addUpdateRange(0, shadows * 4); this.aShadow.needsUpdate = true;
       this.aAlpha.clearUpdateRanges(); this.aAlpha.addUpdateRange(0, shadows); this.aAlpha.needsUpdate = true;
     }
+  }
+
+  /** Is a mob tied to the fence at (x, y, z)? Does player `id` lead one? */
+  tiedTo(holder: string): boolean {
+    for (const r of this.mobs.values()) if (r.extra?.leash === holder && !r.dying) return true;
+    return false;
+  }
+
+  /** Ropes from each leashed mob to whoever holds it, the knots they end in, and the name of the one looked at. */
+  private drawLeads(a: number): void {
+    this.leads.begin();
+    this.names.begin();
+    const ease = (p: number, q: number) => p + (q - p) * a;
+    /** Where a rope is tied to a mob: its neck, in front of its middle (vanilla getLeashOffset). */
+    const neck = (r: Replica): [number, number, number] => {
+      const d = MOBS[r.type], k = r.flags & MOB_BABY ? 0.5 : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.width * 0.4 * k;
+      return [ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + (d.eyeHeight - (r.type === 'camel' ? KNEEL_DROP * ease(r.oSit, r.sit) : 0)) * k * 0.86, ease(r.pz, r.z) - Math.cos(yaw) * f];
+    };
+    for (const r of this.mobs.values()) {
+      const x = r.extra;
+      if (!x || r.dying) continue;
+      if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? 0.5 : 1) + 0.5, ease(r.pz, r.z));
+      if (!x.leash) continue;
+      const [nx, ny, nz] = neck(r);
+      let end: [number, number, number] | null = null;
+      if (x.leash.startsWith('knot:')) {
+        const [kx, ky, kz] = x.leash.slice(5).split(',').map(Number);
+        end = [kx + 0.5, ky + 0.7, kz + 0.5];
+        this.leads.knot(kx, ky, kz);
+      } else if (x.leash.startsWith('mob:')) {
+        const o = this.mobs.get(Number(x.leash.slice(4)));
+        if (o) end = neck(o);
+      } else if (this.leadHand && x.leash === this.leadHand.id) end = [this.leadHand.x, this.leadHand.y, this.leadHand.z];
+      if (end) this.leads.rope(nx, ny, nz, ...end);
+    }
+    this.leads.end();
+    this.names.end();
   }
 
   /**

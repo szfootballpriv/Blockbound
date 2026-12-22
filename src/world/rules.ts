@@ -86,7 +86,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       return true;
     case 'torch': {
       // Vanilla: a standing torch needs a sturdy centre below; a wall torch a sturdy face behind it.
-      if (!def.attach) return sturdyTop(w.getBlock(x, y - 1, z));
+      if (!def.attach) return sturdyTop(w.getBlock(x, y - 1, z)) || B.IS_FENCE[w.getBlock(x, y - 1, z)] === 1;
       const [dx, dz] = ATTACH_STEP[def.attach];
       return fullCube(w.getBlock(x + dx, y, z + dz));
     }

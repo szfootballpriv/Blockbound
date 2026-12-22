@@ -35,7 +35,7 @@ import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
 import type { Animal, Monster, SoundName } from '../audio/synth';
 import { soundTypeOf } from '../audio/materials';
 
-export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
+export type GameState = 'loading' | 'naming' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
 
 export interface GameHooks {
   onInventory(snap: InventorySnapshot): void;
@@ -142,6 +142,8 @@ export class Game {
   yaw = 0;
   pitch = 0;
   state: GameState = 'loading';
+  /** The held name tag is used: ask for a name. */
+  onNameTag: (() => void) | null = null;
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
   /** Animation clock in seconds (water waves, clouds, rain). Purely visual. */
@@ -254,6 +256,9 @@ export class Game {
       swing: () => this.hand.swingHand(),
       sneaking: () => this.physics.crouching,
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId),
+      leading: () => this.mobs.tiedTo(this.playerId),
+      knotAt: (x, y, z) => this.mobs.tiedTo(`knot:${x},${y},${z}`),
+      nameTag: () => this.onNameTag?.(),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
         const p = this.physics;
@@ -664,6 +669,8 @@ export class Game {
       case 'ignite': this.sfx('fire.ignite', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
       case 'extinguish': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
       case 'itemBurn': this.sfx('fizz', { ...at, volume: 0.4, pitch: 2 + Math.random() * 0.4 }); break;
+      // (A soft thud of wool until leads get a sound of their own.)
+      case 'leash': this.sfx('dig.wool', { ...at, volume: 0.6 }); break;
       case 'fillWater': this.sfx('bucket.fill', at); break;
       case 'fillLava': this.sfx('bucket.fill_lava', at); break;
       case 'emptyWater': this.sfx('bucket.empty', at); break;
@@ -701,6 +708,13 @@ export class Game {
       case 'attackKnockback': this.sfx('attack.knockback', at); break;
       case 'attackNoDamage': this.sfx('attack.nodamage', at); break;
     }
+  }
+
+  /** What the selection frame goes round: a fence with its rails, or the block's own box. */
+  private outlineBox(t: { x: number; y: number; z: number; block: number }): [number, number, number, number, number, number] {
+    if (!B.IS_FENCE[t.block]) return B.getBlock(t.block).selectionBox;
+    const [a, b] = B.fenceBoxes(this.world, t.x, t.y, t.z, 1);
+    return b ? [Math.min(a[0], b[0]), 0, Math.min(a[2], b[2]), Math.max(a[3], b[3]), 1, Math.max(a[5], b[5])] : a;
   }
 
   /** Sounds and particles of a mob event (vanilla volumes and pitches). */
@@ -906,7 +920,7 @@ export class Game {
     }
     const t = this.interaction.target;
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
-    this.renderer.setOutline(t ? B.getBlock(t.block).selectionBox : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
+    this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
     const b = this.interaction.breaking;
     this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
     this.updateEnvironment(dt, cam.position);
@@ -914,6 +928,12 @@ export class Game {
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
+    this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
+    {
+      // vanilla Player.getRopeHoldPosition in first person: low, a little to the right, just ahead.
+      const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+      this.mobs.leadHand = { id: this.playerId, x: cam.position.x + c * 0.5 - s * 0.8, y: cam.position.y - 0.55, z: cam.position.z - s * 0.5 - c * 0.8 };
+    }
     this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.particles.update(a);
 

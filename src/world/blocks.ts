@@ -18,7 +18,7 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -781,6 +781,7 @@ SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
     for (const b of BLOCKS) if (pattern.test(b.name)) { b.igniteOdds = ignite; b.burnOdds = burn; }
   };
   set(/_planks$/, 5, 20);
+  set(/_fence$/, 5, 20);
   set(/_log(_x|_z)?$/, 5, 5);
   set(/_leaves$/, 30, 60);
   set(/_wool$/, 30, 60);
@@ -855,6 +856,14 @@ for (const c of DYE_COLOURS) {
   });
 }
 
+/** Wooden fences: a post, with rails to every fence and solid face beside it (see fenceJoins). One and a half blocks high to a body. */
+for (const kind of WOOD_KINDS) {
+  register({
+    name: `blockbound:${kind}_fence`, displayName: `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Fence`, renderType: 'fence', solid: true, opaque: false, ao: false,
+    hardness: 2, tool: 'axe', textures: { all: `${kind}_planks` }, selectionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16], collisionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16],
+  });
+}
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -886,7 +895,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -909,8 +918,31 @@ for (const b of BLOCKS) {
   if (c && b.solid) COLLISION.set(c, b.id * 6);
   else COLLISION[b.id * 6] = NaN;
 }
+export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
+/** Blocks a fence puts a rail to (vanilla FenceBlock.connectsTo): other fences and full sides, but not leaves. */
+const FENCE_JOINS = new Uint8Array(BLOCK_COUNT);
+for (const b of BLOCKS) {
+  const c = b.collisionBox;
+  IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
+  FENCE_JOINS[b.id] = IS_FENCE[b.id] || (b.solid && c && c[0] <= 0 && c[1] <= 0 && c[2] <= 0 && c[3] >= 1 && c[4] >= 1 && c[5] >= 1 && !b.name.endsWith('_leaves') && !/pumpkin|melon/.test(b.name)) ? 1 : 0;
+}
+/** Is there a rail from a fence towards the block `n` beside it? */
+export const fenceJoins = (n: number): boolean => FENCE_JOINS[n] === 1;
+/**
+ * The boxes of a fence at (x, y, z), `high` tall: a run west to east and one
+ * north to south, the post among them (one of them is the post alone when
+ * nothing joins that way).
+ */
+export function fenceBoxes(w: { getBlockOr(x: number, y: number, z: number, fallback: number): number }, x: number, y: number, z: number, high: number): [number, number, number, number, number, number][] {
+  const at = (dx: number, dz: number) => fenceJoins(w.getBlockOr(x + dx, y, z + dz, 0));
+  const e = at(1, 0), v = at(-1, 0), s = at(0, 1), n = at(0, -1), a = 6 / 16, b = 10 / 16;
+  const out: [number, number, number, number, number, number][] = [];
+  if (e || v || !(s || n)) out.push([v ? 0 : a, 0, a, e ? 1 : b, high, b]);
+  if (s || n) out.push([a, 0, n ? 0 : a, b, high, s ? 1 : b]);
+  return out;
+}
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

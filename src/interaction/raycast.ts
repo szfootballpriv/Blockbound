@@ -1,4 +1,4 @@
-import { bambooShiftX, bambooShiftZ, getBlock } from '../world/blocks';
+import { bambooShiftX, bambooShiftZ, fenceBoxes, getBlock } from '../world/blocks';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../engine/tiles';
 
 const FLUID_BOX = [0, 0, 0, 1, 8 / 9, 1];
@@ -63,7 +63,15 @@ export function raycast(world: BlockReader, ox: number, oy: number, oz: number, 
     const def = getBlock(id);
     const fluidHit = fluidSources && def.fluid !== null && def.fluid.level === 0;
     if (def.selectable || fluidHit) {
-      const b = fluidHit ? FLUID_BOX : def.selectionBox;
+      let b = fluidHit ? FLUID_BOX : def.selectionBox;
+      if (def.renderType === 'fence') {
+        // The nearer of its two runs.
+        let near = Infinity;
+        for (const f of fenceBoxes({ getBlockOr: (fx, fy, fz) => world.getBlock(fx, fy, fz) }, x, y, z, 1)) {
+          const h = rayBox(ox, oy, oz, dx, dy, dz, x + f[0], y, z + f[2], x + f[3], y + 1, z + f[5]);
+          if (h && h.t < near) { near = h.t; b = f; }
+        }
+      }
       const stalk = def.renderType === 'bamboo', sx = stalk ? bambooShiftX(x, z) : 0, sz = stalk ? bambooShiftZ(x, z) : 0;
       const hit = rayBox(ox, oy, oz, dx, dy, dz, x + sx + b[0], y + b[1], z + sz + b[2], x + sx + b[3], y + b[4], z + sz + b[5]);
       if (hit && hit.t <= maxDist) {

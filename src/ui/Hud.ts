@@ -294,11 +294,11 @@ export class Hud {
       const el = this.slots[i];
       el.classList.toggle('selected', i === snap.selected);
       el.innerHTML = stackHtml(s);
-      el.title = s ? getItem(s.item)?.displayName ?? s.item : '';
+      el.title = s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '';
     }
     if (showName && prevSelected !== snap.selected) {
       const s = snap.slots[snap.selected];
-      this.showName(s ? getItem(s.item)?.displayName ?? s.item : '');
+      this.showName(s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '');
     }
   }
 

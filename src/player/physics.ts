@@ -1,4 +1,4 @@
-import { BAMBOO_STATE, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+import { BAMBOO_STATE, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
@@ -160,11 +160,19 @@ export function boxesIntersect(a: Box, b: Box): boolean {
 export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
   out.length = 0;
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
-  const y0 = Math.floor(box.minY), y1 = Math.floor(box.maxY - 1e-9);
+  // One row further down: fences reach half a block into the cell above them.
+  const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);
   const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ - 1e-9);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
-    const o = world.getBlockOr(x, y, z, BEDROCK) * 6;
-    if (Number.isNaN(COLLISION[o])) continue;
+    const id = world.getBlockOr(x, y, z, BEDROCK), o = id * 6;
+    if (IS_FENCE[id]) {
+      for (const f of fenceBoxes(world, x, y, z, 1.5)) {
+        const c = { minX: x + f[0], minY: y + f[1], minZ: z + f[2], maxX: x + f[3], maxY: y + f[4], maxZ: z + f[5] };
+        if (boxesIntersect(c, box)) out.push(c);
+      }
+      continue;
+    }
+    if (y === y0 || Number.isNaN(COLLISION[o])) continue;
     const c = { minX: x + COLLISION[o], minY: y + COLLISION[o + 1], minZ: z + COLLISION[o + 2], maxX: x + COLLISION[o + 3], maxY: y + COLLISION[o + 4], maxZ: z + COLLISION[o + 5] };
     if (BAMBOO_STATE[o / 6]) { const sx = bambooShiftX(x, z), sz = bambooShiftZ(x, z); c.minX += sx; c.maxX += sx; c.minZ += sz; c.maxZ += sz; }
     if (boxesIntersect(c, box)) out.push(c);

@@ -91,7 +91,10 @@ shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');
 shapeless('flint_and_steel', ['iron_ingot', 'flint'], 'flint_and_steel');
 
 // Stage 5: doors (vanilla: six planks of one wood make three doors).
-for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) shaped(`${wood}_door`, ['##', '##', '##'], { '#': `${wood}_planks` }, `${wood}_door`, 3);
+for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) {
+  shaped(`${wood}_door`, ['##', '##', '##'], { '#': `${wood}_planks` }, `${wood}_door`, 3);
+  shaped(`${wood}_fence`, ['#/#', '#/#'], { '#': `${wood}_planks`, '/': 'stick' }, `${wood}_fence`, 3);
+}
 // Dyes from flowers and materials, and mixed dyes (vanilla dye recipes; beetroot and the Nether's wither rose are not in the game).
 const DYE_SOURCES: [string, string, number][] = [
   ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],

@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, IS_FENCE, fenceJoins, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -272,6 +272,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
           case RT_DOOR: ob.reserve(6); emitDoor(ob, id, x, y, z, i, input); continue;
           case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
+          case RT_FENCE: ob.reserve(54); emitFence(ob, id, x, y, z, i, input); continue;
           case RT_CHEST: ob.reserve(12); emitChest(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
@@ -481,6 +482,22 @@ function emitBamboo(b: Builder, id: number, x: number, y: number, z: number, i: 
     at(0, 0); at(16, 0); at(16, 16); at(0, 16);
     b.quad(false);
     b.backFace();
+  }
+}
+
+/** A fence: a post, and two rails towards each block it joins (vanilla fence_post and fence_side models). */
+function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const [sky, blk] = cellLight(light, i);
+  const box = (bx: number[], skip: number) => { for (let f = 0; f < 6; f++) if (!(skip >> f & 1)) boxFace(b, f, x, y, z, bx, FACE_TILES[id * 6 + f], 255, sky, blk); };
+  const up = blocks[i + FRONT_OFFSET[2]], down = blocks[i + FRONT_OFFSET[3]];
+  box([6, 0, 6, 10, 16, 10], (IS_FENCE[up] || IS_OPAQUE[up] ? 4 : 0) | (IS_FENCE[down] || IS_OPAQUE[down] ? 8 : 0));
+  for (const lo of [6, 12]) {
+    const hi = lo + 3;
+    if (fenceJoins(blocks[i + FRONT_OFFSET[0]])) box([10, lo, 7, 16, hi, 9], 3);
+    if (fenceJoins(blocks[i + FRONT_OFFSET[1]])) box([0, lo, 7, 6, hi, 9], 3);
+    if (fenceJoins(blocks[i + FRONT_OFFSET[4]])) box([7, lo, 10, 9, hi, 16], 48);
+    if (fenceJoins(blocks[i + FRONT_OFFSET[5]])) box([7, lo, 0, 9, hi, 6], 48);
   }
 }
 

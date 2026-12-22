@@ -303,6 +303,7 @@ const FUELS: [string, number][] = [
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
+for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300;
 for (const item of ITEMS.values()) {
   if (/_(log|planks)$/.test(item.id)) item.fuel = 300;
 }

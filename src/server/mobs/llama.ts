@@ -4,6 +4,7 @@ import {
   setMobGoals, type GoalSelector, type MobEnv,
 } from './goals';
 import { BoltGoal } from './horse';
+import { CaravanGoal } from './leash';
 import { HurtByTargetGoal, targetOf } from './monsters';
 import { NearestMobTargetGoal } from './tamable';
 import type { Mob } from './Mob';
@@ -55,6 +56,7 @@ class LlamaPanicGoal extends PanicGoal {
 export function llamaGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   goals.add(0, new FloatGoal(m, env));
   goals.add(1, new BoltGoal(m, env, 1.2));
+  goals.add(2, new CaravanGoal(m, env, 2.1));
   goals.add(3, new SpitGoal(m, env, 1.25, 40, 20));
   goals.add(3, new LlamaPanicGoal(m, env, m.def.panicSpeed));
   goals.add(4, new BreedGoal(m, env, 1));

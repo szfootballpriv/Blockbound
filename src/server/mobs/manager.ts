@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN,
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, IS_FENCE, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
@@ -29,6 +29,8 @@ import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
 import './llama';
+import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
+import { cleanName } from '../../inventory/Inventory';
 import { tickCamel, standAtOnce } from './camel';
 import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
@@ -51,6 +53,8 @@ export interface MobHost {
   fullMoon(): boolean;
   /** Take a pet onto its owner's shoulder; false when it cannot sit there now. The pet then leaves the world. */
   shoulder(m: Mob): boolean;
+  /** Where a player who holds a lead is; 'gone' when dead, null when not here. */
+  holderPlayer(id: string): { x: number; y: number; z: number; riding: number | null } | 'gone' | null;
   /** Every player riding it gets off, beside it. */
   unseat(m: Mob): void;
   /** A saved mount is back in the world: those of `riders` who are here get back on. */
@@ -365,7 +369,9 @@ export class MobManager implements MobEnv {
       const key = (cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791);
       if (key === last) continue;
       last = key;
-      if (!Number.isNaN(COLLISION[this.world.getBlockOr(cx, cy, cz, BEDROCK) * 6])) return false;
+      const id = this.world.getBlockOr(cx, cy, cz, BEDROCK), o = id * 6;
+      // (Fences and carpets hide nobody: the line passes over or between them.)
+      if (!Number.isNaN(COLLISION[o]) && !IS_FENCE[id] && COLLISION[o + 4] > 0.1) return false;
     }
     return true;
   }
@@ -646,7 +652,7 @@ export class MobManager implements MobEnv {
    */
   private checkDespawn(m: Mob, players: MobPlayer[], peaceful: boolean): boolean {
     if (peaceful && m.def.category === 'monster') { this.remove(m); return true; }
-    if (m.persistent || players.length === 0 || m.dead || m.riders.length) return false;
+    if (m.persistent || m.leash || m.customName || players.length === 0 || m.dead || m.riders.length) return false;
     if (m.type === 'ocelot' && (m.trusting || m.age <= 2400)) return false; // vanilla Ocelot.removeWhenFarAway
     let d2 = Infinity;
     for (const p of players) d2 = Math.min(d2, (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2);
@@ -667,6 +673,7 @@ export class MobManager implements MobEnv {
     if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > HURT_MEMORY) m.lastHurtBy = null;
     if (m.lastHurtByPlayer !== null && m.age - m.lastHurtByPlayerTime > HURT_MEMORY) m.lastHurtByPlayer = null;
     if (m.vehicle && !m.vehicle.alive) m.dismount();
+    if (m.caravanHead && !m.caravanHead.alive) leaveCaravan(m);
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     if (m.isAnimal) this.tickAnimal(m);
     if (m.type === 'wolf') this.tickWolf(m);
@@ -698,13 +705,20 @@ export class MobManager implements MobEnv {
       m.wantsToSwim = m.searchingForLand || (!!t && this.inWater(t));
       m.swimTargetY = t ? t.y : null;
     }
+    let taut = false;
+    if (m.leash && !m.vehicle) {
+      const s = tickLeash(m, this.leashWorld, m.lastHurtBy !== null && m.age - m.lastHurtByTime < 60);
+      if (s === 'broken') this.unleash(m, true);
+      taut = s === 'taut';
+    }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.ridden || (m.type === 'camel' && m.riders.length > 0)) m.stopNavigation(); // a player holds the reins: see Mob.steer
     else if (m.noAi || (m.steed && mountBusy(m))) { m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
       // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
-      ai.goals.disabled = m.controller ? MOVE | LOOK | JUMP : 0;
+      // One dragged along on a lead has no say in where it goes (vanilla onElasticLeashPull).
+      ai.goals.disabled = m.controller ? MOVE | LOOK | JUMP : taut ? MOVE : 0;
       ai.targets.tick();
       ai.goals.tick();
       if (m.type === 'panda' && !pandaFree(m, this)) m.stopNavigation(); // vanilla PandaMoveControl: it stays put
@@ -979,6 +993,8 @@ export class MobManager implements MobEnv {
     if (m.riders.length) this.host.unseat(m);
     m.dismount();
     this.event(m, 'death');
+    this.unleash(m, true);
+    leaveCaravan(m);
     const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
     // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
     if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
@@ -1184,6 +1200,34 @@ export class MobManager implements MobEnv {
   }
 
   unseat(m: Mob): void { this.host.unseat(m); }
+
+  private get leashWorld(): LeashWorld { return { world: this.world, mobs: this.mobs, holderPlayer: (id) => this.host.holderPlayer(id) }; }
+
+  /** Put a mob on a lead, or hand the end it hangs on to someone else. */
+  leash(m: Mob, holder: string): void {
+    m.leash = { holder, lost: 0 };
+    m.leashMob = holder.startsWith('mob:') ? this.mobs.get(Number(holder.slice(4))) ?? null : null;
+    leaveCaravan(m);
+    if (m.vehicle) m.dismount();
+    m.extraVersion++;
+  }
+
+  /** Take its lead off, and drop it unless it was free. */
+  unleash(m: Mob, drop: boolean): void {
+    if (!m.leash) return;
+    m.leash = m.leashMob = null;
+    m.extraVersion++;
+    if (drop) this.host.spawnItem(m.x, m.y + m.height * 0.5, m.z, { item: 'blockbound:lead', count: 1 });
+  }
+
+  /** The mobs whose leads end at `holder`, within `range` of a place if one is given. */
+  leashedTo(holder: string, near?: { x: number; y: number; z: number }, range = 16): Mob[] {
+    const out: Mob[] = [];
+    for (const m of this.mobs.values()) {
+      if (m.leash?.holder === holder && m.alive && (!near || (Math.abs(m.x - near.x) <= range && Math.abs(m.y - near.y) <= range && Math.abs(m.z - near.z) <= range))) out.push(m);
+    }
+    return out;
+  }
 
   /** Lightning in a thunderstorm left a skeleton horse that nobody has ridden (vanilla ServerLevel.tickThunder). */
   setTrap(x: number, y: number, z: number): Mob {
@@ -1673,6 +1717,8 @@ export class MobManager implements MobEnv {
       const r = this.load({ ...ps, x: m.x, y: m.y, z: m.z });
       if (r) r.mount(m);
     }
+    m.leash = canLeash(m) ? loadLeash(s.leash) : null;
+    m.customName = cleanName(s.name) || null;
     if (m.steed && Array.isArray(s.riders)) this.host.reseat(m, s.riders.filter((r): r is string => typeof r === 'string').slice(0, m.def.mount!.seats));
     return m;
   }

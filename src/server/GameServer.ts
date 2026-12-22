@@ -9,7 +9,7 @@ import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
-import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
+import { Inventory, cleanName, copyStack, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
@@ -25,6 +25,7 @@ import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { rear } from './mobs/horse';
 import { kneelTo } from './mobs/camel';
+import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MountMenu, type Menu, type MenuOwner } from './menus';
@@ -200,6 +201,7 @@ export class GameServer {
       ridersFell: (m, dmg) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.damage(p, dmg, 'fall'); } },
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p, ram) => this.mobAttack(m, p, ram),
+      holderPlayer: (id) => { const p = this.players.get(id); return !p ? null : p.stats.dead || p.gameMode === 'spectator' ? 'gone' : { x: p.x, y: p.y, z: p.z, riding: p.riding }; },
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
       spit: (m, p) => {
         // vanilla Llama.spit: from its mouth at a third of the way up the target, with a wide spread.
@@ -454,6 +456,7 @@ export class GameServer {
       case 'startUse':
         this.startUsing(p);
         return;
+      case 'nameTag': this.nameTag(p, msg.name); return;
       case 'useItem':
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch)) this.useItem(p, msg.yaw, msg.pitch);
         return;
@@ -1316,6 +1319,74 @@ export class GameServer {
     return true;
   }
 
+  /** Names and leads, before anything of the mob's own (vanilla Mob.checkAndHandleImportantInteractions and Entity.interact). */
+  private nameOrLeash(p: ServerPlayer, m: Mob, held: ItemStack | null): boolean {
+    const useOne = () => { if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } };
+    if (held?.item === 'blockbound:name_tag' && held.name) {
+      m.customName = held.name;
+      m.persistent = true;
+      m.extraVersion++;
+      useOne();
+      return true;
+    }
+    // Sneaking, whatever the player leads is tied to this one instead.
+    if (p.sneaking && canLeash(m) && !m.baby) {
+      const led = this.mobs.leashedTo(p.id, p).filter((o) => o !== m && m.leash?.holder !== `mob:${o.id}`);
+      for (const o of led) this.mobs.leash(o, `mob:${m.id}`);
+      if (led.length) { this.leashSound(m.x, m.y + 0.5, m.z); return true; }
+    }
+    if (held?.item === 'blockbound:shears') {
+      const tied = [...(m.leash ? [m] : []), ...this.mobs.leashedTo(`mob:${m.id}`)];
+      if (tied.length) {
+        for (const o of tied) this.mobs.unleash(o, true);
+        this.mobEvent(m, 'shear');
+        this.damageHeldItem(p, 1);
+        return true;
+      }
+    }
+    if (m.leash?.holder === p.id) { this.mobs.unleash(m, p.gameMode !== 'creative'); this.leashSound(m.x, m.y + 0.5, m.z); return true; }
+    if (held?.item === 'blockbound:lead' && canLeash(m) && !(m.leash && !/^(mob|knot):/.test(m.leash.holder))) {
+      if (m.leash) this.mobs.unleash(m, true);
+      this.mobs.leash(m, p.id);
+      this.leashSound(m.x, m.y + 0.5, m.z);
+      useOne();
+      return true;
+    }
+    return false;
+  }
+
+  /**
+   * A fence is used (vanilla LeadItem.bindPlayerMobs and
+   * LeashFenceKnotEntity.interact): whatever the player leads is tied to it;
+   * leading nothing, they take what is tied there; shears cut it all loose.
+   */
+  private useFence(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const knot = knotId(x, y, z), at = { x: x + 0.5, y: y + 0.5, z: z + 0.5 }, tied = this.mobs.leashedTo(knot);
+    if (tied.length && p.inventory.selectedStack()?.item === 'blockbound:shears') {
+      for (const m of tied) this.mobs.unleash(m, true);
+      this.mobEvent(tied[0], 'shear');
+      this.damageHeldItem(p, 1);
+      return true;
+    }
+    const led = this.mobs.leashedTo(p.id, at, 7);
+    for (const m of led) this.mobs.leash(m, knot);
+    if (!led.length) for (const m of tied) this.mobs.leash(m, p.id);
+    if (!led.length && !tied.length) return false;
+    this.leashSound(at.x, at.y, at.z);
+    return true;
+  }
+
+  private leashSound(x: number, y: number, z: number): void { this.fx('leash', x, y, z); }
+
+  /** Write a name on the held tags (vanilla does this at an anvil). */
+  private nameTag(p: ServerPlayer, name: unknown): void {
+    const st = p.inventory.selectedStack();
+    if (p.stats.dead || st?.item !== 'blockbound:name_tag') return;
+    const n = cleanName(name);
+    if (n) st.name = n; else delete st.name;
+    this.markInv(p);
+  }
+
   /** Use the held item on a mob: shears on a sheep. */
   interactEntity(p: ServerPlayer, id: number): boolean {
     if (p.stats.dead || p.sleeping) return false;
@@ -1323,6 +1394,7 @@ export class GameServer {
     if (!m || !m.alive) return false;
     if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
     const held = p.inventory.selectedStack();
+    if (this.nameOrLeash(p, m, held)) return true;
     if (held?.item === 'blockbound:shears' && m.type === 'sheep' && this.mobs.shear(m)) {
       this.damageHeldItem(p, 1);
       return true;
@@ -1416,7 +1488,7 @@ export class GameServer {
     if (!p || p.stats.dead || p.gameMode === 'creative') return false;
     const amount = p.stats.scaleMobDamage(m.attackDamage);
     if (amount <= 0) return false;
-    p.stats.lastAttacker = m.def.displayName;
+    p.stats.lastAttacker = m.displayName;
     const dealt = this.damage(p, amount, 'mob', m);
     if (dealt <= 0) return false;
     // vanilla noAggroMobAttack: a goat's charge does not bring the player's pets down on it.
@@ -1438,7 +1510,7 @@ export class GameServer {
     const level = DIFFICULTIES.indexOf(this._difficulty);
     const a = this.entities.spawnArrow(m.x, m.eyeY - 0.1, m.z);
     a.owner = m.id;
-    a.ownerName = m.def.displayName;
+    a.ownerName = m.displayName;
     const tri = (mode: number, dev: number) => mode + dev * (this.rng.next() - this.rng.next());
     a.damage = power * 2 + tri(level * 0.11, 0.57425);
     const ty = mp.y + (mp.height ?? 1.8) / 3;
@@ -1531,7 +1603,7 @@ export class GameServer {
       // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
       const m = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : undefined;
       if (target.kind === 'mob') { const v = this.mobs.mobs.get(target.id as number); if (v && v !== m) this.mobs.hurt(v, 1, { cause: 'mob', from: { x: v.x + back.x, z: v.z + back.z }, mob: m }); }
-      else { const p = this.players.get(target.id as string); if (p) { p.stats.lastAttacker = m?.def.displayName ?? 'Llama'; this.damage(p, 1, 'mob', { x: p.x + back.x, z: p.z + back.z }); } }
+      else { const p = this.players.get(target.id as string); if (p) { p.stats.lastAttacker = m?.displayName ?? 'Llama'; this.damage(p, 1, 'mob', { x: p.x + back.x, z: p.z + back.z }); } }
       return;
     }
     if (target.kind === 'mob') {
@@ -2011,6 +2083,7 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.useBed(p, x, y, z);
     }
+    if (B.IS_FENCE[this.world.getBlock(x, y, z)] && !bypass && this.inReach(p, x, y, z) && this.useFence(p, x, y, z)) return true;
     if (B.DOOR_STATE[this.world.getBlock(x, y, z)] && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.toggleDoor(x, y, z);

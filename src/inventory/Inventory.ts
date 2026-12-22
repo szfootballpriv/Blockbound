@@ -7,16 +7,23 @@ export interface ItemStack {
   damage?: number;
   /** What a bucket with an animal in it remembers of it (a tadpole's age in ticks); missing = 0. */
   data?: number;
+  /** A name written on it (name tags). */
+  name?: string;
 }
+
+/** The longest name (vanilla AnvilMenu.MAX_NAME_LENGTH), and a name as it may be written: no control characters, no spaces round it. */
+export const MAX_NAME = 50;
+export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f\u00a7]/g, '').slice(0, MAX_NAME).trim() : '');
 
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
-  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0);
+  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '');
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
   const c: ItemStack = s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count };
   if (s.data) c.data = s.data;
+  if (s.name) c.name = s.name;
   return c;
 }
 
@@ -54,7 +61,8 @@ export function sanitize(s: ItemStack): ItemStack {
   const count = Math.max(1, Math.min(Math.floor(s.count), def.maxStack));
   const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
   const data = def.holds && Number.isFinite(s.data) ? Math.max(0, Math.floor(s.data!)) : 0;
-  return { item: s.item, count, ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
+  const name = s.item === 'blockbound:name_tag' ? cleanName(s.name) : '';
+  return { item: s.item, count, ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
 }
 
 /**

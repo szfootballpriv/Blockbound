@@ -108,6 +108,9 @@ export interface MobDef {
   seatHeight: number;
   /** Players can ride it: how it is saddled, tamed and loaded; null for everything else. */
   mount: MountDef | null;
+  /** Takes a lead (vanilla canBeLeashed), and how fast it follows on one. */
+  leashable: boolean;
+  leashSpeed: number;
   /** How high a ledge it walks up without jumping (vanilla step_height: horses a whole block). */
   stepHeight: number;
   /** Share of a fall beyond the safe height that hurts (vanilla fall_damage_multiplier: horses half). */
@@ -235,7 +238,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   return {
     family: null, scale: 1, swims: false, swimmer: null, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
-    mount: null, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
+    mount: null, leashable: d.category === 'creature' && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
@@ -450,6 +453,14 @@ export interface MobInteractView {
   baby?: boolean;
   health?: number;
   maxHealth?: number;
+  /** A lead can go on it now; it hangs on mine, or on something. */
+  leashable?: boolean;
+  leash?: 'mine' | 'other';
+  /** Something is tied to it. */
+  holding?: boolean;
+  /** The player holds an animal on a lead and sneaks; the tag in their hand has a name on it. */
+  tying?: boolean;
+  tagged?: boolean;
   /** Every seat on its back is taken. */
   full?: boolean;
 }
@@ -464,6 +475,11 @@ export interface MobInteractView {
  * it is feeding to a pig) and the server.
  */
 export function itemActsOnMob(item: string | null, type: MobType, view: MobInteractView = {}): boolean {
+  // Names and leads come first, for every mob (vanilla Mob.checkAndHandleImportantInteractions and Entity.interact).
+  if (item === 'blockbound:name_tag' && view.tagged) return true;
+  if (view.leash === 'mine' || (view.tying && view.leashable && !view.baby)) return true;
+  if (item === 'blockbound:shears' && (view.leash || view.holding)) return true;
+  if (item === 'blockbound:lead' && view.leashable) return true;
   if (MOBS[type].mount) {
     // Anything used on a grown one feeds, equips, angers or mounts it.
     const d = MOBS[type].mount!, tame = !!view.tame || !!d.gentle;

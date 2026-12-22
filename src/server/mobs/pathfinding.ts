@@ -1,4 +1,4 @@
-import { BERRY_AGE, COLLISION, DOOR_STATE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { BERRY_AGE, COLLISION, DOOR_STATE, IS_FENCE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 /**
@@ -129,7 +129,7 @@ class Evaluator {
       const below = this.block(x + dx, y - 1, z + dz);
       if (harmful(below)) return 'danger';
       // A door is no floor (vanilla: the top of a door panel is never a walkable node).
-      if (collisionTop(below) >= 0.5 && !DOOR_STATE[below]) solid = true;
+      if (collisionTop(below) >= 0.5 && !DOOR_STATE[below] && !IS_FENCE[below]) solid = true;
     }
     return water ? 'water' : solid ? 'solid' : 'none';
   }

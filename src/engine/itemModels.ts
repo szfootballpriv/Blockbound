@@ -91,7 +91,23 @@ function chestModel(): THREE.BufferGeometry {
   return b.build();
 }
 
-/** A unit cube with the block's six face textures. */
+/** A length of fence, as it lies in the hand (vanilla fence_inventory): two posts and four rail ends. */
+function fenceModel(def: BlockDef): THREE.BufferGeometry {
+  const b = new Builder(), T = FACE_TILES[def.id * 6], white = [1, 1, 1];
+  for (const [x0, y0, z0, x1, y1, z1] of [[6, 0, 0, 10, 16, 4], [6, 0, 12, 10, 16, 16], [7, 12, 4, 9, 15, 12], [7, 5, 4, 9, 8, 12], [7, 12, -2, 9, 15, 0], [7, 5, -2, 9, 8, 0], [7, 12, 16, 9, 15, 18], [7, 5, 16, 9, 8, 18]]) {
+    const p = (x: number, y: number, z: number) => [x / 16 - 0.5, y / 16 - 0.5, z / 16 - 0.5], c = (v: number) => Math.max(0, Math.min(16, v));
+    const q = (u0: number, v0: number, u1: number, v1: number) => [[c(u0) / 16, c(v1) / 16], [c(u1) / 16, c(v1) / 16], [c(u1) / 16, c(v0) / 16], [c(u0) / 16, c(v0) / 16]];
+    const flat = q(x0, z0, x1, z1), sx = q(x0, 16 - y1, x1, 16 - y0), sz = q(z0, 16 - y1, z1, 16 - y0);
+    b.quad(p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0), [0, 1, 0], flat, T, white);
+    b.quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1), [0, -1, 0], flat, T, white);
+    b.quad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1), [0, 0, 1], sx, T, white);
+    b.quad(p(x1, y0, z0), p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0), [0, 0, -1], sx, T, white);
+    b.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), [1, 0, 0], sz, T, white);
+    b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], sz, T, white);
+  }
+  return b.build();
+}
+
 /** A block as a little cube, or its bottom `high` pixels (a carpet lies flat). */
 function cubeModel(def: BlockDef, high = 16): THREE.BufferGeometry {
   const b = new Builder();
@@ -163,7 +179,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
   } else if (item?.icon) {
     model = { geometry: spriteModel(item.icon, [1, 1, 1]), cube: false };
