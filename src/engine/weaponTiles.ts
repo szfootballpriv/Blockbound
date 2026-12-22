@@ -49,18 +49,19 @@ const HEADS: Record<Exclude<ToolKind, 'sword'>, { handle: [number, number]; rows
       '............oo..',
     ],
   },
+  // A small head: the blade to the upper left, a hook behind, and the handle showing between them.
   axe: {
-    handle: [2, 13],
+    handle: [2, 12],
     rows: [
-      '........oo......',
-      '.......oslo.....',
+      '................',
+      '........ooo.....',
+      '.......oslbo....',
       '......oslbbo....',
-      '.....oslbbbbo...',
-      '....oslbbbbbdoo.',
-      '...oslbbbbbdbdo.',
-      '...osllbbdo.oo..',
-      '....osldo.......',
-      '.....ooo........',
+      '.....oslbbd.....',
+      '.....osllbd.oo..',
+      '......ooo..lbdo.',
+      '..........obdo..',
+      '...........oo...',
     ],
   },
   shovel: {
