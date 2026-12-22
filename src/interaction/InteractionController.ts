@@ -27,6 +27,8 @@ export interface InteractionContext {
   coolingDown?(item: string): boolean;
   /** Sneaking: using a block with a menu while holding a block places it instead (vanilla). */
   sneaking?(): boolean;
+  /** Levels of Haste. */
+  haste?(): number;
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
   /** The nearest entity along a ray within `reach` (unit direction), or null. */
@@ -34,8 +36,6 @@ export interface InteractionContext {
   /** This player leads an animal; and this block is a fence with one tied to it. */
   leading?(): boolean;
   knotAt?(x: number, y: number, z: number): boolean;
-  /** The held name tag wants a name. */
-  nameTag?(): void;
   /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
   attacked?(id: number, strength: number): void;
 }
@@ -182,7 +182,7 @@ export class InteractionController {
     // Composters take what rots and give the meal when ready; cauldrons fill and empty buckets.
     const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
     if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
-    if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
+    if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:glass_bottle' && water > 0) || (held === 'blockbound:water_potion' && water < 3) || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
     return !passes;
   }
@@ -193,7 +193,7 @@ export class InteractionController {
   }
 
   private ticksFor(block: number): number {
-    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.eyesInWater(), this.ctx.inventory().slots[this.ctx.inventory().selected], { aqua: enchantLevel(this.ctx.inventory().armor?.[0], 'aqua_affinity') > 0 });
+    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.eyesInWater(), this.ctx.inventory().slots[this.ctx.inventory().selected], { aqua: enchantLevel(this.ctx.inventory().armor?.[0], 'aqua_affinity') > 0, haste: this.ctx.haste?.() });
   }
 
   /** Edge-triggered actions, handled every frame for minimum latency. */
@@ -237,12 +237,12 @@ export class InteractionController {
    * tick count (the hand uses 1, the crosshair indicator 0).
    */
   attackStrength(a = 0): number {
-    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held())));
+    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held(), this.ctx.haste?.())));
   }
 
   /** Someone in reach and a weapon slow enough to wait for (vanilla: a delay over 5 ticks) fully recharged. */
   fullHitReady(): boolean {
-    return !!this.entityTarget && this.attackStrength(0) >= 1 && attackStrengthDelay(this.held()) > 5;
+    return !!this.entityTarget && this.attackStrength(0) >= 1 && attackStrengthDelay(this.held(), this.ctx.haste?.()) > 5;
   }
 
   /**
@@ -332,14 +332,18 @@ export class InteractionController {
       this.ctx.send({ t: 'startUse', ...off });
       return true;
     }
-    // (Vanilla writes names at an anvil; here a tag used on nothing in particular asks for one.)
-    if (held === 'blockbound:name_tag') { if (hand === 'main') this.ctx.nameTag?.(); return true; }
     const use = held ? getItem(held)?.use : null;
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
     if (use === 'equip') return useItem(false);
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
     // Buckets are used along it too; the server traces the ray (fluid sources included).
     if (use === 'throw' || use === 'bucket') return useItem(true);
+    // An empty bottle is filled at any water it is dipped in.
+    if (use === 'bottle' && this.lastRay) {
+      const [ex, ey, ez, dx, dy, dz] = this.lastRay;
+      const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);
+      return !!w && isWater(w.block) && useItem(true);
+    }
     // Lily pads and frogspawn target the water surface (vanilla uses a fluid-aware ray for them).
     if ((held === 'blockbound:lily_pad' || held === 'blockbound:frogspawn') && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;

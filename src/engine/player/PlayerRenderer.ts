@@ -82,6 +82,11 @@ export class PlayerRenderer {
   }
 
   get count(): number { return this.players.size; }
+  /** The first other player this is true of. */
+  near(test: (p: { x: number; y: number; z: number }) => boolean): { x: number; y: number; z: number } | null {
+    for (const p of this.players.values()) if (test(p)) return p;
+    return null;
+  }
 
   private asset(key: string, make: () => ModelDef): { model: BuiltModel; material: THREE.ShaderMaterial } {
     let a = this.assets.get(key);
@@ -280,7 +285,7 @@ export class PlayerRenderer {
         if (it && it.look !== look) { it.look = look; it.mesh.geometry = (look === null ? itemModel(it.id) : iconModel(look)).geometry; }
       }
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 1, r.z);
-      if (r.look.effectColour !== undefined && !dead && Math.random() < 0.25) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.6, r.y + Math.random() * 1.8, r.z + (Math.random() - 0.5) * 0.6, r.look.effectColour);
+      if (r.look.effectColour !== undefined && !dead && Math.random() < (r.look.invisible ? 1 / 15 : 0.25)) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.6, r.y + Math.random() * 1.8, r.z + (Math.random() - 0.5) * 0.6, r.look.effectColour);
     }
   }
 
@@ -299,6 +304,8 @@ export class PlayerRenderer {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
           time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
+        // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).
+        r.material.visible = !r.look.invisible || dead;
         poseMatrices(r.pose, r.material.uniforms.uBones.value as Float32Array);
         for (const hand of ['main', 'off'] as const) if (r.held[hand]) this.placeHeld(r, hand);
         const m = r.mesh.matrix.makeRotationY(body).setPosition(x, y - (sneaking ? 0.125 : 0), z).multiply(_m.makeScale(SCALE, SCALE, SCALE));
@@ -308,7 +315,7 @@ export class PlayerRenderer {
         r.material.uniforms.uHurt.value = r.hurtTime > 0 || dead ? 1 : 0;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z);
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z);
       }
       r.labels.end();
     }

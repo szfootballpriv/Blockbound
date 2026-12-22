@@ -4,6 +4,7 @@ import {
   MOBS, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
+import { GAMMA_GLSL } from '../materials';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
@@ -102,7 +103,7 @@ void main() {
   c.rgb = mix(c.rgb, vec3(1.0, 0.0, 0.0), uHurt * 0.3);
   vec2 l = vec2(uLight.x * uDaylight, uLight.y);
   vec2 b = l / (4.0 - 3.0 * l);
-  b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
+  ${GAMMA_GLSL}
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol);
   // Glowing texels (spider eyes) ignore the light, like vanilla's emissive eye layer.

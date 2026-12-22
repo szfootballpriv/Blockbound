@@ -152,6 +152,14 @@ void main() {
 #endif
 }`;
 
+/**
+ * Brightness (0 to 1) and Night Vision in one number: twice the hundredths of
+ * Night Vision, plus the brightness. Night Vision lifts whatever is darker
+ * up to its own level (vanilla's lightmap).
+ */
+export const GAMMA_GLSL = /* glsl */ `b = max(mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), mod(uGamma, 2.0)), vec2(floor(uGamma * 0.5) * 0.01));`;
+export const packGamma = (gamma: number, nightVision: number): number => gamma + 2 * Math.round(Math.max(0, Math.min(1, nightVision)) * 100);
+
 const FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
@@ -194,7 +202,7 @@ void main() {
   // Vanilla light curve l / (4 - 3l), separately for sky (scaled by daylight) and block light.
   vec2 l = vec2(vLight.y * uDaylight, vLight.z);
   vec2 b = l / (4.0 - 3.0 * l);
-  b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
+  ${GAMMA_GLSL}
   // Block light is slightly warm, like torch/lava light in Java Edition.
   vec3 lightCol = max(vec3(b.x) * uSkyTint, vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 brightness = mix(vec3(0.06), vec3(1.0), lightCol);

@@ -1,4 +1,5 @@
 import { Random } from '../world/gen/random';
+import { RUNES } from './runes';
 import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
 
 /** Stage 7 textures: what enchanting, mending and brewing need, block by block and thing by thing. */
@@ -351,6 +352,11 @@ function items(make: Make, r: Random): void {
   make('nether_wart', (t) => art(t, r, WART, { o: [66, 8, 14], r: [164, 30, 34], h: [226, 82, 66], d: [116, 16, 24] }));
   make('experience_bottle', (t) => art(t, r, PHIAL, { c: [196, 148, 92], b: [160, 112, 64], d: [128, 86, 46], g: [138, 164, 170], w: [246, 252, 255], s: [204, 224, 226], t: [216, 250, 138], h: [190, 244, 92], m: [132, 214, 46], n: [76, 158, 28], H: [252, 255, 176] }));
   make('dragon_breath', (t) => art(t, r, PHIAL, { c: [196, 148, 92], b: [160, 112, 64], d: [128, 86, 46], g: [148, 146, 170], w: [250, 246, 255], s: [222, 208, 232], t: [250, 214, 246], h: [240, 158, 226], m: [204, 92, 190], n: [138, 48, 142], H: [255, 236, 252] }));
+  // Four signs to a tile, white: the particles colour them.
+  for (let n = 0; n < 4; n++) make(`rune_${n}`, (t) => {
+    clear(t);
+    for (let k = 0; k < 4; k++) RUNES[n * 4 + k].forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') t.set((k % 2) * 8 + 1 + x, (k >> 1) * 8 + y, [255, 255, 255]); }));
+  });
   make('magma_cream', (t) => {
     // A ball of slime with embers in it.
     clear(t);

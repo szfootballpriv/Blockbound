@@ -1,0 +1,174 @@
+import { enchantName } from '../inventory/enchantments';
+import { MAX_NAME } from '../inventory/Inventory';
+import { TOO_EXPENSIVE } from '../inventory/stations';
+import type { MenuSnapshot } from '../game/protocol';
+import { RUNES, runeWords } from '../engine/runes';
+import { arrowIcon, sprite } from './hudIcons';
+import { itemIcon } from './icons';
+import { nameOf } from './itemText';
+
+/** The enchanting table's, anvil's and brewing stand's panels (vanilla EnchantmentScreen, AnvilScreen, BrewingStandScreen). */
+
+const ORB = ['..KKKK..', '.KGLLGK.', 'KGLWLGGK', 'KLWWLGGK', 'KLLLGGDK', 'KGGGGDDK', '.KGGDDK.', '..KKKK..'];
+const HAMMER = [
+  '...........KK...', '..........KIIK..', '.........KIWIIK.', '........KIWIIDDK', '.........KIIDDDK', '........KBKDDDK.', '.......KBWK.KK..', '......KBWK......',
+  '.....KBWK.......', '....KBWK........', '...KBWK.........', '..KBWK..........', '.KBWK...........', '.KBK............', '..K.............', '................',
+];
+const PLUS = ['....KKKKK....', '....KFFFK....', '....KFFFK....', '....KFFFK....', 'KKKKKFFFKKKKK', 'KFFFFFFFFFFFK', 'KFFFFFFFFFFFK', 'KFFFFFFFFFFFK', 'KKKKKFFFKKKKK', '....KFFFK....', '....KFFFK....', '....KFFFK....', '....KKKKK....'];
+const orb = () => sprite('orb', ORB, { K: '#1d3a08', G: '#74d42e', L: '#b4f56a', W: '#f4ffd8', D: '#3f8f18' });
+const hammer = () => sprite('hammer', HAMMER, { K: '#2a2a2a', I: '#9a9aa0', W: '#d4d4da', D: '#6a6a70', B: '#6b4522' });
+const plus = () => sprite('plus', PLUS, { K: '#8b8b8b', F: '#8b8b8b' });
+
+/** Writing in runes as a picture, white on nothing, four screen pixels to a dot. */
+const runeCache = new Map<string, string>();
+function runeLine(seed: number, colour: string): string {
+  const key = `${seed}:${colour}`, hit = runeCache.get(key);
+  if (hit) return hit;
+  const words = runeWords(seed, 30), rows: number[][] = [[]];
+  // Two short lines, broken between words.
+  for (const w of words) { if (w < 0 && rows.length < 2 && rows[0].length > 9) { rows.push([]); continue; } if (rows[rows.length - 1].length < 14) rows[rows.length - 1].push(w); }
+  const c = document.createElement('canvas');
+  c.width = 14 * 6; c.height = 17;
+  const g = c.getContext('2d')!;
+  g.fillStyle = colour;
+  rows.forEach((r, j) => r.forEach((n, i) => { if (n >= 0) RUNES[n].forEach((row, y) => [...row].forEach((k, x) => { if (k === '#') g.fillRect(i * 6 + x, j * 9 + y, 1, 1); })); }));
+  const url = c.toDataURL();
+  if (runeCache.size > 200) runeCache.clear();
+  runeCache.set(key, url);
+  return url;
+}
+
+export function enchantPanel(): string {
+  const offer = (i: number) => `
+    <button class="ench-offer" data-offer="${i}" data-testid="enchant-offer-${i}">
+      <span class="ench-cost"><img src="${orb()}" alt=""><b>${i + 1}</b></span>
+      <img class="ench-runes" alt="">
+      <span class="ench-level"></span>
+    </button>`;
+  return `
+    <div class="title">Enchant</div>
+    <div class="ench-area" data-testid="enchanting">
+      <div class="ench-left">
+        <div class="ench-book" data-book></div>
+        <div class="ench-slots">
+          <div class="inv-slot" data-menu-slot="0" data-testid="enchant-item"></div>
+          <div class="inv-slot lapis-slot" data-menu-slot="1" data-testid="enchant-lapis" style="--outline:url(${itemIcon('blockbound:lapis_lazuli')})"></div>
+        </div>
+      </div>
+      <div class="ench-offers">${[0, 1, 2].map(offer).join('')}</div>
+    </div>`;
+}
+
+/** Can offer `i` be taken now? */
+export function offerOpen(m: MenuSnapshot, i: number, creative: boolean): boolean {
+  const level = m.enchants?.[i]?.level ?? 0;
+  return level > 0 && (creative || ((m.slots[1]?.count ?? 0) >= i + 1 && (m.have ?? 0) >= Math.max(level, i + 1)));
+}
+
+/** What an offer says about itself (vanilla EnchantmentScreen.extractTooltipRenderState): one enchantment, and what it takes. */
+export function offerTip(m: MenuSnapshot, i: number, creative: boolean): string {
+  const o = m.enchants?.[i], have = m.have ?? 0, n = i + 1;
+  if (!o?.level) return '';
+  const lines = [o.id ? `<span class="clue">${enchantName(o.id, o.l ?? 1)} . . . ?</span>` : '<span class="clue">? ? ?</span>'];
+  if (!creative) {
+    if (have < o.level) lines.push(`<span class="curse">Level Requirement: ${o.level}</span>`);
+    else lines.push(`<span class="${(m.slots[1]?.count ?? 0) >= n ? 'lore' : 'curse'}">${n} Lapis Lazuli</span>`, `<span class="lore">${n} Enchantment Level${n > 1 ? 's' : ''}</span>`);
+  }
+  return lines.join('\n');
+}
+
+export function renderEnchant(root: HTMLElement, m: MenuSnapshot, creative: boolean): void {
+  root.querySelectorAll<HTMLElement>('[data-offer]').forEach((el, i) => {
+    const level = m.enchants?.[i]?.level ?? 0, open = offerOpen(m, i, creative);
+    el.classList.toggle('none', !level);
+    el.classList.toggle('off', !open);
+    el.toggleAttribute('disabled', !level);
+    el.querySelector('.ench-level')!.textContent = level ? String(level) : '';
+    const img = el.querySelector<HTMLImageElement>('.ench-runes')!;
+    if (level) { const src = runeLine((m.runes ?? 0) * 3 + i + level * 100003, open ? '#5a4c3a' : '#33291f'); if (img.getAttribute('src') !== src) img.src = src; } else img.removeAttribute('src');
+    el.setAttribute('aria-label', level ? `Offer ${i + 1}, level ${level}` : `Offer ${i + 1}: nothing`);
+  });
+}
+
+export function anvilPanel(): string {
+  return `
+    <div class="title">Repair &amp; Name</div>
+    <div class="anvil-area" data-testid="anvil">
+      <img class="anvil-hammer" src="${hammer()}" alt="">
+      <div class="anvil-main">
+        <input class="anvil-name" type="text" maxlength="${MAX_NAME}" autocomplete="off" spellcheck="false" enterkeyhint="done" aria-label="Name" data-testid="anvil-name" disabled>
+        <div class="anvil-row">
+          <div class="inv-slot" data-menu-slot="0" data-testid="anvil-a"></div>
+          <img class="plus" src="${plus()}" alt="">
+          <div class="inv-slot" data-menu-slot="1" data-testid="anvil-b"></div>
+          <img class="arrow" src="${arrowIcon(false)}" alt="" data-anvil-arrow>
+          <div class="inv-slot result" data-menu-slot="2" data-testid="anvil-output"></div>
+        </div>
+      </div>
+    </div>
+    <div class="anvil-cost" data-testid="anvil-cost" aria-live="polite"></div>`;
+}
+
+export function bindAnvil(root: HTMLElement, rename: (name: string) => void, close: () => void): void {
+  const input = root.querySelector<HTMLInputElement>('.anvil-name');
+  if (!input) return;
+  input.addEventListener('input', () => rename(input.value));
+  input.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // letters must not close the screen or move the player
+    if (e.key === 'Enter') input.blur();
+    if (e.key === 'Escape') { input.blur(); close(); }
+  });
+}
+
+/** `was` is what lay in the first slot before: its name fills the field when something else takes its place. */
+export function renderAnvil(root: HTMLElement, m: MenuSnapshot, was: string, creative: boolean): string {
+  const input = root.querySelector<HTMLInputElement>('.anvil-name')!, line = root.querySelector<HTMLElement>('.anvil-cost')!, a = m.slots[0];
+  const key = a ? JSON.stringify([a.item, a.name, a.damage, a.ench, a.prior]) : '';
+  if (key !== was) { input.value = a ? nameOf(a) : ''; input.disabled = !a; if (!a) input.blur(); }
+  const cost = m.cost ?? 0, much = cost >= TOO_EXPENSIVE && !creative, poor = !creative && (m.have ?? 0) < cost;
+  line.textContent = !cost ? '' : much ? 'Too Expensive!' : m.slots[2] ? `Enchantment Cost: ${cost}` : '';
+  line.classList.toggle('no', much || poor);
+  root.querySelector('[data-anvil-arrow]')!.classList.toggle('barred', !!(m.slots[0] && m.slots[1] && !m.slots[2]));
+  return key;
+}
+
+// The pipes from the ingredient to the bottles, the arrow beside them and the bubbles, drawn as text is: a letter a pixel.
+const PIPES = [
+  ...Array<string>(4).fill('...........................KK.............................'),
+  '...........................KK.............................', '...........................KK.............................',
+  ...Array<string>(3).fill('........KKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKKK........'),
+  ...Array<string>(7).fill('........KK.................KK...................KK........'),
+];
+const DROP = [
+  ...Array<string>(22).fill('...FFF...'), 'FFFFFFFFF', '.FFFFFFF.', '..FFFFF..', '...FFF...', '....F....', '.........',
+];
+const BUBBLES = [
+  '......WW....', '.....W..W...', '..W..W..W...', '......WW....', '............', '...WWW......', '..W...W.....', '..W...W..W..', '..W...W.....', '...WWW......', '........WW..', '.......W..W.', '.......W..W.', '..WW....WW..', '.W..W.......',
+  '.W..W.......', '..WW...WWW..', '......W...W.', '......W...W.', '......W...W.', '.W.....WWW..', '............', '...WWWW.....', '..W....W....', '..W....W..W.', '..W....W....', '..W....W....', '...WWWW.....', '............',
+];
+/** How high the bubbles stand from one moment to the next (vanilla BUBBLELENGTHS). */
+const BUBBLE_HEIGHTS = [29, 24, 20, 16, 11, 6, 0];
+
+export function brewingPanel(): string {
+  const bottle = (i: number) => `<div class="inv-slot brew-bottle b${i}" data-menu-slot="${i}" data-testid="brew-bottle-${i}" style="--outline:url(${itemIcon('blockbound:glass_bottle')})"></div>`;
+  return `
+    <div class="title">Brewing Stand</div>
+    <div class="brew-area" data-testid="brewing">
+      <div class="inv-slot brew-fuel" data-menu-slot="4" data-testid="brew-fuel" style="--outline:url(${itemIcon('blockbound:blaze_powder')})"></div>
+      <div class="brew-gauge" data-testid="brew-gauge"><i data-fuel></i></div>
+      <div class="brew-bubbles"><i data-bubbles><img src="${sprite('brew-bubbles', BUBBLES, { W: '#ffffff' })}" alt=""></i></div>
+      <img class="brew-pipes" src="${sprite('brew-pipes', PIPES, { K: '#8b8b8b' })}" alt="">
+      <div class="inv-slot brew-ingredient" data-menu-slot="3" data-testid="brew-ingredient"></div>
+      <div class="brew-arrow"><img src="${sprite('brew-arrow', DROP, { F: '#8b8b8b' })}" alt=""><i data-drop><img src="${sprite('brew-arrow-lit', DROP, { F: '#ffffff' })}" alt=""></i></div>
+      ${[0, 1, 2].map(bottle).join('')}
+    </div>`;
+}
+
+export function renderBrewing(root: HTMLElement, m: MenuSnapshot): void {
+  const px = (sel: string, side: 'width' | 'height', n: number) => { root.querySelector<HTMLElement>(sel)!.style[side] = `calc(${n} * var(--px))`; };
+  px('[data-fuel]', 'width', Math.ceil(18 * (m.burn ?? 0)));
+  px('[data-drop]', 'height', m.left ? Math.floor(28 * (m.cook ?? 0)) : 0);
+  px('[data-bubbles]', 'height', m.left ? BUBBLE_HEIGHTS[Math.floor(m.left / 2) % 7] : 0);
+  // An empty place shows what belongs there.
+  for (const i of [0, 1, 2, 4]) root.querySelector(`[data-menu-slot="${i}"]`)!.classList.toggle('empty', !m.slots[i]);
+}

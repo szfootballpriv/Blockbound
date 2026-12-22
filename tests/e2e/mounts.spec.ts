@@ -207,14 +207,27 @@ test('leads and name tags: lead a cow, tie it to a fence, name it', async ({ pag
   await rightClick(page);
   expect(await leash()).toBe('local');
 
-  // A tag used on nothing asks for a name; letters typed there do not move the player.
+  // Its name is written at an anvil; letters typed there neither move the player nor close the screen.
+  await page.evaluate(() => {
+    const g = window.__blockbound!.game!, p = g.server.players.get('local')!;
+    p.stats.xp.level = 3;
+    g.world.setBlock(Math.floor(p.x) + 1, 140, Math.floor(p.z), window.__blockbound!.registry.blockId('blockbound:anvil'));
+    g.send({ t: 'placeBlock', x: Math.floor(p.x) + 1, y: 140, z: Math.floor(p.z), face: 1 });
+  });
+  await expect(page.getByTestId('anvil')).toBeVisible();
+  await expect(page.getByTestId('anvil-name')).toBeDisabled();
+  const tag = page.locator('[data-hotbar] .inv-slot').nth(await page.evaluate(() => window.__blockbound!.game!.inventory.slots.findIndex((s) => s?.item === 'blockbound:name_tag')));
+  await tag.click();
+  await page.getByTestId('anvil-a').click();
+  await expect(page.getByTestId('anvil-name')).toHaveValue('Name Tag');
+  await page.getByTestId('anvil-name').fill('');
+  await page.getByTestId('anvil-name').pressSequentially('Wendy');
+  await expect(page.getByTestId('anvil-cost')).toHaveText('Enchantment Cost: 1');
+  await page.getByTestId('anvil-output').click();
+  await tag.click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('anvil')).toBeHidden();
   await select(page, 'name_tag');
-  await look(page, 0, 60);
-  await rightClick(page);
-  await expect(page.getByTestId('name-screen')).toBeVisible();
-  await page.keyboard.type('Wendy');
-  await page.keyboard.press('Enter');
-  await expect(page.getByTestId('name-screen')).toBeHidden();
   await expect.poll(() => page.evaluate(() => { const i = window.__blockbound!.game!.inventory; return i.slots[i.selected]?.name; })).toBe('Wendy');
   await ensurePointerLock(page);
   await page.evaluate((id) => { const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id)!; m.x = g.physics.x; m.z = g.physics.z - 2.5; m.y = 140; }, id);

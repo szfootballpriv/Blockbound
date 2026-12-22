@@ -1,5 +1,5 @@
-import type { Random } from '../world/gen/random';
-import { POTION_IDS } from '../inventory/potions';
+import { Random } from '../world/gen/random';
+import { POTION_LOOKS, type PotionLook } from '../inventory/potions';
 import { potionColour } from '../mobs/effects';
 import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
 
@@ -52,6 +52,26 @@ const FLASK = [
   '................',
 ];
 
+// What lingers is kept in a round bottle with ears, its neck bound in gold.
+const EARED = [
+  '................',
+  '......cccc......',
+  '......bccd......',
+  '.....oOOOOo.....',
+  '......gwsg......',
+  '..gg..gwsg..gg..',
+  '.g..ggw..sgg..g.',
+  '.g..gwttttsg..g.',
+  '..ggwthhhmmsgg..',
+  '...gthHhmmmng...',
+  '...gthhmmmmng...',
+  '...gthmmmmnng...',
+  '...gttmmmnnng...',
+  '....gmmmnnng....',
+  '.....gggggg.....',
+  '................',
+];
+
 function heap(t: Tile, r: Random, lo: RGB, hi: RGB, spark: RGB): void {
   // A little heap of powder, lit from the upper left, with loose grains around it.
   clear(t);
@@ -69,13 +89,18 @@ function heap(t: Tile, r: Random, lo: RGB, hi: RGB, spark: RGB): void {
 export function paintMonsterItems(make: Make, r: Random): void {
   make('gunpowder', (t) => heap(t, r, [52, 52, 54], [150, 150, 152], [196, 196, 198]));
   make('glowstone_dust', (t) => heap(t, r, [150, 96, 22], [255, 214, 92], [255, 246, 178]));
-  for (const p of POTION_IDS) {
+  // (The first eleven keep drawing on the shared run of chance, so that no tile after them changes.)
+  const own = new Random(0x907104), first = POTION_LOOKS.indexOf('healing'), old = POTION_LOOKS.slice(first, first + 11);
+  const paint = (p: PotionLook, r: Random, lingering: boolean) => {
     const n = potionColour(p), c: RGB = [(n >> 16) & 255, (n >> 8) & 255, n & 255], w: RGB = [255, 255, 255];
     const glass: Record<string, RGB> = {
       g: mixc([142, 172, 194], c, 0.12), w: [242, 250, 255], s: [206, 226, 238], c: [204, 158, 104], b: [168, 120, 70], d: [140, 96, 54],
-      t: mixc(c, w, 0.45), h: mixc(c, w, 0.26), H: mixc(c, w, 0.7), m: c, n: scale(c, 0.7),
+      t: mixc(c, w, 0.45), h: mixc(c, w, 0.26), H: mixc(c, w, 0.7), m: c, n: scale(c, 0.7), o: [150, 104, 30], O: [236, 190, 78],
     };
+    if (lingering) { make(`lingering_${p}_potion`, (t) => art(t, r, EARED, glass)); return; }
     make(`${p}_potion`, (t) => art(t, r, BOTTLE, glass));
     make(`splash_${p}_potion`, (t) => art(t, r, FLASK, glass));
-  }
+  };
+  for (const p of old) paint(p, r, false);
+  for (const p of POTION_LOOKS) { if (!old.includes(p)) paint(p, own, false); paint(p, own, true); }
 }

@@ -7,7 +7,7 @@ import {
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
 } from '../../mobs/defs';
-import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
+import { attackBonus, effectColour, gravityOf, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { getItem, type EffectId } from '../../inventory/items';
@@ -72,7 +72,7 @@ export interface SavedMob {
   equipment?: Partial<Record<EquipSlot, ItemStack>>;
   dropChances?: Partial<Record<EquipSlot, number>>;
   canPickUpLoot?: boolean;
-  effects?: { id: EffectId; duration: number; amplifier: number }[];
+  effects?: SavedEffect[];
   /** Mobs riding this one (vanilla Passengers), saved inside their vehicle. */
   passengers?: SavedMob[];
   /** Animals: vanilla AgeableMob Age (negative while a baby, positive while breeding is on cooldown). */
@@ -557,12 +557,11 @@ export class Mob implements MovingBody {
     this.extraVersion++;
   }
 
-  /** Give an effect (vanilla MobEffectInstance.update: stronger replaces, equal extends). */
+  /** Give an effect (see mergeEffect for one that is there already). */
   addEffect(id: EffectId, duration: number, amplifier = 0): boolean {
-    const cur = this.effects.get(id);
-    const longer = (a: number, b: number) => (a < 0 ? b >= 0 : b >= 0 && a > b);
-    if (cur && !(amplifier > cur.amplifier || (amplifier === cur.amplifier && longer(duration, cur.duration)))) return false;
-    this.effects.set(id, { duration, amplifier });
+    const cur = this.effects.get(id), more = { duration, amplifier };
+    if (cur && !mergeEffect(cur, more)) return false;
+    if (!cur) this.effects.set(id, more);
     this.extraVersion++;
     return true;
   }
@@ -745,7 +744,7 @@ export class Mob implements MovingBody {
       if (this.dropChances[slot] !== DEFAULT_DROP_CHANCE) (s.dropChances ??= {})[slot] = this.dropChances[slot];
     }
     if (this.canPickUpLoot) s.canPickUpLoot = true;
-    if (this.effects.size) s.effects = [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier }));
+    if (this.effects.size) s.effects = saveEffects(this.effects);
     if (this.passengers.length) s.passengers = this.passengers.filter((p) => p.alive).map((p) => p.save());
     return s;
   }
@@ -1261,7 +1260,7 @@ export class Mob implements MovingBody {
     if (this.jumping) {
       if (this.inWater || this.inLava) this.vy += 0.04;
       else if (this.onGround && this.jumpDelay === 0) {
-        this.vy = this.def.hops ? this.hopPower() : JUMP_POWER;
+        this.vy = (this.def.hops ? this.hopPower() : JUMP_POWER) + (this.effects.has('jump_boost') ? 0.1 * (this.effects.get('jump_boost')!.amplifier + 1) : 0);
         this.jumpDelay = 10;
         if (this.def.hops && this.forward > 0 && this.vx * this.vx + this.vz * this.vz < 0.01) {
           // vanilla Rabbit.jumpFromGround: a push forward from a standing start.
@@ -1322,7 +1321,7 @@ export class Mob implements MovingBody {
       this.vx *= slowed; this.vz *= slowed;
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
-      this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : GRAVITY)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
+      this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : gravityOf(GRAVITY, this.effects.has('slow_falling'), this.vy))) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
       if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
@@ -1333,7 +1332,7 @@ export class Mob implements MovingBody {
     if (this.def.climbs) this.climbing = this.horizontalCollision;
     // Falling (vanilla Entity.checkFallDamage).
     const dy = this.y - oldY;
-    if (this.inWater) this.fallDistance = 0;
+    if (this.inWater || this.effects.has('slow_falling')) this.fallDistance = 0;
     if (this.onGround) {
       const fell = !wasOnGround || this.fallDistance > 0 ? this.fallDistance : 0;
       this.fallDistance = 0;

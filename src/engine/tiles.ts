@@ -1,5 +1,5 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
-import { POTION_IDS } from '../inventory/potions';
+import { POTION_LOOKS } from '../inventory/potions';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -79,7 +79,7 @@ export const TILE_NAMES = [
   'bee_nest_top', 'bee_nest_bottom', 'bee_nest_side', 'bee_nest_front', 'bee_nest_front_honey', 'beehive_end', 'beehive_side', 'beehive_front', 'beehive_front_honey',
   'honeycomb_block', 'honeycomb', 'glass_bottle', 'honey_bottle',
   // Stage 5 L: potions and what witches carry.
-  'gunpowder', 'glowstone_dust', ...POTION_IDS.flatMap((p) => [`${p}_potion`, `splash_${p}_potion`] as const),
+  'gunpowder', 'glowstone_dust', ...POTION_LOOKS.flatMap((p) => [`${p}_potion`, `splash_${p}_potion`, `lingering_${p}_potion`] as const),
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',
@@ -98,7 +98,7 @@ export const TILE_NAMES = [
   // Stage 7: enchanting, anvils and brewing.
   ...frames('frosted_ice', 4), 'bookshelf', 'enchanting_table_top', 'enchanting_table_side', 'enchanting_book', 'anvil', 'anvil_top', 'chipped_anvil_top', 'damaged_anvil_top', 'anvil_top_x', 'chipped_anvil_top_x', 'damaged_anvil_top_x', 'iron_block',
   'melon_side', 'melon_top', 'soul_sand', 'nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage2', 'brewing_stand_bottle',
-  'book', 'enchanted_book', 'melon_slice', 'glistering_melon_slice', 'ghast_tear', 'blaze_rod', 'blaze_powder', 'fermented_spider_eye', 'phantom_membrane', 'nether_wart', 'experience_bottle', 'dragon_breath', 'magma_cream',
+  'book', 'enchanted_book', 'melon_slice', 'glistering_melon_slice', 'ghast_tear', 'blaze_rod', 'blaze_powder', 'fermented_spider_eye', 'phantom_membrane', 'nether_wart', 'experience_bottle', 'dragon_breath', 'magma_cream', ...frames('rune', 4),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

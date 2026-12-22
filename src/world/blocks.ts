@@ -960,7 +960,7 @@ export const INFESTED_STONE = HOST_INFESTED[STONE];
  */
 export interface ModelBox { box: Box6; tiles: (string | null)[]; water?: boolean }
 export const BLOCK_BOXES: (ModelBox[] | undefined)[] = [];
-type SideFacing = (typeof FACINGS)[number];
+export type SideFacing = (typeof FACINGS)[number];
 const named = (base: string, facing: string, first: string) => `blockbound:${base}${facing === first ? '' : `_${facing}`}`;
 const six = (all: string): string[] => [all, all, all, all, all, all];
 

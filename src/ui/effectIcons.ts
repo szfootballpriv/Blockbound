@@ -1,0 +1,391 @@
+import type { EffectId } from '../inventory/items';
+import { sprite } from './hudIcons';
+
+/**
+ * The little pictures of status effects, 18x18 (vanilla mob_effect/*.png,
+ * drawn afresh here). Shapes that mean the same sort of thing share a
+ * drawing in other colours: boots for how you move, hearts for health,
+ * eyes for sight.
+ */
+type Art = { rows: string[]; pal: Record<string, string> };
+
+const K = '#1a1420';
+
+const BOOT = [
+  '..................',
+  '.......KKKKKK.....',
+  '......KLLMMMDK....',
+  '......KLMMMMDK....',
+  '......KWWWWWWK....',
+  '......KLMMMDDK....',
+  '..a...KLMMMDK.....',
+  '......KLMMMDK.....',
+  'aaaa..KLMMMDK.....',
+  '......KLMMMDKK....',
+  '..a...KLMMMMMDKK..',
+  '......KLLMMMMMMDK.',
+  'aaaaa.KLMMMMMMMDK.',
+  '......KDDDDDDDDDK.',
+  '......KSSSSSSSSSK.',
+  '.......KKKKKKKKK..',
+  '..................',
+  '..................',
+];
+const CHAINED = BOOT.map((r, y) => r.replace(/a/g, '.').replace(/^.{6}/, (s) => (y === 13 || y === 15 ? '.KKKK.' : y === 14 ? 'KccccK' : s)));
+const LEAP = BOOT.map((r, y) => r.replace(/a/g, '.').replace(/^.{5}/, ['.....', '..G..', '.GgG.', 'GggGG', '..g..', '..g..', '.....', '..G..', '.GgG.', 'GggGG', '..g..', '..g..', '.....'][y] ?? '.....'));
+
+const PICK = [
+  '..................',
+  '....KKKKKK........',
+  '...KYYYYYYKK......',
+  '...KKOYYYYYYKKK...',
+  '.....KKKOYYYTTK...',
+  '........KOYTTTK...',
+  '.........KTTTYYK..',
+  '........KTTKOYYK..',
+  '.......KTTK.KYYYK.',
+  '......KTTK..KOYYK.',
+  '.....KTTK....KYYK.',
+  '....KTTK.....KYYK.',
+  '...KTTK......KOYK.',
+  '..KTTK........KYK.',
+  '..KTK.........KK..',
+  '...K..............',
+  '..................',
+  '..................',
+];
+
+const SWORD = [
+  '..................',
+  '.............KKKK.',
+  '............KWLLK.',
+  '...........KWLLMK.',
+  '..........KWLLMK..',
+  '.........KWLLMK...',
+  '........KWLLMK....',
+  '.......KWLLMK.....',
+  '..KK..KWLLMK......',
+  '..KGKKWLLMK.......',
+  '...KGGLLMK........',
+  '...KKGGMK.........',
+  '..KTTKGGK.........',
+  '.KTTK.KKGK........',
+  '.KTK....KK........',
+  '..K...............',
+  '..................',
+  '..................',
+];
+const BROKEN = SWORD.map((r, y) => [...r].map((c, x) => (x + y === 17 ? c : x - y > 3 && c !== '.' ? '.' : c)).join(''))
+  .map((r, y) => (y === 2 ? '............KKKK..' : y === 3 ? '...........KWLLK..' : y === 4 ? '...........KLMK...' : y === 5 ? '............KK....' : r));
+
+const BIGHEART = [
+  '..................',
+  '..................',
+  '...KKKK...KKKK....',
+  '..KMMMMK.KMMMMK...',
+  '.KMWWMMMKMMMMMDK..',
+  '.KMWMMMMMMMMMMDK..',
+  '.KMMMMMMMMMMMMDK..',
+  '.KMMMMMMMMMMMMDK..',
+  '.KMMMMMMMMMMMDDK..',
+  '..KMMMMMMMMMMDK...',
+  '...KMMMMMMMMDK....',
+  '....KMMMMMMDK.....',
+  '.....KMMMMDK......',
+  '......KMMDK.......',
+  '.......KDK........',
+  '........K.........',
+  '..................',
+  '..................',
+];
+/** Marks laid over a drawing at (x, y). */
+const over = (rows: string[], mark: string[], x: number, y: number): string[] => rows.map((r, i) => {
+  const m = mark[i - y];
+  return m ? [...r].map((c, j) => { const q = m[j - x]; return q && q !== ' ' ? q : c; }).join('') : r;
+});
+const PLUS = ['  KKKK  ', '  KggK  ', 'KKKggKKK', 'KggggggK', 'KggggggK', 'KKKggKKK', '  KggK  ', '  KKKK  '];
+
+const PLATE = [
+  '..................',
+  '..KKKK......KKKK..',
+  '.KLMMMK....KMMMDK.',
+  '.KLMMMMKKKKMMMMDK.',
+  '.KLMMMMMMMMMMMMDK.',
+  '.KKLMMMMMMMMMMDKK.',
+  '..KKLMMMMMMMMDKK..',
+  '...KLMMWWWWMMDK...',
+  '...KLMMWMMDMMDK...',
+  '...KLMMWMMDMMDK...',
+  '...KLMMMDDMMMDK...',
+  '...KLMMMMMMMMDK...',
+  '...KDMMMMMMMMDK...',
+  '...KKDDDDDDDDKK...',
+  '....KKKKKKKKKK....',
+  '..................',
+  '..................',
+  '..................',
+];
+
+const FLAME = [
+  '..................',
+  '.........KK.......',
+  '........KRK.......',
+  '.......KRRK..K....',
+  '......KRROK.KRK...',
+  '..K..KRROOKKRRK...',
+  '.KRKKRROOORRROK...',
+  '.KRRRROOYYOROOK...',
+  '.KROORROYYYOOORK..',
+  '.KROYOOOYYYYYORK..',
+  '.KROYYYYYWWYYORK..',
+  '.KROYYWYWWWWYORK..',
+  '..KROYWWWWWYYRK...',
+  '..KRROYYWWYYORK...',
+  '...KKRROOOORKK....',
+  '.....KKKKKKK......',
+  '..................',
+  '..................',
+];
+
+const BUBBLES = [
+  '..................',
+  '......KKKKKK......',
+  '....KKBBBBBBKK....',
+  '...KBBBBBBBBBBK...',
+  '..KBWWBBBBBBBBBK..',
+  '..KBWBBBBBBBBBbK..',
+  '.KBBWBBBBBBBBBbbK.',
+  '.KBBBBBBBBBBBBbbK.',
+  '.KBBBBBBBBBBBBbbK.',
+  '.KBBBBBBBBBBBBbbK.',
+  '..KBBBBBBBBBBbbK..',
+  '..KBBBBBBBBWBbbK..',
+  '...KbbBBBBBBbbK...',
+  '....KKbbbbbbKK....',
+  '..KKK.KKKKKK.KKK..',
+  '.KBWBK......KWBK..',
+  '.KBBbK.......KK...',
+  '..KKK.............',
+];
+
+const FIGURE = [
+  '..................',
+  '.....W.W.W.W......',
+  '....W.......W.....',
+  '.......q.q........',
+  '....W.......W.....',
+  '.....W.W.W.W......',
+  '..W.W.......W.W...',
+  '..................',
+  '..W.q..q..q...W...',
+  '..................',
+  '..W.W.......W.W...',
+  '..................',
+  '....W.q...q.W.....',
+  '........W.........',
+  '....W.......W.....',
+  '........W.........',
+  '....W.W...W.W.....',
+  '..................',
+];
+
+const EYE = [
+  '..................',
+  '..................',
+  '..................',
+  '.....KKKKKKKK.....',
+  '...KKWWWWWWWWKK...',
+  '..KWWWIIIIIIWWWK..',
+  '.KWWWIiiiiiiIWWWK.',
+  'KWWWIiiPPPPiiIWWWK',
+  'KWWWIiPPhhPPiIWWWK',
+  'KWWWIiPPhPPPiIWWWK',
+  'KsWWIiiPPPPiiIWWsK',
+  '.KsWWIiiiiiiIWWsK.',
+  '..KssWIIIIIIWssK..',
+  '...KKssssssssKK...',
+  '.....KKKKKKKK.....',
+  '..................',
+  '..................',
+  '..................',
+];
+const CLOSED = [
+  '..................',
+  '..................',
+  '..................',
+  '.....KKKKKKKK.....',
+  '...KKMMMMMMMMKK...',
+  '..KMMMMMMMMMMMMK..',
+  '.KMMMMMMMMMMMMMMK.',
+  'KMMMMMMMMMMMMMMMMK',
+  'KDMMMMMMMMMMMMMMDK',
+  'KDDMMMMMMMMMMMMDDK',
+  'KKDDDMMMMMMMMDDDKK',
+  '.WKKDDDDDDDDDDKKW.',
+  '..W.KKKKKKKKKK.W..',
+  '...W..W....W..W...',
+  '......W....W......',
+  '..................',
+  '..................',
+  '..................',
+];
+
+const SHANK = [
+  '..................',
+  '.......KKKKKK.....',
+  '.....KKMMMMMMKK...',
+  '....KMMHHMMMMMDK..',
+  '...KMMHHMMMMMMMDK.',
+  '...KMHHMMMMMMMMDK.',
+  '...KMHMMMMMMMMMDK.',
+  '...KMMMMMMMMMMDDK.',
+  '...KMMMMMMMMMMDK..',
+  '...KMMMMMMMMMDDK..',
+  '....KMMMMMMMDDK...',
+  '....KKDMMMDDKK....',
+  '..KKBBKDDDKK......',
+  '.KBBBBK.KK........',
+  '.KBKBBK...........',
+  '..KBBKK...........',
+  '...KK.............',
+  '..................',
+];
+
+const SKULL = [
+  '..................',
+  '.....KKKKKKKK.....',
+  '...KKLLLLLLLLKK...',
+  '..KLLLMMMMMMMMDK..',
+  '..KLLMMMMMMMMMDK..',
+  '..KLMMMMMMMMMMDK..',
+  '..KLMEEEMMEEEMDK..',
+  '..KLMEeEMMEeEMDK..',
+  '..KLMEEEMMEEEMDK..',
+  '..KMMMMMEEMMMMDK..',
+  '...KMMMEEEEMMDK...',
+  '....KMMMMMMMDK....',
+  '....KMKMKKMKDK....',
+  '....KMKMKKMKDK....',
+  '....KDDDDDDDDK....',
+  '.....KKKKKKKK.....',
+  '..................',
+  '..................',
+];
+
+const SWIRL = [
+  '..................',
+  '.....KKKKKKKK.....',
+  '...KKGGGGGGGGKK...',
+  '..KGGGGGGGGGGGgK..',
+  '..KGpppGGGGpppgK..',
+  '.KGpGGGpGGpGGGpgK.',
+  '.KGpGpGpGGpGpGpgK.',
+  '.KGpGppGGGpGppGgK.',
+  '.KGGpGGGGGGpGGGgK.',
+  '.KGGGpppGGGGpppgK.',
+  '.KGGGGGGGGGGGGGgK.',
+  '.KGGGpppppppGGggK.',
+  '..KGpGGGGGGGpGgK..',
+  '..KGGGpGpGpGGggK..',
+  '...KKggggggggKK...',
+  '.....KKKKKKKK.....',
+  '..................',
+  '..................',
+];
+
+const FEATHER = [
+  '..................',
+  '............KKKK..',
+  '..........KKWWLK..',
+  '.........KWWLWLK..',
+  '........KWWLWLDK..',
+  '.......KWWLWLLDK..',
+  '......KWWLWLLDK...',
+  '......KWLWLLLDK...',
+  '.....KWWWLLLDK....',
+  '.....KLWLLLDK.....',
+  '.....KWLLLDK......',
+  '....KWLLDDK.......',
+  '....KWDDKK........',
+  '...KWKKK..........',
+  '..KWK.............',
+  '..KK..............',
+  '..................',
+  '..................',
+];
+
+const CLOVER = [
+  '..................',
+  '.....KKK..KKK.....',
+  '....KLLMKKLLMK....',
+  '....KLMMMMMMDK....',
+  '..KKKMMMMMMMDKKK..',
+  '.KLLMMMMDDMMMLLMK.',
+  '.KLMMMMDddDMMMMMK.',
+  '.KMMMMDddddDMMMDK.',
+  '..KMMMMDddDMMMDK..',
+  '.KLLMMMMDDMMMLMMK.',
+  '.KLMMMMMMsMMMMMDK.',
+  '.KMMDKLMMsMDKMMDK.',
+  '..KKKKMMMsMDKKKK..',
+  '.....KMDKsKDK.....',
+  '......KK.KsK......',
+  '..........KsK.....',
+  '...........KK.....',
+  '..................',
+];
+
+const DOLPHIN = [
+  '..................',
+  '..................',
+  '.........KK.......',
+  '........KMK.......',
+  '.....KKKMMKK......',
+  '....KMMMMMMMKK....',
+  '...KMMMMMMMMMMK...',
+  '..KMEMMMMMMMMMDK..',
+  'KKMMMMMMMMMMMMMDK.',
+  'KLLLWWWWWMMMMMMDK.',
+  '.KKKWWWWWWWMMMMDK.',
+  '....KKKMKWWWWMMDK.',
+  '......KMDKKKWWMDK.',
+  '.......KK...KWMDK.',
+  '...........KKMMMKK',
+  '..........KMMDKDMK',
+  '...........KKK.KK.',
+  '..................',
+];
+
+const boot = (L: string, M: string, D: string, more: Record<string, string> = {}): Record<string, string> => ({ K, L, M, D, W: '#f2f4f8', S: '#4a3a34', ...more });
+const heart = (M: string, W: string, D: string, more: Record<string, string> = {}): Record<string, string> => ({ K, M, W, D, ...more });
+
+const ART: Record<EffectId, Art> = {
+  speed: { rows: BOOT, pal: boot('#a4f2ff', '#4cc9ee', '#2286b0', { a: '#dcfbff' }) },
+  slowness: { rows: CHAINED, pal: boot('#a9b7cf', '#7488ab', '#48587a', { c: '#9aa0aa' }) },
+  jump_boost: { rows: LEAP, pal: boot('#c8ff9a', '#76d83c', '#3f8a1c', { G: '#2f7a12', g: '#a8ff6a' }) },
+  haste: { rows: PICK, pal: { K, Y: '#ffd83c', O: '#c98a14', T: '#8a5a2c' } },
+  strength: { rows: SWORD, pal: { K, W: '#ffffff', L: '#ff9a7a', M: '#d23c2c', G: '#ffc83c', T: '#7a4a24' } },
+  weakness: { rows: BROKEN, pal: { K, W: '#c4c8c4', L: '#8f958f', M: '#626862', G: '#6a665a', T: '#4c4238' } },
+  regeneration: { rows: over(BIGHEART, ['  W  ', '  W  ', 'WWWWW', '  W  ', '  W  '], 6, 5), pal: heart('#f06ac4', '#ffffff', '#a8347e') },
+  health_boost: { rows: over(BIGHEART, PLUS, 9, 9), pal: heart('#f0382e', '#ffd0c4', '#96180f', { g: '#ffb23c' }) },
+  absorption: { rows: BIGHEART, pal: heart('#f2c024', '#fff8c8', '#a4760c') },
+  resistance: { rows: PLATE, pal: { K, L: '#d8c0ff', M: '#9a62ee', D: '#5c2eaa', W: '#f4ecff' } },
+  fire_resistance: { rows: FLAME, pal: { K, R: '#c8341a', O: '#f0781c', Y: '#ffc436', W: '#fff6c0' } },
+  water_breathing: { rows: BUBBLES, pal: { K: '#1c3c6c', B: '#5cb4ee', b: '#2f78c4', W: '#ffffff' } },
+  invisibility: { rows: FIGURE, pal: { W: '#f4f6ff', q: '#a0a8c0' } },
+  blindness: { rows: CLOSED, pal: { K: '#08070a', M: '#4c4654', D: '#2c2832', W: '#6e6876' } },
+  night_vision: { rows: EYE, pal: { K, W: '#eef4ea', s: '#b0beac', I: '#2c6e18', i: '#74d434', P: '#12200c', h: '#f6ffe8' } },
+  hunger: { rows: SHANK, pal: { K, M: '#6f8430', H: '#a9bc5c', D: '#43521a', B: '#c4caa0' } },
+  saturation: { rows: SHANK, pal: { K, M: '#c86a2a', H: '#f4b478', D: '#8a4016', B: '#f2ead8' } },
+  poison: { rows: SKULL, pal: { K, L: '#d0f070', M: '#8cc230', D: '#547a18', E: '#1c2c0a', e: '#d0f070' } },
+  wither: { rows: SKULL, pal: { K: '#000000', L: '#6a6470', M: '#3e3a44', D: '#242028', E: '#08060a', e: '#c03a2c' } },
+  nausea: { rows: SWIRL, pal: { K, G: '#a6b83c', g: '#6f7e22', p: '#38420c' } },
+  slow_falling: { rows: FEATHER, pal: { K, W: '#ffffff', L: '#f6d8c4', D: '#c29a84' } },
+  luck: { rows: CLOVER, pal: { K, L: '#a4f45c', M: '#4cb81e', D: '#2c7a10', d: '#8ae446', s: '#2c7a10' } },
+  unluck: { rows: CLOVER, pal: { K, L: '#d8c078', M: '#a4823c', D: '#6a4e1c', d: '#c8a85c', s: '#6a4e1c' } },
+  dolphins_grace: { rows: DOLPHIN, pal: { K, M: '#8ca4b8', D: '#5c748a', L: '#c0d0dc', W: '#e8f0f4', E: '#101820' } },
+};
+
+export const effectIcon = (id: EffectId): string => sprite(`effect-${id}`, ART[id].rows.map((r) => r.padEnd(18, '.').slice(0, 18)), ART[id].pal);
+/** For tests: every drawing is whole. */
+export const effectArt = (): Readonly<Record<EffectId, Art>> => ART;

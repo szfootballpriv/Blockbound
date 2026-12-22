@@ -3,6 +3,8 @@ import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
+import { EffectsHud } from './effectsView';
+import type { ActiveEffect } from '../game/activeEffects';
 import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon, xpBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
@@ -73,6 +75,7 @@ export class Hud {
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
     parent.appendChild(this.root);
+    this.root.appendChild(this.effects.root);
     this.root.style.setProperty('--xp', `url(${xpBarIcon(false)})`);
     this.root.style.setProperty('--xp-fill', `url(${xpBarIcon(true)})`);
     // The crosshair turns the colours behind it round, so it must blend with the world itself: straight on the page, just above the canvas.
@@ -125,7 +128,7 @@ export class Hud {
         list.push(img);
       }
     };
-    make('.hearts', this.hearts);
+    this.layHearts(10, 0);
     make('.food', this.food);
     make('.air', this.bubbles);
     make('.armor', this.armorIcons);
@@ -208,6 +211,13 @@ export class Hud {
   }
   private xpKey = '';
 
+  readonly effects = new EffectsHud();
+  /** Status effects in the corner (`listed`: the inventory shows them already). */
+  setEffects(list: readonly ActiveEffect[], listed: boolean): void {
+    this.effects.update(listed ? [] : list);
+    this.root.style.setProperty('--effect-rows', String(this.effects.rows));
+  }
+
   /** A red flash at the screen edges when taking damage. */
   hurtFlash(): void {
     this.hurtEl.classList.remove('on');
@@ -235,9 +245,14 @@ export class Hud {
     const hp = Math.ceil(st.health);
     const lost = Math.ceil(this.shownHealth);
     const low = hp <= 4;
-    const poisoned = st.effects.includes('poison');
+    const tint = st.effects.includes('poison') ? 'poison' : st.effects.includes('wither') ? 'wither' : null;
     const hungry = st.effects.includes('hunger');
-    for (let i = 0; i < 10; i++) {
+    // Health Boost adds hearts, ten to a row; absorption's follow on from the last (vanilla Gui.renderHearts).
+    const n = Math.ceil(Math.max(st.maxHealth, st.health) / 2), soak = Math.ceil(st.absorption ?? 0), gold = Math.ceil(soak / 2);
+    this.layHearts(n, gold);
+    // Regeneration sends a ripple along them.
+    const ripple = st.effects.includes('regeneration') ? this.hudTick % Math.ceil(st.maxHealth + 5) : -1;
+    for (let i = 0; i < n; i++) {
       const v = i * 2;
       let kind: Parameters<typeof heartIcon>[0] = 'empty';
       if (hp >= v + 2) kind = 'full';
@@ -245,19 +260,19 @@ export class Hud {
       else if (blinking && lost >= v + 2) kind = 'flash';
       else if (blinking && lost === v + 1) kind = 'flashHalf';
       const img = this.hearts[i];
-      const src = heartIcon(kind, flashOutline, poisoned, this.hardcore);
+      const src = heartIcon(kind, flashOutline, tint, this.hardcore);
       if (img.getAttribute('src') !== src) img.src = src;
       // Low health: hearts jiggle up and down at random each tick.
-      const dy = low && !st.dead ? Math.floor(Math.random() * 2) : 0;
+      const dy = (low && !st.dead ? Math.floor(Math.random() * 2) : 0) + (i === ripple ? 2 : 0);
       img.style.transform = dy ? `translateY(calc(${-dy} * var(--px)))` : '';
     }
-    // Absorption: yellow hearts in a row of their own above the red ones, only as many as there are (vanilla).
-    const soak = Math.ceil(st.absorption ?? 0), soakBar = this.root.querySelector<HTMLDivElement>('.absorption')!;
-    this.survival.classList.toggle('soaked', soak > 0);
-    if (soakBar.dataset.points !== String(soak)) {
+    // Absorption: yellow hearts, only as many as there are.
+    const soakBar = this.root.querySelector<HTMLDivElement>('.absorption')!;
+    if (soakBar.dataset.points !== String(soak) || soakBar.dataset.from !== String(n)) {
+      soakBar.dataset.from = String(n);
       soakBar.dataset.points = String(soak);
       soakBar.classList.toggle('hidden', soak <= 0);
-      soakBar.innerHTML = Array.from({ length: Math.min(10, Math.ceil(soak / 2)) }, (_, i) => `<img alt="" src="${absorptionIcon(soak >= i * 2 + 2 ? 'full' : 'half', this.hardcore)}">`).join('');
+      soakBar.innerHTML = Array.from({ length: gold }, (_, i) => `<img alt="" style="--c:${(n + i) % 10};--r:${Math.floor((n + i) / 10)}" src="${absorptionIcon(soak >= i * 2 + 2 ? 'full' : 'half', this.hardcore)}">`).join('');
     }
     // Food fills from the right; with no saturation left the shanks shiver.
     const shake = st.saturation <= 0 && this.hudTick % (st.food * 3 + 1) === 0;
@@ -285,6 +300,27 @@ export class Hud {
     }
     void force;
   }
+
+  /** As many hearts as there are to show, in rows that close up the more there are (vanilla). */
+  private layHearts(n: number, gold: number): void {
+    const rows = Math.ceil((n + gold) / 10);
+    if (this.hearts.length !== n) {
+      const bar = this.root.querySelector('.hearts')!;
+      while (this.hearts.length > n) this.hearts.pop()!.remove();
+      while (this.hearts.length < n) {
+        const img = document.createElement('img'), i = this.hearts.length;
+        img.alt = '';
+        img.style.setProperty('--c', String(i % 10)); img.style.setProperty('--r', String(Math.floor(i / 10)));
+        bar.appendChild(img);
+        this.hearts.push(img);
+      }
+    }
+    if (rows === this.heartRows) return;
+    this.heartRows = rows;
+    this.survival.style.setProperty('--heart-rows', String(rows));
+    this.survival.style.setProperty('--heart-step', String(Math.max(10 - (rows - 2), 3)));
+  }
+  private heartRows = 1;
 
   /** Armor bar: one chestplate per two points, half for an odd point (vanilla Gui.renderArmor). */
   private setArmor(points: number): void {

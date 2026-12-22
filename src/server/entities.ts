@@ -11,6 +11,7 @@ import type { SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
 import { XpOrb, type OrbHost, type SavedOrb } from './xpOrbs';
 import { splitXp } from '../player/xp';
+import { Cloud, type CloudHost, type SavedCloud } from './clouds';
 import { Thrown, tickThrown, type ThrownHost, type SavedThrown } from './thrown';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
@@ -178,6 +179,9 @@ export class EntityManager {
   thrownHost: ThrownHost | null = null;
   fallHost: FallHost | null = null;
   orbHost: OrbHost | null = null;
+  /** What lingering potions leave in the air. */
+  readonly clouds = new Map<number, Cloud>();
+  cloudHost: CloudHost | null = null;
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
@@ -215,13 +219,14 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity | FallingBlock | Arrow | Thrown | XpOrb): void {
+  remove(e: ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud): void {
     if (e.removed && e.kind !== 'arrow' && e.kind !== 'thrown') return;
     if (e.kind === 'arrow' && !this.arrows.has(e.id)) return;
     if (e.kind === 'thrown' && !this.thrown.has(e.id)) return;
     e.removed = true;
     if (e.kind === 'item') this.items.delete(e.id);
     else if (e.kind === 'xp') this.orbs.delete(e.id);
+    else if (e.kind === 'cloud') this.clouds.delete(e.id);
     else if (e.kind === 'arrow') this.arrows.delete(e.id);
     else if (e.kind === 'thrown') this.thrown.delete(e.id);
     else this.falling.delete(e.id);
@@ -229,12 +234,13 @@ export class EntityManager {
   }
 
   /** Every entity (for tracking and syncing). */
-  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown | XpOrb> {
+  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud> {
     yield* this.items.values();
     yield* this.falling.values();
     yield* this.arrows.values();
     yield* this.thrown.values();
     yield* this.orbs.values();
+    yield* this.clouds.values();
   }
 
   /**
@@ -267,6 +273,14 @@ export class EntityManager {
     const t = new Thrown(this.nextId++, item, x, y, z);
     this.thrown.set(t.id, t);
     return t;
+  }
+
+  /** The cloud of a lingering potion that broke at (x, y, z). */
+  spawnCloud(item: string, x: number, y: number, z: number, owner: string | null): Cloud {
+    const c = new Cloud(this.nextId++, item, x, y, z);
+    c.owner = owner;
+    this.clouds.set(c.id, c);
+    return c;
   }
 
   /** A new arrow at (x, y, z); the caller launches it. */
@@ -303,6 +317,13 @@ export class EntityManager {
       this.tickFalling(e);
     }
     if (this.orbHost) this.tickOrbs(this.orbHost);
+    if (this.cloudHost) {
+      for (const c of this.clouds.values()) {
+        if (!this.world.isLoadedAt(c.x, c.z)) continue;
+        c.tick(this.cloudHost);
+        if (c.removed) { c.removed = false; this.remove(c); }
+      }
+    }
     if (this.arrowHost) {
       for (const a of this.arrows.values()) {
         if (!this.world.isLoadedAt(a.x, a.z)) continue;
@@ -458,7 +479,7 @@ export class EntityManager {
     // A chunk never stored is freshly generated: it comes with its animals.
     if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb)[]) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud)[]) {
       if (s.kind === 'mob') { this.mobs?.load(s); continue; }
       if (s.kind === 'arrow') {
         const a = Arrow.load(this.nextId, s);
@@ -468,6 +489,11 @@ export class EntityManager {
       if (s.kind === 'xp') {
         const o = XpOrb.load(this.nextId, s);
         if (o) { this.nextId++; this.orbs.set(o.id, o); }
+        continue;
+      }
+      if (s.kind === 'cloud') {
+        const c = Cloud.load(this.nextId, s);
+        if (c) { this.nextId++; this.clouds.set(c.id, c); }
         continue;
       }
       if (s.kind === 'thrown') {
@@ -513,7 +539,7 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb)[] = [];
+    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud)[] = [];
     for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());

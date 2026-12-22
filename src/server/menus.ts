@@ -1,7 +1,7 @@
 import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
-import { STONECUTTING, craftingResult, fuelTicks, repairResult } from '../inventory/recipes';
+import { STONECUTTING, craftingResult, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { priceOf, soldOut, type Offer } from '../mobs/trades';
 import type { Mob } from './mobs/Mob';
@@ -18,6 +18,8 @@ export interface MenuOwner {
   rand?(): number;
   /** In creative, where nothing costs levels and curses do not bind. */
   creative?(): boolean;
+  /** Their levels, and what the enchanting table has in store for them until they use one. */
+  levels?: { have(): number; spend(levels: number): void; seed(): number; reseed(): void };
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
   /** Worn armor changed (equip sound, HUD): the slot index 0-3 and what was there before. */
@@ -49,6 +51,8 @@ export abstract class Menu {
   protected changed(_i: number, _prev: ItemStack | null): void { /* recompute results etc. */ }
   /** Taking from a result slot (crafting) consumes ingredients. */
   protected onTakeResult(_i: number, _taken: ItemStack): void { /* crafting only */ }
+  /** Can the result be taken, and not only looked at? */
+  protected mayTake(_i: number): boolean { return true; }
   /** Something was taken from an output slot (a furnace's). */
   protected onTakeOutput(): void { /* furnaces only */ }
   /** Shift-clicked stacks only ever go into the menu, never between the hotbar and the rest (containers). */
@@ -139,7 +143,7 @@ export abstract class Menu {
 
     if (kind === 'result' || kind === 'output') {
       // Take-only: the whole stack goes to the cursor if it fits there.
-      if (!s) return;
+      if (!s || !this.mayTake(menuSlot)) return;
       if (c && (!sameItem(c, s) || c.count + s.count > maxStack(s.item))) return;
       const taken = copyStack(s);
       if (c) c.count += s.count; else inv.cursor = copyStack(s);
@@ -224,7 +228,7 @@ export abstract class Menu {
         // Craft as many as fit, one batch at a time.
         for (let guard = 0; guard < 64; guard++) {
           const r = this.slots[i];
-          if (!r || this.inv.roomFor(r) < r.count) break;
+          if (!r || !this.mayTake(i) || this.inv.roomFor(r) < r.count) break;
           const taken = copyStack(r);
           this.moveInto(taken, targets);
           this.onTakeResult(i, taken);
@@ -474,26 +478,6 @@ export class StonecutterMenu extends Menu {
   }
   stillValid(): boolean { return this.valid(); }
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'stonecutter', slots: this.slots.map((s) => (s ? copyStack(s) : null)), cuts: [...this.cuts], picked: this.picked }; }
-}
-
-/** Two worn tools of a kind make one with their durability together (vanilla GrindstoneMenu; there are no enchantments to grind off yet). */
-export class GrindstoneMenu extends Menu {
-  readonly kind = 'grindstone' as const;
-  readonly slots: (ItemStack | null)[] = [null, null, null];
-  protected readonly lent = [0, 1];
-
-  constructor(owner: MenuOwner, private valid: () => boolean) { super(owner); }
-
-  protected slotKind(i: number): SlotKind { return i === 2 ? 'result' : 'normal'; }
-  protected mayPlace(i: number, stack: ItemStack): boolean { return i < 2 && (getItem(stack.item)?.maxDamage ?? 0) > 0; }
-  protected quickMoveTargets(stack: ItemStack): number[] | null { return this.mayPlace(0, stack) ? [0, 1] : null; }
-  protected changed(i: number): void { if (i < 2) this.slots[2] = repairResult([this.slots[0], this.slots[1]]); }
-  protected onTakeResult(_i: number, taken: ItemStack): void {
-    this.slots[0] = this.slots[1] = this.slots[2] = null;
-    this.owner.onCrafted?.(taken);
-  }
-  stillValid(): boolean { return this.valid(); }
-  snapshot(): MenuSnapshot { return { id: this.id, kind: 'grindstone', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
 /** A mob whose offers a player is looking at. */

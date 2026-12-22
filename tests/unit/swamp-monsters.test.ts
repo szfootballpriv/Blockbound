@@ -373,7 +373,7 @@ describe('their looks', () => {
       expect(getItem(`blockbound:${t}_spawn_egg`)).toBeDefined();
       expect(MOBS[t].category).toBe('monster');
     }
-    for (const p of POTION_IDS) for (const i of [potionItem(p), splashItem(p)]) expect(TILE_NAMES).toContain(i.slice(11));
+    for (const p of POTION_IDS) for (const i of [potionItem(p), splashItem(p)]) expect(TILE_NAMES).toContain(getItem(i)!.icon);
     const w = new Pose(buildModel(modelFor('witch')));
     poseWitch(w, { age: 5, pos: 1, amt: 0.5, swing: 0, drinking: true, id: 1 });
     expect(w.get('armR').rx).toBeGreaterThan(w.get('armL').rx + 0.5);

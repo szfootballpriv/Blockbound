@@ -1,4 +1,6 @@
 import { enchantList, isEnchanted } from '../inventory/enchantments';
+import { LINGERING_SCALE, POTIONS, type PotionEffect, type PotionId } from '../inventory/potions';
+import { EFFECTS, clock, effectName } from '../mobs/effects';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 
@@ -21,10 +23,26 @@ export const nameOf = (s: ItemStack): string => s.name ?? getItem(s.item)?.displ
 
 export const nameHtml = (s: ItemStack): string => `<span class="${nameClass(s)}">${esc(nameOf(s))}</span>`;
 
+/** What a potion does, for how long, and what that means for whoever drinks it (vanilla PotionContents.addPotionTooltip). */
+function potionLines(id: PotionId, lingers: boolean): string[] {
+  const { effects } = POTIONS[id];
+  if (!effects.length) return ['<span class="lore">No Effects</span>'];
+  const bad = (e: PotionEffect) => (e.id === 'instant_damage' || (e.id !== 'instant_health' && !!EFFECTS[e.id].bad));
+  const lines = effects.map((e) => `<span class="${bad(e) ? 'curse' : 'boon'}">${esc(effectName(e.id, e.amplifier))}${e.duration > 20 ? ` (${clock(lingers ? e.duration * LINGERING_SCALE : e.duration)})` : ''}</span>`);
+  const does = effects.flatMap((e) => {
+    const n = e.amplifier + 1;
+    const [by, what] = e.id === 'speed' ? [`+${20 * n}%`, 'Speed'] : e.id === 'slowness' ? [`-${15 * n}%`, 'Speed'] : e.id === 'strength' ? [`+${3 * n}`, 'Attack Damage']
+      : e.id === 'weakness' ? [`-${4 * n}`, 'Attack Damage'] : e.id === 'jump_boost' ? [`+${n}`, 'Safe Fall Distance'] : e.id === 'luck' ? [`+${n}`, 'Luck'] : ['', ''];
+    return by ? [`<span class="${by[0] === '-' ? 'curse' : 'boon'}">${by} ${what}</span>`] : [];
+  });
+  return does.length ? [...lines, '', '<span class="applied">When Applied:</span>', ...does] : lines;
+}
+
 /** The whole tooltip as HTML ('' for nothing). */
 export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item), lines = [nameHtml(s)];
+  if (def?.potion) lines.push(...potionLines(def.potion, !!def.lingers));
   if (s.loaded) lines.push('Projectile: Arrow'); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);

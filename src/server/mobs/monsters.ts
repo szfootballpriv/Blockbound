@@ -66,7 +66,7 @@ export class NearestPlayerTargetGoal extends Goal {
     for (const p of this.env.players()) {
       if (!p.attackable || !this.accepts(p)) continue;
       if (Math.abs(p.y - this.m.y) > 4 + this.m.height) continue;
-      const r = range * (p.sneaking ? 0.8 : 1);
+      const r = Math.max(2, range * (p.visible ?? 1));
       const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
       if (d > r * r || d >= bestD) continue;
       if (this.mustSee && !this.env.canSee(this.m, p.x, p.eyeY, p.z)) continue;

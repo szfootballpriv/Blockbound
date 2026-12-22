@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms } from './materials';
+import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, packGamma } from './materials';
 import { tileIndex } from './tiles';
 import { Celestial } from './Celestial';
 import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
@@ -24,6 +24,9 @@ export interface Environment {
   dayTime: number;
   /** Lightning sky flash, 0..1 (vanilla skyFlashTime). */
   flash: number;
+  /** How much Night Vision lights up and how far Blindness has closed in, 0..1. */
+  nightVision: number;
+  blindness: number;
 }
 
 /** 0xRRGGBB to sRGB components in [0, 1]. */
@@ -220,9 +223,8 @@ export class Renderer {
     this.renderDistance = chunks;
   }
 
-  setGamma(g: number): void {
-    this.uniforms.uGamma.value = g;
-  }
+  setGamma(g: number): void { this.gamma = g; }
+  private gamma = 0;
 
   /**
    * Sky, fog and light for the camera's surroundings (vanilla FogRenderer and
@@ -282,6 +284,9 @@ export class Renderer {
     this.celestial.update(this.camera.position, angle, moonPhase(env.dayTime), starBrightness(angle), rain);
 
     const u = this.uniforms;
+    u.uGamma.value = packGamma(this.gamma, env.nightVision);
+    // vanilla FogRenderer: Night Vision brings the fog up to its brightest shade.
+    if (env.nightVision > 0) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
     if (env.submerged === 'water') {
       const wf = rgb(env.waterFogColor), wc = rgb(env.waterColor), b = 0.6 + 0.4 * u.uDaylight.value;
       const w = this.tmpWater.setRGB((wf[0] * 0.5 + wc[0] * 0.35) * b, (wf[1] * 0.5 + wc[1] * 0.35) * b, (wf[2] * 0.5 + wc[2] * 0.35) * b, THREE.LinearSRGBColorSpace);
@@ -300,13 +305,21 @@ export class Renderer {
       u.uFogFar.value = this.fogFar;
       this.setClear(fogC);
     }
+    // vanilla BlindnessFogEnvironment: black, from a block and a quarter away to five.
+    if (env.blindness > 0) {
+      const k = env.blindness, far = u.uFogFar.value + (5 - u.uFogFar.value) * k;
+      u.uFogColor.value.multiplyScalar((1 - k) ** 2);
+      u.uFogNear.value += (far * 0.25 - u.uFogNear.value) * k; u.uFogFar.value = far;
+      skyC.multiplyScalar((1 - k) ** 2); fogC.multiplyScalar((1 - k) ** 2);
+      this.setClear(u.uFogColor.value);
+    }
     this.skyTop.copy(skyC);
     this.skyBottom.copy(fogC);
     // Water reflects the sky between horizon and zenith.
     u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
     u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
-    this.celestial.group.visible = env.submerged === 'none';
+    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1;
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */

@@ -407,7 +407,7 @@ describe('health, hunger and death', () => {
     st.health = 7.5; st.food = 12; st.saturation = 2.5; st.air = 120; st.fire = 40;
     const back = new PlayerStats();
     back.load(JSON.parse(JSON.stringify(st.save())));
-    expect(back.snapshot()).toEqual(st.snapshot());
+    expect({ ...back.snapshot(), effectsVersion: 0 }).toEqual({ ...st.snapshot(), effectsVersion: 0 }); // (which only counts changes)
     back.load({ health: 999, food: -3 } as never);
     expect([back.health, back.food]).toEqual([20, 0]);
   });

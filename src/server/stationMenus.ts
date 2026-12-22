@@ -1,0 +1,149 @@
+import { cleanName, copyStack, sameItem, type ItemStack } from '../inventory/Inventory';
+import { anvilWork, enchantable, enchanted, grindResult, grindXp, grindable, offered, tableOffers, type AnvilWork, type TableOffer } from '../inventory/stations';
+import { BREWING_FUEL, BREW_TICKS, FUEL_USES, isBottle, isIngredient } from '../inventory/brewing';
+import { BREW_FUEL, BREW_INGREDIENT, type BrewingStand } from './brewingStand';
+import type { MenuSnapshot } from '../game/protocol';
+import { Menu, type MenuOwner } from './menus';
+
+const ITEM = 0, LAPIS = 1;
+
+/** An enchanting table (vanilla EnchantmentMenu): the item, the lapis lazuli, and three offers to choose from. */
+export class EnchantingMenu extends Menu {
+  readonly kind = 'enchanting' as const;
+  readonly slots: (ItemStack | null)[] = [null, null];
+  protected readonly lent = [ITEM, LAPIS];
+  private offers: TableOffer[] = tableOffers(null, 0, 0);
+  private power = 0;
+
+  /** `shelves` counts the bookshelves around the table; `used` is told when something was enchanted. */
+  constructor(owner: MenuOwner, private valid: () => boolean, private shelves: () => number, private used: () => void) { super(owner); this.power = shelves(); }
+
+  protected slotKind() { return 'normal' as const; }
+  protected slotMax(i: number): number { return i === ITEM ? 1 : 64; }
+  protected mayPlace(i: number, s: ItemStack): boolean { return i === ITEM || s.item === 'blockbound:lapis_lazuli'; }
+  protected quickMoveTargets(s: ItemStack): number[] | null { return s.item === 'blockbound:lapis_lazuli' ? [LAPIS] : enchantable(s) ? [ITEM] : null; }
+  protected changed(i: number): void { if (i === ITEM) this.update(); }
+  private update(): void {
+    this.power = this.shelves();
+    this.offers = tableOffers(this.slots[ITEM], this.power, this.owner.levels?.seed() ?? 0);
+  }
+
+  /** vanilla clickMenuButton: offer i takes i + 1 levels and as much lapis, and needs its level reached. */
+  choose(i: number): void {
+    const offer = this.offers[i], s = this.slots[ITEM], lapis = this.slots[LAPIS], price = i + 1, free = !!this.owner.creative?.(), purse = this.owner.levels;
+    if (!offer?.level || !s || !enchantable(s) || !purse) return;
+    if (!free && ((lapis?.count ?? 0) < price || purse.have() < price || purse.have() < offer.level)) return;
+    const { picks } = offered(s, purse.seed(), i, offer.level);
+    if (!picks.length) return;
+    if (!free) {
+      purse.spend(price);
+      lapis!.count -= price;
+      if (lapis!.count <= 0) this.slots[LAPIS] = null;
+    }
+    this.slots[ITEM] = enchanted(s, picks);
+    purse.reseed();
+    this.update();
+    this.used();
+  }
+
+  /** New levels change what can be chosen. */
+  get version(): number { return this.owner.levels?.have() ?? 0; }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot {
+    // (Only the low bits of the seed go out, for the writing on the offers: the rest would give the enchantments away.)
+    return {
+      id: this.id, kind: 'enchanting', slots: this.slots.map((s) => (s ? copyStack(s) : null)), have: this.version, power: this.power,
+      enchants: this.offers.map((o) => ({ level: o.level, ...(o.hint ? { id: o.hint.id, l: o.hint.level } : {}) })), runes: (this.owner.levels?.seed() ?? 0) & 0xfff,
+    };
+  }
+}
+
+/** An anvil (vanilla AnvilMenu): mends, joins and names things, for levels. */
+export class AnvilMenu extends Menu {
+  readonly kind = 'anvil' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null];
+  protected readonly lent = [0, 1];
+  private name = '';
+  private work: AnvilWork = { result: null, cost: 0, uses: 0 };
+
+  /** `used` is told each time something was made on it, and wears it. */
+  constructor(owner: MenuOwner, private valid: () => boolean, private used: () => void) { super(owner); }
+
+  protected slotKind(i: number) { return i === 2 ? 'result' as const : 'normal' as const; }
+  protected mayPlace(i: number): boolean { return i < 2; }
+  protected quickMoveTargets(): number[] | null { return [0, 1]; }
+  protected changed(i: number, prev: ItemStack | null): void {
+    // Something else on the anvil: the field shows its own name again.
+    if (i === 0 && !(prev && this.slots[0] && sameItem(prev, this.slots[0]))) this.name = this.slots[0]?.name ?? '';
+    if (i < 2) this.update();
+  }
+  private update(): void {
+    this.work = anvilWork(this.slots[0], this.slots[1], this.name, this.owner.creative?.());
+    this.slots[2] = this.work.result;
+  }
+  rename(name: unknown): void { this.name = cleanName(name); this.update(); }
+
+  protected mayTake(): boolean { return this.work.cost > 0 && (!!this.owner.creative?.() || (this.owner.levels?.have() ?? 0) >= this.work.cost); }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    const { cost, uses } = this.work, b = this.slots[1];
+    if (!this.owner.creative?.()) this.owner.levels?.spend(cost);
+    this.slots[0] = null;
+    if (b && uses) { b.count -= uses; if (b.count <= 0) this.slots[1] = null; }
+    this.name = '';
+    this.update();
+    this.owner.onCrafted?.(taken);
+    this.used();
+  }
+  get version(): number { return this.owner.levels?.have() ?? 0; }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'anvil', slots: this.slots.map((s) => (s ? copyStack(s) : null)), have: this.version, cost: this.work.cost, name: this.name }; }
+}
+
+/** A grindstone (vanilla GrindstoneMenu): takes enchantments off for some of the experience they are worth, and makes one worn thing of two. */
+export class GrindstoneMenu extends Menu {
+  readonly kind = 'grindstone' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null];
+  protected readonly lent = [0, 1];
+
+  constructor(owner: MenuOwner, private valid: () => boolean, private used: () => void = () => undefined) { super(owner); }
+
+  protected slotKind(i: number) { return i === 2 ? 'result' as const : 'normal' as const; }
+  protected mayPlace(i: number, stack: ItemStack): boolean { return i < 2 && grindable(stack); }
+  protected quickMoveTargets(stack: ItemStack): number[] | null { return grindable(stack) ? [0, 1] : null; }
+  protected changed(i: number): void { if (i < 2) this.slots[2] = grindResult(this.slots[0], this.slots[1]); }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    const xp = grindXp([this.slots[0], this.slots[1]], () => this.owner.rand?.() ?? 0);
+    this.slots[0] = this.slots[1] = this.slots[2] = null;
+    if (xp) this.owner.gainXp?.(xp);
+    this.owner.onCrafted?.(taken);
+    this.used();
+  }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'grindstone', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+
+/** A brewing stand's slots: three bottles, the ingredient, the powder (vanilla BrewingStandMenu). */
+export class BrewingMenu extends Menu {
+  readonly kind = 'brewing' as const;
+
+  constructor(owner: MenuOwner, readonly stand: BrewingStand, private valid: () => boolean) { super(owner); }
+
+  get slots(): (ItemStack | null)[] { return this.stand.items; }
+  protected slotKind() { return 'normal' as const; }
+  protected slotMax(i: number): number { return i < BREW_INGREDIENT ? 1 : 64; }
+  protected mayPlace(i: number, s: ItemStack): boolean {
+    return i === BREW_FUEL ? s.item === BREWING_FUEL : i === BREW_INGREDIENT ? isIngredient(s.item) : isBottle(s.item);
+  }
+  protected quickMoveTargets(s: ItemStack): number[] | null {
+    if (s.item === BREWING_FUEL) return [BREW_FUEL, BREW_INGREDIENT];
+    return isIngredient(s.item) ? [BREW_INGREDIENT] : isBottle(s.item) ? [0, 1, 2] : null;
+  }
+  protected quickMoveBack(): { reverse: boolean } { return { reverse: true }; }
+  protected changed(): void { this.stand.version++; }
+  get version(): number { return this.stand.version; }
+  stillValid(): boolean { return !this.stand.removed && this.valid(); }
+  snapshot(): MenuSnapshot {
+    const b = this.stand;
+    return { id: this.id, kind: 'brewing', slots: b.items.map((s) => (s ? copyStack(s) : null)), burn: b.fuel / FUEL_USES, cook: b.time ? 1 - b.time / BREW_TICKS : 0, ...(b.time ? { left: b.time } : {}) };
+  }
+}

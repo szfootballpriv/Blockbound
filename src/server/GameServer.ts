@@ -9,8 +9,8 @@ import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
-import { Inventory, cleanName, copyStack, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type ItemDef } from '../inventory/items';
+import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
@@ -34,19 +34,22 @@ import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
-import { ChestMenu, CraftingMenu, FurnaceMenu, GrindstoneMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
+import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
+import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu } from './stationMenus';
+import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { compost, compostChance, emptyComposter } from './composting';
 import { crush } from './anvils';
 import { ORB_HALF, ORB_SIZE } from './xpOrbs';
-import { deathXp } from '../player/xp';
+import { addLevels, deathXp } from '../player/xp';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
-import { attackBonus } from '../mobs/effects';
-import { INSTANT_DAMAGE, INSTANT_HEALTH, POTIONS, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
+import { attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
+import { CLOUD_STRENGTH, type Breather } from './clouds';
+import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
@@ -159,6 +162,8 @@ export const MOB_TRACKING_RANGE = 128;
 /** Menus close when the player is further than this from their block (vanilla 8). */
 const MENU_RANGE = 8;
 /** Natural ground the player may be (re)spawned on. */
+/** Levels of an effect on a player (0: none). */
+const levelOf = (p: ServerPlayer, id: EffectId): number => { const e = p.stats.effects.get(id); return e ? e.amplifier + 1 : 0; };
 const isAxe = (item: string | undefined): boolean => !!item && getItem(item)?.tool?.kind === 'axe';
 const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.STONE, B.GRAVEL, B.TERRACOTTA_BLOCK]);
 
@@ -174,6 +179,12 @@ const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B
 function shoved(a: Arrow): [number, number] {
   const l = Math.hypot(a.vx, a.vz);
   return l > 1e-9 ? [a.vx / l * 0.6 * a.punch, a.vz / l * 0.6 * a.punch] : [0, 0];
+}
+
+/** From how much of the usual distance a player is noticed: sneaking helps, and being invisible much more, the less armor there is to be seen (vanilla getVisibilityPercent). */
+export function visibility(p: ServerPlayer): number {
+  const worn = p.inventory.armor.filter(Boolean).length / 4;
+  return (p.sneaking ? 0.8 : 1) * (p.stats.effects.has('invisibility') ? 0.7 * Math.max(0.1, worn) : 1);
 }
 
 export class GameServer {
@@ -345,6 +356,13 @@ export class GameServer {
         return best && { x: best.x, y: best.y, z: best.z, eye: eyeHeight(best.sneaking) };
       },
     };
+    this.entities.cloudHost = {
+      breathers: (...box) => this.breathers(...box),
+      breathe: (c, who) => {
+        const o = typeof who.id === 'number' ? this.mobs.mobs.get(who.id) : this.players.get(who.id);
+        if (o) this.feel(o, c.potion, CLOUD_STRENGTH[0], this.thrower(c.owner), CLOUD_STRENGTH[1] / CLOUD_STRENGTH[0]);
+      },
+    };
     this.entities.thrownHost = {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
@@ -358,6 +376,7 @@ export class GameServer {
       fx: (kind, x, y, z) => this.fx(kind, x, y, z),
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
+    this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
     this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
     this.blockEntities.rand = rand;
     // Entities and block entities live in chunks: restore on load, store on unload.
@@ -596,7 +615,7 @@ export class GameServer {
         p.inventory.swapHands();
         this.markInv(p);
         return;
-      case 'nameTag': this.nameTag(p, msg.name); return;
+      case 'anvilName': if (p.menu instanceof AnvilMenu) { p.menu.rename(msg.name); p.sent.menuDirty = true; } return;
       case 'useItem':
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
@@ -654,7 +673,7 @@ export class GameServer {
     const creative = p.gameMode === 'creative';
     if (!msg.sprinting) p.sprintSpent = false;
     p.sprinting = !!msg.sprinting && !p.sprintSpent && p.stats.canSprint(creative);
-    p.airVy = p.onGround ? GROUND_VY : (dy - 0.08) * 0.98;
+    p.airVy = p.onGround ? GROUND_VY : (dy - gravityOf(0.08, p.stats.effects.has('slow_falling'), dy)) * 0.98;
     p.sneaking = !!msg.sneaking && !p.flying;
     const inWater = isInWater(this.world, p);
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
@@ -883,7 +902,7 @@ export class GameServer {
     const blocked = !!from && !pierces && SHIELDED.has(cause) && shieldFaces(p, from);
     if (cause === 'fallingAnvil' && p.inventory.armor[0]) { this.wearPiece(p, 0, Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
     if (blocked) this.shieldTakes(p, amount, disables, p.stats.invulnerable <= 10);
-    const absorb = (d: number) => (BYPASSES_ARMOR.has(cause) ? d : this.armorAbsorb(p, d)) * (1 - protection(p.inventory.armor, cause));
+    const absorb = (d: number) => resisted(BYPASSES_ARMOR.has(cause) ? d : this.armorAbsorb(p, d), PAST_RESISTANCE.has(cause) ? undefined : p.stats.effects.get('resistance')) * (1 - protection(p.inventory.armor, cause));
     const { dealt, fresh } = p.stats.takeHit(blocked ? 0 : amount, cause, creative, absorb);
     if (dealt > 0 || (cause === 'thrown' && fresh && !blocked)) {
       this.playerSync.event(p, 'hurt');
@@ -1357,17 +1376,65 @@ export class GameServer {
     start();
   }
 
-  /** What a potion does to a player, `k` of its full strength (see MobManager.takePotion). */
-  private drinkPotion(p: ServerPlayer, id: PotionId, k = 1, by?: Mob | ServerPlayer): void {
-    const { effect, duration } = POTIONS[id];
-    if (effect === 'instant_health') { p.stats.heal(Math.floor(k * INSTANT_HEALTH + 0.5)); return; }
-    if (effect === 'instant_damage') {
-      const n = Math.floor(k * INSTANT_DAMAGE + 0.5);
-      if (n > 0) this.damage(p, n, 'magic', by && by !== p ? by : undefined);
-      return;
+  /** What a potion does to a player, `k` of its full strength and `last` of its length (see MobManager.takePotion). */
+  private drinkPotion(p: ServerPlayer, id: PotionId, k = 1, by?: Mob | ServerPlayer, last = 1): void {
+    for (const e of POTIONS[id].effects) {
+      if (p.stats.dead) return;
+      const n = e.duration > 0 ? 0 : instantAmount(e, k);
+      if (e.id === 'instant_health') p.stats.heal(n);
+      else if (e.id === 'instant_damage') {
+        if (n <= 0) continue;
+        if (by && by !== p && 'inventory' in by) p.foe = { name: by.name, tick: this.tickCount };
+        this.damage(p, n, 'magic', by && by !== p ? by : undefined);
+      } else {
+        const ticks = Math.floor(k * last * e.duration + 0.5);
+        if (ticks > SPLASH_MIN_TICKS || k === 1) p.stats.addEffect(e.id, ticks, e.amplifier);
+      }
     }
-    const ticks = Math.floor(k * duration + 0.5);
-    if (ticks > SPLASH_MIN_TICKS) p.stats.addEffect(effect, ticks, 0);
+  }
+
+  /** Who a cloud can take hold of: the undead shrug off what does nothing to them. */
+  private *breathers(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, potion: PotionId): Generator<Breather> {
+    for (const o of this.bodies(minX, minY, minZ, maxX, maxY, maxZ)) {
+      if (!('inventory' in o) && o.def.undead && POTIONS[potion].effects.every((e) => UNDEAD_IMMUNE.has(e.id as EffectId))) continue;
+      yield { id: o.id, x: o.x, y: o.y, z: o.z, halfWidth: 'inventory' in o ? PLAYER_WIDTH / 2 : o.width / 2, height: 'inventory' in o ? poseHeight(o.sneaking) : o.height };
+    }
+  }
+
+  /** Who threw something, if they are still about. */
+  private thrower(owner: number | string | null): Mob | ServerPlayer | undefined {
+    return typeof owner === 'number' ? this.mobs.mobs.get(owner) : owner !== null ? this.players.get(owner) : undefined;
+  }
+
+  /** Everyone alive whose body is in a box: mobs, then players. */
+  private *bodies(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Generator<Mob | ServerPlayer> {
+    yield* [...this.mobs.touching(minX, minY, minZ, maxX, maxY, maxZ)];
+    const h = PLAYER_WIDTH / 2;
+    for (const p of this.players.values()) {
+      if (p.stats.dead || p.gameMode === 'spectator' || p.x + h < minX || p.x - h > maxX || p.y > maxY || p.y + poseHeight(p.sneaking) < minY || p.z + h < minZ || p.z - h > maxZ) continue;
+      yield p;
+    }
+  }
+
+  /** A mob or player feels a potion someone threw. */
+  private feel(o: Mob | ServerPlayer, id: PotionId, k: number, by: Mob | ServerPlayer | undefined, last = 1): void {
+    if ('inventory' in o) this.drinkPotion(o, id, k, by, last);
+    else this.mobs.takePotion(o, id, k, by && !('inventory' in by) ? by : undefined, by && 'inventory' in by ? { id: by.id, x: by.x, z: by.z } : undefined, last);
+  }
+
+  /** A bottle of water breaks: it puts out fires where it hits, and whoever burns near it (vanilla ThrownPotion.onHitAsWater). */
+  private douse(t: Thrown): void {
+    const x = Math.floor(t.x), y = Math.floor(t.y), z = Math.floor(t.z);
+    for (const [dx, dy, dz] of [[0, 0, 0], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      if (FIRE_AGE[this.world.getBlockOr(x + dx, y + dy, z + dz, AIR)] < 0) continue;
+      this.world.setBlock(x + dx, y + dy, z + dz, AIR);
+      this.fx('extinguish', x + dx + 0.5, y + dy + 0.5, z + dz + 0.5);
+    }
+    const R = SPLASH_RANGE;
+    for (const o of this.bodies(t.x - R, t.y - R / 2, t.z - R, t.x + R, t.y + R / 2, t.z + R)) {
+      if (Math.hypot(o.x - t.x, o.y - t.y, o.z - t.z) >= R) continue;
+      if ('inventory' in o) o.stats.fire = 0; else o.fire = 0;
+    }
   }
 
   /**
@@ -1377,17 +1444,13 @@ export class GameServer {
    */
   private splash(t: Thrown, id: PotionId): void {
     this.fx('splash', t.x, t.y, t.z, id);
+    if (id === 'water') { this.douse(t); return; }
+    if (getItem(t.item)?.lingers) { if (POTIONS[id].effects.length) this.entities.spawnCloud(t.item, t.x, t.y, t.z, typeof t.owner === 'string' ? t.owner : null); return; }
     const strength = (x: number, y: number, z: number, o: number | string) => (t.struck?.id === o ? 1 : 1 - Math.hypot(x - t.x, y - t.y, z - t.z) / SPLASH_RANGE);
-    const by = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
-    const R = SPLASH_RANGE;
-    for (const m of [...this.mobs.touching(t.x - R, t.y - R / 2, t.z - R, t.x + R, t.y + R / 2, t.z + R)]) {
-      const k = strength(m.x, m.y, m.z, m.id);
-      if (k > 0) this.mobs.takePotion(m, id, k, typeof t.owner === 'number' ? by as Mob : undefined, typeof t.owner === 'string' && by ? { id: t.owner, x: by.x, z: by.z } : undefined);
-    }
-    for (const p of this.players.values()) {
-      if (p.stats.dead || p.gameMode === 'spectator' || Math.abs(p.x - t.x) > R || p.y > t.y + R / 2 || p.y + poseHeight(p.sneaking) < t.y - R / 2 || Math.abs(p.z - t.z) > R) continue;
-      const k = strength(p.x, p.y, p.z, p.id);
-      if (k > 0) this.drinkPotion(p, id, k, by);
+    const by = this.thrower(t.owner), R = SPLASH_RANGE;
+    for (const o of this.bodies(t.x - R, t.y - R / 2, t.z - R, t.x + R, t.y + R / 2, t.z + R)) {
+      const k = strength(o.x, o.y, o.z, o.id);
+      if (k > 0) this.feel(o, id, k, by);
     }
   }
 
@@ -1420,7 +1483,7 @@ export class GameServer {
       }
     } else if (getItem(s.item)?.use === 'drink') {
       // vanilla MilkBucketItem.finishUsingItem: clear every effect, leave the empty bucket.
-      p.stats.effects.clear();
+      p.stats.removeEffect();
       if (p.gameMode !== 'creative') {
         p.inventory.put(u.slot, s.count > 1 ? { ...s, count: s.count - 1 } : { item: 'blockbound:bucket', count: 1 });
         if (s.count > 1 && p.inventory.add('blockbound:bucket', 1) > 0) this.throwItem(p, { item: 'blockbound:bucket', count: 1 });
@@ -1428,7 +1491,7 @@ export class GameServer {
       }
     } else if (food) {
       p.stats.eat(food.nutrition, food.saturationModifier);
-      if (food.cures) p.stats.effects.delete(food.cures);
+      if (food.cures) p.stats.removeEffect(food.cures);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
       const effects = food.effects ?? [];
       for (const e of food.oneEffect ? [effects[Math.floor(this.rng.next() * effects.length)]] : effects) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
@@ -1682,7 +1745,7 @@ export class GameServer {
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
-      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting,
+      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
       health: p.stats.health, hasEffect: (id) => p.stats.effects.has(id),
@@ -1758,11 +1821,11 @@ export class GameServer {
   blow(p: ServerPlayer, target: TargetKind): Blow {
     const held = p.inventory.selectedStack();
     const item = held ? getItem(held.item) : undefined;
-    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item)));
+    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item, levelOf(p, 'haste'))));
     p.attackTicker = 0;
     const strong = f > 0.9;
     const sprintHit = p.sprinting && strong;
-    const crit = strong && p.stats.fallDistance > 0 && !p.onGround && p.riding === null && !isClimbing(this.world, p) && !isInWater(this.world, p) && !p.sprinting;
+    const crit = strong && p.stats.fallDistance > 0 && !p.onGround && p.riding === null && !isClimbing(this.world, p) && !isInWater(this.world, p) && !p.sprinting && !p.stats.effects.has('blindness');
     const plain = playerAttackDamage(Math.max(0, (item?.tool?.attackDamage ?? 1) + attackBonus((id) => p.stats.effects.get(id))), f, crit);
     // What the enchantments add grows with the strength of the blow, but not with a critical one.
     const damage = plain + bonusDamage(held, target) * f, push = (sprintHit ? 0.5 : 0) + 0.5 * enchantLevel(held, 'knockback');
@@ -1833,15 +1896,6 @@ export class GameServer {
   }
 
   private leashSound(x: number, y: number, z: number): void { this.fx('leash', x, y, z); }
-
-  /** Write a name on the held tags (vanilla does this at an anvil). */
-  private nameTag(p: ServerPlayer, name: unknown): void {
-    const st = p.inventory.selectedStack();
-    if (p.stats.dead || st?.item !== 'blockbound:name_tag') return;
-    const n = cleanName(name);
-    if (n) st.name = n; else delete st.name;
-    this.markInv(p);
-  }
 
   /** Use the held item on a mob: shears on a sheep. */
   interactEntity(p: ServerPlayer, id: number): boolean {
@@ -2083,8 +2137,8 @@ export class GameServer {
     const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
     t.owner = p.id;
     // vanilla SplashPotionItem: lobbed, 20 degrees above the look and slower than an egg.
-    const splash = getItem(stack.item)?.splash;
-    t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, splash ? 0.5 : 1.5, 1, () => this.rng.next());
+    const bottle = stack.item === 'blockbound:experience_bottle', splash = bottle || getItem(stack.item)?.splash; // vanilla ExperienceBottleItem: the same, a little faster
+    t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, bottle ? 0.7 : splash ? 0.5 : 1.5, 1, () => this.rng.next());
     this.fx('eggThrow', p.x, p.y + 1.5, p.z);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
@@ -2099,7 +2153,7 @@ export class GameServer {
    * without a shield in the way.
    */
   private thrownHit(t: Thrown, target: ArrowTarget): void {
-    if (getItem(t.item)?.splash) return; // the burst does it all
+    if (getItem(t.item)?.splash || t.item === 'blockbound:experience_bottle') return; // the burst does it all
     const back = { x: -t.vx, z: -t.vz };
     if (t.item === 'blockbound:llama_spit') {
       // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
@@ -2130,6 +2184,11 @@ export class GameServer {
   private thrownBroke(t: Thrown): void {
     const potion = getItem(t.item)?.potion;
     if (potion) { this.splash(t, potion); return; }
+    if (t.item === 'blockbound:experience_bottle') { // vanilla ThrownExperienceBottle.onHit
+      this.fx('splash', t.x, t.y, t.z, 'water');
+      this.entities.dropXp(t.x, t.y, t.z, 3 + this.rng.nextInt(5) + this.rng.nextInt(5));
+      return;
+    }
     this.fx('thrownBreak', t.x, t.y, t.z, t.item);
     if (t.item !== 'blockbound:egg') return;
     if (Math.floor(this.rng.next() * 8) !== 0) return;
@@ -2249,6 +2308,12 @@ export class GameServer {
       onCrafted: () => { this.markInv(p); },
       creative: () => p.gameMode === 'creative',
       gainXp: (n) => this.entities.dropXp(p.x, p.y, p.z, n),
+      levels: {
+        have: () => p.stats.xp.level,
+        spend: (n) => addLevels(p.stats.xp, -n),
+        seed: () => p.stats.enchantSeed,
+        reseed: () => { p.stats.enchantSeed = Math.floor(this.rng.next() * 0x100000000); },
+      },
       rand: () => this.rng.next(),
       onArmorChanged: (_slot, before, after) => {
         this.markInv(p);
@@ -2322,7 +2387,16 @@ export class GameServer {
     } else if (kind === 'stonecutter') {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
-      this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid));
+      this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid, () => this.fxAt('grind', x + 0.5, y + 0.5, z + 0.5)));
+    } else if (kind === 'enchanting') {
+      const owner = this.menuOwner(p);
+      this.openMenu(p, new EnchantingMenu(owner, valid, () => this.shelfPower(x, y, z), () => this.fxAt('enchant', x + 0.5, y + 0.75, z + 0.5)));
+    } else if (kind === 'anvil') {
+      const anvil = () => B.ANVIL_WEAR[this.world.getBlock(x, y, z)] >= 0 && this.nearBlock(p, x, y, z) && !p.stats.dead;
+      this.openMenu(p, new AnvilMenu(this.menuOwner(p), anvil, () => this.wearAnvil(p, x, y, z)));
+    } else if (kind === 'brewing') {
+      const stand = this.blockEntities.standAt(x, y, z)!;
+      this.openMenu(p, new BrewingMenu(this.menuOwner(p), stand, () => this.nearBlock(p, x, y, z) && !p.stats.dead));
     } else if (kind === 'crafting') {
       this.openMenu(p, new CraftingMenu(this.menuOwner(p), 3, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead));
     } else {
@@ -2331,6 +2405,25 @@ export class GameServer {
       this.openMenu(p, new FurnaceMenu(this.menuOwner(p), f, () => this.nearBlock(p, x, y, z) && !p.stats.dead));
     }
     return true;
+  }
+
+  /** Bookshelves an enchanting table draws on (vanilla EnchantingTableBlock.isValidBookShelf). */
+  shelfPower(x: number, y: number, z: number): number {
+    const at = (dx: number, dy: number, dz: number) => this.world.getBlock(x + dx, y + dy, z + dz);
+    return SHELF_SPOTS.filter((s) => shelfAt((...d) => at(...d) === B.BOOKSHELF, (...d) => getBlock(at(...d)).replaceable, s)).length;
+  }
+
+  /** Using an anvil wears it now and then, until it is gone (vanilla AnvilMenu.onTake). */
+  private wearAnvil(p: ServerPlayer, x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z), wear = B.ANVIL_WEAR[id];
+    let gone = false;
+    if (wear >= 0 && p.gameMode !== 'creative' && this.rng.next() < ANVIL_WEAR_CHANCE) {
+      gone = wear >= 2;
+      this.noDrop.add(`${x},${y},${z}`);
+      this.world.setBlock(x, y, z, gone ? AIR : B.ANVILS[wear + 1][getBlock(id).facing as keyof typeof B.ANVILS[number]]);
+      this.noDrop.clear();
+    }
+    this.fxAt(gone ? 'anvilBreak' : 'anvilUse', x + 0.5, y + 0.5, z + 0.5);
   }
 
   // --- Sending ------------------------------------------------------------------
@@ -2384,7 +2477,7 @@ export class GameServer {
     if (p.gameMode === 'survival') {
       if (def.hardness < 0) { this.reject(p, 'breakBlock', 'unbreakable'); return false; }
       // Best case (on the ground, dry) so latency and jumping never refuse a legitimate break.
-      const needed = breakTicks(id, 'survival', true, false, held);
+      const needed = breakTicks(id, 'survival', true, false, held, { haste: levelOf(p, 'haste') });
       const b = p.breaking;
       const started = b && b.x === x && b.y === y && b.z === z ? b.startTick : null;
       // Allow generous slack for latency, but refuse instamining.
@@ -2701,15 +2794,19 @@ export class GameServer {
   private useCauldron(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const level = B.CAULDRON_LEVEL[this.world.getBlock(x, y, z)], st = p.inventory.selectedStack();
     if (level < 0 || !st) return false;
+    // A bottle holds a third of it, either way.
+    if ((st.item === 'blockbound:glass_bottle' && level > 0) || (st.item === potionItem('water') && level < 3)) {
+      const out = st.item === 'blockbound:glass_bottle';
+      this.world.setBlock(x, y, z, B.CAULDRONS[level + (out ? -1 : 1)]);
+      this.fx(out ? 'fillBottle' : 'emptyWater', x + 0.5, y + 0.5, z + 0.5);
+      this.turnInto(p, out ? potionItem('water') : 'blockbound:glass_bottle');
+      return true;
+    }
     const fill = st.item === 'blockbound:water_bucket';
     if (!fill && !(st.item === 'blockbound:bucket' && level === 3)) return false;
     this.world.setBlock(x, y, z, B.CAULDRONS[fill ? 3 : 0]);
     this.fx(fill ? 'emptyWater' : 'fillWater', x + 0.5, y + 0.5, z + 0.5);
-    const inv = p.inventory, now = fill ? 'blockbound:bucket' : 'blockbound:water_bucket';
-    if (p.gameMode === 'creative') { if (!fill && inv.findSlot(now) < 0) inv.add(now, 1); }
-    else if (st.count === 1) inv.slots[inv.selected] = { item: now, count: 1 };
-    else { st.count--; if (inv.add(now, 1) > 0) this.throwItem(p, { item: now, count: 1 }); }
-    this.markInv(p);
+    if (!fill || p.gameMode !== 'creative') this.turnInto(p, fill ? 'blockbound:bucket' : 'blockbound:water_bucket');
     return true;
   }
 
@@ -2896,6 +2993,26 @@ export class GameServer {
     return -1;
   }
 
+  /** One of the held stack becomes something else: in place, beside the rest of them, or thrown down when there is no room (vanilla ItemUtils.createFilledResult). */
+  private turnInto(p: ServerPlayer, item: string): void {
+    const inv = p.inventory, st = inv.selectedStack()!;
+    if (p.gameMode === 'creative') { if (inv.findSlot(item) < 0) inv.add(item, 1); }
+    else if (st.count === 1) inv.slots[inv.selected] = { item, count: 1 };
+    else { st.count--; if (inv.add(item, 1) > 0) this.throwItem(p, { item, count: 1 }); }
+    this.markInv(p);
+  }
+
+  /** Dip an empty bottle in water (vanilla BottleItem.use); the water stays as it was. */
+  private fillBottle(p: ServerPlayer, yaw: number, pitch: number): boolean {
+    if (p.stats.dead || p.gameMode === 'spectator') return false;
+    const cp = Math.cos(pitch);
+    const hit = raycast(this.world, p.x, p.y + eyeHeight(p.sneaking), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode), true);
+    if (!hit || FLUID_KIND[hit.block] !== FLUID_WATER) return false;
+    this.turnInto(p, potionItem('water'));
+    this.fx('fillBottle', p.x, p.y + 1, p.z);
+    return true;
+  }
+
   /**
    * Use the held item along the player's look (vanilla Item.use). Buckets:
    * an empty one scoops up the first fluid source the ray meets, a full one
@@ -2911,6 +3028,7 @@ export class GameServer {
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     // (No swing of the arm: vanilla answers CONSUME.)
     if (stack?.loaded) { if (!p.using && !p.stats.dead && p.gameMode !== 'spectator') this.shootCrossbow(p, yaw, pitch); return false; }
+    if (stack && item?.use === 'bottle') return this.fillBottle(p, yaw, pitch);
     if (!stack || item?.use !== 'bucket') return false;
     const cp = Math.cos(pitch);
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;

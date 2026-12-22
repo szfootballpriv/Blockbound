@@ -1,4 +1,5 @@
-import { BLOCKS, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
+import { SHELF_SPOTS, shelfAt } from '../inventory/stations';
+import { BLOCKS, BOOKSHELF, STAND_BOTTLES, ENCHANTING_TABLE, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
 import { sturdyTop } from '../world/rules';
 import type { Particles } from './Particles';
 
@@ -14,7 +15,7 @@ export interface BlockGetter {
 }
 
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey. */
+/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
@@ -22,6 +23,8 @@ for (const b of BLOCKS) {
   else if (b.menu === 'furnace' && b.lightEmission > 0) KIND[b.id] = 3;
   else if (b.renderType === 'torch') KIND[b.id] = 4;
   else if (HIVE_STATE[b.id]?.honey === MAX_HONEY) KIND[b.id] = 5;
+  else if (b.id === ENCHANTING_TABLE) KIND[b.id] = 6;
+  else if (STAND_BOTTLES[b.id] >= 0) KIND[b.id] = 7;
 }
 
 export class AmbientFx {
@@ -64,6 +67,13 @@ export class AmbientFx {
       if (above !== AIR || IS_SOLID[above]) return;
       if (rnd() < 0.01) { p.lavaPop(x + rnd(), y + 1, z + rnd()); this.sound?.('lavaPop', x + 0.5, y + 1, z + 0.5); }
       if (rnd() < 0.005) this.sound?.('lava', x + 0.5, y + 1, z + 0.5);
+    } else if (k === 6) {
+      // vanilla EnchantingTableBlock.animateTick: signs drift over from each shelf that counts.
+      for (const s of SHELF_SPOTS) if (rnd() < 1 / 16 && shelfAt((dx, dy, dz) => w.getBlock(x + dx, y + dy, z + dz) === BOOKSHELF, (dx, dy, dz) => BLOCKS[w.getBlock(x + dx, y + dy, z + dz)].replaceable, s))
+        p.glyph(x + 0.5, y + 2, z + 0.5, s[0] + rnd() - 0.5, s[1] - rnd() - 1, s[2] + rnd() - 0.5);
+    } else if (k === 7) {
+      // vanilla BrewingStandBlock.animateTick.
+      p.smoke(x + 0.4 + rnd() * 0.2, y + 0.7 + rnd() * 0.3, z + 0.4 + rnd() * 0.2);
     } else if (k === 5) {
       // vanilla BeehiveBlock.animateTick: honey drips from under it.
       if (rnd() < 0.7 && !IS_SOLID[w.getBlock(x, y - 1, z)]) p.honey(x + rnd(), y - 0.06, z + rnd());

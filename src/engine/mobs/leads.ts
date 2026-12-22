@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { GAMMA_GLSL } from '../materials';
 import type { ChunkUniforms } from '../materials';
 import { hash3 } from './animals';
 
@@ -36,7 +37,7 @@ layout(location = 0) out highp vec4 outColor;
 void main() {
   vec2 l = vec2(vLit.x * uDaylight, vLit.y);
   vec2 b = l / (4.0 - 3.0 * l);
-  b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
+  ${GAMMA_GLSL}
   vec3 col = vColour * mix(vec3(0.06), vec3(1.0), max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82)));
   outColor = vec4(mix(col, uFogColor, smoothstep(uFogNear, uFogFar, vFogDepth)), 1.0);
 }`;

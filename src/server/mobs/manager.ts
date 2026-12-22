@@ -14,8 +14,8 @@ import { Random } from '../../world/gen/random';
 import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
-import { EFFECT_IDS, FIRE_CAUSES, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
-import { INSTANT_DAMAGE, INSTANT_HEALTH, POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
+import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
+import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
 import { getItem, type EffectId } from '../../inventory/items';
 import { finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
@@ -447,7 +447,7 @@ export class MobManager implements MobEnv {
   /** A mob as other mobs see it when it is their target. */
   view(o: Mob): MobPlayer {
     return {
-      id: `mob:${o.id}`, x: o.x, y: o.y, z: o.z, eyeY: o.eyeY, attackable: o.alive && o.playDead <= 0, held: o.held, sneaking: false,
+      id: `mob:${o.id}`, x: o.x, y: o.y, z: o.z, eyeY: o.eyeY, attackable: o.alive && o.playDead <= 0, held: o.held, sneaking: false, visible: o.effects.has('invisibility') ? 0.07 : 1,
       mob: o, halfWidth: o.width / 2, height: o.height, health: o.health, hasEffect: (id) => o.effects.has(id),
     };
   }
@@ -614,18 +614,19 @@ export class MobManager implements MobEnv {
    * and splashes shortening an effect with distance): healing hurts the
    * undead, and harming heals them.
    */
-  takePotion(m: Mob, potion: PotionId, k = 1, by?: Mob, player?: { id: string; x: number; z: number }): void {
-    if (!m.alive) return;
-    const p = POTIONS[potion];
-    if (p.effect === 'instant_health' || p.effect === 'instant_damage') {
-      const heals = (p.effect === 'instant_health') !== m.def.undead;
-      const n = Math.floor(k * (heals ? INSTANT_HEALTH : INSTANT_DAMAGE) + 0.5);
-      if (heals) m.health = Math.min(m.maxHealth, m.health + n);
-      else if (n > 0) this.hurt(m, n, { cause: 'magic', mob: by, player });
-      return;
+  takePotion(m: Mob, potion: PotionId, k = 1, by?: Mob, player?: { id: string; x: number; z: number }, last = 1): void {
+    for (const e of POTIONS[potion].effects) {
+      if (!m.alive) return;
+      if (e.id === 'instant_health' || e.id === 'instant_damage') {
+        const heals = (e.id === 'instant_health') !== m.def.undead;
+        const n = instantAmount({ ...e, id: heals ? 'instant_health' : 'instant_damage' }, k);
+        if (heals) m.health = Math.min(m.maxHealth, m.health + n);
+        else if (n > 0) this.hurt(m, n, { cause: 'magic', mob: by, player });
+        continue;
+      }
+      const ticks = Math.floor(k * last * e.duration + 0.5);
+      if (ticks > SPLASH_MIN_TICKS || k === 1) this.addEffect(m, e.id, ticks, e.amplifier);
     }
-    const ticks = Math.floor(k * p.duration + 0.5);
-    if (ticks > SPLASH_MIN_TICKS) this.addEffect(m, p.effect, ticks, 0);
   }
 
   wakeBlock(x: number, y: number, z: number): void {
@@ -1136,7 +1137,7 @@ export class MobManager implements MobEnv {
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
       const soft = isHay(this.world.getBlock(Math.floor(m.x), Math.floor(m.y - 0.2), Math.floor(m.z))) ? 0.2 : 1;
-      const dmg = Math.ceil((fell - m.def.safeFall) * m.def.fallDamage * soft);
+      const dmg = Math.ceil((fell - m.def.safeFall - (m.effects.has('jump_boost') ? m.effects.get('jump_boost')!.amplifier + 1 : 0)) * m.def.fallDamage * soft);
       if (dmg > 0) { this.hurt(m, dmg, { cause: 'fall' }); if (m.riders.length) this.host.ridersFell(m, dmg); }
     }
     if (m.onGround && m.type !== 'turtle' && m.type !== 'bat') {
@@ -1323,6 +1324,7 @@ export class MobManager implements MobEnv {
       const armor = m.armor;
       if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness);
     }
+    if (!PAST_RESISTANCE.has(src.cause)) dealt = resisted(dealt, m.effects.get('resistance'));
     dealt *= 1 - protection(ARMOR_EQUIP_SLOTS.map((s) => m.equipment[s]), src.cause);
     let absorbed = 0;
     if (m.wolfArmor && !BYPASSES_WOLF_ARMOR.has(src.cause)) { absorbed = dealt; dealt = 0; this.wearWolfArmor(m, absorbed); }
@@ -1525,9 +1527,11 @@ export class MobManager implements MobEnv {
       const clock = e.duration < 0 ? m.age : e.duration;
       if (effectTicks(id, clock, e.amplifier)) {
         if (id === 'poison' && m.health > 1) this.hurt(m, 1, { cause: 'magic' });
+        else if (id === 'wither') { this.hurt(m, 1, { cause: 'wither' }); if (!m.alive) return; }
         else if (id === 'regeneration' && m.health < m.maxHealth) m.health = Math.min(m.maxHealth, m.health + 1);
       }
-      if (e.duration > 0 && --e.duration === 0) m.removeEffect(id);
+      const now = passTick(e);
+      if (now === 'over') m.removeEffect(id); else if (now === 'back') m.extraVersion++;
     }
   }
 
@@ -2241,10 +2245,7 @@ export class MobManager implements MobEnv {
     if (familyOf(m.type) === 'skeleton' && !s.equipment) m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
     else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
     m.canPickUpLoot = s.canPickUpLoot === true;
-    for (const e of Array.isArray(s.effects) ? s.effects : []) {
-      if (!EFFECT_IDS.includes(e.id) || !Number.isFinite(e.duration) || e.duration === 0) continue;
-      m.effects.set(e.id, { duration: Math.floor(e.duration), amplifier: Math.max(0, Math.min(255, Math.floor(e.amplifier) || 0)) });
-    }
+    for (const [id, e] of loadEffects(s.effects)) m.effects.set(id, e);
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     this.add(m);
     for (const ps of Array.isArray(s.passengers) ? s.passengers : []) {

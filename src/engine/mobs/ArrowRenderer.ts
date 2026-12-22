@@ -104,8 +104,8 @@ export class ArrowRenderer {
           uSkin: { value: this.model.texture },
           uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
           uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
-          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
-          uHideWool: { value: 0 }, uBones: { value: bones },
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
+          uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: bones },
         },
         vertexShader: MOB_VERT, fragmentShader: MOB_FRAG, side: THREE.DoubleSide,
       });

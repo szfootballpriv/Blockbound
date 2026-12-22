@@ -1,5 +1,5 @@
 import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
-import { POTIONS, POTION_IDS, potionItem, splashItem, type PotionId } from './potions';
+import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
@@ -71,7 +71,8 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
+  | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck';
 
 export interface ItemDef {
   id: string;
@@ -89,11 +90,13 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | null;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
   potion?: PotionId;
+  /** A splash potion that leaves a cloud. */
+  lingers?: boolean;
   splash?: boolean;
   /** Spawn eggs: the mob they hatch. */
   spawns?: string;
@@ -304,7 +307,7 @@ for (const [fish, name] of [['cod', 'Cod'], ['salmon', 'Salmon'], ['tropical_fis
 add({ id: 'blockbound:turtle_scute', displayName: 'Turtle Scute' });
 // Stage 5 K: honey (vanilla HoneyBottleItem: sweet, filling, cures poison, leaves its bottle).
 add({ id: 'blockbound:honeycomb', displayName: 'Honeycomb' });
-add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle' });
+add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle', use: 'bottle' });
 add({ id: 'blockbound:honey_bottle', displayName: 'Honey Bottle', maxStack: 16, craftRemainder: 'blockbound:glass_bottle', food: { nutrition: 6, saturationModifier: 0.1, remainder: 'blockbound:glass_bottle', alwaysEdible: true, cures: 'poison', ticks: 40 } });
 add({ id: 'blockbound:axolotl_bucket', displayName: 'Bucket of Axolotl', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'axolotl' });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
@@ -312,8 +315,9 @@ add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStac
 add({ id: 'blockbound:gunpowder', displayName: 'Gunpowder' });
 add({ id: 'blockbound:glowstone_dust', displayName: 'Glowstone Dust' });
 for (const id of POTION_IDS) {
-  add({ id: potionItem(id), displayName: `Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'drink', potion: id });
-  add({ id: splashItem(id), displayName: `Splash Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'throw', potion: id, splash: true });
+  add({ id: potionItem(id), displayName: potionName(id, 'drink'), maxStack: 1, use: 'drink', potion: id, icon: `${POTIONS[id].look}_potion` });
+  add({ id: potionItem(id, 'splash'), displayName: potionName(id, 'splash'), maxStack: 1, use: 'throw', potion: id, splash: true, icon: `splash_${POTIONS[id].look}_potion` });
+  add({ id: potionItem(id, 'lingering'), displayName: potionName(id, 'lingering'), maxStack: 1, use: 'throw', potion: id, splash: true, lingers: true, icon: `lingering_${POTIONS[id].look}_potion` });
 }
 // Farmers sell these. (There are no pumpkins or cocoa beans to bake them from yet.)
 add({ id: 'blockbound:cookie', displayName: 'Cookie', food: { nutrition: 2, saturationModifier: 0.1 } });
@@ -321,7 +325,8 @@ add({ id: 'blockbound:pumpkin_pie', displayName: 'Pumpkin Pie', food: { nutritio
 // What is in it only shows once it is eaten (vanilla: the flower stewed in it decides).
 add({ id: 'blockbound:suspicious_stew', displayName: 'Suspicious Stew', maxStack: 1, food: {
   nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl', alwaysEdible: true, oneEffect: true,
-  effects: [{ id: 'poison', duration: 240, amplifier: 0, chance: 1 }, { id: 'weakness', duration: 180, amplifier: 0, chance: 1 }, { id: 'regeneration', duration: 160, amplifier: 0, chance: 1 }, { id: 'fire_resistance', duration: 80, amplifier: 0, chance: 1 }],
+  // (The stews farmers sell: vanilla farmer/4/emerald_suspicious_stew.)
+  effects: ([['night_vision', 100], ['jump_boost', 160], ['weakness', 140], ['blindness', 120], ['poison', 280], ['saturation', 7]] as const).map(([id, duration]) => ({ id, duration, amplifier: 0, chance: 1 })),
 } });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
@@ -413,9 +418,9 @@ export const TAGS: Record<string, string[]> = {
  * Ticks for the attack strength to recharge after a swing with this item in
  * hand (vanilla Player.getCurrentItemAttackStrengthDelay: 20 / attack speed).
  */
-export function attackStrengthDelay(itemId: string | null | undefined): number {
+export function attackStrengthDelay(itemId: string | null | undefined, haste = 0): number {
   const speed = (itemId ? ITEMS.get(itemId)?.tool?.attackSpeed : undefined) ?? BASE_ATTACK_SPEED;
-  return 20 / speed;
+  return 20 / (speed * (1 + 0.1 * haste)); // vanilla Haste: attack speed +10% a level
 }
 
 export function toolMatches(kind: ToolKind, blockTool: ToolType): boolean {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
-import type { ClientMessage, ServerMessage } from '../../src/game/protocol';
+import { MENU_SLOT_BASE, type ClientMessage, type ServerMessage } from '../../src/game/protocol';
 import { cleanName, copyStack, sameItem, sanitize, type ItemStack } from '../../src/inventory/Inventory';
 import { craftingResult } from '../../src/inventory/recipes';
 import { itemActsOnMob, type MobType } from '../../src/mobs/defs';
@@ -190,7 +190,22 @@ describe('name tags', () => {
     z.persistent = false;
     use(z.id);
     expect(z.customName).toBeNull();
-    send({ t: 'nameTag', name: '  Bob\u0007 the zombie ' });
+    // Names are given at an anvil, a level for the whole stack (vanilla).
+    const anvil = (name: string) => {
+      const p = server.players.values().next().value!, inv = p.inventory;
+      server.world.setBlock(Math.floor(p.x), Math.floor(p.y) + 1, Math.floor(p.z) + 1, B.ANVILS[0].south);
+      p.stats.xp.level = 5;
+      send({ t: 'placeBlock', x: Math.floor(p.x), y: Math.floor(p.y) + 1, z: Math.floor(p.z) + 1, face: 2 });
+      expect(p.menu?.kind).toBe('anvil');
+      send({ t: 'inventoryClick', slot: inv.selected, button: 0, shift: false });
+      send({ t: 'inventoryClick', slot: MENU_SLOT_BASE, button: 0, shift: false });
+      send({ t: 'anvilName', name });
+      send({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 2, button: 0, shift: false });
+      send({ t: 'inventoryClick', slot: inv.selected, button: 0, shift: false });
+      send({ t: 'closeInventory' });
+      expect(p.stats.xp.level).toBe(4);
+    };
+    anvil('  Bob\u0007 the zombie ');
     expect(held()).toEqual({ item: 'blockbound:name_tag', count: 2, name: 'Bob the zombie' });
     expect(sameItem(held()!, S('name_tag'))).toBe(false);
     use(z.id);
@@ -201,7 +216,7 @@ describe('name tags', () => {
     expect(z.extra()?.name).toBe('Bob the zombie');
     const n = server.mobs.load(JSON.parse(JSON.stringify(z.save())))!;
     expect(n.customName).toBe('Bob the zombie');
-    send({ t: 'nameTag', name: '' });
+    anvil('');
     expect(held()).toEqual(S('name_tag'));
   });
 

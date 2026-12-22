@@ -1,10 +1,11 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, IS_BARREL, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
+import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
+import { BrewingStand, type SavedBrewer } from './brewingStand';
 import { CHUNK_SIZE } from '../world/constants';
 
 export const FURNACE_INPUT = 0, FURNACE_FUEL = 1, FURNACE_OUTPUT = 2;
@@ -191,7 +192,7 @@ const holdsItems = (id: number) => !!CHEST_STATE[id] || IS_BARREL[id] === 1;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
- * Block entities (furnaces, chests and hives) of loaded chunks. Like entities, they are saved
+ * Block entities (furnaces, chests, brewing stands and hives) of loaded chunks. Like entities, they are saved
  * with their chunk and restored when it loads. One whose block is removed
  * drops its contents.
  */
@@ -199,6 +200,9 @@ export class BlockEntityManager {
   readonly furnaces = new Map<string, Furnace>();
   readonly chests = new Map<string, Chest>();
   readonly hives = new Map<string, Hive>();
+  readonly stands = new Map<string, BrewingStand>();
+  /** A brew is done (set by the server). */
+  brewed: (x: number, y: number, z: number) => void = () => undefined;
   /** Lets bees in and out (set by the server). */
   hiveHost: HiveHost | null = null;
   /** Leave experience in the middle of a block (set by the server). */
@@ -214,6 +218,7 @@ export class BlockEntityManager {
       if (was && (!now || furnaceKind(ch.prev) !== furnaceKind(ch.id))) this.removeFurnace(ch.x, ch.y, ch.z, true);
       if (now) this.furnaceAt(ch.x, ch.y, ch.z, true);
       if (IS_BARREL[ch.prev] && !IS_BARREL[ch.id]) this.removeChest(ch.x, ch.y, ch.z);
+      if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
@@ -245,6 +250,22 @@ export class BlockEntityManager {
     let c = this.chests.get(key(x, y, z));
     if (!c) this.chests.set(key(x, y, z), c = new Chest(x, y, z));
     return c;
+  }
+
+  /** The brewing stand at (x, y, z), or null. */
+  standAt(x: number, y: number, z: number): BrewingStand | null {
+    if (STAND_BOTTLES[this.world.getBlockOr(x, y, z, 0)] < 0) return null;
+    let b = this.stands.get(key(x, y, z));
+    if (!b) this.stands.set(key(x, y, z), b = new BrewingStand(x, y, z));
+    return b;
+  }
+
+  private removeStand(x: number, y: number, z: number): void {
+    const b = this.stands.get(key(x, y, z));
+    if (!b) return;
+    b.removed = true;
+    this.stands.delete(key(x, y, z));
+    for (const s of b.items) if (s) this.spill(x, y, z, s);
   }
 
   /** The hive or nest at (x, y, z), or null. */
@@ -293,6 +314,14 @@ export class BlockEntityManager {
       }
       if (changed) this.markDirty(f);
     }
+    for (const b of this.stands.values()) {
+      const { changed, brewed } = b.tick((s) => this.spill(b.x, b.y, b.z, s));
+      // The block shows which places have a bottle on them.
+      const id = this.world.getBlock(b.x, b.y, b.z);
+      if (STAND_BOTTLES[id] >= 0 && STAND_BOTTLES[id] !== b.bottles) { this.world.setBlock(b.x, b.y, b.z, BREWING_STANDS[b.bottles]); this.markDirty(b); }
+      if (brewed) this.brewed(b.x, b.y, b.z);
+      if (changed) this.markDirty(b);
+    }
     this.ticks++;
     if (this.hiveHost) for (const h of this.hives.values()) {
       if (h.bees.length === 0) continue;
@@ -307,7 +336,7 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
@@ -320,6 +349,10 @@ export class BlockEntityManager {
         if (HIVE_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.hives.set(key(s.x, s.y, s.z), Hive.load(s));
         continue;
       }
+      if (s.type === 'brewer') {
+        if (STAND_BOTTLES[this.world.getBlock(s.x, s.y, s.z)] >= 0) this.stands.set(key(s.x, s.y, s.z), BrewingStand.load(s));
+        continue;
+      }
       if (s.type !== 'furnace') continue;
       const id = this.world.getBlock(s.x, s.y, s.z);
       if (getBlock(id).menu !== 'furnace') continue;
@@ -329,11 +362,11 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest | SavedHive)[] = [];
-    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values()]) {
+    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer)[] = [];
+    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : this.furnaces).delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;

@@ -145,6 +145,8 @@ export interface MobPlayer {
   held: string | null;
   sneaking: boolean;
   sprinting?: boolean;
+  /** How much of the usual distance they are noticed from (sneaking, invisible). */
+  visible?: number;
   /** Which way a player looks (for animals a quick turn scares). */
   yaw?: number;
   pitch?: number;
@@ -541,7 +543,7 @@ export class AvoidEntityGoal extends Goal {
     for (const t of this.find()) {
       const d = (t.x - this.m.x) ** 2 + (t.y - this.m.y) ** 2 + (t.z - this.m.z) ** 2;
       // Someone sneaking goes unnoticed a little longer (vanilla getVisibilityPercent 0.8).
-      if (d >= bestD || (t.sneaking && d >= (this.range * 0.8) ** 2) || !this.env.canSee(this.m, t.x, t.eyeY, t.z)) continue;
+      if (d >= bestD || d >= (this.range * (t.visible ?? 1)) ** 2 || !this.env.canSee(this.m, t.x, t.eyeY, t.z)) continue;
       best = t; bestD = d;
     }
     if (!best) return false;

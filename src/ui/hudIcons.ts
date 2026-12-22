@@ -5,7 +5,7 @@
  */
 const cache = new Map<string, string>();
 
-function sprite(key: string, rows: string[], palette: Record<string, string>): string {
+export function sprite(key: string, rows: string[], palette: Record<string, string>): string {
   const hit = cache.get(key);
   if (hit) return hit;
   const h = rows.length, w = rows[0].length;
@@ -64,10 +64,15 @@ export type HeartKind = 'full' | 'half' | 'empty' | 'flash' | 'flashHalf';
 /** Poisoned hearts turn a sickly yellow-green (vanilla HeartType.POISIONED). */
 const POISON_PAL = { A: '#94a51c', W: '#e2ec9a', S: '#566312', D: '#3c4608' };
 
-export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = false, hardcore = false): string {
-  const pal = { ...HEART_PAL, ...(poisoned ? POISON_PAL : {}), K: outlineFlash ? '#ffffff' : HEART_PAL.K };
+/** Withered ones are all but black (vanilla HeartType.WITHERED). */
+const WITHER_PAL = { A: '#2e2a2c', W: '#6c6468', S: '#151214', D: '#050404' };
+export type HeartTint = 'poison' | 'wither' | null;
+const TINTS = { poison: POISON_PAL, wither: WITHER_PAL };
+
+export function heartIcon(kind: HeartKind, outlineFlash = false, tint: HeartTint = null, hardcore = false): string {
+  const pal = { ...HEART_PAL, ...(tint ? TINTS[tint] : {}), K: outlineFlash ? '#ffffff' : HEART_PAL.K };
   const flashPal = { ...pal, A: '#ffffff', W: '#ffffff', S: '#d8d8d8', D: '#c8c8c8' };
-  const key = `${outlineFlash}-${poisoned}-${hardcore}`;
+  const key = `${outlineFlash}-${tint}-${hardcore}`;
   const shape = hardcore ? HARDCORE_HEART : HEART;
   switch (kind) {
     case 'full': return sprite(`heart-full-${key}`, shape, pal);

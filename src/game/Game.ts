@@ -13,11 +13,13 @@ import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { JUMP_VELOCITY, EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
+import { EnchantBooks } from '../engine/EnchantBooks';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
-import { EFFECT_IDS, effectColour } from '../mobs/effects';
-import type { EffectId } from '../inventory/items';
+import { effectColour } from '../mobs/effects';
+import { ActiveEffects } from './activeEffects';
+import { PotionClouds } from '../engine/PotionClouds';
 import { potionColour } from '../mobs/effects';
 import type { PotionId } from '../inventory/potions';
 import { Particles } from '../engine/Particles';
@@ -40,7 +42,7 @@ import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
 import type { Animal, Monster, SoundName } from '../audio/synth';
 import { soundTypeOf } from '../audio/materials';
 
-export type GameState = 'loading' | 'naming' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
+export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
 
 export interface GameHooks {
   onInventory(snap: InventorySnapshot): void;
@@ -119,6 +121,8 @@ export class Game {
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
   readonly orbs: XpOrbs;
+  /** The books over enchanting tables. */
+  readonly books: EnchantBooks;
   readonly mobs: MobRenderer;
   readonly arrows: ArrowRenderer;
   /** The other players in the world. */
@@ -161,8 +165,9 @@ export class Game {
   pitch = 0;
   state: GameState = 'loading';
   private nausea = 0;
-  /** The held name tag is used: ask for a name. */
-  onNameTag: (() => void) | null = null;
+  /** The player's status effects, counted down here. */
+  readonly effects = new ActiveEffects();
+  private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c));
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
   /** Animation clock in seconds (water waves, clouds, rain). Purely visual. */
@@ -191,7 +196,7 @@ export class Game {
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
   private clouds = new Clouds();
-  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0 };
+  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
   private partialTick = 0;
   /** World clock as last told by the server, advanced every client tick. */
@@ -235,6 +240,8 @@ export class Game {
     renderer.scene.add(this.items.group);
     this.orbs = new XpOrbs(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.orbs.mesh);
+    this.books = new EnchantBooks(this.world, renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.books.group);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
@@ -299,13 +306,13 @@ export class Game {
       swing: (hand) => this.hand.swingHand(hand),
       coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
+      haste: () => this.effects.level('haste'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
         const m = this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId), o = this.others.pick(ex, ey, ez, dx, dy, dz, reach);
         return o && (!m || o.distance < m.distance) ? o : m;
       },
       leading: () => this.mobs.tiedTo(this.playerId),
       knotAt: (x, y, z) => this.mobs.tiedTo(`knot:${x},${y},${z}`),
-      nameTag: () => this.onNameTag?.(),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
         const p = this.physics;
@@ -340,6 +347,7 @@ export class Game {
         break;
       case 'stats':
         this.stats = msg.stats;
+        this.effects.sync(msg.stats);
         this.hooks.onStats(msg.stats);
         break;
       case 'hurt': {
@@ -485,6 +493,7 @@ export class Game {
       case 'entityAdd':
         if (msg.entity.kind === 'arrow') this.arrows.add(msg.entity);
         else if (msg.entity.kind === 'xp') this.orbs.add(msg.entity);
+        else if (msg.entity.kind === 'cloud') this.hazes.add(msg.entity);
         else this.items.add(msg.entity);
         break;
       case 'entityMoves':
@@ -497,6 +506,7 @@ export class Game {
         this.mobs.remove(msg.ids);
         this.arrows.remove(msg.ids);
         this.orbs.remove(msg.ids);
+        this.hazes.remove(msg.ids);
         break;
       case 'mobAdd':
         this.mobs.add(msg.mob);
@@ -784,6 +794,11 @@ export class Game {
       case 'crossbowLoad': this.sfx(power === 2 ? 'arrow.hit' : 'dig.wood', { ...at, volume: power === 2 ? 0.6 : 0.35, pitch: power === 2 ? 1.6 : power === 1 ? 1.75 : 1.45 }); break;
       // vanilla block.anvil.land and break: a clang of iron stands in for them.
       case 'anvilLand': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.5 + Math.random() * 0.1 }); this.sfx('dig.stone', { ...at, volume: 0.6, pitch: 0.7 }); break;
+      // vanilla block.anvil.use, grindstone.use and enchantment_table.use have no sounds of their own here yet.
+      case 'anvilUse': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.7 + Math.random() * 0.1 }); this.sfx('dig.stone', { ...at, volume: 0.4, pitch: 1.3 }); break;
+      case 'brew': this.sfx('fizz', { ...at, volume: 0.3, pitch: 1.5 }); this.sfx('bucket.fill', { ...at, volume: 0.5, pitch: 1.7 + Math.random() * 0.2 }); break;
+      case 'grind': this.sfx('dig.gravel', { ...at, volume: 0.7, pitch: 1.4 }); this.sfx('dig.stone', { ...at, volume: 0.5, pitch: 1.7 }); break;
+      case 'enchant': this.sfx('xp.pickup', { ...at, volume: 0.7, pitch: 0.5 }); this.sfx('xp.level', { ...at, volume: 0.35, pitch: 1.35 + Math.random() * 0.1 }); break;
       case 'anvilBreak': this.sfx('tool.break', { ...at, volume: 1, pitch: 0.6 }); break;
       case 'crossbowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;
@@ -973,7 +988,7 @@ export class Game {
     if (!this.freezeAnimation) this.time += dt;
     const s = this.settings();
     // The world keeps running behind the inventory and the death screen (only pausing stops it).
-    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping' || this.state === 'naming';
+    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping';
     if (this.state === 'playing') {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
@@ -1074,6 +1089,7 @@ export class Game {
     this.updateEnvironment(dt, cam.position);
     this.items.update(a, cam);
     this.orbs.update(a);
+    this.books.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
@@ -1100,6 +1116,7 @@ export class Game {
     }
     // First-person hand (hidden in bed, like vanilla).
     this.hand.visible = !dead && !bed && !this.spectating;
+    this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
     this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
@@ -1140,6 +1157,9 @@ export class Game {
     }
     env.submerged = submerged;
 
+    env.nightVision = this.effects.nightVision(this.partialTick);
+    env.blindness = this.spectating ? 0 : this.effects.blindness(this.partialTick);
+
     // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
     if (--this.envRefresh <= 0) {
       this.envRefresh = 10;
@@ -1163,7 +1183,7 @@ export class Game {
     }
     this.renderer.setEnvironment(env);
     const s = this.settings();
-    this.clouds.group.visible = s.clouds && submerged === 'none';
+    this.clouds.group.visible = s.clouds && submerged === 'none' && env.blindness === 0;
     if (this.clouds.group.visible) {
       // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
       const dayF = skyBrightness(timeOfDay(env.dayTime));
@@ -1223,6 +1243,10 @@ export class Game {
     // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
     this.orbs.tick();
+    this.books.tick((x, y, z) => {
+      const near = (o: { x: number; y: number; z: number }) => (o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 < 9;
+      return near(this.physics) ? this.physics : this.others.near(near);
+    }, this.physics.x, this.physics.z);
     this.arrows.tick();
     this.mobs.tick();
     this.others.tick();
@@ -1233,8 +1257,10 @@ export class Game {
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
     // Seen from inside the box, only those starting below the shoulders are made: one born at the eyes
     // would fill the view (they rise from below into sight, as in vanilla's first person).
-    if (this.stats.effects.length && this.state === 'playing' && Math.random() < 0.25) {
-      const c = effectColour(this.stats.effects.filter((e): e is EffectId => (EFFECT_IDS as readonly string[]).includes(e)).map((e) => [e, { duration: 1, amplifier: 0 }]));
+    this.effects.tick();
+    this.hazes.tick(this.physics.x, this.physics.z);
+    if (this.stats.effects.length && this.state === 'playing' && Math.random() < (this.effects.get('invisibility') ? 1 / 15 : 0.25)) {
+      const c = effectColour(this.effects.all.map((e) => [e.id, e]));
       const p = this.physics;
       if (c !== null) this.particles.effect(p.x + (Math.random() * 2 - 1) * 0.3, p.y + Math.random() * 1.0, p.z + (Math.random() * 2 - 1) * 0.3, c);
     }
@@ -1284,7 +1310,8 @@ export class Game {
     // Eating slows you to a fifth and stops sprinting; sprinting needs more than 6 food (vanilla).
     const using = this.interaction.eating !== null;
     const slow = using ? 0.2 : 1;
-    const canSprint = (creative || this.stats.food > 6) && !using;
+    // (vanilla LocalPlayer.canStartSprinting: nor does anyone blind start to.)
+    const canSprint = (creative || this.stats.food > 6) && !using && (p.sprinting || !this.effects.get('blindness'));
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       if (this.mode !== 'spectator') this.pushFromMobs(p);
@@ -1298,6 +1325,7 @@ export class Game {
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
         grace: this.stats.effects.includes('dolphins_grace'),
+        leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world);
     }
     this.jumpQueued = false;
@@ -1481,6 +1509,8 @@ export class Game {
     this.items.dispose();
     this.renderer.scene.remove(this.orbs.mesh);
     this.orbs.dispose();
+    this.renderer.scene.remove(this.books.group);
+    this.books.dispose();
     this.renderer.scene.remove(this.mobs.group);
     this.mobs.dispose();
     this.renderer.scene.remove(this.others.group);

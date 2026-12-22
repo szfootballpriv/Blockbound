@@ -1,3 +1,4 @@
+import { gravityOf } from '../mobs/effects';
 import { BAMBOO_STATE, COBWEB, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND } from '../world/blocks';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
@@ -116,6 +117,9 @@ export interface MoveInput {
   grace?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
   speed?: number;
+  /** Levels of Jump Boost, and falling like a feather. */
+  leap?: number;
+  slowFalling?: boolean;
 }
 
 export function createPhysicsState(x: number, y: number, z: number): PhysicsState {
@@ -458,7 +462,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   }
 
   if (input.jump && s.onGround) {
-    s.vy = JUMP_VELOCITY;
+    s.vy = JUMP_VELOCITY + 0.1 * (input.leap ?? 0);
     s.jumped = true;
     if (s.sprinting) {
       s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
@@ -480,7 +484,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const slowed = groundSpeed(world, s);
   s.vx *= slowed; s.vz *= slowed;
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
-  s.vy = (s.vy - GRAVITY) * DRAG;
+  s.vy = (s.vy - gravityOf(GRAVITY, !!input.slowFalling, s.vy)) * DRAG;
   const friction = slip * 0.91;
   s.vx *= friction;
   s.vz *= friction;

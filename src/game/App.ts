@@ -9,7 +9,6 @@ import { Hud } from '../ui/Hud';
 import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
-import { NameTagScreen } from '../ui/NameTagScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { SoundEngine } from '../audio/SoundEngine';
@@ -45,7 +44,6 @@ export class App {
   readonly inventoryScreen: InventoryScreen;
   readonly deathScreen: DeathScreen;
   readonly sleepScreen: SleepScreen;
-  readonly nameScreen: NameTagScreen;
   readonly menus: Menus;
   readonly pvpMenus: PvpMenus;
   readonly matchHud: MatchHud;
@@ -93,10 +91,10 @@ export class App {
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
       creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
       button: (index) => this.game?.send({ t: 'menuButton', index }),
+      rename: (name) => this.game?.send({ t: 'anvilName', name }),
       close: () => this.closeInventory(),
     });
     this.inventoryScreen.uniforms = this.renderer.uniforms;
-    this.nameScreen = new NameTagScreen(uiRoot, { done: (name) => this.nameTagDone(name) });
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
       pvp: () => this.pvpMenus.setupScreen(),
@@ -289,7 +287,6 @@ export class App {
         onSleep: (sleeping) => this.onSleep(sleeping),
       }, savedKeys, this.sound);
       this.game = game;
-      game.onNameTag = () => this.openNameTag();
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
       this.menus.hide();
@@ -442,25 +439,6 @@ export class App {
     if (!this.touchMode) void this.kbm.lock();
   }
 
-  /** The held name tags want a name (vanilla: at an anvil). */
-  private openNameTag(): void {
-    const g = this.game;
-    if (!g || g.state !== 'playing') return;
-    g.setState('naming');
-    this.kbm.unlock();
-    this.touch.reset();
-    this.nameScreen.open(g.inventory.slots[g.inventory.selected]?.name ?? '');
-  }
-
-  private nameTagDone(name: string | null): void {
-    const g = this.game;
-    if (!g || g.state !== 'naming') return;
-    if (name !== null) g.send({ t: 'nameTag', name });
-    this.nameScreen.hide();
-    g.setState('playing');
-    if (!this.touchMode) void this.kbm.lock();
-  }
-
   private creativeTake(s: ItemStack, button: 0 | 1, shift: boolean): void {
     const g = this.game;
     if (!g) return;
@@ -519,8 +497,6 @@ export class App {
       else if (this.input.consume('inventory')) this.openInventory();
     } else if (g.state === 'inventory') {
       if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
-    } else if (g.state === 'naming') {
-      if (this.input.consume('pause')) this.nameTagDone(null);
     } else if (g.state === 'paused') {
       if (this.input.consume('pause') && this.menus.visible && this.menus.screen !== 'pvp-result') this.resume();
     } else if (g.state === 'sleeping') {
@@ -534,6 +510,7 @@ export class App {
     }
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);
+    if (this.game) { this.hud.setEffects(this.game.effects.all, this.inventoryScreen.listsEffects); this.inventoryScreen.setEffects(this.game.effects.all); }
     this.hud.setMount(this.game?.mountHud() ?? null);
     this.hud.setCooldowns(g.cooling());
     this.hud.setDrawn(g.interaction.usingHand, g.drawnLook());

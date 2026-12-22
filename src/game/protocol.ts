@@ -1,3 +1,5 @@
+import type { EffectId } from '../inventory/items';
+import type { EnchantId } from '../inventory/enchantments';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import type { EquipSlot, MobType } from '../mobs/defs';
 
@@ -24,7 +26,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
 export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
@@ -37,12 +39,14 @@ export interface MenuSnapshot {
    * inventory: [result, 4 grid]; crafting: [result, 9 grid];
    * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one;
    * mount: [saddle, body armor], then the 15 slots of its chest if it carries one;
-   * stonecutter: [input, result]; grindstone and merchant: [input, input, result].
+   * stonecutter: [input, result]; grindstone, anvil and merchant: [input, input, result];
+   * enchanting: [item, lapis lazuli]; brewing: [three bottles, ingredient, blaze powder].
    */
   slots: (ItemStack | null)[];
-  /** Furnace: remaining fuel (0-1) and cooking progress (0-1). */
+  /** Furnace and brewing stand: remaining fuel (0-1) and progress (0-1); and the ticks a brew still takes. */
   burn?: number;
   cook?: number;
+  left?: number;
   /** Mounts: which one it is. */
   mob?: number;
   /** What it is called, where its kind does not say (a barrel, a smoker, a villager's trade). */
@@ -54,6 +58,15 @@ export interface MenuSnapshot {
   offers?: OfferSnapshot[];
   level?: number;
   progress?: number;
+  /** Enchanting tables and anvils: the levels the player has. */
+  have?: number;
+  /** Enchanting tables: the three offers (the level each needs, 0 for none, and the one enchantment it gives away), the shelves that count, and what the runes on them are drawn from. */
+  enchants?: { level: number; id?: EnchantId; l?: number }[];
+  power?: number;
+  runes?: number;
+  /** Anvils: what the work costs in levels, and the name written in the field. */
+  cost?: number;
+  name?: string;
 }
 
 export interface StatsSnapshot {
@@ -71,6 +84,9 @@ export interface StatsSnapshot {
   xp: number;
   /** Active status effects (poison tints the hearts, hunger the food bar). */
   effects: string[];
+  /** The same with their levels and the ticks they had left when `effectsVersion` last went up. */
+  active?: { id: EffectId; duration: number; amplifier: number }[];
+  effectsVersion?: number;
   /** Walking speed from effects (vanilla movement speed: speed +20% and slowness -15% a level); 1 when none. */
   speed?: number;
   /** Yellow absorption health on top (golden apples), when there is any. */
@@ -100,7 +116,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot'
   /** A crossbow is drawn back (`count`: how far, 0 to 2 for the start, the middle and the arrow going in), and shoots. */
-  | 'crossbowLoad' | 'crossbowShoot' | 'anvilLand' | 'anvilBreak'
+  | 'crossbowLoad' | 'crossbowShoot' | 'anvilLand' | 'anvilBreak' | 'anvilUse' | 'enchant' | 'grind' | 'brew'
   /** A shield took a hit; an axe knocked one aside, or one wore out. */
   | 'shieldBlock' | 'shieldBreak'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
@@ -120,7 +136,7 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
 export interface EntityState {
   id: number;
   /** A dropped item, a falling sand/gravel block (`stack` holds the block's item), an arrow, or an experience orb (`stack.count` is its worth). */
-  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown' | 'xp';
+  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown' | 'xp' | 'cloud';
   x: number;
   y: number;
   z: number;
@@ -138,6 +154,9 @@ export interface EntityState {
   /** Arrows: alight. */
   burning?: boolean;
   colour?: number;
+  /** Clouds of lingering potions: how wide they are now, and the ticks before they spread out. */
+  radius?: number;
+  waits?: number;
 }
 
 /** A mob as clients first learn of it (vanilla ClientboundAddEntityPacket plus its data). */
@@ -232,7 +251,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {
@@ -284,7 +303,7 @@ export type ClientMessage =
   /** Use the held item where the player looks (buckets); the server traces its own ray along yaw/pitch. */
   | { t: 'useItem'; yaw: number; pitch: number; hand?: Hand }
   /** Write a name on the held name tags (empty: wipe it off). */
-  | { t: 'nameTag'; name: string }
+  | { t: 'anvilName'; name: string }
   | { t: 'stopUse' }
   | { t: 'respawn' }
   /** Get out of bed (the "Leave Bed" button). */

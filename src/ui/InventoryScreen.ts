@@ -12,6 +12,10 @@ import { MountPreview, type MountLook } from './MountPreview';
 import type { ChunkUniforms } from '../engine/materials';
 import { MOBS } from '../mobs/defs';
 import { LEVEL_NAMES } from '../mobs/trades';
+import { EffectsList } from './effectsView';
+import type { ActiveEffect } from '../game/activeEffects';
+import { BookPreview } from './BookPreview';
+import { anvilPanel, bindAnvil, brewingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -19,6 +23,8 @@ export interface InventoryActions {
   creativeTrash(): void;
   /** A stonecutter's pattern or a trader's offer was picked. */
   button(index: number): void;
+  /** A name was written at an anvil. */
+  rename(name: string): void;
   close(): void;
 }
 
@@ -52,9 +58,18 @@ export class InventoryScreen {
   private preview: PlayerPreview | null = null;
   /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
   private mountPreview: MountPreview | null = null;
+  /** The book on the enchanting screen. */
+  private book: BookPreview | null = null;
+  /** What lies in an anvil's first slot, to notice when it changes. */
+  private onAnvil = '';
   /** Where item pictures come from for what the player beside the slots holds. */
   uniforms: ChunkUniforms | null = null;
   mountLook: (id: number) => MountLook | null = () => null;
+  /** Status effects and their time left, beside the player's own inventory. */
+  private readonly effects = new EffectsList();
+  get listsEffects(): boolean { return this.isOpen && (this.layout === 'inventory' || this.layout === 'creative'); }
+  setEffects(list: readonly ActiveEffect[]): void { if (this.listsEffects) this.effects.update(list); }
+
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
 
@@ -127,6 +142,7 @@ export class InventoryScreen {
   close(): void {
     this.preview?.unmount();
     this.mountPreview?.unmount();
+    this.book?.unmount();
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
@@ -222,13 +238,16 @@ export class InventoryScreen {
         </div>`;
     } else if (L === 'grindstone') {
       top = `
-        <div class="title">Repair</div>
+        <div class="title">Repair &amp; Disenchant</div>
         <div class="grind-area" data-testid="grindstone">
           <div class="grind-col"><div class="inv-slot" data-menu-slot="0"></div><div class="inv-slot" data-menu-slot="1"></div></div>
           <img class="arrow" src="${arrowIcon(false)}" alt="">
           <div class="inv-slot result" data-menu-slot="2" data-testid="grind-output"></div>
         </div>`;
-    } else if (L.startsWith('merchant')) {
+    } else if (L === 'enchanting') top = enchantPanel();
+    else if (L === 'brewing') top = brewingPanel();
+    else if (L === 'anvil') { top = anvilPanel(); this.onAnvil = '-'; }
+    else if (L.startsWith('merchant')) {
       top = `
         <div class="title" data-merchant-title></div>
         <div class="trade-level" data-level><i></i></div>
@@ -256,6 +275,7 @@ export class InventoryScreen {
         <div class="inv-hint">${creative ? 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>`;
+    if (creative || L === 'inventory') this.root.appendChild(this.effects.root);
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
@@ -264,6 +284,14 @@ export class InventoryScreen {
         e.stopPropagation(); // typing "e" must not close the screen
         if (e.key === 'Escape') { search.blur(); this.actions.close(); }
       });
+    }
+    bindAnvil(this.root, (name) => this.actions.rename(name), () => this.actions.close());
+    for (const el of this.root.querySelectorAll<HTMLElement>('[data-offer]')) {
+      const i = Number(el.dataset.offer), tip = () => (this.menu ? offerTip(this.menu, i, this.mode === 'creative') : '');
+      el.addEventListener('click', () => { this.actions.button(i); });
+      el.addEventListener('mouseenter', () => { if (!this.tipTouch || this.tooltip.classList.contains('hidden')) this.showTip(tip()); });
+      el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
+      this.tipOnHold(el, tip);
     }
     const trash = this.root.querySelector('[data-trash]');
     trash?.addEventListener('mousedown', (e) => { e.preventDefault(); this.actions.creativeTrash(); });
@@ -335,6 +363,22 @@ export class InventoryScreen {
       this.showTip(name());
     });
     el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
+  }
+
+  /** Touch: a button held down says what it would do, and does not do it. */
+  private tipOnHold(el: HTMLElement, tip: () => string): void {
+    let timer = 0, told = false;
+    el.addEventListener('touchstart', (e) => {
+      const t = e.changedTouches[0];
+      if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; }
+      clearTimeout(this.tipTimer);
+      told = false;
+      timer = window.setTimeout(() => { told = true; this.showTip(tip(), true); }, LONG_PRESS_MS);
+    }, { passive: true });
+    el.addEventListener('touchend', (e) => {
+      clearTimeout(timer);
+      if (told) { e.preventDefault(); this.tipTimer = window.setTimeout(() => this.tooltip.classList.add('hidden'), 1500); }
+    }, { passive: false });
   }
 
   /** Buttons to choose one of several things by (kept as they are while nothing about them changed). */
@@ -451,6 +495,14 @@ export class InventoryScreen {
       this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => tooltipHtml({ item: m.cuts![i], count: 1 }));
     }
     if (m?.kind === 'merchant') this.renderTrades(m);
+    if (m?.kind === 'enchanting') {
+      renderEnchant(this.root, m, this.mode === 'creative');
+      this.book ??= new BookPreview();
+      const s = m.slots[0];
+      this.book.show(this.root.querySelector<HTMLElement>('[data-book]')!, s ? JSON.stringify(s) : '', !!m.enchants?.some((e) => e.level > 0));
+    }
+    if (m?.kind === 'anvil') this.onAnvil = renderAnvil(this.root, m, this.onAnvil, this.mode === 'creative');
+    if (m?.kind === 'brewing') renderBrewing(this.root, m);
     if (m?.kind === 'furnace') {
       const flame = this.root.querySelector<HTMLElement>('[data-flame]');
       const arrow = this.root.querySelector<HTMLElement>('[data-arrow]');

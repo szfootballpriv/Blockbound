@@ -265,6 +265,7 @@ export class HeldItem {
       // An empty left hand stays out of sight; so does the one not drawing the bow or crossbow, and the left one
       // while the right aims a loaded crossbow (vanilla evaluateWhichHandsToRender).
       h.mesh.visible = (hand === 'main' || h.shown !== null) && !(drawing && this.use!.hand !== hand) && !(hand === 'off' && !this.use && this.hands.main.look === 'crossbow_arrow');
+      if (this.unseen && !h.shown) h.mesh.visible = false; // an invisible player's bare arm
       if (!h.mesh.visible) continue;
       this.side = 1;
       this.m.identity();
@@ -363,6 +364,9 @@ export class HeldItem {
     this.rx(h * 10);
     this.rz(h * 30);
   }
+
+  /** The player is invisible. */
+  unseen = false;
 
   /** The bare arm reaching in from the lower right (vanilla renderPlayerArm). */
   private armPose(equip: number, swing: number): void {

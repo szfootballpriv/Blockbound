@@ -4,6 +4,7 @@ import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
 import { BLOCKS, BLOCK_BOXES, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
+import { GAMMA_GLSL } from './materials';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 
 /**
@@ -305,7 +306,7 @@ void main() {
   vec2 l = vec2(uLight.x * uDaylight, uLight.y);
 #endif
   vec2 b = l / (4.0 - 3.0 * l);
-  b = mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), uGamma);
+  ${GAMMA_GLSL}
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol) + uFlash;
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth) * uFog;
