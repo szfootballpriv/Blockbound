@@ -437,7 +437,20 @@ is recorded as a limitation.
       Known gaps: no voices; a goat horn can be collected (eight tunes) but
       not blown until the sound rework; no packed ice or powder snow; no
       frozen peaks biome, one of the goat's homes.
-      Armadillo and panda: next.
+
+      H4, the armadillo and wolf armor: **Done** (commit "Stage 5 H4b"):
+      - armadillos: curl up for the undead, for anyone sprinting within 7
+        blocks and for whoever hit them, and take about half the damage while
+        shut; shed a scute every 5-10 minutes; bred with spider eyes; live
+        in savannas and badlands;
+      - the brush (feather, copper ingot, stick) takes a scute off a grown one
+        for 16 of its 64 uses;
+      - wolf armor (6 scutes): put on your own grown wolf, it takes every blow
+        for it, cracks in three steps, is mended with scutes while the wolf
+        sits and comes off with shears.
+      Known gaps: wolf armor cannot be dyed, as leather armor cannot yet
+      either; no suspicious sand or gravel to brush; no sounds of their own.
+      Panda: next.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

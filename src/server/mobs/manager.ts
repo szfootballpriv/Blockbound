@@ -22,6 +22,7 @@ import './tamable'; // so do wolves
 import './rabbit';
 import './parrot';
 import './polarBear';
+import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
@@ -82,6 +83,8 @@ export interface MobDamage {
 }
 
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
+/** Harm wolf armor does not take in the wolf's stead (vanilla #bypasses_wolf_armor). */
+const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
 const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming']);
 
 /** Vanilla maxEntityCramming game rule. */
@@ -99,10 +102,10 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3]], jagged_peaks: [['goat', 5, 1, 3]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
   desert: [['rabbit', 4, 2, 3]],
-  savanna: FARM_ANIMALS, savanna_plateau: [...FARM_ANIMALS, ['wolf', 8, 4, 8]],
+  savanna: [...FARM_ANIMALS, ['armadillo', 10, 2, 3]], savanna_plateau: [...FARM_ANIMALS, ['armadillo', 10, 2, 3], ['wolf', 8, 4, 8]],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
   jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4]], swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
-  wooded_badlands: [['wolf', 2, 4, 8]],
+  badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
 };
 /** Chance per attempt that a chunk gets another animal group (vanilla creature generation probability). */
@@ -457,6 +460,7 @@ export class MobManager implements MobEnv {
       m.ramWait = ramPause(m, this);
       m.jumpWait = jumpPause(this);
     }
+    if (type === 'armadillo') m.scuteTime = scutePause(this);
     if (type === 'ocelot') m.persistent = false;
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
@@ -612,6 +616,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'parrot') m.shoulderWait++;
     if (m.type === 'goat') this.tickGoat(m);
     if (m.type === 'polar_bear') this.tickAnger(m);
+    if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
@@ -784,6 +789,7 @@ export class MobManager implements MobEnv {
   hurt(m: Mob, amount: number, src: MobDamage): number {
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
+    if (m.roll !== 'idle') amount = Math.max(0, (amount - 1) / 2); // vanilla Armadillo.hurt: half of it stops at the shell
     let dealt: number;
     let fresh = false;
     if (m.invulnerable > INVULNERABLE_TICKS / 2) {
@@ -802,8 +808,11 @@ export class MobManager implements MobEnv {
       const armor = m.armor;
       if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness);
     }
+    let absorbed = 0;
+    if (m.wolfArmor && !BYPASSES_WOLF_ARMOR.has(src.cause)) { absorbed = dealt; dealt = 0; this.wearWolfArmor(m, absorbed); }
     const before = m.health;
     m.health = Math.max(0, m.health - dealt);
+    if (m.type === 'armadillo' && (src.player || src.mob)) m.danger = DANGER_TICKS; // vanilla actuallyHurt
     if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
     if (src.player) {
       m.lastHurtBy = src.player.id;
@@ -819,7 +828,7 @@ export class MobManager implements MobEnv {
     if (fresh) this.event(m, 'hurt');
     if (m.health <= 0) this.die(m, src);
     if (familyOf(m.type) === 'zombie' && before > m.health) this.callReinforcements(m, src);
-    return before - m.health;
+    return before - m.health + absorbed;
   }
 
   /**
@@ -924,6 +933,14 @@ export class MobManager implements MobEnv {
     }
   }
 
+  /** Wolf armor takes the whole blow and a point of wear for each of damage (vanilla Wolf.actuallyHurt). */
+  private wearWolfArmor(m: Mob, damage: number): void {
+    const st = m.wolfArmor!;
+    st.damage = (st.damage ?? 0) + Math.ceil(damage);
+    m.extraVersion++;
+    if (st.damage >= getItem(st.item)!.maxDamage) { m.setEquip('chest', null); this.event(m, 'itemBreak'); }
+  }
+
   /**
    * Status effects tick down (vanilla LivingEntity.tickEffects): poison
    * deals 1 every 25 ticks (faster at higher levels) but never kills,
@@ -1015,7 +1032,7 @@ export class MobManager implements MobEnv {
    * has left. False when it takes nothing (in love already, or on cooldown).
    */
   feed(m: Mob, playerId: string | null): boolean {
-    if (!m.isAnimal || !m.alive) return false;
+    if (!m.isAnimal || !m.alive || m.roll !== 'idle') return false; // vanilla: a curled-up armadillo takes nothing
     if (m.growAge === 0 && m.inLove <= 0) {
       m.inLove = LOVE_TICKS;
       m.loveCause = playerId;
@@ -1095,7 +1112,7 @@ export class MobManager implements MobEnv {
    * breeding food; its owner can dye its collar, and anything else tells it
    * to sit or stand. 'used' takes one of the item.
    */
-  interactPet(m: Mob, playerId: string, item: string | null): 'used' | 'done' | false {
+  interactPet(m: Mob, playerId: string, item: string | null, damage = 0): 'used' | 'done' | 'sheared' | false {
     if (!m.alive || !m.def.tameable) return false;
     if (m.type === 'parrot') return this.interactParrot(m, playerId, item);
     const food = !!item && m.def.food.includes(item);
@@ -1118,6 +1135,27 @@ export class MobManager implements MobEnv {
       const c = item.slice('blockbound:'.length, -'_dye'.length) as SheepColour;
       if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(c) && c !== m.collar) {
         m.collar = c;
+        m.extraVersion++;
+        return 'used';
+      }
+    }
+    if (mine && m.type === 'wolf') {
+      // vanilla Wolf.mobInteract: put armor on it, cut it off with shears, or mend it with scutes while it sits.
+      const worn = m.wolfArmor;
+      if (item === 'blockbound:wolf_armor' && !worn && !m.baby) {
+        m.setEquip('chest', damage > 0 ? { item, count: 1, damage } : { item, count: 1 });
+        m.dropChances.chest = 2;
+        return 'used';
+      }
+      if (item === 'blockbound:shears' && worn) {
+        m.setEquip('chest', null);
+        this.host.spawnItem(m.x, m.y + 0.5, m.z, { ...worn });
+        this.event(m, 'shear');
+        return 'sheared';
+      }
+      if (item === 'blockbound:armadillo_scute' && worn && (worn.damage ?? 0) > 0 && m.orderedToSit) {
+        worn.damage = Math.max(0, worn.damage! - 8);
+        if (worn.damage === 0) delete worn.damage;
         m.extraVersion++;
         return 'used';
       }
@@ -1155,6 +1193,23 @@ export class MobManager implements MobEnv {
     if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 >= 9) return false;
     if (Math.floor(this.rand() * 3) === 0) { m.trusting = true; m.persistent = true; this.event(m, 'tamed'); }
     else this.event(m, 'tameFail');
+    return true;
+  }
+
+  /** vanilla Armadillo.customServerAiStep and its scare sensor (every 5 ticks). */
+  private tickArmadillo(m: Mob): void {
+    if (m.danger > 0) m.danger--;
+    if (!m.noAi && (m.age + m.id) % 5 === 0 && scaredBySomething(m, this)) m.danger = DANGER_TICKS;
+    if (!m.baby && --m.scuteTime <= 0) {
+      this.drop(m, 'blockbound:armadillo_scute');
+      m.scuteTime = scutePause(this);
+    }
+  }
+
+  /** Brush a scute off a grown armadillo (vanilla Armadillo.brushOffScute). */
+  brush(m: Mob): boolean {
+    if (m.type !== 'armadillo' || !m.alive || m.baby) return false;
+    this.drop(m, 'blockbound:armadillo_scute');
     return true;
   }
 
@@ -1340,6 +1395,7 @@ export class MobManager implements MobEnv {
       m.ramWait = Math.max(0, Math.min(6000, Math.round(num(s.ramWait, 600))));
       m.jumpWait = Math.max(0, Math.min(1200, Math.round(num(s.jumpWait, 600))));
     }
+    if (m.type === 'armadillo') m.scuteTime = Math.max(0, Math.min(12000, Math.round(num(s.scuteTime, 6000))));
     if (m.type === 'ocelot') m.trusting = s.trusting === true;
     if (m.type === 'fox') {
       m.variant = (FOX_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'red';

@@ -2024,6 +2024,50 @@ function paintStage5H(make: Make, r: Random): void {
       return c;
     }, [96, 70, 44]);
   });
+  make('armadillo_scute', (t) => {
+    // One curved plate: a rounded shield with ridges and a lit upper rim.
+    blob(t, ellipse(8, 8.2, 5.6, 5.2, -0.5), (x, y, d) => {
+      const k = (x + y) / 2;
+      let c: RGB = Math.floor(k * 1.1) % 3 === 0 ? [138, 76, 68] : [184, 108, 90];
+      if (d > -1.6 && x + y < 15) c = [226, 160, 134];
+      return scale(c, lit(x, y, 0.25) * (0.94 + r.next() * 0.1));
+    }, [84, 42, 42]);
+  });
+  make('brush', (t) => {
+    // Feather bristles at the top right, a copper band, a wooden handle down to the left.
+    clear(t);
+    for (let i = 0; i < 7; i++) { const x = 2 + i, y = 13 - i; t.set(x, y, [150, 110, 62]); t.set(x + 1, y, [104, 74, 40]); t.set(x, y - 1, i === 0 || i === 6 ? [104, 74, 40] : [178, 134, 80]); }
+    for (let i = -1; i <= 2; i++) { t.set(8 + i, 5 + i, [232, 138, 92]); t.set(9 + i, 4 + i, [188, 98, 62]); }
+    for (let y = 0; y < 8; y++) for (let x = 8; x < S; x++) {
+      const b = x + y, along = x - y - 5; // across and along the head
+      if (b < 11 || b > 16 || along < 1 || along > 8 - Math.abs(b - 13.5) * 0.9) continue;
+      t.set(x, y, scale(along > 5 ? [196, 196, 204] : [238, 236, 232], (b % 2 === 0 ? 0.9 : 1) * (0.95 + r.next() * 0.06)));
+    }
+  });
+  make('wolf_armor', (t) => {
+    // Seen from the side: a head cap, a plated back and a strap.
+    const art = [
+      '................',
+      '................',
+      '.ooo............',
+      'oLLLo...........',
+      'oBBBoooooooooo..',
+      'oBdBLLdLLdLLdLo.',
+      '.ooBBBdBBdBBdBBo',
+      '...oBBdBBdBBdBBo',
+      '...oBBdBBdBBdBBo',
+      '...oBBdBBdBBdBBo',
+      '...oEEoEEoEEoEEo',
+      '....oo.ss.oo.oo.',
+      '.......ss.......',
+      '.......ss.......',
+      '................',
+      '................',
+    ];
+    clear(t);
+    const c: Record<string, RGB> = { o: [78, 40, 42], L: [224, 156, 130], B: [180, 104, 88], d: [128, 70, 64], E: [204, 132, 110], s: [96, 66, 52] };
+    art.forEach((row, y) => [...row].forEach((k, x) => { if (c[k]) t.set(x, y, scale(c[k], 0.95 + r.next() * 0.08)); }));
+  });
   make('goat_horn', (t) => {
     // A curved horn: wide ringed mouth at the bottom left, sweeping up to a dark tip at the top right.
     clear(t);

@@ -420,3 +420,54 @@ test('goat and polar bear: a charge throws the player back; a struck bear rears 
   expect(bear.least).toBeLessThanOrEqual(14);
   expect(errors).toEqual([]);
 });
+
+test('armadillo: curls up from a runner; brushing gives a scute; a wolf wears the armor', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  const at = await page.evaluate(() => {
+    const app = window.__blockbound!, g = app.game!, sv = g.server;
+    sv.mobs.spawning = false;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
+    const grass = app.registry.blockId('blockbound:grass_block');
+    for (let x = px - 8; x <= px + 8; x++) for (let z = pz - 8; z <= pz + 8; z++) g.world.setBlock(x, y - 1, z, grass);
+    g.physics.x = px + 0.5; g.physics.y = y; g.physics.z = pz + 0.5; g.physics.vy = 0;
+    const p = sv.players.get('local')!;
+    p.x = g.physics.x; p.y = y; p.z = g.physics.z;
+    const m = sv.mobs.spawn('armadillo', px + 0.5, y, pz - 1.7, Math.PI / 2);
+    const w = sv.mobs.spawn('wolf', px + 2.5, y, pz - 2.5, Math.PI / 2);
+    sv.mobs.tame(w, 'local'); w.noAi = true;
+    // Scared for the length of the test, as by someone running about.
+    const id = setInterval(() => { m.danger = 80; }, 100);
+    (window as unknown as { __stop: () => void }).__stop = () => clearInterval(id);
+    return { id: m.id, wolf: w.id };
+  });
+  await give(page, 'brush', 1);
+  await give(page, 'wolf_armor', 1);
+  await give(page, 'armadillo_scute', 6);
+  type Rep = { crouch: number; armor: unknown[] };
+  await page.waitForFunction((id) => ((window.__blockbound!.game!.mobs as unknown as { mobs: Map<number, Rep> }).mobs.get(id)?.crouch ?? 0) >= 10, at.id, { timeout: 20_000 });
+  await ensurePointerLock(page);
+  await select(page, 'brush');
+  await look(page, 0, -32);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id)).toBe(at.id);
+  await rightClick(page);
+  await page.waitForFunction(() => window.__blockbound!.game!.server.players.get('local')!.inventory.selectedStack()?.damage === 16, undefined, { timeout: 10_000 });
+  await page.waitForFunction(() => {
+    const sv = window.__blockbound!.game!.server;
+    return sv.players.get('local')!.inventory.count('blockbound:armadillo_scute') + [...sv.entities.items.values()].filter((e) => e.stack.item === 'blockbound:armadillo_scute').length >= 7;
+  }, undefined, { timeout: 10_000 });
+  const worn = await page.evaluate(async ({ wolf }) => {
+    const g = window.__blockbound!.game!, w = g.server.mobs.mobs.get(wolf)!;
+    const used = g.server.mobs.interactPet(w, 'local', 'blockbound:wolf_armor', 30);
+    const reps = (g.mobs as unknown as { mobs: Map<number, Rep> }).mobs;
+    for (const end = performance.now() + 5000; performance.now() < end && !reps.get(wolf)?.armor[1];) await new Promise((f) => requestAnimationFrame(f));
+    return { used, drawn: !!reps.get(wolf)?.armor[1] };
+  }, at);
+  expect(worn).toEqual({ used: 'used', drawn: true });
+  await page.screenshot({ path: 'test-results/h4-armadillo.png' });
+  await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+  expect(errors).toEqual([]);
+});

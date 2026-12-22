@@ -137,6 +137,8 @@ export interface MobExtra {
   collar?: number;
   /** Coat or kind (a wolf's coat). */
   variant?: string;
+  /** How cracked its wolf armor is (1-3). */
+  armorCrack?: number;
   /** Goats: the horns it has (1 left, 2 right). */
   horns?: number;
   /** Health and max health of tameable animals (a wolf's tail shows its health). */

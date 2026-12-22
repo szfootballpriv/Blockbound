@@ -171,6 +171,10 @@ add({ id: 'blockbound:cod', displayName: 'Raw Cod', food: { nutrition: 2, satura
 add({ id: 'blockbound:cooked_cod', displayName: 'Cooked Cod', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:salmon', displayName: 'Raw Salmon', food: { nutrition: 2, saturationModifier: 0.1 } });
 add({ id: 'blockbound:cooked_salmon', displayName: 'Cooked Salmon', food: { nutrition: 6, saturationModifier: 0.8 } });
+// Armadillo scutes, the brush that gets them (vanilla BrushItem, 64 uses) and the wolf armor they make.
+add({ id: 'blockbound:armadillo_scute', displayName: 'Armadillo Scute' });
+add({ id: 'blockbound:brush', displayName: 'Brush', maxStack: 1, maxDamage: 64 });
+add({ id: 'blockbound:wolf_armor', displayName: 'Wolf Armor', maxStack: 1, maxDamage: 64 });
 // Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
 for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.

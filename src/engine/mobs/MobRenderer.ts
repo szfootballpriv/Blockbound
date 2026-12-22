@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
-  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
@@ -16,11 +16,12 @@ import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { POLAR_BEAR } from './polarBear';
+import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { armorModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
 import { ARMOR_EQUIP_SLOTS } from '../../mobs/defs';
-import { getItem, type ArmorMaterial, type ArmorSlot } from '../../inventory/items';
+import { getItem } from '../../inventory/items';
 import { COLLISION, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
@@ -28,7 +29,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -222,10 +223,10 @@ const MODELS: Record<MobType, ModelDef> = {
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
-  cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR,
+  cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO,
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
-const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6] };
+const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4] };
 /** Animals with coats of their own. */
 const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
@@ -498,25 +499,17 @@ export class MobRenderer {
   private syncEquip(r: Replica): void {
     r.equipDirty = false;
     const fam = familyOf(r.type);
-    if (fam !== 'zombie' && fam !== 'skeleton' && fam !== 'fox') return;
     const equip = r.extra?.equip ?? {};
+    if (fam === 'wolf') {
+      const crack = r.extra?.armorCrack ?? 0;
+      this.wear(r, 1, equip.chest === 'blockbound:wolf_armor' ? `wolf:${crack}` : null, () => wolfArmorModel(crack));
+      return;
+    }
+    if (fam !== 'zombie' && fam !== 'skeleton' && fam !== 'fox') return;
     if (fam !== 'fox') ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
       const id = equip[slot];
       const m = id ? getItem(id)?.armor?.material ?? null : null;
-      const key = m ? `${slot}:${m}` : null;
-      if (key === r.armorKey[i]) return;
-      r.armorKey[i] = key;
-      const old = r.armor[i];
-      if (old) { r.mesh.remove(old); (old.material as THREE.Material).dispose(); r.armor[i] = null; }
-      if (!m) return;
-      const asset = this.armorAsset(slot, m);
-      const material = asset.material.clone();
-      material.uniforms.uSkin = asset.material.uniforms.uSkin;
-      for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uLight', 'uBones'] as const) material.uniforms[k] = r.material.uniforms[k];
-      const mesh = new THREE.Mesh(asset.model.geometry, material);
-      mesh.matrixAutoUpdate = false;
-      r.armor[i] = mesh;
-      r.mesh.add(mesh);
+      this.wear(r, i, m ? `${slot}:${m}` : null, () => armorModel(slot, m!));
     });
     let held = equip.mainhand ?? null;
     const baked = fam === 'skeleton' && held === 'blockbound:bow';
@@ -533,11 +526,27 @@ export class MobRenderer {
     r.mesh.add(mesh);
   }
 
-  private armorAsset(slot: ArmorSlot, m: ArmorMaterial): { model: BuiltModel; material: THREE.ShaderMaterial } {
-    const key = `${slot}:${m}`;
+  /** Put the armor `key` stands for on slot `i` of a mob, or take it off (null). */
+  private wear(r: Replica, i: number, key: string | null, make: () => ModelDef): void {
+    if (key === r.armorKey[i]) return;
+    r.armorKey[i] = key;
+    const old = r.armor[i];
+    if (old) { r.mesh.remove(old); (old.material as THREE.Material).dispose(); r.armor[i] = null; }
+    if (!key) return;
+    const asset = this.armorAsset(key, make);
+    const material = asset.material.clone();
+    material.uniforms.uSkin = asset.material.uniforms.uSkin;
+    for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uLight', 'uBones'] as const) material.uniforms[k] = r.material.uniforms[k];
+    const mesh = new THREE.Mesh(asset.model.geometry, material);
+    mesh.matrixAutoUpdate = false;
+    r.armor[i] = mesh;
+    r.mesh.add(mesh);
+  }
+
+  private armorAsset(key: string, make: () => ModelDef): { model: BuiltModel; material: THREE.ShaderMaterial } {
     let a = this.armorAssets.get(key);
     if (!a) {
-      const model = buildModel(armorModel(slot, m));
+      const model = buildModel(make());
       model.geometry.boundingSphere!.radius += 0.75;
       const material = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
@@ -663,6 +672,11 @@ export class MobRenderer {
         // vanilla Goat.aiStep: the head goes down over a second and up again twice as fast.
         r.oCrouch = r.crouch;
         r.crouch = r.flags & MOB_CROUCHING ? Math.min(20, r.crouch + 1) : Math.max(0, r.crouch - 2);
+      }
+      if (r.type === 'armadillo') {
+        // vanilla: it shuts in half a second and takes three times as long to open.
+        r.oCrouch = r.crouch;
+        r.crouch = r.flags & MOB_ROLLED ? Math.min(10, r.crouch + 1) : Math.max(0, r.crouch - 1 / 3);
       }
       if (r.type === 'polar_bear') {
         r.oCrouch = r.crouch;
@@ -1068,6 +1082,38 @@ export class MobRenderer {
         fr.rx = swing(Math.PI); fl.rx = swing(0);
         const low = (r.oCrouch + (r.crouch - r.oCrouch) * a) / 20;
         if (low > 0) { head.rx = head.rx * (1 - low) - low * 38 * DEG; head.ry *= 1 - low; head.oy = -low * 2; head.oz = -low; }
+        break;
+      }
+      case 'armadillo': {
+        const legs = ['legFR', 'legFL', 'legBR', 'legBL'].map((n) => p.get(n));
+        const body = p.get('body'), tail = p.get('tail'), ball = p.get('ball');
+        const [fr, fl, br, bl] = legs;
+        br.rx = swing(0); bl.rx = swing(Math.PI);
+        fr.rx = swing(Math.PI); fl.rx = swing(0);
+        const k = (r.oCrouch + (r.crouch - r.oCrouch) * a) / 10, time = r.age + a + r.id * 53;
+        tail.rx = Math.sin(time * 0.09) * 0.08;
+        tail.ry = Math.sin(pos * 0.6662) * 0.3 * amt;
+        ball.scale = 0;
+        if (k <= 0) break;
+        if (k < 0.65) {
+          // Tucking in: it sinks onto its belly, legs and head drawn under the shell.
+          const t = k / 0.65;
+          for (const l of legs) { l.rx *= 1 - t; l.scale = 1 - t * 0.6; l.oy = -t * 1.2; }
+          body.oy = -1.6 * t; body.rx = -0.12 * t;
+          head.oy = -1.5 * t; head.oz = 3.5 * t; head.rx -= t * 0.9; head.ry *= 1 - t;
+          tail.rx -= t * 0.9;
+          break;
+        }
+        // Shut; now and then the nose comes out for a look round (vanilla armadillo peek).
+        const q = time % 260;
+        const peek = k >= 1 && q < 60 ? Math.sin(q / 60 * Math.PI) ** 0.5 : 0;
+        body.scale = tail.scale = 0;
+        for (const l of legs) l.scale = 0;
+        ball.scale = 1 + Math.sin(Math.min(1, (k - 0.65) / 0.35) * Math.PI) * 0.06;
+        ball.rx = -peek * 0.1;
+        head.scale = peek > 0 ? 1 : 0;
+        head.ry = peek * Math.sin(q * 0.2) * 0.4; head.rx = 0;
+        head.oz = 3 - peek * 2.2; head.oy = -1;
         break;
       }
       case 'polar_bear': {

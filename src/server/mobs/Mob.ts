@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -93,6 +93,8 @@ export interface SavedMob {
   horns?: number;
   instrument?: number;
   ramWait?: number;
+  /** Armadillos: ticks to the next scute. */
+  scuteTime?: number;
   jumpWait?: number;
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
@@ -241,6 +243,10 @@ export class Mob implements MovingBody {
   wasBaby = false;
   /** Mid-leap: no drag at all (vanilla setDiscardFriction). */
   discardFriction = false;
+  /** Armadillos: how far it has curled up, ticks the last scare still lasts, and ticks to the next scute. */
+  roll: 'idle' | 'rolling' | 'scared' | 'unrolling' = 'idle';
+  danger = 0;
+  scuteTime = 0;
   /** Polar bears: reared up on its hind legs. */
   standing = false;
   /** Parrots: ticks since it last left a shoulder (vanilla ShoulderRidingEntity.rideCooldownCounter). */
@@ -386,6 +392,18 @@ export class Mob implements MovingBody {
   }
 
   /** Put an item in a slot (null empties it). */
+  /** Does it wear wolf armor (kept in the chest slot)? */
+  get wolfArmor(): ItemStack | null {
+    const st = this.equipment.chest;
+    return st?.item === 'blockbound:wolf_armor' ? st : null;
+  }
+
+  /** How cracked its wolf armor is, 0-3 (vanilla Crackiness.WOLF_ARMOR: below 95, 69 and 32% left). */
+  get armorCrack(): number {
+    const left = this.wolfArmor ? 1 - (this.wolfArmor.damage ?? 0) / 64 : 1;
+    return left < 0.32 ? 3 : left < 0.69 ? 2 : left < 0.95 ? 1 : 0;
+  }
+
   setEquip(slot: EquipSlot, stack: ItemStack | null): void {
     if (stack) this.equipment[slot] = stack;
     else delete this.equipment[slot];
@@ -473,7 +491,7 @@ export class Mob implements MovingBody {
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0);
+      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -490,6 +508,8 @@ export class Mob implements MovingBody {
     if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }
     if (this.variant) { e.variant = this.variant; any = true; }
     if (this.type === 'goat') { e.horns = this.horns; any = true; }
+    const crack = this.armorCrack;
+    if (crack > 0) { e.armorCrack = crack; any = true; }
     if (this.def.tameable) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
   }
@@ -525,6 +545,7 @@ export class Mob implements MovingBody {
     if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
+    if (this.type === 'armadillo') s.scuteTime = this.scuteTime;
     if (this.trusting) s.trusting = true;
     if (this.trusted.length) s.trusted = [...this.trusted];
     if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }

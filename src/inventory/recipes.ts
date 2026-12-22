@@ -64,6 +64,8 @@ for (const [tier, mat] of TOOL_MATERIALS) {
 shaped('shears', [' #', '# '], { '#': 'iron_ingot' }, 'shears');
 // Archery (vanilla bow and arrow recipes).
 shaped('bow', [' #X', '# X', ' #X'], { '#': 'stick', X: 'string' }, 'bow');
+shaped('brush', ['X', '#', 'I'], { X: 'feather', '#': 'copper_ingot', I: 'stick' }, 'brush');
+shaped('wolf_armor', ['X  ', 'XXX', 'X X'], { X: 'armadillo_scute' }, 'wolf_armor');
 shaped('arrow', ['X', '#', 'Y'], { X: 'flint', '#': 'stick', Y: 'feather' }, 'arrow', 4);
 shaped('bowl', ['# #', ' # '], { '#': '#planks' }, 'bowl', 4);
 shapeless('bone_meal', ['bone'], 'bone_meal', 3);

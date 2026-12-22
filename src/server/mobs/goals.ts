@@ -81,6 +81,7 @@ export interface MobPlayer {
   attackable: boolean;
   held: string | null;
   sneaking: boolean;
+  sprinting?: boolean;
   /** Which way a player looks (for animals a quick turn scares). */
   yaw?: number;
   pitch?: number;

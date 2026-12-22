@@ -62,10 +62,8 @@ export function goatModel(horns: number): ModelDef {
         c = mix(c, GREY, p[1] < 4 ? 0.45 : 0.15);
       }
       if (part === 'nose') {
-        // The long face: `along` runs from the brow (0) to the lips (9).
-        const along = side ? (face === 'right' ? u : w - 1 - u) : 0;
+        // The long face: `fore` runs from the lips (0) to the brow (9).
         const fore = side ? (face === 'right' ? w - 1 - u : u) : 9 - v;
-        void along;
         if (side && fore === 6 && v === 2) return [22, 18, 18];
         if (side && fore === 7 && v === 2) return [226, 184, 78];
         if (side && (fore === 6 || fore === 7) && v === 1) c = mix(COAT, GREY, 0.5);

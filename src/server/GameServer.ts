@@ -1078,7 +1078,7 @@ export class GameServer {
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
-      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking,
+      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting,
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking),
     };
@@ -1165,6 +1165,11 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    // vanilla Armadillo.mobInteract: brushing one costs the brush 16 of its 64 uses.
+    if (held?.item === 'blockbound:brush' && this.mobs.brush(m)) {
+      this.damageHeldItem(p, 16);
+      return true;
+    }
     // vanilla Cow and Goat.mobInteract: a bucket on a grown cow or goat fills with milk (creative keeps the empty bucket).
     if (held?.item === 'blockbound:bucket' && (m.type === 'cow' || m.type === 'goat') && !m.baby) {
       this.fx('milk', m.x, m.y + 1, m.z);
@@ -1186,8 +1191,9 @@ export class GameServer {
       this.markInv(p);
     };
     if (m.def.tameable) {
-      const used = this.mobs.interactPet(m, p.id, held?.item ?? null);
+      const used = this.mobs.interactPet(m, p.id, held?.item ?? null, held?.damage);
       if (used === 'used') useOne();
+      if (used === 'sheared') this.damageHeldItem(p, 1);
       return used !== false;
     }
     if (!held) return false;
