@@ -1,5 +1,5 @@
 import type { PlayerEvent } from '../game/protocol';
-import { attackStrengthDelay, getItem } from '../inventory/items';
+import { CROSSBOW_LOAD_TICKS, CROSSBOW_SPEED, attackStrengthDelay, getItem } from '../inventory/items';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
 import { COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
@@ -9,14 +9,15 @@ import { Senses, type Belief } from './senses';
 import type { Skill } from './skill';
 
 /** What the bot is busy with (one thing at a time, as with hands). */
-export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'trick' | 'rescue';
+export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue';
 
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number;
   meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
+  loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
 }
-const noHabits = (): Habits => ({ hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0 });
+const noHabits = (): Habits => ({ hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
@@ -26,12 +27,12 @@ const id = (s: string) => `blockbound:${s}`;
 type Trick = 'webs' | 'lava' | 'flint' | 'water';
 const TRICK_ITEM: Record<Trick, string> = { webs: id('cobweb'), lava: id('lava_bucket'), flint: id('flint_and_steel'), water: id('water_bucket') };
 
-/** Where an arrow loosed at full draw comes down: the pitch that hits something `d` away and `dy` up, and the ticks it takes. */
-export function bowAim(d: number, dy: number, speed = 3): { pitch: number; ticks: number } {
+/** How to aim something shot or thrown at `speed` that drops by `gravity` a tick: the pitch that hits something `d` away and `dy` up, and the ticks it takes. */
+export function bowAim(d: number, dy: number, speed = 3, gravity = 0.05): { pitch: number; ticks: number } {
   let pitch = Math.atan2(dy, d), ticks = d / speed;
   for (let k = 0; k < 6; k++) {
     let x = 0, y = 0, vx = Math.cos(pitch) * speed, vy = Math.sin(pitch) * speed, t = 0;
-    while (x < d && t < 80) { const f = Math.min(1, (d - x) / Math.max(1e-6, vx)); x += vx * f; y += vy * f; t += f; if (f < 1) break; vx *= 0.99; vy = vy * 0.99 - 0.05; }
+    while (x < d && t < 80) { const f = Math.min(1, (d - x) / Math.max(1e-6, vx)); x += vx * f; y += vy * f; t += f; if (f < 1) break; vx *= 0.99; vy = vy * 0.99 - gravity; }
     pitch += Math.atan2(dy - y, d) * 0.95;
     ticks = t;
   }
@@ -77,6 +78,15 @@ export class Brain implements Player {
   private poured: { x: number; y: number; z: number; until: number } | null = null;
   private volley = 0;
   private noBowUntil = 0;
+  /** Since when it has been trying to line up a loaded crossbow. */
+  private aimSince = -1;
+  private throws = 0;
+  private nextThrow = 0;
+  private noThrowUntil = 0;
+  /** Out of the way of something flying: which way, and until when. */
+  private aside: { x: number; z: number; until: number } | null = null;
+  private noAsideUntil = 0;
+  private low = false;
   private stuckFor = 0;
   private wasAt = { x: 0, z: 0 };
   private searchAt: { x: number; z: number } | null = null;
@@ -100,11 +110,11 @@ export class Brain implements Player {
     this.senses.reset();
     this.nav.reset();
     this.pending = [];
-    this.trick = this.poured = this.searchAt = null;
-    this.letGoUntil = this.backUntil = this.critUntil = this.jumpResetAt = this.guardUntil = this.guardAgain = this.retreatSince = this.fightOnUntil = this.noCritUntil = -1;
+    this.trick = this.poured = this.searchAt = this.aside = null;
+    this.letGoUntil = this.backUntil = this.critUntil = this.jumpResetAt = this.guardUntil = this.guardAgain = this.retreatSince = this.fightOnUntil = this.noCritUntil = this.aimSince = -1;
     this.hitAt = this.hurtAt = -100;
     this.hurtTimes = [];
-    this.linedUp = this.nextThought = this.nextTrick = this.volley = this.noBowUntil = this.stuckFor = this.hurtNow = 0;
+    this.linedUp = this.nextThought = this.nextTrick = this.volley = this.noBowUntil = this.stuckFor = this.hurtNow = this.throws = this.nextThrow = this.noThrowUntil = this.noAsideUntil = 0;
     this.prepared = false;
     this.doing = 'wait';
   }
@@ -161,14 +171,39 @@ export class Brain implements Player {
     if (now >= this.nextThought) { this.nextThought = now + s.think; this.think(me, b, gap); }
     if (this.rescue(me, b, gap)) return;
     if (this.trick) { this.playTrick(me, b); return; }
+    this.heed(me);
 
     switch (this.doing) {
-      case 'wait': case 'search': this.search(me, b); break;
-      case 'shoot': if (b) { this.shoot(me, b, gap); return; } break;
+      case 'wait': case 'search': use = this.search(me, b); break;
+      case 'shoot': if (b) { this.shoot(me, b, gap); this.stepAside(me); return; } break;
+      case 'throw': if (b) this.throwAt(me, b, gap); break;
       case 'eat': case 'retreat': if (b) use = this.heal(me, b, gap); break;
       default: if (b) use = this.fight(me, b, gap);
     }
+    this.stepAside(me);
+    // Low and quiet behind cover: no steps to be heard, no name to be seen over the wall.
+    if (input.sneak !== this.low) { this.low = input.sneak; if (this.low) this.habits.sneaks++; }
     input.use = use;
+  }
+
+  /** Something is flying at it: get out of its line, if this level thinks of it. */
+  private heed(me: BotClient): void {
+    const now = me.ticks;
+    if (now < this.noAsideUntil) return;
+    const m = this.senses.incoming(me);
+    if (!m) return;
+    this.noAsideUntil = now + 12;
+    // Behind a raised shield there is nothing to fear.
+    if (me.interaction.usingItem === id('shield') || !this.chance(this.skill.sidestep)) return;
+    const p = me.physics, free = (k: number) => bodyFooting(this.world, p.x + m.x * k, p.y, p.z + m.z * k) === 'free';
+    const k = free(1) ? 1 : free(-1) ? -1 : 0;
+    if (!k) return;
+    this.aside = { x: m.x * k, z: m.z * k, until: now + Math.min(8, Math.ceil(m.ticks) + 1) };
+    this.habits.sidesteps++;
+  }
+  private stepAside(me: BotClient): void {
+    if (!this.aside || me.ticks > this.aside.until || me.interaction.eating !== null) { this.aside = null; return; }
+    this.go(me, this.aside.x, this.aside.z, true);
   }
 
   /** What to be busy with: a second look every few ticks. */
@@ -190,10 +225,13 @@ export class Brain implements Player {
       if (!finish) {
         this.doing = 'retreat';
         if (gap < 6) this.plan(me, b, gap, true);
+        if (!this.trick && this.wantsThrow(me, b, gap, true)) this.doing = 'throw';
         return;
       }
     }
     if (this.wantsBow(me, b, gap)) { if (this.doing !== 'shoot') this.volley = 2 + Math.floor(this.rand() * 4); this.doing = 'shoot'; return; }
+    if (this.doing === 'throw' && this.throws > 0) return;
+    if (this.wantsThrow(me, b, gap, false)) { this.doing = 'throw'; return; }
     this.doing = gap > 6 ? 'approach' : 'fight';
     this.plan(me, b, gap, false);
     // Strafing: change sides now and then, sooner after being hit.
@@ -201,6 +239,7 @@ export class Brain implements Player {
       this.strafing = this.chance(s.strafe);
       if (this.chance(0.5) || now - this.hurtAt < 12) { this.side = -this.side; this.habits.strafeTurns++; }
       this.sideUntil = now + 10 + Math.floor(this.rand() * 22);
+      this.mindTheGround(me, b);
     }
   }
 
@@ -279,7 +318,7 @@ export class Brain implements Player {
 
   // --- Finding the rival ---------------------------------------------------------------
 
-  private search(me: BotClient, b: Belief | null): void {
+  private search(me: BotClient, b: Belief | null): boolean {
     const p = me.physics;
     if (this.doing !== 'search') { this.doing = 'search'; this.habits.searches++; }
     // To where it was last seen; from there, from place to place.
@@ -294,8 +333,32 @@ export class Brain implements Player {
     this.turn(me, Math.atan2(-(way.x - p.x), -(way.z - p.z)) + sweep, 0, true);
     this.go(me, way.x - p.x, way.z - p.z, Math.abs(sweep) < 0.5);
     this.unstick(me);
-    this.takeWeapon(me, false);
     if (b?.inView) this.nextThought = me.ticks;
+    // Nobody about: the time to load, quietly.
+    const it = me.interaction, xb = this.unloaded(me);
+    if (xb >= 0 && !b?.inView && (!b || b.stale > 12) && (it.eating !== null || this.readies(me.ticks))) {
+      if (it.eating === null) { me.selectSlot(xb); me.input.sneak = this.keepsLow(me.ticks); return true; }
+      if (it.usingItem === id('crossbow')) { me.input.sneak = this.keepsLow(me.ticks); return this.pullBack(me); }
+    }
+    this.takeWeapon(me, false);
+    return false;
+  }
+
+  /** A crossbow within reach that is loaded, or one that could be; -1 without. */
+  private loaded(me: BotClient): number { return me.inventory.slots.findIndex((s, i) => i < 9 && !!s?.loaded); }
+  private unloaded(me: BotClient): number {
+    return this.loaded(me) >= 0 || !this.arrowsLeft(me) ? -1 : this.slot(me, (i) => !!getItem(i)?.loads);
+  }
+  /** Keep pulling until the string is back, then let go: true while the button stays down. */
+  private pullBack(me: BotClient): boolean {
+    if ((me.interaction.eating ?? 0) < CROSSBOW_LOAD_TICKS + 1) return true;
+    this.habits.loads++;
+    return false;
+  }
+  private readyRoll = { until: 0, on: true };
+  private readies(now: number): boolean {
+    if (now >= this.readyRoll.until) this.readyRoll = { until: now + 60, on: this.chance(this.skill.bow) };
+    return this.readyRoll.on;
   }
 
   private takeWeapon(me: BotClient, axe: boolean): void {
@@ -323,7 +386,7 @@ export class Brain implements Player {
     this.faceRival(me, b);
     const strength = it.attackStrength(0.5), delay = attackStrengthDelay(me.inventory.slots[me.inventory.selected]?.item), left = delay * (1 - strength);
     const comboing = now - this.hitAt < 25 && this.hurtAt < this.hitAt;
-    const threatened = seen && near < 3.6 && b.threat <= s.reaction + 2 && !b.eating && !b.drawing && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
+    const threatened = seen && near < 3.6 && b.threat <= s.reaction + 2 && !b.eating && !b.drawing && !b.loading && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
 
     // --- Shield -----------------------------------------------------------------
     let use = false;
@@ -331,19 +394,21 @@ export class Brain implements Player {
     const rivalAxe = getItem(b.main)?.tool?.kind === 'axe';
     const free = it.eating === null || it.usingItem === id('shield');
     if (shield && free && now > this.guardUntil && now > this.guardAgain) {
-      const arrow = b.drawing && b.drawTicks > 3 && gap > 3.5;
+      // A bow being drawn, or a loaded crossbow pointed this way: that one gives no other warning.
+      const bolt = b.armed && seen && gap > 3.5 && facing(b, p.x, p.z) > 0.95, arrow = bolt || (b.drawing && b.drawTicks > 3 && gap > 3.5);
       // Up as soon as one's own hit is spent, since it takes a quarter second to count, if the rival's
       // next blow falls while one recovers; an axe makes it a liability.
-      const blow = seen && near < 4 && left > 6 && b.threat <= left + 2 && !b.eating && !b.drawing && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
+      const blow = seen && near < 4 && left > 6 && b.threat <= left + 2 && !b.eating && !b.drawing && !b.loading && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
       if ((arrow || blow) && !(rivalAxe && this.chance(s.axeWary))) {
         if (this.chance(s.shield)) { this.guardUntil = now + (arrow ? 16 : Math.ceil(left) + 5); this.habits.shields++; }
-        this.guardAgain = now + (arrow ? 20 : 11);
+        // Whoever only aims must not keep it standing there.
+        this.guardAgain = now + (bolt ? 45 : arrow ? 20 : 11);
       } else if ((arrow || blow) && rivalAxe) this.guardAgain = now + 10;
     }
     // Down once there is something better to do: a hit is ready, the rival within it, and its own blow just spent (or never coming).
     if (now <= this.guardUntil && shield && free) {
       const spent = b.threat > 4 || now >= this.guardUntil - 1;
-      if ((left <= 1 && near < reach && !b.drawing && spent) || (near > 4.5 && !b.drawing)) this.guardUntil = now - 1; else use = true;
+      if ((left <= 1 && near < reach && !b.drawing && spent) || (near > 4.5 && !b.drawing && !b.armed)) this.guardUntil = now - 1; else use = true;
     }
 
     // --- Critical hits: start the jump so as to come down as the weapon is ready ------
@@ -398,8 +463,10 @@ export class Brain implements Player {
     let fwd = 1;
     if (now <= this.backUntil) fwd = -1;
     else if (gap < 1.1 && !critting) fwd = this.chance(0.5) ? -1 : 0;
+    // With fire, lava or a web right behind the rival, every step and every hit goes that way.
+    else if (this.pressing) fwd = 1;
     else if (near < 3.4 && !comboing && threatened && left > arrive + 3 && this.spacing(now)) { fwd = -1; }
-    const side = this.strafing && gap < 7 ? this.side * (gap < 4 ? 0.9 : 0.45) : b.drawing && s.dodge > 0.3 ? this.side * 0.9 : 0;
+    const side = this.strafing && gap < 7 ? this.side * (gap < 4 ? 0.9 : 0.45) : (b.drawing || b.armed) && s.dodge > 0.3 ? this.side * 0.9 : 0;
     // Left of the way to the rival.
     const lx = uz, lz = -ux;
     let dx = ux * fwd + lx * side, dz = uz * fwd + lz * side;
@@ -425,6 +492,31 @@ export class Brain implements Player {
     if (now >= this.spaceRoll.until) { this.spaceRoll = { until: now + 14, on: this.chance(this.skill.dodge) }; if (this.spaceRoll.on) this.habits.dodges++; }
     return this.spaceRoll.on;
   }
+  /** Lava, fire or a web within a few steps of a place in a direction. */
+  private harmAlong(x: number, y: number, z: number, ux: number, uz: number, far: number): boolean {
+    for (let d = 0.8; d <= far; d += 0.8) {
+      const f = footing(this.world, x + ux * d, y, z + uz * d);
+      if (f === 'harm' || f === 'web') return true;
+      if (f === 'wall') return false;
+    }
+    return false;
+  }
+  private pressing = false;
+  /** Circle so that what burns is behind the rival and not behind oneself. */
+  private mindTheGround(me: BotClient, b: Belief): void {
+    this.pressing = false;
+    if (!this.chance(this.skill.footwork)) return;
+    const p = me.physics, d = Math.max(0.1, Math.hypot(b.x - p.x, b.z - p.z)), ux = (b.x - p.x) / d, uz = (b.z - p.z) / d;
+    this.pressing = this.harmAlong(b.x, b.y, b.z, ux, uz, 3.2);
+    if (this.pressing || !this.harmAlong(p.x, p.y, p.z, -ux, -uz, 3.6)) return;
+    // Which way round is it clear behind?
+    for (const side of [this.side, -this.side]) {
+      const a = 0.9 * side, vx = ux * Math.cos(a) - uz * Math.sin(a), vz = uz * Math.cos(a) + ux * Math.sin(a);
+      const x = b.x - vx * d, z = b.z - vz * d;
+      if (bodyFooting(this.world, x, p.y, z) === 'free' && !this.harmAlong(x, p.y, z, -vx, -vz, 3)) { this.side = side; this.strafing = true; return; }
+    }
+  }
+
   /** Out of the arc a raised shield covers. */
   private behind(b: Belief, x: number, z: number): boolean { return facing(b, x, z) < -0.05; }
   private clearAbove(me: BotClient): boolean {
@@ -449,6 +541,7 @@ export class Brain implements Player {
       // Keep the eyes on the rival and the feet going backwards.
       this.faceRival(me, b);
       this.go(me, p.x - b.x, p.z - b.z, false);
+      if (!b.inView && gap > 3 && this.keepsLow(now)) { me.input.sneak = true; me.input.forward = me.input.strafe = 0; }
       // Better to hit back than be cut down chewing, if there is any health to do it with.
       if (this.hurtTimes.length >= 3 && !low && it.eating < 16) { this.fightOnUntil = now + 50; this.doing = 'fight'; return false; }
       return true;
@@ -488,21 +581,42 @@ export class Brain implements Player {
     return best;
   }
   private lastOut: { x: number; z: number } | null = null;
+  private lowRoll = { until: 0, on: false };
+  /** Keeps low where the rival cannot see it: no steps to be heard, no name over the wall. */
+  private keepsLow(now: number): boolean {
+    if (now >= this.lowRoll.until) this.lowRoll = { until: now + 60, on: this.chance(this.skill.footwork) };
+    return this.lowRoll.on;
+  }
 
   // --- The bow ------------------------------------------------------------------------------
 
   private wantsBow(me: BotClient, b: Belief, gap: number): boolean {
-    if (me.ticks < this.noBowUntil || !b.inView || !this.has(me, id('bow')) || !this.arrowsLeft(me)) return false;
+    if (me.ticks < this.noBowUntil || !b.inView) return false;
+    // No arrow for a raised shield: a loaded crossbow can wait for it to come down.
     if (b.shieldUp && facing(b, me.physics.x, me.physics.z) > 0) return false;
-    if (this.doing === 'shoot') return gap > 5;
-    if (gap < 8) return false;
+    const p = me.physics, shooting = this.doing === 'shoot';
+    if (this.loaded(me) >= 0) {
+      // At once from afar; from close by only at someone who is busy or running away.
+      const away = ((b.x - p.x) * b.vx + (b.z - p.z) * b.vz) / Math.max(gap, 0.1);
+      if (gap < (shooting ? 2.6 : b.eating || b.loading || away > 0.12 ? 3.2 : 5)) return false;
+    } else {
+      const load = this.unloaded(me) >= 0, bow = this.has(me, id('bow')) && this.arrowsLeft(me);
+      if (!load && !bow) return false;
+      if (shooting) return gap > 5;
+      if (gap < (load && b.eating ? 5 : 8)) return false;
+    }
     if (this.chance(this.skill.bow)) return true;
     this.noBowUntil = me.ticks + 60;
     return false;
   }
 
   private shoot(me: BotClient, b: Belief, gap: number): void {
-    const s = this.skill, p = me.physics, it = me.interaction, bow = this.slot(me, (i) => i === id('bow'));
+    const s = this.skill, p = me.physics, it = me.interaction, bolt = this.loaded(me), xb = this.unloaded(me);
+    if (bolt >= 0) { this.shootBolt(me, b, gap, bolt); return; }
+    this.aimSince = -1;
+    // Of the two, the bow is the quicker; the crossbow is for when it is all there is.
+    if (xb >= 0 && (!this.has(me, id('bow')) || it.usingItem === id('crossbow'))) { this.load(me, b, gap, xb); return; }
+    const bow = this.slot(me, (i) => i === id('bow'));
     if (bow < 0) { this.doing = 'fight'; me.input.use = false; return; }
     // (A shield still up, or a bite half taken, comes down first.)
     if (it.eating !== null && it.usingItem !== id('bow')) { me.input.use = false; return; }
@@ -522,6 +636,88 @@ export class Brain implements Player {
     if (gap < 5 || b.stale > 15) { me.input.use = false; this.doing = 'fight'; this.noBowUntil = me.ticks + 40; }
     // Never quite still: the rival may have a bow too.
     this.go(me, (b.z - p.z) * this.side, -(b.x - p.x) * this.side, false);
+  }
+
+  /** Draw the crossbow, moving across the rival's line; given up when it gets too close before half-way. */
+  private load(me: BotClient, b: Belief, gap: number, slot: number): void {
+    const p = me.physics, it = me.interaction, drawn = it.eating ?? 0;
+    if (it.eating !== null && it.usingItem !== id('crossbow')) { me.input.use = false; return; }
+    if (it.eating === null) me.selectSlot(slot);
+    this.faceRival(me, b);
+    me.input.use = this.pullBack(me);
+    if (gap < 4 && drawn < 15) { me.input.use = false; this.doing = 'fight'; this.noBowUntil = me.ticks + 60; }
+    this.go(me, (b.z - p.z) * this.side, -(b.x - p.x) * this.side, false);
+  }
+
+  /** Aim the loaded crossbow and shoot: there is nothing to draw, so it only has to be on target. */
+  private shootBolt(me: BotClient, b: Belief, gap: number, slot: number): void {
+    const s = this.skill, p = me.physics, now = me.ticks;
+    me.input.use = false;
+    if (me.interaction.eating !== null) return;
+    me.selectSlot(slot);
+    if (this.aimSince < 0) this.aimSince = now;
+    let aim = bowAim(gap, b.y + 1.2 - me.eyeY, CROSSBOW_SPEED);
+    const lead = aim.ticks * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.hypot(x - p.x, z - p.z);
+    aim = bowAim(d, b.y + 1.2 - me.eyeY, CROSSBOW_SPEED);
+    const yaw = Math.atan2(-(x - p.x), -(z - p.z)), slack = 1.6 * DEG + s.wander * DEG * 0.4;
+    this.turn(me, yaw, aim.pitch, true);
+    const on = Math.abs(wrap(yaw - me.yaw)) < Math.max(slack, Math.atan(0.22 / d)) && Math.abs(aim.pitch - me.pitch) < Math.max(slack, Math.atan(0.5 / d));
+    if (on && b.inView && now - this.aimSince > s.clickDelay) {
+      me.input.press('use');
+      this.habits.bolts++;
+      this.aimSince = -1;
+      this.noBowUntil = now + (gap > 12 ? 4 : 40);
+      this.doing = 'approach';
+      this.nextThought = now + 1;
+    } else if (now - this.aimSince > 30 || b.stale > 10) { this.aimSince = -1; this.noBowUntil = now + 40; this.doing = 'fight'; }
+    this.go(me, (b.z - p.z) * this.side + (b.x - p.x) * 0.6, -(b.x - p.x) * this.side + (b.z - p.z) * 0.6, false);
+  }
+
+  // --- Snowballs ------------------------------------------------------------------------------
+
+  /**
+   * They do no damage, they push: to win a few steps when running, to send
+   * someone into what burns behind them, or to spoil a shot being lined up.
+   */
+  private wantsThrow(me: BotClient, b: Belief, gap: number, fleeing: boolean): boolean {
+    const now = me.ticks, p = me.physics, s = this.skill;
+    // (Someone running has them at its back: it knows about where, and turns round.)
+    if (now < this.noThrowUntil || !(b.inView || (fleeing && b.stale < 15)) || gap < 2.8 || gap > 12 || me.interaction.eating !== null || !this.has(me, id('snowball'))) return false;
+    if (b.shieldUp && facing(b, p.x, p.z) > 0) return false;
+    const ux = (b.x - p.x) / gap, uz = (b.z - p.z) / gap, closing = -(ux * b.vx + uz * b.vz) > 0.1;
+    const want = fleeing ? (gap < 7 && (closing || !b.inView) ? 1 : 0)
+      : gap < 8 && this.harmAlong(b.x, b.y, b.z, ux, uz, 2.6) ? 1 : (b.drawing || b.armed) && gap > 4 ? 0.8 : closing && gap > 4.5 && gap < 9 ? 0.3 : 0;
+    if (!want) return false;
+    this.noThrowUntil = now + 30;
+    if (!this.chance(want * s.tricks)) return false;
+    this.throws = (fleeing ? 2 : 1) + Math.floor(this.rand() * 3);
+    this.aimSince = now;
+    return true;
+  }
+
+  private throwAt(me: BotClient, b: Belief, gap: number): void {
+    const s = this.skill, p = me.physics, now = me.ticks, slot = this.slot(me, (i) => i === id('snowball'));
+    if (slot < 0 || this.throws <= 0 || (!b.inView && now - this.aimSince > s.reaction + 8) || gap < 2.2 || now - this.aimSince > 28) {
+      this.throws = 0; this.aimSince = -1; this.noThrowUntil = now + 50 + Math.floor(this.rand() * 50); this.doing = 'fight'; this.nextThought = now + 1;
+      return;
+    }
+    if (me.interaction.eating !== null) return;
+    me.selectSlot(slot);
+    let aim = bowAim(gap, b.y + 1 - me.eyeY, 1.5, 0.03);
+    const lead = aim.ticks * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.max(0.5, Math.hypot(x - p.x, z - p.z));
+    aim = bowAim(d, b.y + 1 - me.eyeY, 1.5, 0.03);
+    const yaw = Math.atan2(-(x - p.x), -(z - p.z)), slack = 2.2 * DEG + s.wander * DEG * 0.4;
+    this.turn(me, yaw, aim.pitch, true);
+    if (b.inView && now >= this.nextThrow && Math.abs(wrap(yaw - me.yaw)) < Math.max(slack, Math.atan(0.25 / d)) && Math.abs(aim.pitch - me.pitch) < Math.max(slack, Math.atan(0.5 / d))) {
+      me.input.press('use');
+      this.throws--;
+      this.nextThrow = now + 5 + s.clickDelay;
+      this.habits.snowballs++;
+    }
+    // Backwards when in need of room, otherwise on towards them.
+    const back = me.stats.health + (me.stats.absorption ?? 0) <= s.healAt ? -1 : 1;
+    this.go(me, (b.x - p.x) * back, (b.z - p.z) * back, back > 0);
+    this.unstick(me);
   }
 
   // --- Webs, lava, fire and water ---------------------------------------------------------------
@@ -630,7 +826,7 @@ const chewing = (me: BotClient): boolean => !!getItem(me.interaction.usingItem ?
 /** The held item would be used before the shield in the other hand. */
 function mainHandUses(me: BotClient): boolean {
   const it = me.interaction;
-  return it.canEatHeld('main') || it.canDrawHeld('main') || it.canBlockHeld('main') || me.inventory.selected === OFFHAND_SLOT;
+  return it.canEatHeld('main') || it.canDrawHeld('main') || it.loadedHeld('main') || it.canBlockHeld('main') || me.inventory.selected === OFFHAND_SLOT;
 }
 
 /** Both health bars are on everyone's screen in a match. */

@@ -371,6 +371,7 @@ Touch (landscape)
       <div class="options-grid" data-grid></div>
       <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'mouse-touch' });
     const { slider, toggle } = this.optionControls(el.querySelector<HTMLDivElement>('[data-grid]')!, s);
+    slider('scrollSensitivity', (v) => `Scroll Wheel: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.05);
     toggle('invertY', (v) => `Invert Mouse: ${v ? 'ON' : 'OFF'}`, (v) => !v);
     toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
     slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);

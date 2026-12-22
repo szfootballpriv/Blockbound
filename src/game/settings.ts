@@ -6,6 +6,7 @@ export interface Settings {
   renderDistance: number; // chunks
   fov: number; // degrees
   sensitivity: number; // 0..1, vanilla default 0.5
+  scrollSensitivity: number; // hotbar steps per click of the wheel, 0 = the wheel does nothing
   invertY: boolean;
   fancyLeaves: boolean;
   smoothLighting: boolean;
@@ -27,6 +28,7 @@ export const DEFAULT_SETTINGS: Settings = {
   renderDistance: 8,
   fov: 70,
   sensitivity: 0.5,
+  scrollSensitivity: 1,
   invertY: false,
   fancyLeaves: true,
   smoothLighting: true,
@@ -48,6 +50,7 @@ export const SETTING_LIMITS = {
   renderDistance: [2, 16],
   fov: [30, 110],
   sensitivity: [0, 1],
+  scrollSensitivity: [0, 3],
   brightness: [0, 1],
   renderScale: [0.5, 1],
   guiScale: [0, 4],

@@ -29,6 +29,10 @@ export interface Belief {
   shieldTicks: number;
   drawing: boolean;
   drawTicks: number;
+  /** Pulling back a crossbow: busy, and harmless until it is done. */
+  loading: boolean;
+  /** Has a loaded crossbow in hand, which can shoot at any moment. */
+  armed: boolean;
   eating: boolean;
   main: string;
   off: string;
@@ -117,6 +121,31 @@ export class Senses {
   private was: { x: number; z: number } | null = null;
   private moved(r: Rival): boolean { return !!this.was && Math.hypot(r.x - this.was.x, r.z - this.was.z) > 0.05; }
 
+  /**
+   * Something flying at the bot that it has had the time to notice: in how
+   * many ticks it arrives, and which way (across its path) is out of it.
+   */
+  incoming(me: BotClient): { ticks: number; x: number; z: number } | null {
+    const { x, y, z } = me.physics, c = Math.cos(me.pitch), fx = -Math.sin(me.yaw) * c, fy = Math.sin(me.pitch), fz = -Math.cos(me.yaw) * c;
+    let soonest: { ticks: number; x: number; z: number } | null = null;
+    for (const m of me.missiles.values()) {
+      if (me.ticks - m.since < this.reaction) continue;
+      const v = m.vx * m.vx + m.vz * m.vz, dx = x - m.x, dz = z - m.z, d = Math.hypot(dx, dz);
+      if (v < 0.25 || d > 40) continue;
+      const ticks = (dx * m.vx + dz * m.vz) / v;
+      if (ticks <= 0 || ticks > 20 || (soonest && soonest.ticks < ticks)) continue;
+      // How far off the middle it would pass, and how high.
+      const s = Math.sqrt(v), off = (dx * m.vz - dz * m.vx) / s, up = m.y + m.vy * ticks - 0.02 * ticks * ticks - y;
+      if (Math.abs(off) > 0.8 || up < -0.6 || up > 2.4) continue;
+      // Only what is in front of the eyes and not behind a block.
+      if ((-dx * fx + (m.y - me.eyeY) * fy - dz * fz) / Math.max(0.1, Math.hypot(dx, m.y - me.eyeY, dz)) < VIEW) continue;
+      if (!canSeeBox(this.world, x, me.eyeY, z, m.x, m.y, m.z, 0.1, 0.2)) continue;
+      const way = off >= 0 ? 1 : -1;
+      soonest = { ticks, x: m.vz / s * way, z: -m.vx / s * way };
+    }
+    return soonest;
+  }
+
   /** Ticks since the rival was last known to be hit. */
   sinceHurt(now: number): number { return now - this.lastHurt; }
 
@@ -140,6 +169,7 @@ export class Senses {
     const ahead = stale === 0 ? Math.min(age, 8) * this.foresight : Math.min(4, age) * this.foresight;
     const using = (g.flags & PLAYER_USING) !== 0, inHand = g.flags & PLAYER_USING_OFF ? g.look.off : g.look.main;
     const shieldUp = using && getItem(inHand)?.use === 'block', drawing = using && inHand === 'blockbound:bow';
+    const loading = using && !!getItem(inHand)?.loads;
     this.shieldSince = shieldUp ? (this.shieldSince < 0 ? now : this.shieldSince) : -1;
     this.drawSince = drawing ? (this.drawSince < 0 ? now : this.drawSince) : -1;
     const onGround = (g.flags & PLAYER_ON_GROUND) !== 0;
@@ -147,6 +177,7 @@ export class Senses {
       x: g.x + vx * ahead, y: onGround ? g.y : Math.max(g.y - 1.2, g.y + vy * ahead * 0.5), z: g.z + vz * ahead, vx, vy, vz, yaw: g.yaw, pitch: g.pitch,
       height: poseHeight((g.flags & PLAYER_SNEAKING) !== 0), onGround, sprinting: (g.flags & PLAYER_SPRINTING) !== 0,
       shieldUp, shieldTicks: shieldUp ? now - this.shieldSince : 0, drawing, drawTicks: drawing ? now - this.drawSince : 0,
+      loading, armed: !!g.look.loaded && !using,
       eating: using && !!getItem(inHand)?.food, main: g.look.main, off: g.look.off,
       stale, inView: stale === 0 && !g.heard, threat: Math.max(0, attackStrengthDelay(g.look.main || null) - (now - this.lastSwing)),
     };

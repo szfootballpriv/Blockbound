@@ -1,4 +1,5 @@
 import { InputState } from './InputState';
+import { WheelSteps } from './wheel';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
 /**
@@ -151,10 +152,11 @@ export class KeyboardMouse {
     else if (e.button === 2) this.input.use = false;
   }
 
+  private wheelSteps = new WheelSteps();
   private wheel(e: WheelEvent): void {
     if (!this.enabled) return;
     e.preventDefault();
-    if (e.deltaY !== 0) this.input.hotbarScroll += Math.sign(e.deltaY);
+    this.input.hotbarScroll += this.wheelSteps.steps(e, this.settings().scrollSensitivity);
   }
 
   dispose(): void {

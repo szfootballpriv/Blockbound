@@ -1,5 +1,5 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, FOODS, GAP_AMOUNTS, PIECES, PRESETS, ROUNDS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, FOODS, GAP_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -29,7 +29,7 @@ type Choice<K extends keyof MatchSetup> = {
 };
 const onOff = [true, false] as const;
 const tiered = (key: 'sword' | 'axe', label: string): Choice<'sword' | 'axe'> => ({ key, label, values: TIERS, text: (v) => (v === 'none' ? 'None' : v === 'wooden' ? 'Wood' : v === 'golden' ? 'Gold' : cap(v)), icon: (v) => [`${v === 'none' ? 'iron' : v}_${key}`, v === 'none'] });
-const yes = (key: 'shield' | 'water' | 'lava' | 'bow' | 'flint', label: string, item: string): Choice<typeof key> => ({ key, label, values: onOff, text: (v) => (v ? 'ON' : 'OFF'), icon: (v) => [item, !v] });
+const yes = (key: 'shield' | 'water' | 'lava' | 'bow' | 'crossbow' | 'flint', label: string, item: string): Choice<typeof key> => ({ key, label, values: onOff, text: (v) => (v ? 'ON' : 'OFF'), icon: (v) => [item, !v] });
 const choice = <K extends keyof MatchSetup>(c: Choice<K>): Choice<keyof MatchSetup> => c as unknown as Choice<keyof MatchSetup>;
 
 const CHOICES: Choice<keyof MatchSetup>[] = [
@@ -43,7 +43,9 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'food'>({ key: 'food', label: 'Food', values: FOODS, text: (v) => ({ none: 'None', steak: 'Steak', gaps: 'Gold Apples' })[v], icon: (v) => [v === 'gaps' ? 'golden_apple' : 'cooked_beef', v === 'none'] }),
   choice<'gaps'>({ key: 'gaps', label: 'Golden Apples', values: GAP_AMOUNTS, text: (v) => `${v}`, icon: () => ['golden_apple'], when: (s) => s.food === 'gaps' }),
   choice(yes('bow', 'Bow', 'bow')),
-  choice<'arrows'>({ key: 'arrows', label: 'Arrows', values: ARROW_AMOUNTS, text: (v) => `${v}`, icon: () => ['arrow'], when: (s) => s.bow }),
+  choice(yes('crossbow', 'Crossbow', 'crossbow')),
+  choice<'arrows'>({ key: 'arrows', label: 'Arrows', values: ARROW_AMOUNTS, text: (v) => `${v}`, icon: () => ['arrow'], when: (s) => s.bow || s.crossbow }),
+  choice<'snowballs'>({ key: 'snowballs', label: 'Snowballs', values: SNOWBALL_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['snowball', !v] }),
   choice<'webs'>({ key: 'webs', label: 'Cobwebs', values: WEB_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['cobweb', !v] }),
   choice(yes('water', 'Water Bucket', 'water_bucket')),
   choice(yes('lava', 'Lava Bucket', 'lava_bucket')),
@@ -120,21 +122,24 @@ export class PvpMenus {
     ghost.className = 'cursor-stack hidden';
     el.appendChild(ghost);
     let held: Piece | null = null, over = -1;
-    const at = (i: number): Piece | undefined => PIECES.find((p) => this.layout[p] === i);
+    // What the kit has comes first where an absent piece keeps the same slot.
+    const where = () => placed(pieces, this.layout);
+    const at = (i: number): Piece | undefined => { const w = where(); return PIECES.find((p) => w[p] === i && pieces[p]) ?? PIECES.find((p) => w[p] === i); };
     const shown = (i: number) => { const p = at(i); return p && p !== held ? pieces[p] ?? null : null; };
     const draw = () => {
       for (const s of el.querySelectorAll<HTMLElement>('[data-slot]')) {
         const i = Number(s.dataset.slot);
         s.innerHTML = stackHtml(i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT ? armor[i - ARMOR_SLOT_BASE] : shown(i));
-        s.classList.toggle('from', held !== null && this.layout[held] === i);
+        s.classList.toggle('from', held !== null && where()[held] === i);
       }
       ghost.classList.toggle('hidden', held === null);
       if (held) ghost.innerHTML = stackHtml(pieces[held] ?? null);
     };
     /** A piece to a slot; whatever was there goes where it came from. */
     const move = (p: Piece, to: number) => {
-      const other = at(to), from = this.layout[p];
-      this.layout = { ...this.layout, [p]: to, ...(other && other !== p ? { [other]: from } : {}) };
+      const w = where(), from = w[p], out = { ...this.layout, [p]: to };
+      for (const o of PIECES) if (o !== p && w[o] === to) out[o] = from;
+      this.layout = cleanLayout(out);
       this.save();
     };
     const label = (i: number) => {

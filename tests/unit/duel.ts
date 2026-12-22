@@ -1,6 +1,6 @@
 import { BotClient, type Player } from '../../src/bot/BotClient';
 import { Brain } from '../../src/bot/Brain';
-import { SKILLS } from '../../src/bot/skill';
+import { SKILLS, type Skill } from '../../src/bot/skill';
 import { ARENAS, STARTS, type ArenaId } from '../../src/pvp/arena';
 import { DEFAULT_LAYOUT, DEFAULT_SETUP, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
 import { Match } from '../../src/pvp/match';
@@ -45,12 +45,13 @@ export const swinger = (): Player => ({
   },
 });
 
-export function duel(setup: Partial<MatchSetup>, a: BotLevel | Player, b: BotLevel | Player, seed = 1) {
+export function duel(setup: Partial<MatchSetup>, a: BotLevel | Skill | Player, b: BotLevel | Skill | Player, seed = 1) {
   const full: MatchSetup = { ...DEFAULT_SETUP, ...setup };
   const world = arenaWorld(full.arena);
   const server = new GameServer(world, { seed, spawn: STARTS[0], difficulty: 'normal' });
-  const make = (id: string, who: BotLevel | Player, i: number) => {
-    const brain = typeof who === 'string' ? new Brain({ world }, SKILLS[who], seeded(seed * 77 + i * 13 + 5)) : who;
+  const make = (id: string, who: BotLevel | Skill | Player, i: number) => {
+    const skill = typeof who === 'string' ? SKILLS[who] : 'reaction' in who ? who : null;
+    const brain = skill ? new Brain({ world }, skill, seeded(seed * 77 + i * 13 + 5)) : who as Player;
     return { brain, client: new BotClient(server, id, id.toUpperCase(), brain, STARTS[i]) };
   };
   const A = make('a', a, 0), B = make('b', b, 1);

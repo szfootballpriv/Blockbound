@@ -18,6 +18,9 @@ export interface Rival {
   look: PlayerLook;
 }
 
+/** Something shot or thrown, as this client was last told: where it is and how far it goes in a tick. */
+export interface Missile { x: number; y: number; z: number; vx: number; vy: number; vz: number; since: number }
+
 /** Decides what to press. It gets the client it plays through and nothing else. */
 export interface Player {
   /** Once a tick: set the client's input and view. */
@@ -37,6 +40,8 @@ export interface Player {
  * mouse and is held to every limit a person is.
  */
 export class BotClient {
+  /** Arrows, eggs and snowballs in the air. */
+  readonly missiles = new Map<number, Missile>();
   readonly input = new InputState();
   readonly physics: PhysicsState;
   readonly interaction: InteractionController;
@@ -113,7 +118,7 @@ export class BotClient {
       case 'cooldown': if (msg.ticks > 0) this.cooldowns.set(msg.item, this.ticks + msg.ticks); else this.cooldowns.delete(msg.item); break;
       case 'hurt': this.brain.hurt?.(msg.amount); break;
       case 'death': this.dead = true; this.interaction.reset(); this.input.releaseAll(); break;
-      case 'renewed': this.dead = false; this.interaction.reset(); this.input.releaseAll(); this.pitch = 0; this.brain.renewed?.(); break;
+      case 'renewed': this.dead = false; this.missiles.clear(); this.interaction.reset(); this.input.releaseAll(); this.pitch = 0; this.brain.renewed?.(); break;
       case 'hold': this.held = msg.on; if (msg.on) { this.interaction.reset(); this.input.releaseAll(); } break;
       case 'playerAdd': { const { id, name, x, y, z, yaw, pitch, flags, look } = msg.player; this.rivals.set(id, { id, name, x, y, z, yaw, pitch, flags, look }); break; }
       case 'playerRemove': this.rivals.delete(msg.id); break;
@@ -124,6 +129,16 @@ export class BotClient {
         }
         break;
       case 'playerData': { const r = this.rivals.get(msg.id); if (r) { r.flags = msg.flags; if (msg.look) r.look = msg.look; } break; }
+      case 'entityAdd': { const e = msg.entity; if ((e.kind === 'arrow' || e.kind === 'thrown') && !e.inGround) this.missiles.set(e.id, { x: e.x, y: e.y, z: e.z, vx: e.vx, vy: e.vy, vz: e.vz, since: this.ticks }); break; }
+      case 'entityMoves':
+        for (let i = 0; i + 3 < msg.data.length; i += 4) {
+          const m = this.missiles.get(msg.data[i]);
+          if (!m) continue;
+          const [x, y, z] = msg.data.slice(i + 1, i + 4);
+          Object.assign(m, { vx: x - m.x, vy: y - m.y, vz: z - m.z, x, y, z });
+        }
+        break;
+      case 'entityRemove': for (const id of msg.ids) this.missiles.delete(id); break;
       case 'playerEvent': this.brain.noticed?.(msg.id, msg.event); break;
     }
   }
