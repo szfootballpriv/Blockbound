@@ -158,6 +158,17 @@ void main() {
  * up to its own level (vanilla's lightmap).
  */
 export const GAMMA_GLSL = /* glsl */ `b = max(mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), mod(uGamma, 2.0)), vec2(floor(uGamma * 0.5) * 0.01));`;
+/** Seconds, for the shimmer on enchanted things; the renderer moves it on. */
+export const FOIL_TIME: THREE.IUniform<number> = { value: 0 };
+/** Violet bands sliding over what is enchanted, two ways at once (vanilla's glint, added to the picture). */
+export const FOIL_GLSL = /* glsl */ `
+uniform float uFoil;
+vec3 foil(vec2 uv, vec3 on) {
+  float a = fract(uv.x * 0.94 + uv.y * 0.55 - uFoil * 0.11), b = fract(uv.y * 0.83 - uv.x * 0.62 + uFoil * 0.071);
+  float k = smoothstep(0.30, 0.44, a) * (1.0 - smoothstep(0.47, 0.60, a)) * 0.85 + smoothstep(0.52, 0.66, b) * (1.0 - smoothstep(0.69, 0.84, b)) * 0.6 + 0.12;
+  // Less on what is bright already, or white metal would wash out.
+  return vec3(0.44, 0.20, 0.74) * k * (1.0 - 0.72 * min(1.0, max(on.r, max(on.g, on.b))));
+}`;
 export const packGamma = (gamma: number, nightVision: number): number => gamma + 2 * Math.round(Math.max(0, Math.min(1, nightVision)) * 100);
 
 const FRAG = /* glsl */ `

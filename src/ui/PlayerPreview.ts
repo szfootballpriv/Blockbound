@@ -4,6 +4,8 @@ import { ARMOR_SLOTS, getItem, type ArmorMaterial, type ArmorSlot } from '../inv
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
 import { PLAYER, armorModel } from '../engine/player/playerModel';
+import { FOIL_TIME } from '../engine/materials';
+import { glints } from './itemText';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../engine/itemModels';
 import { drawnLook } from '../engine/HeldItem';
 import { heldKind, heldMatrix } from '../engine/mobs/MobRenderer';
@@ -27,7 +29,7 @@ export function previewMaterial(texture: THREE.Texture, bones: Float32Array): TH
       uSkin: { value: texture },
       uFogColor: { value: new THREE.Color(0, 0, 0) }, uFogNear: { value: 1000 }, uFogFar: { value: 2000 },
       uDaylight: { value: 1 }, uGamma: { value: 0 }, uLight: { value: new THREE.Vector2(1, 1) },
-      uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
+      uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
       uBones: { value: bones },
     },
     vertexShader: PREVIEW_VERT, fragmentShader: MOB_FRAG,
@@ -58,7 +60,7 @@ export class PlayerPreview {
   readonly ok: boolean;
 
   /** What the hands hold. */
-  private held: ({ id: string; look: string | null; mesh: THREE.Mesh } | null)[] = [null, null];
+  private held: ({ id: string; look: string | null; mesh: THREE.Mesh; shines: boolean } | null)[] = [null, null];
   private itemMaterial: THREE.ShaderMaterial | null = null;
 
   /** `world` is where the block and item pictures come from (without it the hands stay empty). */
@@ -95,6 +97,7 @@ export class PlayerPreview {
     ARMOR_SLOTS.forEach((slot: ArmorSlot, i) => {
       const s = armor[i];
       const m = s ? getItem(s.item)?.armor?.material ?? null : null;
+      if (m && m === this.worn[i]) (this.armor.get(`${slot}:${m}`)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       if (m === this.worn[i]) return;
       const old = this.worn[i] ? this.armor.get(`${slot}:${this.worn[i]}`) : undefined;
       if (old) old.visible = false;
@@ -109,6 +112,7 @@ export class PlayerPreview {
         this.armor.set(key, mesh);
         this.root.add(mesh);
       }
+      (mesh.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       mesh.visible = true;
     });
   }
@@ -118,16 +122,17 @@ export class PlayerPreview {
     if (!this.player || !this.itemMaterial) return;
     [main, off].forEach((s, i) => {
       const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, !!s?.loaded);
-      if ((old?.id ?? null) === id && (old?.look ?? null) === look) return;
+      if ((old?.id ?? null) === id && (old?.look ?? null) === look && (old?.shines ?? false) === glints(s)) return;
       if (old) this.root.remove(old.mesh);
       this.held[i] = null;
       if (!id) return;
       const mesh = new THREE.Mesh((look ? iconModel(look) : itemModel(id)).geometry, this.itemMaterial!);
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
-      lightPerObject(mesh, () => [1, 1]);
+      const shines = glints(s);
+      lightPerObject(mesh, () => [1, 1], () => shines);
       this.root.add(mesh);
-      this.held[i] = { id, look, mesh };
+      this.held[i] = { id, look, mesh, shines };
     });
   }
 

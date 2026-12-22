@@ -4,7 +4,7 @@ import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
 import { BLOCKS, BLOCK_BOXES, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
-import { GAMMA_GLSL } from './materials';
+import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from './materials';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 
 /**
@@ -245,6 +245,7 @@ in vec3 tint;
 #ifdef INSTANCED_LIGHT
 in vec2 iLight;
 out vec2 vLight;
+out float vShine;
 #endif
 out vec3 vUv;
 out vec3 vTint;
@@ -257,7 +258,9 @@ void main() {
   mat4 model = modelMatrix;
 #endif
 #ifdef INSTANCED_LIGHT
-  vLight = iLight;
+  // (An enchanted one's sky light is two higher.)
+  vShine = step(1.5, iLight.x);
+  vLight = vec2(iLight.x - 2.0 * vShine, iLight.y);
 #endif
   vec4 mv = viewMatrix * model * vec4(position, 1.0);
   gl_Position = projectionMatrix * mv;
@@ -288,8 +291,11 @@ uniform float uGamma;
 uniform vec2 uLight;
 uniform float uFog;
 uniform vec3 uFlash;
+uniform float uShine;
+${FOIL_GLSL}
 #ifdef INSTANCED_LIGHT
 in vec2 vLight;
+in float vShine;
 #endif
 in vec3 vUv;
 in vec3 vTint;
@@ -309,6 +315,11 @@ void main() {
   ${GAMMA_GLSL}
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol) + uFlash;
+#ifdef INSTANCED_LIGHT
+  if (vShine > 0.5) col += foil(vUv.xy, col);
+#else
+  if (uShine > 0.5) col += foil(vUv.xy, col);
+#endif
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth) * uFog;
   outColor = vec4(mix(col, uFogColor, fog), 1.0);
 }`;
@@ -330,20 +341,21 @@ export function createItemMaterial(shared: ChunkUniforms, fog = true, instanced 
     uniforms: {
       uAtlas: shared.uAtlas, uAtlasPack: shared.uAtlasPack, uFogColor: shared.uFogColor, uFogNear: shared.uFogNear, uFogFar: shared.uFogFar,
       uDaylight: shared.uDaylight, uGamma: shared.uGamma,
-      uLight: { value: new THREE.Vector2(1, 0) }, uFog: { value: fog ? 1 : 0 }, uFlash: { value: new THREE.Vector3() },
+      uLight: { value: new THREE.Vector2(1, 0) }, uFog: { value: fog ? 1 : 0 }, uFlash: { value: new THREE.Vector3() }, uShine: { value: 0 }, uFoil: FOIL_TIME,
     },
     vertexShader: VERT,
     fragmentShader: FRAG,
   });
 }
 
-/** Set an item mesh's light just before drawing it (the material is shared). */
-export function lightPerObject(mesh: THREE.Object3D, light: () => [number, number]): void {
+/** Set an item mesh's light, and whether it shimmers, just before drawing it (the material is shared). */
+export function lightPerObject(mesh: THREE.Object3D, light: () => [number, number], shines: () => boolean = () => false): void {
   mesh.onBeforeRender = (_r, _s, _c, _g, material) => {
     const m = material as THREE.ShaderMaterial;
     const [sky, block] = light();
     const u = m.uniforms.uLight.value as THREE.Vector2;
-    if (u.x !== sky || u.y !== block) { u.set(sky, block); m.uniformsNeedUpdate = true; }
+    const shine = shines() ? 1 : 0;
+    if (u.x !== sky || u.y !== block || m.uniforms.uShine.value !== shine) { u.set(sky, block); m.uniforms.uShine.value = shine; m.uniformsNeedUpdate = true; }
   };
 }
 

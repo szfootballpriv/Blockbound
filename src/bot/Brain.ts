@@ -1,6 +1,8 @@
-import { loadTicks } from '../inventory/enchantments';
+import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import type { PlayerEvent } from '../game/protocol';
-import { CROSSBOW_SPEED, attackStrengthDelay, getItem } from '../inventory/items';
+import { CROSSBOW_SPEED, attackStrengthDelay, getItem, type EffectId } from '../inventory/items';
+import { potionItem } from '../inventory/potions';
+import { HEAL_POTION } from '../pvp/kit';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
 import { COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
@@ -10,15 +12,16 @@ import { Senses, type Belief } from './senses';
 import type { Skill } from './skill';
 
 /** What the bot is busy with (one thing at a time, as with hands). */
-export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue';
+export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue' | 'potion' | 'restock';
 
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number;
   meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
+  drinks: number; healsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0 });
+const noHabits = (): Habits => ({ hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
@@ -27,6 +30,14 @@ const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ?
 const id = (s: string) => `blockbound:${s}`;
 type Trick = 'webs' | 'lava' | 'flint' | 'water';
 const TRICK_ITEM: Record<Trick, string> = { webs: id('cobweb'), lava: id('lava_bucket'), flint: id('flint_and_steel'), water: id('water_bucket') };
+
+/** What it may have to drink, and what each is for. */
+const DRINK: [item: string, effect: EffectId][] = [[potionItem('strong_swiftness'), 'speed'], [potionItem('strong_strength'), 'strength'], [potionItem('fire_resistance'), 'fire_resistance']];
+const FIREPROOF = DRINK[2][0];
+const POISON = potionItem('poison', 'splash'), SLOWNESS = potionItem('slowness', 'splash'), WEAKNESS = potionItem('weakness', 'splash');
+const isPotion = (item: string) => !!getItem(item)?.potion;
+/** What gives up its place in the hotbar for a potion, the least useful first. */
+const SPARE = ['glass_bottle', 'bucket', 'snowball', 'crossbow'].map(id);
 
 /** How to aim something shot or thrown at `speed` that drops by `gravity` a tick: the pitch that hits something `d` away and `dy` up, and the ticks it takes. */
 export function bowAim(d: number, dy: number, speed = 3, gravity = 0.05): { pitch: number; ticks: number } {
@@ -92,6 +103,11 @@ export class Brain implements Player {
   private wasAt = { x: 0, z: 0 };
   private searchAt: { x: number; z: number } | null = null;
   private patience = 1;
+  /** The potion it is busy with: at its own feet, at the rival, or to drink. */
+  private potion: { item: string; how: 'self' | 'rival' | 'drink'; since: number; until: number; begun: boolean } | null = null;
+  private noPotionUntil = 0;
+  private bag: { next: number; put: number; clicks: number[] } | null = null;
+  private noBagUntil = 0;
 
   constructor(private me0: { world: BotClient['server']['world'] }, readonly skill: Skill, private rand: () => number = Math.random) {
     this.senses = new Senses(me0.world, skill.reaction, skill.foresight, rand);
@@ -111,7 +127,8 @@ export class Brain implements Player {
     this.senses.reset();
     this.nav.reset();
     this.pending = [];
-    this.trick = this.poured = this.searchAt = this.aside = null;
+    this.trick = this.poured = this.searchAt = this.aside = this.potion = this.bag = null;
+    this.noPotionUntil = this.noBagUntil = 0;
     this.letGoUntil = this.backUntil = this.critUntil = this.jumpResetAt = this.guardUntil = this.guardAgain = this.retreatSince = this.fightOnUntil = this.noCritUntil = this.aimSince = -1;
     this.hitAt = this.hurtAt = -100;
     this.hurtTimes = [];
@@ -142,7 +159,8 @@ export class Brain implements Player {
       const t = me.inventory.slots[i] && getItem(me.inventory.slots[i]!.item)?.tool;
       if (!t || (t.kind !== 'sword' && t.kind !== 'axe')) continue;
       // Hits closer together than the half second of immunity are lost.
-      const rate = t.attackDamage * Math.min(t.attackSpeed, 2);
+      const sharp = enchantLevel(me.inventory.slots[i], 'sharpness');
+      const rate = (t.attackDamage + (sharp ? 0.5 + 0.5 * sharp : 0)) * Math.min(t.attackSpeed, 2);
       if (rate > most) { most = rate; best = i; }
     }
     return best;
@@ -170,7 +188,9 @@ export class Brain implements Player {
     if (b && b.stale > 0 && gap < 1.5 && !b.inView) this.searchAt = null;
 
     if (now >= this.nextThought) { this.nextThought = now + s.think; this.think(me, b, gap); }
-    if (this.rescue(me, b, gap)) return;
+    if (this.bag) { this.rummage(me, b, gap); if (this.bag) return; }
+    if (this.rescue(me, b, gap)) { this.potion = null; return; }
+    if (this.potion) { input.use = this.playPotion(me, b, gap); this.unstick(me); return; }
     if (this.trick) { this.playTrick(me, b); return; }
     this.heed(me);
 
@@ -210,6 +230,8 @@ export class Brain implements Player {
   /** What to be busy with: a second look every few ticks. */
   private think(me: BotClient, b: Belief | null, gap: number): void {
     const now = me.ticks, s = this.skill;
+    if (this.potion || this.bag) return;
+    if (this.wantsPotion(me, b, gap)) return;
     if (!b || b.stale > 25) { this.doing = 'search'; return; }
     const { health, food } = me.stats, absorb = me.stats.absorption ?? 0;
     const gaps = this.has(me, id('golden_apple')), steak = this.has(me, id('cooked_beef')) && food < 20;
@@ -385,7 +407,7 @@ export class Brain implements Player {
     const axe = getItem(me.inventory.slots[me.inventory.selected]?.item ?? '')?.tool?.kind === 'axe';
 
     this.faceRival(me, b);
-    const strength = it.attackStrength(0.5), delay = attackStrengthDelay(me.inventory.slots[me.inventory.selected]?.item), left = delay * (1 - strength);
+    const strength = it.attackStrength(0.5), delay = attackStrengthDelay(me.inventory.slots[me.inventory.selected]?.item, me.level('haste')), left = delay * (1 - strength);
     const comboing = now - this.hitAt < 25 && this.hurtAt < this.hitAt;
     const threatened = seen && near < 3.6 && b.threat <= s.reaction + 2 && !b.eating && !b.drawing && !b.loading && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
 
@@ -721,6 +743,138 @@ export class Brain implements Player {
     this.unstick(me);
   }
 
+  // --- Potions ----------------------------------------------------------------------------------
+
+  private inBag(me: BotClient, item: string): number { return me.inventory.slots.findIndex((s, i) => i >= 9 && s?.item === item); }
+
+  /**
+   * A use for one of the potions it was given: healing when hurt, a drink
+   * before it comes to blows, and something nasty for a rival within a
+   * throw. Whatever is not in the hotbar has to be got out of the bag first,
+   * which takes a quiet moment.
+   */
+  private wantsPotion(me: BotClient, b: Belief | null, gap: number): boolean {
+    const now = me.ticks, s = this.skill, it = me.interaction, { health, onFire } = me.stats, all = health + (me.stats.absorption ?? 0);
+    if (now < this.noPotionUntil || !me.inventory.slots.some((x) => x && isPotion(x.item)) || (it.eating !== null && it.usingItem !== id('shield'))) return false;
+    const quiet = !b || (b.stale > 8 && !b.inView) || gap > 9;
+    const start = (item: string, how: 'self' | 'rival' | 'drink', ticks: number): boolean => {
+      // (A level that does not think of it now may in a second.)
+      if (!this.chance(how === 'rival' ? s.potions * s.tricks : s.potions)) { this.noPotionUntil = now + 20; return false; }
+      this.potion = { item, how, since: now, until: now + ticks, begun: false };
+      this.doing = 'potion';
+      return true;
+    };
+    const fetch = (item: string): boolean => {
+      if (now < this.noBagUntil || this.inBag(me, item) < 0) return false;
+      const to = this.roomFor(me);
+      if (to < 0) return false;
+      this.bag = { next: now + 4, put: to, clicks: [] };
+      this.doing = 'restock';
+      this.habits.restocks++;
+      me.openBag();
+      return true;
+    };
+    if (all <= s.healAt) {
+      if (this.has(me, HEAL_POTION)) return start(HEAL_POTION, 'self', 16);
+      if ((quiet || gap > 6) && fetch(HEAL_POTION)) return true;
+    }
+    for (const [item, effect] of DRINK) {
+      if (me.stats.effects.includes(effect)) continue;
+      // Against fire: when burning, or beforehand by those who think ahead and see what is in their own bag.
+      if (item === FIREPROOF && !onFire && !(s.prepares && (this.has(me, id('lava_bucket')) || this.has(me, id('flint_and_steel'))))) continue;
+      if (!quiet && !(item === FIREPROOF && onFire && gap > 4)) continue;
+      if (this.has(me, item)) return start(item, 'drink', 60);
+      if (fetch(item)) return true;
+    }
+    if (b?.inView && b.onGround && gap > 3 && gap < 5.6 && Math.abs(b.y - me.physics.y) < 1.5) {
+      const away = ((b.x - me.physics.x) * b.vx + (b.z - me.physics.z) * b.vz) / Math.max(gap, 0.1);
+      const pick = (me.rivalHealth ?? 20) > 6 && this.has(me, POISON) ? POISON : (away > 0.12 || all <= s.healAt) && this.has(me, SLOWNESS) ? SLOWNESS : away < 0.05 && this.has(me, WEAKNESS) ? WEAKNESS : null;
+      if (pick) return start(pick, 'rival', 18);
+    }
+    // Get the next ones ready while there is time.
+    if (quiet && gap > 12) for (const item of [HEAL_POTION, POISON, SLOWNESS, WEAKNESS]) if (!this.has(me, item) && this.chance(s.potions) && fetch(item)) return true;
+    return false;
+  }
+
+  /** The hotbar slot to put a potion in: a free one, or what it needs least. */
+  private roomFor(me: BotClient): number {
+    const slots = me.inventory.slots;
+    for (let i = 8; i >= 0; i--) if (!slots[i]) return i;
+    for (const item of SPARE) {
+      if (item === id('bucket') && this.poured) continue;
+      if (item === id('crossbow') && !this.has(me, id('bow'))) continue;
+      const i = slots.findIndex((s, k) => k < 9 && s?.item === item && !s.loaded);
+      if (i >= 0) return i;
+    }
+    return -1;
+  }
+
+  /** In the bag, standing still like anyone with that screen open: one click every few ticks. */
+  private rummage(me: BotClient, b: Belief | null, gap: number): void {
+    const bag = this.bag!, now = me.ticks;
+    me.input.use = false;
+    const done = () => { me.closeBag(); this.bag = null; this.noBagUntil = now + 30; this.nextThought = now + 1; };
+    // Someone is here: shut it (what is on the cursor goes back by itself).
+    if (b?.inView && gap < 3.5 && !bag.clicks.length) { done(); return; }
+    if (now < bag.next) return;
+    bag.next = now + 3 + Math.ceil(this.skill.reaction / 2);
+    if (bag.clicks.length) { me.clickBag(bag.clicks.shift()!); return; }
+    // What is most wanted that the hotbar has none of; healing may take all the room there is.
+    const hurt = me.stats.health <= this.skill.healAt, order = [HEAL_POTION, ...(hurt ? [] : DRINK.filter(([, e]) => !me.stats.effects.includes(e)).map(([i]) => i)), POISON, SLOWNESS, WEAKNESS];
+    const to = this.roomFor(me), empty = to >= 0 && !me.inventory.slots[to];
+    const from = order.map((i) => (this.has(me, i) ? -1 : this.inBag(me, i))).find((i) => i >= 0) ?? (empty ? this.inBag(me, HEAL_POTION) : -1);
+    if (from < 0 || to < 0) { done(); return; }
+    bag.put = to;
+    me.clickBag(from);
+    // Down into the hotbar, and what was there back up.
+    bag.clicks = empty ? [to] : [to, from];
+  }
+
+  /** Drink it, or throw it: true while the button is to be held. */
+  private playPotion(me: BotClient, b: Belief | null, gap: number): boolean {
+    const t = this.potion!, now = me.ticks, p = me.physics, it = me.interaction, s = this.skill;
+    const slot = this.slot(me, (i) => i === t.item);
+    const end = (wait: number) => { this.potion = null; this.noPotionUntil = now + wait; this.doing = b ? 'fight' : 'search'; this.nextThought = now + 1; return false; };
+    if (slot < 0) { if (t.how === 'drink' && t.begun) this.habits.drinks++; return end(6); }
+    if (now > t.until) return end(20);
+    if (it.eating !== null && it.usingItem !== t.item) return false; // let go of the shield
+    me.selectSlot(slot);
+    const away = b ? this.wayOut(me, b) : null;
+    if (t.how === 'drink') {
+      if (b) { this.faceRival(me, b); if (gap < 8 && away) this.go(me, away.x, away.z, false); }
+      // Interrupted before it was half drunk: that will have to wait.
+      if (b?.inView && gap < 3.2 && (it.eating ?? 0) < 20) return end(60);
+      if (it.eating !== null) t.begun = true;
+      return true;
+    }
+    if (it.eating !== null) return false;
+    if (t.how === 'self') {
+      // At its own feet, and out of the rival's way if there is one: a burst heals everyone near it.
+      this.turn(me, b && away ? Math.atan2(-away.x, -away.z) : me.yaw, -1.5, true);
+      if (b && away) this.go(me, away.x, away.z, gap < 6);
+      if (me.pitch < -1.15 && now - t.since > s.clickDelay) {
+        me.input.press('use');
+        this.habits.healsThrown++;
+        // Time to feel it before thinking of another.
+        return end(8);
+      }
+      return false;
+    }
+    if (!b || gap < 2.4 || gap > 6.5) return end(20);
+    // At the ground it stands on when the bottle gets there. Bottles leave 20 degrees above the look.
+    let aim = bowAim(gap, b.y + 0.4 - me.eyeY, 0.5, 0.05);
+    const lead = aim.ticks * s.foresight * 0.8, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.max(1, Math.hypot(x - p.x, z - p.z));
+    aim = bowAim(d, b.y + 0.4 - me.eyeY, 0.5, 0.05);
+    const yaw = Math.atan2(-(x - p.x), -(z - p.z)), pitch = Math.atan((Math.tan(Math.min(1.2, aim.pitch)) - Math.sin(Math.PI / 9)) / Math.cos(Math.PI / 9));
+    this.turn(me, yaw, pitch, true);
+    if (b.inView && now - t.since > s.clickDelay && Math.abs(wrap(yaw - me.yaw)) < 6 * DEG + s.wander * DEG && Math.abs(pitch - me.pitch) < 6 * DEG + s.wander * DEG) {
+      me.input.press('use');
+      this.habits.potionsThrown++;
+      return end(40);
+    }
+    return false;
+  }
+
   // --- Webs, lava, fire and water ---------------------------------------------------------------
 
   /** Is now a good time for something nasty at the rival's feet? */
@@ -769,7 +923,7 @@ export class Brain implements Player {
     const hot = FLUID_KIND[feet] === FLUID_LAVA || FIRE_AGE[feet] >= 0;
     if (this.poured && now > this.poured.until) this.poured = null;
     // Water at one's own feet puts a fire out.
-    if ((hot || (me.stats.onFire && me.stats.health < 16)) && !this.trick && !p.inWater && now >= this.nextTrick && this.has(me, id('water_bucket')) && this.chance(0.3 + this.skill.tricks * 0.7)) {
+    if ((hot || (me.stats.onFire && me.stats.health < 16)) && !this.trick && !p.inWater && !me.level('fire_resistance') && now >= this.nextTrick && this.has(me, id('water_bucket')) && this.chance(0.3 + this.skill.tricks * 0.7)) {
       this.nextTrick = now + 30;
       this.trick = { kind: 'water', x: p.x, y: by, z: p.z, until: now + 14, self: true };
     }

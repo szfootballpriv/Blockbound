@@ -10,7 +10,7 @@ import {
 import { attackBonus, effectColour, gravityOf, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
-import { getItem, type EffectId } from '../../inventory/items';
+import { ARMOR_SLOTS, getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
 import { saveTrader, type SavedTrader, type TraderData } from './villager';
 import type { SlimeData } from './slime';
@@ -658,7 +658,9 @@ export class Mob implements MovingBody {
     let any = false;
     for (const s of EQUIP_SLOTS) {
       const st = this.equipment[s];
-      if (st) { (e.equip ??= {})[s] = st.item; any = true; }
+      if (!st) continue;
+      (e.equip ??= {})[s] = st.item; any = true;
+      if (st.ench) e.glint = (e.glint ?? 0) | (s === 'mainhand' ? 1 : 4 << ARMOR_SLOTS.indexOf(s));
     }
     if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
     const c = this.effects.size ? effectColour(this.effects) : null;

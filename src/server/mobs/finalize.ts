@@ -1,4 +1,5 @@
-import { getItem, type ArmorSlot, type EffectId } from '../../inventory/items';
+import { selectEnchants, toEnchants } from '../../inventory/enchantments';
+import { ARMOR_SLOTS, getItem, type ArmorSlot, type EffectId } from '../../inventory/items';
 import type { ItemStack } from '../../inventory/Inventory';
 import { specialMultiplier } from '../../mobs/difficulty';
 import type { Difficulty } from '../../game/protocol';
@@ -54,6 +55,21 @@ export function populateArmor(m: Mob, env: FinalizeEnv, sm: number): void {
     if (!first && r() < stop) break;
     first = false;
     if (!m.equipment[slot]) m.setEquip(slot, { item: armorFor(slot, tier), count: 1 });
+  }
+}
+
+/**
+ * vanilla Mob.populateDefaultEquipmentEnchantments: a weapon is enchanted
+ * with a chance of 25% times the special multiplier and each piece of armor
+ * with 50%, worth 5 to 22 levels, the more the more dangerous it is there.
+ */
+export function enchantGear(m: Mob, env: FinalizeEnv, sm: number): void {
+  const r = () => env.rand();
+  for (const slot of ['mainhand', ...ARMOR_SLOTS] as const) {
+    const st = m.equipment[slot], def = st && getItem(st.item);
+    if (!def || !(r() < (slot === 'mainhand' ? 0.25 : 0.5) * sm)) continue;
+    const ench = toEnchants(selectEnchants(r, def, 5 + Math.floor(r() * (Math.floor(sm * 17) + 1))));
+    if (Object.keys(ench).length) m.setEquip(slot, { ...st, ench });
   }
 }
 
@@ -125,6 +141,7 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       if (!drowned && r() < (env.difficulty() === 'hard' ? 0.05 : 0.01)) {
         m.setEquip('mainhand', { item: Math.floor(r() * 3) === 0 ? 'blockbound:iron_sword' : 'blockbound:iron_shovel', count: 1 });
       }
+      if (!drowned) enchantGear(m, env, sm);
       zombieAttributes(m, env, sm);
       break;
     }
@@ -141,6 +158,7 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       // vanilla AbstractSkeleton.finalizeSpawn: armor, a bow, and item pickup.
       populateArmor(m, env, sm);
       m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
+      enchantGear(m, env, sm);
       m.canPickUpLoot = r() < 0.55 * sm;
       break;
     case 'spider': {

@@ -184,6 +184,8 @@ export interface MobState {
 export interface MobExtra {
   /** Item ids by equipment slot (mainhand, head, chest, legs, feet). */
   equip?: Partial<Record<EquipSlot, string>>;
+  /** Which of it shimmers with enchantments, by the bits of PlayerLook.glint. */
+  glint?: number;
   /** The mob it rides. */
   vehicle?: number;
   /** Swirl particle colour (0xRRGGBB) of its status effects. */

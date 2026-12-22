@@ -33,6 +33,7 @@ export interface Belief {
   loading: boolean;
   /** Has a loaded crossbow in hand, which can shoot at any moment. */
   armed: boolean;
+  /** Or drinking. */
   eating: boolean;
   main: string;
   off: string;
@@ -88,6 +89,8 @@ export class Senses {
       const c = Math.cos(me.pitch);
       if ((-Math.sin(me.yaw) * c * dx + Math.sin(me.pitch) * dy - Math.cos(me.yaw) * c * dz) / d < VIEW) return false;
     }
+    // Someone invisible is given away only by what they wear and hold.
+    if (r.look.invisible && d > 2 + 4 * r.look.armor.filter(Boolean).length + (r.look.main || r.look.off ? 3 : 0)) return false;
     return canSeeBox(this.world, ex, ey, ez, r.x, r.y, r.z, PLAYER_WIDTH / 2, h);
   }
 
@@ -178,7 +181,7 @@ export class Senses {
       height: poseHeight((g.flags & PLAYER_SNEAKING) !== 0), onGround, sprinting: (g.flags & PLAYER_SPRINTING) !== 0,
       shieldUp, shieldTicks: shieldUp ? now - this.shieldSince : 0, drawing, drawTicks: drawing ? now - this.drawSince : 0,
       loading, armed: !!g.look.loaded && !using,
-      eating: using && !!getItem(inHand)?.food, main: g.look.main, off: g.look.off,
+      eating: using && (!!getItem(inHand)?.food || getItem(inHand)?.use === 'drink'), main: g.look.main, off: g.look.off,
       stale, inView: stale === 0 && !g.heard, threat: Math.max(0, attackStrengthDelay(g.look.main || null) - (now - this.lastSwing)),
     };
   }

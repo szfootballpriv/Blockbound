@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, packGamma } from './materials';
+import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
 import { tileIndex } from './tiles';
 import { Celestial } from './Celestial';
 import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
@@ -384,6 +384,7 @@ export class Renderer {
   render(time: number, overlay?: (gl: THREE.WebGLRenderer) => void): void {
     this.gl.info.reset();
     this.uniforms.uTime.value = time;
+    FOIL_TIME.value = time % 1000;
     this.sky.position.copy(this.camera.position);
     this.celestial.group.position.copy(this.camera.position);
     this.gl.render(this.scene, this.camera);

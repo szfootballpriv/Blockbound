@@ -1,5 +1,5 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, FOODS, GAP_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -39,6 +39,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
   choice(tiered('sword', 'Sword')),
   choice(tiered('axe', 'Axe')),
+  choice<'ench'>({ key: 'ench', label: 'Enchantments', values: ENCHANT_LEVELS, text: (v) => ({ none: 'None', light: 'Light', strong: 'Strong', max: 'Maximum' })[v], icon: (v) => [v === 'none' ? 'book' : 'enchanted_book', v === 'none'], when: (s) => s.armor !== 'none' || s.sword !== 'none' || s.axe !== 'none' || s.bow || s.crossbow || s.shield }),
   choice(yes('shield', 'Shield', 'shield')),
   choice<'food'>({ key: 'food', label: 'Food', values: FOODS, text: (v) => ({ none: 'None', steak: 'Steak', gaps: 'Gold Apples' })[v], icon: (v) => [v === 'gaps' ? 'golden_apple' : 'cooked_beef', v === 'none'] }),
   choice<'gaps'>({ key: 'gaps', label: 'Golden Apples', values: GAP_AMOUNTS, text: (v) => `${v}`, icon: () => ['golden_apple'], when: (s) => s.food === 'gaps' }),
@@ -50,6 +51,9 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice(yes('water', 'Water Bucket', 'water_bucket')),
   choice(yes('lava', 'Lava Bucket', 'lava_bucket')),
   choice(yes('flint', 'Flint and Steel', 'flint_and_steel')),
+  choice<'heals'>({ key: 'heals', label: 'Healing Potions', values: HEAL_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['splash_healing_potion', !v] }),
+  choice<'drinks'>({ key: 'drinks', label: 'Drink Potions', values: DRINKS, text: (v) => ({ none: 'None', speed: 'Speed', strength: 'Strength', both: 'Both', all: 'Both + Fire' })[v], icon: (v) => [v === 'strength' ? 'strength_potion' : 'swiftness_potion', v === 'none'] }),
+  choice<'splashes'>({ key: 'splashes', label: 'Throw Potions', values: SPLASHES, text: (v) => (v === 'all' ? 'All Three' : cap(v)), icon: (v) => [`splash_${v === 'none' || v === 'all' ? 'poison' : v}_potion`, v === 'none'] }),
   choice<'minutes'>({ key: 'minutes', label: 'Round Time', values: TIME_LIMITS, text: (v) => (v ? `${v} minutes` : 'No Limit'), icon: () => [''] }),
 ];
 
@@ -125,11 +129,14 @@ export class PvpMenus {
     // What the kit has comes first where an absent piece keeps the same slot.
     const where = () => placed(pieces, this.layout);
     const at = (i: number): Piece | undefined => { const w = where(); return PIECES.find((p) => w[p] === i && pieces[p]) ?? PIECES.find((p) => w[p] === i); };
-    const shown = (i: number) => { const p = at(i); return p && p !== held ? pieces[p] ?? null : null; };
+    const shown = (i: number) => { const p = at(i); return p && p !== held && pieces[p] ? pieces[p] : rest(i); };
+    /** More of the same in the slots left over: these find their own place. */
+    const rest = (i: number) => { const l = laidOut(this.setup, this.layout); return l.extra.has(i) ? l.slots[i] : null; };
     const draw = () => {
       for (const s of el.querySelectorAll<HTMLElement>('[data-slot]')) {
         const i = Number(s.dataset.slot);
         s.innerHTML = stackHtml(i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT ? armor[i - ARMOR_SLOT_BASE] : shown(i));
+        s.classList.toggle('extra', i < INVENTORY_SIZE && !!rest(i));
         s.classList.toggle('from', held !== null && where()[held] === i);
       }
       ghost.classList.toggle('hidden', held === null);

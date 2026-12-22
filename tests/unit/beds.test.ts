@@ -249,6 +249,7 @@ describe('beds', () => {
     const q = createServerPlayer({ id: 'q', x: -3.5, y: 64, z: 3.5, gameMode: 'survival', send: () => undefined });
     server.addPlayer(q);
     placeBed(ctx, 2, 0);
+    server.mobs.spawning = false; // a zombie that comes by wakes them, which is another matter
     server.setDayTime(18000);
     send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
     expect(texts()).toContain('1/2 players sleeping');

@@ -5,6 +5,7 @@ import { InputState } from '../input/InputState';
 import { InteractionController } from '../interaction/InteractionController';
 import { rayBox } from '../interaction/raycast';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
+import type { EffectId } from '../inventory/items';
 import { PLAYER_WIDTH, createPhysicsState, eyeHeight, poseHeight, tickPhysics, type PhysicsState } from '../player/physics';
 import { PlayerStats } from '../server/PlayerStats';
 import { createServerPlayer, type GameServer, type ServerPlayer } from '../server/GameServer';
@@ -78,6 +79,7 @@ export class BotClient {
       swing: () => undefined,
       coolingDown: (item) => this.coolingDown(item) > 0,
       sneaking: () => this.physics.crouching,
+      haste: () => this.level('haste'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.pick(ex, ey, ez, dx, dy, dz, reach),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
@@ -89,6 +91,14 @@ export class BotClient {
   }
 
   get eyeY(): number { return this.physics.y + eyeHeight(this.physics.crouching); }
+
+  /** The level of one of its own status effects, 0 without it. */
+  level(id: EffectId): number { const e = this.stats.active?.find((x) => x.id === id); return e ? e.amplifier + 1 : 0; }
+
+  /** Its inventory screen, as a person would use it: open, one click at a time, closed. */
+  openBag(): void { this.server.handle(this.player.id, { t: 'openInventory' }); }
+  clickBag(slot: number): void { this.server.handle(this.player.id, { t: 'inventoryClick', slot, button: 0, shift: false }); }
+  closeBag(): void { this.server.handle(this.player.id, { t: 'closeInventory' }); }
 
   /** Ticks until an item can be used again. */
   coolingDown(item: string): number { return Math.max(0, (this.cooldowns.get(item) ?? 0) - this.ticks); }
@@ -171,7 +181,7 @@ export class BotClient {
     this.pushed(p);
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,
-      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
+      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1, leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
     }, this.server.world);
     this.server.handle(this.player.id, {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: false,

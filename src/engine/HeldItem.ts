@@ -81,7 +81,7 @@ interface HandState {
   /** The picture shown in place of the item's own: a bow or crossbow being drawn, or a loaded crossbow. */
   look: string | null;
   /** A crossbow with an arrow in it. */
-  loaded: boolean;
+  shines: boolean; loaded: boolean;
 }
 
 /** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
@@ -154,19 +154,21 @@ export class HeldItem {
       const mesh = new THREE.Mesh(this.armGeo, this.material);
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
-      lightPerObject(mesh, () => this.light);
+      const h: HandState = { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, look: null, loaded: false, shines: false };
+      lightPerObject(mesh, () => this.light, () => h.shines && h.shown !== null && h.shown === h.wanted);
       this.scene.add(mesh);
-      return { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, look: null, loaded: false };
+      return h;
     };
     this.hands = { main: hand(), off: hand() };
   }
 
-  /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it. */
-  setItem(item: string | null, hand: Hand = 'main', loaded = false): void {
+  /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it; `shines`: enchanted. */
+  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false): void {
     const h = this.hands[hand];
     // Shot: it kicks back and comes up again empty.
     if (h.loaded && !loaded && item === h.wanted && item === h.shown) h.height = h.prevHeight = Math.max(0.35, h.height - 0.45);
     h.wanted = item;
+    h.shines = shines;
     h.loaded = loaded;
   }
 

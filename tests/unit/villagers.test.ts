@@ -73,7 +73,7 @@ describe('trade lists', () => {
     for (const job of JOBS) if (job !== 'none') {
       const known = learnt(job, 1, [], Math.random);
       for (let l = 2; l <= 5; l++) known.push(...learnt(job, l, known, Math.random));
-      expect(new Set(known.map((o) => `${o.a.item}>${o.gives.item}`)).size, job).toBe(known.length);
+      expect(new Set(known.map((o) => `${o.a.item}>${o.gives.item}${o.gives.item === it_('enchanted_book') ? JSON.stringify(o.gives.ench) + Math.random() : ''}`)).size, job).toBe(known.length);
       expect(known.length, job).toBeGreaterThanOrEqual(5);
     }
   });
@@ -195,6 +195,21 @@ describe('trading', () => {
     expect([s.count('wheat'), s.count('emerald')]).toEqual([10, 2]);
     expect(m.trader!.offers[0].uses).toBe(2);
     expect(m.trader!.xp).toBe(5);
+  });
+  it('an enchanted ware comes with its enchantments, bought by the emeralds alone or with a book', () => {
+    const { s, m } = shop();
+    m.trader!.offers = [offerOf(TRADES.weaponsmith[0].find((w) => w.ench)!), offerOf(TRADES.librarian[0].find((w) => w.ench)!)];
+    m.trader!.offers[1].a.count = 9;
+    const [sword, book] = m.trader!.offers.map((o) => structuredClone(o));
+    s.give('emerald', 64); s.give('book', 1, 1);
+    open(s, m);
+    for (const i of [0, 1]) { s.send({ t: 'menuButton', index: i }); s.run(1); s.send({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 2, button: 0, shift: false }); s.send({ t: 'inventoryClick', slot: 20 + i, button: 0, shift: false }); }
+    s.send({ t: 'closeInventory' });
+    const got = (item: string) => s.p.inventory.slots.filter((x) => x?.item === it_(item));
+    expect(got('iron_sword')).toEqual([sword.gives]);
+    expect(Object.keys(sword.gives.ench!).length).toBeGreaterThan(0);
+    expect(got('enchanted_book')).toEqual([book.gives]);
+    expect([s.count('emerald'), s.count('book')]).toEqual([64 - sword.a.count - 9, 0]);
   });
   it('shift-clicking the goods trades until the money or the stock is out', () => {
     const { s, m } = shop();
@@ -397,7 +412,7 @@ describe('zombie villagers', () => {
 });
 
 describe('the wandering trader', () => {
-  it('comes with two llamas on leads, trades in nine things, and is gone after two days', () => {
+  it('comes with two llamas on leads, trades in its things, and is gone after two days', () => {
     const s = setup({ mode: 'creative' });
     const m = s.server.mobs.visit(6.5, 64, 6.5, { x: 0, y: 64, z: 0 });
     s.run(5);
@@ -405,7 +420,7 @@ describe('the wandering trader', () => {
     expect(llamas.length).toBe(2);
     expect(llamas.every((l) => l.leashMob === m)).toBe(true);
     s.beside(m); s.send({ t: 'interact', id: m.id }); s.run(1);
-    expect(s.menu()!.offers!.length).toBe(9);
+    expect(s.menu()!.offers!.length).toBe(12); // vanilla's nine, and three from the shelf that stands in for the Nether
     expect(s.menu()!.title).toBe('Wandering Trader');
     expect(s.menu()!.level).toBeUndefined();
     m.leaveIn = 5;

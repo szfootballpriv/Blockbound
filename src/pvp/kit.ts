@@ -1,5 +1,7 @@
 import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, OFFHAND_SLOT, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
+import type { Enchants } from '../inventory/enchantments';
+import { potionItem } from '../inventory/potions';
 import { ARENAS, type ArenaId } from './arena';
 
 /** What a PvP match is played with and for. The bot always gets the player's own kit. */
@@ -12,6 +14,13 @@ export const GAP_AMOUNTS = [10, 16, 32, 64] as const;
 export const WEB_AMOUNTS = [0, 10, 16, 32, 64] as const;
 export const SNOWBALL_AMOUNTS = [0, 8, 16] as const;
 export const ARROW_AMOUNTS = [16, 32, 64] as const;
+/** How strongly the armor and weapons are enchanted. */
+export const ENCHANT_LEVELS = ['none', 'light', 'strong', 'max'] as const;
+/** Splash Potions of Healing II. */
+export const HEAL_AMOUNTS = [0, 3, 6, 12] as const;
+/** Potions to drink, and those to throw at the other. */
+export const DRINKS = ['none', 'speed', 'strength', 'both', 'all'] as const;
+export const SPLASHES = ['none', 'poison', 'slowness', 'weakness', 'all'] as const;
 export const ROUNDS = [1, 3, 5, 10] as const;
 /** Minutes a round may last (0: as long as it takes). */
 export const TIME_LIMITS = [0, 2, 5, 10] as const;
@@ -34,6 +43,10 @@ export interface MatchSetup {
   arrows: (typeof ARROW_AMOUNTS)[number];
   flint: boolean;
   snowballs: (typeof SNOWBALL_AMOUNTS)[number];
+  ench: (typeof ENCHANT_LEVELS)[number];
+  heals: (typeof HEAL_AMOUNTS)[number];
+  drinks: (typeof DRINKS)[number];
+  splashes: (typeof SPLASHES)[number];
   /** First to this many rounds wins. */
   rounds: (typeof ROUNDS)[number];
   minutes: (typeof TIME_LIMITS)[number];
@@ -41,18 +54,19 @@ export interface MatchSetup {
 
 export const DEFAULT_SETUP: MatchSetup = {
   level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
-  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, rounds: 3, minutes: 0,
+  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', rounds: 3, minutes: 0,
 };
 
 /** Ready-made kits: what they change of a setup (the opponent, the arena and the rounds stay as chosen). */
 type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes'>;
 export const PRESETS: { name: string; gear: Gear }[] = [
-  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0 } },
-  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0 } },
-  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0 } },
-  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0 } },
-  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16 } },
-  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16 } },
+  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all' } },
+  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison' } },
 ];
 
 /** A stored setup, with anything missing or no longer known put back to its default. */
@@ -60,7 +74,7 @@ export function cleanSetup(o: unknown): MatchSetup {
   const s = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
   const allowed: { [K in keyof MatchSetup]: readonly MatchSetup[K][] } = {
     level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
-    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
+    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, rounds: ROUNDS, minutes: TIME_LIMITS,
   };
   const out = { ...DEFAULT_SETUP } as Record<string, unknown>;
   for (const [k, list] of Object.entries(allowed)) if ((list as readonly unknown[]).includes(s[k])) out[k] = s[k];
@@ -68,11 +82,11 @@ export function cleanSetup(o: unknown): MatchSetup {
 }
 
 /** The things of a kit that can be laid out, in the order they are laid out by default. */
-export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs'] as const;
+export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs', 'heals', 'speed', 'strength', 'fireproof', 'poison', 'slowness', 'weakness'] as const;
 export type Piece = (typeof PIECES)[number];
 /** Which slot each piece goes in (0-8 the hotbar, 9-35 above it, 40 the offhand). */
 export type KitLayout = Record<Piece, number>;
-export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10 };
+export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10, heals: 11, speed: 12, strength: 13, fireproof: 14, poison: 15, slowness: 16, weakness: 17 };
 
 const isSlot = (i: unknown): i is number => Number.isInteger(i) && (((i as number) >= 0 && (i as number) < INVENTORY_SIZE) || i === OFFHAND_SLOT);
 
@@ -90,46 +104,87 @@ export function cleanLayout(o: unknown): KitLayout {
   return out;
 }
 
-/** The stacks a setup gives, by piece. */
+/** What the levels of enchanting put on each kind of thing. */
+type Enchanting = MatchSetup['ench'];
+const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow' | 'shield', Record<Exclude<Enchanting, 'none'>, Enchants>> = {
+  armor: { light: { protection: 1 }, strong: { protection: 2, unbreaking: 2 }, max: { protection: 4, unbreaking: 3 } },
+  boots: { light: { protection: 1 }, strong: { protection: 2, feather_falling: 2, unbreaking: 2 }, max: { protection: 4, feather_falling: 4, unbreaking: 3 } },
+  sword: { light: { sharpness: 1 }, strong: { sharpness: 3, unbreaking: 2 }, max: { sharpness: 5, sweeping_edge: 3, unbreaking: 3 } },
+  axe: { light: { sharpness: 1 }, strong: { sharpness: 3, unbreaking: 2 }, max: { sharpness: 5, unbreaking: 3 } },
+  bow: { light: { power: 1 }, strong: { power: 3, unbreaking: 2 }, max: { power: 5, unbreaking: 3 } },
+  crossbow: { light: { quick_charge: 1 }, strong: { quick_charge: 2, unbreaking: 2 }, max: { quick_charge: 3, unbreaking: 3 } },
+  shield: { light: {}, strong: { unbreaking: 2 }, max: { unbreaking: 3 } },
+};
+function enchant(st: ItemStack, on: keyof typeof ENCHANTED, ench: Enchanting): ItemStack {
+  const e = ench === 'none' ? {} : ENCHANTED[on][ench];
+  return Object.keys(e).length ? { ...st, ench: { ...e } } : st;
+}
+export const HEAL_POTION = potionItem('strong_healing', 'splash');
+
+/** The stacks a setup gives, by piece. (Potions do not stack: `kitExtras` has the healing ones after the first.) */
 export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   const one = (item: string, count = 1): ItemStack => ({ item: `blockbound:${item}`, count });
   const out: Partial<Record<Piece, ItemStack>> = {};
-  if (s.sword !== 'none') out.sword = one(`${s.sword}_sword`);
-  if (s.axe !== 'none') out.axe = one(`${s.axe}_axe`);
-  if (s.shield) out.shield = one('shield');
+  if (s.sword !== 'none') out.sword = enchant(one(`${s.sword}_sword`), 'sword', s.ench);
+  if (s.axe !== 'none') out.axe = enchant(one(`${s.axe}_axe`), 'axe', s.ench);
+  if (s.shield) out.shield = enchant(one('shield'), 'shield', s.ench);
   if (s.food === 'steak') out.food = one('cooked_beef', 64);
   if (s.food === 'gaps') out.food = one('golden_apple', s.gaps);
   if (s.webs > 0) out.webs = one('cobweb', s.webs);
   if (s.water) out.water = one('water_bucket');
   if (s.lava) out.lava = one('lava_bucket');
-  if (s.bow) out.bow = one('bow');
-  if (s.crossbow) out.crossbow = one('crossbow');
+  if (s.bow) out.bow = enchant(one('bow'), 'bow', s.ench);
+  if (s.crossbow) out.crossbow = enchant(one('crossbow'), 'crossbow', s.ench);
   if (s.bow || s.crossbow) out.arrows = one('arrow', s.arrows);
   if (s.snowballs > 0) out.snowballs = one('snowball', s.snowballs);
   if (s.flint) out.flint = one('flint_and_steel');
+  const bottle = (item: string): ItemStack => ({ item, count: 1 });
+  if (s.heals > 0) out.heals = bottle(HEAL_POTION);
+  const drinks = s.drinks, splashes = s.splashes;
+  if (drinks === 'speed' || drinks === 'both' || drinks === 'all') out.speed = bottle(potionItem('strong_swiftness'));
+  if (drinks === 'strength' || drinks === 'both' || drinks === 'all') out.strength = bottle(potionItem('strong_strength'));
+  if (drinks === 'all') out.fireproof = bottle(potionItem('fire_resistance'));
+  for (const k of ['poison', 'slowness', 'weakness'] as const) if (splashes === k || splashes === 'all') out[k] = bottle(potionItem(k, 'splash'));
   return out;
 }
+/** What a kit has more of than fits one slot: it fills what is free, the hotbar first. */
+export const kitExtras = (s: MatchSetup): ItemStack[] => Array.from({ length: Math.max(0, s.heals - 1) }, () => ({ item: HEAL_POTION, count: 1 }));
 
 export function kitArmor(s: MatchSetup): (ItemStack | null)[] {
-  if (s.armor === 'turtle') return [{ item: 'blockbound:turtle_helmet', count: 1 }, null, null, null];
+  if (s.armor === 'turtle') return [enchant({ item: 'blockbound:turtle_helmet', count: 1 }, 'armor', s.ench), null, null, null];
   return ARMOR_SLOTS.map((slot) => {
     const item = `blockbound:${s.armor}_${{ head: 'helmet', chest: 'chestplate', legs: 'leggings', feet: 'boots' }[slot as string] ?? slot}`;
-    return s.armor !== 'none' && getItem(item) ? { item, count: 1 } : null;
+    return s.armor !== 'none' && getItem(item) ? enchant({ item, count: 1 }, slot === 'feet' ? 'boots' : 'armor', s.ench) : null;
   });
 }
 
 /**
- * Where the pieces go: as laid out, except that something to use still in
- * its default place above the hotbar comes down into a free slot of it.
+ * Where the pieces go: as laid out, except that something to throw or drink
+ * still in its default place above the hotbar comes down into a free slot of it.
  */
 export function placed(pieces: Partial<Record<Piece, ItemStack>>, layout: KitLayout): KitLayout {
   const out = { ...layout };
-  if (pieces.snowballs && out.snowballs === DEFAULT_LAYOUT.snowballs) {
-    const taken = new Set(PIECES.filter((p) => pieces[p]).map((p) => out[p]));
+  for (const p of COMES_DOWN) {
+    if (!pieces[p] || out[p] !== DEFAULT_LAYOUT[p]) continue;
+    const taken = new Set(PIECES.filter((q) => pieces[q]).map((q) => out[q]));
     // The farthest free slot: the near ones are where hands expect other things.
-    for (let i = HOTBAR_SIZE - 1; i >= 0; i--) if (!taken.has(i)) { out.snowballs = i; break; }
+    for (let i = HOTBAR_SIZE - 1; i >= 0; i--) if (!taken.has(i)) { out[p] = i; break; }
   }
   return out;
+}
+const COMES_DOWN: readonly Piece[] = ['snowballs', 'heals', 'speed', 'strength', 'poison', 'slowness', 'weakness', 'fireproof'];
+
+/** The whole kit slot by slot, the offhand at its own number; `extra` says which are more of the same rather than pieces. */
+export function laidOut(s: MatchSetup, wanted: KitLayout): { slots: (ItemStack | null)[]; extra: Set<number>; at: KitLayout } {
+  const pieces = kitPieces(s), at = placed(pieces, wanted), slots: (ItemStack | null)[] = Array(OFFHAND_SLOT + 1).fill(null), extra = new Set<number>();
+  for (const p of PIECES) { const st = pieces[p]; if (st) slots[at[p]] = { ...st }; }
+  for (const st of kitExtras(s)) {
+    const i = slots.findIndex((x, k) => !x && k < INVENTORY_SIZE);
+    if (i < 0) break;
+    slots[i] = st;
+    extra.add(i);
+  }
+  return { slots, extra, at };
 }
 
 /** Empty an inventory and put a fresh kit in it. */
@@ -137,8 +192,8 @@ export function giveKit(inv: Inventory, s: MatchSetup, wanted: KitLayout): void 
   inv.slots.fill(null);
   inv.offhand = inv.cursor = null;
   inv.overflow.length = 0;
-  const pieces = kitPieces(s), layout = placed(pieces, wanted);
-  for (const p of PIECES) { const st = pieces[p]; if (st) inv.put(layout[p], { ...st }); }
+  const pieces = kitPieces(s), { slots, at: layout } = laidOut(s, wanted);
+  slots.forEach((st, i) => { if (st) inv.put(i, st); });
   inv.armor = kitArmor(s);
   // Start with a weapon in hand, if there is one within reach.
   const first = [layout.sword, layout.axe].find((i, k) => pieces[k ? 'axe' : 'sword'] && i < HOTBAR_SIZE);

@@ -97,7 +97,7 @@ export const TILE_NAMES = [
   'crossbow', 'crossbow_pulling_0', 'crossbow_pulling_1', 'crossbow_pulling_2', 'crossbow_arrow', 'tripwire_hook', 'snowball',
   // Stage 7: enchanting, anvils and brewing.
   ...frames('frosted_ice', 4), 'bookshelf', 'enchanting_table_top', 'enchanting_table_side', 'enchanting_book', 'anvil', 'anvil_top', 'chipped_anvil_top', 'damaged_anvil_top', 'anvil_top_x', 'chipped_anvil_top_x', 'damaged_anvil_top_x', 'iron_block',
-  'melon_side', 'melon_top', 'soul_sand', 'nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage2', 'brewing_stand_bottle',
+  'melon_side', 'melon_top', 'soul_sand', 'nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage2', 'brewing_stand_bottle', 'lectern_wood', 'lectern_top',
   'book', 'enchanted_book', 'melon_slice', 'glistering_melon_slice', 'ghast_tear', 'blaze_rod', 'blaze_powder', 'fermented_spider_eye', 'phantom_membrane', 'nether_wart', 'experience_bottle', 'dragon_breath', 'magma_cream', ...frames('rune', 4),
 ] as const;
 

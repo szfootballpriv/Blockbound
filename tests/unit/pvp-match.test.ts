@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ARENAS, CEILING, FLOOR, RADIUS, STARTS, inside, type ArenaId } from '../../src/pvp/arena';
-import { ARMORS, DEFAULT_LAYOUT, DEFAULT_SETUP, PIECES, PRESETS, TIERS, cleanLayout, cleanSetup, giveKit, kitArmor, kitPieces } from '../../src/pvp/kit';
+import { ARMORS, DEFAULT_LAYOUT, DEFAULT_SETUP, PIECES, PRESETS, TIERS, cleanLayout, cleanSetup, giveKit, kitArmor, kitExtras, kitPieces } from '../../src/pvp/kit';
 import { COUNTDOWN_TICKS, OVER_TICKS } from '../../src/pvp/match';
 import { Inventory, OFFHAND_SLOT } from '../../src/inventory/Inventory';
 import { getItem } from '../../src/inventory/items';
@@ -79,7 +79,7 @@ describe('kits', () => {
     expect(inv.slots[4]!.item).toBe('blockbound:diamond_sword');
     expect(inv.slots[0]!.item).toBe('blockbound:shield');
     expect(inv.offhand).toEqual({ item: 'blockbound:golden_apple', count: 16 });
-    expect([...inv.slots, inv.offhand].filter(Boolean).length).toBe(PIECES.length);
+    expect([...inv.slots, inv.offhand].filter(Boolean).length).toBe(PIECES.length + kitExtras({ ...DEFAULT_SETUP, ...EVERYTHING }).length);
     expect(inv.selected).toBe(4);
   });
 

@@ -7,7 +7,7 @@ import { ARMOR_SLOTS, getItem } from '../../inventory/items';
 import type { Hand } from '../../inventory/Inventory';
 import { rayBox } from '../../interaction/raycast';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
-import type { ChunkUniforms } from '../materials';
+import { FOIL_TIME, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { crossbowPull, drawnLook } from '../HeldItem';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../itemModels';
@@ -97,7 +97,7 @@ export class PlayerRenderer {
         glslVersion: THREE.GLSL3,
         uniforms: {
           uSkin: { value: model.texture }, uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uDaylight: u.uDaylight, uGamma: u.uGamma,
-          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME,
           uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
         },
         vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
@@ -110,7 +110,7 @@ export class PlayerRenderer {
   /** A mesh of `key`'s model with uniforms of its own; `like` shares light and bones with a body. */
   private mesh(key: string, make: () => ModelDef, like?: THREE.ShaderMaterial): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
     const a = this.asset(key, make), material = a.material.clone();
-    for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma'] as const) material.uniforms[k] = a.material.uniforms[k];
+    for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uFoil'] as const) material.uniforms[k] = a.material.uniforms[k];
     if (like) for (const k of ['uLight', 'uBones'] as const) material.uniforms[k] = like.uniforms[k];
     else material.uniforms.uBones = { value: new Float32Array(MAX_BONES * 16) };
     const mesh = new THREE.Mesh(a.model.geometry, material);
@@ -216,6 +216,7 @@ export class PlayerRenderer {
       r.armor[i] = mesh;
       r.mesh.add(mesh);
     });
+    r.armor.forEach((a, i) => { if (a) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = (r.look.glint ?? 0) >> (2 + i) & 1; });
     for (const hand of ['main', 'off'] as const) {
       const id = r.look[hand], old = r.held[hand];
       if ((old?.id ?? '') === id) continue;
@@ -224,7 +225,7 @@ export class PlayerRenderer {
       if (!id) continue;
       const mesh = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial);
       mesh.matrixAutoUpdate = false;
-      lightPerObject(mesh, () => r.light);
+      lightPerObject(mesh, () => r.light, () => ((r.look.glint ?? 0) & (hand === 'main' ? 1 : 2)) !== 0);
       r.mesh.add(mesh);
       r.held[hand] = { id, mesh, look: null };
     }

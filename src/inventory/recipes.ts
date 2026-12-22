@@ -168,6 +168,8 @@ shaped('enchanting_table', [' B ', 'D#D', '###'], { B: 'book', D: 'diamond', '#'
 shaped('iron_block', ['###', '###', '###'], { '#': 'iron_ingot' }, 'iron_block');
 shapeless('iron_ingot_from_iron_block', ['iron_block'], 'iron_ingot', 9);
 shaped('anvil', ['III', ' i ', 'iii'], { I: 'iron_block', i: 'iron_ingot' }, 'anvil');
+// (Slabs are not in the game yet: planks stand in for them.)
+shaped('lectern', ['SSS', ' B ', ' S '], { S: '#planks', B: 'bookshelf' }, 'lectern');
 shaped('brewing_stand', [' B ', '###'], { B: 'blaze_rod', '#': '#stone_tool_materials' }, 'brewing_stand');
 shapeless('blaze_powder', ['blaze_rod'], 'blaze_powder', 2);
 shapeless('magma_cream', ['blaze_powder', 'slime_ball'], 'magma_cream');

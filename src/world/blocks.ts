@@ -1199,6 +1199,26 @@ for (let bits = 1; bits < 8; bits++) {
 }
 BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 
+/** Lecterns, where librarians work: a slanted top over a post, its low edge towards whoever put it down. */
+{
+  const ids: Record<string, number> = {};
+  for (const facing of FACINGS) {
+    // Boxes as for one that faces south (its low edge in front), turned about the middle.
+    const turned = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, top = 'lectern_wood'): ModelBox => {
+      const [a, b, c, d] = facing === 'south' ? [x0, z0, x1, z1] : facing === 'north' ? [16 - x1, 16 - z1, 16 - x0, 16 - z0] : facing === 'east' ? [z0, 16 - x1, z1, 16 - x0] : [16 - z1, x0, 16 - z0, x1];
+      return { box: [a, y0, b, c, y1, d], tiles: ['lectern_wood', 'lectern_wood', top, 'lectern_wood', 'lectern_wood', 'lectern_wood'] };
+    };
+    ids[facing] = boxed({
+      name: named('lectern', facing, 'south'), displayName: 'Lectern', hardness: 2.5, tool: 'axe', facing, igniteOdds: 30, burnOdds: 20,
+      drops: 'blockbound:lectern', item: 'blockbound:lectern', creative: facing === 'south', textures: { all: 'lectern_wood', top: 'lectern_top' }, selectionBox: [0, 0, 0, 1, 1, 1], collisionBox: [0, 0, 0, 1, 14 / 16, 1],
+    }, [
+      turned(0, 0, 0, 16, 2, 16), turned(4, 2, 4, 12, 13, 12), turned(0, 12, 11, 16, 14, 16, 'lectern_top'), turned(0, 13, 6, 16, 16, 11, 'lectern_top'), turned(0, 15, 1, 16, 18, 6, 'lectern_top'),
+    ]);
+  }
+  turning(ids);
+}
+export const LECTERN = blockIdByName('blockbound:lectern');
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {

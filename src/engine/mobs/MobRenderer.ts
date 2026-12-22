@@ -4,7 +4,7 @@ import {
   MOBS, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
-import { GAMMA_GLSL } from '../materials';
+import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from '../materials';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
@@ -85,6 +85,8 @@ uniform vec2 uLight;
 uniform vec3 uTint;
 uniform float uHurt;
 uniform float uShade;
+uniform float uShine;
+${FOIL_GLSL}
 in vec2 vUv;
 in float vWool;
 in float vShade;
@@ -106,6 +108,8 @@ void main() {
   ${GAMMA_GLSL}
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol);
+  // Enchanted: 1 all of it, 2 only what it holds.
+  if (uShine > 0.5 && (uShine < 1.5 || vWool > 1.5)) col += foil(vUv * 2.5, col);
   // Glowing texels (spider eyes) ignore the light, like vanilla's emissive eye layer.
 #ifdef CLEAR
   float alpha = c.a;
@@ -517,7 +521,7 @@ export class MobRenderer {
         uSkin: { value: model.texture },
         uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
         uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
-        uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
+        uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME,
         uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
       },
       vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
@@ -642,9 +646,12 @@ export class MobRenderer {
       const m = id ? getItem(id)?.armor?.material ?? null : null;
       this.wear(r, i, m ? `${slot}:${m}` : null, () => armorModel(slot, m!));
     });
+    const shine = r.extra?.glint ?? 0;
+    r.armor.forEach((a, i) => { if (a && (fam === 'zombie' || fam === 'skeleton')) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
     let held = equip.mainhand ?? null;
     const baked = fam === 'skeleton' && held === 'blockbound:bow';
     r.material.uniforms.uHideHeld.value = baked ? 0 : 1;
+    r.material.uniforms.uShine.value = baked && shine & 1 ? 2 : 0;
     if (baked) held = null;
     if (held === r.heldId) return;
     r.heldId = held;
@@ -652,7 +659,7 @@ export class MobRenderer {
     if (!held) return;
     const mesh = new THREE.Mesh(itemModel(held).geometry, this.itemMaterial);
     mesh.matrixAutoUpdate = false;
-    lightPerObject(mesh, () => r.light);
+    lightPerObject(mesh, () => r.light, () => ((r.extra?.glint ?? 0) & 1) !== 0);
     r.held = mesh;
     r.mesh.add(mesh);
   }
@@ -667,7 +674,7 @@ export class MobRenderer {
     const asset = this.armorAsset(key, make);
     const material = asset.material.clone();
     material.uniforms.uSkin = asset.material.uniforms.uSkin;
-    for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uLight', 'uBones'] as const) material.uniforms[k] = r.material.uniforms[k];
+    for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uFoil', 'uLight', 'uBones'] as const) material.uniforms[k] = r.material.uniforms[k];
     if (clear) { material.transparent = true; material.defines = { CLEAR: 1 }; material.uniforms.uHurt = r.material.uniforms.uHurt; }
     const mesh = new THREE.Mesh(asset.model.geometry, material);
     mesh.matrixAutoUpdate = false;
@@ -686,7 +693,7 @@ export class MobRenderer {
           uSkin: { value: model.texture },
           uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
           uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
-          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME,
           uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
         },
         vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,

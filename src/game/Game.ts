@@ -18,6 +18,7 @@ import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
 import { effectColour } from '../mobs/effects';
+import { glints } from '../ui/itemText';
 import { ActiveEffects } from './activeEffects';
 import { PotionClouds } from '../engine/PotionClouds';
 import { potionColour } from '../mobs/effects';
@@ -1225,8 +1226,8 @@ export class Game {
   /** Put what both hands hold into the first-person view. */
   private showHands(): void {
     const inv = this.inventory, main = inv.slots[inv.selected], off = inv.offhand;
-    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded);
-    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded);
+    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main));
+    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off));
   }
 
   selectSlot(slot: number): void {

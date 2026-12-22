@@ -163,6 +163,11 @@ function blocks(make: Make, r: Random): void {
   make('nether_wart_stage1', wart([[3, 7, 1], [7, 8, 2], [12, 7, 1], [10, 5, 1]]));
   make('nether_wart_stage2', wart([[3, 10, 2], [8, 13, 3], [13, 10, 2], [5, 6, 2], [11, 6, 2]]));
 
+  // A lectern's boards, and its slope with a ledge along the low edge.
+  const boards = (t: Tile, x: number, y: number): RGB => { void t; const line = y % 5 === 0; return scale([176, 140, 88], (line ? 0.72 : 1) * (0.94 + ((x * 7 + y * 13) % 5) * 0.02 + r.next() * 0.05)); };
+  make('lectern_wood', (t) => each(t, (x, y) => boards(t, x, y)));
+  make('lectern_top', (t) => each(t, (x, y) => (x < 1 || x > 14 ? scale([142, 106, 62], 0.95) : y > 13 ? scale([120, 88, 50], y === 14 ? 1.2 : 0.9) : boards(t, x, y))));
+
   // The bottles in a brewing stand: every four pixels the same glass, its cork, neck and belly one above the other.
   make('brewing_stand_bottle', (t) => each(t, (x, y) => {
     const k = (x + 2) % 4, light = [1.22, 1.05, 0.96, 0.78][k];

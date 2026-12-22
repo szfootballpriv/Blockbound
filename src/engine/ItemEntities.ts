@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { EntityState } from '../game/protocol';
 import type { ItemStack } from '../inventory/Inventory';
+import { glints } from '../ui/itemText';
 import { createItemMaterial, itemModel, type ItemModel } from './itemModels';
 import type { ChunkUniforms } from './materials';
 
@@ -26,6 +27,8 @@ interface Replica {
   /** Pickup animation: ticks into the flight and who collects it. */
   pickup: { t: number; sx: number; sy: number; sz: number; target: () => { x: number; y: number; z: number } | null } | null;
   light: [number, number];
+  /** Enchanted: drawn with a shimmer (the instance's sky light goes up by two to say so). */
+  shines: boolean;
 }
 
 /** How many copies of the model a stack shows (vanilla ItemEntityRenderer). */
@@ -95,11 +98,12 @@ export class ItemEntities {
         old.stack = s.stack;
         this.buildModel(old);
       } else old.stack = s.stack;
+      old.shines = glints(s.stack);
       return;
     }
     const r: Replica = {
       id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', thrown: s.kind === 'thrown', px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
-      model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0],
+      model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0], shines: glints(s.stack),
     };
     r.light = this.light(s.x, s.y + 0.125, s.z);
     this.buildModel(r);
@@ -223,7 +227,7 @@ export class ItemEntities {
         tmpM.compose(tmpP, tmpQ, tmpS.setScalar(1));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0], r.light[1]);
+        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.light[1]);
         continue;
       }
       if (r.thrown) {
@@ -236,7 +240,7 @@ export class ItemEntities {
         tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0], r.light[1]);
+        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.light[1]);
         continue;
       }
       const time = r.age + a;
@@ -253,7 +257,7 @@ export class ItemEntities {
         tmpM.compose(tmpO, tmpQ, tmpS);
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0], r.light[1]);
+        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.light[1]);
       }
     }
     for (const p of this.pools.values()) {
