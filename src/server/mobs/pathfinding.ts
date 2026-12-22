@@ -1,4 +1,4 @@
-import { COLLISION, DOOR_STATE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { BERRY_AGE, COLLISION, DOOR_STATE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 /**
@@ -33,6 +33,8 @@ export interface PathMob {
    * and zombies that can break doors on Hard). Open doors are always passable.
    */
   canOpenDoors?: boolean;
+  /** Walks through sweet berry bushes without minding them (vanilla Fox: DAMAGE_OTHER malus 0). */
+  bushProof?: boolean;
 }
 
 /** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
@@ -41,6 +43,8 @@ const MAX_FALL = 3;
 const WATER_COST = 8;
 /** Extra cost next to fire, lava or cactus (vanilla DANGER_* malus 8). */
 const DANGER_COST = 8;
+/** Extra cost of walking through a sweet berry bush (vanilla PathType.DAMAGE_OTHER malus 8; foxes 0). */
+const BUSH_COST = 8;
 
 function hasCollision(id: number): boolean {
   return !Number.isNaN(COLLISION[id * 6]);
@@ -71,10 +75,21 @@ class Evaluator {
   readonly fw: number;
   readonly fh: number;
   readonly doors: boolean;
+  readonly bushProof: boolean;
   constructor(private world: BlockSource, mob: PathMob) {
     this.fw = footprint(mob.width);
     this.fh = Math.max(1, Math.ceil(mob.height));
     this.doors = mob.canOpenDoors === true;
+    this.bushProof = mob.bushProof === true;
+  }
+
+  /** A sweet berry bush in the body's cells (mobs go round them when they can). */
+  inBush(x: number, y: number, z: number): boolean {
+    if (this.bushProof) return false;
+    for (let dy = 0; dy < this.fh; dy++) for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
+      if (BERRY_AGE[this.block(x + dx, y + dy, z + dz)] >= 0) return true;
+    }
+    return false;
   }
 
   /** The cell blocks a body: collision, except doors that are open (or that this mob opens). */
@@ -228,7 +243,7 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
       let o = nodes.get(k);
       if (o?.closed) continue;
       const inWater = ev.floor(n.x, n.y, n.z) === 'water';
-      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0);
+      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0) + (ev.inBush(n.x, n.y, n.z) ? BUSH_COST : 0);
       const g = cur.g + cost;
       if (!o) {
         const h = dist(n.x, n.y, n.z);

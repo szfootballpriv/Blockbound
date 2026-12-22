@@ -33,19 +33,20 @@ export interface ChunkUniforms {
 /**
  * The block texture array: one 16x16 tile per layer. WebGL2 only promises 256
  * array layers (MAX_ARRAY_TEXTURE_LAYERS) and there are more tiles than that,
- * so where the device allows fewer layers than tiles, two tiles share each
- * 32x16 layer side by side. Shaders read through `atlasAt` (ATLAS_GLSL), which
- * maps a tile index to its layer and half. Mip levels stop at 4 there (1x1
- * per tile): level 5 would blend the two tiles of a layer. `?atlas=packed`
- * forces the packed layout for testing.
+ * so where the device allows fewer layers than tiles, two (or, once there are
+ * more than twice as many tiles as layers, four) tiles share each layer side
+ * by side. Shaders read through `atlasAt` (ATLAS_GLSL), which maps a tile index
+ * to its layer and slot. Mip levels stop at 4 there (1x1 per tile): level 5
+ * would blend neighbouring tiles. `?atlas=packed` (or `packed4`) forces the
+ * packed layout for testing.
  */
 export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: THREE.DataArrayTexture; pack: number } {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
-  const forced = typeof location !== 'undefined' && new URLSearchParams(location.search).get('atlas') === 'packed';
-  const pack = forced || maxLayers < TILE_COUNT ? 2 : 1;
+  const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('atlas') : null;
+  const pack = atlasPack(maxLayers, forced === 'packed4' ? 4 : forced === 'packed' ? 2 : 1);
   const tiles = buildTileArray();
-  const data = pack === 1 ? tiles : packTiles(tiles, TILE_COUNT);
+  const data = pack === 1 ? tiles : packTiles(tiles, TILE_COUNT, pack);
   const layers = Math.ceil(TILE_COUNT / pack);
   const tex = new THREE.DataArrayTexture(data, TILE_SIZE * pack, TILE_SIZE, layers);
   tex.format = THREE.RGBAFormat;
@@ -67,15 +68,21 @@ export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: TH
   return { texture: tex, pack };
 }
 
-/** Two 16x16 tiles side by side per layer: tile t goes to layer t >> 1, left half if even. */
-export function packTiles(tiles: Uint8Array, count: number): Uint8Array {
+/** Tiles per layer for a device with `maxLayers` array layers: 1, 2 or 4 (at least `min`). */
+export function atlasPack(maxLayers: number, min = 1, count = TILE_COUNT): number {
+  for (const pack of [1, 2, 4]) if (pack >= min && Math.ceil(count / pack) <= maxLayers) return pack;
+  return 4;
+}
+
+/** `pack` 16x16 tiles side by side per layer: tile t goes to layer floor(t / pack), slot t mod pack from the left. */
+export function packTiles(tiles: Uint8Array, count: number, pack = 2): Uint8Array {
   const T = TILE_SIZE, row = T * 4;
-  const out = new Uint8Array(Math.ceil(count / 2) * T * 2 * T * 4);
+  const out = new Uint8Array(Math.ceil(count / pack) * T * pack * T * 4);
   for (let t = 0; t < count; t++) {
-    const layer = t >> 1, xoff = (t & 1) * row;
+    const layer = Math.floor(t / pack), xoff = (t % pack) * row;
     for (let y = 0; y < T; y++) {
       const src = (t * T + y) * row;
-      out.set(tiles.subarray(src, src + row), (layer * T + y) * row * 2 + xoff);
+      out.set(tiles.subarray(src, src + row), (layer * T + y) * row * pack + xoff);
     }
   }
   return out;
@@ -90,17 +97,17 @@ uniform float uAtlasPack;
 vec3 atlasAt(vec3 c) {
   if (uAtlasPack < 1.5) return c;
   float t = floor(c.z + 0.5);
-  float half_ = mod(t, 2.0);
+  float slot = mod(t, uAtlasPack);
   // Clamp like ClampToEdge does for one tile, so a 1.0 never reads the neighbour.
-  return vec3((clamp(c.x, 0.0, 0.99999) + half_) * 0.5, c.y, floor(t * 0.5));
+  return vec3((clamp(c.x, 0.0, 0.99999) + slot) / uAtlasPack, c.y, floor(t / uAtlasPack + 1e-3));
 }
 // A mipmapped atlas lookup. Packed, the mip level comes from the unpacked
-// coordinates' gradients (halved in u, where the layer is twice as wide): the
+// coordinates' gradients (divided in u by the tiles per layer): the
 // same texel footprint as one tile per layer, even on a 2x2 pixel quad that
 // straddles two faces, where the packed u would jump by a different amount.
 vec4 atlasTexture(sampler2DArray s, vec3 c) {
   if (uAtlasPack < 1.5) return texture(s, c);
-  vec2 k = vec2(0.5, 1.0);
+  vec2 k = vec2(1.0 / uAtlasPack, 1.0);
   return textureGrad(s, atlasAt(c), dFdx(c.xy) * k, dFdy(c.xy) * k);
 }
 `;

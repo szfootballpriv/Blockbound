@@ -25,7 +25,7 @@ const SOUND_GROUPS = [
 /** The Sound Test group a sound is listed under. */
 export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number]['name'] {
   const head = name.split('.')[0];
-  if (head === 'step' || head === 'dig' || name === 'glass.break' || head === 'door') return 'Blocks';
+  if (head === 'step' || head === 'dig' || name === 'glass.break' || head === 'door' || head === 'berries') return 'Blocks';
   if (['pig', 'cow', 'sheep', 'chicken'].includes(head) || name === 'dye.use') return 'Animals';
   if (['zombie', 'skeleton', 'spider', 'drowned'].includes(head)) return 'Monsters';
   if (head === 'attack' || head === 'bow' || head === 'arrow' || head === 'armor') return 'Combat';

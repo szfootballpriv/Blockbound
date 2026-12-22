@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { CLIMBABLE, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, type MovingBody } from '../../player/physics';
+import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INVISIBLE, MOB_ON_FIRE, MOB_SHEARED,
@@ -258,6 +258,8 @@ export class Mob implements MovingBody {
   get maxHealth(): number { return this.def.maxHealth * this.healthBonus; }
   /** Follow range attribute: how far it notices and paths to targets. */
   get followRange(): number { return this.def.followRange * this.followBonus; }
+  /** PathMob: foxes do not mind sweet berry bushes. */
+  get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get canOpenDoors(): boolean { return this.canBreakDoors; }
   get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
@@ -747,12 +749,12 @@ export class Mob implements MovingBody {
     if (swimming) {
       // vanilla Drowned.travel: swimming under water, no gravity, drag 0.9.
       this.moveRelative(0.01);
-      moveBox(this, h, this.height, world, this.vx, this.vy, this.vz, true);
+      this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       this.fallDistance = 0;
     } else if (this.inWater || this.inLava) {
       this.moveRelative(0.02);
-      moveBox(this, h, this.height, world, this.vx, this.vy, this.vz, true);
+      this.moveSelf(world);
       const k = this.inWater ? 0.8 : 0.5;
       this.vx *= k; this.vy *= 0.8 * (this.inWater ? 1 : 0.625); this.vz *= k;
       this.vy -= this.inWater ? GRAVITY / 16 : GRAVITY / 4;
@@ -771,7 +773,7 @@ export class Mob implements MovingBody {
         this.vy = Math.max(this.vy, -0.15);
         this.fallDistance = 0;
       }
-      moveBox(this, h, this.height, world, this.vx, this.vy, this.vz, true);
+      this.moveSelf(world);
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       this.vy = (this.vy - GRAVITY) * 0.98;
       this.vx *= friction;
@@ -792,6 +794,32 @@ export class Mob implements MovingBody {
     }
     if (dy < 0) this.fallDistance -= dy;
     return 0;
+  }
+
+  /** The block it was caught in last tick (a sweet berry bush), or -1 (vanilla stuckSpeedMultiplier). */
+  stuck = -1;
+  /** Where it was at its last tick (vanilla xOld / zOld). */
+  tickX = NaN;
+  tickZ = NaN;
+
+  /**
+   * Move by the velocity with collision (vanilla Entity.move). Caught in a
+   * bush, the move is slowed and the motion lost; afterwards it notes what it
+   * is caught in now (foxes slip through bushes untouched).
+   */
+  private moveSelf(world: World): void {
+    let dx = this.vx, dy = this.vy, dz = this.vz;
+    if (this.stuck >= 0) {
+      const k = this.stuck * 3;
+      dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
+      this.vx = this.vy = this.vz = 0;
+      this.stuck = -1;
+    }
+    moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true);
+    if (!this.def.bushProof) {
+      this.stuck = stuckIn(world, this.x, this.y, this.z, this.width / 2, this.height);
+      if (this.stuck >= 0) this.fallDistance = 0;
+    }
   }
 
   /** Movement done each tick after the AI (vanilla Mob.tickHeadTurn + body rotation). */

@@ -12,7 +12,7 @@ import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
-import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater } from '../player/physics';
+import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
 import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
@@ -56,6 +56,9 @@ export interface ServerPlayer {
   inventory: Inventory;
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number } | null;
+  /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
+  tickX: number;
+  tickZ: number;
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
   /** Item being eaten: the hotbar slot, the item and ticks so far. */
@@ -89,7 +92,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, lastHeld: null, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -461,9 +464,10 @@ export class GameServer {
     p.sprinting = !!msg.sprinting && p.stats.canSprint(creative);
     p.sneaking = !!msg.sneaking && !p.flying;
     const inWater = isInWater(this.world, p);
-    // Water and climbing vines break a fall.
+    // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     const falling = p.stats.fallDistance;
-    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p), flying: p.flying });
+    const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking)) >= 0;
+    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught, flying: p.flying });
     // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
     if (p.onGround && falling > 0.5) {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
@@ -510,7 +514,7 @@ export class GameServer {
     }
     // Cactus: any cactus cell overlapping the body (its collision box is inset, so touching counts).
     // Fire: any fire cell the body overlaps (vanilla entityInside).
-    let touchingCactus = false, inFire = false;
+    let touchingCactus = false, inFire = false, thorns = false;
     const e = 1e-7;
     for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking) - e); y++) {
       for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
@@ -518,13 +522,18 @@ export class GameServer {
           const id = w.getBlock(x, y, z);
           if (id === CACTUS) touchingCactus = true;
           else if (FIRE_AGE[id] >= 0) inFire = true;
+          else if (B.BERRY_AGE[id] > 0) thorns = true;
         }
       }
     }
     const headY = Math.floor(p.y + poseHeight(p.sneaking));
     const inRain = this.sim.precipitationAt(ex, headY, ez) === 'rain' && w.getHeight(ex, ez) <= headY;
+    // vanilla SweetBerryBushBlock.entityInside: a bush past its first stage hurts whoever moved in it this tick.
+    const moved = Math.abs(p.x - p.tickX) >= 0.003 || Math.abs(p.z - p.tickZ) >= 0.003;
+    p.tickX = p.x; p.tickZ = p.z;
     return {
       eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, inRain, inWall, touchingCactus,
+      inThornyBush: thorns && moved,
       belowWorld: p.y < -64,
     };
   }
@@ -1561,6 +1570,20 @@ export class GameServer {
   }
 
   /**
+   * Pick a bush's berries (vanilla SweetBerryBushBlock.useWithoutItem): 1-2,
+   * one more when ripe, popping out of the bush, which goes back to age 1.
+   */
+  pickBerries(x: number, y: number, z: number): boolean {
+    const age = B.BERRY_AGE[this.world.getBlock(x, y, z)];
+    if (age < 2) return false;
+    const n = 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
+    this.entities.popResource(x, y, z, { item: 'blockbound:sweet_berries', count: n });
+    this.world.setBlock(x, y, z, B.SWEET_BERRY_BUSH[1]);
+    this.fx('pickBerries', x + 0.5, y + 0.5, z + 0.5);
+    return true;
+  }
+
+  /**
    * Open or close a door (vanilla DoorBlock.useWithoutItem): both halves
    * swing together, with the door sound for everyone nearby.
    */
@@ -1711,6 +1734,12 @@ export class GameServer {
     if (B.DOOR_STATE[this.world.getBlock(x, y, z)] && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.toggleDoor(x, y, z);
+    }
+    // Picking sweet berries (vanilla SweetBerryBushBlock.useItemOn / useWithoutItem): bone meal grows a bush that is not ripe yet instead.
+    const berryAge = B.BERRY_AGE[this.world.getBlock(x, y, z)];
+    if (berryAge > 1 && !bypass && !(berryAge < 3 && p.inventory.selectedStack()?.item === 'blockbound:bone_meal')) {
+      if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+      return this.pickBerries(x, y, z);
     }
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
@@ -1960,6 +1989,10 @@ export class GameServer {
         if (id === s0) w.setBlock(x, y, z, s1);
         else growSapling(w, x, y, z, rng);
       }
+    } else if (B.BERRY_AGE[id] >= 0) {
+      // vanilla SweetBerryBushBlock.performBonemeal: one stage, up to ripe.
+      if (B.BERRY_AGE[id] >= 3) return false;
+      w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[B.BERRY_AGE[id] + 1]);
     } else if (id === B.SHORT_GRASS || id === B.FERN) {
       // vanilla TallGrassBlock.performBonemeal: the double-tall version, when there is room above.
       if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;

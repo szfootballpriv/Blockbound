@@ -15,7 +15,7 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7)]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3)]) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -309,6 +309,12 @@ export class WorldSim {
       return;
     }
     if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
+    const berry = B.BERRY_AGE[id];
+    if (berry >= 0) {
+      // vanilla SweetBerryBushBlock.randomTick: 1 in 5 with light 9 or more above it.
+      if (berry < 3 && this.rng.nextInt(5) === 0 && this.localLight(x, y + 1, z) >= 9) w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[berry + 1]);
+      return;
+    }
     const moisture = B.FARMLAND_MOISTURE[id];
     if (moisture >= 0) {
       // vanilla FarmBlock.randomTick: wet by water nearby or rain, else dry out, then revert when bare.

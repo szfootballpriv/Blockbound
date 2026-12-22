@@ -65,6 +65,9 @@ export const TILE_NAMES = [
   ...DYE_COLOURS.filter((c) => !['white', 'black', 'gray', 'light_gray', 'brown', 'pink'].includes(c)).map((c) => `${c}_wool` as const),
   ...WOOD_KINDS.flatMap((k) => [`${k}_door_top`, `${k}_door_bottom`, `${k}_door`] as const),
   ...MOB_TYPES.map((t) => `${t}_spawn_egg` as const),
+  // Stage 5 H: sweet berry bushes, berries, rabbit and fish food.
+  'sweet_berry_bush_stage0', 'sweet_berry_bush_stage1', 'sweet_berry_bush_stage2', 'sweet_berry_bush_stage3', 'sweet_berries',
+  'rabbit', 'cooked_rabbit', 'rabbit_stew', 'rabbit_hide', 'rabbit_foot', 'cod', 'cooked_cod', 'salmon', 'cooked_salmon',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

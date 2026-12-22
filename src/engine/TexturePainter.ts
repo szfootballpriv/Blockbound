@@ -379,6 +379,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintMobDrops(make, r);
   paintCombatParticles(make, r);
   paintStage5(make, r);
+  paintStage5H(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1911,4 +1912,156 @@ function paintStage5(make: Make, r: Random): void {
       }, scale(base, 0.45));
     });
   }
+}
+
+/**
+ * Stage 5 H tiles: sweet berry bushes and berries, rabbit and fish food,
+ * rabbit hide and foot. Same style as the rest: lit from the top left, a
+ * darker rim, a little noise.
+ */
+function paintStage5H(make: Make, r: Random): void {
+  const lit = (x: number, y: number, k = 0.22) => 1 + (((S - x) + (S - y)) / (2 * S) - 0.5) * k * 2;
+  /** Fill where `inside` < 0 with `colour`, and outline the rim. */
+  const blob = (t: Tile, inside: (x: number, y: number) => number, colour: (x: number, y: number, d: number) => RGB, outline: RGB | null, keep = false) => {
+    if (!keep) clear(t);
+    const mask = new Uint8Array(S * S);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const d = inside(x + 0.5, y + 0.5);
+      if (d < 0) { t.set(x, y, colour(x, y, d)); mask[y * S + x] = 1; }
+    }
+    if (!outline) return;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (mask[y * S + x] || t.alpha(x, y)) continue;
+      if ([[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => x + dx >= 0 && x + dx < S && y + dy >= 0 && y + dy < S && mask[(y + dy) * S + x + dx])) t.set(x, y, outline);
+    }
+  };
+  const ellipse = (cx: number, cy: number, rx: number, ry: number, rot = 0) => (x: number, y: number) => {
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    const dx = x - cx, dy = y - cy;
+    const u = (dx * c + dy * sn) / rx, v = (-dx * sn + dy * c) / ry;
+    return (Math.sqrt(u * u + v * v) - 1) * Math.min(rx, ry);
+  };
+
+  // --- Sweet berry bush: a dense, dark bush of small pointed leaves -------------
+  const leaf: RGB = [44, 98, 52];
+  /** A berry: a round red bead with a bright highlight and a dark underside. */
+  const berry = (t: Tile, x: number, y: number, ripe: boolean) => {
+    const c: RGB = ripe ? [196, 26, 44] : [128, 152, 62];
+    t.set(x, y, c); t.set(x + 1, y, scale(c, 0.86)); t.set(x, y + 1, scale(c, 0.8)); t.set(x + 1, y + 1, scale(c, 0.62));
+    t.set(x, y, ripe ? [250, 126, 136] : [190, 210, 120]);
+  };
+  for (let stage = 0; stage < 4; stage++) {
+    make(`sweet_berry_bush_stage${stage}`, (t) => {
+      clear(t);
+      const top = stage === 0 ? 9 : 1;
+      // Twigs from the base, then leaf clusters along them.
+      const twigs = stage === 0 ? [[5, 0.2], [8, 0], [11, -0.2]] : [[2, 0.45], [5, 0.2], [8, 0], [11, -0.25], [14, -0.45]];
+      for (const [bx, lean] of twigs) {
+        for (let y = S - 1; y >= top + 1; y--) {
+          const k = (S - 1 - y);
+          const x = Math.round(bx + lean * k * (stage === 0 ? 0.6 : 0.35) - (bx - 8) * 0.04 * k);
+          t.set(x, y, scale([82, 58, 40], 0.85 + r.next() * 0.2));
+        }
+      }
+      for (let y = top; y < S - 1; y++) for (let x = 0; x < S; x++) {
+        const cx = x - 7.5, cy = (y - (top + (S - top) * 0.45)) / ((S - top) * 0.55);
+        const outline = Math.abs(cx) / 7.6 + Math.max(0, cy) * 0.35 + Math.max(0, -cy) * 0.5;
+        if (outline > 1.05 || r.next() < 0.17 + outline * 0.22) continue;
+        // Leaf texture: lighter tips, darker inner shadows.
+        const shade = (lit(x, y, 0.35) * (0.78 + r.next() * 0.34)) * (y > S - 4 ? 0.8 : 1);
+        t.set(x, y, scale((x + y * 3) % 7 === 0 ? [70, 136, 70] : leaf, shade));
+      }
+      if (stage === 0) return;
+      const spots: [number, number][] = [[3, 4], [10, 3], [6, 7], [12, 8], [2, 10], [8, 11], [13, 12], [5, 13], [10, 6]];
+      if (stage === 2) for (const [x, y] of spots.slice(0, 4)) berry(t, x, y, false);
+      if (stage === 3) for (const [x, y] of spots) berry(t, x, y, true);
+    });
+  }
+  make('sweet_berries', (t) => {
+    clear(t);
+    // A short twig with a cluster of four ripe berries.
+    for (const [x, y] of [[10, 2], [10, 3], [9, 4], [11, 1]]) t.set(x, y, [70, 112, 44]);
+    t.set(12, 2, [86, 140, 56]); t.set(8, 3, [86, 140, 56]);
+    for (const [cx, cy, rr] of [[6.5, 8.5, 3.2], [11, 9, 2.8], [8.5, 12, 2.9], [4.5, 12.5, 2.4]] as [number, number, number][]) {
+      blob(t, ellipse(cx, cy, rr, rr), (x, y, d) => {
+        const hl = (x + 0.5 - (cx - rr * 0.35)) ** 2 + (y + 0.5 - (cy - rr * 0.35)) ** 2 < 1;
+        return hl ? [255, 150, 156] : scale([206, 30, 50], lit(x, y, 0.4) * (d > -0.8 ? 0.7 : 1));
+      }, [92, 10, 24], true);
+    }
+  });
+
+  // --- Rabbit: a small dressed carcass, raw pink or roasted brown ----------------
+  const rabbitMeat = (t: Tile, meat: RGB, dark: RGB, cooked: boolean) => {
+    const body = (x: number, y: number) => Math.min(
+      ellipse(8.5, 8, 5.4, 3.6, -0.45)(x, y),
+      ellipse(3.6, 12, 2.2, 1.3, 0.5)(x, y), // hind leg
+      ellipse(13.2, 4.6, 1.8, 1.1, -1.1)(x, y), // fore leg
+      ellipse(4.2, 6.2, 1.9, 1.2, -0.3)(x, y), // hind leg, other side
+    );
+    blob(t, body, (x, y, d) => {
+      let c = scale(meat, lit(x, y, 0.35));
+      if (d > -0.9) c = scale(c, 0.82);
+      // Ribs (raw) or crisped skin (cooked).
+      if (!cooked && (x - y) % 3 === 0 && ellipse(8.5, 8, 3.6, 2, -0.45)(x + 0.5, y + 0.5) < 0) c = mixc(c, [250, 222, 214], 0.45);
+      if (cooked && r.next() < 0.18) c = scale(c, 0.78);
+      return c;
+    }, dark);
+  };
+  make('rabbit', (t) => rabbitMeat(t, [232, 150, 150], [120, 54, 58], false));
+  make('cooked_rabbit', (t) => rabbitMeat(t, [196, 128, 64], [88, 48, 20], true));
+  make('rabbit_stew', (t) => {
+    clear(t);
+    bowl(t, [134, 98, 54], [132, 80, 40]);
+    // Chunks of carrot, potato and rabbit in a brown broth.
+    for (const [x, y, c] of [[5, 6, [236, 128, 30]], [9, 6, [214, 178, 110]], [7, 7, [176, 104, 56]], [11, 7, [236, 128, 30]], [4, 7, [214, 178, 110]]] as [number, number, RGB][]) t.set(x, y, c);
+  });
+  make('rabbit_hide', (t) => {
+    // A soft, ragged pelt: tan fur with darker tips, irregular edge.
+    blob(t, (x, y) => ellipse(8, 8.5, 6.2, 5.2, 0.3)(x, y) + Math.sin(x * 1.7 + y * 0.6) * 0.7 + Math.cos(y * 1.9) * 0.5, (x, y, d) => {
+      let c = scale([196, 156, 108], lit(x, y, 0.3) * (0.88 + r.next() * 0.18));
+      if ((x * 3 + y * 5) % 7 === 0) c = scale(c, 0.82);
+      if (d > -1) c = scale(c, 0.8);
+      return c;
+    }, [96, 70, 44]);
+  });
+  make('rabbit_foot', (t) => {
+    // A furry foot on the diagonal: a pale pad and toes at the bottom left, the leg at the top right.
+    blob(t, (x, y) => Math.min(ellipse(7, 9.5, 3.4, 5.4, -0.75)(x, y), ellipse(11.5, 4, 1.8, 3, -0.75)(x, y)), (x, y, d) => {
+      let c = scale([178, 140, 98], lit(x, y, 0.3) * (0.86 + r.next() * 0.2));
+      if (x + y > 21) c = scale([150, 112, 76], 0.9 + r.next() * 0.15); // the leg end
+      if (d > -0.8) c = scale(c, 0.82);
+      return c;
+    }, [86, 60, 36]);
+    for (const [x, y] of [[3, 12], [4, 13], [5, 14]]) t.set(x, y, [240, 216, 196]); // toes
+  });
+
+  // --- Fish: a body with a tail fin, back darker than the belly ---------------
+  const fish = (t: Tile, back: RGB, belly: RGB, fin: RGB, cooked: boolean, salmon: boolean) => {
+    clear(t);
+    const body = ellipse(7, 8.6, 6, salmon ? 2.9 : 3.3, -0.3);
+    const tail = (x: number, y: number) => {
+      // A forked tail at the right, angled with the body.
+      const u = x - 13.2, v = y - 6.6;
+      return Math.abs(v + u * 0.3) - (0.6 + u * 0.9) + (u < 0 ? 10 : 0) + (u > 2.6 ? 10 : 0);
+    };
+    blob(t, (x, y) => Math.min(body(x, y), tail(x, y)), (x, y, d) => {
+      const inTail = body(x + 0.5, y + 0.5) >= 0;
+      if (inTail) return scale(fin, lit(x, y) * (0.85 + r.next() * 0.15));
+      // Back above the lateral line, belly below; flaky stripes when cooked.
+      const line = 8.6 - (x - 7) * 0.3;
+      let c = y + 0.5 < line ? mixc(back, belly, (y + 0.5 - (line - 3)) / 3 * 0.4) : mixc(belly, back, 0.1);
+      c = scale(c, lit(x, y, 0.3) * (0.92 + r.next() * 0.12));
+      if (cooked && (x + y * 2) % 4 === 0) c = scale(c, 0.84);
+      if (!cooked && !salmon && r.next() < 0.1 && y + 0.5 < line) c = scale(c, 0.72); // cod's mottled back
+      if (d > -0.8) c = scale(c, 0.8);
+      return c;
+    }, scale(back, 0.45));
+    if (!cooked) { t.set(3, 8, [16, 16, 20]); t.set(3, 7, [230, 230, 230]); } // eye
+    // Dorsal fin.
+    for (const [x, y] of [[6, 4], [7, 4], [8, 4], [7, 3]]) t.set(x, y, scale(fin, 0.9));
+  };
+  make('cod', (t) => fish(t, [148, 128, 92], [214, 204, 176], [176, 150, 104], false, false));
+  make('cooked_cod', (t) => fish(t, [212, 168, 104], [244, 226, 190], [196, 150, 90], true, false));
+  make('salmon', (t) => fish(t, [120, 62, 58], [224, 122, 98], [150, 72, 64], false, true));
+  make('cooked_salmon', (t) => fish(t, [176, 86, 54], [236, 150, 98], [164, 82, 52], true, true));
 }

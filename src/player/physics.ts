@@ -5,6 +5,31 @@ export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' ? 1 : 0;
 
 /**
+ * Blocks that catch whoever is inside them (vanilla Entity.makeStuckInBlock):
+ * the next move is scaled by this (x, y, z) and the velocity is dropped, so a
+ * body wades slowly through and falls gently. Sweet berry bushes: 0.8, 0.75.
+ */
+export const STUCK = new Float32Array(BLOCK_COUNT * 3);
+for (const b of BLOCKS) if (/:sweet_berry_bush_\d$/.test(b.name)) STUCK.set([0.8, 0.75, 0.8], b.id * 3);
+
+/**
+ * The block a box of half width `hw` and height `h` is caught in, or -1
+ * (vanilla checkInsideBlocks: every cell the box, shrunk by 1e-5, touches).
+ */
+export function stuckIn(world: BlockSource, x: number, y: number, z: number, hw: number, h: number): number {
+  const e = 1e-5;
+  for (let by = Math.floor(y + e); by <= Math.floor(y + h - e); by++) {
+    for (let bz = Math.floor(z - hw + e); bz <= Math.floor(z + hw - e); bz++) {
+      for (let bx = Math.floor(x - hw + e); bx <= Math.floor(x + hw - e); bx++) {
+        const id = world.getBlockOr(bx, by, bz, 0);
+        if (STUCK[id * 3] > 0) return id;
+      }
+    }
+  }
+  return -1;
+}
+
+/**
  * Player physics, simulated at a fixed 20 ticks per second with the classic
  * Java Edition movement constants (units: blocks and ticks).
  *
@@ -67,6 +92,8 @@ export interface PhysicsState {
   noClip?: boolean;
   /** Flying speed (vanilla Abilities.flyingSpeed, 0.05; a spectator's scroll wheel sets it, 0 to 0.2). */
   flySpeed?: number;
+  /** The block it was caught in last tick (a sweet berry bush), or -1/undefined (vanilla stuckSpeedMultiplier). */
+  stuck?: number;
 }
 
 export interface MoveInput {
@@ -194,6 +221,13 @@ const scratch: Box[] = [];
 
 /** Move the entity with collision, updating position, contacts and velocity. */
 export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: number, dy: number, dz: number): void {
+  if (s.stuck !== undefined && s.stuck >= 0) {
+    // vanilla Entity.move: the move is slowed by the block caught in, and the motion is lost.
+    const k = s.stuck * 3;
+    dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
+    s.vx = s.vy = s.vz = 0;
+    s.stuck = -1;
+  }
   moveBox(s, PLAYER_WIDTH / 2, poseHeight(s.crouching), world, dx, dy, dz, !s.flying);
 }
 
@@ -321,6 +355,12 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
+  tickMovement(s, input, world);
+  // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
+  s.stuck = s.noClip ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching));
+}
+
+function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   // Pose: crouch while sneak is held (not flying or swimming); stand up only where there is room.
   const wantCrouch = !!input.sneak && !s.flying && !s.inWater;
   if (wantCrouch) s.crouching = true;

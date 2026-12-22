@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import {
-  AIR, CACTUS, COLLISION, FIRE_AGE, GRASS_BLOCK, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, GRASS_BLOCK, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
@@ -581,14 +581,19 @@ export class MobManager implements MobEnv {
     if (m.y < -64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
-    let inFire = false, cactus = false;
+    let inFire = false, cactus = false, thorns = false;
     for (let y = Math.floor(m.y + e); y <= Math.floor(m.y + m.height - e); y++) {
       for (let z = Math.floor(m.z - h + e); z <= Math.floor(m.z + h - e); z++) for (let x = Math.floor(m.x - h + e); x <= Math.floor(m.x + h - e); x++) {
         const id = w.getBlockOr(x, y, z, AIR);
         if (FIRE_AGE[id] >= 0) inFire = true;
         else if (id === CACTUS) cactus = true;
+        else if (BERRY_AGE[id] > 0) thorns = true;
       }
     }
+    // vanilla SweetBerryBushBlock.entityInside: a grown bush hurts an animal that moved in it (not foxes).
+    const moved = Math.abs(m.x - m.tickX) >= 0.003 || Math.abs(m.z - m.tickZ) >= 0.003;
+    m.tickX = m.x; m.tickZ = m.z;
+    if (thorns && moved && !m.def.bushProof) { this.hurt(m, 1, { cause: 'sweetBerryBush' }); if (m.dead) return; }
     // Cactus is inset: touching its sides counts too.
     if (!cactus) {
       for (const [ox, oz] of [[h + 0.01, 0], [-h - 0.01, 0], [0, h + 0.01], [0, -h - 0.01]]) {

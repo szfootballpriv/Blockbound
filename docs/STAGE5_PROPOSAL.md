@@ -338,7 +338,23 @@ is recorded as a limitation.
      how they sound is a matter of listening, not tests.
 4. New mobs in groups, each with model, texture, animation, sounds,
    spawning, drops, saving and tests:
-   1. land animals;
+   1. land animals. H1, the items and blocks they need: **Done** (commit
+      "Stage 5 H1"):
+      - sweet berry bushes (ages 0–3, planted from berries on dirt, grass
+        or farmland; grow on random ticks with light 9+, 1 in 5; bone
+        meal; right-click picks 1–2 berries at age 2 and 2–3 at age 3 and
+        sets age 1; breaking drops the same; burn like grass);
+      - vanilla `makeStuckInBlock(0.8, 0.75, 0.8)` for players and mobs
+        (falling reset too), 1 thorn damage when moving in a bush past age
+        0 ("was poked to death by a sweet berry bush"), and a path cost
+        so mobs walk around them; `bushProof` for foxes and bees;
+      - berry patches in taiga and snowy taiga (one chunk in 32, 96 tries);
+      - raw and cooked rabbit, rabbit stew, rabbit hide (4 make leather),
+        rabbit's foot, raw and cooked cod and salmon, with vanilla food
+        values and textures; the 4-per-layer texture atlas fallback for
+        devices with few array layers.
+      Known gaps: a patch stays inside its chunk (vanilla features can
+      cross into the next one).
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

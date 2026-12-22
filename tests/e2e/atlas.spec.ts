@@ -70,15 +70,17 @@ async function wallShot(page: Page, query: string): Promise<{ near: Buffer; far:
 }
 
 test('the packed texture atlas draws the same pixels as the normal one', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(420_000);
   const errors = collectErrors(page);
   const normal = await wallShot(page, '');
   const packed = await wallShot(page, '?atlas=packed');
-  for (const [name, shot] of [['normal-near', normal.near], ['packed-near', packed.near], ['normal-far', normal.far], ['packed-far', packed.far]] as const) {
+  const packed4 = await wallShot(page, '?atlas=packed4');
+  for (const [name, shot] of [['normal-near', normal.near], ['packed-near', packed.near], ['normal-far', normal.far], ['packed-far', packed.far], ['packed4-near', packed4.near], ['packed4-far', packed4.far]] as const) {
     writeFileSync(test.info().outputPath(`${name}.png`), shot);
   }
   expect(normal.pack).toBe(1);
   expect(packed.pack).toBe(2);
+  expect(packed4.pack).toBe(4);
   expect(normal.blocks).toBeGreaterThan(60);
   const compare = (a: Buffer, b: Buffer, crop: number) => page.evaluate(async ([a, b, crop]) => {
     const load = async (b64: string) => {
@@ -103,12 +105,16 @@ test('the packed texture atlas draws the same pixels as the normal one', async (
   }, [a.toString('base64'), b.toString('base64'), crop] as const);
   const near = await compare(normal.near, packed.near, 0);
   const far = await compare(normal.far, packed.far, 0.3);
-  console.log('ATLAS', JSON.stringify({ near, far }));
+  const near4 = await compare(normal.near, packed4.near, 0);
+  const far4 = await compare(normal.far, packed4.far, 0.3);
+  console.log('ATLAS', JSON.stringify({ near, far, near4, far4 }));
   // The wall must match close up (magnified texels) and far away (mip levels). A wrong half or
   // layer shows as whole wrong blocks (thousands of pixels); the far allowance covers single
   // pixel columns on block seams, where SwiftShader blends mip levels a shade differently for
   // the packed atlas's explicit gradients than for implicit ones (about 0.1%).
   expect(near.differing / near.total).toBeLessThan(0.001);
   expect(far.differing / far.total).toBeLessThan(0.002);
+  expect(near4.differing / near4.total).toBeLessThan(0.001);
+  expect(far4.differing / far4.total).toBeLessThan(0.002);
   expect(errors).toEqual([]);
 });

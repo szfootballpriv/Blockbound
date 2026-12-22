@@ -216,16 +216,19 @@ automatically.
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
-  - **Packed atlas** (`materials.ts`): there are about 330 tiles, but WebGL2
+  - **Packed atlas** (`materials.ts`): there are 419 tiles, but WebGL2
     only guarantees 256 array layers (`MAX_ARRAY_TEXTURE_LAYERS`). When the
-    device allows fewer layers than there are tiles (or the URL has
-    `?atlas=packed`), tiles are packed two per 32×16 layer: tile t is layer
-    t>>1, left or right half by t&1. Mip levels stop at 4 (2×1), so the
-    halves never mix, and filtering is nearest within a level, so they never
-    bleed. The `uAtlasPack` uniform (1 or 2) tells the shaders.
+    device allows fewer layers than there are tiles, `atlasPack()` picks the
+    smallest packing that fits: 2 tiles per 32×16 layer (up to 512 tiles at
+    256 layers) or 4 per 64×16 layer (up to 1024). Tile t is layer
+    floor(t / pack), slot t mod pack. `?atlas=packed` forces 2 and
+    `?atlas=packed4` forces 4. Mip levels stop at 4 (one pixel per slot
+    across), so the slots never mix, and filtering is nearest within a
+    level, so they never bleed. The `uAtlasPack` uniform (1, 2 or 4) tells
+    the shaders.
   - Every shader that samples the atlas includes `ATLAS_GLSL`: `atlasAt()`
     maps a (u, v, tile) coordinate to the packed one, and `atlasTexture()`
-    samples it with the unpacked coordinate's gradients halved in u, so the
+    samples it with the unpacked coordinate's gradients divided by the pack in u, so the
     mip level is the one a single-tile layer would use, even on a 2×2 pixel
     quad that straddles two faces. Particles sample level 0 with
     `textureLod`.
@@ -574,6 +577,19 @@ as block changes. Every 20 TPS tick it runs:
   fall (chance fall distance − 0.5). Wheat has ages 0–7 and grows with light
   9+ at vanilla `CropBlock` speed (moist farmland under and around it, halved
   in crossed rows).
+
+- **Sweet berry bushes** (Stage 5 H1): four ages (`BERRY_AGE`), cross
+  plants with no collision. Ages 0–2 random-tick and grow with local light
+  9+ and a 1 in 5 chance; bone meal adds an age. Right-click on age 2 or 3
+  (`GameServer.pickBerries`) pops 1–2 or 2–3 berries and sets age 1; bone
+  meal on a young bush grows it instead. `STUCK` in `player/physics.ts`
+  holds each block's vanilla `makeStuckInBlock` factors: `stuckIn` finds
+  the block a body overlaps, and the next move is scaled by them with
+  velocity and fall distance reset, for the player (`tickPhysics`) and mobs
+  (`Mob.moveSelf`). Moving at least 0.003 blocks in a bush past age 0
+  costs 1 damage (`inThornyBush`, mobs in `MobManager.tickSurroundings`);
+  `bushProof` mobs (fox, bee) skip both. Mob paths add `BUSH_COST` (8) per
+  bush cell.
 
 ### 8a4. Sounds (`audio/`)
 
@@ -1172,6 +1188,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/animals.test.ts` | Breeding food and temptation; love mode, hearts and its end; breeding, parent cooldown and creative feeding; babies growing up, feeding babies, following an adult, no loot or eggs from babies; spawn eggs on animals; age and love saved; sheep dyeing, dyed wool from shearing and death, colour sync, lamb colour mixing; thrown eggs (hatch odds, consumption, knockback without damage, saving) |
 | `tests/unit/monsters.test.ts` | Spawn equipment rates by local difficulty (armor tiers and stop chances, weapons, pickup, door breakers, leaders, spider effects, spider jockeys); chicken jockeys; canReplaceCurrentItem; zombies and skeletons picking up items (skeletons switch to melee); helmets in the sun; zombies breaking doors on Hard only, with cracks and no drop |
 | `tests/unit/variants.test.ts` | Variant stats and families; drowned and cave spider spawn equipment; biome tables; husks and strays needing open sky; drowned water placement; husk hunger, cave spider poison and stray slowness arrows (and the player's walking speed); zombie-to-drowned and husk-to-zombie conversion with equipment and saving; variant loot; drowned target rules, going to water by day and swimming after a target |
+| `tests/unit/berries-food.test.ts` | Sweet berry bush ages, shapes and textures; planting soils; loot and picking by age; bone meal; growth by light; slowing the player; thorn damage for moving players (not standing still, not age 0) and mobs; flammability; taiga patches; rabbit and fish food values, smelting, leather from hides, rabbit stew and its bowl |
 | `tests/unit/sound.test.ts` | Every variant of every sound finite, click-free at both ends and at its category's loudness; the mix ordering (footsteps under voices under blows, thunder loudest); every sound listed in a Sound Test group; seamless rain loop; build time and total length |
 | `tests/unit/mob-visuals.test.ts` | How each item is held; the held item at the fist of a hanging arm and a sword pointing forward; the skeleton's carved bow marked as a held item on the right arm; armor built on the humanoid bones in the same order; tipped arrows sending their swirl colour |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
@@ -1180,8 +1197,9 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/bonemeal-milk.test.ts` | Bone meal on crops, saplings, grass and short plants (and nothing on grown crops); the recipe; milking adult cows only; drinking clears effects and leaves the bucket; log axis from the clicked face, drops and leaf-decay membership |
 | `tests/e2e/armor.spec.ts` | Real Chromium: crafting a chestplate at a table, equipping it by right-click and the rest through the armor slots, the 3D player preview, the armor bar, reduced damage, save and reload; in creative, wearing and removing pieces from the item list through the armor row |
 | `tests/e2e/playthrough.spec.ts` | Real Chromium: one survival run in a fresh world (punch a log, craft planks, a table, sticks and a pickaxe, mine stone, craft and fill a furnace, place logs on their side, smelt iron, craft and wear boots, bone meal a crop, eat, take a hit, repair a pickaxe, die and respawn), saved and reloaded three times with everything checked after each reload, including an item census across death |
-| `tests/unit/atlas.test.ts` | Packing two tiles per layer puts every pixel in the right half and layer; the tile count needs packing to fit in 256 layers and fits once packed |
-| `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas and with `?atlas=packed`, close up and from 30 blocks back (mip levels), compared pixel for pixel |
+| `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
+| `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
+| `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, the Sound Test screen, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
@@ -1249,8 +1267,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   drops.
 - There is no brewing: no brewing stands or potions. Status effects exist
   only as poison and hunger (from food), and milk clears them.
-- The packed texture atlas (for GPUs with fewer than about 330 array
-  layers, see section 5) is tested only on SwiftShader with `?atlas=packed`
-  forced. No real device with a 256-layer limit has been tried.
+- The packed texture atlas (for GPUs with fewer array layers than tiles,
+  see section 5) is tested only on SwiftShader with `?atlas=packed` and
+  `?atlas=packed4` forced. No real device with a 256-layer limit has been tried.
 - Items in a chunk that unloads stop where they are (their despawn timer
   pauses), as in vanilla.

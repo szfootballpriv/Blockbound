@@ -51,6 +51,8 @@ export interface MobDef {
   undead: boolean;
   /** Takes no fall damage (vanilla Chicken flaps its wings). */
   noFallDamage: boolean;
+  /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
+  bushProof: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
   ambientInterval: number;
   /** Where a rider sits, above the feet and behind the centre (vanilla passenger attachment). */
@@ -70,7 +72,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, noFallDamage: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, noFallDamage: false, bushProof: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], ...d,
   };
 }

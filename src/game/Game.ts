@@ -649,6 +649,8 @@ export class Game {
       case 'eggThrow': this.sfx('bow.shoot', { ...at, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) }); break;
       // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
       case 'doorOpen': this.sfx('door.open', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
+      // vanilla SweetBerryBushBlock: volume 1, pitch 0.8-1.2.
+      case 'pickBerries': this.sfx('berries.pick', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
       case 'doorClose': this.sfx('door.close', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
       case 'doorBreak': this.sfx('door.break', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;

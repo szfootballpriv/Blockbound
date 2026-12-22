@@ -701,6 +701,26 @@ export function doorBlock(s: DoorState): number {
   return doorIds.get(doorKey(s))!;
 }
 
+/**
+ * Sweet berry bushes by age 0-3 (vanilla SweetBerryBushBlock): planted from
+ * berries on dirt-like soil or farmland, grown by random ticks and bone meal,
+ * picked by hand from age 2. Walking through one slows any animal but a fox
+ * (or a bee), and a grown one scratches whoever moves in it.
+ */
+export const SWEET_BERRY_BUSH: number[] = [];
+for (let age = 0; age <= 3; age++) {
+  SWEET_BERRY_BUSH.push(register({
+    name: `blockbound:sweet_berry_bush_${age}`, displayName: 'Sweet Berry Bush', renderType: 'cross', solid: false, opaque: false, hardness: 0,
+    supportedBy: [...SOIL, 'blockbound:farmland', ...[1, 2, 3, 4, 5, 6, 7].map((m) => `blockbound:farmland_${m}`)], drops: null, item: 'blockbound:sweet_berries', creative: false,
+    textures: { all: `sweet_berry_bush_stage${age}` },
+    // vanilla SAPLING_SHAPE (3..13, 0..8) while young, MID_GROWTH_SHAPE (1..15, 0..16) after.
+    selectionBox: age === 0 ? [3 / 16, 0, 3 / 16, 13 / 16, 0.5, 13 / 16] : [1 / 16, 0, 1 / 16, 15 / 16, 1, 15 / 16], collisionBox: null,
+  }).id);
+}
+/** Age of a sweet berry bush id (-1 = not a bush). */
+export const BERRY_AGE = new Int8Array(4096).fill(-1);
+SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
+
 // Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
 {
   const set = (pattern: RegExp, ignite: number, burn: number) => {
@@ -714,6 +734,7 @@ export function doorBlock(s: DoorState): number {
   set(/:(short_grass|fern|dead_bush|tall_grass|tall_grass_upper|large_fern|large_fern_upper)$/, 60, 100);
   set(/:(dandelion|poppy|blue_orchid|allium|azure_bluet|red_tulip|orange_tulip|white_tulip|pink_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/, 60, 100);
   set(/:(lilac|rose_bush|peony)(_upper)?$/, 60, 100);
+  set(/:sweet_berry_bush_\d$/, 60, 100);
 }
 
 export const BLOCK_COUNT = BLOCKS.length;

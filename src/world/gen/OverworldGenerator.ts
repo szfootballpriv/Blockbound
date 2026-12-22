@@ -803,6 +803,23 @@ export class OverworldGenerator implements ChunkGenerator {
         } else chunk.set(x, y + 1, z, plant);
       }
     }
+    // Sweet berry bushes in taigas (vanilla PATCH_BERRY_COMMON: one chunk in 32, a patch of 96
+    // tries within 7 blocks of a spot, ripe bushes on grass blocks with air above).
+    {
+      const h = hash4(this.seed, chunk.cx, chunk.cz, 0xbe77);
+      const sx = h & 15, sz = (h >>> 4) & 15;
+      const biome = cols[(sz + BORDER) * P + sx + BORDER].biome;
+      if ((biome === BIO.TAIGA || biome === BIO.SNOWY_TAIGA) && (h >>> 8) % 32 === 0) {
+        for (let i = 0; i < 96; i++) {
+          const k = hash4(this.seed, chunk.cx, chunk.cz, 0xbe80 + i);
+          const x = sx + (k & 7) - ((k >>> 3) & 7), z = sz + ((k >>> 6) & 7) - ((k >>> 9) & 7);
+          if (x < 0 || x > 15 || z < 0 || z > 15) continue;
+          const y = tops[columnIndex(x, z)] + ((k >>> 12) & 3) - ((k >>> 14) & 3);
+          if (y < 1 || y + 1 >= WORLD_HEIGHT) continue;
+          if (chunk.get(x, y, z) === B.GRASS_BLOCK && chunk.get(x, y + 1, z) === B.AIR) chunk.set(x, y + 1, z, B.SWEET_BERRY_BUSH[3]);
+        }
+      }
+    }
     // Mushrooms on dark cave floors.
     for (let i = 0; i < 6; i++) {
       const h = hash4(this.seed, chunk.cx, chunk.cz, 0x3a00 + i);

@@ -14,7 +14,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic']);
@@ -35,6 +35,8 @@ export interface SurvivalEnv {
   /** Head inside a suffocating block. */
   inWall: boolean;
   touchingCactus: boolean;
+  /** Moved inside a sweet berry bush past its first stage this tick. */
+  inThornyBush?: boolean;
   /** Below the world (y < -64). */
   belowWorld: boolean;
 }
@@ -231,6 +233,7 @@ export class PlayerStats {
     this.tickEffects(creative, damage);
     if (env.inWall) damage(1, 'inWall');
     if (env.touchingCactus) damage(1, 'cactus');
+    if (env.inThornyBush) damage(1, 'sweetBerryBush');
     if (env.belowWorld) damage(4, 'outOfWorld');
     if (this.dead || creative) return;
     if (this.difficulty === 'peaceful') {
@@ -367,6 +370,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'drown': return `${name} drowned`;
     case 'inWall': return `${name} suffocated in a wall`;
     case 'cactus': return `${name} was pricked to death`;
+    case 'sweetBerryBush': return `${name} was poked to death by a sweet berry bush`;
     case 'starve': return `${name} starved to death`;
     case 'outOfWorld': return `${name} fell out of the world`;
     case 'cramming': return `${name} was squished too much`;

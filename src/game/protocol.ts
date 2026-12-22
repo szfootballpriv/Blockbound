@@ -75,9 +75,12 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'fillWater' | 'fillL
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
-  | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak';
+  | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak'
+  /** Sweet berries picked from a bush (vanilla block.sweet_berry_bush.pick_berries). */
+  | 'pickBerries';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming';
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming'
+  | 'sweetBerryBush';
 
 export interface EntityState {
   id: number;

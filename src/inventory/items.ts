@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -160,6 +160,17 @@ add({ id: 'blockbound:carrot', displayName: 'Carrot', block: CARROTS[0], food: {
 add({ id: 'blockbound:potato', displayName: 'Potato', block: POTATOES[0], food: { nutrition: 1, saturationModifier: 0.3 } });
 add({ id: 'blockbound:baked_potato', displayName: 'Baked Potato', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:poisonous_potato', displayName: 'Poisonous Potato', food: { nutrition: 2, saturationModifier: 0.3, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 0.6 }] } });
+// Stage 5 H: food and drops of the new animals (vanilla Foods). Sweet berries plant a bush where used on soil.
+add({ id: 'blockbound:sweet_berries', displayName: 'Sweet Berries', block: SWEET_BERRY_BUSH[0], food: { nutrition: 2, saturationModifier: 0.1 } });
+add({ id: 'blockbound:rabbit', displayName: 'Raw Rabbit', food: { nutrition: 3, saturationModifier: 0.3 } });
+add({ id: 'blockbound:cooked_rabbit', displayName: 'Cooked Rabbit', food: { nutrition: 5, saturationModifier: 0.6 } });
+add({ id: 'blockbound:rabbit_stew', displayName: 'Rabbit Stew', maxStack: 1, food: { nutrition: 10, saturationModifier: 0.6, remainder: 'blockbound:bowl' } });
+add({ id: 'blockbound:rabbit_hide', displayName: 'Rabbit Hide' });
+add({ id: 'blockbound:rabbit_foot', displayName: "Rabbit's Foot" });
+add({ id: 'blockbound:cod', displayName: 'Raw Cod', food: { nutrition: 2, saturationModifier: 0.1 } });
+add({ id: 'blockbound:cooked_cod', displayName: 'Cooked Cod', food: { nutrition: 5, saturationModifier: 0.6 } });
+add({ id: 'blockbound:salmon', displayName: 'Raw Salmon', food: { nutrition: 2, saturationModifier: 0.1 } });
+add({ id: 'blockbound:cooked_salmon', displayName: 'Cooked Salmon', food: { nutrition: 6, saturationModifier: 0.8 } });
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).

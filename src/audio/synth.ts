@@ -25,7 +25,8 @@ export type SoundName =
   | 'chicken.egg' | 'sheep.shear' | 'bow.shoot' | 'arrow.hit' | 'dye.use'
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
   | `armor.equip_${ArmorSound}`
-  | 'door.open' | 'door.close' | 'door.bang' | 'door.break';
+  | 'door.open' | 'door.close' | 'door.bang' | 'door.break'
+  | 'berries.pick';
 
 /** Armor materials with their own equip sound (vanilla item.armor.equip_*). */
 export type ArmorSound = 'leather' | 'chain' | 'iron' | 'gold' | 'diamond';
@@ -441,6 +442,21 @@ function dyeUse(r: Rng): Float32Array {
   for (let g = 0; g < 10; g++) grain(buf, r, r.range(0.03, 0.22), 0.004, r.range(0.004, 0.01), r.range(0.1, 0.3));
   biquad(buf, 'lowpass', 5200);
   return finish(buf, 0.55);
+}
+
+/** Picking sweet berries (vanilla block.sweet_berry_bush.pick_berries): a leafy rustle and a few soft plucks. */
+function pickBerries(r: Rng): Float32Array {
+  const buf = new Float32Array(len(0.36));
+  const n = len(0.3);
+  for (let i = 0; i < n; i++) {
+    const t = i / n;
+    buf[i] = r.noise() * Math.sin(Math.PI * Math.min(1, t * 2.2)) * (1 - t) ** 1.4 * 0.5;
+  }
+  biquad(buf, 'bandpass', r.range(1100, 1500), 0.8);
+  const plucks = 2 + Math.floor(r.range(0, 2));
+  for (let k = 0; k < plucks; k++) ring(buf, 0.04 + k * r.range(0.05, 0.08), r.range(420, 640), 0.03, 0.5, 1.1);
+  biquad(buf, 'lowpass', 2800);
+  return finish(buf, 0.6);
 }
 
 /** Milking (vanilla entity.cow.milk): two squirts of milk ringing into a pail. */
@@ -1040,7 +1056,7 @@ export function variantCount(name: SoundName): number {
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
   if (name === 'lava' || name === 'bow.shoot' || name === 'zombie.death' || name === 'skeleton.death' || name === 'spider.death') return 1;
   if (name === 'door.break') return 1;
-  if (name === 'dye.use') return 2;
+  if (name === 'dye.use' || name === 'berries.pick') return 2;
   if (name.startsWith('door.')) return 3;
   if (name === 'fire') return 2;
   // Mob voices: about as many takes as vanilla has (pig death 1, cow moo 4, the rest 2-3).
@@ -1160,6 +1176,7 @@ function build(name: SoundName, variant: number): Float32Array {
     case 'drink': return drink(r);
     case 'chicken.egg': return eggPlop(r);
     case 'dye.use': return dyeUse(r);
+    case 'berries.pick': return pickBerries(r);
     case 'sheep.shear': return shear(r);
     case 'bow.shoot': return bowShoot(r);
     case 'arrow.hit': return arrowHit(r);
@@ -1178,7 +1195,7 @@ export const ALL_SOUNDS: SoundName[] = [
   'furnace', 'splash', 'bucket.fill', 'bucket.empty', 'bucket.fill_lava', 'bucket.empty_lava', 'thunder', 'lightning.impact',
   'rain', 'tool.break', 'click', 'bonemeal', 'milk', 'drink',
   ...ANIMALS.flatMap((a) => [`${a}.say`, `${a}.hurt`, `${a}.death`, `${a}.step`] as SoundName[]),
-  'chicken.egg', 'sheep.shear', 'dye.use',
+  'chicken.egg', 'sheep.shear', 'dye.use', 'berries.pick',
   ...MONSTERS.flatMap((m) => [`${m}.say`, `${m}.hurt`, `${m}.death`, `${m}.step`] as SoundName[]),
   'bow.shoot', 'arrow.hit',
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',

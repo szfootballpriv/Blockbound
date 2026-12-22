@@ -117,6 +117,9 @@ const DYE_MIXES: [string, string[]][] = [
   ['purple', ['blue_dye', 'red_dye']],
 ];
 for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings[0]}`, ings, `${c}_dye`, ings.length);
+// Stage 5 H: rabbit hide tans into leather; rabbit stew with either mushroom (vanilla rabbit_stew_from_*_mushroom).
+shaped('leather_from_rabbit_hide', ['HH', 'HH'], { H: 'rabbit_hide' }, 'leather');
+for (const m of ['brown', 'red']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
 // Dyeing wool (vanilla 1.20+: one dye and one wool of another colour).
 for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
   shapeless(`dye_${c}_wool`, [`${c}_dye`, '#wool'], `${c}_wool`);
@@ -137,6 +140,9 @@ smelt('porkchop', 'cooked_porkchop', 0.35);
 smelt('beef', 'cooked_beef', 0.35);
 smelt('mutton', 'cooked_mutton', 0.35);
 smelt('chicken', 'cooked_chicken', 0.35);
+smelt('rabbit', 'cooked_rabbit', 0.35);
+smelt('cod', 'cooked_cod', 0.35);
+smelt('salmon', 'cooked_salmon', 0.35);
 smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
 smelt('potato', 'baked_potato', 0.35);

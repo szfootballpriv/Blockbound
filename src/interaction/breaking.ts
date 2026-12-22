@@ -115,6 +115,11 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
     if (B.CROP_KIND[blockId] === 3 && rand() < 0.02) out.push({ item: 'blockbound:poisonous_potato', count: 1 });
     return out;
   }
+  if (B.BERRY_AGE[blockId] >= 0) {
+    // vanilla sweet berry bush loot: 2-3 berries when ripe (age 3), 1-2 at age 2, none younger.
+    const age = B.BERRY_AGE[blockId];
+    return age === 3 ? one('blockbound:sweet_berries', between(rand, 2, 3)) : age === 2 ? one('blockbound:sweet_berries', between(rand, 1, 2)) : [];
+  }
   switch (blockId) {
     case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
     case B.CLAY: return one('blockbound:clay_ball', 4);
