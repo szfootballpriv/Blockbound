@@ -16,6 +16,7 @@ export class Connection {
   onNotice: (n: Notice) => void = () => undefined;
   /** It is gone (not told when we closed it ourselves). */
   onClose: (code: number, reason: string) => void = () => undefined;
+  onTraffic: () => void = () => undefined;
   game: FrameSink | null = null;
   /** Round trip in ms, smoothed; 0 until first measured. */
   ping = 0;
@@ -31,6 +32,7 @@ export class Connection {
     ws.onmessage = (e: MessageEvent) => this.read(e.data as string | ArrayBuffer);
     ws.onclose = (e) => this.ended(e.code, e.reason);
     this.pinger = setInterval(() => void this.measure(), PING_MS);
+    setTimeout(() => void this.measure(), 50);
   }
 
   /** Connect and greet. `url` is ws:// or wss://. */
@@ -52,9 +54,9 @@ export class Connection {
     this.heard = performance.now();
     this.received.frames++;
     this.received.bytes += typeof data === 'string' ? data.length : data.byteLength;
-    if (typeof data !== 'string') { this.game?.bytes(new Uint8Array(data)); return; }
+    if (typeof data !== 'string') { this.game?.bytes(new Uint8Array(data)); this.onTraffic(); return; }
     const v = JSON.parse(data) as ServerFrame | Reply | { n: Notice };
-    if ('m' in v) this.game?.frame(v);
+    if ('m' in v) { this.game?.frame(v); this.onTraffic(); }
     else if ('n' in v) this.onNotice(v.n);
     else {
       const q = this.open.get(v.r);

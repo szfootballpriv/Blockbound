@@ -120,13 +120,13 @@ export class PlayerRenderer {
 
   add(s: PlayerState): void {
     this.remove(s.id);
-    const skin: PlayerSkin = s.skin ?? 'player', make = () => playerModel(skin);
-    const mesh = this.mesh(`skin:${skin}`, make);
+    const skin: PlayerSkin = s.skin ?? 'player', make = () => playerModel(skin, s.outfit), look = `skin:${skin}:${s.outfit ? Object.values(s.outfit).join() : ''}`;
+    const mesh = this.mesh(look, make);
     const labels = new NameLabels();
     const r: Replica = {
       id: s.id, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
-      light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, mesh, material: mesh.material, pose: new Pose(this.asset(`skin:${skin}`, make).model),
+      light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels,
     };
     this.players.set(s.id, r);

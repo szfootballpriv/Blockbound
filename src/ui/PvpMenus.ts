@@ -68,20 +68,24 @@ export class PvpMenus {
 
   private save(): void { savePvp(this.setup, this.layout); }
 
-  setupScreen(): void {
+  /** `server`: choosing for an arena on a server, where players fight each other. */
+  setupScreen(server?: { setup?: MatchSetup; done(s: MatchSetup): void }): void {
+    if (server?.setup) this.setup = cleanSetup(server.setup);
     const el = this.menus.show(`
-      <h2>PvP Bot</h2>
+      <h2>${server ? 'Arena &amp; Kit' : 'PvP Bot'}</h2>
       <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
       <div class="pvp-grid" data-testid="pvp-grid">${CHOICES.map((c, i) => `<button class="btn pvp-opt" data-choice="${i}" data-key="${c.key}"><span class="pic"></span><span class="lbl">${esc(c.label)}</span><span class="val"></span></button>`).join('')}</div>
-      <div class="hint mc-text pvp-hint">The bot always gets the same kit as you. Health comes back by itself while you are well fed.</div>
+      <div class="hint mc-text pvp-hint">${server ? 'Both fighters get this kit.' : 'The bot always gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
       <div class="btn-row pvp-row">
         <button class="btn" data-action="kit">Edit Kit...</button>
-        <button class="btn go" data-action="fight">Fight!</button>
+        <button class="btn go" data-action="fight">${server ? 'Done' : 'Fight!'}</button>
         <button class="btn" data-action="back">Back</button>
       </div>`, { dirt: true, id: 'pvp-setup' });
+    if (server) for (const s of ['[data-key=level]', '[data-action=kit]', '[data-action=back]']) el.querySelector(s)!.remove();
     const draw = () => {
       CHOICES.forEach((c, i) => {
-        const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`)!, v = this.setup[c.key], [item, off] = c.icon(v);
+        const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`), v = this.setup[c.key], [item, off] = c.icon(v);
+        if (!b) return;
         b.querySelector('.val')!.textContent = c.text(v);
         b.disabled = !!c.when && !c.when(this.setup);
         const pic = b.querySelector<HTMLElement>('.pic')!;
@@ -97,12 +101,14 @@ export class PvpMenus {
       draw();
     };
     CHOICES.forEach((c, i) => {
-      const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`)!;
+      const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`);
+      if (!b) return;
       b.addEventListener('click', (e) => cycle(c, e.shiftKey ? -1 : 1));
       // Right click goes back one.
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (b.disabled) return; this.actions.click(); cycle(c, -1); });
     });
     PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.addEventListener('click', () => { this.setup = { ...this.setup, ...p.gear }; this.save(); draw(); }));
+    if (server) { el.querySelector('[data-action=fight]')!.addEventListener('click', () => server.done(this.setup)); draw(); return; }
     el.querySelector('[data-action=kit]')!.addEventListener('click', () => this.kitScreen());
     el.querySelector('[data-action=fight]')!.addEventListener('click', () => { this.save(); this.actions.fight(this.setup, this.layout); });
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.menus.mainMenu());

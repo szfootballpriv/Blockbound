@@ -25,6 +25,12 @@ import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
+import { Online } from '../net/Online';
+import type { RemoteLink } from '../net/RemoteLink';
+import { NetError } from '../net/connection';
+import { LIMITS, type ArenaView } from '../net/wire';
+import { Chat } from '../ui/Chat';
+import { OnlineMenus } from '../ui/OnlineMenus';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
 /**
@@ -49,6 +55,12 @@ export class App {
   readonly matchHud: MatchHud;
   /** The match being played, when the open world is an arena. */
   session: PvpSession | null = null;
+  /** The multiplayer server, its screens and the chat. */
+  readonly online = new Online();
+  readonly onlineMenus: OnlineMenus;
+  readonly chat: Chat;
+  /** Counts comings and goings, so that what was on its way for an earlier one is dropped. */
+  private trip = 0;
   /** When the finished match's result comes up. */
   private resultAt = 0;
   /** One sound engine for the whole page: menus and every world share it. */
@@ -97,11 +109,12 @@ export class App {
     this.inventoryScreen.uniforms = this.renderer.uniforms;
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
+      multiplayer: () => void this.onlineMenus.open(),
       pvp: () => this.pvpMenus.setupScreen(),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => { this.enterFullscreen(); void this.startWorld(meta); },
       createWorld: (name, seed, mode, difficulty, hardcore) => { this.enterFullscreen(); void this.createWorld(name, seed, mode, difficulty, hardcore); },
-      difficulty: () => (this.game && !this.session ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
+      difficulty: () => (this.game && !this.session && !(this.game.link && (this.online.role === 'member' || this.online.rules?.mode === 'arena')) ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
       listWorlds: () => this.storage.listWorlds(),
@@ -115,6 +128,15 @@ export class App {
       fight: (setup, layout) => { this.enterFullscreen(); void this.startMatch(setup, layout); },
       click: () => this.sound.play('click', { volume: 0.25 }),
     });
+    this.chat = new Chat(uiRoot, this.online, { close: () => this.chatClosed() });
+    this.onlineMenus = new OnlineMenus(this.menus, this.online, {
+      play: (id, password) => { this.enterFullscreen(); void this.joinServer(id, password); },
+      arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
+      title: () => this.menus.mainMenu(),
+      game: () => this.pause(true),
+      message: (username) => { if (this.game?.link) { this.menus.hide(); this.openChat(username); } else this.menus.message('Not Now', 'Join a server first: that is where the chat is.', 'Back', () => this.onlineMenus.lobby('friends')); },
+    });
+    this.wireOnline();
     this.sound.setVolume(this.settings.volume);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
@@ -142,6 +164,9 @@ export class App {
     this.applyUiScale();
     document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
     this.menus.mainMenu();
+    // A link to a server: ?join=CODE
+    const code = new URLSearchParams(location.search).get('join');
+    if (code) { history.replaceState(null, '', location.pathname); this.onlineMenus.goal = code; void this.onlineMenus.open(); }
     requestAnimationFrame((t) => this.loop(t));
   }
 
@@ -262,13 +287,128 @@ export class App {
     if (!this.touchMode) void this.kbm.lock();
   }
 
-  /** `ready` runs once a world is loaded, before the player gets hold of it. */
-  async startWorld(meta: WorldMeta, ready?: (game: Game) => void): Promise<void> {
+  // --- On a server elsewhere ------------------------------------------------------------------
+
+  private wireOnline(): void {
+    const o = this.online;
+    o.onChange = () => this.onlineMenus.changed();
+    o.onLine = (l) => { if (this.game?.link) this.chat.add(l); };
+    o.onInvite = (i) => {
+      const text = i.kind === 'party' ? `${i.fromTag} invites you to a party` : `${i.fromTag} invites you to ${i.server!.name}`;
+      if (this.game?.link) o.line('info', `${text}. See Friends in the game menu.`); else this.hud.toast(text);
+    };
+    o.onMatch = (v) => this.matchHud.setVisible(!!v && !!this.game?.link);
+    o.onLeft = (n) => {
+      const g = this.game, id = g?.link?.info.server.id;
+      if (!g?.link || !id) return;
+      const go = ++this.trip;
+      void this.quitToTitle(false).then(() => {
+        if (go !== this.trip) return;
+        if (n.again) { this.menus.loading(n.text, 1); void this.comeBack(id, go); } else this.menus.message('Disconnected', n.text, 'Back to Servers', () => void this.onlineMenus.open());
+      });
+    };
+    o.onLost = (final) => {
+      const id = this.game?.link?.info.server.id, go = ++this.trip;
+      const over = () => { if (go === this.trip) this.menus.message('Disconnected', final ?? 'The connection to the server was lost.', 'Back to Title', () => this.menus.mainMenu()); };
+      if (!id) { if (this.menus.screen?.startsWith('net-') && !['net-login', 'net-signup', 'net-forgot', 'net-offline', 'net-connecting'].includes(this.menus.screen)) over(); return; }
+      void this.quitToTitle(false).then(() => { if (final) over(); else if (go === this.trip) void this.comeBack(id, go); });
+    };
+    document.addEventListener('visibilitychange', () => { this.hiddenAt = performance.now(); });
+    // Browsers draw nothing for a hidden page, but its player is still out there. (They also slow its clocks down: what comes in keeps it going.)
+    const behind = () => {
+      if (!document.hidden || !this.game?.link) return;
+      const now = performance.now(), dt = (now - this.hiddenAt) / 1000;
+      if (dt < 0.25) return;
+      this.hiddenAt = now;
+      this.game.background(dt);
+    };
+    setInterval(behind, 1000);
+    o.onTraffic = behind;
+  }
+  private hiddenAt = 0;
+
+  /** The line broke, or the server restarts: try until it works, or the player has enough of it. */
+  private async comeBack(id: string, go: number): Promise<void> {
+    const stop = () => go !== this.trip;
+    const wait = (text: string) => {
+      const el = this.menus.show(`<h2>Connection Lost</h2><div class="loading-text" data-testid="reconnecting"></div><button class="btn" data-action="cancel">Cancel</button>`, { dirt: true, id: 'net-reconnect' });
+      el.querySelector('.loading-text')!.textContent = text;
+      el.querySelector('[data-action=cancel]')!.addEventListener('click', () => { this.trip++; void this.onlineMenus.open(); });
+    };
+    try {
+      if (!this.online.loggedIn) {
+        const back = await this.online.restore((n) => wait(n === 1 ? 'Reconnecting...' : `Reconnecting... (try ${n})`), stop);
+        if (stop()) return;
+        if (!back) { if (this.online.connected) this.onlineMenus.login('Please log in again.'); else this.onlineMenus.offline('The connection to the server was lost, and it could not be reached again.'); return; }
+      }
+      for (let i = 0; ; i++) {
+        try { await this.enterServer(id, undefined, go); return; } catch (e) {
+          // It is still putting itself back together.
+          if (stop()) return;
+          if (!(e instanceof NetError) || !['busy', 'stopped', 'timeout'].includes(e.code) || i >= 20) throw e;
+          wait('Waiting for the server...');
+          await new Promise((r) => setTimeout(r, 2000));
+          if (stop()) return;
+        }
+      }
+    } catch (e) { if (!stop()) this.menus.message('Could Not Reconnect', e instanceof Error ? e.message : String(e), 'Back to Servers', () => void this.onlineMenus.open()); }
+  }
+
+  /** Go and play on a server. */
+  async joinServer(id: string, password?: string): Promise<void> {
     if (this.game) await this.quitToTitle(false);
-    this.menus.loading('Loading world...', 0);
+    const go = ++this.trip;
+    try { await this.enterServer(id, password, go); } catch (e) {
+      if (go !== this.trip) return;
+      if (e instanceof NetError && e.code === 'password') { this.onlineMenus.askPassword(id, 'Join Server', password ? e.message : ''); return; }
+      this.menus.message('Could Not Join', e instanceof Error ? e.message : String(e), 'Back to Servers', () => void this.onlineMenus.open());
+    }
+  }
+  private async enterServer(id: string, password: string | undefined, go: number): Promise<void> {
+    this.menus.loading('Joining the server...', 0);
+    const link = await this.online.join(id, { password, view: Math.min(LIMITS.view.max, this.settings.renderDistance + 1), layout: this.pvpMenus.layout });
+    if (go !== this.trip) { link.close(); this.online.leave(); return; }
+    const { server, mode } = link.info, now = Date.now();
+    const meta: WorldMeta = {
+      id: 'online', name: server.name, seedText: '', seed: 0, gameMode: mode, dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
+      difficulty: server.rules.difficulty,
+    };
+    await this.startWorld(meta, undefined, link);
+    if (this.game?.link !== link) return;
+    this.chat.setVisible(true);
+    this.touch.setChat(true);
+    for (const l of this.online.lines) this.chat.add(l);
+    this.matchHud.setVisible(!!this.online.match);
+  }
+
+  private openChat(to?: string): void {
+    const g = this.game;
+    if (!g?.link || (g.state !== 'playing' && g.state !== 'paused')) return;
+    g.setState('inventory'); // the player stands still, and the world goes on
+    this.kbm.unlock();
+    this.touch.reset();
+    this.chat.show(to);
+  }
+  private chatClosed(): void {
+    const g = this.game;
+    if (!g || g.state !== 'inventory') return;
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
+  /** How the fight on an arena server stands, as the match display shows it: the player on the left, if they are in it. */
+  private showMatch(v: ArenaView, now: number): void {
+    const me = this.game!.playerId, mine = v.b.id === me, you = mine ? v.b : v.a, other = mine ? v.a : v.b, watching = you.id !== me;
+    this.matchHud.update({ state: { phase: v.phase, round: v.round, ticks: v.ticks, winner: v.winner, message: v.message, score: {} }, rounds: v.rounds, you, bot: other }, now, you.id, watching);
+  }
+
+  /** `ready` runs once a world is loaded, before the player gets hold of it. `link`: the world is on a server elsewhere. */
+  async startWorld(meta: WorldMeta, ready?: (game: Game) => void, link: RemoteLink | null = null): Promise<void> {
+    if (this.game) await this.quitToTitle(false);
+    this.menus.loading(link ? 'Joining the server...' : 'Loading world...', 0);
     try {
       // (An arena is made for one match and never stored.)
-      const storage = ready ? null : this.storage;
+      const storage = ready || link ? null : this.storage;
       const savedKeys = await storage?.listChunkKeys(meta.id) ?? new Set<string>();
       const game = new Game(meta, this.renderer, this.pool, storage, () => this.settings, this.input, {
         onInventory: (snap) => {
@@ -285,7 +425,7 @@ export class App {
         onDeath: (message, score) => this.onDeath(message, score),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
-      }, savedKeys, this.sound);
+      }, savedKeys, this.sound, link);
       this.game = game;
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
@@ -310,6 +450,7 @@ export class App {
       const g = this.game;
       this.game = null;
       if (g) await g.close().catch(() => undefined);
+      if (link) { if (this.online.connected) { this.online.leave(); this.menus.message('Could Not Join', String(e instanceof Error ? e.message : e), 'Back to Servers', () => void this.onlineMenus.open()); } return; }
       this.menus.message('Failed to load world', String(e instanceof Error ? e.message : e), 'Back to title', () => this.menus.mainMenu());
     }
   }
@@ -325,12 +466,21 @@ export class App {
     this.touch.setSpectator(g.mode === 'spectator');
   }
 
-  pause(): void {
+  /** `again`: back from a screen of the menu. */
+  pause(again = false): void {
     const g = this.game;
-    if (!g || g.state !== 'playing') return;
+    if (!g || (g.state !== 'playing' && !again)) return;
     g.setState('paused');
     this.kbm.unlock();
     this.touch.reset();
+    if (g.link) {
+      const { invites, friends } = this.online.social;
+      this.menus.pauseOnline(g.link.info.server.name, invites.length + friends.filter((f) => f.status === 'asks').length, {
+        players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
+        leave: () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); },
+      });
+      return;
+    }
     this.menus.pause(g.meta.name, this.session ? {
       restart: () => this.rematch(),
       setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
@@ -378,7 +528,7 @@ export class App {
     if (!g) return;
     if (!menu) {
       // Closed by the server (block broken, walked away).
-      if (g.state === 'inventory') { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      if (g.state === 'inventory' && !this.chat.open) { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
       return;
     }
     if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
@@ -388,10 +538,12 @@ export class App {
   private onDeath(message: string, score: number): void {
     const g = this.game;
     if (!g) return;
+    this.chat.close();
     if (g.state === 'inventory') this.inventoryScreen.close();
+    if (g.state === 'paused') this.menus.hide();
     g.setState('dead');
     // Between rounds there is nothing to choose: the next one begins by itself.
-    if (this.session) { this.touch.reset(); return; }
+    if (this.session || (g.link && this.online.rules?.mode === 'arena')) { this.touch.reset(); return; }
     this.kbm.unlock();
     this.touch.reset();
     this.touch.enabled = false;
@@ -457,7 +609,9 @@ export class App {
   async quitToTitle(showMenu = true): Promise<void> {
     const g = this.game;
     if (!g) return;
-    this.menus.loading(this.session ? 'Leaving the arena...' : 'Saving world...', 1);
+    this.menus.loading(g.link ? 'Leaving the server...' : this.session ? 'Leaving the arena...' : 'Saving world...', 1);
+    this.chat.setVisible(false);
+    this.touch.setChat(false);
     this.session = null;
     this.resultAt = 0;
     this.matchHud.setVisible(false);
@@ -475,6 +629,7 @@ export class App {
     } catch (e) {
       console.error('Failed to save on exit', e);
     }
+    if (g.link) this.online.leave();
     this.game = null;
     if (showMenu) this.menus.mainMenu();
   }
@@ -495,6 +650,9 @@ export class App {
     if (g.state === 'playing') {
       if (this.input.consume('pause')) this.pause();
       else if (this.input.consume('inventory')) this.openInventory();
+      else if (this.input.consume('chat')) this.openChat();
+    } else if (this.chat.open) {
+      if (this.input.consume('pause')) this.chat.close();
     } else if (g.state === 'inventory') {
       if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
     } else if (g.state === 'paused') {
@@ -507,6 +665,11 @@ export class App {
     if (this.session) {
       this.matchHud.update(this.session.view(), now);
       if (this.resultAt && now >= this.resultAt) this.showResult();
+    }
+    if (g.link) {
+      if (this.online.match) this.showMatch(this.online.match, now);
+      this.chat.showList(this.input.list && g.state === 'playing');
+      this.hud.setLag(g.link.silence > 3 ? 'The server is not answering...' : null);
     }
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);

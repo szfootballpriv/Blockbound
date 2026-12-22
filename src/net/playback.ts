@@ -61,7 +61,7 @@ export class Playback {
     const out: Record<MoveKind, number[]> = { entity: [], mob: [], player: [] };
     if (this.offset === null) return out;
     this.offset -= 0.002; // clocks drift apart
-    this.jitter *= 0.995;
+    this.jitter *= 0.99;
     const goal = this.clock() + this.offset - this.delay;
     if (this.at === null || Math.abs(goal - this.at) > 15) this.at = goal;
     else this.at += 1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - 1) * 0.1));

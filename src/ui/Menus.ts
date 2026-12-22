@@ -10,7 +10,7 @@ const SPLASHES = [
   'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
 ];
 
-export const GAME_VERSION = '0.6.5';
+export const GAME_VERSION = '0.7.5';
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
@@ -36,6 +36,7 @@ export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number]['name
 
 export interface MenuActions {
   singleplayer(): void;
+  multiplayer(): void;
   /** Set up a match against the bot. */
   pvp(): void;
   options(back: () => void): void;
@@ -107,12 +108,14 @@ export class Menus {
         <div class="splash">${esc(splash)}</div>
       </div>
       <button class="btn" data-action="singleplayer">Singleplayer</button>
+      <button class="btn" data-action="multiplayer">Multiplayer</button>
       <button class="btn" data-action="pvp">PvP Bot</button>
       <button class="btn" data-action="options">Options...</button>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 6.5)</div>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 7.5)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
+    el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
   }
@@ -243,6 +246,22 @@ export class Menus {
     el.querySelector('[data-action=ok]')!.addEventListener('click', onClick);
   }
 
+  /** The menu of a game on a server elsewhere, which goes on behind it. */
+  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void }): void {
+    const back = () => this.pauseOnline(name, asks, act), el = this.show(`
+      <h2>Game Menu</h2>
+      <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(name)}</p>
+      <button class="btn" data-action="resume">Back to Game</button>
+      <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
+      <button class="btn" data-action="server">Server...</button>
+      <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
+      <button class="btn" data-action="leave">Disconnect</button>`, { dim: true, id: 'pause' });
+    el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
+    el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
+    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
+    for (const k of ['players', 'friends', 'server', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => act[k]());
+  }
+
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
   pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void }): void {
     const el = this.show(`
@@ -271,6 +290,7 @@ export class Menus {
   1-9 / Wheel .... Hotbar         E .......... Inventory
   Q .............. Drop item      Ctrl+Q ..... Drop stack
   F .............. Swap hands     Hold right . Eat, draw, load, block
+  T / Enter ...... Chat (online)  Tab ........ Players (online)
   Shift / C ...... Fly down       F3 ......... Debug info
   Esc ............ Pause          F11 ........ Fullscreen
 

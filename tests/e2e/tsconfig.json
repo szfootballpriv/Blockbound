@@ -1,0 +1,1 @@
+{ "extends": "../../tsconfig.json", "compilerOptions": { "noEmit": true, "types": ["vite/client", "node"], "noUnusedLocals": false, "noUnusedParameters": false }, "include": ["online*.ts", "../../src/main.ts"] }

@@ -104,6 +104,7 @@ export class KeyboardMouse {
     if (code === 'KeyF') this.input.press('swapHands');
     if (code === 'Escape') this.input.press('pause');
     if (code === 'F3') this.input.press('debug');
+    if (code === 'KeyT' || code === 'Enter') { this.input.press('chat'); if (this.locked) e.preventDefault(); } // (or the letter would be the first of the line)
     if (code.startsWith('Digit')) {
       const n = Number(code.slice(5));
       if (n >= 1 && n <= 9) this.input.hotbarSelect = n - 1;
@@ -123,6 +124,7 @@ export class KeyboardMouse {
     this.input.strafe = (k.has('KeyA') ? 1 : 0) - (k.has('KeyD') ? 1 : 0);
     this.input.jump = k.has('Space');
     this.input.descend = k.has('KeyC');
+    this.input.list = k.has('Tab');
     // Java Edition defaults: Left Shift sneaks, Left Control sprints.
     this.input.sneak = k.has('ShiftLeft') || k.has('ShiftRight');
     this.input.sprintHeldWithCtrl = k.has('ControlLeft') || k.has('ControlRight');

@@ -4,7 +4,7 @@
  * so none are lost between frames.
  */
 export type PressAction =
-  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll' | 'swapHands';
+  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll' | 'swapHands' | 'chat';
 
 export class InputState {
   forward = 0;
@@ -16,6 +16,8 @@ export class InputState {
   sprintHeldWithCtrl = false;
   /** Sneak held (Shift; the touch sneak toggle). */
   sneak = false;
+  /** The list of players is held open (Tab). */
+  list = false;
   attack = false;
   use = false;
   /** Accumulated look deltas in degrees since last consumed. */

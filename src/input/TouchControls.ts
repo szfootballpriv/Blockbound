@@ -72,6 +72,7 @@ export class TouchControls {
       <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9651;</div>
       <div class="touch-btn btn-use hidden" data-btn="use" aria-label="Use item"><img alt=""></div>
       <div class="touch-btn btn-small btn-pause" data-btn="pause" aria-label="Pause">II</div>
+      <div class="touch-btn btn-small btn-chat hidden" data-btn="chat" aria-label="Chat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14v9H7l-4 3v-3H1z"/></svg></div>
       <div class="touch-btn btn-small btn-inventory" data-btn="inventory" aria-label="Inventory">&#8943;</div>`;
     parent.appendChild(this.root);
     this.dpad = this.root.querySelector('[data-dpad]')!;
@@ -121,6 +122,9 @@ export class TouchControls {
     if (v) this.applySize();
   }
 
+  /** There is someone to talk to. */
+  setChat(on: boolean): void { this.root.querySelector('.btn-chat')!.classList.toggle('hidden', !on); }
+
   setFlying(flying: boolean): void {
     this.flying = flying;
     // Flying: the middle of the D-pad flies down instead of toggling sneak.
@@ -152,6 +156,7 @@ export class TouchControls {
       case 'use': this.input.use = true; this.input.press('use', at); break;
       case 'pause': this.input.press('pause'); break;
       case 'inventory': this.input.press('inventory'); break;
+      case 'chat': this.input.press('chat'); break;
     }
   }
 

@@ -1,5 +1,6 @@
 import type { ArmorMaterial, ArmorSlot } from '../../inventory/items';
 import type { Face, ModelDef, PartDef, RGB } from '../mobs/model';
+import type { Hair, Outfit, Shirt, SkinTone } from '../../net/wire';
 import { grain, hash3, mix, mul, noise3, shade } from '../mobs/animals';
 
 /**
@@ -20,17 +21,29 @@ const PARTS: PartDef[] = [
   { name: 'legL', pivot: [-1.9, 12, 0], cubes: [{ from: [-3.9, 0, -2], size: [4, 12, 4] }] },
 ];
 
-const SKIN: RGB = [214, 162, 124];
 const BELT: RGB = [86, 56, 34];
 
 /** Who is drawn: the player, or the rival of the PvP mode, so nobody takes one for the other. */
 export type PlayerSkin = 'player' | 'rival';
-interface Clothes { hair: RGB; strand: RGB; shirt: RGB; trousers: RGB; boots: RGB; iris: RGB }
+interface Clothes { skin: RGB; hair: RGB; strand: RGB; shirt: RGB; trousers: RGB; boots: RGB; iris: RGB }
 const CLOTHES: Record<PlayerSkin, Clothes> = {
-  player: { hair: [62, 42, 30], strand: [96, 66, 44], shirt: [52, 96, 120], trousers: [92, 70, 52], boots: [58, 42, 32], iris: [44, 82, 58] },
-  rival: { hair: [30, 28, 34], strand: [66, 62, 74], shirt: [138, 44, 40], trousers: [58, 58, 68], boots: [36, 32, 34], iris: [122, 62, 24] },
+  player: { skin: [214, 162, 124], hair: [62, 42, 30], strand: [96, 66, 44], shirt: [52, 96, 120], trousers: [92, 70, 52], boots: [58, 42, 32], iris: [44, 82, 58] },
+  rival: { skin: [214, 162, 124], hair: [30, 28, 34], strand: [66, 62, 74], shirt: [138, 44, 40], trousers: [58, 58, 68], boots: [36, 32, 34], iris: [122, 62, 24] },
 };
 
+const SHIRT_COLOURS: Record<Shirt, RGB> = {
+  teal: CLOTHES.player.shirt, red: [156, 48, 42], orange: [200, 108, 38], yellow: [204, 170, 54], green: [70, 122, 52], blue: [54, 78, 160], purple: [112, 62, 146], pink: [204, 118, 150],
+  white: [206, 206, 200], grey: [116, 118, 124], black: [44, 44, 52], brown: [112, 76, 48],
+};
+const HAIR_COLOURS: Record<Hair, [RGB, RGB]> = {
+  brown: [CLOTHES.player.hair, CLOTHES.player.strand], black: [[30, 28, 34], [66, 62, 74]], blond: [[178, 138, 72], [222, 186, 112]], red: [[138, 62, 30], [184, 92, 46]], grey: [[112, 110, 112], [152, 150, 152]], white: [[196, 194, 190], [232, 230, 226]],
+};
+const SKIN_COLOURS: Record<SkinTone, RGB> = { light: [240, 198, 168], fair: [228, 180, 146], tan: CLOTHES.player.skin, brown: [160, 110, 78], dark: [106, 72, 52] };
+export const shirtColour = (s: Shirt): RGB => SHIRT_COLOURS[s];
+export const hairColour = (h: Hair): RGB => HAIR_COLOURS[h][0];
+export const skinColour = (s: SkinTone): RGB => SKIN_COLOURS[s];
+
+let SKIN: RGB = CLOTHES.player.skin;
 function skin(p: [number, number, number]): RGB {
   return grain(mix(SKIN, mul(SKIN, 0.94), noise3(p[0], p[1], p[2], 3, 51)), p, 0.05, 52);
 }
@@ -47,9 +60,12 @@ function hairAt({ hair, strand: light }: Clothes, p: [number, number, number]): 
   return grain(mix(hair, light, strand > 0.7 ? 0.6 : strand * 0.3), p, 0.08, 54);
 }
 
-export function playerModel(skinId: PlayerSkin = 'player'): ModelDef {
-  const k = CLOTHES[skinId], HAIR = k.hair, SHIRT = k.shirt, TROUSERS = k.trousers, BOOTS = k.boots;
+/** `outfit`: what an account wears, in place of the usual clothes. */
+export function playerModel(skinId: PlayerSkin = 'player', outfit?: Outfit): ModelDef {
+  const k: Clothes = outfit ? { ...CLOTHES[skinId], skin: SKIN_COLOURS[outfit.skin], shirt: SHIRT_COLOURS[outfit.shirt], hair: HAIR_COLOURS[outfit.hair][0], strand: HAIR_COLOURS[outfit.hair][1] } : CLOTHES[skinId];
+  const HAIR = k.hair, SHIRT = k.shirt, TROUSERS = k.trousers, BOOTS = k.boots;
   return { parts: PARTS, paint(part, _cube, face, u, v, w, h, p) {
+    SKIN = k.skin;
     if (part === 'head') {
       let c = skin(p);
       const hairline = face === 'top' || (face === 'back' && v < 6) || ((face === 'left' || face === 'right') && (v < 3 || (v < 5 && u > 4)))

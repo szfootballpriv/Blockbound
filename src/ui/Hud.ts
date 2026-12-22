@@ -22,6 +22,7 @@ export class Hud {
   private modeLabel: HTMLDivElement;
   private debug: HTMLDivElement;
   private fps: HTMLDivElement;
+  private lag: HTMLDivElement;
   private toastEl: HTMLDivElement;
   private underwater: HTMLDivElement;
   private clickToPlay: HTMLDivElement;
@@ -57,6 +58,7 @@ export class Hud {
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
+      <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
       <div class="item-name" style="opacity:0"></div>
       <div class="survival-bars hidden" data-testid="survival-bars">
@@ -113,6 +115,7 @@ export class Hud {
     this.modeLabel = this.root.querySelector('.mode-label')!;
     this.debug = this.root.querySelector('.debug')!;
     this.fps = this.root.querySelector('.fps')!;
+    this.lag = this.root.querySelector('.net-lag')!;
     this.toastEl = this.root.querySelector('.toast')!;
     this.underwater = this.root.querySelector('.underwater')!;
     this.clickToPlay = this.root.querySelector('.click-to-play')!;
@@ -441,6 +444,12 @@ export class Hud {
   setFps(text: string | null): void {
     this.fps.classList.toggle('hidden', text === null);
     if (text !== null) this.fps.textContent = text;
+  }
+
+  /** Trouble with the line to the server. */
+  setLag(text: string | null): void {
+    this.lag.classList.toggle('hidden', text === null);
+    if (text !== null) this.lag.textContent = text;
   }
 
   setUnderwater(v: boolean): void {

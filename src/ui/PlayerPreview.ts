@@ -3,7 +3,8 @@ import type { ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem, type ArmorMaterial, type ArmorSlot } from '../inventory/items';
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
-import { PLAYER, armorModel } from '../engine/player/playerModel';
+import { PLAYER, armorModel, playerModel } from '../engine/player/playerModel';
+import type { Outfit } from '../net/wire';
 import { FOIL_TIME } from '../engine/materials';
 import { glints } from './itemText';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../engine/itemModels';
@@ -90,6 +91,18 @@ export class PlayerPreview {
   }
 
   private material(texture: THREE.Texture, bones: Float32Array): THREE.ShaderMaterial { return previewMaterial(texture, bones); }
+
+  private outfit = '';
+  /** Another set of clothes. */
+  setOutfit(o: Outfit): void {
+    const key = Object.values(o).join();
+    if (!this.player || key === this.outfit) return;
+    this.outfit = key;
+    const model = buildModel(playerModel('player', o)), old = this.player.mesh.material as THREE.ShaderMaterial;
+    (old.uniforms.uSkin.value as THREE.Texture).dispose();
+    old.uniforms.uSkin.value = model.texture;
+    model.geometry.dispose();
+  }
 
   /** Show the armor worn in `armor` (head to feet). */
   setArmor(armor: readonly (ItemStack | null)[]): void {

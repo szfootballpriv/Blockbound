@@ -38,7 +38,8 @@ export class MatchHud {
 
   setVisible(v: boolean): void { this.root.classList.toggle('hidden', !v); if (v) { this.last = this.phase = ''; this.fightUntil = 0; } }
 
-  update(v: MatchView, now: number): void {
+  /** `you`: the player's id; `watching`: neither fighter is. */
+  update(v: MatchView, now: number, you = 'local', watching = false): void {
     const s = v.state;
     if (s.phase !== this.phase) { if (this.phase === 'countdown' && s.phase === 'fight') this.fightUntil = now + 900; this.phase = s.phase; }
     this.side(0, v.you, v.rounds);
@@ -49,11 +50,11 @@ export class MatchHud {
     this.clock.classList.toggle('late', left !== null && left <= 20);
     // The call across the middle.
     let big = '', sub = '', kind = '';
-    if (s.phase === 'countdown') { big = String(Math.ceil((s.ticks ?? COUNTDOWN_TICKS) / 20)); sub = `Round ${s.round} - first to ${v.rounds}`; kind = 'count'; }
+    if (s.phase === 'countdown') { big = String(Math.ceil((s.ticks ?? COUNTDOWN_TICKS) / 20)); sub = `Round ${s.round} - first to ${v.rounds}`; kind = 'count'; if (watching) sub = `${v.you.name} against ${v.bot.name}`; }
     else if (s.phase === 'fight' && now < this.fightUntil) { big = 'Fight!'; kind = 'go'; }
     else if (s.phase === 'over' || s.phase === 'done') {
-      const won = s.winner === 'local';
-      big = s.winner === null ? 'Draw!' : s.phase === 'done' ? (won ? 'Victory!' : 'Defeat') : won ? 'Round won!' : 'Round lost';
+      const won = s.winner === you || watching;
+      big = s.winner === null ? 'Draw!' : watching ? `${s.winner === you ? v.you.name : v.bot.name} wins!` : s.phase === 'done' ? (won ? 'Victory!' : 'Defeat') : won ? 'Round won!' : 'Round lost';
       sub = s.winner === null && !s.message.startsWith('Time') ? 'Both fell. This round is played again.' : s.message;
       kind = s.winner === null ? 'draw' : won ? 'won' : 'lost';
     }
