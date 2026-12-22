@@ -69,6 +69,7 @@ function census(server: GameServer, players: ServerPlayer[]): Map<string, number
     p.inventory.slots.forEach(add);
     add(p.inventory.cursor);
     p.inventory.armor.forEach(add);
+    add(p.inventory.offhand);
     // Crafting grids (not the result, which is only a preview); the furnace is counted once below.
     if (p.menu && !(p.menu instanceof FurnaceMenu)) p.menu.slots.slice(1).forEach(add);
   }

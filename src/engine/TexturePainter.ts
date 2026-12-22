@@ -2051,6 +2051,50 @@ function paintStage5H(make: Make, r: Random): void {
     }
   });
 
+  // --- Cobweb: threads from the middle to the edges, rings sagging between them ---
+  make('cobweb', (t) => {
+    clear(t);
+    const c = 7.5, spokes = 8;
+    const put = (x: number, y: number, v: number) => {
+      const px = Math.round(x), py = Math.round(y);
+      if (px >= 0 && py >= 0 && px < S && py < S) t.set(px, py, [v, v, Math.min(255, v + 6)]);
+    };
+    for (let k = 0; k < spokes; k++) {
+      const a = k / spokes * Math.PI * 2, reach = k % 2 ? 11 : 8;
+      for (let d = 0; d <= reach; d += 0.5) put(c + Math.cos(a) * d, c + Math.sin(a) * d, 224 + Math.round(r.next() * 26));
+    }
+    for (const [ring, tone] of [[2.6, 236], [5, 222], [7.4, 208]] as const) for (let k = 0; k < spokes; k++) {
+      // Each thread hangs from one spoke to the next, pulled in towards the middle.
+      if (ring > 7 && k % 3 === 1) continue; // torn in places
+      const a0 = k / spokes * Math.PI * 2, a1 = (k + 1) / spokes * Math.PI * 2;
+      const r0 = ring * (k % 2 ? 1.22 : 1), r1 = ring * (k % 2 ? 1 : 1.22);
+      for (let i = 0; i <= 10; i++) {
+        const u = i / 10, sag = 1 - 0.55 * u * (1 - u);
+        put(c + (Math.cos(a0) * r0 * (1 - u) + Math.cos(a1) * r1 * u) * sag, c + (Math.sin(a0) * r0 * (1 - u) + Math.sin(a1) * r1 * u) * sag, tone + Math.round(r.next() * 14));
+      }
+    }
+  });
+
+  // --- Shield: planks in an iron frame, as it hangs in a slot ----------------------
+  make('shield', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 3; x < 13; x++) {
+      if ((y === 0 || y === S - 1) && (x === 3 || x === 12)) continue;
+      const px = x - 3, rim = px === 0 || px === 9 || y === 0 || y === S - 1;
+      if (rim) {
+        const light = px === 0 || y === 0 ? 1.12 : 0.78;
+        t.set(x, y, scale([138, 140, 146], light * (0.94 + r.next() * 0.1)));
+        continue;
+      }
+      const seam = px % 3 === 0 && px < 9, grain = 0.88 + ((y * 5 + Math.floor(px / 3) * 7) % 4) * 0.05 + r.next() * 0.05;
+      t.set(x, y, scale(seam ? [70, 48, 26] : [120, 86, 48], grain * (px === 1 || y === 1 ? 0.8 : 1)));
+    }
+    // Bolts, and the band across the middle that holds the grip.
+    for (const [x, y] of [[4, 1], [11, 1], [4, 14], [11, 14]]) t.set(x, y, [186, 188, 194]);
+    for (let x = 4; x < 12; x++) { t.set(x, 7, scale([150, 152, 158], 0.95 + r.next() * 0.1)); t.set(x, 8, scale([104, 106, 112], 0.95 + r.next() * 0.1)); }
+    t.set(7, 7, [206, 208, 214]); t.set(8, 7, [206, 208, 214]);
+  });
+
   // --- Rabbit: a small dressed carcass, raw pink or roasted brown ----------------
   const rabbitMeat = (t: Tile, meat: RGB, dark: RGB, cooked: boolean) => {
     const body = (x: number, y: number) => Math.min(

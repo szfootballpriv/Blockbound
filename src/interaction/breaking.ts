@@ -16,7 +16,7 @@ export function reachFor(mode: GameMode): number {
 const LEAVES = new Set(B.BLOCKS.filter((b) => B.ANY_LEAF_KIND[b.id]).map((b) => b.id));
 const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 /** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
-const SHEARABLE = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER]);
+const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER]);
 /** Swords cut these 1.5x faster (vanilla #sword_efficient). */
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
@@ -30,12 +30,13 @@ export function toolSpeed(blockId: number, held: ItemDef | null | undefined): nu
   if (!tool) return 1;
   const def = getBlock(blockId);
   if (tool.kind === 'shears') {
-    if (LEAVES.has(blockId)) return 15;
+    if (LEAVES.has(blockId) || blockId === B.COBWEB) return 15;
     if (def.name.endsWith('_wool')) return 5;
     if (VINES.has(blockId)) return 2;
     return 1;
   }
   if (tool.kind === 'sword' && def.survive === 'bamboo') return Infinity; // vanilla #sword_instantly_mines
+  if (tool.kind === 'sword' && blockId === B.COBWEB) return 15; // vanilla SwordItem's tool rule for cobwebs
   if (tool.kind === 'sword') return SWORD_EFFICIENT.has(blockId) ? 1.5 : 1;
   return tool.kind === def.tool && tool.tier ? tool.tier.speed : 1;
 }
@@ -45,6 +46,7 @@ export function canHarvest(blockId: number, held: ItemDef | null | undefined): b
   const def = getBlock(blockId);
   if (!def.requiresTool) return true;
   const tool = held?.tool;
+  if (blockId === B.COBWEB) return tool?.kind === 'sword' || tool?.kind === 'shears';
   if (!tool || !tool.tier || tool.kind !== def.tool) return false;
   return tool.tier.level >= def.harvestLevel;
 }

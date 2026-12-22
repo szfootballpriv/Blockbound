@@ -1,4 +1,4 @@
-import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
+import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import type { EquipSlot, MobType } from '../mobs/defs';
 
 /**
@@ -96,13 +96,17 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   | 'arrowHit'
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot'
+  /** A shield took a hit; an axe knocked one aside, or one wore out. */
+  | 'shieldBlock' | 'shieldBreak'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
   | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak'
   /** Sweet berries picked from a bush (vanilla block.sweet_berry_bush.pick_berries). */
   | 'pickBerries';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming'
-  | 'sweetBerryBush';
+  | 'sweetBerryBush'
+  /** Hit by another player. */
+  | 'player';
 
 export interface EntityState {
   id: number;
@@ -213,6 +217,27 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** Villagers: pleased (green sparks), put out (storm clouds), at their work, will not trade; a cure begins. */
   | 'happy' | 'angry' | 'work' | 'no' | 'cure';
 
+/** PLAYER_* flags of another player's pose, as others see it. */
+export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
+
+/** What another player wears and holds: item ids, empty where there is nothing. */
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number }
+
+/** Another player as clients first learn of them. */
+export interface PlayerState {
+  /** Entity id: what attacks name. */
+  id: number;
+  playerId: string;
+  name: string;
+  x: number; y: number; z: number;
+  yaw: number; pitch: number;
+  flags: number;
+  look: PlayerLook;
+}
+
+/** One-off things other players are seen doing. */
+export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn';
+
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
   /**
@@ -226,7 +251,7 @@ export type ClientMessage =
   | { t: 'abortBreak' }
   | { t: 'breakBlock'; x: number; y: number; z: number }
   /** Use the held item on a block: opens crafting tables and furnaces, otherwise places. */
-  | { t: 'placeBlock'; x: number; y: number; z: number; face: number }
+  | { t: 'placeBlock'; x: number; y: number; z: number; face: number; hand?: Hand }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */
@@ -240,9 +265,11 @@ export type ClientMessage =
   /** Drop one (or the whole stack) of the selected hotbar item (Q / Ctrl+Q). */
   | { t: 'drop'; all: boolean }
   /** Start using the held item (eating); held until 'stopUse'. */
-  | { t: 'startUse' }
+  | { t: 'startUse'; hand?: Hand }
+  /** Swap what the hands hold (vanilla F). */
+  | { t: 'swapHands' }
   /** Use the held item where the player looks (buckets); the server traces its own ray along yaw/pitch. */
-  | { t: 'useItem'; yaw: number; pitch: number }
+  | { t: 'useItem'; yaw: number; pitch: number; hand?: Hand }
   /** Write a name on the held name tags (empty: wipe it off). */
   | { t: 'nameTag'; name: string }
   | { t: 'stopUse' }
@@ -278,8 +305,16 @@ export type ServerMessage =
   | { t: 'stats'; stats: StatsSnapshot }
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
-  /** You were knocked back (vanilla LivingEntity.knockback): strength and the direction away from the attacker. */
-  | { t: 'knockback'; strength: number; x: number; z: number }
+  /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
+  | { t: 'knockback'; vx: number; vy: number; vz: number }
+  /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */
+  | { t: 'cooldown'; item: string; ticks: number }
+  | { t: 'playerAdd'; player: PlayerState }
+  | { t: 'playerRemove'; id: number }
+  /** Other players that moved or turned: [id, x, y, z, yaw, pitch, ...]. */
+  | { t: 'playerMoves'; data: number[] }
+  | { t: 'playerData'; id: number; flags: number; look?: PlayerLook }
+  | { t: 'playerEvent'; id: number; event: PlayerEvent }
   | { t: 'mobAdd'; mob: MobState }
   /** Tracked mobs that moved or turned this tick: [id, x, y, z, yaw, headYaw, pitch, ...]. */
   | { t: 'mobMoves'; data: number[] }

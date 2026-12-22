@@ -176,7 +176,8 @@ describe('leads', () => {
     run(240, () => { if (p.z < 25) p.z += 0.13; });
     for (const m of line) expect(Math.hypot(m.x - p.x, m.z - p.z)).toBeLessThan(14);
     server.mobs.unleash(line[0], false);
-    run(2);
+    // (One that is grazing at that moment finishes first: mounts do nothing else meanwhile, as in vanilla.)
+    run(60);
     expect(line.some((m) => m.caravanHead || m.caravanTail)).toBe(false);
   });
 });

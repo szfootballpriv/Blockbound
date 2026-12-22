@@ -1,0 +1,86 @@
+import {
+  PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
+  type PlayerEvent, type PlayerLook, type PlayerState,
+} from '../game/protocol';
+import { effectColour } from '../mobs/effects';
+import type { GameServer, ServerPlayer } from './GameServer';
+
+const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD;
+
+function flagsOf(p: ServerPlayer): number {
+  return FLAGS & ((p.sneaking ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (p.stats.fire > 0 ? PLAYER_ON_FIRE : 0)
+    | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0));
+}
+
+function lookOf(p: ServerPlayer): PlayerLook {
+  const inv = p.inventory;
+  const look: PlayerLook = {
+    main: inv.selectedStack()?.item ?? '', off: inv.offhand?.item ?? '',
+    armor: [0, 1, 2, 3].map((i) => inv.armor[i]?.item ?? '') as PlayerLook['armor'],
+  };
+  const c = p.stats.effects.size ? effectColour(p.stats.effects) : null;
+  if (c !== null) look.effectColour = c;
+  return look;
+}
+
+/**
+ * Tells every player what the others look like and do. With one player
+ * there is nobody to tell, and it costs nothing.
+ */
+export class PlayerSync {
+  private swung = new Map<string, number>();
+  constructor(private server: GameServer) {}
+
+  /** The player an attack names. */
+  byEntity(id: number): ServerPlayer | undefined {
+    for (const p of this.server.players.values()) if (p.entityId === id) return p;
+    return undefined;
+  }
+
+  tick(): void {
+    const ps = this.server.players;
+    if (ps.size < 2) return;
+    for (const viewer of ps.values()) {
+      const moves: number[] = [];
+      for (const o of ps.values()) {
+        if (o === viewer) continue;
+        const known = viewer.others.get(o.entityId);
+        // Only spectators see spectators.
+        if (o.gameMode === 'spectator' && viewer.gameMode !== 'spectator') {
+          if (known) { viewer.others.delete(o.entityId); viewer.send({ t: 'playerRemove', id: o.entityId }); }
+          continue;
+        }
+        const flags = flagsOf(o), look = lookOf(o), key = JSON.stringify(look);
+        if (!known) {
+          viewer.others.set(o.entityId, { flags, look: key });
+          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look };
+          viewer.send({ t: 'playerAdd', player });
+          continue;
+        }
+        if (known.flags !== flags || known.look !== key) {
+          viewer.send({ t: 'playerData', id: o.entityId, flags, ...(known.look !== key ? { look } : {}) });
+          known.flags = flags;
+          known.look = key;
+        }
+        moves.push(o.entityId, o.x, o.y, o.z, o.yaw, o.pitch);
+      }
+      if (moves.length) viewer.send({ t: 'playerMoves', data: moves });
+    }
+  }
+
+  /** Tell the others about something a player did or that happened to them. */
+  event(p: ServerPlayer, event: PlayerEvent): void {
+    if (this.server.players.size < 2 || p.gameMode === 'spectator') return;
+    if (event === 'swing') {
+      if (this.swung.get(p.id) === this.server.tickCount) return;
+      this.swung.set(p.id, this.server.tickCount);
+    }
+    for (const o of this.server.players.values()) if (o !== p && o.others.has(p.entityId)) o.send({ t: 'playerEvent', id: p.entityId, event });
+  }
+
+  left(p: ServerPlayer): void {
+    this.swung.delete(p.id);
+    p.others.clear();
+    for (const o of this.server.players.values()) if (o.others.delete(p.entityId)) o.send({ t: 'playerRemove', id: p.entityId });
+  }
+}

@@ -61,6 +61,7 @@ for (const [tier, mat] of TOOL_MATERIALS) {
   shaped(`${tier}_hoe`, ['XX', ' #', ' #'], key, `${tier}_hoe`);
   shaped(`${tier}_sword`, ['X', 'X', '#'], key, `${tier}_sword`);
 }
+shaped('shield', ['WoW', 'WWW', ' W '], { W: '#planks', o: 'iron_ingot' }, 'shield');
 shaped('shears', [' #', '# '], { '#': 'iron_ingot' }, 'shears');
 // Archery (vanilla bow and arrow recipes).
 shaped('bow', [' #X', '# X', ' #X'], { '#': 'stick', X: 'string' }, 'bow');

@@ -1125,6 +1125,14 @@ for (const [name, displayName] of [['chiseled_stone_bricks', 'Chiseled Stone Bri
   register({ name: `blockbound:${name}`, displayName, hardness: 1.5, tool: 'pickaxe', requiresTool: true });
 export const GLOWSTONE = register({ name: 'blockbound:glowstone', displayName: 'Glowstone', hardness: 0.3, lightEmission: 15, drops: 'blockbound:glowstone_dust' }).id;
 
+/** Cobwebs (vanilla WebBlock): whoever is in one barely moves; quick to cut with a sword or shears. */
+export const COBWEB = register({
+  name: 'blockbound:cobweb', displayName: 'Cobweb', renderType: 'cross', solid: false, opaque: false, hardness: 4, requiresTool: true, lightOpacity: 1,
+  drops: 'blockbound:string', selectionBox: [0, 0, 0, 1, 1, 1], collisionBox: null,
+}).id;
+/** Barriers (vanilla BarrierBlock): unseen and unbreakable, they keep fighters inside an arena. */
+export const BARRIER = register({ name: 'blockbound:barrier', displayName: 'Barrier', renderType: 'none', solid: true, opaque: false, ao: false, hardness: -1, drops: null, item: null, creative: false, collisionBox: [0, 0, 0, 1, 1, 1] }).id;
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {

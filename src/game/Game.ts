@@ -466,14 +466,9 @@ export class Game {
         this.mobEvent(msg.id, msg.event);
         break;
       case 'knockback': {
-        // vanilla LivingEntity.knockback: halve the motion and push away from the attacker.
+        // The server's word replaces whatever motion there was (vanilla lerpMotion).
         const p = this.physics;
-        const d = Math.hypot(msg.x, msg.z);
-        if (d < 1e-5) break;
-        const k = msg.strength / d;
-        p.vx = p.vx / 2 - msg.x * k;
-        p.vz = p.vz / 2 - msg.z * k;
-        if (p.onGround) p.vy = Math.min(0.4, p.vy / 2 + msg.strength);
+        p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz;
         break;
       }
       case 'itemPickup': {

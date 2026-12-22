@@ -1,4 +1,4 @@
-import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { STONECUTTING, craftingResult, fuelTicks, repairResult } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
@@ -86,6 +86,7 @@ export abstract class Menu {
 
   private getAt(addr: number): ItemStack | null {
     if (Menu.isArmorAddr(addr)) return this.inv.armor[addr - ARMOR_SLOT_BASE] ?? null;
+    if (addr === OFFHAND_SLOT) return this.inv.offhand;
     return addr < MENU_SLOT_BASE ? this.inv.slots[addr] ?? null : this.slots[addr - MENU_SLOT_BASE] ?? null;
   }
 
@@ -97,7 +98,7 @@ export abstract class Menu {
       this.owner.onArmorChanged?.(i, before, s);
       return;
     }
-    if (addr < MENU_SLOT_BASE) { this.inv.slots[addr] = s; return; }
+    if (addr < MENU_SLOT_BASE) { this.inv.put(addr, s); return; }
     const i = addr - MENU_SLOT_BASE;
     const prev = this.slots[i];
     this.write(i, s);
@@ -107,7 +108,7 @@ export abstract class Menu {
   private validAddr(addr: number): boolean {
     if (!Number.isInteger(addr)) return false;
     if (addr >= 0 && addr < INVENTORY_SIZE) return true;
-    if (Menu.isArmorAddr(addr)) return this.armorSlots;
+    if (Menu.isArmorAddr(addr) || addr === OFFHAND_SLOT) return this.armorSlots;
     const i = addr - MENU_SLOT_BASE;
     return i >= 0 && i < this.slots.length;
   }
@@ -225,7 +226,7 @@ export abstract class Menu {
       this.setAt(addr, left > 0 ? copyStack(s, left) : null);
       return;
     }
-    if (Menu.isArmorAddr(addr)) {
+    if (Menu.isArmorAddr(addr) || addr === OFFHAND_SLOT) {
       // Off with it: into the main inventory, then the hotbar (vanilla InventoryMenu.quickMoveStack).
       const left = this.moveInto(copyStack(s), [...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE), ...Menu.range(0, HOTBAR_SIZE)]);
       this.setAt(addr, left > 0 ? copyStack(s, left) : null);
@@ -240,6 +241,12 @@ export abstract class Menu {
         this.inv.slots[addr] = null;
         return;
       }
+    }
+    // A shield goes to the free offhand (vanilla: its equipment slot).
+    if (this.armorSlots && getItem(s.item)?.use === 'block' && !this.inv.offhand) {
+      this.inv.offhand = s;
+      this.inv.slots[addr] = null;
+      return;
     }
     const menuTargets = this.quickMoveTargets(s);
     let left = s.count;

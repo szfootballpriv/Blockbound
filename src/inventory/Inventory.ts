@@ -33,11 +33,17 @@ export const INVENTORY_SIZE = HOTBAR_SIZE + MAIN_SIZE; // slots 0-8 hotbar, 9-35
 /** Armor slots are addressed 36-39: head, chest, legs, feet. */
 export const ARMOR_SLOT_BASE = INVENTORY_SIZE;
 export const ARMOR_COUNT = 4;
+/** The offhand slot (vanilla Inventory.SLOT_OFFHAND). */
+export const OFFHAND_SLOT = ARMOR_SLOT_BASE + ARMOR_COUNT;
+/** Which hand does something. */
+export type Hand = 'main' | 'off';
 
 export interface InventorySnapshot {
   slots: (ItemStack | null)[];
   /** Worn armor, head to feet (missing in saves from before armor). */
   armor?: (ItemStack | null)[];
+  /** What the other hand holds (missing in saves from before it). */
+  offhand?: ItemStack | null;
   selected: number;
   cursor: ItemStack | null;
   /**
@@ -74,6 +80,8 @@ export class Inventory {
   slots: (ItemStack | null)[] = new Array(INVENTORY_SIZE).fill(null);
   /** Worn armor, head to feet (vanilla Inventory.armor; the HUD and damage read it). */
   armor: (ItemStack | null)[] = new Array(ARMOR_COUNT).fill(null);
+  /** What the other hand holds (vanilla Inventory.offhand). */
+  offhand: ItemStack | null = null;
   /** Loaded overflow stacks waiting to be dropped (see InventorySnapshot.overflow). */
   overflow: ItemStack[] = [];
   selected = 0;
@@ -85,6 +93,34 @@ export class Inventory {
 
   selectedStack(): ItemStack | null {
     return this.slots[this.selected];
+  }
+
+  /** The slot a hand holds its item in. */
+  handSlot(hand: Hand): number {
+    return hand === 'off' ? OFFHAND_SLOT : this.selected;
+  }
+
+  /** The stack in a player slot: 0-35, or the offhand. */
+  at(i: number): ItemStack | null {
+    return (i === OFFHAND_SLOT ? this.offhand : this.slots[i]) ?? null;
+  }
+
+  put(i: number, s: ItemStack | null): void {
+    if (i === OFFHAND_SLOT) this.offhand = s;
+    else if (i >= 0 && i < INVENTORY_SIZE) this.slots[i] = s;
+  }
+
+  /** The two hands trade what they hold (vanilla SWAP_ITEM_WITH_OFFHAND, the F key). */
+  swapHands(): void {
+    const s = this.slots[this.selected];
+    this.slots[this.selected] = this.offhand;
+    this.offhand = s;
+  }
+
+  /** The slot arrows are taken from: a hand first, then the lowest slot (vanilla Player.getProjectile); -1 without any. */
+  ammoSlot(): number {
+    if (this.offhand?.item === 'blockbound:arrow') return OFFHAND_SLOT;
+    return this.slots.findIndex((s) => s?.item === 'blockbound:arrow');
   }
 
   select(i: number): void {
@@ -101,6 +137,13 @@ export class Inventory {
     let count = stack.count;
     if (!getItem(stack.item) || count <= 0) return count;
     const max = maxStack(stack.item);
+    // The offhand tops up its own kind first (vanilla getSlotWithRemainingSpace).
+    const off = this.offhand;
+    if (off && sameItem(off, stack) && off.count < max) {
+      const n = Math.min(max - off.count, count);
+      off.count += n;
+      count -= n;
+    }
     for (let i = 0; i < INVENTORY_SIZE && count > 0; i++) {
       const s = this.slots[i];
       if (s && sameItem(s, stack) && s.count < max) {
@@ -122,18 +165,18 @@ export class Inventory {
   /** How many of `stack` would fit (without changing anything). */
   roomFor(stack: ItemStack): number {
     const max = maxStack(stack.item);
-    let room = 0;
+    let room = this.offhand && sameItem(this.offhand, stack) ? Math.max(0, max - this.offhand.count) : 0;
     for (const s of this.slots) room += !s ? max : sameItem(s, stack) ? Math.max(0, max - s.count) : 0;
     return room;
   }
 
   /** Removes up to `count` items from a slot. Returns the removed amount. */
   removeFromSlot(i: number, count: number): number {
-    const s = this.slots[i];
+    const s = this.at(i);
     if (!s) return 0;
     const n = Math.min(count, s.count);
     s.count -= n;
-    if (s.count <= 0) this.slots[i] = null;
+    if (s.count <= 0) this.put(i, null);
     return n;
   }
 
@@ -231,7 +274,7 @@ export class Inventory {
   }
 
   snapshot(): InventorySnapshot {
-    const snap: InventorySnapshot = { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor), armor: this.armor.map(clone) };
+    const snap: InventorySnapshot = { slots: this.slots.map(clone), selected: this.selected, cursor: clone(this.cursor), armor: this.armor.map(clone), offhand: clone(this.offhand) };
     if (this.overflow.length) snap.overflow = this.overflow.map((s) => copyStack(s));
     return snap;
   }
@@ -239,7 +282,9 @@ export class Inventory {
   load(snap: Partial<InventorySnapshot> | undefined): void {
     this.slots = new Array(INVENTORY_SIZE).fill(null);
     this.armor = new Array(ARMOR_COUNT).fill(null);
+    this.offhand = null;
     if (!snap) return;
+    if (snap.offhand && getItem(snap.offhand.item) && snap.offhand.count > 0) this.offhand = sanitize(snap.offhand);
     (snap.slots ?? []).forEach((s, i) => {
       if (i < INVENTORY_SIZE && s && getItem(s.item) && s.count > 0) this.slots[i] = sanitize(s);
     });

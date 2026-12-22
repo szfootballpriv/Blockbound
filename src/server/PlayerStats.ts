@@ -15,7 +15,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic']);
@@ -165,13 +165,26 @@ export class PlayerStats {
    * immunity frames into what reaches health (armor, vanilla actuallyHurt).
    */
   hurt(amount: number, cause: DamageCause, creative: boolean, absorb?: (dealt: number) => number): number {
-    if (this.dead || amount <= 0) return 0;
-    if (creative && !BYPASSES_CREATIVE.has(cause)) return 0;
-    if (this.effects.has('fire_resistance') && FIRE_CAUSES.has(cause)) return 0;
+    return amount <= 0 ? 0 : this.takeHit(amount, cause, creative, absorb).dealt;
+  }
+
+  /** Would this do nothing at all (vanilla isInvulnerableTo)? */
+  immuneTo(cause: DamageCause, creative: boolean): boolean {
+    return this.dead || (creative && !BYPASSES_CREATIVE.has(cause)) || (this.effects.has('fire_resistance') && FIRE_CAUSES.has(cause));
+  }
+
+  /**
+   * hurt, telling also whether it was a hit of its own (`fresh`) or only the
+   * excess over the one still being recovered from, which neither knocks back
+   * nor starts the recovery anew. A hit a shield took comes here as 0.
+   */
+  takeHit(amount: number, cause: DamageCause, creative: boolean, absorb?: (dealt: number) => number): { dealt: number; fresh: boolean } {
+    if (this.immuneTo(cause, creative)) return { dealt: 0, fresh: false };
     let dealt: number;
-    if (this.invulnerable > 10) {
+    const fresh = this.invulnerable <= 10;
+    if (!fresh) {
       // Still recovering from the last hit: only a stronger hit deals its excess.
-      if (amount <= this.lastHurt) return 0;
+      if (amount <= this.lastHurt) return { dealt: 0, fresh };
       dealt = amount - this.lastHurt;
       this.lastHurt = amount;
     } else {
@@ -179,6 +192,7 @@ export class PlayerStats {
       this.lastHurt = amount;
       this.invulnerable = 20;
     }
+    if (dealt <= 0) return { dealt: 0, fresh };
     this.addExhaustion(DAMAGE_EXHAUSTION[cause], creative);
     if (absorb) dealt = absorb(dealt);
     // Absorption takes the hit first (vanilla Player.actuallyHurt).
@@ -188,7 +202,7 @@ export class PlayerStats {
     this.health = Math.max(0, this.health - (dealt - soaked));
     this.lastCause = cause;
     if (this.health <= 0) this.dead = true;
-    return before - this.health + soaked;
+    return { dealt: before - this.health + soaked, fresh };
   }
 
   /**
@@ -381,8 +395,21 @@ export class PlayerStats {
 }
 
 /** Vanilla-style death message for the last damage taken. */
-export function deathMessage(name: string, cause: DamageCause, fall: number, attacker = ''): string {
+export function deathMessage(name: string, cause: DamageCause, fall: number, attacker = '', foe = ''): string {
+  // With someone after them, the other ways to die are told as part of the fight (vanilla death.attack.*.player).
+  if (foe) {
+    switch (cause) {
+      case 'fall': return `${name} ${fall > 5 ? 'fell from a high place' : 'hit the ground too hard'} while trying to escape ${foe}`;
+      case 'lava': return `${name} tried to swim in lava to escape ${foe}`;
+      case 'inFire': return `${name} walked into fire while fighting ${foe}`;
+      case 'onFire': return `${name} was burned to a crisp while fighting ${foe}`;
+      case 'drown': return `${name} drowned while trying to escape ${foe}`;
+      case 'inWall': return `${name} suffocated in a wall while fighting ${foe}`;
+      default: break;
+    }
+  }
   switch (cause) {
+    case 'player': return `${name} was slain by ${attacker || 'a player'}`;
     case 'mob': return `${name} was slain by ${attacker || 'a mob'}`;
     case 'arrow': return `${name} was shot by ${attacker || 'an arrow'}`;
     case 'magic': return `${name} was killed by magic`;

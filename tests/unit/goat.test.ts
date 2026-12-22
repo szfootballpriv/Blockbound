@@ -42,9 +42,9 @@ describe('the charge', () => {
     expect(hitAt).toBeGreaterThan(20);
     expect(low).toBeGreaterThanOrEqual(20);
     expect(least).toBe(18);
-    const k = msgs.filter((x) => x.t === 'knockback') as { strength: number }[];
+    const k = msgs.filter((x) => x.t === 'knockback') as { vx: number; vz: number }[];
     expect(k).toHaveLength(1);
-    expect(k[0].strength).toBeGreaterThan(2);
+    expect(Math.hypot(k[0].vx, k[0].vz)).toBeGreaterThan(2);
     // Now it waits before the next.
     expect(m.ramWait).toBeGreaterThan(200);
     expect(m.horns).toBe(3);

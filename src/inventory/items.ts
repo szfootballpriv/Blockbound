@@ -89,7 +89,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | null;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
   potion?: PotionId;
   splash?: boolean;
@@ -267,6 +267,16 @@ for (const [material, m] of Object.entries(ARMOR) as [ArmorMaterial, (typeof ARM
   });
 }
 
+/**
+ * The shield (vanilla Items.SHIELD, blocks_attacks component): raised after a
+ * quarter of a second, it takes whatever comes from the front half.
+ */
+add({ id: 'blockbound:shield', displayName: 'Shield', maxStack: 1, maxDamage: 336, use: 'block' });
+export const SHIELD_DELAY_TICKS = 5;
+/** Hits of at least this much wear it, by 1 + the damage rounded down. */
+export const SHIELD_WEAR_FROM = 3;
+/** An axe knocks it aside for five seconds (vanilla Weapon.disable_blocking_for_seconds). */
+export const AXE_DISABLE_TICKS = 100;
 add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack: 1, maxDamage: 64, use: 'ignite' });
 // Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });

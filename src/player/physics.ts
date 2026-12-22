@@ -1,4 +1,4 @@
-import { BAMBOO_STATE, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+import { BAMBOO_STATE, COBWEB, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
@@ -7,10 +7,12 @@ for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' ? 1 : 0;
 /**
  * Blocks that catch whoever is inside them (vanilla Entity.makeStuckInBlock):
  * the next move is scaled by this (x, y, z) and the velocity is dropped, so a
- * body wades slowly through and falls gently. Sweet berry bushes: 0.8, 0.75.
+ * body wades slowly through and falls gently. Sweet berry bushes: 0.8, 0.75;
+ * cobwebs: 0.25, 0.05.
  */
 export const STUCK = new Float32Array(BLOCK_COUNT * 3);
 for (const b of BLOCKS) if (/:sweet_berry_bush_\d$/.test(b.name)) STUCK.set([0.8, 0.75, 0.8], b.id * 3);
+STUCK.set([0.25, 0.05, 0.25], COBWEB * 3); // vanilla WebBlock.entityInside
 
 /**
  * The block a box of half width `hw` and height `h` is caught in, or -1

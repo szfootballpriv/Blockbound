@@ -9,8 +9,10 @@ import { SHEEP_WOOL_COLOURS } from '../world/blocks';
 import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
-import { Inventory, cleanName, copyStack, type ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
+import { Inventory, cleanName, copyStack, type Hand, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOTS, AXE_DISABLE_TICKS, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type ItemDef } from '../inventory/items';
+import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
+import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
@@ -70,8 +72,24 @@ export interface ServerPlayer {
   tickZ: number;
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
-  /** Item being eaten: the hotbar slot, the item and ticks so far. */
-  using: { slot: number; item: string; ticks: number } | null;
+  /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
+  using: { hand: Hand; slot: number; item: string; ticks: number } | null;
+  /** The number attacks name this player by. */
+  entityId: number;
+  /**
+   * A sprint hit uses the sprint up: it counts again only once the player
+   * has stopped and started anew (vanilla: the server clears the flag and
+   * hears of sprinting only when it changes). This is what W-tapping resets.
+   */
+  sprintSpent: boolean;
+  /** Upward motion while in the air, from its moves (blocks a tick). */
+  airVy: number;
+  /** Items that cannot be used until the given tick. */
+  cooldowns: Map<string, number>;
+  /** The last player who hurt them, for the death message (vanilla CombatTracker). */
+  foe: { name: string; tick: number } | null;
+  /** Other players this one's client knows: entity id to the look last sent. */
+  others: Map<number, { flags: number; look: string }>;
   /** Item entities this player's client knows about. */
   tracked: Set<number>;
   /** The head of the bed the player is lying in, or null. */
@@ -107,6 +125,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
+    entityId: 0, sprintSpent: false, airVy: 0, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -122,6 +141,7 @@ export const MOB_TRACKING_RANGE = 128;
 /** Menus close when the player is further than this from their block (vanilla 8). */
 const MENU_RANGE = 8;
 /** Natural ground the player may be (re)spawned on. */
+const isAxe = (item: string | undefined): boolean => !!item && getItem(item)?.tool?.kind === 'axe';
 const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B.DIRT, B.COARSE_DIRT, B.PODZOL, B.STONE, B.GRAVEL, B.TERRACOTTA_BLOCK]);
 
 /**
@@ -149,6 +169,9 @@ export class GameServer {
    */
   readonly inhabited = new Map<string, number>();
   private rng: Random;
+  /** Rules of a match, where there is one: what may be changed, and whether hits count yet. */
+  rules: WorldRules | null = null;
+  readonly playerSync = new PlayerSync(this);
   /** Positions whose removal must not drop loot (the other half of a broken double plant). */
   private noDrop = new Set<string>();
   private _difficulty: Difficulty;
@@ -296,14 +319,14 @@ export class GameServer {
     world.onBlockChanged((ch) => {
       if (BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
-      if (def.survive === 'none' || FIRE_AGE[ch.prev] >= 0) return;
+      if ((def.survive === 'none' && ch.prev !== B.COBWEB) || FIRE_AGE[ch.prev] >= 0) return;
       if (def.survive === 'seagrass' && BLOCKS[ch.id].survive === 'seagrass') return; // grown taller
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;
       if (this.noDrop.delete(k)) return;
       this.breakFx(ch.x, ch.y, ch.z, ch.prev);
       if (def.survive === 'double_upper') return; // the lower half carries the loot
-      for (const s of lootFor(ch.prev, null, rand)) this.entities.popResource(ch.x, ch.y, ch.z, s);
+      for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand)) this.entities.popResource(ch.x, ch.y, ch.z, s);
     });
   }
 
@@ -332,6 +355,7 @@ export class GameServer {
   }
 
   addPlayer(p: ServerPlayer): void {
+    if (!p.entityId) p.entityId = this.entities.allocId();
     this.players.set(p.id, p);
     p.stats.difficulty = this._difficulty;
     p.send({ t: 'difficulty', difficulty: this._difficulty, locked: this.difficultyLocked });
@@ -354,6 +378,7 @@ export class GameServer {
     this.leaveSeat(p);
     p.sleeping = null;
     this.players.delete(id);
+    this.playerSync.left(p);
   }
 
   tick(): void {
@@ -368,6 +393,7 @@ export class GameServer {
     this.checkSleep();
     this.syncMobs();
     this.syncEntities();
+    this.playerSync.tick();
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
     for (const p of this.players.values()) this.flush(p);
@@ -447,7 +473,7 @@ export class GameServer {
         return;
       case 'selectSlot':
         p.inventory.select(msg.slot);
-        if (p.using && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
+        if (p.using?.hand === 'main' && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
         return;
       case 'startBreak':
         p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount };
@@ -462,7 +488,7 @@ export class GameServer {
         this.breakBlock(p, msg.x, msg.y, msg.z);
         return;
       case 'placeBlock':
-        this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face);
+        if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
@@ -508,16 +534,22 @@ export class GameServer {
         const thrown = copyStack(s, n);
         inv.removeFromSlot(inv.selected, n);
         this.throwItem(p, thrown);
-        if (p.using && !inv.selectedStack()) this.stopUsing(p, false);
+        if (p.using?.hand === 'main' && !inv.selectedStack()) this.stopUsing(p, false);
         this.markInv(p);
         return;
       }
       case 'startUse':
-        this.startUsing(p);
+        this.startUsing(p, msg.hand === 'off' ? 'off' : 'main');
+        return;
+      case 'swapHands':
+        // vanilla handlePlayerAction: whatever was in use is let go.
+        if (p.using) this.stopUsing(p, false);
+        p.inventory.swapHands();
+        this.markInv(p);
         return;
       case 'nameTag': this.nameTag(p, msg.name); return;
       case 'useItem':
-        if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch)) this.useItem(p, msg.yaw, msg.pitch);
+        if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'stopUse':
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
@@ -542,6 +574,7 @@ export class GameServer {
       case 'swing':
         // A swing at the air restarts the attack strength, as on the client.
         p.attackTicker = 0;
+        this.playerSync.event(p, 'swing');
         return;
       case 'setDifficulty':
         if (!p.op) { this.reject(p, 'setDifficulty', 'not an operator'); return; }
@@ -567,7 +600,9 @@ export class GameServer {
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
     if (p.stats.dead || p.gameMode === 'spectator') return;
     const creative = p.gameMode === 'creative';
-    p.sprinting = !!msg.sprinting && p.stats.canSprint(creative);
+    if (!msg.sprinting) p.sprintSpent = false;
+    p.sprinting = !!msg.sprinting && !p.sprintSpent && p.stats.canSprint(creative);
+    p.airVy = p.onGround ? GROUND_VY : (dy - 0.08) * 0.98;
     p.sneaking = !!msg.sneaking && !p.flying;
     const inWater = isInWater(this.world, p);
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
@@ -776,11 +811,26 @@ export class GameServer {
 
   /** Deal damage through the player's stats; reports it and handles death. */
   damage(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }): number {
+    return this.strike(p, amount, cause, from).dealt;
+  }
+
+  /**
+   * damage, telling what became of the hit (vanilla LivingEntity.hurtServer):
+   * a raised shield facing where it came from takes all of it, and an axe
+   * (`disables`, in ticks) knocks that shield aside.
+   */
+  strike(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }, disables = 0): Hit {
+    const none: Hit = { dealt: 0, fresh: false, blocked: false };
+    const creative = p.gameMode === 'creative';
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
-    if (p.gameMode === 'spectator') return 0;
+    if (p.gameMode === 'spectator' || amount <= 0 || p.stats.immuneTo(cause, creative)) return none;
+    if (this.rules && !this.rules.hurts(p)) return none;
+    const blocked = !!from && SHIELDED.has(cause) && shieldFaces(p, from);
+    if (blocked) this.shieldTakes(p, amount, disables);
     const absorb = BYPASSES_ARMOR.has(cause) ? undefined : (d: number) => this.armorAbsorb(p, d);
-    const dealt = p.stats.hurt(amount, cause, p.gameMode === 'creative', absorb);
+    const { dealt, fresh } = p.stats.takeHit(blocked ? 0 : amount, cause, creative, absorb);
     if (dealt > 0) {
+      this.playerSync.event(p, 'hurt');
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
       this.releaseShoulders(p); // vanilla Player.hurt
@@ -788,7 +838,53 @@ export class GameServer {
       p.send({ t: 'hurt', amount: dealt, cause, dir });
       if (p.stats.dead) this.die(p);
     }
-    return dealt;
+    return { dealt, fresh, blocked };
+  }
+
+  /** A shield takes a hit: it wears by 1 + the damage from 3 up, and breaks when it runs out. */
+  private shieldTakes(p: ServerPlayer, amount: number, disables: number): void {
+    const u = p.using!;
+    this.fxAt('shieldBlock', p.x, p.y + 1, p.z);
+    if (amount >= SHIELD_WEAR_FROM) this.damageItemIn(p, u.slot, 1 + Math.floor(amount));
+    if (!p.inventory.at(u.slot)) { this.stopUsing(p, false); this.fxAt('shieldBreak', p.x, p.y + 1, p.z); }
+    if (disables > 0) {
+      this.setCooldown(p, u.item, disables);
+      if (p.using) this.stopUsing(p, false);
+      this.fxAt('shieldBreak', p.x, p.y + 1, p.z);
+    }
+  }
+
+  /** Keep an item from being used for a while (vanilla ItemCooldowns). */
+  setCooldown(p: ServerPlayer, item: string, ticks: number): void {
+    if (ticks > 0) p.cooldowns.set(item, this.tickCount + ticks); else p.cooldowns.delete(item);
+    p.send({ t: 'cooldown', item, ticks });
+  }
+
+  /**
+   * Push a player (vanilla LivingEntity.knockback, once for each push, then
+   * ClientboundSetEntityMotionPacket). The server does not know how its
+   * players steer: to it one on the ground stands still, and one in the air
+   * only rises or falls. The push therefore replaces whatever running the
+   * player was doing. (x, z) points towards where the push comes from.
+   */
+  knock(p: ServerPlayer, ...pushes: { strength: number; x: number; z: number }[]): void {
+    let vx = 0, vz = 0, vy = p.onGround ? GROUND_VY : p.airVy;
+    for (const k of pushes) {
+      const d = Math.hypot(k.x, k.z);
+      if (d < 1e-5) continue;
+      vx = vx / 2 - k.x / d * k.strength;
+      vz = vz / 2 - k.z / d * k.strength;
+      if (p.onGround) vy = Math.min(0.4, vy / 2 + k.strength);
+    }
+    if (vx !== 0 || vz !== 0) p.send({ t: 'knockback', vx, vy, vz });
+  }
+
+  /** Run something with the offhand's item in the hand that does things. */
+  private withHand<T>(p: ServerPlayer, hand: Hand | undefined, run: () => T): T {
+    if (hand !== 'off') return run();
+    const inv = p.inventory;
+    inv.swapHands();
+    try { return run(); } finally { inv.swapHands(); }
   }
 
   /**
@@ -835,6 +931,7 @@ export class GameServer {
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
+    if (p.breaking && this.tickCount % 5 === 0) this.playerSync.event(p, 'swing');
     if (p.sleeping) this.tickSleeping(p);
     // vanilla Player.aiStep: falling, swimming, flying and sleeping shake parrots off.
     if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
@@ -869,12 +966,12 @@ export class GameServer {
   }
 
   private die(p: ServerPlayer): void {
-    const st = p.stats;
     if (p.sleeping) this.wake(p, false);
     this.leaveSeat(p);
     this.closeMenu(p, false);
     p.using = null;
     p.breaking = null;
+    if (this.rules?.keepInventory) { this.sendDeath(p); return; }
     // Everything the player carried scatters around them (vanilla Inventory.dropAll).
     const inv = p.inventory;
     if (inv.cursor) { this.throwItem(p, inv.cursor, true); inv.cursor = null; }
@@ -886,8 +983,18 @@ export class GameServer {
       const s = inv.armor[i];
       if (s) { this.throwItem(p, s, true); inv.armor[i] = null; }
     }
+    if (inv.offhand) { this.throwItem(p, inv.offhand, true); inv.offhand = null; }
     this.markInv(p);
-    p.send({ t: 'death', message: deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker) });
+    this.sendDeath(p);
+  }
+
+  private sendDeath(p: ServerPlayer): void {
+    const st = p.stats;
+    const foe = p.foe && this.tickCount - p.foe.tick <= FOE_TICKS ? p.foe.name : '';
+    const message = deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker, foe);
+    p.send({ t: 'death', message });
+    this.playerSync.event(p, 'death');
+    this.rules?.died(p, message);
   }
 
   /**
@@ -917,7 +1024,11 @@ export class GameServer {
   }
 
   respawn(p: ServerPlayer): void {
+    if (this.rules && !this.rules.mayRespawn) return;
     p.stats.reset();
+    p.foe = null;
+    for (const item of [...p.cooldowns.keys()]) this.setCooldown(p, item, 0);
+    this.playerSync.event(p, 'respawn');
     // At the bed when it is still there (vanilla ServerPlayer.findRespawnPositionAndUseSpawnBlock).
     const bed = p.spawnPoint;
     if (bed) {
@@ -1109,20 +1220,23 @@ export class GameServer {
 
   // --- Eating -------------------------------------------------------------------
 
-  private startUsing(p: ServerPlayer): void {
-    const s = p.inventory.selectedStack();
+  private startUsing(p: ServerPlayer, hand: Hand): void {
+    const slot = p.inventory.handSlot(hand), s = p.inventory.at(slot);
+    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; };
+    if (s && (p.cooldowns.get(s.item) ?? 0) > this.tickCount) { p.send({ t: 'useFinished', done: false }); return; }
+    if (s && getItem(s.item)?.use === 'block') { start(); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
     if (s?.item === 'blockbound:bow') {
-      if (p.gameMode !== 'creative' && !p.inventory.slots.some((o) => o?.item === 'blockbound:arrow')) {
+      if (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0) {
         p.send({ t: 'useFinished', done: false });
         return;
       }
-      p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
+      start();
       return;
     }
     // Milk can always be drunk (vanilla MilkBucketItem: ItemUtils.startUsingInstantly).
     if (s && getItem(s.item)?.use === 'drink') {
-      p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
+      start();
       return;
     }
     const food = s ? getItem(s.item)?.food : null;
@@ -1130,7 +1244,7 @@ export class GameServer {
       p.send({ t: 'useFinished', done: false });
       return;
     }
-    p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
+    start();
   }
 
   /** What a potion does to a player, `k` of its full strength (see MobManager.takePotion). */
@@ -1174,9 +1288,9 @@ export class GameServer {
 
   private tickUsing(p: ServerPlayer): void {
     const u = p.using!;
-    const s = p.inventory.slots[u.slot];
-    if (p.inventory.selected !== u.slot || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
-    if (u.item === 'blockbound:bow') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
+    const s = p.inventory.at(u.slot);
+    if ((u.hand === 'main' && p.inventory.selected !== u.slot) || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     const food = getItem(s.item)?.food;
     if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
     const potion = getItem(s.item)?.potion;
@@ -1184,14 +1298,14 @@ export class GameServer {
       // vanilla PotionItem.finishUsingItem: feel it, and keep the bottle.
       this.drinkPotion(p, potion);
       if (p.gameMode !== 'creative') {
-        p.inventory.slots[u.slot] = { item: 'blockbound:glass_bottle', count: 1 };
+        p.inventory.put(u.slot, { item: 'blockbound:glass_bottle', count: 1 });
         this.markInv(p);
       }
     } else if (getItem(s.item)?.use === 'drink') {
       // vanilla MilkBucketItem.finishUsingItem: clear every effect, leave the empty bucket.
       p.stats.effects.clear();
       if (p.gameMode !== 'creative') {
-        p.inventory.slots[u.slot] = s.count > 1 ? { ...s, count: s.count - 1 } : { item: 'blockbound:bucket', count: 1 };
+        p.inventory.put(u.slot, s.count > 1 ? { ...s, count: s.count - 1 } : { item: 'blockbound:bucket', count: 1 });
         if (s.count > 1 && p.inventory.add('blockbound:bucket', 1) > 0) this.throwItem(p, { item: 'blockbound:bucket', count: 1 });
         this.markInv(p);
       }
@@ -1204,7 +1318,7 @@ export class GameServer {
       if (p.gameMode !== 'creative') {
         p.inventory.removeFromSlot(u.slot, 1);
         if (food.remainder) {
-          if (!p.inventory.slots[u.slot]) p.inventory.slots[u.slot] = { item: food.remainder, count: 1 };
+          if (!p.inventory.at(u.slot)) p.inventory.put(u.slot, { item: food.remainder, count: 1 });
           else {
             const left = p.inventory.add(food.remainder, 1);
             if (left > 0) this.throwItem(p, { item: food.remainder, count: left });
@@ -1229,7 +1343,7 @@ export class GameServer {
     const power = bowPower(u.ticks);
     if (power < 0.1) return;
     const inv = p.inventory;
-    const ammo = inv.slots.findIndex((o) => o?.item === 'blockbound:arrow');
+    const ammo = inv.ammoSlot();
     if (ammo < 0 && !creative) return;
     const ey = p.y + eyeHeight(p.sneaking) - 0.1;
     const a = this.entities.spawnArrow(p.x, ey, p.z);
@@ -1241,7 +1355,7 @@ export class GameServer {
     a.shoot(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, power * 3, 1, () => this.rng.next());
     if (!creative) {
       inv.removeFromSlot(ammo, 1);
-      this.damageHeldItem(p, 1);
+      this.damageItemIn(p, u.slot, 1);
       this.markInv(p);
     }
     // vanilla: entity.arrow.shoot at volume 1, pitch 1 / (r * 0.4 + 1.2) + power / 2, heard by everyone near.
@@ -1380,9 +1494,12 @@ export class GameServer {
    * sword hit on the ground sweeps the mobs beside the target.
    */
   attackEntity(p: ServerPlayer, id: number): boolean {
-    if (p.stats.dead || p.sleeping) return false;
+    // Nobody strikes with a hand that is busy eating, drawing or blocking (vanilla Minecraft.startAttack).
+    if (p.stats.dead || p.sleeping || p.using) return false;
+    this.playerSync.event(p, 'swing');
     const m = this.mobs.mobs.get(id);
-    if (!m || !m.alive) return false;
+    if (!m) return attackPlayer(this, p, this.playerSync.byEntity(id));
+    if (!m.alive) return false;
     const creative = p.gameMode === 'creative';
     // Reach to the mob's box from the eyes, with a block of slack for latency (vanilla allows more).
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
@@ -1390,16 +1507,7 @@ export class GameServer {
     const cx = Math.max(m.x - h, Math.min(ex, m.x + h)), cy = Math.max(m.y, Math.min(ey, m.y + m.height)), cz = Math.max(m.z - h, Math.min(ez, m.z + h));
     const reach = entityReach(creative) + 1;
     if ((cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 > reach * reach) { this.reject(p, 'attack', 'too far'); return false; }
-    const held = p.inventory.selectedStack();
-    const item = held ? getItem(held.item) : undefined;
-    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item)));
-    p.attackTicker = 0;
-    const strong = f > 0.9;
-    const sprintHit = p.sprinting && strong;
-    const inWater = isInWater(this.world, p);
-    const crit = strong && p.stats.fallDistance > 0 && !p.onGround && !isClimbing(this.world, p) && !inWater && !p.sprinting;
-    const damage = playerAttackDamage(Math.max(0, (item?.tool?.attackDamage ?? 1) + attackBonus((id) => p.stats.effects.get(id))), f, crit);
-    const sweep = strong && !crit && !sprintHit && p.onGround && item?.tool?.kind === 'sword';
+    const { item, strong, sprintHit, crit, sweep, damage } = this.blow(p);
     const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
     const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
     const at = { x: p.x, y: ey, z: p.z };
@@ -1412,6 +1520,7 @@ export class GameServer {
       // vanilla: +1 knockback along the look, and the attacker stops sprinting.
       this.mobs.knockback(m, 0.5, look[0], look[1]);
       p.sprinting = false;
+      p.sprintSpent = true;
       this.fxAt('attackKnockback', at.x, at.y, at.z);
     }
     if (sweep) {
@@ -1427,10 +1536,27 @@ export class GameServer {
     else if (!sweep) this.fxAt(strong ? 'attackStrong' : 'attackWeak', at.x, at.y, at.z);
     // Damage indicator hearts for a hit of more than 2 (vanilla: one per 2 damage, at half height).
     if (dealt > 2) this.fxAt('damageIndicator', m.x, m.y + m.height * 0.5, m.z, Math.floor(dealt * 0.5));
-    p.stats.addExhaustion(0.1, creative);
-    // Weapons wear: swords 1 per hit, other tools 2 (vanilla Tool component damage per attack).
-    if (item?.tool && item.tool.kind !== 'shears') this.damageHeldItem(p, item.tool.kind === 'sword' ? 1 : 2);
+    this.hitCosts(p, item);
     return true;
+  }
+
+  /** How hard a player's next hit lands, restarting their attack strength (vanilla Player.attack, first half). */
+  blow(p: ServerPlayer): Blow {
+    const held = p.inventory.selectedStack();
+    const item = held ? getItem(held.item) : undefined;
+    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item)));
+    p.attackTicker = 0;
+    const strong = f > 0.9;
+    const sprintHit = p.sprinting && strong;
+    const crit = strong && p.stats.fallDistance > 0 && !p.onGround && p.riding === null && !isClimbing(this.world, p) && !isInWater(this.world, p) && !p.sprinting;
+    const damage = playerAttackDamage(Math.max(0, (item?.tool?.attackDamage ?? 1) + attackBonus((id) => p.stats.effects.get(id))), f, crit);
+    return { item, strong, sprintHit, crit, damage, sweep: strong && !crit && !sprintHit && p.onGround && item?.tool?.kind === 'sword' };
+  }
+
+  /** Hunger and wear for a hit that landed (swords 1, other tools 2). */
+  hitCosts(p: ServerPlayer, item: ItemDef | undefined): void {
+    p.stats.addExhaustion(0.1, p.gameMode === 'creative');
+    if (item?.tool && item.tool.kind !== 'shears') this.damageHeldItem(p, item.tool.kind === 'sword' ? 1 : 2);
   }
 
   /** Names and leads, before anything of the mob's own (vanilla Mob.checkAndHandleImportantInteractions and Entity.interact). */
@@ -1622,12 +1748,16 @@ export class GameServer {
     const amount = p.stats.scaleMobDamage(m.attackDamage);
     if (amount <= 0) return false;
     p.stats.lastAttacker = m.displayName;
-    const dealt = this.damage(p, amount, 'mob', m);
+    // A mob's axe knocks a shield aside too (vanilla getSecondsToDisableBlocking).
+    const { dealt, fresh, blocked } = this.strike(p, amount, 'mob', m, isAxe(m.equipment.mainhand?.item) ? AXE_DISABLE_TICKS : 0);
+    // vanilla noAggroMobAttack: a goat's charge does not bring the player's pets down on it. A shield takes half its shove.
+    if (ram) {
+      if (dealt > 0 || blocked) this.knock(p, { strength: ram.strength * (blocked ? 0.5 : 1), x: ram.x, z: ram.z });
+      return dealt > 0;
+    }
+    if (dealt > 0 || blocked) this.mobs.noteFight(p.id, 'hurtBy', m);
     if (dealt <= 0) return false;
-    // vanilla noAggroMobAttack: a goat's charge does not bring the player's pets down on it.
-    if (ram) { p.send({ t: 'knockback', strength: ram.strength, x: ram.x, z: ram.z }); return true; }
-    this.mobs.noteFight(p.id, 'hurtBy', m);
-    p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
+    if (fresh) this.knock(p, { strength: 0.4, x: m.x - p.x, z: m.z - p.z });
     // vanilla doHurtTarget: burning zombies set you alight, husks leave you hungry, cave spiders poison.
     this.mobs.hitEffects(m, p.x, p.z, (ticks) => p.stats.ignite(ticks), (id, ticks) => { if (ticks > 0) p.stats.addEffect(id, ticks, 0); });
     return true;
@@ -1701,11 +1831,12 @@ export class GameServer {
     if (amount <= 0) return true; // Peaceful: the arrow breaks harmlessly
     const prevAttacker = p.stats.lastAttacker;
     p.stats.lastAttacker = a.ownerName || 'Arrow';
-    const dealt = this.damage(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
+    const { dealt, fresh } = this.strike(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
+    if (typeof a.owner === 'string' && a.owner !== p.id && dealt > 0) p.foe = { name: a.ownerName, tick: this.tickCount };
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
     const archer = typeof a.owner === 'number' ? this.mobs.mobs.get(a.owner) : undefined;
     if (archer?.alive) this.mobs.noteFight(p.id, 'hurtBy', archer);
-    if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
+    if (fresh) this.knock(p, { strength: 0.4, x: back.x, z: back.z });
     if (a.effect) p.stats.addEffect(a.effect.id, a.effect.duration, 0);
     return true;
   }
@@ -1751,7 +1882,7 @@ export class GameServer {
     }
     const p = this.players.get(target.id as string);
     if (!p || p.stats.dead || p.gameMode === 'creative' || p.gameMode === 'spectator') return;
-    if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
+    this.knock(p, { strength: 0.4, x: back.x, z: back.z });
   }
 
   /**
@@ -1822,7 +1953,7 @@ export class GameServer {
     this.fxAt('doorBreak', x + 0.5, y + 0.5, z + 0.5);
   }
 
-  private fxAt(kind: FxKind, x: number, y: number, z: number, count?: number, id?: string): void {
+  fxAt(kind: FxKind, x: number, y: number, z: number, count?: number, id?: string): void {
     const msg: ServerMessage = { t: 'fx', kind, x, y, z };
     if (count !== undefined) msg.count = count;
     if (id !== undefined) msg.id = id;
@@ -1986,7 +2117,7 @@ export class GameServer {
     }
   }
 
-  private reject(p: ServerPlayer, action: ClientMessage['t'], reason: string): void {
+  reject(p: ServerPlayer, action: ClientMessage['t'], reason: string): void {
     p.send({ t: 'actionRejected', action, reason });
   }
 
@@ -2004,6 +2135,7 @@ export class GameServer {
     const def = getBlock(id);
     if (id === AIR || !def.selectable) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'breakBlock', 'out of reach'); return false; }
+    if (this.rules && !this.rules.mayBreak(x, y, z)) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
     const held = p.inventory.selectedStack();
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
@@ -2239,12 +2371,16 @@ export class GameServer {
 
   /** Wear the selected tool; it breaks when its durability runs out. */
   private damageHeldItem(p: ServerPlayer, amount: number): void {
-    const inv = p.inventory, s = inv.selectedStack();
+    this.damageItemIn(p, p.inventory.selected, amount);
+  }
+
+  private damageItemIn(p: ServerPlayer, slot: number, amount: number): void {
+    const inv = p.inventory, s = inv.at(slot);
     const def = s ? getItem(s.item) : undefined;
     if (!s || !def || amount <= 0 || def.maxDamage <= 0 || p.gameMode === 'creative') return;
     s.damage = (s.damage ?? 0) + amount;
     if (s.damage >= def.maxDamage) {
-      inv.slots[inv.selected] = null;
+      inv.put(slot, null);
       p.send({ t: 'toolBroke', item: s.item });
     }
     this.markInv(p);
@@ -2324,6 +2460,9 @@ export class GameServer {
     return true;
   }
 
+  /** Do the rules of a match let something be put here? */
+  private mayPlace(x: number, y: number, z: number): boolean { return !this.rules || this.rules.mayPlace(x, y, z); }
+
   placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
@@ -2342,7 +2481,7 @@ export class GameServer {
     const laying = def.id === B.TURTLE_EGG;
     const roomy = (id: number) => (B.EGG_STATE[id]?.eggs ?? 4) < 4;
     const [tx, ty, tz] = onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : this.placementTarget(x, y, z, face);
-    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz)) return false;
+    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     const existing = this.world.getBlock(tx, ty, tz);
     const existingDef = getBlock(existing);
     const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
@@ -2519,7 +2658,7 @@ export class GameServer {
     const creative = p.gameMode === 'creative';
     if (item.fluid === '') {
       const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach, true);
-      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || B.remnant(hit.block) !== AIR || !w.isLoadedAt(hit.x, hit.z)) return false; // no water out of seagrass
+      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || B.remnant(hit.block) !== AIR || !w.isLoadedAt(hit.x, hit.z) || (this.rules && !this.rules.mayBreak(hit.x, hit.y, hit.z))) return false; // no water out of seagrass
       const lava = FLUID_KIND[hit.block] === FLUID_LAVA;
       w.setBlock(hit.x, hit.y, hit.z, AIR);
       this.fx(lava ? 'fillLava' : 'fillWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
@@ -2543,7 +2682,7 @@ export class GameServer {
     const holds = (id: number) => id === AIR || IS_REPLACEABLE[id] === 1 || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0;
     let [tx, ty, tz] = [hit.x, hit.y, hit.z];
     if (!holds(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
-    if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz)) return false;
+    if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     const there = w.getBlock(tx, ty, tz);
     if (!holds(there)) { this.reject(p, 'useItem', 'occupied'); return false; }
     // A plant in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
@@ -2749,7 +2888,7 @@ export class GameServer {
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
-    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
     const fire = fireStateAt(this.world, tx, ty, tz, 0);
     if (fire < 0) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
     this.world.setBlock(tx, ty, tz, fire);

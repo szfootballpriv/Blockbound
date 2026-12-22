@@ -1,0 +1,92 @@
+import type { DamageCause } from '../game/protocol';
+import type { ItemDef } from '../inventory/items';
+import { AXE_DISABLE_TICKS, SHIELD_DELAY_TICKS, getItem } from '../inventory/items';
+import { entityReach } from '../mobs/defs';
+import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
+import type { World } from '../world/World';
+import { clipBlocks } from './arrows';
+import type { GameServer, ServerPlayer } from './GameServer';
+
+/**
+ * Players fighting players: what a hit did, what a shield covers, and a
+ * player striking another. Damage, armor, immunity and knockback are the
+ * server's own (GameServer.strike, blow and knock), shared by everyone.
+ */
+
+/** What became of a hit: health taken, whether it was a hit of its own, and whether a shield took it. */
+export interface Hit { dealt: number; fresh: boolean; blocked: boolean }
+/** How hard an attack lands. */
+export interface Blow { item: ItemDef | undefined; strong: boolean; sprintHit: boolean; crit: boolean; sweep: boolean; damage: number }
+
+/** What a match decides about its world. */
+export interface WorldRules {
+  /** Can this player be hurt right now (not before the round starts)? */
+  hurts(p: ServerPlayer): boolean;
+  /** The dead keep their things and wait: the next round hands out new ones. */
+  keepInventory: boolean;
+  mayRespawn: boolean;
+  died(p: ServerPlayer, message: string): void;
+  mayBreak(x: number, y: number, z: number): boolean;
+  mayPlace(x: number, y: number, z: number): boolean;
+}
+
+/** Vertical motion the server gives a player standing on the ground (one tick of gravity and drag). */
+export const GROUND_VY = -0.0784;
+/** For this long after a hit, another death still counts as part of the fight (vanilla CombatTracker: 100). */
+export const FOE_TICKS = 100;
+/** Damage a shield can take: it has to come from somewhere (vanilla: all but #bypasses_shield). */
+export const SHIELDED: ReadonlySet<DamageCause> = new Set(['mob', 'arrow', 'player']);
+
+/** Is a shield up, and in front of where a hit comes from (vanilla BlocksAttacks: a 90 degree angle to either side)? */
+export function shieldFaces(p: ServerPlayer, from: { x: number; z: number }): boolean {
+  if (!p.using || p.using.ticks < SHIELD_DELAY_TICKS || getItem(p.using.item)?.use !== 'block') return false;
+  const dx = from.x - p.x, dz = from.z - p.z;
+  return -Math.sin(p.yaw) * dx - Math.cos(p.yaw) * dz >= -1e-9;
+}
+
+/**
+ * Can a point see any part of a box? Rays to its corners, edges and middle,
+ * a little inside it, stopped by whatever has a collision box. The client
+ * aims at one point of what it sees; this only has to refuse hits through walls.
+ */
+export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: number, y: number, z: number, half: number, height: number): boolean {
+  for (const fy of [0.75, 0.5, 0.97, 0.25, 0.03]) for (const [fx, fz] of [[0, 0], [-0.94, -0.94], [0.94, -0.94], [-0.94, 0.94], [0.94, 0.94]]) {
+    if (!clipBlocks(world, ex, ey, ez, x + fx * half - ex, y + fy * height - ey, z + fz * half - ez)) return true;
+  }
+  return false;
+}
+
+/** A player attacks another (vanilla Player.attack on a ServerPlayer). */
+export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlayer | undefined): boolean {
+  if (!t || t === p || t.stats.dead || t.gameMode === 'spectator') return false;
+  const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+  const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking);
+  const dx = Math.max(0, Math.abs(ex - t.x) - h), dz = Math.max(0, Math.abs(ez - t.z) - h);
+  const dy = Math.max(0, t.y - ey, ey - (t.y + height));
+  const reach = entityReach(p.gameMode === 'creative') + 1; // the same slack as for mobs: both are a moment behind
+  if (dx * dx + dy * dy + dz * dz > reach * reach) { server.reject(p, 'attack', 'out of reach'); return false; }
+  if (!canSeeBox(server.world, ex, ey, ez, t.x, t.y, t.z, h, height)) { server.reject(p, 'attack', 'not in sight'); return false; }
+  const { item, strong, sprintHit, crit, sweep, damage } = server.blow(p);
+  t.stats.lastAttacker = p.name;
+  const { dealt, fresh } = server.strike(t, damage, 'player', p, item?.tool?.kind === 'axe' ? AXE_DISABLE_TICKS : 0);
+  // Immune for now, or a shield took it: neither costs the attacker their sprint.
+  if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
+  t.foe = { name: p.name, tick: server.tickCount };
+  const lx = Math.sin(p.yaw), lz = Math.cos(p.yaw);
+  if (fresh) {
+    const base = { strength: 0.4, x: p.x - t.x, z: p.z - t.z };
+    // vanilla: a sprint hit adds a second push along the look.
+    if (sprintHit) server.knock(t, base, { strength: 0.5, x: lx, z: lz }); else server.knock(t, base);
+  }
+  if (sprintHit) {
+    p.sprinting = false;
+    p.sprintSpent = true;
+    server.fxAt('attackKnockback', ex, ey, ez);
+  }
+  if (sweep) server.fxAt('attackSweep', p.x - lx, p.y + poseHeight(p.sneaking) * 0.5, p.z - lz);
+  if (crit) { server.fxAt('attackCrit', ex, ey, ez); server.playerSync.event(t, 'crit'); }
+  else if (!sweep) server.fxAt(strong ? 'attackStrong' : 'attackWeak', ex, ey, ez);
+  if (dealt > 2) server.fxAt('damageIndicator', t.x, t.y + height * 0.5, t.z, Math.floor(dealt * 0.5));
+  server.hitCosts(p, item);
+  return true;
+}
