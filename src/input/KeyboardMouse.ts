@@ -34,7 +34,10 @@ export class KeyboardMouse {
         this.keys.clear();
         this.sync();
         this.input.attack = this.input.use = false;
-        if (this.enabled) this.onPointerLockLost();
+        // Let go of by the game, not by the player with Escape. It may want the pointer back by now.
+        const asked = this.letting, again = this.regrab;
+        this.letting = this.regrab = false;
+        if (again) void this.lock(); else if (this.enabled && !asked) this.onPointerLockLost();
       }
     });
   }
@@ -51,9 +54,13 @@ export class KeyboardMouse {
   /** The pointer's capture has been announced. */
   private grabbed = false;
   private firstMove = true;
+  /** The game has asked the browser to let go of the pointer, which takes a moment; and wants it back after that. */
+  private letting = false;
+  private regrab = false;
 
   /** Capture the pointer. Asking again while the browser is still at it waits for the same answer: a second request can drop the first. */
   lock(): Promise<boolean> {
+    if (this.letting && this.locked) { this.regrab = true; return Promise.resolve(true); }
     return this.locking ??= this.capture().finally(() => { this.locking = null; });
   }
   private locking: Promise<boolean> | null = null;
@@ -80,7 +87,8 @@ export class KeyboardMouse {
   }
 
   unlock(): void {
-    if (this.locked) document.exitPointerLock();
+    this.regrab = false;
+    if (this.locked) { this.letting = true; document.exitPointerLock(); }
   }
 
   private keyDown(e: KeyboardEvent): void {

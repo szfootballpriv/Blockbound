@@ -300,18 +300,21 @@ export class App {
     o.onMatch = (v) => this.matchHud.setVisible(!!v && !!this.game?.link);
     o.onLeft = (n) => {
       const g = this.game, id = g?.link?.info.server.id;
-      if (!g?.link || !id) return;
+      if (!id) return;
       const go = ++this.trip;
+      this.returning = !!n.again;
       void this.quitToTitle(false).then(() => {
         if (go !== this.trip) return;
-        if (n.again) { this.menus.loading(n.text, 1); void this.comeBack(id, go); } else this.menus.message('Disconnected', n.text, 'Back to Servers', () => void this.onlineMenus.open());
+        if (n.again) void this.comeBack(id, go, n.text); else this.menus.message('Disconnected', n.text, 'Back to Servers', () => void this.onlineMenus.open());
       });
     };
     o.onLost = (final) => {
+      if (this.returning && !final) return; // under way already
       const id = this.game?.link?.info.server.id, go = ++this.trip;
+      this.returning = !!id && !final;
       const over = () => { if (go === this.trip) this.menus.message('Disconnected', final ?? 'The connection to the server was lost.', 'Back to Title', () => this.menus.mainMenu()); };
       if (!id) { if (this.menus.screen?.startsWith('net-') && !['net-login', 'net-signup', 'net-forgot', 'net-offline', 'net-connecting'].includes(this.menus.screen)) over(); return; }
-      void this.quitToTitle(false).then(() => { if (final) over(); else if (go === this.trip) void this.comeBack(id, go); });
+      void this.quitToTitle(false).then(() => { if (final) over(); else if (go === this.trip) void this.comeBack(id, go, 'Connection Lost'); });
     };
     document.addEventListener('visibilitychange', () => { this.hiddenAt = performance.now(); });
     // Browsers draw nothing for a hidden page, but its player is still out there. (They also slow its clocks down: what comes in keeps it going.)
@@ -327,37 +330,42 @@ export class App {
   }
   private hiddenAt = 0;
 
+  /** On the way back to a server; a line that breaks meanwhile is part of it. */
+  private returning = false;
+
   /** The line broke, or the server restarts: try until it works, or the player has enough of it. */
-  private async comeBack(id: string, go: number): Promise<void> {
+  private async comeBack(id: string, go: number, title: string): Promise<void> {
     const stop = () => go !== this.trip;
     const wait = (text: string) => {
-      const el = this.menus.show(`<h2>Connection Lost</h2><div class="loading-text" data-testid="reconnecting"></div><button class="btn" data-action="cancel">Cancel</button>`, { dirt: true, id: 'net-reconnect' });
+      const el = this.menus.show('<h2></h2><div class="loading-text" data-testid="reconnecting"></div><button class="btn" data-action="cancel">Cancel</button>', { dirt: true, id: 'net-reconnect' });
+      el.querySelector('h2')!.textContent = title;
       el.querySelector('.loading-text')!.textContent = text;
-      el.querySelector('[data-action=cancel]')!.addEventListener('click', () => { this.trip++; void this.onlineMenus.open(); });
+      el.querySelector('[data-action=cancel]')!.addEventListener('click', () => { this.trip++; this.returning = false; void this.onlineMenus.open(); });
     };
     try {
-      if (!this.online.loggedIn) {
-        const back = await this.online.restore((n) => wait(n === 1 ? 'Reconnecting...' : `Reconnecting... (try ${n})`), stop);
-        if (stop()) return;
-        if (!back) { if (this.online.connected) this.onlineMenus.login('Please log in again.'); else this.onlineMenus.offline('The connection to the server was lost, and it could not be reached again.'); return; }
-      }
       for (let i = 0; ; i++) {
-        try { await this.enterServer(id, undefined, go); return; } catch (e) {
-          // It is still putting itself back together.
+        if (!this.online.loggedIn) {
+          const back = await this.online.restore((n) => wait(n === 1 ? 'Reconnecting...' : `Reconnecting... (try ${n})`), stop);
           if (stop()) return;
-          if (!(e instanceof NetError) || !['busy', 'stopped', 'timeout'].includes(e.code) || i >= 20) throw e;
+          if (!back) { if (this.online.connected) this.onlineMenus.login('Please log in again.'); else this.onlineMenus.offline('The connection to the server was lost, and it could not be reached again.'); return; }
+        }
+        try { await this.enterServer(id, undefined, go); return; } catch (e) {
+          // It is still putting itself back together, or gone again.
+          if (stop()) return;
+          if (!(e instanceof NetError) || !['busy', 'stopped', 'timeout', 'offline'].includes(e.code) || i >= 25) throw e;
           wait('Waiting for the server...');
           await new Promise((r) => setTimeout(r, 2000));
           if (stop()) return;
         }
       }
-    } catch (e) { if (!stop()) this.menus.message('Could Not Reconnect', e instanceof Error ? e.message : String(e), 'Back to Servers', () => void this.onlineMenus.open()); }
+    } catch (e) { if (!stop()) this.menus.message('Could Not Reconnect', e instanceof Error ? e.message : String(e), 'Back to Servers', () => void this.onlineMenus.open()); } finally { if (!stop()) this.returning = false; }
   }
 
   /** Go and play on a server. */
   async joinServer(id: string, password?: string): Promise<void> {
     if (this.game) await this.quitToTitle(false);
     const go = ++this.trip;
+    this.returning = false;
     try { await this.enterServer(id, password, go); } catch (e) {
       if (go !== this.trip) return;
       if (e instanceof NetError && e.code === 'password') { this.onlineMenus.askPassword(id, 'Join Server', password ? e.message : ''); return; }
