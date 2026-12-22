@@ -182,27 +182,35 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
   return out;
 }
 
+/**
+ * How far a body may be inside a block and still be held by it (vanilla
+ * Shapes.EPSILON). A position is stored as the body's centre, so its edges
+ * come back a rounding error off: without this a body resting against a wall
+ * could count as past it and walk in.
+ */
+const EPS = 1e-7;
+
 function clipY(boxes: Box[], b: Box, dy: number): number {
   for (const c of boxes) {
-    if (b.maxX <= c.minX || b.minX >= c.maxX || b.maxZ <= c.minZ || b.minZ >= c.maxZ) continue;
-    if (dy > 0 && b.maxY <= c.minY) dy = Math.min(dy, c.minY - b.maxY);
-    else if (dy < 0 && b.minY >= c.maxY) dy = Math.max(dy, c.maxY - b.minY);
+    if (b.maxX - EPS <= c.minX || b.minX + EPS >= c.maxX || b.maxZ - EPS <= c.minZ || b.minZ + EPS >= c.maxZ) continue;
+    if (dy > 0 && b.maxY <= c.minY + EPS) dy = Math.min(dy, c.minY - b.maxY);
+    else if (dy < 0 && b.minY >= c.maxY - EPS) dy = Math.max(dy, c.maxY - b.minY);
   }
   return dy;
 }
 function clipX(boxes: Box[], b: Box, dx: number): number {
   for (const c of boxes) {
-    if (b.maxY <= c.minY || b.minY >= c.maxY || b.maxZ <= c.minZ || b.minZ >= c.maxZ) continue;
-    if (dx > 0 && b.maxX <= c.minX) dx = Math.min(dx, c.minX - b.maxX);
-    else if (dx < 0 && b.minX >= c.maxX) dx = Math.max(dx, c.maxX - b.minX);
+    if (b.maxY - EPS <= c.minY || b.minY + EPS >= c.maxY || b.maxZ - EPS <= c.minZ || b.minZ + EPS >= c.maxZ) continue;
+    if (dx > 0 && b.maxX <= c.minX + EPS) dx = Math.min(dx, c.minX - b.maxX);
+    else if (dx < 0 && b.minX >= c.maxX - EPS) dx = Math.max(dx, c.maxX - b.minX);
   }
   return dx;
 }
 function clipZ(boxes: Box[], b: Box, dz: number): number {
   for (const c of boxes) {
-    if (b.maxY <= c.minY || b.minY >= c.maxY || b.maxX <= c.minX || b.minX >= c.maxX) continue;
-    if (dz > 0 && b.maxZ <= c.minZ) dz = Math.min(dz, c.minZ - b.maxZ);
-    else if (dz < 0 && b.minZ >= c.maxZ) dz = Math.max(dz, c.maxZ - b.minZ);
+    if (b.maxY - EPS <= c.minY || b.minY + EPS >= c.maxY || b.maxX - EPS <= c.minX || b.minX + EPS >= c.maxX) continue;
+    if (dz > 0 && b.maxZ <= c.minZ + EPS) dz = Math.min(dz, c.minZ - b.maxZ);
+    else if (dz < 0 && b.minZ >= c.maxZ - EPS) dz = Math.max(dz, c.maxZ - b.minZ);
   }
   return dz;
 }

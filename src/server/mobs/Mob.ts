@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
 import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
-import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
+import { COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
@@ -1380,13 +1380,16 @@ export class Mob implements MovingBody {
     return FLUID_KIND[id] === FLUID_WATER;
   }
 
-  /** Is its head inside a solid block (suffocation)? */
+  /**
+   * Is its head inside a block that suffocates (vanilla Entity.isInWall: a
+   * solid, full one, so not glass or leaves)? Land that is not loaded yet
+   * holds a mob back like rock, but does not hurt it.
+   */
   inWall(world: World): boolean {
-    const r = this.width * 0.4;
-    const ey = this.eyeY;
+    const r = this.width * 0.4, y = Math.floor(this.eyeY);
     for (const [ox, oz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
-      const b = { minX: this.x + ox - 1e-3, minY: ey - 1e-3, minZ: this.z + oz - 1e-3, maxX: this.x + ox + 1e-3, maxY: ey + 1e-3, maxZ: this.z + oz + 1e-3 };
-      if (collectCollisions(world, b, []).length > 0) return true;
+      const id = world.getBlockOr(Math.floor(this.x + ox), y, Math.floor(this.z + oz), 0);
+      if (IS_SOLID[id] && IS_OPAQUE[id] && COLLISION[id * 6 + 4] === 1) return true;
     }
     return false;
   }

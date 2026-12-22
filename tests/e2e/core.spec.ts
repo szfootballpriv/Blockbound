@@ -139,16 +139,24 @@ test('fire: flint and steel lights planks with a right click, fire spreads and s
   await page.waitForFunction(() => window.__blockbound!.game!.particles.liveCount > 0, null, { timeout: 10_000 });
   await page.screenshot({ path: test.info().outputPath('fire.png') });
 
-  // A dropped stick thrown into it burns up.
+  // A fire on planks may burn out by itself within two seconds: a fresh one for each check below.
+  const relight = () => page.evaluate((f) => {
+    window.__blockbound!.game!.world.setBlock(f.x, f.y, f.z, window.__blockbound!.registry.blockId('blockbound:fire'));
+  }, fireAt);
+
+  // A dropped stick thrown into it burns up. (Only the stick counts: a flower drops when the plank under it burns away.)
+  await relight();
   await page.evaluate((f) => {
     const g = window.__blockbound!.game!;
     g.server.entities.spawnItem(f.x + 0.5, f.y + 0.1, f.z + 0.5, { item: 'blockbound:stick', count: 1 }, [0, 0, 0]);
   }, fireAt);
   await page.waitForTimeout(600);
-  expect(await page.evaluate((f) => [...window.__blockbound!.game!.server.entities.items.values()].some((e) => Math.abs(e.x - f.x - 0.5) < 1 && Math.abs(e.z - f.z - 0.5) < 1), fireAt)).toBe(false);
+  expect(await page.evaluate((f) => [...window.__blockbound!.game!.server.entities.items.values()].some((e) => e.stack.item === 'blockbound:stick'), fireAt)).toBe(false);
 
   // Left click on the burning block's face puts the fire out.
   await look(page, 0, -35);
+  await relight();
+  expect(await isFire()).toBe(true);
   await page.mouse.click(640, 360);
   await page.waitForTimeout(300);
   expect(await isFire()).toBe(false);
