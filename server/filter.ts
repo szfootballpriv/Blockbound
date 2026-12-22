@@ -38,6 +38,7 @@ export function clean(text: string): string {
 export function decent(name: string): boolean {
   if (clean(name) !== name) return false;
   const parts = name.replace(/([a-z])([A-Z])/g, '$1 $2').split(/[\s_\-.0-9]+/);
+  if (foul(name.replace(/^[xX_\d]+|[xX_\d]+$/g, ''))) return false;
   if (parts.some((p) => p && foul(p)) || foul(name.replace(/[\s_\-.]+/g, ''))) return false;
   return !plain(name).some((w) => [...STEMS, ...SLURS].some((s) => s.length > 4 && w.includes(s)));
 }

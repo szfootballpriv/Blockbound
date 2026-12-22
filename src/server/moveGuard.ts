@@ -88,7 +88,8 @@ export class MoveGuard {
   }
 
   private changedNear(p: ServerPlayer, m: Move): boolean {
-    const since = this.tick() - LATE_TICKS;
+    // The farther away they play, the later they hear.
+    const since = this.tick() - (p.lag ? Math.min(LATE_TICKS, 10 + p.lag * 2) : LATE_TICKS);
     for (let i = this.changes.length - 1; i >= 0; i--) {
       const c = this.changes[i];
       if (c.tick < since) return false;

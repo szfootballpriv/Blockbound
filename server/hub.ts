@@ -103,6 +103,7 @@ export class Hub {
   }
 
   async open(e: Entry, ip: string, wire: Wire, close: Session['close'], replaced: number): Promise<Session> {
+    this.accounts.hold(e.account);
     const old = this.sessions.get(e.account.id);
     if (old) { this.end(old); old.close(replaced, 'Logged in from somewhere else.'); }
     const s: Session = {
@@ -122,7 +123,7 @@ export class Hub {
     this.sessions.delete(id);
     const party = this.social.leaveParty(id);
     this.social.unload(id);
-    this.accounts.release(id);
+    this.accounts.release(s.account);
     this.push([...friends, ...party]);
   }
 

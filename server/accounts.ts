@@ -102,8 +102,17 @@ export class Accounts {
     if (!a) this.cache.set(r.id, a = fromRow(r));
     return a;
   }
-  /** Nobody is using this one just now. */
-  release(id: string): void { this.cache.delete(id); }
+  /** How many connections use an account: one, or for a moment two when its player logs in somewhere else. */
+  private users = new Map<string, number>();
+  hold(a: Account): void { this.cache.set(a.id, a); this.users.set(a.id, (this.users.get(a.id) ?? 0) + 1); }
+  /** Its connection is gone. It stays in memory a while: whoever comes straight back, or is looked up, has the same account, with all that was counted. */
+  release(a: Account): void {
+    const left = (this.users.get(a.id) ?? 1) - 1;
+    if (left > 0) { this.users.set(a.id, left); return; }
+    this.users.delete(a.id);
+    this.saveTotals(a).catch((e) => console.error('Statistics could not be saved:', e));
+    setTimeout(() => { if (!this.users.has(a.id) && this.cache.get(a.id) === a) this.cache.delete(a.id); }, 60_000).unref();
+  }
 
   async byId(id: string): Promise<Account | null> {
     const a = this.cache.get(id);

@@ -27,7 +27,8 @@ export function unpackEncoded(b: Uint8Array): EncodedChunk {
   const n = new DataView(b.buffer, b.byteOffset, b.byteLength).getUint32(0, true);
   const [cx, cz, sectionCount, palette, biomePalette, runs, ticks, entities, blockEntities, v] = JSON.parse(new TextDecoder().decode(b.subarray(4, 4 + n))) as
     [number, number, number, string[], string[], number, (number[] | 0)?, (EncodedChunk['entities'] | 0)?, (EncodedChunk['blockEntities'] | 0)?, number?];
-  const body = b.slice(4 + n + (n & 1)); // (its own buffer, so that the 16-bit view lines up)
+  // Its own buffer, so that the 16-bit view lines up. (Not b.slice(): of Node's Buffer that is no copy.)
+  const body = Uint8Array.from(b.subarray(4 + n + (n & 1)));
   const e: EncodedChunk = { v: v ?? CHUNK_FORMAT_VERSION, cx, cz, sectionCount, palette, biomePalette, runs: new Uint16Array(body.buffer, 0, runs), biomes: body.subarray(runs * 2) };
   if (ticks) e.ticks = Int32Array.from(ticks);
   if (entities) e.entities = entities;
