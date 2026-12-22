@@ -5,15 +5,19 @@ export interface ItemStack {
   count: number;
   /** Durability used up (tools); missing = 0. */
   damage?: number;
+  /** What a bucket with an animal in it remembers of it (a tadpole's age in ticks); missing = 0. */
+  data?: number;
 }
 
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
-  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0);
+  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0);
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
-  return s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count };
+  const c: ItemStack = s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count };
+  if (s.data) c.data = s.data;
+  return c;
 }
 
 export const HOTBAR_SIZE = 9;
@@ -49,7 +53,8 @@ export function sanitize(s: ItemStack): ItemStack {
   const def = getItem(s.item)!;
   const count = Math.max(1, Math.min(Math.floor(s.count), def.maxStack));
   const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
-  return damage ? { item: s.item, count, damage } : { item: s.item, count };
+  const data = def.holds && Number.isFinite(s.data) ? Math.max(0, Math.floor(s.data!)) : 0;
+  return { item: s.item, count, ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
 }
 
 /**

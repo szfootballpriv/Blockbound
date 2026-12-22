@@ -158,6 +158,7 @@ export class GameServer {
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
     this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
     this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
@@ -1185,6 +1186,16 @@ export class GameServer {
       this.markInv(p);
       return true;
     }
+    // vanilla Bucketable.bucketMobPickup: a water bucket takes a tadpole, and keeps how far it has grown.
+    if (held?.item === 'blockbound:water_bucket' && m.type === 'tadpole') {
+      const full: ItemStack = { item: 'blockbound:tadpole_bucket', count: 1, ...(m.tadAge > 0 ? { data: m.tadAge } : {}) };
+      this.fx('fillWater', m.x, m.y + 0.2, m.z);
+      this.mobs.remove(m);
+      if (p.gameMode !== 'creative') p.inventory.slots[p.inventory.selected] = full;
+      else if (p.inventory.findSlot(full.item) < 0) p.inventory.addStack(full);
+      this.markInv(p);
+      return true;
+    }
     const useOne = () => {
       if (p.gameMode === 'creative') return;
       p.inventory.removeFromSlot(p.inventory.selected, 1);
@@ -1826,8 +1837,8 @@ export class GameServer {
     if (!stack || !item || item.block === null) return false;
     const clicked = this.world.getBlock(x, y, z);
     let def = BLOCKS[item.block];
-    // Lily pads are placed on the surface of still water (clients target water for them).
-    const onWater = def.id === LILY_PAD && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
+    // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
+    const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
     if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) { this.reject(p, 'placeBlock', 'no target'); return false; }
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     const [tx, ty, tz] = onWater ? [x, y + 1, z] : this.placementTarget(x, y, z, face);
@@ -1991,6 +2002,11 @@ export class GameServer {
     if (there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
     w.setBlock(tx, ty, tz, fluid);
     this.fx(item.fluid === 'lava' ? 'emptyLava' : 'emptyWater', tx + 0.5, ty + 0.5, tz + 0.5);
+    // vanilla MobBucketItem: what was swimming in it comes out too.
+    if (item.holds) {
+      const m = this.mobs.spawn(item.holds as MobType, tx + 0.5, ty, tz + 0.5, yaw);
+      if (m.type === 'tadpole') m.tadAge = stack.data ?? 0;
+    }
     if (!creative) {
       p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };
       this.markInv(p);

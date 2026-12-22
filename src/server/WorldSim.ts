@@ -66,6 +66,8 @@ export class WorldSim {
   stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0, leavesDecayed: 0, treesGrown: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
   /** Leaves at (x, y, z) decayed: the server drops their loot (called before the block goes). */
+  /** Frogspawn hatched here (it is gone already). */
+  onHatch: ((x: number, y: number, z: number) => void) | null = null;
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
   onFall: ((x: number, y: number, z: number) => void) | null = null;
@@ -100,6 +102,8 @@ export class WorldSim {
   private onBlockChanged(ch: BlockChange): void {
     // A new fire starts its burn cycle (vanilla FireBlock.onPlace).
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
+    // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.
+    if (ch.id === B.FROGSPAWN && ch.prev !== B.FROGSPAWN) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(3600, 11999));
     // A log or leaves gone: leaves that hung on through it may now be cut off (vanilla LeavesBlock distance updates).
     if ((B.IS_LOG[ch.prev] || B.ANY_LEAF_KIND[ch.prev]) && !B.IS_LOG[ch.id] && !B.ANY_LEAF_KIND[ch.id]) {
       const near = leavesNear(this.world, ch.x, ch.y, ch.z);
@@ -169,6 +173,10 @@ export class WorldSim {
           this.onDecay?.(x, y, z, id);
           this.world.setBlock(x, y, z, B.AIR);
         }
+      } else if (id === B.FROGSPAWN) {
+        const ok = canSurvive(this.reader, x, y, z, id);
+        this.world.setBlock(x, y, z, B.AIR);
+        if (ok) this.onHatch?.(x, y, z);
       } else if (B.FIRE_AGE[id] >= 0) {
         this.stats.fireTicks++;
         if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));

@@ -87,6 +87,8 @@ export interface ItemDef {
   armor?: ArmorInfo;
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
   fluid?: 'water' | 'lava' | '';
+  /** Buckets with an animal in them: the mob that comes out with the water. */
+  holds?: string;
   /** Item left in the furnace's fuel slot once this fuel is used (a lava bucket leaves its bucket). */
   craftRemainder?: string;
 }
@@ -175,7 +177,7 @@ add({ id: 'blockbound:cooked_salmon', displayName: 'Cooked Salmon', food: { nutr
 add({ id: 'blockbound:armadillo_scute', displayName: 'Armadillo Scute' });
 add({ id: 'blockbound:brush', displayName: 'Brush', maxStack: 1, maxDamage: 64 });
 add({ id: 'blockbound:wolf_armor', displayName: 'Wolf Armor', maxStack: 1, maxDamage: 64 });
-// Slimeballs, so far only from a baby panda's sneeze.
+// Slimeballs, so far only from a baby panda's sneeze: what frogs and tadpoles eat.
 add({ id: 'blockbound:slime_ball', displayName: 'Slimeball' });
 // Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
 for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
@@ -243,6 +245,7 @@ add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack
 // Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
 add({ id: 'blockbound:water_bucket', displayName: 'Water Bucket', maxStack: 1, use: 'bucket', fluid: 'water', craftRemainder: 'blockbound:bucket' });
+add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });

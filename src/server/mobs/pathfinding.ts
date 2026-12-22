@@ -37,6 +37,8 @@ export interface PathMob {
   bushProof?: boolean;
   /** Goes through the air in any direction (vanilla FlyNodeEvaluator). */
   flies?: boolean;
+  /** Swims through water in any direction; a 'fish' never leaves it (vanilla SwimNodeEvaluator, AmphibiousNodeEvaluator). */
+  swimmer?: 'fish' | 'amphibious' | null;
 }
 
 /** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
@@ -79,12 +81,14 @@ class Evaluator {
   readonly doors: boolean;
   readonly bushProof: boolean;
   readonly flies: boolean;
+  readonly swimmer: 'fish' | 'amphibious' | null;
   constructor(private world: BlockSource, mob: PathMob) {
     this.fw = footprint(mob.width);
     this.fh = Math.max(1, Math.ceil(mob.height));
     this.doors = mob.canOpenDoors === true;
     this.bushProof = mob.bushProof === true;
     this.flies = mob.flies === true;
+    this.swimmer = mob.swimmer ?? null;
   }
 
   /** A sweet berry bush in the body's cells (mobs go round them when they can). */
@@ -174,6 +178,22 @@ class Evaluator {
     return out;
   }
 
+  /** Room for the body with its feet in water. */
+  wet(x: number, y: number, z: number): boolean {
+    return FLUID_KIND[this.block(x, y, z)] === FLUID_WATER && this.bodyFree(x, y, z);
+  }
+
+  /** The cells a swimmer reaches through water: up, down, and all eight ways across, corners only when both sides are open. */
+  through(x: number, y: number, z: number): PathNode[] {
+    const out: PathNode[] = [];
+    for (const dy of [-1, 1]) if (this.wet(x, y + dy, z)) out.push({ x, y: y + dy, z });
+    for (const [dx, dz] of DIRS) {
+      if (!this.wet(x + dx, y, z + dz) || (dx !== 0 && dz !== 0 && !(this.wet(x + dx, y, z) && this.wet(x, y, z + dz)))) continue;
+      out.push({ x: x + dx, y, z: z + dz });
+    }
+    return out;
+  }
+
   /** The cell a mob at (x, y, z) stands in, settling onto the ground below. */
   start(m: PathMob): PathNode | null {
     const half = (this.fw - 1) * 0.5;
@@ -184,6 +204,7 @@ class Evaluator {
       else return { x, y, z };
     }
     if (this.flies) return { x, y, z };
+    if (this.swimmer === 'fish' && !this.wet(x, y, z)) return null;
     for (let i = 0; i < 8 && this.floor(x, y, z) === 'none' && this.bodyFree(x, y - 1, z); i++) y--;
     return { x, y, z };
   }
@@ -252,7 +273,7 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
       let o = nodes.get(k);
       if (o?.closed) return;
       const inWater = ev.floor(n.x, n.y, n.z) === 'water';
-      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0) + (ev.inBush(n.x, n.y, n.z) ? BUSH_COST : 0);
+      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater && !ev.swimmer ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0) + (ev.inBush(n.x, n.y, n.z) ? BUSH_COST : 0);
       const g = cur.g + cost;
       if (!o) {
         const h = dist(n.x, n.y, n.z);
@@ -265,6 +286,8 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
       }
     };
     if (ev.flies) { for (const n of ev.around(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z); continue; }
+    if (ev.swimmer && ev.wet(cur.x, cur.y, cur.z)) for (const n of ev.through(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z);
+    if (ev.swimmer === 'fish') continue;
     for (const [dx, dz] of DIRS) {
       const nx = cur.x + dx, nz = cur.z + dz;
       let n: PathNode | null;
@@ -288,6 +311,16 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
   for (let n: Open | null = end; n; n = n.parent) out.push({ x: n.x, y: n.y, z: n.z });
   out.reverse();
   return { nodes: out, reached: !!reached };
+}
+
+/** A random spot in water within `h` blocks across and `v` up or down (vanilla BehaviorUtils.getRandomSwimmablePos). */
+export function randomSwimTarget(world: BlockSource, mob: PathMob, rand: () => number, h: number, v: number): PathNode | null {
+  const ev = new Evaluator(world, mob);
+  for (let i = 0; i < 10; i++) {
+    const x = Math.floor(mob.x + (rand() * 2 - 1) * h), y = Math.floor(mob.y + (rand() * 2 - 1) * v), z = Math.floor(mob.z + (rand() * 2 - 1) * h);
+    if (ev.wet(x, y, z)) return { x, y, z };
+  }
+  return null;
 }
 
 /** A random walkable spot within `h` blocks horizontally and `v` vertically (vanilla RandomPos/LandRandomPos). */

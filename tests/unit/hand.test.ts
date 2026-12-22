@@ -120,3 +120,23 @@ describe('view bob (vanilla bobHurt / bobView)', () => {
     expect(new THREE.Vector3().applyMatrix4(step).y).toBeCloseTo(-0.1);
   });
 });
+
+describe('using an item on a mob', () => {
+  // The integrated server answers at once: the bucket is already full when send() returns.
+  for (const [mob, before, after] of [['tadpole', 'water_bucket', 'tadpole_bucket'], ['cow', 'bucket', 'milk_bucket']] as const) {
+    it(`one click on a ${mob} fills the bucket and does not use the full one as well`, () => {
+      const inv: InventorySnapshot = { slots: [{ item: `blockbound:${before}`, count: 1 }], selected: 0, cursor: null };
+      const sent: string[] = [];
+      const ic = new InteractionController({
+        world: flatWorld(1), mode: () => 'survival', onGround: () => true, inWater: () => false,
+        inventory: () => inv, stats: () => ({ health: 20, food: 10 } as never), swing: () => undefined,
+        send: (m) => { sent.push(m.t); if (m.t === 'interact') inv.slots[0] = { item: `blockbound:${after}`, count: 1 }; },
+      });
+      ic.updateTarget(0.5, 66, 0.5, 0, -1, 0);
+      ic.entityTarget = { id: 7, type: mob } as never;
+      (ic as unknown as { use(): void }).use();
+      expect(sent).toEqual(['interact']);
+      expect(ic.eating).toBeNull();
+    });
+  }
+});

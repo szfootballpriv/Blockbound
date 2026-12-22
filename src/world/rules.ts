@@ -149,6 +149,10 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       const below = w.getBlock(x, y - 1, z);
       return !!B.BAMBOO_STATE[below] || below === B.BAMBOO_SAPLING || supportOk(id, below);
     }
+    case 'frogspawn': {
+      const below = w.getBlock(x, y - 1, z);
+      return FLUID_KIND[below] === B.FLUID_WATER && FLUID_LEVEL[below] === 0;
+    }
     case 'lily_pad': {
       const below = w.getBlock(x, y - 1, z);
       return (FLUID_KIND[below] === B.FLUID_WATER && FLUID_LEVEL[below] === 0) || below === B.ICE;

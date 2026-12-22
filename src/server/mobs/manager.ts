@@ -1,12 +1,12 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
-import {
+import { FROGSPAWN,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -22,6 +22,8 @@ import './tamable'; // so do wolves
 import './rabbit';
 import './parrot';
 import './polarBear';
+import { frogJumpPause, TADPOLE_TICKS } from './frog';
+import { hang, tickBat } from './bat';
 import { giveBamboo, inheritGenes, pandaFree, personality, randomGene, setGenes, tickPanda } from './panda';
 import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
@@ -106,7 +108,7 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   savanna: [...FARM_ANIMALS, ['armadillo', 10, 2, 3]], savanna_plateau: [...FARM_ANIMALS, ['armadillo', 10, 2, 3], ['wolf', 8, 4, 8]],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
   jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4]], swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5]], windswept_hills: FARM_ANIMALS,
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
 };
@@ -177,6 +179,7 @@ export class MobManager implements MobEnv {
       biomeAt: (x, z) => {
         return this.biomeAt(x, z);
       },
+      halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
       count: (cat) => {
         let n = 0;
         for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat === 'monster' && m.persistent)) n++;
@@ -268,6 +271,18 @@ export class MobManager implements MobEnv {
     m.extraVersion++;
     const r = (a: number, b: number) => a + this.rand() * (b - a);
     this.host.spawnItem(m.x, m.y + m.height, m.z, { item: `blockbound:${GOAT_HORNS[m.instrument + (screaming(m) ? 4 : 0)]}_goat_horn`, count: 1 }, [r(-0.2, 0.2), r(0.3, 0.7), r(-0.2, 0.2)]);
+  }
+  laySpawn(m: Mob, x: number, y: number, z: number): void {
+    this.world.setBlock(x, y, z, FROGSPAWN);
+    m.persistent = true;
+  }
+  /**
+   * Frogspawn hatches (vanilla FrogspawnBlock.spawnTadpoles): 2 to 5
+   * tadpoles in the water below, which stay for good.
+   */
+  hatch(x: number, y: number, z: number): void {
+    const at = () => Math.max(0.2, Math.min(0.8, this.rand()));
+    for (let n = 2 + Math.floor(this.rand() * 4); n > 0; n--) this.spawn('tadpole', x + at(), y - 0.5, z + at());
   }
   inWater(p: MobPlayer): boolean {
     return p.mob ? p.mob.inWater : isInWater(this.world, p, p.halfWidth ?? 0.3);
@@ -472,6 +487,7 @@ export class MobManager implements MobEnv {
     }
     if (type === 'armadillo') m.scuteTime = scutePause(this);
     if (type === 'panda') { setGenes(m, randomGene(() => this.rand()), randomGene(() => this.rand())); m.canPickUpLoot = true; }
+    if (type === 'frog') { m.variant = frogVariantFor(this.biomeAt(x, z) ?? ''); m.jumpWait = frogJumpPause(this); }
     if (type === 'ocelot') m.persistent = false;
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
@@ -538,7 +554,7 @@ export class MobManager implements MobEnv {
   private push(list: Mob[], players: MobPlayer[]): void {
     const grid = new Map<number, Mob[]>();
     const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
-    const pushable = (m: Mob) => m.alive && !m.noAi && !m.vehicle;
+    const pushable = (m: Mob) => m.alive && !m.noAi && !m.vehicle && m.type !== 'bat'; // vanilla Bat.isPushable
     for (const m of list) {
       if (!pushable(m)) continue;
       const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
@@ -626,6 +642,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'cat' || m.type === 'ocelot') this.tickCat(m);
     if (m.type === 'parrot') m.shoulderWait++;
     if (m.type === 'goat') this.tickGoat(m);
+    if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
+    if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
     if (m.type === 'polar_bear') this.tickAnger(m);
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
@@ -655,6 +673,15 @@ export class MobManager implements MobEnv {
       ai.goals.tick();
       if (m.type === 'panda' && !pandaFree(m, this)) m.stopNavigation(); // vanilla PandaMoveControl: it stays put
       m.tickControls(this.world);
+      if (m.type === 'bat') {
+        tickBat(m, this);
+        if (m.sleeping) { hang(m); return; }
+      }
+      if (m.swimmer === 'fish' && !m.inWater && m.onGround) {
+        // vanilla AbstractFish.aiStep: out of water it flops about.
+        m.vx += (this.rand() * 2 - 1) * 0.05; m.vy = 0.4; m.vz += (this.rand() * 2 - 1) * 0.05;
+        m.onGround = false;
+      }
     }
     if (m.vehicle) {
       // vanilla Mob.rideTick: sit on the vehicle, body turned with it.
@@ -665,6 +692,7 @@ export class MobManager implements MobEnv {
     }
     const ox = m.x, oz = m.z;
     const fell = m.travel(this.world);
+    if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
       const dmg = Math.ceil(fell - m.def.safeFall);
@@ -731,6 +759,15 @@ export class MobManager implements MobEnv {
     return n;
   }
 
+  /** A tadpole becomes a frog, of the kind that belongs where it is now (vanilla Tadpole.ageUp). */
+  private growUp(m: Mob): void {
+    const f = this.spawn('frog', m.x, m.y, m.z, m.yaw);
+    f.headYaw = m.headYaw;
+    f.noAi = m.noAi;
+    this.event(f, 'grow');
+    this.remove(m);
+  }
+
   /** Fire, lava, water, air, suffocation, cactus, the void and sunlight (vanilla Entity/LivingEntity.baseTick). */
   private tickSurroundings(m: Mob): void {
     const w = this.world;
@@ -784,7 +821,11 @@ export class MobManager implements MobEnv {
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
     if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || familyOf(m.vehicle.type) === 'spider')) m.dismount();
-    if (m.eyesInWater(w) && !m.def.undead) {
+    if (m.swimmer === 'fish') {
+      // vanilla WaterAnimal.handleAirSupply: 15 seconds out of water, then it dries out.
+      if (m.inWater) m.air = 300;
+      else if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
+    } else if (m.eyesInWater(w) && !m.def.undead && !m.swimmer) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
@@ -826,6 +867,7 @@ export class MobManager implements MobEnv {
     const before = m.health;
     m.health = Math.max(0, m.health - dealt);
     if (m.type === 'panda') { m.sitting = m.lying = false; m.rollTime = 0; }
+    if (m.type === 'bat') m.sleeping = false;
     if (m.type === 'armadillo' && (src.player || src.mob)) m.danger = DANGER_TICKS; // vanilla actuallyHurt
     if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
     if (src.player) {
@@ -1047,6 +1089,13 @@ export class MobManager implements MobEnv {
    * has left. False when it takes nothing (in love already, or on cooldown).
    */
   feed(m: Mob, playerId: string | null): boolean {
+    if (m.type === 'tadpole') {
+      // vanilla Tadpole.feed: a tenth of the time it has left.
+      if (!m.alive) return false;
+      m.tadAge += Math.floor(Math.floor(Math.max(0, TADPOLE_TICKS - m.tadAge) / 20) * 0.1) * 20;
+      this.event(m, 'grow');
+      return true;
+    }
     if (!m.isAnimal || !m.alive || m.roll !== 'idle') return false; // vanilla: a curled-up armadillo takes nothing
     if (m.growAge === 0 && m.inLove <= 0) {
       m.inLove = LOVE_TICKS;
@@ -1084,6 +1133,15 @@ export class MobManager implements MobEnv {
    */
   breed(a: Mob, b: Mob): Mob | null {
     if (!this.canMate(a, b)) return null;
+    if (a.type === 'frog') {
+      // vanilla Frog.spawnChildFromBreeding: no young yet, one of them carries spawn.
+      a.pregnant = true;
+      a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
+      a.inLove = b.inLove = 0;
+      a.loveCause = b.loveCause = null;
+      this.event(a, 'love');
+      return null;
+    }
     const child = this.offspring(a, b);
     if (a.type === 'fox') { clearFoxStates(a); clearFoxStates(b); }
     a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
@@ -1431,6 +1489,12 @@ export class MobManager implements MobEnv {
       m.health = Math.min(m.health, m.maxHealth);
       m.canPickUpLoot = true;
     }
+    if (m.type === 'frog') {
+      m.variant = (FROG_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'temperate';
+      m.pregnant = s.pregnant === true;
+    }
+    if (m.type === 'tadpole') m.tadAge = Math.max(0, Math.min(TADPOLE_TICKS - 1, Math.round(num(s.tadAge, 0))));
+    if (m.type === 'bat') m.sleeping = s.resting === true;
     if (m.type === 'armadillo') m.scuteTime = Math.max(0, Math.min(12000, Math.round(num(s.scuteTime, 6000))));
     if (m.type === 'ocelot') m.trusting = s.trusting === true;
     if (m.type === 'fox') {

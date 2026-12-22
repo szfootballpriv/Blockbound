@@ -229,8 +229,10 @@ export class InteractionController {
     const e = this.entityTarget;
     if (e) {
       // Vanilla interactAt/interact first; shears on a sheep shear it. Anything else falls through to using the item.
+      // Asked first: the answer may change what is in the hand at once (a bucket fills), which must not be used as well.
+      const acts = this.usesOnMob();
       this.ctx.send({ t: 'interact', id: e.id });
-      if (this.usesOnMob()) { this.ctx.swing(); return; }
+      if (acts) { this.ctx.swing(); return; }
     }
     if (t && this.targetHasMenu()) {
       this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
@@ -271,8 +273,8 @@ export class InteractionController {
       this.ctx.swing();
       return;
     }
-    // Lily pads target the water surface (vanilla uses a fluid-aware ray for them).
-    if (held === 'blockbound:lily_pad' && this.lastRay) {
+    // Lily pads and frogspawn target the water surface (vanilla uses a fluid-aware ray for them).
+    if ((held === 'blockbound:lily_pad' || held === 'blockbound:frogspawn') && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;
       const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);
       if (w && isWater(w.block) && (!t || w.distance < t.distance)) t = w;

@@ -469,9 +469,27 @@ is recorded as a limitation.
         tumble and sneeze, which makes the grown ones jump, and very rarely
         leaves a slimeball.
       Known gaps: no bamboo wood set, mosaic or scaffolding; no cake for
-      pandas; slimeballs have no use yet; no sounds of their own. Worlds made
+      pandas; no sounds of their own. Worlds made
       before this keep the chunks they have, so a bamboo jungle can end in a
       straight line where newly explored land begins.
+      H5, frogs, tadpoles and bats: **Done** (commit "Stage 5 H5"), which
+      finishes the land animals:
+      - frogs in swamps, orange, white or green by climate; they stroll,
+        swim, find their way out of the water, leap onto lily pads and
+        croak with a swelling throat; slimeballs tempt and breed them;
+      - no baby frogs: one of the pair lays frogspawn on still water beside
+        land, which hatches after 3-10 minutes into 2-5 tadpoles;
+      - tadpoles swim in all directions, flop and dry out on land, grow up
+        in 20 minutes (faster with slimeballs) into the frog of the climate
+        they are in, and can be carried in a water bucket, age and all;
+      - bats in dark caves, on Peaceful too, with a limit of their own; they
+        flit about and hang asleep from the ceiling until you come near;
+      - swimming in three dimensions, ready for the water mobs;
+      - fixed on the way: one click with a bucket on a mob used the filled
+        bucket as well (milking a cow began to drink the milk).
+      Known gaps: frogs do not hunt with their tongue until slimes exist, so
+      there are no froglights either; frogs that wander onto lily pads on
+      foot treat them as ground; no sounds of their own (croaks are silent).
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

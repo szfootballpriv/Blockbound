@@ -1005,6 +1005,13 @@ function paintFx(make: Make, r: Random): void {
   make('water_bucket', (t) => bucket(t, 'water'));
   make('lava_bucket', (t) => bucket(t, 'lava'));
   make('milk_bucket', (t) => bucket(t, 'milk'));
+  make('tadpole_bucket', (t) => {
+    // The water bucket with a tadpole looking over the rim.
+    bucket(t, 'water');
+    for (const [x, y] of [[6, 3], [7, 3], [8, 3], [9, 3], [5, 4], [6, 4], [7, 4], [8, 4], [9, 4], [6, 5], [7, 5], [8, 5]] as const) t.set(x, y, scale([108, 82, 60], y === 3 ? 1.2 : 1));
+    t.set(6, 4, [18, 14, 14]); t.set(8, 4, [18, 14, 14]);
+    for (const [x, y] of [[10, 4], [11, 3], [12, 3], [12, 2]] as const) t.set(x, y, [136, 108, 82]);
+  });
 
   // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
   // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).
@@ -2069,6 +2076,20 @@ function paintStage5H(make: Make, r: Random): void {
       if (x + 1 < S) t.set(x + 1, y, joint ? [120, 150, 58] : [76, 118, 26]);
     }
     bladeLeaf(t, 10, 5, -1, -0.45, 6); bladeLeaf(t, 12, 6, 0.5, 1, 5);
+  });
+  make('frogspawn', (t) => {
+    // Clear beads of jelly packed in a raft, a dark speck in each.
+    clear(t);
+    for (const [cx, cy] of [[3, 3], [7, 2], [11, 3], [5, 6], [9, 6], [13, 7], [2, 8], [6, 10], [10, 10], [13, 11], [4, 13], [8, 13], [12, 14]] as const) {
+      for (let dy = -2; dy <= 1; dy++) for (let dx = -2; dx <= 1; dx++) {
+        if ((dx === -2 || dx === 1) && (dy === -2 || dy === 1)) continue;
+        const speck = dx >= -1 && dx <= 0 && dy >= -1 && dy <= 0;
+        const x = cx + dx, y = cy + dy;
+        if (x < 0 || y < 0 || x >= S || y >= S) continue;
+        const c: RGB = speck ? (dx === -1 && dy === -1 ? [104, 98, 92] : dx === 0 && dy === 0 ? [48, 42, 42] : [68, 62, 58]) : dx + dy < -2 ? [178, 196, 186] : dx + dy > 0 ? [104, 126, 122] : [134, 156, 148];
+        t.set(x, y, scale(c, 0.95 + r.next() * 0.1));
+      }
+    }
   });
   make('slime_ball', (t) => {
     // A soft, see-through green ball with a wet highlight.

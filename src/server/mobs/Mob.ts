@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -95,6 +95,10 @@ export interface SavedMob {
   ramWait?: number;
   /** Armadillos: ticks to the next scute. */
   scuteTime?: number;
+  /** Frogs: carrying spawn; tadpoles: ticks lived; bats: hanging asleep. */
+  pregnant?: boolean;
+  tadAge?: number;
+  resting?: boolean;
   /** Pandas: the main and the hidden gene. */
   genes?: string[];
   jumpWait?: number;
@@ -336,6 +340,11 @@ export class Mob implements MovingBody {
   tempted = false;
   /** Ocelots: no longer afraid of players (vanilla Ocelot.isTrusting). */
   trusting = false;
+  /** Frogs: carrying spawn to lay (vanilla IS_PREGNANT). Tadpoles: ticks lived towards a frog. */
+  pregnant = false;
+  tadAge = 0;
+  /** Bats: the cell it is flitting to; it hangs from the ceiling while `sleeping`. */
+  flitTo: { x: number; y: number; z: number } | null = null;
   /** Last state sent to clients. */
   sentX: number; sentY: number; sentZ: number; sentYaw = 0; sentHead = 0; sentPitch = 0; sentFlags = 0;
 
@@ -507,6 +516,8 @@ export class Mob implements MovingBody {
 
   /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
   get flies(): boolean { return this.def.flySpeed > 0; }
+  /** Pathfinding: through water (see MobDef.swimmer). */
+  get swimmer(): 'fish' | 'amphibious' | null { return this.def.swimmer; }
 
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
@@ -515,7 +526,7 @@ export class Mob implements MovingBody {
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
       | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
-      | (this.eating ? MOB_EATING : 0) | (this.scared ? MOB_SCARED : 0);
+      | (this.eating ? MOB_EATING : 0) | (this.scared ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -571,6 +582,9 @@ export class Mob implements MovingBody {
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
     if (this.genes) s.genes = [...this.genes];
     if (this.type === 'armadillo') s.scuteTime = this.scuteTime;
+    if (this.pregnant) s.pregnant = true;
+    if (this.type === 'tadpole') s.tadAge = this.tadAge;
+    if (this.type === 'bat' && this.sleeping) s.resting = true;
     if (this.trusting) s.trusting = true;
     if (this.trusted.length) s.trusted = [...this.trusted];
     if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }
@@ -774,8 +788,10 @@ export class Mob implements MovingBody {
     }
     const m = this.move;
     this.strafe = 0;
+    if (this.def.swimmer) this.rise = 0;
     if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
     if (this.def.flySpeed > 0) { this.tickFlyMove(); return; }
+    if (this.def.swimmer && this.inWater) { this.tickSmoothSwim(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
       this.speed = m.speed * this.moveSpeed;
@@ -794,6 +810,25 @@ export class Mob implements MovingBody {
       m.jumping = true;
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
+  }
+
+  /**
+   * vanilla SmoothSwimmingMoveControl in water: buoyed up a little, it turns
+   * at most 10 degrees a tick, tilts towards its goal and swims the way it points.
+   */
+  private tickSmoothSwim(): void {
+    this.vy += 0.005;
+    const m = this.move;
+    if (!m) { this.speed = 0; this.forward = 0; this.rise = 0; return; }
+    if (this.path === null) this.move = null;
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, across = Math.hypot(dx, dz);
+    if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.rise = 0; return; }
+    if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), 10 * DEG);
+    this.pitch = rotateTowards(this.pitch, Math.max(-85 * DEG, Math.min(85 * DEG, -Math.atan2(dy, across))), 5 * DEG);
+    const k = m.speed * this.moveSpeed * 10; // the attribute itself is 1
+    this.speed = k * 0.02;
+    this.forward = Math.cos(this.pitch) * k;
+    this.rise = -Math.sin(this.pitch) * k;
   }
 
   /**
@@ -856,6 +891,7 @@ export class Mob implements MovingBody {
   private tickLook(): void {
     // vanilla FoxLookControl: asleep it does not look about, and a pounce sets its own pitch.
     if (this.sleeping || this.pouncing || this.faceplanted) { this.look = null; return; }
+    if (this.def.swimmer && this.inWater && this.path) return; // it looks where it swims
     const l = this.look;
     if (l && l.ticks > 0) {
       l.ticks--;
@@ -960,6 +996,15 @@ export class Mob implements MovingBody {
       this.moveRelative(0.01);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
+      this.fallDistance = 0;
+    } else if (this.def.swimmer && this.inWater) {
+      // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
+      const fish = this.def.swimmer === 'fish';
+      this.moveRelative(fish ? 0.01 : this.speed);
+      this.moveSelf(world);
+      this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
+      if (fish) this.vy -= 0.005;
+      else if (this.horizontalCollision && this.isFree(world, this.vx, this.vy + 0.6 - this.y + oldY, this.vz)) this.vy = 0.3;
       this.fallDistance = 0;
     } else if (this.inWater || this.inLava) {
       this.moveRelative(0.02);

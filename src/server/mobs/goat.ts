@@ -40,6 +40,16 @@ function stable(w: World, x: number, y: number, z: number, height: number): bool
   return true;
 }
 
+/** How far a kind leaps, how often, and what it would rather land on (vanilla LongJumpToRandomPos, LongJumpToPreferredBlock). */
+export interface LeapStyle {
+  across: number;
+  up: number;
+  pause: (env: Pick<MobEnv, 'rand'>) => number;
+  /** Landing cells it goes for half the time (frogs: lily pads). */
+  prefer?: (w: World, x: number, y: number, z: number) => boolean;
+}
+const GOAT_LEAP: LeapStyle = { across: 5, up: 5, pause: jumpPause };
+
 interface Cell { x: number; y: number; z: number }
 const cellOf = (p: { x: number; y: number; z: number }): Cell => ({ x: Math.floor(p.x), y: Math.floor(p.y + 1e-3), z: Math.floor(p.z) });
 const same = (a: Cell, b: Cell) => a.x === b.x && a.y === b.y && a.z === b.z;
@@ -201,29 +211,43 @@ export class LongJumpGoal extends Goal {
   private time = 0;
   private flying = false;
   private done = false;
+  private choosy = false;
+  constructor(m: Mob, env: MobEnv, private style: LeapStyle = GOAT_LEAP) { super(m, env); }
   canUse(): boolean {
     const m = this.m;
     return m.jumpWait <= 0 && m.onGround && !m.inWater && !m.inLava && !m.navigating && !m.tempted && m.inLove <= 0;
   }
   canContinue(): boolean { return !this.done; }
-  start(): void { this.jump = null; this.time = this.wait = 0; this.flying = this.done = false; this.m.stopNavigation(); }
+  start(): void { this.jump = null; this.time = this.wait = 0; this.flying = this.done = false; this.choosy = !!this.style.prefer && this.env.rand() < 0.5; this.m.stopNavigation(); }
   stop(): void {
     const m = this.m;
     m.discardFriction = m.pouncing = false;
     // vanilla: half the pause when it found nowhere to go.
-    m.jumpWait = this.flying ? jumpPause(this.env) : Math.floor(jumpPause(this.env) / 2);
+    m.jumpWait = this.flying ? this.style.pause(this.env) : Math.floor(this.style.pause(this.env) / 2);
   }
   private search(): void {
     const m = this.m, w = this.env.world, c = cellOf(m);
     const angles = [65, 70, 75, 80].map((a) => [this.env.rand(), a]).sort((p, q) => p[0] - q[0]).map((p) => p[1]);
+    const { across, up, prefer } = this.style;
+    const spots: Cell[] = [];
+    if (this.choosy) {
+      for (let dy = -up; dy <= up; dy++) for (let dz = -across; dz <= across; dz++) for (let dx = -across; dx <= across; dx++) {
+        if ((dx || dz) && prefer!(w, c.x + dx, c.y + dy, c.z + dz)) spots.push({ x: c.x + dx, y: c.y + dy, z: c.z + dz });
+      }
+      if (spots.length) spots.splice(0, spots.length, ...[0, 1].map(() => spots[Math.floor(this.env.rand() * spots.length)]));
+      else this.choosy = false;
+    }
     for (let i = 0; i < 4; i++) {
-      const dx = between(this.env, -5, 5), dy = between(this.env, -5, 5), dz = between(this.env, -5, 5);
+      const dx = between(this.env, -across, across), dy = between(this.env, -up, up), dz = between(this.env, -across, across);
       // Farther spots are likelier (vanilla weighs them by the distance squared).
-      if ((dx === 0 && dz === 0) || this.env.rand() * 75 >= dx * dx + dy * dy + dz * dz) continue;
-      const t = { x: c.x + dx, y: c.y + dy, z: c.z + dz };
-      if (!stable(w, t.x, t.y, t.z, Math.ceil(m.height))) continue;
+      if ((dx === 0 && dz === 0) || this.env.rand() * (2 * across * across + up * up) >= dx * dx + dy * dy + dz * dz) continue;
+      if (!this.choosy) spots.push({ x: c.x + dx, y: c.y + dy, z: c.z + dz });
+    }
+    for (const t of spots) {
+      if (!prefer?.(w, t.x, t.y, t.z) && !stable(w, t.x, t.y, t.z, Math.ceil(m.height))) continue;
       const v = longJump(w, m, t, angles);
-      if (!v || findPath(w, m, t.x, t.y, t.z, 64)?.reached) continue;
+      // It only leaps where it could not walk; lily pads always count as such (vanilla FrogNodeEvaluator).
+      if (!v || (!prefer?.(w, t.x, t.y, t.z) && findPath(w, m, t.x, t.y, t.z, 64)?.reached)) continue;
       this.jump = v; this.spot = t; this.wait = 0;
       return;
     }

@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
-  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
-  familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type ParrotVariant, type WolfVariant,
+  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
@@ -17,6 +17,8 @@ import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { POLAR_BEAR } from './polarBear';
 import { pandaModel } from './panda';
+import { frogModel, TADPOLE } from './frog';
+import { BAT } from './bat';
 import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { armorModel } from '../player/playerModel';
@@ -30,7 +32,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -196,6 +198,8 @@ interface Replica {
   material: THREE.ShaderMaterial;
   pose: Pose;
   bones: Float32Array;
+  /** Frogs: ticks into a croak (-1 = none). */
+  croak: number;
   /** Pandas: how far it sits and lies on its back (0-1, with last tick's), and ticks into a somersault, sneeze and sulk (-1 = none). */
   sit: number; oSit: number; back: number; oBack: number; roll: number; sneeze: number; sulk: number;
   /** Worn armor (head, chest, legs, feet): a mesh per piece on the mob's bones, and what it shows. */
@@ -227,11 +231,12 @@ const MODELS: Record<MobType, ModelDef> = {
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
   cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO, panda: pandaModel('normal'),
+  frog: frogModel('temperate'), tadpole: TADPOLE, bat: BAT,
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -386,6 +391,7 @@ export class MobRenderer {
     if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
     if (type === 'ocelot') return 'ocelot';
     if (type === 'panda') return extra?.variant ?? 'normal';
+    if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
     if (type === 'goat') return `horns${extra?.horns ?? 3}`;
     if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
     if (type !== 'wolf') return '';
@@ -404,6 +410,7 @@ export class MobRenderer {
           : type === 'cat' || type === 'ocelot' ? catModel(skin.split(':')[0] as FelineCoat, skin.endsWith(':asleep'))
             : type === 'parrot' ? parrotModel(skin as ParrotVariant)
               : type === 'panda' ? pandaModel(skin as PandaGene)
+              : type === 'frog' ? frogModel(skin as FrogVariant)
               : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
     if (!def) return null;
     const model = buildModel(def);
@@ -447,7 +454,7 @@ export class MobRenderer {
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
-      sit: 0, oSit: 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1,
+      sit: 0, oSit: 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
@@ -597,6 +604,7 @@ export class MobRenderer {
       case 'roll': r.roll = 0; break;
       case 'sneeze': r.sneeze = 0; break;
       case 'sulk': r.sulk = 0; break;
+      case 'croak': r.croak = 0; break;
     }
   }
 
@@ -683,6 +691,7 @@ export class MobRenderer {
         r.oCrouch = r.crouch;
         r.crouch = r.flags & MOB_CROUCHING ? Math.min(20, r.crouch + 1) : Math.max(0, r.crouch - 2);
       }
+      if (r.croak >= 0 && ++r.croak > 60) r.croak = -1;
       if (r.type === 'panda') {
         // vanilla updateSitAmount and updateOnBackAnimation: up 0.15 a tick, down 0.19.
         r.oSit = r.sit; r.oBack = r.back;
@@ -761,6 +770,8 @@ export class MobRenderer {
       // vanilla FoxRenderer.setupRotations: a pouncing fox points along its flight, and one stuck in the snow stands on its nose.
       if (!r.dying && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
       if (r.type === 'panda' && !r.dying) this.tumble(r, a, m);
+      // A roosting bat hangs by its feet from the top of its box.
+      if (r.type === 'bat' && r.flags & MOB_SLEEPING) m.multiply(_scale.makeRotationZ(Math.PI).setPosition(0, MOBS.bat.height, 0));
       if (r.dying) {
         // vanilla setupRotations: fall onto its side over the first ~13 ticks of dying (spiders flip right over).
         const f = Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6)));
@@ -1137,6 +1148,65 @@ export class MobRenderer {
         fr.rx = swing(Math.PI); fl.rx = swing(0);
         const low = (r.oCrouch + (r.crouch - r.oCrouch) * a) / 20;
         if (low > 0) { head.rx = head.rx * (1 - low) - low * 38 * DEG; head.ry *= 1 - low; head.oy = -low * 2; head.oz = -low; }
+        break;
+      }
+      case 'frog': {
+        const [body, sac, ar, al, lr, ll] = ['body', 'throat', 'armR', 'armL', 'legR', 'legL'].map((n) => p.get(n));
+        const t = r.age + a;
+        // vanilla FROG_CROAK: the throat swells and sinks in time with the call.
+        const c = r.croak < 0 || r.dying ? -1 : r.croak + a;
+        sac.scale = c < 6 || c > 56 ? 0 : 1 + 0.22 + 0.3 * Math.sin((c - 6) * 0.75);
+        if (sac.scale > 0) { sac.oz = -0.8; sac.oy = 0.5; body.rx = 0.06; }
+        if (r.flags & MOB_POUNCING) {
+          // Stretched out in the leap: nose up, arms back, legs trailing.
+          body.rx = 0.35; body.oy = 1;
+          ar.rx = al.rx = -0.9; ar.rz = 0.3; al.rz = -0.3;
+          lr.rx = ll.rx = -1.1; lr.oz = ll.oz = 2; lr.oy = ll.oy = 1.5;
+          break;
+        }
+        if (r.flags & MOB_SWIMMING) {
+          // vanilla FROG_SWIM: both legs draw up and kick out together, the arms sweep back.
+          const k = Math.max(0.25, Math.min(1, amt * 2)), s = Math.sin(t * (amt > 0.05 ? 0.42 : 0.12)), kick = (s + 1) / 2;
+          body.rx = -0.05; body.oy = s * 0.4 * k;
+          lr.rx = ll.rx = -0.35 - 0.75 * kick * k; lr.oz = ll.oz = 2.5 * kick * k; lr.oy = ll.oy = 1;
+          lr.ry = 0.7 * (1 - kick) * k; ll.ry = -lr.ry;
+          ar.ry = -(0.3 + 0.8 * kick) * k; al.ry = -ar.ry;
+          ar.rx = al.rx = -0.25;
+          break;
+        }
+        // vanilla FROG_WALK: it creeps, limbs reaching out in turn, swaying from side to side.
+        const w = pos * 1.4, k = Math.min(1, amt * 1.6);
+        for (const [q, phase, side] of [[ar, 0, 1], [ll, 0, -1], [al, Math.PI, -1], [lr, Math.PI, 1]] as const) {
+          const s = Math.sin(w + phase);
+          q.oz = -s * 2.2 * k;
+          q.oy = Math.max(0, Math.cos(w + phase)) * 1.3 * k;
+          q.ry = s * 0.3 * k * side;
+        }
+        body.ry = Math.sin(w) * 0.1 * k;
+        body.oy = Math.abs(Math.cos(w)) * 0.4 * k + (1 + Math.sin(t * 0.12)) * 0.06;
+        break;
+      }
+      case 'tadpole': {
+        // vanilla TadpoleModel.setupAnim: the tail wags, wider out of water.
+        head.rx = head.ry = 0;
+        p.get('tail').ry = -(r.flags & MOB_SWIMMING ? 1 : 1.5) * 0.25 * Math.sin(0.3 * (r.age + a)) * (1 + amt);
+        break;
+      }
+      case 'bat': {
+        const [body, wr, wl, tr, tl, feet, er, el] = ['body', 'wingR', 'wingL', 'tipR', 'tipL', 'feet', 'earR', 'earL'].map((n) => p.get(n));
+        if (r.flags & MOB_SLEEPING) {
+          // vanilla BAT_RESTING: wrapped in its wings.
+          wr.ry = 0.35; wl.ry = -0.35; tr.ry = 2.2; tl.ry = -2.2;
+          break;
+        }
+        // vanilla BAT_FLYING, half a second a beat: the body leans forward and bobs against the wings.
+        const t = (r.age + a + (r.id % 10)) * Math.PI / 5, s = Math.sin(t), tip = Math.sin(t - 0.9);
+        body.rx = -0.75 - 0.12 * s; body.oy = head.oy = 1.2 * Math.cos(t);
+        head.rx += -0.1 + 0.06 * s;
+        wr.ry = 0.15 + 0.95 * s; wl.ry = -wr.ry;
+        tr.ry = 0.2 + 0.85 * tip; tl.ry = -tr.ry;
+        feet.rx = -0.5 + 0.2 * s;
+        er.rx = el.rx = 0.08 * s;
         break;
       }
       case 'panda': {

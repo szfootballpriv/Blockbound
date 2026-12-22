@@ -165,7 +165,9 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** A wet wolf shakes itself dry (vanilla entity event 8). */
   | 'shake'
   /** A panda somersaults, starts a sneeze, or sulks for want of bamboo. */
-  | 'roll' | 'sneeze' | 'sulk';
+  | 'roll' | 'sneeze' | 'sulk'
+  /** A frog croaks for 3 seconds. */
+  | 'croak';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }

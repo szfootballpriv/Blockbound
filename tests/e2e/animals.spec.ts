@@ -177,7 +177,7 @@ test('rabbit: hops along the ground, bolts from the player, and is drawn mid-lea
       await new Promise((f) => requestAnimationFrame(f));
       const m = r();
       if (!m) continue;
-      if (m.hop > 0 && was === 0) leaps++;
+      if (m.hop > was) leaps++; // it counts down from 10, so a rise is a new leap (at few frames a second it is rarely caught at 0)
       was = m.hop;
       if (m.y % 1 > 0.05) air++;
       far = Math.max(far, Math.hypot(m.x - g.physics.x, m.z - g.physics.z));
@@ -546,5 +546,91 @@ test('bamboo and the panda: plant and grow a cane, cut it with a sword; feed a p
   // Then it munches until the bamboo is gone, or it gets up.
   await page.evaluate((id) => { window.__blockbound!.game!.server.mobs.mobs.get(id)!.noAi = false; }, id);
   await page.waitForFunction((id) => !window.__blockbound!.game!.server.mobs.mobs.get(id)!.sitting, id, { timeout: 40_000 });
+  expect(errors).toEqual([]);
+});
+
+test('frogs and bats: lay frogspawn on water, scoop up a tadpole and pour it out, feed a frog; a bat hangs from the roof', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  const at = await page.evaluate(() => {
+    const app = window.__blockbound!, g = app.game!, sv = g.server, id = (n: string) => app.registry.blockId(`blockbound:${n}`);
+    sv.mobs.spawning = false;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
+    for (let x = px - 8; x <= px + 8; x++) for (let z = pz - 8; z <= pz + 8; z++) {
+      g.world.setBlock(x, y - 3, z, id('dirt'));
+      g.world.setBlock(x, y - 2, z, id('dirt'));
+      g.world.setBlock(x, y - 1, z, Math.abs(x - px) <= 2 && z <= pz - 2 && z >= pz - 5 ? id('water') : id('grass_block'));
+    }
+    g.physics.x = px + 0.5; g.physics.y = y; g.physics.z = pz + 0.5; g.physics.vy = 0;
+    const p = sv.players.get('local')!;
+    p.x = g.physics.x; p.y = y; p.z = g.physics.z;
+    return { px, y, pz, spawn: id('frogspawn') };
+  });
+  await give(page, 'frogspawn', 2);
+  await give(page, 'water_bucket', 1);
+  await give(page, 'slime_ball', 3);
+  await ensurePointerLock(page);
+  await look(page, 0, -34);
+  await select(page, 'frogspawn');
+  await rightClick(page);
+  const laid = () => page.evaluate(({ px, y, pz, spawn }) => {
+    const w = window.__blockbound!.game!.world;
+    let n = 0;
+    for (let x = px - 2; x <= px + 2; x++) for (let z = pz - 5; z <= pz - 2; z++) if (w.getBlock(x, y, z) === spawn) n++;
+    return n;
+  }, at);
+  await expect.poll(laid).toBe(1);
+  expect(await count(page, 'frogspawn')).toBe(1);
+  await page.screenshot({ path: 'test-results/h5-frogspawn.png' });
+
+  /** One mob of a type straight ahead, held still. */
+  const put = (type: string, dy: number, dz: number, asleep = false) => page.evaluate(({ px, y, pz, spawn, type, dy, dz, asleep }) => {
+    const g = window.__blockbound!.game!, sv = g.server;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    for (let x = px - 2; x <= px + 2; x++) for (let z = pz - 5; z <= pz - 2; z++) if (g.world.getBlock(x, y, z) === spawn) g.world.setBlock(x, y, z, 0);
+    const m = sv.mobs.spawn(type as never, px + 0.5, y + dy, pz + dz, Math.PI);
+    if (type === 'tadpole') m.tadAge = 6000;
+    m.sleeping = asleep;
+    m.noAi = true;
+    m.travel = () => 0;
+    return m.id;
+  }, { ...at, type, dy, dz, asleep });
+  const aimed = () => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id);
+  const tadpoles = () => page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.type === 'tadpole').map((m) => m.tadAge));
+
+  const tad = await put('tadpole', 0, -1);
+  await look(page, 0, -44);
+  await expect.poll(aimed).toBe(tad);
+  await select(page, 'water_bucket');
+  await rightClick(page);
+  await expect.poll(() => count(page, 'tadpole_bucket')).toBe(1);
+  expect(await count(page, 'water_bucket')).toBe(0);
+  await expect.poll(async () => (await tadpoles()).length).toBe(0);
+  // Pour it out on the ground: water and one tadpole, no younger than it was.
+  await rightClick(page);
+  await expect.poll(async () => (await tadpoles()).length).toBe(1);
+  expect((await tadpoles())[0]).toBeGreaterThanOrEqual(6000);
+  await expect.poll(() => count(page, 'bucket')).toBe(1);
+  expect(await count(page, 'tadpole_bucket')).toBe(0);
+
+  const frog = await put('frog', 0.4, -1);
+  await look(page, 0, -34);
+  await expect.poll(aimed).toBe(frog);
+  await select(page, 'slime_ball');
+  await rightClick(page);
+  await expect.poll(() => count(page, 'slime_ball')).toBe(2);
+  expect(await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.inLove, frog)).toBeGreaterThan(0);
+  await page.screenshot({ path: 'test-results/h5-frog.png' });
+
+  const bat = await put('bat', 1.6, -1.6, true);
+  await look(page, 0, 8);
+  await expect.poll(() => page.evaluate((id) => {
+    const r = window.__blockbound!.game!.mobs.mobs.get(id);
+    return r ? [r.type, (r.flags & 16384) !== 0] : null;
+  }, bat)).toEqual(['bat', true]);
+  await page.screenshot({ path: 'test-results/h5-bat.png' });
   expect(errors).toEqual([]);
 });

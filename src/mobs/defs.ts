@@ -5,13 +5,14 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
 
-export type MobCategory = 'creature' | 'monster';
+/** vanilla MobCategory: animals, monsters, and bats, which come and go. */
+export type MobCategory = 'creature' | 'monster' | 'ambient';
 
 export interface MobDef {
   type: MobType;
@@ -21,6 +22,11 @@ export interface MobDef {
   scale: number;
   /** Swims through water after targets instead of walking the bottom (drowned). */
   swims: boolean;
+  /**
+   * Moves in water with vanilla's SmoothSwimmingMoveControl: a 'fish' lives
+   * there and flops about on land, the 'amphibious' go in and out. Neither drowns.
+   */
+  swimmer: 'fish' | 'amphibious' | null;
   displayName: string;
   category: MobCategory;
   maxHealth: number;
@@ -136,11 +142,20 @@ export const PARROT_FOOD: readonly string[] = ['blockbound:wheat_seeds'];
 export const PARROT_VARIANTS = ['red_blue', 'blue', 'green', 'yellow_blue', 'gray'] as const;
 export type ParrotVariant = (typeof PARROT_VARIANTS)[number];
 
-/** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
 /** Panda genes, which are also the personalities (vanilla Panda.Gene). */
 export const PANDA_GENES = ['normal', 'lazy', 'worried', 'playful', 'brown', 'weak', 'aggressive'] as const;
 export type PandaGene = (typeof PANDA_GENES)[number];
 
+/** Frog kinds (vanilla FrogVariants), by where it spawned or grew up. */
+export const FROG_VARIANTS = ['temperate', 'warm', 'cold'] as const;
+export type FrogVariant = (typeof FROG_VARIANTS)[number];
+/** vanilla #spawns_warm_variant_frogs and #spawns_cold_variant_frogs. */
+export function frogVariantFor(biome: string): FrogVariant {
+  if (/^(snowy_|frozen_|deep_frozen_|jagged_peaks)/.test(biome)) return 'cold';
+  return /^(desert|warm_ocean)$|savanna|jungle|badlands/.test(biome) ? 'warm' : 'temperate';
+}
+
+/** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
 export const FOX_VARIANTS = ['red', 'snow'] as const;
 export type FoxVariant = (typeof FOX_VARIANTS)[number];
 /** vanilla #spawns_snow_foxes. */
@@ -155,7 +170,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
-    family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
+    family: null, scale: 1, swims: false, swimmer: null, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
@@ -230,6 +245,20 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'panda', eggColours: [0xe7e7e7, 0x1b1b22], displayName: 'Panda', category: 'creature', maxHealth: 20, width: 1.3, height: 1.25,
     speed: 0.15, attack: 6, panicSpeed: 2, tempt: ['blockbound:bamboo'], food: ['blockbound:bamboo'], temptSpeed: 1,
   }),
+  // vanilla Frog: 10 health; falls 5 blocks further unharmed. Its speed attribute of 1 is scaled to 0.1 on land and 0.02 in water.
+  frog: def({
+    type: 'frog', eggColours: [0xd07444, 0xffc77c], displayName: 'Frog', category: 'creature', maxHealth: 10, width: 0.5, height: 0.5,
+    speed: 0.1, attack: 10, panicSpeed: 2, tempt: ['blockbound:slime_ball'], food: ['blockbound:slime_ball'], temptSpeed: 1.25, safeFall: 8, swimmer: 'amphibious',
+  }),
+  tadpole: def({
+    type: 'tadpole', eggColours: [0x6d533d, 0x160a00], displayName: 'Tadpole', category: 'creature', maxHealth: 6, width: 0.4, height: 0.3, eyeHeight: 0.195,
+    speed: 0.1, panicSpeed: 2, tempt: ['blockbound:slime_ball'], food: ['blockbound:slime_ball'], temptSpeed: 1.25, swimmer: 'fish',
+  }),
+  // vanilla Bat: 6 health, spawning on the common stones of caves.
+  bat: def({
+    type: 'bat', eggColours: [0x4c3e30, 0x0f0f0f], displayName: 'Bat', category: 'ambient', maxHealth: 6, width: 0.5, height: 0.9, eyeHeight: 0.45, speed: 0, noFallDamage: true,
+    spawnOn: ['stone', 'granite', 'diorite', 'andesite', 'tuff', 'deepslate'].map((n) => `blockbound:${n}`),
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
@@ -281,6 +310,8 @@ export const MOB_ROLLED = 2097152;
 /** Pandas: munching (vanilla Panda.isEating), and trembling in a thunderstorm (isScared). */
 export const MOB_EATING = 4194304;
 export const MOB_SCARED = 8388608;
+/** A swimmer that is in water (frogs kick instead of walking). */
+export const MOB_SWIMMING = 16777216;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {
@@ -335,7 +366,8 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   if (!item) return false;
   if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
   if (item === 'blockbound:brush') return type === 'armadillo' && !view.baby;
+  if (item === 'blockbound:water_bucket') return type === 'tadpole';
   if (item === 'blockbound:bucket') return type === 'cow' || type === 'goat';
-  if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && MOBS[type].category === 'creature';
+  if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && MOBS[type].category === 'creature' && !MOBS[type].swimmer;
   return MOBS[type].food.includes(item);
 }

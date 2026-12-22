@@ -108,10 +108,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     with an empty hotbar, as in Java Edition.
   - On graphics chips that allow fewer texture layers than the game has
     block textures, two textures share each layer, so the game still loads.
-- **Next, Stage 5 (proposed, not started):** expanded mobs and entity AI,
-  building on the existing seven mobs. See
-  [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md). What is still missing
-  is listed in the roadmap's "Known limitations after Stage 4".
+- **Stage 5 (in progress):** expanded mobs and entity AI. Done so far:
+  breeding and baby animals, monster equipment and variants (husk, drowned,
+  stray, cave spider), and the new land animals: wolf, cat, ocelot, parrot,
+  fox, rabbit, goat, polar bear, panda, armadillo, frog, tadpole and bat.
+  Still to come: mounts, water mobs, bees and villagers. Progress and known
+  gaps are in [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds

@@ -24,7 +24,7 @@ export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo';
+  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -784,6 +784,12 @@ for (let i = 0; i < 256; i++) {
 }
 export const bambooShiftX = (x: number, z: number): number => BAMBOO_SHIFT[((z & 15) * 16 + (x & 15)) * 2];
 export const bambooShiftZ = (x: number, z: number): number => BAMBOO_SHIFT[((z & 15) * 16 + (x & 15)) * 2 + 1];
+
+/** Frogspawn (vanilla FrogspawnBlock): a raft of eggs on still water that hatches into tadpoles; breaking it leaves nothing. */
+export const FROGSPAWN = register({
+  name: 'blockbound:frogspawn', displayName: 'Frogspawn', renderType: 'flat', opaque: false, solid: false, hardness: 0, survive: 'frogspawn', drops: null,
+  ao: false, selectionBox: [0, 0, 0, 1, 0.09375, 1],
+}).id;
 
 export const BLOCK_COUNT = BLOCKS.length;
 

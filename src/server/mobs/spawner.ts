@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
-import { MOBS, type MobType } from '../../mobs/defs';
+import { MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
@@ -18,6 +18,7 @@ import type { MobPlayer } from './goals';
 /** Vanilla MobCategory caps (per 289 chunks, the area of a 17 x 17 square). */
 export const MONSTER_CAP = 70;
 export const CREATURE_CAP = 10;
+export const AMBIENT_CAP = 15;
 const MAGIC_NUMBER = 289;
 /** Players are this close (blocks, chunk centre) for a chunk to spawn (vanilla 8 chunks). */
 const SPAWN_RANGE = 128;
@@ -29,6 +30,7 @@ export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: num
 
 /** Is the `n`th animal (from 0) of a spawning group a baby? 5% after the first; every fox after the second (vanilla FoxGroupData). */
 export function babyInGroup(type: MobType, n: number, rand: () => number): boolean {
+  if (type === 'frog') return false; // its young are tadpoles
   if (type === 'ocelot' || type === 'polar_bear') return n > 0; // vanilla: kittens or cubs around the first
   return type === 'fox' ? n >= 2 : n > 0 && rand() <= 0.05;
 }
@@ -62,6 +64,9 @@ export function monstersOf(biome: string): SpawnEntry[] {
   return BIOME_MONSTERS[biome] ?? COMMON;
 }
 
+/** Every Overworld biome has bats, 8 at a time (vanilla BiomeDefaultFeatures.caveSpawns). */
+const BATS: SpawnEntry[] = [['bat', 10, 8]];
+
 export interface SpawnerHost {
   world: World;
   rand(): number;
@@ -76,7 +81,9 @@ export interface SpawnerHost {
   /** The column's biome name, without the namespace. */
   biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
-  count(category: 'monster' | 'creature'): number;
+  count(category: MobCategory): number;
+  /** Bats see further around Halloween (vanilla: 20 October to 3 November). */
+  halloween(): boolean;
   spawn(type: MobType, x: number, y: number, z: number, yaw: number): Mob;
 }
 
@@ -116,7 +123,6 @@ export class NaturalSpawner {
     if (players.length === 0) return;
     const monsters = h.difficulty() !== 'peaceful';
     const animals = this.ticks % 400 === 0;
-    if (!monsters && !animals) return;
     // Chunks close enough to a player to spawn in.
     const chunks: [number, number][] = [];
     for (const c of h.world.allChunks()) {
@@ -131,15 +137,17 @@ export class NaturalSpawner {
     }
     const cap = (n: number) => n * chunks.length / MAGIC_NUMBER;
     let monsterCount = monsters ? h.count('monster') : 0;
+    let ambientCount = h.count('ambient');
     let creatureCount = animals ? h.count('creature') : 0;
     for (const [cx, cz] of chunks) {
       if (monsters && monsterCount < cap(MONSTER_CAP)) monsterCount += this.spawnInChunk('monster', cx, cz, players);
+      if (ambientCount < cap(AMBIENT_CAP)) ambientCount += this.spawnInChunk('ambient', cx, cz, players);
       if (animals && creatureCount < cap(CREATURE_CAP)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
     }
   }
 
   /** vanilla spawnCategoryForChunk + spawnCategoryForPosition. Returns how many spawned. */
-  spawnInChunk(category: 'monster' | 'creature', cx: number, cz: number, players: MobPlayer[]): number {
+  spawnInChunk(category: MobCategory, cx: number, cz: number, players: MobPlayer[]): number {
     const h = this.host, w = h.world, r = () => h.rand();
     const x0 = cx * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
     const z0 = cz * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
@@ -175,7 +183,7 @@ export class NaturalSpawner {
           size = groupSize(entry, r); // vanilla spawn entries: mostly groups of 4, drowned one at a time
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
-        if (category === 'monster' && d2 > 128 * 128) continue;
+        if (category !== 'creature' && d2 > 128 * 128) continue;
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
         if (m.variant) m.variant = coat ??= m.variant; // one coat for the whole group
@@ -188,9 +196,9 @@ export class NaturalSpawner {
     return spawned;
   }
 
-  private pick(category: 'monster' | 'creature', x: number, z: number): SpawnEntry | null {
+  private pick(category: MobCategory, x: number, z: number): SpawnEntry | null {
     const biome = this.host.biomeAt(x, z);
-    const table: SpawnEntry[] | null = category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    const table: SpawnEntry[] | null = category === 'ambient' ? BATS : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;
@@ -247,6 +255,13 @@ export class NaturalSpawner {
       // vanilla Husk/Stray spawn rules: only under the open sky.
       if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;
       return true;
+    }
+    if (type === 'bat') {
+      // vanilla Bat.checkBatSpawnRules: under the surface, on common stone, in light of at most 3 (half the time).
+      if (y >= w.getHeight(x, z) || !spawnsOn(type, below)) return false;
+      const spooky = h.halloween();
+      if (!spooky && h.rand() < 0.5) return false;
+      return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(h.rand() * (spooky ? 7 : 4));
     }
     // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
     if (type === 'ocelot') return y >= SEA_LEVEL && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;

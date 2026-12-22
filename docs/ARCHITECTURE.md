@@ -216,7 +216,7 @@ automatically.
 - **Textures** (`TexturePainter.ts`) are 16×16 tiles painted procedurally
   into a `DataArrayTexture` with mipmaps. Pixels with alpha 191 are tinted by
   the biome colour in the shader.
-  - **Packed atlas** (`materials.ts`): there are 440 tiles, but WebGL2
+  - **Packed atlas** (`materials.ts`): there are 445 tiles, but WebGL2
     only guarantees 256 array layers (`MAX_ARRAY_TEXTURE_LAYERS`). When the
     device allows fewer layers than there are tiles, `atlasPack()` picks the
     smallest packing that fits: 2 tiles per 32×16 layer (up to 512 tiles at
@@ -976,6 +976,18 @@ current Java Edition. Models, skins and sounds are this game's own.
   by the tick (eating, sneezing, rolling) is in `tickPanda`, the rest are
   goals; `pandaFree` says whether it can do something else. In the renderer
   `tumble` turns the whole mob to sit, lie or roll.
+- Swimmers: `MobDef.swimmer` is `'fish'` (lives in water) or `'amphibious'`.
+  It picks the path search (`Evaluator.through` in `pathfinding.ts` goes through
+  water in three dimensions), the steering (`Mob.tickSmoothSwim`) and the drag
+  in `Mob.travel`. Fish lose air on land; neither kind drowns.
+- Frog and tadpole (`server/mobs/frog.ts`): frogs share `LongJumpGoal` with the
+  goat through a `LeapStyle`. Breeding sets `Mob.pregnant`; `LaySpawnGoal` calls
+  `MobEnv.laySpawn`. The frogspawn block hatches from a scheduled tick
+  (`WorldSim.onHatch` to `MobManager.hatch`). `ItemStack.data` carries a
+  tadpole's age in its bucket, and `ItemDef.holds` names the mob inside.
+- Bat (`server/mobs/bat.ts`): category `ambient`, with its own spawn table and
+  cap (`AMBIENT_CAP`). It has no goals; `tickBat` steers it directly, and
+  `Mob.sleeping` means it hangs from the block above.
 - Armadillo (`server/mobs/armadillo.ts`): `Mob.danger` counts down from the last
   scare and `BallUpGoal` walks `Mob.roll` through its states. `MOB_ROLLED` tells
   clients, which swap the body for the ball part.
@@ -1261,6 +1273,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/wolf.test.ts` | Taming odds and bone use; angry wolves refusing; sitting, collar dye, healing and owner-only orders; following and teleporting; joining the owner's fights and defending them, never against the owner or housemates; breeding and inheritance; saving; hunting sheep; pack revenge and calming down; skeletons fleeing; shaking dry; coats, floors and pack sizes by biome; every skin on one texture layout |
 | `tests/unit/bamboo.test.ts` | Bamboo: growth and leaves, light and ground, planting, bone meal and falling canes, sticks and fuel, the off-centre stalk, bamboo jungles |
 | `tests/unit/panda.test.ts` | Pandas: genes and inheritance, fetching, eating and being fed, breeding near bamboo, each personality, saving and drops |
+| `tests/unit/frog.test.ts` | Frogs, tadpoles and bats: kinds by climate, swimming, finding land, leaping onto lily pads, croaking, laying spawn, hatching, water-only paths, drying out, growing up, buckets that keep the age, bats flying, roosting, waking and spawning, saving |
 | `tests/unit/armadillo.test.ts` | Armadillos: curling up, scutes, brushing. Wolf armor: wearing, absorbing, cracking, mending, shearing |
 | `tests/unit/goat.test.ts` | Goats: charging, horns, leaping, kids, milk, saving. Polar bears: anger, rearing up, cubs, foxes, drops, ice |
 | `tests/unit/parrot.test.ts` | Parrots: paths through the air, landing on treetops, perching, company; taming, sitting, following; shoulders (two at most, shaken off, saved); plumages, spawning, feathers |
@@ -1277,7 +1290,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/playthrough.spec.ts` | Real Chromium: one survival run in a fresh world (punch a log, craft planks, a table, sticks and a pickaxe, mine stone, craft and fill a furnace, place logs on their side, smelt iron, craft and wear boots, bone meal a crop, eat, take a hit, repair a pickaxe, die and respawn), saved and reloaded three times with everything checked after each reload, including an item census across death |
 | `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
-| `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it |
+| `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, the Sound Test screen, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
@@ -1297,7 +1310,7 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, zombie, husk, drowned,
+- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, zombie, husk, drowned,
   spider, cave spider, skeleton and stray (more come later in Stage 5).
   Creepers, endermen and other Minecraft-specific characters are left out
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
