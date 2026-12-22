@@ -1842,6 +1842,13 @@ export class MobManager implements MobEnv {
 
   /** vanilla Parrot.mobInteract: seeds tame one time in ten; on the ground its owner tells it to sit or come along. */
   private interactParrot(m: Mob, playerId: string, item: string | null): 'used' | 'done' | false {
+    if (item === 'blockbound:cookie') {
+      // Chocolate is poison to birds (vanilla Parrot.mobInteract).
+      m.addEffect('poison', 900, 0);
+      const p = this.player(playerId);
+      this.hurt(m, 1e6, { cause: 'player', player: { id: playerId, x: p?.x ?? m.x + 1, z: p?.z ?? m.z } });
+      return 'used';
+    }
     if (!m.tame) {
       if (!item || !m.def.tameItems.includes(item)) return false;
       if (Math.floor(this.rand() * 10) === 0) { this.tame(m, playerId); m.orderedToSit = false; }

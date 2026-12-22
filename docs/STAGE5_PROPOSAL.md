@@ -420,8 +420,8 @@ is recorded as a limitation.
         falling, swimming, flying, sleeping or being hurt shakes it off;
       - drops 1-2 feathers; cannot be bred.
       Known gaps: no voice, and so no imitating of monsters, until the sound
-      rework; no cookies (a cookie kills a parrot in vanilla) and no jukebox
-      to dance to, as the game has neither; a bird on your shoulder cannot be
+      rework (a cookie kills it, as in vanilla, since package L); no jukebox
+      to dance to; a bird on your shoulder cannot be
       seen, because there is no third-person view yet (in vanilla too it is
       out of sight in first person).
 

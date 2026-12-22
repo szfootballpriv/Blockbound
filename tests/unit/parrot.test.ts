@@ -104,6 +104,15 @@ describe('taming', () => {
     expect(itemActsOnMob('blockbound:bone', 'parrot')).toBe(false);
   });
 
+  it('a cookie kills it, tame or wild', () => {
+    const { server } = setup({ x: 9.5 });
+    for (const m of [pet(server, 0.5), server.mobs.spawn('parrot', 4.5, 64, 4.5)]) {
+      expect(itemActsOnMob('blockbound:cookie', 'parrot', { tame: m.tame })).toBe(true);
+      expect(server.mobs.interactPet(m, 'p', 'blockbound:cookie')).toBe('used');
+      expect(m.alive).toBe(false);
+    }
+  });
+
   it('follows its owner through the air, or appears beside them when left behind', () => {
     const { server, p } = setup({ x: 9.5 });
     const m = pet(server, 0.5);

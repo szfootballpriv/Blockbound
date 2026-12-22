@@ -622,6 +622,7 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
     if (item === `blockbound:${type}_spawn_egg`) return true;
     return !view.baby && (tame || d.temper > 0);
   }
+  if (item === 'blockbound:cookie' && type === 'parrot') return true;
   if (MOBS[type].tameable) {
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));
     if (item && MOBS[type].tameItems.includes(item)) return !view.angry;
