@@ -322,7 +322,7 @@ describe('mob spawning and saving', () => {
         world.addChunk(c);
       }
       for (const m of server.mobs.mobs.values()) {
-        expect(['pig', 'cow', 'sheep', 'chicken']).toContain(m.type);
+        expect(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey']).toContain(m.type);
         expect(m.y).toBe(64);
         total++;
       }

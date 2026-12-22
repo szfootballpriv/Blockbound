@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
   MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
-  familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
+  familyOf, horseCoat, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
@@ -15,6 +15,7 @@ import { foxModel } from './fox';
 import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
+import { horseArmorModel, horseModel, poseHorse } from './horse';
 import { POLAR_BEAR } from './polarBear';
 import { pandaModel } from './panda';
 import { frogModel, TADPOLE } from './frog';
@@ -32,7 +33,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -221,6 +222,36 @@ interface Replica {
   equipDirty: boolean;
 }
 
+/** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
+export function skinOf(type: MobType, flags: number, extra: MobExtra | null): string {
+  if (type === 'horse') return horseCoat(extra?.variant).join(':');
+  if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
+  if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
+  if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
+  if (type === 'ocelot') return 'ocelot';
+  if (type === 'panda') return extra?.variant ?? 'normal';
+  if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
+  if (type === 'goat') return `horns${extra?.horns ?? 3}`;
+  if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
+  if (type !== 'wolf') return '';
+  const coat = (WOLF_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'pale';
+  // vanilla Wolf.getTexture: a pet never bares its teeth.
+  return flags & MOB_ANGRY && !(flags & MOB_TAME) ? `${coat}:angry` : coat;
+}
+
+/** The model a mob of `type` with `skin` (see skinOf) is drawn with. */
+export function modelFor(type: MobType, skin = ''): ModelDef {
+  return type === 'horse' ? horseModel('horse', ...horseCoat(skin))
+  : type === 'wolf' ? wolfModel(skin.split(':')[0] as WolfVariant, skin.endsWith(':angry'))
+    : type === 'rabbit' ? rabbitModel(skin as RabbitVariant)
+      : type === 'fox' ? foxModel(skin.split(':')[0] as FoxVariant, skin.endsWith(':asleep'))
+        : type === 'cat' || type === 'ocelot' ? catModel(skin.split(':')[0] as FelineCoat, skin.endsWith(':asleep'))
+          : type === 'parrot' ? parrotModel(skin as ParrotVariant)
+            : type === 'panda' ? pandaModel(skin as PandaGene)
+            : type === 'frog' ? frogModel(skin as FrogVariant)
+            : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
+}
+
 interface TypeAssets {
   model: BuiltModel;
   material: THREE.ShaderMaterial;
@@ -232,11 +263,12 @@ const MODELS: Record<MobType, ModelDef> = {
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
   cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO, panda: pandaModel('normal'),
   frog: frogModel('temperate'), tadpole: TADPOLE, bat: BAT,
+  horse: horseModel('horse'), donkey: horseModel('donkey'), mule: horseModel('mule'), skeleton_horse: horseModel('skeleton_horse'),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
-const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5] };
+const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -296,6 +328,22 @@ function lerpAngle(a: number, b: number, t: number): number {
   if (d > Math.PI) d -= Math.PI * 2;
   if (d < -Math.PI) d += Math.PI * 2;
   return a + d * t;
+}
+
+/** What a mount wears on its body, as a layer over its bones (null: nothing). */
+export function bodyArmorOf(type: MobType, extra: MobExtra | null): { key: string; make: () => ModelDef } | null {
+  const m = extra?.body ? getItem(extra.body)?.horseArmor?.material : undefined;
+  return m && type === 'horse' ? { key: `horse:${m}`, make: () => horseArmorModel(m) } : null;
+}
+
+/** A mount standing about (its inventory screen). */
+export function poseMount(p: Pose, type: MobType, s: { time: number; headYaw: number; pitch: number; extra: MobExtra | null }): void {
+  if (familyOf(type) === 'horse') {
+    poseHorse(p, {
+      pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, rear: 0, graze: 0, time: s.time, swimming: false, flick: s.time % 90,
+      saddle: !!s.extra?.saddle, ridden: false, chest: !!s.extra?.chest,
+    });
+  }
 }
 
 /**
@@ -384,35 +432,11 @@ export class MobRenderer {
     return this.mobs.size;
   }
 
-  /** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
-  private static skinOf(type: MobType, flags: number, extra: MobExtra | null): string {
-    if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
-    if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
-    if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
-    if (type === 'ocelot') return 'ocelot';
-    if (type === 'panda') return extra?.variant ?? 'normal';
-    if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
-    if (type === 'goat') return `horns${extra?.horns ?? 3}`;
-    if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
-    if (type !== 'wolf') return '';
-    const coat = (WOLF_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'pale';
-    // vanilla Wolf.getTexture: a pet never bares its teeth.
-    return flags & MOB_ANGRY && !(flags & MOB_TAME) ? `${coat}:angry` : coat;
-  }
-
   private assetsFor(type: MobType, skin = ''): TypeAssets | null {
     const id = `${type}:${skin}`;
     const hit = this.assets.get(id);
     if (hit) return hit;
-    const def = type === 'wolf' ? wolfModel(skin.split(':')[0] as WolfVariant, skin.endsWith(':angry'))
-      : type === 'rabbit' ? rabbitModel(skin as RabbitVariant)
-        : type === 'fox' ? foxModel(skin.split(':')[0] as FoxVariant, skin.endsWith(':asleep'))
-          : type === 'cat' || type === 'ocelot' ? catModel(skin.split(':')[0] as FelineCoat, skin.endsWith(':asleep'))
-            : type === 'parrot' ? parrotModel(skin as ParrotVariant)
-              : type === 'panda' ? pandaModel(skin as PandaGene)
-              : type === 'frog' ? frogModel(skin as FrogVariant)
-              : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
-    if (!def) return null;
+    const def = modelFor(type, skin);
     const model = buildModel(def);
     // Room for poses and the death roll beyond the rest shape.
     model.geometry.boundingSphere!.radius += 0.75;
@@ -435,7 +459,7 @@ export class MobRenderer {
   add(s: MobState): void {
     const old = this.mobs.get(s.id);
     if (old) { this.drop(old); }
-    const skin = MobRenderer.skinOf(s.mob, s.flags, s.extra ?? null);
+    const skin = skinOf(s.mob, s.flags, s.extra ?? null);
     const a = this.assetsFor(s.mob, skin);
     if (!a) return;
     // Each mob gets its own uniforms (bones, light, flash) on a clone sharing the program and skin.
@@ -481,7 +505,7 @@ export class MobRenderer {
   /** Coat, mood and collar colour, after its flags or extras changed. */
   private applyLook(r: Replica): void {
     if (!SKINNED.has(r.type)) return;
-    const skin = MobRenderer.skinOf(r.type, r.flags, r.extra);
+    const skin = skinOf(r.type, r.flags, r.extra);
     if (skin !== r.skin) { r.skin = skin; r.material.uniforms.uSkin = this.assetsFor(r.type, skin)!.material.uniforms.uSkin; }
     if (!MOBS[r.type].tameable) return;
     const t = WOOL_TINTS[r.extra?.collar ?? 0] ?? WOOL_TINTS[0];
@@ -495,6 +519,24 @@ export class MobRenderer {
     r.colour = colour;
     const tint = WOOL_TINTS[colour] ?? WOOL_TINTS[0];
     (r.material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
+  }
+
+  /** The mob the local player rides; while they steer it, it faces where they look at once. */
+  mount: { id: number; steer: boolean; yaw: number; pitch: number } | null = null;
+
+  /** Where the seat of a mount is at tick fraction `a` (1 = now), as the server works it out (Mob.seatAt); null when it is not here. */
+  seatOf(id: number, seat: number, a = 1): { x: number; y: number; z: number } | null {
+    const r = this.mobs.get(id);
+    if (!r) return null;
+    void seat;
+    const d = MOBS[r.type], rear = r.oCrouch + (r.crouch - r.oCrouch) * a, back = d.seatBack + 0.7 * rear, yaw = lerpAngle(r.pyaw, r.yaw, a);
+    return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * back, y: r.py + (r.y - r.py) * a + d.seatHeight + 0.15 * rear, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * back };
+  }
+
+  /** What a mob looks like, for drawing it elsewhere. */
+  lookOf(id: number): { type: MobType; flags: number; extra: MobExtra | null } | null {
+    const r = this.mobs.get(id);
+    return r ? { type: r.type, flags: r.flags, extra: r.extra } : null;
   }
 
   setExtra(id: number, extra: MobExtra | null): void {
@@ -516,6 +558,11 @@ export class MobRenderer {
     if (fam === 'wolf') {
       const crack = r.extra?.armorCrack ?? 0;
       this.wear(r, 1, equip.chest === 'blockbound:wolf_armor' ? `wolf:${crack}` : null, () => wolfArmorModel(crack));
+      return;
+    }
+    if (MOBS[r.type].mount) {
+      const worn = bodyArmorOf(r.type, r.extra);
+      this.wear(r, 1, worn?.key ?? null, worn?.make ?? (() => MODELS[r.type]));
       return;
     }
     if (fam !== 'zombie' && fam !== 'skeleton' && fam !== 'fox' && fam !== 'panda') return;
@@ -585,7 +632,7 @@ export class MobRenderer {
    */
   *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {
     for (const r of this.mobs.values()) {
-      if (r.dying || r.extra?.vehicle !== undefined) continue;
+      if (r.dying || r.extra?.vehicle !== undefined || r.id === this.mount?.id) continue;
       const d = MOBS[r.type], baby = (r.flags & MOB_BABY) !== 0;
       yield { x: r.x, y: r.y, z: r.z, halfWidth: (baby ? d.width / 2 : d.width) / 2, height: baby ? d.height / 2 : d.height };
     }
@@ -648,14 +695,14 @@ export class MobRenderer {
   pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number, me = ''): PickedMob | null {
     let best: PickedMob | null = null;
     for (const r of this.mobs.values()) {
-      if (r.dying) continue;
+      if (r.dying || r.id === this.mount?.id) continue;
       const d = MOBS[r.type];
       const k = r.flags & MOB_BABY ? 0.5 : 1;
       const h = d.width / 2 * k;
       const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height * k, r.z + h);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
-        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0 } };
+        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, ridden: !!r.extra?.riders?.length } };
       }
     }
     return best;
@@ -706,6 +753,15 @@ export class MobRenderer {
         r.oCrouch = r.crouch;
         r.crouch = r.flags & MOB_ROLLED ? Math.min(10, r.crouch + 1) : Math.max(0, r.crouch - 1 / 3);
       }
+      if (familyOf(r.type) === 'horse') {
+        // vanilla AbstractHorse.tick: it rears up fast and drops back slowly at first; the head goes down to graze likewise.
+        r.oCrouch = r.crouch; r.oSit = r.sit;
+        r.crouch = r.flags & MOB_STANDING ? Math.min(1, r.crouch + (1 - r.crouch) * 0.4 + 0.05) : Math.max(0, r.crouch + (0.8 * r.crouch ** 3 - r.crouch) * 0.6 - 0.05);
+        r.sit = r.flags & MOB_EATING && !(r.flags & MOB_STANDING) ? Math.min(1, r.sit + (1 - r.sit) * 0.4 + 0.05) : Math.max(0, r.sit - r.sit * 0.4 - 0.05);
+        // vanilla moveTail: one tick in 200 it flicks its tail.
+        if (r.croak < 0 && Math.random() < 0.005) r.croak = 0;
+        else if (r.croak > 12) r.croak = -1;
+      }
       if (r.type === 'polar_bear') {
         r.oCrouch = r.crouch;
         r.crouch = Math.max(0, Math.min(6, r.crouch + (r.flags & MOB_STANDING ? 1 : -1)));
@@ -754,8 +810,9 @@ export class MobRenderer {
       let yaw = lerpAngle(r.pyaw, r.yaw, a);
       // vanilla isShaking (a zombie turning into a drowned): the body trembles about its axis.
       if (r.flags & MOB_CONVERTING) yaw += Math.cos((r.age + a) * 3.25) * Math.PI * 0.4 * DEG;
-      const head = lerpAngle(r.phead, r.head, a);
-      const pitch = r.ppitch + (r.pitch - r.ppitch) * a;
+      let head = lerpAngle(r.phead, r.head, a);
+      let pitch = r.ppitch + (r.pitch - r.ppitch) * a;
+      if (this.mount?.steer && r.id === this.mount.id) { yaw = head = this.mount.yaw; pitch = this.mount.pitch * 0.5; }
       this.animate(r, a, head - yaw, pitch);
       if (r.equipDirty) this.syncEquip(r);
       poseMatrices(r.pose, r.bones);
@@ -1132,6 +1189,14 @@ export class MobRenderer {
         tail.rz += roll(-0.2);
         break;
       }
+      case 'horse':
+        poseHorse(p, {
+          pos, amt, headYaw, pitch, time: r.age + a + r.id * 17,
+          rear: r.oCrouch + (r.crouch - r.oCrouch) * a, graze: r.dying ? 0 : r.oSit + (r.sit - r.oSit) * a,
+          swimming: false, flick: r.croak < 0 ? -1 : r.croak + a,
+          saddle: !!r.extra?.saddle, ridden: !!r.extra?.riders?.length, chest: !!r.extra?.chest, baby: (r.flags & MOB_BABY) !== 0,
+        });
+        break;
       case 'goat': {
         const [fr, fl, br, bl] = ['legFR', 'legFL', 'legBR', 'legBL'].map((n) => p.get(n));
         const time = r.age + a + r.id * 13;

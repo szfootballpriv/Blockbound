@@ -442,3 +442,28 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .sleep-overlay { position: fixed; inset: 0; background: #101020; opacity: 0; display: none; pointer-events: none; z-index: 3; }
 .sleep-screen { justify-content: flex-end; padding-bottom: calc(30 * var(--px)); }
 .sleep-screen::before, .sleep-screen::after { display: none; }
+
+/* ---------- Riding ---------- */
+.hud.jump-ready .survival-bars { bottom: calc(31 * var(--px)); }
+.hud.riding .survival-bars .food { display: none; }
+.hud.riding .survival-bars .air { bottom: calc(10 * var(--mount-rows, 1) * var(--px)); }
+.mount-hearts {
+  position: absolute; left: 50%; bottom: calc(26 * var(--px)); margin-left: calc(11 * var(--px)); width: calc(81 * var(--px));
+  display: flex; flex-flow: row-reverse wrap-reverse; row-gap: var(--px); pointer-events: none;
+}
+.hud.jump-ready .mount-hearts { bottom: calc(31 * var(--px)); }
+.mount-hearts img { width: calc(9 * var(--px)); height: calc(9 * var(--px)); margin-right: calc(-1 * var(--px)); image-rendering: pixelated; }
+.mount-hearts.hidden, .jump-bar.hidden { display: none; }
+.jump-bar {
+  position: absolute; left: 50%; bottom: calc(24 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none;
+  background: repeating-linear-gradient(90deg, #0000 0 calc(17 * var(--px)), #0005 calc(17 * var(--px)) calc(18 * var(--px))), linear-gradient(#0c1420 20%, #27374c 20% 60%, #1a2736 60% 80%, #0c1420 80%);
+}
+.jump-bar i {
+  display: block; height: 100%; width: 0;
+  background: repeating-linear-gradient(90deg, #0000 0 calc(17 * var(--px)), #0004 calc(17 * var(--px)) calc(18 * var(--px))), linear-gradient(#16324e 20%, #8fd2ff 20% 40%, #4a9fe0 40% 60%, #2f74b4 60% 80%, #16324e 80%);
+}
+.hud.jump-ready .item-name { bottom: calc(53 * var(--px)); }
+.mount-gear { display: flex; flex-direction: column; width: calc(18 * var(--px)); }
+.mount-top .mount-preview { width: calc(54 * var(--px)); height: calc(54 * var(--px)); }
+.mount-chest { grid-template-columns: repeat(var(--cols), calc(18 * var(--px))); margin-left: calc(8 * var(--px)); align-content: start; }
+.mount-gear .inv-slot.empty::before { content: ''; position: absolute; inset: var(--px); background: var(--outline) center / 100% no-repeat; filter: grayscale(1) brightness(.55); opacity: .35; image-rendering: pixelated; pointer-events: none; }

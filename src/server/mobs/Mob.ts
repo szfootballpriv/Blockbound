@@ -102,6 +102,9 @@ export interface SavedMob {
   /** Pandas: the main and the hidden gene. */
   genes?: string[];
   jumpWait?: number;
+  /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
+  mount?: SavedMount;
+  riders?: string[];
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
   /** Foxes: the players it trusts (vanilla Trusted). */
@@ -110,6 +113,27 @@ export interface SavedMob {
   angerTime?: number;
   angryAt?: string;
 }
+
+/** What makes one mount differ from the next, and what it wears and carries. */
+export interface MountData {
+  /** How close it is to giving in, 0-100 (vanilla Temper). */
+  temper: number;
+  /** Its own max health, speed and jump strength attributes. */
+  health: number;
+  speed: number;
+  jump: number;
+  saddle: ItemStack | null;
+  /** Horse armor or a carpet. */
+  body: ItemStack | null;
+  /** The slots of the chest it carries, or null without one. */
+  chest: (ItemStack | null)[] | null;
+  /** Bumped when gear or load change, for open screens. */
+  version: number;
+}
+export type SavedMount = Omit<MountData, 'version'>;
+
+/** What the player steering a mount wants of it. */
+export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
 export const BABY_START_AGE = -24000;
@@ -208,6 +232,19 @@ export class Mob implements MovingBody {
   /** The mob it rides and the mobs riding it (vanilla vehicle / passengers). */
   vehicle: Mob | null = null;
   readonly passengers: Mob[] = [];
+  /** Mounts only (null for everything else), and the players riding, by id: the first one steers. */
+  steed: MountData | null = null;
+  readonly riders: string[] = [];
+  /** The steering player's keys and view, and a jump waiting to happen (0-1; vanilla playerJumpPendingScale). */
+  rideInput: RideInput | null = null;
+  leap = 0;
+  private leaping = false;
+  /** How far it has reared up (0-1, vanilla standAnim), for how long yet, and ticks of grazing. */
+  rear = 0;
+  rearTime = 0;
+  grazeTime = 0;
+  /** It may be ridden on while rearing (it reared to jump; vanilla allowStandSliding). */
+  rearSlide = false;
   /** Bumped when equipment, effects or riding change, so clients hear about it. */
   extraVersion = 0;
   sentExtraVersion = 0;
@@ -368,7 +405,7 @@ export class Mob implements MovingBody {
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   get tame(): boolean { return this.owner !== null; }
   /** Angry at someone (vanilla NeutralMob.isAngry). */
@@ -387,9 +424,13 @@ export class Mob implements MovingBody {
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
    */
   get moveSpeed(): number {
-    const base = this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
+    const base = this.steed ? this.steed.speed : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
     return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
   }
+  /** Anyone on its back. */
+  get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
+  /** A player holds the reins: saddled, and someone in front (vanilla getControllingPassenger). */
+  get ridden(): boolean { return this.rideInput !== null && this.riders.length > 0 && this.steed?.saddle != null; }
   get alive(): boolean { return !this.dead && !this.removed; }
 
   /** The held item's id, if any. */
@@ -401,12 +442,14 @@ export class Mob implements MovingBody {
   get armor(): number {
     let a = this.def.armor;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) a += getItem(st.item)?.armor?.defense ?? 0; }
+    if (this.steed?.body) a += getItem(this.steed.body.item)?.horseArmor?.defense ?? 0;
     return Math.min(30, a);
   }
 
   get toughness(): number {
     let t = 0;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) t += getItem(st.item)?.armor?.toughness ?? 0; }
+    if (this.steed?.body) t += getItem(this.steed.body.item)?.horseArmor?.toughness ?? 0;
     return t;
   }
 
@@ -514,6 +557,16 @@ export class Mob implements MovingBody {
     this.fallDistance = 0;
   }
 
+  /**
+   * Where rider number `seat` sits (vanilla getPassengerAttachmentPoint and
+   * AbstractHorse.positionRider): slid back and up a little as it rears.
+   */
+  seatAt(seat: number): { x: number; y: number; z: number } {
+    void seat;
+    const back = this.def.seatBack + 0.7 * this.rear;
+    return { x: this.x + Math.sin(this.yaw) * back, y: this.y + this.def.seatHeight + 0.15 * this.rear, z: this.z + Math.cos(this.yaw) * back };
+  }
+
   /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
   get flies(): boolean { return this.def.flySpeed > 0; }
   /** Pathfinding: through water (see MobDef.swimmer). */
@@ -545,7 +598,11 @@ export class Mob implements MovingBody {
     if (this.type === 'goat') { e.horns = this.horns; any = true; }
     const crack = this.armorCrack;
     if (crack > 0) { e.armorCrack = crack; any = true; }
-    if (this.def.tameable) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
+    if (this.riders.length) { e.riders = [...this.riders]; any = true; }
+    if (this.steed?.saddle) { e.saddle = true; any = true; }
+    if (this.steed?.chest) { e.chest = true; any = true; }
+    if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
+    if (this.def.tameable || this.steed) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
   }
 
@@ -577,7 +634,12 @@ export class Mob implements MovingBody {
     if (this.followBonus !== 1) s.followBonus = this.followBonus;
     if (this.canBreakDoors) s.canBreakDoors = true;
     if (this.chickenJockey) s.chickenJockey = true;
-    if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.steed) {
+      const m = this.steed, copy = (st: ItemStack | null) => (st ? { ...st } : null);
+      s.mount = { temper: m.temper, health: m.health, speed: m.speed, jump: m.jump, saddle: copy(m.saddle), body: copy(m.body), chest: m.chest?.map(copy) ?? null };
+      if (this.owner !== null) s.owner = this.owner;
+      if (this.riders.length) s.riders = [...this.riders];
+    } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
     if (this.genes) s.genes = [...this.genes];
@@ -805,7 +867,7 @@ export class Mob implements MovingBody {
     this.speed = m.speed * this.moveSpeed;
     this.forward = this.speed;
     // Jump up onto the next block (vanilla: more than a step higher and close by).
-    if (!this.def.hops && dy > 0.6 && dx * dx + dz * dz < Math.max(1, this.width)) {
+    if (!this.def.hops && dy > this.def.stepHeight && dx * dx + dz * dz < Math.max(1, this.width)) {
       this.jump();
       m.jumping = true;
     }
@@ -965,6 +1027,42 @@ export class Mob implements MovingBody {
   }
 
   /**
+   * The rider's keys become its own (vanilla AbstractHorse.tickRidden,
+   * getRiddenInput and executeRidersJump): it faces where the rider looks,
+   * half as fast sideways and a quarter backwards, stands still while it
+   * rears, and leaps when a charged jump is let go on the ground. In deep
+   * water it swims with its back out.
+   */
+  private steer(world: World): void {
+    const r = this.rideInput!, mount = this.steed!;
+    this.yaw = this.headYaw = wrap(r.yaw);
+    this.pitch = r.pitch * 0.5;
+    this.speed = this.moveSpeed;
+    this.jumping = false;
+    this.forward = r.forward > 0 ? r.forward : r.forward * 0.25;
+    this.strafe = r.strafe * 0.5;
+    if (this.onGround && this.leap === 0 && this.standing && !this.rearSlide) this.forward = this.strafe = 0;
+    if (this.onGround) {
+      this.leaping = false;
+      if (this.leap > 0) {
+        this.vy = mount.jump * this.leap;
+        this.leaping = true;
+        this.onGround = false;
+        if (this.forward > 0) {
+          this.vx -= Math.sin(this.yaw) * 0.4 * this.leap;
+          this.vz -= Math.cos(this.yaw) * 0.4 * this.leap;
+        }
+        this.leap = 0;
+      }
+    }
+    // vanilla floatInWaterWhileRidden (1.21.11): up by 0.04 a tick wherever the water is deeper than 0.4.
+    if (this.inWater && !this.def.undead && isInWater(world, { x: this.x, y: this.y + 0.4, z: this.z }, 0.1)) this.vy += 0.04;
+  }
+
+  /** In the air after a jump its rider asked for. */
+  get midLeap(): boolean { return this.leaping; }
+
+  /**
    * Vanilla LivingEntity.aiStep + travel: jumping, then water, lava or
    * ground movement with block friction, gravity and drag. Returns how far
    * it fell this tick (for fall damage) when it landed.
@@ -974,6 +1072,7 @@ export class Mob implements MovingBody {
     this.inWater = isInWater(world, this, h);
     this.inLava = !this.inWater && isInLava(world, this, h);
     if (this.jumpDelay > 0) this.jumpDelay--;
+    if (this.ridden) this.steer(world);
     if (this.jumping) {
       if (this.inWater || this.inLava) this.vy += 0.04;
       else if (this.onGround && this.jumpDelay === 0) {
@@ -1018,7 +1117,7 @@ export class Mob implements MovingBody {
     } else {
       const slip = this.onGround ? groundSlipperiness(world, this) : 1;
       const friction = this.onGround ? slip * 0.91 : 0.91;
-      this.moveRelative(this.onGround ? this.speed * (0.21600002 / (slip * slip * slip)) : AIR_SPEED);
+      this.moveRelative(this.onGround ? this.speed * (0.21600002 / (slip * slip * slip)) : this.ridden ? this.speed * 0.1 : AIR_SPEED);
       const climbing = this.onClimbable(world);
       if (climbing) {
         // vanilla handleOnClimbable: slow sideways, fall at most 0.15 a tick.
@@ -1070,7 +1169,7 @@ export class Mob implements MovingBody {
       this.vx = this.vy = this.vz = 0;
       this.stuck = -1;
     }
-    moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true);
+    moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true, this.def.stepHeight);
     if (!this.def.bushProof) {
       this.stuck = stuckIn(world, this.x, this.y, this.z, this.width / 2, this.height);
       if (this.stuck >= 0) this.fallDistance = 0;

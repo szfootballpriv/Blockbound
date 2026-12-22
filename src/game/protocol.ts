@@ -24,7 +24,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount';
 
 /** The menu a player has open, besides their own inventory slots. */
 export interface MenuSnapshot {
@@ -32,12 +32,15 @@ export interface MenuSnapshot {
   kind: MenuKind;
   /**
    * inventory: [result, 4 grid]; crafting: [result, 9 grid];
-   * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one.
+   * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one;
+   * mount: [saddle, body armor], then the 15 slots of its chest if it carries one.
    */
   slots: (ItemStack | null)[];
   /** Furnace: remaining fuel (0-1) and cooking progress (0-1). */
   burn?: number;
   cook?: number;
+  /** Mounts: which one it is. */
+  mob?: number;
 }
 
 export interface StatsSnapshot {
@@ -146,6 +149,11 @@ export interface MobExtra {
   /** Health and max health of tameable animals (a wolf's tail shows its health). */
   health?: number;
   maxHealth?: number;
+  /** Mounts: the players on its back, whether it wears a saddle and carries a chest, and what it wears on its body. */
+  riders?: string[];
+  saddle?: boolean;
+  chest?: boolean;
+  body?: string;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
@@ -154,6 +162,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
+  /** A mount ate from someone's hand. */
+  | 'fed'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
   | 'converted'
   /** Taming: it took to the player (hearts) or did not (smoke) (vanilla entity events 7 and 6). */
@@ -173,6 +183,12 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
+  /**
+   * Sent each tick instead of 'move' while riding: the rider's keys (forward
+   * and strafe -1..1, sneak gets off) and view, and the strength of a jump
+   * just let go (0-100, vanilla START_RIDING_JUMP).
+   */
+  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; yaw: number; pitch: number; leap?: number }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
@@ -237,6 +253,8 @@ export type ServerMessage =
   | { t: 'death'; message: string }
   /** Server moved the player (respawn); the client snaps its physics there. */
   | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
+  /** You now ride the mob `id` in seat `seat`, looking its way; or nothing (null; a teleport puts you beside it). */
+  | { t: 'mount'; id: number | null; seat?: number; yaw?: number; pitch?: number }
   /** Eating finished (or was cancelled when `done` is false). */
   | { t: 'useFinished'; done: boolean }
   | { t: 'toolBroke'; item: string }

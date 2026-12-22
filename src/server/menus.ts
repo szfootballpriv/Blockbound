@@ -2,6 +2,8 @@ import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, m
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { craftingResult, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
+import type { Mob } from './mobs/Mob';
+import { changed as gearChanged } from './mobs/horse';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Chest, type Furnace } from './blockEntities';
 
 /** What a menu needs from its player. */
@@ -368,3 +370,35 @@ export class ChestMenu extends Menu {
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
+/**
+ * A mount's saddle, body armor and load (vanilla HorseInventoryMenu): slot 0
+ * the saddle, slot 1 what it wears, then its chest if it carries one.
+ */
+export class MountMenu extends Menu {
+  readonly kind = 'mount' as const;
+  private readonly chest: boolean;
+
+  constructor(owner: MenuOwner, readonly mob: Mob, private valid: () => boolean) {
+    super(owner);
+    this.chest = !!mob.steed!.chest;
+  }
+
+  get slots(): (ItemStack | null)[] { const g = this.mob.steed!; return [g.saddle, g.body, ...(g.chest ?? [])]; }
+  protected write(i: number, s: ItemStack | null): void {
+    const g = this.mob.steed!;
+    if (i === 0) g.saddle = s; else if (i === 1) g.body = s; else if (g.chest) g.chest[i - 2] = s;
+  }
+  protected slotKind(): SlotKind { return 'normal'; }
+  protected mayPlace(i: number, stack: ItemStack): boolean {
+    const d = this.mob.def.mount!;
+    if (i === 0) return d.saddle && stack.item === 'blockbound:saddle';
+    if (i === 1) return d.armor === 'horse' && !!getItem(stack.item)?.horseArmor;
+    return true;
+  }
+  protected quickMoveTargets(): number[] { return this.slots.map((_, i) => i); }
+  protected changed(): void { gearChanged(this.mob); }
+  get version(): number { return this.mob.steed!.version; }
+  // (A chest put on or lost changes the screen: it closes.)
+  stillValid(): boolean { return this.mob.alive && !!this.mob.steed!.chest === this.chest && this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'mount', mob: this.mob.id, slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}

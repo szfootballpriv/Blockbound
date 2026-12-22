@@ -15,6 +15,21 @@ const PREVIEW_VERT = MOB_VERT
   .replace('vec3 l1 = normalize(vec3(-0.2, 1.0, 0.7));', 'vec3 l1 = normalize(vec3(-0.6, 0.15, -0.5));')
   .replace('vShade = min(1.0, 0.4 + 0.6 * (max(dot(n, l0), 0.0) + max(dot(n, l1), 0.0)));', 'vShade = min(1.0, 0.42 + 0.5 * max(dot(n, l0), 0.0) + 0.3 * max(dot(n, l1), 0.0));');
 
+/** The mob shader lit for a screen, on `texture` and `bones`. */
+export function previewMaterial(texture: THREE.Texture, bones: Float32Array): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: {
+      uSkin: { value: texture },
+      uFogColor: { value: new THREE.Color(0, 0, 0) }, uFogNear: { value: 1000 }, uFogFar: { value: 2000 },
+      uDaylight: { value: 1 }, uGamma: { value: 0 }, uLight: { value: new THREE.Vector2(1, 1) },
+      uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
+      uBones: { value: bones },
+    },
+    vertexShader: PREVIEW_VERT, fragmentShader: MOB_FRAG,
+  });
+  }
+
 /**
  * The 3D player in the inventory screen (vanilla
  * InventoryScreen.renderEntityInInventoryFollowsMouse): the body turns
@@ -62,19 +77,7 @@ export class PlayerPreview {
     this.camera.lookAt(0, 0.95, 0);
   }
 
-  private material(texture: THREE.Texture, bones: Float32Array): THREE.ShaderMaterial {
-    return new THREE.ShaderMaterial({
-      glslVersion: THREE.GLSL3,
-      uniforms: {
-        uSkin: { value: texture },
-        uFogColor: { value: new THREE.Color(0, 0, 0) }, uFogNear: { value: 1000 }, uFogFar: { value: 2000 },
-        uDaylight: { value: 1 }, uGamma: { value: 0 }, uLight: { value: new THREE.Vector2(1, 1) },
-        uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uHideWool: { value: 0 },
-        uBones: { value: bones },
-      },
-      vertexShader: PREVIEW_VERT, fragmentShader: MOB_FRAG,
-    });
-  }
+  private material(texture: THREE.Texture, bones: Float32Array): THREE.ShaderMaterial { return previewMaterial(texture, bones); }
 
   /** Show the armor worn in `armor` (head to feet). */
   setArmor(armor: readonly (ItemStack | null)[]): void {

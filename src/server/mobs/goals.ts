@@ -2,6 +2,7 @@ import type { World } from '../../world/World';
 import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
 import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
+import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 
 /**
@@ -31,7 +32,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail'): void;
   /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
   blockBroken(x: number, y: number, z: number, block: number): void;
   /** Melee hit on a player; returns whether it hurt. */
@@ -61,6 +62,10 @@ export interface MobEnv {
   laySpawn(m: Mob, x: number, y: number, z: number): void;
   /** A goat's charge lands: damage without starting a feud, thrown back from (dx, dz) (vanilla RamTarget). */
   ram(m: Mob, p: MobPlayer, strength: number, dx: number, dz: number): void;
+  /** Give it an owner (vanilla tame). */
+  tame(m: Mob, playerId: string): void;
+  /** Everyone riding it gets off (vanilla ejectPassengers). */
+  unseat(m: Mob): void;
   /** Break one of a goat's horns off (vanilla Goat.dropHorn). */
   dropHorn(m: Mob): void;
   /** Settle on its owner's shoulder, if it touches them and they will have it (vanilla setEntityOnShoulder). */
@@ -94,6 +99,8 @@ export interface MobPlayer {
   /** Body size for hit boxes and pushing (players: 0.3 and their pose height). */
   halfWidth?: number;
   height?: number;
+  /** The mob this player rides. */
+  riding?: number;
 }
 
 export abstract class Goal {
@@ -305,7 +312,8 @@ export class FollowParentGoal extends Goal {
     if (!this.m.baby) return false;
     let best: Mob | null = null, bestD = Infinity;
     for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 8, 4, 8)) {
-      if (o === this.m || o.type !== this.m.type || o.baby || !o.alive) continue;
+      // (A mule foal keeps to its horse or donkey parent: vanilla AbstractHorse.followMommy.)
+      if (o === this.m || (o.type !== this.m.type && !(o.steed && this.m.steed && familyOf(o.type) === familyOf(this.m.type))) || o.baby || !o.alive) continue;
       const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
       if (d < bestD) { bestD = d; best = o; }
     }

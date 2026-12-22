@@ -38,6 +38,8 @@ export function stuckIn(world: BlockSource, x: number, y: number, z: number, hw:
  */
 export const TICKS_PER_SECOND = 20;
 export const TICK_SECONDS = 1 / TICKS_PER_SECOND;
+/** A rider's feet hang this far below the seat (vanilla Player vehicle attachment). */
+export const RIDER_SINK = 0.6;
 export const PLAYER_WIDTH = 0.6;
 export const PLAYER_HEIGHT = 1.8;
 export const EYE_HEIGHT = 1.62;
@@ -246,7 +248,7 @@ export interface MovingBody {
  * to STEP_HEIGHT when `step` is set and the body is on (or lands on) the
  * ground, and zeroes the velocity on blocked axes.
  */
-export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number, step: boolean): void {
+export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number, step: boolean, stepHeight = STEP_HEIGHT): void {
   const box: Box = { minX: s.x - hw, minY: s.y, minZ: s.z - hw, maxX: s.x + hw, maxY: s.y + h, maxZ: s.z + hw };
   const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
   let [mx, my, mz] = collide(boxes, box, dx, dy, dz);
@@ -254,8 +256,8 @@ export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource
   const landing = my !== dy && dy < 0;
   // Step up small ledges (slabs, paths) when walking into them on the ground.
   if ((s.onGround || landing) && (collidedX || collidedZ) && step) {
-    const stepBoxes = collectCollisions(world, expandTowards(box, dx, STEP_HEIGHT, dz), []);
-    let [sx, sy, sz] = collide(stepBoxes, box, dx, STEP_HEIGHT, dz);
+    const stepBoxes = collectCollisions(world, expandTowards(box, dx, stepHeight, dz), []);
+    let [sx, sy, sz] = collide(stepBoxes, box, dx, stepHeight, dz);
     const raised = offset(box, sx, sy, sz);
     const down = clipY(stepBoxes, raised, -sy + (dy < 0 ? dy : 0));
     sy += down;

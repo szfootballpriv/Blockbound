@@ -272,6 +272,7 @@ export class App {
     g.setState('inventory');
     this.kbm.unlock();
     this.touch.reset();
+    this.inventoryScreen.mountLook = (id) => g.mobs.lookOf(id);
     this.inventoryScreen.open(g.mode, g.inventory, g.menu);
   }
 
@@ -404,6 +405,7 @@ export class App {
     g.frame(dt);
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);
+    this.hud.setMount(this.game?.mountHud() ?? null);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

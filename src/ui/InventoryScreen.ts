@@ -6,6 +6,8 @@ import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
 import { armorSlotOutline, playerDoll } from './playerDoll';
 import { PlayerPreview } from './PlayerPreview';
+import { MountPreview, type MountLook } from './MountPreview';
+import { MOBS } from '../mobs/defs';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -44,6 +46,9 @@ export class InventoryScreen {
   private mouseY = 0;
   /** The 3D player beside the armor slots (created on first use). */
   private preview: PlayerPreview | null = null;
+  /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
+  private mountPreview: MountPreview | null = null;
+  mountLook: (id: number) => MountLook | null = () => null;
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
 
@@ -97,6 +102,7 @@ export class InventoryScreen {
 
   close(): void {
     this.preview?.unmount();
+    this.mountPreview?.unmount();
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
@@ -118,6 +124,7 @@ export class InventoryScreen {
   private layoutKey(): string {
     const k = this.menu?.kind ?? 'inventory';
     if (k === 'chest') return `chest${this.menu!.slots.length}`;
+    if (k === 'mount') return `mount${this.menu!.mob}:${this.menu!.slots.length}`;
     return this.mode === 'creative' && k === 'inventory' ? 'creative' : k;
   }
 
@@ -151,6 +158,16 @@ export class InventoryScreen {
           <div class="craft-grid g3" data-menu-grid="1-9"></div>
           <img class="arrow" src="${arrowIcon(false)}" alt="">
           <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
+        </div>`;
+    } else if (L.startsWith('mount')) {
+      const id = this.menu!.mob ?? -1, type = this.mountLook(id)?.type, d = type ? MOBS[type] : null;
+      const slot = (i: number, name: string) => `<div class="inv-slot ${name}-slot" data-menu-slot="${i}" data-testid="mount-${name}" style="--outline:url(${itemIcon(name === 'saddle' ? 'blockbound:saddle' : 'blockbound:iron_horse_armor')})"></div>`;
+      top = `
+        <div class="title">${d?.displayName ?? 'Mount'}</div>
+        <div class="inv-top mount-top" data-testid="mount-menu">
+          <div class="mount-gear">${d?.mount?.saddle ? slot(0, 'saddle') : ''}${d?.mount?.armor ? slot(1, 'body') : ''}</div>
+          <div class="player-preview mount-preview live" data-testid="mount-preview"></div>
+          ${this.menu!.slots.length > 2 ? `<div class="craft-grid mount-chest" style="--cols:${(this.menu!.slots.length - 2) / 3}" data-menu-grid="2-${this.menu!.slots.length - 1}" data-testid="mount-chest"></div>` : ''}
         </div>`;
     } else if (L.startsWith('chest')) {
       const n = this.menu!.slots.length;
@@ -313,9 +330,15 @@ export class InventoryScreen {
         if (doll.getAttribute('src') !== src) doll.src = src;
       }
     }
+    const stall = this.root.querySelector<HTMLElement>('[data-testid=mount-preview]');
+    if (stall) {
+      this.mountPreview ??= new MountPreview(() => (this.menu?.mob !== undefined ? this.mountLook(this.menu.mob) : null));
+      this.mountPreview.mount(stall);
+    }
     const m = this.menu;
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
       const i = Number(el.dataset.menuSlot);
+      el.classList.toggle('empty', !m?.slots[i]);
       el.innerHTML = stackHtml(m?.slots[i] ?? null);
     }
     if (m?.kind === 'furnace') {

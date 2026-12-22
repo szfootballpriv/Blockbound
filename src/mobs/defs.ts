@@ -9,14 +9,28 @@ export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'di
 export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'zombie' | 'skeleton' | 'spider';
+export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go. */
 export type MobCategory = 'creature' | 'monster' | 'ambient';
+
+/** An animal players ride (vanilla AbstractHorse and its kin). */
+export interface MountDef {
+  /** How many can sit on it. */
+  seats: number;
+  /** Takes a saddle, and obeys its rider once it wears one. */
+  saddle: boolean;
+  /** What it wears on its body: horse armor, a carpet, or nothing. */
+  armor: 'horse' | 'carpet' | null;
+  /** Can carry a chest. */
+  chest: boolean;
+  /** Wild ones must be ridden until they give in (vanilla temper). */
+  temper: boolean;
+}
 
 export interface MobDef {
   type: MobType;
@@ -73,6 +87,12 @@ export interface MobDef {
   ambientInterval: number;
   /** Where a rider sits, above the feet and behind the centre (vanilla passenger attachment). */
   seatHeight: number;
+  /** Players can ride it: how it is saddled, tamed and loaded; null for everything else. */
+  mount: MountDef | null;
+  /** How high a ledge it walks up without jumping (vanilla step_height: horses a whole block). */
+  stepHeight: number;
+  /** Share of a fall beyond the safe height that hurts (vanilla fall_damage_multiplier: horses half). */
+  fallDamage: number;
   seatBack: number;
   /** How far below its own feet it sits on a vehicle (vanilla ridingOffset: -0.7 for zombies and skeletons). */
   ridingOffset: number;
@@ -167,6 +187,20 @@ export function foxVariantFor(biome: string): FoxVariant {
   return /^(snowy_|frozen_|deep_frozen_|jagged_peaks|ice_spikes|grove)/.test(biome) ? 'snow' : 'red';
 }
 
+/** vanilla ItemTags.HORSE_FOOD and HORSE_TEMPT_ITEMS. */
+export const HORSE_FOOD: readonly string[] = ['wheat', 'sugar', 'hay_block', 'apple', 'carrot', 'golden_carrot', 'golden_apple'].map((n) => `blockbound:${n}`);
+export const HORSE_TEMPT: readonly string[] = ['blockbound:golden_carrot', 'blockbound:golden_apple'];
+/** Horse coats and the white markings over them (vanilla Variant and Markings); a horse's variant is `coat_marking`. */
+export const HORSE_COLOURS = ['white', 'creamy', 'chestnut', 'brown', 'black', 'gray', 'dark_brown'] as const;
+export type HorseColour = (typeof HORSE_COLOURS)[number];
+export const HORSE_MARKINGS = ['none', 'white', 'white_field', 'white_dots', 'black_dots'] as const;
+export type HorseMarking = (typeof HORSE_MARKINGS)[number];
+/** A horse variant's coat and marking (anything unknown is a plain chestnut). */
+export function horseCoat(variant: string | undefined): [HorseColour, HorseMarking] {
+  const [c, m] = (variant ?? '').split(':');
+  return [(HORSE_COLOURS as readonly string[]).includes(c) ? c as HorseColour : 'chestnut', (HORSE_MARKINGS as readonly string[]).includes(m) ? m as HorseMarking : 'none'];
+}
+
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
 export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -176,7 +210,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   return {
     family: null, scale: 1, swims: false, swimmer: null, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
-    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
+    mount: null, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
@@ -263,11 +297,33 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'bat', eggColours: [0x4c3e30, 0x0f0f0f], displayName: 'Bat', category: 'ambient', maxHealth: 6, width: 0.5, height: 0.9, eyeHeight: 0.45, speed: 0, noFallDamage: true,
     spawnOn: ['stone', 'granite', 'diorite', 'andesite', 'tuff', 'deepslate'].map((n) => `blockbound:${n}`),
   }),
+  // vanilla Horse, Donkey, Mule and SkeletonHorse: each horse has its own health, speed and jump (see server/mobs/horse.ts).
+  horse: def({
+    type: 'horse', eggColours: [0xc09e7d, 0xeee500], displayName: 'Horse', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.6, eyeHeight: 1.52,
+    speed: 0.225, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 1.1,
+    seatHeight: 1.44375, mount: { seats: 1, saddle: true, armor: 'horse', chest: false, temper: true },
+  }),
+  donkey: def({
+    type: 'donkey', eggColours: [0x534539, 0x867566], displayName: 'Donkey', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.5, eyeHeight: 1.425,
+    speed: 0.175, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 0.87,
+    seatHeight: 1.1125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: true },
+  }),
+  mule: def({
+    type: 'mule', eggColours: [0x1b0200, 0x51331d], displayName: 'Mule', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.6, eyeHeight: 1.52,
+    speed: 0.175, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 0.92,
+    seatHeight: 1.2125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: true },
+  }),
+  skeleton_horse: def({
+    type: 'skeleton_horse', eggColours: [0x68684f, 0xe5e5d8], displayName: 'Skeleton Horse', category: 'creature', maxHealth: 15, width: 1.3965, height: 1.6, eyeHeight: 1.52,
+    speed: 0.2, panicSpeed: 1.2, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400,
+    seatHeight: 1.31875, mount: { seats: 1, saddle: true, armor: null, chest: false, temper: false },
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = 'skeleton';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
+MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
 
 /** A mob's family, or its own type for animals. */
 export function familyOf(type: MobType): MobFamily | MobType {
@@ -351,6 +407,8 @@ export interface MobInteractView {
   baby?: boolean;
   health?: number;
   maxHealth?: number;
+  /** Someone is riding it. */
+  ridden?: boolean;
 }
 
 /**
@@ -363,6 +421,14 @@ export interface MobInteractView {
  * it is feeding to a pig) and the server.
  */
 export function itemActsOnMob(item: string | null, type: MobType, view: MobInteractView = {}): boolean {
+  if (MOBS[type].mount) {
+    // Anything used on a grown one feeds, equips, angers or mounts it.
+    if (view.ridden) return false;
+    // (A tame grown one in full health leaves all but golden food: then it is eaten or used as usual.)
+    if (item && MOBS[type].food.includes(item)) return !view.tame || !!view.baby || HORSE_TEMPT.includes(item) || view.health === undefined || view.health < (view.maxHealth ?? 0);
+    if (item === `blockbound:${type}_spawn_egg`) return true;
+    return !view.baby && (type !== 'skeleton_horse' || !!view.tame);
+  }
   if (MOBS[type].tameable) {
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));
     if (item && MOBS[type].tameItems.includes(item)) return !view.angry;

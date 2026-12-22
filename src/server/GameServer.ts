@@ -13,7 +13,7 @@ import { Inventory, copyStack, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, attackStrengthDelay, getItem, itemForBlock } from '../inventory/items';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
-import { PLAYER_WIDTH, eyeHeight, poseHeight, boxesIntersect, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
+import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
 import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
@@ -23,9 +23,10 @@ import type { Arrow, ArrowTarget } from './arrows';
 import type { Thrown } from './thrown';
 import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
+import { rear } from './mobs/horse';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
-import { ChestMenu, CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
+import { ChestMenu, CraftingMenu, FurnaceMenu, MountMenu, type Menu, type MenuOwner } from './menus';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
@@ -76,6 +77,8 @@ export interface ServerPlayer {
   shoulders: SavedMob[];
   /** Tick the last one settled (vanilla timeEntitySatOnShoulder). */
   shoulderTick: number;
+  /** The mob it rides, or null (see `mounted`). */
+  riding: number | null;
   /** Moves sent before the latest teleport are ignored (their `tp` is stale). */
   teleportId: number;
   /** Ticks since the last attack or item switch (vanilla attackStrengthTicker, tracked by the server too). */
@@ -97,7 +100,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -187,6 +190,9 @@ export class GameServer {
       thundering: () => this.sim.weather.thundering,
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
       shoulder: (m) => this.takeOnShoulder(m),
+      unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
+      reseat: (m, riders) => { for (const id of riders) { const p = this.players.get(id); if (p) this.getOn(p, m); } },
+      ridersFell: (m, dmg) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.damage(p, dmg, 'fall'); } },
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p, ram) => this.mobAttack(m, p, ram),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
@@ -276,6 +282,7 @@ export class GameServer {
     const p = this.players.get(id);
     if (!p) return;
     this.closeMenu(p, false);
+    this.leaveSeat(p);
     p.sleeping = null;
     this.players.delete(id);
   }
@@ -286,6 +293,7 @@ export class GameServer {
     this.blockEntities.tick();
     this.entities.tick();
     this.mobs.tick();
+    for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
     for (const p of this.players.values()) this.tickPlayer(p);
     this.checkSleep();
@@ -358,6 +366,9 @@ export class GameServer {
       case 'move':
         this.handleMove(p, msg);
         return;
+      case 'ride':
+        this.handleRide(p, msg);
+        return;
       case 'selectSlot':
         p.inventory.select(msg.slot);
         if (p.using && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
@@ -382,7 +393,8 @@ export class GameServer {
         return;
       case 'openInventory':
         this.closeMenu(p, false);
-        this.openMenu(p, new CraftingMenu(this.menuOwner(p), 2));
+        // In the saddle the inventory key opens the mount's (vanilla HasCustomInventoryScreen).
+        if (!this.openMount(p, this.mounted(p))) this.openMenu(p, new CraftingMenu(this.menuOwner(p), 2));
         return;
       case 'inventoryClick':
         if (p.menu) {
@@ -468,7 +480,7 @@ export class GameServer {
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
-    if (p.sleeping) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed
+    if (p.sleeping || p.riding !== null) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed, or carried
     const dx = msg.x - p.x, dy = msg.y - p.y, dz = msg.z - p.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
@@ -500,6 +512,126 @@ export class GameServer {
       else if (p.sprinting && p.onGround) p.stats.addExhaustion(0.1 * horiz);
     }
     if (msg.jumped) p.stats.addExhaustion(p.sprinting ? 0.2 : 0.05);
+  }
+
+  // --- Riding -----------------------------------------------------------------
+
+  /** The mob a player rides, or null. */
+  mounted(p: ServerPlayer): Mob | null {
+    const m = p.riding !== null ? this.mobs.mobs.get(p.riding) : undefined;
+    return m && m.riders.includes(p.id) ? m : null;
+  }
+
+  /** Climb on (vanilla doPlayerRide): the rider ends up looking the way the mount faces. */
+  getOn(p: ServerPlayer, m: Mob): boolean {
+    const seats = m.def.mount?.seats ?? 0;
+    if (!m.alive || m.passengers.length || m.riders.length >= seats || p.riding !== null || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return false;
+    this.closeMenu(p, false);
+    if (p.using) this.stopUsing(p, false);
+    p.breaking = null;
+    m.eating = m.standing = false;
+    m.riders.push(p.id);
+    m.extraVersion++;
+    if (m.riders.length === 1) this.mobs.takeReins(m);
+    p.riding = m.id;
+    p.yaw = m.yaw; p.pitch = m.pitch;
+    p.sneaking = p.sprinting = p.flying = false;
+    p.stats.fallDistance = 0;
+    this.sitOn(p, m);
+    p.send({ t: 'mount', id: m.id, seat: m.riders.length - 1, yaw: p.yaw, pitch: p.pitch });
+    return true;
+  }
+
+  /** Let go of the mount without going anywhere. */
+  private leaveSeat(p: ServerPlayer): Mob | null {
+    const m = p.riding !== null ? this.mobs.mobs.get(p.riding) ?? null : null;
+    if (p.riding === null) return null;
+    p.riding = null;
+    if (m) {
+      const i = m.riders.indexOf(p.id);
+      if (i >= 0) m.riders.splice(i, 1);
+      if (i === 0) { m.rideInput = null; m.leap = 0; }
+      m.extraVersion++;
+      // Whoever sat behind moves up.
+      m.riders.forEach((id, seat) => this.players.get(id)?.send({ t: 'mount', id: m.id, seat }));
+    }
+    p.stats.fallDistance = 0;
+    p.send({ t: 'mount', id: null });
+    return m;
+  }
+
+  /** Get off, beside the mount (vanilla stopRiding and dismountTo). */
+  getOff(p: ServerPlayer): void {
+    const m = p.riding !== null ? this.mobs.mobs.get(p.riding) : undefined;
+    if (p.riding === null) return;
+    const to = m ? this.besideMount(m, p) : p;
+    this.leaveSeat(p);
+    this.teleport(p, to.x, to.y, to.z);
+  }
+
+  /**
+   * Room to stand next to a mount (vanilla getDismountLocationForPassenger):
+   * its right, its left, behind or in front, on ground at most a block up or
+   * two down; failing that, where the mount itself stands.
+   */
+  private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
+    const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
+    const by = Math.floor(m.y);
+    for (const turn of [-Math.PI / 2, Math.PI / 2, Math.PI, 0, -Math.PI * 0.75, Math.PI * 0.75, -Math.PI / 4, Math.PI / 4]) {
+      const dx = -Math.sin(m.yaw + turn), dz = -Math.cos(m.yaw + turn), k = off / Math.max(Math.abs(dx), Math.abs(dz));
+      const x = m.x + dx * k, z = m.z + dz * k, bx = Math.floor(x), bz = Math.floor(z);
+      for (let y = by + 1; y >= by - 2; y--) {
+        const o = w.getBlockOr(bx, y, bz, B.BEDROCK) * 6;
+        if (Number.isNaN(B.COLLISION[o])) continue;
+        const top = B.COLLISION[o + 4];
+        if (fitsPose(w, { x, y: y + top, z }, false)) return { x, y: y + top, z };
+        break;
+      }
+    }
+    void p;
+    return { x: m.x, y: m.y, z: m.z };
+  }
+
+  /** Put a rider where their seat is (a player sits 0.6 lower than their feet: vanilla Player vehicle attachment). */
+  private sitOn(p: ServerPlayer, m: Mob): void {
+    const s = m.seatAt(Math.max(0, m.riders.indexOf(p.id)));
+    p.x = s.x; p.y = s.y - RIDER_SINK; p.z = s.z;
+    p.onGround = m.onGround;
+  }
+
+  /** After the mounts have moved: riders go along, and get off a dead one or one that has taken them under water. */
+  private tickRider(p: ServerPlayer): void {
+    const m = this.mounted(p);
+    if (!m || !m.alive) { this.getOff(p); return; }
+    this.sitOn(p, m);
+    p.stats.fallDistance = 0;
+    // vanilla #dismounts_underwater: all but the skeleton horse.
+    if (!m.def.undead && this.survivalEnv(p).eyesInWater) this.getOff(p);
+  }
+
+  /** The rider's keys and view for this tick (vanilla ServerboundPlayerInput and MoveVehicle). */
+  private handleRide(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'ride' }>): void {
+    if (![msg.forward, msg.strafe, msg.yaw, msg.pitch].every(Number.isFinite)) return;
+    const m = this.mounted(p);
+    if (!m) return;
+    p.yaw = msg.yaw; p.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, msg.pitch));
+    if (msg.sneak) { this.getOff(p); return; }
+    if (m.riders[0] !== p.id) return;
+    const unit = (v: number) => Math.max(-1, Math.min(1, v));
+    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch };
+    // vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more.
+    if (msg.leap !== undefined && Number.isFinite(msg.leap) && m.ridden) {
+      const c = Math.max(0, Math.min(100, msg.leap));
+      m.leap = c >= 90 ? 1 : 0.4 + 0.4 * c / 90;
+      if (m.onGround) rear(m, true);
+    }
+  }
+
+  /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
+  private openMount(p: ServerPlayer, m: Mob | null): boolean {
+    if (!m || !m.steed || !m.alive || !m.tame || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
+    this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
+    return true;
   }
 
   // --- Survival ---------------------------------------------------------------
@@ -649,6 +781,7 @@ export class GameServer {
   private die(p: ServerPlayer): void {
     const st = p.stats;
     if (p.sleeping) this.wake(p, false);
+    this.leaveSeat(p);
     this.closeMenu(p, false);
     p.using = null;
     p.breaking = null;
@@ -676,6 +809,7 @@ export class GameServer {
     p.gameMode = mode;
     if (mode === 'spectator') {
       this.releaseShoulders(p, true);
+      this.leaveSeat(p);
       if (p.sleeping) this.wake(p, false);
       this.closeMenu(p, false);
       this.returnCursor(p);
@@ -760,6 +894,7 @@ export class GameServer {
       if (o !== p && s && s.x === head.x && s.y === head.y && s.z === head.z) { p.send({ t: 'message', text: 'This bed is occupied' }); return false; }
     }
     this.closeMenu(p, false);
+    this.leaveSeat(p);
     if (p.using) this.stopUsing(p, false);
     p.breaking = null;
     p.sleeping = { ...head };
@@ -850,6 +985,7 @@ export class GameServer {
   }
 
   teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number): void {
+    this.leaveSeat(p);
     p.teleportId++;
     p.x = x; p.y = y; p.z = z;
     if (yaw !== undefined) p.yaw = yaw;
@@ -998,8 +1134,9 @@ export class GameServer {
 
   /** Pick up items touching the player's box grown by (1, 0.5, 1) (vanilla Player.aiStep). */
   private pickUpItems(p: ServerPlayer): void {
-    const h = PLAYER_WIDTH / 2;
-    for (const e of this.entities.itemsTouching(p.x - h - 1, p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + poseHeight(p.sneaking) + 0.5, p.z + h + 1)) {
+    // In the saddle, whatever the mount touches too (vanilla: the two boxes together, grown by (1, 0, 1)).
+    const v = this.mounted(p), h = v ? v.width / 2 : PLAYER_WIDTH / 2;
+    for (const e of this.entities.itemsTouching(p.x - h - 1, v ? v.y : p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + poseHeight(p.sneaking) + (v ? 0 : 0.5), p.z + h + 1)) {
       if (e.pickupDelay > 0) continue;
       const before = e.stack.count;
       const left = p.inventory.addStack(e.stack);
@@ -1086,7 +1223,7 @@ export class GameServer {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting,
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
-      halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking),
+      halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
     };
   }
 
@@ -1206,6 +1343,14 @@ export class GameServer {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     };
+    if (m.steed && held?.item !== `blockbound:${m.type}_spawn_egg`) {
+      if (held?.item === 'blockbound:shears' && !p.sneaking && this.mobs.shearMount(m)) { this.damageHeldItem(p, 1); return true; }
+      // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
+      if (p.sneaking && !m.isVehicle && this.openMount(p, m)) return true;
+      const used = this.mobs.interactMount(m, p.id, held?.item ?? null);
+      if (used === 'used') useOne();
+      return used === 'ride' ? this.getOn(p, m) : used !== false;
+    }
     if (m.def.tameable) {
       const used = this.mobs.interactPet(m, p.id, held?.item ?? null, held?.damage);
       if (used === 'used') useOne();
@@ -1289,8 +1434,9 @@ export class GameServer {
     // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
     const root = shooter?.rootVehicle;
+    const mount = typeof owner === 'string' ? this.players.get(owner)?.riding : undefined;
     for (const m of this.mobs.touching(x0, y0, z0, x1, y1, z1)) {
-      if (root && m !== shooter && m.rootVehicle === root) continue;
+      if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
     }
     const h = PLAYER_WIDTH / 2;

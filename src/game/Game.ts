@@ -9,7 +9,7 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { EYE_HEIGHT, TICK_SECONDS, createPhysicsState, eyeHeight, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
+import { EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -81,6 +81,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   cat: { voice: null, pitch: 1.4, step: 'sheep' }, ocelot: { voice: null, pitch: 1.3, step: 'sheep' }, // nor the cats
   parrot: { voice: null, pitch: 1.5, step: 'chicken' }, // nor the parrot, nor its imitations
   goat: { voice: null, pitch: 1.1, step: 'sheep' }, polar_bear: { voice: null, pitch: 0.7, step: 'cow' }, armadillo: { voice: null, pitch: 1.4, step: 'pig' }, panda: { voice: null, pitch: 0.8, step: 'cow' },
+  horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -125,6 +126,11 @@ export class Game {
   readonly hand: HeldItem;
   /** Matches the server's teleport counter; moves sent before a teleport are ignored. */
   private teleportId = 0;
+  /** The mob being ridden and which seat; a steered one's jump charge: ticks held (vanilla jumpRidingTicks) and strength 0-1. */
+  mount: { id: number; seat: number } | null = null;
+  private leapTicks = 0;
+  private leapScale = 0;
+  private wasLeaping = false;
   /** Hurt camera shake (vanilla hurtTime, 10 ticks) and death tilt. */
   private hurtTime = 0;
   /** Direction the last hit came from, relative to the view (vanilla hurtDir, degrees). */
@@ -312,6 +318,17 @@ export class Game {
         this.prev = { x: msg.x, y: msg.y, z: msg.z };
         this.teleportId = msg.tp;
         if (this.state === 'dead') this.hooks.onRespawn();
+        break;
+      }
+      case 'mount': {
+        const p = this.physics;
+        this.mount = msg.id === null ? null : { id: msg.id, seat: msg.seat ?? 0 };
+        if (msg.yaw !== undefined) { this.yaw = msg.yaw; this.pitch = msg.pitch ?? 0; }
+        this.leapTicks = this.leapScale = 0;
+        this.wasLeaping = false;
+        p.vx = p.vy = p.vz = 0;
+        p.flying = p.sprinting = false;
+        this.hooks.onFlyingChanged(false);
         break;
       }
       case 'useFinished': {
@@ -720,6 +737,7 @@ export class Game {
         this.particles.itemBurst(at2.item, 8, eye, fwd, right, new THREE.Vector3(0, 1, 0));
         break;
       }
+      case 'fed': this.sfx('eat', { ...pos, volume: 0.8, pitch: Game.jitter(0.2) }); break;
       case 'sulk':
       case 'tameFail':
         // vanilla TamableAnimal.spawnTamingParticles(false): 7 puffs of smoke.
@@ -885,6 +903,7 @@ export class Game {
     this.items.update(a, cam);
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
+    this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
     this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.particles.update(a);
 
@@ -1014,10 +1033,12 @@ export class Game {
   /** Fixed 20 Hz simulation step. */
   private tick(): void {
     this.ticks++;
-    this.server.tick();
+    // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
     this.arrows.tick();
     this.mobs.tick();
+    if (this.mount) this.rideTick();
+    this.server.tick();
     this.particles.tick();
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
     // Seen from inside the box, only those starting below the shoulders are made: one born at the eyes
@@ -1051,6 +1072,22 @@ export class Game {
       return;
     }
     if (this.sleepTimer >= 100 && ++this.sleepTimer >= 110) this.sleepTimer = 0;
+    if (this.mount) {
+      // Carried along: the server moves the mount and puts us on it.
+      const s = this.mobs.seatOf(this.mount.id, this.mount.seat);
+      if (s) { p.x = s.x; p.y = s.y - RIDER_SINK; p.z = s.z; }
+      p.vx = p.vy = p.vz = 0;
+      p.crouching = p.sprinting = false;
+      p.onGround = true;
+      p.inWater = isInWater(this.world, p);
+      this.jumpQueued = false;
+      this.prevEyeH = this.eyeH;
+      this.eyeH += (eyeHeight(false) - this.eyeH) * 0.5;
+      this.prevBobAmount = this.bobAmount; this.bobAmount *= 0.6;
+      this.prevBobPhase = this.bobPhase;
+      this.useTick();
+      return;
+    }
     const wasFlying = p.flying;
     const creative = this.mode !== 'survival';
     const playing = this.state === 'playing';
@@ -1087,7 +1124,12 @@ export class Game {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: p.flying,
       sprinting: p.sprinting, sneaking: p.crouching, jumped: p.jumped, tp: this.teleportId,
     });
-    if (playing && !this.spectating) this.interaction.tick(this.input);
+    this.useTick();
+  }
+
+  /** Mining, eating and the like, once a tick. */
+  private useTick(): void {
+    if (this.state === 'playing' && !this.spectating) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
     if (this.interaction.useKind === 'drink' && this.interaction.eating !== null) {
       // Gulps every 4 ticks (vanilla: entity.generic.drink, volume 0.5, pitch 0.9-1.0).
@@ -1104,6 +1146,33 @@ export class Game {
         this.sfx('eat', { volume: 0.5 + 0.5 * Math.floor(Math.random() * 2), pitch: Game.jitter(0.2) });
       }
     }
+  }
+
+  /** The mount obeys: the front seat of a saddled one. */
+  private get steering(): boolean {
+    const l = this.mount && this.mobs.lookOf(this.mount.id);
+    return !!l && this.mount!.seat === 0 && !!l.extra?.saddle && !!MOBS[l.type].mount?.saddle;
+  }
+
+  /** Send the mount its rider's keys, charging a jump while the key is held (vanilla LocalPlayer.aiStep). */
+  private rideTick(): void {
+    const on = this.state === 'playing', jump = on && this.input.jump;
+    let leap: number | undefined;
+    if (this.steering) {
+      if (this.leapTicks < 0 && ++this.leapTicks === 0) this.leapScale = 0;
+      if (this.wasLeaping && !jump) { this.leapTicks = -10; leap = Math.floor(this.leapScale * 100); }
+      else if (!this.wasLeaping && jump) { this.leapTicks = 0; this.leapScale = 0; }
+      else if (this.wasLeaping) { this.leapTicks++; this.leapScale = this.leapTicks < 10 ? this.leapTicks * 0.1 : 0.8 + 2 / (this.leapTicks - 9) * 0.1; }
+    } else this.leapScale = 0;
+    this.wasLeaping = jump;
+    this.send({ t: 'ride', forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, yaw: this.yaw, pitch: this.pitch, leap });
+  }
+
+  /** The mount's health, and its jump charge while it can be steered, for the HUD. */
+  mountHud(): { health: number; maxHealth: number; jump: number | null } | null {
+    const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
+    if (!l) return null;
+    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering ? Math.min(1, this.leapScale) : null };
   }
 
   /**

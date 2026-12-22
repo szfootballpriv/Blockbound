@@ -78,6 +78,12 @@ export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = fals
   }
 }
 
+/** A mount's hearts are brown (vanilla heart/vehicle_*). */
+export function mountHeartIcon(kind: 'full' | 'half' | 'empty'): string {
+  const pal = { ...HEART_PAL, A: '#c8642c', W: '#f6d0a8', S: '#8a3c14', D: '#54240c' };
+  return sprite(`heart-mount-${kind}`, kind === 'full' ? HEART : kind === 'half' ? halves(HEART, 5, 'A', 'E') : HEART.map((r) => r.replace(/[AWSD]/g, 'E')), pal);
+}
+
 /** Absorption hearts are golden (vanilla HeartType.ABSORBING). */
 export function absorptionIcon(kind: 'full' | 'half', hardcore = false): string {
   const pal = { ...HEART_PAL, A: '#e8b41c', W: '#fff6c0', S: '#a87a0c', D: '#5a3c04' };

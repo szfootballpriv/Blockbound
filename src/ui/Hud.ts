@@ -2,7 +2,7 @@ import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { stackHtml } from './icons';
-import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon } from './hudIcons';
+import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -63,6 +63,8 @@ export class Hud {
         <div class="bar air" data-testid="air"></div>
         <div class="bar armor hidden" data-testid="armor"></div>
       </div>
+      <div class="mount-hearts hidden" data-testid="mount-hearts"></div>
+      <div class="jump-bar hidden" data-testid="jump-bar"><i></i></div>
       <div class="hotbar" data-testid="hotbar"></div>
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
@@ -122,6 +124,31 @@ export class Hud {
     el.classList.toggle('hidden', !show);
     if (show) (el.firstElementChild as HTMLDivElement).style.width = `calc(${Math.min(16, Math.floor(f * 17))} * var(--px))`;
   }
+
+  /**
+   * While riding: the mount's health where the food was (vanilla
+   * renderVehicleHealth, rows of ten from the right) and, on one that can be
+   * steered, the strength a jump has charged to (0-1; vanilla JumpableVehicleBar).
+   */
+  setMount(m: { health: number; maxHealth: number; jump: number | null } | null): void {
+    const key = m ? `${Math.ceil(m.health)}/${Math.floor(m.maxHealth + 0.5)}` : '';
+    if (key !== this.mountKey) {
+      this.mountKey = key;
+      const bar = this.root.querySelector<HTMLDivElement>('.mount-hearts')!;
+      bar.classList.toggle('hidden', !m);
+      this.root.classList.toggle('riding', !!m);
+      if (m) {
+        const n = Math.min(30, Math.floor((m.maxHealth + 0.5) / 2)), hp = Math.ceil(m.health);
+        bar.innerHTML = Array.from({ length: n }, (_, i) => `<img alt="" src="${mountHeartIcon(hp >= i * 2 + 2 ? 'full' : hp === i * 2 + 1 ? 'half' : 'empty')}">`).join('');
+        this.root.style.setProperty('--mount-rows', String(Math.ceil(n / 10)));
+      }
+    }
+    const jump = this.root.querySelector<HTMLDivElement>('.jump-bar')!;
+    jump.classList.toggle('hidden', m?.jump == null);
+    this.root.classList.toggle('jump-ready', m?.jump != null);
+    if (m?.jump != null) (jump.firstElementChild as HTMLElement).style.width = `calc(${Math.min(182, Math.floor(m.jump * 183))} * var(--px))`;
+  }
+  private mountKey = '';
 
   /** New stats from the server. Hearts blink and show lost health in white after damage. */
   setStats(stats: StatsSnapshot, creative: boolean): void {
