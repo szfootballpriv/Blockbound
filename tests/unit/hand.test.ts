@@ -50,8 +50,9 @@ describe('attack strength and miss time (vanilla Player / Minecraft.startAttack)
     expect(ic.attackStrength(0)).toBe(1);
   });
 
-  it('blocks attacking for 10 ticks after a miss in survival', () => {
+  it('blocks attacking for 10 ticks after a miss in survival, while the button stays down', () => {
     const { ic, input, press, swings } = setup(null);
+    input.attack = true;
     press();
     expect(swings()).toBe(1);
     for (let i = 0; i < 9; i++) { ic.tick(input); press(); }
@@ -59,6 +60,12 @@ describe('attack strength and miss time (vanilla Player / Minecraft.startAttack)
     ic.tick(input);
     press();
     expect(swings()).toBe(2);
+  });
+
+  it('letting go ends that block (vanilla Minecraft.continueAttack), so fast clicks all swing', () => {
+    const { ic, input, press, swings } = setup(null);
+    for (let i = 0; i < 5; i++) { press(); ic.tick(input); }
+    expect(swings()).toBe(5);
   });
 
   it('lets touch taps through right after a miss (no miss lock on touch)', () => {

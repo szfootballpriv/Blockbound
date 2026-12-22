@@ -108,13 +108,55 @@ game explodes yet.
 
 ## 8. Tests on desktop and mobile
 
-@TESTS@
+| Check | Result |
+| --- | --- |
+| Type check and production build | clean |
+| Unit tests | 1029 of 1029 passed on the final version (Stage 6.5 had 874) |
+| Browser tests, all stages: 80 on a desktop size, 17 on a phone size | each ran on this version or one a few small fixes before it: 90 passed at the first try, 7 failed at first |
+| Those 7 after fixing | all passed |
+
+What the seven were:
+
+- **Three real faults:** the creative inventory named each item twice (two tests), and the experience
+  bar was partly behind the hotbar.
+- **Two more real faults:** the kit editor moved under the pointer, and on phones the item button did not throw potions.
+- **Two mistakes in tests:** a bee in a picture, and the fast clicking test, which failed three times
+  when the machine was busy because it assumed evenly spaced clicks. It now works out what
+  each click may do from the time since the one before, and passed four times in a row under load.
+
+The whole suite was not run once more from start to end after the last small fixes; the tests those
+fixes touch were.
 
 "Mobile" is Chromium imitating a Pixel 7 with touch, not a real phone.
 
 ## 9. Performance
 
-@PERF@
+| What | Stage 6.5 | Now |
+| --- | --- | --- |
+| 150 mobs at night, a tick (a tick lasts 50 ms) | 3.4 and 3.6 ms | 3.1, 3.9 and 4.6 ms |
+| 300 mobs at night, a tick | 8.8 and 9.2 ms | 9.0, 10.1 and 10.7 ms |
+| Same, the slowest 5% of ticks | over 18 to 20 ms | over 24 to 27 ms |
+| Bot's thinking a tick | median 0.03, 99% under 0.4, worst 4.9 ms | median 0.03, 99% under 0.4, worst 4.3 ms |
+| Memory, 160 minutes of play with the bot | not measured that long | 23.4 to 25.4 MB |
+
+The first three rows were measured today, both versions on the same machine, one after the other; it is slower
+today than when the last report was written. Ordinary play costs about the same. With 300 mobs the
+slowest ticks take somewhat longer, still half of what is available.
+
+Memory crept up by 2 MB in those 160 minutes. That does no harm in a browser session, but a server that runs for
+days would feel it, so the cause is on the list for Stage 7.5.
+
+| New in Stage 7 | Median tick | 99% under |
+| --- | --- | --- |
+| Nothing, for comparison | 0.10 ms | 0.3 ms |
+| 150 zombies in plain iron | 2.5 ms | 6.6 ms |
+| The same with enchanted iron and three effects each | 2.3 ms | 6.6 ms |
+| 200 brewing stands at work | 0.2 ms | 0.5 ms |
+| 300 experience orbs | 1.2 ms | 3.0 ms |
+| 30 lingering clouds | 0.1 ms | 0.4 ms |
+
+In the browser, with software drawing: 0, 45 and 140 mobs in view take 50, 67 and 83 ms a frame on the desktop
+size and 50, 67 and 67 ms on the phone size. A graphics card would be far faster; how much was not measured.
 
 ## 10. Bugs found and fixed
 
@@ -133,6 +175,7 @@ game explodes yet.
 | "Everything" with the highest enchantments made fights that hardly ended | That preset uses strong ones |
 | The bot threw away its flint and steel to make room for potions before using it | It gives up empty bottles and such instead |
 | Effect icons sat 3 pixels low; their times overlapped on narrow screens | Fixed |
+| The foot of the experience bar was hidden behind the hotbar | Moved up two pixels, as in Java |
 | The anvil's name field was too big on phones | Fixed |
 | In the kit editor a long name made the panel wider and moved the slots from under the pointer | Long names wrap |
 | On a phone, a tap with a potion to throw hit whoever stood in front instead | The item button throws it, and eggs and snowballs too |
@@ -141,7 +184,8 @@ game explodes yet.
 **Older tests that were changed, and why:** one now switches monsters off, because
 one woke the sleepers it was watching; one allows a witch among night monsters, which was
 always possible; the trader test knows its new goods; the name tag test names its tag
-at the anvil, since that is now the way; the kit test counts potions too; the test that compares textures now empties the bee nests, because a bee had flown into one of its pictures. No limit was
+at the anvil, since that is now the way; the kit test counts potions too; the test that compares textures now empties the bee nests, because a bee had flown into one of its pictures. The test
+of the pause after a missed click expected the fault you reported, so it now expects Java's rule. No limit was
 loosened to get a pass.
 
 ## 11. Limitations

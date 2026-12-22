@@ -206,7 +206,7 @@ in survival and against the bot. The full brief is in
 - Asked for on the way: a scroll wheel setting that also tames Apple mice, and
   a fullscreen option with F11.
 
-## Stage 7 — XP, Enchanting & Brewing (complete, awaiting approval)
+## Stage 7 — XP, Enchanting & Brewing (complete)
 
 One chain from the first orb to the last potion, worked by the same rules as
 Java's newest version. The full brief is in [STAGE7_BRIEF.md](STAGE7_BRIEF.md),

@@ -139,19 +139,19 @@ test('fast clicking: a miss holds nothing up, every click swings, and one in hal
   await faceMob(page, cow);
   // Note what is sent and what it does, and keep the cow alive and where it is.
   await page.evaluate((id) => {
-    const s = window.__blockbound!.game!.server, m = s.mobs.mobs.get(id)!, x = m.x, z = m.z;
-    const log = { sent: [] as { t: string; at: number }[], hurts: [] as { tick: number; amount: number }[] };
+    const s = window.__blockbound!.game!.server, m = s.mobs.mobs.get(id)!, x = m.x, y = m.y, z = m.z;
+    const log = { sent: [] as { t: string; at: number; tick: number }[], hurts: [] as { tick: number; amount: number; gap: number }[] };
     (window as unknown as { spam: typeof log }).spam = log;
     const handle = s.handle.bind(s), tick = s.tick.bind(s);
     s.handle = (who, msg) => {
-      const before = m.health;
+      const before = m.health, last = log.sent.at(-1)?.tick ?? -100;
       handle(who, msg);
-      if (msg.t === 'attack' || msg.t === 'swing') log.sent.push({ t: msg.t, at: performance.now() });
-      if (m.health < before) log.hurts.push({ tick: s.tickCount, amount: before - m.health });
+      if (msg.t === 'attack' || msg.t === 'swing') log.sent.push({ t: msg.t, at: performance.now(), tick: s.tickCount });
+      if (m.health < before) log.hurts.push({ tick: s.tickCount, amount: before - m.health, gap: s.tickCount - last });
     };
-    s.tick = () => { m.health = 10; m.x = x; m.z = z; m.vx = m.vz = 0; tick(); };
+    s.tick = () => { m.health = 10; m.x = x; m.y = y; m.z = z; m.vx = m.vy = m.vz = 0; tick(); };
   }, cow);
-  const log = () => page.evaluate(() => (window as unknown as { spam: { sent: { t: string; at: number }[]; hurts: { tick: number; amount: number }[] } }).spam);
+  const log = () => page.evaluate(() => (window as unknown as { spam: { sent: { t: string; at: number }[]; hurts: { tick: number; amount: number; gap: number }[] } }).spam);
   const click = async () => { await page.mouse.down(); await page.mouse.up(); };
   await look(page, 0, 80);
   await click();
@@ -164,10 +164,17 @@ test('fast clicking: a miss holds nothing up, every click swings, and one in hal
   const before = await log();
   for (let i = 0; i < 25; i++) { await click(); await page.waitForTimeout(80); }
   await expect.poll(async () => (await log()).sent.length - before.sent.length).toBe(25);
-  const hurts = (await log()).hurts.slice(before.hurts.length + 1); // the first had time to gather strength
-  expect(hurts.length).toBeGreaterThanOrEqual(3);
-  for (let i = 1; i < hurts.length; i++) expect(hurts[i].tick - hurts[i - 1].tick).toBeGreaterThanOrEqual(9);
-  for (const h of hurts) expect(h.amount).toBeLessThan(3); // a full blow is 6
+  const hurts = (await log()).hurts.slice(before.hurts.length);
+  // Each is as strong as the time since the click before it allows (6 at full strength, reached in 12.5 ticks; a slow
+  // machine spaces the clicks out), and within half a second of a hit a stronger one adds only what it has more.
+  const allowed = (gap: number) => 6 * (0.2 + 0.8 * Math.min(1, (gap + 0.5) / 12.5) ** 2) + 1e-6;
+  const blows: (typeof hurts)[] = [];
+  for (const h of hurts) if (blows.length && h.tick < blows.at(-1)![0].tick + 10) blows.at(-1)!.push(h); else blows.push([h]);
+  blows.shift(); // the first had time to gather strength
+  expect(blows.length).toBeGreaterThanOrEqual(3);
+  for (const b of blows) expect(b.reduce((n, o) => n + o.amount, 0), JSON.stringify(b)).toBeLessThanOrEqual(Math.max(...b.map((o) => allowed(o.gap))));
+  const usual = blows.map((b) => b.reduce((n, o) => n + o.amount, 0)).sort((a, b) => a - b)[blows.length >> 1];
+  expect(usual, 'the usual one is weak').toBeLessThan(3);
   expect(errors).toEqual([]);
 });
 

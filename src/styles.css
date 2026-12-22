@@ -461,11 +461,11 @@ body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-a
 .effects-list.tight .effect-line i { left: 0; right: 0; text-align: center; top: calc(22 * var(--px)); font-size: calc(6 * var(--px)); color: #d8d8d8; }
 .hud.survival-on .item-name { bottom: calc(53 * var(--px)); }
 /* Experience: 182x5 just above the hotbar, the level in green over its middle with a black edge (vanilla). */
-.xp-bar { display: none; position: absolute; left: 50%; bottom: calc(24 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none; background: var(--xp) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
+.xp-bar { display: none; position: absolute; left: 50%; bottom: calc(26 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none; background: var(--xp) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
 .xp-bar i { display: block; height: 100%; width: 0; background: var(--xp-fill) 0 0 / calc(182 * var(--px)) 100% no-repeat; image-rendering: pixelated; }
 .hud.survival-on .xp-bar { display: block; }
 .xp-level {
-  display: none; position: absolute; left: 50%; bottom: calc(26.5 * var(--px)); transform: translateX(-50%); pointer-events: none; z-index: 1;
+  display: none; position: absolute; left: 50%; bottom: calc(28.5 * var(--px)); transform: translateX(-50%); pointer-events: none; z-index: 1;
   font-size: calc(8 * var(--px)); line-height: 1; color: #80ff20;
   text-shadow: var(--px) 0 0 #000, calc(-1 * var(--px)) 0 0 #000, 0 var(--px) 0 #000, 0 calc(-1 * var(--px)) 0 #000;
 }
@@ -599,7 +599,7 @@ body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-a
 .mount-hearts img { width: calc(9 * var(--px)); height: calc(9 * var(--px)); margin-right: calc(-1 * var(--px)); image-rendering: pixelated; }
 .mount-hearts.hidden, .jump-bar.hidden { display: none; }
 .jump-bar {
-  position: absolute; left: 50%; bottom: calc(24 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none;
+  position: absolute; left: 50%; bottom: calc(26 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none;
   background: repeating-linear-gradient(90deg, #0000 0 calc(17 * var(--px)), #0005 calc(17 * var(--px)) calc(18 * var(--px))), linear-gradient(#0c1420 20%, #27374c 20% 60%, #1a2736 60% 80%, #0c1420 80%);
 }
 .jump-bar i {
