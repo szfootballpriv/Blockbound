@@ -1,5 +1,5 @@
 import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
-import { MOBS, MOB_TYPES } from '../mobs/defs';
+import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
@@ -45,6 +45,8 @@ export interface FoodInfo {
   remainder?: string;
   /** Status effects eating may give (vanilla FoodProperties effects): id, ticks, amplifier, chance. */
   effects?: { id: EffectId; duration: number; amplifier: number; chance: number }[];
+  /** Can be eaten on a full stomach (vanilla FoodProperties.canAlwaysEat). */
+  alwaysEdible?: boolean;
 }
 
 /** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
@@ -62,7 +64,7 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption';
 
 export interface ItemDef {
   id: string;
@@ -85,6 +87,8 @@ export interface ItemDef {
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
   armor?: ArmorInfo;
+  /** Horse armor: the points it gives the horse wearing it (it never wears out). */
+  horseArmor?: { material: HorseArmorMaterial; defense: number; toughness: number };
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
   fluid?: 'water' | 'lava' | '';
   /** Buckets with an animal in them: the mob that comes out with the water. */
@@ -181,6 +185,16 @@ add({ id: 'blockbound:wolf_armor', displayName: 'Wolf Armor', maxStack: 1, maxDa
 add({ id: 'blockbound:slime_ball', displayName: 'Slimeball' });
 // Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
 for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
+// Stage 5 I: what riding needs. Horse armor (vanilla ArmorMaterials' body values): only leather can be crafted.
+for (const [id, name] of [['sugar', 'Sugar'], ['paper', 'Paper'], ['iron_nugget', 'Iron Nugget'], ['gold_nugget', 'Gold Nugget'], ['copper_nugget', 'Copper Nugget'], ['lead', 'Lead'], ['name_tag', 'Name Tag']]) add({ id: `blockbound:${id}`, displayName: name });
+add({ id: 'blockbound:golden_carrot', displayName: 'Golden Carrot', food: { nutrition: 6, saturationModifier: 1.2 } });
+add({ id: 'blockbound:golden_apple', displayName: 'Golden Apple', food: { nutrition: 4, saturationModifier: 1.2, alwaysEdible: true, effects: [{ id: 'regeneration', duration: 100, amplifier: 1, chance: 1 }, { id: 'absorption', duration: 2400, amplifier: 0, chance: 1 }] } });
+add({ id: 'blockbound:saddle', displayName: 'Saddle', maxStack: 1 });
+const HORSE_ARMOR: Record<HorseArmorMaterial, [name: string, defense: number, toughness: number]> = { leather: ['Leather', 3, 0], copper: ['Copper', 4, 0], iron: ['Iron', 5, 0], golden: ['Golden', 7, 0], diamond: ['Diamond', 11, 2] };
+for (const material of HORSE_ARMOR_MATERIALS) {
+  const [name, defense, toughness] = HORSE_ARMOR[material];
+  add({ id: `blockbound:${material}_horse_armor`, displayName: `${name} Horse Armor`, maxStack: 1, horseArmor: { material, defense, toughness } });
+}
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).
@@ -283,7 +297,7 @@ for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:bowl', 100],
-  ['blockbound:crafting_table', 300], ['blockbound:lava_bucket', 20000],
+  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
@@ -312,6 +326,7 @@ export const TAGS: Record<string, string[]> = {
   stone_tool_materials: ['blockbound:cobblestone'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
+  metal_nuggets: ['blockbound:copper_nugget', 'blockbound:iron_nugget', 'blockbound:gold_nugget'],
 };
 
 /** Tool type of a block as used by tools (mineable/pickaxe etc.). */

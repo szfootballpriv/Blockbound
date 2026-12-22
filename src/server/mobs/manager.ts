@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
-import { FROGSPAWN,
+import { isHay, FROGSPAWN,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
@@ -504,6 +504,14 @@ export class MobManager implements MobEnv {
     this.ai.set(m.id, { goals, targets });
   }
 
+  /** Is a cat sitting in the cell at (x, y, z)? It keeps the chest under it shut (vanilla ChestBlock.isCatSittingOnChest). */
+  catOn(x: number, y: number, z: number): boolean {
+    for (const m of this.mobs.values()) {
+      if (m.type === 'cat' && m.sitting && m.y + m.height > y && m.y < y + 1 && Math.abs(m.x - x - 0.5) < 0.5 + m.width / 2 && Math.abs(m.z - z - 0.5) < 0.5 + m.width / 2) return true;
+    }
+    return false;
+  }
+
   remove(m: Mob): void {
     if (m.removed) return;
     for (const r of [...m.passengers]) { if (r.removed) r.dismount(); else this.remove(r); }
@@ -695,7 +703,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
-      const dmg = Math.ceil(fell - m.def.safeFall);
+      const soft = isHay(this.world.getBlock(Math.floor(m.x), Math.floor(m.y - 0.2), Math.floor(m.z))) ? 0.2 : 1;
+      const dmg = Math.ceil((fell - m.def.safeFall) * soft);
       if (dmg > 0) this.hurt(m, dmg, { cause: 'fall' });
     }
     m.turnBody(m.x - ox, m.z - oz);

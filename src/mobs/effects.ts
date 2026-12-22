@@ -21,9 +21,10 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   poison: 0x87a363,
   invisibility: 0xf6f6f6,
   hunger: 0x587653,
+  absorption: 0x2552a5,
 };
 
-export const EFFECT_IDS: readonly EffectId[] = ['speed', 'slowness', 'strength', 'weakness', 'regeneration', 'poison', 'invisibility', 'hunger'];
+export const EFFECT_IDS: readonly EffectId[] = ['speed', 'slowness', 'strength', 'weakness', 'regeneration', 'poison', 'invisibility', 'hunger', 'absorption'];
 
 /** Undead mobs ignore these (vanilla LivingEntity.canBeAffected for the undead). */
 export const UNDEAD_IMMUNE: ReadonlySet<EffectId> = new Set(['poison', 'regeneration']);

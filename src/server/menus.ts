@@ -2,7 +2,7 @@ import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, m
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { craftingResult, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
-import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Furnace } from './blockEntities';
+import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Chest, type Furnace } from './blockEntities';
 
 /** What a menu needs from its player. */
 export interface MenuOwner {
@@ -40,6 +40,12 @@ export abstract class Menu {
   protected changed(_i: number, _prev: ItemStack | null): void { /* recompute results etc. */ }
   /** Taking from a result slot (crafting) consumes ingredients. */
   protected onTakeResult(_i: number, _taken: ItemStack): void { /* crafting only */ }
+  /** Shift-clicked stacks only ever go into the menu, never between the hotbar and the rest (containers). */
+  protected get menuOnly(): boolean { return false; }
+  /** Where a menu slot's stack is kept. */
+  protected write(i: number, s: ItemStack | null): void { this.slots[i] = s; }
+  /** Moves when what the menu shows changes by itself or through someone else. */
+  get version(): number { return 0; }
   abstract stillValid(): boolean;
   abstract snapshot(): MenuSnapshot;
   /** Return what the menu holds for the player (crafting grids) when it closes. */
@@ -77,7 +83,7 @@ export abstract class Menu {
     if (addr < MENU_SLOT_BASE) { this.inv.slots[addr] = s; return; }
     const i = addr - MENU_SLOT_BASE;
     const prev = this.slots[i];
-    this.slots[i] = s;
+    this.write(i, s);
     this.changed(i, prev);
   }
 
@@ -218,7 +224,7 @@ export abstract class Menu {
     const menuTargets = this.quickMoveTargets(s);
     let left = s.count;
     if (menuTargets && menuTargets.length > 0) left = this.moveInto(copyStack(s), menuTargets.map((i) => MENU_SLOT_BASE + i));
-    if (left === s.count) {
+    if (left === s.count && !this.menuOnly) {
       // Nothing went into the menu: move between hotbar and main inventory.
       const targets = addr < HOTBAR_SIZE ? Menu.range(HOTBAR_SIZE, INVENTORY_SIZE) : Menu.range(0, HOTBAR_SIZE);
       left = this.moveInto(copyStack(s), targets);
@@ -324,6 +330,8 @@ export class FurnaceMenu extends Menu {
     else this.furnace.version++;
   }
 
+  get version(): number { return this.furnace.version; }
+
   stillValid(): boolean {
     return !this.furnace.removed && this.valid();
   }
@@ -337,3 +345,26 @@ export class FurnaceMenu extends Menu {
     };
   }
 }
+
+/** A chest, or both halves of a double one: its right half's rows come first (vanilla ChestMenu, DoubleBlockCombiner). */
+export class ChestMenu extends Menu {
+  readonly kind = 'chest' as const;
+
+  constructor(owner: MenuOwner, private readonly parts: Chest[], private valid: () => boolean, private onChange: (c: Chest) => void) {
+    super(owner);
+  }
+
+  get slots(): (ItemStack | null)[] { return this.parts.flatMap((c) => c.items); }
+  private part(i: number): Chest { return this.parts[Math.floor(i / this.parts[0].items.length)]; }
+  protected write(i: number, s: ItemStack | null): void { this.part(i).items[i % this.parts[0].items.length] = s; }
+  protected slotKind(): SlotKind { return 'normal'; }
+  protected mayPlace(): boolean { return true; }
+  protected get menuOnly(): boolean { return true; }
+  protected quickMoveTargets(): number[] { return this.slots.map((_, i) => i); }
+  protected quickMoveBack(): { reverse: boolean } { return { reverse: true }; }
+  protected changed(i: number): void { const c = this.part(i); c.version++; this.onChange(c); }
+  get version(): number { return this.parts.reduce((n, c) => n + c.version, 0); }
+  stillValid(): boolean { return this.parts.every((c) => !c.removed) && this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+

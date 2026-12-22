@@ -78,6 +78,13 @@ export function heartIcon(kind: HeartKind, outlineFlash = false, poisoned = fals
   }
 }
 
+/** Absorption hearts are golden (vanilla HeartType.ABSORBING). */
+export function absorptionIcon(kind: 'full' | 'half', hardcore = false): string {
+  const pal = { ...HEART_PAL, A: '#e8b41c', W: '#fff6c0', S: '#a87a0c', D: '#5a3c04' };
+  const shape = hardcore ? HARDCORE_HEART : HEART;
+  return sprite(`heart-gold-${kind}-${hardcore}`, kind === 'full' ? shape : halves(shape, 5, 'A', 'E'), pal);
+}
+
 const FOOD = [
   '...KKKK..',
   '..KMMMMK.',

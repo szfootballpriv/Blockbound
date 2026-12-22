@@ -60,6 +60,17 @@ export function itemIcon(itemId: string): string {
     const tint = flat && !iconTinted(item, flat) ? 0xffffff : tintFor(def.tint);
     if (flat) {
       ctx.drawImage(tileCanvas(flat, tint, 1), 8, 8, 48, 48);
+    } else if (def.renderType === 'chest') {
+      // The box alone (columns 1-14 and rows 2-15 of its tiles) with its lock on the left side, a little bigger to fill the slot.
+      const k = 30 / 16, part = (name: string, shade: number, x: number, y: number, w: number, h: number, sx = x, sy = y) => ctx.drawImage(tileCanvas(name, 0xffffff, shade), sx, sy, w, h, x, y, w, h);
+      ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 19);
+      part('chest_top', 1, 1, 1, 14, 14);
+      ctx.setTransform(k, 15 / 16, 0, k, 3.9, 14.3);
+      part('chest_side', 0.8, 1, 2, 14, 14);
+      part('chest_lock', 1, 7, 5, 2, 4);
+      ctx.setTransform(k, -15 / 16, 0, k, 30.1, 30.3);
+      part('chest_side', 0.62, 1, 2, 14, 14);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else {
       const k = 30 / 16;
       ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17);

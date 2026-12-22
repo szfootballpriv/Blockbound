@@ -1,5 +1,5 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
-import { MOB_TYPES } from '../mobs/defs';
+import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
 /**
  * Texture tile registry. Tiles are layers in a WebGL2 texture array, so each
@@ -70,6 +70,10 @@ export const TILE_NAMES = [
   'rabbit', 'cooked_rabbit', 'rabbit_stew', 'rabbit_hide', 'rabbit_foot', 'cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'goat_horn',
   'armadillo_scute', 'brush', 'wolf_armor',
   'bamboo_stalk', 'bamboo_stalk_top', 'bamboo_small_leaves', 'bamboo_large_leaves', 'bamboo_sapling', 'bamboo', 'slime_ball', 'frogspawn', 'tadpole_bucket',
+  // Stage 5 I: hay, chests, and what riding needs.
+  'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
+  'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag',
+  ...HORSE_ARMOR_MATERIALS.map((m) => `${m}_horse_armor` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

@@ -123,6 +123,22 @@ for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings
 // Stage 5 H: rabbit hide tans into leather; rabbit stew with either mushroom (vanilla rabbit_stew_from_*_mushroom).
 shaped('leather_from_rabbit_hide', ['HH', 'HH'], { H: 'rabbit_hide' }, 'leather');
 for (const m of ['brown', 'red']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
+// Stage 5 I: hay, chests, nuggets, and what riding needs (saddle 1.21.6, lead 1.21.6, name tag 26.1).
+shaped('hay_block', ['WWW', 'WWW', 'WWW'], { W: 'wheat' }, 'hay_block');
+shapeless('wheat_from_hay_block', ['hay_block'], 'wheat', 9);
+shaped('chest', ['###', '# #', '###'], { '#': '#planks' }, 'chest');
+shapeless('sugar', ['sugar_cane'], 'sugar');
+shaped('paper', ['###'], { '#': 'sugar_cane' }, 'paper', 3);
+for (const [nugget, ingot] of [['iron_nugget', 'iron_ingot'], ['gold_nugget', 'gold_ingot'], ['copper_nugget', 'copper_ingot']]) {
+  shapeless(nugget, [ingot], nugget, 9);
+  shaped(`${ingot}_from_nuggets`, ['###', '###', '###'], { '#': nugget }, ingot);
+}
+shaped('golden_carrot', ['###', '#X#', '###'], { '#': 'gold_nugget', X: 'carrot' }, 'golden_carrot');
+shaped('golden_apple', ['###', '#X#', '###'], { '#': 'gold_ingot', X: 'apple' }, 'golden_apple');
+shaped('saddle', [' X ', 'X#X'], { X: 'leather', '#': 'iron_ingot' }, 'saddle');
+shaped('leather_horse_armor', ['X X', 'XXX', 'X X'], { X: 'leather' }, 'leather_horse_armor');
+shaped('lead', ['~~ ', '~~ ', '  ~'], { '~': 'string' }, 'lead', 2);
+shapeless('name_tag', ['paper', '#metal_nuggets'], 'name_tag');
 // Dyeing wool (vanilla 1.20+: one dye and one wool of another colour).
 for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
   shapeless(`dye_${c}_wool`, [`${c}_dye`, '#wool'], `${c}_wool`);
@@ -150,6 +166,12 @@ smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
 smelt('potato', 'baked_potato', 0.35);
 smelt('cactus', 'green_dye', 1);
+// Iron and golden gear melts down to a nugget (vanilla *_nugget_from_smelting).
+for (const [prefix, nugget, more] of [['iron', 'iron_nugget', 'chainmail'], ['golden', 'gold_nugget', null], ['copper', 'copper_nugget', null]] as const) {
+  if (prefix !== 'copper') for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);
+  if (more) for (const t of ['helmet', 'chestplate', 'leggings', 'boots']) smelt(`${more}_${t}`, nugget, 0.1);
+  smelt(`${prefix}_horse_armor`, nugget, 0.1);
+}
 
 // Validate every referenced item at startup so a typo fails loudly in tests.
 for (const r of CRAFTING) {

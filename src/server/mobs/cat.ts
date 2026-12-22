@@ -109,7 +109,7 @@ class LieOnBedGoal extends MoveToBlockGoal {
   tick(): void { super.tick(); this.m.sitting = false; this.m.lying = this.reached; }
 }
 
-/** Sit on a warm furnace or the foot of a bed (vanilla CatSitOnBlockGoal; there are no chests yet). */
+/** Sit on a warm furnace or the foot of a bed or on a chest (vanilla CatSitOnBlockGoal). */
 class SitOnBlockGoal extends MoveToBlockGoal {
   protected accepted = 1.25;
   constructor(m: Mob, env: MobEnv) { super(m, env, 0.8, 8); }
@@ -117,7 +117,7 @@ class SitOnBlockGoal extends MoveToBlockGoal {
     const w = this.env.world;
     if (w.getBlockOr(x, y + 1, z, AIR) !== AIR) return false;
     const b = BLOCKS[w.getBlockOr(x, y, z, AIR)];
-    return b.bedPart === 'foot' || (b.menu === 'furnace' && b.lightEmission > 0);
+    return b.bedPart === 'foot' || (b.menu === 'furnace' && b.lightEmission > 0) || b.menu === 'chest';
   }
   canUse(): boolean { return atEase(this.m) && super.canUse(); }
   canContinue(): boolean { return atEase(this.m) && super.canContinue(); }

@@ -24,7 +24,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest';
 
 /** The menu a player has open, besides their own inventory slots. */
 export interface MenuSnapshot {
@@ -32,7 +32,7 @@ export interface MenuSnapshot {
   kind: MenuKind;
   /**
    * inventory: [result, 4 grid]; crafting: [result, 9 grid];
-   * furnace: [input, fuel, output].
+   * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one.
    */
   slots: (ItemStack | null)[];
   /** Furnace: remaining fuel (0-1) and cooking progress (0-1). */
@@ -54,6 +54,8 @@ export interface StatsSnapshot {
   effects: string[];
   /** Walking speed from effects (vanilla movement speed: speed +20% and slowness -15% a level); 1 when none. */
   speed?: number;
+  /** Yellow absorption health on top (golden apples), when there is any. */
+  absorption?: number;
 }
 
 /** World effects the server reports to nearby players. */

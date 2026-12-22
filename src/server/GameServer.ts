@@ -25,7 +25,7 @@ import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
-import { CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
+import { ChestMenu, CraftingMenu, FurnaceMenu, type Menu, type MenuOwner } from './menus';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
@@ -460,6 +460,11 @@ export class GameServer {
 
   // --- Movement, falling and exhaustion -------------------------------------
 
+  /** How much of a fall is felt on the block at someone's feet (vanilla HayBlock.fallOn: a fifth). */
+  private softness(x: number, y: number, z: number): number {
+    return B.isHay(this.world.getBlock(Math.floor(x), Math.floor(y - 0.2), Math.floor(z))) ? 0.2 : 1;
+  }
+
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
@@ -476,7 +481,7 @@ export class GameServer {
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     const falling = p.stats.fallDistance;
     const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking)) >= 0;
-    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught, flying: p.flying });
+    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught, flying: p.flying }, this.softness(p.x, p.y, p.z));
     // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
     if (p.onGround && falling > 0.5) {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
@@ -613,7 +618,7 @@ export class GameServer {
     if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
     if (!st.dead && p.gameMode !== 'spectator') { this.pickUpItems(p); this.pickUpArrows(p); }
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
-    if (p.menu instanceof FurnaceMenu && p.menu.furnace.version !== p.sent.menuVersion) p.sent.menuDirty = true;
+    if (p.menu && p.menu.version !== p.sent.menuVersion) p.sent.menuDirty = true;
   }
 
   /**
@@ -894,7 +899,7 @@ export class GameServer {
       return;
     }
     const food = s ? getItem(s.item)?.food : null;
-    if (!s || !food || !p.stats.canEat(p.gameMode === 'creative')) {
+    if (!s || !food || !p.stats.canEat(p.gameMode === 'creative', food.alwaysEdible)) {
       p.send({ t: 'useFinished', done: false });
       return;
     }
@@ -1526,13 +1531,37 @@ export class GameServer {
     return (p.x - x - 0.5) ** 2 + (p.y + eyeHeight(p.sneaking) - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 <= MENU_RANGE * MENU_RANGE;
   }
 
-  /** Open the menu of a crafting table or furnace. Returns false when the block has none. */
+  /**
+   * Open a chest, with its other half (vanilla ChestBlock.useWithoutItem):
+   * not while a full block or a sitting cat keeps either lid shut.
+   */
+  private openChest(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const id = this.world.getBlock(x, y, z), st = B.CHEST_STATE[id]!, step = B.chestPartnerStep(st);
+    const cells: [number, number][] = [[x, z]];
+    if (step) {
+      const other = B.CHEST_STATE[this.world.getBlock(x + step[0], y, z + step[1])];
+      if (other && other.facing === st.facing && other.type !== 'single' && other.type !== st.type) cells.push([x + step[0], z + step[1]]);
+    }
+    for (const [cx, cz] of cells) {
+      const above = this.world.getBlock(cx, y + 1, cz);
+      if (IS_SOLID[above] && IS_OPAQUE[above]) return false;
+      if (this.mobs.catOn(cx, y + 1, cz)) return false;
+    }
+    if (st.type === 'left') cells.reverse(); // the right half is the upper rows
+    const parts = cells.map(([cx, cz]) => this.blockEntities.chestAt(cx, y, cz)!);
+    this.openMenu(p, new ChestMenu(this.menuOwner(p), parts, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead, (c) => this.blockEntities.markDirty(c)));
+    return true;
+  }
+
+  /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */
   private openBlockMenu(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const id = this.world.getBlock(x, y, z);
     const kind = getBlock(id).menu;
     if (!kind) return false;
     this.closeMenu(p, false);
-    if (kind === 'crafting') {
+    if (kind === 'chest') {
+      this.openChest(p, x, y, z);
+    } else if (kind === 'crafting') {
       this.openMenu(p, new CraftingMenu(this.menuOwner(p), 3, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead));
     } else {
       const f = this.blockEntities.furnaceAt(x, y, z, true);
@@ -1557,7 +1586,7 @@ export class GameServer {
     if (p.sent.menuDirty && p.menu) {
       p.sent.menuDirty = false;
       const snap: MenuSnapshot = p.menu.snapshot();
-      if (p.menu instanceof FurnaceMenu) p.sent.menuVersion = p.menu.furnace.version;
+      p.sent.menuVersion = p.menu.version;
       p.send({ t: 'menu', menu: snap });
     }
     const stats = p.stats.snapshot();
@@ -1886,6 +1915,15 @@ export class GameServer {
       const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
       def = BLOCKS[furnaceFacing(facing)];
     }
+    // Chests face the player too, and join a single one beside them that faces the same way.
+    let joins: [number, number, number] | null = null;
+    if (def.menu === 'chest') {
+      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
+      const st = this.chestPlacement(tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking);
+      def = BLOCKS[B.chestBlock(st.facing, st.type)];
+      const step = B.chestPartnerStep(st);
+      if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left')];
+    }
     if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
     if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed') { this.reject(p, 'placeBlock', 'needs support'); return false; }
     // Two-tall plants need room for the upper half.
@@ -1918,6 +1956,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
+    if (joins) this.world.setBlock(joins[0], ty, joins[1], joins[2]);
     if (B.BAMBOO_STATE[def.id] && this.world.getBlock(tx, ty - 1, tz) === B.BAMBOO_SAPLING) this.world.setBlock(tx, ty - 1, tz, B.bamboo(false)); // a shoot built on becomes a cane
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
@@ -1927,6 +1966,28 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
+  }
+
+  /**
+   * Which way a new chest faces and whether it makes a double one (vanilla
+   * ChestBlock.getStateForPlacement). Sneaking keeps it single, except when
+   * clicking the side of another chest, which it then joins.
+   */
+  private chestPlacement(x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean): B.ChestState {
+    /** The way a single chest on that side faces, or null. */
+    const single = (side: B.Horizontal) => {
+      const [dx, dz] = B.FACING_STEP[side], st = B.CHEST_STATE[this.world.getBlock(x + dx, y, z + dz)];
+      return st?.type === 'single' ? st.facing : null;
+    };
+    if (sneaking) {
+      const towards = (['west', 'east', null, null, 'north', 'south'] as const)[face];
+      const f = towards && single(towards);
+      if (f && (B.FACING_STEP[f][0] !== 0) !== (B.FACING_STEP[towards][0] !== 0)) return { facing: f, type: B.COUNTER_CLOCKWISE[f] === towards ? 'right' : 'left' };
+      return { facing, type: 'single' };
+    }
+    if (single(B.CLOCKWISE[facing]) === facing) return { facing, type: 'left' };
+    if (single(B.COUNTER_CLOCKWISE[facing]) === facing) return { facing, type: 'right' };
+    return { facing, type: 'single' };
   }
 
   /**

@@ -107,7 +107,7 @@ export class InteractionController {
     const h = this.held();
     if (h && getItem(h)?.use === 'drink') return true;
     if (!h || !getItem(h)?.food) return false;
-    return this.ctx.mode() === 'creative' || this.ctx.stats().food < 20;
+    return this.ctx.mode() === 'creative' || !!getItem(h)?.food?.alwaysEdible || this.ctx.stats().food < 20;
   }
 
   /** A bow can be drawn with an arrow in the inventory, or always in creative (vanilla BowItem.use). */

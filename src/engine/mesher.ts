@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -271,6 +271,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
           case RT_DOOR: ob.reserve(6); emitDoor(ob, id, x, y, z, i, input); continue;
           case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
+          case RT_CHEST: ob.reserve(12); emitChest(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -714,6 +715,57 @@ function emitBed(b: Builder, id: number, x: number, y: number, z: number, i: num
     for (const f of [0, 1, 4, 5]) face(f, leg, t.bottom, (px, py, pz) => (f <= 1 ? [pz, py] : [px, py]));
     face(3, leg, t.bottom, (px, _py, pz) => [px, pz]);
   }
+}
+
+const CHEST_TILES = { side: tileIndex('chest_side'), half: tileIndex('chest_side_half'), top: tileIndex('chest_top'), topHalf: tileIndex('chest_top_half'), lock: tileIndex('chest_lock') };
+
+/**
+ * A chest (vanilla ChestModel): 14 pixels high and a pixel in from the edges
+ * of its cell, with a metal lock on the front; a half of a double chest runs
+ * on to its partner's side, where neither draws a face. Modelled facing north
+ * and turned to its facing. The "half" tiles have no frame at their right end.
+ */
+function emitChest(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const st = CHEST_STATE[id]!;
+  const [sky, blk] = cellLight(light, i);
+  const X = x * 16, Y = y * 16, Z = z * 16;
+  const [fx, fz] = FACING_STEP[st.facing];
+  const ox = -fz, oz = fx; // local +x, clockwise of the front
+  const shadeOf = (f: number): number => {
+    const n = NORMALS[f];
+    const wx = n[0] * ox - n[2] * oz, wz = n[0] * oz + n[2] * ox;
+    return FACE_SHADE[wx > 0.5 ? 0 : wx < -0.5 ? 1 : n[1] > 0 ? 2 : n[1] < 0 ? 3 : wz > 0.5 ? 4 : 5];
+  };
+  const face = (f: number, box: number[], layer: number, uvFn: (px: number, py: number, pz: number) => [number, number]) => {
+    const p: number[] = [], uv: number[] = [];
+    for (const k of CORNERS[f]) {
+      const px = k[0] ? box[3] : box[0], py = k[1] ? box[4] : box[1], pz = k[2] ? box[5] : box[2];
+      p.push(px, py, pz);
+      const [u, v] = uvFn(px, py, pz);
+      uv.push(u, v);
+    }
+    modelQuad(b, X, Y, Z, yaw(p, ox, oz), uv, layer, Math.round(shadeOf(f) * 255), sky, blk);
+  };
+  const { type } = st;
+  const m = [type === 'right' ? 0 : 1, 0, 1, type === 'left' ? 16 : 15, 14, 15];
+  const T = CHEST_TILES, wide = type === 'single' ? T.side : T.half, lid = type === 'single' ? T.top : T.topHalf;
+  // The partner is at +x of a left half and at -x of a right one; flip the picture so its open end is there.
+  const right = (px: number) => (type === 'right' ? 16 - px : px);
+  face(5, m, wide, (px, py) => [type === 'single' ? 16 - px : right(px), py]);
+  face(4, m, wide, (px, py) => [right(px), py]);
+  if (type !== 'left') face(0, m, T.side, (_px, py, pz) => [16 - pz, py]);
+  if (type !== 'right') face(1, m, T.side, (_px, py, pz) => [pz, py]);
+  face(2, m, lid, (px, _py, pz) => [right(px), 16 - pz]);
+  if (!IS_OPAQUE[blocks[i + FRONT_OFFSET[3]]]) face(3, m, lid, (px, _py, pz) => [right(px), pz]);
+  // The lock, a pixel out of the front (half of it on each half of a double chest).
+  const lk = type === 'single' ? [7, 7, 0, 9, 11, 1] : type === 'left' ? [15, 7, 0, 16, 11, 1] : [0, 7, 0, 1, 11, 1];
+  const at = (px: number) => (type === 'left' ? px - 8 : type === 'right' ? px + 8 : px);
+  face(5, lk, T.lock, (px, py) => [16 - at(px), py]);
+  if (type !== 'left') face(0, lk, T.lock, (_px, py, pz) => [10 - pz, py]);
+  if (type !== 'right') face(1, lk, T.lock, (_px, py, pz) => [6 + pz, py]);
+  face(2, lk, T.lock, (px, _py, pz) => [at(px), 11 - pz]);
+  face(3, lk, T.lock, (px, _py, pz) => [at(px), 7 + pz]);
 }
 
 // --- Fluids ------------------------------------------------------------------

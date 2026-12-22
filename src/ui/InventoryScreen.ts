@@ -117,6 +117,7 @@ export class InventoryScreen {
 
   private layoutKey(): string {
     const k = this.menu?.kind ?? 'inventory';
+    if (k === 'chest') return `chest${this.menu!.slots.length}`;
     return this.mode === 'creative' && k === 'inventory' ? 'creative' : k;
   }
 
@@ -151,6 +152,11 @@ export class InventoryScreen {
           <img class="arrow" src="${arrowIcon(false)}" alt="">
           <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
         </div>`;
+    } else if (L.startsWith('chest')) {
+      const n = this.menu!.slots.length;
+      top = `
+        <div class="title">${n > 27 ? 'Large Chest' : 'Chest'}</div>
+        <div class="grid chest-grid" data-menu-grid="0-${n - 1}" data-testid="chest"></div>`;
     } else if (L === 'furnace') {
       top = `
         <div class="title">Furnace</div>

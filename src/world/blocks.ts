@@ -18,7 +18,7 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -102,7 +102,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -702,6 +702,60 @@ export function doorBlock(s: DoorState): number {
 }
 
 /**
+ * Hay bales (vanilla HayBlock): placed along the clicked face like logs, soft
+ * to land on (a fifth of the fall damage).
+ */
+{
+  const common = { displayName: 'Hay Bale', hardness: 0.5, tool: 'hoe' as const, drops: 'blockbound:hay_block', item: 'blockbound:hay_block' };
+  const end = 'hay_block_top', side = 'hay_block_side';
+  const y = register({ ...common, name: 'blockbound:hay_block', textures: { side, top: end, bottom: end } }).id;
+  const x = register({ ...common, name: 'blockbound:hay_block_x', creative: false, textures: { east: end, west: end, top: side, bottom: side, north: side, south: side }, rotatedFaces: 4 | 8 | 16 | 32 }).id;
+  const z = register({ ...common, name: 'blockbound:hay_block_z', creative: false, textures: { north: end, south: end, top: side, bottom: side, east: side, west: side }, rotatedFaces: 1 | 2 }).id;
+  for (const id of [y, x, z]) LOG_AXES.set(id, [y, x, z]);
+}
+export const HAY_BLOCK = blockByName('blockbound:hay_block')!.id;
+export const isHay = (id: number): boolean => LOG_AXES.get(id)?.[0] === HAY_BLOCK;
+
+/**
+ * Chests (vanilla ChestBlock) by facing and half: a single chest, or the left
+ * or right half of a double one. The left half's partner is clockwise of the
+ * way it faces. The south-facing single chest is the item form.
+ */
+export type ChestType = 'single' | 'left' | 'right';
+export type Horizontal = 'north' | 'south' | 'east' | 'west';
+export interface ChestState { facing: Horizontal; type: ChestType }
+export const CHEST_STATE: (ChestState | undefined)[] = [];
+export const CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'east', east: 'south', south: 'west', west: 'north' };
+export const COUNTER_CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'west', west: 'south', south: 'east', east: 'north' };
+const chestIds = new Map<string, number>();
+for (const type of ['single', 'left', 'right'] as const) for (const facing of FACINGS) {
+  const first = type === 'single' && facing === 'south';
+  const a = 1 / 16, e = 15 / 16;
+  const box: Box6 = [a, 0, a, e, 14 / 16, e];
+  // A half reaches the edge of its cell on its partner's side.
+  if (type !== 'single') {
+    const side = (type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[facing];
+    if (side === 'east') box[3] = 1; else if (side === 'west') box[0] = 0; else if (side === 'south') box[5] = 1; else box[2] = 0;
+  }
+  const id = register({
+    name: first ? 'blockbound:chest' : `blockbound:chest_${type}_${facing}`, displayName: 'Chest', renderType: 'chest', solid: true, opaque: false, ao: false,
+    hardness: 2.5, tool: 'axe', menu: 'chest', facing, creative: first, drops: 'blockbound:chest', item: 'blockbound:chest', lightOpacity: 0,
+    textures: { all: 'chest_side', top: 'chest_top', bottom: 'chest_top' }, selectionBox: box, collisionBox: box,
+  }).id;
+  CHEST_STATE[id] = { facing, type };
+  chestIds.set(`${type}|${facing}`, id);
+}
+/** The chest block for a facing and half. */
+export function chestBlock(facing: Horizontal, type: ChestType): number {
+  return chestIds.get(`${type}|${facing}`)!;
+}
+/** The step from one half of a double chest to the other, or null for a single chest. */
+export function chestPartnerStep(s: ChestState): [number, number] | null {
+  if (s.type === 'single') return null;
+  return FACING_STEP[(s.type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[s.facing]];
+}
+
+/**
  * Sweet berry bushes by age 0-3 (vanilla SweetBerryBushBlock): planted from
  * berries on dirt-like soil or farmland, grown by random ticks and bone meal,
  * picked by hand from age 2. Walking through one slows any animal but a fox
@@ -735,6 +789,7 @@ SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
   set(/:(dandelion|poppy|blue_orchid|allium|azure_bluet|red_tulip|orange_tulip|white_tulip|pink_tulip|oxeye_daisy|cornflower|lily_of_the_valley)$/, 60, 100);
   set(/:(lilac|rose_bush|peony)(_upper)?$/, 60, 100);
   set(/:sweet_berry_bush_\d$/, 60, 100);
+  set(/:hay_block(_x|_z)?$/, 60, 20);
 }
 
 /**
@@ -822,7 +877,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -846,7 +901,7 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

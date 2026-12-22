@@ -267,6 +267,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .inventory-panel .title { font-size: calc(7 * var(--px)); margin: 0 0 calc(3 * var(--px)) var(--px); color: #404040; }
 .grid { display: grid; grid-template-columns: repeat(9, calc(18 * var(--px))); gap: 0; }
 .grid + .grid { margin-top: calc(4 * var(--px)); }
+.chest-grid { margin-bottom: calc(5 * var(--px)); }
 .inv-slot {
   width: calc(18 * var(--px)); height: calc(18 * var(--px)); position: relative;
   background: #8b8b8b;
@@ -348,7 +349,9 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .survival-bars .air { right: 0; bottom: calc(10 * var(--px)); flex-direction: row-reverse; }
 .survival-bars .air img { margin-right: 0; margin-left: calc(-1 * var(--px)); }
 .survival-bars .armor { left: 0; bottom: calc(10 * var(--px)); }
-.survival-bars .armor.hidden { display: none; }
+.survival-bars .armor.hidden, .survival-bars .absorption.hidden { display: none; }
+.survival-bars .absorption { left: 0; bottom: calc(10 * var(--px)); }
+.survival-bars.soaked .armor { bottom: calc(20 * var(--px)); }
 .hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
 .hud.survival-on .mode-label { display: none; }
 /* Spectators see only the world (vanilla hides the hotbar, crosshair and bars in spectator mode). */

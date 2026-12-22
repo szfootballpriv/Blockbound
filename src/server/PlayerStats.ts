@@ -51,11 +51,12 @@ export interface SavedStats {
   fire: number;
   fallDistance: number;
   effects?: SavedEffect[];
+  absorption?: number;
 }
 
 /** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
 export interface SavedEffect { id: EffectId; duration: number; amplifier: number }
-const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison']);
+const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption']);
 
 /**
  * Health, hunger, air and fire of one player (vanilla LivingEntity, Player
@@ -64,6 +65,8 @@ const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison']);
  */
 export class PlayerStats {
   health = MAX_HEALTH;
+  /** Extra (yellow) health from golden apples, lost first and never healed (vanilla absorption amount). */
+  absorption = 0;
   food = MAX_FOOD;
   saturation = 5;
   exhaustion = 0;
@@ -131,7 +134,11 @@ export class PlayerStats {
   addEffect(id: EffectId, duration: number, amplifier = 0): void {
     if (this.dead) return;
     const cur = this.effects.get(id);
-    if (!cur || amplifier > cur.amplifier || (amplifier === cur.amplifier && duration > cur.duration)) this.effects.set(id, { duration, amplifier });
+    if (!cur || amplifier > cur.amplifier || (amplifier === cur.amplifier && duration > cur.duration)) {
+      this.effects.set(id, { duration, amplifier });
+      // vanilla AbsorptionMobEffect.onEffectStarted: two hearts a level.
+      if (id === 'absorption') this.absorption = Math.max(this.absorption, 4 * (amplifier + 1));
+    }
   }
 
   /** Vanilla difficulty scaling of damage from mobs (Player.hurt: scalesWithDifficulty). */
@@ -170,24 +177,27 @@ export class PlayerStats {
     }
     this.addExhaustion(DAMAGE_EXHAUSTION[cause], creative);
     if (absorb) dealt = absorb(dealt);
+    // Absorption takes the hit first (vanilla Player.actuallyHurt).
+    const soaked = Math.min(this.absorption, dealt);
+    this.absorption -= soaked;
     const before = this.health;
-    this.health = Math.max(0, this.health - dealt);
+    this.health = Math.max(0, this.health - (dealt - soaked));
     this.lastCause = cause;
     if (this.health <= 0) this.dead = true;
-    return before - this.health;
+    return before - this.health + soaked;
   }
 
   /**
    * Track falling from the player's reported movement (vanilla
    * Entity.checkFallDamage). Returns the fall damage to apply on landing.
    */
-  updateFall(dy: number, onGround: boolean, env: { inWater: boolean; flying: boolean }): number {
+  updateFall(dy: number, onGround: boolean, env: { inWater: boolean; flying: boolean }, soft = 1): number {
     if (env.inWater || env.flying) { this.fallDistance = 0; return 0; }
     if (onGround) {
       const d = this.fallDistance;
       this.fallDistance = 0;
       this.lastFall = d;
-      return Math.max(0, Math.ceil(d - 3));
+      return Math.max(0, Math.ceil((d - 3) * soft));
     }
     if (dy < 0) this.fallDistance -= dy;
     return 0;
@@ -253,8 +263,13 @@ export class PlayerStats {
         const interval = 25 >> e.amplifier;
         if ((interval <= 0 || e.duration % interval === 0) && this.health > 1) damage(1, 'magic');
       }
-      if (--e.duration <= 0) this.effects.delete(id);
+      else if (id === 'regeneration') {
+        const interval = 50 >> e.amplifier;
+        if (interval <= 0 || e.duration % interval === 0) this.heal(1);
+      }
+      if (--e.duration <= 0 || (id === 'absorption' && this.absorption <= 0)) this.effects.delete(id);
     }
+    if (this.absorption > 0 && !this.effects.has('absorption')) this.absorption = 0;
   }
 
   /** Vanilla FoodData.tick. */
@@ -305,13 +320,14 @@ export class PlayerStats {
     this.dead = false;
     this.deathTime = 0;
     this.effects.clear();
+    this.absorption = 0;
   }
 
   snapshot(): StatsSnapshot {
     return {
       health: this.health, maxHealth: MAX_HEALTH, food: this.food, saturation: this.saturation,
       air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead, effects: [...this.effects.keys()].sort(),
-      speed: this.speedFactor(),
+      speed: this.speedFactor(), ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
     };
   }
 
@@ -323,7 +339,7 @@ export class PlayerStats {
 
   /** Something the client displays changed since `prev`? */
   static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
-    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join() || a.speed !== b.speed;
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join() || a.speed !== b.speed || a.absorption !== b.absorption;
   }
 
   save(): SavedStats {
@@ -331,6 +347,7 @@ export class PlayerStats {
       health: this.health, food: this.food, saturation: this.saturation, exhaustion: this.exhaustion,
       foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
       effects: [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier })),
+      ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
     };
   }
 
@@ -351,6 +368,7 @@ export class PlayerStats {
         if (e && EFFECT_IDS.has(e.id)) this.effects.set(e.id, { duration: Math.round(num(e.duration, 1, 1e6, 1)), amplifier: Math.round(num(e.amplifier, 0, 255, 0)) });
       }
     }
+    this.absorption = this.effects.has('absorption') ? num(s.absorption, 0, 1024, 0) : 0;
     // A save made on the death screen loads dead; the player respawns from there.
     this.dead = this.health <= 0;
   }

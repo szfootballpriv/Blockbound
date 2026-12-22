@@ -2,7 +2,7 @@ import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { stackHtml } from './icons';
-import { armorIcon, bubbleIcon, foodIcon, heartIcon } from './hudIcons';
+import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -58,6 +58,7 @@ export class Hud {
       <div class="item-name" style="opacity:0"></div>
       <div class="survival-bars hidden" data-testid="survival-bars">
         <div class="bar hearts" data-testid="hearts"></div>
+        <div class="bar absorption hidden" data-testid="absorption"></div>
         <div class="bar food" data-testid="food"></div>
         <div class="bar air" data-testid="air"></div>
         <div class="bar armor hidden" data-testid="armor"></div>
@@ -182,6 +183,14 @@ export class Hud {
       // Low health: hearts jiggle up and down at random each tick.
       const dy = low && !st.dead ? Math.floor(Math.random() * 2) : 0;
       img.style.transform = dy ? `translateY(calc(${-dy} * var(--px)))` : '';
+    }
+    // Absorption: yellow hearts in a row of their own above the red ones, only as many as there are (vanilla).
+    const soak = Math.ceil(st.absorption ?? 0), soakBar = this.root.querySelector<HTMLDivElement>('.absorption')!;
+    this.survival.classList.toggle('soaked', soak > 0);
+    if (soakBar.dataset.points !== String(soak)) {
+      soakBar.dataset.points = String(soak);
+      soakBar.classList.toggle('hidden', soak <= 0);
+      soakBar.innerHTML = Array.from({ length: Math.min(10, Math.ceil(soak / 2)) }, (_, i) => `<img alt="" src="${absorptionIcon(soak >= i * 2 + 2 ? 'full' : 'half', this.hardcore)}">`).join('');
     }
     // Food fills from the right; with no saturation left the shanks shiver.
     const shake = st.saturation <= 0 && this.hudTick % (st.food * 3 + 1) === 0;

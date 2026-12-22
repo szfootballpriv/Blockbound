@@ -1,6 +1,7 @@
 import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
+import { paintMounts } from './mountTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -15,9 +16,9 @@ import { MOBS, MOB_TYPES } from '../mobs/defs';
 export const TINT_A = 191;
 const S = TILE_SIZE;
 
-type RGB = [number, number, number];
+export type RGB = [number, number, number];
 
-class Tile {
+export class Tile {
   readonly data = new Uint8ClampedArray(S * S * 4);
   set(x: number, y: number, c: RGB, a = 255): void {
     if (x < 0 || y < 0 || x >= S || y >= S) return;
@@ -33,8 +34,8 @@ class Tile {
   }
 }
 
-const scale = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
-const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+export const scale = (c: RGB, f: number): RGB => [c[0] * f, c[1] * f, c[2] * f];
+export const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
 
 function noiseFill(t: Tile, r: Random, base: RGB, lo: number, hi: number, a = 255): void {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) t.set(x, y, scale(base, lo + r.next() * (hi - lo)), a);
@@ -136,7 +137,7 @@ function leaves(t: Tile, r: Random, holes: number): void {
   }
 }
 
-function clear(t: Tile): void {
+export function clear(t: Tile): void {
   for (let i = 0; i < t.data.length; i++) t.data[i] = 0;
 }
 
@@ -380,6 +381,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintCombatParticles(make, r);
   paintStage5(make, r);
   paintStage5H(make, r);
+  paintMounts(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -390,7 +392,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   return out;
 }
 
-type Make = (name: string, fn: (t: Tile, r: Random) => void) => void;
+export type Make = (name: string, fn: (t: Tile, r: Random) => void) => void;
 
 function oreTile(t: Tile, r: Random, ore: RGB, accent?: RGB): void {
   stone(t, r);

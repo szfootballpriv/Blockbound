@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { BLOCKS, blockByName, getBlock } from '../world/blocks';
+import { BLOCKS, CHEST_STATE, blockByName, chestBlock, chestPartnerStep, getBlock } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
@@ -132,15 +132,44 @@ export class Furnace {
   }
 }
 
+export const CHEST_SIZE = 27;
+
+export interface SavedChest { type: 'chest'; x: number; y: number; z: number; items: (ItemStack | null)[] }
+
+/** What one chest block holds (vanilla ChestBlockEntity); a double chest is two of these side by side. */
+export class Chest {
+  readonly type = 'chest' as const;
+  readonly items: (ItemStack | null)[] = new Array<ItemStack | null>(CHEST_SIZE).fill(null);
+  removed = false;
+  /** Bumped on every change; everyone looking inside is sent it again. */
+  version = 0;
+
+  constructor(readonly x: number, readonly y: number, readonly z: number) {}
+
+  save(): SavedChest {
+    return { type: 'chest', x: this.x, y: this.y, z: this.z, items: this.items.map((s) => (s ? copyStack(s) : null)) };
+  }
+
+  static load(s: SavedChest): Chest {
+    const c = new Chest(s.x, s.y, s.z);
+    for (let i = 0; i < CHEST_SIZE; i++) {
+      const st = s.items?.[i];
+      if (st && getItem(st.item) && st.count > 0) c.items[i] = sanitize(st);
+    }
+    return c;
+  }
+}
+
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
- * Block entities (furnaces) of loaded chunks. Like entities, they are saved
- * with their chunk and restored when it loads. A furnace whose block is
- * removed drops its contents.
+ * Block entities (furnaces and chests) of loaded chunks. Like entities, they are saved
+ * with their chunk and restored when it loads. One whose block is removed
+ * drops its contents.
  */
 export class BlockEntityManager {
   readonly furnaces = new Map<string, Furnace>();
+  readonly chests = new Map<string, Chest>();
   /** Spill items into the world (set by the server). */
   spill: (x: number, y: number, z: number, stack: ItemStack) => void = () => undefined;
 
@@ -149,6 +178,16 @@ export class BlockEntityManager {
       const was = getBlock(ch.prev).menu === 'furnace', now = getBlock(ch.id).menu === 'furnace';
       if (was && !now) this.removeFurnace(ch.x, ch.y, ch.z, true);
       else if (!was && now) this.furnaceAt(ch.x, ch.y, ch.z, true);
+      const chest = CHEST_STATE[ch.prev];
+      if (chest && !CHEST_STATE[ch.id]) {
+        this.removeChest(ch.x, ch.y, ch.z);
+        // The other half of a double chest is a single one again (vanilla ChestBlock.updateShape).
+        const step = chestPartnerStep(chest);
+        if (step) {
+          const [x, z] = [ch.x + step[0], ch.z + step[1]], other = CHEST_STATE[world.getBlock(x, ch.y, z)];
+          if (other && other.facing === chest.facing && other.type !== 'single' && other.type !== chest.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, 'single'));
+        }
+      }
     });
   }
 
@@ -159,6 +198,22 @@ export class BlockEntityManager {
       this.furnaces.set(key(x, y, z), f);
     }
     return f;
+  }
+
+  /** The contents of the chest block at (x, y, z), or null when there is none there. */
+  chestAt(x: number, y: number, z: number): Chest | null {
+    if (!CHEST_STATE[this.world.getBlock(x, y, z)]) return null;
+    let c = this.chests.get(key(x, y, z));
+    if (!c) this.chests.set(key(x, y, z), c = new Chest(x, y, z));
+    return c;
+  }
+
+  private removeChest(x: number, y: number, z: number): void {
+    const c = this.chests.get(key(x, y, z));
+    if (!c) return;
+    c.removed = true;
+    this.chests.delete(key(x, y, z));
+    for (const s of c.items) if (s) this.spill(x, y, z, s);
   }
 
   private removeFurnace(x: number, y: number, z: number, drop: boolean): void {
@@ -182,17 +237,22 @@ export class BlockEntityManager {
     }
   }
 
-  markDirty(f: Furnace): void {
+  markDirty(f: { x: number; z: number }): void {
     const c = this.world.getChunk(Math.floor(f.x / CHUNK_SIZE), Math.floor(f.z / CHUNK_SIZE));
     if (c) { c.dirty = true; c.modified = true; }
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as SavedFurnace[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
-      if (s.type !== 'furnace' || ![s.x, s.y, s.z].every(Number.isInteger)) continue;
+      if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
+      if (s.type === 'chest') {
+        if (CHEST_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.chests.set(key(s.x, s.y, s.z), Chest.load(s));
+        continue;
+      }
+      if (s.type !== 'furnace') continue;
       if (getBlock(this.world.getBlock(s.x, s.y, s.z)).menu !== 'furnace') continue;
       this.furnaces.set(key(s.x, s.y, s.z), Furnace.load(s));
     }
@@ -200,11 +260,11 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: SavedFurnace[] = [];
-    for (const f of this.furnaces.values()) {
+    const list: (SavedFurnace | SavedChest)[] = [];
+    for (const f of [...this.furnaces.values(), ...this.chests.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; this.furnaces.delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;
