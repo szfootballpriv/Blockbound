@@ -409,7 +409,21 @@ is recorded as a limitation.
       are villages (vanilla spawns them in villages and swamp huts); the
       phantom membrane gift is left out with the phantom; there are no
       chests to sit on; beds do not bounce.
-      Parrot: next.
+
+      H3, the parrot: **Done** (commit "Stage 5 H3b"):
+      - real flight: paths through the air in three dimensions, a flying
+        move control and wing beats (bats and bees will use the same);
+      - lives in jungles on grass, logs and leaves, alone or in pairs, in
+        five plumages; perches in trees and tags along with other mobs;
+      - wheat seeds tame it 1 time in 10; it sits, follows by air, and
+        rides its owner's shoulders, two at most, saved with the player;
+        falling, swimming, flying, sleeping or being hurt shakes it off;
+      - drops 1-2 feathers; cannot be bred.
+      Known gaps: no voice, and so no imitating of monsters, until the sound
+      rework; no cookies (a cookie kills a parrot in vanilla) and no jukebox
+      to dance to, as the game has neither; a bird on your shoulder cannot be
+      seen, because there is no third-person view yet (in vanilla too it is
+      out of sight in first person).
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

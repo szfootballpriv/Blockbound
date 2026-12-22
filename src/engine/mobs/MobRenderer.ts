@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
-  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, CAT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
-  familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type WolfVariant,
+  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  familyOf, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
@@ -13,6 +13,7 @@ import { wolfModel } from './wolf';
 import { rabbitModel } from './rabbit';
 import { foxModel } from './fox';
 import { catModel, type FelineCoat } from './cat';
+import { parrotModel } from './parrot';
 import { tileIndex } from '../tiles';
 import { armorModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
@@ -25,7 +26,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -219,12 +220,12 @@ const MODELS: Record<MobType, ModelDef> = {
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
-  cat: catModel('tabby', false), ocelot: catModel('ocelot', false),
+  cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -378,6 +379,7 @@ export class MobRenderer {
     if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
     if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
     if (type === 'ocelot') return 'ocelot';
+    if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
     if (type !== 'wolf') return '';
     const coat = (WOLF_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'pale';
     // vanilla Wolf.getTexture: a pet never bares its teeth.
@@ -391,7 +393,8 @@ export class MobRenderer {
     const def = type === 'wolf' ? wolfModel(skin.split(':')[0] as WolfVariant, skin.endsWith(':angry'))
       : type === 'rabbit' ? rabbitModel(skin as RabbitVariant)
         : type === 'fox' ? foxModel(skin.split(':')[0] as FoxVariant, skin.endsWith(':asleep'))
-          : type === 'cat' || type === 'ocelot' ? catModel(skin.split(':')[0] as FelineCoat, skin.endsWith(':asleep')) : MODELS[type];
+          : type === 'cat' || type === 'ocelot' ? catModel(skin.split(':')[0] as FelineCoat, skin.endsWith(':asleep'))
+            : type === 'parrot' ? parrotModel(skin as ParrotVariant) : MODELS[type];
     if (!def) return null;
     const model = buildModel(def);
     // Room for poses and the death roll beyond the rest shape.
@@ -640,6 +643,7 @@ export class MobRenderer {
       r.walkSpeed += (Math.min(dist * 4, 1) - r.walkSpeed) * 0.4;
       r.walkPos += r.walkSpeed;
       r.onGround = Math.abs(dy) < 1e-3 || (dy < 0 && Math.abs(dy) < 0.02);
+      if (r.type === 'parrot') r.onGround = !(r.flags & MOB_FLYING);
       if (r.hurtTime > 0) r.hurtTime--;
       if (r.dying) r.deathTime++;
       if (r.eat > 0) r.eat--;
@@ -661,7 +665,7 @@ export class MobRenderer {
           else if (r.shake > 0.4) this.onShake?.(r.x, r.y + MOBS.wolf.height * 0.8, r.z, MOBS.wolf.width);
         }
       }
-      if (r.type === 'chicken') {
+      if (r.type === 'chicken' || r.type === 'parrot') {
         // vanilla Chicken.aiStep wing flapping.
         r.oFlap = r.flap; r.oFlapSpeed = r.flapSpeed;
         r.flapSpeed = Math.max(0, Math.min(1, r.flapSpeed + (r.onGround ? -1 : 4) * 0.3));
@@ -1033,6 +1037,25 @@ export class MobRenderer {
         mane.rz = roll(-0.08);
         body.rz = roll(-0.16);
         tail.rz += roll(-0.2);
+        break;
+      }
+      case 'parrot': {
+        // vanilla ParrotModel.setupAnim: standing, sitting or flying, bobbing with each beat of the wings.
+        const [body, tail, wr, wl, lr, ll] = ['body', 'tail', 'wingR', 'wingL', 'legR', 'legL'].map((n) => p.get(n));
+        const flap = r.oFlap + (r.flap - r.oFlap) * a;
+        const beat = (Math.sin(flap) + 1) * (r.oFlapSpeed + (r.flapSpeed - r.oFlapSpeed) * a);
+        const all = [body, tail, wr, wl, lr, ll, head];
+        if (!r.dying && r.flags & MOB_SITTING) {
+          for (const q of all) q.oy = -1.9;
+          tail.rx = -0.524;
+          wr.rz = 0.0873; wl.rz = -0.0873;
+          lr.oy = ll.oy = -1; lr.rx = ll.rx = -1;
+          break;
+        }
+        for (const q of all) q.oy = -beat * 0.3;
+        wr.rz = 0.0873 + beat; wl.rz = -0.0873 - beat;
+        tail.rx = -Math.cos(pos * 0.6662) * 0.3 * amt;
+        if (r.onGround) { lr.rx = swing(0); ll.rx = swing(Math.PI); } else lr.rx = ll.rx = -0.6981;
         break;
       }
       case 'chicken': {

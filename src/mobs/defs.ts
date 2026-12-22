@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -55,6 +55,8 @@ export interface MobDef {
   noFallDamage: boolean;
   /** Beats its wings to sink slowly (vanilla Chicken.aiStep). */
   flutters: boolean;
+  /** Speed in the air for mobs that fly (vanilla flying_speed); 0: it cannot. */
+  flySpeed: number;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
   bushProof: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
@@ -128,6 +130,12 @@ export function catVariantFor(fullMoon: boolean, rand: () => number): CatVariant
   return CAT_VARIANTS[Math.floor(rand() * (CAT_VARIANTS.length - (fullMoon ? 0 : 1)))];
 }
 
+/** vanilla ItemTags.PARROT_FOOD, the seeds this game has. */
+export const PARROT_FOOD: readonly string[] = ['blockbound:wheat_seeds'];
+/** Parrot plumages, each as likely (vanilla Parrot.Variant). */
+export const PARROT_VARIANTS = ['red_blue', 'blue', 'green', 'yellow_blue', 'gray'] as const;
+export type ParrotVariant = (typeof PARROT_VARIANTS)[number];
+
 /** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
 export const FOX_VARIANTS = ['red', 'snow'] as const;
 export type FoxVariant = (typeof FOX_VARIANTS)[number];
@@ -144,7 +152,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
@@ -190,6 +198,12 @@ export const MOBS: Record<MobType, MobDef> = {
     speed: 0.3, attack: 3, food: CAT_FOOD, noFallDamage: true, ambientInterval: 900,
     spawnOn: ['grass_block', 'oak_leaves', 'birch_leaves', 'spruce_leaves', 'jungle_leaves', 'dark_oak_leaves', 'acacia_leaves'].map((n) => `blockbound:${n}`),
   }),
+  // vanilla Parrot: 6 health, flying speed 0.4; it cannot be bred.
+  parrot: def({
+    type: 'parrot', eggColours: [0x0da70b, 0xff0000], displayName: 'Parrot', category: 'creature', maxHealth: 6, width: 0.5, height: 0.9, eyeHeight: 0.54,
+    speed: 0.2, flySpeed: 0.4, attack: 3, tameable: true, tameItems: PARROT_FOOD, noFallDamage: true, flutters: true,
+    spawnOn: ['grass_block', ...['oak', 'birch', 'spruce', 'jungle', 'dark_oak', 'acacia'].flatMap((w) => [`${w}_leaves`, `${w}_log`])].map((n) => `blockbound:${n}`),
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
@@ -232,6 +246,8 @@ export const MOB_POUNCING = 65536;
 /** Cats: at a run, and curled up on a bed (vanilla isSprinting, Cat.isLying). */
 export const MOB_SPRINTING = 131072;
 export const MOB_LYING = 262144;
+/** A flier in the air (vanilla Parrot.isFlying). */
+export const MOB_FLYING = 524288;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

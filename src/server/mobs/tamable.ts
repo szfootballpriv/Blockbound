@@ -105,7 +105,7 @@ export class FollowOwnerGoal extends Goal {
   /**
    * vanilla TamableAnimal.tryToTeleportToOwner: ten tries at a spot within 3
    * blocks (1 up or down) of the owner, not right on top of them, standing
-   * on a solid floor that is not leaves, with room for the body.
+   * on a solid floor (leaves only for fliers), with room for the body.
    */
   private teleportNear(o: MobPlayer): void {
     const w = this.env.world;
@@ -116,7 +116,7 @@ export class FollowOwnerGoal extends Goal {
       if (Math.abs(dx) < 2 && Math.abs(dz) < 2) continue;
       const x = ox + dx, y = oy + dy, z = oz + dz;
       const floor = w.getBlockOr(x, y - 1, z, 0);
-      if (!IS_SOLID[floor] || LEAVES.has(floor) || COLLISION[floor * 6 + 4] < 1) continue;
+      if (!IS_SOLID[floor] || (!this.m.flies && LEAVES.has(floor)) || COLLISION[floor * 6 + 4] < 1) continue;
       let free = true;
       for (let k = 0; k < Math.ceil(this.m.height); k++) {
         const id = w.getBlockOr(x, y + k, z, 0);

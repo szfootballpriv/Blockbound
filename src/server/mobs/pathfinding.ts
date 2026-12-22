@@ -35,6 +35,8 @@ export interface PathMob {
   canOpenDoors?: boolean;
   /** Walks through sweet berry bushes without minding them (vanilla Fox: DAMAGE_OTHER malus 0). */
   bushProof?: boolean;
+  /** Goes through the air in any direction (vanilla FlyNodeEvaluator). */
+  flies?: boolean;
 }
 
 /** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
@@ -76,11 +78,13 @@ class Evaluator {
   readonly fh: number;
   readonly doors: boolean;
   readonly bushProof: boolean;
+  readonly flies: boolean;
   constructor(private world: BlockSource, mob: PathMob) {
     this.fw = footprint(mob.width);
     this.fh = Math.max(1, Math.ceil(mob.height));
     this.doors = mob.canOpenDoors === true;
     this.bushProof = mob.bushProof === true;
+    this.flies = mob.flies === true;
   }
 
   /** A sweet berry bush in the body's cells (mobs go round them when they can). */
@@ -153,6 +157,23 @@ class Evaluator {
     return f === 'solid' || f === 'water' ? { x: nx, y: y + 1, z: nz } : null;
   }
 
+  /**
+   * The cells a flier reaches from (x, y, z): all 26 around it that have
+   * room, slanting ones only when every straight way round is open too
+   * (vanilla FlyNodeEvaluator.getNeighbors).
+   */
+  around(x: number, y: number, z: number): PathNode[] {
+    const free = (dx: number, dy: number, dz: number) => (dx === 0 && dy === 0 && dz === 0) || this.bodyFree(x + dx, y + dy, z + dz);
+    const out: PathNode[] = [];
+    for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
+      if ((dx === 0 && dy === 0 && dz === 0) || !free(dx, dy, dz)) continue;
+      if (Math.abs(dx) + Math.abs(dy) + Math.abs(dz) > 1
+        && !(free(dx, 0, 0) && free(0, dy, 0) && free(0, 0, dz) && free(dx, dy, 0) && free(dx, 0, dz) && free(0, dy, dz))) continue;
+      out.push({ x: x + dx, y: y + dy, z: z + dz });
+    }
+    return out;
+  }
+
   /** The cell a mob at (x, y, z) stands in, settling onto the ground below. */
   start(m: PathMob): PathNode | null {
     const half = (this.fw - 1) * 0.5;
@@ -162,6 +183,7 @@ class Evaluator {
       if (this.bodyFree(x, y + 1, z)) y++;
       else return { x, y, z };
     }
+    if (this.flies) return { x, y, z };
     for (let i = 0; i < 8 && this.floor(x, y, z) === 'none' && this.bodyFree(x, y - 1, z); i++) y--;
     return { x, y, z };
   }
@@ -225,6 +247,24 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
     visited++;
     if (cur.h <= reach + 0.5 || (cur.x === tx && cur.z === tz && Math.abs(cur.y - ty) <= 1)) { reached = cur; break; }
     if (cur.h < best.h) best = cur;
+    const visit = (n: PathNode, dx: number, dz: number) => {
+      const k = key(n.x, n.y, n.z);
+      let o = nodes.get(k);
+      if (o?.closed) return;
+      const inWater = ev.floor(n.x, n.y, n.z) === 'water';
+      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0) + (ev.inBush(n.x, n.y, n.z) ? BUSH_COST : 0);
+      const g = cur.g + cost;
+      if (!o) {
+        const h = dist(n.x, n.y, n.z);
+        o = { ...n, g, h, f: g + h, parent: cur, closed: false, heap: -1 };
+        nodes.set(k, o);
+        push(o);
+      } else if (g < o.g) {
+        o.g = g; o.f = g + o.h; o.parent = cur;
+        up(o.heap);
+      }
+    };
+    if (ev.flies) { for (const n of ev.around(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z); continue; }
     for (const [dx, dz] of DIRS) {
       const nx = cur.x + dx, nz = cur.z + dz;
       let n: PathNode | null;
@@ -239,21 +279,7 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
         n = ev.neighbour(cur.x, cur.y, cur.z, nx, nz);
       }
       if (!n) continue;
-      const k = key(n.x, n.y, n.z);
-      let o = nodes.get(k);
-      if (o?.closed) continue;
-      const inWater = ev.floor(n.x, n.y, n.z) === 'water';
-      const cost = Math.hypot(dx, n.y - cur.y, dz) + (inWater ? WATER_COST : 0) + (ev.nearDanger(n.x, n.y, n.z) ? DANGER_COST : 0) + (ev.inBush(n.x, n.y, n.z) ? BUSH_COST : 0);
-      const g = cur.g + cost;
-      if (!o) {
-        const h = dist(n.x, n.y, n.z);
-        o = { ...n, g, h, f: g + h, parent: cur, closed: false, heap: -1 };
-        nodes.set(k, o);
-        push(o);
-      } else if (g < o.g) {
-        o.g = g; o.f = g + o.h; o.parent = cur;
-        up(o.heap);
-      }
+      visit(n, dx, dz);
     }
   }
   const end = reached ?? best;

@@ -962,6 +962,14 @@ current Java Edition. Models, skins and sounds are this game's own.
   - Wolf anger lasts 400–780 ticks and runs down only while it is not
     after a player. `HurtByTargetGoal(…, alertOthers)` calls the pack.
   - `MobDef.spawnOn` lists the blocks a kind spawns on.
+- Parrot (`server/mobs/parrot.ts`, `engine/mobs/parrot.ts`): `MobDef.flySpeed`
+  makes a mob a flier. `findPath` then searches all 26 neighbours of a cell
+  (`Evaluator.around`), `Mob.tickFlyMove` steers with vertical input and no
+  gravity while it has a goal, and `MOB_FLYING` tells the client. Shoulder
+  riders are `ServerPlayer.shoulders`, saved mobs kept with the player
+  (`takeOnShoulder`, `releaseShoulders`). It heads down as fast as it climbs;
+  vanilla brakes the descent, which can leave it hanging over its owner, and stops a block
+  short of them, often just out of reach of the shoulder.
 - Cat and ocelot (`server/mobs/cat.ts`, `engine/mobs/cat.ts`): one model and
   goal file for both. `MobManager.interactPet` serves every tameable kind
   (`MobDef.tameItems`), `interactOcelot` the ocelot's trust. `MobPlayer`
@@ -1228,6 +1236,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/variants.test.ts` | Variant stats and families; drowned and cave spider spawn equipment; biome tables; husks and strays needing open sky; drowned water placement; husk hunger, cave spider poison and stray slowness arrows (and the player's walking speed); zombie-to-drowned and husk-to-zombie conversion with equipment and saving; variant loot; drowned target rules, going to water by day and swimming after a target |
 | `tests/unit/berries-food.test.ts` | Sweet berry bush ages, shapes and textures; planting soils; loot and picking by age; bone meal; growth by light; slowing the player; thorn damage for moving players (not standing still, not age 0) and mobs; flammability; taiga patches; rabbit and fish food values, smelting, leather from hides, rabbit stew and its bowl |
 | `tests/unit/wolf.test.ts` | Taming odds and bone use; angry wolves refusing; sitting, collar dye, healing and owner-only orders; following and teleporting; joining the owner's fights and defending them, never against the owner or housemates; breeding and inheritance; saving; hunting sheep; pack revenge and calming down; skeletons fleeing; shaking dry; coats, floors and pack sizes by biome; every skin on one texture layout |
+| `tests/unit/parrot.test.ts` | Parrots: paths through the air, landing on treetops, perching, company; taming, sitting, following; shoulders (two at most, shaken off, saved); plumages, spawning, feathers |
 | `tests/unit/cat.test.ts` | Cats and ocelots: shyness, fish and sudden moves; taming, trust, saving; beds, warm furnaces, sleeping beside the owner and gifts; hunting; landing unhurt; coats, moon, jungle spawning; solid beds |
 | `tests/unit/fox.test.ts` | Stalking, pouncing and face-planting; sleep, shelter and what wakes it; carrying, swapping, eating and dropping items without loss or copies; berries; trust, defence, breeding and saving; wolves; coats, cubs and spawn blocks |
 | `tests/unit/rabbit.test.ts` | Hopping (no ground gained between leaps, climbing a block, fleeing speed); fleeing players, wolves and monsters; carrots, dandelions and breeding; raiding carrots only; loot; coats by biome, saved, on one texture layout |
@@ -1241,7 +1250,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/playthrough.spec.ts` | Real Chromium: one survival run in a fresh world (punch a log, craft planks, a table, sticks and a pickaxe, mine stone, craft and fill a furnace, place logs on their side, smelt iron, craft and wear boots, bone meal a crop, eat, take a hit, repair a pickaxe, die and respawn), saved and reloaded three times with everything checked after each reload, including an item census across death |
 | `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
-| `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed |
+| `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off |
 | `tests/e2e/layout.spec.ts` | Real Chromium at 800×600, 1024×768, 1280×720, 1366×768, 1920×1080 and 2560×1440: the HUD (hotbar, hearts, food, armor), inventory, crafting table, furnace and pause menu all inside the window, with no overlapping slots, HUD pieces or buttons |
 | `tests/e2e/desktop.spec.ts` | Real Chromium: menus, world creation, movement, break and place, inventory, save and reload, settings, the Sound Test screen, performance |
 | `tests/e2e/stage2.spec.ts` | Real Chromium: a 2.3 km flight across biomes (no holes, bounded chunks and memory, frame times), fluids flowing in the live game, lily pads on water, rain/thunder rendering, cave culling underground |
@@ -1261,7 +1270,7 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, zombie, husk, drowned,
+- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, zombie, husk, drowned,
   spider, cave spider, skeleton and stray (more come later in Stage 5).
   Creepers, endermen and other Minecraft-specific characters are left out
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;

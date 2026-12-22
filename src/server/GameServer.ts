@@ -1,3 +1,4 @@
+import type { SavedMob } from './mobs/Mob';
 import { World } from '../world/World';
 import {
   AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS, FIRE_AGE, FLUID_LAVA, IS_REPLACEABLE,
@@ -71,6 +72,10 @@ export interface ServerPlayer {
   sleepTimer: number;
   /** Respawn point: the head of the bed last used, or null for the world spawn. */
   spawnPoint: { x: number; y: number; z: number } | null;
+  /** Parrots riding along, at most two: left shoulder, then right (vanilla ShoulderEntityLeft/Right). */
+  shoulders: SavedMob[];
+  /** Tick the last one settled (vanilla timeEntitySatOnShoulder). */
+  shoulderTick: number;
   /** Moves sent before the latest teleport are ignored (their `tp` is stale). */
   teleportId: number;
   /** Ticks since the last attack or item switch (vanilla attackStrengthTicker, tracked by the server too). */
@@ -86,13 +91,13 @@ export interface ServerPlayer {
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
-  spawnPoint?: { x: number; y: number; z: number } | null;
+  spawnPoint?: { x: number; y: number; z: number } | null; shoulders?: SavedMob[];
 }): ServerPlayer {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -180,6 +185,7 @@ export class GameServer {
       difficulty: () => this._difficulty,
       thundering: () => this.sim.weather.thundering,
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
+      shoulder: (m) => this.takeOnShoulder(m),
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p) => this.mobAttack(m, p),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
@@ -549,6 +555,7 @@ export class GameServer {
     if (dealt > 0) {
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
+      this.releaseShoulders(p); // vanilla Player.hurt
       const dir = from ? Math.atan2(from.z - p.z, from.x - p.x) * 180 / Math.PI : undefined;
       p.send({ t: 'hurt', amount: dealt, cause, dir });
       if (p.stats.dead) this.die(p);
@@ -601,9 +608,36 @@ export class GameServer {
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
     if (p.sleeping) this.tickSleeping(p);
+    // vanilla Player.aiStep: falling, swimming, flying and sleeping shake parrots off.
+    if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
     if (!st.dead && p.gameMode !== 'spectator') { this.pickUpItems(p); this.pickUpArrows(p); }
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
     if (p.menu instanceof FurnaceMenu && p.menu.furnace.version !== p.sent.menuVersion) p.sent.menuDirty = true;
+  }
+
+  /**
+   * vanilla LandOnOwnersShoulderGoal and ServerPlayer.setEntityOnShoulder: a
+   * pet touching its owner settles on a free shoulder while they stand, but not if they fly,
+   * swim, sleep or spectate. It is kept as saved data, with the player.
+   */
+  private takeOnShoulder(m: Mob): boolean {
+    const p = m.owner ? this.players.get(m.owner) : undefined;
+    if (!p || p.shoulders.length >= 2 || !p.onGround || p.stats.dead || p.gameMode === 'spectator' || p.flying || p.sleeping || isInWater(this.world, p)) return false;
+    const r = (PLAYER_WIDTH + m.width) / 2;
+    if (Math.abs(m.x - p.x) >= r || Math.abs(m.z - p.z) >= r || m.y >= p.y + poseHeight(p.sneaking) || m.y + m.height <= p.y) return false;
+    p.shoulders.push(m.save());
+    p.shoulderTick = this.tickCount;
+    return true;
+  }
+
+  /** Set the parrots down again at shoulder height (vanilla removeEntitiesOnShoulder: not within a second of the last one settling). */
+  private releaseShoulders(p: ServerPlayer, now = false): void {
+    if (!p.shoulders.length || (!now && p.shoulderTick + 20 >= this.tickCount)) return;
+    for (const s of p.shoulders) {
+      const m = this.mobs.load({ ...s, x: p.x, y: p.y + 0.7, z: p.z, vx: 0, vy: 0, vz: 0, yaw: p.yaw });
+      if (m) { m.owner = p.id; m.orderedToSit = false; }
+    }
+    p.shoulders = [];
   }
 
   private die(p: ServerPlayer): void {
@@ -635,6 +669,7 @@ export class GameServer {
     if (p.gameMode === mode) return;
     p.gameMode = mode;
     if (mode === 'spectator') {
+      this.releaseShoulders(p, true);
       if (p.sleeping) this.wake(p, false);
       this.closeMenu(p, false);
       this.returnCursor(p);

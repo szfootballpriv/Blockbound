@@ -294,3 +294,65 @@ test('cat: tame with raw fish, wear a collar, stand up and curl up on a bed', as
   await expect.poll(async () => { const c = await cat(); return (c.flags & 262144) !== 0 && c.skin.endsWith(':asleep') && c.up > 0.5; }, { timeout: 40_000 }).toBe(true);
   expect(errors).toEqual([]);
 });
+
+test('parrot: tame with seeds, sit, fly after its owner onto a shoulder, shaken off by a fall', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  await give(page, 'wheat_seeds', 64);
+  await give(page, 'wheat_seeds', 64);
+  const id = await page.evaluate(() => {
+    const g = window.__blockbound!.game!, s = g.server;
+    s.mobs.spawning = false;
+    for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
+    const m = s.mobs.spawn('parrot', g.physics.x, g.physics.y, g.physics.z - 2, Math.PI);
+    m.noAi = true;
+    return m.id;
+  });
+  const bird = () => page.evaluate((id) => {
+    const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id);
+    const flying = [...(g.mobs as unknown as { mobs: Map<number, { type: string; flags: number }> }).mobs.values()].some((r) => r.type === 'parrot' && (r.flags & 524288) !== 0);
+    return { owner: m?.owner ?? null, sit: m?.orderedToSit ?? null, here: !!m, flying, riding: g.server.players.get('local')!.shoulders.length };
+  }, id);
+  await look(page, 0, -32);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id)).toBe(id);
+  await select(page, 'wheat_seeds');
+  let tries = 0;
+  while ((await bird()).owner === null && tries < 100) { await rightClick(page); tries++; }
+  expect(await bird()).toMatchObject({ owner: 'local', sit: false });
+  expect(await count(page, 'wheat_seeds')).toBe(128 - tries);
+  await page.keyboard.press('Digit9');
+  await page.waitForTimeout(100);
+  await rightClick(page);
+  expect((await bird()).sit).toBe(true);
+  await rightClick(page);
+  expect((await bird()).sit).toBe(false);
+
+  // Seven blocks off and three up: it flies over and settles on us.
+  const away = () => page.evaluate((id) => {
+    const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id);
+    if (!m) return;
+    m.x = g.physics.x + 7; m.y = Math.max(g.physics.y + 3, g.world.getHeight(Math.floor(m.x), Math.floor(m.z)) + 2);
+    m.shoulderWait = 200;
+    m.noAi = false;
+  }, id);
+  await away();
+  await expect.poll(async () => (await bird()).flying, { timeout: 10_000 }).toBe(true);
+  // It may dawdle once it is near (it wanders and stares, as in vanilla): then it starts over.
+  for (let i = 0; i < 5 && (await bird()).riding === 0; i++) {
+    if (i > 0) await away();
+    await page.waitForFunction(() => window.__blockbound!.game!.server.players.get('local')!.shoulders.length > 0, undefined, { timeout: 15_000 }).catch(() => undefined);
+  }
+  expect((await bird()).riding).toBe(1);
+  expect((await bird()).here).toBe(false);
+
+  // A jump off something high shakes it loose.
+  await page.waitForTimeout(1500);
+  await page.evaluate(() => { const g = window.__blockbound!.game!; g.physics.y += 3; g.physics.onGround = false; });
+  await expect.poll(async () => (await bird()).riding, { timeout: 10_000 }).toBe(0);
+  expect(await page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.type === 'parrot' && m.owner === 'local').length)).toBe(1);
+  expect(errors).toEqual([]);
+});

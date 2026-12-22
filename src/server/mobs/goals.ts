@@ -57,6 +57,8 @@ export interface MobEnv {
   view(o: Mob): MobPlayer;
   /** Drop one of an item in front of a mob. */
   drop(m: Mob, item: string): void;
+  /** Settle on its owner's shoulder, if it touches them and they will have it (vanilla setEntityOnShoulder). */
+  sitOnShoulder(m: Mob): boolean;
   /** Dropped items within `r` blocks on each axis that can be picked up. */
   itemsNear(x: number, y: number, z: number, r: number): Iterable<{ x: number; y: number; z: number }>;
   /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */

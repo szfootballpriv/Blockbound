@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -225,6 +225,11 @@ export class Mob implements MovingBody {
   followBonus = 1;
   /** Zombies: break wooden doors on Hard (vanilla Zombie.canBreakDoors); such zombies path through closed doors. */
   canBreakDoors = false;
+  /** Fliers: upward input while steering through the air, and no gravity then (vanilla FlyingMoveControl). */
+  private rise = 0;
+  private hovering = false;
+  /** Parrots: ticks since it last left a shoulder (vanilla ShoulderRidingEntity.rideCooldownCounter). */
+  shoulderWait = 0;
   /** Chickens: a chicken jockey's mount (no eggs, may despawn; vanilla Chicken.isChickenJockey). */
   chickenJockey = false;
   /** Zombies and husks: ticks with eyes under water, -1 when out (vanilla Zombie.inWaterTime). */
@@ -442,13 +447,16 @@ export class Mob implements MovingBody {
     this.fallDistance = 0;
   }
 
+  /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
+  get flies(): boolean { return this.def.flySpeed > 0; }
+
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0);
+      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -607,6 +615,8 @@ export class Mob implements MovingBody {
     this.swimGoal = null;
     this.move = null;
     this.forward = 0;
+    this.rise = 0;
+    this.hovering = false;
   }
 
   get navigating(): boolean {
@@ -700,6 +710,7 @@ export class Mob implements MovingBody {
     const m = this.move;
     this.strafe = 0;
     if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
+    if (this.def.flySpeed > 0) { this.tickFlyMove(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
       this.speed = m.speed * this.moveSpeed;
@@ -718,6 +729,24 @@ export class Mob implements MovingBody {
       m.jumping = true;
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
+  }
+
+  /**
+   * vanilla FlyingMoveControl: no gravity while it has somewhere to go,
+   * turning at most 90 degrees a tick, up or down as hard as forward.
+   */
+  private tickFlyMove(): void {
+    const m = this.move;
+    this.hovering = m !== null;
+    this.rise = 0;
+    if (!m) { this.forward = 0; return; }
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z;
+    if (this.path === null) this.move = null;
+    if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; return; }
+    if (dx * dx + dz * dz > 1e-4) this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    this.speed = m.speed * (this.onGround ? this.moveSpeed : this.def.flySpeed);
+    this.forward = this.speed;
+    this.rise = dy > 0 ? this.speed : -this.speed;
   }
 
   /**
@@ -823,13 +852,15 @@ export class Mob implements MovingBody {
   /** Add movement input to velocity in the facing frame (vanilla Entity.moveRelative). */
   private moveRelative(amount: number): void {
     let f = this.forward * 0.98, s = this.strafe * 0.98;
-    const len2 = f * f + s * s;
+    let up = this.rise;
+    const len2 = f * f + s * s + up * up;
     if (len2 < 1e-7) return;
-    if (len2 > 1) { const l = Math.sqrt(len2); f /= l; s /= l; }
+    if (len2 > 1) { const l = Math.sqrt(len2); f /= l; s /= l; up /= l; }
     f *= amount; s *= amount;
     const sin = Math.sin(this.yaw), cos = Math.cos(this.yaw);
     this.vx += -f * sin - s * cos;
     this.vz += -f * cos + s * sin;
+    this.vy += up * amount;
   }
 
   /**
@@ -888,11 +919,13 @@ export class Mob implements MovingBody {
       }
       this.moveSelf(world);
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
-      this.vy = (this.vy - GRAVITY) * 0.98;
+      // vanilla FlyingAnimal: the same drag upwards as sideways.
+      this.vy = (this.vy - (this.hovering ? 0 : GRAVITY)) * (this.def.flySpeed > 0 ? friction : 0.98);
       this.vx *= friction;
       this.vz *= friction;
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
-      if (this.def.flutters && !this.onGround && this.vy < 0) this.vy *= 0.6;
+      // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
+      if (this.def.flutters && !this.onGround && !this.hovering && this.vy < 0) this.vy *= 0.6;
     }
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
