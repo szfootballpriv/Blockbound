@@ -516,7 +516,7 @@ export class App {
     this.hud.setDrawn(g.interaction.usingHand, g.drawnLook());
     this.hud.setTouch(this.touchMode);
     if (this.touchMode) {
-      // What the use button would hold up: a shield, a bow, something to eat; else whatever the other hand has.
+      // What the use button would hold up: a shield, a bow, something to eat or to throw; else whatever the other hand has.
       const hand = g.interaction.holdingHand(), inv = g.inventory, held = hand === 'main' ? inv.slots[inv.selected] : inv.offhand;
       this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, held.loaded ? 'crossbow_arrow' : null) : null);
     }

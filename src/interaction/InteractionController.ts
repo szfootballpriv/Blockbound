@@ -149,9 +149,12 @@ export class InteractionController {
     return !!h && getItem(h)?.use === 'block' && !this.ctx.coolingDown?.(h);
   }
 
-  /** The hand whose item "use" would act with: eat, drink, draw, shoot or block; null when neither has one. */
+  /** An egg, a snowball or a potion to throw: a tap throws it too, but hits whoever stands in front. */
+  private throwsHeld(hand: Hand): boolean { const h = this.held(hand); return !!h && getItem(h)?.use === 'throw'; }
+
+  /** The hand whose item "use" would act with: eat, drink, draw, shoot, throw or block; null when neither has one. */
   holdingHand(): Hand | null {
-    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.loadedHeld(hand) || this.canBlockHeld(hand)) return hand;
+    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.loadedHeld(hand) || this.throwsHeld(hand) || this.canBlockHeld(hand)) return hand;
     return null;
   }
 

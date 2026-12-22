@@ -661,7 +661,8 @@ body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-a
 .kit-panel .extra { cursor: default; }
 .kit-panel .extra > * { opacity: .6; }
 .kit-off { margin-left: calc(9 * var(--px)); }
-.kit-name { flex: 1; text-align: right; font-size: calc(7 * var(--px)); padding-left: calc(4 * var(--px)); white-space: nowrap; }
+/* No width of its own: a long name wraps instead of making the panel wider under the pointer. */
+.kit-name { flex: 1 1 auto; width: 0; text-align: right; font-size: calc(7 * var(--px)); line-height: 1.1; padding-left: calc(4 * var(--px)); }
 .inv-slot.from { background: #a9a27a; }
 /* The match is over: only its result matters. */
 body:has(.screen[data-screen=pvp-result]) .hud { visibility: hidden; }

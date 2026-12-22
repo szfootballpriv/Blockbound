@@ -134,6 +134,8 @@ game explodes yet.
 | The bot threw away its flint and steel to make room for potions before using it | It gives up empty bottles and such instead |
 | Effect icons sat 3 pixels low; their times overlapped on narrow screens | Fixed |
 | The anvil's name field was too big on phones | Fixed |
+| In the kit editor a long name made the panel wider and moved the slots from under the pointer | Long names wrap |
+| On a phone, a tap with a potion to throw hit whoever stood in front instead | The item button throws it, and eggs and snowballs too |
 | In the creative inventory each slot named its item twice, so tools that look for an item found two | Fixed |
 
 **Older tests that were changed, and why:** one now switches monsters off, because
