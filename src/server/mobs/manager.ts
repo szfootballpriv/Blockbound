@@ -1,12 +1,12 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import {
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, GRASS_BLOCK, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, damageAfterArmor, familyOf, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WOLF_VARIANTS, damageAfterArmor, familyOf, wolfVariantFor, type MobType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -18,7 +18,8 @@ import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVUL
 import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
-import { NaturalSpawner } from './spawner';
+import './tamable'; // so do wolves
+import { NaturalSpawner, groupSize, spawnsOn, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
 export interface MobHost {
@@ -78,12 +79,15 @@ export const MAX_CRAMMING = 24;
 const HURT_MEMORY = 100;
 
 /** Farm animals and their spawn weights (vanilla BiomeDefaultFeatures.farmAnimals, groups of 4). */
-const FARM_ANIMALS: [MobType, number][] = [['sheep', 12], ['pig', 10], ['chicken', 10], ['cow', 8]];
+const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10], ['cow', 8]];
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
-const BIOME_ANIMALS: Record<string, [MobType, number][]> = {
-  plains: FARM_ANIMALS, forest: FARM_ANIMALS, birch_forest: FARM_ANIMALS, dark_forest: FARM_ANIMALS, flower_forest: FARM_ANIMALS,
-  taiga: FARM_ANIMALS, snowy_taiga: FARM_ANIMALS, savanna: FARM_ANIMALS, savanna_plateau: FARM_ANIMALS,
-  jungle: FARM_ANIMALS, sparse_jungle: FARM_ANIMALS, swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
+const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
+  plains: FARM_ANIMALS, birch_forest: FARM_ANIMALS, dark_forest: FARM_ANIMALS, flower_forest: FARM_ANIMALS,
+  forest: [...FARM_ANIMALS, ['wolf', 5]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8]],
+  savanna: FARM_ANIMALS, savanna_plateau: [...FARM_ANIMALS, ['wolf', 8, 4, 8]],
+  jungle: FARM_ANIMALS, sparse_jungle: [...FARM_ANIMALS, ['wolf', 8, 2, 4]], swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
+  wooded_badlands: [['wolf', 2, 4, 8]],
   meadow: [['sheep', 1]],
 };
 /** Chance per attempt that a chunk gets another animal group (vanilla creature generation probability). */
@@ -151,8 +155,7 @@ export class MobManager implements MobEnv {
         return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
       },
       biomeAt: (x, z) => {
-        const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
-        return c ? biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '') : null;
+        return this.biomeAt(x, z);
       },
       count: (cat) => {
         let n = 0;
@@ -173,6 +176,27 @@ export class MobManager implements MobEnv {
       return o && o.alive ? this.view(o) : null;
     }
     return this.host.player(id);
+  }
+  private biomeAt(x: number, z: number): string | null {
+    x = Math.floor(x); z = Math.floor(z);
+    const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+    return c ? biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '') : null;
+  }
+
+  /** Ticks run, the clock for what players remember of their fights. */
+  private time = 0;
+  /** Each player's last fight, for their pets (vanilla lastHurtMob, lastHurtByMob). */
+  private fights = new Map<string, { hit?: { id: string; time: number }; hurtBy?: { id: string; time: number } }>();
+  /** A player hit this mob, or was hurt by it: their pets join in. */
+  noteFight(playerId: string, what: 'hit' | 'hurtBy', m: Mob): void {
+    let f = this.fights.get(playerId);
+    if (!f) this.fights.set(playerId, f = {});
+    f[what] = { id: `mob:${m.id}`, time: this.time };
+  }
+  combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null {
+    const e = this.fights.get(playerId)?.[what];
+    if (!e || this.time - e.time > HURT_MEMORY) return null;
+    return this.player(e.id) ? e : null;
   }
   /** A mob as other mobs see it when it is their target. */
   view(o: Mob): MobPlayer {
@@ -329,6 +353,7 @@ export class MobManager implements MobEnv {
     m.yaw = yaw; m.headYaw = yaw;
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
+    if (type === 'wolf') m.variant = wolfVariantFor(this.biomeAt(x, z) ?? '');
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
     if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
@@ -354,6 +379,7 @@ export class MobManager implements MobEnv {
   }
 
   tick(): void {
+    this.time++;
     const players = [...this.host.players()];
     const peaceful = this.host.difficulty() === 'peaceful';
     const ticked: Mob[] = [];
@@ -474,6 +500,7 @@ export class MobManager implements MobEnv {
     if (m.vehicle && !m.vehicle.alive) m.dismount();
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     if (m.isAnimal) this.tickAnimal(m);
+    if (m.type === 'wolf') this.tickWolf(m);
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
@@ -664,6 +691,7 @@ export class MobManager implements MobEnv {
     }
     const before = m.health;
     m.health = Math.max(0, m.health - dealt);
+    if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
     if (src.player) {
       m.lastHurtBy = src.player.id;
       m.lastHurtByTime = m.age;
@@ -888,6 +916,8 @@ export class MobManager implements MobEnv {
 
   /** Two animals in love that may breed (vanilla Animal.canMate). */
   canMate(a: Mob, b: Mob): boolean {
+    // vanilla Wolf.canMate: both tamed, and the partner not sitting.
+    if (a.def.tameable && (!a.tame || !b.tame || b.sitting)) return false;
     return a !== b && a.type === b.type && a.alive && b.alive && a.inLove > 0 && b.inLove > 0 && !a.baby && !b.baby;
   }
 
@@ -912,7 +942,90 @@ export class MobManager implements MobEnv {
     const child = this.spawn(a.type, a.x, a.y, a.z, a.yaw);
     child.setGrowAge(BABY_START_AGE);
     if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
+    if (a.type === 'wolf') {
+      // vanilla Wolf.getBreedOffspring: one parent's coat; a pet's pup belongs to the same owner, its collar mixed from both.
+      child.variant = this.rand() < 0.5 ? a.variant : b.variant;
+      if (a.owner !== null) {
+        child.owner = a.owner;
+        child.health = child.maxHealth;
+        child.collar = mixedColour(a.collar, b.collar, () => this.rand());
+      }
+    }
     return child;
+  }
+
+  /**
+   * A player uses an item (or an empty hand) on a wolf (vanilla
+   * Wolf.mobInteract). A bone tames a wild, calm one with a 1 in 3 chance.
+   * A pet takes meat to heal (2 health per nutrition point), then as
+   * breeding food; its owner can dye its collar, and anything else tells it
+   * to sit or stand. 'used' takes one of the item.
+   */
+  interactWolf(m: Mob, playerId: string, item: string | null): 'used' | 'done' | false {
+    if (!m.alive || m.type !== 'wolf') return false;
+    const food = !!item && m.def.food.includes(item);
+    if (!m.tame) {
+      if (item === 'blockbound:bone' && !m.angry) {
+        if (Math.floor(this.rand() * 3) === 0) this.tame(m, playerId);
+        else this.event(m, 'tameFail');
+        return 'used';
+      }
+      return food && this.feed(m, playerId) ? 'used' : false;
+    }
+    if (food && m.health < m.maxHealth) {
+      m.health = Math.min(m.maxHealth, m.health + 2 * (getItem(item!)?.food?.nutrition ?? 1));
+      m.extraVersion++;
+      this.event(m, 'fed');
+      return 'used';
+    }
+    const mine = m.owner === playerId;
+    if (mine && item?.endsWith('_dye')) {
+      const c = item.slice('blockbound:'.length, -'_dye'.length) as SheepColour;
+      if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(c) && c !== m.collar) {
+        m.collar = c;
+        m.extraVersion++;
+        return 'used';
+      }
+    }
+    if (food && this.feed(m, playerId)) return 'used';
+    if (item === `blockbound:${m.type}_spawn_egg`) return this.spawnBabyFromEgg(m) ? 'used' : false;
+    if (!mine) return false;
+    m.orderedToSit = !m.orderedToSit;
+    m.jumping = false;
+    m.stopNavigation();
+    m.target = null;
+    return 'done';
+  }
+
+  /** Give a mob an owner (vanilla TamableAnimal.tame): full health at its tamed maximum, sitting, hearts. */
+  tame(m: Mob, playerId: string): void {
+    m.owner = playerId;
+    m.health = m.maxHealth;
+    m.stopNavigation();
+    m.target = null;
+    m.lastHurtBy = null;
+    m.angerTime = 0; m.angryAt = null;
+    m.orderedToSit = true;
+    m.extraVersion++;
+    this.event(m, 'tamed');
+  }
+
+  /**
+   * vanilla Wolf.aiStep and NeutralMob.updatePersistentAnger: a new target
+   * makes it angry for 20-39 seconds, running down while it is not after a
+   * player; when that ends it forgets. Out of the water or rain and standing
+   * still, a wet wolf shakes itself dry.
+   */
+  private tickWolf(m: Mob): void {
+    const t = m.target ? this.player(m.target) : null;
+    if (m.target && (!t || !t.attackable)) m.target = null;
+    if (!t && m.angryAt?.startsWith('mob:')) { m.angerTime = 0; m.angryAt = null; }
+    else if (t && t.id !== m.angryAt) { m.angryAt = t.id; m.angerTime = 400 + Math.floor(this.rand() * 381); }
+    if (m.angerTime > 0 && (!t || t.mob) && --m.angerTime === 0) { m.angryAt = null; m.target = null; m.lastHurtBy = null; }
+    const wet = m.inWater || this.host.rainingAt(Math.floor(m.x), Math.floor(m.y + m.height), Math.floor(m.z));
+    if (wet) { m.wet = true; m.shakeTime = -1; }
+    else if (m.wet && m.shakeTime < 0 && m.onGround && !m.navigating) { m.shakeTime = 0; this.event(m, 'shake'); }
+    if (m.shakeTime >= 0 && ++m.shakeTime >= 40) { m.shakeTime = -1; m.wet = false; }
   }
 
   /** A spawn egg used on an animal of its own kind makes a baby (vanilla Mob.spawnOffspringFromSpawnEgg). */
@@ -970,14 +1083,15 @@ export class MobManager implements MobEnv {
     for (let groups = 0; r() < CREATURE_PROBABILITY && groups < 4; groups++) {
       let inGroup = 0;
       let pick = r() * total;
-      let type = table[0][0];
-      for (const [t, w] of table) { if ((pick -= w) < 0) { type = t; break; } }
+      let entry = table[0];
+      for (const e of table) { if ((pick -= e[1]) < 0) { entry = e; break; } }
+      const type = entry[0], size = groupSize(entry, r);
       const def = MOBS[type];
       let lx = Math.floor(r() * 16), lz = Math.floor(r() * 16);
       const sx = lx, sz = lz;
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < size; i++) {
         for (let tries = 0; tries < 4; tries++) {
-          const y = this.groundFor(x0 + lx, z0 + lz, def.height);
+          const y = this.groundFor(type, x0 + lx, z0 + lz, def.height);
           if (y !== null) {
             const m = this.spawn(type, x0 + lx + 0.5, y, z0 + lz + 0.5, r() * Math.PI * 2);
             if (type === 'sheep') m.colour = randomSheepColour(r);
@@ -999,12 +1113,12 @@ export class MobManager implements MobEnv {
     return spawned;
   }
 
-  /** The feet height of an animal standing on the topmost grass block of a column, or null. */
-  private groundFor(x: number, z: number, height: number): number | null {
+  /** The feet height of an animal standing on the topmost block of a column its kind spawns on, or null. */
+  private groundFor(type: MobType, x: number, z: number, height: number): number | null {
     const w = this.world;
     const top = Math.min(WORLD_HEIGHT - 2, w.getHeight(x, z) + 1);
     for (let y = top; y > Math.max(0, top - 24); y--) {
-      if (w.getBlockOr(x, y - 1, z, AIR) !== GRASS_BLOCK) continue;
+      if (!spawnsOn(type, w.getBlockOr(x, y - 1, z, AIR))) continue;
       let free = true;
       for (let k = 0; k < Math.ceil(height); k++) if (!Number.isNaN(COLLISION[w.getBlockOr(x, y + k, z, BEDROCK) * 6])) { free = false; break; }
       return free ? y : null;
@@ -1023,6 +1137,17 @@ export class MobManager implements MobEnv {
     m.followBonus = Math.max(0.5, Math.min(3, num(s.followBonus, 1)));
     m.canBreakDoors = familyOf(m.type) === 'zombie' && m.type !== 'drowned' && s.canBreakDoors === true;
     m.chickenJockey = m.type === 'chicken' && s.chickenJockey === true;
+    // The owner first: a pet's max health is higher.
+    if (m.def.tameable && typeof s.owner === 'string' && s.owner) {
+      m.owner = s.owner;
+      m.orderedToSit = s.sitting === true;
+      if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(s.collar ?? '')) m.collar = s.collar!;
+    }
+    if (m.type === 'wolf') {
+      m.variant = (WOLF_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'pale';
+      // Mob ids change between sessions, so only anger at a player carries over.
+      if (typeof s.angryAt === 'string' && !s.angryAt.startsWith('mob:')) { m.angryAt = s.angryAt; m.angerTime = Math.max(0, Math.min(780, Math.round(num(s.angerTime, 0)))); }
+    }
     m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
     m.fire = Math.max(0, Math.round(num(s.fire, 0)));
     m.age = Math.max(0, Math.round(num(s.age, 0)));

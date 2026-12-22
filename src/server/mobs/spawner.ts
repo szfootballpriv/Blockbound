@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { AIR, BEDROCK, COLLISION, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
+import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { MOBS, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
@@ -24,8 +24,13 @@ const SPAWN_RANGE = 128;
 /** No spawning this close to a player, or to the world spawn (vanilla 24). */
 const MIN_PLAYER_DIST = 24;
 
-/** A spawn entry: the mob, its weight and its group size (vanilla SpawnerData, min = max here). */
-export type SpawnEntry = [MobType, number, number?];
+/** A spawn entry: the mob, its weight and its smallest and largest group (vanilla SpawnerData; 4 when left out, max = min when left out). */
+export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: number];
+
+/** How many of an entry spawn together (vanilla minCount + random(1 + maxCount - minCount)). */
+export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => number): number {
+  return max > min ? min + Math.floor(rand() * (1 + max - min)) : min;
+}
 
 /** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has; zombie villagers count as zombies). */
 const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100]];
@@ -59,7 +64,7 @@ export interface SpawnerHost {
   thundering(): boolean;
   worldSpawn(): { x: number; z: number };
   /** Animals that may spawn on grass in the column's biome, or none. */
-  animalsAt(x: number, z: number): [MobType, number][] | null;
+  animalsAt(x: number, z: number): SpawnEntry[] | null;
   /** The column's biome name, without the namespace. */
   biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
@@ -70,6 +75,11 @@ export interface SpawnerHost {
 /** A block a mob can stand on (vanilla BlockStateBase.isValidSpawn: solid, opaque, not bedrock). */
 export function validFloor(id: number): boolean {
   return IS_SOLID[id] === 1 && IS_OPAQUE[id] === 1 && id !== BEDROCK && COLLISION[id * 6 + 4] >= 1;
+}
+
+/** May an animal of this kind spawn on this block (vanilla *_SPAWNABLE_ON tags)? */
+export function spawnsOn(type: MobType, floor: number): boolean {
+  return MOBS[type].spawnOn.includes(BLOCKS[floor].name);
 }
 
 /** A block a mob may spawn inside (vanilla NaturalSpawner.isValidEmptySpawnBlock): no collision, no fluid. */
@@ -143,7 +153,7 @@ export class NaturalSpawner {
           const entry = this.pick(category, x, z);
           if (!entry) break;
           type = entry[0];
-          size = entry[2] ?? 4; // vanilla spawn entries: groups of 4, drowned one at a time
+          size = groupSize(entry, r); // vanilla spawn entries: mostly groups of 4, drowned one at a time
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
         if (category === 'monster' && d2 > 128 * 128) continue;
@@ -217,8 +227,8 @@ export class NaturalSpawner {
       if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;
       return true;
     }
-    // vanilla Animal.checkAnimalSpawnRules: on grass, in light above 8.
-    if (below !== GRASS_BLOCK) return false;
+    // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
+    if (!spawnsOn(type, below)) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;
   }
 }

@@ -355,6 +355,21 @@ is recorded as a limitation.
         devices with few array layers.
       Known gaps: a patch stays inside its chunk (vanilla features can
       cross into the next one).
+
+      H2, taming and the wolf: **Done** (commit "Stage 5 H2a"):
+      - taming shared by all pets: owner, sitting, following and
+        teleporting, joining the owner's fights, saved with the world;
+      - wild wolves in packs with a coat for each biome (nine coats), that
+        hunt sheep and skeletons and turn on whoever hits one, as a pack;
+        skeletons run from wolves;
+      - bones tame (1 in 3), meat heals and breeds, dyes colour the
+        collar, an empty hand sits or stands; pups inherit owner, coat and
+        a mixed collar;
+      - angry face, tail by health, begging, sitting and shaking dry.
+      Known gaps: the wolf has no voice yet (its bark, growl and whine
+      wait for the sound rework); no wolf armor yet (with the armadillo);
+      wolves do not hunt rabbits or foxes yet (those come next).
+      Rabbit and fox: next.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

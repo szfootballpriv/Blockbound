@@ -1090,6 +1090,7 @@ export class GameServer {
       this.fxAt('attackNoDamage', at.x, at.y, at.z);
       return false;
     }
+    this.mobs.noteFight(p.id, 'hit', m);
     if (sprintHit) {
       // vanilla: +1 knockback along the look, and the attacker stops sprinting.
       this.mobs.knockback(m, 0.5, look[0], look[1]);
@@ -1141,12 +1142,17 @@ export class GameServer {
       this.markInv(p);
       return true;
     }
-    if (!held) return false;
     const useOne = () => {
       if (p.gameMode === 'creative') return;
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     };
+    if (m.type === 'wolf') {
+      const used = this.mobs.interactWolf(m, p.id, held?.item ?? null);
+      if (used === 'used') useOne();
+      return used !== false;
+    }
+    if (!held) return false;
     // vanilla DyeItem.interactLivingEntity: recolour an unsheared sheep.
     if (held.item.endsWith('_dye') && m.type === 'sheep') {
       const colour = held.item.slice('blockbound:'.length, -'_dye'.length) as B.SheepColour;
@@ -1183,6 +1189,7 @@ export class GameServer {
     p.stats.lastAttacker = m.def.displayName;
     const dealt = this.damage(p, amount, 'mob', m);
     if (dealt <= 0) return false;
+    this.mobs.noteFight(p.id, 'hurtBy', m);
     p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
     // vanilla doHurtTarget: burning zombies set you alight, husks leave you hungry, cave spiders poison.
     this.mobs.hitEffects(m, p.x, p.z, (ticks) => p.stats.ignite(ticks), (id, ticks) => { if (ticks > 0) p.stats.addEffect(id, ticks, 0); });
@@ -1245,6 +1252,7 @@ export class GameServer {
         player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
         mob: mobShooter?.alive ? mobShooter : undefined,
       });
+      if (dealt > 0 && shooter) this.mobs.noteFight(shooter.id, 'hit', m);
       if (dealt > 0 && a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
       return dealt > 0;
     }
@@ -1256,6 +1264,8 @@ export class GameServer {
     p.stats.lastAttacker = a.ownerName || 'Arrow';
     const dealt = this.damage(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
+    const archer = typeof a.owner === 'number' ? this.mobs.mobs.get(a.owner) : undefined;
+    if (archer?.alive) this.mobs.noteFight(p.id, 'hurtBy', archer);
     if (Math.hypot(back.x, back.z) > 1e-6) p.send({ t: 'knockback', strength: 0.4, x: back.x, z: back.z });
     if (a.effect) p.stats.addEffect(a.effect.id, a.effect.duration, 0);
     return true;

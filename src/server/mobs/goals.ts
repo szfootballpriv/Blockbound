@@ -52,6 +52,10 @@ export interface MobEnv {
   canMate(a: Mob, b: Mob): boolean;
   /** Have young (vanilla Animal.spawnChildFromBreeding). */
   breed(a: Mob, b: Mob): void;
+  /** Mobs as target views, near a point. */
+  view(o: Mob): MobPlayer;
+  /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
+  combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null;
 }
 
 export interface MobPlayer {
@@ -155,8 +159,10 @@ export class FloatGoal extends Goal {
 /** Run to random spots for a while after being hurt or while burning (vanilla PanicGoal). */
 export class PanicGoal extends Goal {
   readonly flags = MOVE;
-  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  /** `environmental`: only fire and the like, not a fight (vanilla PANIC_ENVIRONMENTAL_CAUSES). */
+  constructor(m: Mob, env: MobEnv, private speed: number, private environmental = false) { super(m, env); }
   private shouldPanic(): boolean {
+    if (this.environmental) return this.m.fire > 0;
     // Hurt by anyone, a player or another mob (vanilla getLastHurtByMob), or burning.
     return this.m.lastHurtBy !== null || this.m.fire > 0;
   }
@@ -430,14 +436,62 @@ export class EatGrassGoal extends Goal {
   }
 }
 
+/**
+ * Keep away from something (vanilla AvoidEntityGoal): when one is within
+ * `range` and in sight, run to a spot farther from it, at `sprint` speed
+ * while it is within 7 blocks, else at `walk`.
+ */
+export class AvoidEntityGoal extends Goal {
+  readonly flags = MOVE;
+  private threat: MobPlayer | null = null;
+  private away: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private find: () => Iterable<MobPlayer>, private range: number, private walk: number, private sprint: number) {
+    super(m, env);
+  }
+  canUse(): boolean {
+    let best: MobPlayer | null = null, bestD = this.range * this.range;
+    for (const t of this.find()) {
+      const d = (t.x - this.m.x) ** 2 + (t.y - this.m.y) ** 2 + (t.z - this.m.z) ** 2;
+      if (d >= bestD || !this.env.canSee(this.m, t.x, t.eyeY, t.z)) continue;
+      best = t; bestD = d;
+    }
+    if (!best) return false;
+    const away = randomWalkTarget(this.env.world, this.m, () => this.env.rand(), 16, 7,
+      (x, y, z) => (x + 0.5 - best!.x) ** 2 + (y - best!.y) ** 2 + (z + 0.5 - best!.z) ** 2, true);
+    if (!away || (away.x + 0.5 - best.x) ** 2 + (away.z + 0.5 - best.z) ** 2 < bestD) return false;
+    this.threat = best;
+    this.away = away;
+    return true;
+  }
+  start(): void {
+    const a = this.away!;
+    this.m.navigateTo(this.env.world, a.x, a.y, a.z, this.walk);
+  }
+  canContinue(): boolean { return this.m.navigating; }
+  stop(): void { this.threat = null; this.m.stopNavigation(); }
+  tick(): void {
+    const t = this.threat ? this.env.player(this.threat.id) : null;
+    if (!t) return;
+    const near = (t.x - this.m.x) ** 2 + (t.y - this.m.y) ** 2 + (t.z - this.m.z) ** 2 < 49;
+    this.m.pathSpeed = near ? this.sprint : this.walk;
+  }
+}
+
 /** Face along (dx, dz) at once (used when a goal wants an immediate turn). */
 export function faceTowards(m: Mob, x: number, z: number): void {
   m.yaw = yawTowards(x - m.x, z - m.z);
 }
 
+type Registrar = (m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector) => void;
+/** Goal tables of mobs with files of their own (tamable.ts), which register themselves here. */
+const REGISTRARS = new Map<string, Registrar>();
+export function setMobGoals(type: string, fn: Registrar): void { REGISTRARS.set(type, fn); }
+
 /** The goals each mob type runs, with vanilla priorities and speeds. */
 export function registerGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   const d = m.def;
+  const own = REGISTRARS.get(m.type);
+  if (own) { own(m, env, goals, targets); return; }
   switch (m.type) {
     case 'pig':
     case 'cow':

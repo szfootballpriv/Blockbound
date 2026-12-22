@@ -1,11 +1,15 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
-import { MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CONVERTING, MOB_ON_FIRE, MOB_SHEARED, familyOf, type MobType } from '../../mobs/defs';
+import {
+  MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, WOLF_VARIANTS,
+  familyOf, type MobInteractView, type MobType, type WolfVariant,
+} from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
 import { CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, ZOMBIE } from './monsters';
+import { wolfModel } from './wolf';
 import { tileIndex } from '../tiles';
 import { armorModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
@@ -18,7 +22,7 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -57,6 +61,7 @@ uniform float uGamma;
 uniform vec2 uLight;
 uniform vec3 uTint;
 uniform float uHurt;
+uniform float uShade;
 in vec2 vUv;
 in float vWool;
 in float vShade;
@@ -66,6 +71,7 @@ void main() {
   vec4 c = texture(uSkin, vUv);
   if (c.a < 0.5) discard;
   if (vWool > 0.5 && vWool < 1.5) c.rgb *= uTint;
+  c.rgb *= uShade; // a wet coat
   // Hurt and dying: a red overlay mixed in before lighting (vanilla OverlayTexture, 30% red).
   c.rgb = mix(c.rgb, vec3(1.0, 0.0, 0.0), uHurt * 0.3);
   vec2 l = vec2(uLight.x * uDaylight, uLight.y);
@@ -188,6 +194,11 @@ interface Replica {
   /** The item in the right hand, drawn on the arm (null when empty or baked into the model). */
   held: THREE.Mesh | null;
   heldId: string | null;
+  /** Which skin it wears (a wolf's coat and mood). */
+  skin: string;
+  /** Begging head tilt, 0 to 1 (vanilla Wolf.interestedAngle), and the wet shake in seconds, or -1. */
+  beg: number; oBeg: number;
+  shake: number; oShake: number;
   /** Equipment changed since the meshes were last made. */
   equipDirty: boolean;
 }
@@ -200,9 +211,10 @@ interface TypeAssets {
 const MODELS: Record<MobType, ModelDef> = {
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
+  wolf: wolfModel('pale', false),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset). */
-const BABY_HEAD: Partial<Record<string, [number, number]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2] };
+const BABY_HEAD: Partial<Record<string, [number, number]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4] };
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -252,6 +264,9 @@ export function heldMatrix(kind: HeldKind, pivot: readonly number[], out: THREE.
 }
 const HELD_MATRICES = new Map<string, THREE.Matrix4>();
 
+/** A mob under the crosshair. */
+export interface PickedMob { id: number; distance: number; type: MobType; view: MobInteractView }
+
 /** Linear interpolation of angles the short way round. */
 function lerpAngle(a: number, b: number, t: number): number {
   let d = (b - a) % (Math.PI * 2);
@@ -270,7 +285,7 @@ function lerpAngle(a: number, b: number, t: number): number {
 export class MobRenderer {
   readonly group = new THREE.Group();
   private mobs = new Map<number, Replica>();
-  private assets = new Map<MobType, TypeAssets>();
+  private assets = new Map<string, TypeAssets>();
   private shadowMesh: THREE.Mesh;
   private shadowGeo: THREE.InstancedBufferGeometry;
   private aShadow: THREE.InstancedBufferAttribute;
@@ -280,6 +295,8 @@ export class MobRenderer {
   onStep: ((type: MobType, x: number, y: number, z: number) => void) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   /** A status-effect swirl in a colour (0xRRGGBB). */
+  /** Drops flying off a wolf shaking itself dry. */
+  onShake: ((x: number, y: number, z: number, width: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
@@ -344,10 +361,19 @@ export class MobRenderer {
     return this.mobs.size;
   }
 
-  private assetsFor(type: MobType): TypeAssets | null {
-    const hit = this.assets.get(type);
+  /** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
+  private static skinOf(type: MobType, flags: number, extra: MobExtra | null): string {
+    if (type !== 'wolf') return '';
+    const coat = (WOLF_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'pale';
+    // vanilla Wolf.getTexture: a pet never bares its teeth.
+    return flags & MOB_ANGRY && !(flags & MOB_TAME) ? `${coat}:angry` : coat;
+  }
+
+  private assetsFor(type: MobType, skin = ''): TypeAssets | null {
+    const id = `${type}:${skin}`;
+    const hit = this.assets.get(id);
     if (hit) return hit;
-    const def = MODELS[type];
+    const def = type === 'wolf' ? wolfModel(skin.split(':')[0] as WolfVariant, skin.endsWith(':angry')) : MODELS[type];
     if (!def) return null;
     const model = buildModel(def);
     // Room for poses and the death roll beyond the rest shape.
@@ -358,20 +384,21 @@ export class MobRenderer {
         uSkin: { value: model.texture },
         uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
         uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
-        uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
+        uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
         uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
       },
       vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
     });
     const a = { model, material };
-    this.assets.set(type, a);
+    this.assets.set(id, a);
     return a;
   }
 
   add(s: MobState): void {
     const old = this.mobs.get(s.id);
     if (old) { this.drop(old); }
-    const a = this.assetsFor(s.mob);
+    const skin = MobRenderer.skinOf(s.mob, s.flags, s.extra ?? null);
+    const a = this.assetsFor(s.mob, skin);
     if (!a) return;
     // Each mob gets its own uniforms (bones, light, flash) on a clone sharing the program and skin.
     const material = a.material.clone();
@@ -388,10 +415,12 @@ export class MobRenderer {
       flap: 0, oFlap: 0, flapSpeed: 0, oFlapSpeed: 0, flapping: 1, onGround: true, age: 0, light: this.light(s.x, s.y + 0.5, s.z),
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, equipDirty: true,
+      skin, beg: 0, oBeg: 0, shake: -1, oShake: -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
     this.mobs.set(s.id, r);
+    this.applyLook(r);
     this.group.add(mesh);
   }
 
@@ -407,7 +436,16 @@ export class MobRenderer {
 
   setFlags(id: number, flags: number): void {
     const r = this.mobs.get(id);
-    if (r) r.flags = flags;
+    if (r) { r.flags = flags; this.applyLook(r); }
+  }
+
+  /** Coat, mood and collar colour, after its flags or extras changed. */
+  private applyLook(r: Replica): void {
+    if (r.type !== 'wolf') return;
+    const skin = MobRenderer.skinOf(r.type, r.flags, r.extra);
+    if (skin !== r.skin) { r.skin = skin; r.material.uniforms.uSkin = this.assetsFor(r.type, skin)!.material.uniforms.uSkin; }
+    const t = WOOL_TINTS[r.extra?.collar ?? 0] ?? WOOL_TINTS[0];
+    (r.material.uniforms.uTint.value as THREE.Color).setRGB(t[0] / 255, t[1] / 255, t[2] / 255);
   }
 
   /** A sheep was dyed: retint its wool. */
@@ -421,7 +459,7 @@ export class MobRenderer {
 
   setExtra(id: number, extra: MobExtra | null): void {
     const r = this.mobs.get(id);
-    if (r) { r.extra = extra; r.equipDirty = true; }
+    if (r) { r.extra = extra; r.equipDirty = true; this.applyLook(r); }
   }
 
   /**
@@ -481,7 +519,7 @@ export class MobRenderer {
           uSkin: { value: model.texture },
           uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
           uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
-          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 },
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
           uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
         },
         vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
@@ -513,6 +551,7 @@ export class MobRenderer {
       case 'death': r.dying = true; r.deathTime = 0; r.hurtTime = 10; break;
       case 'eatGrass': r.eat = 40; break;
       case 'attack': r.attack = SWING_TICKS; break;
+      case 'shake': r.shake = r.oShake = 0; break;
     }
   }
 
@@ -543,15 +582,18 @@ export class MobRenderer {
    * The mob the ray from (ox, oy, oz) along (dx, dy, dz) hits first within
    * `reach` (vanilla ProjectileUtil.getEntityHitResult on the boxes), or null.
    */
-  pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type: MobType } | null {
-    let best: { id: number; distance: number; type: MobType } | null = null;
+  pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number, me = ''): PickedMob | null {
+    let best: PickedMob | null = null;
     for (const r of this.mobs.values()) {
       if (r.dying) continue;
       const d = MOBS[r.type];
       const k = r.flags & MOB_BABY ? 0.5 : 1;
       const h = d.width / 2 * k;
       const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height * k, r.z + h);
-      if (t !== null && t <= reach && (!best || t < best.distance)) best = { id: r.id, distance: t, type: r.type };
+      if (t !== null && t <= reach && (!best || t < best.distance)) {
+        const tame = (r.flags & MOB_TAME) !== 0;
+        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0 } };
+      }
     }
     return best;
   }
@@ -573,6 +615,16 @@ export class MobRenderer {
       if (r.dying) r.deathTime++;
       if (r.eat > 0) r.eat--;
       if (r.attack > 0) r.attack--;
+      if (r.type === 'wolf') {
+        r.oBeg = r.beg;
+        r.beg += ((r.flags & MOB_INTERESTED ? 1 : 0) - r.beg) * 0.4;
+        r.oShake = r.shake;
+        if (r.shake >= 0) {
+          r.shake += 0.05;
+          if (r.shake >= 2 || r.dying) r.shake = r.oShake = -1;
+          else if (r.shake > 0.4) this.onShake?.(r.x, r.y + MOBS.wolf.height * 0.8, r.z, MOBS.wolf.width);
+        }
+      }
       if (r.type === 'chicken') {
         // vanilla Chicken.aiStep wing flapping.
         r.oFlap = r.flap; r.oFlapSpeed = r.flapSpeed;
@@ -629,7 +681,10 @@ export class MobRenderer {
       const u = r.material.uniforms;
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
       u.uHurt.value = r.hurtTime > 0 || r.dying ? 1 : 0;
-      u.uHideWool.value = r.flags & MOB_SHEARED ? 1 : 0;
+      // A wolf's collar is drawn like wool: tinted, and hidden until it is tamed.
+      u.uHideWool.value = (r.type === 'wolf' ? !(r.flags & MOB_TAME) : r.flags & MOB_SHEARED) ? 1 : 0;
+      // vanilla Wolf.getWetShade: 0.75 when soaked, back to 1 as it shakes.
+      u.uShade.value = r.flags & MOB_WET ? Math.min(1, 0.75 + Math.max(0, r.shake) / 2 * 0.25) : 1;
       if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r, x, y, z, k, camX, camZ);
       if (this.shadows && !r.dying) {
         const s = this.shadowFor(r.type, x, y, z, camX, camY, camZ);
@@ -775,6 +830,43 @@ export class MobRenderer {
           head.oy = -9 * posScale;
           head.rx = -ang;
         }
+        break;
+      }
+      case 'wolf': {
+        const sitting = (r.flags & MOB_SITTING) !== 0;
+        const tail = p.get('tail'), body = p.get('body'), mane = p.get('mane');
+        const angry = (r.flags & MOB_ANGRY) !== 0;
+        // vanilla Wolf.getTailAngle: straight out when angry; a pet's tail droops as its health falls.
+        const max = r.extra?.maxHealth ?? 8, hp = r.extra?.health ?? max;
+        const tailUp = angry ? 1.5393804 : r.flags & MOB_TAME ? (0.55 - (max - hp) * 0.02) * Math.PI : Math.PI / 5;
+        tail.rx = -tailUp;
+        // It wags with the stride, and a content sitting pet's tail sweeps slowly.
+        tail.rz = angry ? 0 : swing(0) * 0.5 + (sitting ? Math.sin((r.age + a) * 0.25 + r.id) * 0.18 : 0);
+        if (sitting) {
+          body.rx = Math.PI / 4; body.oy = -4.5;
+          mane.rx = 18 * DEG; mane.oy = -2; mane.oz = 0.5;
+          head.oz = 1.2;
+          for (const n of ['legBR', 'legBL']) { const l = p.get(n); l.rx = Math.PI / 2; l.oy = -7; l.oz = -2.5; }
+          for (const n of ['legFR', 'legFL']) { const l = p.get(n); l.rx = 0.4712389; l.oy = -0.8; l.oz = 0.5; }
+          tail.oy = -10; tail.oz = -0.5;
+        } else {
+          p.get('legBR').rx = swing(0);
+          p.get('legBL').rx = swing(Math.PI);
+          p.get('legFR').rx = swing(Math.PI);
+          p.get('legFL').rx = swing(0);
+        }
+        // Begging tilts the head; shaking rolls a wave from the head to the tail (vanilla getBodyRollAngle).
+        const beg = (r.oBeg + (r.beg - r.oBeg) * a) * 0.15 * Math.PI;
+        const t = r.shake >= 0 ? r.oShake + (r.shake - r.oShake) * a : -1;
+        const roll = (lag: number) => {
+          if (t < 0) return 0;
+          const f = Math.max(0, Math.min(1, (t + lag) / 1.8));
+          return Math.sin(f * Math.PI) * Math.sin(f * Math.PI * 11) * 0.15 * Math.PI;
+        };
+        head.rz = beg + roll(0);
+        mane.rz = roll(-0.08);
+        body.rz = roll(-0.16);
+        tail.rz += roll(-0.2);
         break;
       }
       case 'chicken': {

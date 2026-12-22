@@ -132,6 +132,14 @@ export interface MobExtra {
   vehicle?: number;
   /** Swirl particle colour (0xRRGGBB) of its status effects. */
   effectColour?: number;
+  /** Tamed animals: the owner's player id and the collar colour (index into SHEEP_WOOL_COLOURS). */
+  owner?: string;
+  collar?: number;
+  /** Coat or kind (a wolf's coat). */
+  variant?: string;
+  /** Health and max health of tameable animals (a wolf's tail shows its health). */
+  health?: number;
+  maxHealth?: number;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
@@ -141,7 +149,13 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
-  | 'converted';
+  | 'converted'
+  /** Taming: it took to the player (hearts) or did not (smoke) (vanilla entity events 7 and 6). */
+  | 'tamed' | 'tameFail'
+  /** A pet ate to heal. */
+  | 'fed'
+  /** A wet wolf shakes itself dry (vanilla entity event 8). */
+  | 'shake';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }

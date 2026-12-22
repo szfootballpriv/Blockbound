@@ -2,7 +2,8 @@ import type { World } from '../../world/World';
 import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
-  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INVISIBLE, MOB_ON_FIRE, MOB_SHEARED,
+  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -81,6 +82,16 @@ export interface SavedMob {
   canBreakDoors?: boolean;
   /** Chickens: carrying a baby zombie (vanilla IsChickenJockey). */
   chickenJockey?: boolean;
+  /** Tamed animals: the owning player's id (vanilla Owner), and told to sit (vanilla Sitting). */
+  owner?: string;
+  sitting?: boolean;
+  /** A tamed wolf's collar (vanilla CollarColor). */
+  collar?: SheepColour;
+  /** Coat or kind (vanilla variant): a wolf's coat. */
+  variant?: string;
+  /** Neutral mobs: ticks of anger left and at whom (vanilla AngerTime, AngryAt). */
+  angerTime?: number;
+  angryAt?: string;
 }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
@@ -232,6 +243,23 @@ export class Mob implements MovingBody {
   pathIndex = 0;
   pathSpeed = 1;
   private pathProgressTick = 0;
+  /** Tamed animals: the owning player's id (vanilla TamableAnimal owner); null when wild. */
+  owner: string | null = null;
+  /** Told to sit by its owner (vanilla orderedToSit), and sitting now (vanilla isInSittingPose). */
+  orderedToSit = false;
+  sitting = false;
+  /** A tamed wolf's collar colour (vanilla Wolf.getCollarColor, red by default). */
+  collar: SheepColour = 'red';
+  /** Coat or kind (vanilla variants): a wolf's coat; empty for mobs without variants. */
+  variant = '';
+  /** Neutral mobs (vanilla NeutralMob): ticks of anger left and the player or mob it is angry at. */
+  angerTime = 0;
+  angryAt: string | null = null;
+  /** Begging at a player holding something it wants (vanilla Wolf.isInterested). */
+  interested = false;
+  /** Wolves: wet from water or rain, and shaking it off (vanilla Wolf.isWet / isShaking). */
+  wet = false;
+  shakeTime = -1;
   /** Last state sent to clients. */
   sentX: number; sentY: number; sentZ: number; sentYaw = 0; sentHead = 0; sentPitch = 0; sentFlags = 0;
 
@@ -254,8 +282,12 @@ export class Mob implements MovingBody {
     if (baby !== this.baby) this.baby = baby;
   }
 
-  /** Max health attribute (vanilla MAX_HEALTH with its modifiers). */
-  get maxHealth(): number { return this.def.maxHealth * this.healthBonus; }
+  /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
+  get maxHealth(): number { return (this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  /** Tamed by a player (vanilla TamableAnimal.isTame). */
+  get tame(): boolean { return this.owner !== null; }
+  /** Angry at someone (vanilla NeutralMob.isAngry). */
+  get angry(): boolean { return this.angerTime > 0; }
   /** Follow range attribute: how far it notices and paths to targets. */
   get followRange(): number { return this.def.followRange * this.followBonus; }
   /** PathMob: foxes do not mind sweet berry bushes. */
@@ -386,7 +418,8 @@ export class Mob implements MovingBody {
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
-      | (this.conversionTime >= 0 ? MOB_CONVERTING : 0);
+      | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
+      | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -400,6 +433,9 @@ export class Mob implements MovingBody {
     if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
     const c = this.effects.size ? effectColour(this.effects) : null;
     if (c !== null) { e.effectColour = c; any = true; }
+    if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }
+    if (this.variant) { e.variant = this.variant; any = true; }
+    if (this.def.tameable) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
   }
 
@@ -431,6 +467,9 @@ export class Mob implements MovingBody {
     if (this.followBonus !== 1) s.followBonus = this.followBonus;
     if (this.canBreakDoors) s.canBreakDoors = true;
     if (this.chickenJockey) s.chickenJockey = true;
+    if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.variant) s.variant = this.variant;
+    if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }
     for (const slot of EQUIP_SLOTS) {
       const st = this.equipment[slot];
       if (!st) continue;

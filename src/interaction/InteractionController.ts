@@ -6,7 +6,7 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
-import { entityReach, itemActsOnMob, type MobType } from '../mobs/defs';
+import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -25,7 +25,7 @@ export interface InteractionContext {
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
   /** The nearest entity along a ray within `reach` (unit direction), or null. */
-  pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type?: MobType } | null;
+  pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type?: MobType; view?: MobInteractView } | null;
   /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
   attacked?(id: number, strength: number): void;
 }
@@ -42,7 +42,7 @@ const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanil
 export class InteractionController {
   target: RayHit | null = null;
   /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
-  entityTarget: { id: number; distance: number; type?: MobType } | null = null;
+  entityTarget: { id: number; distance: number; type?: MobType; view?: MobInteractView } | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
   /** Ticks spent eating, or null when not eating. */
   eating: number | null = null;
@@ -99,7 +99,7 @@ export class InteractionController {
    */
   private usesOnMob(): boolean {
     const e = this.entityTarget;
-    return !!e?.type && itemActsOnMob(this.held(), e.type);
+    return !!e?.type && itemActsOnMob(this.held(), e.type, e.view);
   }
 
   /** Is the held item food the player can eat now (or milk, which can always be drunk)? */

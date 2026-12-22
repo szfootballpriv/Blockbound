@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -62,6 +62,41 @@ export interface MobDef {
   ridingOffset: number;
   /** Spawn egg colours: shell and spots (0xRRGGBB, close to vanilla's so eggs read at a glance). */
   eggColours: [number, number];
+  /** Can be tamed (vanilla TamableAnimal), and its max health once tamed (wolves: 40). */
+  tameable: boolean;
+  tameHealth: number;
+  /** Blocks it may spawn on, by name (vanilla spawn rule tags); animals default to grass blocks. */
+  spawnOn: readonly string[];
+}
+
+/** vanilla ItemTags.MEAT. */
+export const MEAT: readonly string[] = ['beef', 'chicken', 'cooked_beef', 'cooked_chicken', 'cooked_mutton', 'cooked_porkchop', 'cooked_rabbit', 'mutton', 'porkchop', 'rabbit', 'rotten_flesh']
+  .map((n) => `blockbound:${n}`);
+/** vanilla ItemTags.WOLF_FOOD: meat, fish and rabbit stew (the fish this game has so far). */
+export const WOLF_FOOD: readonly string[] = [...MEAT, ...['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'rabbit_stew'].map((n) => `blockbound:${n}`)];
+
+/** Wolf coats (vanilla WolfVariants), each from its biome; pale everywhere else. */
+export const WOLF_VARIANTS = ['pale', 'woods', 'ashen', 'black', 'chestnut', 'rusty', 'spotted', 'striped', 'snowy'] as const;
+export type WolfVariant = (typeof WOLF_VARIANTS)[number];
+/**
+ * vanilla wolf_variant spawn biomes: woods in forests, ashen in snowy taiga,
+ * rusty in sparse jungle, spotted on savanna plateaus, striped in wooded
+ * badlands, pale in taiga and elsewhere. Black (old-growth pine taiga),
+ * chestnut (old-growth spruce taiga) and snowy (groves) come from biomes
+ * this world does not generate yet.
+ */
+export function wolfVariantFor(biome: string): WolfVariant {
+  switch (biome) {
+    case 'forest': return 'woods';
+    case 'snowy_taiga': return 'ashen';
+    case 'sparse_jungle': return 'rusty';
+    case 'savanna_plateau': return 'spotted';
+    case 'wooded_badlands': return 'striped';
+    case 'old_growth_pine_taiga': return 'black';
+    case 'old_growth_spruce_taiga': return 'chestnut';
+    case 'grove': return 'snowy';
+    default: return 'pale';
+  }
 }
 
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
@@ -73,7 +108,8 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, noFallDamage: false, bushProof: false, ambientInterval: 80,
-    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], ...d,
+    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], tameable: false, tameHealth: d.maxHealth,
+    spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
 
@@ -89,6 +125,12 @@ export const MOBS: Record<MobType, MobDef> = {
   husk: def({ type: 'husk', eggColours: [0x797061, 0xe6cc94], displayName: 'Husk', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, undead: true, ridingOffset: -0.7, scale: 1.0625 }),
   drowned: def({ type: 'drowned', eggColours: [0x8ff1d7, 0x799c65], displayName: 'Drowned', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7, swims: true }),
   stray: def({ type: 'stray', eggColours: [0x617677, 0xdde4e3], displayName: 'Stray', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  // vanilla Wolf: 8 health wild, 40 tamed; attack 4; speed 0.3.
+  wolf: def({
+    type: 'wolf', eggColours: [0xd7d3d3, 0xceaf96], displayName: 'Wolf', category: 'creature', maxHealth: 8, width: 0.6, height: 0.85, eyeHeight: 0.68,
+    speed: 0.3, attack: 4, panicSpeed: 1.5, food: WOLF_FOOD, tameable: true, tameHealth: 40,
+    spawnOn: ['grass_block', 'snow_block', 'snow', 'podzol', 'coarse_dirt'].map((n) => `blockbound:${n}`),
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
@@ -113,6 +155,16 @@ export const MOB_DRAWING = 32;
 export const MOB_INVISIBLE = 64;
 /** Turning into another mob (a zombie drowning into a drowned): it shakes (vanilla isUnderWaterConverting). */
 export const MOB_CONVERTING = 128;
+/** Tamed by a player (vanilla TamableAnimal.isTame). */
+export const MOB_TAME = 256;
+/** Sitting (vanilla isInSittingPose). */
+export const MOB_SITTING = 512;
+/** Angry at someone (vanilla NeutralMob.isAngry): bared teeth, raised tail. */
+export const MOB_ANGRY = 1024;
+/** Begging: head tilted at a player holding a bone or food (vanilla Wolf.isInterested). */
+export const MOB_INTERESTED = 2048;
+/** Soaked: a wolf's coat darkens until it shakes itself dry. */
+export const MOB_WET = 4096;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {
@@ -139,14 +191,31 @@ export function playerAttackDamage(base: number, strength: number, critical: boo
   return critical ? d * 1.5 : d;
 }
 
+/** What a client knows of a mob it is pointing at, beyond its type. */
+export interface MobInteractView {
+  /** Tamed, and by this player. */
+  tame?: boolean;
+  ownedByMe?: boolean;
+  angry?: boolean;
+  baby?: boolean;
+  health?: number;
+  maxHealth?: number;
+}
+
 /**
  * Does using `item` on a mob of `type` act on the mob rather than being used
  * as usual (vanilla Mob.interact returning a consuming result on the client)?
  * Shears on sheep, a bucket on a cow, dye on sheep, a spawn egg on an animal
- * of its own kind, and breeding food on its animal. Shared by the client (to
- * not eat the carrot it is feeding to a pig) and the server.
+ * of its own kind, and breeding food on its animal; a bone on a wild wolf
+ * that is not angry; anything on your own tamed animal (feeding, dyeing its
+ * collar or telling it to sit). Shared by the client (to not eat the carrot
+ * it is feeding to a pig) and the server.
  */
-export function itemActsOnMob(item: string | null, type: MobType): boolean {
+export function itemActsOnMob(item: string | null, type: MobType, view: MobInteractView = {}): boolean {
+  if (MOBS[type].tameable) {
+    if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));
+    if (item === 'blockbound:bone') return !view.angry;
+  }
   if (!item) return false;
   if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
   if (item === 'blockbound:bucket') return type === 'cow';

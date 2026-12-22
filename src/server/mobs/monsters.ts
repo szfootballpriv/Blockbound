@@ -3,7 +3,7 @@ import { SEA_LEVEL } from '../../world/constants';
 import { familyOf } from '../../mobs/defs';
 import type { Mob } from './Mob';
 import {
-  FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
+  AvoidEntityGoal, FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
   setMonsterGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
 import { randomWalkTarget } from './pathfinding';
@@ -102,23 +102,36 @@ function keepTarget(m: Mob, env: MobEnv, mustSee: boolean, unseen: () => number,
   return true;
 }
 
-/** Turn on whoever hurt it (vanilla HurtByTargetGoal). */
+/**
+ * Turn on whoever hurt it (vanilla HurtByTargetGoal). A pet never turns on
+ * its owner or on the owner's other pets (vanilla TamableAnimal.canAttack).
+ * With `alertOthers`, others of its kind nearby that have no target and the
+ * same owner (or none) join in.
+ */
 export class HurtByTargetGoal extends Goal {
   readonly flags = TARGET;
   private seenHurt = -1;
   private unseen = 0;
+  constructor(m: Mob, env: MobEnv, private alertOthers = false) { super(m, env); }
   canUse(): boolean {
     const by = this.m.lastHurtBy;
     if (!by || this.m.lastHurtByTime === this.seenHurt) return false;
     const p = this.env.player(by);
     // Not the mob it rides or that rides it (vanilla: same vehicle).
     if (p?.mob && p.mob.rootVehicle === this.m.rootVehicle) return false;
+    if (this.m.owner !== null && (by === this.m.owner || p?.mob?.owner === this.m.owner)) return false;
     return !!p && p.attackable;
   }
   start(): void {
     this.m.target = this.m.lastHurtBy;
     this.seenHurt = this.m.lastHurtByTime;
     this.unseen = 0;
+    if (!this.alertOthers) return;
+    const m = this.m, r = m.followRange, by = this.env.player(m.lastHurtBy!);
+    for (const o of this.env.mobsNear(m.x, m.y, m.z, r, 10, r)) {
+      if (o === m || o.type !== m.type || o.target !== null || o.owner !== m.owner || o === by?.mob) continue;
+      o.target = m.lastHurtBy;
+    }
   }
   canContinue(): boolean {
     return keepTarget(this.m, this.env, false, () => ++this.unseen, () => { this.unseen = 0; });
@@ -580,6 +593,11 @@ export class DrownedSwimUpGoal extends Goal {
 }
 
 /** The goals of each monster, with vanilla priorities and speeds. */
+/** Wolves near a skeleton, which runs from them (vanilla AbstractSkeleton AvoidEntityGoal<Wolf>). */
+function* wolvesNear(m: Mob, env: MobEnv): Generator<MobPlayer> {
+  for (const o of env.mobsNear(m.x, m.y, m.z, 6, 3, 6)) if (o.type === 'wolf') yield env.view(o);
+}
+
 export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   if (m.type === 'drowned') {
     // vanilla Drowned.addBehaviourGoals: no door breaking; water by day, the shore by night.
@@ -618,6 +636,7 @@ export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targe
     case 'skeleton':
       goals.add(2, new RestrictSunGoal(m, env));
       goals.add(3, new FleeSunGoal(m, env, 1));
+      goals.add(3, new AvoidEntityGoal(m, env, () => wolvesNear(m, env), 6, 1, 1.2));
       goals.add(4, new RangedBowAttackGoal(m, env, 1, 15));
       goals.add(4, new SkeletonMeleeGoal(m, env, 1.2, false));
       goals.add(5, new StrollGoal(m, env, 1));

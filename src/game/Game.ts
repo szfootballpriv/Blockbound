@@ -61,19 +61,21 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
  * outright); the drowned has its own gurgling voice.
  */
-const VOICES: Record<MobType, { voice: Animal | Monster; pitch: number; step: Animal | Monster }> = {
+const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; step: Animal | Monster }> = {
   pig: { voice: 'pig', pitch: 1, step: 'pig' }, cow: { voice: 'cow', pitch: 1, step: 'cow' },
   sheep: { voice: 'sheep', pitch: 1, step: 'sheep' }, chicken: { voice: 'chicken', pitch: 1, step: 'chicken' },
   zombie: { voice: 'zombie', pitch: 1, step: 'zombie' }, skeleton: { voice: 'skeleton', pitch: 1, step: 'skeleton' },
   spider: { voice: 'spider', pitch: 1, step: 'spider' },
   husk: { voice: 'zombie', pitch: 0.8, step: 'zombie' }, drowned: { voice: 'drowned', pitch: 1, step: 'zombie' },
   stray: { voice: 'skeleton', pitch: 0.85, step: 'skeleton' }, cave_spider: { voice: 'spider', pitch: 1, step: 'spider' },
+  // No voice yet: the wolf's bark, growl and whine come with the sound rework.
+  wolf: { voice: null, pitch: 1.2, step: 'pig' },
 };
 
 /**
@@ -212,6 +214,10 @@ export class Game {
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
     this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
+    // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
+    this.mobs.onShake = (x, y, z, w) => {
+      for (let i = Math.floor(Math.random() * 4); i > 0; i--) this.particles.effect(x + (Math.random() * 2 - 1) * w, y, z + (Math.random() * 2 - 1) * w, 0x5f8fe0);
+    };
     this.arrows.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour, true);
     renderer.scene.add(this.lightning.group);
     this.ambient = new AmbientFx(this.world, this.particles);
@@ -234,7 +240,7 @@ export class Game {
       stats: () => this.stats,
       swing: () => this.hand.swingHand(),
       sneaking: () => this.physics.crouching,
-      pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.mobs.pick(ex, ey, ez, dx, dy, dz, reach),
+      pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
         const p = this.physics;
@@ -696,11 +702,18 @@ export class Game {
       case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
       // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
       case 'shoot': this.sfx('bow.shoot', { ...pos, volume: 1, pitch: 1 / (Math.random() * 0.4 + 0.8) }); break;
+      case 'tameFail':
+        // vanilla TamableAnimal.spawnTamingParticles(false): 7 puffs of smoke.
+        for (let i = 0; i < 7; i++) {
+          this.particles.smoke(at.x + (Math.random() * 2 - 1) * MOBS[type].width, at.y + Math.random() * MOBS[type].height + 0.5, at.z + (Math.random() * 2 - 1) * MOBS[type].width);
+        }
+        break;
+      case 'tamed':
       case 'love':
       case 'heart': {
         // vanilla Animal.handleEntityEvent(18): 7 hearts around the body; in love, one every half second.
         const d = MOBS[type], k = at.baby ? 0.5 : 1;
-        for (let i = ev === 'love' ? 7 : 1; i > 0; i--) {
+        for (let i = ev === 'heart' ? 1 : 7; i > 0; i--) {
           const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.02;
           this.particles.heart(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + Math.random() * d.height * k + 0.5, at.z + (Math.random() * 2 - 1) * d.width * k, g(), g(), g());
         }

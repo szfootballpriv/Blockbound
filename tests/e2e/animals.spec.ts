@@ -90,3 +90,68 @@ test('sweet berries: plant, grow with bone meal, pick, and get slowed and pricke
   expect(await page.evaluate(() => window.__blockbound!.game!.stats.health)).toBeLessThan(20);
   expect(errors).toEqual([]);
 });
+
+test('wolf: tame with bones, collar, sit and stand, dye, heal and follow', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  await give(page, 'bone', 64);
+  await give(page, 'blue_dye', 2);
+  await give(page, 'beef', 3);
+  // A wolf held still two blocks ahead.
+  const id = await page.evaluate(() => {
+    const g = window.__blockbound!.game!, s = g.server;
+    s.mobs.spawning = false;
+    for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
+    const m = s.mobs.spawn('wolf', g.physics.x, g.physics.y, g.physics.z - 2, Math.PI);
+    m.noAi = true;
+    return m.id;
+  });
+  const wolf = () => page.evaluate((id) => {
+    const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!;
+    return { owner: m.owner, sit: m.orderedToSit, collar: m.collar, health: m.health, x: m.x, z: m.z };
+  }, id);
+  await look(page, 0, -32);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id)).toBe(id);
+
+  // Bones until it takes to us: one bone a try.
+  await select(page, 'bone');
+  let tries = 0;
+  while ((await wolf()).owner === null && tries < 40) { await rightClick(page); tries++; }
+  expect((await wolf())).toMatchObject({ owner: 'local', sit: true, collar: 'red', health: 40 });
+  expect(await count(page, 'bone')).toBe(64 - tries);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: 'test-results/h2-wolf-tamed.png' });
+
+  // Dye the collar; meat heals it.
+  await select(page, 'blue_dye');
+  await rightClick(page);
+  expect((await wolf()).collar).toBe('blue');
+  expect(await count(page, 'blue_dye')).toBe(1);
+  await page.evaluate((id) => { window.__blockbound!.game!.server.mobs.mobs.get(id)!.health = 20; }, id);
+  await select(page, 'beef');
+  await rightClick(page);
+  expect((await wolf()).health).toBe(26);
+  expect(await count(page, 'beef')).toBe(2);
+
+  // An empty hand tells it to stand, and it comes along.
+  await page.keyboard.press('Digit9');
+  await page.waitForTimeout(100);
+  await rightClick(page);
+  expect((await wolf()).sit).toBe(false);
+  await page.evaluate((id) => {
+    const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id)!;
+    m.x += 14; // left far behind, on the surface: it teleports to us
+    m.y = g.world.getHeight(Math.floor(m.x), Math.floor(m.z));
+    m.noAi = false;
+  }, id);
+  await expect.poll(async () => { const w = await wolf(); const p = await state(page); return Math.hypot(w.x - p.x, w.z - p.z); }, { timeout: 20_000 }).toBeLessThan(4);
+
+  // Saved with the world.
+  const saved = await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.save(), id);
+  expect(saved).toMatchObject({ mob: 'wolf', owner: 'local', collar: 'blue' });
+  expect(errors).toEqual([]);
+});
