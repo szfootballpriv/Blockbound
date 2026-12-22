@@ -435,6 +435,7 @@ export class InventoryScreen {
       el.className = 'inv-slot';
       el.dataset.item = s.item;
       el.innerHTML = stackHtml(s);
+      el.querySelector('img')!.removeAttribute('data-item'); // the slot itself says what it is
       this.bindSlot(el, (b, shift) => this.actions.creativeTake(s, b, shift), () => tooltipHtml(s));
       pal.appendChild(el);
     }

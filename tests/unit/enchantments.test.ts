@@ -33,7 +33,7 @@ function duel(type: MobType = 'zombie', weapon: ItemStack | null = null) {
 }
 
 describe('the list', () => {
-  it('has the thirty-seven that have equipment in the game, at vanilla levels', () => {
+  it('has the thirty-one that have equipment in the game, at vanilla levels', () => {
     const max = Object.fromEntries(ENCHANTMENTS.map((e) => [e.id, e.max]));
     expect(max).toEqual({
       sharpness: 5, smite: 5, bane_of_arthropods: 5, knockback: 2, fire_aspect: 2, looting: 3, sweeping_edge: 3,

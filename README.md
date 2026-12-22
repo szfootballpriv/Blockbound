@@ -135,6 +135,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   tripwire hooks, snowballs, and shields, arrows and eggs checked against the
   newest Java version. The bot uses all of it. Results are in
   [docs/STAGE6_5_REPORT.md](docs/STAGE6_5_REPORT.md).
+- **Stage 7, XP, Enchanting & Brewing:** experience orbs and levels; the
+  enchanting table with its bookshelves; 31 enchantments that do what their
+  tooltips say; anvils, grindstones and brewing stands; every status effect,
+  and potions to drink, throw and leave hanging in the air. Villagers sell
+  enchanted goods, monsters wear them, and kits against the bot can have both.
+  Results are in [docs/STAGE7_REPORT.md](docs/STAGE7_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -200,8 +206,9 @@ when no GPU is available.
 | Look | Drag anywhere off the buttons (split controls: actions aim at the crosshair) |
 | Place block / use | Tap (opens crafting tables and furnaces, sleeps in beds) |
 | Break block | Hold (a tap with an empty hand also breaks) |
-| Eat, draw a bow, raise a shield | Hold the item button above Jump (eating also works by holding the screen) |
+| Eat, drink, draw a bow, raise a shield | Hold the item button above Jump (eating also works by holding the screen) |
 | Crossbow | Hold the item button to load, tap it or the screen to shoot |
+| Throw a potion, egg or snowball | Tap the item button |
 | Swap hands | Tap the offhand slot beside the hotbar |
 | Drop a stack | Long-press its hotbar slot |
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |
@@ -267,7 +274,7 @@ mobs/defs.ts            mob types and stats shared by server and client
   save/                   IndexedDB storage, chunk codec
   ui/                     HUD (hearts, hunger, air), inventory/crafting/furnace screens, death screen, menus, icons
 tests/unit/               Vitest
-tests/e2e/                Playwright (desktop, core, stage2, stage3, mobs, hostile-mobs, and mobile specs)
+tests/e2e/                Playwright: one spec for each group of systems, and `*.mobile` ones for touch
 tools/                    world analysis scripts (biome finder, world statistics, leak checks)
 docs/ARCHITECTURE.md      how the systems fit together
 docs/ROADMAP.md           stages and progress

@@ -1286,9 +1286,53 @@ to win nothing, and removed.
 **Client order each tick:** server tick, then match and bot (`Game.onTick`),
 then the player's own physics.
 
+**Kits** (`pvp/kit.ts`): `kitPieces` gives one stack for each piece that can be
+laid out; `kitExtras` the potions beyond the first, which `laidOut` puts in
+whatever slots are free. The editor and `giveKit` both use `laidOut`, so what is
+shown is what is given.
+
+**The bot's potions:** `wantsPotion` picks one it has a use for, `playPotion`
+drinks or throws it with the ordinary button, `rummage` opens its inventory and
+moves one stack every few clicks while it stands still, as the screen makes
+anyone do. How often it thinks of any of this is `potions` in `SKILLS`.
+
 **The sight** (crosshair and attack bar) sits on the page itself, outside the
 HUD: `mix-blend-mode: exclusion` gives vanilla's inverted colours, and any
 stacking context around it would stop it from seeing the world.
+
+### 8q. Stage 7: experience, enchanting, brewing
+
+**Experience** (`player/xp.ts`, `server/xpOrbs.ts`). Levels and the way to the
+next live in `PlayerStats.xp`. Orbs are entities of their own: like values near
+one another merge into one with a count, and they are stored with their chunk.
+
+**Enchantments** (`inventory/enchantments.ts`) are one table: what each goes on,
+weight, costs, highest level, which exclude one another. A stack has them in
+`ench`; `enchantsOf` answers for a stack in use (a book answers with none).
+Damage, digging, breathing and the rest ask there. Their effects on a hit are in
+`server/enchantHits.ts`.
+
+**Stations** (`inventory/stations.ts`) are plain functions: `tableOffers` (item,
+shelves, seed), `anvilWork`, `grindResult`, `grindXp`. `server/stationMenus.ts`
+wraps them in menus that take the price when the result is taken. The table's
+seed belongs to the player and moves only when something is enchanted.
+
+**Potions** (`inventory/potions.ts`) and **brewing** (`inventory/brewing.ts`):
+`brew(bottle, ingredient)` is a lookup, built from vanilla's lists.
+`server/brewingStand.ts` is the block entity; it must not import the menus, which
+import the block entities.
+
+**Status effects** (`mobs/effects.ts`) are shared by players and mobs: merging
+(a stronger one hides a longer weaker one, which comes back), ticking, speeds,
+colours. The client counts them down itself (`game/activeEffects.ts`) and
+hears only of changes. Lingering clouds are `server/clouds.ts` and
+`engine/PotionClouds.ts`.
+
+**The shimmer** is `FOIL_GLSL` in `engine/materials.ts`, added in the item and mob
+shaders where `uShine` is set. Items share a material, so `lightPerObject` sets it
+before each draw; dropped items are instances, whose sky light is raised by two to
+say so. Players send which of their things shine in `PlayerLook.glint`, mobs in
+`MobExtra.glint`.
 
 ## 9. Inventory (`inventory/`)
 
@@ -1482,13 +1526,11 @@ the server: ticks by population, path finding, saving).
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
   skeletons do not turn into strays (no powder snow); cave spiders come
   only from spawn eggs (no mineshafts).
-- Player armor has no enchantments or trims, and there are no
-  netherite pieces. Mobs hold items in the right hand only (no off-hand).
+- Player armor has no trims, and there are no netherite pieces. Mobs hold items in the right hand only (no off-hand).
 - The creative inventory has no tabs. Its armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).
-- Arrows do not stick visibly in mobs or players. Bows have no
-  enchantments, crossbows shoot only arrows (no fireworks), and players have no
+- Arrows do not stick visibly in mobs or players. Crossbows shoot only arrows (no fireworks), and players have no
   tipped arrows. Shields have no
   banners.
 - There is no third-person view of oneself. Other players have bodies, but the

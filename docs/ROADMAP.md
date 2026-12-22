@@ -106,21 +106,17 @@ Full details, test results and measured performance:
 Everything below is missing or simplified on purpose, and recorded so later
 stages can pick it up. Nothing here is a bug in an existing system.
 
-**Progression**
+**Progression** (experience, enchanting and brewing came with Stage 7; its own
+gaps are in [STAGE7_REPORT.md](STAGE7_REPORT.md))
 
-- No experience (XP): no XP orbs, levels or XP drops from mobs, mining,
-  smelting or breeding.
-- No enchanting, enchanting tables, bookshelves' enchanting use, or
-  enchanted books. No anvils: repair works only in the crafting grid.
-- No brewing: potions come from witches, trades and the creative inventory.
-  Milk clears every effect.
+- What brewing needs from the Nether and the End is sold by the wandering trader
+  until those worlds exist.
 
 **Armor, tools and items**
 
 - No netherite armor or tools (no Nether).
 - No armor trims or dyed leather armor.
-- No shields, crossbows, tridents or tipped arrows; bows have no
-  enchantments.
+- No tridents or tipped arrows.
 - Repeated gathering in the long playthrough test is stood in for by giving
   items (each kind of gathering is done for real once).
 
@@ -210,6 +206,17 @@ in survival and against the bot. The full brief is in
 - Asked for on the way: a scroll wheel setting that also tames Apple mice, and
   a fullscreen option with F11.
 
+## Stage 7 — XP, Enchanting & Brewing (complete, awaiting approval)
+
+One chain from the first orb to the last potion, worked by the same rules as
+Java's newest version. The full brief is in [STAGE7_BRIEF.md](STAGE7_BRIEF.md),
+the results in [STAGE7_REPORT.md](STAGE7_REPORT.md).
+
+- Experience: orbs, levels, every source the game has, death and saving.
+- Enchanting table and bookshelves, 31 enchantments, anvil, grindstone.
+- Brewing stand, 42 potions in three forms, 26 status effects, lingering clouds.
+- Librarians, enchanted wares, enchanted monsters; kits and a bot with potions.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
@@ -221,8 +228,6 @@ Order may change; each item lists what already exists to build on.
   raw metals, armor and a few small items were redrawn in Stage 6.5; food, dyes and
   blocks are still to be gone over.
 - **PvP extras:** several saved kits, more than one bot at a time.
-- **Progression:** experience, enchanting, anvils and brewing (status
-  effects exist for food; potions would extend them).
 - **Block behaviour:** redstone basics, stripped logs and wood blocks.
   Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
@@ -250,3 +255,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 4 follow-up | Packed texture atlas for GPUs with few array layers, creative armor slots, empty hotbar in new creative worlds, test hardening; roadmap and limitations updated; Stage 5 proposed |
 | Stage 6 | PvP Bot mode: shields, offhand, cobwebs, other players' bodies, three arenas, matches with full resets, a bot with four skill levels, kit editor; Java's attack bar and inverting crosshair |
 | Stage 6.5 | Crossbows, tripwire hooks, snowballs; shield and projectile accuracy; bot with crossbow, snowballs and better footwork; scroll wheel setting, fullscreen option |
+| Stage 7 | Experience, enchanting table, 31 enchantments, anvil, grindstone, brewing stand, all potions and effects, lingering clouds, librarians and lecterns, enchanted trades and monster gear, enchantments and potions in PvP kits and the bot's use of them |
