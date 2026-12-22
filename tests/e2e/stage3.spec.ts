@@ -287,6 +287,9 @@ test('sounds: audio starts on the first click; footsteps, mining hits, breaking,
   const steps = count(await played(), 'step.') - count(before, 'step.');
   expect(steps).toBeGreaterThanOrEqual(Math.floor(walked * 0.6) - 1);
   expect(steps).toBeLessThanOrEqual(Math.ceil(walked * 0.6) + 1);
+  // Back to where the ground is known to be flat: on a busy machine the walk can reach the slope beyond it.
+  await page.evaluate((p) => Object.assign(window.__blockbound!.game!.physics, { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0 }), spot);
+  await page.waitForTimeout(300);
 
   // Punch a log: the wood hit sound every 4 ticks, then the wood break sound.
   const log = await blockAhead(page, 'oak_log');

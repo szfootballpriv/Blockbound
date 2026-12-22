@@ -125,7 +125,27 @@ Shield, UHC, Archer, Everything.
 
 ## 7. Automated results
 
-@@AUTO@@
+| Check | Result |
+| --- | --- |
+| Type check and production build | clean |
+| Unit tests | 798 of 798 passed |
+| Browser tests, full run of all stages (desktop, phone-sized touch) | 82 of 86 passed, 4 failed |
+| Those 4 after correcting the tests | all passed |
+
+The four failures were looked into one by one. None was a fault in the game:
+
+- Three (menu and HUD, touch layout, creative armor slots) counted the hotbar or
+  the armor slots and did not expect the new offhand slot beside them. They now
+  name what they mean, and the last one checks for exactly those five slots.
+- One (sounds) walked for a fixed time, reached the edge of a slope and found no
+  block to punch. The walking speed was measured and is right, 4.32 blocks a
+  second. The test now goes back to flat ground first.
+
+The game itself did not change between the full run and this report. The four
+corrected tests were run again on their own, not the whole suite.
+
+New in this stage: 23 unit tests of player combat, 29 of arenas, kits and
+matches, 35 of the bot, and 7 browser tests of the mode.
 
 ## 8. Gameplay results
 
@@ -135,10 +155,10 @@ Shield, UHC, Archer, Everything.
 | --- | --- | --- |
 | Easy – Normal | 0 – 12 | 0 – 9 |
 | Normal – Hard | 0 – 12 | 0 – 9 |
-| Hard – Expert | 1 – 11 | 1 – 8 |
-| Same level | 5–7, 6–6, 9–3, 4–8 | 4–5, 4–5, 3–6, 5–4 |
+| Hard – Expert | 1 – 11 | 3 – 6 |
+| Same level, Easy to Expert | 5–7, 6–6, 9–3, 4–8 | 6–3, 5–4, 6–3, 3–6 |
 
-Rounds took 14 to 45 seconds on average. With the Everything kit two Experts
+Rounds took 13 to 43 seconds on average. With the Everything kit two Experts
 can heal and shoot for nearly five minutes; the longest round seen was 291
 seconds, and the optional time limit is there for that.
 
@@ -161,7 +181,7 @@ the player landing 13 hits and the bot 4 to 8.
 | What | Result |
 | --- | --- |
 | Bot's thinking, 20 minutes of play | median 0.04 ms a tick, 99% under 0.6 ms, worst 7.4 ms (a tick lasts 50 ms) |
-| Server and two bots together | 0.5 to 1.4 ms a tick |
+| Server and two bots together | 0.4 to 1.5 ms a tick |
 | Match and bot in the browser, desktop | median 0.1 ms, 99% 10.2 ms, worst 33 ms (another test was running beside it) |
 | Same, phone-sized with the processor slowed four times | median 0.7 ms, 99% 4.2 ms, worst 26 ms |
 | Memory, 40 minutes of play | 20.7 MB after eight minutes, 21.7 MB at the end |
