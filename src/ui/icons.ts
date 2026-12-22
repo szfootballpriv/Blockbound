@@ -1,7 +1,7 @@
 import { paintTiles, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
-import { BLOCKS } from '../world/blocks';
+import { BLOCKS, BLOCK_BOXES } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, PLAINS } from '../world/biomes';
 
 /**
@@ -87,6 +87,20 @@ export function itemIcon(itemId: string): string {
       box(6, 12, 0, 10, 16, 16);
       box(7, 4, 5, 9, 12, 8); box(7, 4, 12, 9, 12, 15);
       box(6, 0, 0, 10, 4, 16);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else if (def.renderType === 'boxes') {
+      // Its boxes from the farthest to the nearest, each with the three faces that show.
+      const k = 30 / 16;
+      const face = (tile: string | null, shade: number, sx: number, sy: number, w: number, h: number, dx: number, dy: number) => { if (tile && w > 0 && h > 0) ctx.drawImage(tileCanvas(tile, tint, shade), sx, sy, w, h, dx, dy, w, h); };
+      const boxes = [...BLOCK_BOXES[def.id]!].sort((p, q) => (p.box[0] + p.box[3] + p.box[2] + p.box[5] + p.box[1] + p.box[4]) - (q.box[0] + q.box[3] + q.box[2] + q.box[5] + q.box[1] + q.box[4]));
+      for (const { box: [x0, y0, z0, x1, y1, z1], tiles: [e, , u, , s] } of boxes) {
+        ctx.setTransform(k, 15 / 16, -k, 15 / 16, 32, 2 + k * (16 - y1));
+        face(u, 1, x0, z0, x1 - x0, z1 - z0, x0, z0);
+        ctx.setTransform(k, 15 / 16, 0, k, 32 - k * z1, 2 + 15 / 16 * z1);
+        face(s, 0.8, x0, 16 - y1, x1 - x0, y1 - y0, x0, 16 - y1);
+        ctx.setTransform(k, -15 / 16, 0, k, 32 + k * x1 - k * 16, 2 + 15 / 16 * (x1 + 16));
+        face(e, 0.62, 16 - z1, 16 - y1, z1 - z0, y1 - y0, 16 - z1, 16 - y1);
+      }
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else if (def.renderType === 'carpet') {
       // A slab one pixel high, lifted to the middle of the slot.

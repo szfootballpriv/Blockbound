@@ -72,7 +72,7 @@ describe('variant spawning', () => {
 
   it('biome tables: husks in the desert, strays on snowy plains, drowned in rivers and oceans one at a time', () => {
     const weight = (biome: string, type: string) => monstersOf(biome).find((e) => e[0] === type)?.[1] ?? 0;
-    expect([weight('desert', 'husk'), weight('desert', 'zombie')]).toEqual([80, 20]);
+    expect([weight('desert', 'husk'), weight('desert', 'zombie')]).toEqual([80, 19]);
     expect([weight('snowy_plains', 'stray'), weight('snowy_plains', 'skeleton')]).toEqual([80, 20]);
     expect(weight('river', 'drowned')).toBe(100);
     expect(weight('frozen_river', 'drowned')).toBe(1);

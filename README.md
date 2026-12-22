@@ -117,8 +117,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   And life in the water: fish, squid, dolphins, turtles with their eggs, and
   axolotls, over floors of seagrass. And bees, with nests on trees, hives,
   honey and honeycomb. And slimes, silverfish in infested stone, bogged and
-  witches, with potions to drink and to throw.
-  Still to come: villagers and traders. Progress and known gaps are in
+  witches, with potions to drink and to throw. And villagers, who take up
+  one of eleven trades at a work block, sleep in beds, farm, have children
+  and trade; zombie villagers to cure; and the wandering trader with its
+  llamas. Work blocks do their job for you too: smoker, blast furnace,
+  barrel, composter, cauldron, stonecutter and grindstone.
+  Still to come: a last round of testing. Progress and known gaps are in
   [docs/STAGE5_PROPOSAL.md](docs/STAGE5_PROPOSAL.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or

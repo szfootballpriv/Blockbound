@@ -112,7 +112,7 @@ stages can pick it up. Nothing here is a bug in an existing system.
   smelting or breeding.
 - No enchanting, enchanting tables, bookshelves' enchanting use, or
   enchanted books. No anvils: repair works only in the crafting grid.
-- No brewing: no brewing stands, potions, splash or lingering potions.
+- No brewing: potions come from witches, trades and the creative inventory.
   Status effects exist only as poison and hunger (from food), and milk
   clears them.
 
@@ -154,8 +154,8 @@ stages can pick it up. Nothing here is a bug in an existing system.
 - No structures (villages, mineshafts, dungeons, temples) and no cave
   biomes (Deep Dark, lush and dripstone caves); the world is 0–255 high.
 - No redstone, stripped logs or wood blocks; only logs have an axis.
-- Wheat is the only crop. Big (2×2) spruce trees do not grow.
-- No powder snow or fish buckets. Beds come only in white.
+- Big (2×2) spruce trees do not grow.
+- No powder snow. Beds come only in white.
 
 **Platform, rendering and audio**
 
@@ -191,7 +191,8 @@ Summary of the scope:
   breeding particles, new sounds.
 - New mobs: land animals (done, from the wolf to the frog and the bat),
   mounts with leads and name tags (done), water mobs (done), bees (done), slimes, silverfish,
-  bogged and witches (done), then villagers and traders.
+  bogged and witches (done), villagers, zombie villagers and wandering
+  traders (done).
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 

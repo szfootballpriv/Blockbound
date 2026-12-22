@@ -8,16 +8,21 @@ import { armorSlotOutline, playerDoll } from './playerDoll';
 import { PlayerPreview } from './PlayerPreview';
 import { MountPreview, type MountLook } from './MountPreview';
 import { MOBS } from '../mobs/defs';
+import { LEVEL_NAMES } from '../mobs/trades';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
   creativeTake(item: string, button: 0 | 1, shift: boolean): void;
   creativeTrash(): void;
+  /** A stonecutter's pattern or a trader's offer was picked. */
+  button(index: number): void;
   close(): void;
 }
 
 /** Touch: holding a slot this long acts as a right click (split a stack / place one). */
 const LONG_PRESS_MS = 400;
+
+const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 
 function itemName(s: ItemStack | null | undefined): string {
   if (!s) return '';
@@ -124,6 +129,7 @@ export class InventoryScreen {
   private layoutKey(): string {
     const k = this.menu?.kind ?? 'inventory';
     if (k === 'chest') return `chest${this.menu!.slots.length}`;
+    if (k === 'merchant') return `merchant${this.menu!.id}`;
     if (k === 'mount') return `mount${this.menu!.mob}:${this.menu!.slots.length}`;
     return this.mode === 'creative' && k === 'inventory' ? 'creative' : k;
   }
@@ -172,11 +178,11 @@ export class InventoryScreen {
     } else if (L.startsWith('chest')) {
       const n = this.menu!.slots.length;
       top = `
-        <div class="title">${n > 27 ? 'Large Chest' : 'Chest'}</div>
+        <div class="title">${esc(this.menu!.title ?? (n > 27 ? 'Large Chest' : 'Chest'))}</div>
         <div class="grid chest-grid" data-menu-grid="0-${n - 1}" data-testid="chest"></div>`;
     } else if (L === 'furnace') {
       top = `
-        <div class="title">Furnace</div>
+        <div class="title">${this.menu!.title ?? 'Furnace'}</div>
         <div class="furnace-area" data-testid="furnace">
           <div class="furnace-col">
             <div class="inv-slot" data-menu-slot="0" data-testid="furnace-input"></div>
@@ -185,6 +191,32 @@ export class InventoryScreen {
           </div>
           <div class="gauge arrow-gauge"><img src="${arrowIcon(false)}" alt=""><div class="fill" data-arrow><img src="${arrowIcon(true)}" alt=""></div></div>
           <div class="inv-slot result" data-menu-slot="2" data-testid="furnace-output"></div>
+        </div>`;
+    } else if (L === 'stonecutter') {
+      top = `
+        <div class="title">Stonecutter</div>
+        <div class="cutter-area" data-testid="stonecutter">
+          <div class="inv-slot" data-menu-slot="0" data-testid="cutter-input"></div>
+          <div class="cuts" data-cuts></div>
+          <div class="inv-slot result" data-menu-slot="1" data-testid="cutter-output"></div>
+        </div>`;
+    } else if (L === 'grindstone') {
+      top = `
+        <div class="title">Repair</div>
+        <div class="grind-area" data-testid="grindstone">
+          <div class="grind-col"><div class="inv-slot" data-menu-slot="0"></div><div class="inv-slot" data-menu-slot="1"></div></div>
+          <img class="arrow" src="${arrowIcon(false)}" alt="">
+          <div class="inv-slot result" data-menu-slot="2" data-testid="grind-output"></div>
+        </div>`;
+    } else if (L.startsWith('merchant')) {
+      top = `
+        <div class="title" data-merchant-title></div>
+        <div class="trade-level" data-level><i></i></div>
+        <div class="trade-area" data-testid="merchant">
+          <div class="offers" data-offers></div>
+          <div class="grind-col"><div class="inv-slot" data-menu-slot="0" data-testid="trade-a"></div><div class="inv-slot" data-menu-slot="1" data-testid="trade-b"></div></div>
+          <img class="arrow" src="${arrowIcon(false)}" alt="">
+          <div class="inv-slot result" data-menu-slot="2" data-testid="trade-output"></div>
         </div>`;
     }
     const creative = L === 'creative';
@@ -276,6 +308,46 @@ export class InventoryScreen {
     el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
   }
 
+  /** Buttons to choose one of several things by (kept as they are while nothing about them changed). */
+  private choices(box: HTMLElement | null, html: string[], cls: string, picked: number | undefined, name: (i: number) => string, off: (i: number) => boolean = () => false): void {
+    if (!box) return;
+    while (box.children.length > html.length) box.lastElementChild!.remove();
+    html.forEach((h, i) => {
+      let el = box.children[i] as HTMLElement | undefined;
+      if (!el) {
+        el = document.createElement('button');
+        el.className = cls;
+        // A click, not a press: on a touch screen the list scrolls under the finger.
+        el.addEventListener('click', () => this.actions.button(i));
+        el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
+        box.appendChild(el);
+      }
+      el.onmouseenter = () => { this.tooltip.textContent = name(i); this.tooltip.classList.remove('hidden'); };
+      if (el.dataset.html !== h) { el.dataset.html = h; el.innerHTML = h; }
+      el.classList.toggle('picked', i === picked);
+      el.classList.toggle('off', off(i));
+      el.setAttribute('aria-label', name(i));
+    });
+  }
+
+  /** A trader's list (vanilla MerchantScreen): costs on the left, goods on the right, a struck price where it has changed. */
+  private renderTrades(m: MenuSnapshot): void {
+    const offers = m.offers ?? [];
+    this.root.querySelector('[data-merchant-title]')!.textContent = m.level ? `${m.title} - ${LEVEL_NAMES[m.level]}` : m.title ?? '';
+    const bar = this.root.querySelector<HTMLElement>('[data-level]')!;
+    bar.classList.toggle('hidden', !m.level || m.level >= 5);
+    (bar.firstElementChild as HTMLElement).style.width = `${Math.round((m.progress ?? 0) * 100)}%`;
+    const goods = (s: ItemStack | null) => `<span class="good">${s ? stackHtml(s) : ''}</span>`;
+    const line = (s: ItemStack) => `${s.count} ${getItem(s.item)?.displayName ?? s.item}`;
+    this.choices(this.root.querySelector('[data-offers]'), offers.map((o) => {
+      const was = o.base !== o.a.count ? `<s>${o.base}</s>` : '';
+      return `${was}<span class="good">${stackHtml(o.a)}</span>${goods(o.b)}<span class="to">${o.soldOut ? '&#x2715;' : '&#x25B6;'}</span>${goods(o.gives)}`;
+    }), 'offer', m.picked, (i) => {
+      const o = offers[i];
+      return `${line(o.a)}${o.b ? ` + ${line(o.b)}` : ''}\nfor ${line(o.gives)}${o.soldOut ? '\nSold out for now' : ''}`;
+    }, (i) => offers[i].soldOut);
+  }
+
   private renderPalette(): void {
     const pal = this.root.querySelector<HTMLDivElement>('[data-palette]');
     if (!pal) return;
@@ -341,6 +413,10 @@ export class InventoryScreen {
       el.classList.toggle('empty', !m?.slots[i]);
       el.innerHTML = stackHtml(m?.slots[i] ?? null);
     }
+    if (m?.kind === 'stonecutter') {
+      this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => itemName({ item: m.cuts![i], count: 1 }));
+    }
+    if (m?.kind === 'merchant') this.renderTrades(m);
     if (m?.kind === 'furnace') {
       const flame = this.root.querySelector<HTMLElement>('[data-flame]');
       const arrow = this.root.querySelector<HTMLElement>('[data-arrow]');

@@ -5,6 +5,7 @@ import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
 import { paintMonsterItems } from './monsterTiles';
+import { paintWork } from './workTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -388,6 +389,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintWater(make, r);
   paintBees(make, r);
   paintMonsterItems(make, r);
+  paintWork(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1714,6 +1716,15 @@ export const DYE_RGB: Record<string, RGB> = {
  * a lit top-left, a darker rim and a little noise.
  */
 function paintStage5(make: Make, r: Random): void {
+  // Bad temper: a dark little thundercloud with a bolt under it.
+  make('angry', (t) => {
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const puff = [[5, 7, 3.4], [10.6, 7.2, 3.2], [8, 5, 3.4], [8, 8, 3]].some(([a, b, c]) => (x + 0.5 - a) ** 2 + (y + 0.5 - b) ** 2 < c * c);
+      if (puff) { const k = y < 4 ? 1.3 : y > 8 ? 0.6 : 1 - (y - 5) * 0.06; t.set(x, y, [78 * k, 74 * k, 86 * k]); }
+    }
+    for (const [x, y] of [[9, 10], [8, 11], [9, 11], [7, 12], [8, 12], [9, 12], [8, 13], [7, 14]]) t.set(x, y, [252, 214, 84]);
+  });
   // Love heart particle: a plump red heart with a dark rim and a bright shine, top left.
   make('heart', (t) => {
     clear(t);

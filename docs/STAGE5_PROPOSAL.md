@@ -551,5 +551,29 @@ is recorded as a limitation.
         every effect is kept in the save.
       Known gaps: no brewing, so potions come from witches or the creative
       inventory; bogged drop no tipped arrows; no sounds of their own.
-   6. villagers, zombie villagers and wandering traders.
+   6. villagers, zombie villagers and wandering traders: **Done** (commit
+      "Stage 5 L2"):
+      - villagers find a free bed and a free work block, and keep the hours
+        of the day: work, meet, wander, sleep. Eleven trades, five levels
+        each, with an outfit per trade and a pin per level. They open and
+        shut doors, flee from the undead, farm, bake, share food, and have
+        children when there is a bed to spare;
+      - trading over a menu: prices move with demand and with what the
+        villager thinks of you, stock runs out and is renewed at work;
+      - zombies hunt villagers and may turn them (half on Normal, all on
+        Hard); one zombie in twenty is a zombie villager; weakness and a
+        golden apple cure it, and it is grateful;
+      - the wandering trader comes by itself with two llamas on leads,
+        stays two days, drinks itself invisible at night;
+      - work blocks: smoker, blast furnace, barrel, composter, cauldron,
+        stonecutter, grindstone (all working), loom, smithing table,
+        fletching table and brewing stand (only for villagers so far);
+      - mobs under an invisibility effect are now drawn unseen (they were
+        not before, which also spoiled invisible spiders on Hard).
+      Known gaps: no villages, so villagers come from eggs, breeding and
+      cures; no librarian, cartographer or nitwit (no books or maps); goods
+      vanilla sells enchanted are sold plain; no gossip between villagers, no
+      meeting bell; wandering traders do not open doors; cauldrons do not
+      fill in the rain and collide as full blocks, like composters; barrels
+      have no open look; no sounds of their own.
 5. Polish, performance with many mobs, full regression and the report.

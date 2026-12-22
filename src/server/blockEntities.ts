@@ -1,7 +1,7 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, chestPartnerStep, getBlock, type HiveState } from '../world/blocks';
+import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, IS_BARREL, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
@@ -36,7 +36,15 @@ export class Furnace {
   /** Bumped on every change; menus resend when it moves. */
   version = 0;
 
-  constructor(readonly x: number, readonly y: number, readonly z: number) {}
+  constructor(readonly x: number, readonly y: number, readonly z: number, readonly kind: FurnaceKind = 'furnace') {}
+
+  /** What it makes of an item (vanilla SMOKING and BLASTING: food only, ores and metal only, both in half the time). */
+  recipe(item: string): { result: string; time: number } | null {
+    const r = findSmeltingRecipe(item);
+    if (!r || this.kind === 'furnace') return r;
+    const fits = this.kind === 'smoker' ? !!getItem(r.result)?.food : /_ore$|:raw_|:(iron|golden|chainmail|copper)_/.test(item);
+    return fits ? { result: r.result, time: r.time / 2 } : null;
+  }
 
   get lit(): boolean {
     return this.litTime > 0;
@@ -46,7 +54,7 @@ export class Furnace {
   inputChanged(prev: ItemStack | null): void {
     const now = this.items[FURNACE_INPUT];
     if (!now || !prev || !sameItem(now, prev)) {
-      this.cookTotal = now ? findSmeltingRecipe(now.item)?.time ?? 200 : 200;
+      this.cookTotal = now ? this.recipe(now.item)?.time ?? 200 : 200;
       this.cookTime = 0;
     }
     this.version++;
@@ -55,7 +63,7 @@ export class Furnace {
   private canBurn(): { result: string } | null {
     const input = this.items[FURNACE_INPUT];
     if (!input) return null;
-    const recipe = findSmeltingRecipe(input.item);
+    const recipe = this.recipe(input.item);
     if (!recipe) return null;
     const out = this.items[FURNACE_OUTPUT];
     if (!out) return { result: recipe.result };
@@ -95,7 +103,7 @@ export class Furnace {
           const inp = this.items[FURNACE_INPUT]!;
           inp.count--;
           if (inp.count <= 0) this.items[FURNACE_INPUT] = null;
-          this.cookTotal = this.items[FURNACE_INPUT] ? findSmeltingRecipe(this.items[FURNACE_INPUT]!.item)?.time ?? 200 : 200;
+          this.cookTotal = this.items[FURNACE_INPUT] ? this.recipe(this.items[FURNACE_INPUT]!.item)?.time ?? 200 : 200;
         }
         changed = true;
       } else if (this.cookTime > 0) {
@@ -119,8 +127,8 @@ export class Furnace {
     };
   }
 
-  static load(s: SavedFurnace): Furnace {
-    const f = new Furnace(s.x, s.y, s.z);
+  static load(s: SavedFurnace, kind: FurnaceKind = 'furnace'): Furnace {
+    const f = new Furnace(s.x, s.y, s.z, kind);
     f.items = [0, 1, 2].map((i) => {
       const st = s.items?.[i];
       return st && getItem(st.item) && st.count > 0 ? sanitize(st) : null;
@@ -161,6 +169,7 @@ export class Chest {
   }
 }
 
+const holdsItems = (id: number) => !!CHEST_STATE[id] || IS_BARREL[id] === 1;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
@@ -181,8 +190,9 @@ export class BlockEntityManager {
   constructor(private world: World) {
     world.onBlockChanged((ch) => {
       const was = getBlock(ch.prev).menu === 'furnace', now = getBlock(ch.id).menu === 'furnace';
-      if (was && !now) this.removeFurnace(ch.x, ch.y, ch.z, true);
-      else if (!was && now) this.furnaceAt(ch.x, ch.y, ch.z, true);
+      if (was && (!now || furnaceKind(ch.prev) !== furnaceKind(ch.id))) this.removeFurnace(ch.x, ch.y, ch.z, true);
+      if (now) this.furnaceAt(ch.x, ch.y, ch.z, true);
+      if (IS_BARREL[ch.prev] && !IS_BARREL[ch.id]) this.removeChest(ch.x, ch.y, ch.z);
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
@@ -202,15 +212,15 @@ export class BlockEntityManager {
   furnaceAt(x: number, y: number, z: number, create = false): Furnace | null {
     let f = this.furnaces.get(key(x, y, z)) ?? null;
     if (!f && create && getBlock(this.world.getBlock(x, y, z)).menu === 'furnace') {
-      f = new Furnace(x, y, z);
+      f = new Furnace(x, y, z, furnaceKind(this.world.getBlock(x, y, z)));
       this.furnaces.set(key(x, y, z), f);
     }
     return f;
   }
 
-  /** The contents of the chest block at (x, y, z), or null when there is none there. */
+  /** The contents of the chest or barrel at (x, y, z), or null when there is none there. */
   chestAt(x: number, y: number, z: number): Chest | null {
-    if (!CHEST_STATE[this.world.getBlock(x, y, z)]) return null;
+    if (!holdsItems(this.world.getBlock(x, y, z))) return null;
     let c = this.chests.get(key(x, y, z));
     if (!c) this.chests.set(key(x, y, z), c = new Chest(x, y, z));
     return c;
@@ -280,7 +290,7 @@ export class BlockEntityManager {
     for (const s of saved) {
       if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
       if (s.type === 'chest') {
-        if (CHEST_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.chests.set(key(s.x, s.y, s.z), Chest.load(s));
+        if (holdsItems(this.world.getBlock(s.x, s.y, s.z))) this.chests.set(key(s.x, s.y, s.z), Chest.load(s));
         continue;
       }
       if (s.type === 'hive') {
@@ -288,8 +298,9 @@ export class BlockEntityManager {
         continue;
       }
       if (s.type !== 'furnace') continue;
-      if (getBlock(this.world.getBlock(s.x, s.y, s.z)).menu !== 'furnace') continue;
-      this.furnaces.set(key(s.x, s.y, s.z), Furnace.load(s));
+      const id = this.world.getBlock(s.x, s.y, s.z);
+      if (getBlock(id).menu !== 'furnace') continue;
+      this.furnaces.set(key(s.x, s.y, s.z), Furnace.load(s, furnaceKind(id)));
     }
   }
 

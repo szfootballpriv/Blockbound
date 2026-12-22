@@ -25,11 +25,13 @@ import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { rear } from './mobs/horse';
 import { kneelTo } from './mobs/camel';
+import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
-import { ChestMenu, CraftingMenu, FurnaceMenu, MountMenu, type Menu, type MenuOwner } from './menus';
+import { ChestMenu, CraftingMenu, FurnaceMenu, GrindstoneMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
+import { compost, compostChance, emptyComposter } from './composting';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
@@ -157,7 +159,7 @@ export class GameServer {
 
   constructor(readonly world: World, opts: {
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>;
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock;
   } = {}) {
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
@@ -257,6 +259,14 @@ export class GameServer {
         this.blockEntities.markDirty(h);
         return true;
       },
+      dayTime: () => this.sim.time.day,
+      gameTime: () => this.sim.time.game,
+      toggleDoor: (x, y, z) => { this.toggleDoor(x, y, z); },
+      playerInBed: (x, y, z) => [...this.players.values()].some((p) => p.sleeping && p.sleeping.x === x && p.sleeping.y === y && p.sleeping.z === z),
+      bedside: (x, y, z) => this.standUpPosition(x, y, z),
+      compost: (x, y, z, item) => { const { used, grew } = compost(world, x, y, z, item, rand); if (used) this.composted(x, y, z, grew); return used; },
+      composterTaken: (x, y, z) => { if (emptyComposter(world, x, y, z)) this.entities.popResource(x, y + 1, z, { item: 'blockbound:bone_meal', count: 1 }); },
+      traderClock: { ...newTraderClock(), ...(Number.isFinite(opts.trader?.delay) && Number.isFinite(opts.trader?.chance) ? opts.trader : {}) },
       grew: (x, y, z) => this.fxAt('bonemeal', x + 0.5, y + 0.5, z + 0.5, 15),
     }, this.entities.removedThisTick);
     this.entities.mobs = this.mobs;
@@ -397,6 +407,8 @@ export class GameServer {
         this.damage(p, 5, 'lightning');
       }
     }
+    // vanilla Villager.thunderHit: a villager it strikes is a villager no more.
+    if (this._difficulty !== 'peaceful') for (const m of [...this.mobs.mobsNear(cx, y + 3, cz, 3, 6, 3)]) if (m.type === 'villager') { m.setEquip('mainhand', null); this.mobs.convert(m, 'witch').persistent = true; }
     for (const e of this.entities.items.values()) {
       if (Math.abs(e.x - cx) <= 3.3 && Math.abs(e.z - cz) <= 3.3 && e.y >= y - 3 && e.y <= y + 9) {
         this.entities.burnedThisTick.push(e.x, e.y, e.z);
@@ -471,6 +483,9 @@ export class GameServer {
           }
         } else p.inventory.click(msg.slot, msg.button, msg.shift);
         this.markInv(p);
+        return;
+      case 'menuButton':
+        if (p.menu && Number.isInteger(msg.index)) { p.menu.choose(msg.index); p.sent.menuDirty = true; this.markInv(p); }
         return;
       case 'closeInventory':
         this.closeMenu(p, false);
@@ -968,6 +983,7 @@ export class GameServer {
       const s = o.sleeping;
       if (o !== p && s && s.x === head.x && s.y === head.y && s.z === head.z) { p.send({ t: 'message', text: 'This bed is occupied' }); return false; }
     }
+    if (this.mobs.rouse(head.x, head.y, head.z)) { p.send({ t: 'message', text: 'This bed is occupied' }); return false; }
     this.closeMenu(p, false);
     this.leaveSeat(p);
     if (p.using) this.stopUsing(p, false);
@@ -1183,7 +1199,8 @@ export class GameServer {
       p.stats.eat(food.nutrition, food.saturationModifier);
       if (food.cures) p.stats.effects.delete(food.cures);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
-      for (const e of food.effects ?? []) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
+      const effects = food.effects ?? [];
+      for (const e of food.oneEffect ? [effects[Math.floor(this.rng.next() * effects.length)]] : effects) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
       if (p.gameMode !== 'creative') {
         p.inventory.removeFromSlot(u.slot, 1);
         if (food.remainder) {
@@ -1546,6 +1563,20 @@ export class GameServer {
       if (used === 'used') useOne();
       if (used === 'sheared') this.damageHeldItem(p, 1);
       return used !== false;
+    }
+    // vanilla ZombieVillager.mobInteract: a golden apple after a splash of weakness.
+    if (held?.item === 'blockbound:golden_apple' && m.type === 'zombie_villager') {
+      if (this.mobs.startCure(m, p.id)) useOne();
+      return true;
+    }
+    // vanilla Villager and WanderingTrader.mobInteract.
+    if ((m.type === 'villager' || m.type === 'wandering_trader') && !p.sneaking && held?.item !== `blockbound:${m.type}_spawn_egg`) {
+      const merchant = this.mobs.trade(m, p.id);
+      if (!merchant) return false;
+      if (merchant === 'no') return true;
+      this.closeMenu(p, false);
+      this.openMenu(p, new MerchantMenu(this.menuOwner(p), merchant, () => m.alive && !p.stats.dead && m.trader?.customer === p.id && (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= 64));
+      return true;
     }
     if (m.type === 'panda') {
       const used = this.mobs.interactPanda(m, p.id, held?.item ?? null);
@@ -1911,8 +1942,15 @@ export class GameServer {
     const kind = getBlock(id).menu;
     if (!kind) return false;
     this.closeMenu(p, false);
+    const valid = () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead;
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
+    } else if (kind === 'barrel') {
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.markDirty(c), 'Barrel'));
+    } else if (kind === 'stonecutter') {
+      this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
+    } else if (kind === 'grindstone') {
+      this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid));
     } else if (kind === 'crafting') {
       this.openMenu(p, new CraftingMenu(this.menuOwner(p), 3, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead));
     } else {
@@ -2239,11 +2277,51 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.pickBerries(x, y, z);
     }
+    if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || this.useCauldron(p, x, y, z))) return true;
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
     }
     return this.placeBlock(p, x, y, z, face);
+  }
+
+  /** Compost what is held, or take the bone meal out of a composter that is ready (vanilla ComposterBlock). */
+  private useComposter(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const w = this.world;
+    if (B.COMPOST_LEVEL[w.getBlock(x, y, z)] < 0) return false;
+    if (emptyComposter(w, x, y, z)) {
+      this.entities.popResource(x, y + 1, z, { item: 'blockbound:bone_meal', count: 1 });
+      this.fx('place', x + 0.5, y + 0.5, z + 0.5, 'blockbound:composter');
+      return true;
+    }
+    const st = p.inventory.selectedStack();
+    if (!st || !compostChance(st.item)) return false;
+    const { used, grew } = compost(w, x, y, z, st.item, () => this.rng.next());
+    if (!used) return true; // full, and settling
+    this.composted(x, y, z, grew);
+    if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+    return true;
+  }
+  /** Something went into a composter: a rustle, and green sparks when it rose. */
+  private composted(x: number, y: number, z: number, grew: boolean): void {
+    this.fx('place', x + 0.5, y + 0.5, z + 0.5, 'blockbound:composter');
+    if (grew) this.fxAt('bonemeal', x + 0.5, y + 0.8, z + 0.5, 8);
+  }
+
+  /** Buckets fill and empty cauldrons (vanilla CauldronInteraction). */
+  private useCauldron(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const level = B.CAULDRON_LEVEL[this.world.getBlock(x, y, z)], st = p.inventory.selectedStack();
+    if (level < 0 || !st) return false;
+    const fill = st.item === 'blockbound:water_bucket';
+    if (!fill && !(st.item === 'blockbound:bucket' && level === 3)) return false;
+    this.world.setBlock(x, y, z, B.CAULDRONS[fill ? 3 : 0]);
+    this.fx(fill ? 'emptyWater' : 'fillWater', x + 0.5, y + 0.5, z + 0.5);
+    const inv = p.inventory, now = fill ? 'blockbound:bucket' : 'blockbound:water_bucket';
+    if (p.gameMode === 'creative') { if (!fill && inv.findSlot(now) < 0) inv.add(now, 1); }
+    else if (st.count === 1) inv.slots[inv.selected] = { item: now, count: 1 };
+    else { st.count--; if (inv.add(now, 1) > 0) this.throwItem(p, { item: now, count: 1 }); }
+    this.markInv(p);
+    return true;
   }
 
   placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
@@ -2308,7 +2386,12 @@ export class GameServer {
     if (def.menu === 'furnace') {
       const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
       const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
-      def = BLOCKS[furnaceFacing(facing)];
+      def = BLOCKS[B.FACING_OF[def.id]?.[facing] ?? furnaceFacing(facing)];
+    } else if (B.FACING_OF[def.id]) {
+      // So do looms, stonecutters, grindstones and barrels; a barrel put down looking down stands up (vanilla getNearestLookingDirection).
+      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw), way = B.FACING_OF[def.id]!;
+      const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
+      def = BLOCKS[way[steep ? 'up' : Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south')]];
     }
     // So do bee nests and hives, with their hole towards whoever puts them down.
     const hive = B.HIVE_STATE[def.id];
@@ -2704,7 +2787,7 @@ export class GameServer {
     const inv = new Inventory();
     inv.load(p.inventory.snapshot());
     const extra: ItemStack[] = [];
-    if (p.menu instanceof CraftingMenu) for (let i = 1; i < p.menu.slots.length; i++) { const s = p.menu.slots[i]; if (s) extra.push(copyStack(s)); }
+    for (const s of p.menu?.loose() ?? []) extra.push(copyStack(s));
     for (const s of extra) {
       const left = inv.addStack(s);
       if (left > 0 && !inv.cursor) inv.cursor = copyStack(s, left);

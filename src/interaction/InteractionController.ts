@@ -1,4 +1,4 @@
-import { CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
+import { CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -6,6 +6,7 @@ import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
+import { compostChance } from '../server/composting';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
 
 const FACE_NORMALS = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
@@ -106,7 +107,7 @@ export class InteractionController {
     const e = this.entityTarget;
     if (!e?.type) return false;
     const inv = this.ctx.inventory();
-    const view = { ...e.view, tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!inv.slots[inv.selected]?.name };
+    const view = { ...e.view, sneaking: !!this.ctx.sneaking?.(), tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!inv.slots[inv.selected]?.name };
     return itemActsOnMob(this.held(), e.type, view);
   }
 
@@ -143,7 +144,11 @@ export class InteractionController {
     if (IS_FENCE[at.block] && (this.ctx.leading?.() || this.ctx.knotAt?.(at.x, at.y, at.z))) return !(this.ctx.sneaking?.() && this.held() !== null);
     // Shears and bottles take the honey from a full hive.
     if (HIVE_STATE[at.block]?.honey === MAX_HONEY && (this.held() === 'blockbound:shears' || this.held() === 'blockbound:glass_bottle')) return !this.ctx.sneaking?.();
-    const def = getBlock(this.target.block);
+    const def = getBlock(this.target.block), held = this.held();
+    // Composters take what rots and give the meal when ready; cauldrons fill and empty buckets.
+    const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
+    if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !(this.ctx.sneaking?.() && held !== null);
+    if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
     return !(this.ctx.sneaking?.() && this.held() !== null);
   }

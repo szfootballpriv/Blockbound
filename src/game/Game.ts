@@ -63,7 +63,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -88,6 +88,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
   squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' }, bee: { voice: null, pitch: 1, step: 'chicken' },
   slime: { voice: null, pitch: 1, step: 'chicken' }, silverfish: { voice: null, pitch: 1.8, step: 'spider' }, bogged: { voice: 'skeleton', pitch: 0.8, step: 'skeleton' }, witch: { voice: null, pitch: 1, step: 'zombie' },
+  villager: { voice: null, pitch: 1, step: 'zombie' }, wandering_trader: { voice: null, pitch: 1, step: 'zombie' }, zombie_villager: { voice: 'zombie', pitch: 1.1, step: 'zombie' },
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -208,7 +209,7 @@ export class Game {
     this.gameTime = meta.time?.game ?? 0;
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
-      inhabited: meta.inhabited,
+      inhabited: meta.inhabited, trader: meta.trader,
     });
     this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
@@ -808,6 +809,19 @@ export class Game {
         }
         break;
       }
+      case 'happy':
+      case 'angry':
+        // vanilla Villager.addParticlesAroundSelf: five over its head and shoulders.
+        for (let i = 0; i < 5; i++) {
+          const w = MOBS[type].width, x = at.x + (Math.random() * 2 - 1) * w, y = at.y + 1 + Math.random() * MOBS[type].height * (at.baby ? 0.5 : 1), z = at.z + (Math.random() * 2 - 1) * w;
+          if (ev === 'happy') this.particles.happy(x, y, z); else this.particles.angry(x, y, z);
+        }
+        break;
+      case 'cure':
+        // vanilla zombie_villager.cure, a hiss as the apple takes.
+        this.sfx('fizz', { ...pos, volume: 1, pitch: 0.7 + Math.random() * 0.4 });
+        for (let i = 0; i < 12; i++) this.particles.effect(at.x + Math.random() - 0.5, at.y + Math.random() * 2, at.z + Math.random() - 0.5, 0xf2c230);
+        break;
       case 'grow':
         // vanilla AgeableMob.forcedAgeTimer: green sparkles around a fed baby for 2 seconds.
         this.growFx.set(id, 40);
@@ -1293,6 +1307,7 @@ export class Game {
       }
       this.meta.weather = { ...this.server.sim.weather };
       this.meta.time = { ...this.server.sim.time };
+      this.meta.trader = { ...this.server.mobs.traders.clock };
       this.meta.inhabited = Object.fromEntries(this.server.inhabited);
       this.meta.difficulty = this.server.difficulty;
       this.meta.difficultyLocked = this.server.difficultyLocked;

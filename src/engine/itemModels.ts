@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { paintTiles } from './TexturePainter';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
-import { BLOCKS, type BlockDef } from '../world/blocks';
+import { BLOCKS, BLOCK_BOXES, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
 
@@ -88,6 +88,22 @@ function chestModel(): THREE.BufferGeometry {
   };
   box(1, 0, 1, 15, 14, 15, ['chest_top', 'chest_side'], { top: [1, 1, 15, 15], side: [1, 2, 15, 16], end: [1, 2, 15, 16] });
   box(7, 7, 15, 9, 11, 16, ['chest_lock', 'chest_lock'], { top: [7, 5, 9, 6], side: [7, 5, 9, 9], end: [6, 5, 7, 9] });
+  return b.build();
+}
+
+/** A block made of boxes, as it stands in the world. */
+function boxesModel(id: number): THREE.BufferGeometry {
+  const b = new Builder(), white = [1, 1, 1], p = (x: number, y: number, z: number) => [x / 16 - 0.5, y / 16 - 0.5, z / 16 - 0.5];
+  const q = (u0: number, v0: number, u1: number, v1: number) => [[u0 / 16, v1 / 16], [u1 / 16, v1 / 16], [u1 / 16, v0 / 16], [u0 / 16, v0 / 16]];
+  for (const { box: [x0, y0, z0, x1, y1, z1], tiles } of BLOCK_BOXES[id]!) {
+    const [e, w, u, d, s, n] = tiles.map((t) => (t ? tileIndex(t) : -1));
+    if (u >= 0) b.quad(p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0), [0, 1, 0], q(x0, z0, x1, z1), u, white);
+    if (d >= 0) b.quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1), [0, -1, 0], q(x0, 16 - z1, x1, 16 - z0), d, white);
+    if (s >= 0) b.quad(p(x0, y0, z1), p(x1, y0, z1), p(x1, y1, z1), p(x0, y1, z1), [0, 0, 1], q(x0, 16 - y1, x1, 16 - y0), s, white);
+    if (n >= 0) b.quad(p(x1, y0, z0), p(x0, y0, z0), p(x0, y1, z0), p(x1, y1, z0), [0, 0, -1], q(16 - x1, 16 - y1, 16 - x0, 16 - y0), n, white);
+    if (e >= 0) b.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), [1, 0, 0], q(16 - z1, 16 - y1, 16 - z0, 16 - y0), e, white);
+    if (w >= 0) b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], q(z0, 16 - y1, z1, 16 - y0), w, white);
+  }
   return b.build();
 }
 
@@ -179,7 +195,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'boxes' ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
   } else if (item?.icon) {
     model = { geometry: spriteModel(item.icon, [1, 1, 1]), cube: false };

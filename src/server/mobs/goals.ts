@@ -2,6 +2,9 @@ import type { World } from '../../world/World';
 import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
 import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
+import type { Place } from './places';
+import type { Job } from '../../mobs/trades';
+import type { ItemStack } from '../../inventory/Inventory';
 import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import type { EffectId } from '../../inventory/items';
@@ -35,7 +38,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work'): void;
   /** Give a player a status effect. */
   effect(playerId: string, id: EffectId, ticks: number): void;
   /** Throw what it holds ahead (vanilla Dolphin's PlayWithItemsGoal.drop). */
@@ -103,6 +106,26 @@ export interface MobEnv {
   hivesNear(x: number, y: number, z: number, r: number): Hive[];
   /** A bee goes into its hive, and out of the world. */
   enterHive(m: Mob): void;
+  /** The world's clocks: the day (24000 ticks each, from sunrise) and every tick there was. */
+  dayTime(): number;
+  gameTime(): number;
+  /** Open or shut a door. */
+  toggleDoor(x: number, y: number, z: number): void;
+  /** Villagers: the nearest bed nobody has, and work block of a job ('none': of any), that it can walk to. */
+  freeBed(m: Mob): Place | null;
+  freeWork(m: Mob, job: Job): Place | null;
+  /** Does another villager have this place for its own (`older`: only one that was here first)? */
+  claimed(what: 'bed' | 'work', p: Place, m: Mob, older?: boolean): boolean;
+  /** Is someone else asleep in the bed whose head is here; and where one gets out of it. */
+  bedTaken(x: number, y: number, z: number, m: Mob): boolean;
+  bedside(x: number, y: number, z: number): Place | null;
+  /** Compost one of an item, and take out what is ready; false when it does not go in. */
+  compost(x: number, y: number, z: number, item: string): boolean;
+  composterTaken(x: number, y: number, z: number): void;
+  /** Two villagers have a child, if there is a bed for it. */
+  villagerChild(a: Mob, b: Mob): boolean;
+  /** Throw a stack to someone. */
+  throwTo(m: Mob, to: Mob, stack: ItemStack): void;
   /** Pollen falls on a cell: a crop or berry bush there grows by one stage. */
   growCrop(x: number, y: number, z: number): boolean;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */

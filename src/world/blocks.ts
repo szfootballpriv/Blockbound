@@ -18,7 +18,7 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -102,7 +102,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -405,8 +405,10 @@ export const CRAFTING_TABLE = register({
  * south-facing unlit block is the item form, so its icon shows the front.
  */
 const FACINGS = ['south', 'north', 'east', 'west'] as const;
-function furnaceName(facing: (typeof FACINGS)[number], lit: boolean): string {
-  return `blockbound:${lit ? 'lit_' : ''}furnace${facing === 'south' ? '' : `_${facing}`}`;
+/** The furnace, and the two that cook twice as fast: food in a smoker, ores and metal in a blast furnace. */
+export type FurnaceKind = 'furnace' | 'smoker' | 'blast_furnace';
+function furnaceName(facing: (typeof FACINGS)[number], lit: boolean, kind: FurnaceKind = 'furnace'): string {
+  return `blockbound:${lit ? 'lit_' : ''}${kind}${facing === 'south' ? '' : `_${facing}`}`;
 }
 export const FURNACES: Record<string, number> = {};
 for (const lit of [false, true]) {
@@ -949,6 +951,180 @@ for (const [host, name] of [[STONE, 'stone'], [COBBLESTONE, 'cobblestone'], [STO
 }
 export const INFESTED_STONE = HOST_INFESTED[STONE];
 
+// --- Stage 5 L: villagers' work blocks ---------------------------------------------
+
+/**
+ * Shapes made of boxes (render type 'boxes'), in pixels from the cell's
+ * corner. Each face shows the part of its tile it covers; null leaves a face
+ * out. Order of the tiles: east, west, top, bottom, south, north.
+ */
+export interface ModelBox { box: Box6; tiles: (string | null)[]; water?: boolean }
+export const BLOCK_BOXES: (ModelBox[] | undefined)[] = [];
+type SideFacing = (typeof FACINGS)[number];
+const named = (base: string, facing: string, first: string) => `blockbound:${base}${facing === first ? '' : `_${facing}`}`;
+const six = (all: string): string[] => [all, all, all, all, all, all];
+
+/** Turning blocks: the variant of a block that faces a way (`up` for barrels too). */
+export const FACING_OF: (Record<string, number> | undefined)[] = [];
+function turning(ids: Record<string, number>): Record<string, number> {
+  for (const id of Object.values(ids)) FACING_OF[id] = ids;
+  return ids;
+}
+
+const FURNACE_KIND = new Map<number, FurnaceKind>();
+for (const [kind, displayName] of [['smoker', 'Smoker'], ['blast_furnace', 'Blast Furnace']] as const) for (const lit of [false, true]) {
+  const ids: Record<string, number> = {};
+  for (const facing of FACINGS) {
+    const side = `${kind}_side`;
+    ids[facing] = register({
+      name: furnaceName(facing, lit, kind), displayName, hardness: 3.5, tool: 'pickaxe', requiresTool: true, menu: 'furnace',
+      drops: `blockbound:${kind}`, item: `blockbound:${kind}`, creative: !lit && facing === 'south', facing, lightEmission: lit ? 13 : 0, litTwin: furnaceName(facing, !lit, kind),
+      textures: { top: `${kind}_top`, bottom: kind === 'smoker' ? 'smoker_bottom' : 'blast_furnace_top', north: side, south: side, east: side, west: side, [facing]: `${kind}_front${lit ? '_on' : ''}` },
+    }).id;
+    FURNACE_KIND.set(ids[facing], kind);
+  }
+  turning(ids);
+}
+export const furnaceKind = (id: number): FurnaceKind => FURNACE_KIND.get(id) ?? 'furnace';
+export const SMOKER = blockIdByName('blockbound:smoker'), BLAST_FURNACE = blockIdByName('blockbound:blast_furnace');
+
+/** Barrels (vanilla BarrelBlock) hold what a chest does, and lie or stand the way they are put down. */
+export const IS_BARREL = new Uint8Array(4096);
+{
+  const ids: Record<string, number> = {};
+  // East and west, top and bottom, south and north, each with the bits that turn the staves along the barrel.
+  for (const [facing, end, turn] of [['up', 'bottom', 0], ['south', 'north', 3], ['north', 'south', 3], ['east', 'west', 60], ['west', 'east', 60]] as const) {
+    ids[facing] = register({
+      name: named('barrel', facing, 'up'), displayName: 'Barrel', hardness: 2.5, tool: 'axe', menu: 'barrel', drops: 'blockbound:barrel', item: 'blockbound:barrel', creative: facing === 'up',
+      facing: facing === 'up' ? null : facing, igniteOdds: 5, burnOdds: 5, rotatedFaces: turn,
+      textures: { all: 'barrel_side', [facing === 'up' ? 'top' : facing]: 'barrel_top', [end]: 'barrel_bottom' },
+    }).id;
+    IS_BARREL[ids[facing]] = 1;
+  }
+  turning(ids);
+}
+export const BARREL = blockIdByName('blockbound:barrel');
+
+export const LOOM = register({
+  name: 'blockbound:loom', displayName: 'Loom', hardness: 2.5, tool: 'axe', facing: 'south', igniteOdds: 5, burnOdds: 5,
+  textures: { top: 'loom_top', bottom: 'loom_bottom', side: 'loom_side', south: 'loom_front' },
+}).id;
+turning({ south: LOOM, ...Object.fromEntries(FACINGS.slice(1).map((facing) => [facing, register({
+  name: `blockbound:loom_${facing}`, displayName: 'Loom', hardness: 2.5, tool: 'axe', facing, igniteOdds: 5, burnOdds: 5, creative: false, item: 'blockbound:loom', drops: 'blockbound:loom',
+  textures: { top: 'loom_top', bottom: 'loom_bottom', side: 'loom_side', [facing]: 'loom_front' },
+}).id])) });
+export const FLETCHING_TABLE = register({
+  name: 'blockbound:fletching_table', displayName: 'Fletching Table', hardness: 2.5, tool: 'axe', igniteOdds: 5, burnOdds: 5,
+  textures: { top: 'fletching_table_top', bottom: 'birch_planks', side: 'fletching_table_side', north: 'fletching_table_front', south: 'fletching_table_front' },
+}).id;
+export const SMITHING_TABLE = register({
+  name: 'blockbound:smithing_table', displayName: 'Smithing Table', hardness: 2.5, tool: 'axe', igniteOdds: 5, burnOdds: 5,
+  textures: { top: 'smithing_table_top', bottom: 'smithing_table_bottom', side: 'smithing_table_side', north: 'smithing_table_front', south: 'smithing_table_front' },
+}).id;
+
+/** A block made of boxes: registers it and keeps its shape. Its `textures` are what breaking it throws up. */
+function boxed(init: BlockInit, boxes: ModelBox[]): number {
+  const id = register({ renderType: 'boxes', solid: true, opaque: false, ao: false, ...init }).id;
+  BLOCK_BOXES[id] = boxes;
+  return id;
+}
+
+/** An open tub: a floor and four walls two pixels thick, from `y0` up. */
+function tub(y0: number, side: string, top: string, bottom: string, inner: string, floor: string): ModelBox[] {
+  return [
+    { box: [0, y0, 0, 2, 16, 16], tiles: [inner, side, top, bottom, side, side] },
+    { box: [14, y0, 0, 16, 16, 16], tiles: [side, inner, top, bottom, side, side] },
+    { box: [2, y0, 0, 14, 16, 2], tiles: [null, null, top, bottom, inner, side] },
+    { box: [2, y0, 14, 14, 16, 16], tiles: [null, null, top, bottom, side, inner] },
+    { box: [2, y0, 2, 14, y0 + (y0 ? 1 : 2), 14], tiles: [null, null, floor, bottom, null, null] },
+  ];
+}
+
+/** Composters (vanilla ComposterBlock) by how full they are: 7 is full, 8 has bone meal ready. */
+export const COMPOSTERS: number[] = [];
+export const COMPOST_LEVEL = new Int8Array(4096).fill(-1);
+for (let level = 0; level <= 8; level++) {
+  const boxes = tub(0, 'composter_side', 'composter_top', 'composter_bottom', 'composter_side', 'composter_bottom');
+  if (level > 0) boxes.push({ box: [2, 2, 2, 14, Math.min(15, 1 + level * 2), 14], tiles: [null, null, level === 8 ? 'composter_ready' : 'composter_compost', null, null, null] });
+  COMPOSTERS[level] = boxed({
+    name: level ? `blockbound:composter_${level}` : 'blockbound:composter', displayName: 'Composter', hardness: 0.6, tool: 'axe', igniteOdds: 5, burnOdds: 20,
+    creative: level === 0, item: 'blockbound:composter', drops: 'blockbound:composter', textures: { side: 'composter_side', top: 'composter_top', bottom: 'composter_bottom' },
+  }, boxes);
+  COMPOST_LEVEL[COMPOSTERS[level]] = level;
+}
+export const COMPOSTER = COMPOSTERS[0];
+
+/** Cauldrons (vanilla CauldronBlock, LayeredCauldronBlock) by how much water is in them, 0 to 3. */
+export const CAULDRONS: number[] = [];
+export const CAULDRON_LEVEL = new Int8Array(4096).fill(-1);
+for (let level = 0; level <= 3; level++) {
+  const leg = 'cauldron_side', boxes = tub(3, 'cauldron_side', 'cauldron_top', 'cauldron_inner', 'cauldron_inner', 'cauldron_inner');
+  for (const [x, z] of [[0, 0], [12, 0], [0, 12], [12, 12]]) {
+    const cx = x ? 14 : 0, cz = z ? 14 : 0;
+    boxes.push({ box: [x, 0, cz, x + 4, 3, cz + 2], tiles: [leg, leg, null, leg, leg, leg] }, { box: [cx, 0, z ? 12 : 2, cx + 2, 3, z ? 14 : 4], tiles: [leg, leg, null, leg, leg, leg] });
+  }
+  if (level) boxes.push({ box: [2, 4, 2, 14, 6 + level * 3, 14], tiles: [null, null, 'water', null, null, null], water: true });
+  CAULDRONS[level] = boxed({
+    name: level ? `blockbound:water_cauldron_${level}` : 'blockbound:cauldron', displayName: 'Cauldron', hardness: 2, tool: 'pickaxe', requiresTool: true, creative: level === 0,
+    tint: level ? 'water' : 'none', item: 'blockbound:cauldron', drops: 'blockbound:cauldron', textures: { side: 'cauldron_side', top: 'cauldron_top', bottom: 'cauldron_inner' },
+  }, boxes);
+  CAULDRON_LEVEL[CAULDRONS[level]] = level;
+}
+export const CAULDRON = CAULDRONS[0];
+
+/** A box turned a quarter with its block, for shapes that face east or west: x and z change places. */
+const quarter = (b: ModelBox): ModelBox => ({ box: [b.box[2], b.box[1], b.box[0], b.box[5], b.box[4], b.box[3]], tiles: [b.tiles[4], b.tiles[5], b.tiles[2], b.tiles[3], b.tiles[0], b.tiles[1]] });
+const across = (facing: SideFacing) => facing === 'east' || facing === 'west';
+
+/** The stonecutter's spinning saw stands across its top (vanilla StonecutterBlock). */
+{
+  const ids: Record<string, number> = {}, side = 'stonecutter_side', saw = 'stonecutter_saw_0';
+  const shape: ModelBox[] = [
+    { box: [0, 0, 0, 16, 9, 16], tiles: [side, side, 'stonecutter_top', 'stonecutter_bottom', side, side] },
+    { box: [1, 9, 8, 15, 16, 8], tiles: [null, null, null, null, saw, saw] },
+  ];
+  for (const facing of FACINGS) ids[facing] = boxed({
+    name: named('stonecutter', facing, 'south'), displayName: 'Stonecutter', hardness: 3.5, tool: 'pickaxe', requiresTool: true, facing, menu: 'stonecutter', creative: facing === 'south',
+    item: 'blockbound:stonecutter', drops: 'blockbound:stonecutter', selectionBox: [0, 0, 0, 1, 9 / 16, 1], collisionBox: [0, 0, 0, 1, 9 / 16, 1],
+    textures: { side, top: 'stonecutter_top', bottom: 'stonecutter_bottom' },
+  }, across(facing) ? shape.map(quarter) : shape);
+  turning(ids);
+}
+export const STONECUTTER = blockIdByName('blockbound:stonecutter');
+
+/** The grindstone's wheel hangs between two posts (vanilla GrindstoneBlock on the floor). */
+{
+  const ids: Record<string, number> = {}, round = 'grindstone_round', leg = six('dark_oak_log'), pivot = six('grindstone_pivot');
+  const shape: ModelBox[] = [
+    { box: [4, 4, 2, 12, 16, 14], tiles: ['grindstone_side', 'grindstone_side', round, round, round, round] },
+    { box: [2, 0, 6, 4, 7, 10], tiles: leg }, { box: [12, 0, 6, 14, 7, 10], tiles: leg },
+    { box: [2, 7, 5, 4, 13, 11], tiles: pivot }, { box: [12, 7, 5, 14, 13, 11], tiles: pivot },
+  ];
+  for (const facing of FACINGS) {
+    const box: Box6 = [2 / 16, 0, 2 / 16, 14 / 16, 1, 14 / 16];
+    ids[facing] = boxed({
+      name: named('grindstone', facing, 'south'), displayName: 'Grindstone', hardness: 2, tool: 'pickaxe', requiresTool: true, facing, menu: 'grindstone', creative: facing === 'south',
+      item: 'blockbound:grindstone', drops: 'blockbound:grindstone', selectionBox: box, collisionBox: box, textures: { side: 'grindstone_side', top: 'grindstone_round' },
+    }, across(facing) ? shape.map(quarter) : shape);
+  }
+  turning(ids);
+}
+export const GRINDSTONE = blockIdByName('blockbound:grindstone');
+
+/** The brewing stand: a glowing rod over three stone feet. There is no brewing yet: it is where clerics work. */
+export const BREWING_STAND = boxed({
+  name: 'blockbound:brewing_stand', displayName: 'Brewing Stand', hardness: 0.5, tool: 'pickaxe', requiresTool: true, lightEmission: 1,
+  selectionBox: [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16], collisionBox: [1 / 16, 0, 1 / 16, 15 / 16, 2 / 16, 15 / 16], textures: { all: 'brewing_stand_base', top: 'brewing_stand_rod' },
+}, [
+  { box: [7, 0, 7, 9, 14, 9], tiles: six('brewing_stand_rod') },
+  ...([[9, 5], [1, 1], [1, 9]] as const).map(([x, z]): ModelBox => ({ box: [x, 0, z, x + 6, 2, z + 6], tiles: six('brewing_stand_base') })),
+]);
+
+// Stone a mason sells and a stonecutter cuts, and the light clerics deal in.
+for (const [name, displayName] of [['chiseled_stone_bricks', 'Chiseled Stone Bricks'], ['polished_granite', 'Polished Granite'], ['polished_diorite', 'Polished Diorite'], ['polished_andesite', 'Polished Andesite']] as const)
+  register({ name: `blockbound:${name}`, displayName, hardness: 1.5, tool: 'pickaxe', requiresTool: true });
+export const GLOWSTONE = register({ name: 'blockbound:glowstone', displayName: 'Glowstone', hardness: 0.3, lightEmission: 15, drops: 'blockbound:glowstone_dust' }).id;
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -980,7 +1156,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1027,7 +1203,7 @@ export function fenceBoxes(w: { getBlockOr(x: number, y: number, z: number, fall
   return out;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

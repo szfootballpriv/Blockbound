@@ -37,7 +37,7 @@ const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
 const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, EFFECT_BASE = -1;
+let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -75,7 +75,7 @@ export class Particles {
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
       SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
-      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); EFFECT_BASE = tileIndex('effect_0');
+      CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); ANGRY_LAYER = tileIndex('angry'); EFFECT_BASE = tileIndex('effect_0');
     }
     g.setAttribute('iPos', this.aPos);
     g.setAttribute('iSize', this.aSize);
@@ -301,13 +301,20 @@ export class Particles {
    * A love heart (vanilla HeartParticle): floats up briskly, slows with
    * friction 0.86 and swells in over its first frames; 16 ticks.
    */
-  heart(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+  heart(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): number {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 1.5 * 0.75;
     const i = this.sprite(HEART, x, y, z, 0, 0, 0, HEART_LAYER, 1, size, 16, 0, 0.86, false);
     this.vx[i] = this.vx[i] * 0.01 + xa;
     this.vy[i] = this.vy[i] * 0.01 + ya + 0.1;
     this.vz[i] = this.vz[i] * 0.01 + za;
     this.box[i] = 0;
+    return i;
+  }
+
+  /** Displeasure (vanilla ANGRY_VILLAGER, a heart in all but its picture): a little thundercloud popping up. */
+  angry(x: number, y: number, z: number): void {
+    const i = this.heart(x, y + 0.5, z);
+    this.aTex.setXYZW(i, 0, 0, ANGRY_LAYER, 1);
   }
 
   /**

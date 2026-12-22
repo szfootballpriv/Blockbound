@@ -1,7 +1,8 @@
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
-import { craftingResult, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
+import { STONECUTTING, craftingResult, fuelTicks, repairResult } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
+import { priceOf, soldOut, type Offer } from '../mobs/trades';
 import type { Mob } from './mobs/Mob';
 import { changed as gearChanged, wearsOn } from './mobs/horse';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Chest, type Furnace } from './blockEntities';
@@ -50,8 +51,22 @@ export abstract class Menu {
   get version(): number { return 0; }
   abstract stillValid(): boolean;
   abstract snapshot(): MenuSnapshot;
-  /** Return what the menu holds for the player (crafting grids) when it closes. */
-  close(): void { /* furnaces keep their items */ }
+  /** The slots whose stacks belong to the player and go back to them when it closes (crafting grids, trades). */
+  protected readonly lent: readonly number[] = [];
+  /** Those stacks. */
+  loose(): ItemStack[] { return this.lent.map((i) => this.slots[i]).filter((s): s is ItemStack => !!s); }
+  /** Return what the menu holds for the player when it closes; furnaces and chests keep theirs. */
+  close(): void {
+    for (const i of this.lent) {
+      const s = this.slots[i];
+      if (!s) continue;
+      const left = this.inv.addStack(s);
+      if (left > 0) this.owner.drop(copyStack(s, left));
+      this.slots[i] = null;
+    }
+  }
+  /** A line was chosen (a cut, a trade). */
+  choose(_index: number): void { /* most menus have none */ }
 
   /** The player's own inventory screen shows the four armor slots (addresses 36-39). */
   protected get armorSlots(): boolean { return false; }
@@ -249,7 +264,9 @@ export class CraftingMenu extends Menu {
     this.kind = size === 2 ? 'inventory' : 'crafting';
     this.slots = new Array(1 + size * size).fill(null);
     this.grid = this.slots; // grid = slots[1..]
+    this.lent = this.slots.map((_, i) => i).slice(1);
   }
+  protected readonly lent: readonly number[];
 
   protected get armorSlots(): boolean { return this.kind === 'inventory'; }
   protected slotKind(i: number): SlotKind { return i === 0 ? 'result' : 'normal'; }
@@ -288,13 +305,7 @@ export class CraftingMenu extends Menu {
   }
 
   close(): void {
-    for (let k = 1; k < this.slots.length; k++) {
-      const s = this.slots[k];
-      if (!s) continue;
-      const left = this.inv.addStack(s);
-      if (left > 0) this.owner.drop(copyStack(s, left));
-      this.slots[k] = null;
-    }
+    super.close();
     this.slots[0] = null;
   }
 
@@ -325,7 +336,7 @@ export class FurnaceMenu extends Menu {
   }
 
   protected quickMoveTargets(stack: ItemStack): number[] | null {
-    if (findSmeltingRecipe(stack.item)) return [FURNACE_INPUT];
+    if (this.furnace.recipe(stack.item)) return [FURNACE_INPUT];
     if (fuelTicks(stack.item) > 0) return [FURNACE_FUEL];
     return null;
   }
@@ -344,7 +355,7 @@ export class FurnaceMenu extends Menu {
   snapshot(): MenuSnapshot {
     const f = this.furnace;
     return {
-      id: this.id, kind: 'furnace', slots: f.items.map((s) => (s ? copyStack(s) : null)),
+      id: this.id, kind: 'furnace', ...(f.kind === 'furnace' ? {} : { title: f.kind === 'smoker' ? 'Smoker' : 'Blast Furnace' }), slots: f.items.map((s) => (s ? copyStack(s) : null)),
       burn: f.litDuration > 0 ? f.litTime / f.litDuration : 0,
       cook: f.cookTotal > 0 ? f.cookTime / f.cookTotal : 0,
     };
@@ -355,7 +366,7 @@ export class FurnaceMenu extends Menu {
 export class ChestMenu extends Menu {
   readonly kind = 'chest' as const;
 
-  constructor(owner: MenuOwner, private readonly parts: Chest[], private valid: () => boolean, private onChange: (c: Chest) => void) {
+  constructor(owner: MenuOwner, private readonly parts: Chest[], private valid: () => boolean, private onChange: (c: Chest) => void, private title?: string) {
     super(owner);
   }
 
@@ -370,7 +381,7 @@ export class ChestMenu extends Menu {
   protected changed(i: number): void { const c = this.part(i); c.version++; this.onChange(c); }
   get version(): number { return this.parts.reduce((n, c) => n + c.version, 0); }
   stillValid(): boolean { return this.parts.every((c) => !c.removed) && this.valid(); }
-  snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', ...(this.title ? { title: this.title } : {}), slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
 /**
@@ -405,4 +416,167 @@ export class MountMenu extends Menu {
   // (A chest put on or lost changes the screen: it closes.)
   stillValid(): boolean { return this.mob.alive && !!this.mob.steed!.chest === this.chest && this.valid(); }
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'mount', mob: this.mob.id, slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+
+/** One stone in, one of its shapes out at a time (vanilla StonecutterMenu). */
+export class StonecutterMenu extends Menu {
+  readonly kind = 'stonecutter' as const;
+  readonly slots: (ItemStack | null)[] = [null, null];
+  protected readonly lent = [0];
+  private cuts: string[] = [];
+  private picked = -1;
+
+  constructor(owner: MenuOwner, private valid: () => boolean) { super(owner); }
+
+  protected slotKind(i: number): SlotKind { return i === 1 ? 'result' : 'normal'; }
+  protected mayPlace(i: number): boolean { return i === 0; }
+  protected quickMoveTargets(stack: ItemStack): number[] | null { return STONECUTTING[stack.item] ? [0] : null; }
+  protected changed(i: number): void {
+    if (i !== 0) return;
+    const cuts = STONECUTTING[this.slots[0]?.item ?? ''] ?? [];
+    if (cuts !== this.cuts && cuts.join() !== this.cuts.join()) { this.cuts = cuts; this.picked = -1; }
+    this.update();
+  }
+  private update(): void {
+    const cut = this.slots[0] ? this.cuts[this.picked] : undefined;
+    this.slots[1] = cut ? { item: cut, count: 1 } : null;
+  }
+  choose(i: number): void {
+    if (i < 0 || i >= this.cuts.length) return;
+    this.picked = i;
+    this.update();
+  }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    const s = this.slots[0]!;
+    if (--s.count <= 0) this.slots[0] = null;
+    this.changed(0);
+    this.owner.onCrafted?.(taken);
+  }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'stonecutter', slots: this.slots.map((s) => (s ? copyStack(s) : null)), cuts: [...this.cuts], picked: this.picked }; }
+}
+
+/** Two worn tools of a kind make one with their durability together (vanilla GrindstoneMenu; there are no enchantments to grind off yet). */
+export class GrindstoneMenu extends Menu {
+  readonly kind = 'grindstone' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null];
+  protected readonly lent = [0, 1];
+
+  constructor(owner: MenuOwner, private valid: () => boolean) { super(owner); }
+
+  protected slotKind(i: number): SlotKind { return i === 2 ? 'result' : 'normal'; }
+  protected mayPlace(i: number, stack: ItemStack): boolean { return i < 2 && (getItem(stack.item)?.maxDamage ?? 0) > 0; }
+  protected quickMoveTargets(stack: ItemStack): number[] | null { return this.mayPlace(0, stack) ? [0, 1] : null; }
+  protected changed(i: number): void { if (i < 2) this.slots[2] = repairResult([this.slots[0], this.slots[1]]); }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    this.slots[0] = this.slots[1] = this.slots[2] = null;
+    this.owner.onCrafted?.(taken);
+  }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'grindstone', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+
+/** A mob whose offers a player is looking at. */
+export interface Merchant {
+  title: string;
+  offers: Offer[];
+  /** Villagers: their level, and how far they are to the next one; wandering traders have neither. */
+  level?: number;
+  progress?: number;
+  version: number;
+  /** A trade was made. */
+  traded(o: Offer): void;
+  /** The customer left. */
+  left(): void;
+}
+
+/**
+ * Trading (vanilla MerchantMenu and MerchantContainer): what is paid goes in
+ * the first two slots, and the offer they satisfy, the chosen one first,
+ * shows its goods in the third.
+ */
+export class MerchantMenu extends Menu {
+  readonly kind = 'merchant' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null];
+  protected readonly lent = [0, 1];
+  private picked = 0;
+  private offer: Offer | null = null;
+
+  constructor(owner: MenuOwner, private merchant: () => Merchant, private valid: () => boolean) { super(owner); }
+
+  protected slotKind(i: number): SlotKind { return i === 2 ? 'result' : 'normal'; }
+  protected mayPlace(i: number): boolean { return i < 2; }
+  protected quickMoveTargets(): number[] | null { return null; }
+  protected changed(i: number): void { if (i < 2) this.update(); }
+
+  /** Do these stacks pay for an offer (vanilla MerchantOffer.satisfiedBy)? */
+  private static pays(o: Offer, a: ItemStack | null, b: ItemStack | null): boolean {
+    return !!a && a.item === o.a.item && a.count >= priceOf(o) && (o.b ? !!b && b.item === o.b.item && b.count >= o.b.count : !b);
+  }
+  private find(a: ItemStack | null, b: ItemStack | null): Offer | null {
+    const offers = this.merchant().offers;
+    if (this.picked > 0 && this.picked < offers.length) return MerchantMenu.pays(offers[this.picked], a, b) ? offers[this.picked] : null;
+    return offers.find((o) => MerchantMenu.pays(o, a, b)) ?? null;
+  }
+  /** Which way round the slots pay for the offer. */
+  private swapped = false;
+  private update(): void {
+    let [a, b] = [this.slots[0], this.slots[1]];
+    if (!a) { a = b; b = null; this.swapped = true; } else this.swapped = false;
+    let o = this.find(a, b);
+    if ((!o || soldOut(o)) && b) { o = this.find(b, a); this.swapped = !this.swapped; }
+    this.offer = o && !soldOut(o) ? o : null;
+    this.slots[2] = this.offer ? { ...this.offer.gives } : null;
+  }
+
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    const o = this.offer!;
+    const pay = (i: number, n: number) => { const s = this.slots[i]; if (s && (s.count -= n) <= 0) this.slots[i] = null; };
+    pay(this.swapped ? 1 : 0, priceOf(o));
+    if (o.b) pay(this.swapped ? 0 : 1, o.b.count);
+    o.uses++;
+    this.merchant().traded(o);
+    this.update();
+    this.owner.onCrafted?.(taken);
+  }
+
+  /** Choose an offer: whatever lies in the slots goes back and what it costs comes in (vanilla tryMoveItems). */
+  choose(i: number): void {
+    const o = this.merchant().offers[i];
+    if (!o) return;
+    this.picked = i;
+    for (const k of this.lent) {
+      const s = this.slots[k];
+      if (!s) continue;
+      const left = this.inv.addStack(s);
+      this.slots[k] = left > 0 ? copyStack(s, left) : null;
+    }
+    if (!this.slots[0] && !this.slots[1]) {
+      this.bring(0, o.a.item);
+      if (o.b) this.bring(1, o.b.item);
+    }
+    this.update();
+  }
+  private bring(k: number, item: string): void {
+    for (let i = 0; i < this.inv.slots.length; i++) {
+      const s = this.inv.slots[i], t = this.slots[k];
+      if (!s || s.item !== item || (t && !sameItem(s, t))) continue;
+      const n = Math.min(s.count, maxStack(item) - (t?.count ?? 0));
+      if (n <= 0) break;
+      if (t) t.count += n; else this.slots[k] = copyStack(s, n);
+      if ((s.count -= n) <= 0) this.inv.slots[i] = null;
+    }
+  }
+
+  get version(): number { return this.merchant().version; }
+  stillValid(): boolean { return this.valid(); }
+  close(): void { super.close(); this.slots[2] = null; this.merchant().left(); }
+  snapshot(): MenuSnapshot {
+    this.update(); // a restock or a new price may have changed what the slots buy
+    const m = this.merchant();
+    return {
+      id: this.id, kind: 'merchant', title: m.title, slots: this.slots.map((s) => (s ? copyStack(s) : null)), picked: this.picked, level: m.level, progress: m.progress,
+      offers: m.offers.map((o) => ({ a: { ...o.a, count: priceOf(o) }, base: o.a.count, b: o.b ? { ...o.b } : null, gives: { ...o.gives }, soldOut: soldOut(o) })),
+    };
+  }
 }

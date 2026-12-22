@@ -3,6 +3,8 @@ import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN, INFESTED_HOST,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, IS_FENCE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
+import { BLOCKS } from '../../world/blocks';
+import { FLUID_KIND } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
@@ -33,6 +35,13 @@ import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
 import './llama';
+import { TraderSpawner, VISIT_TICKS, besideCell, stockUp, tickTrader, type TraderClock } from './trader';
+import { dress, eatForChild, farewell, greet, loadTrader, newTrader, pocket, progress, think, tickVillager, traded, wakeUp, wantsItem } from './villager';
+import { Places, type Place } from './places';
+import { findPath } from './pathfinding';
+import { NearestMobTargetGoal } from './tamable';
+import { JOBS, JOB_NAMES, jobAt, learnt, type Job } from '../../mobs/trades';
+import type { Merchant } from '../menus';
 import { touchPlayers } from './slime';
 import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
@@ -114,6 +123,16 @@ export interface MobHost {
   hiveAt(x: number, y: number, z: number): Hive | null;
   hivesNear(x: number, y: number, z: number, r: number): Hive[];
   enterHive(m: Mob): boolean;
+  dayTime(): number;
+  gameTime(): number;
+  toggleDoor(x: number, y: number, z: number): void;
+  /** Is a player asleep in the bed whose head is here; and where one gets out of it. */
+  playerInBed(x: number, y: number, z: number): boolean;
+  bedside(x: number, y: number, z: number): Place | null;
+  compost(x: number, y: number, z: number, item: string): boolean;
+  composterTaken(x: number, y: number, z: number): void;
+  /** When the next wandering trader comes. */
+  traderClock: TraderClock;
   /** Sparkles over something that just grew. */
   grew(x: number, y: number, z: number): void;
 }
@@ -233,6 +252,150 @@ export class MobManager implements MobEnv {
       },
       spawn: (type, x, y, z, yaw) => this.spawnFinalized(type, x, y, z, yaw, 'natural'),
     });
+    this.places = new Places(host.world);
+    this.traders = new TraderSpawner(host.traderClock, {
+      rand: () => host.rand(),
+      players: () => [...host.players()],
+      ground: (x, z) => {
+        const w = this.world, y = w.getHeight(x, z);
+        if (y <= 0) return null;
+        const o = w.getBlockOr(x, y - 1, z, AIR) * 6;
+        return COLLISION[o + 4] === 1 ? y : null;
+      },
+      room: (x, y, z) => [0, 1, 2].every((k) => { const id = this.world.getBlockOr(x, y + k, z, BEDROCK); return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0; }),
+      bring: (x, y, z, to) => { this.visit(x, y, z, to); return true; },
+    });
+  }
+
+  // --- Villagers and traders --------------------------------------------------
+  private readonly places: Places;
+  readonly traders: TraderSpawner;
+
+  dayTime(): number { return this.host.dayTime(); }
+  gameTime(): number { return this.host.gameTime(); }
+  toggleDoor(x: number, y: number, z: number): void { this.host.toggleDoor(x, y, z); }
+  bedside(x: number, y: number, z: number): Place | null { return this.host.bedside(x, y, z); }
+  compost(x: number, y: number, z: number, item: string): boolean { return this.host.compost(x, y, z, item); }
+  composterTaken(x: number, y: number, z: number): void { this.host.composterTaken(x, y, z); }
+  claimed(what: 'bed' | 'work', p: Place, m: Mob, older = false): boolean {
+    for (const o of this.mobs.values()) {
+      const q = o !== m && o.type === 'villager' && o.alive && (!older || o.id < m.id) ? o.trader?.[what] : null;
+      if (q && q.x === p.x && q.y === p.y && q.z === p.z) return true;
+    }
+    return false;
+  }
+  bedTaken(x: number, y: number, z: number, m: Mob): boolean {
+    if (this.host.playerInBed(x, y, z)) return true;
+    for (const o of this.mobs.values()) if (o !== m && o.sleeping && o.trader?.bed && o.trader.bed.x === x && o.trader.bed.y === y && o.trader.bed.z === z) return true;
+    return false;
+  }
+  /** The villager asleep in a bed gets up for a player (vanilla kickVillagerOutOfBed). */
+  rouse(x: number, y: number, z: number): boolean {
+    for (const o of this.mobs.values()) if (o.sleeping && o.trader?.bed && o.trader.bed.x === x && o.trader.bed.y === y && o.trader.bed.z === z) { wakeUp(o, this); return true; }
+    return false;
+  }
+  private freePlace(m: Mob, what: 'bed' | 'work', fits: (block: number) => boolean): Place | null {
+    // Only one it can walk to; the nearest two are tried (vanilla tries five over time).
+    const own = m.trader?.[what];
+    return this.places.near(m.x, m.y, m.z, 48, (id, p) => fits(id) && !(own && own.x === p.x && own.y === p.y && own.z === p.z) && !this.claimed(what, p, m)).slice(0, 2)
+      .find((p) => (Math.abs(p.x + 0.5 - m.x) < 2 && Math.abs(p.y - m.y) < 2 && Math.abs(p.z + 0.5 - m.z) < 2) || findPath(this.world, m, p.x, p.y, p.z, 768, 1)?.reached) ?? null;
+  }
+  freeBed(m: Mob): Place | null { return this.freePlace(m, 'bed', (id) => BLOCKS[id].bedPart === 'head'); }
+  freeWork(m: Mob, job: Job): Place | null { return this.freePlace(m, 'work', (id) => { const j = jobAt(id); return !!j && (job === 'none' || job === j); }); }
+  villagerChild(a: Mob, b: Mob): boolean {
+    const bed = this.freeBed(a);
+    if (!bed) return false;
+    const child = this.offspring(a, b);
+    child.trader!.bed = bed;
+    for (const p of [a, b]) { eatForChild(p.trader!); p.setGrowAge(BREED_COOLDOWN); }
+    this.event(child, 'happy');
+    return true;
+  }
+  throwTo(m: Mob, to: Mob, stack: ItemStack): void {
+    const dx = to.x - m.x, dy = to.y - m.y, dz = to.z - m.z, d = Math.hypot(dx, dy, dz) || 1;
+    this.host.spawnItem(m.x, m.eyeY - 0.3, m.z, stack, [dx / d * 0.3, dy / d * 0.3 + 0.1, dz / d * 0.3], 10);
+  }
+
+  /** A player wants to trade: null when it has nothing for them (it shakes its head), else its list, once it has seen who asks. */
+  trade(m: Mob, playerId: string): (() => Merchant) | 'no' | null {
+    const t = m.trader;
+    if (!t || m.type === 'zombie_villager' || !m.alive || m.sleeping || t.customer !== null) return null;
+    if (!m.baby) stockUp(m, this);
+    if (m.baby || !t.offers.length) { this.event(m, 'no'); return 'no'; }
+    greet(t, playerId);
+    t.customer = playerId;
+    const villager = m.type === 'villager';
+    return () => ({
+      title: m.customName ?? (villager ? JOB_NAMES[t.job] : m.def.displayName), offers: t.offers, version: t.version,
+      ...(villager ? { level: t.level, progress: progress(t) } : {}),
+      traded: (o) => traded(m, o, this), left: () => { if (t.customer === playerId) farewell(t); },
+    });
+  }
+
+  /** A golden apple for a zombie villager weakened by a potion starts its cure (vanilla ZombieVillager.mobInteract): 3 to 5 minutes. */
+  startCure(m: Mob, playerId: string | null): boolean {
+    if (m.type !== 'zombie_villager' || !m.alive || !m.effects.has('weakness') || m.trader!.cure >= 0) return false;
+    const ticks = 3600 + Math.floor(this.rand() * 2401);
+    m.trader!.cure = ticks;
+    m.trader!.curer = playerId;
+    m.effects.delete('weakness');
+    m.addEffect('strength', ticks, 0);
+    m.persistent = true;
+    m.extraVersion++;
+    this.event(m, 'cure');
+    return true;
+  }
+  /** The cure runs; beds close by speed it up a little (vanilla getConversionProgress). */
+  private tickCure(m: Mob): boolean {
+    const t = m.trader!;
+    if (t.cure < 0) return false;
+    let step = 1;
+    if (this.rand() < 0.01) {
+      let beds = 0;
+      for (let y = -4; y < 4; y++) for (let z = -4; z < 4; z++) for (let x = -4; x < 4 && beds < 14; x++) {
+        if (BLOCKS[this.world.getBlockOr(Math.floor(m.x) + x, Math.floor(m.y) + y, Math.floor(m.z) + z, AIR)].bedPart) { beds++; if (this.rand() < 0.3) step++; }
+      }
+    }
+    if ((t.cure -= step) > 0) return false;
+    // What it wore and picked up falls off (vanilla finishConversion).
+    for (const slot of EQUIP_SLOTS) {
+      const st = m.equipment[slot];
+      if (st && (m.dropChances[slot] ?? 0) > 1) this.host.spawnItem(m.x, m.y, m.z, { ...st });
+      m.setEquip(slot, null);
+    }
+    m.effects.clear();
+    const curer = t.curer, v = this.convert(m, 'villager'), n = v.trader!;
+    n.cure = -1; n.curer = null;
+    if (curer) { think(n, curer, 'cured', 20); think(n, curer, 'helped', 25); }
+    if (n.job !== 'none' && !n.offers.length) n.offers = learnt(n.job, 1, [], () => this.rand());
+    v.addEffect('nausea', 200, 0);
+    return true;
+  }
+
+  /** A wandering trader arrives with its two llamas, and makes for a player. */
+  visit(x: number, y: number, z: number, to: Place): Mob {
+    const m = this.spawn('wandering_trader', x, y, z);
+    m.leaveIn = VISIT_TICKS;
+    m.home = { ...to };
+    for (let i = 0; i < 2; i++) {
+      const at = besideCell(m, this) ?? { x: Math.floor(x), y, z: Math.floor(z) };
+      const l = this.spawn('trader_llama', at.x + 0.5, at.y, at.z + 0.5);
+      l.leaveIn = VISIT_TICKS;
+      this.leash(l, `mob:${m.id}`);
+    }
+    return m;
+  }
+  /** Visitors go when their time is up, llamas with their trader (vanilla maybeDespawn). */
+  private tickVisit(m: Mob): boolean {
+    if (m.type === 'wandering_trader') { if (m.trader!.customer !== null || --m.leaveIn > 0) return false; m.leaveIn = 1; } else {
+      const lead = m.leashMob?.type === 'wandering_trader' && m.leashMob.alive ? m.leashMob : null;
+      if (m.tame || m.riders.length || (m.leash && !lead)) return false;
+      m.leaveIn = lead && lead.leaveIn > 0 ? lead.leaveIn - 1 : m.leaveIn - 1;
+      if (m.leaveIn > 0) return false;
+      this.unleash(m, false);
+    }
+    this.remove(m);
+    return true;
   }
 
   // --- MobEnv --------------------------------------------------------------
@@ -543,6 +706,11 @@ export class MobManager implements MobEnv {
     const h = m.width / 2;
     for (const e of this.host.itemsTouching(m.x - h - 1, m.y, m.z - h - 1, m.x + h + 1, m.y + m.height, m.z + h + 1)) {
       if (e.pickupDelay > 0 || e.stack.count <= 0) continue;
+      if (m.trader && m.type === 'villager') {
+        const n = m.sleeping || !wantsItem(m.trader, e.stack.item) ? 0 : pocket(m.trader, e.stack);
+        if (n > 0) this.host.itemTaken(e, m, n);
+        continue;
+      }
       if (m.type === 'panda') {
         // vanilla Panda.pickUpItem: bamboo, into empty paws.
         if (m.held || m.baby || e.stack.item !== 'blockbound:bamboo') continue;
@@ -679,6 +847,13 @@ export class MobManager implements MobEnv {
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
     if (type === 'camel') m.poseSince = -600; // free to kneel when it likes
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
+    if (type === 'villager' || type === 'zombie_villager' || type === 'wandering_trader') {
+      m.trader = newTrader(() => this.rand());
+      // vanilla ZombieVillager: whatever it was before.
+      if (type === 'zombie_villager') m.trader.job = JOBS[Math.floor(this.rand() * JOBS.length)];
+      if (type === 'villager') { m.canPickUpLoot = true; m.dropChances.mainhand = 0; }
+      if (type !== 'wandering_trader') dress(m);
+    }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
     if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
@@ -698,6 +873,8 @@ export class MobManager implements MobEnv {
     const goals = new GoalSelector(), targets = new GoalSelector();
     registerGoals(m, this, goals, targets);
     addTurtleGoals(m, this, goals, targets);
+    // vanilla Zombie.addBehaviourGoals: after players, any villager or trader, seen or not.
+    if (m.def.family === 'zombie') targets.add(3, new NearestMobTargetGoal(m, this, (o) => o.type === 'villager' || o.type === 'wandering_trader'));
     this.ai.set(m.id, { goals, targets });
   }
 
@@ -739,7 +916,7 @@ export class MobManager implements MobEnv {
       if (m.passengers.length) this.tickRiders(m, near);
     }
     this.push(ticked, players);
-    if (this.spawning) this.spawner.tick();
+    if (this.spawning) { this.spawner.tick(); this.traders.tick(); }
   }
 
   private tickRiders(v: Mob, near: number): void {
@@ -761,7 +938,7 @@ export class MobManager implements MobEnv {
   private push(list: Mob[], players: MobPlayer[]): void {
     const grid = new Map<number, Mob[]>();
     const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
-    const pushable = (m: Mob) => m.alive && !m.noAi && !m.vehicle && m.type !== 'bat'; // vanilla Bat.isPushable
+    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && m.type !== 'bat'; // vanilla Bat.isPushable
     for (const m of list) {
       if (!pushable(m)) continue;
       const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
@@ -868,6 +1045,10 @@ export class MobManager implements MobEnv {
     }
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'witch' && !m.noAi) tickWitch(m, this);
+    if (m.leaveIn > 0 && !m.noAi && this.tickVisit(m)) return;
+    if (m.type === 'villager' && !m.noAi) tickVillager(m, this);
+    if (m.type === 'wandering_trader' && !m.noAi) tickTrader(m, this);
+    if (m.type === 'zombie_villager' && this.tickCure(m)) return;
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
     if (m.type === 'pufferfish' && !m.noAi) tickPufferfish(m, this);
     if (m.darkTicks > 0 && --m.darkTicks === 0) { m.variant = ''; m.extraVersion++; }
@@ -905,6 +1086,7 @@ export class MobManager implements MobEnv {
       ai.goals.tick();
       if (m.removed) return; // a bee gone into its hive
       if (m.type === 'panda' && !pandaFree(m, this)) m.stopNavigation(); // vanilla PandaMoveControl: it stays put
+      if (m.sleeping && m.trader) { m.vx = m.vy = m.vz = 0; m.fallDistance = 0; m.path = null; return; } // in bed
       m.tickControls(this.world);
       if (m.type === 'bat') {
         tickBat(m, this);
@@ -987,8 +1169,13 @@ export class MobManager implements MobEnv {
       n.dropChances[slot] = m.dropChances[slot];
     }
     for (const [id, e] of m.effects) n.effects.set(id, { ...e });
-    zombieAttributes(n, this.finalizeEnv, specialMultiplier(this.localDifficulty(n.x, n.y, n.z)));
-    n.canBreakDoors = to !== 'drowned' && m.canBreakDoors;
+    n.customName = m.customName;
+    if (familyOf(to) === 'zombie') {
+      zombieAttributes(n, this.finalizeEnv, specialMultiplier(this.localDifficulty(n.x, n.y, n.z)));
+      n.canBreakDoors = to !== 'drowned' && m.canBreakDoors;
+    }
+    // A villager keeps its trade through being a zombie and back.
+    if (n.trader && m.trader) { n.trader = { ...m.trader, customer: null, bed: null, work: null }; dress(n); if (to === 'villager' && m.baby) n.setGrowAge(BABY_START_AGE); }
     const vehicle = m.vehicle;
     const riders = [...m.passengers];
     for (const r of riders) r.dismount();
@@ -1140,6 +1327,7 @@ export class MobManager implements MobEnv {
     const from = src.from ?? src.player ?? src.mob;
     if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
+    if (m.type === 'villager' && src.player && m.health > 0) { think(m.trader!, src.player.id, 'hurt', 25); this.event(m, 'angry'); }
     if (m.type === 'silverfish' && m.alarm === 0 && (src.player || src.mob || src.cause === 'magic')) m.alarm = ALARM_TICKS;
     if (m.health <= 0) this.die(m, src);
     if (familyOf(m.type) === 'zombie' && before > m.health) this.callReinforcements(m, src);
@@ -1192,6 +1380,20 @@ export class MobManager implements MobEnv {
   }
 
   private die(m: Mob, src: MobDamage): void {
+    if (m.type === 'villager') {
+      // vanilla Zombie.killedEntity: half the villagers they kill on Normal, and all on Hard, rise again as their own kind.
+      const d = this.host.difficulty();
+      if (src.mob?.def.family === 'zombie' && (d === 'hard' || (d === 'normal' && this.rand() < 0.5))) {
+        m.setEquip('mainhand', null);
+        m.effects.clear();
+        const z = this.convert(m, 'zombie_villager');
+        z.persistent = z.trader!.xp > 0;
+        z.fire = 0;
+        return;
+      }
+      // Whoever saw it does not forget (vanilla Villager.tellWitnessesThatIWasMurdered).
+      if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 16, 16, 16)) if (o !== m && o.type === 'villager' && this.canSee(o, m.x, m.eyeY, m.z)) think(o.trader!, src.player.id, 'killed', 25);
+    }
     m.dead = true;
     m.deathTime = 0;
     m.stopNavigation();
@@ -1323,7 +1525,7 @@ export class MobManager implements MobEnv {
       case 'glow_squid': add('blockbound:glow_ink_sac', between(1, 3)); break;
       case 'dolphin': add(cook('cod'), upTo(1)); break;
       case 'chicken': add('blockbound:feather', upTo(2)); add(cook('chicken'), 1); break;
-      case 'zombie': case 'husk':
+      case 'zombie': case 'husk': case 'zombie_villager':
         add('blockbound:rotten_flesh', upTo(2));
         // vanilla zombie loot: a rare drop for a player kill, 2.5%: an iron ingot, a carrot or a potato.
         if (byPlayer && r() < 0.025) add(['blockbound:iron_ingot', 'blockbound:carrot', 'blockbound:potato'][Math.floor(r() * 3)], 1);
@@ -1892,6 +2094,12 @@ export class MobManager implements MobEnv {
       m.orderedToSit = s.sitting === true;
       if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(s.collar ?? '')) m.collar = s.collar!;
     }
+    if (m.type === 'villager' || m.type === 'zombie_villager' || m.type === 'wandering_trader') {
+      m.trader = loadTrader(s.trader, () => this.rand(), stack);
+      if (m.type !== 'wandering_trader') dress(m);
+      if (m.type === 'villager') m.dropChances.mainhand = 0;
+    }
+    m.leaveIn = m.trader || m.type === 'trader_llama' ? Math.max(0, Math.min(VISIT_TICKS, Math.floor(num(s.leaveIn, 0)))) : 0;
     if (m.type === 'rabbit' && (RABBIT_VARIANTS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
     if (m.type === 'cat') m.variant = (CAT_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'tabby';
     if (m.type === 'parrot') m.variant = (PARROT_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'red_blue';

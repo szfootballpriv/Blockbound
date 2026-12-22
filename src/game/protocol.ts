@@ -24,7 +24,10 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant';
+
+/** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
+export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
 
 /** The menu a player has open, besides their own inventory slots. */
 export interface MenuSnapshot {
@@ -33,7 +36,8 @@ export interface MenuSnapshot {
   /**
    * inventory: [result, 4 grid]; crafting: [result, 9 grid];
    * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one;
-   * mount: [saddle, body armor], then the 15 slots of its chest if it carries one.
+   * mount: [saddle, body armor], then the 15 slots of its chest if it carries one;
+   * stonecutter: [input, result]; grindstone and merchant: [input, input, result].
    */
   slots: (ItemStack | null)[];
   /** Furnace: remaining fuel (0-1) and cooking progress (0-1). */
@@ -41,6 +45,15 @@ export interface MenuSnapshot {
   cook?: number;
   /** Mounts: which one it is. */
   mob?: number;
+  /** What it is called, where its kind does not say (a barrel, a smoker, a villager's trade). */
+  title?: string;
+  /** Stonecutters: what the stone can be cut to, and which is chosen (-1: none). */
+  cuts?: string[];
+  picked?: number;
+  /** Traders: their list, and for villagers their level and how far they are to the next (0-1). */
+  offers?: OfferSnapshot[];
+  level?: number;
+  progress?: number;
 }
 
 export interface StatsSnapshot {
@@ -196,7 +209,9 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   /** A panda somersaults, starts a sneeze, or sulks for want of bamboo. */
   | 'roll' | 'sneeze' | 'sulk'
   /** A frog croaks for 3 seconds. */
-  | 'croak';
+  | 'croak'
+  /** Villagers: pleased (green sparks), put out (storm clouds), at their work, will not trade; a cure begins. */
+  | 'happy' | 'angry' | 'work' | 'no' | 'cure';
 
 export type ClientMessage =
   | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
@@ -214,6 +229,8 @@ export type ClientMessage =
   | { t: 'placeBlock'; x: number; y: number; z: number; face: number }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
+  /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */
+  | { t: 'menuButton'; index: number }
   /** Close the inventory or the open menu. */
   | { t: 'closeInventory' }
   /** Open the player's own inventory (with its 2x2 crafting grid). */

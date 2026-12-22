@@ -23,6 +23,7 @@ export const POTIONS = {
   poison: { name: 'Poison', effect: 'poison', duration: 900 },
   fire_resistance: { name: 'Fire Resistance', effect: 'fire_resistance', duration: 3600 },
   water_breathing: { name: 'Water Breathing', effect: 'water_breathing', duration: 3600 },
+  invisibility: { name: 'Invisibility', effect: 'invisibility', duration: 3600 },
 } as const satisfies Record<string, PotionDef>;
 export type PotionId = keyof typeof POTIONS;
 export const POTION_IDS = Object.keys(POTIONS) as PotionId[];

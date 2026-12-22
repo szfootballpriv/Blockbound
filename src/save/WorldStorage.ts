@@ -30,6 +30,8 @@ export interface WorldMeta {
   time?: TimeState;
   /** Ticks players spent near each chunk ("cx,cz"), for local difficulty (vanilla InhabitedTime). */
   inhabited?: Record<string, number>;
+  /** When the next wandering trader comes (vanilla WanderingTraderSpawnDelay and SpawnChance). */
+  trader?: { delay: number; chance: number };
   /** World difficulty (missing in Stage 1-3 saves: normal). */
   difficulty?: Difficulty;
   /** Difficulty can no longer be changed (vanilla lock; always set in Hardcore). */

@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, IS_FENCE, fenceJoins, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, BLOCK_BOXES, IS_FENCE, fenceJoins, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
   RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
@@ -278,6 +278,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
           case RT_FENCE: ob.reserve(54); emitFence(ob, id, x, y, z, i, input); continue;
           case RT_CHEST: ob.reserve(12); emitChest(ob, id, x, y, z, i, input); continue;
+          case RT_BOXES: ob.reserve(BLOCK_BOXES[id]!.length * 6); emitBoxes(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -510,6 +511,23 @@ function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: n
     if (fenceJoins(blocks[i + FRONT_OFFSET[1]])) box([0, lo, 7, 6, hi, 9], 3);
     if (fenceJoins(blocks[i + FRONT_OFFSET[4]])) box([7, lo, 10, 9, hi, 16], 48);
     if (fenceJoins(blocks[i + FRONT_OFFSET[5]])) box([7, lo, 0, 9, hi, 6], 48);
+  }
+}
+
+/** A shape made of boxes (composters, cauldrons, grindstones...): faces flush with the cell are left out against a solid neighbour. */
+function emitBoxes(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const [sky, blk] = cellLight(light, i);
+  for (const { box, tiles, water } of BLOCK_BOXES[id]!) {
+    if (water) tintFor(TINT_KIND[id], input.biomes, x, z, tint);
+    for (let f = 0; f < 6; f++) {
+      const t = tiles[f];
+      if (!t) continue;
+      const flush = f === 0 ? box[3] === 16 : f === 1 ? box[0] === 0 : f === 2 ? box[4] === 16 : f === 3 ? box[1] === 0 : f === 4 ? box[5] === 16 : box[2] === 0;
+      if (flush && IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]]) continue;
+      if (water) boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk, tint[0], tint[1], tint[2]);
+      else boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk);
+    }
   }
 }
 

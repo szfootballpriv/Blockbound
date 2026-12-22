@@ -296,6 +296,34 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .trash { background: #8b8b8b; }
 .trash::before { content: '\2715'; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #a33; font-size: calc(10 * var(--px)); }
 
+/* ---------- Trading, stonecutter, grindstone ---------- */
+.cutter-area, .grind-area, .trade-area { display: flex; align-items: center; gap: calc(6 * var(--px)); margin: 0 0 calc(5 * var(--px)); }
+.cutter-area { margin-left: calc(12 * var(--px)); }
+.grind-area { margin-left: calc(40 * var(--px)); gap: calc(8 * var(--px)); }
+.grind-area .arrow, .trade-area .arrow { width: calc(22 * var(--px)); height: calc(15 * var(--px)); image-rendering: pixelated; }
+.trade-area { gap: calc(3 * var(--px)); }
+.trade-area .arrow { width: calc(15 * var(--px)); height: calc(10 * var(--px)); }
+.grind-col { display: flex; flex-direction: column; gap: calc(2 * var(--px)); }
+.cuts, .offers { overflow-y: auto; background: #6f6f6f; box-shadow: inset var(--px) var(--px) 0 #373737, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #fff; padding: var(--px); touch-action: pan-y; }
+.cuts { width: calc(74 * var(--px)); height: calc(56 * var(--px)); display: grid; grid-template-columns: repeat(4, calc(16 * var(--px))); grid-auto-rows: calc(18 * var(--px)); }
+.offers { width: calc(94 * var(--px)); height: calc(76 * var(--px)); flex: none; }
+[data-layout^=merchant] .inv-hint { display: none; }
+.cut, .offer { font-family: var(--font); background: #c6c6c6; border: 0; padding: 0; margin: 0; cursor: pointer; color: #fff; box-shadow: inset var(--px) var(--px) 0 #fff, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #7a7a7a; }
+.cut img { width: calc(14 * var(--px)); height: calc(14 * var(--px)); image-rendering: pixelated; display: block; margin: auto; }
+.offer { display: flex; align-items: center; width: 100%; height: calc(20 * var(--px)); padding: 0 calc(3 * var(--px)); }
+.cut:hover, .offer:hover { background: #d8dcf0; }
+.cut.picked, .offer.picked { background: #9aa6d6; box-shadow: inset 0 0 0 var(--px) #fff; }
+.offer .good { position: relative; width: calc(20 * var(--px)); height: calc(16 * var(--px)); flex: none; }
+.offer .good img { position: absolute; left: calc(2 * var(--px)); top: 0; width: calc(16 * var(--px)); height: calc(16 * var(--px)); image-rendering: pixelated; }
+.offer .count { position: absolute; right: 0; bottom: calc(-1 * var(--px)); font-size: calc(7 * var(--px)); text-shadow: var(--px) var(--px) 0 #3f3f3f; z-index: 1; }
+.offer s { font-size: calc(6 * var(--px)); color: #a03030; margin-right: calc(-1 * var(--px)); }
+.offer .to { flex: 1; text-align: center; font-size: calc(7 * var(--px)); color: #5a5a5a; }
+.offer.off { filter: brightness(.72); }
+.offer.off .to { color: #a01818; }
+.trade-level { height: calc(5 * var(--px)); margin: 0 0 calc(3 * var(--px)); background: #373737; box-shadow: inset 0 0 0 var(--px) #202020; padding: var(--px); }
+.trade-level i { display: block; height: 100%; width: 0; background: linear-gradient(#b8f58a, #57b32c); }
+.trade-level.hidden { display: none; }
+
 /* ---------- Touch ---------- */
 .touch-controls { position: fixed; inset: 0; pointer-events: none !important; z-index: 1; }
 .touch-zone { position: absolute; inset: 0; pointer-events: auto; touch-action: none; }

@@ -11,14 +11,14 @@ export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
-  | 'slime' | 'silverfish' | 'bogged' | 'witch';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch'];
+  | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
 
-/** vanilla MobCategory: animals, monsters, and bats, which come and go. */
-export type MobCategory = 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
+/** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
+export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
 
 /** An animal players ride (vanilla AbstractHorse and its kin). */
 export interface MountDef {
@@ -483,8 +483,18 @@ export const MOBS: Record<MobType, MobDef> = {
   silverfish: def({ type: 'silverfish', eggColours: [0x6e6e6e, 0x303030], displayName: 'Silverfish', category: 'monster', maxHealth: 8, width: 0.4, height: 0.3, eyeHeight: 0.13, speed: 0.25, attack: 1 }),
   bogged: def({ type: 'bogged', eggColours: [0x8a9c72, 0x314d1b], displayName: 'Bogged', category: 'monster', maxHealth: 16, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   witch: def({ type: 'witch', eggColours: [0x340000, 0x51a03e], displayName: 'Witch', category: 'monster', maxHealth: 26, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.25 }),
+  // vanilla Villager and WanderingTrader (see server/mobs/villager.ts, trader.ts): speeds they walk at half of or less.
+  villager: def({
+    type: 'villager', eggColours: [0x563c33, 0xbd8b72], displayName: 'Villager', category: 'misc', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.5, followRange: 48,
+    young: true, leashable: false,
+  }),
+  wandering_trader: def({ type: 'wandering_trader', eggColours: [0x456296, 0xeaa430], displayName: 'Wandering Trader', category: 'misc', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.7 }),
+  zombie_villager: def({
+    type: 'zombie_villager', eggColours: [0x563c33, 0x799c65], displayName: 'Zombie Villager', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2,
+    followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7,
+  }),
 };
-MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
+MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = 'skeleton';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
 MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
@@ -577,6 +587,8 @@ export interface MobInteractView {
   leash?: 'mine' | 'other';
   /** Something is tied to it. */
   holding?: boolean;
+  /** The player sneaks: then villagers and traders are left alone. */
+  sneaking?: boolean;
   /** Shorn already. */
   sheared?: boolean;
   /** The player holds an animal on a lead and sneaks; the tag in their hand has a name on it. */
@@ -614,6 +626,9 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));
     if (item && MOBS[type].tameItems.includes(item)) return !view.angry;
   }
+  if (item === 'blockbound:golden_apple' && type === 'zombie_villager') return true;
+  // Anything used on them opens their trades, but their own egg.
+  if ((type === 'villager' || type === 'wandering_trader') && !view.sneaking && item !== `blockbound:${type}_spawn_egg`) return true;
   if (!item) return false;
   if (item === 'blockbound:shears') return type === 'sheep' || (type === 'bogged' && !view.sheared);
   if (item.endsWith('_dye')) return type === 'sheep';

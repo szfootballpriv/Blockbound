@@ -1,6 +1,6 @@
 import { LLAMA_TEMPT, familyOf } from '../../mobs/defs';
 import {
-  BreedGoal, FloatGoal, FollowParentGoal, Goal, LOOK, LookAtPlayerGoal, MOVE, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal,
+  BreedGoal, FloatGoal, FollowParentGoal, Goal, LOOK, LookAtPlayerGoal, MOVE, TARGET, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal,
   setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
 import { BoltGoal } from './horse';
@@ -71,4 +71,21 @@ export function llamaGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets: Go
   targets.add(2, new NearestMobTargetGoal(m, env, (o) => familyOf(o.type) === 'wolf' && !o.tame && (o.x - m.x) ** 2 + (o.z - m.z) ** 2 < 100, { interval: 16 }));
 }
 setMobGoals('llama', llamaGoals);
-setMobGoals('trader_llama', llamaGoals);
+
+/** A trader's llamas turn on whoever hurts the trader (vanilla TraderLlamaDefendWanderingTraderGoal). */
+class DefendTraderGoal extends Goal {
+  readonly flags = TARGET;
+  private at = -1;
+  private foe(): string | null {
+    const t = this.m.leashMob;
+    return t?.type === 'wandering_trader' && t.alive && t.lastHurtBy !== null && t.lastHurtByTime !== this.at ? t.lastHurtBy : null;
+  }
+  canUse(): boolean { const f = this.foe(); return f !== null && !!this.env.player(f)?.attackable; }
+  start(): void { this.m.target = this.foe(); this.at = this.m.leashMob!.lastHurtByTime; }
+  canContinue(): boolean { return !this.m.didSpit && targetOf(this.m, this.env) !== null; }
+  stop(): void { this.m.target = null; this.m.didSpit = false; }
+}
+setMobGoals('trader_llama', (m, env, goals, targets) => {
+  llamaGoals(m, env, goals, targets);
+  targets.add(1, new DefendTraderGoal(m, env));
+});

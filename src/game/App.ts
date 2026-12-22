@@ -77,6 +77,7 @@ export class App {
       click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
       creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
+      button: (index) => this.game?.send({ t: 'menuButton', index }),
       close: () => this.closeInventory(),
     });
     this.nameScreen = new NameTagScreen(uiRoot, { done: (name) => this.nameTagDone(name) });

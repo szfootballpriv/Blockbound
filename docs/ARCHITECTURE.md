@@ -704,6 +704,7 @@ filters and damped resonators (`synth.ts`, pure and tested in Node).
 - A lit furnace swaps its block for the lit twin (light level 13) and keeps
   its facing.
 - Breaking a furnace spills its contents as item entities.
+- Smokers and blast furnaces are furnaces with a `kind`; barrels are chests.
 - Furnaces are stored in their chunk like entities.
 - **Menus** are server-side containers.
   - `CraftingMenu` (2×2 in the inventory, 3×3 at a crafting table) and
@@ -712,6 +713,9 @@ filters and damped resonators (`synth.ts`, pure and tested in Node).
   - Clicks follow vanilla: left and right click, shift-click quick-move,
     taking a crafting result, and clicking outside the window to throw the
     cursor stack.
+  - `StonecutterMenu`, `GrindstoneMenu` and `MerchantMenu` have input slots
+    that are only lent: closing gives them back. `menuButton` picks a pattern
+    or an offer. `MerchantMenu` sees its mob only through `Merchant`.
   - A menu closes when its block is broken or the player walks more than 8
     blocks away. Closing returns the grid and cursor to the inventory, or
     drops them if it is full.
@@ -1021,6 +1025,18 @@ current Java Edition. Models, skins and sounds are this game's own.
 - Bat (`server/mobs/bat.ts`): category `ambient`, with its own spawn table and
   cap (`AMBIENT_CAP`). It has no goals; `tickBat` steers it directly, and
   `Mob.sleeping` means it hangs from the block above.
+- Villager (`server/mobs/villager.ts`): `Mob.trader` (`TraderData`) holds its
+  job, level, offers, pockets, bed, work block and opinions of players; zombie
+  villagers and wandering traders have one too, so a conversion only copies it.
+  `hourOf` is the schedule and the goals ask it. Offers and prices are pure
+  (`mobs/trades.ts`). What a client sees is the look `job:face:level`, sent as
+  the mob's `variant`. `Places` (`places.ts`) indexes bed heads and work blocks
+  per chunk, scanned the first time a villager asks; who owns one is asked of
+  the villagers themselves (`MobManager.claimed`), so nothing needs undoing
+  when one dies.
+- Wandering trader (`server/mobs/trader.ts`): `TraderSpawner` keeps vanilla's
+  clock (saved in the world's meta as `trader`); `MobManager.visit` brings one
+  with its llamas, and `Mob.leaveIn` counts down to their leaving.
 - Mounts (`server/mobs/horse.ts`, `llama.ts`, `camel.ts`): `MobDef.mount`
   says how many seats there are and what gear fits; `Mob.steed` holds the
   gear, temper, speed and jump. The rider sends its input, the server moves
@@ -1346,6 +1362,8 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
 | `tests/unit/swamp-monsters.test.ts` | Slimes: size, hopping, touch damage, splitting, slime chunks, saving, frogs; silverfish: infested blocks, alarm, hiding; bogged: arrows and shearing; witches: what they throw, drink, resist and drop; potions drunk, splashed, saved, and strength and weakness; models and tiles |
+| `tests/unit/villagers.test.ts` | Trade lists (real items, no profit loop), jobs, beds, doors, schedule, trading and restocking, levels, grudges, farming, children, sharing, saving; turning into zombies and the cure; the wandering trader; composter, cauldron, stonecutter, grindstone, smoker, barrel |
+| `tests/e2e/villagers.spec.ts` | Real Chromium, mouse: a villager taking up a trade, buying and selling at its counter, curing a zombie villager, cutting stone |
 | `tests/e2e/monsters.spec.ts` | Real Chromium, mouse: shearing a bogged, splitting a slime with a splash potion, mining out a silverfish, a witch throwing and drinking |
 | `tests/e2e/bees.spec.ts` | Real Chromium: honey bottled and drunk, combs cut, the bees' revenge, a bee pollinating |
 | `tests/e2e/water.spec.ts` | Real Chromium, mouse and keyboard: fish and axolotls in and out of buckets, a pufferfish's sting, a dolphin's grace, feeding an axolotl, laying down and hatching turtle eggs |
@@ -1370,7 +1388,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
 ## 13. Known limitations (planned for later stages)
 
 - Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, horse, donkey, mule, skeleton horse, llama, trader llama, camel, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, turtle, axolotl, bee, zombie, husk, drowned,
-  spider, cave spider, skeleton and stray (more come later in Stage 5).
+  spider, cave spider, skeleton, stray, slime, silverfish, bogged, witch,
+  villager, zombie villager and wandering trader.
   Creepers, endermen and other Minecraft-specific characters are left out
   on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
   skeletons do not turn into strays (no powder snow); cave spiders come
@@ -1393,15 +1412,15 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   the splash) and no music yet. Rain is one loop shaped by the sky above, not vanilla's
   per-raindrop sounds.
 - Bone meal does not work on sugar cane or cactus (as in vanilla) and has
-  no dispenser use (there are no dispensers). Wheat is the only crop. Big spruce trees (2x2
+  no dispenser use (there are no dispensers). Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
 - Sugar cane and cactus grow with a 1-in-16 chance per random tick instead of
   vanilla's 16-step age counter: the same average time, without 16 block
   states each.
 - Leaf decay is event-driven (see 8a3) rather than vanilla's stored distance
   states; the result is the same for leaves that change after a log goes.
-- There are no powder snow or fish buckets.
-- Beds come only in white (there are no dyes yet), and there is no
+- There is no powder snow.
+- Beds come only in white, and there is no
   third-person view, so you never see yourself lying in one.
 - Torches are not knocked off by explosions (there are none) and there are
   no soul or redstone torches.
@@ -1415,8 +1434,8 @@ biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air).
   rotate-device hint.
 - There is no experience (XP), so there are no anvils, enchanting or XP
   drops.
-- There is no brewing: no brewing stands or potions. Status effects exist
-  only as poison and hunger (from food), and milk clears them.
+- There is no brewing: potions come from witches, trades and the creative
+  inventory.
 - The packed texture atlas (for GPUs with fewer array layers than tiles,
   see section 5) is tested only on SwiftShader with `?atlas=packed` and
   `?atlas=packed4` forced. No real device with a 256-layer limit has been tried.

@@ -108,6 +108,8 @@ export class WorldSim {
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.
     if (ch.id === B.FROGSPAWN && ch.prev !== B.FROGSPAWN) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(3600, 11999));
+    // vanilla ComposterBlock: a full one is ready a second later.
+    if (B.COMPOST_LEVEL[ch.id] === 7) this.world.ticks.schedule(ch.x, ch.y, ch.z, 20);
     // A log or leaves gone: leaves that hung on through it may now be cut off (vanilla LeavesBlock distance updates).
     if ((B.IS_LOG[ch.prev] || B.ANY_LEAF_KIND[ch.prev]) && !B.IS_LOG[ch.id] && !B.ANY_LEAF_KIND[ch.id]) {
       const near = leavesNear(this.world, ch.x, ch.y, ch.z);
@@ -180,6 +182,8 @@ export class WorldSim {
         }
       } else if (B.HIVE_STATE[id]) {
         this.onNest?.(x, y, z);
+      } else if (B.COMPOST_LEVEL[id] === 7) {
+        this.world.setBlock(x, y, z, B.COMPOSTERS[8]);
       } else if (id === B.FROGSPAWN) {
         const ok = canSurvive(this.reader, x, y, z, id);
         this.world.setBlock(x, y, z, B.AIR);

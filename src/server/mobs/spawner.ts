@@ -43,9 +43,9 @@ export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => numb
   return max > min ? min + Math.floor(rand() * (1 + max - min)) : min;
 }
 
-/** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has; zombie villagers count as zombies). Slimes come up only in their own chunks (see slimeSpawn). */
+/** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has). Slimes come up only in their own chunks (see slimeSpawn). */
 const OTHERS: SpawnEntry[] = [['slime', 100], ['witch', 5, 1, 1]];
-const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100], ...OTHERS];
+const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ...OTHERS];
 /**
  * Biomes with their own monsters (vanilla OverworldBiomes): husks in the
  * desert, strays on snowy plains, drowned in rivers (rarely frozen ones) and
@@ -54,9 +54,9 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
-  desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80], ...OTHERS],
-  snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80], ...OTHERS],
-  swamp: [['spider', 100], ['zombie', 100], ['skeleton', 70], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
+  desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 100], ['husk', 80], ...OTHERS],
+  snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ...OTHERS],
+  swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
   bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,

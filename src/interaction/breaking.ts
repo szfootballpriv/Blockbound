@@ -96,6 +96,8 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
     if ((kind === 'oak' || kind === 'dark_oak') && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
   }
+  if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', between(rand, 2, 4)); // vanilla: 2 to 4
+  if (B.COMPOST_LEVEL[blockId] === 8) return [{ item: 'blockbound:composter', count: 1 }, { item: 'blockbound:bone_meal', count: 1 }];
   // Grass and ferns sometimes hide wheat seeds (vanilla: 1 in 8, the lower half of tall ones).
   if (blockId === B.SHORT_GRASS || blockId === B.FERN || blockId === B.TALL_GRASS || blockId === B.LARGE_FERN) {
     return rand() < 0.125 ? one('blockbound:wheat_seeds') : [];

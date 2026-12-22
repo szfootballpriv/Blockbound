@@ -12,6 +12,7 @@ import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
+import { saveTrader, type SavedTrader, type TraderData } from './villager';
 import type { SlimeData } from './slime';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
@@ -110,6 +111,9 @@ export interface SavedMob {
   /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
   mount?: SavedMount;
   leash?: SavedLeash;
+  /** Villagers and traders: work, wares, pockets, bed and opinions; and when a visitor goes. */
+  trader?: SavedTrader;
+  leaveIn?: number;
   puff?: number;
   moisture?: number;
   name?: string;
@@ -313,6 +317,10 @@ export class Mob implements MovingBody {
   private headStableTime = 0;
   /** PathNavigation. */
   path: PathNode[] | null = null;
+  /** Villagers, zombie villagers and wandering traders. */
+  trader: TraderData | null = null;
+  /** Ticks until a wandering trader or its llama goes (0: it stays). */
+  leaveIn = 0;
   /** Zombies: the chance a hit on Hard calls another zombie (vanilla spawn_reinforcements, 0..0.1 at spawn). */
   reinforce = 0;
   /** Max health multiplier: 1, or more for a zombie leader (vanilla leader_zombie_bonus). */
@@ -441,7 +449,7 @@ export class Mob implements MovingBody {
     // Clients learn of a new mob from its full state; moves are sent relative to that.
     this.sentX = x; this.sentY = y; this.sentZ = z;
     this.health = this.def.maxHealth;
-    this.persistent = this.def.category === 'creature';
+    this.persistent = this.def.category === 'creature' || this.def.category === 'misc';
   }
 
   /** Breeds and grows up (vanilla Animal; passive creatures). */
@@ -469,7 +477,7 @@ export class Mob implements MovingBody {
   /** PathMob: foxes do not mind sweet berry bushes. */
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
-  get canOpenDoors(): boolean { return this.canBreakDoors; }
+  get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager'; }
   get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
   get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
   get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
@@ -638,7 +646,7 @@ export class Mob implements MovingBody {
   get flags(): number {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
-      | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
+      | (this.conversionTime >= 0 || (this.trader?.cure ?? -1) >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
       | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
@@ -715,6 +723,8 @@ export class Mob implements MovingBody {
     if (this.puff) s.puff = this.puff;
     if (this.home) s.home = [this.home.x, this.home.y, this.home.z];
     if (this.def.dolphin) s.moisture = this.moisture;
+    if (this.trader) s.trader = saveTrader(this.trader);
+    if (this.leaveIn > 0) s.leaveIn = this.leaveIn;
     if (this.leash) s.leash = saveLeash(this, null);
     if (this.customName) s.name = this.customName;
     if (this.variant) s.variant = this.variant;

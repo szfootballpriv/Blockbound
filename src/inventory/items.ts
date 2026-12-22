@@ -46,6 +46,8 @@ export interface FoodInfo {
   remainder?: string;
   /** Status effects eating may give (vanilla FoodProperties effects): id, ticks, amplifier, chance. */
   effects?: { id: EffectId; duration: number; amplifier: number; chance: number }[];
+  /** Only one of the effects, whichever it turns out to be (suspicious stew). */
+  oneEffect?: boolean;
   /** An effect it takes away (honey: poison). */
   cures?: EffectId;
   /** Ticks it takes to get down, when not the usual 32. */
@@ -289,6 +291,14 @@ for (const id of POTION_IDS) {
   add({ id: potionItem(id), displayName: `Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'drink', potion: id });
   add({ id: splashItem(id), displayName: `Splash Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'throw', potion: id, splash: true });
 }
+// Farmers sell these. (There are no pumpkins or cocoa beans to bake them from yet.)
+add({ id: 'blockbound:cookie', displayName: 'Cookie', food: { nutrition: 2, saturationModifier: 0.1 } });
+add({ id: 'blockbound:pumpkin_pie', displayName: 'Pumpkin Pie', food: { nutrition: 8, saturationModifier: 0.3 } });
+// What is in it only shows once it is eaten (vanilla: the flower stewed in it decides).
+add({ id: 'blockbound:suspicious_stew', displayName: 'Suspicious Stew', maxStack: 1, food: {
+  nutrition: 6, saturationModifier: 0.6, remainder: 'blockbound:bowl', alwaysEdible: true, oneEffect: true,
+  effects: [{ id: 'poison', duration: 240, amplifier: 0, chance: 1 }, { id: 'weakness', duration: 180, amplifier: 0, chance: 1 }, { id: 'regeneration', duration: 160, amplifier: 0, chance: 1 }, { id: 'fire_resistance', duration: 80, amplifier: 0, chance: 1 }],
+} });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
@@ -306,7 +316,7 @@ const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'd
 export function flatIcon(item: ItemDef): string | null {
   if (item.block === null) return item.icon;
   const def = BLOCKS[item.block];
-  if (!FLAT_RENDER.has(def.renderType)) return null;
+  if (!FLAT_RENDER.has(def.renderType) && item.icon !== 'brewing_stand') return null;
   if (item.icon) return item.icon;
   // Two-tall plants show their upper half, like vanilla.
   const partner = def.partner ? blockByName(def.partner) : undefined;
@@ -320,6 +330,7 @@ export function iconTinted(item: ItemDef, tile: string): boolean {
 }
 
 ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
+ITEMS.get('blockbound:brewing_stand')!.icon = 'brewing_stand';
 ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
@@ -329,7 +340,7 @@ for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:bowl', 100],
-  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:lava_bucket', 20000],
+  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;

@@ -59,7 +59,7 @@ export const TILE_NAMES = [
   // Combat particles: crit sparks, the sword sweep arc (4 frames) and damage hearts.
   'crit', 'sweep_0', 'sweep_1', 'sweep_2', 'sweep_3', 'damage', 'happy',
   // Stage 5: crops, dyes, wool, doors and spawn eggs, and the love heart particle.
-  'heart', ...frames('effect', 8),
+  'heart', 'angry', ...frames('effect', 8),
   'carrots_stage0', 'carrots_stage1', 'carrots_stage2', 'carrots_stage3', 'potatoes_stage0', 'potatoes_stage1', 'potatoes_stage2', 'potatoes_stage3',
   'carrot', 'potato', 'baked_potato', 'poisonous_potato',
   ...DYE_COLOURS.map((c) => `${c}_dye` as const),
@@ -84,6 +84,13 @@ export const TILE_NAMES = [
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',
   ...HORSE_ARMOR_MATERIALS.map((m) => `${m}_horse_armor` as const),
+  // Stage 5 L: the blocks villagers work at, and what they sell.
+  'smoker_front', 'smoker_front_on', 'smoker_side', 'smoker_top', 'smoker_bottom', 'blast_furnace_front', 'blast_furnace_front_on', 'blast_furnace_side', 'blast_furnace_top',
+  'barrel_side', 'barrel_top', 'barrel_bottom', 'loom_side', 'loom_top', 'loom_bottom', 'loom_front', 'fletching_table_top', 'fletching_table_side', 'fletching_table_front',
+  'smithing_table_top', 'smithing_table_bottom', 'smithing_table_side', 'smithing_table_front', 'composter_side', 'composter_top', 'composter_bottom', 'composter_compost', 'composter_ready',
+  'cauldron_side', 'cauldron_top', 'cauldron_inner', 'stonecutter_side', 'stonecutter_top', 'stonecutter_bottom', ...frames('stonecutter_saw', 3),
+  'grindstone_side', 'grindstone_round', 'grindstone_pivot', 'brewing_stand_base', 'brewing_stand_rod', 'brewing_stand',
+  'polished_granite', 'polished_diorite', 'polished_andesite', 'chiseled_stone_bricks', 'glowstone', 'cookie', 'pumpkin_pie', 'suspicious_stew',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -101,6 +108,7 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'seagrass_0', frames: 12, ticksPerFrame: 4 },
   { base: 'tall_seagrass_bottom_0', frames: 12, ticksPerFrame: 4 },
   { base: 'tall_seagrass_top_0', frames: 12, ticksPerFrame: 4 },
+  { base: 'stonecutter_saw_0', frames: 3, ticksPerFrame: 1 },
 ];
 
 export type TileName = (typeof TILE_NAMES)[number];

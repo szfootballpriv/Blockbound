@@ -136,6 +136,24 @@ shapeless('sugar_from_honey', ['honey_bottle'], 'sugar', 3);
 shaped('hay_block', ['WWW', 'WWW', 'WWW'], { W: 'wheat' }, 'hay_block');
 shapeless('wheat_from_hay_block', ['hay_block'], 'wheat', 9);
 shaped('chest', ['###', '# #', '###'], { '#': '#planks' }, 'chest');
+// Stage 5 L: villagers' work blocks. Vanilla uses wooden slabs in the barrel and composter and a stone slab in the grindstone; whole planks and stone stand in for them.
+shaped('barrel', ['###', '# #', '# #'], { '#': '#planks' }, 'barrel');
+shaped('composter', ['# #', '# #', '###'], { '#': '#planks' }, 'composter');
+shaped('loom', ['XX', '##'], { X: 'string', '#': '#planks' }, 'loom');
+shaped('fletching_table', ['XX', '##', '##'], { X: 'flint', '#': '#planks' }, 'fletching_table');
+shaped('smithing_table', ['XX', '##', '##'], { X: 'iron_ingot', '#': '#planks' }, 'smithing_table');
+shaped('smoker', [' # ', '#X#', ' # '], { '#': '#logs', X: 'furnace' }, 'smoker');
+shaped('blast_furnace', ['III', 'IXI', '###'], { '#': 'stone', X: 'furnace', I: 'iron_ingot' }, 'blast_furnace');
+shaped('cauldron', ['# #', '# #', '###'], { '#': 'iron_ingot' }, 'cauldron');
+shaped('stonecutter', [' I ', '###'], { I: 'iron_ingot', '#': 'stone' }, 'stonecutter');
+shaped('grindstone', ['I-I', '# #'], { I: 'stick', '-': 'stone', '#': '#planks' }, 'grindstone');
+for (const s of ['granite', 'diorite', 'andesite']) shaped(`polished_${s}`, ['##', '##'], { '#': s }, `polished_${s}`, 4);
+shaped('glowstone', ['##', '##'], { '#': 'glowstone_dust' }, 'glowstone');
+/** What a stonecutter cuts a block into (vanilla stonecutting recipes, for the stone there is): one for one. */
+export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
+  stone: ['stone_bricks', 'chiseled_stone_bricks'], stone_bricks: ['chiseled_stone_bricks'],
+  granite: ['polished_granite'], diorite: ['polished_diorite'], andesite: ['polished_andesite'],
+}).map(([k, v]) => [ns(k), v.map(ns)]));
 shapeless('sugar', ['sugar_cane'], 'sugar');
 shaped('paper', ['###'], { '#': 'sugar_cane' }, 'paper', 3);
 for (const [nugget, ingot] of [['iron_nugget', 'iron_ingot'], ['gold_nugget', 'gold_ingot'], ['copper_nugget', 'copper_ingot']]) {
