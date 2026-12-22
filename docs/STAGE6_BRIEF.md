@@ -6,6 +6,14 @@ go-ahead.
 Added to the brief: the bot is a separate mode, with its own entry on the main
 menu beside Singleplayer.
 
+Also added: shields with all their Java Edition rules, for the player and the
+bot alike. That means the short delay before a raised shield blocks, cover from
+the front only, wear, and an axe hit disabling it for 5 seconds with the
+cooldown shown. The bot uses an axe to break a guard and minds its own shield
+against one, better at higher difficulties. The game has no shields yet, so
+they are the first thing Stage 6 builds. Check each rule against the newest
+version before building it.
+
 ---
 
 BLOCKBOUND PRO — STAGE 6
