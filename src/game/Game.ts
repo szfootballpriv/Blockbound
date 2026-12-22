@@ -488,7 +488,7 @@ export class Game {
         break;
       }
       case 'blockCrack':
-        this.renderer.setMobCrack(msg.id, msg.stage, msg.x, msg.y, msg.z);
+        this.renderer.setMobCrack(msg.id, msg.stage, msg.x, msg.y, msg.z, this.outlineBox({ x: msg.x, y: msg.y, z: msg.z, block: this.world.getBlock(msg.x, msg.y, msg.z) }));
         break;
       case 'actionRejected':
         if (msg.reason === 'player in the way' || msg.reason === 'needs support') this.hooks.toast(msg.reason === 'player in the way' ? "Can't place a block where you stand" : 'That needs suitable ground');
@@ -967,7 +967,10 @@ export class Game {
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
     this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
     const b = this.interaction.breaking;
-    this.renderer.setCrack(b ? this.interaction.crackStage() : -1, b?.x, b?.y, b?.z);
+    if (b) {
+      const block = this.world.getBlock(b.x, b.y, b.z), cane = !!B.BAMBOO_STATE[block];
+      this.renderer.setCrack(this.interaction.crackStage(), b.x + (cane ? B.bambooShiftX(b.x, b.z) : 0), b.y, b.z + (cane ? B.bambooShiftZ(b.x, b.z) : 0), this.outlineBox({ x: b.x, y: b.y, z: b.z, block }));
+    } else this.renderer.setCrack(-1);
     this.updateEnvironment(dt, cam.position);
     this.items.update(a, cam);
     this.arrows.update(a);

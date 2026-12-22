@@ -207,10 +207,15 @@ test('furnace: faces the player, smelts raw iron with coal through the UI with l
   const light = await page.evaluate((p) => window.__blockbound!.game!.world.getBlockLight(p.x, p.y + 1, p.z), f);
   expect(light).toBe(12);
   const flame = await page.locator('[data-flame]').evaluate((el) => parseFloat((el as HTMLElement).style.height));
-  const arrow = await page.locator('[data-arrow]').evaluate((el) => parseFloat((el as HTMLElement).style.width));
+  // The arrow and the furnace's own progress, read together: how long the steps above took does not matter.
+  const [arrow, cooked] = await page.evaluate((p) => {
+    const fu = window.__blockbound!.game!.server.blockEntities.furnaceAt(p.x, p.y, p.z)!;
+    return [parseFloat((document.querySelector('[data-arrow]') as HTMLElement).style.width), fu.cookTime / fu.cookTotal * 100];
+  }, f);
   expect(flame).toBeGreaterThan(80);
   expect(arrow).toBeGreaterThan(5);
-  expect(arrow).toBeLessThan(40);
+  expect(Math.abs(arrow - cooked)).toBeLessThan(8);
+  expect(arrow).toBeLessThan(100);
   await page.screenshot({ path: 'test-results/stage3-furnace.png' });
   // One ingot after 10 s.
   await expect(page.locator('[data-testid=furnace-output] img')).toHaveCount(1, { timeout: 12_000 });

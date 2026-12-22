@@ -253,27 +253,40 @@ function water(t: Tile, r: Random): void {
   }
 }
 
-function crackStages(tiles: Map<string, Tile>, r: Random): void {
-  // Grow a random crack network; each stage reveals more of it.
-  const order: [number, number][] = [];
-  const seen = new Set<number>();
-  const walk = (x: number, y: number, steps: number) => {
-    for (let i = 0; i < steps; i++) {
-      if (x < 0 || y < 0 || x >= S || y >= S) return;
-      const k = y * S + x;
-      if (!seen.has(k)) { seen.add(k); order.push([x, y]); }
-      const d = r.nextInt(4);
-      x += d === 0 ? 1 : d === 1 ? -1 : 0;
-      y += d === 2 ? 1 : d === 3 ? -1 : 0;
+/**
+ * The ten stages of a breaking block: thin fractures that start near the
+ * middle, run outwards with bends and forks, and reach the edges at the end.
+ * Dark pixels are the crack itself, half-dark ones its worn edge.
+ */
+function crackStages(tiles: Map<string, Tile>): void {
+  const r = new Random(0xc4ac);
+  const at = new Map<number, number>(); // pixel -> when it cracks
+  const run = (x: number, y: number, dir: number, from: number, len: number, forks: number) => {
+    let turn = 0;
+    for (let i = 0; i < len; i++) {
+      const px = Math.round(x), py = Math.round(y);
+      if (px < 0 || py < 0 || px >= S || py >= S) return;
+      const k = py * S + px, when = from + i;
+      at.set(k, Math.min(at.get(k) ?? Infinity, when));
+      if (forks > 0 && i > 1 && r.next() < 0.3) { run(x, y, dir + (r.next() < 0.5 ? -1 : 1) * (0.7 + r.next() * 0.6), when + 1, 3 + r.nextInt(4), forks - 1); forks--; }
+      // Straight for a few pixels, then a kink.
+      if (r.next() < 0.45) turn = (r.next() - 0.5) * 1.7;
+      x += Math.cos(dir + turn); y += Math.sin(dir + turn);
     }
   };
-  for (let i = 0; i < 12; i++) walk(7 + r.nextInt(3), 7 + r.nextInt(3), 14 + r.nextInt(10));
-  for (let i = 0; i < 8; i++) walk(r.nextInt(S), r.nextInt(S), 10);
+  const arms = 6, first = r.next() * Math.PI * 2;
+  for (let i = 0; i < arms; i++) run(7.5, 7.5, first + (i + (r.next() - 0.5) * 0.5) / arms * Math.PI * 2, i % 2 ? 0 : 2, 11, 2);
+  const last = Math.max(...at.values());
   for (let stage = 0; stage < 10; stage++) {
-    const t = new Tile();
+    const t = new Tile(), reach = last * (stage + 1) / 10;
     clear(t);
-    const n = Math.floor(order.length * (stage + 1) / 10);
-    for (let i = 0; i < n; i++) t.set(order[i][0], order[i][1], [20, 20, 20], 200);
+    for (const [k, when] of at) {
+      if (when > reach) continue;
+      const x = k % S, y = Math.floor(k / S);
+      // The newest tips are hairline; older parts have opened up.
+      const v = reach - when < 1.5 && stage < 9 ? 110 : 20;
+      t.set(x, y, [v, v, v], 200);
+    }
     tiles.set(`destroy_stage_${stage}`, t);
   }
 }
@@ -374,7 +387,8 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   make('light_gray_wool', woolTile([146, 146, 138]));
   make('brown_wool', woolTile([118, 76, 44]));
   make('pink_wool', woolTile([238, 144, 174]));
-  crackStages(tiles, r);
+  for (let i = 0; i < 334; i++) r.nextInt(16); // what an earlier crack painter drew: the textures below stay as they are
+  crackStages(tiles);
   paintStage2(make, r);
   paintStage3(make, r);
   paintFx(make, r);

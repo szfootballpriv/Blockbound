@@ -39,6 +39,8 @@ function weatherGrey(c: number[], level: number, greyScale: number): void {
   for (let i = 0; i < 3; i++) c[i] = c[i] * (1 - f) + g * f;
 }
 
+type BlockBox = readonly [number, number, number, number, number, number];
+
 /**
  * Owns the WebGL renderer, scene graph, camera and world-independent visuals
  * (sky, sun, block outline, breaking cracks).
@@ -152,18 +154,27 @@ export class Renderer {
     this.scene.add(this.outline);
 
     this.crackLayer = { value: tileIndex('destroy_stage_0') };
+    // Like vanilla's crumbling layer: it darkens what is under it (2 x source x screen), so it is
+    // never lighter than the block, and it lies on the block's own shape, not on a full cube.
     const crackMat = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
       transparent: true,
+      blending: THREE.CustomBlending,
+      blendSrc: THREE.DstColorFactor, blendDst: THREE.SrcColorFactor,
+      blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -1,
-      uniforms: { uAtlas: this.uniforms.uAtlas, uAtlasPack: this.uniforms.uAtlasPack, uLayer: this.crackLayer },
-      vertexShader: 'out vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-      fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uAtlas; ${ATLAS_GLSL} uniform float uLayer; in vec2 vUv; layout(location = 0) out highp vec4 outColor; void main(){ vec4 c = atlasTexture(uAtlas, vec3(vUv, uLayer)); if (c.a < 0.1) discard; outColor = vec4(c.rgb, 0.75); }`,
+      uniforms: { uAtlas: this.uniforms.uAtlas, uAtlasPack: this.uniforms.uAtlasPack, uLayer: this.crackLayer, uMin: { value: new THREE.Vector3() }, uMax: { value: new THREE.Vector3(1, 1, 1) } },
+      vertexShader: `uniform vec3 uMin, uMax; out vec2 vUv; void main(){
+        vec3 p = mix(uMin, uMax, position + 0.5);
+        vUv = abs(normal.y) > 0.5 ? vec2(p.x, 1.0 - p.z) : vec2(abs(normal.x) > 0.5 ? p.z : p.x, p.y);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p + normal * 0.001, 1.0); }`,
+      fragmentShader: `precision highp sampler2DArray; uniform sampler2DArray uAtlas; ${ATLAS_GLSL} uniform float uLayer; in vec2 vUv; layout(location = 0) out highp vec4 outColor; void main(){ vec4 c = atlasTexture(uAtlas, vec3(vUv, uLayer)); if (c.a < 0.1) discard; outColor = vec4(vec3(0.12 + c.r * 0.45), 1.0); }`,
     });
-    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1.002, 1.002, 1.002), crackMat);
+    this.crack = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), crackMat);
+    this.crack.frustumCulled = false; // the shader places it
     this.crack.visible = false;
     this.scene.add(this.crack);
     this.resize();
@@ -304,7 +315,7 @@ export class Renderer {
   }
 
   /** Show the selection outline around a block-space box (null hides it). */
-  setOutline(box: [number, number, number, number, number, number] | null, x = 0, y = 0, z = 0): void {
+  setOutline(box: BlockBox | null, x = 0, y = 0, z = 0): void {
     if (!box) { this.outline.visible = false; return; }
     const e = 0.002;
     this.outline.visible = true;
@@ -312,13 +323,12 @@ export class Renderer {
     this.outline.scale.set(box[3] - box[0] + e, box[4] - box[1] + e, box[5] - box[2] + e);
   }
 
-  /** Breaking progress overlay; stage in [0, 9] or -1 to hide. */
   /**
    * Cracks on blocks other entities are breaking (vanilla
    * destroyBlockProgress, a zombie at a door), keyed by the breaker; stage
    * -1 removes one. Each is its own box with its own crack stage.
    */
-  setMobCrack(id: number, stage: number, x: number, y: number, z: number): void {
+  setMobCrack(id: number, stage: number, x: number, y: number, z: number, box: BlockBox | null = null): void {
     let c = this.mobCracks.get(id);
     if (stage < 0 || stage > 9) {
       if (c) { this.scene.remove(c.mesh); (c.mesh.material as THREE.Material).dispose(); this.mobCracks.delete(id); }
@@ -330,19 +340,30 @@ export class Renderer {
       mat.uniforms.uLayer = layer;
       mat.uniforms.uAtlas = this.uniforms.uAtlas;
       mat.uniforms.uAtlasPack = this.uniforms.uAtlasPack;
+      mat.uniforms.uMin = { value: new THREE.Vector3() };
+      mat.uniforms.uMax = { value: new THREE.Vector3(1, 1, 1) };
       const mesh = new THREE.Mesh(this.crack.geometry, mat);
+      mesh.frustumCulled = false;
       this.scene.add(mesh);
       c = { mesh, layer };
       this.mobCracks.set(id, c);
     }
-    c.mesh.position.set(x + 0.5, y + 0.5, z + 0.5);
+    this.placeCrack(c.mesh, x, y, z, box);
     c.layer.value = tileIndex(`destroy_stage_${stage}`);
   }
 
-  setCrack(stage: number, x = 0, y = 0, z = 0): void {
+  private placeCrack(mesh: THREE.Mesh, x: number, y: number, z: number, box: BlockBox | null): void {
+    const u = (mesh.material as THREE.ShaderMaterial).uniforms, b = box ?? [0, 0, 0, 1, 1, 1];
+    mesh.position.set(x, y, z);
+    (u.uMin.value as THREE.Vector3).set(b[0], b[1], b[2]);
+    (u.uMax.value as THREE.Vector3).set(b[3], b[4], b[5]);
+  }
+
+  /** Breaking progress on the block's box (a full block when null); stage in [0, 9] or -1 to hide. */
+  setCrack(stage: number, x = 0, y = 0, z = 0, box: BlockBox | null = null): void {
     if (stage < 0) { this.crack.visible = false; return; }
     this.crack.visible = true;
-    this.crack.position.set(x + 0.5, y + 0.5, z + 0.5);
+    this.placeCrack(this.crack, x, y, z, box);
     this.crackLayer.value = tileIndex(`destroy_stage_${Math.min(9, Math.max(0, stage))}`);
   }
 

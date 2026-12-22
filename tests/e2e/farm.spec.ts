@@ -103,26 +103,34 @@ test('a wooden door: placed, opened, saved, shut; it holds a zombie on Normal an
   }
   expect(await door()).not.toMatch(/_open$/);
 
-  // A zombie that knows how to break doors, seeing the player through the slit.
+  // A zombie that knows how to break doors, standing where the slit shows it the player.
   await stand(page, at, 0, 2);
   await look(page, 0, 0);
   const id = await page.evaluate(([x, z, Y]) => {
     const s = window.__blockbound!.game!.server;
     s.setDayTime(15000);
-    const m = s.mobs.spawn('zombie', x + 0.5, Y, z - 4.5);
+    const m = s.mobs.spawn('zombie', x + 2.5, Y, z - 3.5);
     m.baby = false; m.canBreakDoors = true; m.persistent = true; m.customName = 'Knocker';
     return m.id;
   }, [at.x, at.z, Y]);
+  // Walking up to the door it loses sight of the player: put back, it looks again.
+  const again = () => page.evaluate(([id, x, z, Y]) => { const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!; m.stopNavigation(); Object.assign(m, { x: x + 2.5, y: Y, z: z - 3.5, vx: 0, vy: 0, vz: 0 }); }, [id, at.x, at.z, Y]);
   const zombie = () => page.evaluate((id) => { const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!; return { z: m.z, hunting: !!m.target }; }, id);
   await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
   await expect.poll(async () => (await zombie()).z, { timeout: 20_000 }).toBeGreaterThan(at.z - 3.2);
   expect(await page.evaluate(() => window.__blockbound!.game!.server.difficulty)).toBe('normal');
-  await page.waitForTimeout(16_000); // longer than a door lasts on Hard
+  // Longer than a door lasts on Hard, and at it more than once.
+  await page.waitForTimeout(14_000);
+  await again();
+  await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
+  await page.waitForTimeout(5000);
   expect(await door()).toMatch(/oak_door/);
   expect((await zombie()).z).toBeLessThan(at.z - 1);
 
   await page.evaluate(() => window.__blockbound!.game!.send({ t: 'setDifficulty', difficulty: 'hard' }));
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.server.difficulty)).toBe('hard');
+  await again();
+  await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
   await page.waitForTimeout(7000);
   await page.screenshot({ path: 'test-results/g-door-cracking.png' });
   await expect.poll(door, { timeout: 60_000 }).toBe('blockbound:air');
@@ -139,7 +147,7 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
   await waitIdle(page);
   const at = await floor(page);
   await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(3000));
-  await put(page, at, [['water', 1, -1, -2], ['farmland', 0, -1, -2]]);
+  await put(page, at, [['oak_planks', 1, -2, -2], ['water', 1, -1, -2], ['farmland', 0, -1, -2]]);
 
   for (const [item, crop] of [['carrot', 'carrots'], ['potato', 'potatoes']]) {
     await stand(page, at, 0, 0);
@@ -158,6 +166,8 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
     await page.mouse.up();
     await stand(page, at, 0, -1);
     await expect.poll(() => count(page, item), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+    const left = await page.evaluate(([x, z]) => [...window.__blockbound!.game!.server.entities.items.values()].filter((e) => Math.hypot(e.x - x, e.z - z) < 12).length, [at.x, at.z]);
+    expect(left).toBeLessThanOrEqual(2); // all but what rolled out of reach
   }
 
   // Two pigs, a carrot each.
