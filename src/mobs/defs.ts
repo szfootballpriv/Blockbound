@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -62,6 +62,8 @@ export interface MobDef {
   ridingOffset: number;
   /** Spawn egg colours: shell and spots (0xRRGGBB, close to vanilla's so eggs read at a glance). */
   eggColours: [number, number];
+  /** Gets about by hopping only (vanilla Rabbit). */
+  hops: boolean;
   /** Can be tamed (vanilla TamableAnimal), and its max health once tamed (wolves: 40). */
   tameable: boolean;
   tameHealth: number;
@@ -99,6 +101,17 @@ export function wolfVariantFor(biome: string): WolfVariant {
   }
 }
 
+/** Rabbit coats (vanilla Rabbit.Variant), without the killer rabbit (vanilla makes it only by command). */
+export const RABBIT_VARIANTS = ['brown', 'white', 'black', 'white_splotched', 'gold', 'salt'] as const;
+export type RabbitVariant = (typeof RABBIT_VARIANTS)[number];
+/** vanilla Rabbit.getRandomRabbitVariant: white or splotched in the snow, gold in deserts, else brown, salt or black. */
+export function rabbitVariantFor(biome: string, rand: () => number): RabbitVariant {
+  const i = Math.floor(rand() * 100);
+  if (/^(snowy_|frozen_|deep_frozen_|jagged_peaks|grove)/.test(biome)) return i < 80 ? 'white' : 'white_splotched';
+  if (biome === 'desert') return 'gold';
+  return i < 50 ? 'brown' : i < 90 ? 'salt' : 'black';
+}
+
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
 export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -108,7 +121,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, noFallDamage: false, bushProof: false, ambientInterval: 80,
-    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], tameable: false, tameHealth: d.maxHealth,
+    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
@@ -130,6 +143,12 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'wolf', eggColours: [0xd7d3d3, 0xceaf96], displayName: 'Wolf', category: 'creature', maxHealth: 8, width: 0.6, height: 0.85, eyeHeight: 0.68,
     speed: 0.3, attack: 4, panicSpeed: 1.5, food: WOLF_FOOD, tameable: true, tameHealth: 40,
     spawnOn: ['grass_block', 'snow_block', 'snow', 'podzol', 'coarse_dirt'].map((n) => `blockbound:${n}`),
+  }),
+  // vanilla Rabbit: 3 health, speed 0.3 in hops.
+  rabbit: def({
+    type: 'rabbit', eggColours: [0x995f40, 0x734831], displayName: 'Rabbit', category: 'creature', maxHealth: 3, width: 0.4, height: 0.5,
+    speed: 0.3, panicSpeed: 2.2, tempt: ['blockbound:carrot', 'blockbound:dandelion'], food: ['blockbound:carrot', 'blockbound:dandelion'], hops: true,
+    spawnOn: ['grass_block', 'snow', 'snow_block', 'sand'].map((n) => `blockbound:${n}`),
   }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };

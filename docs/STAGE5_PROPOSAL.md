@@ -368,8 +368,18 @@ is recorded as a limitation.
       - angry face, tail by health, begging, sitting and shaking dry.
       Known gaps: the wolf has no voice yet (its bark, growl and whine
       wait for the sound rework); no wolf armor yet (with the armadillo);
-      wolves do not hunt rabbits or foxes yet (those come next).
-      Rabbit and fox: next.
+      wolves do not hunt foxes yet (those come next).
+
+      H2, the rabbit: **Done** (commit "Stage 5 H2b"):
+      - moves only by hopping (low hops strolling, higher ones up a block,
+        almost no pause when fleeing);
+      - runs from players, wolves and monsters; follows and breeds on
+        carrots and dandelions; eats grown carrot crops down a stage;
+      - six coats by biome, one per group; spawns on grass, snow and sand;
+        drops hide, rabbit and (10% of player kills) a rabbit's foot;
+      - wolves hunt it.
+      Known gaps: no voice yet; no killer rabbit (command only in vanilla).
+      Fox: next.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

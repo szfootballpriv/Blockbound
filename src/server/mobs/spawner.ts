@@ -140,6 +140,7 @@ export class NaturalSpawner {
       let type: MobType | null = null;
       let size = Math.ceil(r() * 4);
       let inGroup = 0;
+      let coat: string | null = null;
       for (let i = 0; i < size; i++) {
         x += Math.floor(r() * 6) - Math.floor(r() * 6);
         z += Math.floor(r() * 6) - Math.floor(r() * 6);
@@ -159,6 +160,7 @@ export class NaturalSpawner {
         if (category === 'monster' && d2 > 128 * 128) continue;
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
+        if (m.variant) m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && inGroup++ > 0 && r() <= 0.05) m.setGrowAge(BABY_START_AGE);
         spawned++;

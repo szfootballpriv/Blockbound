@@ -155,3 +155,36 @@ test('wolf: tame with bones, collar, sit and stand, dye, heal and follow', async
   expect(saved).toMatchObject({ mob: 'wolf', owner: 'local', collar: 'blue' });
   expect(errors).toEqual([]);
 });
+
+test('rabbit: hops along the ground, bolts from the player, and is drawn mid-leap', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  const spot = await standOnFlatGround(page);
+  const id = await page.evaluate((s) => {
+    const g = window.__blockbound!.game!, sv = g.server;
+    const m = sv.mobs.spawn('rabbit', s.x, s.y, s.z - 3, 0);
+    return m.id;
+  }, spot);
+  // Watch the client's own copy for five seconds: it leaves the ground, leaps, and ends up farther off.
+  const seen = await page.evaluate(async (id) => {
+    const g = window.__blockbound!.game!;
+    const r = () => (g.mobs as unknown as { mobs: Map<number, { x: number; y: number; z: number; hop: number }> }).mobs.get(id)!;
+    let leaps = 0, air = 0, far = 0, was = 0;
+    for (const end = performance.now() + 5000; performance.now() < end;) {
+      await new Promise((f) => requestAnimationFrame(f));
+      const m = r();
+      if (!m) continue;
+      if (m.hop > 0 && was === 0) leaps++;
+      was = m.hop;
+      if (m.y % 1 > 0.05) air++;
+      far = Math.max(far, Math.hypot(m.x - g.physics.x, m.z - g.physics.z));
+    }
+    return { leaps, air, far };
+  }, id);
+  expect(seen.leaps).toBeGreaterThan(2);
+  expect(seen.air).toBeGreaterThan(5);
+  expect(seen.far).toBeGreaterThan(6);
+  expect(errors).toEqual([]);
+});

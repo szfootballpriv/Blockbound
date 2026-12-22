@@ -6,7 +6,7 @@ import {
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WOLF_VARIANTS, damageAfterArmor, familyOf, wolfVariantFor, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, rabbitVariantFor, wolfVariantFor, type MobType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -19,6 +19,7 @@ import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
 import './tamable'; // so do wolves
+import './rabbit';
 import { NaturalSpawner, groupSize, spawnsOn, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
@@ -82,13 +83,14 @@ const HURT_MEMORY = 100;
 const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10], ['cow', 8]];
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
-  plains: FARM_ANIMALS, birch_forest: FARM_ANIMALS, dark_forest: FARM_ANIMALS, flower_forest: FARM_ANIMALS,
+  plains: FARM_ANIMALS, birch_forest: FARM_ANIMALS, dark_forest: FARM_ANIMALS, flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5]],
-  taiga: [...FARM_ANIMALS, ['wolf', 8]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3]],
+  snowy_plains: [['rabbit', 10, 2, 3]], snowy_slopes: [['rabbit', 4, 2, 3]], desert: [['rabbit', 4, 2, 3]],
   savanna: FARM_ANIMALS, savanna_plateau: [...FARM_ANIMALS, ['wolf', 8, 4, 8]],
   jungle: FARM_ANIMALS, sparse_jungle: [...FARM_ANIMALS, ['wolf', 8, 2, 4]], swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
   wooded_badlands: [['wolf', 2, 4, 8]],
-  meadow: [['sheep', 1]],
+  meadow: [['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
 };
 /** Chance per attempt that a chunk gets another animal group (vanilla creature generation probability). */
 const CREATURE_PROBABILITY = 0.1;
@@ -354,6 +356,7 @@ export class MobManager implements MobEnv {
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'wolf') m.variant = wolfVariantFor(this.biomeAt(x, z) ?? '');
+    if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(x, z) ?? '', () => this.rand());
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
     if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
@@ -501,6 +504,7 @@ export class MobManager implements MobEnv {
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     if (m.isAnimal) this.tickAnimal(m);
     if (m.type === 'wolf') this.tickWolf(m);
+    if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
@@ -535,6 +539,7 @@ export class MobManager implements MobEnv {
     }
     const ox = m.x, oz = m.z;
     const fell = m.travel(this.world);
+    if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
       const dmg = Math.ceil(fell - 3);
       if (dmg > 0) this.hurt(m, dmg, { cause: 'fall' });
@@ -850,6 +855,12 @@ export class MobManager implements MobEnv {
         if (!m.sheared) add(`blockbound:${m.colour}_wool`, 1);
         add(cook('mutton'), between(1, 2));
         break;
+      case 'rabbit':
+        // vanilla rabbit loot: hide 0-1, one rabbit, and a foot in 10% of player kills.
+        add('blockbound:rabbit_hide', upTo(1));
+        add(cook('rabbit'), 1);
+        if (byPlayer && r() < 0.1) add('blockbound:rabbit_foot', 1);
+        break;
       case 'chicken': add('blockbound:feather', upTo(2)); add(cook('chicken'), 1); break;
       case 'zombie': case 'husk':
         add('blockbound:rotten_flesh', upTo(2));
@@ -942,6 +953,8 @@ export class MobManager implements MobEnv {
     const child = this.spawn(a.type, a.x, a.y, a.z, a.yaw);
     child.setGrowAge(BABY_START_AGE);
     if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
+    // vanilla Rabbit.getBreedOffspring: one parent's coat, but 1 in 20 has the biome's own.
+    if (a.type === 'rabbit' && Math.floor(this.rand() * 20) !== 0) child.variant = this.rand() < 0.5 ? a.variant : b.variant;
     if (a.type === 'wolf') {
       // vanilla Wolf.getBreedOffspring: one parent's coat; a pet's pup belongs to the same owner, its collar mixed from both.
       child.variant = this.rand() < 0.5 ? a.variant : b.variant;
@@ -1082,6 +1095,7 @@ export class MobManager implements MobEnv {
     let spawned = 0;
     for (let groups = 0; r() < CREATURE_PROBABILITY && groups < 4; groups++) {
       let inGroup = 0;
+      let coat: string | null = null; // one coat for the whole group (vanilla RabbitGroupData, WolfPackData)
       let pick = r() * total;
       let entry = table[0];
       for (const e of table) { if ((pick -= e[1]) < 0) { entry = e; break; } }
@@ -1095,6 +1109,8 @@ export class MobManager implements MobEnv {
           if (y !== null) {
             const m = this.spawn(type, x0 + lx + 0.5, y, z0 + lz + 0.5, r() * Math.PI * 2);
             if (type === 'sheep') m.colour = randomSheepColour(r);
+            if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(m.x, m.z) ?? '', r);
+            if (m.variant) m.variant = coat ??= m.variant;
             // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
             if (inGroup++ > 0 && r() <= BABY_SPAWN_CHANCE) m.setGrowAge(BABY_START_AGE);
             spawned++;
@@ -1143,6 +1159,7 @@ export class MobManager implements MobEnv {
       m.orderedToSit = s.sitting === true;
       if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(s.collar ?? '')) m.collar = s.collar!;
     }
+    if (m.type === 'rabbit' && (RABBIT_VARIANTS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
     if (m.type === 'wolf') {
       m.variant = (WOLF_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'pale';
       // Mob ids change between sessions, so only anger at a player carries over.

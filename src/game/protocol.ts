@@ -152,6 +152,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'converted'
   /** Taming: it took to the player (hearts) or did not (smoke) (vanilla entity events 7 and 6). */
   | 'tamed' | 'tameFail'
+  /** A rabbit leaps (vanilla entity event 1). */
+  | 'hop'
   /** A pet ate to heal. */
   | 'fed'
   /** A wet wolf shakes itself dry (vanilla entity event 8). */

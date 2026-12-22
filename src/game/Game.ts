@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1, rabbit: 1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -76,6 +76,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   stray: { voice: 'skeleton', pitch: 0.85, step: 'skeleton' }, cave_spider: { voice: 'spider', pitch: 1, step: 'spider' },
   // No voice yet: the wolf's bark, growl and whine come with the sound rework.
   wolf: { voice: null, pitch: 1.2, step: 'pig' },
+  rabbit: { voice: null, pitch: 1.4, step: 'sheep' }, // nor has the rabbit
 };
 
 /**

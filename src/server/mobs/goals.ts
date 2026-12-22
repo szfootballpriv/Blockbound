@@ -452,7 +452,8 @@ export class AvoidEntityGoal extends Goal {
     let best: MobPlayer | null = null, bestD = this.range * this.range;
     for (const t of this.find()) {
       const d = (t.x - this.m.x) ** 2 + (t.y - this.m.y) ** 2 + (t.z - this.m.z) ** 2;
-      if (d >= bestD || !this.env.canSee(this.m, t.x, t.eyeY, t.z)) continue;
+      // Someone sneaking goes unnoticed a little longer (vanilla getVisibilityPercent 0.8).
+      if (d >= bestD || (t.sneaking && d >= (this.range * 0.8) ** 2) || !this.env.canSee(this.m, t.x, t.eyeY, t.z)) continue;
       best = t; bestD = d;
     }
     if (!best) return false;
@@ -474,6 +475,61 @@ export class AvoidEntityGoal extends Goal {
     if (!t) return;
     const near = (t.x - this.m.x) ** 2 + (t.y - this.m.y) ** 2 + (t.z - this.m.z) ** 2 < 49;
     this.m.pathSpeed = near ? this.sprint : this.walk;
+  }
+}
+
+/**
+ * Walk to the nearest block of some kind and stand on it (vanilla
+ * MoveToBlockGoal): one search every 10-20 seconds, `range` blocks out and
+ * one up or down; gives up after a minute.
+ */
+export abstract class MoveToBlockGoal extends Goal {
+  readonly flags: number = MOVE | JUMP;
+  protected pos: { x: number; y: number; z: number } | null = null;
+  protected reached = false;
+  private wait = 0;
+  private tries = 0;
+  /** How close counts as there, to the middle of the cell above the block. */
+  protected accepted = 1;
+  protected recalcEvery = 40;
+  constructor(m: Mob, env: MobEnv, private speed: number, private range: number, private vertical = 1) { super(m, env); }
+  protected abstract valid(x: number, y: number, z: number): boolean;
+  protected retryIn(ticks: number): void { this.wait = ticks; }
+  canUse(): boolean {
+    if (this.wait > 0) { this.wait--; return false; }
+    this.wait = 200 + Math.floor(this.env.rand() * 200);
+    return this.find();
+  }
+  canContinue(): boolean {
+    const p = this.pos!;
+    return this.tries >= -1200 && this.tries <= 1200 && this.valid(p.x, p.y, p.z);
+  }
+  start(): void { this.tries = 0; this.reached = false; this.go(); }
+  stop(): void { this.m.stopNavigation(); }
+  tick(): void {
+    const p = this.pos!;
+    const d2 = (p.x + 0.5 - this.m.x) ** 2 + (p.y + 1.5 - this.m.y) ** 2 + (p.z + 0.5 - this.m.z) ** 2;
+    this.reached = d2 < this.accepted * this.accepted;
+    if (this.reached) { this.tries--; return; }
+    if (++this.tries % this.recalcEvery === 0) this.go();
+  }
+  private go(): void {
+    const p = this.pos!;
+    this.m.navigateTo(this.env.world, p.x + 0.5, p.y + 1, p.z + 0.5, this.speed);
+  }
+  private find(): boolean {
+    const x0 = Math.floor(this.m.x), y0 = Math.floor(this.m.y), z0 = Math.floor(this.m.z);
+    for (let k = 0; k <= this.vertical; k = k > 0 ? -k : 1 - k) {
+      for (let r = 0; r < this.range; r++) for (let dx = -r; dx <= r; dx++) {
+        // Only the ring at distance r: whole columns at its ends, two cells in between.
+        for (let dz = -r; dz <= r; dz += Math.abs(dx) === r || r === 0 ? 1 : 2 * r) {
+          if (!this.valid(x0 + dx, y0 + k - 1, z0 + dz)) continue;
+          this.pos = { x: x0 + dx, y: y0 + k - 1, z: z0 + dz };
+          return true;
+        }
+      }
+    }
+    return false;
   }
 }
 

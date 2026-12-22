@@ -260,6 +260,12 @@ export class Mob implements MovingBody {
   /** Wolves: wet from water or rain, and shaking it off (vanilla Wolf.isWet / isShaking). */
   wet = false;
   shakeTime = -1;
+  /** Rabbits: ticks to wait on the ground before the next hop, and whether it just leapt (for clients). */
+  private hopDelay = 0;
+  private hopGrounded = false;
+  hopped = false;
+  /** Rabbits: not hungry for carrots until this runs down (vanilla moreCarrotTicks). */
+  carrotTicks = 0;
   /** Last state sent to clients. */
   sentX: number; sentY: number; sentZ: number; sentYaw = 0; sentHead = 0; sentPitch = 0; sentFlags = 0;
 
@@ -623,8 +629,41 @@ export class Mob implements MovingBody {
     this.moveTo(cx, cy, cz, this.pathSpeed);
   }
 
+  /**
+   * vanilla Rabbit's jump and move controls: it sits on the ground for half a
+   * second after landing (one tick when running for its life), then leaps
+   * towards where it is going; it only gains ground in the air.
+   */
+  private tickHop(): boolean {
+    const m = this.move;
+    if (this.inWater || this.inLava) { this.hopGrounded = false; return true; }
+    if (!this.onGround) { this.hopGrounded = false; return true; }
+    if (!this.hopGrounded) {
+      this.hopGrounded = true;
+      this.hopDelay = m && m.speed >= 2.2 ? 1 : 10;
+    }
+    if (this.hopDelay > 0) this.hopDelay--;
+    if (m && this.hopDelay === 0) {
+      this.yaw = yawTowards(m.x - this.x, m.z - this.z);
+      this.jumpRequested = true;
+      this.hopped = true;
+      return true;
+    }
+    this.forward = 0;
+    this.speed = 0;
+    return false;
+  }
+
+  /** vanilla Rabbit.getJumpPower: low hops when strolling, high ones up a block or against a wall. */
+  private hopPower(): number {
+    const m = this.move, next = this.path?.[this.pathIndex];
+    if (this.horizontalCollision || (next && next.y > this.y + 0.5) || (m && m.y > this.y + 0.5)) return 0.5;
+    return m && m.speed <= 0.6 ? 0.2 : 0.3;
+  }
+
   /** MoveControl.tick. */
   private tickMove(): void {
+    if (this.def.hops && !this.tickHop()) return;
     const s = this.strafing;
     if (s) {
       this.speed = s.speed * this.moveSpeed;
@@ -649,7 +688,7 @@ export class Mob implements MovingBody {
     this.speed = m.speed * this.moveSpeed;
     this.forward = this.speed;
     // Jump up onto the next block (vanilla: more than a step higher and close by).
-    if (dy > 0.6 && dx * dx + dz * dz < Math.max(1, this.width)) {
+    if (!this.def.hops && dy > 0.6 && dx * dx + dz * dz < Math.max(1, this.width)) {
       this.jump();
       m.jumping = true;
     }
@@ -778,7 +817,15 @@ export class Mob implements MovingBody {
     if (this.jumpDelay > 0) this.jumpDelay--;
     if (this.jumping) {
       if (this.inWater || this.inLava) this.vy += 0.04;
-      else if (this.onGround && this.jumpDelay === 0) { this.vy = JUMP_POWER; this.jumpDelay = 10; }
+      else if (this.onGround && this.jumpDelay === 0) {
+        this.vy = this.def.hops ? this.hopPower() : JUMP_POWER;
+        this.jumpDelay = 10;
+        if (this.def.hops && this.forward > 0 && this.vx * this.vx + this.vz * this.vz < 0.01) {
+          // vanilla Rabbit.jumpFromGround: a push forward from a standing start.
+          this.vx -= Math.sin(this.yaw) * 0.1;
+          this.vz -= Math.cos(this.yaw) * 0.1;
+        }
+      }
     } else this.jumpDelay = 0;
     const swimming = this.def.swims && this.underWater && this.wantsToSwim;
     // (A swimmer's move control already did this before steering, as vanilla aiStep does before serverAiStep.)
