@@ -18,7 +18,7 @@ server and a JSON-safe protocol.
 | Area | Status |
 | --- | --- |
 | Terrain: plains, hills, valleys, plateaus, mountains (jagged and stony peaks, slopes), coastlines, overhangs | Done: 1.18-style climate noise plus a 3D density lattice |
-| Biomes: plains, forest, birch forest, dark forest, taiga, snowy plains, snowy taiga, desert, savanna, jungle, swamp, badlands, mountains, beaches, rivers, ocean, deep ocean | Done (36 biomes including variants such as flower forest, meadow, savanna plateau, sparse jungle, wooded and eroded badlands, frozen and warm oceans) |
+| Biomes: plains, forest, birch forest, dark forest, taiga, snowy plains, snowy taiga, desert, savanna, jungle, swamp, badlands, mountains, beaches, rivers, ocean, deep ocean | Done (37 biomes including variants such as flower forest, meadow, savanna plateau, sparse jungle, bamboo jungle, wooded and eroded badlands, frozen and warm oceans) |
 | Biome colours: grass, foliage, water, water fog, sky | Done, blended across borders |
 | Trees: oak, birch, spruce, jungle, acacia, dark oak in several shapes | Done (14 kinds including fancy oak, pine, mega jungle, huge mushrooms) |
 | Plants: grass, ferns, flowers, two-tall plants, mushrooms, cacti, dead bushes, sugar cane, lily pads, vines | Done, with survival rules |

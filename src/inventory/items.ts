@@ -175,6 +175,8 @@ add({ id: 'blockbound:cooked_salmon', displayName: 'Cooked Salmon', food: { nutr
 add({ id: 'blockbound:armadillo_scute', displayName: 'Armadillo Scute' });
 add({ id: 'blockbound:brush', displayName: 'Brush', maxStack: 1, maxDamage: 64 });
 add({ id: 'blockbound:wolf_armor', displayName: 'Wolf Armor', maxStack: 1, maxDamage: 64 });
+// Slimeballs, so far only from a baby panda's sneeze.
+add({ id: 'blockbound:slime_ball', displayName: 'Slimeball' });
 // Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
 for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
@@ -247,7 +249,7 @@ add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
-const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door']);
+const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo']);
 
 /**
  * The texture tile an item shows as a flat sprite (in slots, in the hand,
@@ -269,6 +271,7 @@ export function iconTinted(item: ItemDef, tile: string): boolean {
   return Object.values(BLOCKS[item.block].textures).includes(tile);
 }
 
+ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
@@ -276,7 +279,7 @@ for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
-  ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bowl', 100],
+  ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:bowl', 100],
   ['blockbound:crafting_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;

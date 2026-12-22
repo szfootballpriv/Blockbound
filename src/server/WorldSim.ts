@@ -7,13 +7,14 @@ import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
 import { GRAVITY, isFree } from './entities';
-import { growColumn, growSapling, leavesConnected, leavesNear } from './plants';
+import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
 import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
 /** Blocks that take random ticks (vanilla isRandomlyTicking). */
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
-for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
+for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
+B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3)]) RANDOM_TICKING[id] = 1;
 
@@ -308,6 +309,7 @@ export class WorldSim {
       else if (growSapling(w, x, y, z, this.rng)) this.stats.treesGrown++;
       return;
     }
+    if (id === B.BAMBOO_SAPLING || B.BAMBOO_STATE[id]) { bambooRandomTick(w, x, y, z, this.localLight(x, y + 1, z), this.rng); return; }
     if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
     const berry = B.BERRY_AGE[id];
     if (berry >= 0) {

@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -95,6 +95,8 @@ export interface SavedMob {
   ramWait?: number;
   /** Armadillos: ticks to the next scute. */
   scuteTime?: number;
+  /** Pandas: the main and the hidden gene. */
+  genes?: string[];
   jumpWait?: number;
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
@@ -247,6 +249,27 @@ export class Mob implements MovingBody {
   roll: 'idle' | 'rolling' | 'scared' | 'unrolling' = 'idle';
   danger = 0;
   scuteTime = 0;
+  /**
+   * Pandas: its two genes; eating and for how long; ticks into a sneeze and a
+   * somersault (0 = none) and its push; sulking for want of bamboo, at whom;
+   * waits before it sulks, sits or lies down again; and whether it has been
+   * bought off with bamboo or has had its bite in a fight.
+   */
+  genes: [PandaGene, PandaGene] | null = null;
+  eating = false;
+  munchTime = 0;
+  sneezeTime = 0;
+  rollTime = 0;
+  rollX = 0;
+  rollZ = 0;
+  sulkTime = 0;
+  sulkAt: string | null = null;
+  sulkWait = 0;
+  sitWait = 0;
+  lieWait = 0;
+  scared = false;
+  gotBamboo = false;
+  didBite = false;
   /** Polar bears: reared up on its hind legs. */
   standing = false;
   /** Parrots: ticks since it last left a shoulder (vanilla ShoulderRidingEntity.rideCooldownCounter). */
@@ -336,7 +359,7 @@ export class Mob implements MovingBody {
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return (this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  get maxHealth(): number { return (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   get tame(): boolean { return this.owner !== null; }
   /** Angry at someone (vanilla NeutralMob.isAngry). */
@@ -355,7 +378,7 @@ export class Mob implements MovingBody {
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
    */
   get moveSpeed(): number {
-    const base = this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
+    const base = this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
     return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
   }
   get alive(): boolean { return !this.dead && !this.removed; }
@@ -491,7 +514,8 @@ export class Mob implements MovingBody {
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0);
+      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
+      | (this.eating ? MOB_EATING : 0) | (this.scared ? MOB_SCARED : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -545,6 +569,7 @@ export class Mob implements MovingBody {
     if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
+    if (this.genes) s.genes = [...this.genes];
     if (this.type === 'armadillo') s.scuteTime = this.scuteTime;
     if (this.trusting) s.trusting = true;
     if (this.trusted.length) s.trusted = [...this.trusted];

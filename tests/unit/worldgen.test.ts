@@ -100,23 +100,28 @@ describe('terrain generation', () => {
   });
 
   it('grows trees whose parts are consistent across chunk borders', () => {
-    // Every log must sit on dirt or another log; leaves only exist near logs.
+    // Every log stands on dirt or another log, or is a big oak's limb joined to
+    // another log (looked up in the next chunk where it lies there).
     const g = new OverworldGenerator(seedFromString('forest test'));
+    const made = new Map<string, ReturnType<typeof g.generate>>();
+    const at = (x: number, y: number, z: number): number => {
+      const key = `${x >> 4},${z >> 4}`;
+      if (!made.has(key)) made.set(key, g.generate(x >> 4, z >> 4));
+      return made.get(key)!.sections[y >> 4]?.[sectionIndex(x & 15, y & 15, z & 15)] ?? B.AIR;
+    };
+    const LOGS: number[] = [B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG, B.JUNGLE_LOG];
     let logs = 0;
-    for (let cz = -4; cz <= 4; cz++) for (let cx = -4; cx <= 4; cx++) {
-      const c = g.generate(cx, cz);
-      for (let y = 1; y < 255; y++) {
-        const s = c.sections[y >> 4];
-        if (!s) continue;
-        for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-          const id = s[sectionIndex(x, y & 15, z)];
-          if (id !== B.OAK_LOG && id !== B.BIRCH_LOG && id !== B.SPRUCE_LOG) continue;
-          logs++;
-          const below = c.sections[(y - 1) >> 4]?.[sectionIndex(x, (y - 1) & 15, z)];
-          expect([B.DIRT, B.OAK_LOG, B.BIRCH_LOG, B.SPRUCE_LOG]).toContain(below);
-        }
-      }
+    const loose: number[][] = [];
+    for (let z = -64; z < 80; z++) for (let x = -64; x < 80; x++) for (let y = 1; y < 255; y++) {
+      if (!LOGS.includes(at(x, y, z))) continue;
+      logs++;
+      const below = at(x, y - 1, z);
+      if (below === B.DIRT || LOGS.includes(below)) continue;
+      let joined = false;
+      for (let dy = -1; dy <= 1; dy++) for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy || dz) && LOGS.includes(at(x + dx, y + dy, z + dz))) joined = true;
+      if (!joined) loose.push([x, y, z, below]);
     }
+    expect(loose).toEqual([]);
     expect(logs).toBeGreaterThan(20);
   });
 

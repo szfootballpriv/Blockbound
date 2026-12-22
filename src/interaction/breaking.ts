@@ -35,6 +35,7 @@ export function toolSpeed(blockId: number, held: ItemDef | null | undefined): nu
     if (VINES.has(blockId)) return 2;
     return 1;
   }
+  if (tool.kind === 'sword' && def.survive === 'bamboo') return Infinity; // vanilla #sword_instantly_mines
   if (tool.kind === 'sword') return SWORD_EFFICIENT.has(blockId) ? 1.5 : 1;
   return tool.kind === def.tool && tool.tier ? tool.tier.speed : 1;
 }

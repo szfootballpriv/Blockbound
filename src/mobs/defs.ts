@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -137,6 +137,10 @@ export const PARROT_VARIANTS = ['red_blue', 'blue', 'green', 'yellow_blue', 'gra
 export type ParrotVariant = (typeof PARROT_VARIANTS)[number];
 
 /** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
+/** Panda genes, which are also the personalities (vanilla Panda.Gene). */
+export const PANDA_GENES = ['normal', 'lazy', 'worried', 'playful', 'brown', 'weak', 'aggressive'] as const;
+export type PandaGene = (typeof PANDA_GENES)[number];
+
 export const FOX_VARIANTS = ['red', 'snow'] as const;
 export type FoxVariant = (typeof FOX_VARIANTS)[number];
 /** vanilla #spawns_snow_foxes. */
@@ -221,6 +225,11 @@ export const MOBS: Record<MobType, MobDef> = {
     speed: 0.14, panicSpeed: 2, tempt: ['blockbound:spider_eye'], food: ['blockbound:spider_eye'], temptSpeed: 1.25,
     spawnOn: ['grass_block', 'red_sand', 'coarse_dirt', 'terracotta', 'white_terracotta', 'yellow_terracotta', 'orange_terracotta', 'red_terracotta', 'brown_terracotta', 'light_gray_terracotta'].map((n) => `blockbound:${n}`),
   }),
+  // vanilla Panda: 20 health (10 when weak), attack 6; speed 0.15 (0.07 when lazy).
+  panda: def({
+    type: 'panda', eggColours: [0xe7e7e7, 0x1b1b22], displayName: 'Panda', category: 'creature', maxHealth: 20, width: 1.3, height: 1.25,
+    speed: 0.15, attack: 6, panicSpeed: 2, tempt: ['blockbound:bamboo'], food: ['blockbound:bamboo'], temptSpeed: 1,
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
@@ -269,6 +278,9 @@ export const MOB_FLYING = 524288;
 export const MOB_STANDING = 1048576;
 /** An armadillo curled up in its shell. */
 export const MOB_ROLLED = 2097152;
+/** Pandas: munching (vanilla Panda.isEating), and trembling in a thunderstorm (isScared). */
+export const MOB_EATING = 4194304;
+export const MOB_SCARED = 8388608;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

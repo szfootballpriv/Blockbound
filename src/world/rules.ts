@@ -144,6 +144,11 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       }
       return false;
     }
+    case 'bamboo': {
+      // vanilla BambooStalkBlock.canSurvive (#bamboo_plantable_on).
+      const below = w.getBlock(x, y - 1, z);
+      return !!B.BAMBOO_STATE[below] || below === B.BAMBOO_SAPLING || supportOk(id, below);
+    }
     case 'lily_pad': {
       const below = w.getBlock(x, y - 1, z);
       return (FLUID_KIND[below] === B.FLUID_WATER && FLUID_LEVEL[below] === 0) || below === B.ICE;

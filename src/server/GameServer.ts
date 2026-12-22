@@ -35,7 +35,7 @@ import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
-import { growSapling } from './plants';
+import { fertilizeBamboo, growSapling } from './plants';
 
 export interface ServerPlayer {
   id: string;
@@ -1196,6 +1196,11 @@ export class GameServer {
       if (used === 'sheared') this.damageHeldItem(p, 1);
       return used !== false;
     }
+    if (m.type === 'panda') {
+      const used = this.mobs.interactPanda(m, p.id, held?.item ?? null);
+      if (used === 'used') useOne();
+      if (used) return true;
+    }
     if (!held) return false;
     if (m.type === 'ocelot' && this.mobs.interactOcelot(m, p, held.item)) { useOne(); return true; }
     // vanilla DyeItem.interactLivingEntity: recolour an unsheared sheep.
@@ -1842,6 +1847,11 @@ export class GameServer {
       if (t < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
       def = BLOCKS[t];
     }
+    // Bamboo (vanilla BambooStalkBlock.getStateForPlacement): a shoot on the ground, on a cane another block as thick as it.
+    if (def.survive === 'bamboo') {
+      const below = this.world.getBlock(tx, ty - 1, tz), cane = B.BAMBOO_STATE[below], over = B.BAMBOO_STATE[this.world.getBlock(tx, ty + 1, tz)];
+      def = BLOCKS[cane ? B.bamboo(cane.thick) : below === B.BAMBOO_SAPLING ? B.bamboo(false) : over ? B.bamboo(over.thick) : B.BAMBOO_SAPLING];
+    }
     // Doors: the lower half here, the upper above, facing the way the player looks (vanilla DoorBlock.getStateForPlacement).
     if (def.survive === 'door') return this.placeDoor(p, tx, ty, tz, def.id, existing);
     // Beds: the foot here, the head one block further in the look direction.
@@ -1897,6 +1907,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
+    if (B.BAMBOO_STATE[def.id] && this.world.getBlock(tx, ty - 1, tz) === B.BAMBOO_SAPLING) this.world.setBlock(tx, ty - 1, tz, B.bamboo(false)); // a shoot built on becomes a cane
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
@@ -2056,6 +2067,8 @@ export class GameServer {
       // vanilla SweetBerryBushBlock.performBonemeal: one stage, up to ripe.
       if (B.BERRY_AGE[id] >= 3) return false;
       w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[B.BERRY_AGE[id] + 1]);
+    } else if (id === B.BAMBOO_SAPLING || B.BAMBOO_STATE[id]) {
+      if (!fertilizeBamboo(w, x, y, z, rng)) return false;
     } else if (id === B.SHORT_GRASS || id === B.FERN) {
       // vanilla TallGrassBlock.performBonemeal: the double-tall version, when there is room above.
       if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;

@@ -148,6 +148,65 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
  * age 0-15 and grows on reaching 15; same mean time, without the 16 extra
  * block states).
  */
+/** The bamboo above or below a stalk, up to 16 (vanilla getHeightAboveUpToMax and getHeightBelowUpToMax). */
+function bambooCount(w: World, x: number, y: number, z: number, dir: 1 | -1): number {
+  let n = 0;
+  while (n < 16 && B.BAMBOO_STATE[w.getBlock(x, y + dir * (n + 1), z)]) n++;
+  return n;
+}
+
+/**
+ * Add a block to the top of a bamboo (vanilla BambooStalkBlock.growBamboo):
+ * leaves move up with the top, stalks thicken from the third block, and a
+ * cane 11 or more tall may stop for good (always at 16). `height` is how tall
+ * it is now. A shoot turns into a stalk with leaves above it.
+ */
+export function growBamboo(w: World, x: number, y: number, z: number, height: number, r: Rand): boolean {
+  if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.AIR) return false;
+  const here = w.getBlock(x, y, z);
+  if (here === B.BAMBOO_SAPLING) {
+    w.setBlock(x, y, z, B.bamboo(false));
+    return w.setBlock(x, y + 1, z, B.bamboo(false, 'small'));
+  }
+  const top = B.BAMBOO_STATE[here];
+  if (!top) return false;
+  const below = B.BAMBOO_STATE[w.getBlock(x, y - 1, z)], below2 = B.BAMBOO_STATE[w.getBlock(x, y - 2, z)];
+  let leaves: B.BambooLeaves = 'none';
+  if (height >= 1) {
+    if (!below || below.leaves === 'none') leaves = 'small';
+    else {
+      leaves = 'large';
+      if (below2) {
+        w.setBlock(x, y - 1, z, B.bamboo(below.thick, 'small', below.done));
+        w.setBlock(x, y - 2, z, B.bamboo(below2.thick, 'none', below2.done));
+      }
+    }
+  }
+  const done = (height >= 11 && r.next() < 0.25) || height === 15;
+  return w.setBlock(x, y + 1, z, B.bamboo(top.thick || !!below2, leaves, done));
+}
+
+/** vanilla BambooStalkBlock and BambooSaplingBlock randomTick, given the light above: 1 in 3. */
+export function bambooRandomTick(w: World, x: number, y: number, z: number, light: number, r: Rand): void {
+  if (light < 9 || w.getBlock(x, y + 1, z) !== B.AIR || r.nextInt(3) !== 0) return;
+  const s = B.BAMBOO_STATE[w.getBlock(x, y, z)];
+  if (s?.done) return;
+  const height = s ? bambooCount(w, x, y, z, -1) + 1 : 0;
+  if (height < 16) growBamboo(w, x, y, z, height, r);
+}
+
+/** Bone meal grows a bamboo 1 or 2 blocks (vanilla performBonemeal); false when it cannot grow. */
+export function fertilizeBamboo(w: World, x: number, y: number, z: number, r: Rand): boolean {
+  if (w.getBlock(x, y, z) === B.BAMBOO_SAPLING) return growBamboo(w, x, y, z, 0, r);
+  let top = y + bambooCount(w, x, y, z, 1), height = top - y + bambooCount(w, x, y, z, -1) + 1;
+  if (height >= 16 || B.BAMBOO_STATE[w.getBlock(x, top, z)]!.done || w.getBlock(x, top + 1, z) !== B.AIR) return false;
+  for (let n = 1 + r.nextInt(2); n > 0; n--) {
+    if (height >= 16 || B.BAMBOO_STATE[w.getBlock(x, top, z)]!.done || !growBamboo(w, x, top, z, height, r)) break;
+    top++; height++;
+  }
+  return true;
+}
+
 export function growColumn(w: World, x: number, y: number, z: number, id: number, r: Rand): boolean {
   if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.AIR) return false;
   let height = 1;

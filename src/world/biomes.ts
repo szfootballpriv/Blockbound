@@ -102,6 +102,7 @@ export const FROZEN_OCEAN = register('frozen_ocean', 'Frozen Ocean', { category:
 export const DEEP_LUKEWARM_OCEAN = register('deep_lukewarm_ocean', 'Deep Lukewarm Ocean', { category: 'ocean', temperature: 0.5, downfall: 0.5, grass: 0x8eb971, foliage: 0x71a74d, water: 0x45adf2, waterFog: 0x041633 });
 export const DEEP_COLD_OCEAN = register('deep_cold_ocean', 'Deep Cold Ocean', { category: 'ocean', temperature: 0.5, downfall: 0.5, grass: 0x8eb971, foliage: 0x71a74d, water: 0x3d57d6, waterFog: 0x050533 });
 export const DEEP_FROZEN_OCEAN = register('deep_frozen_ocean', 'Deep Frozen Ocean', { category: 'ocean', temperature: 0.5, downfall: 0.5, grass: 0x80b497, foliage: 0x60a17b, water: 0x3938c9, waterFog: 0x050533, precipitation: 'snow' });
+export const BAMBOO_JUNGLE = register('bamboo_jungle', 'Bamboo Jungle', { category: 'jungle', temperature: 0.95, downfall: 0.9, grass: 0x59c93c, foliage: 0x30bb0b, water: 0x14a2c5 });
 
 export const BIOME_COUNT = BIOMES.length;
 export const BIRCH_FOLIAGE = 0x80a755;

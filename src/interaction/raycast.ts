@@ -1,4 +1,4 @@
-import { getBlock } from '../world/blocks';
+import { bambooShiftX, bambooShiftZ, getBlock } from '../world/blocks';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../engine/tiles';
 
 const FLUID_BOX = [0, 0, 0, 1, 8 / 9, 1];
@@ -64,7 +64,8 @@ export function raycast(world: BlockReader, ox: number, oy: number, oz: number, 
     const fluidHit = fluidSources && def.fluid !== null && def.fluid.level === 0;
     if (def.selectable || fluidHit) {
       const b = fluidHit ? FLUID_BOX : def.selectionBox;
-      const hit = rayBox(ox, oy, oz, dx, dy, dz, x + b[0], y + b[1], z + b[2], x + b[3], y + b[4], z + b[5]);
+      const stalk = def.renderType === 'bamboo', sx = stalk ? bambooShiftX(x, z) : 0, sz = stalk ? bambooShiftZ(x, z) : 0;
+      const hit = rayBox(ox, oy, oz, dx, dy, dz, x + sx + b[0], y + b[1], z + sz + b[2], x + sx + b[3], y + b[4], z + sz + b[5]);
       if (hit && hit.t <= maxDist) {
         const d = [dx, dy, dz][hit.axis];
         const n = [0, 0, 0];

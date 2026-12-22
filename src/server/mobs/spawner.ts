@@ -50,6 +50,7 @@ const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
   desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80]],
   snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80]],
+  bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,
   frozen_river: [...COMMON, ['drowned', 1, 1]],

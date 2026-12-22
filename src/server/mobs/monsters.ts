@@ -133,6 +133,7 @@ export class HurtByTargetGoal extends Goal {
     for (const o of this.env.mobsNear(m.x, m.y, m.z, r, 10, r)) {
       if (o === m || o.type !== m.type || o.target !== null || o.owner !== m.owner || o === by?.mob) continue;
       if (o.type === 'polar_bear' && o.baby) continue; // vanilla: cubs stay out of it
+      if (o.type === 'panda' && o.variant !== 'aggressive') continue;
       o.target = m.lastHurtBy;
     }
   }

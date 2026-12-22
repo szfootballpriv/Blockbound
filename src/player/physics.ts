@@ -1,4 +1,4 @@
-import { BEDROCK, BLOCKS, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+import { BAMBOO_STATE, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
@@ -164,6 +164,7 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
     const o = world.getBlockOr(x, y, z, BEDROCK) * 6;
     if (Number.isNaN(COLLISION[o])) continue;
     const c = { minX: x + COLLISION[o], minY: y + COLLISION[o + 1], minZ: z + COLLISION[o + 2], maxX: x + COLLISION[o + 3], maxY: y + COLLISION[o + 4], maxZ: z + COLLISION[o + 5] };
+    if (BAMBOO_STATE[o / 6]) { const sx = bambooShiftX(x, z), sz = bambooShiftZ(x, z); c.minX += sx; c.maxX += sx; c.minZ += sz; c.maxZ += sz; }
     if (boxesIntersect(c, box)) out.push(c);
   }
   return out;

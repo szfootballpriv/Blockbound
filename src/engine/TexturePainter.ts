@@ -2024,6 +2024,62 @@ function paintStage5H(make: Make, r: Random): void {
       return c;
     }, [96, 70, 44]);
   });
+  // Bamboo: a green cane with a pale ring at each joint. Only the middle columns show on the thin stalk.
+  make('bamboo_stalk', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const joint = y % 8;
+      let c: RGB = [[92, 142, 32], [122, 176, 48], [104, 156, 38]][((x % 3) + 3) % 3] as RGB;
+      if (joint === 0) c = [168, 196, 92]; else if (joint === 1) c = [66, 106, 24]; else if (joint === 7) c = scale(c, 1.12);
+      t.set(x, y, scale(c, 0.95 + r.next() * 0.09));
+    }
+  });
+  make('bamboo_stalk_top', (t) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) t.set(x, y, scale((x === 7 || x === 8) && (y === 7 || y === 8) ? [206, 200, 130] : [146, 178, 74], 0.95 + r.next() * 0.08));
+  });
+  const bladeLeaf = (t: Tile, x0: number, y0: number, dx: number, dy: number, len: number) => {
+    // One narrow leaf: a lit edge above, a shaded one below, coming to a point.
+    for (let i = 0; i < len; i++) {
+      const x = Math.round(x0 + dx * i), y = Math.round(y0 + dy * i + (i * i) / (len * 7));
+      const k = 0.92 + r.next() * 0.14;
+      if (x < 0 || y < 0 || x >= S || y >= S) continue;
+      t.set(x, y, scale(i === len - 1 ? [96, 142, 34] : [124, 176, 46], k));
+      if (i > 0 && i < len - 1 && y + 1 < S) t.set(x, y + 1, scale([80, 126, 28], k));
+    }
+  };
+  make('bamboo_small_leaves', (t) => {
+    clear(t);
+    for (const [x, y, dx, dy, n] of [[8, 11, -1, -0.25, 6], [8, 12, 1, -0.2, 6], [7, 5, -1, 0.1, 5], [8, 6, 1, -0.35, 6], [8, 14, 1, 0.1, 4]]) bladeLeaf(t, x, y, dx, dy, n);
+  });
+  make('bamboo_large_leaves', (t) => {
+    clear(t);
+    for (const [x, y, dx, dy, n] of [[8, 3, -1, -0.3, 7], [8, 2, 1, -0.1, 7], [8, 6, -1, 0.05, 8], [8, 7, 1, -0.3, 8], [8, 11, -1, -0.25, 8], [8, 11, 1, 0.05, 8], [7, 14, -1, -0.1, 6], [8, 14, 1, -0.25, 7]]) bladeLeaf(t, x, y, dx, dy, n);
+  });
+  make('bamboo_sapling', (t) => {
+    clear(t);
+    for (let y = 5; y < S; y++) { t.set(7, y, y % 5 === 0 ? [168, 196, 92] : [122, 176, 48]); t.set(8, y, y % 5 === 0 ? [140, 168, 72] : [88, 136, 30]); }
+    for (const [x, y, dx, dy, n] of [[7, 9, -1, -0.5, 5], [8, 8, 1, -0.6, 5], [7, 5, -0.6, -1, 4], [8, 5, 0.6, -1, 4], [8, 12, 1, -0.3, 4]]) bladeLeaf(t, x, y, dx, dy, n);
+  });
+  make('bamboo', (t) => {
+    // The item: a cut cane on the slant with a leaf at the top.
+    clear(t);
+    for (let i = 0; i < 13; i++) {
+      const x = 2 + i, y = 14 - i, joint = i % 5 === 3;
+      t.set(x, y, joint ? [178, 204, 100] : [122, 176, 48]);
+      if (y - 1 >= 0) t.set(x, y - 1, joint ? [196, 216, 122] : [146, 198, 66]);
+      if (x + 1 < S) t.set(x + 1, y, joint ? [120, 150, 58] : [76, 118, 26]);
+    }
+    bladeLeaf(t, 10, 5, -1, -0.45, 6); bladeLeaf(t, 12, 6, 0.5, 1, 5);
+  });
+  make('slime_ball', (t) => {
+    // A soft, see-through green ball with a wet highlight.
+    blob(t, ellipse(8, 8.6, 5.2, 4.9), (x, y, d) => {
+      let c: RGB = [118, 198, 102];
+      if (d < -2.4) c = [142, 216, 124];
+      if (x + y > 19) c = scale(c, 0.84);
+      if ((x === 5 && (y === 6 || y === 7)) || (x === 6 && y === 5)) c = [222, 250, 212];
+      return scale(c, 0.97 + r.next() * 0.06);
+    }, [62, 124, 58]);
+  });
   make('armadillo_scute', (t) => {
     // One curved plate: a rounded shield with ridges and a lit upper rim.
     blob(t, ellipse(8, 8.2, 5.6, 5.2, -0.5), (x, y, d) => {

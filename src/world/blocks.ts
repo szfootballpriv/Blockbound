@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door';
+  | 'lily_pad' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -737,6 +737,54 @@ SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
   set(/:sweet_berry_bush_\d$/, 60, 100);
 }
 
+/**
+ * Bamboo (vanilla BambooStalkBlock): thin (age 0) or thick (1) stalks with no,
+ * small or large leaves; `done` marks a top that will not grow any more
+ * (vanilla STAGE 1). A shoot planted on the ground is its own block. All of
+ * them are the one bamboo item.
+ */
+export type BambooLeaves = 'none' | 'small' | 'large';
+export interface BambooState { thick: boolean; leaves: BambooLeaves; done: boolean }
+const BAMBOO_GROUND = ['grass_block', 'dirt', 'coarse_dirt', 'podzol', 'sand', 'red_sand', 'gravel'].map((n) => `blockbound:${n}`);
+const BAMBOO_STATES: BambooState[] = [];
+for (const thick of [false, true]) for (const leaves of ['none', 'small', 'large'] as const) for (const done of [false, true]) BAMBOO_STATES.push({ thick, leaves, done });
+const bambooName = (s: BambooState) => `blockbound:bamboo${s.thick || s.leaves !== 'none' || s.done ? `_${s.thick ? 'thick' : 'thin'}_${s.leaves}${s.done ? '_done' : ''}` : ''}`;
+const BAMBOO_IDS = BAMBOO_STATES.map((s) => {
+  // vanilla: the outline is 6 pixels wide, 10 with large leaves; what stops you is the stalk alone, 3 pixels wide.
+  const e = s.leaves === 'large' ? 3 / 16 : 5 / 16;
+  return register({
+    name: bambooName(s), displayName: 'Bamboo', renderType: 'bamboo', solid: true, opaque: false, ao: false, hardness: 1, tool: 'axe',
+    survive: 'bamboo', supportedBy: BAMBOO_GROUND, drops: 'blockbound:bamboo', item: 'blockbound:bamboo', creative: false,
+    igniteOdds: 60, burnOdds: 60, textures: { all: 'bamboo_stalk', top: 'bamboo_stalk_top' },
+    selectionBox: [e, 0, e, 1 - e, 1, 1 - e], collisionBox: [6.5 / 16, 0, 6.5 / 16, 9.5 / 16, 1, 9.5 / 16],
+  }).id;
+});
+export const BAMBOO_SAPLING = register({
+  name: 'blockbound:bamboo_sapling', displayName: 'Bamboo Shoot', renderType: 'cross', solid: false, opaque: false, ao: false, hardness: 1, tool: 'axe',
+  survive: 'bamboo', supportedBy: BAMBOO_GROUND, drops: 'blockbound:bamboo', item: 'blockbound:bamboo', creative: false,
+  selectionBox: [0.25, 0, 0.25, 0.75, 0.75, 0.75],
+}).id;
+BLOCKS[BAMBOO_IDS[0]].creative = true;
+/** The stalk with this state. */
+export function bamboo(thick: boolean, leaves: BambooLeaves = 'none', done = false): number {
+  return BAMBOO_IDS[(thick ? 6 : 0) + (leaves === 'none' ? 0 : leaves === 'small' ? 2 : 4) + (done ? 1 : 0)];
+}
+/** State of a bamboo stalk by block id, or undefined for anything else. */
+export const BAMBOO_STATE: (BambooState | undefined)[] = [];
+BAMBOO_IDS.forEach((id, i) => { BAMBOO_STATE[id] = BAMBOO_STATES[i]; });
+/**
+ * Bamboo stands up to a fifth of a block off the middle of its cell, the same
+ * all the way up (vanilla OffsetType.XZ). Drawing, collision and aiming use it.
+ */
+const BAMBOO_SHIFT = new Float32Array(512);
+for (let i = 0; i < 256; i++) {
+  let h = Math.imul(i + 1, 0x9e3779b1); h = Math.imul(h ^ (h >>> 15), 0x85ebca6b); h ^= h >>> 13;
+  BAMBOO_SHIFT[i * 2] = ((h & 15) / 15 - 0.5) * 0.4;
+  BAMBOO_SHIFT[i * 2 + 1] = (((h >>> 8) & 15) / 15 - 0.5) * 0.4;
+}
+export const bambooShiftX = (x: number, z: number): number => BAMBOO_SHIFT[((z & 15) * 16 + (x & 15)) * 2];
+export const bambooShiftZ = (x: number, z: number): number => BAMBOO_SHIFT[((z & 15) * 16 + (x & 15)) * 2 + 1];
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -768,7 +816,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -792,7 +840,7 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

@@ -450,7 +450,28 @@ is recorded as a limitation.
         sits and comes off with shears.
       Known gaps: wolf armor cannot be dyed, as leather armor cannot yet
       either; no suspicious sand or gravel to brush; no sounds of their own.
-      Panda: next.
+
+      H4, bamboo and the panda: **Done** (commit "Stage 5 H4c"):
+      - bamboo: shoots grow into canes of 12-16 blocks with leaves at the top,
+        by themselves or with bone meal; each cane stands a little off the
+        middle of its block; cut anywhere, everything above falls; a sword
+        cuts it at once; 2 make a stick, and it burns as fuel;
+      - bamboo jungles, a new biome inside the jungles, with podzol; a lone
+        cane here and there in ordinary jungles;
+      - pandas: 80 in bamboo jungles for every 1 in jungles (spawn weights);
+        two genes give 7 personalities with their own faces: normal, lazy
+        (lies on its back), worried (hides from company, trembles in
+        thunderstorms), playful (somersaults), weak (sneezes, half health),
+        aggressive (fights on, helps others) and brown; cubs take one gene
+        from each parent, with a rare change;
+      - they fetch bamboo or take it from your hand, sit down and eat it;
+        they breed only with bamboo growing near and sulk without it; cubs
+        tumble and sneeze, which makes the grown ones jump, and very rarely
+        leaves a slimeball.
+      Known gaps: no bamboo wood set, mosaic or scaffolding; no cake for
+      pandas; slimeballs have no use yet; no sounds of their own. Worlds made
+      before this keep the chunks they have, so a bamboo jungle can end in a
+      straight line where newly explored land begins.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

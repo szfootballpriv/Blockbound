@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { bambooShiftX, bambooShiftZ } from '../../src/world/blocks';
 import { blockAt, collectErrors, createWorld, ensurePointerLock, look, standOnFlatGround, state, waitIdle } from './helpers';
 
 /**
@@ -469,5 +470,81 @@ test('armadillo: curls up from a runner; brushing gives a scute; a wolf wears th
   expect(worn).toEqual({ used: 'used', drawn: true });
   await page.screenshot({ path: 'test-results/h4-armadillo.png' });
   await page.evaluate(() => (window as unknown as { __stop: () => void }).__stop());
+  expect(errors).toEqual([]);
+});
+
+test('bamboo and the panda: plant and grow a cane, cut it with a sword; feed a panda, which sits down to eat', async ({ page }) => {
+  test.setTimeout(120_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  const at = await page.evaluate(() => {
+    const app = window.__blockbound!, g = app.game!, sv = g.server;
+    sv.mobs.spawning = false;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
+    const grass = app.registry.blockId('blockbound:grass_block');
+    for (let x = px - 8; x <= px + 8; x++) for (let z = pz - 8; z <= pz + 8; z++) g.world.setBlock(x, y - 1, z, grass);
+    g.physics.x = px + 0.5; g.physics.y = y; g.physics.z = pz + 0.5; g.physics.vy = 0;
+    const p = sv.players.get('local')!;
+    p.x = g.physics.x; p.y = y; p.z = g.physics.z;
+    return { px, y, pz };
+  });
+  await give(page, 'bamboo', 5);
+  await give(page, 'bone_meal', 8);
+  await give(page, 'wooden_sword', 1);
+  await ensurePointerLock(page);
+  const cane = () => page.evaluate(({ px, y, pz }) => {
+    const g = window.__blockbound!.game!, grass = g.world.getBlock(px + 5, y, pz + 5);
+    let n = 0;
+    while (n < 20 && g.world.getBlock(px, y + n, pz - 2) !== grass) n++;
+    return n;
+  }, at);
+  // Look down at the ground two blocks north.
+  await look(page, 0, -39);
+  await select(page, 'bamboo');
+  await rightClick(page);
+  await expect.poll(cane).toBe(1);
+  expect(await count(page, 'bamboo')).toBe(4);
+  await select(page, 'bone_meal');
+  await rightClick(page);
+  await expect.poll(cane).toBeGreaterThanOrEqual(2);
+  await page.screenshot({ path: 'test-results/h4-bamboo.png' });
+  // One tap of a sword cuts it, and all of it falls.
+  await select(page, 'wooden_sword');
+  // The cane stands off the middle of its block: aim at the cane itself, half way up its foot.
+  const dx = bambooShiftX(at.px, at.pz - 2), dz = 2 - bambooShiftZ(at.px, at.pz - 2);
+  await look(page, Math.atan2(-dx, dz) * 180 / Math.PI, -Math.atan2(1.12, Math.hypot(dx, dz)) * 180 / Math.PI);
+  await page.waitForTimeout(200);
+  await page.mouse.click(640, 360);
+  await expect.poll(cane, { timeout: 10_000 }).toBeLessThanOrEqual(1);
+
+  await page.evaluate(({ px, y, pz }) => {
+    const g = window.__blockbound!.game!, sv = g.server;
+    for (let i = 0; i < 20; i++) if (g.world.getBlock(px, y + i, pz - 2) !== g.world.getBlock(px + 5, y, pz + 5)) g.world.setBlock(px, y + i, pz - 2, g.world.getBlock(px + 5, y, pz + 5));
+    const m = sv.mobs.spawn('panda', px + 0.5, y, pz - 1.9, Math.PI);
+    m.genes = ['brown', 'brown']; m.variant = 'brown'; m.extraVersion++;
+    m.growAge = 6000; // not ready to breed, so it eats
+    m.sitWait = 2000;
+    // Hold it in place until it is fed.
+    m.noAi = true;
+    (window as unknown as { __panda: number }).__panda = m.id;
+  }, at);
+  const id = await page.evaluate(() => (window as unknown as { __panda: number }).__panda);
+  await select(page, 'bamboo');
+  await look(page, 0, -15);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id)).toBe(id);
+  const before = await count(page, 'bamboo');
+  await rightClick(page);
+  await expect.poll(() => count(page, 'bamboo')).toBe(before - 1);
+  type Rep = { sit: number; heldId: string | null; held: unknown };
+  await page.waitForFunction((id) => {
+    const g = window.__blockbound!.game!, r = (g.mobs as unknown as { mobs: Map<number, Rep> }).mobs.get(id);
+    return !!r && r.sit >= 1 && r.heldId === 'blockbound:bamboo' && !!r.held;
+  }, id, { timeout: 10_000 });
+  await page.screenshot({ path: 'test-results/h4-panda.png' });
+  // Then it munches until the bamboo is gone, or it gets up.
+  await page.evaluate((id) => { window.__blockbound!.game!.server.mobs.mobs.get(id)!.noAi = false; }, id);
+  await page.waitForFunction((id) => !window.__blockbound!.game!.server.mobs.mobs.get(id)!.sitting, id, { timeout: 40_000 });
   expect(errors).toEqual([]);
 });

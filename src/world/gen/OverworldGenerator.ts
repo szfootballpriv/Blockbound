@@ -645,6 +645,7 @@ export class OverworldGenerator implements ChunkGenerator {
       case BIO.FLOWER_FOREST: return 6;
       case BIO.DARK_FOREST: return 18;
       case BIO.JUNGLE: return 34;
+      case BIO.BAMBOO_JUNGLE: return 16;
       case BIO.SPARSE_JUNGLE: return 6;
       case BIO.SWAMP: return 3;
       case BIO.SAVANNA: case BIO.SAVANNA_PLATEAU: return 2;
@@ -679,6 +680,11 @@ export class OverworldGenerator implements ChunkGenerator {
         if (pick(0.1)) return { kind: 'mega_jungle', height: range(14, 28) };
         if (pick(0.5)) return { kind: 'jungle_bush', height: 1 };
         return pick(0.25) ? { kind: 'fancy_oak', height: range(8, 12) } : { kind: 'jungle', height: range(5, 10) };
+      case BIO.BAMBOO_JUNGLE:
+        // vanilla BAMBOO_VEGETATION: mostly giants and bushes above the canes.
+        if (pick(0.05)) return { kind: 'fancy_oak', height: range(8, 12) };
+        if (pick(0.3)) return { kind: 'mega_jungle', height: range(14, 28) };
+        return pick(0.5) ? { kind: 'jungle_bush', height: 1 } : null;
       case BIO.SPARSE_JUNGLE: return pick(0.4) ? { kind: 'jungle_bush', height: 1 } : { kind: 'jungle', height: range(5, 9) };
       case BIO.SWAMP: return { kind: 'swamp_oak', height: range(5, 7) };
       case BIO.SAVANNA: case BIO.SAVANNA_PLATEAU: return pick(0.8) ? { kind: 'acacia', height: range(5, 7) } : { kind: 'oak', height: range(4, 6) };
@@ -786,9 +792,11 @@ export class OverworldGenerator implements ChunkGenerator {
           continue;
         }
         if (above !== B.AIR) continue;
+        if (c.biome === BIO.BAMBOO_JUNGLE && ground === B.GRASS_BLOCK && this.flowerNoise.sample2(wx / 11, wz / 11) > 0.22) chunk.set(x, y, z, B.PODZOL);
         const plant = this.pickPlant(chunk, c.biome, ground, x, y, z, wx, wz, r, r2);
         if (plant === B.AIR) continue;
-        if (plant === B.CACTUS || plant === B.SUGAR_CANE) {
+        if (B.BAMBOO_STATE[plant]) this.placeBamboo(chunk, x, y + 1, z, 5 + Math.floor(r2 * 12));
+        else if (plant === B.CACTUS || plant === B.SUGAR_CANE) {
           const h = 1 + Math.floor(r2 * 3);
           for (let k = 1; k <= h; k++) {
             if (chunk.get(x, y + k, z) !== B.AIR) break;
@@ -820,6 +828,14 @@ export class OverworldGenerator implements ChunkGenerator {
         }
       }
     }
+    // A lone cane here and there in ordinary jungles (vanilla BAMBOO_LIGHT: one chunk in 4).
+    {
+      const h = hash4(this.seed, chunk.cx, chunk.cz, 0xba3b);
+      const x = h & 15, z = (h >>> 4) & 15, y = tops[columnIndex(x, z)];
+      if ((h >>> 8) % 4 === 0 && cols[(z + BORDER) * P + x + BORDER].biome === BIO.JUNGLE && y > 0 && y + 18 < WORLD_HEIGHT && chunk.get(x, y, z) === B.GRASS_BLOCK) {
+        if (chunk.get(x, y + 1, z) === B.AIR) this.placeBamboo(chunk, x, y + 1, z, 5 + ((h >>> 12) % 12));
+      }
+    }
     // Mushrooms on dark cave floors.
     for (let i = 0; i < 6; i++) {
       const h = hash4(this.seed, chunk.cx, chunk.cz, 0x3a00 + i);
@@ -830,6 +846,17 @@ export class OverworldGenerator implements ChunkGenerator {
       if (chunk.get(x, y, z) === B.AIR && B.IS_OPAQUE[chunk.get(x, y - 1, z)] && chunk.get(x, y - 1, z) !== B.BEDROCK) {
         chunk.set(x, y, z, (h >>> 20) & 1 ? B.RED_MUSHROOM : B.BROWN_MUSHROOM);
       }
+    }
+  }
+
+  /** A grown cane (vanilla BambooFeature): thick stalks with large, large and small leaves at the top. */
+  private placeBamboo(chunk: ProtoChunk, x: number, y: number, z: number, height: number): void {
+    let n = 0;
+    while (n < height && y + n + 1 < WORLD_HEIGHT && chunk.get(x, y + n, z) === B.AIR) n++;
+    // vanilla needs 3 blocks of cane for the leafy top.
+    for (let k = 0; k < n; k++) {
+      const top = n - 1 - k;
+      chunk.set(x, y + k, z, n < 4 || top > 2 ? B.bamboo(true) : B.bamboo(true, top === 2 ? 'small' : 'large', top === 0));
     }
   }
 
@@ -903,6 +930,15 @@ export class OverworldGenerator implements ChunkGenerator {
         if (r < 0.4) return B.TALL_GRASS;
         if (r < 0.402) return B.DANDELION;
         return B.AIR;
+      case BIO.BAMBOO_JUNGLE: {
+        // vanilla: up to 160 tries a chunk, thick and thin with a noise.
+        const cane = Math.max(0.05, Math.min(0.34, 0.18 + flowerPatch * 0.4));
+        if (r < cane) return B.bamboo(true);
+        if (r < 0.5) return B.SHORT_GRASS;
+        if (r < 0.6) return B.FERN;
+        if (r < 0.62) return B.LARGE_FERN;
+        return B.AIR;
+      }
       case BIO.JUNGLE: case BIO.SPARSE_JUNGLE:
         if (r < 0.22) return B.SHORT_GRASS;
         if (r < 0.36) return B.FERN;

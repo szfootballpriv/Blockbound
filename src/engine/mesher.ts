@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -270,6 +270,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_FARMLAND: ob.reserve(6); emitFarmland(ob, id, x, y, z, i, input); continue;
           case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
           case RT_DOOR: ob.reserve(6); emitDoor(ob, id, x, y, z, i, input); continue;
+          case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -447,6 +448,37 @@ function emitCactus(b: Builder, id: number, x: number, y: number, z: number, i: 
     else if (f === 4) inset[2] = inset[5] = 15;
     else inset[2] = inset[5] = 1;
     boxFace(b, f, x, y, z, inset, FACE_TILES[id * 6 + f], 255, sky, blk);
+  }
+}
+
+const BAMBOO_LEAF_TILES = { none: 0, small: tileIndex('bamboo_small_leaves'), large: tileIndex('bamboo_large_leaves') };
+
+/** A bamboo stalk (vanilla bamboo1/2_age0/1 and its leaf models): 2 or 3 pixels wide, off the middle of the cell, with two crossed planes of leaves. */
+function emitBamboo(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const s = BAMBOO_STATE[id]!;
+  const [sky, blk] = cellLight(light, i);
+  // Section coordinates are world coordinates modulo 16, which is all the shift needs.
+  const X = x + bambooShiftX(x, z), Z = z + bambooShiftZ(x, z);
+  const w = s.thick ? 1.5 : 1;
+  const box = [8 - w, 0, 8 - w, 8 + w, 16, 8 + w];
+  for (let f = 0; f < 6; f++) {
+    if (f === 2 || f === 3) {
+      const n = blocks[i + FRONT_OFFSET[f]];
+      if (BAMBOO_STATE[n] || IS_OPAQUE[n]) continue;
+    }
+    boxFace(b, f, X, y, Z, box, FACE_TILES[id * 6 + f], 255, sky, blk);
+  }
+  if (s.leaves === 'none') return;
+  const layer = BAMBOO_LEAF_TILES[s.leaves];
+  for (let side = 0; side < 2; side++) {
+    const at = (t: number, v: number) => {
+      const px = side ? 8 : t, pz = side ? t : 8;
+      b.vertex(X * 16 + px, y * 16 + v, Z * 16 + pz, t, v, layer, 255, 255, 255, 0, 255, sky, blk);
+    };
+    at(0, 0); at(16, 0); at(16, 16); at(0, 16);
+    b.quad(false);
+    b.backFace();
   }
 }
 

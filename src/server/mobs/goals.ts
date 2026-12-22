@@ -31,7 +31,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk'): void;
   /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
   blockBroken(x: number, y: number, z: number, block: number): void;
   /** Melee hit on a player; returns whether it hurt. */
@@ -63,8 +63,8 @@ export interface MobEnv {
   dropHorn(m: Mob): void;
   /** Settle on its owner's shoulder, if it touches them and they will have it (vanilla setEntityOnShoulder). */
   sitOnShoulder(m: Mob): boolean;
-  /** Dropped items within `r` blocks on each axis that can be picked up. */
-  itemsNear(x: number, y: number, z: number, r: number): Iterable<{ x: number; y: number; z: number }>;
+  /** Dropped items within `r` blocks on each axis that can be picked up, of one kind if given. */
+  itemsNear(x: number, y: number, z: number, r: number, item?: string): Iterable<{ x: number; y: number; z: number }>;
   /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */
   foxPicksBerries(m: Mob, x: number, y: number, z: number): void;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */

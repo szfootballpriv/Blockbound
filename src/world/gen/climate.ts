@@ -177,6 +177,7 @@ export class Climate {
     out.mountain = mountain;
     out.plateau = plateau;
     out.biome = this.pickBiome(out, ti, hi, swamp);
+    if (out.biome === BIO.JUNGLE && w > 0) out.biome = BIO.BAMBOO_JUNGLE; // vanilla: the jungle's variant where weirdness is positive
     // Badlands mountains erode into mesas, not needles: soften their 3D relief.
     const b = out.biome;
     if (b === BIO.BADLANDS || b === BIO.WOODED_BADLANDS || b === BIO.ERODED_BADLANDS) out.amp *= 0.35;
