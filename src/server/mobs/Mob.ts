@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -89,6 +89,8 @@ export interface SavedMob {
   collar?: SheepColour;
   /** Coat or kind (vanilla variant): a wolf's coat. */
   variant?: string;
+  /** Ocelots: trusts players (vanilla Trusting). */
+  trusting?: boolean;
   /** Foxes: the players it trusts (vanilla Trusted). */
   trusted?: string[];
   /** Neutral mobs: ticks of anger left and at whom (vanilla AngerTime, AngryAt). */
@@ -279,6 +281,12 @@ export class Mob implements MovingBody {
   defending = false;
   /** Foxes: ticks since it last ate, for eating what it carries (vanilla ticksSinceEaten). */
   sinceEaten = 0;
+  /** Cats: curled up on a bed; cats and ocelots: at a run, and following a player's fish. */
+  lying = false;
+  sprinting = false;
+  tempted = false;
+  /** Ocelots: no longer afraid of players (vanilla Ocelot.isTrusting). */
+  trusting = false;
   /** Last state sent to clients. */
   sentX: number; sentY: number; sentZ: number; sentYaw = 0; sentHead = 0; sentPitch = 0; sentFlags = 0;
 
@@ -439,7 +447,8 @@ export class Mob implements MovingBody {
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
-      | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0);
+      | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
+      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -489,6 +498,7 @@ export class Mob implements MovingBody {
     if (this.chickenJockey) s.chickenJockey = true;
     if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
+    if (this.trusting) s.trusting = true;
     if (this.trusted.length) s.trusted = [...this.trusted];
     if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }
     for (const slot of EQUIP_SLOTS) {
@@ -882,7 +892,7 @@ export class Mob implements MovingBody {
       this.vx *= friction;
       this.vz *= friction;
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
-      if (this.def.noFallDamage && !this.onGround && this.vy < 0) this.vy *= 0.6;
+      if (this.def.flutters && !this.onGround && this.vy < 0) this.vy *= 0.6;
     }
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).

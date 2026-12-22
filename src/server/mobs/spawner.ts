@@ -29,6 +29,7 @@ export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: num
 
 /** Is the `n`th animal (from 0) of a spawning group a baby? 5% after the first; every fox after the second (vanilla FoxGroupData). */
 export function babyInGroup(type: MobType, n: number, rand: () => number): boolean {
+  if (type === 'ocelot') return n > 0; // vanilla Ocelot.finalizeSpawn: kittens around the first
   return type === 'fox' ? n >= 2 : n > 0 && rand() <= 0.05;
 }
 
@@ -49,6 +50,7 @@ const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
   desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80]],
   snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80]],
+  jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,
   frozen_river: [...COMMON, ['drowned', 1, 1]],
   ocean: OCEAN, deep_ocean: OCEAN, warm_ocean: OCEAN, lukewarm_ocean: OCEAN, deep_lukewarm_ocean: OCEAN,
@@ -85,6 +87,11 @@ export function validFloor(id: number): boolean {
 /** May an animal of this kind spawn on this block (vanilla *_SPAWNABLE_ON tags)? */
 export function spawnsOn(type: MobType, floor: number): boolean {
   return MOBS[type].spawnOn.includes(BLOCKS[floor].name);
+}
+
+/** Leaves under an animal of a kind that spawns on them. */
+function spawnsOnLeaves(type: MobType, floor: number): boolean {
+  return BLOCKS[floor].name.endsWith('_leaves') && spawnsOn(type, floor);
 }
 
 /** A block a mob may spawn inside (vanilla NaturalSpawner.isValidEmptySpawnBlock): no collision, no fluid. */
@@ -216,7 +223,8 @@ export class NaturalSpawner {
     const def = MOBS[type];
     if (def.swims) return this.drownedSpawn(x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
-    if (!validFloor(below)) return false;
+    // vanilla Blocks.ocelotOrParrot: those two may stand on leaves, which others may not.
+    if (!validFloor(below) && !spawnsOnLeaves(type, below)) return false;
     // Room for the body (vanilla checks the two blocks of the spawn spot and the mob's box).
     const hw = def.width / 2;
     const cx = x + 0.5, cz = z + 0.5;
@@ -234,6 +242,8 @@ export class NaturalSpawner {
       if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;
       return true;
     }
+    // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
+    if (type === 'ocelot') return y >= SEA_LEVEL && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
     // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
     if (!spawnsOn(type, below)) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;

@@ -179,6 +179,7 @@ export class GameServer {
       rainingAt: (x, y, z) => this.sim.weather.raining && this.sim.precipitationAt(x, y, z) === 'rain' && this.world.getHeight(x, z) <= y,
       difficulty: () => this._difficulty,
       thundering: () => this.sim.weather.thundering,
+      fullMoon: () => moonPhase(this.sim.time.day) === 0,
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p) => this.mobAttack(m, p),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
@@ -1043,6 +1044,7 @@ export class GameServer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking,
+      yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking),
     };
   }
@@ -1148,12 +1150,13 @@ export class GameServer {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     };
-    if (m.type === 'wolf') {
-      const used = this.mobs.interactWolf(m, p.id, held?.item ?? null);
+    if (m.def.tameable) {
+      const used = this.mobs.interactPet(m, p.id, held?.item ?? null);
       if (used === 'used') useOne();
       return used !== false;
     }
     if (!held) return false;
+    if (m.type === 'ocelot' && this.mobs.interactOcelot(m, p, held.item)) { useOne(); return true; }
     // vanilla DyeItem.interactLivingEntity: recolour an unsheared sheep.
     if (held.item.endsWith('_dye') && m.type === 'sheep') {
       const colour = held.item.slice('blockbound:'.length, -'_dye'.length) as B.SheepColour;

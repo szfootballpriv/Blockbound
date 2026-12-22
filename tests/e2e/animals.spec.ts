@@ -248,3 +248,49 @@ test('fox: creeps up on a chicken and pounces, carries off what it dropped, and 
   }, fox.id, { timeout: 90_000 });
   expect(errors).toEqual([]);
 });
+
+test('cat: tame with raw fish, wear a collar, stand up and curl up on a bed', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  await give(page, 'cod', 64);
+  const id = await page.evaluate(() => {
+    const g = window.__blockbound!.game!, s = g.server;
+    s.mobs.spawning = false;
+    for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
+    const m = s.mobs.spawn('cat', g.physics.x, g.physics.y, g.physics.z - 2, Math.PI);
+    m.noAi = true;
+    return m.id;
+  });
+  const cat = () => page.evaluate((id) => {
+    const g = window.__blockbound!.game!, m = g.server.mobs.mobs.get(id)!;
+    const r = (g.mobs as unknown as { mobs: Map<number, { flags: number; skin: string; y: number }> }).mobs.get(id)!;
+    return { owner: m.owner, sit: m.orderedToSit, flags: r.flags, skin: r.skin, up: r.y - g.physics.y };
+  }, id);
+  await look(page, 0, -38);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id)).toBe(id);
+  await select(page, 'cod');
+  let tries = 0;
+  while ((await cat()).owner === null && tries < 40) { await rightClick(page); tries++; }
+  expect(await cat()).toMatchObject({ owner: 'local', sit: true });
+  expect(await count(page, 'cod')).toBe(64 - tries);
+  await page.keyboard.press('Digit9');
+  await page.waitForTimeout(100);
+  await rightClick(page);
+  expect((await cat()).sit).toBe(false);
+
+  // A bed three blocks off: before long it is asleep on top of it.
+  await page.evaluate((id) => {
+    const app = window.__blockbound!, g = app.game!;
+    const x = Math.floor(g.physics.x) - 2, y = Math.floor(g.physics.y), z = Math.floor(g.physics.z) - 2;
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -2; dz <= 1; dz++) { g.world.setBlock(x + dx, y - 1, z + dz, app.registry.blockId('blockbound:grass_block')); g.world.setBlock(x + dx, y, z + dz, 0); g.world.setBlock(x + dx, y + 1, z + dz, 0); }
+    g.world.setBlock(x, y, z, app.registry.blockId('blockbound:white_bed_foot_north'));
+    g.world.setBlock(x, y, z - 1, app.registry.blockId('blockbound:white_bed_head_north'));
+    g.server.mobs.mobs.get(id)!.noAi = false;
+  }, id);
+  await expect.poll(async () => { const c = await cat(); return (c.flags & 262144) !== 0 && c.skin.endsWith(':asleep') && c.up > 0.5; }, { timeout: 40_000 }).toBe(true);
+  expect(errors).toEqual([]);
+});

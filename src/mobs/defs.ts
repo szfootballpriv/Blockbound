@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -51,8 +51,10 @@ export interface MobDef {
   undead: boolean;
   /** Blocks it can fall unharmed (vanilla safe_fall_distance). */
   safeFall: number;
-  /** Takes no fall damage (vanilla Chicken flaps its wings). */
+  /** Takes no fall damage (vanilla #fall_damage_immune). */
   noFallDamage: boolean;
+  /** Beats its wings to sink slowly (vanilla Chicken.aiStep). */
+  flutters: boolean;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
   bushProof: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
@@ -68,6 +70,8 @@ export interface MobDef {
   hops: boolean;
   /** Can be tamed (vanilla TamableAnimal), and its max health once tamed (wolves: 40). */
   tameable: boolean;
+  /** What tames a wild one (vanilla: bones for wolves, raw fish for cats). */
+  tameItems: readonly string[];
   tameHealth: number;
   /** Blocks it may spawn on, by name (vanilla spawn rule tags); animals default to grass blocks. */
   spawnOn: readonly string[];
@@ -114,6 +118,16 @@ export function rabbitVariantFor(biome: string, rand: () => number): RabbitVaria
   return i < 50 ? 'brown' : i < 90 ? 'salt' : 'black';
 }
 
+/** vanilla ItemTags.CAT_FOOD and OCELOT_FOOD. */
+export const CAT_FOOD: readonly string[] = ['blockbound:cod', 'blockbound:salmon'];
+/** Cat coats (vanilla CatVariants). */
+export const CAT_VARIANTS = ['tabby', 'black', 'red', 'siamese', 'british_shorthair', 'calico', 'persian', 'ragdoll', 'white', 'jellie', 'all_black'] as const;
+export type CatVariant = (typeof CAT_VARIANTS)[number];
+/** Any coat alike, but the all-black one only under a full moon (vanilla cat_variant spawn conditions). */
+export function catVariantFor(fullMoon: boolean, rand: () => number): CatVariant {
+  return CAT_VARIANTS[Math.floor(rand() * (CAT_VARIANTS.length - (fullMoon ? 0 : 1)))];
+}
+
 /** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
 export const FOX_VARIANTS = ['red', 'snow'] as const;
 export type FoxVariant = (typeof FOX_VARIANTS)[number];
@@ -130,8 +144,8 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, bushProof: false, ambientInterval: 80,
-    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameHealth: d.maxHealth,
+    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, bushProof: false, ambientInterval: 80,
+    seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
@@ -140,7 +154,7 @@ export const MOBS: Record<MobType, MobDef> = {
   pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato'], food: ['blockbound:carrot', 'blockbound:potato'], temptSpeed: 1.2 }),
   cow: def({ type: 'cow', eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 }),
   sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),
-  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, seatHeight: 0.7, seatBack: 0.1 }),
+  chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
   skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
@@ -151,7 +165,7 @@ export const MOBS: Record<MobType, MobDef> = {
   // vanilla Wolf: 8 health wild, 40 tamed; attack 4; speed 0.3.
   wolf: def({
     type: 'wolf', eggColours: [0xd7d3d3, 0xceaf96], displayName: 'Wolf', category: 'creature', maxHealth: 8, width: 0.6, height: 0.85, eyeHeight: 0.68,
-    speed: 0.3, attack: 4, panicSpeed: 1.5, food: WOLF_FOOD, tameable: true, tameHealth: 40,
+    speed: 0.3, attack: 4, panicSpeed: 1.5, food: WOLF_FOOD, tameable: true, tameItems: ['blockbound:bone'], tameHealth: 40,
     spawnOn: ['grass_block', 'snow_block', 'snow', 'podzol', 'coarse_dirt'].map((n) => `blockbound:${n}`),
   }),
   // vanilla Rabbit: 3 health, speed 0.3 in hops.
@@ -165,6 +179,16 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'fox', eggColours: [0xd5b69f, 0xcc6920], displayName: 'Fox', category: 'creature', maxHealth: 10, width: 0.6, height: 0.7, eyeHeight: 0.4,
     speed: 0.3, attack: 2, followRange: 32, panicSpeed: 2.2, food: ['blockbound:sweet_berries'], bushProof: true, safeFall: 5,
     spawnOn: ['grass_block', 'snow', 'snow_block', 'podzol', 'coarse_dirt'].map((n) => `blockbound:${n}`),
+  }),
+  // vanilla Cat and Ocelot: 10 health, attack 3, speed 0.3, always landing on their feet.
+  cat: def({
+    type: 'cat', eggColours: [0xefc88e, 0x957256], displayName: 'Cat', category: 'creature', maxHealth: 10, width: 0.6, height: 0.7, eyeHeight: 0.35,
+    speed: 0.3, attack: 3, panicSpeed: 1.5, food: CAT_FOOD, tameable: true, tameItems: CAT_FOOD, noFallDamage: true, ambientInterval: 120, scale: 0.8,
+  }),
+  ocelot: def({
+    type: 'ocelot', eggColours: [0xefde7d, 0x564434], displayName: 'Ocelot', category: 'creature', maxHealth: 10, width: 0.6, height: 0.7, eyeHeight: 0.35,
+    speed: 0.3, attack: 3, food: CAT_FOOD, noFallDamage: true, ambientInterval: 900,
+    spawnOn: ['grass_block', 'oak_leaves', 'birch_leaves', 'spruce_leaves', 'jungle_leaves', 'dark_oak_leaves', 'acacia_leaves'].map((n) => `blockbound:${n}`),
   }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
@@ -205,6 +229,9 @@ export const MOB_CROUCHING = 8192;
 export const MOB_SLEEPING = 16384;
 export const MOB_FACEPLANTED = 32768;
 export const MOB_POUNCING = 65536;
+/** Cats: at a run, and curled up on a bed (vanilla isSprinting, Cat.isLying). */
+export const MOB_SPRINTING = 131072;
+export const MOB_LYING = 262144;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {
@@ -246,7 +273,7 @@ export interface MobInteractView {
  * Does using `item` on a mob of `type` act on the mob rather than being used
  * as usual (vanilla Mob.interact returning a consuming result on the client)?
  * Shears on sheep, a bucket on a cow, dye on sheep, a spawn egg on an animal
- * of its own kind, and breeding food on its animal; a bone on a wild wolf
+ * of its own kind, and breeding food on its animal; what tames a wild animal
  * that is not angry; anything on your own tamed animal (feeding, dyeing its
  * collar or telling it to sit). Shared by the client (to not eat the carrot
  * it is feeding to a pig) and the server.
@@ -254,7 +281,7 @@ export interface MobInteractView {
 export function itemActsOnMob(item: string | null, type: MobType, view: MobInteractView = {}): boolean {
   if (MOBS[type].tameable) {
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));
-    if (item === 'blockbound:bone') return !view.angry;
+    if (item && MOBS[type].tameItems.includes(item)) return !view.angry;
   }
   if (!item) return false;
   if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';

@@ -119,7 +119,7 @@ describe('spectator mode', () => {
   it('does not have to sleep for the night to pass', () => {
     const { server } = setup({ mode: 'spectator' });
     const msgs: ServerMessage[] = [];
-    const q = createServerPlayer({ id: 'q', x: 4.5, y: 64, z: 4.5, gameMode: 'survival', send: (m) => { msgs.push(m); } });
+    const q = createServerPlayer({ id: 'q', x: 4.5, y: 64, z: 5.5, gameMode: 'survival', send: (m) => { msgs.push(m); } });
     q.onGround = true;
     server.addPlayer(q);
     server.setDayTime(18000);

@@ -479,7 +479,7 @@ for (const facing of ['south', 'north', 'east', 'west'] as const) {
   for (const part of ['foot', 'head'] as const) {
     const other = part === 'foot' ? 'head' : 'foot';
     BEDS[`${part}_${facing}`] = register({
-      name: `blockbound:white_bed_${part}_${facing}`, displayName: 'White Bed', renderType: 'bed', opaque: false, ao: false,
+      name: `blockbound:white_bed_${part}_${facing}`, displayName: 'White Bed', renderType: 'bed', solid: true, opaque: false, ao: false,
       hardness: 0.2, survive: 'bed', facing, bedPart: part, partner: `blockbound:white_bed_${other}_${facing}`,
       item: 'blockbound:white_bed', drops: 'blockbound:white_bed', creative: false, lightOpacity: 0,
       textures: { top: `bed_${part}_top`, side: `bed_${part}_side`, bottom: 'bed_bottom' },

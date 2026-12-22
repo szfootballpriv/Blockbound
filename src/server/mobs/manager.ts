@@ -6,7 +6,7 @@ import {
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, foxVariantFor, rabbitVariantFor, wolfVariantFor, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, type MobType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -20,6 +20,7 @@ import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPla
 import './monsters'; // hostile AI registers itself with the goal tables
 import './tamable'; // so do wolves
 import './rabbit';
+import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
 import { NaturalSpawner, babyInGroup, groupSize, spawnsOn, type SpawnEntry } from './spawner';
 
@@ -37,6 +38,7 @@ export interface MobHost {
   rainingAt(x: number, y: number, z: number): boolean;
   difficulty(): Difficulty;
   thundering(): boolean;
+  fullMoon(): boolean;
   /** The world spawn (no natural spawning within 24 blocks of it). */
   worldSpawn(): { x: number; z: number };
   /** A monster's melee hit on a player (difficulty scaling, knockback). */
@@ -370,6 +372,10 @@ export class MobManager implements MobEnv {
     return true;
   }
 
+  drop(m: Mob, item: string): void {
+    this.host.spawnItem(m.x - Math.sin(m.yaw), m.y, m.z - Math.cos(m.yaw), { item, count: 1 }, [0, 0.1, 0]);
+  }
+
   *itemsNear(x: number, y: number, z: number, r: number): Generator<{ x: number; y: number; z: number }> {
     for (const e of this.host.itemsTouching(x - r, y - r, z - r, x + r, y + r, z + r)) if (e.pickupDelay <= 0 && e.stack.count > 0) yield e;
   }
@@ -414,6 +420,8 @@ export class MobManager implements MobEnv {
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'wolf') m.variant = wolfVariantFor(this.biomeAt(x, z) ?? '');
     if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(x, z) ?? '', () => this.rand());
+    if (type === 'cat') m.variant = catVariantFor(this.host.fullMoon(), () => this.rand());
+    if (type === 'ocelot') m.persistent = false;
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
@@ -540,6 +548,7 @@ export class MobManager implements MobEnv {
   private checkDespawn(m: Mob, players: MobPlayer[], peaceful: boolean): boolean {
     if (peaceful && m.def.category === 'monster') { this.remove(m); return true; }
     if (m.persistent || players.length === 0 || m.dead) return false;
+    if (m.type === 'ocelot' && (m.trusting || m.age <= 2400)) return false; // vanilla Ocelot.removeWhenFarAway
     let d2 = Infinity;
     for (const p of players) d2 = Math.min(d2, (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2);
     if (d2 > 128 * 128) { this.remove(m); return true; }
@@ -563,6 +572,7 @@ export class MobManager implements MobEnv {
     if (m.isAnimal) this.tickAnimal(m);
     if (m.type === 'wolf') this.tickWolf(m);
     if (m.type === 'fox') this.tickFox(m);
+    if (m.type === 'cat' || m.type === 'ocelot') this.tickCat(m);
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
@@ -1020,8 +1030,8 @@ export class MobManager implements MobEnv {
       child.variant = this.rand() < 0.5 ? a.variant : b.variant;
       for (const id of [a.loveCause, b.loveCause]) if (id && !child.trusted.includes(id)) child.trusted.push(id);
     }
-    if (a.type === 'wolf') {
-      // vanilla Wolf.getBreedOffspring: one parent's coat; a pet's pup belongs to the same owner, its collar mixed from both.
+    if (a.def.tameable) {
+      // vanilla Wolf and Cat getBreedOffspring: one parent's coat; a pet's pup belongs to the same owner, its collar mixed from both.
       child.variant = this.rand() < 0.5 ? a.variant : b.variant;
       if (a.owner !== null) {
         child.owner = a.owner;
@@ -1033,17 +1043,18 @@ export class MobManager implements MobEnv {
   }
 
   /**
-   * A player uses an item (or an empty hand) on a wolf (vanilla
-   * Wolf.mobInteract). A bone tames a wild, calm one with a 1 in 3 chance.
-   * A pet takes meat to heal (2 health per nutrition point), then as
+   * A player uses an item (or an empty hand) on a wolf or a cat (vanilla
+   * Wolf and Cat mobInteract). A bone (or raw fish for cats) tames a wild,
+   * calm one with a 1 in 3 chance. A pet takes its food to heal (a wolf 2
+   * health per nutrition point, a cat 1), then as
    * breeding food; its owner can dye its collar, and anything else tells it
    * to sit or stand. 'used' takes one of the item.
    */
-  interactWolf(m: Mob, playerId: string, item: string | null): 'used' | 'done' | false {
-    if (!m.alive || m.type !== 'wolf') return false;
+  interactPet(m: Mob, playerId: string, item: string | null): 'used' | 'done' | false {
+    if (!m.alive || !m.def.tameable) return false;
     const food = !!item && m.def.food.includes(item);
     if (!m.tame) {
-      if (item === 'blockbound:bone' && !m.angry) {
+      if (item && m.def.tameItems.includes(item) && !m.angry) {
         if (Math.floor(this.rand() * 3) === 0) this.tame(m, playerId);
         else this.event(m, 'tameFail');
         return 'used';
@@ -1051,7 +1062,7 @@ export class MobManager implements MobEnv {
       return food && this.feed(m, playerId) ? 'used' : false;
     }
     if (food && m.health < m.maxHealth) {
-      m.health = Math.min(m.maxHealth, m.health + 2 * (getItem(item!)?.food?.nutrition ?? 1));
+      m.health = Math.min(m.maxHealth, m.health + (m.type === 'wolf' ? 2 : 1) * (getItem(item!)?.food?.nutrition ?? 1));
       m.extraVersion++;
       this.event(m, 'fed');
       return 'used';
@@ -1073,6 +1084,25 @@ export class MobManager implements MobEnv {
     m.stopNavigation();
     m.target = null;
     return 'done';
+  }
+
+  /**
+   * vanilla Ocelot.mobInteract: raw fish held out to an ocelot that has come
+   * for it, within 3 blocks, wins its trust one time in three.
+   */
+  interactOcelot(m: Mob, p: { x: number; y: number; z: number }, item: string): boolean {
+    if (!m.alive || m.type !== 'ocelot' || m.trusting || !m.tempted || !m.def.food.includes(item)) return false;
+    if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 >= 9) return false;
+    if (Math.floor(this.rand() * 3) === 0) { m.trusting = true; m.persistent = true; this.event(m, 'tamed'); }
+    else this.event(m, 'tameFail');
+    return true;
+  }
+
+  /** vanilla Cat and Ocelot customServerAiStep: creeping and running show in how it moves. */
+  private tickCat(m: Mob): void {
+    if (m.target && !this.player(m.target)) m.target = null;
+    m.crouching = m.navigating && m.pathSpeed === CREEP;
+    m.sprinting = m.navigating && m.pathSpeed === DASH;
   }
 
   /** Give a mob an owner (vanilla TamableAnimal.tame): full health at its tamed maximum, sitting, hearts. */
@@ -1227,6 +1257,8 @@ export class MobManager implements MobEnv {
       if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(s.collar ?? '')) m.collar = s.collar!;
     }
     if (m.type === 'rabbit' && (RABBIT_VARIANTS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
+    if (m.type === 'cat') m.variant = (CAT_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'tabby';
+    if (m.type === 'ocelot') m.trusting = s.trusting === true;
     if (m.type === 'fox') {
       m.variant = (FOX_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'red';
       m.trusted = (Array.isArray(s.trusted) ? s.trusted : []).filter((t): t is string => typeof t === 'string' && t !== '').slice(0, 2);
@@ -1241,7 +1273,7 @@ export class MobManager implements MobEnv {
     m.age = Math.max(0, Math.round(num(s.age, 0)));
     m.air = Math.max(-19, Math.min(300, Math.round(num(s.air, 300))));
     m.fallDistance = Math.max(0, num(s.fallDistance, 0));
-    m.persistent = s.persistent !== false || m.def.category === 'creature';
+    m.persistent = m.type === 'ocelot' ? m.trusting || s.persistent === true : s.persistent !== false || m.def.category === 'creature';
     if (m.type === 'sheep') {
       m.sheared = !!s.sheared;
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';

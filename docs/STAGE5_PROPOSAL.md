@@ -393,6 +393,23 @@ is recorded as a limitation.
       Known gaps: no voice yet; no strolling through villages (there are
       none yet); snow foxes do not hunt fish and no fox hunts baby turtles
       (those mobs come in package J).
+
+      H3, the cat and the ocelot: **Done** (commit "Stage 5 H3a"):
+      - both keep away from players, creep up to one standing still with raw
+        fish, and bolt if that player moves or turns quickly;
+      - cats: tamed with raw fish (1 in 3), collar, sitting, healing,
+        breeding, following; settle on beds and lit furnaces, sleep beside
+        their owner and may leave a gift in the morning; wild ones hunt
+        rabbits; eleven coats, the all-black one only under a full moon;
+      - ocelots: jungles, on grass and leaves, coming and going until they
+        trust a player; hunt chickens;
+      - beds are now solid (9/16 high): players and mobs used to walk
+        through them.
+      Known gaps: no voices yet; cats come only from spawn eggs until there
+      are villages (vanilla spawns them in villages and swamp huts); the
+      phantom membrane gift is left out with the phantom; there are no
+      chests to sit on; beds do not bounce.
+      Parrot: next.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

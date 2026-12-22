@@ -55,6 +55,8 @@ export interface MobEnv {
   breed(a: Mob, b: Mob): void;
   /** Mobs as target views, near a point. */
   view(o: Mob): MobPlayer;
+  /** Drop one of an item in front of a mob. */
+  drop(m: Mob, item: string): void;
   /** Dropped items within `r` blocks on each axis that can be picked up. */
   itemsNear(x: number, y: number, z: number, r: number): Iterable<{ x: number; y: number; z: number }>;
   /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */
@@ -73,6 +75,11 @@ export interface MobPlayer {
   attackable: boolean;
   held: string | null;
   sneaking: boolean;
+  /** Which way a player looks (for animals a quick turn scares). */
+  yaw?: number;
+  pitch?: number;
+  /** The head of the bed a player lies in, and for how many ticks (up to 100). */
+  bed?: { x: number; y: number; z: number; timer: number };
   /** Set when the target is a mob (id `mob:<id>`). */
   mob?: Mob;
   /** Body size for hit boxes and pushing (players: 0.3 and their pose height). */
@@ -196,7 +203,7 @@ export class PanicGoal extends Goal {
 /** Follow a player holding a favourite food (vanilla TemptGoal: within 10 blocks, stops 2.5 away). */
 export class TemptGoal extends Goal {
   readonly flags = MOVE | LOOK;
-  private player: MobPlayer | null = null;
+  protected player: MobPlayer | null = null;
   private calmDown = 0;
   constructor(m: Mob, env: MobEnv, private speed: number, private items: readonly string[]) { super(m, env); }
   private find(): MobPlayer | null {
@@ -499,10 +506,12 @@ export abstract class MoveToBlockGoal extends Goal {
   protected recalcEvery = 40;
   constructor(m: Mob, env: MobEnv, private speed: number, private range: number, private vertical = 1) { super(m, env); }
   protected abstract valid(x: number, y: number, z: number): boolean;
+  /** Ticks until the next search (vanilla nextStartTick). */
+  protected nextStart(): number { return 200 + Math.floor(this.env.rand() * 200); }
   protected retryIn(ticks: number): void { this.wait = ticks; }
   canUse(): boolean {
     if (this.wait > 0) { this.wait--; return false; }
-    this.wait = 200 + Math.floor(this.env.rand() * 200);
+    this.wait = this.nextStart();
     return this.find();
   }
   canContinue(): boolean {
