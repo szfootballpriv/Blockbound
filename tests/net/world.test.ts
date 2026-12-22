@@ -153,3 +153,29 @@ describe('one world for everyone', () => {
     expect(room.seats.get(b.info.playerId)!.account.totals.deaths).toBe(1);
   }, 15_000);
 });
+
+describe('sleeping', () => {
+  it('one in bed waits for the other; with both in bed the night is over for both', async () => {
+    place(a, X - 1.5, Y, Z + 4.5); place(b, X + 2.5, Y, Z + 4.5);
+    for (const n of [a, b]) { n.yaw = 0; give(n, 'blockbound:white_bed', 1); }
+    await until(() => slot(a, 'blockbound:white_bed') >= 0 && slot(b, 'blockbound:white_bed') >= 0);
+    for (const [n, x] of [[a, X - 2], [b, X + 2]] as const) {
+      app.body(n).stats.health = 20;
+      n.now({ t: 'selectSlot', slot: slot(n, 'blockbound:white_bed') });
+      await wait(150);
+      n.now({ t: 'placeBlock', x, y: Y - 1, z: Z + 3, face: 2 });
+    }
+    await until(() => [X - 2, X + 2].every((x) => getBlock(room.world.getBlock(x, Y, Z + 3)).bedPart && getBlock(a.world.getBlock(x, Y, Z + 3)).bedPart), 2000, 'both beds');
+    room.server.setDayTime(14_000);
+    await wait(150);
+    a.now({ t: 'placeBlock', x: X - 2, y: Y, z: Z + 3, face: 2 });
+    await until(() => a.of('sleep').length, 2000, 'the first in bed');
+    await until(() => b.of('message').some((m) => m.text === '1/2 players sleeping'));
+    await wait(6000);
+    expect(a.of('wake')).toHaveLength(0); // five seconds are enough alone, not with somebody up
+    b.now({ t: 'placeBlock', x: X + 2, y: Y, z: Z + 3, face: 2 });
+    await until(() => a.of('wake').length && b.of('wake').length, 8000, 'morning');
+    expect([a, b].map((n) => n.of('wake')[0].slept)).toEqual([true, true]);
+    expect(room.server.sim.time.day % 24_000).toBeLessThan(200);
+  }, 25_000);
+});

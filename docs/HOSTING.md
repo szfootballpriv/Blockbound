@@ -61,7 +61,10 @@ Limits as their pages gave them in December 2026 ([Render free](https://render.c
 
 - **It sleeps.** After 15 minutes without a visitor the server stops, and the next one waits about a minute. The game
   says so while it waits. Worlds are saved before.
-- **Little processor.** A tenth of a core. @@SHARE@@ Terrain also appears slowly. Good for trying it with a friend; not for a crowd.
+- **Little processor.** A tenth of a core. Measured in a container held to that (view of 4 chunks): two players walking
+  about get the full 20 ticks a second on average, but with hitches of 0.2 to 0.4 seconds; four who all explore new land at
+  once drag it down to 5. The first one to join waits about 6 seconds. Good for trying it with a friend, not for a crowd.
+  `render.yaml` therefore allows four players and a short view.
 - **512 MB of memory.** The start command and `THREADS=1` keep the server below that with the player numbers set in
   `render.yaml`.
 - **5 GB of traffic a month.** A player walking about takes 10 to 12 KB a second, so that is around 120 hours of one player,
@@ -95,6 +98,7 @@ All by environment variable; none is needed on your own computer.
 | `ALLOWED_ORIGINS` | any | Pages that may connect, separated by commas |
 | `MAX_SERVERS` | 8 | Servers open at the same time |
 | `MAX_PLAYERS` | 60 | Players in all |
+| `MAX_VIEW` | 10 | The farthest, in chunks, that is sent to a player, whatever their own setting. The strongest way to help a weak host |
 | `IDLE_SECONDS` | 60 | How long an empty server stays open |
 | `CONNECTIONS_PER_IP` | 20 | From one address |
 | `SIGNUPS_PER_HOUR` | 6 | New accounts from one address |

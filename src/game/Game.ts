@@ -4,7 +4,6 @@ import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
 import type { WorkerPool } from '../world/WorkerPool';
 import type { RemoteLink } from '../net/RemoteLink';
-import { LIMITS } from '../net/wire';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
@@ -586,7 +585,7 @@ export class Game {
   applySettings(prev?: Settings): void {
     const s = this.settings();
     // Elsewhere, the server decides how far there is anything to see.
-    const seen = this.link ? Math.min(s.renderDistance, LIMITS.view.max - 1) : s.renderDistance;
+    const seen = this.link ? Math.min(s.renderDistance, this.link.info.farthest - 1) : s.renderDistance;
     if (this.chunks) this.chunks.radius = s.renderDistance + 1;
     else if (prev && prev.renderDistance !== s.renderDistance) void this.link!.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
     this.chunkRenderer.radius = seen;

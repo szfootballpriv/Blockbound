@@ -35,6 +35,8 @@ export interface HubOptions {
   maxPlayers?: number;
   /** A server with nobody on it closes after this long. */
   idleMs?: number;
+  /** How far, in chunks, anybody may ask to see. */
+  maxView?: number;
   signupsPerHour?: number;
   workers?: ChunkWorkers;
 }
@@ -64,8 +66,10 @@ export class Hub {
   private down = false;
   private opts: Required<Omit<HubOptions, 'workers' | 'signupsPerHour'>>;
 
+  private viewFor(asked: unknown): number { return Math.min(this.opts.maxView, Number(asked) || 6); }
+
   constructor(private db: Db, opts: HubOptions = {}) {
-    this.opts = { maxRooms: opts.maxRooms ?? 8, maxPlayers: opts.maxPlayers ?? 60, idleMs: opts.idleMs ?? 60_000 };
+    this.opts = { maxRooms: opts.maxRooms ?? 8, maxPlayers: opts.maxPlayers ?? 60, idleMs: opts.idleMs ?? 60_000, maxView: Math.max(LIMITS.view.min, Math.min(LIMITS.view.max, opts.maxView ?? LIMITS.view.max)) };
     this.workers = opts.workers ?? new ChunkWorkers();
     this.accounts = new Accounts(db, { signupsPerHour: opts.signupsPerHour });
     this.directory = new Directory(db, this.accounts, (id) => {
@@ -412,7 +416,7 @@ export class Hub {
     // Playing
     join: (s, d) => this.join(s, d),
     leave: (s) => { this.away(s); this.around(s.account.id); },
-    view: (s, d) => s.on?.room.setView(s.account.id, d.view) ?? 0,
+    view: (s, d) => s.on?.room.setView(s.account.id, this.viewFor(d.view)) ?? 0,
     chat: (s, d) => this.chat(s, d),
 
     // Friends
@@ -462,7 +466,7 @@ export class Hub {
     const room = await this.room(server);
     if (s.joining !== mine || this.sessions.get(s.account.id) !== s) return refuse('stopped', 'You left before the world was ready.');
     if (full()) refuse('full', 'This server is full.');
-    const j = await room.join({ account: s.account, wire: s.wire, view: Number(d.view), layout: d.layout, ping: () => s.ping });
+    const j = await room.join({ account: s.account, wire: s.wire, view: this.viewFor(d.view), layout: d.layout, ping: () => s.ping });
     if (s.joining !== mine || this.sessions.get(s.account.id) !== s) { room.leave(s.account.id); return refuse('stopped', 'You left before the world was ready.'); }
     s.on = { server, room, place };
     s.account.totals.joins++;
@@ -471,7 +475,7 @@ export class Hub {
     this.system(room, `${s.account.tag} joined the game`, 'join');
     this.who(room);
     this.around(s.account.id);
-    return { playerId: s.account.id, server: await this.directory.info(server, place), ...j, view: room.setView(s.account.id, d.view) };
+    return { playerId: s.account.id, server: await this.directory.info(server, place), ...j, view: room.setView(s.account.id, this.viewFor(d.view)), farthest: this.opts.maxView };
   }
 
   private async chat(s: Session, d: Data): Promise<void> {

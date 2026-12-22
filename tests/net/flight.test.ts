@@ -20,3 +20,18 @@ it('creative: rising, flying fast and landing are never refused', async () => {
     expect(Math.hypot(body.x - a.p.x, body.z - a.p.z)).toBeLessThan(2);
   } finally { await app.stop(); }
 }, 30_000);
+
+it('a weak host can say how far anybody sees, and the page is told', async () => {
+  const app = await testApp({ maxView: 4 });
+  try {
+    const a = await NetPlayer.signUp(app.url, 'Farsight_1');
+    const s = await a.ask('createServer', { name: 'Short view', visibility: 'public', rules: { mode: 'creative', difficulty: 'peaceful' }, seed: 'load' });
+    await a.join(s.id, { view: 10 });
+    expect(a.info).toMatchObject({ view: 4, farthest: 4 });
+    expect(await a.ask('view', { view: 9 })).toBe(4);
+    await wait(1500);
+    const cx = Math.floor(a.p.x / 16), cz = Math.floor(a.p.z / 16);
+    expect(a.world.hasChunk(cx + 2, cz)).toBe(true);
+    expect(a.world.hasChunk(cx + 7, cz)).toBe(false);
+  } finally { await app.stop(); }
+}, 20_000);

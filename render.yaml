@@ -19,4 +19,6 @@ services:
       - key: MAX_SERVERS
         value: "2"
       - key: MAX_PLAYERS
-        value: "10"
+        value: "4"
+      - key: MAX_VIEW
+        value: "5"

@@ -122,6 +122,8 @@ export interface JoinInfo {
   mode: GameMode;
   /** Chunks each way that will be sent. */
   view: number;
+  /** The most this host sends to anybody. */
+  farthest: number;
   /** Where the player is dead and has yet to respawn. */
   dead: boolean;
 }
