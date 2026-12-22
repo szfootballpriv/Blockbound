@@ -39,6 +39,8 @@ export interface MobEnv {
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
   event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work'): void;
+  /** Leave experience at a spot. */
+  dropXp(x: number, y: number, z: number, amount: number): void;
   /** Give a player a status effect. */
   effect(playerId: string, id: EffectId, ticks: number): void;
   /** Throw what it holds ahead (vanilla Dolphin's PlayWithItemsGoal.drop). */

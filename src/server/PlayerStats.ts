@@ -1,4 +1,5 @@
 import type { DamageCause, Difficulty, StatsSnapshot } from '../game/protocol';
+import { addPoints, MAX_LEVEL, type XpState } from '../player/xp';
 import type { EffectId } from '../inventory/items';
 import { EFFECT_IDS, FIRE_CAUSES } from '../mobs/effects';
 
@@ -55,6 +56,9 @@ export interface SavedStats {
   fallDistance: number;
   effects?: SavedEffect[];
   absorption?: number;
+  xp?: XpState;
+  /** What the enchanting table will offer next (vanilla XpSeed). */
+  enchantSeed?: number;
 }
 
 /** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
@@ -89,6 +93,10 @@ export class PlayerStats {
   /** The cause and fall height of the latest damage, for the death message. */
   lastCause: DamageCause = 'generic';
   lastFall = 0;
+  /** Experience: levels to spend and the way to the next. */
+  readonly xp: XpState = { level: 0, progress: 0, total: 0 };
+  /** What the enchanting table offers this player until they enchant something (0: not rolled yet). */
+  enchantSeed = 0;
   /** Status effects in force, by id. */
   readonly effects = new Map<EffectId, { duration: number; amplifier: number }>();
   /** Who dealt the latest mob damage (for "was slain by"). */
@@ -325,6 +333,9 @@ export class PlayerStats {
     }
   }
 
+  /** Gain experience; returns the levels gained. */
+  gainXp(points: number): number { return this.dead ? 0 : addPoints(this.xp, points); }
+
   /** Back to full health and food after respawning (vanilla gives a fresh player). */
   reset(): void {
     this.health = MAX_HEALTH;
@@ -341,13 +352,14 @@ export class PlayerStats {
     this.deathTime = 0;
     this.effects.clear();
     this.absorption = 0;
+    this.xp.level = this.xp.progress = this.xp.total = 0;
   }
 
   snapshot(): StatsSnapshot {
     return {
       health: this.health, maxHealth: MAX_HEALTH, food: this.food, saturation: this.saturation,
       air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead, effects: [...this.effects.keys()].sort(),
-      speed: this.speedFactor(), ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
+      level: this.xp.level, xp: this.xp.progress, speed: this.speedFactor(), ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
     };
   }
 
@@ -359,7 +371,7 @@ export class PlayerStats {
 
   /** Something the client displays changed since `prev`? */
   static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
-    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join() || a.speed !== b.speed || a.absorption !== b.absorption;
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effects.join() !== b.effects.join() || a.speed !== b.speed || a.level !== b.level || a.xp !== b.xp || a.absorption !== b.absorption;
   }
 
   save(): SavedStats {
@@ -368,6 +380,7 @@ export class PlayerStats {
       foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
       effects: [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier })),
       ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
+      xp: { ...this.xp }, enchantSeed: this.enchantSeed,
     };
   }
 
@@ -389,6 +402,10 @@ export class PlayerStats {
       }
     }
     this.absorption = this.effects.has('absorption') ? num(s.absorption, 0, 1024, 0) : 0;
+    this.xp.level = Math.round(num(s.xp?.level, 0, MAX_LEVEL, 0));
+    this.xp.progress = Math.min(num(s.xp?.progress, 0, 1, 0), 0.9999999);
+    this.xp.total = Math.round(num(s.xp?.total, 0, 2147483647, 0));
+    this.enchantSeed = Math.round(num(s.enchantSeed, 0, 0xffffffff, 0));
     // A save made on the death screen loads dead; the player respawns from there.
     this.dead = this.health <= 0;
   }

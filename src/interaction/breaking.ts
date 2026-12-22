@@ -141,6 +141,15 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
   return one(def.drops);
 }
 
+/** Experience an ore leaves when it is mined (vanilla DropExperienceBlock); metals keep theirs for the furnace. */
+const ORE_XP: Record<number, [number, number]> = {
+  [B.COAL_ORE]: [0, 2], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7],
+};
+export function blockXp(blockId: number, heldItem: string | null, rand: Rand): number {
+  const xp = ORE_XP[blockId];
+  return xp && canHarvest(blockId, heldItem ? getItem(heldItem) : null) ? between(rand, xp[0], xp[1]) : 0;
+}
+
 /** Durability a tool loses for breaking `blockId` (vanilla mineBlock rules). */
 export function durabilityCost(blockId: number, held: ItemDef | null | undefined): number {
   const tool = held?.tool;

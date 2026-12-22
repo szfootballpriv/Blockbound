@@ -17,6 +17,8 @@ export interface SavedFurnace {
   litDuration: number;
   cookTime: number;
   cookTotal: number;
+  /** What has been smelted since the output was last taken: experience a piece, and how many. */
+  xp?: [number, number][];
 }
 
 /**
@@ -35,15 +37,17 @@ export class Furnace {
   removed = false;
   /** Bumped on every change; menus resend when it moves. */
   version = 0;
+  /** Things smelted whose experience nobody has had yet: experience a piece, to how many (vanilla recipesUsed). */
+  readonly smelted = new Map<number, number>();
 
   constructor(readonly x: number, readonly y: number, readonly z: number, readonly kind: FurnaceKind = 'furnace') {}
 
   /** What it makes of an item (vanilla SMOKING and BLASTING: food only, ores and metal only, both in half the time). */
-  recipe(item: string): { result: string; time: number } | null {
+  recipe(item: string): { result: string; time: number; xp: number } | null {
     const r = findSmeltingRecipe(item);
     if (!r || this.kind === 'furnace') return r;
     const fits = this.kind === 'smoker' ? !!getItem(r.result)?.food : /_ore$|:raw_|:(iron|golden|chainmail|copper)_/.test(item);
-    return fits ? { result: r.result, time: r.time / 2 } : null;
+    return fits ? { result: r.result, time: r.time / 2, xp: r.xp } : null;
   }
 
   get lit(): boolean {
@@ -60,15 +64,26 @@ export class Furnace {
     this.version++;
   }
 
-  private canBurn(): { result: string } | null {
+  /** The experience everything smelted here has earned, leaving none behind; a part of a point is a chance of one (vanilla createExperience). */
+  takeXp(rand: () => number): number {
+    let sum = 0;
+    for (const [xp, n] of this.smelted) {
+      const total = xp * n, whole = Math.floor(total + 1e-9);
+      sum += whole + (rand() < total - whole ? 1 : 0);
+    }
+    this.smelted.clear();
+    return sum;
+  }
+
+  private canBurn(): { result: string; xp: number } | null {
     const input = this.items[FURNACE_INPUT];
     if (!input) return null;
     const recipe = this.recipe(input.item);
     if (!recipe) return null;
     const out = this.items[FURNACE_OUTPUT];
-    if (!out) return { result: recipe.result };
+    if (!out) return recipe;
     if (out.item !== recipe.result || out.damage) return null;
-    return out.count < maxStack(out.item) ? { result: recipe.result } : null;
+    return out.count < maxStack(out.item) ? recipe : null;
   }
 
   /** One server tick. Returns true when the lit state changed. */
@@ -100,6 +115,7 @@ export class Furnace {
           const out = this.items[FURNACE_OUTPUT];
           if (out) out.count++;
           else this.items[FURNACE_OUTPUT] = { item: can.result, count: 1 };
+          this.smelted.set(can.xp, (this.smelted.get(can.xp) ?? 0) + 1);
           const inp = this.items[FURNACE_INPUT]!;
           inp.count--;
           if (inp.count <= 0) this.items[FURNACE_INPUT] = null;
@@ -124,6 +140,7 @@ export class Furnace {
       type: 'furnace', x: this.x, y: this.y, z: this.z,
       items: this.items.map((s) => (s ? copyStack(s) : null)),
       litTime: this.litTime, litDuration: this.litDuration, cookTime: this.cookTime, cookTotal: this.cookTotal,
+      ...(this.smelted.size ? { xp: [...this.smelted] } : {}),
     };
   }
 
@@ -137,6 +154,7 @@ export class Furnace {
     f.litDuration = Math.max(0, s.litDuration | 0);
     f.cookTime = Math.max(0, s.cookTime | 0);
     f.cookTotal = Math.max(1, s.cookTotal | 0 || 200);
+    if (Array.isArray(s.xp)) for (const [xp, n] of s.xp) if (xp > 0 && xp < 100 && n > 0) f.smelted.set(xp, Math.floor(n));
     return f;
   }
 }
@@ -183,6 +201,9 @@ export class BlockEntityManager {
   readonly hives = new Map<string, Hive>();
   /** Lets bees in and out (set by the server). */
   hiveHost: HiveHost | null = null;
+  /** Leave experience in the middle of a block (set by the server). */
+  spillXp: (x: number, y: number, z: number, amount: number) => void = () => undefined;
+  rand: () => number = Math.random;
   private ticks = 0;
   /** Spill items into the world (set by the server). */
   spill: (x: number, y: number, z: number, stack: ItemStack) => void = () => undefined;
@@ -256,7 +277,9 @@ export class BlockEntityManager {
     if (!f) return;
     f.removed = true;
     this.furnaces.delete(key(x, y, z));
-    if (drop) for (const s of f.items) if (s) this.spill(x, y, z, s);
+    if (!drop) return;
+    for (const s of f.items) if (s) this.spill(x, y, z, s);
+    this.spillXp(x, y, z, f.takeXp(this.rand));
   }
 
   tick(): void {

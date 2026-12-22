@@ -16,7 +16,7 @@ import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
-import { breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
+import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
@@ -34,6 +34,8 @@ import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, GrindstoneMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
 import { compost, compostChance, emptyComposter } from './composting';
+import { ORB_HALF, ORB_SIZE } from './xpOrbs';
+import { deathXp } from '../player/xp';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
@@ -86,6 +88,10 @@ export interface ServerPlayer {
   sprintSpent: boolean;
   /** Upward motion while in the air, from its moves (blocks a tick). */
   airVy: number;
+  /** Ticks until the next experience orb is taken (vanilla takeXpDelay). */
+  xpDelay: number;
+  /** Tick a level-up last rang. */
+  levelRang: number;
   /** Items that cannot be used until the given tick. */
   cooldowns: Map<string, number>;
   /** The last player who hurt them, for the death message (vanilla CombatTracker). */
@@ -127,7 +133,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory: init.inventory ?? new Inventory(), stats: init.stats ?? new PlayerStats(), breaking: null, menu: null, using: null,
-    entityId: 0, sprintSpent: false, airVy: 0, cooldowns: new Map(), foe: null, others: new Map(),
+    entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -234,6 +240,7 @@ export class GameServer {
       rainingAt: (x, y, z) => this.sim.weather.raining && this.sim.precipitationAt(x, y, z) === 'rain' && this.world.getHeight(x, z) <= y,
       difficulty: () => this._difficulty,
       thundering: () => this.sim.weather.thundering,
+      dropXp: (x, y, z, n) => this.entities.dropXp(x, y, z, n),
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
       shoulder: (m) => this.takeOnShoulder(m),
       unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
@@ -304,6 +311,18 @@ export class GameServer {
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
       landed: (a) => this.fxAt('arrowHit', a.x, a.y, a.z),
     };
+    this.entities.orbHost = {
+      rand,
+      nearest: (x, y, z, range) => {
+        let best: ServerPlayer | null = null, near = range * range;
+        for (const p of this.players.values()) {
+          if (p.gameMode === 'spectator' || p.stats.dead) continue;
+          const d = (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2;
+          if (d < near) { near = d; best = p; }
+        }
+        return best && { x: best.x, y: best.y, z: best.z, eye: eyeHeight(best.sneaking) };
+      },
+    };
     this.entities.thrownHost = {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
@@ -317,6 +336,8 @@ export class GameServer {
       fx: (kind, x, y, z) => this.fx(kind, x, y, z),
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
+    this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
+    this.blockEntities.rand = rand;
     // Entities and block entities live in chunks: restore on load, store on unload.
     world.onChunkAdded((c) => { this.entities.chunkLoaded(c); this.blockEntities.chunkLoaded(c); });
     world.onChunkRemoved((c) => { this.entities.storeInChunk(c, true); this.blockEntities.storeInChunk(c, true); });
@@ -373,7 +394,7 @@ export class GameServer {
     this.sendTime(p);
     p.sent.invDirty = true;
     this.flush(p);
-    if (p.stats.dead) p.send({ t: 'death', message: deathMessage(p.name, 'generic', 0) });
+    if (p.stats.dead) p.send({ t: 'death', message: deathMessage(p.name, 'generic', 0), score: p.stats.xp.total });
   }
 
   removePlayer(id: string): void {
@@ -946,7 +967,8 @@ export class GameServer {
     if (p.sleeping) this.tickSleeping(p);
     // vanilla Player.aiStep: falling, swimming, flying and sleeping shake parrots off.
     if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
-    if (!st.dead && p.gameMode !== 'spectator') { this.pickUpItems(p); this.pickUpArrows(p); }
+    if (p.xpDelay > 0) p.xpDelay--;
+    if (!st.dead && p.gameMode !== 'spectator') { this.pickUpItems(p); this.pickUpArrows(p); this.pickUpXp(p); }
     if (p.menu && !p.menu.stillValid()) this.closeMenu(p, true);
     if (p.menu && p.menu.version !== p.sent.menuVersion) p.sent.menuDirty = true;
   }
@@ -983,6 +1005,9 @@ export class GameServer {
     p.using = null;
     p.breaking = null;
     if (this.rules?.keepInventory) { this.sendDeath(p); return; }
+    // Part of their experience stays behind for whoever comes for it; the rest is gone when they rise again.
+    if (p.gameMode !== 'spectator') this.entities.dropXp(p.x, p.y, p.z, deathXp(p.stats.xp.level));
+    p.stats.xp.level = p.stats.xp.progress = 0;
     // Everything the player carried scatters around them (vanilla Inventory.dropAll).
     const inv = p.inventory;
     if (inv.cursor) { this.throwItem(p, inv.cursor, true); inv.cursor = null; }
@@ -1003,7 +1028,7 @@ export class GameServer {
     const st = p.stats;
     const foe = p.foe && this.tickCount - p.foe.tick <= FOE_TICKS ? p.foe.name : '';
     const message = deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker, foe);
-    p.send({ t: 'death', message });
+    p.send({ t: 'death', message, score: st.xp.total });
     this.playerSync.event(p, 'death');
     this.rules?.died(p, message);
   }
@@ -1490,6 +1515,29 @@ export class GameServer {
     }
   }
 
+  /** Orbs touching the same box give their experience one at a time, two ticks apart (vanilla ExperienceOrb.playerTouch). */
+  private pickUpXp(p: ServerPlayer): void {
+    if (p.xpDelay > 0) return;
+    const h = PLAYER_WIDTH / 2 + 1 + ORB_HALF, top = p.y + poseHeight(p.sneaking) + 0.5;
+    for (const o of this.entities.orbs.values()) {
+      if (o.removed || Math.abs(o.x - p.x) > h || Math.abs(o.z - p.z) > h || o.y > top || o.y + ORB_SIZE < p.y - 0.5) continue;
+      p.xpDelay = 2;
+      for (const q of this.players.values()) if (q.tracked.has(o.id)) q.send({ t: 'itemPickup', id: o.id, playerId: p.id, count: 1 });
+      if (--o.count <= 0) this.entities.remove(o);
+      this.giveXp(p, o.value);
+      return;
+    }
+  }
+
+  /** Experience for a player, with the chime every five levels (vanilla giveExperienceLevels). */
+  giveXp(p: ServerPlayer, points: number): void {
+    const gained = p.stats.gainXp(points), level = p.stats.xp.level;
+    if (gained > 0 && Math.floor(level / 5) > Math.floor((level - gained) / 5) && this.tickCount - p.levelRang > 100) {
+      p.levelRang = this.tickCount;
+      this.fxAt('levelUp', p.x, p.y, p.z, level);
+    }
+  }
+
   /**
    * Tell every player about the item entities near them: spawns, moves,
    * stack changes and removals. Each player tracks their own set.
@@ -1505,7 +1553,7 @@ export class GameServer {
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id) ?? ents.orbs.get(id);
         if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
@@ -2110,6 +2158,8 @@ export class GameServer {
       inventory: p.inventory,
       drop: (s) => { this.throwItem(p, s); },
       onCrafted: () => { this.markInv(p); },
+      gainXp: (n) => this.entities.dropXp(p.x, p.y, p.z, n),
+      rand: () => this.rng.next(),
       onArmorChanged: (_slot, before, after) => {
         this.markInv(p);
         if (after && before?.item !== after.item) this.equipFx(p, after.item);
@@ -2293,6 +2343,7 @@ export class GameServer {
     if (B.INFESTED_HOST[id] !== undefined && p.gameMode === 'survival') this.mobs.releaseSilverfish(x, y, z);
     if (p.gameMode === 'survival') {
       for (const s of lootFor(lootId, held?.item ?? null, () => this.rng.next())) this.entities.popResource(x, lootY, z, s);
+      this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, blockXp(lootId, held?.item ?? null, () => this.rng.next()));
       p.stats.addExhaustion(0.005);
       if (held && heldDef) this.damageHeldItem(p, durabilityCost(id, heldDef));
     }

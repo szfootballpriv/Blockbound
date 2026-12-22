@@ -26,7 +26,8 @@ export type SoundName =
   | 'attack.strong' | 'attack.weak' | 'attack.crit' | 'attack.sweep' | 'attack.knockback' | 'attack.nodamage'
   | `armor.equip_${ArmorSound}`
   | 'door.open' | 'door.close' | 'door.bang' | 'door.break'
-  | 'berries.pick';
+  | 'berries.pick'
+  | 'xp.pickup' | 'xp.level';
 
 /** Armor materials with their own equip sound (vanilla item.armor.equip_*). */
 export type ArmorSound = 'leather' | 'chain' | 'iron' | 'gold' | 'diamond';
@@ -350,6 +351,18 @@ function pop(r: Rng): Float32Array {
   ring(buf, 0, r.range(500, 560), 0.025, 1, 1.9);
   grain(buf, r, 0, 0.0005, 0.002, 0.15);
   return finish(buf, 0.8);
+}
+
+/** Small glass bells struck one after the other, `gap` seconds apart: an orb taken, a level reached. */
+function chime(r: Rng, notes: number[], gap: number, tau: number): Float32Array {
+  const buf = new Float32Array(len(notes.length * gap + tau * 6)), tune = r.range(0.985, 1.015);
+  notes.forEach((f, i) => {
+    ring(buf, i * gap, f * tune, tau, 1);
+    // A bell's overtones are not harmonics; they fade sooner than the note.
+    ring(buf, i * gap, f * tune * 2.76, tau * 0.35, 0.28);
+    ring(buf, i * gap, f * tune * 5.4, tau * 0.14, 0.1);
+  });
+  return finish(buf, 0.7);
 }
 
 function hurt(r: Rng): Float32Array {
@@ -1050,7 +1063,7 @@ function armorEquip(kind: ArmorSound, r: Rng): Float32Array {
 
 /** How many variants each sound has. */
 export function variantCount(name: SoundName): number {
-  if (name === 'rain' || name === 'click') return 1;
+  if (name === 'rain' || name === 'click' || name.startsWith('xp.')) return 1;
   if (name === 'bonemeal' || name === 'milk' || name === 'drink' || name === 'hurt.fire' || name === 'hurt.drown') return 2;
   if (name === 'thunder' || name === 'lightning.impact') return 3;
   // Long ambient loops: vanilla has a single lava and fire ambience; two fire takes avoid an obvious repeat.
@@ -1177,6 +1190,8 @@ function build(name: SoundName, variant: number): Float32Array {
     case 'chicken.egg': return eggPlop(r);
     case 'dye.use': return dyeUse(r);
     case 'berries.pick': return pickBerries(r);
+    case 'xp.pickup': return chime(r, [2350, 3520], 0, 0.05);
+    case 'xp.level': return chime(r, [784, 988, 1175, 1568], 0.075, 0.28);
     case 'sheep.shear': return shear(r);
     case 'bow.shoot': return bowShoot(r);
     case 'arrow.hit': return arrowHit(r);
@@ -1201,6 +1216,7 @@ export const ALL_SOUNDS: SoundName[] = [
   'attack.strong', 'attack.weak', 'attack.crit', 'attack.sweep', 'attack.knockback', 'attack.nodamage',
   ...ARMOR_SOUNDS.map((a) => `armor.equip_${a}` as SoundName),
   'door.open', 'door.close', 'door.bang', 'door.break',
+  'xp.pickup', 'xp.level',
 ];
 
 /**

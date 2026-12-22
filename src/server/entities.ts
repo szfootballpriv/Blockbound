@@ -9,6 +9,8 @@ import { CHUNK_SIZE } from '../world/constants';
 import type { MobManager } from './mobs/manager';
 import type { SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
+import { XpOrb, type OrbHost, type SavedOrb } from './xpOrbs';
+import { splitXp } from '../player/xp';
 import { Thrown, tickThrown, type ThrownHost, type SavedThrown } from './thrown';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
@@ -160,9 +162,11 @@ export class EntityManager {
   readonly arrows = new Map<number, Arrow>();
   /** Thrown eggs in flight. */
   readonly thrown = new Map<number, Thrown>();
+  readonly orbs = new Map<number, XpOrb>();
   /** Hits on mobs and players, set by the server. */
   arrowHost: ArrowHost | null = null;
   thrownHost: ThrownHost | null = null;
+  orbHost: OrbHost | null = null;
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
@@ -200,12 +204,13 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity | FallingBlock | Arrow | Thrown): void {
+  remove(e: ItemEntity | FallingBlock | Arrow | Thrown | XpOrb): void {
     if (e.removed && e.kind !== 'arrow' && e.kind !== 'thrown') return;
     if (e.kind === 'arrow' && !this.arrows.has(e.id)) return;
     if (e.kind === 'thrown' && !this.thrown.has(e.id)) return;
     e.removed = true;
     if (e.kind === 'item') this.items.delete(e.id);
+    else if (e.kind === 'xp') this.orbs.delete(e.id);
     else if (e.kind === 'arrow') this.arrows.delete(e.id);
     else if (e.kind === 'thrown') this.thrown.delete(e.id);
     else this.falling.delete(e.id);
@@ -213,11 +218,37 @@ export class EntityManager {
   }
 
   /** Every entity (for tracking and syncing). */
-  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown> {
+  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown | XpOrb> {
     yield* this.items.values();
     yield* this.falling.values();
     yield* this.arrows.values();
     yield* this.thrown.values();
+    yield* this.orbs.values();
+  }
+
+  /**
+   * Leave `amount` experience at a spot, split into orbs (vanilla
+   * ExperienceOrb.award): each joins one just like it lying there, if any.
+   */
+  dropXp(x: number, y: number, z: number, amount: number): void {
+    for (const value of splitXp(amount)) {
+      const id = this.nextId++;
+      const like = [...this.orbs.values()].find((o) => o.value === value && (o.id - id) % 40 === 0 && Math.abs(o.x - x) < 0.75 && Math.abs(o.z - z) < 0.75 && Math.abs(o.y - y) < 0.75);
+      if (like) { like.count++; like.age = 0; continue; }
+      const o = new XpOrb(id, x, y, z, value);
+      o.vx = (this.rand() * 0.2 - 0.1) * 2; o.vy = this.rand() * 0.2 * 2; o.vz = (this.rand() * 0.2 - 0.1) * 2;
+      this.orbs.set(id, o);
+    }
+  }
+
+  /** Orbs alike and touching become one (vanilla ExperienceOrb.scanForMerges). */
+  private mergeOrbs(o: XpOrb): void {
+    for (const p of this.orbs.values()) {
+      if (!o.mergesWith(p) || Math.abs(p.x - o.x) > 1 || Math.abs(p.y - o.y) > 1 || Math.abs(p.z - o.z) > 1) continue;
+      o.count += p.count;
+      o.age = Math.min(o.age, p.age);
+      this.remove(p);
+    }
   }
 
   /** A thrown item (an egg) at (x, y, z); the caller launches it. */
@@ -260,6 +291,7 @@ export class EntityManager {
       if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen like items until its chunk is saved
       this.tickFalling(e);
     }
+    if (this.orbHost) this.tickOrbs(this.orbHost);
     if (this.arrowHost) {
       for (const a of this.arrows.values()) {
         if (!this.world.isLoadedAt(a.x, a.z)) continue;
@@ -273,6 +305,14 @@ export class EntityManager {
         tickThrown(t, this.world, this.thrownHost);
         if (t.removed) { t.removed = false; this.remove(t); }
       }
+    }
+  }
+
+  private tickOrbs(host: OrbHost): void {
+    for (const o of this.orbs.values()) {
+      if (o.removed || !this.world.isLoadedAt(o.x, o.z)) continue;
+      if (!o.tick(this.world, host)) { this.remove(o); continue; }
+      if (o.age % 20 === 1) this.mergeOrbs(o);
     }
   }
 
@@ -393,11 +433,16 @@ export class EntityManager {
     // A chunk never stored is freshly generated: it comes with its animals.
     if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown)[]) {
+    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb)[]) {
       if (s.kind === 'mob') { this.mobs?.load(s); continue; }
       if (s.kind === 'arrow') {
         const a = Arrow.load(this.nextId, s);
         if (a) { this.nextId++; this.arrows.set(a.id, a); this.restoreGround(a); }
+        continue;
+      }
+      if (s.kind === 'xp') {
+        const o = XpOrb.load(this.nextId, s);
+        if (o) { this.nextId++; this.orbs.set(o.id, o); }
         continue;
       }
       if (s.kind === 'thrown') {
@@ -443,7 +488,7 @@ export class EntityManager {
    * entities to save, or had some in storage that must now be cleared.
    */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown)[] = [];
+    const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb)[] = [];
     for (const e of this.all()) {
       if (e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());

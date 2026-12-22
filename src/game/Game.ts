@@ -11,6 +11,7 @@ import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { JUMP_VELOCITY, EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
+import { XpOrbs } from '../engine/XpOrbs';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
@@ -50,7 +51,7 @@ export interface GameHooks {
   onHurt(amount: number, cause: DamageCause): void;
   /** The open menu changed; null means the server closed it. */
   onMenu(menu: MenuSnapshot | null): void;
-  onDeath(message: string): void;
+  onDeath(message: string, score: number): void;
   onRespawn(): void;
   /** The player lay down in a bed (true) or got up (false). */
   onSleep(sleeping: boolean): void;
@@ -116,6 +117,7 @@ export class Game {
   /** The open container menu (crafting grid, crafting table, furnace). */
   menu: MenuSnapshot | null = null;
   readonly items: ItemEntities;
+  readonly orbs: XpOrbs;
   readonly mobs: MobRenderer;
   readonly arrows: ArrowRenderer;
   /** The other players in the world. */
@@ -230,6 +232,8 @@ export class Game {
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.items.group);
+    this.orbs = new XpOrbs(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.orbs.mesh);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
@@ -357,7 +361,7 @@ export class Game {
       case 'death':
         this.deathTicks = 0;
         this.interaction.reset();
-        this.hooks.onDeath(msg.message);
+        this.hooks.onDeath(msg.message, msg.score ?? 0);
         break;
       case 'teleport': {
         const p = this.physics;
@@ -479,16 +483,19 @@ export class Game {
       }
       case 'entityAdd':
         if (msg.entity.kind === 'arrow') this.arrows.add(msg.entity);
+        else if (msg.entity.kind === 'xp') this.orbs.add(msg.entity);
         else this.items.add(msg.entity);
         break;
       case 'entityMoves':
         this.items.moves(msg.data);
         this.arrows.moves(msg.data);
+        this.orbs.moves(msg.data);
         break;
       case 'entityRemove':
         this.items.remove(msg.ids);
         this.mobs.remove(msg.ids);
         this.arrows.remove(msg.ids);
+        this.orbs.remove(msg.ids);
         break;
       case 'mobAdd':
         this.mobs.add(msg.mob);
@@ -520,6 +527,12 @@ export class Game {
       case 'playerData': this.others.setData(msg.id, msg.flags, msg.look); break;
       case 'playerEvent': this.playerEvent(msg.id, msg.event); break;
       case 'itemPickup': {
+        if (this.orbs.has(msg.id)) {
+          // vanilla: experience_orb.pickup at volume 0.1, pitch 0.55 to 1.25.
+          this.sfx('xp.pickup', { ...this.orbs.positionOf(msg.id)!, volume: 0.1, pitch: (Math.random() - Math.random()) * 0.35 + 0.9 });
+          this.orbs.pickup(msg.id, () => (msg.playerId === this.playerId ? this.physics : null));
+          break;
+        }
         // Vanilla handleTakeItemEntity: a pop at the item, volume 0.2, pitch 2 + (r - r) * 1.4.
         const at = this.items.positionOf(msg.id) ?? this.arrows.positionOf(msg.id);
         if (at) this.sfx('pop', { ...at, volume: 0.2, pitch: Game.jitter(0.7) * 2 });
@@ -728,6 +741,8 @@ export class Game {
         if (def) this.sfx(this.blockSound(def.id, 'dig'), { ...at, volume: 1, pitch: 0.8 });
         break;
       }
+      // vanilla entity.player.levelup: the louder the higher, up to level 30.
+      case 'levelUp': this.sfx('xp.level', { ...at, volume: Math.min(1, (power ?? 30) / 30) * 0.75 }); break;
       case 'ignite': this.sfx('fire.ignite', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
       case 'extinguish': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
       case 'itemBurn': this.sfx('fizz', { ...at, volume: 0.4, pitch: 2 + Math.random() * 0.4 }); break;
@@ -1054,6 +1069,7 @@ export class Game {
     } else this.renderer.setCrack(-1);
     this.updateEnvironment(dt, cam.position);
     this.items.update(a, cam);
+    this.orbs.update(a);
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
@@ -1202,6 +1218,7 @@ export class Game {
     this.ticks++;
     // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
+    this.orbs.tick();
     this.arrows.tick();
     this.mobs.tick();
     this.others.tick();
@@ -1379,6 +1396,9 @@ export class Game {
     this.acc = 0;
   }
 
+  /** Experience gathered in this life, shown as the score on the death screen. */
+  get score(): number { return this.serverPlayer?.stats.xp.total ?? 0; }
+
   get playTime(): number {
     return this.playTimeBase + (performance.now() - this.sessionStart) / 1000;
   }
@@ -1451,6 +1471,8 @@ export class Game {
     this.clouds.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
+    this.renderer.scene.remove(this.orbs.mesh);
+    this.orbs.dispose();
     this.renderer.scene.remove(this.mobs.group);
     this.mobs.dispose();
     this.renderer.scene.remove(this.others.group);

@@ -283,7 +283,7 @@ export class App {
         onGameMode: () => this.applyGameMode(),
         onHurt: () => this.hud.hurtFlash(),
         onMenu: (menu) => this.onMenu(menu),
-        onDeath: (message) => this.onDeath(message),
+        onDeath: (message, score) => this.onDeath(message, score),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
       }, savedKeys, this.sound);
@@ -304,7 +304,7 @@ export class App {
       this.touch.enabled = this.touchMode && !dead;
       this.touch.setVisible(this.touchMode && !dead);
       this.touch.reset();
-      if (dead) this.deathScreen.show('Player died', !!meta.hardcore);
+      if (dead) this.deathScreen.show('Player died', !!meta.hardcore, game.score);
       else if (!this.touchMode) void this.kbm.lock();
       this.lastFrame = performance.now();
     } catch (e) {
@@ -387,7 +387,7 @@ export class App {
     else this.inventoryScreen.setMenu(menu);
   }
 
-  private onDeath(message: string): void {
+  private onDeath(message: string, score: number): void {
     const g = this.game;
     if (!g) return;
     if (g.state === 'inventory') this.inventoryScreen.close();
@@ -398,7 +398,7 @@ export class App {
     this.touch.reset();
     this.touch.enabled = false;
     this.touch.setVisible(false);
-    this.deathScreen.show(message, !!g.meta.hardcore);
+    this.deathScreen.show(message, !!g.meta.hardcore, score);
   }
 
   private onRespawn(): void {

@@ -19,6 +19,7 @@ export class DeathScreen {
     this.root.innerHTML = `
       <h1 class="death-title">You died!</h1>
       <div class="death-message mc-text" data-testid="death-message"></div>
+      <div class="death-score mc-text" data-testid="death-score"></div>
       <button class="btn" data-respawn data-testid="respawn">Respawn</button>
       <button class="btn" data-title>Title Screen</button>`;
     parent.appendChild(this.root);
@@ -36,7 +37,8 @@ export class DeathScreen {
     return !this.root.classList.contains('hidden');
   }
 
-  show(message: string, hardcore = false): void {
+  show(message: string, hardcore = false, score = 0): void {
+    this.root.querySelector('.death-score')!.innerHTML = `Score: <b>${score}</b>`;
     this.message.textContent = message;
     this.title.textContent = hardcore ? 'Game over!' : 'You died!';
     this.respawnBtn.textContent = hardcore ? 'Spectate World' : 'Respawn';

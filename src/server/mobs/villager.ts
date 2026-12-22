@@ -224,10 +224,13 @@ export function progress(t: TraderData): number {
 export function traded(m: Mob, o: Offer, env: MobEnv): void {
   const t = m.trader!;
   t.version++;
-  if (m.type !== 'villager') { env.event(m, 'happy'); return; }
+  // vanilla rewardTradeXp: 3 to 6 points, and 5 more for the trade that takes a villager up a level.
+  let xp = 3 + Math.floor(env.rand() * 4);
+  if (m.type !== 'villager') { env.event(m, 'happy'); env.dropXp(m.x, m.y + 0.5, m.z, xp); return; }
   t.xp += o.xp;
   t.thank = t.customer;
-  if (levelFor(t.xp) > t.level && t.level < MAX_LEVEL && t.rise === 0) t.rise = 40;
+  if (levelFor(t.xp) > t.level && t.level < MAX_LEVEL && t.rise === 0) { t.rise = 40; xp += 5; }
+  env.dropXp(m.x, m.y + 0.5, m.z, xp);
 }
 
 /** One tick of a villager besides its goals. */

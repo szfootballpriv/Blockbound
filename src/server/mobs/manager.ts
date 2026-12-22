@@ -58,6 +58,8 @@ import { NaturalSpawner, babyInGroup, biomeAllows, groupSize, spawnsOn, type Spa
 /** What the mob system needs from the server. */
 export interface MobHost {
   world: World;
+  /** Leave experience orbs at a spot. */
+  dropXp(x: number, y: number, z: number, amount: number): void;
   rand(): number;
   seed: number;
   players(): Iterable<MobPlayer>;
@@ -1426,7 +1428,24 @@ export class MobManager implements MobEnv {
     if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer, src.mob)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of this.equipmentDrops(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
+    if (byPlayer) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
   }
+
+  /**
+   * Experience a kill leaves (vanilla Mob.getBaseExperienceReward): 5 for a
+   * monster, a slime's size, 1 to 3 for an animal, nothing for its young,
+   * and 1 to 3 more for each thing a monster came equipped with.
+   */
+  xpReward(m: Mob): number {
+    const few = () => 1 + Math.floor(this.rand() * 3);
+    if (m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
+    if (m.def.category !== 'monster') return m.baby ? 0 : few();
+    let xp = m.type === 'slime' ? slimeSize(m.variant) : m.baby ? 12 : 5;
+    for (const slot of EQUIP_SLOTS) if (m.equipment[slot] && m.dropChances[slot] <= 1) xp += few();
+    return xp;
+  }
+
+  dropXp(x: number, y: number, z: number, amount: number): void { this.host.dropXp(x, y, z, amount); }
 
   /**
    * vanilla Mob.dropCustomDeathLoot: each item drops with its slot's chance
@@ -1737,6 +1756,7 @@ export class MobManager implements MobEnv {
    */
   breed(a: Mob, b: Mob): Mob | null {
     if (!this.canMate(a, b)) return null;
+    this.host.dropXp(a.x, a.y, a.z, 1 + Math.floor(this.rand() * 7)); // vanilla finalizeSpawnChildFromBreeding
     if (a.type === 'frog' || a.type === 'turtle') {
       // vanilla Frog.spawnChildFromBreeding: no young yet, one of them carries spawn.
       a.pregnant = true;

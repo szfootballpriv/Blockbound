@@ -2,7 +2,7 @@ import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory'
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
-import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon } from './hudIcons';
+import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon, xpBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -63,6 +63,8 @@ export class Hud {
         <div class="bar air" data-testid="air"></div>
         <div class="bar armor hidden" data-testid="armor"></div>
       </div>
+      <div class="xp-bar" data-testid="xp-bar"><i></i></div>
+      <div class="xp-level hidden" data-testid="xp-level"></div>
       <div class="mount-hearts hidden" data-testid="mount-hearts"></div>
       <div class="jump-bar hidden" data-testid="jump-bar"><i></i></div>
       <div class="hotbar" data-testid="hotbar"></div>
@@ -70,6 +72,8 @@ export class Hud {
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
     parent.appendChild(this.root);
+    this.root.style.setProperty('--xp', `url(${xpBarIcon(false)})`);
+    this.root.style.setProperty('--xp-fill', `url(${xpBarIcon(true)})`);
     // The crosshair turns the colours behind it round, so it must blend with the world itself: straight on the page, just above the canvas.
     this.sight.className = 'sight';
     this.sight.innerHTML = '<div class="crosshair"></div><div class="attack-indicator hidden" data-testid="attack-indicator"><i></i><b></b></div>';
@@ -183,10 +187,25 @@ export class Hud {
     if (performance.now() > this.blinkUntil) this.shownHealth = stats.health;
     this.stats = stats;
     this.survival.classList.toggle('hidden', creative);
+    this.setXp(stats.level, stats.xp);
     this.root.classList.toggle('survival-on', !creative);
     this.fire.classList.toggle('hidden', !stats.onFire || stats.dead);
     this.renderBars(true);
   }
+
+  /** The green bar and the level over it (vanilla ExperienceBar): filled floor(xp * 183) of 182 pixels. */
+  private setXp(level: number, xp: number): void {
+    const key = `${level}:${Math.floor(xp * 183)}`;
+    if (key === this.xpKey) return;
+    const before = this.xpKey === '' ? level : parseInt(this.xpKey);
+    this.xpKey = key;
+    (this.root.querySelector('.xp-bar i') as HTMLElement).style.width = `calc(${Math.min(182, Math.floor(xp * 183))} * var(--px))`;
+    const n = this.root.querySelector<HTMLElement>('.xp-level')!;
+    n.textContent = String(level);
+    n.classList.toggle('hidden', level <= 0);
+    if (level > before) { n.classList.remove('up'); void n.offsetWidth; n.classList.add('up'); }
+  }
+  private xpKey = '';
 
   /** A red flash at the screen edges when taking damage. */
   hurtFlash(): void {

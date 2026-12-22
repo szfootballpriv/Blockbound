@@ -12,6 +12,9 @@ export interface MenuOwner {
   inventory: Inventory;
   /** Throw a stack into the world in front of the player. */
   drop(stack: ItemStack): void;
+  /** Experience for the player, as orbs at their feet. */
+  gainXp?(amount: number): void;
+  rand?(): number;
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
   /** Worn armor changed (equip sound, HUD): the slot index 0-3 and what was there before. */
@@ -43,6 +46,8 @@ export abstract class Menu {
   protected changed(_i: number, _prev: ItemStack | null): void { /* recompute results etc. */ }
   /** Taking from a result slot (crafting) consumes ingredients. */
   protected onTakeResult(_i: number, _taken: ItemStack): void { /* crafting only */ }
+  /** Something was taken from an output slot (a furnace's). */
+  protected onTakeOutput(): void { /* furnaces only */ }
   /** Shift-clicked stacks only ever go into the menu, never between the hotbar and the rest (containers). */
   protected get menuOnly(): boolean { return false; }
   /** Where a menu slot's stack is kept. */
@@ -134,7 +139,7 @@ export abstract class Menu {
       const taken = copyStack(s);
       if (c) c.count += s.count; else inv.cursor = copyStack(s);
       if (kind === 'result') this.onTakeResult(menuSlot, taken);
-      else { this.setAt(addr, null); this.owner.onCrafted?.(taken); }
+      else { this.setAt(addr, null); this.onTakeOutput(); this.owner.onCrafted?.(taken); }
       return;
     }
     const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
@@ -222,6 +227,7 @@ export abstract class Menu {
         return;
       }
       const left = this.moveInto(copyStack(s), targets);
+      if (kind === 'output' && left < s.count) this.onTakeOutput();
       if (kind === 'output' && left < s.count) this.owner.onCrafted?.(copyStack(s, s.count - left));
       this.setAt(addr, left > 0 ? copyStack(s, left) : null);
       return;
@@ -352,6 +358,8 @@ export class FurnaceMenu extends Menu {
     if (i === FURNACE_INPUT) this.furnace.inputChanged(prev);
     else this.furnace.version++;
   }
+
+  protected onTakeOutput(): void { this.owner.gainXp?.(this.furnace.takeXp(this.owner.rand ?? Math.random)); }
 
   get version(): number { return this.furnace.version; }
 

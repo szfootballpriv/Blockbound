@@ -66,6 +66,9 @@ export interface StatsSnapshot {
   maxAir: number;
   onFire: boolean;
   dead: boolean;
+  /** Experience: whole levels, and how far to the next (0-1). */
+  level: number;
+  xp: number;
   /** Active status effects (poison tints the hearts, hunger the food bar). */
   effects: string[];
   /** Walking speed from effects (vanilla movement speed: speed +20% and slowness -15% a level); 1 when none. */
@@ -103,7 +106,9 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
   | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak'
   /** Sweet berries picked from a bush (vanilla block.sweet_berry_bush.pick_berries). */
-  | 'pickBerries';
+  | 'pickBerries'
+  /** Five more levels reached (`count`: the level). */
+  | 'levelUp';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming'
   | 'sweetBerryBush'
@@ -114,8 +119,8 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
 
 export interface EntityState {
   id: number;
-  /** A dropped item, a falling sand/gravel block (`stack` holds the block's item) or an arrow. */
-  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown';
+  /** A dropped item, a falling sand/gravel block (`stack` holds the block's item), an arrow, or an experience orb (`stack.count` is its worth). */
+  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown' | 'xp';
   x: number;
   y: number;
   z: number;
@@ -330,7 +335,8 @@ export type ServerMessage =
   /** A mob's flags changed (fire, sheared, aggression), or its equipment, riding or effects (`extra`, sent whole). */
   | { t: 'mobData'; id: number; flags: number; extra?: MobExtra | null; colour?: number }
   | { t: 'mobEvent'; id: number; event: MobEvent }
-  | { t: 'death'; message: string }
+  /** You died; `score` is the experience gathered in this life. */
+  | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */
   | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
   /** You now ride the mob `id` in seat `seat`, looking its way; or nothing (null; a teleport puts you beside it). */

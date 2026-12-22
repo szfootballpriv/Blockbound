@@ -367,7 +367,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 
 /* ---------- Stage 3: survival HUD ---------- */
 .survival-bars {
-  position: absolute; left: 50%; bottom: calc(26 * var(--px)); transform: translateX(-50%);
+  position: absolute; left: 50%; bottom: calc(31 * var(--px)); transform: translateX(-50%);
   width: calc(182 * var(--px)); height: calc(20 * var(--px)); pointer-events: none;
 }
 .survival-bars .bar { position: absolute; display: flex; height: calc(9 * var(--px)); }
@@ -381,7 +381,22 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .survival-bars .armor.hidden, .survival-bars .absorption.hidden { display: none; }
 .survival-bars .absorption { left: 0; bottom: calc(10 * var(--px)); }
 .survival-bars.soaked .armor { bottom: calc(20 * var(--px)); }
-.hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
+.hud.survival-on .item-name { bottom: calc(53 * var(--px)); }
+/* Experience: 182x5 just above the hotbar, the level in green over its middle with a black edge (vanilla). */
+.xp-bar { display: none; position: absolute; left: 50%; bottom: calc(24 * var(--px)); width: calc(182 * var(--px)); height: calc(5 * var(--px)); transform: translateX(-50%); pointer-events: none; background: var(--xp) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
+.xp-bar i { display: block; height: 100%; width: 0; background: var(--xp-fill) 0 0 / calc(182 * var(--px)) 100% no-repeat; image-rendering: pixelated; }
+.hud.survival-on .xp-bar { display: block; }
+.xp-level {
+  display: none; position: absolute; left: 50%; bottom: calc(26.5 * var(--px)); transform: translateX(-50%); pointer-events: none; z-index: 1;
+  font-size: calc(8 * var(--px)); line-height: 1; color: #80ff20;
+  text-shadow: var(--px) 0 0 #000, calc(-1 * var(--px)) 0 0 #000, 0 var(--px) 0 #000, 0 calc(-1 * var(--px)) 0 #000;
+}
+.hud.survival-on .xp-level:not(.hidden) { display: block; }
+.xp-level.up { animation: xp-up .45s ease-out; }
+@keyframes xp-up { 0% { transform: translateX(-50%) scale(1.9); color: #f4ffb0; } 100% { transform: translateX(-50%) scale(1); } }
+.hud.jump-ready .xp-bar, .hud.spectator .xp-bar, .hud.spectator .xp-level { display: none !important; }
+.death-score { font-size: calc(8 * var(--px)); margin: calc(-16 * var(--px)) 0 calc(16 * var(--px)); }
+.death-score b { font-weight: normal; color: #ffff55; }
 .hud.survival-on .mode-label { display: none; }
 /* Spectators see only the world (vanilla hides the hotbar, crosshair and bars in spectator mode). */
 .hud.spectator .item-name,
@@ -475,14 +490,12 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .name-screen h2 { text-align: center; }
 
 /* ---------- Riding ---------- */
-.hud.jump-ready .survival-bars { bottom: calc(31 * var(--px)); }
 .hud.riding .survival-bars .food { display: none; }
 .hud.riding .survival-bars .air { bottom: calc(10 * var(--mount-rows, 1) * var(--px)); }
 .mount-hearts {
-  position: absolute; left: 50%; bottom: calc(26 * var(--px)); margin-left: calc(11 * var(--px)); width: calc(81 * var(--px));
+  position: absolute; left: 50%; bottom: calc(31 * var(--px)); margin-left: calc(11 * var(--px)); width: calc(81 * var(--px));
   display: flex; flex-flow: row-reverse wrap-reverse; row-gap: var(--px); pointer-events: none;
 }
-.hud.jump-ready .mount-hearts { bottom: calc(31 * var(--px)); }
 .mount-hearts img { width: calc(9 * var(--px)); height: calc(9 * var(--px)); margin-right: calc(-1 * var(--px)); image-rendering: pixelated; }
 .mount-hearts.hidden, .jump-bar.hidden { display: none; }
 .jump-bar {

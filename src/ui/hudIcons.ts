@@ -223,3 +223,20 @@ export function attackBarIcon(part: 'empty' | 'fill' | 'ready'): string {
   return part === 'empty' ? sprite('attack-empty', SWORD_BAR, { G: dark, H: dark, h: dark, B: dark, b: dark })
     : sprite('attack-fill', SWORD_BAR, { G: '#7f6b69', H: '#6b5856', h: '#5a4a48', B: '#ffffff', b: '#dadce8' });
 }
+
+/**
+ * The experience bar, 182x5: a dark groove cut into eighteen notches, and
+ * the same shape filled with bright green (vanilla experience_bar_background
+ * and _progress).
+ */
+export function xpBarIcon(full: boolean): string {
+  const rows = Array.from({ length: 5 }, (_, y) => Array.from({ length: 182 }, (_, x) => {
+    if ((x === 0 || x === 181) && (y === 0 || y === 4)) return '.';
+    const edge = y === 0 || y === 4 || x === 0 || x === 181;
+    const notch = x > 1 && x < 180 && (x - 1) % 10 === 9;
+    if (edge) return notch ? 'K' : 'k';
+    return notch ? 'n' : y === 1 ? 'a' : y === 2 ? 'b' : 'c';
+  }).join(''));
+  return full ? sprite('xp-full', rows, { K: '#0d1a02', k: '#1d3508', n: '#4d8a12', a: '#d8ff8a', b: '#80ff20', c: '#56b80f' })
+    : sprite('xp-empty', rows, { K: '#000000', k: '#0b0d08', n: '#15180f', a: '#1c2114', b: '#2b3220', c: '#3a4229' });
+}
