@@ -68,7 +68,7 @@ eating, shooting, using a trick, or rescuing itself.
   Less often while the rival is being knocked about, since sprint hits keep a
   combo going.
 - **Defence:** raises its shield when a blow is due while its own weapon
-  recovers, sidesteps, and jumps into blows to soften the knockback.
+  recovers, strafes, and jumps into blows to soften the knockback.
 - **Shields:** takes its axe to one held up, then returns to the sword, and
   trusts its own less against an axe.
 - **Losing sight:** goes to where it last saw or heard the rival.
@@ -89,7 +89,7 @@ Shield kit, ten rounds each):
 | W-taps and S-taps | 0 | 23.5 | 46.8 | 49.6 |
 | Critical hits tried | 1.8 | 8.6 | 13.4 | 29.3 |
 | Shield raised | 2.4 | 26.1 | 39.7 | 46.5 |
-| Sidesteps | 0 | 1.3 | 2.9 | 16.2 |
+| Hangs back out of reach | 0 | 1.3 | 2.9 | 16.2 |
 
 Expert has fewer sprint hits than Hard because it goes for more critical ones,
 and a hit cannot be both.
