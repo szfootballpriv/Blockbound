@@ -3,6 +3,8 @@ import * as THREE from 'three';
 import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
 import type { WorkerPool } from '../world/WorkerPool';
+import type { RemoteLink } from '../net/RemoteLink';
+import { LIMITS } from '../net/wire';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
@@ -104,13 +106,15 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
  */
 export class Game {
   readonly world = new World();
-  readonly server: GameServer;
-  readonly chunks: ChunkManager;
+  /** The world's own server, running in this page; null when it is elsewhere (`link`). */
+  private readonly local: GameServer | null;
+  /** Streams the world in; a server elsewhere does that itself. */
+  readonly chunks: ChunkManager | null;
   readonly chunkRenderer: ChunkRenderer;
   readonly physics: PhysicsState;
   readonly interaction: InteractionController;
-  readonly playerId = 'local';
-  private serverPlayer!: ServerPlayer;
+  readonly playerId: string;
+  private serverPlayer: ServerPlayer | null = null;
   /** Standing still for the count before a round of a match. */
   held = false;
   /** Runs after the server each tick: a match and its bot. */
@@ -222,15 +226,18 @@ export class Game {
     private hooks: GameHooks,
     savedKeys: Set<string>,
     private sound: SoundEngine | null = null,
+    /** The way to the server, when that is not in this page. */
+    readonly link: RemoteLink | null = null,
   ) {
+    this.playerId = link?.info.playerId ?? 'local';
     this.mode = meta.gameMode;
     this.dayTime = meta.time?.day ?? 0;
     this.gameTime = meta.time?.game ?? 0;
-    this.server = new GameServer(this.world, {
+    this.local = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
       inhabited: meta.inhabited, trader: meta.trader,
     });
-    this.chunks = new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
+    this.chunks = link ? null : new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
     renderer.scene.add(this.precipitation.mesh);
@@ -330,9 +337,15 @@ export class Game {
     this.playTimeBase = meta.playTime;
   }
 
+  /** The server in this page. Only for what is never done on a server elsewhere: saving, the PvP bot, tests. */
+  get server(): GameServer {
+    if (!this.local) throw new Error('The server of this world is elsewhere');
+    return this.local;
+  }
+
   /** Client -> server. In singleplayer this is a direct call. */
   send(msg: ClientMessage): void {
-    this.server.handle(this.playerId, msg);
+    if (this.link) this.link.send(msg); else this.server.handle(this.playerId, msg);
   }
 
   private receive(msg: ServerMessage): void {
@@ -566,15 +579,18 @@ export class Game {
         this.weather.thundering = msg.thundering;
         break;
       case 'blockChange':
-        break; // singleplayer shares the server world; multiplayer applies these to the replica
+        break; // single player shares the server's world, and RemoteLink keeps the copy of one elsewhere
     }
   }
 
   applySettings(prev?: Settings): void {
     const s = this.settings();
-    this.chunks.radius = s.renderDistance + 1;
-    this.chunkRenderer.radius = s.renderDistance;
-    this.renderer.setRenderDistance(s.renderDistance);
+    // Elsewhere, the server decides how far there is anything to see.
+    const seen = this.link ? Math.min(s.renderDistance, LIMITS.view.max - 1) : s.renderDistance;
+    if (this.chunks) this.chunks.radius = s.renderDistance + 1;
+    else if (prev && prev.renderDistance !== s.renderDistance) void this.link!.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
+    this.chunkRenderer.radius = seen;
+    this.renderer.setRenderDistance(seen);
     this.renderer.setGamma(s.brightness);
     const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
@@ -585,14 +601,14 @@ export class Game {
   private chunkX(): number { return Math.floor(this.physics.x / CHUNK_SIZE); }
   private chunkZ(): number { return Math.floor(this.physics.z / CHUNK_SIZE); }
 
-  /** Load or create the player, stream in the spawn area and start playing. */
-  async load(progress: (text: string, p: number) => void): Promise<void> {
-    progress('Loading world...', 0);
-    await this.pool.init(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1);
+  /** A new world whose ground is not known yet. */
+  private needsSpawn = false;
+
+  /** Load or create the player, and hand them to the server in this page. */
+  private async enterLocal(): Promise<void> {
     const saved = await this.storage?.loadPlayer(this.meta.id);
     const inv = new Inventory();
     const stats = new PlayerStats();
-    let needsSpawn = false;
     if (saved) {
       stats.load(saved.stats);
       this.physics.x = saved.x; this.physics.y = saved.y; this.physics.z = saved.z;
@@ -606,7 +622,7 @@ export class Game {
         return { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 };
       })();
       this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
-      needsSpawn = !this.meta.spawn;
+      this.needsSpawn = !this.meta.spawn;
       // A new world starts with an empty inventory in every mode, as in vanilla.
     }
     this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
@@ -617,27 +633,49 @@ export class Game {
       spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders,
     });
     this.server.addPlayer(this.serverPlayer);
+  }
+
+  /** The server elsewhere has put the player into its world already. */
+  private enterRemote(link: RemoteLink): void {
+    const i = link.info, p = this.physics;
+    p.x = i.x; p.y = i.y; p.z = i.z;
+    this.yaw = i.yaw; this.pitch = i.pitch;
+    this.mode = i.mode;
+    this.prev = { x: i.x, y: i.y, z: i.z };
+    link.start({
+      world: this.world, pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode, others: () => this.others.bodies(),
+      player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching }),
+    });
+  }
+
+  /** Load or create the player, stream in the spawn area and start playing. */
+  async load(progress: (text: string, p: number) => void): Promise<void> {
+    progress('Loading world...', 0);
+    await this.pool.init(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1);
+    if (this.link) this.enterRemote(this.link);
+    else await this.enterLocal();
     this.applySettings();
 
     // Stream the spawn area before handing control to the player.
-    const r = Math.min(3, this.settings().renderDistance);
+    const r = Math.min(3, this.chunkRenderer.radius);
     const cx = this.chunkX(), cz = this.chunkZ();
     const needed: [number, number][] = [];
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dz * dz <= (r + 0.5) ** 2) needed.push([cx + dx, cz + dz]);
     const started = performance.now();
     for (;;) {
-      this.chunks.setCenter(cx, cz);
-      this.chunks.update();
+      this.chunks?.setCenter(cx, cz);
+      this.chunks?.update();
       this.chunkRenderer.update(12);
       const done = needed.filter(([x, z]) => this.chunkRenderer.isColumnMeshed(x, z)).length;
       const loaded = needed.filter(([x, z]) => this.world.hasChunk(x, z)).length;
-      progress(done < needed.length ? (loaded < needed.length ? 'Generating terrain...' : 'Building terrain...') : 'Ready', (loaded + done) / (needed.length * 2));
+      progress(done < needed.length ? (loaded < needed.length ? (this.link ? 'Downloading terrain...' : 'Generating terrain...') : 'Building terrain...') : 'Ready', (loaded + done) / (needed.length * 2));
       if (done === needed.length) break;
-      if (this.state === 'closed') return;
+      if ((this.state as GameState) === 'closed') return;
+      if (this.link && !this.link.conn.up) throw new Error('The connection to the server was lost.');
       if (performance.now() - started > 60_000) throw new Error('Timed out while loading the spawn area');
       await new Promise((res) => setTimeout(res, 16));
     }
-    if (needsSpawn) {
+    if (this.needsSpawn && this.serverPlayer) {
       const s = this.server.findSpawnPoint(Math.floor(this.physics.x), Math.floor(this.physics.z));
       this.physics.x = s.x; this.physics.y = s.y; this.physics.z = s.z;
       Object.assign(this.serverPlayer, s);
@@ -983,13 +1021,19 @@ export class Game {
     return [this.world.getSkyLight(bx, by, bz) / 15, this.world.getBlockLight(bx, by, bz) / 15];
   }
 
+  /** The page is in the background, where nothing is drawn: the player still falls, sinks and is hit. */
+  background(seconds: number): void {
+    if (!this.link || this.state === 'closed' || this.state === 'loading') return;
+    for (let n = Math.min(40, Math.round(seconds / TICK_SECONDS)); n > 0; n--) { this.tick(); this.link.flush(); }
+  }
+
   /** Per-frame update. dt in seconds. */
   frame(dt: number): void {
     if (this.state === 'closed' || this.state === 'loading') return;
     if (!this.freezeAnimation) this.time += dt;
     const s = this.settings();
     // The world keeps running behind the inventory and the death screen (only pausing stops it).
-    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping';
+    const simulating = !!this.link || this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping';
     if (this.state === 'playing') {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
@@ -1021,6 +1065,8 @@ export class Game {
       while (this.acc >= TICK_SECONDS) {
         this.tick();
         this.acc -= TICK_SECONDS;
+        // Each tick by itself: the server counts them.
+        this.link?.flush();
       }
     }
 
@@ -1079,6 +1125,7 @@ export class Game {
       this.interaction.frame(this.input);
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
+    this.link?.flush(); // a click does not wait for the next tick
     const t = this.interaction.target;
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
     this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
@@ -1105,8 +1152,8 @@ export class Game {
     this.particles.update(a);
 
     // Streaming.
-    this.chunks.setCenter(this.chunkX(), this.chunkZ());
-    this.chunks.update();
+    this.chunks?.setCenter(this.chunkX(), this.chunkZ());
+    this.chunks?.update();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
     this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);
@@ -1252,7 +1299,7 @@ export class Game {
     this.mobs.tick();
     this.others.tick();
     if (this.mount) this.rideTick();
-    this.server.tick();
+    if (this.link) this.link.tick(); else this.server.tick();
     this.onTick?.();
     this.particles.tick();
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
@@ -1274,7 +1321,7 @@ export class Game {
       this.particles.happy(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + 0.5 + Math.random() * d.height * k, at.z + (Math.random() * 2 - 1) * d.width * k);
     }
     this.lightning.tick();
-    if (!this.server.sim.still) this.dayTime++;
+    if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
     this.gameTime++;
     this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
     this.hand.tick();
@@ -1448,7 +1495,7 @@ export class Game {
     const run = async () => {
       // Dropped items and furnaces are stored in their chunks.
       this.server.prepareSave();
-      await this.chunks.saveAll();
+      await this.chunks!.saveAll();
       if (this.serverPlayer) {
         await storage.savePlayer(this.meta.id, {
           x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
@@ -1497,6 +1544,7 @@ export class Game {
   async close(): Promise<void> {
     const wasLoading = this.state === 'loading';
     this.state = 'closed';
+    this.link?.close();
     this.sound?.stopLoops();
     if (!wasLoading) await this.save();
     this.pool.clearQueue();
@@ -1539,23 +1587,24 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.6.5 (Stage 6.5)`,
+      `BLOCKBOUND 0.7.5 (Stage 7.5)`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
       `Facing: ${facing} (${yawDeg.toFixed(1)} / ${(this.pitch / DEG).toFixed(1)})`,
       `Biome: ${biome}  Light: sky ${this.world.getSkyLight(bx, by, bz)} block ${this.world.getBlockLight(bx, by, bz)}`,
       `Loaded chunks: ${this.world.chunkCount}  meshed columns: ${st.columns}  section meshes: ${st.meshes}  occluded sections: ${st.culled}`,
-      `Pending: generate/load ${this.chunks.pendingCount}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
+      `Pending: generate/load ${this.chunks?.pendingCount ?? this.link!.pendingChunks}  mesh ${this.chunkRenderer.pendingWork}  workers ${this.pool.pending}`,
       `Mesh memory: ${(st.bytes / 1048576).toFixed(1)} MB  GPU geometries: ${ri.geometries}` + (mem ? `  JS heap: ${(mem.usedJSHeapSize / 1048576).toFixed(0)}/${(mem.totalJSHeapSize / 1048576).toFixed(0)} MB` : ''),
       `Mode: ${this.mode}${this.meta.hardcore ? ' (hardcore)' : ''}  Flying: ${p.flying ? 'yes' : 'no'}  On ground: ${p.onGround ? 'yes' : 'no'}  In water: ${p.inWater ? 'yes' : 'no'}  In lava: ${p.inLava ? 'yes' : 'no'}`,
       `Day ${Math.floor(this.dayTime / DAY_LENGTH) + 1}, time ${Math.floor(this.dayTime % DAY_LENGTH)}  moon phase ${moonPhase(this.dayTime)}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
-      `Mobs: ${this.server.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,
+      this.local ? `Mobs: ${this.local.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.local.entities.count} (client ${this.items.count})  Furnaces: ${this.local.blockEntities.furnaces.size}`
+        : `Server: ${this.link!.info.server.name}  ping ${Math.round(this.link!.conn.ping)} ms  others shown ${Math.round(this.link!.playback.delay * 50)} ms ago  mobs ${this.mobs.count}  items ${this.items.count}  received ${(this.link!.conn.received.bytes / 1048576).toFixed(1)} MB`,
       `Target: ${this.interaction.entityTarget ? this.others.positionOf(this.interaction.entityTarget.id)?.name ?? `mob #${this.interaction.entityTarget.id} (${this.mobs.positionOf(this.interaction.entityTarget.id)?.type ?? '?'})` : t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
-      `Seed: ${this.meta.seed}`,
+      this.link ? 'Seed: known to the server' : `Seed: ${this.meta.seed}`,
     ];
   }
 }

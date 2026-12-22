@@ -52,11 +52,11 @@ async function stretch(password: string, salt: Buffer): Promise<Buffer> {
     waiting.shift()?.();
   }
 }
-async function hashPassword(password: string): Promise<string> {
+export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
   return `s1$${salt.toString('base64')}$${(await stretch(password, salt)).toString('base64')}`;
 }
-async function matches(password: string, stored: string): Promise<boolean> {
+export async function matches(password: string, stored: string): Promise<boolean> {
   const [, salt, key] = stored.split('$'), want = Buffer.from(key ?? '', 'base64'), got = await stretch(password, Buffer.from(salt ?? '', 'base64'));
   return want.length === got.length && timingSafeEqual(want, got);
 }

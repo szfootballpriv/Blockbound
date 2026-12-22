@@ -1,4 +1,4 @@
-import { FRAME_MOVES, COUNTED, LIMITS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type ServerRules } from '../src/net/wire';
+import { FRAME_MOVES, COUNTED, LIMITS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
 import { Inventory } from '../src/inventory/Inventory';
@@ -24,7 +24,7 @@ export interface Wire {
   waiting(): number;
 }
 
-export interface Member { account: Account; wire: Wire; view: number; layout?: unknown }
+export interface Member { account: Account; wire: Wire; view: number; layout?: unknown; /** Round trip in ms. */ ping(): number }
 
 interface Seat extends Member {
   p: ServerPlayer | null;
@@ -265,6 +265,11 @@ export class Room {
     if (p) this.server.setGameMode(p, mode);
     else refuse('missing', 'That player is not here.');
   }
+  /** Other clothes: everyone is told of the player anew. */
+  dress(p: ServerPlayer, o: Outfit): void {
+    p.outfit = o;
+    for (const v of this.server.players.values()) if (v.others.delete(p.entityId)) v.send({ t: 'playerRemove', id: p.entityId });
+  }
   modeOf(id: string): GameMode | null { return this.seats.get(id)?.p?.gameMode ?? null; }
 
   // --- Playing ------------------------------------------------------------------
@@ -280,6 +285,7 @@ export class Room {
         console.error(`A ${m.t} message failed:`, e);
       }
       if (COUNTED.has(m.t)) s.acted++;
+      if (m.t === 'placeBlock') s.p.sent.invDirty = true; // the client has taken one off already, and may be wrong
     }
     this.guard.actor = null;
     this.soon();
@@ -327,7 +333,12 @@ export class Room {
       if (this.server.players.size) {
         this.server.tick();
         this.arena?.tick();
-        for (const s of this.seats.values()) if (s.p) this.chunks.move(s.p.id, s.p.x, s.p.z);
+        for (const s of this.seats.values()) {
+          if (!s.p) continue;
+          this.chunks.move(s.p.id, s.p.x, s.p.z);
+          // They see others as the last updates had them, and what they do takes as long again to get here.
+          s.p.lag = Math.ceil(s.ping() / TICK_MS) + MOVE_TICKS + 2;
+        }
       }
       this.chunks.tick(this.server.tickCount + (this.server.players.size ? 0 : 1));
       this.flush();

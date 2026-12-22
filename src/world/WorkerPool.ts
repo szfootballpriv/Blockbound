@@ -51,6 +51,11 @@ export class WorkerPool {
     return this.enqueue({ type: 'generate', cx, cz }, [], priority, cancelled) as Promise<GeneratedChunk | null>;
   }
 
+  /** A chunk as it came from a server elsewhere, with its light worked out. */
+  unpack(packed: Uint8Array, priority: () => number): Promise<GeneratedChunk | null> {
+    return this.enqueue({ type: 'unpack', packed }, [packed.buffer as ArrayBuffer], priority, () => false) as Promise<GeneratedChunk | null>;
+  }
+
   mesh(input: MeshInput, priority: () => number, cancelled: () => boolean): Promise<MeshResult | null> {
     return this.enqueue({ type: 'mesh', input }, [input.blocks.buffer as ArrayBuffer, input.light.buffer as ArrayBuffer, input.biomes.buffer as ArrayBuffer], priority, cancelled) as Promise<MeshResult | null>;
   }

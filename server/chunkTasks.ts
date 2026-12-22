@@ -1,5 +1,5 @@
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { packEncoded, unpackEncoded } from '../src/net/chunkPacket';
+import { CHUNK_HEAD, packEncoded, unpackEncoded } from '../src/net/chunkPacket';
 import { FRAME_CHUNK } from '../src/net/wire';
 import { decodeChunk, encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
 import { Chunk } from '../src/world/Chunk';
@@ -30,9 +30,11 @@ export interface ReadyChunk {
 
 /** A frame for players: they get it as it is, whoever they are. */
 function frame(e: EncodedChunk): Uint8Array {
-  const z = deflateRawSync(packEncoded(e), { level: 6 }), out = new Uint8Array(z.length + 1);
+  const z = deflateRawSync(packEncoded(e), { level: 6 }), out = new Uint8Array(CHUNK_HEAD + z.length), head = new DataView(out.buffer);
   out[0] = FRAME_CHUNK;
-  out.set(z, 1);
+  head.setInt32(1, e.cx, true);
+  head.setInt32(5, e.cz, true);
+  out.set(z, CHUNK_HEAD);
   return out;
 }
 

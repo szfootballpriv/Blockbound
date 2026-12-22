@@ -2,7 +2,6 @@ import type { DamageCause } from '../game/protocol';
 import type { ItemDef } from '../inventory/items';
 import type { ItemStack } from '../inventory/Inventory';
 import { AXE_DISABLE_TICKS, SHIELD_DELAY_TICKS, getItem } from '../inventory/items';
-import { entityReach } from '../mobs/defs';
 import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
 import type { World } from '../world/World';
 import { clipBlocks } from './arrows';
@@ -73,11 +72,8 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   if (!t || t === p || t.stats.dead || t.gameMode === 'spectator' || !server.pvp) return false;
   const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
   const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking);
-  const dx = Math.max(0, Math.abs(ex - t.x) - h), dz = Math.max(0, Math.abs(ez - t.z) - h);
-  const dy = Math.max(0, t.y - ey, ey - (t.y + height));
-  const reach = entityReach(p.gameMode === 'creative') + 1; // the same slack as for mobs: both are a moment behind
-  if (dx * dx + dy * dy + dz * dz > reach * reach) { server.reject(p, 'attack', 'out of reach'); return false; }
-  if (!canSeeBox(server.world, ex, ey, ez, t.x, t.y, t.z, h, height)) { server.reject(p, 'attack', 'not in sight'); return false; }
+  const no = server.outOfReach(p, ex, ey, ez, t.entityId, t, h, height);
+  if (no) { server.reject(p, 'attack', no); return false; }
   const { item, weapon, strong, sprintHit, crit, sweep, damage, push } = server.blow(p, targetKind(t));
   t.stats.lastAttacker = p.name;
   const { dealt, fresh } = server.strike(t, damage, 'player', p, item?.tool?.kind === 'axe' ? AXE_DISABLE_TICKS : 0);

@@ -1,6 +1,9 @@
 import type { Chunk } from '../world/Chunk';
 import { decodeChunk, encodeChunk, CHUNK_FORMAT_VERSION, type EncodedChunk } from '../save/chunkCodec';
 
+/** A chunk frame begins with FRAME_CHUNK and where the chunk is ([i32 cx][i32 cz]), so that nobody needs to unpack it to know. */
+export const CHUNK_HEAD = 9;
+
 /**
  * A chunk as bytes, to be compressed by whoever sends or stores it: the save
  * format's palette and runs behind a short JSON head.

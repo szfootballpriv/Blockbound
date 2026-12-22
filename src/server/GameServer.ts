@@ -1,12 +1,12 @@
 import type { SavedMob } from './mobs/Mob';
 import { World } from '../world/World';
 import {
-  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, LILY_PAD, CACTUS, FIRE_AGE, FLUID_LAVA, IS_REPLACEABLE,
-  blockByName, furnaceFacing, getBlock,
+  AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, IS_SOLID, CACTUS, FIRE_AGE, FLUID_LAVA, IS_REPLACEABLE,
+  blockByName, getBlock,
 } from '../world/blocks';
 import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
-import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForSide } from '../world/rules';
+import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
@@ -15,6 +15,8 @@ import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, p
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
+import { blockedBy, placementTarget, planPlacement } from './placement';
+import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
@@ -80,6 +82,8 @@ export interface ServerPlayer {
   inventory: Inventory;
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number } | null;
+  /** Blocks it said it broke before their time had come: they break when it has. */
+  late: { x: number; y: number; z: number; startTick: number; at: number }[];
   /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
   tickX: number;
   tickZ: number;
@@ -89,6 +93,8 @@ export interface ServerPlayer {
   using: { hand: Hand; slot: number; item: string; ticks: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
+  /** How many ticks behind they see others (online). */
+  lag: number;
   /** The clothes they chose, online. */
   outfit?: Outfit;
   /** The number attacks name this player by. */
@@ -149,8 +155,8 @@ export function createServerPlayer(init: {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
-    inventory, stats, breaking: null, menu: null, using: null,
-    entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
+    inventory, stats, breaking: null, late: [], menu: null, using: null,
+    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -226,6 +232,8 @@ export class GameServer {
 
   /** Checks what players say about where they are: set where they are not to be believed (online). */
   guard: MoveGuard | null = null;
+  /** Where everyone was lately, for players on slow connections (only kept when they are elsewhere). */
+  readonly trails = new Trails();
   /** Players can hurt each other (vanilla server property pvp). */
   pvp = true;
   /** The dead keep what they carry, experience included (vanilla game rule keepInventory). */
@@ -474,6 +482,11 @@ export class GameServer {
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
     for (const p of this.players.values()) this.tickPlayer(p);
+    if (this.guard) {
+      this.trails.record(this.tickCount, this.mobs.mobs.values());
+      this.trails.record(this.tickCount, [...this.players.values()].map((p) => ({ id: p.entityId, x: p.x, y: p.y, z: p.z })));
+      for (const p of this.players.values()) if (p.late.length) this.breakLate(p);
+    }
     this.checkSleep();
     this.syncMobs();
     this.syncEntities();
@@ -481,6 +494,18 @@ export class GameServer {
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
     for (const p of this.players.values()) this.flush(p);
+  }
+
+  private breakLate(p: ServerPlayer): void {
+    const due = p.late.filter((l) => l.at <= this.tickCount), now = p.breaking;
+    if (!due.length) return;
+    p.late = p.late.filter((l) => l.at > this.tickCount);
+    for (const l of due) {
+      if (p.stats.dead || p.gameMode === 'spectator') continue;
+      p.breaking = l;
+      this.breakBlock(p, l.x, l.y, l.z);
+    }
+    p.breaking = now;
   }
 
   private sendTime(p: ServerPlayer): void {
@@ -1808,6 +1833,21 @@ export class GameServer {
    * sprinting full-strength hit knocks back further, and a full-strength
    * sword hit on the ground sweeps the mobs beside the target.
    */
+  /** Why a body cannot be struck from an eye (null: it can). Over a network, where it was a moment ago counts too. */
+  outOfReach(p: ServerPlayer, ex: number, ey: number, ez: number, id: number, at: { x: number; y: number; z: number }, half: number, height: number): 'too far' | 'not in sight' | null {
+    const reach = entityReach(p.gameMode === 'creative') + 1, w = this.world;
+    let near = false;
+    const hit = (o: { x: number; y: number; z: number }) => {
+      const dx = Math.max(0, Math.abs(ex - o.x) - half), dz = Math.max(0, Math.abs(ez - o.z) - half), dy = Math.max(0, o.y - ey, ey - (o.y + height));
+      if (dx * dx + dy * dy + dz * dz > reach * reach) return false;
+      near = true;
+      return canSeeBox(w, ex, ey, ez, o.x, o.y, o.z, half, height);
+    };
+    if (hit(at)) return null;
+    if (this.guard) for (const o of this.trails.past(id, this.tickCount, p.lag)) if (hit(o)) return null;
+    return near ? 'not in sight' : 'too far';
+  }
+
   attackEntity(p: ServerPlayer, id: number): boolean {
     // Nobody strikes with a hand that is busy eating, drawing or blocking (vanilla Minecraft.startAttack).
     if (p.stats.dead || p.sleeping || p.using) return false;
@@ -1815,14 +1855,10 @@ export class GameServer {
     const m = this.mobs.mobs.get(id);
     if (!m) return attackPlayer(this, p, this.playerSync.byEntity(id));
     if (!m.alive) return false;
-    const creative = p.gameMode === 'creative';
-    // Reach to the mob's box from the eyes, with a block of slack for latency (vanilla allows more).
-    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const h = m.width / 2;
-    const cx = Math.max(m.x - h, Math.min(ex, m.x + h)), cy = Math.max(m.y, Math.min(ey, m.y + m.height)), cz = Math.max(m.z - h, Math.min(ez, m.z + h));
-    const reach = entityReach(creative) + 1;
-    if ((cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 > reach * reach) { this.reject(p, 'attack', 'too far'); return false; }
-    if (!canSeeBox(this.world, ex, ey, ez, m.x, m.y, m.z, h, m.height)) { this.reject(p, 'attack', 'not in sight'); return false; }
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const no = this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
+    if (no) { this.reject(p, 'attack', no); return false; }
     const { item, weapon, strong, sprintHit, crit, sweep, damage, plain, strength, push } = this.blow(p, targetKind(m));
     const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
     const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
@@ -2501,7 +2537,9 @@ export class GameServer {
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const dx = x + 0.5 - ex, dy = y + 0.5 - ey, dz = z + 0.5 - ez;
     // Distance to block centre; allow the half-diagonal of the block as slack.
-    return Math.sqrt(dx * dx + dy * dy + dz * dz) <= reachFor(p.gameMode) + 0.87 + 0.5;
+    if (Math.sqrt(dx * dx + dy * dy + dz * dz) > reachFor(p.gameMode) + 0.87 + 0.5) return false;
+    // From elsewhere anything can be asked for, through walls too. (Crouching and rising take a moment: either eye height will do.)
+    return !this.guard || canTouch(this.world, ex, ey, ez, x, y, z) || canTouch(this.world, ex, p.y + eyeHeight(!p.sneaking), ez, x, y, z);
   }
 
   // --- Blocks -------------------------------------------------------------------
@@ -2523,7 +2561,10 @@ export class GameServer {
       const b = p.breaking;
       const started = b && b.x === x && b.y === y && b.z === z ? b.startTick : null;
       // Allow generous slack for latency, but refuse instamining.
-      if (needed > 1 && (started === null || this.tickCount - started < Math.floor(needed * 0.7))) {
+      const due = started === null ? Infinity : started + Math.floor(needed * 0.7);
+      if (needed > 1 && this.tickCount < due) {
+        // Messages held up on the way may arrive close together: then it breaks when its time has come (vanilla hasDelayedDestroy).
+        if (this.guard && started !== null && due - started < 200 && p.late.length < 4) { p.late.push({ x, y, z, startTick: started, at: due }); return false; }
         this.reject(p, 'breakBlock', 'too fast');
         return false;
       }
@@ -2776,11 +2817,7 @@ export class GameServer {
   }
 
   /** Where a block would go when using the item on (x,y,z) face `face`. */
-  placementTarget(x: number, y: number, z: number, face: number): [number, number, number] {
-    if (getBlock(this.world.getBlock(x, y, z)).replaceable) return [x, y, z];
-    const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
-    return [x + n[0], y + n[1], z + n[2]];
-  }
+  placementTarget(x: number, y: number, z: number, face: number): [number, number, number] { return placementTarget(this.world, x, y, z, face); }
 
   /** Right-click on a block: open its menu, or place the held block. */
   useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
@@ -2864,111 +2901,12 @@ export class GameServer {
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
-    const clicked = this.world.getBlock(x, y, z);
-    let def = BLOCKS[item.block];
-    // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
-    const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
-    if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) { this.reject(p, 'placeBlock', 'no target'); return false; }
-    if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-    // Another turtle egg joins the ones already there, up to four (vanilla TurtleEggBlock.canBeReplaced).
-    const laying = def.id === B.TURTLE_EGG;
-    const roomy = (id: number) => (B.EGG_STATE[id]?.eggs ?? 4) < 4;
-    const [tx, ty, tz] = onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : this.placementTarget(x, y, z, face);
-    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
-    const existing = this.world.getBlock(tx, ty, tz);
-    const existingDef = getBlock(existing);
-    const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
-    if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
-    else if (!existingDef.replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
-    // Vines take the variant that hangs on the clicked block's face.
-    if (def.survive === 'vine') {
-      const v = vineForSide(face ^ 1);
-      if (v < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
-      def = BLOCKS[v];
-    }
-    // Torches: on the clicked side of a wall, or standing on the floor (vanilla StandingAndWallBlockItem).
-    if (def.survive === 'torch') {
-      const t = this.torchFor(tx, ty, tz, face, p.yaw);
-      if (t < 0) { this.reject(p, 'placeBlock', 'needs support'); return false; }
-      def = BLOCKS[t];
-    }
-    // Bamboo (vanilla BambooStalkBlock.getStateForPlacement): a shoot on the ground, on a cane another block as thick as it.
-    if (def.survive === 'bamboo') {
-      const below = this.world.getBlock(tx, ty - 1, tz), cane = B.BAMBOO_STATE[below], over = B.BAMBOO_STATE[this.world.getBlock(tx, ty + 1, tz)];
-      def = BLOCKS[cane ? B.bamboo(cane.thick) : below === B.BAMBOO_SAPLING ? B.bamboo(false) : over ? B.bamboo(over.thick) : B.BAMBOO_SAPLING];
-    }
-    // Doors: the lower half here, the upper above, facing the way the player looks (vanilla DoorBlock.getStateForPlacement).
-    if (def.survive === 'door') return this.placeDoor(p, tx, ty, tz, def.id, existing);
-    // Beds: the foot here, the head one block further in the look direction.
-    let bedHead: [number, number, number, number] | null = null;
-    if (def.survive === 'bed') {
-      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-      const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : (lz > 0 ? 'south' : 'north');
-      const [fx, fz] = B.FACING_STEP[facing];
-      const hx = tx + fx, hz = tz + fz;
-      const hd = getBlock(this.world.getBlock(hx, ty, hz));
-      if (!this.world.isLoadedAt(hx, hz) || !hd.replaceable || hd.fluid) { this.reject(p, 'placeBlock', 'occupied'); return false; }
-      def = BLOCKS[B.bedBlock('foot', facing)];
-      bedHead = [hx, ty, hz, B.bedBlock('head', facing)];
-    }
-    // Logs lie along the axis of the clicked face (vanilla RotatedPillarBlock.getStateForPlacement).
-    const axes = B.LOG_AXES.get(def.id);
-    if (axes) def = BLOCKS[axes[face === 0 || face === 1 ? 1 : face === 4 || face === 5 ? 2 : 0]];
-    // Furnaces face the player (vanilla: the opposite of the horizontal look direction).
-    if (def.menu === 'furnace') {
-      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-      const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
-      def = BLOCKS[B.FACING_OF[def.id]?.[facing] ?? furnaceFacing(facing)];
-    } else if (B.FACING_OF[def.id]) {
-      // So do looms, stonecutters, grindstones and barrels; a barrel put down looking down stands up (vanilla getNearestLookingDirection).
-      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw), way = B.FACING_OF[def.id]!;
-      const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
-      def = BLOCKS[way[steep ? 'up' : Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south')]];
-    }
-    // So do bee nests and hives, with their hole towards whoever puts them down.
-    const hive = B.HIVE_STATE[def.id];
-    if (hive) {
-      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-      def = BLOCKS[B.hiveBlock({ ...hive, facing: Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south') })];
-    }
-    // Chests face the player too, and join a single one beside them that faces the same way.
-    let joins: [number, number, number] | null = null;
-    if (def.menu === 'chest') {
-      const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-      const st = this.chestPlacement(tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking);
-      def = BLOCKS[B.chestBlock(st.facing, st.type)];
-      const step = B.chestPartnerStep(st);
-      if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left')];
-    }
-    if (def.survive === 'seagrass') {
-      // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
-      if (FLUID_KIND[existing] !== FLUID_WATER || (FLUID_LEVEL[existing] !== 0 && FLUID_LEVEL[existing] !== 8)) { this.reject(p, 'placeBlock', 'needs water'); return false; }
-    } else if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
-    if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed') { this.reject(p, 'placeBlock', 'needs support'); return false; }
-    // Two-tall plants need room for the upper half.
-    let upper = -1;
-    if (def.survive === 'double_lower') {
-      const below = this.world.getBlock(tx, ty - 1, tz);
-      const sup = def.supportedBy?.includes(getBlock(below).name);
-      const above = getBlock(this.world.getBlock(tx, ty + 1, tz));
-      if (!sup) { this.reject(p, 'placeBlock', 'needs support'); return false; }
-      if (ty + 1 >= WORLD_HEIGHT || !above.replaceable || above.fluid) { this.reject(p, 'placeBlock', 'occupied'); return false; }
-      upper = partnerOf(def.id);
-    }
-    if (def.collisionBox && def.solid) {
-      const c = def.collisionBox;
-      const cellsToCheck: [number, number, number][] = [[tx, ty, tz]];
-      if (bedHead) cellsToCheck.push([bedHead[0], bedHead[1], bedHead[2]]);
-      for (const [bx, by, bz] of cellsToCheck) {
-        const box = { minX: bx + c[0], minY: by + c[1], minZ: bz + c[2], maxX: bx + c[3], maxY: by + c[4], maxZ: bz + c[5] };
-        for (const other of this.players.values()) {
-          if (other.stats.dead) continue;
-          const h = PLAYER_WIDTH / 2;
-          const pb = { minX: other.x - h, minY: other.y, minZ: other.z - h, maxX: other.x + h, maxY: other.y + poseHeight(other.sneaking), maxZ: other.z + h };
-          if (boxesIntersect(box, pb)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
-        }
-      }
-    }
+    const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined);
+    if (pl === null) return false;
+    if (typeof pl === 'string') { this.reject(p, 'placeBlock', pl); return false; }
+    if ('door' in pl) return this.placeDoor(p, pl.x, pl.y, pl.z, pl.door, pl.existing);
+    const { x: tx, y: ty, z: tz, def, existing, upper, joins, bedHead } = pl, hive = B.HIVE_STATE[def.id];
+    for (const other of this.players.values()) if (!other.stats.dead && blockedBy(pl, other)) { this.reject(p, 'placeBlock', 'player in the way'); return false; }
     // Replacing a plant (tall grass) does not drop it.
     if (existing !== AIR) this.noDrop.add(`${tx},${ty},${tz}`);
     const ok = this.world.setBlock(tx, ty, tz, def.id);
@@ -2993,48 +2931,6 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
-  }
-
-  /**
-   * Which way a new chest faces and whether it makes a double one (vanilla
-   * ChestBlock.getStateForPlacement). Sneaking keeps it single, except when
-   * clicking the side of another chest, which it then joins.
-   */
-  private chestPlacement(x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean): B.ChestState {
-    /** The way a single chest on that side faces, or null. */
-    const single = (side: B.Horizontal) => {
-      const [dx, dz] = B.FACING_STEP[side], st = B.CHEST_STATE[this.world.getBlock(x + dx, y, z + dz)];
-      return st?.type === 'single' ? st.facing : null;
-    };
-    if (sneaking) {
-      const towards = (['west', 'east', null, null, 'north', 'south'] as const)[face];
-      const f = towards && single(towards);
-      if (f && (B.FACING_STEP[f][0] !== 0) !== (B.FACING_STEP[towards][0] !== 0)) return { facing: f, type: B.COUNTER_CLOCKWISE[f] === towards ? 'right' : 'left' };
-      return { facing, type: 'single' };
-    }
-    if (single(B.CLOCKWISE[facing]) === facing) return { facing, type: 'left' };
-    if (single(B.COUNTER_CLOCKWISE[facing]) === facing) return { facing, type: 'right' };
-    return { facing, type: 'single' };
-  }
-
-  /**
-   * The torch block for placing at (x, y, z) after clicking `face`: against
-   * the clicked wall, else standing, else against another wall, preferring the
-   * one the player faces (vanilla getNearestLookingDirections). -1: nowhere.
-   */
-  private torchFor(x: number, y: number, z: number, face: number, yaw: number): number {
-    const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
-    const byLook = (['east', 'west', 'south', 'north'] as const)
-      .map((a) => ({ a, d: ATTACH_STEP[a][0] * lx + ATTACH_STEP[a][1] * lz }))
-      .sort((p, q) => q.d - p.d).map((e) => e.a);
-    // Clicked side face: the support is behind the new torch (face index: east, west, up, down, south, north).
-    const clickedWall = (['west', 'east', null, null, 'north', 'south'] as const)[face] ?? null;
-    const order: number[] = [];
-    if (clickedWall) order.push(B.WALL_TORCHES[clickedWall], B.TORCH);
-    else if (face === 2) order.push(B.TORCH, ...byLook.map((a) => B.WALL_TORCHES[a]));
-    else order.push(...byLook.map((a) => B.WALL_TORCHES[a]), B.TORCH);
-    for (const id of order) if (canSurvive(this.world, x, y, z, id)) return id;
-    return -1;
   }
 
   /** One of the held stack becomes something else: in place, beside the rest of them, or thrown down when there is no room (vanilla ItemUtils.createFilledResult). */

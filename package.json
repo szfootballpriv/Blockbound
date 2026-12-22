@@ -11,9 +11,13 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
     "test:e2e": "playwright test",
-    "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e"
+    "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "build:server": "tsc -p server --noEmit && vite build -c vite.server.config.ts",
+    "start": "node dist-server/main.js",
+    "server": "npm run build && npm run build:server && npm start"
   },
   "dependencies": {
+    "fflate": "^0.8.4",
     "pg": "^8.23.1",
     "three": "^0.187.0",
     "ws": "^8.23.4"

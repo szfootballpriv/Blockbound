@@ -11,7 +11,8 @@ export default defineConfig({
     format: 'es',
   },
   test: {
-    include: ['tests/unit/**/*.test.ts'],
+    include: ['tests/unit/**/*.test.ts', 'tests/net/**/*.test.ts'],
     environment: 'node',
+    globalSetup: ['tests/net/setup.ts'],
   },
 });

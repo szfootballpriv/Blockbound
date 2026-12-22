@@ -1,0 +1,36 @@
+import { existsSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { startApp } from './app';
+
+/** The multiplayer server. Settings come from the environment: see docs/HOSTING.md. */
+const env = process.env;
+const num = (name: string, or: number): number => {
+  const v = env[name];
+  if (v === undefined || v === '') return or;
+  if (!Number.isFinite(Number(v))) { console.error(`${name} must be a number, not "${v}".`); process.exit(1); }
+  return Number(v);
+};
+const site = env.SITE_DIR ?? fileURLToPath(new URL('../dist', import.meta.url));
+
+try {
+  const app = await startApp({
+    port: num('PORT', 8080), host: env.HOST || undefined, database: env.DATABASE_URL || env.DATA_FILE || 'data/blockbound.db', site: existsSync(site) ? site : undefined,
+    proxies: num('PROXIES', 0), origins: env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean), connectionsPerIp: num('CONNECTIONS_PER_IP', 20),
+    maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1',
+  });
+  console.log(`BLOCKBOUND server ready on port ${app.port}${existsSync(site) ? ` (http://localhost:${app.port})` : ', without the game page (run "npm run build" first to serve it too)'}`);
+  const stop = async (why: string) => {
+    console.log(`${why}: saving and closing...`);
+    // Hosts wait some 30 seconds before they pull the plug.
+    setTimeout(() => { console.error('Closing took too long.'); process.exit(1); }, 25_000).unref();
+    await app.stop();
+    console.log('Everything is saved.');
+    process.exit(0);
+  };
+  process.on('SIGTERM', () => void stop('SIGTERM'));
+  process.on('SIGINT', () => void stop('Interrupted'));
+} catch (e) {
+  console.error('The server could not start:', e);
+  process.exit(1);
+}
+process.on('unhandledRejection', (e) => console.error('Unhandled:', e));

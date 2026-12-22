@@ -1,0 +1,251 @@
+import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
+import type { InventorySnapshot } from '../inventory/Inventory';
+import { getItem } from '../inventory/items';
+import * as B from '../world/blocks';
+import { AIR, getBlock } from '../world/blocks';
+import { Chunk } from '../world/Chunk';
+import { CHUNK_SIZE, chunkKey } from '../world/constants';
+import type { World } from '../world/World';
+import type { WorkerPool } from '../world/WorkerPool';
+import { bedPartnerStep, partnerOf } from '../world/rules';
+import { blockedBy, planPlacement } from '../server/placement';
+import { CHUNK_HEAD } from './chunkPacket';
+import type { Connection, FrameSink } from './connection';
+import { MoveDecoder } from './moves';
+import { Playback } from './playback';
+import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
+
+/** What the link has to know of the game to show the player's own doings at once. */
+export interface LinkGame {
+  world: World;
+  pool: WorkerPool;
+  receive(m: ServerMessage): void;
+  inventory(): InventorySnapshot;
+  mode(): GameMode;
+  player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean };
+  others(): Iterable<{ x: number; y: number; z: number; halfWidth: number; height: number }>;
+}
+
+interface Guess { x: number; y: number; z: number; /** What the server last said is there. */ truth: number; n: number }
+const ECHO_MS = 3000;
+const at = (x: number, y: number, z: number) => `${x},${y},${z}`;
+
+/**
+ * A game whose server is elsewhere. The game talks to it as to its own
+ * server. This keeps the copy of the world up to date, plays back what
+ * others do, and shows the player's own digging and building without
+ * waiting; the server's word replaces each guess when it arrives.
+ */
+export class RemoteLink implements FrameSink {
+  private game: LinkGame | null = null;
+  /** What came before the game was ready for it. */
+  private early: (ServerFrame | Uint8Array)[] = [];
+  private out: ClientMessage[] = [];
+  private decoder = new MoveDecoder();
+  readonly playback = new Playback();
+  private tickHeard = 0;
+  /** Chunks being unpacked, and what changed in them meanwhile. */
+  private unpacking = new Map<number, { later: number[] }>();
+  private guesses = new Map<string, Guess>();
+  /** Messages of the COUNTED kind: sent, and dealt with by the server. */
+  private counted = 0;
+  private acked = 0;
+  private slot: { slot: number; n: number } | null = null;
+  /** The last thing placed and not confirmed: until then, what the server says of the inventory is from before. */
+  private placedN = 0;
+  private laterInventory: Extract<ServerMessage, { t: 'inventory' }> | null = null;
+  /** Sounds and splinters of our own doings, shown already. */
+  private echoes = new Map<string, number>();
+  /** In an arena only what was put there comes away. */
+  private touched: Set<string> | null = null;
+  chunksReceived = 0;
+  wrongGuesses = 0;
+
+  constructor(readonly conn: Connection) { conn.game = this; }
+  info!: JoinInfo;
+
+  start(game: LinkGame): void {
+    this.game = game;
+    if (this.info.server.rules.mode === 'arena') this.touched = new Set();
+    const early = this.early;
+    this.early = [];
+    for (const f of early) if (f instanceof Uint8Array) this.bytes(f); else this.frame(f);
+  }
+
+  /** No more of this game: the connection may go on to another. */
+  close(): void { if (this.conn.game === this) this.conn.game = null; this.game = null; this.early = []; }
+
+  // --- From the server ----------------------------------------------------------------
+
+  frame(f: ServerFrame): void {
+    if (!this.game) { this.early.push(f); return; }
+    this.tickHeard = Math.max(this.tickHeard, f.k);
+    this.playback.heard(f.k);
+    for (const m of f.m) this.take(m, f.k);
+  }
+
+  bytes(b: Uint8Array): void {
+    if (!this.game) { this.early.push(b); return; }
+    if (b[0] === FRAME_MOVES) {
+      // The stamp is the low byte of the update's number; the ticks heard of lately tell the rest.
+      const near = Math.round(this.tickHeard / MOVE_TICKS), n = near + ((b[1] - near + 128) & 255) - 128, k = n * MOVE_TICKS;
+      this.tickHeard = Math.max(this.tickHeard, k);
+      this.playback.heard(k);
+      this.decoder.read(b.subarray(2), (kind, id, x, y, z, angles) => this.playback.sample(k, kind, id, x, y, z, angles));
+    } else if (b[0] === FRAME_CHUNK) this.chunk(b);
+  }
+
+  private chunk(b: Uint8Array): void {
+    const { world, pool } = this.game!, v = new DataView(b.buffer, b.byteOffset), cx = v.getInt32(1, true), cz = v.getInt32(5, true), key = chunkKey(cx, cz);
+    const job = { later: [] as number[] };
+    this.unpacking.set(key, job);
+    this.chunksReceived++;
+    pool.unpack(b.slice(CHUNK_HEAD), () => 0).then((c) => {
+      if (this.unpacking.get(key) !== job) return; // it was taken away again, or replaced
+      this.unpacking.delete(key);
+      if (!c || !this.game) return;
+      const { later } = job;
+      if (world.hasChunk(cx, cz)) world.removeChunk(cx, cz);
+      world.addChunk(new Chunk(cx, cz, c.sections, c.biomes, c.light));
+      for (let i = 0; i < later.length; i += 4) this.setTruth(later[i], later[i + 1], later[i + 2], later[i + 3]);
+    }, (e) => { console.error('A chunk could not be read:', cx, cz, e); this.unpacking.delete(key); });
+  }
+
+  private setTruth(x: number, y: number, z: number, id: number): void {
+    const { world } = this.game!, k = at(x, y, z), g = this.guesses.get(k);
+    this.touched?.add(k);
+    if (g) g.truth = id; else world.setBlock(x, y, z, id);
+  }
+
+  private take(m: ServerMessage | NetMessage, k: number): void {
+    const { world, receive } = this.game!;
+    switch (m.t) {
+      case 'blocks':
+        for (let i = 0; i < m.d.length; i += 4) {
+          const [x, y, z, id] = [m.d[i], m.d[i + 1], m.d[i + 2], m.d[i + 3]], job = this.unpacking.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+          if (job) job.later.push(x, y, z, id); else this.setTruth(x, y, z, id);
+        }
+        return;
+      case 'unload':
+        for (let i = 0; i < m.d.length; i += 2) { this.unpacking.delete(chunkKey(m.d[i], m.d[i + 1])); world.removeChunk(m.d[i], m.d[i + 1]); }
+        return;
+      case 'ack': this.settle(m.n); return;
+      case 'entityAdd': this.playback.add(m.entity.id, 'entity', k, [m.entity.x, m.entity.y, m.entity.z]); break;
+      case 'mobAdd': this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
+      case 'playerAdd': this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;
+      case 'entityRemove': for (const id of m.ids) this.forget(id); break;
+      case 'playerRemove': this.forget(m.id); break;
+      case 'mount': this.playback.direct = m.id; break;
+      case 'inventory':
+        if (this.placedN > this.acked) { this.laterInventory = m; return; }
+        receive(this.withSlot(m));
+        return;
+      case 'blockBreakFx': if (this.echoed(`b${at(m.x, m.y, m.z)}`)) return; break;
+      case 'fx': if (m.kind === 'place' && this.echoed(`p${at(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z))}`)) return; break;
+    }
+    receive(m as ServerMessage);
+  }
+
+  private forget(id: number): void { this.playback.remove(id); this.decoder.forget(id); }
+
+  /** The slot just chosen stays chosen, whatever was on its way when it was. */
+  private withSlot(m: Extract<ServerMessage, { t: 'inventory' }>): ServerMessage {
+    const s = this.slot;
+    return s && s.n > this.acked ? { ...m, inventory: { ...m.inventory, selected: s.slot } } : m;
+  }
+
+  /** The server has dealt with our first `n`: what it said by now is what became of them. */
+  private settle(n: number): void {
+    this.acked = n;
+    const { world, receive } = this.game!;
+    for (const [k, g] of this.guesses) {
+      if (g.n > n) continue;
+      this.guesses.delete(k);
+      if (world.getBlock(g.x, g.y, g.z) !== g.truth) { this.wrongGuesses++; world.setBlock(g.x, g.y, g.z, g.truth); }
+    }
+    if (this.laterInventory && this.placedN <= n) { const m = this.laterInventory; this.laterInventory = null; receive(this.withSlot(m)); }
+  }
+
+  private echoed(k: string): boolean {
+    const until = this.echoes.get(k), now = performance.now();
+    if (until === undefined) return false;
+    this.echoes.delete(k);
+    if (this.echoes.size > 50) for (const [o, t] of this.echoes) if (t < now) this.echoes.delete(o);
+    return until > now;
+  }
+
+  // --- To the server --------------------------------------------------------------------
+
+  send(m: ClientMessage): void {
+    this.out.push(m);
+    if (!COUNTED.has(m.t)) return;
+    this.counted++;
+    if (!this.game) return;
+    if (m.t === 'selectSlot') this.slot = { slot: m.slot, n: this.counted };
+    else if (m.t === 'breakBlock') this.guessBreak(m.x, m.y, m.z);
+    else if (m.t === 'placeBlock') this.guessPlace(m);
+  }
+
+  /** What was done since the last call goes out as one. */
+  flush(): void {
+    if (!this.out.length) return;
+    this.conn.play(this.out);
+    this.out = [];
+  }
+
+  private guess(x: number, y: number, z: number, id: number): void {
+    const { world } = this.game!, k = at(x, y, z), g = this.guesses.get(k);
+    if (g) g.n = this.counted; else this.guesses.set(k, { x, y, z, truth: world.getBlock(x, y, z), n: this.counted });
+    world.setBlock(x, y, z, id);
+  }
+
+  private guessBreak(x: number, y: number, z: number): void {
+    const { world, receive } = this.game!, id = world.getBlock(x, y, z), def = getBlock(id);
+    // What does not simply go (eggs one by one, ice that melts), and what an arena keeps, is for the server to say.
+    if (id === AIR || B.EGG_STATE[id] || id === B.ICE || B.FROSTED_ICE.includes(id) || (this.touched && !this.touched.has(at(x, y, z)))) return;
+    const door = B.DOOR_STATE[id];
+    if (door) { const oy = door.half === 'upper' ? y - 1 : y + 1; if (B.DOOR_STATE[world.getBlock(x, oy, z)]) this.guess(x, oy, z, AIR); }
+    if (def.survive === 'double_upper' || def.survive === 'double_lower') { const oy = def.survive === 'double_upper' ? y - 1 : y + 1; if (world.getBlock(x, oy, z) === partnerOf(id)) this.guess(x, oy, z, B.remnant(partnerOf(id))); }
+    if (def.survive === 'bed') { const [dx, dz] = bedPartnerStep(id); if (world.getBlock(x + dx, y, z + dz) === partnerOf(id)) this.guess(x + dx, y, z + dz, AIR); }
+    this.guess(x, y, z, B.remnant(id));
+    receive({ t: 'blockBreakFx', x, y, z, id: def.name });
+    this.echoes.set(`b${at(x, y, z)}`, performance.now() + ECHO_MS);
+  }
+
+  private guessPlace(m: Extract<ClientMessage, { t: 'placeBlock' }>): void {
+    const g = this.game!, { world } = g, inv = g.inventory(), off = m.hand === 'off', stack = off ? inv.offhand : inv.slots[inv.selected], item = stack ? getItem(stack.item) : undefined, p = g.player();
+    if (!stack || !item || item.block === null || item.use === 'ignite' || item.use === 'fertilize' || item.use === 'till' || item.use === 'spawn') return;
+    const clicked = world.getBlock(m.x, m.y, m.z), d = getBlock(clicked);
+    // A click on these may do something else than build.
+    if (!p.sneaking && (d.menu || d.bedPart || B.DOOR_STATE[clicked] || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0)) return;
+    const pl = planPlacement(world, p, item.block, m.x, m.y, m.z, m.face, () => true);
+    if (!pl || typeof pl === 'string' || 'door' in pl || B.EGG_STATE[pl.def.id] || blockedBy(pl, p)) return;
+    for (const o of g.others()) if (blockedBy(pl, { x: o.x, y: o.y, z: o.z, sneaking: false }) && o.height > 1.4) return;
+    const { x, y, z } = pl;
+    this.guess(x, y, z, pl.def.id);
+    if (pl.upper >= 0) this.guess(x, y + 1, z, pl.upper);
+    if (pl.joins) this.guess(pl.joins[0], y, pl.joins[1], pl.joins[2]);
+    if (pl.bedHead) this.guess(pl.bedHead[0], pl.bedHead[1], pl.bedHead[2], pl.bedHead[3]);
+    this.touched?.add(at(x, y, z));
+    g.receive({ t: 'fx', kind: 'place', x: x + 0.5, y: y + 0.5, z: z + 0.5, id: pl.def.name });
+    this.echoes.set(`p${at(x, y, z)}`, performance.now() + ECHO_MS);
+    this.placedN = this.counted;
+    if (g.mode() !== 'survival') return;
+    const left = stack.count > 1 ? { ...stack, count: stack.count - 1 } : null;
+    g.receive({ t: 'inventory', inventory: off ? { ...inv, offhand: left } : { ...inv, slots: inv.slots.map((s, i) => (i === inv.selected ? left : s)) } });
+  }
+
+  /** Once a tick of the game: where everyone else is now. */
+  tick(): void {
+    const g = this.game;
+    if (!g) return;
+    const m = this.playback.tick();
+    if (m.entity.length) g.receive({ t: 'entityMoves', data: m.entity });
+    if (m.mob.length) g.receive({ t: 'mobMoves', data: m.mob });
+    if (m.player.length) g.receive({ t: 'playerMoves', data: m.player });
+  }
+
+  /** Seconds since anything was heard. */
+  get silence(): number { return (performance.now() - this.conn.heard) / 1000; }
+  get pendingChunks(): number { return this.unpacking.size; }
+}
