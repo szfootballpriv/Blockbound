@@ -92,7 +92,7 @@ export const TILE_NAMES = [
   'grindstone_side', 'grindstone_round', 'grindstone_pivot', 'brewing_stand_base', 'brewing_stand_rod', 'brewing_stand',
   'polished_granite', 'polished_diorite', 'polished_andesite', 'chiseled_stone_bricks', 'glowstone', 'cookie', 'pumpkin_pie', 'suspicious_stew',
   // Stage 6: fighting.
-  'cobweb', 'shield',
+  'cobweb', 'shield', 'shield_front_top', 'shield_front_bottom', 'shield_back_top', 'shield_back_bottom',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

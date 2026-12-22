@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
 import { tileIndex } from './tiles';
+import { getItem } from '../inventory/items';
+import type { Hand } from '../inventory/Inventory';
 import type { ChunkUniforms } from './materials';
 
 const DEG = Math.PI / 180;
@@ -60,8 +62,37 @@ export function viewBob(m: THREE.Matrix4, hurt: number, hurtDir: number, death: 
 /** Vanilla GameRenderer.getFov(useFovSetting = false): the hand's field of view. */
 export const HAND_FOV = 70;
 
+/** Vanilla's first-person display transforms: turn (degrees), shift (pixels) and size, for the right hand and the left. */
+type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
+const TOOL: [Display, Display] = [{ r: [0, -90, 25], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [0, 90, -25], t: [1.13, 3.2, 1.13], s: 0.68 }];
+const FLAT: [Display, Display] = [TOOL[0], TOOL[0]];
+const CUBE: [Display, Display] = [{ r: [0, 45, 0], t: [0, 0, 0], s: 0.4 }, { r: [0, 225, 0], t: [0, 0, 0], s: 0.4 }];
+const SHIELD: [Display, Display] = [{ r: [0, 180, 5], t: [-10, 2, -10], s: 1.25 }, { r: [0, 180, 5], t: [10, 0, -10], s: 1.25 }];
+const SHIELD_UP: [Display, Display] = [{ r: [0, 180, -5], t: [-15, 5, -11], s: 1.25 }, { r: [0, 180, -5], t: [5, 5, -11], s: 1.25 }];
+
+/** One hand: what it shows, what it is changing to, and how far it is raised. */
+interface HandState {
+  mesh: THREE.Mesh;
+  shown: string | null;
+  wanted: string | null;
+  height: number;
+  prevHeight: number;
+  /** Bow pulling stage shown (-1 = the plain bow). */
+  pullStage: number;
+}
+
+/** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
+export type UseKind = 'eat' | 'bow' | 'block';
+
+/** Which bow_pulling picture shows after drawing for so many ticks (vanilla bow model overrides). */
+export function bowStage(ticks: number): number {
+  const pull = ticks / 20;
+  return pull >= 0.9 ? 2 : pull >= 0.65 ? 1 : 0;
+}
+
 /**
- * The first-person hand: the held item (or the bare arm) with vanilla's
+ * The first-person hands: the held item (or the bare arm) on the right and
+ * whatever the other hand holds on the left, with vanilla's
  * equip, swing, eat and sway animations (ItemInHandRenderer). Drawn in its
  * own scene after the world, with a cleared depth buffer, so it never clips
  * into blocks.
@@ -70,22 +101,17 @@ export class HeldItem {
   readonly scene = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(70, 1, 0.05, 10);
   private material: THREE.ShaderMaterial;
-  private mesh: THREE.Mesh;
   private armGeo: THREE.BufferGeometry;
   private light: [number, number] = [1, 0];
-  /** Item currently drawn and the one the player switched to. */
-  private shown: string | null = null;
-  private wanted: string | null = null;
-  private height = 1;
-  private prevHeight = 1;
+  private hands: Record<Hand, HandState>;
   private swingTime = 0;
   private swinging = false;
+  /** The hand the swing belongs to (vanilla swingingArm). */
+  private swingHandIs: Hand = 'main';
   private prevSwing = 0;
   private swing = 0;
-  /** Eating: ticks used so far and the item's use duration, or null. */
-  private use: { ticks: number; duration: number; kind: 'eat' | 'bow' } | null = null;
-  /** Bow pulling stage shown (-1 = the plain bow). */
-  private pullStage = -1;
+  /** What is being used, by which hand: ticks so far and how long it takes; null when nothing is. */
+  private use: { ticks: number; duration: number; kind: UseKind; hand: Hand } | null = null;
   /** Smoothed view angles for the hand's sway (vanilla xBob/yBob). */
   private swayYaw = 0;
   private swayPitch = 0;
@@ -97,34 +123,44 @@ export class HeldItem {
   private strength = 1;
   private m = new THREE.Matrix4();
   private t = new THREE.Matrix4();
+  /** 1 while posing the right hand, -1 for the left. */
+  private side = 1;
   visible = true;
 
   constructor(uniforms: ChunkUniforms) {
     this.material = createItemMaterial(uniforms, false);
     this.armGeo = armGeometry();
-    this.mesh = new THREE.Mesh(this.armGeo, this.material);
-    this.mesh.matrixAutoUpdate = false;
-    this.mesh.frustumCulled = false;
-    lightPerObject(this.mesh, () => this.light);
-    this.scene.add(this.mesh);
+    const hand = (): HandState => {
+      const mesh = new THREE.Mesh(this.armGeo, this.material);
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      lightPerObject(mesh, () => this.light);
+      this.scene.add(mesh);
+      return { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, pullStage: -1 };
+    };
+    this.hands = { main: hand(), off: hand() };
   }
 
-  /** The selected hotbar item changed (null = empty hand). */
-  setItem(item: string | null): void {
-    this.wanted = item;
+  /** What a hand holds changed (null = empty). */
+  setItem(item: string | null, hand: Hand = 'main'): void {
+    this.hands[hand].wanted = item;
   }
+
+  /** What is drawn in a hand right now (it lags behind while the hand dips to change items). */
+  shownIn(hand: Hand): string | null { return this.hands[hand].shown; }
 
   /** Start (or restart) the swing animation (vanilla LivingEntity.swing). */
-  swingHand(): void {
+  swingHand(hand: Hand = 'main'): void {
     if (!this.swinging || this.swingTime >= SWING_TICKS / 2 || this.swingTime < 0) {
       this.swingTime = -1;
       this.swinging = true;
+      this.swingHandIs = hand;
     }
   }
 
-  /** Eating progress, or null when not using an item. */
-  setUse(ticks: number | null, duration = 32, kind: 'eat' | 'bow' = 'eat'): void {
-    this.use = ticks === null ? null : { ticks, duration, kind };
+  /** Progress of what is being used, or null when nothing is. */
+  setUse(ticks: number | null, duration = 32, kind: UseKind = 'eat', hand: Hand = 'main'): void {
+    this.use = ticks === null ? null : { ticks, duration, kind, hand };
   }
 
   /** Attack strength 0-1 for the next tick (the item dips after a swing and rises as it recharges). */
@@ -140,16 +176,20 @@ export class HeldItem {
 
   /** 20 Hz: equip height, swing progress and sway. */
   tick(): void {
-    this.prevHeight = this.height;
-    // Lower the hand, swap the model at the bottom, raise it again as the
-    // attack strength recharges (vanilla ItemInHandRenderer.tick: target f^3).
-    const same = this.wanted === this.shown;
+    // Lower the hand, swap the model at the bottom, raise it again: the main
+    // hand as the attack strength recharges (vanilla ItemInHandRenderer.tick:
+    // target f^3), the other one at once.
     const f = this.strength;
-    this.height += Math.max(-0.4, Math.min(0.4, (same ? f * f * f : 0) - this.height));
-    if (!same && this.height < 0.1) {
-      this.shown = this.wanted;
-      this.pullStage = -1;
-      this.mesh.geometry = this.shown ? itemModel(this.shown).geometry : this.armGeo;
+    for (const hand of ['main', 'off'] as const) {
+      const h = this.hands[hand];
+      h.prevHeight = h.height;
+      const same = h.wanted === h.shown;
+      h.height += Math.max(-0.4, Math.min(0.4, (same ? (hand === 'main' ? f * f * f : 1) : 0) - h.height));
+      if (!same && h.height < 0.1) {
+        h.shown = h.wanted;
+        h.pullStage = -1;
+        h.mesh.geometry = h.shown ? itemModel(h.shown).geometry : this.armGeo;
+      }
     }
     this.prevSwing = this.swing;
     if (this.swinging) {
@@ -158,13 +198,15 @@ export class HeldItem {
     } else this.swingTime = 0;
     this.swing = this.swingTime / SWING_TICKS;
     if (this.use) this.use.ticks++;
-    // vanilla bow model overrides: pulling_0 while drawn, pulling_1 from 0.65, pulling_2 from 0.9 (pull = ticks / 20).
-    const bowDrawn = this.shown === 'blockbound:bow' && this.use?.kind === 'bow';
-    const pull = bowDrawn ? this.use!.ticks / 20 : 0;
-    const stage = !bowDrawn ? -1 : pull >= 0.9 ? 2 : pull >= 0.65 ? 1 : 0;
-    if (stage !== this.pullStage && this.shown) {
-      this.pullStage = stage;
-      this.mesh.geometry = stage < 0 ? itemModel(this.shown).geometry : iconModel(`bow_pulling_${stage}`).geometry;
+    for (const hand of ['main', 'off'] as const) {
+      const h = this.hands[hand];
+      // vanilla bow model overrides: pulling_0 while drawn, pulling_1 from 0.65, pulling_2 from 0.9 (pull = ticks / 20).
+      const drawn = h.shown === 'blockbound:bow' && this.use?.kind === 'bow' && this.use.hand === hand;
+      const stage = drawn ? bowStage(this.use!.ticks) : -1;
+      if (stage !== h.pullStage && h.shown) {
+        h.pullStage = stage;
+        h.mesh.geometry = stage < 0 ? itemModel(h.shown).geometry : iconModel(`bow_pulling_${stage}`).geometry;
+      }
     }
     this.prevSwayYaw = this.swayYaw;
     this.prevSwayPitch = this.swayPitch;
@@ -175,12 +217,13 @@ export class HeldItem {
   private mul(m: THREE.Matrix4): void {
     this.m.multiply(m);
   }
+  /** Shift and turn, mirrored for the left hand. */
   private tr(x: number, y: number, z: number): void {
-    this.mul(this.t.makeTranslation(x, y, z));
+    this.mul(this.t.makeTranslation(x * this.side, y, z));
   }
   private rx(d: number): void { this.mul(this.t.makeRotationX(d * DEG)); }
-  private ry(d: number): void { this.mul(this.t.makeRotationY(d * DEG)); }
-  private rz(d: number): void { this.mul(this.t.makeRotationZ(d * DEG)); }
+  private ry(d: number): void { this.mul(this.t.makeRotationY(d * this.side * DEG)); }
+  private rz(d: number): void { this.mul(this.t.makeRotationZ(d * this.side * DEG)); }
 
   render(gl: THREE.WebGLRenderer, f: HandFrame): void {
     if (!this.visible) return;
@@ -188,62 +231,65 @@ export class HeldItem {
     const cam = this.camera;
     if (cam.fov !== f.fov || cam.aspect !== f.aspect) { cam.fov = f.fov; cam.aspect = f.aspect; cam.updateProjectionMatrix(); }
     const a = f.a;
-    const equip = 1 - (this.prevHeight + (this.height - this.prevHeight) * a);
     // Vanilla getAttackAnim: when the swing wraps back to 0 (it ended, or was
     // restarted part-way), the old swing is carried on to 1 rather than snapping.
     let dSwing = this.swing - this.prevSwing;
     if (dSwing < 0) dSwing += 1;
     const swing = this.prevSwing + dSwing * a;
-    this.m.identity();
-
-    // Vanilla GameRenderer.renderItemInHand: bobHurt and bobView, then the sway.
-    viewBob(this.m, f.hurt, f.hurtDir, 0, f.bobPhase, f.bob);
-    // Sway (renderHandsWithItems). Vanilla's pitch (xRot) and yaw (yRot) run
-    // the other way to ours, hence the negated angles.
-    const sy = this.prevSwayYaw + (this.swayYaw - this.prevSwayYaw) * a;
-    const sp = this.prevSwayPitch + (this.swayPitch - this.prevSwayPitch) * a;
-    this.rx(-(this.pitch - sp) / DEG * 0.1);
-    this.ry(-(this.yaw - sy) / DEG * 0.1);
-
-    const item = this.shown;
-    if (!item) this.armPose(equip, swing);
-    else {
-      const bow = this.use?.kind === 'bow';
-      if (this.use && !bow) this.eatPose(a);
-      else if (!bow) {
-        const g = Math.sqrt(swing);
-        this.tr(-0.4 * Math.sin(g * Math.PI), 0.2 * Math.sin(g * Math.PI * 2), -0.2 * Math.sin(swing * Math.PI));
-      }
-      // applyItemArmTransform
-      this.tr(0.56, -0.52 + equip * -0.6, -0.72);
-      if (bow) this.bowPose(a);
-      else if (!this.use) {
-        // applyItemArmAttackTransform
-        const s = Math.sin(swing * swing * Math.PI);
-        this.ry(45 + s * -20);
-        const g = Math.sin(Math.sqrt(swing) * Math.PI);
-        this.rz(g * -20);
-        this.rx(g * -80);
-        this.ry(-45);
-      }
-      // Display transform firstperson_righthand (vanilla ItemTransform.apply:
-      // translate, rotate XYZ, scale), then the model centred on the origin.
-      // block/block: rotation [0, 45, 0], scale 0.4. item/generated and
-      // item/handheld (tools): rotation [0, -90, 25], translation
-      // [1.13, 3.2, 1.13] px, scale 0.68.
-      if (itemModel(item).cube) {
-        this.ry(45);
-        this.mul(this.t.makeScale(0.4, 0.4, 0.4));
-      } else {
-        this.tr(1.13 / 16, 3.2 / 16, 1.13 / 16);
-        this.mul(this.t.makeRotationFromEuler(new THREE.Euler(0, -90 * DEG, 25 * DEG, 'XYZ')));
-        this.mul(this.t.makeScale(0.68, 0.68, 0.68));
-      }
+    for (const hand of ['main', 'off'] as const) {
+      const h = this.hands[hand];
+      // An empty left hand stays out of sight; so does the hand that is not drawing the bow (vanilla evaluateWhichHandsToRender).
+      h.mesh.visible = (hand === 'main' || h.shown !== null) && !(this.use?.kind === 'bow' && this.use.hand !== hand);
+      if (!h.mesh.visible) continue;
+      this.side = 1;
+      this.m.identity();
+      // Vanilla GameRenderer.renderItemInHand: bobHurt and bobView, then the sway.
+      viewBob(this.m, f.hurt, f.hurtDir, 0, f.bobPhase, f.bob);
+      // Sway (renderHandsWithItems). Vanilla's pitch (xRot) and yaw (yRot) run
+      // the other way to ours, hence the negated angles.
+      const sy = this.prevSwayYaw + (this.swayYaw - this.prevSwayYaw) * a;
+      const sp = this.prevSwayPitch + (this.swayPitch - this.prevSwayPitch) * a;
+      this.rx(-(this.pitch - sp) / DEG * 0.1);
+      this.ry(-(this.yaw - sy) / DEG * 0.1);
+      this.side = hand === 'main' ? 1 : -1;
+      this.pose(hand, h, 1 - (h.prevHeight + (h.height - h.prevHeight) * a), this.swingHandIs === hand ? swing : 0, a);
+      h.mesh.matrix.copy(this.m);
+      h.mesh.matrixWorldNeedsUpdate = true;
     }
-    this.mesh.matrix.copy(this.m);
-    this.mesh.matrixWorldNeedsUpdate = true;
     gl.clearDepth();
     gl.render(this.scene, cam);
+  }
+
+  /** Vanilla ItemInHandRenderer.renderArmWithItem. */
+  private pose(hand: Hand, h: HandState, equip: number, swing: number, a: number): void {
+    const item = h.shown;
+    if (!item) { this.armPose(equip, swing); return; }
+    const use = this.use?.hand === hand ? this.use : null;
+    if (use?.kind === 'eat') this.eatPose(use, a);
+    else if (!use) {
+      const g = Math.sqrt(swing);
+      this.tr(-0.4 * Math.sin(g * Math.PI), 0.2 * Math.sin(g * Math.PI * 2), -0.2 * Math.sin(swing * Math.PI));
+    }
+    // applyItemArmTransform
+    this.tr(0.56, -0.52 + equip * -0.6, -0.72);
+    if (use?.kind === 'bow') this.bowPose(use, a);
+    else if (!use) {
+      // applyItemArmAttackTransform
+      const s = Math.sin(swing * swing * Math.PI);
+      this.ry(45 + s * -20);
+      const g = Math.sin(Math.sqrt(swing) * Math.PI);
+      this.rz(g * -20);
+      this.rx(g * -80);
+      this.ry(-45);
+    }
+    // The item's own display transform (vanilla ItemTransform.apply: translate,
+    // rotate XYZ, scale; the left hand's is given for the right and mirrored).
+    const def = getItem(item), model = itemModel(item);
+    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
+    const d = kinds[hand === 'main' ? 0 : 1];
+    this.tr(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16);
+    this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
+    this.mul(this.t.makeScale(d.s, d.s, d.s));
   }
 
   /**
@@ -251,8 +297,7 @@ export class HeldItem {
    * of the eyes, is pulled back and stretched as the draw builds up, and
    * trembles once drawn past a tenth.
    */
-  private bowPose(a: number): void {
-    const u = this.use!;
+  private bowPose(u: { ticks: number }, a: number): void {
     this.tr(-0.2785682, 0.18344387, 0.15731531);
     this.rx(-13.935);
     this.ry(35.3);
@@ -267,8 +312,7 @@ export class HeldItem {
   }
 
   /** vanilla applyEatTransform: bob at the mouth while eating. */
-  private eatPose(a: number): void {
-    const u = this.use!;
+  private eatPose(u: { ticks: number; duration: number }, a: number): void {
     const remaining = u.duration - (u.ticks + a) + 1;
     const g = remaining / u.duration;
     if (g < 0.8) this.tr(0, Math.abs(Math.cos((remaining / 4) * Math.PI) * 0.1), 0);

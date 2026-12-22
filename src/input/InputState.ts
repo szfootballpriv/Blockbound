@@ -4,7 +4,7 @@
  * so none are lost between frames.
  */
 export type PressAction =
-  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll';
+  | 'attack' | 'use' | 'tap' | 'pick' | 'jump' | 'inventory' | 'pause' | 'debug' | 'dropFocus' | 'drop' | 'dropAll' | 'swapHands';
 
 export class InputState {
   forward = 0;

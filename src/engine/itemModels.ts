@@ -19,6 +19,8 @@ export interface ItemModel {
   geometry: THREE.BufferGeometry;
   /** True for block cubes, false for flat sprites. */
   cube: boolean;
+  /** The shape as it lies on the ground, where it differs. */
+  ground?: THREE.BufferGeometry;
 }
 
 let tilePixels: Map<string, Uint8ClampedArray> | null = null;
@@ -104,6 +106,33 @@ function boxesModel(id: number): THREE.BufferGeometry {
     if (e >= 0) b.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), [1, 0, 0], q(16 - z1, 16 - y1, 16 - z0, 16 - y0), e, white);
     if (w >= 0) b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], q(z0, 16 - y1, z1, 16 - y0), w, white);
   }
+  return b.build();
+}
+
+/**
+ * The shield (vanilla ShieldModel as its item renderer places it): a plate of
+ * 12 x 22 pixels with a grip behind it, hanging down and to the left of the
+ * item's own middle, which is where the fist goes.
+ */
+function shieldModel(): THREE.BufferGeometry {
+  const b = new Builder(), white = [1, 1, 1], p = (x: number, y: number, z: number) => [(x - 8) / 16, (y - 8) / 16, (z - 8) / 16];
+  const q = (u0: number, v0: number, u1: number, v1: number) => [[u0 / 16, v1 / 16], [u1 / 16, v1 / 16], [u1 / 16, v0 / 16], [u0 / 16, v0 / 16]];
+  const T = (n: string) => tileIndex(`shield_${n}`);
+  for (const [y0, y1, half] of [[0, 11, 'top'], [-11, 0, 'bottom']] as const) {
+    const f = T(`front_${half}`), k = T(`back_${half}`);
+    b.quad(p(-6, y0, 2), p(6, y0, 2), p(6, y1, 2), p(-6, y1, 2), [0, 0, 1], q(0, 0, 12, 11), f, white);
+    b.quad(p(6, y0, 1), p(-6, y0, 1), p(-6, y1, 1), p(6, y1, 1), [0, 0, -1], q(0, 0, 12, 11), k, white);
+    b.quad(p(6, y0, 2), p(6, y0, 1), p(6, y1, 1), p(6, y1, 2), [1, 0, 0], q(11, 0, 12, 11), f, white);
+    b.quad(p(-6, y0, 1), p(-6, y0, 2), p(-6, y1, 2), p(-6, y1, 1), [-1, 0, 0], q(0, 0, 1, 11), f, white);
+  }
+  b.quad(p(-6, 11, 2), p(6, 11, 2), p(6, 11, 1), p(-6, 11, 1), [0, 1, 0], q(0, 0, 12, 1), T('front_top'), white);
+  b.quad(p(-6, -11, 1), p(6, -11, 1), p(6, -11, 2), p(-6, -11, 2), [0, -1, 0], q(0, 10, 12, 11), T('front_bottom'), white);
+  const g = T('back_top');
+  b.quad(p(-1, 3, 1), p(1, 3, 1), p(1, 3, -5), p(-1, 3, -5), [0, 1, 0], q(12, 0, 14, 6), g, white);
+  b.quad(p(-1, -3, -5), p(1, -3, -5), p(1, -3, 1), p(-1, -3, 1), [0, -1, 0], q(12, 0, 14, 6), g, white);
+  b.quad(p(1, -3, -5), p(-1, -3, -5), p(-1, 3, -5), p(1, 3, -5), [0, 0, -1], q(12, 0, 14, 6), g, white);
+  b.quad(p(1, -3, 1), p(1, -3, -5), p(1, 3, -5), p(1, 3, 1), [1, 0, 0], q(12, 0, 16, 6), g, white);
+  b.quad(p(-1, -3, -5), p(-1, -3, 1), p(-1, 3, 1), p(-1, 3, -5), [-1, 0, 0], q(12, 0, 16, 6), g, white);
   return b.build();
 }
 
@@ -197,6 +226,9 @@ export function itemModel(itemId: string): ItemModel {
     } else {
       model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'boxes' ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
+  } else if (item?.use === 'block') {
+    const geometry = shieldModel();
+    model = { geometry, cube: false, ground: geometry.clone().translate(0.5, 0.5, 0.4).scale(0.62, 0.62, 0.62) };
   } else if (item?.icon) {
     model = { geometry: spriteModel(item.icon, [1, 1, 1]), cube: false };
   } else {
@@ -316,6 +348,6 @@ export function lightPerObject(mesh: THREE.Object3D, light: () => [number, numbe
 
 /** Free cached geometry (closing a world keeps models; they are small). */
 export function disposeItemModels(): void {
-  for (const m of cache.values()) m.geometry.dispose();
+  for (const m of cache.values()) { m.geometry.dispose(); m.ground?.dispose(); }
   cache.clear();
 }

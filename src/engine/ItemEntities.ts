@@ -124,14 +124,15 @@ export class ItemEntities {
     if (p && p.capacity >= need) return p;
     const capacity = Math.max(16, p ? p.capacity * 2 : 16, need);
     if (p) this.disposePool(p);
-    const mesh = new THREE.InstancedMesh(model.geometry, flat ? this.flatMaterial : this.material, capacity);
+    const shape = model.ground ?? model.geometry;
+    const mesh = new THREE.InstancedMesh(shape, flat ? this.flatMaterial : this.material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     const light = new THREE.InstancedBufferAttribute(new Float32Array(capacity * 2), 2);
     light.setUsage(THREE.DynamicDrawUsage);
     // The geometry is shared with other users, so the per-instance light goes on a clone of its attribute set.
     const g = new THREE.BufferGeometry();
-    for (const [name, attr] of Object.entries(model.geometry.attributes)) g.setAttribute(name, attr);
-    g.setIndex(model.geometry.index);
+    for (const [name, attr] of Object.entries(shape.attributes)) g.setAttribute(name, attr);
+    g.setIndex(shape.index);
     g.setAttribute('iLight', light);
     mesh.geometry = g;
     mesh.frustumCulled = false; // instances span the whole view; per-instance culling is not worth it

@@ -1,0 +1,80 @@
+import type { Pose } from '../mobs/model';
+
+/**
+ * How a player stands, walks, strikes, blocks and draws a bow: vanilla's
+ * HumanoidModel.setupAnim. The numbers are vanilla's, in its own axes (y
+ * down); our models stand the other way up, a half turn about z away, which
+ * turns pitch and yaw round and leaves roll alone.
+ */
+export type ArmPose = 'empty' | 'item' | 'block' | 'bow';
+export interface PlayerPose {
+  /** Walk cycle position and swing amount (vanilla WalkAnimationState). */
+  pos: number; amt: number;
+  /** Head turn against the body, and its pitch (up is positive), in radians. */
+  headYaw: number; pitch: number;
+  /** Age in ticks, for the arms' slow sway. */
+  time: number;
+  /** How far through a swing (0-1), and whether the left arm makes it. */
+  swing: number; swingLeft: boolean;
+  crouching: boolean;
+  right: ArmPose; left: ArmPose;
+}
+
+const DEG = Math.PI / 180;
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+export function posePlayer(pose: Pose, s: PlayerPose): void {
+  pose.reset();
+  const head = { x: -s.pitch, y: -s.headYaw };
+  let bodyX = 0, bodyY = 0;
+  const walk = Math.cos(s.pos * 0.6662), back = Math.cos(s.pos * 0.6662 + Math.PI);
+  /** Arms and legs: rotations, and where the arms' pivots are. */
+  const R = { x: back * s.amt, y: 0, z: 0, px: -5, pz: 0 }, L = { x: walk * s.amt, y: 0, z: 0, px: 5, pz: 0 };
+  const legR = walk * 1.4 * s.amt, legL = back * 1.4 * s.amt;
+  // HumanoidModel.poseRightArm / poseLeftArm.
+  for (const [arm, kind, i] of [[R, s.right, 1], [L, s.left, -1]] as const) {
+    if (kind === 'item') arm.x = arm.x * 0.5 - Math.PI / 10;
+    else if (kind === 'block') {
+      arm.x = arm.x * 0.5 - 0.9424779 + clamp(head.x, -1.3962634, 0.43633232);
+      arm.y = -30 * i * DEG + clamp(head.y, -Math.PI / 6, Math.PI / 6);
+    }
+  }
+  if (s.right === 'bow' || s.left === 'bow') {
+    const [near, far, i] = s.right === 'bow' ? [R, L, 1] : [L, R, -1];
+    near.y = -0.1 * i + head.y;
+    far.y = 0.5 * i + head.y;
+    near.x = far.x = -Math.PI / 2 + head.x;
+  }
+  // setupAttackAnimation: the body turns into the blow and the arm comes down across it.
+  if (s.swing > 0) {
+    const arm = s.swingLeft ? L : R;
+    bodyY = Math.sin(Math.sqrt(s.swing) * Math.PI * 2) * 0.2 * (s.swingLeft ? -1 : 1);
+    R.pz = Math.sin(bodyY) * 5; R.px = -Math.cos(bodyY) * 5;
+    L.pz = -Math.sin(bodyY) * 5; L.px = Math.cos(bodyY) * 5;
+    R.y += bodyY; L.y += bodyY; L.x += bodyY;
+    const f = 1 - (1 - s.swing) ** 4;
+    arm.x -= Math.sin(f * Math.PI) * 1.2 + Math.sin(s.swing * Math.PI) * -(head.x - 0.7) * 0.75;
+    arm.y += bodyY * 2;
+    arm.z += Math.sin(s.swing * Math.PI) * -0.4;
+  }
+  let headY = 0, bodyDrop = 0, armDrop = 0, legZ = 0;
+  if (s.crouching) {
+    bodyX = 0.5;
+    R.x += 0.4; L.x += 0.4;
+    headY = 4.2; bodyDrop = 3.2; armDrop = 3.2; legZ = 4;
+  }
+  // AnimationUtils.bobArms.
+  const sway = Math.cos(s.time * 0.09) * 0.05 + 0.05, nod = Math.sin(s.time * 0.067) * 0.05;
+  R.z += sway; L.z -= sway; R.x += nod; L.x -= nod;
+
+  const put = (name: string, x: number, y: number, z: number, ox = 0, oy = 0, oz = 0) => {
+    const e = pose.get(name);
+    e.rx = -x; e.ry = -y; e.rz = z; e.ox = -ox; e.oy = -oy; e.oz = oz;
+  };
+  put('head', head.x, head.y, 0, 0, headY);
+  put('body', bodyX, bodyY, 0, 0, bodyDrop);
+  put('armR', R.x, R.y, R.z, R.px + 5, armDrop, R.pz);
+  put('armL', L.x, L.y, L.z, L.px - 5, armDrop, L.pz);
+  put('legR', legR, 0.005, 0.005, 0, 0, legZ);
+  put('legL', legL, -0.005, -0.005, 0, 0, legZ);
+}

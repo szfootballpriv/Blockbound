@@ -128,7 +128,13 @@ export function playerDoll(armor: readonly (ItemStack | null)[]): string {
 }
 
 /** The outline shown in an empty armor slot (vanilla empty_armor_slot_* sprites). */
-export function armorSlotOutline(slot: ArmorSlot): string {
+/** A shield, for the empty offhand slot (vanilla empty_slot_shield). */
+const SHIELD_OUTLINE = [
+  '................', '..OOOOOOOOOOOO..', '..O....##....O..', '..O....##....O..', '..O....##....O..', '..O....##....O..', '..O....##....O..', '..O....##....O..',
+  '..O....##....O..', '..O....##....O..', '..OO...##...OO..', '...O...##...O...', '...OO..##..OO...', '....OO.##.OO....', '.....OOOOOO.....', '................',
+];
+
+export function armorSlotOutline(slot: ArmorSlot | 'offhand'): string {
   const key = `outline-${slot}`;
   const hit = cache.get(key);
   if (hit) return hit;
@@ -136,7 +142,7 @@ export function armorSlotOutline(slot: ArmorSlot): string {
   c.width = 16;
   c.height = 16;
   const ctx = c.getContext('2d')!;
-  const rows = ARMOR_SHAPES[slot];
+  const rows = slot === 'offhand' ? SHIELD_OUTLINE : ARMOR_SHAPES[slot];
   for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
     const ch = rows[y][x];
     if (ch === '.') continue;

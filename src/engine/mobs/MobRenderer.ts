@@ -315,18 +315,29 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow';
-const HELD_TRANSFORMS: Record<HeldKind, { r: [number, number, number]; t: [number, number, number]; s: number }> = {
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'shield' | 'shieldUp';
+type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
+const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
   generated: { r: [0, 0, 0], t: [0, 3, 1], s: 0.55 },
   handheld: { r: [0, -90, 55], t: [0, 4, 0.5], s: 0.85 },
   bow: { r: [-80, 260, -40], t: [-1, -2, 2.5], s: 0.9 },
+  shield: { r: [0, 90, 0], t: [10, 6, -4], s: 1 },
+  shieldUp: { r: [45, 155, 0], t: [-3.49, 11, -2], s: 1 },
+};
+/** And in the left hand (vanilla thirdperson_lefthand, where a model has one; mirrored when it is applied). */
+const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
+  handheld: { r: [0, 90, -55], t: [0, 4, 0.5], s: 0.85 },
+  bow: { r: [-80, -280, 40], t: [-1, -2, 2.5], s: 0.9 },
+  shield: { r: [0, 90, 0], t: [10, 6, 12], s: 1 },
+  shieldUp: { r: [45, 155, 0], t: [11.51, 7, 2.5], s: 1 },
 };
 /** Items drawn like tools (vanilla item/handheld): tools, weapons and sticks. */
 const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:blaze_rod']);
 
 export function heldKind(id: string): HeldKind {
   if (id === 'blockbound:bow') return 'bow';
+  if (getItem(id)?.use === 'block') return 'shield';
   if (itemModel(id).cube) return 'block';
   const item = getItem(id);
   return item?.tool || HANDHELD.has(id) ? 'handheld' : 'generated';
@@ -339,17 +350,17 @@ export function heldKind(id: string): HeldKind {
  * and apply the item's display transform. Our bones carry vanilla's over
  * (B = S Bv S^-1, S the half turn about z and the 24-pixel drop), so the
  * same chain in our space starts at our pivot and adds the half turn.
- * `pivot` is the arm's pivot in pixels.
+ * `pivot` is the arm's pivot in pixels; `left` mirrors it all for the left arm.
  */
-export function heldMatrix(kind: HeldKind, pivot: readonly number[], out: THREE.Matrix4): THREE.Matrix4 {
-  const d = HELD_TRANSFORMS[kind];
+export function heldMatrix(kind: HeldKind, pivot: readonly number[], out: THREE.Matrix4, left = false): THREE.Matrix4 {
+  const d = (left ? LEFT_TRANSFORMS[kind] : undefined) ?? HELD_TRANSFORMS[kind], i = left ? -1 : 1;
   out.makeTranslation(pivot[0] / 16, pivot[1] / 16, pivot[2] / 16);
   out.multiply(HALF_TURN_Z);
   out.multiply(_t.makeRotationX(-Math.PI / 2));
   out.multiply(_t.makeRotationY(Math.PI));
-  out.multiply(_t.makeTranslation(1 / 16, 0.125, -0.625));
-  out.multiply(_t.makeTranslation(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16));
-  out.multiply(_t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * DEG, d.r[2] * DEG, 'XYZ')));
+  out.multiply(_t.makeTranslation(i / 16, 0.125, -0.625));
+  out.multiply(_t.makeTranslation(i * d.t[0] / 16, d.t[1] / 16, d.t[2] / 16));
+  out.multiply(_t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, i * d.r[1] * DEG, i * d.r[2] * DEG, 'XYZ')));
   return out.multiply(_t.makeScale(d.s, d.s, d.s));
 }
 const HELD_MATRICES = new Map<string, THREE.Matrix4>();
@@ -422,6 +433,8 @@ export class MobRenderer {
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
+  /** Other bodies this frame that want a shadow, and flames when they burn: players. */
+  readonly guests: { id: number; x: number; y: number; z: number; width: number; height: number; radius: number; burning: boolean }[] = [];
   private fireMesh: THREE.Mesh;
   /** Armor pieces by slot and material, built on first sight. */
   private armorAssets = new Map<string, { model: BuiltModel; material: THREE.ShaderMaterial }>();
@@ -906,7 +919,8 @@ export class MobRenderer {
   update(a: number, camX: number, camY: number, camZ: number): void {
     let shadows = 0;
     let fireQuads = 0;
-    if (this.mobs.size > this.shadowCap) this.growShadows(this.mobs.size);
+    const bodies = this.mobs.size + this.guests.length;
+    if (bodies > this.shadowCap) this.growShadows(bodies);
     const sh = this.aShadow.array as Float32Array, al = this.aAlpha.array as Float32Array;
     for (const r of this.mobs.values()) {
       const x = r.px + (r.x - r.px) * a, y = r.py + (r.y - r.py) * a, z = r.pz + (r.z - r.pz) * a;
@@ -960,15 +974,22 @@ export class MobRenderer {
       u.uHideWool.value = (MOBS[r.type].tameable || r.type === 'ocelot' ? !(r.flags & MOB_TAME) : r.flags & MOB_SHEARED) ? 1 : 0;
       // vanilla Wolf.getWetShade: 0.75 when soaked, back to 1 as it shakes.
       u.uShade.value = r.flags & MOB_WET ? Math.min(1, 0.75 + Math.max(0, r.shake) / 2 * 0.25) : 1;
-      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r, x, y, z, k, camX, camZ);
+      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r.id, MOBS[r.type].width * k, MOBS[r.type].height * k, x, y, z, camX, camZ);
       if (this.shadows && !r.dying && !hidden) {
-        const s = this.shadowFor(r.type, x, y, z, camX, camY, camZ);
+        const s = this.shadowFor(x, y, z, camX, camY, camZ);
         if (s) {
           sh[shadows * 4] = x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = z; sh[shadows * 4 + 3] = SHADOW_RADIUS[r.type] * (baby ? MOBS[r.type].babyScale : r.type === 'slime' ? k : 1);
           al[shadows] = s.alpha;
           shadows++;
         }
       }
+    }
+    for (const g of this.guests) {
+      if (g.burning) fireQuads = this.flame(fireQuads, g.id, g.width, g.height, g.x, g.y, g.z, camX, camZ);
+      const s = this.shadows ? this.shadowFor(g.x, g.y, g.z, camX, camY, camZ) : null;
+      if (!s) continue;
+      sh[shadows * 4] = g.x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = g.z; sh[shadows * 4 + 3] = g.radius;
+      al[shadows++] = s.alpha;
     }
     this.drawLeads(a);
     this.fireMesh.visible = fireQuads > 0;
@@ -1129,16 +1150,15 @@ export class MobRenderer {
    * further back than the last, until they pass its height; alternate sheets
    * are mirrored and start at a different frame.
    */
-  private flame(q: number, r: Replica, x: number, y: number, z: number, k: number, camX: number, camZ: number): number {
-    const def = MOBS[r.type];
-    const f = def.width * 1.4 * k;
+  private flame(q: number, id: number, width: number, height: number, x: number, y: number, z: number, camX: number, camZ: number): number {
+    const f = width * 1.4;
     let dx = x - camX, dz = z - camZ;
     const l = Math.hypot(dx, dz) || 1;
     dx /= l; dz /= l;
     // Sheet axes: right across the view, depth towards the camera.
     const rx = -dz, rz = dx;
-    let half = 0.5, rise = 0, depth = -0.3 + Math.floor(def.height * k / f) * 0.02;
-    let left = def.height * k / f;
+    let half = 0.5, rise = 0, depth = -0.3 + Math.floor(height / f) * 0.02;
+    let left = height / f;
     const pos = this.firePos.array as Float32Array, uv = this.fireUv.array as Float32Array;
     for (let i = 0; left > 0 && q < FIRE_MAX_QUADS; i++, q++) {
       const cx = x + dx * depth * f, cz = z + dz * depth * f;
@@ -1146,7 +1166,7 @@ export class MobRenderer {
       const hw = half * f;
       const mirror = Math.floor(i / 2) % 2 === 0;
       const u0 = mirror ? 1 : 0, u1 = 1 - u0;
-      const frame = (i * 11 + r.id * 7) % 32;
+      const frame = (i * 11 + id * 7) % 32;
       const o = q * 12;
       pos[o] = cx - rx * hw; pos[o + 1] = y0; pos[o + 2] = cz - rz * hw;
       pos[o + 3] = cx + rx * hw; pos[o + 4] = y0; pos[o + 5] = cz + rz * hw;
@@ -1176,7 +1196,7 @@ export class MobRenderer {
    * on the first surface within 2 blocks below, fading with the height above
    * it, with distance from the camera and in the dark.
    */
-  private shadowFor(type: MobType, x: number, y: number, z: number, cx: number, cy: number, cz: number): { y: number; alpha: number } | null {
+  private shadowFor(x: number, y: number, z: number, cx: number, cy: number, cz: number): { y: number; alpha: number } | null {
     const d2 = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
     if (d2 > 256) return null;
     const bx = Math.floor(x), bz = Math.floor(z);
@@ -1192,7 +1212,6 @@ export class MobRenderer {
       const alpha = 0.6 * Math.max(0, 1 - fall / 2) * (1 - d2 / 256) * (0.35 + 0.65 * Math.sqrt(lightF));
       return alpha > 0.01 ? { y: top + 0.002, alpha } : null;
     }
-    void type;
     return null;
   }
 

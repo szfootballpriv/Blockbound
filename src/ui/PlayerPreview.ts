@@ -4,6 +4,9 @@ import { ARMOR_SLOTS, getItem, type ArmorMaterial, type ArmorSlot } from '../inv
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
 import { PLAYER, armorModel } from '../engine/player/playerModel';
+import { createItemMaterial, itemModel, lightPerObject } from '../engine/itemModels';
+import { heldKind, heldMatrix } from '../engine/mobs/MobRenderer';
+import type { ChunkUniforms } from '../engine/materials';
 
 /**
  * The mob shader with inventory lighting (vanilla
@@ -53,7 +56,12 @@ export class PlayerPreview {
   /** False when WebGL is unavailable (the caller shows a flat picture instead). */
   readonly ok: boolean;
 
-  constructor() {
+  /** What the hands hold. */
+  private held: ({ id: string; mesh: THREE.Mesh } | null)[] = [null, null];
+  private itemMaterial: THREE.ShaderMaterial | null = null;
+
+  /** `world` is where the block and item pictures come from (without it the hands stay empty). */
+  constructor(world: ChunkUniforms | null = null) {
     this.canvas = document.createElement('canvas');
     this.canvas.className = 'player-preview-canvas';
     try {
@@ -73,6 +81,7 @@ export class PlayerPreview {
     this.root.add(mesh);
     this.player = { model, pose, mesh, bones };
     this.scene.add(this.root);
+    if (world) this.itemMaterial = createItemMaterial({ ...world, uDaylight: { value: 1 }, uGamma: { value: 0 } }, false);
     this.camera.position.set(0, 0.95, -4);
     this.camera.lookAt(0, 0.95, 0);
   }
@@ -100,6 +109,24 @@ export class PlayerPreview {
         this.root.add(mesh);
       }
       mesh.visible = true;
+    });
+  }
+
+  /** Show what the right hand and the left hold (item ids). */
+  setHeld(main: string | null, off: string | null): void {
+    if (!this.player || !this.itemMaterial) return;
+    [main, off].forEach((id, i) => {
+      const old = this.held[i];
+      if ((old?.id ?? null) === id) return;
+      if (old) this.root.remove(old.mesh);
+      this.held[i] = null;
+      if (!id) return;
+      const mesh = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial!);
+      mesh.matrixAutoUpdate = false;
+      mesh.frustumCulled = false;
+      lightPerObject(mesh, () => [1, 1]);
+      this.root.add(mesh);
+      this.held[i] = { id, mesh };
     });
   }
 
@@ -157,12 +184,21 @@ export class PlayerPreview {
     armL.rz = -(Math.cos(t * 0.09) * 0.05 + 0.05);
     armR.rx = Math.sin(t * 0.067) * 0.05;
     armL.rx = -Math.sin(t * 0.067) * 0.05;
+    // vanilla poseRightArm / poseLeftArm: an arm with something in its hand is held out a little.
+    if (this.held[0]) armR.rx += Math.PI / 10;
+    if (this.held[1]) armL.rx += Math.PI / 10;
     const breath = Math.sin(t * 0.05) * 0.15;
     pose.get('body').oy = 0;
     head.oy = breath * 0.4;
     armR.oy = breath * 0.4;
     armL.oy = breath * 0.4;
     poseMatrices(pose, bones);
+    this.held.forEach((h, k) => {
+      if (!h) return;
+      const at = pose.model.index.get(k ? 'armL' : 'armR')!;
+      h.mesh.matrix.multiplyMatrices(pose.world[at], heldMatrix(heldKind(h.id), pose.model.parts[at].pivot, new THREE.Matrix4(), k === 1));
+      h.mesh.matrixWorldNeedsUpdate = true;
+    });
     this.renderer.render(this.scene, this.camera);
   };
 }

@@ -4,7 +4,7 @@ import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
 import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
-import type { InventorySnapshot } from '../inventory/Inventory';
+import type { Hand, InventorySnapshot } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
 import { compostChance } from '../server/composting';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
@@ -20,7 +20,9 @@ export interface InteractionContext {
   inventory(): InventorySnapshot;
   stats(): StatsSnapshot;
   /** Play the arm swing (breaking, placing, punching). */
-  swing(): void;
+  swing(hand?: Hand): void;
+  /** Is this item cooling down (a shield an axe knocked aside)? */
+  coolingDown?(item: string): boolean;
   /** Sneaking: using a block with a menu while holding a block places it instead (vanilla). */
   sneaking?(): boolean;
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
@@ -50,8 +52,10 @@ export class InteractionController {
   /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
   entityTarget: { id: number; distance: number; type?: MobType; view?: MobInteractView } | null = null;
   breaking: { x: number; y: number; z: number; progress: number } | null = null;
-  /** Ticks spent eating, or null when not eating. */
+  /** Ticks spent using an item (eating, drawing a bow, holding up a shield), or null. */
   eating: number | null = null;
+  /** The hand that does it. */
+  usingHand: Hand = 'main';
   private attackCooldown = 0;
   private useCooldown = 0;
   /**
@@ -86,16 +90,21 @@ export class InteractionController {
     return Math.min(9, Math.floor(b.progress * 10));
   }
 
-  private held(): string | null {
+  private held(hand: Hand = 'main'): string | null {
     const inv = this.ctx.inventory();
-    return inv.slots[inv.selected]?.item ?? null;
+    return (hand === 'off' ? inv.offhand : inv.slots[inv.selected])?.item ?? null;
+  }
+
+  /** The item being used, or null. */
+  get usingItem(): string | null {
+    return this.eating === null ? null : this.held(this.usingHand);
   }
 
   /** Does the held item do something when used on a block (place it, light a fire)? */
-  private selectedPlacesBlock(): boolean {
-    const h = this.held();
+  private selectedPlacesBlock(hand: Hand = 'main'): boolean {
+    const h = this.held(hand);
     const item = h ? getItem(h) : undefined;
-    return !!item && (item.block !== null || item.use !== null);
+    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block'));
   }
 
   /**
@@ -103,33 +112,47 @@ export class InteractionController {
    * on a cow, dye on a sheep, breeding food, a spawn egg of the same animal):
    * using them there does not also eat or throw them.
    */
-  private usesOnMob(): boolean {
+  private usesOnMob(hand: Hand = 'main'): boolean {
     const e = this.entityTarget;
     if (!e?.type) return false;
     const inv = this.ctx.inventory();
-    const view = { ...e.view, sneaking: !!this.ctx.sneaking?.(), tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!inv.slots[inv.selected]?.name };
-    return itemActsOnMob(this.held(), e.type, view);
+    const view = { ...e.view, sneaking: !!this.ctx.sneaking?.(), tying: !!(this.ctx.sneaking?.() && this.ctx.leading?.()), tagged: !!(hand === 'off' ? inv.offhand : inv.slots[inv.selected])?.name };
+    return itemActsOnMob(this.held(hand), e.type, view);
   }
 
   /** Is the held item food the player can eat now (or milk, which can always be drunk)? */
-  canEatHeld(): boolean {
-    const h = this.held();
+  canEatHeld(hand: Hand = 'main'): boolean {
+    const h = this.held(hand);
     if (h && getItem(h)?.use === 'drink') return true;
     if (!h || !getItem(h)?.food) return false;
     return this.ctx.mode() === 'creative' || !!getItem(h)?.food?.alwaysEdible || this.ctx.stats().food < 20;
   }
 
   /** A bow can be drawn with an arrow in the inventory, or always in creative (vanilla BowItem.use). */
-  canDrawHeld(): boolean {
-    if (this.held() !== 'blockbound:bow') return false;
-    return this.ctx.mode() === 'creative' || this.ctx.inventory().slots.some((s) => s?.item === 'blockbound:arrow');
+  canDrawHeld(hand: Hand = 'main'): boolean {
+    if (this.held(hand) !== 'blockbound:bow') return false;
+    const inv = this.ctx.inventory();
+    return this.ctx.mode() === 'creative' || inv.offhand?.item === 'blockbound:arrow' || inv.slots.some((s) => s?.item === 'blockbound:arrow');
   }
 
-  /** What the held "use" is doing: eating, drawing a bow, or nothing. */
-  get useKind(): 'eat' | 'drink' | 'bow' | null {
+  /** A shield can be raised unless an axe has just knocked it aside. */
+  canBlockHeld(hand: Hand = 'main'): boolean {
+    const h = this.held(hand);
+    return !!h && getItem(h)?.use === 'block' && !this.ctx.coolingDown?.(h);
+  }
+
+  /** The hand whose item "use" would hold on to: eat, drink, draw or block with; null when neither has one. */
+  holdingHand(): Hand | null {
+    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canBlockHeld(hand)) return hand;
+    return null;
+  }
+
+  /** What the held "use" is doing: eating, drawing a bow, holding up a shield, or nothing. */
+  get useKind(): 'eat' | 'drink' | 'bow' | 'block' | null {
+    const h = this.usingItem;
     if (this.eating === null) return null;
-    const h = this.held();
-    return h === 'blockbound:bow' ? 'bow' : h && getItem(h)?.use === 'drink' ? 'drink' : 'eat';
+    const use = h ? getItem(h)?.use : null;
+    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : 'eat';
   }
 
   /**
@@ -137,25 +160,27 @@ export class InteractionController {
    * furnace, sleep in a bed)? Not while sneaking with something in hand:
    * then the item is used instead (vanilla).
    */
-  targetHasMenu(): boolean {
+  targetHasMenu(hand: Hand = 'main'): boolean {
     if (!this.target) return false;
     const at = this.target;
+    /** Sneaking with anything in either hand uses that instead (vanilla isSecondaryUseActive). */
+    const passes = !!this.ctx.sneaking?.() && (this.held() !== null || this.held('off') !== null);
     // A fence takes what the player leads, and gives back what is tied to it.
-    if (IS_FENCE[at.block] && (this.ctx.leading?.() || this.ctx.knotAt?.(at.x, at.y, at.z))) return !(this.ctx.sneaking?.() && this.held() !== null);
+    if (IS_FENCE[at.block] && (this.ctx.leading?.() || this.ctx.knotAt?.(at.x, at.y, at.z))) return !passes;
     // Shears and bottles take the honey from a full hive.
-    if (HIVE_STATE[at.block]?.honey === MAX_HONEY && (this.held() === 'blockbound:shears' || this.held() === 'blockbound:glass_bottle')) return !this.ctx.sneaking?.();
-    const def = getBlock(this.target.block), held = this.held();
+    if (HIVE_STATE[at.block]?.honey === MAX_HONEY && (this.held(hand) === 'blockbound:shears' || this.held(hand) === 'blockbound:glass_bottle')) return !this.ctx.sneaking?.();
+    const def = getBlock(this.target.block), held = this.held(hand);
     // Composters take what rots and give the meal when ready; cauldrons fill and empty buckets.
     const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
-    if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !(this.ctx.sneaking?.() && held !== null);
+    if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
     if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
-    return !(this.ctx.sneaking?.() && this.held() !== null);
+    return !passes;
   }
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
   holdAction(): 'attack' | 'use' {
-    return (this.canEatHeld() || this.canDrawHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
+    return (this.canEatHeld() || this.canDrawHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
   }
 
   private ticksFor(block: number): number {
@@ -175,6 +200,8 @@ export class InteractionController {
       else this.attackPress(true);
     }
     if (input.consume('attack')) this.attackPress();
+    // F: the hands trade what they hold (vanilla keySwapOffhand); whatever was in use is let go.
+    if (input.consume('swapHands')) { this.eating = null; this.ctx.send({ t: 'swapHands' }); }
     if (input.consume('use')) this.use();
   }
 
@@ -239,74 +266,75 @@ export class InteractionController {
     }
   }
 
-  /** Right click / tap: open a menu block, place the held block or start eating. */
+  /**
+   * Right click / tap (vanilla Minecraft.startUseItem): the main hand first -
+   * open a menu block, place its block, start eating - and when it has
+   * nothing to do here, the other hand.
+   */
   private use(): void {
     if (this.eating !== null) return;
-    let t = this.target;
     this.useCooldown = PLACE_DELAY;
+    if (!this.useHand('main')) this.useHand('off');
+  }
+
+  /** Use one hand; true when that did something. */
+  private useHand(hand: Hand): boolean {
+    const off = hand === 'off' ? { hand } : {};
+    const held = this.held(hand);
+    if (hand === 'off' && !held) return false;
+    let t = this.target;
     const e = this.entityTarget;
     if (e) {
       // Vanilla interactAt/interact first; shears on a sheep shear it. Anything else falls through to using the item.
       // Asked first: the answer may change what is in the hand at once (a bucket fills), which must not be used as well.
-      const acts = this.usesOnMob();
-      this.ctx.send({ t: 'interact', id: e.id });
-      if (acts) { this.ctx.swing(); return; }
+      const acts = this.usesOnMob(hand);
+      if (hand === 'main') this.ctx.send({ t: 'interact', id: e.id });
+      if (acts && hand === 'main') { this.ctx.swing(); return true; }
     }
-    if (t && this.targetHasMenu()) {
-      this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
-      this.ctx.swing();
-      return;
-    }
+    /** Use the item on the block at `at`. */
+    const place = (at: RayHit): true => {
+      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, ...off });
+      this.ctx.swing(hand);
+      return true;
+    };
+    /** Use the item along the look direction (or, for armor, on oneself). */
+    const useItem = (along: boolean): boolean => {
+      if (along && !this.lastRay) return false;
+      const [, , , dx, dy, dz] = along ? this.lastRay! : [0, 0, 0, 0, 0, -1];
+      this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))), ...off });
+      this.ctx.swing(hand);
+      return true;
+    };
+    if (t && this.targetHasMenu(hand)) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).
-    if (t && this.plantsOnTarget()) {
-      this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
-      this.ctx.swing();
-      return;
-    }
-    if (this.canEatHeld() || this.canDrawHeld()) {
+    if (t && this.plantsOnTarget(hand)) return place(t);
+    if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canBlockHeld(hand)) {
       this.eating = 0;
-      this.ctx.send({ t: 'startUse' });
-      return;
+      this.usingHand = hand;
+      this.ctx.send({ t: 'startUse', ...off });
+      return true;
     }
-    const held = this.held();
     // (Vanilla writes names at an anvil; here a tag used on nothing in particular asks for one.)
-    if (held === 'blockbound:name_tag') { this.ctx.nameTag?.(); return; }
+    if (held === 'blockbound:name_tag') { if (hand === 'main') this.ctx.nameTag?.(); return true; }
+    const use = held ? getItem(held)?.use : null;
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
-    if (held && getItem(held)?.use === 'equip') {
-      this.ctx.send({ t: 'useItem', yaw: 0, pitch: 0 });
-      this.ctx.swing();
-      return;
-    }
+    if (use === 'equip') return useItem(false);
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
-    if (held && getItem(held)?.use === 'throw') {
-      if (!this.lastRay) return;
-      const [, , , dx, dy, dz] = this.lastRay;
-      this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))) });
-      this.ctx.swing();
-      return;
-    }
-    // Buckets are used along the look direction; the server traces the ray (fluid sources included).
-    if (held && getItem(held)?.use === 'bucket') {
-      if (!this.lastRay) return;
-      const [, , , dx, dy, dz] = this.lastRay;
-      this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))) });
-      this.ctx.swing();
-      return;
-    }
+    // Buckets are used along it too; the server traces the ray (fluid sources included).
+    if (use === 'throw' || use === 'bucket') return useItem(true);
     // Lily pads and frogspawn target the water surface (vanilla uses a fluid-aware ray for them).
     if ((held === 'blockbound:lily_pad' || held === 'blockbound:frogspawn') && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;
       const w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode()), true);
       if (w && isWater(w.block) && (!t || w.distance < t.distance)) t = w;
     }
-    if (!t || !this.selectedPlacesBlock()) return;
-    this.ctx.send({ t: 'placeBlock', x: t.x, y: t.y, z: t.z, face: t.face });
-    this.ctx.swing();
+    if (!t || !this.selectedPlacesBlock(hand)) return false;
+    return place(t);
   }
 
   /** Is the held item a crop's seed (wheat seeds, a carrot, a potato) aimed at the top of farmland? */
-  private plantsOnTarget(): boolean {
-    const t = this.target, h = this.held();
+  private plantsOnTarget(hand: Hand): boolean {
+    const t = this.target, h = this.held(hand);
     const block = h ? getItem(h)?.block ?? null : null;
     return !!t && block !== null && CROP_KIND[block] > 0 && t.face === 2 && FARMLAND_MOISTURE[t.block] >= 0;
   }

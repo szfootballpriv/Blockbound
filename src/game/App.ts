@@ -16,6 +16,7 @@ import { isTouchDevice, loadSettings, saveSettings, type Settings } from './sett
 import { seedFromString } from '../world/gen/random';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
+import { itemIcon } from '../ui/icons';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
@@ -65,7 +66,7 @@ export class App {
       if (!g || g.state !== 'playing') return;
       g.selectSlot(slot);
       g.send({ t: 'drop', all: true });
-    });
+    }, () => { if (this.game?.state === 'playing') this.input.press('swapHands'); });
     this.touch = new TouchControls(uiRoot, this.input, () => this.settings);
     this.touch.holdAction = () => this.game?.interaction.holdAction() ?? 'attack';
     this.deathScreen = new DeathScreen(uiRoot, {
@@ -80,6 +81,7 @@ export class App {
       button: (index) => this.game?.send({ t: 'menuButton', index }),
       close: () => this.closeInventory(),
     });
+    this.inventoryScreen.uniforms = this.renderer.uniforms;
     this.nameScreen = new NameTagScreen(uiRoot, { done: (name) => this.nameTagDone(name) });
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
@@ -432,6 +434,13 @@ export class App {
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);
     this.hud.setMount(this.game?.mountHud() ?? null);
+    this.hud.setCooldowns(g.cooling());
+    this.hud.setTouch(this.touchMode);
+    if (this.touchMode) {
+      // What the use button would hold up: a shield, a bow, something to eat; else whatever the other hand has.
+      const hand = g.interaction.holdingHand(), inv = g.inventory, item = hand === 'main' ? inv.slots[inv.selected]?.item : inv.offhand?.item;
+      this.touch.setUseItem(item && g.state === 'playing' ? itemIcon(item) : null);
+    }
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

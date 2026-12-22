@@ -7,7 +7,7 @@ import { degreesPerPixel, type Settings } from '../game/settings';
  *   (descend while flying), Ctrl sprint (or double-tap W), C also descends
  *   while flying, mouse look, left click break,
  *   right click place, middle click pick block, 1-9 / wheel hotbar,
- *   E inventory, Q drop one (Ctrl+Q the stack), Esc pause, F3 debug overlay.
+ *   E inventory, Q drop one (Ctrl+Q the stack), F swap hands, Esc pause, F3 debug overlay.
  */
 export class KeyboardMouse {
   private keys = new Set<string>();
@@ -68,7 +68,7 @@ export class KeyboardMouse {
     const code = e.code;
     if (['Space', 'Tab', 'F3', 'Escape', 'KeyQ'].includes(code) || code.startsWith('Digit')) e.preventDefault();
     // Sprinting with Ctrl while moving must not trigger Ctrl+S (save page), Ctrl+D (bookmark) and the like.
-    if ((e.ctrlKey || e.metaKey) && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space'].includes(code)) e.preventDefault();
+    if ((e.ctrlKey || e.metaKey) && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space'].includes(code)) e.preventDefault();
     // Q repeats while held, like vanilla (drops one item per repeat).
     if (code === 'KeyQ') this.input.press(e.ctrlKey || e.metaKey ? 'dropAll' : 'drop');
     if (e.repeat) return;
@@ -80,6 +80,7 @@ export class KeyboardMouse {
     }
     if (code === 'Space') this.input.press('jump', e.timeStamp);
     if (code === 'KeyE') this.input.press('inventory');
+    if (code === 'KeyF') this.input.press('swapHands');
     if (code === 'Escape') this.input.press('pause');
     if (code === 'F3') this.input.press('debug');
     if (code.startsWith('Digit')) {

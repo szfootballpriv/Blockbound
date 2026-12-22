@@ -52,7 +52,16 @@ export function itemIcon(itemId: string): string {
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
   const flat = item ? flatIcon(item) : null;
-  if (item && item.block === null && flat) {
+  if (item?.use === 'block') {
+    // The shield's whole face (vanilla draws its model in the slot, turned a little), with its edge on the left.
+    const k = 2.45, tall = (half: number, part: string, shade: number) => ctx.drawImage(tileCanvas(`shield_front_${part}`, 0xffffff, shade), 0, 0, 12, 11, 0, half * 11, 12, 11);
+    ctx.setTransform(1.6, -0.5, 0, k, 13, 6.5);
+    ctx.fillStyle = '#5c5e66';
+    ctx.fillRect(0, 0, 2, 22);
+    ctx.setTransform(k, 0.32, 0, k, 16, 5.5);
+    tall(0, 'top', 1); tall(1, 'bottom', 0.94);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+  } else if (item && item.block === null && flat) {
     ctx.drawImage(tileCanvas(flat, 0xffffff, 1), 8, 8, 48, 48);
   } else if (item && item.block !== null) {
     const def = BLOCKS[item.block];
@@ -152,5 +161,5 @@ export function stackHtml(s: { item: string; count: number; damage?: number } | 
     const w = Math.round(f * 13);
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
-  return `<img src="${itemIcon(s.item)}" alt="">${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+  return `<img src="${itemIcon(s.item)}" data-item="${s.item}" alt="">${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
 }

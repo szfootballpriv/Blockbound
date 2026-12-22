@@ -2075,24 +2075,42 @@ function paintStage5H(make: Make, r: Random): void {
     }
   });
 
-  // --- Shield: planks in an iron frame, as it hangs in a slot ----------------------
+  // --- Shield: planks in an iron frame --------------------------------------------
+  /** A texel of the plate, 12 wide and 22 tall (vanilla ShieldModel), as seen from its front or its back. */
+  const shieldTexel = (x: number, y: number, back: boolean): RGB => {
+    const rim = x === 0 || x === 11 || y === 0 || y === 21, n = r.next();
+    if (rim) {
+      // Iron strip: lit along the top and left, with a rivet every few texels.
+      const rivet = (x === 0 || x === 11 ? y % 5 === 3 : x % 5 === 3) && !((x === 0 || x === 11) && (y === 0 || y === 21));
+      return scale(rivet ? [204, 206, 212] : [132, 134, 142], (x === 0 || y === 0 ? 1.1 : 0.84) * (0.95 + n * 0.09));
+    }
+    const plank = Math.floor((x - 1) / 2.5), seam = (x - 1) % 5 === 4 || (x - 1) % 5 === 2;
+    const tone = [1, 0.92, 1.05, 0.96][plank % 4] * (0.9 + ((y * 7 + plank * 11) % 6) * 0.025 + n * 0.06);
+    const wood: RGB = back ? [98, 70, 40] : [126, 90, 50];
+    // The frame throws a thin shadow on the boards.
+    const shadow = x === 1 || y === 1 ? 0.78 : 1;
+    if (!back && y >= 9 && y <= 12 && x >= 4 && x <= 7) {
+      // The boss in the middle: a low iron dome.
+      const d = Math.hypot(x - 5.5, y - 10.5);
+      if (d < 2.2) return scale([150, 152, 160], (x < 5.5 ? 1.16 : 0.9) * (y < 10.5 ? 1.08 : 0.88) * (0.97 + n * 0.05));
+    }
+    if (back && (y === 6 || y === 15)) return scale([92, 94, 100], 0.95 + n * 0.1); // battens the grip is fixed to
+    return scale(wood, tone * shadow * (seam ? 0.72 : 1));
+  };
+  for (const back of [false, true]) for (const half of [0, 1]) make(`shield_${back ? 'back' : 'front'}_${half ? 'bottom' : 'top'}`, (t) => {
+    clear(t);
+    for (let y = 0; y < 11; y++) for (let x = 0; x < 12; x++) t.set(x, y, shieldTexel(x, y + half * 11, back));
+    // The grip's leather, beside the plate.
+    for (let y = 0; y < S; y++) for (let x = 12; x < S; x++) t.set(x, y, scale([104, 66, 38], (y % 3 === 0 ? 0.78 : 1) * (0.92 + r.next() * 0.14)));
+  });
+  // In a slot: the shield turned a little to the side, its edge showing.
   make('shield', (t) => {
     clear(t);
-    for (let y = 0; y < S; y++) for (let x = 3; x < 13; x++) {
-      if ((y === 0 || y === S - 1) && (x === 3 || x === 12)) continue;
-      const px = x - 3, rim = px === 0 || px === 9 || y === 0 || y === S - 1;
-      if (rim) {
-        const light = px === 0 || y === 0 ? 1.12 : 0.78;
-        t.set(x, y, scale([138, 140, 146], light * (0.94 + r.next() * 0.1)));
-        continue;
-      }
-      const seam = px % 3 === 0 && px < 9, grain = 0.88 + ((y * 5 + Math.floor(px / 3) * 7) % 4) * 0.05 + r.next() * 0.05;
-      t.set(x, y, scale(seam ? [70, 48, 26] : [120, 86, 48], grain * (px === 1 || y === 1 ? 0.8 : 1)));
+    for (let x = 0; x < 10; x++) for (let y = 0; y < 14; y++) {
+      const drop = Math.round(x * 0.16);
+      t.set(x + 3, y + drop, shieldTexel(Math.round(x * 11 / 9), Math.round(y * 21 / 13), false));
     }
-    // Bolts, and the band across the middle that holds the grip.
-    for (const [x, y] of [[4, 1], [11, 1], [4, 14], [11, 14]]) t.set(x, y, [186, 188, 194]);
-    for (let x = 4; x < 12; x++) { t.set(x, 7, scale([150, 152, 158], 0.95 + r.next() * 0.1)); t.set(x, 8, scale([104, 106, 112], 0.95 + r.next() * 0.1)); }
-    t.set(7, 7, [206, 208, 214]); t.set(8, 7, [206, 208, 214]);
+    for (let y = 0; y < 14; y++) t.set(2, y, scale([92, 94, 102], 0.9 + r.next() * 0.1));
   });
 
   // --- Rabbit: a small dressed carcass, raw pink or roasted brown ----------------

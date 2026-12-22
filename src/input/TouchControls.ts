@@ -24,6 +24,8 @@ const GRID: Cell[] = ['upLeft', 'up', 'upRight', 'left', 'centre', 'right', null
  *  - Everywhere else ("split controls"): drag to look; actions aim at the
  *    crosshair. Tap to hit or place, hold to break, or to eat while holding
  *    food.
+ *  - A use button above jump, whenever a hand holds something to hold on to
+ *    (a shield, a bow, food): it works while the other thumb looks around.
  *  - Pause and inventory buttons.
  * Button size is a setting (Options > Mouse & Touch > Button Size).
  */
@@ -68,6 +70,7 @@ export class TouchControls {
           : `<div class="touch-btn dpad-cell dpad-${c}${c === 'upLeft' || c === 'upRight' ? ' dpad-diagonal dpad-off' : ''}" data-cell="${c}" aria-label="${c}">${glyph[c]}</div>`)).join('')}
       </div>
       <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9651;</div>
+      <div class="touch-btn btn-use hidden" data-btn="use" aria-label="Use item"><img alt=""></div>
       <div class="touch-btn btn-small btn-pause" data-btn="pause" aria-label="Pause">II</div>
       <div class="touch-btn btn-small btn-inventory" data-btn="inventory" aria-label="Inventory">&#8943;</div>`;
     parent.appendChild(this.root);
@@ -127,6 +130,17 @@ export class TouchControls {
     if (!flying) this.input.descend = false;
   }
 
+  /** Show the use button with this item's picture, or hide it (null). */
+  setUseItem(icon: string | null): void {
+    if (icon === this.useIcon) return;
+    this.useIcon = icon;
+    const btn = this.root.querySelector<HTMLElement>('.btn-use')!;
+    btn.classList.toggle('hidden', !icon);
+    if (icon) btn.querySelector('img')!.src = icon;
+    else if (btn.classList.contains('active')) { btn.classList.remove('active'); this.input.use = false; }
+  }
+  private useIcon: string | null = null;
+
   /** Spectators have no inventory: its button goes. */
   setSpectator(on: boolean): void {
     this.root.querySelector('.btn-inventory')!.classList.toggle('hidden', on);
@@ -135,6 +149,7 @@ export class TouchControls {
   private buttonDown(name: string, at: number): void {
     switch (name) {
       case 'jump': this.input.jump = true; this.input.press('jump', at); break;
+      case 'use': this.input.use = true; this.input.press('use', at); break;
       case 'pause': this.input.press('pause'); break;
       case 'inventory': this.input.press('inventory'); break;
     }
@@ -142,6 +157,7 @@ export class TouchControls {
 
   private buttonUp(name: string): void {
     if (name === 'jump') this.input.jump = false;
+    if (name === 'use') this.input.use = false;
   }
 
   // --- D-pad -------------------------------------------------------------------
@@ -257,9 +273,10 @@ export class TouchControls {
       this.lookId = null;
       if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
       const quick = (e.timeStamp || performance.now()) - this.lookStart < TAP_MS;
-      if (quick && this.lookMoved < TAP_SLOP && !this.input.attack && !this.input.use) this.input.press('tap');
+      if (quick && this.lookMoved < TAP_SLOP && !this.input.attack) this.input.press('tap');
       this.input.attack = false;
-      this.input.use = false;
+      // The use button may still be held by the other thumb.
+      if (!this.root.querySelector('.btn-use.active')) this.input.use = false;
     }
   }
 

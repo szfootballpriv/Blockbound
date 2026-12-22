@@ -26,7 +26,8 @@ import { HAND_FOV, HeldItem, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
-import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, ServerMessage, StatsSnapshot } from './protocol';
+import { PlayerRenderer } from '../engine/player/PlayerRenderer';
+import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
@@ -113,6 +114,10 @@ export class Game {
   readonly items: ItemEntities;
   readonly mobs: MobRenderer;
   readonly arrows: ArrowRenderer;
+  /** The other players in the world. */
+  readonly others: PlayerRenderer;
+  /** Items cooling down: until which tick, of how many. */
+  private cooldowns = new Map<string, { until: number; total: number }>();
   readonly particles: Particles;
   /** Ambient block effects: fire smoke, lava embers, furnace flames. */
   readonly ambient: AmbientFx;
@@ -224,9 +229,22 @@ export class Game {
     renderer.scene.add(this.mobs.group);
     // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
     this.mobs.onStep = (type, x, y, z) => { this.sfx(`${VOICES[type].step}.step`, { x, y, z, volume: 0.15 }); };
+    this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.others.group);
+    // Someone else's footsteps, on whatever they walk on.
+    this.others.onStep = (x, y, z) => {
+      const below = this.world.getBlock(Math.floor(x), Math.floor(y - 0.2), Math.floor(z));
+      if (below !== B.AIR && !B.FLUID_KIND[this.world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))]) this.sfx(this.blockSound(below, 'step'), { x, y, z, volume: 0.15 });
+    };
+    this.others.onEat = (item, x, y, z, yaw, drink) => {
+      if (drink) { this.sfx('drink', { x, y, z, volume: 0.5, pitch: 0.9 + Math.random() * 0.1 }); return; }
+      const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
+      this.particles.itemBurst(item, 5, new THREE.Vector3(x, y, z), fwd, right, new THREE.Vector3(0, 1, 0));
+      this.sfx('eat', { x, y, z, volume: 0.5 + 0.5 * Math.floor(Math.random() * 2), pitch: Game.jitter(0.2) });
+    };
     this.arrows = new ArrowRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.arrows.group);
-    this.mobs.onPoof = (x, y, z, w, h) => {
+    this.others.onPoof = this.mobs.onPoof = (x, y, z, w, h) => {
       // vanilla LivingEntity.makePoofParticles: 20 poofs spread over the body.
       const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.8;
       for (let i = 0; i < 20; i++) {
@@ -235,7 +253,7 @@ export class Game {
     };
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
-    this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
+    this.others.onEffect = this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
     // vanilla Slime.spawnParticles: eight bits for each size, in a ring under its edge.
     this.mobs.onSplat = (x, y, z, size) => {
       for (let i = 0; i < size * 8; i++) {
@@ -268,9 +286,13 @@ export class Game {
       inWater: () => this.physics.inWater,
       inventory: () => this.inventory,
       stats: () => this.stats,
-      swing: () => this.hand.swingHand(),
+      swing: (hand) => this.hand.swingHand(hand),
+      coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
-      pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId),
+      pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
+        const m = this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId), o = this.others.pick(ex, ey, ez, dx, dy, dz, reach);
+        return o && (!m || o.distance < m.distance) ? o : m;
+      },
       leading: () => this.mobs.tiedTo(this.playerId),
       knotAt: (x, y, z) => this.mobs.tiedTo(`knot:${x},${y},${z}`),
       nameTag: () => this.onNameTag?.(),
@@ -301,6 +323,7 @@ export class Game {
         this.inventory = msg.inventory;
         this.hooks.onInventory(msg.inventory);
         this.hand.setItem(msg.inventory.slots[msg.inventory.selected]?.item ?? null);
+        this.hand.setItem(msg.inventory.offhand?.item ?? null, 'off');
         break;
       case 'menu':
         this.menu = msg.menu;
@@ -471,6 +494,15 @@ export class Game {
         p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz;
         break;
       }
+      case 'cooldown':
+        if (msg.ticks > 0) this.cooldowns.set(msg.item, { until: this.ticks + msg.ticks, total: msg.ticks });
+        else this.cooldowns.delete(msg.item);
+        break;
+      case 'playerAdd': this.others.add(msg.player); break;
+      case 'playerRemove': this.others.remove(msg.id); break;
+      case 'playerMoves': this.others.moves(msg.data); break;
+      case 'playerData': this.others.setData(msg.id, msg.flags, msg.look); break;
+      case 'playerEvent': this.playerEvent(msg.id, msg.event); break;
       case 'itemPickup': {
         // Vanilla handleTakeItemEntity: a pop at the item, volume 0.2, pitch 2 + (r - r) * 1.4.
         const at = this.items.positionOf(msg.id) ?? this.arrows.positionOf(msg.id);
@@ -724,7 +756,44 @@ export class Game {
       case 'attackSweep': this.sfx('attack.sweep', at); break;
       case 'attackKnockback': this.sfx('attack.knockback', at); break;
       case 'attackNoDamage': this.sfx('attack.nodamage', at); break;
+      // vanilla item.shield.block (volume 1, pitch 0.8-1.2) and item.shield.break: wood knocks and tool breaks stand in for them.
+      case 'shieldBlock': this.sfx('dig.wood', { ...at, volume: 1, pitch: 0.8 + Math.random() * 0.4 }); break;
+      case 'shieldBreak': this.sfx('tool.break', { ...at, volume: 0.8, pitch: 0.8 + Math.random() * 0.4 }); break;
     }
+  }
+
+  /** Another player did something, or something happened to them. */
+  private playerEvent(id: number, ev: PlayerEvent): void {
+    this.others.event(id, ev);
+    const at = this.others.positionOf(id);
+    if (!at) return;
+    if (ev === 'hurt') this.sfx('hurt', { x: at.x, y: at.y + 1, z: at.z, pitch: Game.jitter(0.2) });
+    if (ev === 'crit') this.critBurst(at.x, at.y, at.z, 0.6, at.height);
+  }
+
+  /** vanilla crit emitter: bursts of crit stars flying out of a body. */
+  private critBurst(x: number, y: number, z: number, width: number, height: number): void {
+    for (let i = 0; i < 16; i++) {
+      const vx = Math.random() * 2 - 1, vy = Math.random() * 2 - 1, vz = Math.random() * 2 - 1;
+      if (vx * vx + vy * vy + vz * vz > 1) continue;
+      this.particles.crit(x + vx * width / 4, y + height * 0.5 + vy * height / 4, z + vz * width / 4, vx, vy + 0.2, vz);
+    }
+  }
+
+  /** Everything cooling down, with how much is left. */
+  cooling(): Map<string, number> {
+    const out = new Map<string, number>();
+    for (const id of this.cooldowns.keys()) {
+      const left = this.cooldownLeft(id);
+      if (left > 0) out.set(id, left); else this.cooldowns.delete(id);
+    }
+    return out;
+  }
+
+  /** How much of an item's cooldown is left, 1 down to 0 (vanilla ItemCooldowns.getCooldownPercent). */
+  cooldownLeft(item: string, a = 0): number {
+    const c = this.cooldowns.get(item);
+    return c ? Math.max(0, Math.min(1, (c.until - this.ticks - a) / c.total)) : 0;
   }
 
   /** What the selection frame goes round: a fence with its rails, or the block's own box. */
@@ -822,13 +891,7 @@ export class Game {
         this.growFx.set(id, 40);
         break;
       case 'crit': {
-        // vanilla crit emitter: bursts of crit stars flying out of the body.
-        const d = MOBS[type];
-        for (let i = 0; i < 16; i++) {
-          const vx = Math.random() * 2 - 1, vy = Math.random() * 2 - 1, vz = Math.random() * 2 - 1;
-          if (vx * vx + vy * vy + vz * vz > 1) continue;
-          this.particles.crit(at.x + vx * d.width / 4, at.y + d.height * 0.5 + vy * d.height / 4, at.z + vz * d.width / 4, vx, vy + 0.2, vz);
-        }
+        this.critBurst(at.x, at.y, at.z, MOBS[type].width, MOBS[type].height);
         break;
       }
     }
@@ -973,6 +1036,7 @@ export class Game {
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
+    this.others.update(a, cam.position.x, cam.position.y, cam.position.z, this.mobs.guests);
     {
       // vanilla Player.getRopeHoldPosition in first person: low, a little to the right, just ahead.
       const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
@@ -996,7 +1060,7 @@ export class Game {
     this.hand.visible = !dead && !bed && !this.spectating;
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, this.useTicks(), this.interaction.useKind === 'bow' ? 'bow' : 'eat');
+    this.hand.setUse(this.interaction.eating, this.useTicks(), this.interaction.useKind === 'bow' ? 'bow' : this.interaction.useKind === 'block' ? 'block' : 'eat', this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
@@ -1111,6 +1175,7 @@ export class Game {
     this.items.tick();
     this.arrows.tick();
     this.mobs.tick();
+    this.others.tick();
     if (this.mount) this.rideTick();
     this.server.tick();
     this.particles.tick();
@@ -1203,7 +1268,7 @@ export class Game {
   }
 
   /** How long what is in the hand takes to eat or drink. */
-  private useTicks(): number { return getItem(this.inventory.slots[this.inventory.selected]?.item ?? '')?.food?.ticks ?? 32; }
+  private useTicks(): number { return getItem(this.interaction.usingItem ?? '')?.food?.ticks ?? 32; }
 
   /** Mining, eating and the like, once a tick. */
   private useTick(): void {
@@ -1216,7 +1281,7 @@ export class Game {
     }
     const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
-      this.eatingItem = this.inventory.slots[this.inventory.selected]?.item ?? this.eatingItem;
+      this.eatingItem = this.interaction.usingItem ?? this.eatingItem;
       const remaining = this.useTicks() - eating;
       if (this.eatingItem && remaining <= 25 && remaining > 0 && remaining % 4 === 0) {
         this.itemParticles(this.eatingItem, 5);
@@ -1318,14 +1383,16 @@ export class Game {
     try { await this.saving; } finally { this.saving = null; }
   }
 
+  private *bodies() { yield* this.mobs.bodies(); yield* this.others.bodies(); }
+
   /**
-   * Mobs push the player out of their bodies (vanilla LivingEntity.push
+   * Mobs and other players push the player out of their bodies (vanilla LivingEntity.push
    * from the local player's pushEntities): 0.05 a tick, weaker the further
    * apart the centres are.
    */
   private pushFromMobs(p: PhysicsState): void {
     const h = 0.3, ht = p.crouching ? 1.5 : 1.8;
-    for (const b of this.mobs.bodies()) {
+    for (const b of this.bodies()) {
       if (Math.abs(p.x - b.x) >= h + b.halfWidth || Math.abs(p.z - b.z) >= h + b.halfWidth || b.y >= p.y + ht || b.y + b.height <= p.y) continue;
       let dx = b.x - p.x, dz = b.z - p.z;
       let d = Math.max(Math.abs(dx), Math.abs(dz));
@@ -1354,6 +1421,8 @@ export class Game {
     this.items.dispose();
     this.renderer.scene.remove(this.mobs.group);
     this.mobs.dispose();
+    this.renderer.scene.remove(this.others.group);
+    this.others.dispose();
     this.renderer.scene.remove(this.arrows.group);
     this.arrows.dispose();
     this.renderer.scene.remove(this.particles.mesh);
@@ -1391,7 +1460,7 @@ export class Game {
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
       `Mobs: ${this.server.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`,
-      `Target: ${this.interaction.entityTarget ? `mob #${this.interaction.entityTarget.id} (${this.mobs.positionOf(this.interaction.entityTarget.id)?.type ?? '?'})` : t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
+      `Target: ${this.interaction.entityTarget ? this.others.positionOf(this.interaction.entityTarget.id)?.name ?? `mob #${this.interaction.entityTarget.id} (${this.mobs.positionOf(this.interaction.entityTarget.id)?.type ?? '?'})` : t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
       `Seed: ${this.meta.seed}`,
     ];

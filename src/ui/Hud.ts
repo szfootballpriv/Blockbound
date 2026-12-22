@@ -13,6 +13,8 @@ const LONG_PRESS_MS = 450;
 export class Hud {
   readonly root: HTMLDivElement;
   private slots: HTMLDivElement[] = [];
+  /** The other hand's slot, left of the hotbar: hidden while empty (vanilla), always there on touch screens, where tapping it swaps hands. */
+  private offhand: HTMLDivElement;
   private itemName: HTMLDivElement;
   private modeLabel: HTMLDivElement;
   private debug: HTMLDivElement;
@@ -43,7 +45,7 @@ export class Hud {
   private lastTickAt = 0;
   private holdTimer: number | null = null;
 
-  constructor(parent: HTMLElement, private onSelect: (slot: number) => void, private onDrop: (slot: number) => void = () => undefined) {
+  constructor(parent: HTMLElement, private onSelect: (slot: number) => void, private onDrop: (slot: number) => void = () => undefined, private onSwap: () => void = () => undefined) {
     this.root = document.createElement('div');
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
@@ -66,6 +68,7 @@ export class Hud {
       <div class="mount-hearts hidden" data-testid="mount-hearts"></div>
       <div class="jump-bar hidden" data-testid="jump-bar"><i></i></div>
       <div class="hotbar" data-testid="hotbar"></div>
+      <div class="hotbar offhand hidden" data-testid="offhand"><div class="slot"></div></div>
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
     parent.appendChild(this.root);
@@ -88,6 +91,11 @@ export class Hud {
       hotbar.appendChild(s);
       this.slots.push(s);
     }
+    this.offhand = this.root.querySelector('.offhand')!;
+    // Pressing it trades what the two hands hold (the F key).
+    const swap = (e: Event) => { e.preventDefault(); e.stopPropagation(); this.onSwap(); };
+    this.offhand.addEventListener('mousedown', swap);
+    this.offhand.addEventListener('touchstart', swap, { passive: false });
     this.itemName = this.root.querySelector('.item-name')!;
     this.modeLabel = this.root.querySelector('.mode-label')!;
     this.debug = this.root.querySelector('.debug')!;
@@ -285,7 +293,7 @@ export class Hud {
 
   setInventory(snap: InventorySnapshot, showName: boolean): void {
     this.setArmor((snap.armor ?? []).reduce((n, s) => n + (s ? getItem(s.item)?.armor?.defense ?? 0 : 0), 0));
-    const sig = JSON.stringify([snap.slots.slice(0, 9), snap.selected]);
+    const sig = JSON.stringify([snap.slots.slice(0, 9), snap.selected, snap.offhand ?? null]);
     if (sig === this.lastSnap) return;
     const prevSelected = this.lastSnap ? JSON.parse(this.lastSnap)[1] : -1;
     this.lastSnap = sig;
@@ -296,11 +304,37 @@ export class Hud {
       el.innerHTML = stackHtml(s);
       el.title = s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '';
     }
+    const off = snap.offhand ?? null, slot = this.offhand.firstElementChild as HTMLElement;
+    this.offhand.classList.toggle('hidden', !off);
+    slot.innerHTML = stackHtml(off);
+    this.offhand.title = off ? off.name ?? getItem(off.item)?.displayName ?? off.item : 'Offhand';
+    this.shadeSlots(this.cooling);
     if (showName && prevSelected !== snap.selected) {
       const s = snap.slots[snap.selected];
       this.showName(s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '');
     }
   }
+
+  /** Items cooling down, with how much is left (1-0): their slots are shaded from the bottom up (vanilla renderItemCooldown). */
+  setCooldowns(left: ReadonlyMap<string, number>): void {
+    if (!left.size && !this.cooling.size) return;
+    this.cooling = new Map(left);
+    this.shadeSlots(left);
+  }
+  private cooling: ReadonlyMap<string, number> = new Map();
+
+  private shadeSlots(left: ReadonlyMap<string, number>): void {
+    for (const el of [...this.slots, this.offhand.firstElementChild as HTMLElement]) {
+      const id = el.querySelector('img')?.dataset.item, part = id ? left.get(id) ?? 0 : 0;
+      let shade = el.querySelector<HTMLElement>('.cooling');
+      if (part <= 0) { shade?.remove(); continue; }
+      if (!shade) { shade = document.createElement('i'); shade.className = 'cooling'; el.appendChild(shade); }
+      shade.style.height = `${part * 100}%`;
+    }
+  }
+
+  /** Touch screens keep the offhand's slot in view, since tapping it is how hands are swapped. */
+  setTouch(on: boolean): void { this.root.classList.toggle('touch', on); }
 
   showName(name: string): void {
     this.itemName.textContent = name;

@@ -499,3 +499,13 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .mount-top .mount-preview { width: calc(54 * var(--px)); height: calc(54 * var(--px)); }
 .mount-chest { grid-template-columns: repeat(var(--cols), calc(18 * var(--px))); margin-left: calc(8 * var(--px)); align-content: start; }
 .mount-gear .inv-slot.empty::before { content: ''; position: absolute; inset: var(--px); background: var(--outline) center / 100% no-repeat; filter: grayscale(1) brightness(.55); opacity: .35; image-rendering: pixelated; pointer-events: none; }
+
+/* --- The other hand ------------------------------------------------------- */
+/* Vanilla draws it 29 pixels left of the hotbar. */
+.hotbar.offhand { left: calc(50% - 107 * var(--px)); }
+.hud.touch .hotbar.offhand.hidden { display: flex !important; opacity: 0.55; }
+.hud.spectator .hotbar.offhand { display: none !important; }
+.slot .cooling { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255, 255, 255, 0.5); pointer-events: none; z-index: 1; }
+.off-col { align-self: flex-end; margin-left: calc(1 * var(--px)); }
+.btn-use { right: calc(26px + env(safe-area-inset-right)); bottom: calc(40px + var(--tb) * 1.5 + 16px); }
+.btn-use img { width: 62%; height: 62%; image-rendering: pixelated; pointer-events: none; }

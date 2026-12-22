@@ -1,0 +1,329 @@
+import * as THREE from 'three';
+import {
+  PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
+  type PlayerEvent, type PlayerLook, type PlayerState,
+} from '../../game/protocol';
+import { ARMOR_SLOTS, getItem } from '../../inventory/items';
+import type { Hand } from '../../inventory/Inventory';
+import { rayBox } from '../../interaction/raycast';
+import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
+import type { ChunkUniforms } from '../materials';
+import type { LightProbe } from '../ItemEntities';
+import { bowStage } from '../HeldItem';
+import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../itemModels';
+import { NameLabels } from '../mobs/leads';
+import { MAX_BONES, MOB_FRAG, MOB_VERT, heldKind, heldMatrix, type HeldKind } from '../mobs/MobRenderer';
+import { Pose, buildModel, poseMatrices, type BuiltModel, type ModelDef } from '../mobs/model';
+import { armorModel, playerModel, type PlayerSkin } from './playerModel';
+import { posePlayer, type ArmPose } from './pose';
+
+/** vanilla PlayerRenderer.scale. */
+const SCALE = 0.9375;
+const SWING_TICKS = 6;
+/** A body lies this long before it goes up in smoke (vanilla deathTime 20). */
+const DEATH_TICKS = 20;
+const NAME_RANGE = 64, NAME_RANGE_SNEAKING = 32;
+
+/** An item in a fist. */
+interface Held { id: string; mesh: THREE.Mesh; stage: number }
+
+interface Replica {
+  id: number;
+  name: string;
+  px: number; py: number; pz: number;
+  x: number; y: number; z: number;
+  pyaw: number; yaw: number;
+  ppitch: number; pitch: number;
+  /** The way the body faces: it follows the feet and the head lazily (vanilla yBodyRot). */
+  pbody: number; body: number;
+  flags: number;
+  look: PlayerLook;
+  walkPos: number; walkSpeed: number; walkSpeedOld: number;
+  swing: number; swinging: boolean; swingOff: boolean;
+  hurtTime: number;
+  deathTime: number;
+  /** Ticks the item in use has been used for. */
+  use: number;
+  age: number;
+  light: [number, number];
+  moveDist: number; nextStep: number;
+  mesh: THREE.Mesh;
+  material: THREE.ShaderMaterial;
+  pose: Pose;
+  armor: (THREE.Mesh | null)[];
+  armorKey: (string | null)[];
+  held: Record<Hand, Held | null>;
+  labels: NameLabels;
+}
+
+const _m = new THREE.Matrix4();
+const HANDS: Record<string, THREE.Matrix4> = {};
+const wrap = (a: number) => { a %= Math.PI * 2; return a > Math.PI ? a - Math.PI * 2 : a < -Math.PI ? a + Math.PI * 2 : a; };
+
+/**
+ * The other players in the world: where the server says they are, eased
+ * between ticks, walking, striking, sneaking, blocking, drawing bows, hurt
+ * and dying as vanilla draws them, in the armor and with the items they
+ * really carry.
+ */
+export class PlayerRenderer {
+  readonly group = new THREE.Group();
+  private players = new Map<number, Replica>();
+  private assets = new Map<string, { model: BuiltModel; material: THREE.ShaderMaterial }>();
+  private itemMaterial: THREE.ShaderMaterial;
+  onStep: ((x: number, y: number, z: number) => void) | null = null;
+  onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
+  onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
+  /** Crumbs from the mouth of someone eating: every fourth tick once started (vanilla shouldTriggerItemUseEffects). */
+  onEat: ((item: string, x: number, y: number, z: number, yaw: number, drink: boolean) => void) | null = null;
+
+  constructor(private uniforms: ChunkUniforms, private light: LightProbe) {
+    this.itemMaterial = createItemMaterial(uniforms);
+  }
+
+  get count(): number { return this.players.size; }
+
+  private asset(key: string, make: () => ModelDef): { model: BuiltModel; material: THREE.ShaderMaterial } {
+    let a = this.assets.get(key);
+    if (!a) {
+      const model = buildModel(make()), u = this.uniforms;
+      model.geometry.boundingSphere!.radius += 1.2; // room for reach, and for falling over
+      a = { model, material: new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3,
+        uniforms: {
+          uSkin: { value: model.texture }, uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uDaylight: u.uDaylight, uGamma: u.uGamma,
+          uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
+          uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
+        },
+        vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
+      }) };
+      this.assets.set(key, a);
+    }
+    return a;
+  }
+
+  /** A mesh of `key`'s model with uniforms of its own; `like` shares light and bones with a body. */
+  private mesh(key: string, make: () => ModelDef, like?: THREE.ShaderMaterial): THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial> {
+    const a = this.asset(key, make), material = a.material.clone();
+    for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma'] as const) material.uniforms[k] = a.material.uniforms[k];
+    if (like) for (const k of ['uLight', 'uBones'] as const) material.uniforms[k] = like.uniforms[k];
+    else material.uniforms.uBones = { value: new Float32Array(MAX_BONES * 16) };
+    const mesh = new THREE.Mesh(a.model.geometry, material);
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+
+  add(s: PlayerState): void {
+    this.remove(s.id);
+    const skin: PlayerSkin = s.skin ?? 'player', make = () => playerModel(skin);
+    const mesh = this.mesh(`skin:${skin}`, make);
+    const labels = new NameLabels();
+    const r: Replica = {
+      id: s.id, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
+      flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
+      light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, mesh, material: mesh.material, pose: new Pose(this.asset(`skin:${skin}`, make).model),
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels,
+    };
+    this.players.set(s.id, r);
+    this.group.add(mesh, labels.group);
+    this.dress(r);
+  }
+
+  remove(id: number): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    this.group.remove(r.mesh, r.labels.group);
+    r.material.dispose();
+    for (const a of r.armor) if (a) (a.material as THREE.Material).dispose();
+    this.players.delete(id);
+  }
+
+  /** Apply a server move batch: [id, x, y, z, yaw, pitch, ...]. */
+  moves(data: number[]): void {
+    for (let i = 0; i + 5 < data.length; i += 6) {
+      const r = this.players.get(data[i]);
+      if (!r) continue;
+      [r.x, r.y, r.z, r.yaw, r.pitch] = data.slice(i + 1, i + 6);
+      // Carried off somewhere else (a new round): no sliding there.
+      if ((r.x - r.px) ** 2 + (r.y - r.py) ** 2 + (r.z - r.pz) ** 2 > 64) { r.px = r.x; r.py = r.y; r.pz = r.z; r.pyaw = r.yaw; r.pbody = r.body = r.yaw; }
+    }
+  }
+
+  setData(id: number, flags: number, look?: PlayerLook): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    const using = PLAYER_USING | PLAYER_USING_OFF;
+    if ((r.flags & using) !== (flags & using)) r.use = 0;
+    r.flags = flags;
+    if (!(flags & PLAYER_DEAD)) r.deathTime = 0;
+    if (look) { r.look = look; this.dress(r); }
+  }
+
+  event(id: number, ev: PlayerEvent): void {
+    const r = this.players.get(id);
+    if (!r) return;
+    switch (ev) {
+      case 'swing': case 'swingOff':
+        // vanilla LivingEntity.swing: a new one starts once the last is half done.
+        if (!r.swinging || r.swing >= SWING_TICKS / 2 || r.swing < 0) { r.swing = -1; r.swinging = true; r.swingOff = ev === 'swingOff'; }
+        break;
+      case 'hurt': r.hurtTime = 10; break;
+      case 'death': r.hurtTime = 10; r.flags |= PLAYER_DEAD; break;
+      case 'respawn': r.deathTime = 0; r.flags &= ~PLAYER_DEAD; break;
+      case 'crit': break;
+    }
+  }
+
+  positionOf(id: number): { x: number; y: number; z: number; yaw: number; height: number; name: string } | null {
+    const r = this.players.get(id);
+    return r ? { x: r.x, y: r.y, z: r.z, yaw: r.yaw, height: this.heightOf(r), name: r.name } : null;
+  }
+
+  private heightOf(r: Replica): number { return poseHeight((r.flags & PLAYER_SNEAKING) !== 0); }
+
+  /** The first living player along a ray within `reach`. */
+  pick(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null {
+    let best: { id: number; distance: number } | null = null;
+    const h = PLAYER_WIDTH / 2;
+    for (const r of this.players.values()) {
+      if (r.flags & PLAYER_DEAD) continue;
+      const hit = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + this.heightOf(r), r.z + h);
+      if (hit && hit.t <= reach && (!best || hit.t < best.distance)) best = { id: r.id, distance: hit.t };
+    }
+    return best;
+  }
+
+  /** Living bodies that push the local player (vanilla LivingEntity.pushEntities). */
+  *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {
+    for (const r of this.players.values()) if (!(r.flags & PLAYER_DEAD)) yield { x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r) };
+  }
+
+  /** Give a body the armor and items it carries. */
+  private dress(r: Replica): void {
+    ARMOR_SLOTS.forEach((slot, i) => {
+      const m = getItem(r.look.armor[i])?.armor?.material ?? null, key = m ? `${slot}:${m}` : null;
+      if (key === r.armorKey[i]) return;
+      r.armorKey[i] = key;
+      const old = r.armor[i];
+      if (old) { r.mesh.remove(old); (old.material as THREE.Material).dispose(); r.armor[i] = null; }
+      if (!m) return;
+      const mesh = this.mesh(key!, () => armorModel(slot, m), r.material);
+      r.armor[i] = mesh;
+      r.mesh.add(mesh);
+    });
+    for (const hand of ['main', 'off'] as const) {
+      const id = r.look[hand], old = r.held[hand];
+      if ((old?.id ?? '') === id) continue;
+      if (old) r.mesh.remove(old.mesh);
+      r.held[hand] = null;
+      if (!id) continue;
+      const mesh = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial);
+      mesh.matrixAutoUpdate = false;
+      lightPerObject(mesh, () => r.light);
+      r.mesh.add(mesh);
+      r.held[hand] = { id, mesh, stage: -1 };
+    }
+  }
+
+  private usingHand(r: Replica): Hand | null { return r.flags & PLAYER_USING ? (r.flags & PLAYER_USING_OFF ? 'off' : 'main') : null; }
+
+  private armPose(r: Replica, hand: Hand): ArmPose {
+    const id = r.look[hand];
+    if (!id) return 'empty';
+    if (this.usingHand(r) !== hand) return 'item';
+    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : 'item';
+  }
+
+  /** Once a client tick. */
+  tick(): void {
+    for (const r of this.players.values()) {
+      const dx = r.x - r.px, dy = r.y - r.py, dz = r.z - r.pz;
+      r.px = r.x; r.py = r.y; r.pz = r.z;
+      r.pyaw = r.yaw; r.ppitch = r.pitch; r.pbody = r.body;
+      r.age++;
+      const dead = (r.flags & PLAYER_DEAD) !== 0;
+      if (dead) {
+        if (r.deathTime < DEATH_TICKS && ++r.deathTime === DEATH_TICKS) this.onPoof?.(r.x, r.y, r.z, PLAYER_WIDTH, 1.8);
+      }
+      if (r.hurtTime > 0) r.hurtTime--;
+      if (r.swinging && ++r.swing >= SWING_TICKS) { r.swing = 0; r.swinging = false; }
+      // vanilla LivingEntity.tick / tickHeadTurn: the body turns to where the feet go, or to the look in a swing, and never lags the head by more than 50 degrees.
+      let to = r.body;
+      if (dx * dx + dz * dz > 0.0025) {
+        to = Math.atan2(-dx, -dz);
+        const off = Math.abs(wrap(r.yaw - to));
+        if (off > 95 * Math.PI / 180) to += Math.PI; // walking backwards
+      }
+      if (r.swinging) to = r.yaw;
+      r.body += wrap(to - r.body) * 0.3;
+      const lag = wrap(r.yaw - r.body), max = 50 * Math.PI / 180;
+      if (Math.abs(lag) > max) r.body += lag - Math.sign(lag) * max;
+      const dist = dead ? 0 : Math.hypot(dx, dz);
+      r.walkSpeedOld = r.walkSpeed;
+      r.walkSpeed += (Math.min(dist * 4, 1) - r.walkSpeed) * 0.4;
+      r.walkPos += r.walkSpeed;
+      if (!dead && dist > 0.01 && Math.abs(dy) < 0.02) {
+        r.moveDist += dist * 0.6;
+        if (r.moveDist > r.nextStep) { r.nextStep = Math.floor(r.moveDist) + 1; if (!(r.flags & PLAYER_SNEAKING)) this.onStep?.(r.x, r.y, r.z); }
+      }
+      const hand = dead ? null : this.usingHand(r);
+      if (hand) {
+        r.use++;
+        const item = getItem(r.look[hand]);
+        if ((item?.food || item?.use === 'drink') && r.use >= 7 && r.use % 4 === 0) this.onEat?.(r.look[hand], r.x, r.y + (r.flags & PLAYER_SNEAKING ? 1.27 : 1.62), r.z, r.yaw, item.use === 'drink');
+      }
+      for (const h of ['main', 'off'] as const) {
+        const it = r.held[h], stage = it?.id === 'blockbound:bow' && hand === h ? bowStage(r.use) : -1;
+        if (it && it.stage !== stage) { it.stage = stage; it.mesh.geometry = (stage < 0 ? itemModel(it.id) : iconModel(`bow_pulling_${stage}`)).geometry; }
+      }
+      if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 1, r.z);
+      if (r.look.effectColour !== undefined && !dead && Math.random() < 0.25) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.6, r.y + Math.random() * 1.8, r.z + (Math.random() - 0.5) * 0.6, r.look.effectColour);
+    }
+  }
+
+  /** Per frame: pose and place everyone. `guests` is where shadows and flames are asked for. */
+  update(a: number, camX: number, camY: number, camZ: number, guests: { id: number; x: number; y: number; z: number; width: number; height: number; radius: number; burning: boolean }[]): void {
+    guests.length = 0;
+    const ease = (p: number, q: number) => p + (q - p) * a, turn = (p: number, q: number) => p + wrap(q - p) * a;
+    for (const r of this.players.values()) {
+      const dead = (r.flags & PLAYER_DEAD) !== 0, gone = dead && r.deathTime >= DEATH_TICKS;
+      r.mesh.visible = !gone;
+      r.labels.begin();
+      if (!gone) {
+        const x = ease(r.px, r.x), y = ease(r.py, r.y), z = ease(r.pz, r.z), body = turn(r.pbody, r.body), sneaking = (r.flags & PLAYER_SNEAKING) !== 0;
+        const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
+        posePlayer(r.pose, {
+          pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
+          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'),
+        });
+        poseMatrices(r.pose, r.material.uniforms.uBones.value as Float32Array);
+        for (const hand of ['main', 'off'] as const) if (r.held[hand]) this.placeHeld(r, hand);
+        const m = r.mesh.matrix.makeRotationY(body).setPosition(x, y - (sneaking ? 0.125 : 0), z).multiply(_m.makeScale(SCALE, SCALE, SCALE));
+        if (dead) m.multiply(_m.makeRotationZ(Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6))) * Math.PI / 2));
+        r.mesh.matrixWorldNeedsUpdate = true;
+        (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
+        r.material.uniforms.uHurt.value = r.hurtTime > 0 || dead ? 1 : 0;
+        if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
+        const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z);
+      }
+      r.labels.end();
+    }
+  }
+
+  private placeHeld(r: Replica, hand: Hand): void {
+    const h = r.held[hand]!, left = hand === 'off', arm = left ? 'armL' : 'armR';
+    let kind: HeldKind = heldKind(h.id);
+    if (kind === 'shield' && this.usingHand(r) === hand) kind = 'shieldUp';
+    const i = r.pose.model.index.get(arm)!;
+    const at = HANDS[`${kind}:${hand}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
+    h.mesh.matrix.multiplyMatrices(r.pose.world[i], at);
+    h.mesh.matrixWorldNeedsUpdate = true;
+  }
+
+  dispose(): void {
+    for (const id of [...this.players.keys()]) this.remove(id);
+    for (const a of this.assets.values()) { a.model.geometry.dispose(); a.model.texture.dispose(); a.material.dispose(); }
+    this.itemMaterial.dispose();
+  }
+}

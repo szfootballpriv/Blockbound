@@ -1,5 +1,5 @@
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
-import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE } from '../inventory/Inventory';
+import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
@@ -7,6 +7,7 @@ import { arrowIcon, flameIcon } from './hudIcons';
 import { armorSlotOutline, playerDoll } from './playerDoll';
 import { PlayerPreview } from './PlayerPreview';
 import { MountPreview, type MountLook } from './MountPreview';
+import type { ChunkUniforms } from '../engine/materials';
 import { MOBS } from '../mobs/defs';
 import { LEVEL_NAMES } from '../mobs/trades';
 
@@ -53,6 +54,8 @@ export class InventoryScreen {
   private preview: PlayerPreview | null = null;
   /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
   private mountPreview: MountPreview | null = null;
+  /** Where item pictures come from for what the player beside the slots holds. */
+  uniforms: ChunkUniforms | null = null;
   mountLook: (id: number) => MountLook | null = () => null;
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
@@ -148,6 +151,7 @@ export class InventoryScreen {
         <div class="inv-top">
           <div class="armor-col" data-testid="armor-slots"></div>
           <div class="player-preview" data-testid="player-preview"><img alt=""></div>
+          <div class="off-col"></div>
           <div class="craft-col">
             <div class="title">Crafting</div>
             <div class="craft-area small" data-testid="crafting-2x2">
@@ -273,6 +277,13 @@ export class InventoryScreen {
         this.bindSlot(el, (b, shift) => this.actions.click(ARMOR_SLOT_BASE + i, b, shift), () => itemName(this.snap?.armor?.[i]));
         armorCol.appendChild(el);
       }
+      const off = document.createElement('div');
+      off.className = 'inv-slot armor-slot off-slot';
+      off.dataset.slot = String(OFFHAND_SLOT);
+      off.dataset.testid = 'offhand-slot';
+      off.style.setProperty('--outline', `url(${armorSlotOutline('offhand')})`);
+      this.bindSlot(off, (b, shift) => this.actions.click(OFFHAND_SLOT, b, shift), () => itemName(this.snap?.offhand));
+      (this.root.querySelector('.off-col') ?? armorCol).appendChild(off);
     }
     if (creative) this.renderPalette();
     this.renderSlots();
@@ -384,15 +395,16 @@ export class InventoryScreen {
     fill(this.root.querySelector('[data-hotbar]'), 0, HOTBAR_SIZE);
     const armor = snap.armor ?? [];
     for (const el of this.root.querySelectorAll<HTMLElement>('.armor-slot')) {
-      const s = armor[Number(el.dataset.slot) - ARMOR_SLOT_BASE] ?? null;
+      const n = Number(el.dataset.slot), s = (n === OFFHAND_SLOT ? snap.offhand : armor[n - ARMOR_SLOT_BASE]) ?? null;
       el.innerHTML = stackHtml(s);
       el.classList.toggle('empty', !s);
     }
     const host = this.root.querySelector<HTMLElement>('[data-testid=player-preview]');
     if (host) {
-      this.preview ??= new PlayerPreview();
+      this.preview ??= new PlayerPreview(this.uniforms);
       if (this.preview.ok) {
         this.preview.setArmor(armor);
+        this.preview.setHeld(snap.slots[snap.selected]?.item ?? null, snap.offhand?.item ?? null);
         this.preview.mount(host);
         host.classList.add('live');
       } else {

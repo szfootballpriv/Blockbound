@@ -74,6 +74,8 @@ export interface ServerPlayer {
   menu: Menu | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
   using: { hand: Hand; slot: number; item: string; ticks: number } | null;
+  /** Clothes other than the usual (the rival of the PvP mode). */
+  skin?: 'rival';
   /** The number attacks name this player by. */
   entityId: number;
   /**
@@ -2396,7 +2398,7 @@ export class GameServer {
   /** Right-click on a block: open its menu, or place the held block. */
   useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
     // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
-    const bypass = p.sneaking && p.inventory.selectedStack() !== null;
+    const bypass = p.sneaking && (p.inventory.selectedStack() !== null || p.inventory.offhand !== null);
     if (!bypass && BLOCKS[this.world.getBlock(x, y, z)].bedPart) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.useBed(p, x, y, z);

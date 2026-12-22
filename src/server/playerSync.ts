@@ -53,7 +53,7 @@ export class PlayerSync {
         const flags = flagsOf(o), look = lookOf(o), key = JSON.stringify(look);
         if (!known) {
           viewer.others.set(o.entityId, { flags, look: key });
-          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look };
+          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look, ...(o.skin ? { skin: o.skin } : {}) };
           viewer.send({ t: 'playerAdd', player });
           continue;
         }

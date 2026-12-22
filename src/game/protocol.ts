@@ -233,6 +233,8 @@ export interface PlayerState {
   yaw: number; pitch: number;
   flags: number;
   look: PlayerLook;
+  /** Whose clothes they wear. */
+  skin?: 'rival';
 }
 
 /** One-off things other players are seen doing. */
