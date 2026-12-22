@@ -35,7 +35,7 @@ it('mob perf', () => {
     if (n !== 150 || !night) continue;
     const ms = [...server.mobs.mobs.values()], pt: number[] = [];
     let found = 0;
-    for (let i = 0; i < 400; i++) { const m = ms[i % ms.length], x = Math.floor(m.x) + (i * 7) % 33 - 16, z = Math.floor(m.z) + (i * 11) % 33 - 16, y = w.getHeight(x, z); const a = performance.now(); if (findPath(w, m, x + 0.5, y, z + 0.5, 256, 0)?.reached) found++; pt.push(performance.now() - a); }
+    for (let i = 0; i < 400; i++) { const m = ms[i % ms.length], x = Math.floor(m.x) + (i * 7) % 33 - 16, z = Math.floor(m.z) + (i * 11) % 33 - 16, y = w.getHeight(x, z); const a = performance.now(); if (findPath(w, m, x, y, z, 256, 0)?.reached) found++; pt.push(performance.now() - a); }
     pt.sort((a, b) => a - b);
     out.push(`paths of up to 16 blocks: median ${q(pt, 0.5)} p95 ${q(pt, 0.95)} ms, ${found} of 400 reached`);
     let a = performance.now();

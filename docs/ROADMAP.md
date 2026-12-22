@@ -183,6 +183,13 @@ Summary of the scope:
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 
+## Stage 6 — PvP Bot & Combat AI (next, not started)
+
+A practice mode of its own, entered from the main menu beside Singleplayer: an
+arena, a bot that fights by the player's own combat rules, four difficulty
+levels, loadouts and rematches. The full brief is in
+[STAGE6_BRIEF.md](STAGE6_BRIEF.md). It starts when the go-ahead comes.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.

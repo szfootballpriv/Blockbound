@@ -75,6 +75,11 @@ export function nodeCentre(n: PathNode, width: number): [number, number, number]
   return [n.x + half, n.y, n.z + half];
 }
 
+type Floor = 'solid' | 'water' | 'none' | 'danger';
+
+/** One number per cell, for cells within 2048 blocks of each other (a search never goes further). */
+const cellKey = (x: number, y: number, z: number): number => ((x & 4095) * 4096 + (z & 4095)) * 1024 + (y + 256);
+
 class Evaluator {
   readonly fw: number;
   readonly fh: number;
@@ -82,6 +87,9 @@ class Evaluator {
   readonly bushProof: boolean;
   readonly flies: boolean;
   readonly swimmer: 'fish' | 'amphibious' | null;
+  /** What is known of each cell so far: a search asks the same of a cell many times, and nothing changes meanwhile. */
+  private readonly free = new Map<number, boolean>();
+  private readonly floors = new Map<number, Floor>();
   constructor(private world: BlockSource, mob: PathMob) {
     this.fw = footprint(mob.width);
     this.fh = Math.max(1, Math.ceil(mob.height));
@@ -113,6 +121,13 @@ class Evaluator {
 
   /** The body fits with its feet in cell y (nothing solid, nothing that burns or pricks). */
   bodyFree(x: number, y: number, z: number): boolean {
+    const k = cellKey(x, y, z);
+    let v = this.free.get(k);
+    if (v === undefined) this.free.set(k, v = this.findFree(x, y, z));
+    return v;
+  }
+
+  private findFree(x: number, y: number, z: number): boolean {
     for (let dy = 0; dy < this.fh; dy++) for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
       const id = this.block(x + dx, y + dy, z + dz);
       if (this.blocks(id) || harmful(id)) return false;
@@ -121,7 +136,14 @@ class Evaluator {
   }
 
   /** Something to stand on under the footprint (at least one column, like an overhanging mob). */
-  floor(x: number, y: number, z: number): 'solid' | 'water' | 'none' | 'danger' {
+  floor(x: number, y: number, z: number): Floor {
+    const k = cellKey(x, y, z);
+    let v = this.floors.get(k);
+    if (v === undefined) this.floors.set(k, v = this.findFloor(x, y, z));
+    return v;
+  }
+
+  private findFloor(x: number, y: number, z: number): Floor {
     let solid = false, water = false;
     for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
       const feet = this.block(x + dx, y, z + dz);
@@ -262,6 +284,7 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
   let best = start;
   let visited = 0;
   let reached: Open | null = null;
+  const straight: (PathNode | null)[] = [null, null, null, null];
   while (heap.length > 0 && visited < maxNodes) {
     const cur = pop();
     cur.closed = true;
@@ -288,20 +311,17 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
     if (ev.flies) { for (const n of ev.around(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z); continue; }
     if (ev.swimmer && ev.wet(cur.x, cur.y, cur.z)) for (const n of ev.through(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z);
     if (ev.swimmer === 'fish') continue;
-    for (const [dx, dz] of DIRS) {
-      const nx = cur.x + dx, nz = cur.z + dz;
-      let n: PathNode | null;
-      if (dx !== 0 && dz !== 0) {
+    // DIRS: the four straight ways first, then the slanting ones, which need the two beside them.
+    for (let i = 0; i < 8; i++) {
+      const [dx, dz] = DIRS[i];
+      if (i >= 4) {
         // Diagonals only where both straight neighbours are open at this height (no corner cutting).
-        const a = ev.neighbour(cur.x, cur.y, cur.z, cur.x + dx, cur.z);
-        const b = ev.neighbour(cur.x, cur.y, cur.z, cur.x, cur.z + dz);
+        const a = straight[dx > 0 ? 0 : 1], b = straight[dz > 0 ? 2 : 3];
         if (!a || !b || a.y !== cur.y || b.y !== cur.y) continue;
-        n = ev.neighbour(cur.x, cur.y, cur.z, nx, nz);
-        if (!n || n.y > cur.y) continue;
-      } else {
-        n = ev.neighbour(cur.x, cur.y, cur.z, nx, nz);
       }
-      if (!n) continue;
+      const n = ev.neighbour(cur.x, cur.y, cur.z, cur.x + dx, cur.z + dz);
+      if (i < 4) straight[i] = n;
+      if (!n || (i >= 4 && n.y > cur.y)) continue;
       visit(n, dx, dz);
     }
   }
