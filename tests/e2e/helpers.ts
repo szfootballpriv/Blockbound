@@ -132,3 +132,8 @@ export async function fillHotbar(page: Page, items: string[] = BUILD_HOTBAR): Pr
   }, items);
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.inventory.slots.slice(0, 9).filter(Boolean).length)).toBe(items.length);
 }
+
+/** Waits until a block has been broken, looking every frame, so that a test can let go of the button in time. */
+export async function untilGone(page: Page, x: number, y: number, z: number): Promise<void> {
+  await page.waitForFunction(([x, y, z]) => window.__blockbound!.game!.world.getBlock(x, y, z) === 0, [x, y, z], { polling: 'raf', timeout: 5000 });
+}

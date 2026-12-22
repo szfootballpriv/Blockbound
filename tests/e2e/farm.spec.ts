@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blockAt, collectErrors, createWorld, ensurePointerLock, look, waitIdle, waitPlaying } from './helpers';
+import { untilGone, blockAt, collectErrors, createWorld, ensurePointerLock, look, waitIdle, waitPlaying } from './helpers';
 
 /**
  * Stage 5's everyday survival things, by hand with the mouse: a wooden door
@@ -155,10 +155,19 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
     expect(await ripe()).toMatch(/7$/);
     if (item === 'carrot') await page.screenshot({ path: 'test-results/g-carrots.png' });
     await page.mouse.down();
-    await expect.poll(ripe).toBe('blockbound:air');
+    // Let go at once: held on, the player would dig up the soil next.
+    await untilGone(page, at.x, Y, at.z - 2);
     await page.mouse.up();
+    expect(await blockAt(page, at.x, Y - 1, at.z - 2)).toBe('blockbound:farmland');
+    // The harvest hops out up to a block or so in any direction: walk to it.
     await stand(page, at, 0, -1);
-    await expect.poll(() => count(page, item), { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
+    await expect.poll(async () => {
+      await page.evaluate(([id, x, z]) => {
+        const g = window.__blockbound!.game!;
+        for (const e of g.server.entities.items.values()) if (e.stack.item === id && Math.hypot(e.x - (x as number) - 0.5, e.z - (z as number) - 0.5) < 2.5) Object.assign(g.physics, { x: e.x, z: e.z });
+      }, [`blockbound:${item}`, at.x, at.z - 2] as const);
+      return count(page, item);
+    }, { timeout: 15_000 }).toBeGreaterThanOrEqual(1);
     const left = await page.evaluate(([x, z]) => [...window.__blockbound!.game!.server.entities.items.values()].filter((e) => Math.hypot(e.x - x, e.z - z) < 12).length, [at.x, at.z]);
     expect(left).toBeLessThanOrEqual(2); // all but what rolled out of reach
   }

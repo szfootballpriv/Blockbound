@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { blockAt, collectErrors, createWorld, ensurePointerLock, fillHotbar, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
+import { untilGone, blockAt, collectErrors, createWorld, ensurePointerLock, fillHotbar, look, standOnFlatGround, state, waitIdle, waitPlaying } from './helpers';
 
 async function canvasVariety(page: Page): Promise<number> {
   // Count distinct colours in a downscaled screenshot of the 3D view.
@@ -239,7 +239,8 @@ test('survival: hold to break with progress, block goes to inventory, placing co
   const midway = await page.evaluate(() => window.__blockbound!.game!.interaction.breaking?.progress ?? 0);
   expect(midway).toBeGreaterThan(0.2);
   expect(midway).toBeLessThan(1);
-  await page.waitForTimeout(1300);
+  // Let go at once: held on, the next block would break too.
+  await untilGone(page, t.x, t.y, t.z);
   await page.mouse.up();
   expect(await blockAt(page, t.x, t.y, t.z)).toBe('blockbound:air');
   // The block pops out as a dropped item; walk over it to pick it up.
