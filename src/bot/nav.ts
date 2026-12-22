@@ -73,7 +73,7 @@ export class Navigator {
       this.searched = now;
       this.searches++;
       this.goal = { x: tx, z: tz };
-      const p = findPath(this.world, { x, y, z, width: PLAYER_WIDTH, height: PLAYER_HEIGHT }, Math.floor(tx), Math.floor(ty + 0.01), Math.floor(tz), 600, 1);
+      const p = findPath(this.world, { x, y, z, width: PLAYER_WIDTH, height: PLAYER_HEIGHT }, Math.floor(tx), Math.floor(ty + 0.01), Math.floor(tz), 300, 1);
       this.path = p?.nodes ?? [];
       this.step = 0;
     }

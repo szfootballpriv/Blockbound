@@ -50,7 +50,13 @@ export class KeyboardMouse {
   private grabbed = false;
   private firstMove = true;
 
-  async lock(): Promise<boolean> {
+  /** Capture the pointer. Asking again while the browser is still at it waits for the same answer: a second request can drop the first. */
+  lock(): Promise<boolean> {
+    return this.locking ??= this.capture().finally(() => { this.locking = null; });
+  }
+  private locking: Promise<boolean> | null = null;
+
+  private async capture(): Promise<boolean> {
     if (this.locked) return true;
     try {
       await this.canvas.requestPointerLock();

@@ -33,6 +33,18 @@ export function arenaWorld(id: ArenaId, radius = 2): World {
 
 export const idle: Player = { play: () => undefined };
 
+/** A plain fighter: walks at the rival and swings whenever the weapon is ready, shield or no shield. */
+export const swinger = (): Player => ({
+  play(me) {
+    const r = [...me.rivals.values()][0];
+    if (!r) return;
+    me.yaw = Math.atan2(-(r.x - me.physics.x), -(r.z - me.physics.z));
+    me.pitch = -0.15;
+    me.input.forward = Math.hypot(r.x - me.physics.x, r.z - me.physics.z) > 1.5 ? 1 : 0;
+    if (me.interaction.entityTarget && me.interaction.attackStrength(0.5) >= 1) me.input.press('attack');
+  },
+});
+
 export function duel(setup: Partial<MatchSetup>, a: BotLevel | Player, b: BotLevel | Player, seed = 1) {
   const full: MatchSetup = { ...DEFAULT_SETUP, ...setup };
   const world = arenaWorld(full.arena);

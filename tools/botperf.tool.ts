@@ -1,0 +1,22 @@
+import { it } from 'vitest';
+import { duel } from '../tests/unit/duel';
+import { PRESETS } from '../src/pvp/kit';
+
+/** What the bot costs: its own time each tick, and memory over a long session. MINUTES of play. */
+it('botperf', () => {
+  const minutes = Number(process.env.MINUTES ?? 40), gc = (globalThis as { gc?: () => void }).gc;
+  const d = duel({ ...PRESETS[4].gear, rounds: 10 }, 'expert', 'expert', 7);
+  const times: number[] = [], play = d.brainB.play.bind(d.brainB);
+  d.brainB.play = (me) => { const t = performance.now(); play(me); times.push(performance.now() - t); };
+  const heap: number[] = [];
+  let rounds = 0, matches = 0, last = 0;
+  d.run(minutes * 1200, () => {
+    if (d.match.state.round !== last) { last = d.match.state.round; rounds++; }
+    if (d.match.state.phase === 'done') { matches++; d.match.start(); }
+    if (d.server.tickCount % (minutes * 120) === 0) { gc?.(); heap.push(Math.round(process.memoryUsage().heapUsed / 1e5) / 10); }
+    return false;
+  });
+  times.sort((a, b) => a - b);
+  const q = (f: number) => times[Math.floor((times.length - 1) * f)].toFixed(3);
+  console.log(`BOT ${minutes} min of play, ${rounds} rounds, ${matches} matches: brain median ${q(0.5)} ms, 99% ${q(0.99)}, 99.9% ${q(0.999)}, max ${q(1)}; searches ${d.brainB.nav.searches}; heap MB ${heap.join(' ')}`);
+});

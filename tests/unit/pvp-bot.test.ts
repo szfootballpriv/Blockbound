@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { bowAim, type Habits } from '../../src/bot/Brain';
 import { SKILLS } from '../../src/bot/skill';
 import { BOT_LEVELS, PRESETS, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
@@ -6,9 +6,12 @@ import { FLOOR } from '../../src/pvp/arena';
 import { COUNTDOWN_TICKS } from '../../src/pvp/match';
 import type { BotClient, Player } from '../../src/bot/BotClient';
 import * as B from '../../src/world/blocks';
-import { duel, idle } from './duel';
+import { duel, idle, swinger } from './duel';
 
 /** The PvP bot: what it knows, what it can do, what it does, and how the levels differ. */
+
+// Whole fights take a while on a busy machine.
+vi.setConfig({ testTimeout: 40_000 });
 
 const gear = (name: string) => PRESETS.find((p) => p.name === name)!.gear;
 const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
@@ -50,7 +53,7 @@ describe('what the bot knows', () => {
     d.bot.yaw = Math.atan2(-(rival.x - d.bot.physics.x), -(rival.z - d.bot.physics.z));
     for (let t = 0; t < 20 && told < 0; t++) { d.bot.ticks++; s.look(d.bot, rival); if (s.belief(d.bot.ticks)) told = d.bot.ticks - from - 1; }
     expect(told).toBe(SKILLS[level].reaction);
-    expect(told).toBeGreaterThanOrEqual(3);
+    expect(told).toBeGreaterThanOrEqual(4); // 200 ms: about the best a person does
   });
 
   it('goes to look where it last saw a rival who hid, and finds them', () => {
@@ -122,18 +125,6 @@ describe('what the bot is held to', () => {
   });
 });
 
-/** A plain fighter: walks at the rival and swings whenever the weapon is ready, shield or no shield. */
-const swinger = (): Player => ({
-  play(me) {
-    const r = [...me.rivals.values()][0];
-    if (!r) return;
-    me.yaw = Math.atan2(-(r.x - me.physics.x), -(r.z - me.physics.z));
-    me.pitch = -0.15;
-    me.input.forward = Math.hypot(r.x - me.physics.x, r.z - me.physics.z) > 1.5 ? 1 : 0;
-    if (me.interaction.entityTarget && me.interaction.attackStrength(0.5) >= 1) me.input.press('attack');
-  },
-});
-
 /** Habits shown over a few rounds of two bots of a level. */
 function habits(level: BotLevel, kit: string, rounds: number, seed = 40): Habits & { rounds: number } {
   const sum: Record<string, number> = {};
@@ -147,17 +138,20 @@ function habits(level: BotLevel, kit: string, rounds: number, seed = 40): Habits
 
 describe('how the bot fights', () => {
   it('finds a rival standing still and beats them with full-strength, running and critical hits', () => {
-    const d = fight('hard');
-    d.go();
-    const start = d.server.tickCount;
-    let crits = 0;
-    const event = d.server.playerSync.event.bind(d.server.playerSync);
-    d.server.playerSync.event = (p, e) => { if (e === 'crit' && p === d.foe.player) crits++; event(p, e); };
-    d.run(1200, () => d.match.state.phase === 'done');
-    expect(d.match.state.winner).toBe('b');
-    expect(d.server.tickCount - start).toBeLessThan(700);
-    expect(d.brain.habits.sprintHits).toBeGreaterThan(1);
-    expect(crits).toBeGreaterThan(0);
+    let crits = 0, sprints = 0;
+    for (let n = 0; n < 4; n++) {
+      const d = fight('hard', gear('Sword'), idle, 3 + n);
+      d.go();
+      const start = d.server.tickCount;
+      const event = d.server.playerSync.event.bind(d.server.playerSync);
+      d.server.playerSync.event = (p, e) => { if (e === 'crit' && p === d.foe.player) crits++; event(p, e); };
+      d.run(1200, () => d.match.state.phase === 'done');
+      expect(d.match.state.winner).toBe('b');
+      expect(d.server.tickCount - start).toBeLessThan(700);
+      sprints += d.brain.habits.sprintHits;
+    }
+    expect(sprints).toBeGreaterThan(8);
+    expect(crits).toBeGreaterThan(2);
   });
 
   it('shows the habits of a good player at Expert and hardly any at Easy', () => {
@@ -185,7 +179,7 @@ describe('how the bot fights', () => {
     };
     const e = taken('expert'), z = taken('easy');
     expect(e.up).toBeGreaterThan(20);
-    expect(e.blocked).toBeGreaterThan(3);
+    expect(e.blocked).toBeGreaterThan(12);
     expect(e.dealt).toBeGreaterThan(20);
     expect(e.blocked / (e.blocked + e.hits)).toBeGreaterThan(z.blocked / Math.max(1, z.blocked + z.hits));
   });
@@ -295,6 +289,20 @@ describe('how the bot fights', () => {
 });
 
 describe('the four levels', () => {
+  it('a plain fighter with a perfect aim beats Easy, and loses to Expert', () => {
+    const wins = (level: BotLevel) => {
+      let won = 0;
+      for (let n = 0; n < 6; n++) {
+        const d = duel({ ...gear('Axe & Shield'), axe: 'none', rounds: 1 }, swinger(), level, 60 + n);
+        d.run(4000, () => d.match.state.phase === 'done');
+        if (d.match.state.winner === 'b') won++;
+      }
+      return won;
+    };
+    expect(wins('easy')).toBeLessThanOrEqual(1);
+    expect(wins('expert')).toBeGreaterThanOrEqual(5);
+  });
+
   it('each beats the one below, by playing better and nothing else', () => {
     for (let i = 1; i < BOT_LEVELS.length; i++) {
       let won = 0;

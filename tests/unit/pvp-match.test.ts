@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ARENAS, CEILING, FLOOR, RADIUS, STARTS, inside, type ArenaId } from '../../src/pvp/arena';
 import { ARMORS, DEFAULT_LAYOUT, DEFAULT_SETUP, PIECES, PRESETS, TIERS, cleanLayout, cleanSetup, giveKit, kitArmor, kitPieces } from '../../src/pvp/kit';
 import { COUNTDOWN_TICKS, OVER_TICKS } from '../../src/pvp/match';
@@ -10,6 +10,8 @@ import { createPhysicsState, tickPhysics } from '../../src/player/physics';
 import { arenaWorld, duel, idle, seeded } from './duel';
 
 /** The PvP arena and its rounds: no way out, nothing lasting, and every round starting from the same place. */
+
+vi.setConfig({ testTimeout: 40_000 });
 
 const solid = (id: number) => !Number.isNaN(B.COLLISION[id * 6]);
 
@@ -136,6 +138,20 @@ describe('a match', () => {
       expect(c.player.cooldowns.size).toBe(0);
       expect(c.dead).toBe(false);
     }
+  });
+
+  it('lets nobody carry things over in a crafting grid', () => {
+    const d = still();
+    d.begin();
+    const p = d.a.player, fresh = p.inventory.snapshot();
+    d.server.handle('a', { t: 'openInventory' });
+    d.server.handle('a', { t: 'inventoryClick', slot: DEFAULT_LAYOUT.food, button: 0, shift: false });
+    d.server.handle('a', { t: 'inventoryClick', slot: 100, button: 0, shift: false });
+    d.kill(d.b);
+    d.run(OVER_TICKS + 3);
+    expect(p.menu).toBeNull();
+    expect(p.inventory.snapshot()).toEqual(fresh);
+    expect([...d.server.entities.all()].length).toBe(0);
   });
 
   it('changes ends each round', () => {

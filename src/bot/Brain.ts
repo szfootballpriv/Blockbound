@@ -332,15 +332,19 @@ export class Brain implements Player {
     const free = it.eating === null || it.usingItem === id('shield');
     if (shield && free && now > this.guardUntil && now > this.guardAgain) {
       const arrow = b.drawing && b.drawTicks > 3 && gap > 3.5;
-      // Up between one's own hits when a blow is due; an axe makes it a liability.
-      const blow = threatened && left > 5.5;
+      // Up as soon as one's own hit is spent, since it takes a quarter second to count, if the rival's
+      // next blow falls while one recovers; an axe makes it a liability.
+      const blow = seen && near < 4 && left > 6 && b.threat <= left + 2 && !b.eating && !b.drawing && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
       if ((arrow || blow) && !(rivalAxe && this.chance(s.axeWary))) {
-        if (this.chance(s.shield)) { this.guardUntil = now + (arrow ? 16 : Math.max(5, Math.floor(left))); this.habits.shields++; }
+        if (this.chance(s.shield)) { this.guardUntil = now + (arrow ? 16 : Math.ceil(left) + 5); this.habits.shields++; }
         this.guardAgain = now + (arrow ? 20 : 11);
       } else if ((arrow || blow) && rivalAxe) this.guardAgain = now + 10;
     }
-    // Down as soon as there is something better to do: a hit is ready and the rival within it.
-    if (now <= this.guardUntil && shield && free) { if (left <= 1 && near < reach && !b.drawing) this.guardUntil = now - 1; else use = true; }
+    // Down once there is something better to do: a hit is ready, the rival within it, and its own blow just spent (or never coming).
+    if (now <= this.guardUntil && shield && free) {
+      const spent = b.threat > 4 || now >= this.guardUntil - 1;
+      if ((left <= 1 && near < reach && !b.drawing && spent) || (near > 4.5 && !b.drawing)) this.guardUntil = now - 1; else use = true;
+    }
 
     // --- Critical hits: start the jump so as to come down as the weapon is ready ------
     // Where the two will be when it comes down, some eight ticks from now.
