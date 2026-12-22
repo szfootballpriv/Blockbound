@@ -63,9 +63,12 @@ test('sweet berries: plant, grow with bone meal, pick, and get slowed and pricke
   // Pick: berries pop out, the bush goes back to stage 1. Walk over the drops to collect them.
   await rightClick(page);
   expect(await blockAt(page, at.x, at.y, at.z)).toBe('blockbound:sweet_berry_bush_1');
-  const popped = await page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()]
-    .filter((e) => e.stack.item === 'blockbound:sweet_berries').reduce((n, e) => n + e.stack.count, 0));
-  const picked = (await count(page, 'sweet_berries')) - 3 + popped;
+  // Lying there or picked up already, counted in one go so none is counted twice.
+  const picked = await page.evaluate(() => {
+    const s = window.__blockbound!.game!.server, berry = 'blockbound:sweet_berries';
+    return [...s.entities.items.values()].reduce((n, e) => n + (e.stack.item === berry ? e.stack.count : 0), 0)
+      + s.players.get('local')!.inventory.slots.reduce((n, i) => n + (i?.item === berry ? i.count : 0), 0) - 3;
+  });
   expect(picked).toBeGreaterThanOrEqual(2);
   expect(picked).toBeLessThanOrEqual(3);
 

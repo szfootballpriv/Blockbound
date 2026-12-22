@@ -189,6 +189,21 @@ export class Renderer {
     }
   }
 
+  private queasy = false;
+  /** vanilla GameRenderer's nausea: the picture is squeezed along an axis that keeps turning. */
+  setNausea(amount: number, angle: number): void {
+    if (amount <= 0 && !this.queasy) return;
+    this.queasy = amount > 0;
+    this.camera.updateProjectionMatrix();
+    if (amount > 0) {
+      let f = 5 / (amount * amount + 5) - amount * 0.04;
+      f *= f;
+      const axis = new THREE.Vector3(0, Math.SQRT1_2, Math.SQRT1_2), m = new THREE.Matrix4();
+      this.camera.projectionMatrix.multiply(m.makeRotationAxis(axis, angle)).multiply(m.makeScale(1 / f, 1, 1)).multiply(m.makeRotationAxis(axis, -angle));
+    }
+    this.camera.projectionMatrixInverse.copy(this.camera.projectionMatrix).invert();
+  }
+
   setRenderDistance(chunks: number): void {
     this.fogFar = Math.max(24, chunks * 16 - 4);
     this.renderDistance = chunks;

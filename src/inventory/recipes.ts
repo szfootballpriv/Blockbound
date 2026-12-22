@@ -97,7 +97,7 @@ for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) {
 }
 // Dyes from flowers and materials, and mixed dyes (vanilla dye recipes; beetroot and the Nether's wither rose are not in the game).
 const DYE_SOURCES: [string, string, number][] = [
-  ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],
+  ['black', 'ink_sac', 1], ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],
   ['orange', 'orange_tulip', 1],
   ['magenta', 'allium', 1], ['magenta', 'lilac', 2],
   ['light_blue', 'blue_orchid', 1],

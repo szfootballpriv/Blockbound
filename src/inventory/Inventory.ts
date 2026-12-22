@@ -61,7 +61,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const count = Math.max(1, Math.min(Math.floor(s.count), def.maxStack));
   const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
   const data = def.holds && Number.isFinite(s.data) ? Math.max(0, Math.floor(s.data!)) : 0;
-  const name = s.item === 'blockbound:name_tag' ? cleanName(s.name) : '';
+  const name = s.item === 'blockbound:name_tag' || getItem(s.item)?.holds ? cleanName(s.name) : '';
   return { item: s.item, count, ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
 }
 

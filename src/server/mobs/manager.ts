@@ -6,7 +6,7 @@ import { isHay, FROGSPAWN,
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -24,6 +24,7 @@ import './parrot';
 import './polarBear';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
+import { DOLPHIN_AIR, leaveSchool, newSquid, tickDolphin, tickPufferfish, tickSquid } from './water';
 import { giveBamboo, inheritGenes, pandaFree, personality, randomGene, setGenes, tickPanda } from './panda';
 import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
@@ -69,11 +70,12 @@ export interface MobHost {
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
   /** A llama spits at someone (vanilla LlamaSpit). */
   spit(m: Mob, p: MobPlayer): void;
+  playerEffect(id: string, effect: EffectId, ticks: number): void;
   /** A bolt that is only for show. */
   flash(x: number, y: number, z: number): void;
   /** Vanilla local difficulty at a position (DifficultyInstance.getEffectiveDifficulty). */
   localDifficulty(x: number, y: number, z: number): number;
-  spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
+  spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number], pickupDelay?: number): void;
   /** Dropped items whose box touches the box given. */
   itemsTouching(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Iterable<{ stack: ItemStack; pickupDelay: number; x: number; y: number; z: number }>;
   /** A mob took `count` of a dropped item (the item flies to it; the rest stays). */
@@ -199,7 +201,7 @@ export class MobManager implements MobEnv {
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
       count: (cat) => {
         let n = 0;
-        for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat === 'monster' && m.persistent)) n++;
+        for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat !== 'creature' && m.persistent)) n++;
         return n;
       },
       spawn: (type, x, y, z, yaw) => this.spawnFinalized(type, x, y, z, yaw, 'natural'),
@@ -314,6 +316,7 @@ export class MobManager implements MobEnv {
     const f = this.localDifficulty(m.x, m.y, m.z);
     if (familyOf(m.type) === 'zombie' && !m.held && m.fire > 0 && this.rand() < f * 0.3) ignite(2 * Math.floor(f) * 20);
     if (m.type === 'husk' && !m.held) effect('hunger', 140 * Math.floor(f));
+    if (m.type === 'pufferfish') effect('poison', 60 * m.puff);
     if (m.type === 'cave_spider') {
       const d = this.host.difficulty();
       if (d === 'normal') effect('poison', 7 * 20);
@@ -419,6 +422,15 @@ export class MobManager implements MobEnv {
         this.host.itemTaken(e, m, 1);
         return;
       }
+      if (m.type === 'dolphin') {
+        // vanilla Dolphin.pickUpItem: the whole stack, into an empty mouth.
+        if (m.held) continue;
+        const n = e.stack.count;
+        m.setEquip('mainhand', { ...e.stack });
+        m.dropChances.mainhand = 2;
+        this.host.itemTaken(e, m, n);
+        return;
+      }
       if (m.type === 'fox') { if (this.foxTakes(m, e.stack)) { this.host.itemTaken(e, m, 1); return; } continue; }
       const got = pickupSlot(m, e.stack);
       if (!got) continue;
@@ -450,6 +462,17 @@ export class MobManager implements MobEnv {
     if (!m.alive || m.vehicle || !this.host.shoulder(m)) return false;
     this.remove(m);
     return true;
+  }
+
+  effect(playerId: string, id: EffectId, ticks: number): void { this.host.playerEffect(playerId, id, ticks); }
+
+  toss(m: Mob): void {
+    const st = m.equipment.mainhand;
+    if (!st) return;
+    // vanilla: 0.3 a tick the way it looks, with a little scatter.
+    const c = Math.cos(m.pitch) * 0.3, a = this.rand() * Math.PI * 2, s = 0.02 * this.rand();
+    this.host.spawnItem(m.x, m.eyeY - 0.3, m.z, { ...st }, [-Math.sin(m.yaw) * c + Math.cos(a) * s, -Math.sin(m.pitch) * 0.45, -Math.cos(m.yaw) * c + Math.sin(a) * s], 40);
+    m.setEquip('mainhand', null);
   }
 
   drop(m: Mob, item: string): void {
@@ -514,6 +537,10 @@ export class MobManager implements MobEnv {
     if (type === 'panda') { setGenes(m, randomGene(() => this.rand()), randomGene(() => this.rand())); m.canPickUpLoot = true; }
     if (type === 'frog') { m.variant = frogVariantFor(this.biomeAt(x, z) ?? ''); m.jumpWait = frogJumpPause(this); }
     if (type === 'ocelot') m.persistent = false;
+    if (type === 'salmon') m.variant = randomSalmon(() => this.rand());
+    if (type === 'tropical_fish') m.variant = randomTropical(() => this.rand());
+    if (m.def.drifts) m.squid = newSquid(() => this.rand());
+    if (m.def.dolphin) { m.air = DOLPHIN_AIR; m.canPickUpLoot = true; }
     if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
@@ -546,6 +573,7 @@ export class MobManager implements MobEnv {
     for (const r of [...m.passengers]) { if (r.removed) r.dismount(); else this.remove(r); }
     if (m.riders.length) this.host.unseat(m);
     m.dismount();
+    leaveSchool(m);
     m.removed = true;
     this.mobs.delete(m.id);
     this.ai.delete(m.id);
@@ -656,7 +684,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'ocelot' && (m.trusting || m.age <= 2400)) return false; // vanilla Ocelot.removeWhenFarAway
     let d2 = Infinity;
     for (const p of players) d2 = Math.min(d2, (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2);
-    if (d2 > 128 * 128) { this.remove(m); return true; }
+    if (d2 > (m.def.category === 'water_ambient' ? 64 * 64 : 128 * 128)) { this.remove(m); return true; } // vanilla getDespawnDistance
     if (m.noActionTime > 600 && Math.floor(this.rand() * 800) === 0 && d2 > 32 * 32) { this.remove(m); return true; }
     return false;
   }
@@ -689,6 +717,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'polar_bear') this.tickAnger(m);
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
+    if (m.type === 'pufferfish' && !m.noAi) tickPufferfish(m, this);
+    if (m.darkTicks > 0 && --m.darkTicks === 0) { m.variant = ''; m.extraVersion++; }
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
@@ -727,7 +757,8 @@ export class MobManager implements MobEnv {
         tickBat(m, this);
         if (m.sleeping) { hang(m); return; }
       }
-      if (m.swimmer === 'fish' && !m.inWater && m.onGround) {
+      if (m.squid) tickSquid(m, this, taut);
+      if (m.def.darts || m.type === 'tadpole' ? !m.inWater && m.onGround : false) {
         // vanilla AbstractFish.aiStep: out of water it flops about.
         m.vx += (this.rand() * 2 - 1) * 0.05; m.vy = 0.4; m.vz += (this.rand() * 2 - 1) * 0.05;
         m.onGround = false;
@@ -872,7 +903,10 @@ export class MobManager implements MobEnv {
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
     if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || familyOf(m.vehicle.type) === 'spider')) m.dismount();
-    if (m.swimmer === 'fish') {
+    if (m.def.dolphin) {
+      if (m.eyesInWater(w)) { if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); } } else m.air = DOLPHIN_AIR;
+      if (!m.dead && tickDolphin(m, this, m.inWater || this.host.rainingAt(bx, by, bz))) this.hurt(m, 1, { cause: 'drown' });
+    } else if (m.swimmer === 'fish') {
       // vanilla WaterAnimal.handleAirSupply: 15 seconds out of water, then it dries out.
       if (m.inWater) m.air = 300;
       else if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
@@ -919,6 +953,8 @@ export class MobManager implements MobEnv {
     m.health = Math.max(0, m.health - dealt);
     if (m.type === 'panda') { m.sitting = m.lying = false; m.rollTime = 0; }
     if (m.type === 'bat') m.sleeping = false;
+    if (m.type === 'glow_squid') { if (!m.darkTicks) { m.variant = 'dark'; m.extraVersion++; } m.darkTicks = 100; } // vanilla setDarkTicks
+    if (m.squid && fresh && (src.player || src.mob)) this.event(m, 'ink');
     if (m.type === 'armadillo' && (src.player || src.mob)) m.danger = DANGER_TICKS; // vanilla actuallyHurt
     if (m.steed) { m.extraVersion++; if (Math.floor(this.rand() * 3) === 0) rear(m); if (m.type === 'camel') standAtOnce(m); } // vanilla AbstractHorse.getHurtSound
     if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
@@ -1105,6 +1141,12 @@ export class MobManager implements MobEnv {
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
       case 'polar_bear': add(cook(r() < 0.75 ? 'cod' : 'salmon'), upTo(2)); break;
       case 'parrot': add('blockbound:feather', between(1, 2)); break;
+      // vanilla fish loot: the fish itself, and bone meal 1 time in 20.
+      case 'cod': case 'salmon': add(cook(m.type), 1); if (r() < 0.05) add('blockbound:bone_meal', 1); break;
+      case 'tropical_fish': case 'pufferfish': add(`blockbound:${m.type}`, 1); if (r() < 0.05) add('blockbound:bone_meal', 1); break;
+      case 'squid': add('blockbound:ink_sac', between(1, 3)); break;
+      case 'glow_squid': add('blockbound:glow_ink_sac', between(1, 3)); break;
+      case 'dolphin': add(cook('cod'), upTo(1)); break;
       case 'chicken': add('blockbound:feather', upTo(2)); add(cook('chicken'), 1); break;
       case 'zombie': case 'husk':
         add('blockbound:rotten_flesh', upTo(2));
@@ -1152,6 +1194,12 @@ export class MobManager implements MobEnv {
       if (!m.alive) return false;
       m.tadAge += Math.floor(Math.floor(Math.max(0, TADPOLE_TICKS - m.tadAge) / 20) * 0.1) * 20;
       this.event(m, 'grow');
+      return true;
+    }
+    if (m.type === 'dolphin' && !m.baby) {
+      // vanilla Dolphin.mobInteract: it takes a fish gladly. (There is no treasure to lead anyone to yet.)
+      if (!m.alive) return false;
+      this.event(m, 'fed'); this.event(m, 'grow');
       return true;
     }
     if (!m.isAnimal || !m.alive || m.roll !== 'idle') return false; // vanilla: a curled-up armadillo takes nothing
@@ -1503,7 +1551,7 @@ export class MobManager implements MobEnv {
 
   /** A spawn egg used on an animal of its own kind makes a baby (vanilla Mob.spawnOffspringFromSpawnEgg). */
   spawnBabyFromEgg(m: Mob, playerId: string | null = null): Mob | null {
-    if (!m.isAnimal || !m.alive) return null;
+    if (!hasYoung(m.type) || !m.alive) return null;
     const child = this.offspring(m, m);
     child.yaw = 0;
     if (m.type === 'fox') child.trusted = playerId ? [playerId] : []; // vanilla Fox.onOffspringSpawnedFromEgg
@@ -1659,6 +1707,11 @@ export class MobManager implements MobEnv {
       m.variant = (FROG_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'temperate';
       m.pregnant = s.pregnant === true;
     }
+    if (m.type === 'salmon') m.variant = (SALMON_SIZES as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'medium';
+    if (m.type === 'tropical_fish') { const t = tropicalFish(s.variant); m.variant = `${t.pattern}:${t.base}:${t.colour}`; }
+    if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));
+    if (m.def.drifts) m.squid = newSquid(() => this.rand());
+    if (m.def.dolphin) m.moisture = Math.max(0, Math.min(2400, Math.round(num(s.moisture, 2400))));
     if (m.type === 'tadpole') m.tadAge = Math.max(0, Math.min(TADPOLE_TICKS - 1, Math.round(num(s.tadAge, 0))));
     if (m.type === 'bat') m.sleeping = s.resting === true;
     if (m.type === 'armadillo') m.scuteTime = Math.max(0, Math.min(12000, Math.round(num(s.scuteTime, 6000))));
@@ -1675,7 +1728,7 @@ export class MobManager implements MobEnv {
     m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
     m.fire = Math.max(0, Math.round(num(s.fire, 0)));
     m.age = Math.max(0, Math.round(num(s.age, 0)));
-    m.air = Math.max(-19, Math.min(300, Math.round(num(s.air, 300))));
+    m.air = Math.max(-19, Math.min(m.def.dolphin ? DOLPHIN_AIR : 300, Math.round(num(s.air, 300))));
     m.fallDistance = Math.max(0, num(s.fallDistance, 0));
     m.persistent = m.type === 'ocelot' ? m.trusting || s.persistent === true : s.persistent !== false || m.def.category === 'creature';
     if (m.type === 'sheep') {

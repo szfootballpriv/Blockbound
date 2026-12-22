@@ -5,6 +5,7 @@ import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
   type EquipSlot, type MobDef, type MobType,
+  sizeFactor,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
@@ -106,6 +107,8 @@ export interface SavedMob {
   /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
   mount?: SavedMount;
   leash?: SavedLeash;
+  puff?: number;
+  moisture?: number;
   name?: string;
   trap?: boolean;
   trapTime?: number;
@@ -256,6 +259,19 @@ export class Mob implements MovingBody {
   kneel = 0;
   poseSince = 0;
   dashWait = 0;
+  /** Fish: the one it follows, and how many swim with it when it leads (vanilla schoolSize). */
+  leader: Mob | null = null;
+  school = 1;
+  /** Pufferfish: how blown up it is (0-2), and ticks spent swelling and shrinking. */
+  puff = 0;
+  inflate = 0;
+  deflate = 0;
+  /** Squid: its heading, where its arms are in their beat and how hard it pushes (vanilla tentacleMovement, tentacleSpeed, speed). */
+  squid: { tx: number; ty: number; tz: number; beat: number; rate: number; push: number } | null = null;
+  /** Glow squid: ticks it stays dark after a hit. */
+  darkTicks = 0;
+  /** Dolphins: ticks until their skin is dry. */
+  moisture = 2400;
   /** The lead on it, the mob holding the other end (kept for saving), and the name on its tag. */
   leash: Leash | null = null;
   leashMob: Mob | null = null;
@@ -418,7 +434,7 @@ export class Mob implements MovingBody {
   }
 
   /** Breeds and grows up (vanilla Animal; passive creatures). */
-  get isAnimal(): boolean { return this.def.category === 'creature'; }
+  get isAnimal(): boolean { return this.def.category === 'creature' || this.def.young; }
 
   /** Set an animal's age (vanilla AgeableMob.setAge): it is a baby exactly while the age is negative. */
   setGrowAge(age: number): void {
@@ -443,9 +459,9 @@ export class Mob implements MovingBody {
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get canOpenDoors(): boolean { return this.canBreakDoors; }
-  get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
-  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? 0.5 : 1); }
-  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
+  get width(): number { return (this.baby ? this.def.width / 2 : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
+  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? 0.5 : 1) * sizeFactor(this.type, this.variant, this.puff); }
+  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -489,7 +505,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.def.attack;
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.attack;
     return Math.max(0, base + weapon + fx);
   }
 
@@ -627,6 +643,7 @@ export class Mob implements MovingBody {
     if (this.riders.length) { e.riders = [...this.riders]; any = true; }
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
+    if (this.puff) { e.puff = this.puff; any = true; }
     if (this.leash) { e.leash = this.leash.holder; any = true; }
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
@@ -671,6 +688,8 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.puff) s.puff = this.puff;
+    if (this.def.dolphin) s.moisture = this.moisture;
     if (this.leash) s.leash = saveLeash(this, null);
     if (this.customName) s.name = this.customName;
     if (this.variant) s.variant = this.variant;
@@ -811,7 +830,18 @@ export class Mob implements MovingBody {
   }
 
   /** PathNavigation.tick: advance along the path and steer towards the next node. */
-  private followPath(): void {
+  /** Can a swimmer go there straight, through open water all the way? */
+  private clearSwim(world: World, x: number, y: number, z: number): boolean {
+    const dx = x - this.x, dy = y - this.y, dz = z - this.z, n = Math.ceil(Math.hypot(dx, dy, dz) * 2), hw = this.width / 2, h = this.height;
+    for (let i = 1; i <= n; i++) {
+      const cx = this.x + dx * i / n, cy = this.y + dy * i / n, cz = this.z + dz * i / n;
+      if (FLUID_KIND[world.getBlockOr(Math.floor(cx), Math.floor(cy + h / 2), Math.floor(cz), 0)] !== FLUID_WATER) return false;
+      if (collectCollisions(world, { minX: cx - hw, minY: cy, minZ: cz - hw, maxX: cx + hw, maxY: cy + h, maxZ: cz + hw }).length) return false;
+    }
+    return true;
+  }
+
+  private followPath(world: World): void {
     const sg = this.swimGoal;
     if (sg) {
       // Out of the water, or there (vanilla WaterBoundPathNavigation), or stuck for 4 seconds: done.
@@ -830,6 +860,16 @@ export class Mob implements MovingBody {
         this.pathIndex++;
         this.pathProgressTick = this.age;
       } else break;
+    }
+    if (this.def.swimmer === 'fish' && this.inWater) {
+      // vanilla WaterBoundPathNavigation.followThePath: cut straight to the farthest of the next six steps in a clear line.
+      for (let i = Math.min(this.pathIndex + 6, path.length - 1); i > this.pathIndex; i--) {
+        const [tx, ty, tz] = nodeCentre(path[i], w);
+        if ((tx - this.x) ** 2 + (ty - this.y) ** 2 + (tz - this.z) ** 2 > 36 || !this.clearSwim(world, tx, ty, tz)) continue;
+        this.pathIndex = i;
+        this.pathProgressTick = this.age;
+        break;
+      }
     }
     if (this.pathIndex >= path.length) { this.stopNavigation(); return; }
     // Stuck (pushed against something, the world changed): give up after 4 seconds without progress.
@@ -886,6 +926,8 @@ export class Mob implements MovingBody {
     if (this.def.swimmer) this.rise = 0;
     if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
     if (this.def.flySpeed > 0) { this.tickFlyMove(); return; }
+    if (this.def.drifts) { this.forward = 0; return; }
+    if (this.def.darts && this.inWater) { this.tickDart(); return; }
     if (this.def.swimmer && this.inWater) { this.tickSmoothSwim(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
@@ -905,6 +947,22 @@ export class Mob implements MovingBody {
       m.jumping = true;
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
+  }
+
+  /**
+   * vanilla FishMoveControl: with somewhere to go it gathers speed over a few
+   * ticks, faces that way at once and slides up or down; else it hangs still.
+   */
+  private tickDart(): void {
+    if (this.underWater) this.vy += 0.005;
+    const m = this.move;
+    if (!m) { this.speed = 0; this.forward = 0; return; }
+    if (this.path === null) this.move = null;
+    this.speed += (m.speed * this.moveSpeed - this.speed) * 0.125;
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, d = Math.hypot(dx, dy, dz);
+    if (Math.abs(dy) > 1e-4) this.vy += this.speed * (dy / d) * 0.1;
+    if (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    this.forward = this.speed;
   }
 
   /**
@@ -1023,7 +1081,7 @@ export class Mob implements MovingBody {
 
   /** The controls' part of a tick (vanilla Mob.serverAiStep after the goals). */
   tickControls(world: World): void {
-    this.followPath();
+    this.followPath(world);
     this.tickMove();
     this.tickLook();
     this.jumping = this.jumpRequested;
@@ -1142,7 +1200,10 @@ export class Mob implements MovingBody {
     if (!swimming) this.zeroSmallMotion();
     const oldY = this.y;
     const wasOnGround = this.onGround;
-    if (swimming) {
+    if (this.def.drifts) {
+      this.moveSelf(world); // vanilla Squid.travel: its own pulses are all that moves it
+      this.fallDistance = 0;
+    } else if (swimming) {
       // vanilla Drowned.travel: swimming under water, no gravity, drag 0.9.
       this.moveRelative(0.01);
       this.moveSelf(world);
@@ -1151,7 +1212,7 @@ export class Mob implements MovingBody {
     } else if (this.def.swimmer && this.inWater) {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
-      this.moveRelative(fish ? 0.01 : this.speed);
+      this.moveRelative(fish && !this.def.dolphin ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       if (fish) this.vy -= 0.005;
@@ -1230,6 +1291,7 @@ export class Mob implements MovingBody {
 
   /** Movement done each tick after the AI (vanilla Mob.tickHeadTurn + body rotation). */
   turnBody(dx: number, dz: number): void {
+    if (this.def.drifts || (this.def.swimmer === 'fish' && this.inWater)) return; // they turn as they swim
     this.tickBody(dx, dz);
   }
 

@@ -4,6 +4,7 @@ import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
 import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
+import type { EffectId } from '../../inventory/items';
 
 /**
  * Mob AI as prioritised goals (vanilla GoalSelector): each tick, running
@@ -32,7 +33,11 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse'): void;
+  /** Give a player a status effect. */
+  effect(playerId: string, id: EffectId, ticks: number): void;
+  /** Throw what it holds ahead (vanilla Dolphin's PlayWithItemsGoal.drop). */
+  toss(m: Mob): void;
   /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
   blockBroken(x: number, y: number, z: number, block: number): void;
   /** Melee hit on a player; returns whether it hurt. */

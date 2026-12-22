@@ -64,7 +64,7 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace';
 
 export interface ItemDef {
   id: string;
@@ -259,6 +259,12 @@ add({ id: 'blockbound:flint_and_steel', displayName: 'Flint and Steel', maxStack
 // Buckets (vanilla BucketItem): scoop up a source block, pour it out again.
 add({ id: 'blockbound:bucket', displayName: 'Bucket', maxStack: 16, use: 'bucket', fluid: '' });
 add({ id: 'blockbound:water_bucket', displayName: 'Water Bucket', maxStack: 1, use: 'bucket', fluid: 'water', craftRemainder: 'blockbound:bucket' });
+// Stage 5 J: fish, what they are carried in, and ink.
+add({ id: 'blockbound:tropical_fish', displayName: 'Tropical Fish', food: { nutrition: 1, saturationModifier: 0.1 } });
+add({ id: 'blockbound:pufferfish', displayName: 'Pufferfish', food: { nutrition: 1, saturationModifier: 0.1, effects: [{ id: 'hunger', duration: 300, amplifier: 2, chance: 1 }, { id: 'poison', duration: 1200, amplifier: 1, chance: 1 }, { id: 'nausea', duration: 300, amplifier: 0, chance: 1 }] } });
+add({ id: 'blockbound:ink_sac', displayName: 'Ink Sac' });
+add({ id: 'blockbound:glow_ink_sac', displayName: 'Glow Ink Sac' });
+for (const [fish, name] of [['cod', 'Cod'], ['salmon', 'Salmon'], ['tropical_fish', 'Tropical Fish'], ['pufferfish', 'Pufferfish']]) add({ id: `blockbound:${fish}_bucket`, displayName: `Bucket of ${name}`, maxStack: 1, use: 'bucket', fluid: 'water', holds: fish });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });

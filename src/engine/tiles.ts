@@ -70,6 +70,8 @@ export const TILE_NAMES = [
   'rabbit', 'cooked_rabbit', 'rabbit_stew', 'rabbit_hide', 'rabbit_foot', 'cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'goat_horn',
   'armadillo_scute', 'brush', 'wolf_armor',
   'bamboo_stalk', 'bamboo_stalk_top', 'bamboo_small_leaves', 'bamboo_large_leaves', 'bamboo_sapling', 'bamboo', 'slime_ball', 'frogspawn', 'tadpole_bucket',
+  // Stage 5 J: fish and squid.
+  'tropical_fish', 'pufferfish', 'ink_sac', 'glow_ink_sac', 'cod_bucket', 'salmon_bucket', 'tropical_fish_bucket', 'pufferfish_bucket',
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',

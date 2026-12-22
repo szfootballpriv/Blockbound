@@ -33,7 +33,7 @@ import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv 
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
-import { MOB_TYPES, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { BUCKETS, MOB_TYPES, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
@@ -210,9 +210,10 @@ export class GameServer {
         const dx = p.x - m.x, dz = p.z - m.z;
         t.shoot(dx, p.y + (p.height ?? 1.8) / 3 - t.y + Math.hypot(dx, dz) * 0.2, dz, 1.5, 10, () => this.rng.next());
       },
+      playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
       flash: (x, y, z) => this.flash(x, y, z),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
-      spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
+      spawnItem: (x, y, z, st, v, delay) => { this.entities.spawnItem(x, y, z, st, v, delay); },
       itemsTouching: (x0, y0, z0, x1, y1, z1) => this.entities.itemsTouching(x0, y0, z0, x1, y1, z1),
       itemTaken: (e, m, count) => this.mobTookItem(e as ItemEntity, m, count),
       doorProgress: (m, x, y, z, stage) => this.sendNear(x, y, z, 32, { t: 'blockCrack', id: m.id, x, y, z, stage }),
@@ -1419,9 +1420,11 @@ export class GameServer {
       this.markInv(p);
       return true;
     }
-    // vanilla Bucketable.bucketMobPickup: a water bucket takes a tadpole, and keeps how far it has grown.
-    if (held?.item === 'blockbound:water_bucket' && m.type === 'tadpole') {
-      const full: ItemStack = { item: 'blockbound:tadpole_bucket', count: 1, ...(m.tadAge > 0 ? { data: m.tadAge } : {}) };
+    // vanilla Bucketable.bucketMobPickup: a water bucket takes a fish or a tadpole, and keeps its kind, its age and its name.
+    const into = BUCKETS[m.type];
+    if (held?.item === 'blockbound:water_bucket' && into) {
+      const data = m.type === 'tadpole' ? m.tadAge : bucketData(m.type, m.variant);
+      const full: ItemStack = { item: into, count: 1, ...(data > 0 ? { data } : {}), ...(m.customName ? { name: m.customName } : {}) };
       this.fx('fillWater', m.x, m.y + 0.2, m.z);
       this.mobs.remove(m);
       if (p.gameMode !== 'creative') p.inventory.slots[p.inventory.selected] = full;
@@ -2312,6 +2315,9 @@ export class GameServer {
     if (item.holds) {
       const m = this.mobs.spawn(item.holds as MobType, tx + 0.5, ty, tz + 0.5, yaw);
       if (m.type === 'tadpole') m.tadAge = stack.data ?? 0;
+      else m.variant = bucketVariant(m.type, stack.data) ?? m.variant;
+      m.persistent = true; // vanilla FromBucket
+      if (stack.name) m.customName = stack.name;
     }
     if (!creative) {
       p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };

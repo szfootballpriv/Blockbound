@@ -9,14 +9,15 @@ export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'di
 export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
+  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go. */
-export type MobCategory = 'creature' | 'monster' | 'ambient';
+export type MobCategory = 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
 
 /** An animal players ride (vanilla AbstractHorse and its kin). */
 export interface MountDef {
@@ -64,6 +65,14 @@ export interface MobDef {
    * there and flops about on land, the 'amphibious' go in and out. Neither drowns.
    */
   swimmer: 'fish' | 'amphibious' | null;
+  /** Turns at once and gathers way like a fish (vanilla FishMoveControl). */
+  darts: boolean;
+  /** Swims with the strength of its own speed, and breathes air (dolphins). */
+  dolphin: boolean;
+  /** Drifts where its own pulses take it, with no path in mind (squid). */
+  drifts: boolean;
+  /** Has young ones that grow up, though it is no land animal (vanilla AgeableWaterCreature). */
+  young: boolean;
   displayName: string;
   category: MobCategory;
   maxHealth: number;
@@ -134,8 +143,8 @@ export interface MobDef {
 /** vanilla ItemTags.MEAT. */
 export const MEAT: readonly string[] = ['beef', 'chicken', 'cooked_beef', 'cooked_chicken', 'cooked_mutton', 'cooked_porkchop', 'cooked_rabbit', 'mutton', 'porkchop', 'rabbit', 'rotten_flesh']
   .map((n) => `blockbound:${n}`);
-/** vanilla ItemTags.WOLF_FOOD: meat, fish and rabbit stew (the fish this game has so far). */
-export const WOLF_FOOD: readonly string[] = [...MEAT, ...['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'rabbit_stew'].map((n) => `blockbound:${n}`)];
+/** vanilla ItemTags.WOLF_FOOD: meat, fish and rabbit stew. */
+export const WOLF_FOOD: readonly string[] = [...MEAT, ...['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'tropical_fish', 'pufferfish', 'rabbit_stew'].map((n) => `blockbound:${n}`)];
 
 /** Wolf coats (vanilla WolfVariants), each from its biome; pale everywhere else. */
 export const WOLF_VARIANTS = ['pale', 'woods', 'ashen', 'black', 'chestnut', 'rusty', 'spotted', 'striped', 'snowy'] as const;
@@ -229,6 +238,63 @@ export function horseCoat(variant: string | undefined): [HorseColour, HorseMarki
   return [(HORSE_COLOURS as readonly string[]).includes(c) ? c as HorseColour : 'chestnut', (HORSE_MARKINGS as readonly string[]).includes(m) ? m as HorseMarking : 'none'];
 }
 
+/** Salmon come in three sizes (vanilla Salmon.Variant, weights 30, 50 and 15). */
+export const SALMON_SIZES = ['small', 'medium', 'large'] as const;
+/** What fits in a water bucket, and the bucket it makes (vanilla Bucketable). */
+export const BUCKETS: Partial<Record<MobType, string>> = {
+  tadpole: 'blockbound:tadpole_bucket', cod: 'blockbound:cod_bucket', salmon: 'blockbound:salmon_bucket', tropical_fish: 'blockbound:tropical_fish_bucket', pufferfish: 'blockbound:pufferfish_bucket',
+};
+/** vanilla ItemTags.FISHES, which dolphins like. */
+export const FISHES: readonly string[] = ['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'pufferfish', 'tropical_fish'].map((n) => `blockbound:${n}`);
+
+/** The colours of dyes in vanilla's order. */
+const DYES = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'] as const;
+/** Tropical fish patterns, six on the small body and six on the large (vanilla TropicalFish.Pattern). */
+export const TROPICAL_PATTERNS = ['kob', 'sunstreak', 'snooper', 'dasher', 'brinely', 'spotty', 'flopper', 'stripey', 'glitter', 'blockfish', 'betty', 'clayfish'] as const;
+export type TropicalPattern = (typeof TROPICAL_PATTERNS)[number];
+/** The 22 kinds nine in ten tropical fish belong to (vanilla COMMON_VARIANTS): pattern:body:markings. */
+export const COMMON_TROPICAL = [
+  'stripey:orange:gray', 'flopper:gray:gray', 'flopper:gray:blue', 'clayfish:white:gray', 'sunstreak:blue:gray', 'kob:orange:white', 'spotty:pink:light_blue', 'blockfish:purple:yellow',
+  'clayfish:white:red', 'spotty:white:yellow', 'glitter:white:gray', 'clayfish:white:orange', 'dasher:cyan:pink', 'brinely:lime:light_blue', 'betty:red:white', 'snooper:gray:red',
+  'blockfish:red:white', 'flopper:white:yellow', 'kob:red:white', 'sunstreak:gray:white', 'dasher:cyan:yellow', 'flopper:yellow:yellow',
+] as const;
+/** A tropical fish's variant taken apart (anything unknown is a clownfish: an orange and white kob). */
+export function tropicalFish(variant: string | undefined): { pattern: TropicalPattern; base: string; colour: string; large: boolean } {
+  const [p, b, c] = (variant ?? '').split(':');
+  const known = (TROPICAL_PATTERNS as readonly string[]).includes(p) && (DYES as readonly string[]).includes(b) && (DYES as readonly string[]).includes(c);
+  const pattern = known ? p as TropicalPattern : 'kob';
+  return { pattern, base: known ? b : 'orange', colour: known ? c : 'white', large: TROPICAL_PATTERNS.indexOf(pattern) >= 6 };
+}
+/** Nine in ten are of a common kind, the rest anything at all (vanilla TropicalFish.finalizeSpawn). */
+export function randomTropical(rand: () => number): string {
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(rand() * a.length)];
+  return rand() < 0.9 ? pick(COMMON_TROPICAL) : `${pick(TROPICAL_PATTERNS)}:${pick(DYES)}:${pick(DYES)}`;
+}
+/** Random salmon size by weight. */
+export function randomSalmon(rand: () => number): string { const i = Math.floor(rand() * 95); return i < 30 ? 'small' : i < 80 ? 'medium' : 'large'; }
+/** What a bucket remembers of the fish in it, as one number above 0 (0: nothing), and back. */
+export function bucketData(type: MobType, variant: string): number {
+  if (type === 'salmon') return 1 + (SALMON_SIZES as readonly string[]).indexOf(variant);
+  if (type !== 'tropical_fish') return 0;
+  const t = tropicalFish(variant);
+  return 1 + TROPICAL_PATTERNS.indexOf(t.pattern) + 12 * ((DYES as readonly string[]).indexOf(t.base) + 16 * (DYES as readonly string[]).indexOf(t.colour));
+}
+export function bucketVariant(type: MobType, data: number | undefined): string | null {
+  const n = Math.floor(data ?? 0) - 1;
+  if (type === 'salmon') return SALMON_SIZES[n] ?? null;
+  if (type !== 'tropical_fish' || n < 0 || n >= 12 * 256) return null;
+  return `${TROPICAL_PATTERNS[n % 12]}:${DYES[Math.floor(n / 12) % 16]}:${DYES[Math.floor(n / 192)]}`;
+}
+
+/** How large it is next to its kind's full size: salmon by size, pufferfish by how blown up they are (vanilla getDefaultDimensions). */
+export function sizeFactor(type: MobType, variant: string | undefined, puff: number | undefined): number {
+  if (type === 'salmon') return variant === 'small' ? 0.5 : variant === 'large' ? 1.5 : 1;
+  return type === 'pufferfish' ? (puff === 2 ? 1 : puff === 1 ? 0.7 : 0.5) : 1;
+}
+
+/** Can it have a baby from its own spawn egg? */
+export const hasYoung = (type: MobType): boolean => (MOBS[type].category === 'creature' && !MOBS[type].swimmer) || MOBS[type].young;
+
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
 export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -236,9 +302,9 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
-    family: null, scale: 1, swims: false, swimmer: null, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
+    family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
-    mount: null, leashable: d.category === 'creature' && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
+    mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
@@ -320,6 +386,16 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'tadpole', eggColours: [0x6d533d, 0x160a00], displayName: 'Tadpole', category: 'creature', maxHealth: 6, width: 0.4, height: 0.3, eyeHeight: 0.195,
     speed: 0.1, panicSpeed: 2, tempt: ['blockbound:slime_ball'], food: ['blockbound:slime_ball'], temptSpeed: 1.25, swimmer: 'fish',
   }),
+  // vanilla fish: 3 health, speed 0.7.
+  cod: def({ type: 'cod', eggColours: [0xc1a76a, 0xe5c48b], displayName: 'Cod', category: 'water_ambient', maxHealth: 3, width: 0.5, height: 0.3, eyeHeight: 0.195, speed: 0.7, swimmer: 'fish', darts: true }),
+  salmon: def({ type: 'salmon', eggColours: [0xa00f10, 0x0e8474], displayName: 'Salmon', category: 'water_ambient', maxHealth: 3, width: 0.7, height: 0.4, eyeHeight: 0.26, speed: 0.7, swimmer: 'fish', darts: true }),
+  tropical_fish: def({ type: 'tropical_fish', eggColours: [0xef6915, 0xfff9ef], displayName: 'Tropical Fish', category: 'water_ambient', maxHealth: 3, width: 0.5, height: 0.4, eyeHeight: 0.26, speed: 0.7, swimmer: 'fish', darts: true }),
+  pufferfish: def({ type: 'pufferfish', eggColours: [0xf6b201, 0x37c3f2], displayName: 'Pufferfish', category: 'water_ambient', maxHealth: 3, width: 0.7, height: 0.7, eyeHeight: 0.455, speed: 0.7, swimmer: 'fish', darts: true }),
+  // vanilla Squid and GlowSquid: 10 health.
+  squid: def({ type: 'squid', eggColours: [0x223b4d, 0x708899], displayName: 'Squid', category: 'water_creature', maxHealth: 10, width: 0.8, height: 0.8, eyeHeight: 0.4, speed: 0.7, swimmer: 'fish', drifts: true, young: true, ambientInterval: 120 }),
+  glow_squid: def({ type: 'glow_squid', eggColours: [0x095656, 0x85f1bc], displayName: 'Glow Squid', category: 'underground_water', maxHealth: 10, width: 0.8, height: 0.8, eyeHeight: 0.4, speed: 0.7, swimmer: 'fish', drifts: true, young: true, ambientInterval: 120 }),
+  // vanilla Dolphin: 10 health, speed 1.2 (0.12 here: see tickSmoothSwim), attack 3.
+  dolphin: def({ type: 'dolphin', eggColours: [0x223b4d, 0xf9f9f9], displayName: 'Dolphin', category: 'water_creature', maxHealth: 10, width: 0.9, height: 0.6, eyeHeight: 0.3, speed: 0.12, attack: 3, swimmer: 'fish', dolphin: true, young: true, food: FISHES, ambientInterval: 120, noFallDamage: true }),
   // vanilla Bat: 6 health, spawning on the common stones of caves.
   bat: def({
     type: 'bat', eggColours: [0x4c3e30, 0x0f0f0f], displayName: 'Bat', category: 'ambient', maxHealth: 6, width: 0.5, height: 0.9, eyeHeight: 0.45, speed: 0, noFallDamage: true,
@@ -496,8 +572,8 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   if (!item) return false;
   if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
   if (item === 'blockbound:brush') return type === 'armadillo' && !view.baby;
-  if (item === 'blockbound:water_bucket') return type === 'tadpole';
+  if (item === 'blockbound:water_bucket') return type in BUCKETS;
   if (item === 'blockbound:bucket') return type === 'cow' || type === 'goat';
-  if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && MOBS[type].category === 'creature' && !MOBS[type].swimmer;
+  if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && hasYoung(type);
   return MOBS[type].food.includes(item);
 }

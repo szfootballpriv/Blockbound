@@ -19,6 +19,8 @@ import type { MobPlayer } from './goals';
 export const MONSTER_CAP = 70;
 export const CREATURE_CAP = 10;
 export const AMBIENT_CAP = 15;
+/** Squid and dolphins, fish, and glow squid (vanilla WATER_CREATURE, WATER_AMBIENT and UNDERGROUND_WATER_CREATURE). */
+export const WATER_CAPS = [['water_creature', 5], ['water_ambient', 20], ['underground_water', 5]] as const;
 const MAGIC_NUMBER = 289;
 /** Players are this close (blocks, chunk centre) for a chunk to spawn (vanilla 8 chunks). */
 const SPAWN_RANGE = 128;
@@ -66,6 +68,31 @@ export function monstersOf(biome: string): SpawnEntry[] {
 
 /** Every Overworld biome has bats, 8 at a time (vanilla BiomeDefaultFeatures.caveSpawns). */
 const BATS: SpawnEntry[] = [['bat', 10, 8]];
+
+/** Squid and dolphins by biome (vanilla OverworldBiomes and BiomeDefaultFeatures ocean spawns). */
+const COLD: SpawnEntry[] = [['squid', 3, 1, 4]];
+const BIOME_WATER: Record<string, SpawnEntry[]> = {
+  river: [['squid', 2, 1, 4]], frozen_river: [['squid', 2, 1, 4]],
+  ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2]], deep_ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2]],
+  warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2]],
+  cold_ocean: COLD, deep_cold_ocean: COLD, frozen_ocean: [['squid', 1, 1, 4]], deep_frozen_ocean: [['squid', 1, 1, 4]],
+};
+const SALMON: SpawnEntry[] = [['salmon', 5, 1, 5]];
+const COLD_FISH: SpawnEntry[] = [['cod', 15, 3, 6], ['salmon', 15, 1, 5]];
+const BIOME_FISH: Record<string, SpawnEntry[]> = {
+  river: SALMON, frozen_river: SALMON, frozen_ocean: SALMON, deep_frozen_ocean: SALMON,
+  ocean: [['cod', 10, 3, 6]], deep_ocean: [['cod', 10, 3, 6]], cold_ocean: COLD_FISH, deep_cold_ocean: COLD_FISH,
+  warm_ocean: [['pufferfish', 15, 1, 3], ['tropical_fish', 25, 8, 8]],
+  lukewarm_ocean: [['cod', 15, 3, 6], ['pufferfish', 5, 1, 3], ['tropical_fish', 25, 8, 8]], deep_lukewarm_ocean: [['cod', 8, 3, 6], ['pufferfish', 5, 1, 3], ['tropical_fish', 25, 8, 8]],
+};
+/** Glow squid live in dark water deep down, whatever is above (vanilla commonSpawns). */
+const GLOW: SpawnEntry[] = [['glow_squid', 10, 4, 6]];
+/** What spawns in a category in a biome's water. */
+export function waterLife(category: MobCategory, biome: string): SpawnEntry[] | null {
+  return category === 'underground_water' ? GLOW : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
+}
+/** The most that spawn at once (vanilla getMaxSpawnClusterSize): 4, and a whole school of fish. */
+const clusterSize = (type: MobType): number => (type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
 
 export interface SpawnerHost {
   world: World;
@@ -138,10 +165,12 @@ export class NaturalSpawner {
     const cap = (n: number) => n * chunks.length / MAGIC_NUMBER;
     let monsterCount = monsters ? h.count('monster') : 0;
     let ambientCount = h.count('ambient');
+    const water = WATER_CAPS.map(([c, n]) => ({ c, max: cap(n), n: h.count(c) }));
     let creatureCount = animals ? h.count('creature') : 0;
     for (const [cx, cz] of chunks) {
       if (monsters && monsterCount < cap(MONSTER_CAP)) monsterCount += this.spawnInChunk('monster', cx, cz, players);
       if (ambientCount < cap(AMBIENT_CAP)) ambientCount += this.spawnInChunk('ambient', cx, cz, players);
+      for (const k of water) if (k.n < k.max) k.n += this.spawnInChunk(k.c, cx, cz, players);
       if (animals && creatureCount < cap(CREATURE_CAP)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
     }
   }
@@ -183,14 +212,14 @@ export class NaturalSpawner {
           size = groupSize(entry, r); // vanilla spawn entries: mostly groups of 4, drowned one at a time
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
-        if (category !== 'creature' && d2 > 128 * 128) continue;
+        if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
-        if (m.variant) m.variant = coat ??= m.variant; // one coat for the whole group
+        if (m.variant && type !== 'salmon') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
         spawned++;
-        if (spawned >= 4) return spawned; // vanilla max spawn cluster size
+        if (spawned >= clusterSize(type)) return spawned; // vanilla max spawn cluster size
       }
     }
     return spawned;
@@ -198,7 +227,7 @@ export class NaturalSpawner {
 
   private pick(category: MobCategory, x: number, z: number): SpawnEntry | null {
     const biome = this.host.biomeAt(x, z);
-    const table: SpawnEntry[] | null = category === 'ambient' ? BATS : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    const table: SpawnEntry[] | null = category === 'ambient' ? BATS : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;
@@ -231,11 +260,27 @@ export class NaturalSpawner {
     return Math.floor(this.host.rand() * 40) === 0 && y < SEA_LEVEL - 5;
   }
 
+  /**
+   * Fish, squid and dolphins near the surface with water above and below
+   * them; glow squid far down in the pitch dark (vanilla
+   * checkSurfaceWaterAnimalSpawnRules and checkGlowSquidSpawnRules).
+   */
+  private swimmerSpawn(type: MobType, x: number, y: number, z: number): boolean {
+    const w = this.host.world, wet = (dy: number) => FLUID_KIND[w.getBlockOr(x, y + dy, z, AIR)] === FLUID_WATER;
+    if (!wet(0)) return false;
+    if (type === 'glow_squid') {
+      const above = w.getBlockOr(x, y + 1, z, AIR);
+      return y <= SEA_LEVEL - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
+    }
+    return y >= SEA_LEVEL - 13 && y <= SEA_LEVEL && wet(-1) && wet(1);
+  }
+
   /** Block, room and light checks (vanilla SpawnPlacements ON_GROUND + the type's spawn rules). */
   canSpawnAt(type: MobType, x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
     const def = MOBS[type];
     if (def.swims) return this.drownedSpawn(x, y, z);
+    if (def.swimmer === 'fish') return this.swimmerSpawn(type, x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
     // vanilla Blocks.ocelotOrParrot: those two may stand on leaves, which others may not.
     if (!validFloor(below) && !spawnsOnLeaves(type, below)) return false;

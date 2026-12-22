@@ -154,6 +154,8 @@ export interface MobExtra {
   saddle?: boolean;
   chest?: boolean;
   body?: string;
+  /** Pufferfish: how blown up it is (1 or 2). */
+  puff?: number;
   /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
   leash?: string;
   name?: string;
@@ -167,6 +169,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
+  /** A squid's arms close, and it lets out ink. */
+  | 'pulse' | 'ink'
   /** A llama spat. */
   | 'spit'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */

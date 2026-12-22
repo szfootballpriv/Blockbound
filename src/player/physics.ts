@@ -108,6 +108,8 @@ export interface MoveInput {
   sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
   yaw: number;
+  /** Has dolphin's grace. */
+  grace?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
   speed?: number;
 }
@@ -415,7 +417,9 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     if (input.jump) s.vy += 0.04;
     moveRelative(s, strafe, forward, WATER_ACCEL, input.yaw);
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
-    s.vx *= 0.8; s.vy *= 0.8; s.vz *= 0.8;
+    // vanilla: dolphin's grace all but takes the drag of the water away.
+    const drag = input.grace ? 0.96 : 0.8;
+    s.vx *= drag; s.vy *= 0.8; s.vz *= drag;
     s.vy -= 0.02;
     // Climb out onto a ledge when pushing against it.
     if (s.horizontalCollision && input.jump) s.vy = 0.3;

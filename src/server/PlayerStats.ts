@@ -56,7 +56,7 @@ export interface SavedStats {
 
 /** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
 export interface SavedEffect { id: EffectId; duration: number; amplifier: number }
-const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption']);
+const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption', 'nausea', 'dolphins_grace']);
 
 /**
  * Health, hunger, air and fire of one player (vanilla LivingEntity, Player

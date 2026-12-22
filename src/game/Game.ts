@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -83,6 +83,8 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   goat: { voice: null, pitch: 1.1, step: 'sheep' }, polar_bear: { voice: null, pitch: 0.7, step: 'cow' }, armadillo: { voice: null, pitch: 1.4, step: 'pig' }, panda: { voice: null, pitch: 0.8, step: 'cow' },
   horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
   llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
+  cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
+  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' },
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -142,6 +144,7 @@ export class Game {
   yaw = 0;
   pitch = 0;
   state: GameState = 'loading';
+  private nausea = 0;
   /** The held name tag is used: ask for a name. */
   onNameTag: (() => void) | null = null;
   private prev = { x: 0, y: 0, z: 0 };
@@ -753,6 +756,13 @@ export class Game {
         break;
       }
       case 'fed': this.sfx('eat', { ...pos, volume: 0.8, pitch: Game.jitter(0.2) }); break;
+      case 'ink':
+        // vanilla Squid.spawnInk: a cloud of dark puffs behind it.
+        for (let i = 0; i < 30; i++) {
+          const s = 0.3 + Math.random() * 0.6, up = Math.random() * 0.6 - 0.3, f = Math.random() * Math.PI * 2;
+          this.particles.smoke(at.x, at.y + 0.4, at.z, Math.cos(f) * s * 0.12, up * 0.12, Math.sin(f) * s * 0.12, true);
+        }
+        break;
       case 'spit': {
         // vanilla LlamaSpit.recreateFromPacket: a spray of seven droplets along its way.
         const { yaw } = at;
@@ -832,7 +842,7 @@ export class Game {
     if (!this.freezeAnimation) this.time += dt;
     const s = this.settings();
     // The world keeps running behind the inventory and the death screen (only pausing stops it).
-    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping';
+    const simulating = this.state === 'playing' || this.state === 'inventory' || this.state === 'dead' || this.state === 'sleeping' || this.state === 'naming';
     if (this.state === 'playing') {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
@@ -909,6 +919,9 @@ export class Game {
     // Vanilla getFov: water or lava at the eyes narrows the view to 6/7 (scaled by FOV effects).
     const fluidFov = this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1;
     this.renderer.setFov(s.fov * this.fovBoost * fluidFov);
+    // vanilla: nausea eases in and out, and the view stretches and spins.
+    this.nausea = Math.max(0, Math.min(1, this.nausea + (this.stats.effects.includes('nausea') ? dt / 7.5 : -dt)));
+    this.renderer.setNausea(this.nausea, (this.ticks + a) * 7 * DEG);
 
     // Targeting and interaction.
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
@@ -1136,6 +1149,7 @@ export class Game {
         sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
         speed: p.flying ? 1 : this.stats.speed ?? 1,
+        grace: this.stats.effects.includes('dolphins_grace'),
       }, this.world);
     }
     this.jumpQueued = false;

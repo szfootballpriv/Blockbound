@@ -1015,6 +1015,19 @@ function paintFx(make: Make, r: Random): void {
     for (const [x, y] of [[10, 4], [11, 3], [12, 3], [12, 2]] as const) t.set(x, y, [136, 108, 82]);
   });
 
+  // A fish head and back over the rim: [colour above, below, eye row].
+  const inBucket = (t: Tile, back: RGB, side: RGB, belly: RGB, stripe: RGB | null): void => {
+    bucket(t, 'water');
+    const shape: [number, number, RGB][] = [[6, 1, back], [7, 1, back], [8, 1, back], [5, 2, back], [6, 2, back], [7, 2, side], [8, 2, back], [9, 2, back], [5, 3, side], [6, 3, side], [7, 3, side], [8, 3, side], [9, 3, back], [10, 3, back], [5, 4, belly], [6, 4, belly], [7, 4, side], [8, 4, side], [9, 4, side], [10, 4, back], [6, 5, belly], [7, 5, belly], [8, 5, side], [9, 5, side]];
+    for (const [x, y, c] of shape) t.set(x, y, scale(stripe && (x === 7 || x === 10) ? stripe : c, 0.94 + r.next() * 0.1));
+    t.set(6, 3, [14, 14, 18]);
+    t.set(11, 2, scale(back, 0.8)); t.set(11, 3, scale(back, 0.7));
+  };
+  make('cod_bucket', (t) => inBucket(t, [142, 116, 76], [186, 160, 112], [226, 214, 184], null));
+  make('salmon_bucket', (t) => inBucket(t, [96, 96, 66], [184, 62, 52], [214, 158, 136], null));
+  make('tropical_fish_bucket', (t) => inBucket(t, [238, 112, 24], [248, 132, 36], [250, 160, 70], [246, 246, 246]));
+  make('pufferfish_bucket', (t) => inBucket(t, [214, 146, 38], [242, 196, 66], [246, 240, 220], null));
+
   // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
   // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).
   for (let k = 0; k < 8; k++) make(`smoke_${k}`, (t) => {
@@ -2202,5 +2215,42 @@ function paintStage5H(make: Make, r: Random): void {
   make('cod', (t) => fish(t, [148, 128, 92], [214, 204, 176], [176, 150, 104], false, false));
   make('cooked_cod', (t) => fish(t, [212, 168, 104], [244, 226, 190], [196, 150, 90], true, false));
   make('salmon', (t) => fish(t, [120, 62, 58], [224, 122, 98], [150, 72, 64], false, true));
+  make('tropical_fish', (t) => {
+    // Orange with two white bands edged in black.
+    fish(t, [240, 116, 26], [250, 150, 50], [236, 108, 24], false, false);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      if (!t.alpha(x, y) || t.get(x, y)[0] < 120) continue;
+      const u = x + (y - 8) * 0.3;
+      if (u > 4.6 && u < 6.4) t.set(x, y, [244, 244, 240]);
+      else if (u > 9 && u < 10.6) t.set(x, y, [236, 236, 232]);
+      else if ((u >= 6.4 && u < 7.2) || (u >= 10.6 && u < 11.2)) t.set(x, y, [60, 32, 24]);
+    }
+    t.set(3, 8, [16, 16, 20]);
+  });
+  make('pufferfish', (t) => {
+    // A round body bristling with spines, a pale belly and a small mouth.
+    clear(t);
+    for (let k = 0; k < 14; k++) { const a = k / 14 * Math.PI * 2; t.set(Math.round(7.5 + Math.cos(a) * 6.6), Math.round(8 + Math.sin(a) * 6.2), [250, 232, 170]); }
+    blob(t, ellipse(7.5, 8.5, 5.2, 4.8, 0), (x, y, d) => {
+      let c: RGB = y < 7 ? [222, 150, 36] : y < 10 ? [244, 194, 62] : [246, 238, 216];
+      if (y < 8 && (x * 3 + y * 5) % 7 === 0) c = [166, 100, 26];
+      if (d > -0.8) c = scale(c, 0.84);
+      return scale(c, lit(x, y, 0.3) * (0.94 + r.next() * 0.1));
+    }, [104, 66, 18]);
+    t.set(4, 7, [14, 14, 18]); t.set(5, 7, [250, 250, 246]); t.set(10, 7, [14, 14, 18]); t.set(9, 7, [250, 250, 246]);
+    t.set(7, 10, [150, 70, 60]); t.set(8, 10, [150, 70, 60]);
+    t.set(1, 9, [54, 92, 128]); t.set(14, 9, [54, 92, 128]);
+  });
+  const sac = (t: Tile, dark: RGB, body: RGB, light: RGB) => {
+    // A soft bag tied off at the top, with a drop running from it.
+    clear(t);
+    blob(t, (x, y) => Math.min(ellipse(7.5, 9.8, 4.6, 4.2, 0.25)(x, y), ellipse(9.4, 4.6, 1.5, 2.4, 0.5)(x, y)), (x, y, d) => {
+      const c = x + y < 14 && d < -1 ? light : d > -1.2 || x + y > 21 ? dark : body;
+      return scale(c, lit(x, y, 0.35) * (0.92 + r.next() * 0.12));
+    }, scale(dark, 0.55));
+    t.set(6, 8, scale(light, 1.25)); t.set(5, 9, scale(light, 1.15)); t.set(10, 2, body); t.set(11, 2, dark);
+  };
+  make('ink_sac', (t) => sac(t, [24, 22, 34], [44, 40, 58], [84, 80, 104]));
+  make('glow_ink_sac', (t) => sac(t, [18, 98, 96], [44, 176, 160], [150, 250, 214]));
   make('cooked_salmon', (t) => fish(t, [176, 86, 54], [236, 150, 98], [164, 82, 52], true, true));
 }
