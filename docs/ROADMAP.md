@@ -217,8 +217,9 @@ Order may change; each item lists what already exists to build on.
 - **Combat additions:** tridents and tipped arrows. Melee, bows, crossbows,
   shields and player armor are done.
 - **Texture pass (around Stage 12):** items and blocks another step closer to
-  the newest Java version. Named so far: the sword and the crossbow look
-  thinner than they should.
+  the newest Java version. Swords, tools, bows, crossbows, ingots, gems, coal,
+  raw metals and a few small items were redrawn in Stage 6.5; food, dyes and
+  blocks are still to be gone over.
 - **PvP extras:** several saved kits, more than one bot at a time.
 - **Progression:** experience, enchanting, anvils and brewing (status
   effects exist for food; potions would extend them).

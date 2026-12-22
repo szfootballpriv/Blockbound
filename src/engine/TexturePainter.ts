@@ -6,6 +6,8 @@ import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
 import { paintMonsterItems } from './monsterTiles';
 import { paintWork } from './workTiles';
+import { ITEM_ART } from './itemTiles';
+import { arrowAt, bow, crossbow, handle, toolSprite } from './weaponTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -512,13 +514,19 @@ function mushroom(t: Tile, r: Random, cap: RGB, spots: boolean): void {
   if (spots) for (const [x, y] of [[6, 7], [9, 8], [5, 9], [8, 6]]) t.set(x, y, [235, 235, 230]);
 }
 
-function lump(t: Tile, r: Random, base: RGB, dark: RGB, gem = false): void {
+/** Art from itemTiles.ts. `skip` random numbers are passed over, so that the tiles painted after it stay as they are. */
+const drawn = (name: string, skip = 0) => (t: Tile, r: Random): void => {
+  for (let i = 0; i < skip; i++) r.next();
+  ITEM_ART[name](t);
+};
+
+function lump(t: Tile, r: Random, base: RGB, dark: RGB): void {
   clear(t);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     const dx = x - 7.5, dy = y - 7.5;
-    const d = gem ? Math.abs(dx) + Math.abs(dy) : Math.sqrt(dx * dx + dy * dy * 1.3);
-    if (d > (gem ? 7 : 5.6) + (gem ? 0 : r.next() * 0.8)) continue;
-    const edge = d > (gem ? 5.5 : 4.4);
+    const d = Math.sqrt(dx * dx + dy * dy * 1.3);
+    if (d > 5.6 + r.next() * 0.8) continue;
+    const edge = d > 4.4;
     const hi = !edge && dx + dy < -2;
     t.set(x, y, edge ? dark : scale(base, hi ? 1.18 : 0.88 + r.next() * 0.2));
   }
@@ -655,97 +663,14 @@ function paintStage2(make: Make, r: Random): void {
     for (let i = 0; i < 5; i++) { const x = r.nextInt(S), y = r.nextInt(S); for (let k = 0; k < 4; k++) t.set(x + (k & 1), y + (k >> 1), [230, 230, 224]); }
   });
   make('brown_mushroom_block', (t) => { noiseFill(t, r, [150, 111, 81], 0.9, 1.06); speckle(t, r, [128, 92, 66], 20); });
-  make('coal', (t) => lump(t, r, [52, 52, 52], [22, 22, 22]));
-  make('raw_iron', (t) => lump(t, r, [214, 176, 146], [120, 92, 74]));
-  make('raw_copper', (t) => lump(t, r, [222, 124, 74], [120, 60, 36]));
-  make('raw_gold', (t) => lump(t, r, [250, 214, 66], [150, 110, 20]));
+  make('coal', drawn('coal', 296));
+  make('raw_iron', drawn('raw_iron', 296));
+  make('raw_copper', drawn('raw_copper', 296));
+  make('raw_gold', drawn('raw_gold', 296));
   make('redstone', (t) => { clear(t); for (let i = 0; i < 70; i++) { const a = r.next() * Math.PI * 2, d = Math.sqrt(r.next()) * 6; t.set(Math.round(8 + Math.cos(a) * d), Math.round(9 + Math.sin(a) * d * 0.7), scale([220, 20, 16], 0.6 + r.next() * 0.5)); } });
-  make('lapis_lazuli', (t) => lump(t, r, [36, 80, 200], [16, 34, 100], true));
-  make('diamond', (t) => lump(t, r, [110, 236, 230], [24, 120, 120], true));
-  make('emerald', (t) => lump(t, r, [56, 214, 104], [16, 110, 50], true));
-}
-
-type ToolMaterial = 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond';
-const MATERIAL: Record<ToolMaterial, [RGB, RGB, RGB]> = {
-  // base, dark (outline/shadow), light (edge highlight)
-  wooden: [[150, 116, 65], [92, 68, 36], [190, 152, 96]],
-  stone: [[146, 146, 146], [96, 96, 96], [196, 196, 196]],
-  iron: [[214, 214, 214], [112, 112, 112], [252, 252, 252]],
-  golden: [[246, 210, 60], [160, 110, 18], [255, 250, 170]],
-  diamond: [[72, 220, 206], [20, 112, 104], [200, 255, 248]],
-};
-const STICK: [RGB, RGB] = [[140, 104, 58], [72, 52, 26]];
-
-/** A diagonal stick from (x0, y0) up and to the right, `len` pixels, shaded on its right. */
-function handle(t: Tile, x0: number, y0: number, len: number): void {
-  for (let i = 0; i < len; i++) {
-    t.set(x0 + i + 1, y0 - i, STICK[1]);
-    t.set(x0 + i, y0 - i, STICK[0]);
-  }
-}
-
-/**
- * Tool sprites drawn like vanilla's: a diagonal handle with a material head.
- * Shapes are tested per pixel in coordinates rotated 45 degrees: `a` runs
- * along the handle (bottom-left to top-right) and `b` across it (positive
- * towards the top-left), so diagonal shapes come out solid, without gaps.
- */
-function toolSprite(t: Tile, kind: 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword', mat: ToolMaterial): void {
-  clear(t);
-  const [base, dark, light] = MATERIAL[mat];
-  const handleEnd = { pickaxe: 12.6, axe: 13, shovel: 11, hoe: 12.4, sword: 4.4 }[kind];
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const px = x + 0.5 - 1.5, py = y + 0.5 - 14.5;
-    const a = (px - py) / Math.SQRT2; // along the handle
-    const across = -(px + py) / Math.SQRT2; // positive towards the top-left
-    let c: RGB | null = null;
-    switch (kind) {
-      case 'pickaxe': {
-        const ac = 12.6 - (across * across) / 11;
-        if (Math.abs(a - ac) < 1.35 && Math.abs(across) <= 6.6) c = a > ac + 0.55 ? light : a < ac - 0.6 || Math.abs(across) > 5.6 ? dark : base;
-        break;
-      }
-      case 'axe': {
-        const A = 11;
-        if (across >= 0.5 && across <= 4.7 && Math.abs(a - A) <= 1.3 + 0.4 * across) c = across > 3.8 ? light : across < 1.4 ? dark : base;
-        else if (across <= -0.5 && across >= -1.9 && Math.abs(a - A) <= 0.9) c = dark;
-        break;
-      }
-      case 'shovel': {
-        const e = ((a - 13.4) / 3.3) ** 2 + (across / 2.3) ** 2;
-        if (e <= 1) c = e > 0.62 ? dark : across > 0.6 ? light : base;
-        break;
-      }
-      case 'hoe': {
-        const A = 12.4;
-        if (across >= -0.7 && across <= 4.4 && a >= A - 1.1 && a <= A + 0.6) c = across > 3.5 ? light : a < A - 0.5 ? dark : base;
-        else if (across > 3.4 && across <= 4.4 && a >= A - 2.6 && a < A - 1.1) c = dark;
-        break;
-      }
-      case 'sword': {
-        const taper = Math.min(1, (18.6 - a) / 1.6);
-        if (a >= 5.4 && a <= 18.6 && Math.abs(across) <= 1.1 * taper + 0.05) c = across > 0.35 ? light : across < -0.35 ? dark : base;
-        else if (a >= 4.3 && a < 5.4 && Math.abs(across) <= 2.9) c = Math.abs(across) > 2 ? dark : base;
-        else if (a >= 0 && a < 1.1 && Math.abs(across) <= 0.9) c = dark;
-        break;
-      }
-    }
-    if (!c && a >= 0.3 && a <= handleEnd && Math.abs(across) < 0.78) c = across < 0 ? STICK[1] : STICK[0];
-    if (c) t.set(x, y, c);
-  }
-}
-
-function ingot(t: Tile, base: RGB, dark: RGB, light: RGB): void {
-  clear(t);
-  for (let y = 5; y <= 11; y++) {
-    const shift = Math.max(0, 7 - y);
-    for (let x = 2 + shift; x <= 13 - (y > 9 ? 0 : 0); x++) {
-      const top = y <= 7;
-      t.set(x, y, top ? light : x >= 12 ? dark : base);
-    }
-  }
-  for (let x = 3; x <= 13; x++) t.set(x, 11, dark);
-  for (let y = 6; y <= 11; y++) t.set(13, y, dark);
+  make('lapis_lazuli', drawn('lapis_lazuli', 44));
+  make('diamond', drawn('diamond', 44));
+  make('emerald', drawn('emerald', 44));
 }
 
 function bowl(t: Tile, rim: RGB, fill: RGB | null): void {
@@ -805,18 +730,15 @@ function paintStage3(make: Make, r: Random): void {
   make('furnace_front', (t) => front(t, false));
   make('furnace_front_on', (t) => front(t, true));
 
-  make('charcoal', (t) => lump(t, r, [66, 52, 44], [28, 22, 18]));
-  make('iron_ingot', (t) => ingot(t, [212, 212, 212], [120, 120, 120], [246, 246, 246]));
-  make('copper_ingot', (t) => ingot(t, [226, 126, 82], [140, 70, 40], [250, 176, 132]));
-  make('gold_ingot', (t) => ingot(t, [246, 208, 60], [170, 120, 20], [255, 246, 160]));
-  make('stick', (t) => { clear(t); handle(t, 3, 12, 10); });
+  make('charcoal', drawn('charcoal', 296));
+  make('iron_ingot', drawn('iron_ingot'));
+  make('copper_ingot', drawn('copper_ingot'));
+  make('gold_ingot', drawn('gold_ingot'));
+  make('stick', (t) => handle(t, 3, 12));
   make('bowl', (t) => { clear(t); bowl(t, [134, 98, 54], null); });
   make('mushroom_stew', (t) => { clear(t); bowl(t, [134, 98, 54], [150, 104, 62]); t.set(6, 6, [214, 44, 40]); t.set(9, 7, [214, 44, 40]); t.set(5, 7, [200, 170, 120]); });
   make('clay_ball', (t) => lump(t, r, [164, 170, 186], [110, 114, 128]));
-  make('brick', (t) => {
-    clear(t);
-    for (let y = 6; y <= 11; y++) for (let x = 2 + Math.max(0, 8 - y); x <= 13; x++) t.set(x, y, y <= 7 ? [190, 104, 80] : x >= 12 ? [110, 52, 38] : scale([156, 78, 58], 0.9 + r.next() * 0.15));
-  });
+  make('brick', drawn('brick', 40));
   make('apple', (t) => {
     clear(t);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
@@ -829,15 +751,7 @@ function paintStage3(make: Make, r: Random): void {
     t.set(7, 3, [100, 70, 30]); t.set(7, 4, [100, 70, 30]); t.set(8, 2, [70, 150, 40]); t.set(9, 2, [70, 150, 40]); t.set(9, 1, [90, 170, 50]);
     t.set(5, 7, [255, 200, 200]);
   });
-  make('shears', (t) => {
-    clear(t);
-    for (let i = 0; i < 7; i++) { t.set(7 + i, 8 - i, [220, 220, 220]); t.set(8 + i, 8 - i, [140, 140, 140]); t.set(8 + i, 9 - i, [200, 200, 200]); }
-    const ring = (cx: number, cy: number) => {
-      for (let a = 0; a < 12; a++) t.set(Math.round(cx + Math.cos(a * Math.PI / 6) * 2), Math.round(cy + Math.sin(a * Math.PI / 6) * 2), [60, 60, 60]);
-    };
-    ring(4, 10); ring(6, 12);
-    t.set(7, 9, [90, 90, 90]);
-  });
+  make('shears', drawn('shears'));
   for (const mat of ['wooden', 'stone', 'iron', 'golden', 'diamond'] as const) {
     for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) make(`${mat}_${kind}`, (t) => toolSprite(t, kind, mat));
   }
@@ -967,19 +881,7 @@ function paintFx(make: Make, r: Random): void {
     }
   };
   make('flint', (t) => { clear(t); flintShard(t, 8, 8.5, 1.15); t.set(7, 4, [130, 130, 136]); t.set(6, 6, [110, 110, 116]); });
-  make('flint_and_steel', (t) => {
-    clear(t);
-    // The steel striker: a thick C opening to the lower right.
-    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-      const dx = x + 0.5 - 6.5, dy = y + 0.5 - 6.5, d = Math.hypot(dx, dy);
-      const ang = Math.atan2(dy, dx);
-      if (d > 2.4 && d < 5.4 && !(ang > -0.2 && ang < 1.9)) {
-        const shade = dy < -1 ? [196, 196, 204] : dx < -1 ? [150, 150, 160] : [104, 104, 112];
-        t.set(x, y, d > 4.6 ? scale(shade as RGB, 0.75) : (shade as RGB));
-      }
-    }
-    flintShard(t, 11.5, 11.5, 0.62);
-  });
+  make('flint_and_steel', (t) => { ITEM_ART.flint_and_steel(t); flintShard(t, 11, 10.5, 0.75); });
 
   // Buckets: a steel pail seen a little from above, its opening an ellipse
   // showing the dark inside, water or glowing lava.
@@ -1599,21 +1501,7 @@ function paintMobDrops(make: Make, r: Random): void {
     shape(t, hide, (x, y, e) => scale([156, 92, 50], lit(x, y, e) * (r.next() < 0.15 ? 0.86 : 1)), [84, 46, 22]);
   });
   // Feather: a white vane along a curved quill.
-  make('feather', (t) => {
-    clear(t);
-    for (let i = 0; i < 13; i++) {
-      const x = 3 + i * 0.78, y = 13 - i * 0.95;
-      const qx = Math.round(x), qy = Math.round(y);
-      const half = i < 2 ? 0 : Math.min(2.4, (13 - i) * 0.32 + 0.6);
-      for (let k = -Math.ceil(half); k <= Math.ceil(half); k++) {
-        if (Math.abs(k) > half) continue;
-        const px = qx + k, py = qy + k; // the vane spreads across the quill
-        t.set(px, py - k * 2, k < 0 ? [250, 250, 250] : [214, 214, 222]);
-      }
-      t.set(qx, qy, [150, 150, 158]);
-    }
-    t.set(2, 14, [120, 120, 126]);
-  });
+  make('feather', drawn('feather'));
   // Egg: a speckled cream oval.
   make('egg', (t) => {
     shape(t, (x, y) => ellipse(8, y < 9 ? 8.6 : 9, 4.4, y < 9 ? 5.6 : 5)(x, y), (x, y, e) => {
@@ -1624,66 +1512,8 @@ function paintMobDrops(make: Make, r: Random): void {
     }, [140, 124, 92]);
   });
   // String: a loose loop of thread.
-  make('string', (t) => {
-    clear(t);
-    for (let a = 0; a < 80; a++) {
-      const u = a / 80 * Math.PI * 2.6;
-      const x = 8 + Math.cos(u) * (4.5 - u * 0.4) + u * 0.6 - 2;
-      const y = 8 + Math.sin(u) * (4 - u * 0.3);
-      t.set(Math.round(x), Math.round(y), a % 7 === 0 ? [180, 180, 186] : [236, 236, 240]);
-    }
-  });
-  // Arrow: flint head at the top right, a pale shaft, white fletching at the bottom left.
-  const arrowAt = (t: Tile, ox: number, oy: number, len: number) => {
-    for (let i = 0; i < len; i++) {
-      const x = ox + i, y = oy - i;
-      if (i < 3) {
-        // Fletching: feather vanes either side of the shaft.
-        t.set(x, y, [120, 92, 60]);
-        t.set(x - 1, y, [236, 236, 232]); t.set(x, y + 1, [206, 206, 212]);
-        if (i < 2) { t.set(x - 1, y - 1 + 0, [250, 250, 248]); t.set(x + 1, y + 1, [190, 190, 198]); }
-      } else if (i >= len - 3) {
-        // Knapped flint head.
-        t.set(x, y, i === len - 1 ? [150, 150, 158] : [82, 82, 92]);
-        if (i === len - 3) { t.set(x - 1, y - 1, [104, 104, 114]); t.set(x + 1, y + 1, [58, 58, 66]); }
-      } else {
-        t.set(x, y, [178, 140, 92]);
-        t.set(x + 1, y + 1 > oy ? y : y + 1, [134, 102, 64]);
-      }
-    }
-  };
+  make('string', drawn('string'));
   make('arrow', (t) => { clear(t); arrowAt(t, 2, 13, 12); });
-  // Bow: a curved stave from top left to bottom right, bulging up and right, with its string.
-  // The pulling stages draw the string back towards the bottom left with an arrow nocked.
-  const flip = (t: Tile) => {
-    for (let y = 0; y < S; y++) for (let x = 0; x < S / 2; x++) for (let k = 0; k < 4; k++) {
-      const i = (y * S + x) * 4 + k, j = (y * S + S - 1 - x) * 4 + k, v = t.data[i];
-      t.data[i] = t.data[j]; t.data[j] = v;
-    }
-  };
-  const bow = (t: Tile, pull: number) => {
-    clear(t);
-    for (let i = 0; i <= 40; i++) {
-      const s = i / 40;
-      const bx = 1.5 + s * 12, by = 1.5 + s * 12;
-      const bulge = Math.sin(s * Math.PI) * (4.2 - pull * 0.5);
-      const x = Math.round(bx + bulge * 0.7071), y = Math.round(by - bulge * 0.7071);
-      const grip = Math.abs(s - 0.5) < 0.1;
-      t.set(x, y, grip ? [92, 64, 44] : s < 0.08 || s > 0.92 ? [176, 168, 156] : [150, 104, 60]);
-      if (!grip && s > 0.08 && s < 0.92) t.set(x - 1, y, [112, 78, 46]);
-    }
-    // String: straight at rest, pulled to a point when drawn.
-    const nx = 7.5 - pull * 1.6, ny = 7.5 + pull * 1.6;
-    for (let i = 0; i <= 24; i++) {
-      const s = i / 24;
-      const [ax, ay] = s < 0.5 ? [1.5, 1.5] : [13.5, 13.5];
-      const k = s < 0.5 ? s * 2 : (1 - s) * 2;
-      t.set(Math.round(ax + (nx - ax) * k), Math.round(ay + (ny - ay) * k), [226, 224, 216]);
-    }
-    if (pull > 0) arrowAt(t, Math.round(nx) - 1, Math.round(ny) + 1, 9 + pull);
-    // Turned to face the top left, as vanilla's does: its display transforms point that corner away from whoever holds it.
-    flip(t);
-  };
   make('bow', (t) => bow(t, 0));
   // Armor pieces in every material (shapes and colours in armorShapes.ts).
   for (const material of ['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const) {
@@ -1697,48 +1527,6 @@ function paintMobDrops(make: Make, r: Random): void {
       });
     }
   }
-  /**
-   * Crossbow, lying across the picture with its front at the top left: a dark
-   * walnut stock, a lighter prod (the bow part) bent back over it, an iron
-   * stirrup in front and a string that travels down the stock as it is drawn.
-   */
-  const crossbow = (t: Tile, nock: number, loaded = false) => {
-    clear(t);
-    const px = (x: number, y: number, c: RGB) => { if (x >= 0 && y >= 0 && x < S && y < S) t.set(x, y, c); };
-    // Stirrup.
-    for (const [x, y, k] of [[1, 2, 1.1], [2, 1, 1.25], [3, 1, 1.05], [1, 3, 0.9], [2, 4, 0.72], [4, 2, 0.75]] as const) px(x, y, scale([158, 160, 170], k));
-    // Stock: three pixels thick, lit along its upper edge, wider at the butt.
-    for (let i = 4; i <= 14; i++) {
-      px(i, i, i % 3 === 0 ? [92, 56, 30] : [104, 65, 36]);
-      px(i + 1, i, [134, 88, 50]);
-      px(i, i + 1, [66, 39, 21]);
-      if (i >= 6) { px(i + 2, i, i % 2 ? [122, 78, 44] : [112, 70, 38]); px(i, i + 2, [48, 27, 15]); }
-    }
-    // The groove the arrow lies in, and an iron band behind the prod.
-    for (let i = 6; i <= 11; i++) px(i, i, [58, 34, 19]);
-    for (const [x, y, k] of [[6, 4, 1.15], [5, 5, 1], [4, 6, 0.78]] as const) px(x, y, scale([150, 152, 162], k));
-    // Prod: from the top right round the front of the stock to the bottom left.
-    const upper: [number, number][] = [[13, 1], [12, 1], [11, 2], [10, 2], [9, 2], [8, 3], [7, 3], [6, 3], [5, 4], [4, 4]];
-    for (const [x, y] of upper) {
-      px(x, y, [178, 118, 62]); px(x, y + 1, [120, 74, 38]);
-      px(y, x, [156, 100, 52]); px(y + 1, x, [104, 63, 32]);
-    }
-    px(14, 1, [214, 196, 160]); px(13, 0, [214, 196, 160]); px(1, 14, [186, 168, 134]); px(0, 13, [186, 168, 134]);
-    // String: from tip to tip through the nock.
-    const line = (x0: number, y0: number, x1: number, y1: number, c: RGB) => {
-      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
-      for (let i = 0; i <= n; i++) px(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), c);
-    };
-    line(13, 2, nock + 1, nock, [226, 224, 216]);
-    line(2, 13, nock, nock + 1, [198, 196, 190]);
-    px(nock, nock, [240, 238, 232]);
-    if (loaded) {
-      // The arrow in its groove: flint in front, white vanes against the string.
-      for (let i = 3; i < nock; i++) { px(i, i, [196, 156, 104]); if (i > 3) px(i + 1, i, [160, 122, 78]); }
-      px(1, 1, [210, 212, 220]); px(2, 2, [150, 152, 162]); px(2, 1, [178, 180, 190]); px(1, 2, [116, 118, 128]);
-      px(nock - 1, nock - 2, [246, 246, 242]); px(nock - 2, nock - 1, [212, 212, 216]); px(nock - 1, nock - 1, [230, 230, 228]);
-    }
-  };
   make('crossbow', (t) => crossbow(t, 7));
   make('crossbow_pulling_0', (t) => crossbow(t, 8));
   make('crossbow_pulling_1', (t) => crossbow(t, 10));

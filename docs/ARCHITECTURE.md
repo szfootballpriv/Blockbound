@@ -1265,6 +1265,10 @@ bolt is an ordinary arrow at 3.15 blocks a tick, always critical. Others see
 the state in `PlayerLook.loaded`; `drawnLook` in `HeldItem.ts` picks the picture
 for hand, hotbar, other players and the inventory preview.
 
+**Item art.** `engine/weaponTiles.ts` (tools, bows, crossbows) and
+`engine/itemTiles.ts` (ingots, gems, small tools) paint their tiles as filled
+shapes with a dark rim, darkest at the bottom right.
+
 **What a shield stops** depends on where the attacker or missile *is*: `Arrow`
 moves to the point of impact before the server asks. An arrow that glanced off
 leaves its target alone for five ticks.
