@@ -1,8 +1,0 @@
-0 mobs night: tick median 0.17 p95 0.57 max 6.15 ms; mobs' share median 0.00 p95 0.01 ms
-50 mobs night: tick median 1.67 p95 4.61 max 10.12 ms; mobs' share median 1.14 p95 3.77 ms
-100 mobs night: tick median 2.64 p95 10.63 max 17.60 ms; mobs' share median 2.11 p95 10.22 ms
-150 mobs night: tick median 4.06 p95 12.11 max 21.97 ms; mobs' share median 3.48 p95 11.46 ms
-paths of up to 16 blocks: median 2.14 p95 6.02 ms, 184 of 400 reached
-saving 169 chunks with 136 mobs 159.8 ms, 0.28 KB a mob; decoding 127.7 ms
-300 mobs night: tick median 9.55 p95 21.18 max 32.62 ms; mobs' share median 8.93 p95 20.31 ms
-150 mobs day: tick median 3.93 p95 14.02 max 21.70 ms; mobs' share median 3.29 p95 13.51 ms

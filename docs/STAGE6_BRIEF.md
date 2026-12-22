@@ -1,7 +1,6 @@
 # Stage 6 brief (as given)
 
-**Status: not started.** It waits for Stage 5 to be delivered and for the
-go-ahead.
+**Status: complete.** See [STAGE6_REPORT.md](STAGE6_REPORT.md).
 
 Added to the brief: the bot is a separate mode, with its own entry on the main
 menu beside Singleplayer.
@@ -10,8 +9,8 @@ Also added: shields with all their Java Edition rules, for the player and the
 bot alike. That means the short delay before a raised shield blocks, cover from
 the front only, wear, and an axe hit disabling it for 5 seconds with the
 cooldown shown. The bot uses an axe to break a guard and minds its own shield
-against one, better at higher difficulties. The game has no shields yet, so
-they are the first thing Stage 6 builds. Check each rule against the newest
+against one, better at higher difficulties. The game had no shields before, so
+they were the first thing Stage 6 built. Check each rule against the newest
 version before building it.
 
 ### Match setup screen (added by the user)
@@ -26,7 +25,7 @@ Each option is a button that cycles through its choices.
 | Shield | on / off |
 | Food | none, steak, golden apples (gaps) |
 | Gap amount | shown when gaps are picked: 10 to start with, then 16, 32, 64 |
-| Webs | none, 10, then larger amounts like the gaps. **Cobwebs are not in the game yet**, so Stage 6 adds them |
+| Webs | none, 10, then larger amounts like the gaps. Cobwebs came with Stage 6 |
 | Water bucket | on / off |
 | Lava bucket | on / off |
 | Bow | on / off, with an arrow amount |
@@ -53,7 +52,7 @@ Decided by the user:
   fire goes out with the reset. Test this, along with escape by water, lava,
   webs and block edges.
 
-Suggested, not yet confirmed: a choice of arenas, an optional round timer,
+Suggested, and built but for several saved kits: a choice of arenas, an optional round timer,
 quick presets, several saved kits, and remembering the last setup.
 
 The bot has to use whatever it is given: eat gaps at the right time, web and

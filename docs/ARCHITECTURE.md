@@ -1,4 +1,4 @@
-# BLOCKBOUND architecture (Stages 1–3)
+# BLOCKBOUND architecture
 
 This document explains how the systems fit together, which formats and
 contracts later stages must keep, and where new content plugs in. Stage 1 built
@@ -1225,9 +1225,48 @@ current Java Edition. Models, skins and sounds are this game's own.
     orientation lock, inside the tap's user gesture. Browsers that refuse
     either one keep the rotate hint.
 
+### 8p. PvP matches and the bot (`server/pvp.ts`, `pvp/`, `bot/`)
+
+**Players hitting players.** `attackPlayer` checks reach and line of sight,
+then uses the same `blow`, `strike` and `knock` as every other hit. A sprint
+hit spends the sprint until the client has stopped and started again, which is
+what W-tapping resets. A shield covers the front half after 5 ticks; an axe
+disables it for 100. `playerSync.ts` tells clients of each other's
+look and gestures; `engine/player/` draws them.
+
+**A match.** `Match` is the server's `WorldRules`: it decides who can be hurt,
+what may be placed or broken, and whether everyone is frozen. It hears of block
+changes before the simulation reacts to them and notes what each block was, so
+the arena can be put back exactly, repeating until nothing differs. The world
+has its own dimension (`blockbound:arena`), no storage, and a simulation that
+stands still but for fluids and fire (`sim.still`).
+
+**The bot is a client.** `BotClient` is a real `ServerPlayer` with its own
+`PlayerPhysics` and `InteractionController`, and sends the messages a browser
+would. The server cannot tell the difference and refuses the same things.
+
+- `Senses` is the only way it learns about its rival: a 104-degree view, line of
+  sight, running feet within 12 blocks (blurred), all late by the level's
+  reaction time.
+- `Brain` picks what to do (search, approach, fight, retreat, eat, shoot,
+  trick, rescue) and steers like a player: keys, a view that turns at a limited
+  speed, clicks.
+- `nav.ts` finds ways round things with the mobs' `findPath`, at most 300
+  nodes a search.
+- `SKILLS` holds everything that differs between levels. Nothing in it touches
+  health, damage, reach, speed or cooldowns.
+
+**Client order each tick:** server tick, then match and bot (`Game.onTick`),
+then the player's own physics.
+
+**The sight** (crosshair and attack bar) sits on the page itself, outside the
+HUD: `mix-blend-mode: exclusion` gives vanilla's inverted colours, and any
+stacking context around it would stop it from seeing the world.
+
 ## 9. Inventory (`inventory/`)
 
-- 36 slots: 0–8 are the hotbar, 9–35 are the main inventory. There is also a
+- 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the
+  offhand. There is also a
   `cursor` stack (the item you're carrying in an inventory screen).
 - `click(slot, button, shift)` follows vanilla rules:
   - Left click picks up, places or swaps a stack.
@@ -1382,6 +1421,10 @@ IndexedDB database `blockbound`, version 1:
 | `tests/e2e/mobs.mobile.spec.ts` | Pixel 7 landscape: tapping a pig hits it; tapping a sheep with shears shears it |
 | `tests/e2e/hardcore.spec.ts` | Real Chromium: creating a Hardcore world (difficulty fixed), hardcore hearts, the disabled Options difficulty, "Game over!" and Spectate World, a spectator HUD, flying down through the ground, nothing breakable, no inventory, "Hardcore Mode!" in the world list and reopening as a spectator |
 | `tests/e2e/hardcore.mobile.spec.ts` | Pixel 7 landscape: a hardcore death spectated with a tap, no inventory button, the descend button flying through the ground |
+| `tests/unit/pvp-combat.test.ts` | Player hits, sprint resets, knockback, shields and axes, the offhand, cobwebs |
+| `tests/unit/pvp-match.test.ts` | Arenas sealed and fair, kits, countdown, rounds, resets, protected blocks |
+| `tests/unit/pvp-bot.test.ts` | Senses, fairness, tactics, equipment, ways round obstacles, the levels against each other (whole fights) |
+| `tests/e2e/pvp.spec.ts`, `pvp.mobile.spec.ts` | Setup, kit editor, rounds, results, rematch, pause, shield and a real fight, with mouse and touch |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
 tools/vitest.config.ts <name>`): `worldstats` (biome shares, heights, ore
@@ -1404,8 +1447,10 @@ the server: ticks by population, path finding, saving).
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).
 - Arrows do not stick visibly in mobs or players. Bows have no
-  enchantments, and there are no crossbows, shields or tipped arrows.
-- There is no third-person view, so other players have no body model yet.
+  enchantments, and there are no crossbows or tipped arrows. Shields have no
+  banners.
+- There is no third-person view of oneself. Other players have bodies, but the
+  only other player so far is the PvP bot: there is no online play.
 - Hardcore follows vanilla's current behaviour: after a death you can only
   spectate. There is no "delete world" button on the death screen, and the
   world list delete button is the way to remove the world. Spectators

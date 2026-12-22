@@ -1,1 +1,0 @@
-compute 1.00 ms/chunk, add+stitch 0.62 ms/chunk, light arrays 3.0/chunk 11.9 KB/chunk

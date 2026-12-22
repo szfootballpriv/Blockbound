@@ -1,5 +1,0 @@
-centre 0,0: 139 floating components, 168 blocks, biggest 4; 1@(83,28-28,30) 1@(-35,63-63,-95) 1@(-31,63-63,-95) 3@(-23,63-63,-93) 1@(-54,63-63,-94) 1@(-52,63-63,-94)
-centre 20,20: 1 floating components, 1 blocks, biggest 1; 1@(412,33-33,318)
-centre -30,10: 33 floating components, 40 blocks, biggest 4; 1@(-396,32-32,92) 1@(-400,34-34,162) 1@(-392,37-37,95) 1@(-392,38-38,94) 1@(-392,39-39,93) 1@(-430,46-46,247)
-centre 50,-40: 2 floating components, 2 blocks, biggest 1; 1@(750,44-44,-698) 1@(775,51-51,-678)
-centre -60,-60: 1 floating components, 1 blocks, biggest 1; 1@(-1054,10-10,-928)

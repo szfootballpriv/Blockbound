@@ -4,3 +4,10 @@ test-results/
 playwright-report/
 *.log
 .DS_Store
+# what tools/ write by default
+/biomes.json
+/floating.txt
+/lightperf.txt
+/mobperf.txt
+/worldstats.txt
+/sprites.png

@@ -125,6 +125,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   Doors, carrots, potatoes and sixteen dyes came with them. Most of the new
   mobs have no voices yet. Test results and known gaps are in
   [docs/STAGE5_REPORT.md](docs/STAGE5_REPORT.md).
+- **Stage 6, PvP Bot & Combat AI:** a mode of its own on the main menu. Pick
+  a difficulty, one of three arenas and a kit, and fight a bot that has the
+  same kit, body and rules as you: it sees only what is in front of it, reacts
+  late like a person, and hits through the same combat code. Shields with
+  Java's rules, an offhand, cobwebs and other players' bodies came with it.
+  Results and known gaps are in [docs/STAGE6_REPORT.md](docs/STAGE6_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -171,6 +177,8 @@ when no GPU is available.
 | Sneak | Left Shift (hold) |
 | Break block | Left click (hold). Clicking a fire puts it out |
 | Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, puts on armor, uses bone meal, milks a cow with a bucket, or eats and drinks (hold) |
+| Raise a shield | Right click (hold), from either hand |
+| Swap hands | F |
 | Drop item | Q (one), Ctrl+Q (whole stack) |
 | Pick block | Middle click |
 | Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed) |
@@ -186,7 +194,8 @@ when no GPU is available.
 | Look | Drag anywhere off the buttons (split controls: actions aim at the crosshair) |
 | Place block / use | Tap (opens crafting tables and furnaces, sleeps in beds) |
 | Break block | Hold (a tap with an empty hand also breaks) |
-| Eat | Hold while holding food |
+| Eat, draw a bow, raise a shield | Hold the item button above Jump (eating also works by holding the screen) |
+| Swap hands | Tap the offhand slot beside the hotbar |
 | Drop a stack | Long-press its hotbar slot |
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |
 | Jump / fly up | △ button, bottom right (double-tap to toggle flight in creative) |
@@ -212,9 +221,19 @@ or off under Options → Mouse & Touch → Touch Controls.
   - When you die, your items scatter, and you respawn at the bed you last
     used, or at the world spawn if it is gone.
   - Bedrock cannot be broken.
-- **Hardcore** (one life) is planned and not started yet.
+- **Hardcore**: survival locked to Hard with one life. After dying you can
+  only spectate the world.
 - **Creative**: blocks break instantly, you have unlimited blocks, you can fly,
   and the inventory shows every block, with a search box.
+
+- **PvP Bot** (its own entry on the main menu, no world is saved):
+  - Easy, Normal, Hard and Expert differ in how the bot sees, aims and
+    decides, never in its health or damage.
+  - Every button on the setup screen cycles; right click goes back one. The
+    bot always gets your kit. **Edit Kit** lays yours out for every round.
+  - First to 1, 3, 5 or 10 rounds. Before each one the arena, both kits and
+    both fighters are put back exactly as they were.
+  - The arena cannot be dug, burned or left. What you place can be removed.
 
 ## Project layout
 
@@ -233,6 +252,8 @@ mobs/defs.ts            mob types and stats shared by server and client
                           item models, dropped items, particles, first-person hand,
                           mobs/ (mob models, GPU-skinned mob and arrow renderers)
   player/physics.ts       movement and collision (20 TPS, vanilla constants)
+  pvp/                    arenas, kits, the course of a match
+  bot/                    the PvP bot: its client, senses, ways round things, tactics and skill levels
   interaction/            raycast, break timing, interaction controller
   inventory/              items, tools, food, recipes and the inventory model
   input/                  input abstraction, keyboard and mouse, touch

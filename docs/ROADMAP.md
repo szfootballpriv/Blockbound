@@ -183,19 +183,31 @@ Summary of the scope:
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 
-## Stage 6 — PvP Bot & Combat AI (next, not started)
+## Stage 6 — PvP Bot & Combat AI (complete)
 
 A practice mode of its own, entered from the main menu beside Singleplayer: an
 arena, a bot that fights by the player's own combat rules, four difficulty
 levels, loadouts and rematches. The full brief is in
-[STAGE6_BRIEF.md](STAGE6_BRIEF.md). It starts when the go-ahead comes.
+[STAGE6_BRIEF.md](STAGE6_BRIEF.md), and what was built, tested and left out in
+[STAGE6_REPORT.md](STAGE6_REPORT.md).
+
+- Combat core: players hitting players, sprint resets, exact knockback,
+  shields and axes that disable them, the offhand, cobwebs.
+- Three sealed arenas, kits, rounds with a full reset, a kit editor.
+- A bot with a player's body and limits, delayed senses and four skill levels.
+- Setup, match, result and pause screens for mouse and touch.
+
+## Stage 6.5 — the rest of the combat equipment (next, not started)
+
+Starts when the go-ahead comes.
 
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **Combat additions:** shields and crossbows. Melee, bows and player armor
-  are done.
+- **Combat additions:** crossbows. Melee, bows, shields and player armor are
+  done.
+- **PvP extras:** several saved kits, more than one bot at a time.
 - **Progression:** experience, enchanting, anvils and brewing (status
   effects exist for food; potions would extend them).
 - **Block behaviour:** redstone basics, stripped logs and wood blocks.
@@ -223,3 +235,4 @@ Order may change; each item lists what already exists to build on.
 | Follow-up | Hardcore worlds and spectator mode |
 | Stage 4 | Armor and the 3D inventory player, repair, item-conservation fuzzing and fixes, bone meal, milk, log axis, zombie reinforcements, sun avoidance, hurt voices, spectator flight speed, touch fullscreen |
 | Stage 4 follow-up | Packed texture atlas for GPUs with few array layers, creative armor slots, empty hotbar in new creative worlds, test hardening; roadmap and limitations updated; Stage 5 proposed |
+| Stage 6 | PvP Bot mode: shields, offhand, cobwebs, other players' bodies, three arenas, matches with full resets, a bot with four skill levels, kit editor; Java's attack bar and inverting crosshair |
