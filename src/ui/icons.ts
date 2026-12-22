@@ -71,6 +71,16 @@ export function itemIcon(itemId: string): string {
       ctx.setTransform(k, -15 / 16, 0, k, 30.1, 30.3);
       part('chest_side', 0.62, 1, 2, 14, 14);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
+    } else if (def.renderType === 'carpet') {
+      // A slab one pixel high, lifted to the middle of the slot.
+      const k = 30 / 16, top = tileCanvas(def.textures.top, tint, 1);
+      ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 31);
+      ctx.drawImage(top, 0, 0);
+      ctx.setTransform(k, 15 / 16, 0, k, 2, 31);
+      ctx.drawImage(tileCanvas(def.textures.south, tint, 0.8), 0, 15, 16, 1, 0, 0, 16, 1.6);
+      ctx.setTransform(k, -15 / 16, 0, k, 32, 46);
+      ctx.drawImage(tileCanvas(def.textures.east, tint, 0.62), 0, 15, 16, 1, 0, 0, 16, 1.6);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else {
       const k = 30 / 16;
       ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17);

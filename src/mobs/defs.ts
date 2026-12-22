@@ -9,11 +9,11 @@ export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'di
 export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse';
+export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go. */
 export type MobCategory = 'creature' | 'monster' | 'ambient';
@@ -28,8 +28,27 @@ export interface MountDef {
   armor: 'horse' | 'carpet' | null;
   /** Can carry a chest. */
   chest: boolean;
-  /** Wild ones must be ridden until they give in (vanilla temper). */
-  temper: boolean;
+  /** Wild ones must be ridden until they give in: the most temper they can have (vanilla getMaxTemper), or 0 for those nobody tames so. */
+  temper: number;
+  /** Takes any rider from birth, as if tame (camels). */
+  gentle?: boolean;
+  /** A charged jump is a dash forward, with a pause between dashes (camels). */
+  dash?: boolean;
+}
+
+/** How far a camel's seat, head and body sink when it kneels (vanilla Camel.SITTING_HEIGHT_DIFFERENCE). */
+export const KNEEL_DROP = 1.43;
+
+/**
+ * Where rider number `seat` of a mount sits, back from its middle and up
+ * from its feet: slid back and up a little as a horse rears (vanilla
+ * positionRider), down with a kneeling camel, which has room for a second
+ * rider behind the hump.
+ */
+export function seatOffset(type: MobType, seat: number, rear: number, kneel: number): { back: number; up: number } {
+  const d = MOBS[type];
+  if (type === 'camel') return { back: seat === 0 ? -0.5 : 0.7, up: d.seatHeight - KNEEL_DROP * kneel };
+  return { back: d.seatBack + 0.7 * rear, up: d.seatHeight + 0.15 * rear };
 }
 
 export interface MobDef {
@@ -190,6 +209,12 @@ export function foxVariantFor(biome: string): FoxVariant {
 /** vanilla ItemTags.HORSE_FOOD and HORSE_TEMPT_ITEMS. */
 export const HORSE_FOOD: readonly string[] = ['wheat', 'sugar', 'hay_block', 'apple', 'carrot', 'golden_carrot', 'golden_apple'].map((n) => `blockbound:${n}`);
 export const HORSE_TEMPT: readonly string[] = ['blockbound:golden_carrot', 'blockbound:golden_apple'];
+/** vanilla ItemTags.LLAMA_FOOD, LLAMA_TEMPT_ITEMS and CAMEL_FOOD. */
+export const LLAMA_FOOD: readonly string[] = ['blockbound:wheat', 'blockbound:hay_block'];
+export const LLAMA_TEMPT: readonly string[] = ['blockbound:hay_block'];
+export const CAMEL_FOOD: readonly string[] = ['blockbound:cactus'];
+export const LLAMA_COLOURS = ['creamy', 'white', 'brown', 'gray'] as const;
+export type LlamaColour = (typeof LLAMA_COLOURS)[number];
 /** Horse coats and the white markings over them (vanilla Variant and Markings); a horse's variant is `coat_marking`. */
 export const HORSE_COLOURS = ['white', 'creamy', 'chestnut', 'brown', 'black', 'gray', 'dark_brown'] as const;
 export type HorseColour = (typeof HORSE_COLOURS)[number];
@@ -301,22 +326,39 @@ export const MOBS: Record<MobType, MobDef> = {
   horse: def({
     type: 'horse', eggColours: [0xc09e7d, 0xeee500], displayName: 'Horse', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.6, eyeHeight: 1.52,
     speed: 0.225, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 1.1,
-    seatHeight: 1.44375, mount: { seats: 1, saddle: true, armor: 'horse', chest: false, temper: true },
+    seatHeight: 1.44375, mount: { seats: 1, saddle: true, armor: 'horse', chest: false, temper: 100 },
   }),
   donkey: def({
     type: 'donkey', eggColours: [0x534539, 0x867566], displayName: 'Donkey', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.5, eyeHeight: 1.425,
     speed: 0.175, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 0.87,
-    seatHeight: 1.1125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: true },
+    seatHeight: 1.1125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: 100 },
   }),
   mule: def({
     type: 'mule', eggColours: [0x1b0200, 0x51331d], displayName: 'Mule', category: 'creature', maxHealth: 30, width: 1.3965, height: 1.6, eyeHeight: 1.52,
     speed: 0.175, panicSpeed: 1.2, food: HORSE_FOOD, tempt: HORSE_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 0.92,
-    seatHeight: 1.2125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: true },
+    seatHeight: 1.2125, mount: { seats: 1, saddle: true, armor: null, chest: true, temper: 100 },
   }),
   skeleton_horse: def({
     type: 'skeleton_horse', eggColours: [0x68684f, 0xe5e5d8], displayName: 'Skeleton Horse', category: 'creature', maxHealth: 15, width: 1.3965, height: 1.6, eyeHeight: 1.52,
     speed: 0.2, panicSpeed: 1.2, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400,
-    seatHeight: 1.31875, mount: { seats: 1, saddle: true, armor: null, chest: false, temper: false },
+    seatHeight: 1.31875, mount: { seats: 1, saddle: true, armor: null, chest: false, temper: 0 },
+  }),
+  // vanilla Llama and TraderLlama: carried loads, no saddle, and a bad temper of their own (see server/mobs/llama.ts).
+  llama: def({
+    type: 'llama', eggColours: [0xc09e7d, 0x995f40], displayName: 'Llama', category: 'creature', maxHealth: 30, width: 0.9, height: 1.87, eyeHeight: 1.7765,
+    speed: 0.175, panicSpeed: 1.2, food: LLAMA_FOOD, tempt: LLAMA_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, followRange: 40, ambientInterval: 400,
+    seatHeight: 1.37, seatBack: 0.3, mount: { seats: 1, saddle: false, armor: 'carpet', chest: true, temper: 30 },
+  }),
+  trader_llama: def({
+    type: 'trader_llama', eggColours: [0xeaa430, 0x456296], displayName: 'Trader Llama', category: 'creature', maxHealth: 30, width: 0.9, height: 1.87, eyeHeight: 1.7765,
+    speed: 0.175, panicSpeed: 2, food: LLAMA_FOOD, tempt: LLAMA_TEMPT, temptSpeed: 1.25, safeFall: 6, fallDamage: 0.5, stepHeight: 1, followRange: 40, ambientInterval: 400,
+    seatHeight: 1.37, seatBack: 0.3, mount: { seats: 1, saddle: false, armor: 'carpet', chest: true, temper: 30 },
+  }),
+  // vanilla Camel: two riders, high out of reach, kneeling to rest, and a dash instead of a jump (see server/mobs/camel.ts).
+  camel: def({
+    type: 'camel', eggColours: [0xfcc369, 0xcb9337], displayName: 'Camel', category: 'creature', maxHealth: 32, width: 1.7, height: 2.375, eyeHeight: 2.275,
+    speed: 0.09, panicSpeed: 4, food: CAMEL_FOOD, tempt: CAMEL_FOOD, temptSpeed: 2.5, safeFall: 6, fallDamage: 0.5, stepHeight: 1.5, ambientInterval: 400,
+    seatHeight: 2, mount: { seats: 2, saddle: true, armor: null, chest: false, temper: 0, gentle: true, dash: true },
   }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
@@ -324,6 +366,7 @@ MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = 'skeleton';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
 MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
+MOBS.trader_llama.family = 'llama';
 
 /** A mob's family, or its own type for animals. */
 export function familyOf(type: MobType): MobFamily | MobType {
@@ -407,8 +450,8 @@ export interface MobInteractView {
   baby?: boolean;
   health?: number;
   maxHealth?: number;
-  /** Someone is riding it. */
-  ridden?: boolean;
+  /** Every seat on its back is taken. */
+  full?: boolean;
 }
 
 /**
@@ -423,11 +466,12 @@ export interface MobInteractView {
 export function itemActsOnMob(item: string | null, type: MobType, view: MobInteractView = {}): boolean {
   if (MOBS[type].mount) {
     // Anything used on a grown one feeds, equips, angers or mounts it.
-    if (view.ridden) return false;
+    const d = MOBS[type].mount!, tame = !!view.tame || !!d.gentle;
+    if (view.full) return false;
     // (A tame grown one in full health leaves all but golden food: then it is eaten or used as usual.)
-    if (item && MOBS[type].food.includes(item)) return !view.tame || !!view.baby || HORSE_TEMPT.includes(item) || view.health === undefined || view.health < (view.maxHealth ?? 0);
+    if (item && MOBS[type].food.includes(item)) return !tame || !!view.baby || MOBS[type].tempt.includes(item) || view.health === undefined || view.health < (view.maxHealth ?? 0);
     if (item === `blockbound:${type}_spawn_egg`) return true;
-    return !view.baby && (type !== 'skeleton_horse' || !!view.tame);
+    return !view.baby && (tame || d.temper > 0);
   }
   if (MOBS[type].tameable) {
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));

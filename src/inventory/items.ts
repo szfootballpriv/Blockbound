@@ -263,6 +263,8 @@ add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStac
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
+// What a llama spits: never held, only drawn in flight.
+add({ id: 'blockbound:llama_spit', displayName: 'Llama Spit', creative: false });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
@@ -326,6 +328,7 @@ export const TAGS: Record<string, string[]> = {
   stone_tool_materials: ['blockbound:cobblestone'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
+  carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),
   metal_nuggets: ['blockbound:copper_nugget', 'blockbound:iron_nugget', 'blockbound:gold_nugget'],
 };
 

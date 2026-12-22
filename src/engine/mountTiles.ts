@@ -203,6 +203,14 @@ export function paintMounts(make: Make, r: Random): void {
     '...i.i....i.i...',
     '...iii....iii...',
   ], { o: [62, 30, 12], L: [214, 122, 60], B: [172, 86, 36], D: [122, 58, 24], s: [92, 48, 22], i: [178, 178, 184] }));
+  make('llama_spit', (t) => {
+    // A foaming gob, smaller than its tile.
+    clear(t);
+    for (let y = 4; y < 12; y++) for (let x = 4; x < 12; x++) {
+      const d = Math.hypot(x - 7.5, (y - 7.5) * 1.1) + (r.next() - 0.5) * 1.1;
+      if (d < 3.6) t.set(x, y, d < 1.4 ? [255, 255, 255] : y > 8 ? [196, 214, 210] : [232, 242, 240]);
+    }
+  });
   make('lead', (t) => art(t, r, [
     '................',
     '..........ooo...',

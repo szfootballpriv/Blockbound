@@ -92,19 +92,20 @@ function chestModel(): THREE.BufferGeometry {
 }
 
 /** A unit cube with the block's six face textures. */
-function cubeModel(def: BlockDef): THREE.BufferGeometry {
+/** A block as a little cube, or its bottom `high` pixels (a carpet lies flat). */
+function cubeModel(def: BlockDef, high = 16): THREE.BufferGeometry {
   const b = new Builder();
   const t = tintColor(def.tint);
   const L = (face: number) => FACE_TILES[def.id * 6 + face];
   const h = 0.5;
   // UVs are in image space: (0,0) is the top-left texel.
-  const uv = [[0, 1], [1, 1], [1, 0], [0, 0]];
-  b.quad([-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h], [0, 1, 0], [[0, 1], [1, 1], [1, 0], [0, 0]], L(FACE_UP), t);
-  b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], uv, L(FACE_DOWN), t);
-  b.quad([-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h], [0, 0, 1], uv, L(FACE_SOUTH), t);
-  b.quad([h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h], [0, 0, -1], uv, L(FACE_NORTH), t);
-  b.quad([h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h], [1, 0, 0], uv, L(FACE_EAST), t);
-  b.quad([-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h], [-1, 0, 0], uv, L(FACE_WEST), t);
+  const full = [[0, 1], [1, 1], [1, 0], [0, 0]], v0 = 1 - high / 16, uv = [[0, 1], [1, 1], [1, v0], [0, v0]], T = high / 16 - h;
+  b.quad([-h, T, h], [h, T, h], [h, T, -h], [-h, T, -h], [0, 1, 0], full, L(FACE_UP), t);
+  b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], full, L(FACE_DOWN), t);
+  b.quad([-h, -h, h], [h, -h, h], [h, T, h], [-h, T, h], [0, 0, 1], uv, L(FACE_SOUTH), t);
+  b.quad([h, -h, -h], [-h, -h, -h], [-h, T, -h], [h, T, -h], [0, 0, -1], uv, L(FACE_NORTH), t);
+  b.quad([h, -h, h], [h, -h, -h], [h, T, -h], [h, T, h], [1, 0, 0], uv, L(FACE_EAST), t);
+  b.quad([-h, -h, -h], [-h, -h, h], [-h, T, h], [-h, T, -h], [-1, 0, 0], uv, L(FACE_WEST), t);
   return b.build();
 }
 
@@ -162,7 +163,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel() : cubeModel(def), cube: true };
+      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
   } else if (item?.icon) {
     model = { geometry: spriteModel(item.icon, [1, 1, 1]), cube: false };

@@ -32,7 +32,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit'): void;
   /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
   blockBroken(x: number, y: number, z: number, block: number): void;
   /** Melee hit on a player; returns whether it hurt. */
@@ -46,6 +46,10 @@ export interface MobEnv {
   breakDoor(x: number, y: number, z: number): void;
   /** Loose an arrow at a player with a bow drawn to `power` (vanilla AbstractSkeleton.performRangedAttack). */
   shoot(m: Mob, p: MobPlayer, power: number): void;
+  /** Spit at a target (vanilla Llama.spit). */
+  spit(m: Mob, p: MobPlayer): void;
+  /** A thunderstorm's skeleton horse springs its trap (vanilla SkeletonTrapGoal). */
+  springTrap(m: Mob): void;
   /** Vanilla local difficulty at a position (0 to 6.75). */
   localDifficulty(x: number, y: number, z: number): number;
   /** Living mobs whose feet are within the box around (x, y, z) (vanilla getEntitiesOfClass with an inflated box). */

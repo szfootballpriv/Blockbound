@@ -96,6 +96,6 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
   const drag = inWater ? 0.8 : 0.99;
   t.vx *= drag; t.vy *= drag; t.vz *= drag;
-  t.vy -= 0.03;
+  t.vy -= t.item === 'blockbound:llama_spit' ? 0.06 : 0.03; // vanilla LlamaSpit.getDefaultGravity
   if (t.y < -64) t.removed = true;
 }

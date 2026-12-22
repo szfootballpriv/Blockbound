@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -82,6 +82,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   parrot: { voice: null, pitch: 1.5, step: 'chicken' }, // nor the parrot, nor its imitations
   goat: { voice: null, pitch: 1.1, step: 'sheep' }, polar_bear: { voice: null, pitch: 0.7, step: 'cow' }, armadillo: { voice: null, pitch: 1.4, step: 'pig' }, panda: { voice: null, pitch: 0.8, step: 'cow' },
   horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
+  llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -738,6 +739,15 @@ export class Game {
         break;
       }
       case 'fed': this.sfx('eat', { ...pos, volume: 0.8, pitch: Game.jitter(0.2) }); break;
+      case 'spit': {
+        // vanilla LlamaSpit.recreateFromPacket: a spray of seven droplets along its way.
+        const { yaw } = at;
+        for (let i = 0; i < 7; i++) {
+          const d = 0.4 + 0.1 * i, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+          this.particles.poof(at.x + fx * 0.95, at.y + MOBS[type].eyeHeight * (at.baby ? 0.5 : 1), at.z + fz * 0.95, fx * d * 0.35, 0, fz * d * 0.35);
+        }
+        break;
+      }
       case 'sulk':
       case 'tameFail':
         // vanilla TamableAnimal.spawnTamingParticles(false): 7 puffs of smoke.
@@ -1165,14 +1175,14 @@ export class Game {
       else if (this.wasLeaping) { this.leapTicks++; this.leapScale = this.leapTicks < 10 ? this.leapTicks * 0.1 : 0.8 + 2 / (this.leapTicks - 9) * 0.1; }
     } else this.leapScale = 0;
     this.wasLeaping = jump;
-    this.send({ t: 'ride', forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, yaw: this.yaw, pitch: this.pitch, leap });
+    this.send({ t: 'ride', forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, sprint: on && this.input.sprint && (this.mode === 'creative' || this.stats.food > 6), yaw: this.yaw, pitch: this.pitch, leap });
   }
 
   /** The mount's health, and its jump charge while it can be steered, for the HUD. */
-  mountHud(): { health: number; maxHealth: number; jump: number | null } | null {
+  mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
     if (!l) return null;
-    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering ? Math.min(1, this.leapScale) : null };
+    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 
   /**

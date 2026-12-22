@@ -2,7 +2,7 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -262,6 +262,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_LIQUID: emitLiquid(FLUID_KIND[id] === FLUID_LAVA ? ob : wb, id, x, y, z, i, input); continue;
           case RT_CACTUS: ob.reserve(6); emitCactus(ob, id, x, y, z, i, input); continue;
           case RT_LAYER: ob.reserve(6); emitLayer(ob, id, x, y, z, i, input); continue;
+          case RT_CARPET: ob.reserve(6); emitLayer(ob, id, x, y, z, i, input, 1); continue;
           case RT_FLAT: ob.reserve(2); emitFlat(ob, id, x, y, z, i, input); continue;
           case RT_VINE: ob.reserve(2); emitVine(ob, id, x, y, z, i, input); continue;
           case RT_FIRE: ob.reserve(16); emitFire(ob, id, x, y, z, i, input); continue;
@@ -483,14 +484,15 @@ function emitBamboo(b: Builder, id: number, x: number, y: number, z: number, i: 
   }
 }
 
-function emitLayer(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+/** A flat layer: snow two pixels deep, carpet one. */
+function emitLayer(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput, high = 2): void {
   const { blocks, light } = input;
-  const box = [0, 0, 0, 16, 2, 16];
+  const box = [0, 0, 0, 16, high, 16];
   const [sky, blk] = cellLight(light, i);
   for (let f = 0; f < 6; f++) {
     if (f !== 2) {
       const n = blocks[i + FRONT_OFFSET[f]];
-      if (IS_OPAQUE[n] || (f !== 3 && n === id)) continue;
+      if (IS_OPAQUE[n] || (f !== 3 && (n === id || (high === 1 && RENDER_TYPE[n] === RT_CARPET)))) continue;
     }
     boxFace(b, f, x, y, z, box, FACE_TILES[id * 6 + f], 255, sky, blk);
   }

@@ -3,7 +3,7 @@ import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { craftingResult, findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import type { Mob } from './mobs/Mob';
-import { changed as gearChanged } from './mobs/horse';
+import { changed as gearChanged, wearsOn } from './mobs/horse';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, type Chest, type Furnace } from './blockEntities';
 
 /** What a menu needs from its player. */
@@ -122,7 +122,7 @@ export abstract class Menu {
       return;
     }
     const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
-    const max = (item: string) => maxStack(item);
+    const max = (item: string) => Math.min(maxStack(item), menuSlot >= 0 ? this.slotMax(menuSlot) : 64);
     if (button === 0) {
       if (!c) { if (s) { inv.cursor = s; this.setAt(addr, null); } return; }
       if (!s) { if (may(c)) { const n = Math.min(c.count, max(c.item)); this.setAt(addr, copyStack(c, n)); c.count -= n; if (c.count <= 0) inv.cursor = null; } return; }
@@ -131,7 +131,7 @@ export abstract class Menu {
         if (n > 0) { const prev = copyStack(s); s.count += n; c.count -= n; if (c.count <= 0) inv.cursor = null; if (menuSlot >= 0) this.changed(menuSlot, prev); }
         return;
       }
-      if (may(c)) { this.setAt(addr, c); inv.cursor = s; }
+      if (may(c) && c.count <= max(c.item)) { this.setAt(addr, c); inv.cursor = s; }
       return;
     }
     // Right click.
@@ -147,8 +147,11 @@ export abstract class Menu {
       if (s.count < max(s.item)) { const prev = copyStack(s); s.count++; c.count--; if (c.count <= 0) inv.cursor = null; if (menuSlot >= 0) this.changed(menuSlot, prev); }
       return;
     }
-    if (may(c)) { this.setAt(addr, c); inv.cursor = s; }
+    if (may(c) && c.count <= max(c.item)) { this.setAt(addr, c); inv.cursor = s; }
   }
+
+  /** The most one slot holds, whatever the item (vanilla Slot.getMaxStackSize). */
+  protected slotMax(_i: number): number { return 64; }
 
   /** Merge `stack` into the given addresses, then fill empty ones. Returns what is left. */
   private moveInto(stack: ItemStack, addrs: number[]): number {
@@ -157,7 +160,7 @@ export abstract class Menu {
     for (const a of addrs) {
       if (left <= 0) break;
       const t = this.getAt(a);
-      if (t && sameItem(t, stack) && t.count < max) {
+      if (t && sameItem(t, stack) && t.count < max && (a < MENU_SLOT_BASE || this.slotMax(a - MENU_SLOT_BASE) >= max)) {
         const n = Math.min(max - t.count, left);
         const prev = copyStack(t);
         t.count += n; left -= n;
@@ -168,7 +171,7 @@ export abstract class Menu {
       if (left <= 0) break;
       if (this.getAt(a)) continue;
       if (a >= MENU_SLOT_BASE && !this.mayPlace(a - MENU_SLOT_BASE, stack)) continue;
-      const n = Math.min(max, left);
+      const n = Math.min(max, left, a >= MENU_SLOT_BASE ? this.slotMax(a - MENU_SLOT_BASE) : 64);
       this.setAt(a, copyStack(stack, n));
       left -= n;
     }
@@ -392,9 +395,10 @@ export class MountMenu extends Menu {
   protected mayPlace(i: number, stack: ItemStack): boolean {
     const d = this.mob.def.mount!;
     if (i === 0) return d.saddle && stack.item === 'blockbound:saddle';
-    if (i === 1) return d.armor === 'horse' && !!getItem(stack.item)?.horseArmor;
+    if (i === 1) return wearsOn(d, stack.item);
     return true;
   }
+  protected slotMax(i: number): number { return i < 2 ? 1 : 64; }
   protected quickMoveTargets(): number[] { return this.slots.map((_, i) => i); }
   protected changed(): void { gearChanged(this.mob); }
   get version(): number { return this.mob.steed!.version; }

@@ -24,6 +24,7 @@ import type { Thrown } from './thrown';
 import { BABY_START_AGE } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { rear } from './mobs/horse';
+import { kneelTo } from './mobs/camel';
 import { fireStateAt } from './fire';
 import { BlockEntityManager } from './blockEntities';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MountMenu, type Menu, type MenuOwner } from './menus';
@@ -159,7 +160,11 @@ export class GameServer {
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
     this.difficultyLocked = this.hardcore || !!opts.difficultyLocked;
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
-    this.sim.onLightning = (x, y, z) => this.lightning(x, y, z);
+    this.sim.onLightning = (x, y, z) => {
+      // vanilla ServerLevel.tickThunder: sometimes a bolt burns nothing and leaves a skeleton horse standing there.
+      if (this.mobs.spawning && this.rng.next() < this.localDifficultyAt(x, z) * 0.01) { this.mobs.setTrap(x + 0.5, y, z + 0.5); this.flash(x + 0.5, y, z + 0.5); }
+      else this.lightning(x, y, z);
+    };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
     this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
@@ -196,6 +201,14 @@ export class GameServer {
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p, ram) => this.mobAttack(m, p, ram),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
+      spit: (m, p) => {
+        // vanilla Llama.spit: from its mouth at a third of the way up the target, with a wide spread.
+        const t = this.entities.spawnThrown('blockbound:llama_spit', m.x - Math.sin(m.yaw) * (m.width + 1) * 0.5, m.eyeY - 0.1, m.z - Math.cos(m.yaw) * (m.width + 1) * 0.5);
+        t.owner = m.id;
+        const dx = p.x - m.x, dz = p.z - m.z;
+        t.shoot(dx, p.y + (p.height ?? 1.8) / 3 - t.y + Math.hypot(dx, dz) * 0.2, dz, 1.5, 10, () => this.rng.next());
+      },
+      flash: (x, y, z) => this.flash(x, y, z),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
       spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
       itemsTouching: (x0, y0, z0, x1, y1, z1) => this.entities.itemsTouching(x0, y0, z0, x1, y1, z1),
@@ -344,6 +357,11 @@ export class GameServer {
         this.entities.remove(e);
       }
     }
+    this.flash(cx, y, cz);
+  }
+
+  /** Show a bolt at (cx, y, cz) without its harm (vanilla LightningBolt.setVisualOnly). */
+  private flash(cx: number, y: number, cz: number): void {
     const seed = this.rng.nextInt(0x7fffffff);
     for (const p of this.players.values()) {
       // Vanilla: everyone within render range sees the bolt (thunder is heard everywhere).
@@ -618,18 +636,19 @@ export class GameServer {
     if (msg.sneak) { this.getOff(p); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
-    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch };
+    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint };
+    if (m.type === 'camel' && m.sitting && m.ridden && msg.forward > 0) kneelTo(m, false);
     // vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more.
     if (msg.leap !== undefined && Number.isFinite(msg.leap) && m.ridden) {
       const c = Math.max(0, Math.min(100, msg.leap));
       m.leap = c >= 90 ? 1 : 0.4 + 0.4 * c / 90;
-      if (m.onGround) rear(m, true);
+      if (m.onGround && !m.def.mount!.dash) rear(m, true);
     }
   }
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
   private openMount(p: ServerPlayer, m: Mob | null): boolean {
-    if (!m || !m.steed || !m.alive || !m.tame || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
+    if (!m || !m.steed || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
     this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
     return true;
   }
@@ -1346,7 +1365,7 @@ export class GameServer {
     if (m.steed && held?.item !== `blockbound:${m.type}_spawn_egg`) {
       if (held?.item === 'blockbound:shears' && !p.sneaking && this.mobs.shearMount(m)) { this.damageHeldItem(p, 1); return true; }
       // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
-      if (p.sneaking && !m.isVehicle && this.openMount(p, m)) return true;
+      if (p.sneaking && (!m.isVehicle || m.def.mount!.seats > 1) && this.openMount(p, m)) return true;
       const used = this.mobs.interactMount(m, p.id, held?.item ?? null);
       if (used === 'used') useOne();
       return used === 'ride' ? this.getOn(p, m) : used !== false;
@@ -1508,6 +1527,13 @@ export class GameServer {
   /** A thrown egg struck someone: no damage, but it still knocks back and startles (vanilla hurt for 0). */
   private thrownHit(t: Thrown, target: ArrowTarget): void {
     const back = { x: -t.vx, z: -t.vz };
+    if (t.item === 'blockbound:llama_spit') {
+      // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
+      const m = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : undefined;
+      if (target.kind === 'mob') { const v = this.mobs.mobs.get(target.id as number); if (v && v !== m) this.mobs.hurt(v, 1, { cause: 'mob', from: { x: v.x + back.x, z: v.z + back.z }, mob: m }); }
+      else { const p = this.players.get(target.id as string); if (p) { p.stats.lastAttacker = m?.def.displayName ?? 'Llama'; this.damage(p, 1, 'mob', { x: p.x + back.x, z: p.z + back.z }); } }
+      return;
+    }
     if (target.kind === 'mob') {
       const m = this.mobs.mobs.get(target.id as number);
       const thrower = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;

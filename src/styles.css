@@ -462,6 +462,8 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
   display: block; height: 100%; width: 0;
   background: repeating-linear-gradient(90deg, #0000 0 calc(17 * var(--px)), #0004 calc(17 * var(--px)) calc(18 * var(--px))), linear-gradient(#16324e 20%, #8fd2ff 20% 40%, #4a9fe0 40% 60%, #2f74b4 60% 80%, #16324e 80%);
 }
+.jump-bar.resting { filter: grayscale(1) brightness(.75); }
+.jump-bar.resting i { width: 0 !important; }
 .hud.jump-ready .item-name { bottom: calc(53 * var(--px)); }
 .mount-gear { display: flex; flex-direction: column; width: calc(18 * var(--px)); }
 .mount-top .mount-preview { width: calc(54 * var(--px)); height: calc(54 * var(--px)); }

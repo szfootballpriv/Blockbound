@@ -1,6 +1,6 @@
 import type { Mob } from './Mob';
 import {
-  BreedGoal, FloatGoal, Goal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
+  AvoidEntityGoal, BreedGoal, FloatGoal, Goal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
   setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
 import { HurtByTargetGoal, LeapAtTargetGoal, MeleeAttackGoal } from './monsters';
@@ -287,12 +287,26 @@ export class BegGoal extends Goal {
 /** Animals a wild wolf hunts (vanilla Wolf.PREY_SELECTOR: sheep, rabbits and foxes). */
 const WOLF_PREY: ReadonlySet<MobType> = new Set<MobType>(['sheep', 'rabbit', 'fox']);
 
+/** A wild wolf gives a llama a wide berth, the more so the stronger it is (vanilla WolfAvoidEntityGoal). */
+class WaryOfLlamaGoal extends AvoidEntityGoal {
+  constructor(m: Mob, env: MobEnv) {
+    super(m, env, function* () {
+      if (m.tame) return;
+      for (const o of env.mobsNear(m.x, m.y, m.z, 24, 3, 24)) {
+        if (o.steed?.strength && o.alive && o.steed.strength >= Math.floor(env.rand() * 5)) { const t = env.player(`mob:${o.id}`); if (t) yield t; }
+      }
+    }, 24, 1.5, 1.5);
+  }
+  start(): void { this.m.target = null; super.start(); }
+}
+
 /** vanilla Wolf.registerGoals: priorities and speeds as in the game. */
 export function registerWolf(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {
   goals.add(1, new FloatGoal(m, env));
   // vanilla TamableAnimalPanicGoal: only fire and the like, never a fight.
   goals.add(1, new PanicGoal(m, env, 1.5, true));
   goals.add(2, new SitWhenOrderedToSitGoal(m, env));
+  goals.add(3, new WaryOfLlamaGoal(m, env));
   goals.add(4, new LeapAtTargetGoal(m, env, 0.4));
   goals.add(5, new MeleeAttackGoal(m, env, 1, true));
   goals.add(6, new FollowOwnerGoal(m, env, 1, 10, 2));

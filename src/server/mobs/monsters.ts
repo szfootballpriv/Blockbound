@@ -41,7 +41,7 @@ export function inMeleeRange(m: Mob, p: MobPlayer): boolean {
 }
 
 /** The mob's current target, if it is still a valid player. */
-function targetOf(m: Mob, env: MobEnv): MobPlayer | null {
+export function targetOf(m: Mob, env: MobEnv): MobPlayer | null {
   if (!m.target) return null;
   const p = env.player(m.target);
   return p && p.attackable ? p : null;

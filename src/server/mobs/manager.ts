@@ -6,7 +6,7 @@ import { isHay, FROGSPAWN,
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -27,7 +27,9 @@ import { hang, tickBat } from './bat';
 import { giveBamboo, inheritGenes, pandaFree, personality, randomGene, setGenes, tickPanda } from './panda';
 import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
-import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, rear, shearGear, tickMount, useOnMount } from './horse';
+import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
+import './llama';
+import { tickCamel, standAtOnce } from './camel';
 import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
 import { NaturalSpawner, babyInGroup, biomeAllows, groupSize, spawnsOn, type SpawnEntry } from './spawner';
@@ -61,6 +63,10 @@ export interface MobHost {
   attackPlayer(m: Mob, p: MobPlayer, ram?: { strength: number; x: number; z: number }): boolean;
   /** A skeleton looses an arrow at a target (a player or a mob). */
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
+  /** A llama spits at someone (vanilla LlamaSpit). */
+  spit(m: Mob, p: MobPlayer): void;
+  /** A bolt that is only for show. */
+  flash(x: number, y: number, z: number): void;
   /** Vanilla local difficulty at a position (DifficultyInstance.getEffectiveDifficulty). */
   localDifficulty(x: number, y: number, z: number): number;
   spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
@@ -112,10 +118,10 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3]], jagged_peaks: [['goat', 5, 1, 3]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
   desert: [['rabbit', 4, 2, 3]],
-  savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3]], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['wolf', 8, 4, 8]],
+  savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3]], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8]],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
   jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5]], windswept_hills: FARM_ANIMALS,
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6]],
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
 };
@@ -340,6 +346,12 @@ export class MobManager implements MobEnv {
     this.event(m, 'shoot');
     this.host.shootArrow(m, p, power);
   }
+
+  spit(m: Mob, p: MobPlayer): void {
+    m.didSpit = true;
+    this.event(m, 'spit');
+    this.host.spit(m, p);
+  }
   canSee(m: Mob, x: number, y: number, z: number): boolean {
     // March through the cells on the line (vanilla clips against block colliders).
     const sx = m.x, sy = m.eyeY, sz = m.z;
@@ -498,6 +510,8 @@ export class MobManager implements MobEnv {
     if (type === 'ocelot') m.persistent = false;
     if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
+    if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
+    if (type === 'camel') m.poseSince = -600; // free to kneel when it likes
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
@@ -659,6 +673,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'fox') this.tickFox(m);
     if (m.type === 'cat' || m.type === 'ocelot') this.tickCat(m);
     if (m.steed) tickMount(m, this);
+    if (m.type === 'camel') tickCamel(m, this);
+    if (m.trap && ++m.trapTime >= 18000) { this.remove(m); return; } // vanilla: a trap nobody finds fades after 15 minutes
     if (m.type === 'parrot') m.shoulderWait++;
     if (m.type === 'goat') this.tickGoat(m);
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
@@ -683,7 +699,7 @@ export class MobManager implements MobEnv {
       m.swimTargetY = t ? t.y : null;
     }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
-    if (m.ridden) m.stopNavigation(); // a player holds the reins: see Mob.steer
+    if (m.ridden || (m.type === 'camel' && m.riders.length > 0)) m.stopNavigation(); // a player holds the reins: see Mob.steer
     else if (m.noAi || (m.steed && mountBusy(m))) { m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
@@ -890,7 +906,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'panda') { m.sitting = m.lying = false; m.rollTime = 0; }
     if (m.type === 'bat') m.sleeping = false;
     if (m.type === 'armadillo' && (src.player || src.mob)) m.danger = DANGER_TICKS; // vanilla actuallyHurt
-    if (m.steed) { m.extraVersion++; if (Math.floor(this.rand() * 3) === 0) rear(m); } // vanilla AbstractHorse.getHurtSound
+    if (m.steed) { m.extraVersion++; if (Math.floor(this.rand() * 3) === 0) rear(m); if (m.type === 'camel') standAtOnce(m); } // vanilla AbstractHorse.getHurtSound
     if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
     if (src.player) {
       m.lastHurtBy = src.player.id;
@@ -1067,7 +1083,7 @@ export class MobManager implements MobEnv {
         if (byPlayer && r() < 0.1) add('blockbound:rabbit_foot', 1);
         break;
       case 'cat': add('blockbound:string', upTo(2)); break;
-      case 'horse': case 'donkey': case 'mule': add('blockbound:leather', upTo(2)); break;
+      case 'horse': case 'donkey': case 'mule': case 'llama': case 'trader_llama': add('blockbound:leather', upTo(2)); break;
       case 'skeleton_horse': add('blockbound:bone', upTo(2)); break;
       case 'panda': add('blockbound:bamboo', 1); break;
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
@@ -1150,7 +1166,7 @@ export class MobManager implements MobEnv {
 
   /** A player uses an item, or a bare hand, on a mount nobody rides (vanilla AbstractHorse.mobInteract). */
   interactMount(m: Mob, playerId: string, item: string | null): 'used' | 'done' | 'ride' | false {
-    if (!m.alive || m.isVehicle) return false;
+    if (!m.alive || m.passengers.length || m.riders.length >= (m.def.mount?.seats ?? 0)) return false;
     if (item && m.def.food.includes(item)) {
       const ate = feedMount(m, item, playerId, this, (b, s) => this.growBy(b, s), (b, id) => { b.inLove = LOVE_TICKS; b.loveCause = id; this.event(b, 'love'); });
       return ate ? 'used' : false;
@@ -1168,6 +1184,36 @@ export class MobManager implements MobEnv {
   }
 
   unseat(m: Mob): void { this.host.unseat(m); }
+
+  /** Lightning in a thunderstorm left a skeleton horse that nobody has ridden (vanilla ServerLevel.tickThunder). */
+  setTrap(x: number, y: number, z: number): Mob {
+    const m = this.spawn('skeleton_horse', x, y, z, this.rand() * Math.PI * 2);
+    m.trap = true;
+    m.setGrowAge(0);
+    return m;
+  }
+
+  /**
+   * vanilla SkeletonTrapGoal.tick: a flash, and four horsemen: skeletons in
+   * iron helmets with bows. The horses are tame, and anyone's once their riders fall.
+   */
+  springTrap(m: Mob): void {
+    this.host.flash(m.x, m.y, m.z);
+    for (let i = 0; i < 4; i++) {
+      const h = i === 0 ? m : this.spawn('skeleton_horse', m.x, m.y, m.z, m.yaw);
+      h.trap = false;
+      h.owner = 'nobody';
+      h.persistent = true;
+      h.invulnerable = 60;
+      h.extraVersion++;
+      if (i > 0) { const push = () => (this.rand() - this.rand()) * 1.1485; h.vx += push(); h.vz += push(); }
+      const s = this.finalizeEnv.spawnFinalized('skeleton', h.x, h.y, h.z, h.yaw, 'jockey');
+      s.persistent = true;
+      s.invulnerable = 60;
+      if (!s.equipment.head) s.setEquip('head', { item: 'blockbound:iron_helmet', count: 1 });
+      s.mount(h);
+    }
+  }
 
   /** Stop what it was doing: a rider has taken over. */
   takeReins(m: Mob): void {
@@ -1380,7 +1426,7 @@ export class MobManager implements MobEnv {
   tame(m: Mob, playerId: string): void {
     m.owner = playerId;
     m.stopNavigation();
-    if (m.steed) { m.steed.temper = 100; m.extraVersion++; this.event(m, 'tamed'); return; } // vanilla AbstractHorse.tameWithName
+    if (m.steed) { m.steed.temper = m.def.mount!.temper; m.extraVersion++; this.event(m, 'tamed'); return; } // vanilla AbstractHorse.tameWithName
     m.health = m.maxHealth;
     m.target = null;
     m.lastHurtBy = null;
@@ -1482,6 +1528,7 @@ export class MobManager implements MobEnv {
             if (type === 'sheep') m.colour = randomSheepColour(r);
             if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(m.x, m.z) ?? '', r);
             if (type === 'horse') m.variant = randomHorseVariant(r, coat ??= m.variant.split(':')[0]); // one colour, own markings
+            else if (type === 'llama') m.variant = coat ??= m.variant;
             else if (type === 'parrot') m.variant = PARROT_VARIANTS[Math.floor(r() * PARROT_VARIANTS.length)]; // each its own
             else if (m.variant && type !== 'goat' && type !== 'panda') m.variant = coat ??= m.variant;
             // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
@@ -1537,6 +1584,9 @@ export class MobManager implements MobEnv {
       m.steed = loadMount(m.type, s.mount, () => this.rand(), stack);
       if (typeof s.owner === 'string' && s.owner) m.owner = s.owner;
       if (m.type === 'horse') m.variant = horseCoat(s.variant).join(':');
+      if (m.steed.strength && (LLAMA_COLOURS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
+      if (m.type === 'camel' && s.sitting) { m.sitting = true; m.kneel = 1; m.poseSince = 0; }
+      if (m.type === 'skeleton_horse' && s.trap) { m.trap = true; m.trapTime = typeof s.trapTime === 'number' ? s.trapTime : 0; }
     }
     // The owner first: a pet's max health is higher.
     if (m.def.tameable && typeof s.owner === 'string' && s.owner) {

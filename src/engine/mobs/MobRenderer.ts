@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
   MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
-  familyOf, horseCoat, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
+  familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
@@ -16,6 +16,8 @@ import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { horseArmorModel, horseModel, poseHorse } from './horse';
+import { llamaDecorModel, llamaModel, poseLlama } from './llama';
+import { camelModel, poseCamel } from './camel';
 import { POLAR_BEAR } from './polarBear';
 import { pandaModel } from './panda';
 import { frogModel, TADPOLE } from './frog';
@@ -26,14 +28,14 @@ import { armorModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
 import { ARMOR_EQUIP_SLOTS } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
-import { COLLISION, BEDROCK } from '../../world/blocks';
+import { COLLISION, BEDROCK, type DyeColour } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75 };
+const SHADOW_RADIUS: Record<MobType, number> = { pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -225,6 +227,7 @@ interface Replica {
 /** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
 export function skinOf(type: MobType, flags: number, extra: MobExtra | null): string {
   if (type === 'horse') return horseCoat(extra?.variant).join(':');
+  if (familyOf(type) === 'llama') return (LLAMA_COLOURS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'creamy';
   if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
   if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
   if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
@@ -242,6 +245,7 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
 /** The model a mob of `type` with `skin` (see skinOf) is drawn with. */
 export function modelFor(type: MobType, skin = ''): ModelDef {
   return type === 'horse' ? horseModel('horse', ...horseCoat(skin))
+  : familyOf(type) === 'llama' ? llamaModel((skin || 'creamy') as LlamaColour)
   : type === 'wolf' ? wolfModel(skin.split(':')[0] as WolfVariant, skin.endsWith(':angry'))
     : type === 'rabbit' ? rabbitModel(skin as RabbitVariant)
       : type === 'fox' ? foxModel(skin.split(':')[0] as FoxVariant, skin.endsWith(':asleep'))
@@ -264,11 +268,12 @@ const MODELS: Record<MobType, ModelDef> = {
   cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO, panda: pandaModel('normal'),
   frog: frogModel('temperate'), tadpole: TADPOLE, bat: BAT,
   horse: horseModel('horse'), donkey: horseModel('donkey'), mule: horseModel('mule'), skeleton_horse: horseModel('skeleton_horse'),
+  llama: llamaModel(), trader_llama: llamaModel(), camel: camelModel(),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
-const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35] };
+const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 
@@ -332,6 +337,10 @@ function lerpAngle(a: number, b: number, t: number): number {
 
 /** What a mount wears on its body, as a layer over its bones (null: nothing). */
 export function bodyArmorOf(type: MobType, extra: MobExtra | null): { key: string; make: () => ModelDef } | null {
+  if (familyOf(type) === 'llama') {
+    const c = extra?.body?.match(/:(\w+)_carpet$/)?.[1] ?? (type === 'trader_llama' ? 'trader' : null);
+    return c ? { key: `llama:${c}`, make: () => llamaDecorModel(c as DyeColour | 'trader') } : null;
+  }
   const m = extra?.body ? getItem(extra.body)?.horseArmor?.material : undefined;
   return m && type === 'horse' ? { key: `horse:${m}`, make: () => horseArmorModel(m) } : null;
 }
@@ -343,7 +352,8 @@ export function poseMount(p: Pose, type: MobType, s: { time: number; headYaw: nu
       pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, rear: 0, graze: 0, time: s.time, swimming: false, flick: s.time % 90,
       saddle: !!s.extra?.saddle, ridden: false, chest: !!s.extra?.chest,
     });
-  }
+  } else if (familyOf(type) === 'llama') poseLlama(p, { pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, time: s.time, chest: !!s.extra?.chest, spat: -1 });
+  else if (type === 'camel') poseCamel(p, { pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, time: s.time, kneel: 0, dash: 0, saddle: !!s.extra?.saddle, ridden: false });
 }
 
 /**
@@ -478,7 +488,7 @@ export class MobRenderer {
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
-      sit: 0, oSit: 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
+      sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
@@ -528,9 +538,8 @@ export class MobRenderer {
   seatOf(id: number, seat: number, a = 1): { x: number; y: number; z: number } | null {
     const r = this.mobs.get(id);
     if (!r) return null;
-    void seat;
-    const d = MOBS[r.type], rear = r.oCrouch + (r.crouch - r.oCrouch) * a, back = d.seatBack + 0.7 * rear, yaw = lerpAngle(r.pyaw, r.yaw, a);
-    return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * back, y: r.py + (r.y - r.py) * a + d.seatHeight + 0.15 * rear, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * back };
+    const o = seatOffset(r.type, seat, r.oCrouch + (r.crouch - r.oCrouch) * a, r.oSit + (r.sit - r.oSit) * a), yaw = lerpAngle(r.pyaw, r.yaw, a);
+    return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * o.back, y: r.py + (r.y - r.py) * a + o.up, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * o.back };
   }
 
   /** What a mob looks like, for drawing it elsewhere. */
@@ -652,6 +661,7 @@ export class MobRenderer {
       case 'sneeze': r.sneeze = 0; break;
       case 'sulk': r.sulk = 0; break;
       case 'croak': r.croak = 0; break;
+      case 'spit': r.croak = 0; break;
     }
   }
 
@@ -666,9 +676,9 @@ export class MobRenderer {
   }
 
   /** Where a mob is now (for sounds and particles), or null. */
-  positionOf(id: number): { x: number; y: number; z: number; type: MobType; baby: boolean } | null {
+  positionOf(id: number): { x: number; y: number; z: number; type: MobType; baby: boolean; yaw: number } | null {
     const r = this.mobs.get(id);
-    return r ? { x: r.x, y: r.y, z: r.z, type: r.type, baby: (r.flags & MOB_BABY) !== 0 } : null;
+    return r ? { x: r.x, y: r.y, z: r.z, type: r.type, baby: (r.flags & MOB_BABY) !== 0, yaw: r.yaw } : null;
   }
 
   remove(ids: number[]): void {
@@ -699,10 +709,10 @@ export class MobRenderer {
       const d = MOBS[r.type];
       const k = r.flags & MOB_BABY ? 0.5 : 1;
       const h = d.width / 2 * k;
-      const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + d.height * k, r.z + h);
+      const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
-        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, ridden: !!r.extra?.riders?.length } };
+        best = { id: r.id, distance: t, type: r.type, view: { tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, full: (r.extra?.riders?.length ?? 0) >= (d.mount?.seats ?? 1) } };
       }
     }
     return best;
@@ -761,6 +771,12 @@ export class MobRenderer {
         // vanilla moveTail: one tick in 200 it flicks its tail.
         if (r.croak < 0 && Math.random() < 0.005) r.croak = 0;
         else if (r.croak > 12) r.croak = -1;
+      }
+      if (r.type === 'camel') {
+        // Kneeling and rising as the server counts them (see server/mobs/camel.ts), and stretching out in a dash.
+        r.oSit = r.sit; r.oCrouch = r.crouch;
+        r.sit = r.flags & MOB_SITTING ? Math.min(1, r.sit + 1 / 40) : Math.max(0, r.sit - 1 / 52);
+        r.crouch += ((r.extra?.dashWait && !r.onGround ? 1 : 0) - r.crouch) * 0.35;
       }
       if (r.type === 'polar_bear') {
         r.oCrouch = r.crouch;
@@ -1195,6 +1211,15 @@ export class MobRenderer {
           rear: r.oCrouch + (r.crouch - r.oCrouch) * a, graze: r.dying ? 0 : r.oSit + (r.sit - r.oSit) * a,
           swimming: false, flick: r.croak < 0 ? -1 : r.croak + a,
           saddle: !!r.extra?.saddle, ridden: !!r.extra?.riders?.length, chest: !!r.extra?.chest, baby: (r.flags & MOB_BABY) !== 0,
+        });
+        break;
+      case 'llama':
+        poseLlama(p, { pos, amt, headYaw, pitch, time: r.age + a + r.id * 17, chest: !!r.extra?.chest, spat: r.croak < 0 ? -1 : r.croak + a });
+        break;
+      case 'camel':
+        poseCamel(p, {
+          pos, amt, headYaw, pitch, time: r.age + a + r.id * 17, kneel: r.oSit + (r.sit - r.oSit) * a, dash: r.oCrouch + (r.crouch - r.oCrouch) * a,
+          saddle: !!r.extra?.saddle, ridden: !!r.extra?.riders?.length,
         });
         break;
       case 'goat': {

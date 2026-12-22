@@ -154,6 +154,8 @@ export interface MobExtra {
   saddle?: boolean;
   chest?: boolean;
   body?: string;
+  /** Camels: ticks until the next dash. */
+  dashWait?: number;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */
@@ -162,15 +164,15 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
-  /** A mount ate from someone's hand. */
-  | 'fed'
+  /** A llama spat. */
+  | 'spit'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
   | 'converted'
   /** Taming: it took to the player (hearts) or did not (smoke) (vanilla entity events 7 and 6). */
   | 'tamed' | 'tameFail'
   /** A rabbit leaps (vanilla entity event 1). */
   | 'hop'
-  /** A pet ate to heal. */
+  /** A pet or a mount ate from someone's hand. */
   | 'fed'
   /** A fox chews what it carries (vanilla entity event 45). */
   | 'eatItem'
@@ -188,7 +190,7 @@ export type ClientMessage =
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; yaw: number; pitch: number; leap?: number }
+  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }

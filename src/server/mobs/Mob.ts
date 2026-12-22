@@ -2,7 +2,7 @@ import type { World } from '../../world/World';
 import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
-  EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
+  EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
@@ -104,6 +104,8 @@ export interface SavedMob {
   jumpWait?: number;
   /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
   mount?: SavedMount;
+  trap?: boolean;
+  trapTime?: number;
   riders?: string[];
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
@@ -125,6 +127,8 @@ export interface MountData {
   saddle: ItemStack | null;
   /** Horse armor or a carpet. */
   body: ItemStack | null;
+  /** Llamas: 1-5, three slots of load each (vanilla strength). */
+  strength: number;
   /** The slots of the chest it carries, or null without one. */
   chest: (ItemStack | null)[] | null;
   /** Bumped when gear or load change, for open screens. */
@@ -133,7 +137,7 @@ export interface MountData {
 export type SavedMount = Omit<MountData, 'version'>;
 
 /** What the player steering a mount wants of it. */
-export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number }
+export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number; sprint?: boolean }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
 export const BABY_START_AGE = -24000;
@@ -245,6 +249,15 @@ export class Mob implements MovingBody {
   grazeTime = 0;
   /** It may be ridden on while rearing (it reared to jump; vanilla allowStandSliding). */
   rearSlide = false;
+  /** Camels: how far down it has knelt (0-1), since when it has held this pose, and ticks until the next dash. */
+  kneel = 0;
+  poseSince = 0;
+  dashWait = 0;
+  /** Skeleton horses: a thunderstorm's trap, waiting for someone to come near (vanilla isTrap), and for how long it has. */
+  trap = false;
+  trapTime = 0;
+  /** Trader llamas: ticks until it goes with its trader, and llamas: it has spat at whoever hurt it. */
+  didSpit = false;
   /** Bumped when equipment, effects or riding change, so clients hear about it. */
   extraVersion = 0;
   sentExtraVersion = 0;
@@ -408,6 +421,8 @@ export class Mob implements MovingBody {
   get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   get tame(): boolean { return this.owner !== null; }
+  /** Lets itself be ridden and dressed: tamed, or gentle by nature. */
+  get broken(): boolean { return this.owner !== null || !!this.def.mount?.gentle; }
   /** Angry at someone (vanilla NeutralMob.isAngry). */
   get angry(): boolean { return this.angerTime > 0; }
   /** Follow range attribute: how far it notices and paths to targets. */
@@ -417,8 +432,8 @@ export class Mob implements MovingBody {
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get canOpenDoors(): boolean { return this.canBreakDoors; }
   get width(): number { return this.baby ? this.def.width / 2 : this.def.width; }
-  get height(): number { return this.baby ? this.def.height / 2 : this.def.height; }
-  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight); }
+  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? 0.5 : 1); }
+  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -562,9 +577,8 @@ export class Mob implements MovingBody {
    * AbstractHorse.positionRider): slid back and up a little as it rears.
    */
   seatAt(seat: number): { x: number; y: number; z: number } {
-    void seat;
-    const back = this.def.seatBack + 0.7 * this.rear;
-    return { x: this.x + Math.sin(this.yaw) * back, y: this.y + this.def.seatHeight + 0.15 * this.rear, z: this.z + Math.cos(this.yaw) * back };
+    const o = seatOffset(this.type, seat, this.rear, this.kneel);
+    return { x: this.x + Math.sin(this.yaw) * o.back, y: this.y + o.up, z: this.z + Math.cos(this.yaw) * o.back };
   }
 
   /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
@@ -601,6 +615,7 @@ export class Mob implements MovingBody {
     if (this.riders.length) { e.riders = [...this.riders]; any = true; }
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
+    if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
     if (this.def.tameable || this.steed) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
@@ -636,9 +651,11 @@ export class Mob implements MovingBody {
     if (this.chickenJockey) s.chickenJockey = true;
     if (this.steed) {
       const m = this.steed, copy = (st: ItemStack | null) => (st ? { ...st } : null);
-      s.mount = { temper: m.temper, health: m.health, speed: m.speed, jump: m.jump, saddle: copy(m.saddle), body: copy(m.body), chest: m.chest?.map(copy) ?? null };
+      s.mount = { temper: m.temper, health: m.health, speed: m.speed, jump: m.jump, strength: m.strength, saddle: copy(m.saddle), body: copy(m.body), chest: m.chest?.map(copy) ?? null };
       if (this.owner !== null) s.owner = this.owner;
       if (this.riders.length) s.riders = [...this.riders];
+      if (this.sitting) s.sitting = true;
+      if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
     if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
@@ -1037,11 +1054,19 @@ export class Mob implements MovingBody {
     const r = this.rideInput!, mount = this.steed!;
     this.yaw = this.headYaw = wrap(r.yaw);
     this.pitch = r.pitch * 0.5;
-    this.speed = this.moveSpeed;
+    const dash = this.def.mount!.dash;
+    // vanilla Camel.getRiddenSpeed: it gallops while its rider sprints, but not right after a dash.
+    this.sprinting = !!dash && !!r.sprint && r.forward > 0 && this.dashWait === 0;
+    this.speed = this.moveSpeed + (this.sprinting ? 0.1 : 0);
     this.jumping = false;
     this.forward = r.forward > 0 ? r.forward : r.forward * 0.25;
     this.strafe = r.strafe * 0.5;
     if (this.onGround && this.leap === 0 && this.standing && !this.rearSlide) this.forward = this.strafe = 0;
+    if (this.kneel > 0) { this.forward = this.strafe = this.leap = 0; }
+    if (dash) {
+      if (this.leap > 0 && this.onGround && this.dashWait === 0) this.dash();
+      this.leap = 0;
+    }
     if (this.onGround) {
       this.leaping = false;
       if (this.leap > 0) {
@@ -1057,6 +1082,17 @@ export class Mob implements MovingBody {
     }
     // vanilla floatInWaterWhileRidden (1.21.11): up by 0.04 a tick wherever the water is deeper than 0.4.
     if (this.inWater && !this.def.undead && isInWater(world, { x: this.x, y: this.y + 0.4, z: this.z }, 0.1)) this.vy += 0.04;
+  }
+
+  /** vanilla Camel.executeRidersJump: a long, low bound where it is heading, and 55 ticks to catch its breath. */
+  private dash(): void {
+    const f = 22.2222 * this.leap * this.moveSpeed;
+    this.vx -= Math.sin(this.yaw) * f;
+    this.vz -= Math.cos(this.yaw) * f;
+    this.vy += 1.4285 * this.leap * this.steed!.jump;
+    this.onGround = false;
+    this.dashWait = 55;
+    this.extraVersion++;
   }
 
   /** In the air after a jump its rider asked for. */

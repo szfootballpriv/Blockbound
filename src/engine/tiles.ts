@@ -72,7 +72,7 @@ export const TILE_NAMES = [
   'bamboo_stalk', 'bamboo_stalk_top', 'bamboo_small_leaves', 'bamboo_large_leaves', 'bamboo_sapling', 'bamboo', 'slime_ball', 'frogspawn', 'tadpole_bucket',
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
-  'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag',
+  'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',
   ...HORSE_ARMOR_MATERIALS.map((m) => `${m}_horse_armor` as const),
 ] as const;
 

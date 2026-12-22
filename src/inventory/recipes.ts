@@ -142,6 +142,8 @@ shapeless('name_tag', ['paper', '#metal_nuggets'], 'name_tag');
 // Dyeing wool (vanilla 1.20+: one dye and one wool of another colour).
 for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) {
   shapeless(`dye_${c}_wool`, [`${c}_dye`, '#wool'], `${c}_wool`);
+  shaped(`${c}_carpet`, ['##'], { '#': `${c}_wool` }, `${c}_carpet`, 3);
+  shapeless(`dye_${c}_carpet`, [`${c}_dye`, '#carpets'], `${c}_carpet`);
 }
 
 export const SMELTING: SmeltingRecipe[] = [];

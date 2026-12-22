@@ -130,7 +130,7 @@ export class Hud {
    * renderVehicleHealth, rows of ten from the right) and, on one that can be
    * steered, the strength a jump has charged to (0-1; vanilla JumpableVehicleBar).
    */
-  setMount(m: { health: number; maxHealth: number; jump: number | null } | null): void {
+  setMount(m: { health: number; maxHealth: number; jump: number | null; resting?: boolean } | null): void {
     const key = m ? `${Math.ceil(m.health)}/${Math.floor(m.maxHealth + 0.5)}` : '';
     if (key !== this.mountKey) {
       this.mountKey = key;
@@ -145,6 +145,7 @@ export class Hud {
     }
     const jump = this.root.querySelector<HTMLDivElement>('.jump-bar')!;
     jump.classList.toggle('hidden', m?.jump == null);
+    jump.classList.toggle('resting', !!m?.resting); // a camel catching its breath (vanilla jump_bar_cooldown)
     this.root.classList.toggle('jump-ready', m?.jump != null);
     if (m?.jump != null) (jump.firstElementChild as HTMLElement).style.width = `calc(${Math.min(182, Math.floor(m.jump * 183))} * var(--px))`;
   }

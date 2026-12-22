@@ -157,6 +157,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       const below = w.getBlock(x, y - 1, z);
       return (FLUID_KIND[below] === B.FLUID_WATER && FLUID_LEVEL[below] === 0) || below === B.ICE;
     }
+    case 'carpet': return w.getBlock(x, y - 1, z) !== B.AIR;
     case 'snow_layer': {
       const below = w.getBlock(x, y - 1, z);
       return below !== B.ICE && sturdy(below);
