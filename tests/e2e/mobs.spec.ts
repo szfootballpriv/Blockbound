@@ -127,6 +127,50 @@ test('a sword hit hurts and knocks back; the kill drops loot and puffs smoke', a
   expect(errors).toEqual([]);
 });
 
+test('fast clicking: a miss holds nothing up, every click swings, and one in half a second lands, weakly', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'mobs-e2e' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await give(page, 0, 'iron_sword');
+  await page.keyboard.press('Digit1');
+  const cow = await spawnInFront(page, 'cow');
+  await ensurePointerLock(page);
+  await faceMob(page, cow);
+  // Note what is sent and what it does, and keep the cow alive and where it is.
+  await page.evaluate((id) => {
+    const s = window.__blockbound!.game!.server, m = s.mobs.mobs.get(id)!, x = m.x, z = m.z;
+    const log = { sent: [] as { t: string; at: number }[], hurts: [] as { tick: number; amount: number }[] };
+    (window as unknown as { spam: typeof log }).spam = log;
+    const handle = s.handle.bind(s), tick = s.tick.bind(s);
+    s.handle = (who, msg) => {
+      const before = m.health;
+      handle(who, msg);
+      if (msg.t === 'attack' || msg.t === 'swing') log.sent.push({ t: msg.t, at: performance.now() });
+      if (m.health < before) log.hurts.push({ tick: s.tickCount, amount: before - m.health });
+    };
+    s.tick = () => { m.health = 10; m.x = x; m.z = z; m.vx = m.vz = 0; tick(); };
+  }, cow);
+  const log = () => page.evaluate(() => (window as unknown as { spam: { sent: { t: string; at: number }[]; hurts: { tick: number; amount: number }[] } }).spam);
+  const click = async () => { await page.mouse.down(); await page.mouse.up(); };
+  await look(page, 0, 80);
+  await click();
+  await look(page, 0, -25);
+  await click();
+  await expect.poll(async () => (await log()).sent.map((m) => m.t)).toEqual(['swing', 'attack']);
+  const [miss, hit] = (await log()).sent;
+  expect(hit.at - miss.at).toBeLessThan(480); // the pause a held button would still be in
+  await page.waitForTimeout(700);
+  const before = await log();
+  for (let i = 0; i < 25; i++) { await click(); await page.waitForTimeout(80); }
+  await expect.poll(async () => (await log()).sent.length - before.sent.length).toBe(25);
+  const hurts = (await log()).hurts.slice(before.hurts.length + 1); // the first had time to gather strength
+  expect(hurts.length).toBeGreaterThanOrEqual(3);
+  for (let i = 1; i < hurts.length; i++) expect(hurts[i].tick - hurts[i - 1].tick).toBeGreaterThanOrEqual(9);
+  for (const h of hurts) expect(h.amount).toBeLessThan(3); // a full blow is 6
+  expect(errors).toEqual([]);
+});
+
 test('shears take a sheep\'s wool; a spider eye poisons and the hearts turn green', async ({ page }) => {
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'mobs-e2e' });

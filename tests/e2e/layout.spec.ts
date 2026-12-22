@@ -145,3 +145,58 @@ test('HUD and container screens fit and do not overlap at 800x600 to 2560x1440',
   }
   expect(errors).toEqual([]);
 });
+
+test('the table, anvil, grindstone and brewing stand fit at the same sizes, and the experience bar stays clear of its neighbours', async ({ page }) => {
+  test.setTimeout(240_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'stage4-layout' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  const place = (block: string) => page.evaluate((block) => {
+    const app = window.__blockbound!, g = app.game!, p = g.server.players.get('local')!, S = (item: string, count = 1) => ({ item: `blockbound:${item}`, count });
+    const x = Math.floor(g.physics.x), y = Math.floor(g.physics.y + 0.01), z = Math.floor(g.physics.z) - 2;
+    g.world.setBlock(x, y, z, app.registry.blockId('blockbound:oak_planks'));
+    g.world.setBlock(x, y + 1, z, app.registry.blockId(`blockbound:${block}`));
+    p.inventory.slots.fill(null);
+    [S('diamond_sword'), S('lapis_lazuli', 9), S('water_potion'), S('nether_wart'), S('blaze_powder')].forEach((s, i) => { p.inventory.slots[i] = s; });
+    p.inventory.armor = ['helmet', 'chestplate', 'leggings', 'boots'].map((k) => S(`iron_${k}`));
+    p.stats.xp.level = 30;
+    p.sent.invDirty = true;
+    app.input.takeLook();
+    g.yaw = 0; g.pitch = -10 * Math.PI / 180;
+  }, block);
+  const parts: Record<string, string> = { enchanting_table: '[data-offer]', anvil: '.anvil-name', grindstone: '[data-menu-slot="2"]', brewing_stand: '[data-testid=brew-ingredient]' };
+  for (const block of Object.keys(parts)) {
+    await page.setViewportSize({ width: 1280, height: 720 });
+    await place(block);
+    await ensurePointerLock(page);
+    await page.waitForTimeout(300);
+    await page.mouse.down({ button: 'right' });
+    await page.mouse.up({ button: 'right' });
+    await expect(page.locator('[data-menu-slot="0"]')).toBeVisible();
+    // Something in it, so that everything it can show is there.
+    await page.locator('[data-hotbar] .inv-slot').nth(block === 'brewing_stand' ? 2 : 0).click({ modifiers: ['Shift'] });
+    for (const size of SIZES) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(250);
+      await checkScreen(page, block, size);
+      const own = await boxes(page, parts[block]), slots = await boxes(page, '[data-testid=inventory-screen] .inv-slot');
+      expect(own.length, block).toBeGreaterThan(0);
+      for (const b of own) {
+        expect(inside(b, size.width, size.height), `${block} at ${size.width}x${size.height}`).toBe(true);
+        if (!parts[block].includes('slot') && !parts[block].includes('brew')) for (const s of slots) expect(overlap(b, s), `${block}: a slot lies over its controls at ${size.width}x${size.height}`).toBe(false);
+      }
+      if (size.width === 800 || size.width === 1920) await page.screenshot({ path: test.info().outputPath(`${block}-${size.width}.png`) });
+    }
+    await page.keyboard.press('Escape');
+    await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
+  }
+  for (const size of SIZES) {
+    await page.setViewportSize(size);
+    await page.waitForTimeout(250);
+    const bar = (await boxes(page, '[data-testid=xp-bar]'))[0];
+    expect(inside(bar, size.width, size.height)).toBe(true);
+    for (const id of ['hotbar', 'hearts', 'food', 'armor']) expect(overlap(bar, (await boxes(page, `[data-testid=${id}]`))[0]), `experience bar over ${id} at ${size.width}x${size.height}`).toBe(false);
+  }
+  expect(errors).toEqual([]);
+});
