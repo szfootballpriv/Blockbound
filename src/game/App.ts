@@ -264,7 +264,7 @@ export class App {
           this.inventoryScreen.update(snap);
         },
         onFlyingChanged: (f) => this.touch.setFlying(f),
-        onAttackStrength: (f) => this.hud.setAttackStrength(f),
+        onAttackStrength: (f, ready) => this.hud.setAttackStrength(f, ready),
         toast: (m) => this.hud.toast(m),
         onStats: (st) => this.hud.setStats(st, (this.game?.mode ?? meta.gameMode) !== 'survival'),
         onGameMode: () => this.applyGameMode(),

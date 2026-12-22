@@ -55,7 +55,7 @@ export interface GameHooks {
   /** The player lay down in a bed (true) or got up (false). */
   onSleep(sleeping: boolean): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
-  onAttackStrength?(f: number): void;
+  onAttackStrength?(f: number, ready: boolean): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
 }
@@ -1080,7 +1080,7 @@ export class Game {
     this.hand.setUse(this.interaction.eating, this.useTicks(), this.interaction.useKind === 'bow' ? 'bow' : this.interaction.useKind === 'block' ? 'block' : 'eat', this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
-    this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1);
+    this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
     // Vanilla draws the hand at 70 degrees whatever the FOV setting; inside water or lava it narrows (fovEffectScale).
     const handFov = HAND_FOV * (this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1);
     this.updateSound(cam.position);

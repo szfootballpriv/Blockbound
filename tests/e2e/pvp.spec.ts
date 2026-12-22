@@ -226,18 +226,20 @@ test('both hands: raising a shield, swapping with F, and a shield knocked aside'
   expect(await hit(false)).toEqual([20, false]);
   expect((await hit(true))[1]).toBe(true);
   await expect.poll(using).toBe(null);
+  // The shield's slot is shaded while it recovers, and the bar shows its plus: a full hit is ready on the bot in front.
+  await expect(page.locator('[data-testid=offhand] .cooling')).toBeVisible();
+  await expect(page.locator('.attack-indicator.ready')).toBeVisible();
   await page.screenshot({ path: test.info().outputPath('disabled.png') });
   await page.mouse.up({ button: 'right' });
   await page.keyboard.press('f');
   await expect.poll(() => page.evaluate(() => { const i = window.__blockbound!.game!.inventory; return [i.slots[0]?.item, i.offhand?.item]; })).toEqual(['blockbound:shield', 'blockbound:diamond_sword']);
 });
 
-test('a real fight: the bot comes, blows are traded, and the round is decided', async ({ page }) => {
+test('a real fight: the bot comes, both land hits, and the round is decided', async ({ page }) => {
   const errors = collectErrors(page);
   await openSetup(page);
   await page.click('[data-preset="0"]');
-  await choose(page, 'level', 'Easy');
-  await choose(page, 'armor', 'Iron');
+  await choose(page, 'level', 'Normal');
   await choose(page, 'rounds', 'First to 1');
   await begin(page);
   await ensurePointerLock(page);
@@ -269,7 +271,8 @@ test('a real fight: the bot comes, blows are traded, and the round is decided', 
   console.log('FIGHT', JSON.stringify(end));
   expect(end.state.phase).toBe('done');
   expect(end.you.hits).toBeGreaterThan(0);
-  expect(end.habits.hits).toBeGreaterThan(0);
+  expect(end.bot.hits).toBeGreaterThan(0);
+  expect(end.bot.damage).toBeGreaterThan(0);
   await expect(page.locator('[data-testid=pvp-result]')).toHaveText(end.state.winner === 'local' ? 'Victory!' : 'Defeat');
   expect(errors).toEqual([]);
 });

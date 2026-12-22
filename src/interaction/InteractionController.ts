@@ -229,6 +229,11 @@ export class InteractionController {
     return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held())));
   }
 
+  /** Someone in reach and a weapon slow enough to wait for (vanilla: a delay over 5 ticks) fully recharged. */
+  fullHitReady(): boolean {
+    return !!this.entityTarget && this.attackStrength(0) >= 1 && attackStrengthDelay(this.held()) > 5;
+  }
+
   /**
    * Vanilla Minecraft.startAttack. The 10-tick lock after a miss guards
    * against mouse-click spam (Java); touch taps skip it, as on Bedrock's

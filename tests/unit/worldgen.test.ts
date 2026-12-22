@@ -74,7 +74,7 @@ describe('terrain generation', () => {
     // Terrain variation: oceans below sea level and hills well above it.
     expect(Math.min(...heights)).toBeLessThan(SEA_LEVEL);
     expect(Math.max(...heights)).toBeGreaterThan(SEA_LEVEL + 20);
-  });
+  }, 20_000); // 169 chunks: some 3 s alone, longer beside other suites
 
   it('builds mountains with high peaks somewhere', () => {
     const g = new OverworldGenerator(seedFromString('blockbound'));

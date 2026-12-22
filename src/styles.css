@@ -189,23 +189,24 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 
 /* ---------- HUD ---------- */
 .hud { position: fixed; inset: 0; pointer-events: none !important; z-index: 2; }
+/* Crosshair and attack bar, blended over the world like vanilla's inverting crosshair (exclusion is the same sum: s + d - 2sd). */
+.sight { position: fixed; left: 50%; top: 50%; width: 0; height: 0; mix-blend-mode: exclusion; pointer-events: none; }
+body:has(.hud.hidden) .sight, body:has(.hud.spectator) .sight { display: none; }
 .crosshair {
-  position: absolute; left: 50%; top: 50%;
+  position: absolute; left: calc(-5 * var(--px)); top: calc(-5 * var(--px));
   width: calc(9 * var(--px)); height: calc(9 * var(--px));
-  transform: translate(-50%, -50%);
-  mix-blend-mode: difference;
+  background: linear-gradient(#fff, #fff) center / var(--px) 100% no-repeat, linear-gradient(#fff, #fff) center / 100% var(--px) no-repeat;
 }
-.crosshair::before, .crosshair::after { content: ''; position: absolute; background: #fff; }
-.crosshair::before { left: 50%; top: 0; width: var(--px); height: 100%; transform: translateX(-50%); }
-.crosshair::after { top: 50%; left: 0; height: var(--px); width: 100%; transform: translateY(-50%); }
-/* Attack strength bar, 16x4 GUI pixels, 9 below the centre (vanilla crosshair attack indicator). */
+/* Attack strength: a sword on its side, 16x4 GUI pixels, 9 below the centre (vanilla crosshair attack indicator). */
 .attack-indicator {
-  position: absolute; left: calc(50% - 8 * var(--px)); top: calc(50% + 9 * var(--px));
+  position: absolute; left: calc(-8 * var(--px)); top: calc(9 * var(--px));
   width: calc(16 * var(--px)); height: calc(4 * var(--px));
-  background: rgba(255, 255, 255, 0.28);
-  mix-blend-mode: difference;
+  background: var(--bar) 0 0 / 100% 100% no-repeat; image-rendering: pixelated;
 }
-.attack-indicator > div { height: 100%; width: 0; background: #fff; }
+.attack-indicator > i { position: absolute; left: 0; top: 0; height: 100%; width: 0; background: var(--bar-fill) 0 0 / calc(16 * var(--px)) 100% no-repeat; image-rendering: pixelated; }
+.attack-indicator > b { display: none; position: absolute; left: calc(7 * var(--px)); top: calc(4 * var(--px)); width: calc(3 * var(--px)); height: calc(3 * var(--px)); background: var(--bar-ready) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
+.attack-indicator.ready { background: none; }
+.attack-indicator.ready > b { display: block; }
 body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 
 .hotbar {
@@ -383,7 +384,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .hud.survival-on .item-name { bottom: calc(48 * var(--px)); }
 .hud.survival-on .mode-label { display: none; }
 /* Spectators see only the world (vanilla hides the hotbar, crosshair and bars in spectator mode). */
-.hud.spectator .crosshair, .hud.spectator .attack-indicator, .hud.spectator .item-name,
+.hud.spectator .item-name,
 .hud.spectator .survival-bars, .hud.spectator .hotbar, .hud.spectator .fire-overlay { display: none !important; }
 .hotbar .slot .dura, .inv-slot .dura, .cursor-stack .dura {
   position: absolute; left: 15%; bottom: 12%; width: 72%; height: calc(2 * var(--px)); background: #000; pointer-events: none; z-index: 1;
@@ -505,7 +506,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .hotbar.offhand { left: calc(50% - 107 * var(--px)); }
 .hud.touch .hotbar.offhand.hidden { display: flex !important; opacity: 0.55; }
 .hud.spectator .hotbar.offhand { display: none !important; }
-.slot .cooling { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255, 255, 255, 0.5); pointer-events: none; z-index: 1; }
+.slot .cooling { position: absolute; left: var(--px); width: calc(16 * var(--px)); bottom: var(--px); background: rgba(255, 255, 255, 0.5); pointer-events: none; z-index: 1; }
 .off-col { align-self: flex-end; margin-left: calc(1 * var(--px)); }
 .btn-use { right: calc(26px + env(safe-area-inset-right)); bottom: calc(40px + var(--tb) * 1.5 + 16px); }
 .btn-use img { width: 62%; height: 62%; image-rendering: pixelated; pointer-events: none; }
@@ -547,6 +548,8 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .kit-off { margin-left: calc(9 * var(--px)); }
 .kit-name { flex: 1; text-align: right; font-size: calc(7 * var(--px)); padding-left: calc(4 * var(--px)); white-space: nowrap; }
 .inv-slot.from { background: #a9a27a; }
+/* The match is over: only its result matters. */
+body:has(.screen[data-screen=pvp-result]) .hud { visibility: hidden; }
 .pvp-result { font-size: calc(26 * var(--px)); margin: 0; font-weight: normal; }
 .pvp-result.won { color: #ffd83d; text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #6b4300; animation: pvp-pop .5s cubic-bezier(.2, 1.6, .4, 1); }
 .pvp-result.lost { color: #ff5a4c; text-shadow: calc(2 * var(--px)) calc(2 * var(--px)) 0 #4a0a06; animation: pvp-sink .7s ease-out; }

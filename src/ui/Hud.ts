@@ -2,7 +2,7 @@ import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { stackHtml } from './icons';
-import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon } from './hudIcons';
+import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -52,8 +52,6 @@ export class Hud {
       <div class="underwater hidden"></div>
       <div class="hurt-flash"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
-      <div class="crosshair"></div>
-      <div class="attack-indicator hidden" data-testid="attack-indicator"><div></div></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
       <div class="mode-label"></div>
@@ -72,6 +70,13 @@ export class Hud {
       <div class="toast" style="opacity:0"></div>
       <div class="click-to-play hidden mc-text">Click to play</div>`;
     parent.appendChild(this.root);
+    // The crosshair turns the colours behind it round, so it must blend with the world itself: straight on the page, just above the canvas.
+    this.sight.className = 'sight';
+    this.sight.innerHTML = '<div class="crosshair"></div><div class="attack-indicator hidden" data-testid="attack-indicator"><i></i><b></b></div>';
+    this.sight.style.setProperty('--bar', `url(${attackBarIcon('empty')})`);
+    this.sight.style.setProperty('--bar-fill', `url(${attackBarIcon('fill')})`);
+    this.sight.style.setProperty('--bar-ready', `url(${attackBarIcon('ready')})`);
+    parent.before(this.sight);
     const hotbar = this.root.querySelector<HTMLDivElement>('.hotbar')!;
     for (let i = 0; i < 9; i++) {
       const s = document.createElement('div');
@@ -123,15 +128,21 @@ export class Hud {
 
   /**
    * The attack-strength bar under the crosshair (vanilla Gui.renderCrosshair
-   * with the indicator set to "Crosshair"): shown while recharging, filled
-   * floor(f * 17) of 16 pixels.
+   * with the indicator set to "Crosshair"): a little sword on its side, shown
+   * while recharging and filled floor(f * 17) of 16 pixels; whole, with a plus
+   * under it, when a full-strength hit is `ready` on someone in reach.
    */
-  setAttackStrength(f: number): void {
-    const el = this.root.querySelector<HTMLDivElement>('.attack-indicator')!;
-    const show = f < 1;
-    el.classList.toggle('hidden', !show);
-    if (show) (el.firstElementChild as HTMLDivElement).style.width = `calc(${Math.min(16, Math.floor(f * 17))} * var(--px))`;
+  setAttackStrength(f: number, ready = false): void {
+    const fill = f < 1 ? Math.min(16, Math.floor(f * 17)) : ready ? 17 : -1;
+    if (fill === this.barFill) return;
+    this.barFill = fill;
+    const el = this.sight.querySelector<HTMLDivElement>('.attack-indicator')!;
+    el.classList.toggle('hidden', fill < 0);
+    el.classList.toggle('ready', fill === 17);
+    (el.firstElementChild as HTMLElement).style.width = `calc(${Math.max(0, Math.min(16, fill))} * var(--px))`;
   }
+  private barFill = -1;
+  private readonly sight = document.createElement('div');
 
   /**
    * While riding: the mount's health where the food was (vanilla
@@ -329,7 +340,7 @@ export class Hud {
       let shade = el.querySelector<HTMLElement>('.cooling');
       if (part <= 0) { shade?.remove(); continue; }
       if (!shade) { shade = document.createElement('i'); shade.className = 'cooling'; el.appendChild(shade); }
-      shade.style.height = `${part * 100}%`;
+      shade.style.height = `calc(${Math.ceil(part * 16)} * var(--px))`; // vanilla renderItemCooldown: over the item's 16 pixels, in whole ones
     }
   }
 

@@ -240,10 +240,15 @@ test('attack cooldown: a swing at the air dips the sword and empties the crossha
   await page.waitForTimeout(1000);
   const indicator = page.locator('[data-testid=attack-indicator]');
   await expect(indicator).toBeHidden();
-  const handHeight = () => page.evaluate(() => (window.__blockbound!.game!.hand as unknown as { height: number }).height);
+  const handHeight = () => page.evaluate(() => (window.__blockbound!.game!.hand as unknown as { hands: { main: { height: number } } }).hands.main.height);
   expect(await handHeight()).toBe(1);
   await page.mouse.click(640, 360);
   await expect(indicator).toBeVisible();
+  // Java's proportions: 16 x 4 GUI pixels, 9 below the centre, blended over the world by inverting it.
+  expect(await indicator.evaluate((el) => {
+    const px = parseFloat(getComputedStyle(document.querySelector('.hotbar .slot')!).width) / 20, r = el.getBoundingClientRect();
+    return [r.width / px, r.height / px, (r.left - innerWidth / 2) / px, (r.top - innerHeight / 2) / px, getComputedStyle(el.parentElement!).mixBlendMode, el.parentElement!.parentElement!.tagName];
+  })).toEqual([16, 4, -8, 9, 'exclusion', 'BODY']);
   await expect.poll(handHeight, { timeout: 2000 }).toBeLessThan(0.2);
   // Recharged after 12.5 ticks (0.625 s): the bar goes away and the sword rises back.
   await expect(indicator).toBeHidden({ timeout: 3000 });

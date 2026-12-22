@@ -207,3 +207,19 @@ export function flameIcon(lit: boolean): string {
   ];
   return sprite(`flame-${lit}`, rows, lit ? { F: '#e8571c', Y: '#ffb627', W: '#fff4b0' } : { F: '#8b8b8b', Y: '#8b8b8b', W: '#8b8b8b' });
 }
+
+// A sword on its side: a dark hilt with its guard, then the blade.
+const SWORD_BAR = [
+  '...G............',
+  'HHhGBBBBBBBBBBBB',
+  'HhhGbbbbbbbbbb..',
+  '...G............',
+];
+
+/** Attack strength under the crosshair: the bar still to fill, its filling, and the plus shown when a full hit is ready. */
+export function attackBarIcon(part: 'empty' | 'fill' | 'ready'): string {
+  if (part === 'ready') return sprite('attack-ready', ['.B.', 'BBB', '.B.'], { B: '#ffffff' });
+  const dark = '#3a3b3c';
+  return part === 'empty' ? sprite('attack-empty', SWORD_BAR, { G: dark, H: dark, h: dark, B: dark, b: dark })
+    : sprite('attack-fill', SWORD_BAR, { G: '#7f6b69', H: '#6b5856', h: '#5a4a48', B: '#ffffff', b: '#dadce8' });
+}
