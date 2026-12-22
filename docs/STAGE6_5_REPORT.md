@@ -33,6 +33,11 @@ written twice.
     bow, crossbow and arrow now have full shapes with a dark rim, as Java's have,
     and so do ingots, gems, coal, raw metals, shears, flint and steel, stick,
     feather and string. All drawn for this game; the other tiles are unchanged.
+  - *Armor:* icons and worn armor redrawn in Java's proportions: open helmets with a
+    nose guard, chestplates with shoulder straps, an open collar and a rounded hem,
+    short sleeves, higher boots that point outward in their icon, chainmail one
+    sees through. Zombies and skeletons wear the same. Plates of arms and chest
+    no longer flicker through each other.
   - *Fullscreen* option and F11, remembered between visits. Where a browser does
     not allow it (iPhones), the button says so.
 

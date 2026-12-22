@@ -102,14 +102,15 @@ export const PLAYER: ModelDef = playerModel();
 
 // --- Armor ------------------------------------------------------------------------------
 
-type Pal = { O: RGB; L: RGB; B: RGB; D: RGB };
+/** Light, base and the darker border of every plate. */
+type Pal = { L: RGB; B: RGB; D: RGB };
 const PAL: Record<ArmorMaterial, Pal> = {
-  leather: { O: [64, 36, 18], L: [184, 124, 80], B: [150, 94, 58], D: [104, 62, 34] },
-  chainmail: { O: [40, 40, 46], L: [206, 206, 214], B: [150, 150, 158], D: [92, 92, 100] },
-  iron: { O: [70, 70, 76], L: [250, 250, 250], B: [206, 206, 210], D: [140, 140, 148] },
-  golden: { O: [110, 70, 10], L: [255, 246, 166], B: [246, 206, 66], D: [194, 136, 26] },
-  diamond: { O: [18, 84, 84], L: [200, 255, 250], B: [86, 224, 214], D: [32, 156, 156] },
-  turtle: { O: [24, 64, 26], L: [150, 220, 112], B: [72, 160, 64], D: [40, 108, 42] },
+  leather: { L: [182, 120, 80], B: [160, 101, 64], D: [126, 77, 47] },
+  chainmail: { L: [178, 178, 184], B: [150, 150, 156], D: [104, 104, 112] },
+  iron: { L: [234, 234, 236], B: [212, 212, 215], D: [176, 176, 182] },
+  golden: { L: [255, 238, 116], B: [250, 208, 56], D: [216, 156, 38] },
+  diamond: { L: [142, 246, 230], B: [78, 228, 210], D: [38, 184, 172] },
+  turtle: { L: [150, 220, 112], B: [72, 160, 64], D: [40, 108, 42] },
 };
 
 /** Which parts each piece covers, and how far it stands off the body (vanilla armor layers). */
@@ -121,75 +122,60 @@ const PIECE_PARTS: Record<ArmorSlot, { parts: string[]; inflate: number }> = {
 };
 
 /**
- * The material's surface at a texel. `e` is the distance to where the piece
- * ends (hems, the face opening): 0 is its rim. `lit` marks texels on upper
- * edges that catch the light.
+ * The material's surface at a texel, `e` texels in from the nearest edge of
+ * the piece or of its face. Every plate has a darker border round a bright
+ * middle that is lit from its top left (`t`, 0 to 1 across the diagonal).
  */
-function surface(m: ArmorMaterial, pal: Pal, p: [number, number, number], e: number, lit: boolean): RGB | null {
-  let c: RGB;
-  switch (m) {
-    case 'leather': {
-      // Supple hide: mottling and scuffs, a stitched seam one texel in from the hem.
-      c = grain(mix(pal.B, pal.L, Math.max(0, noise3(p[0], p[1], p[2], 2, 72) - 0.55) * 1.2), p, 0.1, 73);
-      if (noise3(p[0], p[1], p[2], 1.3, 77) > 0.78) c = mul(c, 0.88);
-      if (e === 1 && (Math.round(p[0] + p[1] * 2 + p[2]) & 1)) c = [226, 200, 156];
-      break;
-    }
-    case 'chainmail': {
-      // Rows of interlocking rings; the gaps between them show what is underneath.
-      const a = Math.round(p[0] * 2 + p[2] * 2), b = Math.round(p[1] * 2);
-      const ring = (a + (b & 1)) & 1;
-      if (e > 0 && !ring && (b & 1)) return null;
-      c = ring ? pal.L : pal.B;
-      if (!(b & 1)) c = mix(c, pal.D, 0.45);
-      c = grain(c, p, 0.06, 78);
-      break;
-    }
-    case 'iron': {
-      // Brushed steel: fine horizontal brushing and a broad soft sheen.
-      c = mix(pal.D, pal.L, 0.45 + Math.sin(p[1] * 0.55 + p[0] * 0.25 + p[2] * 0.25) * 0.18);
-      c = grain(c, [p[0] * 0.2, p[1], p[2] * 0.2], 0.06, 74);
-      break;
-    }
-    case 'golden': {
-      // Polished gold: a bright sheen that sweeps across the plates.
-      c = mix(pal.D, pal.L, 0.42 + Math.sin(p[0] * 0.7 - p[1] * 0.6 + p[2] * 0.7) * 0.3);
-      c = grain(c, p, 0.04, 79);
-      break;
-    }
-    case 'turtle': {
-      // Scutes: green plates with pale growth rings, dark seams between them.
-      const cell = 3.4, row = Math.round(p[1] / cell), q = p[0] + p[2] + (row & 1) * cell / 2;
-      const dx = Math.abs(q / cell - Math.round(q / cell)) * 2, dy = Math.abs(p[1] / cell - row) * 2, d = Math.max(dx, dy);
-      c = d > 0.8 ? pal.D : d > 0.45 ? pal.B : mix(pal.B, pal.L, 0.55);
-      c = grain(c, p, 0.08, 81);
-      break;
-    }
-    case 'diamond': {
-      // Faceted gem plates: diagonal facets in three tones and a few sparkles.
-      const facet = ((Math.floor((p[0] + p[1] * 0.8 + p[2]) / 2) % 3) + 3) % 3;
-      c = facet === 0 ? mix(pal.B, pal.L, 0.55) : facet === 1 ? pal.B : mix(pal.B, pal.D, 0.45);
-      if (hash3(Math.round(p[0] * 2), Math.round(p[1] * 2), Math.round(p[2] * 2), 76) > 0.96) c = [236, 255, 252];
-      break;
-    }
+function surface(m: ArmorMaterial, pal: Pal, p: [number, number, number], u: number, v: number, e: number, t: number): RGB | null {
+  if (m === 'chainmail') {
+    // Rings in a chequer, with what is worn underneath between them, hanging from a solid hem.
+    if (v > 0 && (u + v) % 2 === 1) return null;
+    return mix(pal.L, pal.D, Math.min(1, v * 0.12));
   }
-  // The rim of the piece: a darker edge (rolled for metal, a seam for leather).
-  if (e === 0) c = mix(c, pal.O, m === 'chainmail' ? 0.4 : 0.55);
-  else if (lit) c = mix(c, pal.L, m === 'chainmail' ? 0.15 : 0.3);
+  if (m === 'turtle') {
+    // Scutes: green plates with pale growth rings, dark seams between them.
+    const cell = 3.4, row = Math.round(p[1] / cell), q = p[0] + p[2] + (row & 1) * cell / 2;
+    const dx = Math.abs(q / cell - Math.round(q / cell)) * 2, dy = Math.abs(p[1] / cell - row) * 2, d = Math.max(dx, dy);
+    return grain(e === 0 || d > 0.8 ? pal.D : d > 0.45 ? pal.B : mix(pal.B, pal.L, 0.55), p, 0.05, 81);
+  }
+  let c: RGB;
+  if (e === 0) c = mix(pal.B, pal.D, 0.6 + t * 0.4);
+  else if (u === 1 && v === 1) c = mix(pal.L, [255, 255, 255], m === 'leather' ? 0.1 : 0.7);
+  else c = u === 1 || v === 1 ? pal.L : t < 0.62 ? mix(pal.B, pal.L, 0.4) : pal.B;
+  if (m === 'leather') {
+    // Hide: mottled, with a stitched seam along the edges.
+    c = grain(c, p, 0.08, 73);
+    if (e === 0 && (u + v) % 2 === 0) c = mix(c, pal.L, 0.35);
+  }
   return c;
 }
 
-/** Does a piece cover this point of a part? */
+/**
+ * Does a piece cover this point of a part? Vanilla's cuts: a helmet open at
+ * the face with a nose guard, an open collar and a rounded hem on the
+ * chestplate with sleeves to above the elbow, a waistband on the leggings and
+ * boots half-way up the shin.
+ */
 function covers(slot: ArmorSlot, part: string, face: Face, p: [number, number, number]): boolean {
+  const [x, y, z] = p, ax = Math.abs(x);
   switch (slot) {
-    case 'head': return face !== 'bottom' && !(face === 'front' && p[1] < 29.5 && Math.abs(p[0]) < 3.5) && !((face === 'left' || face === 'right') && p[1] < 26 && p[2] < 0);
+    case 'head':
+      if (face === 'top') return true;
+      if (face === 'bottom') return false;
+      if (face === 'front') return y > 30 || (ax < 1 && y > 28);
+      if (face === 'back') return y > (ax < 3 ? 25 : 26);
+      return y > (z < -2 ? 28 : z < 2 ? 27 : 26);
     case 'chest':
-      if (part === 'body') return p[1] > 14.6 || face === 'top';
-      return p[1] > 16.6 && face !== 'bottom';
+      if (part !== 'body') return y > 19 && face !== 'bottom';
+      if (face === 'top') return ax > 2;
+      if (face === 'bottom') return false;
+      if (face === 'front') return y > (ax < 3 ? 13 : 14) && !(y > 23 && ax < 2) && !(y > 22 && ax < 1);
+      if (face === 'back') return y > (ax < 3 ? 13 : 14);
+      return y > 15;
     case 'legs':
-      if (part === 'body') return p[1] < 14.6 && face !== 'top';
-      return p[1] > 3.6 && face !== 'bottom';
-    case 'feet': return p[1] < 4.6 && face !== 'top';
+      if (part === 'body') return y < 17 && face !== 'top';
+      return y > 3 && face !== 'bottom';
+    case 'feet': return y < 6 && face !== 'top';
   }
 }
 
@@ -209,61 +195,22 @@ function rimDistance(slot: ArmorSlot, part: string, face: Face, p: [number, numb
   return d;
 }
 
-/**
- * Plate seams and ornaments of each piece, as a brightness factor (1 = none):
- * the helmet's crest and brow band, the chestplate's centre ridge, pectoral
- * seam, segmented skirt and shoulder lames, knee plates on the leggings and
- * toe caps and soles on the boots.
- */
-function detail(slot: ArmorSlot, part: string, face: Face, p: [number, number, number]): number {
-  const [x, y, z] = p;
-  switch (slot) {
-    case 'head':
-      if (face === 'top' && Math.abs(x) < 0.6) return 1.22; // crest
-      if ((face === 'left' || face === 'right' || face === 'back') && y > 25.6 && y < 26.6) return 0.78; // brow band
-      if (face === 'front' && y > 29.5 && y < 30.5) return 0.8;
-      return 1;
-    case 'chest':
-      if (part === 'body') {
-        if ((face === 'front' || face === 'back') && Math.abs(x) < 0.55 && y > 17) return 1.2; // ridge
-        if (y > 19.5 && y < 20.5 && face !== 'top') return 0.8; // pectoral seam
-        if (y < 17.6 && Math.round(y * 2) % 4 === 0) return 0.82; // skirt lames
-        return 1;
-      }
-      // Pauldrons: overlapping lames, each lit along its top.
-      if (face !== 'top' && (Math.round(y) === 20 || Math.round(y) === 18)) return 0.8;
-      if (face !== 'top' && (Math.round(y) === 21 || Math.round(y) === 19)) return 1.12;
-      return 1;
-    case 'legs':
-      if (part === 'body') return Math.round(y) === 13 ? 0.8 : 1; // belt line
-      if (face === 'front' && y > 5.5 && y < 8.5) return Math.abs(y - 7) < 0.6 ? 1.2 : 1.08; // knee plate
-      if (face !== 'top' && Math.round(y) === 9) return 0.84;
-      return 1;
-    case 'feet':
-      if (y < 0.8) return 0.55; // sole
-      if (face === 'front' && y < 2.6) return 1.15; // toe cap
-      if (Math.round(y) === 3) return 0.82; // cuff seam
-      return 1;
-  }
-  void z;
-}
-
 /** One armor piece of one material, as a model with the player's skeleton (so the same pose fits it). */
 export function armorModel(slot: ArmorSlot, material: ArmorMaterial): ModelDef {
   const piece = PIECE_PARTS[slot];
   const parts: PartDef[] = PARTS.map((pt) => ({
     ...pt,
-    cubes: piece.parts.includes(pt.name) ? pt.cubes.map((c) => ({ ...c, inflate: piece.inflate })) : [],
+    // Sleeves a hair wider than the chestplate: in one plane they would flicker through each other.
+    cubes: piece.parts.includes(pt.name) ? pt.cubes.map((c) => ({ ...c, inflate: piece.inflate + (pt.name.startsWith('arm') ? 0.04 : 0) })) : [],
   }));
   const pal = PAL[material];
   return {
     parts,
     paint(part, _cube, face, u, v, w, h, p) {
       if (!covers(slot, part, face, p)) return null;
-      const e = rimDistance(slot, part, face, p);
-      const c = surface(material, pal, p, e, face === 'top' || v === 0);
-      if (!c) return null;
-      return shade(mul(c, detail(slot, part, face, p)), face, u, v, w, h, 0.16);
+      const e = Math.min(rimDistance(slot, part, face, p), u, v, w - 1 - u, h - 1 - v);
+      const c = surface(material, pal, p, u, v, e, (u / w + v / h) / 2);
+      return c && shade(c, face, u, v, w, h, 0.05);
     },
   };
 }
