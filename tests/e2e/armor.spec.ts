@@ -138,7 +138,7 @@ test('creative inventory: armor slots take pieces from the item list', async ({ 
   await page.keyboard.press('KeyE');
   const slots = page.locator('[data-testid=inventory-screen] [data-testid=armor-slots]');
   await expect(slots).toBeVisible();
-  await expect(slots.locator('[data-slot]')).toHaveCount(4);
+  expect(await slots.locator('[data-slot]').evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.slot))).toEqual(['36', '37', '38', '39', '40']); // four of armor and the offhand
   await page.fill('[data-testid=inventory-screen] .inv-search', 'diamond');
   await page.locator('[data-testid=inventory-screen] [data-item="blockbound:diamond_helmet"]').click();
   await clickSlot(page, 36);
