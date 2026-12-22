@@ -1256,6 +1256,29 @@ would. The server cannot tell the difference and refuses the same things.
 - `SKILLS` holds everything that differs between levels. Nothing in it touches
   health, damage, reach, speed or cooldowns.
 
+**Crossbows.** `ItemDef.loads` marks what is loaded before it shoots, and
+`ItemStack.loaded` says what is in it (`'arrow'`, or `'free'` in creative). It is
+part of the stack, so it survives saving, dropping, swapping and death.
+`startUse` draws, `stopUse` after `CROSSBOW_LOAD_TICKS` (25) loads, and
+`useItem` with a loaded one calls `shootCrossbow`, without swinging the arm. The
+bolt is an ordinary arrow at 3.15 blocks a tick, always critical. Others see
+the state in `PlayerLook.loaded`; `drawnLook` in `HeldItem.ts` picks the picture
+for hand, hotbar, other players and the inventory preview.
+
+**What a shield stops** depends on where the attacker or missile *is*: `Arrow`
+moves to the point of impact before the server asks. An arrow that glanced off
+leaves its target alone for five ticks.
+
+**Thrown items on players:** only snowballs push (vanilla tag
+`knocks_back_players_even_with_zero_damage`), through a `strike` of 0 damage, so
+immunity and shields apply. Eggs only break.
+
+**The bot's newer habits** (`footwork`, `sidestep` in `SKILLS`): it learns of
+missiles from the same `entityAdd` and `entityMoves` messages as a browser, after
+its reaction time and only in view. `tools/ablate` plays a level with a habit
+against the same level without it. Hiding behind cover was built, measured
+to win nothing, and removed.
+
 **Client order each tick:** server tick, then match and bot (`Game.onTick`),
 then the player's own physics.
 
@@ -1318,6 +1341,10 @@ IndexedDB database `blockbound`, version 1:
 
 - `InputState` is the one structure the game reads. Two sources write to it:
   - `KeyboardMouse`: pointer lock, sensitivity follows vanilla's curve.
+    `WheelSteps` (`input/wheel.ts`) turns scrolling into hotbar steps: one a
+    click for a wheel; for an Apple mouse or trackpad, one for each 80 pixels
+    of finger movement, ignoring the coasting after it. `scrollSensitivity`
+    scales both, 0 is off.
   - `TouchControls`: classic pocket-style controls. A fixed D-pad (bottom
     left) is hit-tested as one 3x3 grid, so the thumb can slide between
     buttons; diagonals appear while forward is held, double-tapping forward
@@ -1347,6 +1374,10 @@ IndexedDB database `blockbound`, version 1:
     a block in the world).
   - `DeathScreen`: "You died!", the death message, and Respawn and Title
     Screen buttons that unlock after a second.
+- Full screen (`ui/fullscreen.ts`): the option and F11 set `settings.fullscreen`.
+  Browsers want a click for it, so it is entered on opening a world and on
+  Resume. Where it is not allowed (iPhones, some embedding pages) the button
+  says so and F11 is left to the browser.
 - Settings are stored in `localStorage` (`blockbound.settings`) and clamped
   when loaded.
 
@@ -1424,6 +1455,12 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/pvp-combat.test.ts` | Player hits, sprint resets, knockback, shields and axes, the offhand, cobwebs |
 | `tests/unit/pvp-match.test.ts` | Arenas sealed and fair, kits, countdown, rounds, resets, protected blocks |
 | `tests/unit/pvp-bot.test.ts` | Senses, fairness, tactics, equipment, ways round obstacles, the levels against each other (whole fights) |
+| `tests/unit/crossbow.test.ts` | Recipe, loading, ammunition, shooting, damage range, wear, staying loaded through saves, drops and death, the button on mouse and touch |
+| `tests/unit/shield-projectiles.test.ts` | Shield angle, delay, wear, axes; bolts glancing off; snowballs and eggs on players and mobs |
+| `tests/unit/equipment.test.ts` | Every weapon and suit's numbers, switching between all of it, death drops, saving, creative |
+| `tests/unit/pvp-gear.test.ts` | Crossbows and snowballs in kits and in the bot's hands, sidestepping, footwork, keeping low, fairness |
+| `tests/unit/wheel.test.ts` | Hotbar steps from clicking wheels and gliding mice, and the setting |
+| `tests/e2e/crossbow.spec.ts`, `crossbow.mobile.spec.ts` | Real Chromium: crafting, loading, tooltip, reload, shooting, a shield, snowballs, the scroll wheel setting; hold and tap on a phone |
 | `tests/e2e/pvp.spec.ts`, `pvp.mobile.spec.ts` | Setup, kit editor, rounds, results, rematch, pause, shield and a real fight, with mouse and touch |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c
@@ -1447,7 +1484,8 @@ the server: ticks by population, path finding, saving).
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).
 - Arrows do not stick visibly in mobs or players. Bows have no
-  enchantments, and there are no crossbows or tipped arrows. Shields have no
+  enchantments, crossbows shoot only arrows (no fireworks), and players have no
+  tipped arrows. Shields have no
   banners.
 - There is no third-person view of oneself. Other players have bodies, but the
   only other player so far is the PvP bot: there is no online play.

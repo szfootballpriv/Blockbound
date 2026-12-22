@@ -131,6 +131,10 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   late like a person, and hits through the same combat code. Shields with
   Java's rules, an offhand, cobwebs and other players' bodies came with it.
   Results and known gaps are in [docs/STAGE6_REPORT.md](docs/STAGE6_REPORT.md).
+- **Stage 6.5, Advanced Combat & Equipment:** crossbows that stay loaded,
+  tripwire hooks, snowballs, and shields, arrows and eggs checked against the
+  newest Java version. The bot uses all of it. Results are in
+  [docs/STAGE6_5_REPORT.md](docs/STAGE6_5_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -178,12 +182,14 @@ when no GPU is available.
 | Break block | Left click (hold). Clicking a fire puts it out |
 | Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, puts on armor, uses bone meal, milks a cow with a bucket, or eats and drinks (hold) |
 | Raise a shield | Right click (hold), from either hand |
+| Crossbow | Hold right click until it is drawn, let go to load, click to shoot |
 | Swap hands | F |
 | Drop item | Q (one), Ctrl+Q (whole stack) |
 | Pick block | Middle click |
-| Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed) |
+| Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed). Options > Mouse & Touch makes the wheel slower, faster or turns it off |
 | Inventory | E (armor slots and 2×2 crafting grid; shift-click moves stacks and puts armor on, right click splits, clicking outside the window throws) |
 | Pause | Esc (in bed: gets you up) |
+| Fullscreen | F11, or Options |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
 ### Mobile and tablet (landscape)
@@ -195,6 +201,7 @@ when no GPU is available.
 | Place block / use | Tap (opens crafting tables and furnaces, sleeps in beds) |
 | Break block | Hold (a tap with an empty hand also breaks) |
 | Eat, draw a bow, raise a shield | Hold the item button above Jump (eating also works by holding the screen) |
+| Crossbow | Hold the item button to load, tap it or the screen to shoot |
 | Swap hands | Tap the offhand slot beside the hotbar |
 | Drop a stack | Long-press its hotbar slot |
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |

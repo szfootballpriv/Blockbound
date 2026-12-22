@@ -197,18 +197,28 @@ levels, loadouts and rematches. The full brief is in
 - A bot with a player's body and limits, delayed senses and four skill levels.
 - Setup, match, result and pause screens for mouse and touch.
 
-## Stage 6.5 — Advanced Combat & Equipment (in progress)
+## Stage 6.5 — Advanced Combat & Equipment (complete)
 
 Crossbows, and a second look at every weapon, shield, bow and piece of armor,
 in survival and against the bot. The full brief is in
-[STAGE6_5_BRIEF.md](STAGE6_5_BRIEF.md). The brief is in STAGE6_5_BRIEF.md.
+[STAGE6_5_BRIEF.md](STAGE6_5_BRIEF.md), the results in
+[STAGE6_5_REPORT.md](STAGE6_5_REPORT.md).
+
+- Crossbows, tripwire hooks and snowballs, craftable and in creative.
+- Shields, arrows, eggs and snow brought in line with the newest Java version.
+- A bot that uses all of it, minds its footing and sidesteps far shots.
+- Asked for on the way: a scroll wheel setting that also tames Apple mice, and
+  a fullscreen option with F11.
 
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **Combat additions:** crossbows. Melee, bows, shields and player armor are
-  done.
+- **Combat additions:** tridents and tipped arrows. Melee, bows, crossbows,
+  shields and player armor are done.
+- **Texture pass (around Stage 12):** items and blocks another step closer to
+  the newest Java version. Named so far: the sword and the crossbow look
+  thinner than they should.
 - **PvP extras:** several saved kits, more than one bot at a time.
 - **Progression:** experience, enchanting, anvils and brewing (status
   effects exist for food; potions would extend them).
@@ -238,3 +248,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 4 | Armor and the 3D inventory player, repair, item-conservation fuzzing and fixes, bone meal, milk, log axis, zombie reinforcements, sun avoidance, hurt voices, spectator flight speed, touch fullscreen |
 | Stage 4 follow-up | Packed texture atlas for GPUs with few array layers, creative armor slots, empty hotbar in new creative worlds, test hardening; roadmap and limitations updated; Stage 5 proposed |
 | Stage 6 | PvP Bot mode: shields, offhand, cobwebs, other players' bodies, three arenas, matches with full resets, a bot with four skill levels, kit editor; Java's attack bar and inverting crosshair |
+| Stage 6.5 | Crossbows, tripwire hooks, snowballs; shield and projectile accuracy; bot with crossbow, snowballs and better footwork; scroll wheel setting, fullscreen option |
