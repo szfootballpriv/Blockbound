@@ -104,6 +104,7 @@ const PAL: Record<ArmorMaterial, Pal> = {
   iron: { O: [70, 70, 76], L: [250, 250, 250], B: [206, 206, 210], D: [140, 140, 148] },
   golden: { O: [110, 70, 10], L: [255, 246, 166], B: [246, 206, 66], D: [194, 136, 26] },
   diamond: { O: [18, 84, 84], L: [200, 255, 250], B: [86, 224, 214], D: [32, 156, 156] },
+  turtle: { O: [24, 64, 26], L: [150, 220, 112], B: [72, 160, 64], D: [40, 108, 42] },
 };
 
 /** Which parts each piece covers, and how far it stands off the body (vanilla armor layers). */
@@ -149,6 +150,14 @@ function surface(m: ArmorMaterial, pal: Pal, p: [number, number, number], e: num
       // Polished gold: a bright sheen that sweeps across the plates.
       c = mix(pal.D, pal.L, 0.42 + Math.sin(p[0] * 0.7 - p[1] * 0.6 + p[2] * 0.7) * 0.3);
       c = grain(c, p, 0.04, 79);
+      break;
+    }
+    case 'turtle': {
+      // Scutes: green plates with pale growth rings, dark seams between them.
+      const cell = 3.4, row = Math.round(p[1] / cell), q = p[0] + p[2] + (row & 1) * cell / 2;
+      const dx = Math.abs(q / cell - Math.round(q / cell)) * 2, dy = Math.abs(p[1] / cell - row) * 2, d = Math.max(dx, dy);
+      c = d > 0.8 ? pal.D : d > 0.45 ? pal.B : mix(pal.B, pal.L, 0.55);
+      c = grain(c, p, 0.08, 81);
       break;
     }
     case 'diamond': {

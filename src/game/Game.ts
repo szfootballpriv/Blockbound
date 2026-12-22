@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -84,7 +84,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
   llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
   cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
-  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' },
+  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' },
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 

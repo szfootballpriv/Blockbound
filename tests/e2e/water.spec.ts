@@ -77,3 +77,61 @@ test('a tropical fish goes into a bucket and out again; pufferfish swell and sti
   await expect.poll(skew, { timeout: 20_000 }).toBe(0);
   expect(errors).toEqual([]);
 });
+
+test('an axolotl eats from the bucket, rides in one and plays dead; turtle eggs hatch on the beach', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'turtlebeach' });
+  await waitIdle(page);
+  await standOnFlatGround(page);
+  await ensurePointerLock(page);
+  await pool(page);
+
+  const lotl = await spawn(page, 'axolotl', 0, -0.6, -1.6, true, 'cyan');
+  await put(page, 'tropical_fish_bucket');
+  await look(page, 0, -55);
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id ?? null)).toBe(lotl);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect.poll(async () => (await held(page))?.item).toBe('blockbound:water_bucket');
+  expect(await page.evaluate((id) => window.__blockbound!.game!.server.mobs.mobs.get(id)!.inLove > 0, lotl)).toBe(true);
+  await page.waitForTimeout(400);
+  await page.mouse.click(640, 360, { button: 'right' }); // and into the bucket with it
+  await expect.poll(async () => (await held(page))?.item).toBe('blockbound:axolotl_bucket');
+  expect(await count(page, 'axolotl')).toEqual([]);
+  await page.waitForTimeout(300);
+  await look(page, 0, -80);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect.poll(async () => (await held(page))?.item).toBe('blockbound:bucket');
+  expect(await count(page, 'axolotl')).toEqual(['cyan']);
+  // Playing dead reaches the client.
+  const seen = await page.evaluate(async () => {
+    const g = window.__blockbound!.game!, m = [...g.server.mobs.mobs.values()].find((o) => o.type === 'axolotl')!;
+    m.noAi = true; m.setPlayDead(1000);
+    await new Promise((r) => setTimeout(r, 800));
+    return (g as unknown as { mobs: { mobs: Map<number, { extra: { stage?: number } | null }> } }).mobs.mobs.get(m.id)?.extra?.stage;
+  });
+  expect(seen).toBe(1);
+
+  // Eggs put down by hand, one on another, and hatched.
+  await page.evaluate(() => {
+    const g = window.__blockbound!.game!, p = g.server.players.get('local')!, id = (n: string) => window.__blockbound!.registry.blockId(`blockbound:${n}`);
+    for (let x = -3; x <= 3; x++) for (let z = 1; z <= 3; z++) { g.world.setBlock(Math.floor(p.x) + x, 138, Math.floor(p.z) + z - 1, id('stone')); g.world.setBlock(Math.floor(p.x) + x, 139, Math.floor(p.z) + z - 1, id('sand')); }
+    p.inventory.setSlot(p.inventory.selected, { item: 'blockbound:turtle_egg', count: 3 }); p.sent.invDirty = true;
+  });
+  await look(page, 180, -45);
+  await page.waitForTimeout(400);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect.poll(async () => (await held(page))?.count).toBe(2);
+  await page.waitForTimeout(400);
+  await page.mouse.click(640, 360, { button: 'right' });
+  await expect.poll(async () => (await held(page))?.count).toBe(1);
+  const young = await page.evaluate(async () => {
+    const g = window.__blockbound!.game!, p = g.server.players.get('local')!, x0 = Math.floor(p.x), z0 = Math.floor(p.z), egg = window.__blockbound!.registry.blockId('blockbound:turtle_egg');
+    const sim = (g.server as unknown as { sim: { randomTick(x: number, y: number, z: number, id: number): void } }).sim;
+    g.server.setDayTime(21800);
+    for (let x = x0 - 2; x <= x0 + 2; x++) for (let z = z0; z <= z0 + 4; z++) for (let i = 0; i < 3; i++) if (g.world.getBlock(x, 140, z) >= egg && g.world.getBlock(x, 140, z) < egg + 12) sim.randomTick(x, 140, z, g.world.getBlock(x, 140, z));
+    return [...g.server.mobs.mobs.values()].filter((m) => m.type === 'turtle' && m.baby).length;
+  });
+  expect(young).toBe(2);
+  expect(errors).toEqual([]);
+});

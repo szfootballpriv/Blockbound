@@ -158,6 +158,10 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       return (FLUID_KIND[below] === B.FLUID_WATER && FLUID_LEVEL[below] === 0) || below === B.ICE;
     }
     case 'carpet': return w.getBlock(x, y - 1, z) !== B.AIR;
+    case 'seagrass':
+      // vanilla SeagrassBlock and TallSeagrassBlock: rooted on a sturdy top; a tall one needs both its halves.
+      if (id === B.TALL_SEAGRASS_UPPER) return w.getBlock(x, y - 1, z) === B.TALL_SEAGRASS;
+      return sturdyTop(w.getBlock(x, y - 1, z)) && (id === B.SEAGRASS || w.getBlock(x, y + 1, z) === B.TALL_SEAGRASS_UPPER);
     case 'snow_layer': {
       const below = w.getBlock(x, y - 1, z);
       return below !== B.ICE && sturdy(below);

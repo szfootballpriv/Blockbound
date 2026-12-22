@@ -129,7 +129,7 @@ class Evaluator {
       const below = this.block(x + dx, y - 1, z + dz);
       if (harmful(below)) return 'danger';
       // A door is no floor (vanilla: the top of a door panel is never a walkable node).
-      if (collisionTop(below) >= 0.5 && !DOOR_STATE[below] && !IS_FENCE[below]) solid = true;
+      if (collisionTop(below) >= 0.4 /* turtle eggs too */ && !DOOR_STATE[below] && !IS_FENCE[below]) solid = true;
     }
     return water ? 'water' : solid ? 'solid' : 'none';
   }

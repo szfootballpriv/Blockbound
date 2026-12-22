@@ -2,6 +2,7 @@ import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
 import { paintMounts } from './mountTiles';
+import { paintWater } from './waterTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -382,6 +383,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintStage5(make, r);
   paintStage5H(make, r);
   paintMounts(make, r);
+  paintWater(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -1027,6 +1029,14 @@ function paintFx(make: Make, r: Random): void {
   make('salmon_bucket', (t) => inBucket(t, [96, 96, 66], [184, 62, 52], [214, 158, 136], null));
   make('tropical_fish_bucket', (t) => inBucket(t, [238, 112, 24], [248, 132, 36], [250, 160, 70], [246, 246, 246]));
   make('pufferfish_bucket', (t) => inBucket(t, [214, 146, 38], [242, 196, 66], [246, 240, 220], null));
+  make('axolotl_bucket', (t) => {
+    // A pink face with feathery gills looking over the rim.
+    bucket(t, 'water');
+    const skin: RGB = [250, 188, 214], gill: RGB = [214, 74, 122];
+    for (let y = 1; y <= 4; y++) for (let x = 5; x <= 10; x++) if (!(y === 1 && (x === 5 || x === 10))) t.set(x, y, scale(skin, y === 1 ? 1.04 : y === 4 ? 0.9 : 1));
+    for (const [x, y] of [[3, 1], [4, 2], [3, 3], [4, 4], [12, 1], [11, 2], [12, 3], [11, 4], [6, 0], [9, 0]] as const) t.set(x, y, scale(gill, 0.92 + r.next() * 0.16));
+    t.set(6, 3, [22, 16, 24]); t.set(9, 3, [22, 16, 24]); t.set(7, 4, [206, 124, 158]); t.set(8, 4, [206, 124, 158]);
+  });
 
   // --- Particles: smoke puffs (large to small), a flame lick and a lava ember.
   // Ragged, pixelly puffs with a lighter top-left (vanilla generic_0..7).

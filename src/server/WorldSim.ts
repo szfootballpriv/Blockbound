@@ -1,6 +1,6 @@
 import type { World, BlockChange } from '../world/World';
 import * as B from '../world/blocks';
-import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
+import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
 import { biomeById, isColdAt } from '../world/biomes';
 import { canSurvive } from '../world/rules';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
@@ -13,7 +13,7 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 
 /** Blocks that take random ticks (vanilla isRandomlyTicking). */
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
-for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS]) RANDOM_TICKING[id] = 1;
+for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3)]) RANDOM_TICKING[id] = 1;
@@ -66,6 +66,8 @@ export class WorldSim {
   stats = { fluidTicks: 0, neighbourUpdates: 0, randomTicks: 0, snowPlaced: 0, icePlaced: 0, fireTicks: 0, leavesDecayed: 0, treesGrown: 0 };
   onWeatherChanged: ((w: WeatherState) => void) | null = null;
   /** Leaves at (x, y, z) decayed: the server drops their loot (called before the block goes). */
+  /** Turtle eggs cracked (`hatched` 0) or hatched (how many) here. */
+  onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
   onHatch: ((x: number, y: number, z: number) => void) | null = null;
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
@@ -140,10 +142,11 @@ export class WorldSim {
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind));
-      } else if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
+      }
+      if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {
           if (B.FARMLAND_MOISTURE[id] >= 0) this.turnToDirt(nx, ny, nz);
-          else w.setBlock(nx, ny, nz, B.AIR);
+          else w.setBlock(nx, ny, nz, B.remnant(id));
         }
       }
     }
@@ -317,6 +320,16 @@ export class WorldSim {
       else if (growSapling(w, x, y, z, this.rng)) this.stats.treesGrown++;
       return;
     }
+    const egg = B.EGG_STATE[id];
+    if (egg) {
+      // vanilla TurtleEggBlock.randomTick: on sand, before dawn or 1 time in 500, they crack further and then hatch.
+      const sand = w.getBlock(x, y - 1, z), sun = timeOfDay(this.time.day);
+      if ((sand !== B.SAND && sand !== B.RED_SAND) || !((sun > 0.65 && sun < 0.69) || this.rng.nextInt(500) === 0)) return;
+      if (egg.hatch < 2) w.setBlock(x, y, z, B.TURTLE_EGGS[egg.eggs][egg.hatch + 1]);
+      else w.setBlock(x, y, z, B.AIR);
+      this.onEgg?.(x, y, z, id, egg.hatch < 2 ? 0 : egg.eggs);
+      return;
+    }
     if (id === B.BAMBOO_SAPLING || B.BAMBOO_STATE[id]) { bambooRandomTick(w, x, y, z, this.localLight(x, y + 1, z), this.rng); return; }
     if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
     const berry = B.BERRY_AGE[id];
@@ -374,7 +387,7 @@ export class WorldSim {
     const biome = biomeById(c.getBiome(lx, lz));
     if (!isColdAt(biome, y)) return;
     const top = this.world.getBlock(x, y, z);
-    if (FLUID_KIND[top] === FLUID_WATER && FLUID_LEVEL[top] === 0 && this.world.getBlockLight(x, y, z) < 10) {
+    if (top === B.WATER && this.world.getBlockLight(x, y, z) < 10) {
       // Only at the edge of open water, so ice grows inward from the shore.
       let edge = false;
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {

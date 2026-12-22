@@ -85,6 +85,7 @@ for (const [material, x] of [['leather', 'leather'], ['iron', 'iron_ingot'], ['g
   shaped(`${material}_leggings`, ['XXX', 'X X', 'X X'], { X: x }, `${material}_leggings`);
   shaped(`${material}_boots`, ['X X', 'X X'], { X: x }, `${material}_boots`);
 }
+shaped('turtle_helmet', ['XXX', 'X X'], { X: 'turtle_scute' }, 'turtle_helmet');
 shaped('white_bed', ['WWW', '###'], { W: 'white_wool', '#': '#planks' }, 'white_bed');
 shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
 shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');

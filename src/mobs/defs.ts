@@ -10,8 +10,8 @@ export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
-  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin'];
+  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
@@ -65,6 +65,8 @@ export interface MobDef {
    * there and flops about on land, the 'amphibious' go in and out. Neither drowns.
    */
   swimmer: 'fish' | 'amphibious' | null;
+  /** How large a baby is next to a grown one. */
+  babyScale: number;
   /** Turns at once and gathers way like a fish (vanilla FishMoveControl). */
   darts: boolean;
   /** Swims with the strength of its own speed, and breathes air (dolphins). */
@@ -238,11 +240,16 @@ export function horseCoat(variant: string | undefined): [HorseColour, HorseMarki
   return [(HORSE_COLOURS as readonly string[]).includes(c) ? c as HorseColour : 'chestnut', (HORSE_MARKINGS as readonly string[]).includes(m) ? m as HorseMarking : 'none'];
 }
 
+/** Axolotl colours (vanilla Axolotl.Variant): the last only ever by breeding, one time in 1200. */
+export const AXOLOTL_VARIANTS = ['lucy', 'wild', 'gold', 'cyan', 'blue'] as const;
+export type AxolotlVariant = (typeof AXOLOTL_VARIANTS)[number];
+
 /** Salmon come in three sizes (vanilla Salmon.Variant, weights 30, 50 and 15). */
 export const SALMON_SIZES = ['small', 'medium', 'large'] as const;
 /** What fits in a water bucket, and the bucket it makes (vanilla Bucketable). */
 export const BUCKETS: Partial<Record<MobType, string>> = {
   tadpole: 'blockbound:tadpole_bucket', cod: 'blockbound:cod_bucket', salmon: 'blockbound:salmon_bucket', tropical_fish: 'blockbound:tropical_fish_bucket', pufferfish: 'blockbound:pufferfish_bucket',
+  axolotl: 'blockbound:axolotl_bucket',
 };
 /** vanilla ItemTags.FISHES, which dolphins like. */
 export const FISHES: readonly string[] = ['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'pufferfish', 'tropical_fish'].map((n) => `blockbound:${n}`);
@@ -273,7 +280,8 @@ export function randomTropical(rand: () => number): string {
 /** Random salmon size by weight. */
 export function randomSalmon(rand: () => number): string { const i = Math.floor(rand() * 95); return i < 30 ? 'small' : i < 80 ? 'medium' : 'large'; }
 /** What a bucket remembers of the fish in it, as one number above 0 (0: nothing), and back. */
-export function bucketData(type: MobType, variant: string): number {
+export function bucketData(type: MobType, variant: string, growAge = 0): number {
+  if (type === 'axolotl') return 1 + Math.max(0, (AXOLOTL_VARIANTS as readonly string[]).indexOf(variant)) + 5 * (Math.max(-24000, Math.min(6000, Math.round(growAge))) + 24000);
   if (type === 'salmon') return 1 + (SALMON_SIZES as readonly string[]).indexOf(variant);
   if (type !== 'tropical_fish') return 0;
   const t = tropicalFish(variant);
@@ -281,10 +289,14 @@ export function bucketData(type: MobType, variant: string): number {
 }
 export function bucketVariant(type: MobType, data: number | undefined): string | null {
   const n = Math.floor(data ?? 0) - 1;
+  if (type === 'axolotl') return n < 0 ? null : AXOLOTL_VARIANTS[n % 5];
   if (type === 'salmon') return SALMON_SIZES[n] ?? null;
   if (type !== 'tropical_fish' || n < 0 || n >= 12 * 256) return null;
   return `${TROPICAL_PATTERNS[n % 12]}:${DYES[Math.floor(n / 12) % 16]}:${DYES[Math.floor(n / 192)]}`;
 }
+
+/** The age of the axolotl a bucket remembers (vanilla Age: below 0 a baby, above 0 not breeding again yet). */
+export const bucketAge = (data: number | undefined): number => (data ? Math.max(-24000, Math.min(6000, Math.floor((data - 1) / 5) - 24000)) : 0);
 
 /** How large it is next to its kind's full size: salmon by size, pufferfish by how blown up they are (vanilla getDefaultDimensions). */
 export function sizeFactor(type: MobType, variant: string | undefined, puff: number | undefined): number {
@@ -302,7 +314,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
-    family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
+    family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, bushProof: false, ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
@@ -396,6 +408,17 @@ export const MOBS: Record<MobType, MobDef> = {
   glow_squid: def({ type: 'glow_squid', eggColours: [0x095656, 0x85f1bc], displayName: 'Glow Squid', category: 'underground_water', maxHealth: 10, width: 0.8, height: 0.8, eyeHeight: 0.4, speed: 0.7, swimmer: 'fish', drifts: true, young: true, ambientInterval: 120 }),
   // vanilla Dolphin: 10 health, speed 1.2 (0.12 here: see tickSmoothSwim), attack 3.
   dolphin: def({ type: 'dolphin', eggColours: [0x223b4d, 0xf9f9f9], displayName: 'Dolphin', category: 'water_creature', maxHealth: 10, width: 0.9, height: 0.6, eyeHeight: 0.3, speed: 0.12, attack: 3, swimmer: 'fish', dolphin: true, young: true, food: FISHES, ambientInterval: 120, noFallDamage: true }),
+  // vanilla Turtle: 30 health, speed 0.25; hatchlings are three tenths of the size.
+  turtle: def({
+    type: 'turtle', eggColours: [0xe7e7e7, 0x00afaf], displayName: 'Turtle', category: 'creature', maxHealth: 30, width: 1.2, height: 0.4, speed: 0.25, panicSpeed: 1.2,
+    tempt: ['blockbound:seagrass'], food: ['blockbound:seagrass'], temptSpeed: 1.1, stepHeight: 1, swimmer: 'amphibious', young: true, babyScale: 0.3, leashable: false, ambientInterval: 200,
+    spawnOn: ['blockbound:sand'],
+  }),
+  // vanilla Axolotl: 14 health, attack 2. Its speed attribute of 1 is halved on land, where it also dawdles (0.15 here); in water see tickSmoothSwim.
+  axolotl: def({
+    type: 'axolotl', eggColours: [0xfbc1e3, 0xa62d74], displayName: 'Axolotl', category: 'creature', maxHealth: 14, width: 0.75, height: 0.42, eyeHeight: 0.2751, speed: 0.15, attack: 2,
+    tempt: ['blockbound:tropical_fish_bucket'], food: ['blockbound:tropical_fish_bucket'], stepHeight: 1, swimmer: 'amphibious', young: true, ambientInterval: 120, spawnOn: ['blockbound:clay'],
+  }),
   // vanilla Bat: 6 health, spawning on the common stones of caves.
   bat: def({
     type: 'bat', eggColours: [0x4c3e30, 0x0f0f0f], displayName: 'Bat', category: 'ambient', maxHealth: 6, width: 0.5, height: 0.9, eyeHeight: 0.45, speed: 0, noFallDamage: true,

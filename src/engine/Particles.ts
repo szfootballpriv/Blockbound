@@ -136,7 +136,7 @@ export class Particles {
     let layer: number;
     if (def.id === GRASS_BLOCK) layer = tileIndex('dirt');
     else if (def.renderType === 'bed') layer = tileIndex('bed_bottom'); // vanilla: the planks
-    else if (def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch') layer = FACE_TILES[def.id * 6 + FACE_UP];
+    else if (def.renderType === 'cross' || def.renderType === 'flat' || def.renderType === 'vine' || def.renderType === 'torch' || def.renderType === 'seagrass') layer = FACE_TILES[def.id * 6 + FACE_UP];
     else layer = FACE_TILES[def.id * 6 + FACE_NORTH];
     // Terrain particles are 0.6 grey times the block's biome colour (grass blocks show plain dirt).
     let r = 0.6, g = 0.6, b = 0.6;

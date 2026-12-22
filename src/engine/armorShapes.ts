@@ -89,6 +89,7 @@ export const ARMOR_COLOURS: Record<ArmorMaterial, { O: RGB; L: RGB; B: RGB; D: R
   iron: { O: [56, 56, 60], L: [246, 246, 246], B: [204, 204, 208], D: [138, 138, 144] },
   golden: { O: [92, 60, 8], L: [255, 244, 156], B: [244, 204, 62], D: [192, 132, 22] },
   diamond: { O: [16, 66, 66], L: [186, 252, 246], B: [84, 222, 212], D: [30, 150, 150] },
+  turtle: { O: [22, 60, 24], L: [146, 216, 108], B: [71, 158, 62], D: [38, 104, 40] },
 };
 
 const mixc = (a: RGB, b: RGB, t: number): RGB => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
@@ -110,6 +111,10 @@ export function armorPixel(slot: ArmorSlot, material: ArmorMaterial, x: number, 
   if (ch === 'L') c = mixc(pal.L, c, 0.25);
   if (ch === 'D') c = mixc(pal.D, c, 0.2);
   switch (material) {
+    case 'turtle':
+      // Scutes with dark seams between them.
+      if (ch !== 'O' && ((x + (Math.floor(y / 3) & 1) * 2) % 4 === 0 || y % 3 === 0)) c = mixc(c, pal.O, 0.45);
+      break;
     case 'leather':
       // Stitches along the inside of the outline and a scuff or two.
       if (ch === 'B' && (x * 7 + y * 3) % 13 === 0) c = mixc(c, pal.D, 0.6);

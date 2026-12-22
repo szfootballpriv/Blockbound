@@ -310,6 +310,7 @@ export class NaturalSpawner {
     }
     // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
     if (type === 'ocelot') return y >= SEA_LEVEL && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
+    if (type === 'turtle' && y >= SEA_LEVEL + 4) return false; // vanilla Turtle.checkTurtleSpawnRules
     // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
     if (!spawnsOn(type, below) || !biomeAllows(type, below, h.biomeAt(x, z))) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;

@@ -156,6 +156,8 @@ export interface MobExtra {
   body?: string;
   /** Pufferfish: how blown up it is (1 or 2). */
   puff?: number;
+  /** Turtles: carrying eggs (1) or digging a nest for them (2); axolotls: playing dead (1). */
+  stage?: number;
   /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
   leash?: string;
   name?: string;

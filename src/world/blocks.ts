@@ -18,13 +18,13 @@
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet';
+  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -864,6 +864,46 @@ for (const kind of WOOD_KINDS) {
   });
 }
 
+// --- Stage 5 J: seagrass and turtle eggs -----------------------------------------
+/** Seagrass stands in a water source of its own (vanilla SeagrassBlock, TallSeagrassBlock): the cell is water with a plant in it. */
+const SEAGRASS_BASE = {
+  renderType: 'seagrass' as const, solid: false, opaque: false, ao: false, selectable: true, replaceable: true, hardness: 0, drops: null, lightOpacity: 1,
+  survive: 'seagrass' as const, fluid: { kind: 'water' as const, level: 0 },
+};
+export const SEAGRASS = register({
+  ...SEAGRASS_BASE, name: 'blockbound:seagrass', displayName: 'Seagrass', textures: { all: 'seagrass_0' }, selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 12 / 16, 14 / 16],
+}).id;
+export const TALL_SEAGRASS = register({
+  ...SEAGRASS_BASE, name: 'blockbound:tall_seagrass', displayName: 'Tall Seagrass', textures: { all: 'tall_seagrass_bottom_0' }, item: 'blockbound:seagrass', creative: false,
+  partner: 'blockbound:tall_seagrass_upper', selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 1, 14 / 16],
+}).id;
+export const TALL_SEAGRASS_UPPER = register({
+  ...SEAGRASS_BASE, name: 'blockbound:tall_seagrass_upper', displayName: 'Tall Seagrass', textures: { all: 'tall_seagrass_top_0' }, item: 'blockbound:seagrass', creative: false,
+  partner: 'blockbound:tall_seagrass', selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 15 / 16, 14 / 16],
+}).id;
+/** What is left of a cell when its block goes: the water a plant stood in, else air. */
+export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER ? WATER : AIR);
+
+/** Turtle eggs (vanilla TurtleEggBlock): one to four to a block, cracking twice before they hatch. */
+export const TURTLE_EGGS: number[][] = [];
+/** Eggs (1-4) and cracks (0-2) of a turtle egg block. */
+export const EGG_STATE: ({ eggs: number; hatch: number } | undefined)[] = [];
+for (let eggs = 1; eggs <= 4; eggs++) {
+  TURTLE_EGGS[eggs] = [];
+  const box: Box6 = eggs === 1 ? [3 / 16, 0, 3 / 16, 12 / 16, 7 / 16, 12 / 16] : [1 / 16, 0, 1 / 16, 15 / 16, 7 / 16, 15 / 16];
+  for (let hatch = 0; hatch < 3; hatch++) {
+    const first = eggs === 1 && hatch === 0;
+    const id = register({
+      name: first ? 'blockbound:turtle_egg' : `blockbound:turtle_egg_${eggs}_${hatch}`, displayName: 'Turtle Egg', renderType: 'turtle_egg', solid: true, opaque: false, ao: false,
+      hardness: 0.5, drops: null, item: 'blockbound:turtle_egg', creative: first, textures: { all: ['turtle_egg', 'turtle_egg_slightly_cracked', 'turtle_egg_very_cracked'][hatch] },
+      selectionBox: box, collisionBox: box,
+    }).id;
+    TURTLE_EGGS[eggs][hatch] = id;
+    EGG_STATE[id] = { eggs, hatch };
+  }
+}
+export const TURTLE_EGG = TURTLE_EGGS[1][0];
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -895,7 +935,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -942,7 +982,7 @@ export function fenceBoxes(w: { getBlockOr(x: number, y: number, z: number, fall
   return out;
 }
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 
 export function isFire(id: number): boolean {

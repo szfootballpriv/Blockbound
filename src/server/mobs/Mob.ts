@@ -113,6 +113,8 @@ export interface SavedMob {
   trap?: boolean;
   trapTime?: number;
   riders?: string[];
+  /** Turtles: the beach they hatched on (vanilla HomePos). */
+  home?: [number, number, number];
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
   /** Foxes: the players it trusts (vanilla Trusted). */
@@ -459,9 +461,9 @@ export class Mob implements MovingBody {
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get canOpenDoors(): boolean { return this.canBreakDoors; }
-  get width(): number { return (this.baby ? this.def.width / 2 : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
-  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? 0.5 : 1) * sizeFactor(this.type, this.variant, this.puff); }
-  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight / 2 : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
+  get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
+  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
+  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -470,6 +472,15 @@ export class Mob implements MovingBody {
     const base = this.steed ? this.steed.speed : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
     return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
   }
+  /** Turtles: where home is, on the way there, and ticks into digging a nest (0: not laying). */
+  home: { x: number; y: number; z: number } | null = null;
+  goingHome = false;
+  laying = 0;
+  setLaying(ticks: number): void { if ((ticks > 0) !== (this.laying > 0)) this.extraVersion++; this.laying = ticks; }
+  /** Axolotls: ticks left of playing dead, and until it hunts again. */
+  playDead = 0;
+  huntWait = 0;
+  setPlayDead(ticks: number): void { if ((ticks > 0) !== (this.playDead > 0)) this.extraVersion++; this.playDead = ticks; }
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
   /** A player holds the reins: saddled, and someone in front (vanilla getControllingPassenger). */
@@ -644,6 +655,8 @@ export class Mob implements MovingBody {
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
     if (this.puff) { e.puff = this.puff; any = true; }
+    const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.playDead > 0 ? 1 : 0;
+    if (stage) { e.stage = stage; any = true; }
     if (this.leash) { e.leash = this.leash.holder; any = true; }
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
@@ -689,6 +702,7 @@ export class Mob implements MovingBody {
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.puff) s.puff = this.puff;
+    if (this.home) s.home = [this.home.x, this.home.y, this.home.z];
     if (this.def.dolphin) s.moisture = this.moisture;
     if (this.leash) s.leash = saveLeash(this, null);
     if (this.customName) s.name = this.customName;
@@ -873,7 +887,8 @@ export class Mob implements MovingBody {
     }
     if (this.pathIndex >= path.length) { this.stopNavigation(); return; }
     // Stuck (pushed against something, the world changed): give up after 4 seconds without progress.
-    if (this.age - this.pathProgressTick > 80) { this.stopNavigation(); return; }
+    // (A turtle on land needs most of that for a single block: vanilla counts by speed.)
+    if (this.age - this.pathProgressTick > (this.type === 'turtle' && !this.inWater ? 400 : 80)) { this.stopNavigation(); return; }
     const [cx, cy, cz] = nodeCentre(path[this.pathIndex], w);
     this.moveTo(cx, cy, cz, this.pathSpeed);
   }
@@ -928,6 +943,7 @@ export class Mob implements MovingBody {
     if (this.def.flySpeed > 0) { this.tickFlyMove(); return; }
     if (this.def.drifts) { this.forward = 0; return; }
     if (this.def.darts && this.inWater) { this.tickDart(); return; }
+    if (this.type === 'turtle') { this.tickTurtle(); return; }
     if (this.def.swimmer && this.inWater) { this.tickSmoothSwim(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
@@ -966,20 +982,43 @@ export class Mob implements MovingBody {
   }
 
   /**
+   * vanilla TurtleMoveControl: slow to gather speed, at half of it away from
+   * home and on land, a third as a hatchling in the water.
+   */
+  private tickTurtle(): void {
+    const h = this.home;
+    if (this.inWater) {
+      this.vy += 0.005;
+      if (h && (h.x + 0.5 - this.x) ** 2 + (h.y + 0.5 - this.y) ** 2 + (h.z + 0.5 - this.z) ** 2 >= 256) this.speed = Math.max(this.speed / 2, 0.08);
+      if (this.baby) this.speed = Math.max(this.speed / 3, 0.06);
+    } else if (this.onGround) this.speed = Math.max(this.speed / 2, 0.06);
+    const m = this.move;
+    if (!m) { this.speed = 0; this.forward = 0; return; }
+    if (this.path === null) this.move = null;
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, d = Math.hypot(dx, dy, dz);
+    if (d < 1e-5) { this.speed = 0; this.forward = 0; return; }
+    if (Math.abs(dx) > 1e-4 || Math.abs(dz) > 1e-4) this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    this.speed += (m.speed * this.moveSpeed - this.speed) * 0.125;
+    if (this.inWater) this.vy += this.speed * (dy / d) * 0.1;
+    this.forward = this.speed;
+  }
+
+  /**
    * vanilla SmoothSwimmingMoveControl in water: buoyed up a little, it turns
    * at most 10 degrees a tick, tilts towards its goal and swims the way it points.
    */
   private tickSmoothSwim(): void {
-    this.vy += 0.005;
+    const axolotl = this.type === 'axolotl'; // stronger and nimbler, and it hangs where it is
+    if (!axolotl) this.vy += 0.005;
     const m = this.move;
     if (!m) { this.speed = 0; this.forward = 0; this.rise = 0; return; }
     if (this.path === null) this.move = null;
     const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, across = Math.hypot(dx, dz);
     if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.rise = 0; return; }
-    if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), 10 * DEG);
+    if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), (axolotl ? 20 : 10) * DEG);
     this.pitch = rotateTowards(this.pitch, Math.max(-85 * DEG, Math.min(85 * DEG, -Math.atan2(dy, across))), 5 * DEG);
-    const k = m.speed * this.moveSpeed * 10; // the attribute itself is 1
-    this.speed = k * 0.02;
+    const k = axolotl ? m.speed * this.moveSpeed / this.def.speed : m.speed * this.moveSpeed * 10; // the attribute itself is 1
+    this.speed = k * (axolotl ? 0.1 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
   }
@@ -1212,9 +1251,12 @@ export class Mob implements MovingBody {
     } else if (this.def.swimmer && this.inWater) {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
-      this.moveRelative(fish && !this.def.dolphin ? 0.01 : this.speed);
+      const turtle = this.type === 'turtle';
+      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
+      // vanilla Turtle.travel: it sinks a little, but for the last of the way home.
+      if (turtle && !(this.goingHome && this.home && (this.home.x + 0.5 - this.x) ** 2 + (this.home.y + 0.5 - this.y) ** 2 + (this.home.z + 0.5 - this.z) ** 2 < 400)) this.vy -= 0.005;
       if (fish) this.vy -= 0.005;
       else if (this.horizontalCollision && this.isFree(world, this.vx, this.vy + 0.6 - this.y + oldY, this.vz)) this.vy = 0.3;
       this.fallDistance = 0;

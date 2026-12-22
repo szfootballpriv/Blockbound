@@ -37,6 +37,8 @@ export interface SurvivalEnv {
   touchingCactus: boolean;
   /** Moved inside a sweet berry bush past its first stage this tick. */
   inThornyBush?: boolean;
+  /** A turtle shell on its head. */
+  turtleShell?: boolean;
   /** Below the world (y < -64). */
   belowWorld: boolean;
 }
@@ -56,7 +58,7 @@ export interface SavedStats {
 
 /** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
 export interface SavedEffect { id: EffectId; duration: number; amplifier: number }
-const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption', 'nausea', 'dolphins_grace']);
+const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption', 'nausea', 'dolphins_grace', 'water_breathing']);
 
 /**
  * Health, hunger, air and fire of one player (vanilla LivingEntity, Player
@@ -233,7 +235,9 @@ export class PlayerStats {
     }
 
     // Air.
-    if (env.eyesInWater && !creative) {
+    // vanilla Player.turtleHelmetTick: a turtle shell stores 10 seconds of breath for the next dive.
+    if (env.turtleShell && !env.eyesInWater) this.addEffect('water_breathing', 200, 0);
+    if (env.eyesInWater && !creative && !this.effects.has('water_breathing')) {
       this.air--;
       if (this.air <= -20) { this.air = 0; damage(2, 'drown'); }
     } else if (this.air < MAX_AIR) {

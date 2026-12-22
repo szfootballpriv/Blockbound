@@ -71,7 +71,9 @@ export const TILE_NAMES = [
   'armadillo_scute', 'brush', 'wolf_armor',
   'bamboo_stalk', 'bamboo_stalk_top', 'bamboo_small_leaves', 'bamboo_large_leaves', 'bamboo_sapling', 'bamboo', 'slime_ball', 'frogspawn', 'tadpole_bucket',
   // Stage 5 J: fish and squid.
-  'tropical_fish', 'pufferfish', 'ink_sac', 'glow_ink_sac', 'cod_bucket', 'salmon_bucket', 'tropical_fish_bucket', 'pufferfish_bucket',
+  'tropical_fish', 'pufferfish', 'ink_sac', 'glow_ink_sac', 'cod_bucket', 'salmon_bucket', 'tropical_fish_bucket', 'pufferfish_bucket', 'axolotl_bucket',
+  ...frames('seagrass', 12), ...frames('tall_seagrass_bottom', 12), ...frames('tall_seagrass_top', 12),
+  'turtle_egg', 'turtle_egg_slightly_cracked', 'turtle_egg_very_cracked', 'turtle_egg_item', 'turtle_scute', 'turtle_helmet',
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',
@@ -90,6 +92,9 @@ function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
 export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }[] = [
   { base: 'fire_0', frames: 32, ticksPerFrame: 1 },
   { base: 'lava_0', frames: 32, ticksPerFrame: 2 },
+  { base: 'seagrass_0', frames: 12, ticksPerFrame: 4 },
+  { base: 'tall_seagrass_bottom_0', frames: 12, ticksPerFrame: 4 },
+  { base: 'tall_seagrass_top_0', frames: 12, ticksPerFrame: 4 },
 ];
 
 export type TileName = (typeof TILE_NAMES)[number];

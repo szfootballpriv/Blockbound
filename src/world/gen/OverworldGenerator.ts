@@ -67,6 +67,17 @@ function hash4(a: number, b: number, c: number, d: number): number {
   h = mix32(h ^ Math.imul(c | 0, 0xc2b2ae35));
   return mix32(h ^ Math.imul(d | 0, 0x27d4eb2f));
 }
+/**
+ * Seagrass per biome: the share of the floor it covers and how much of it is
+ * tall (vanilla SEAGRASS_* placements: 32 to 80 tries a chunk, 30-80% tall;
+ * none under the ice).
+ */
+const SEAGRASS: Record<string, [number, number]> = {
+  ocean: [0.17, 0.3], cold_ocean: [0.12, 0.3], lukewarm_ocean: [0.17, 0.3], warm_ocean: [0.27, 0.3],
+  deep_ocean: [0.17, 0.8], deep_cold_ocean: [0.14, 0.8], deep_lukewarm_ocean: [0.17, 0.8], deep_warm_ocean: [0.27, 0.8],
+  river: [0.17, 0.4], swamp: [0.22, 0.6],
+};
+
 function hashF(a: number, b: number, c: number, d: number): number {
   return hash4(a, b, c, d) / 4294967296;
 }
@@ -788,6 +799,12 @@ export class OverworldGenerator implements ChunkGenerator {
             let sy = y + 1;
             while (sy < WORLD_HEIGHT - 1 && chunk.get(x, sy + 1, z) === B.WATER) sy++;
             if (sy - y <= 3 && chunk.get(x, sy + 1, z) === B.AIR) chunk.set(x, sy + 1, z, B.LILY_PAD);
+          }
+          const grass = SEAGRASS[BIO.biomeById(c.biome).name.slice('blockbound:'.length)];
+          if (grass && B.IS_OPAQUE[ground] && hashF(this.seed, wx, wz, 0x5ea9) < grass[0]) {
+            const tall = hashF(this.seed, wx, wz, 0x5eaa) < grass[1] && chunk.get(x, y + 2, z) === B.WATER;
+            chunk.set(x, y + 1, z, tall ? B.TALL_SEAGRASS : B.SEAGRASS);
+            if (tall) chunk.set(x, y + 2, z, B.TALL_SEAGRASS_UPPER);
           }
           continue;
         }

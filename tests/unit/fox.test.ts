@@ -51,14 +51,15 @@ describe('hunting', () => {
     const m = server.mobs.spawn('fox', 0.5, 65, 0.5);
     const c = server.mobs.spawn('rabbit', 14.5, 65, 0.5);
     c.noAi = true;
-    let stuck = 0;
+    let stuck = 0, gotUp = false;
     ticks(server, 700, () => {
       // Snatch the prey away as the fox leaves the ground.
       if (m.pouncing && !m.onGround && dist(m, c) < 8) { c.x = m.x + 14; c.z = 6.5; }
       if (m.faceplanted) stuck++;
+      else if (stuck > 30) gotUp = true; // it may well miss again before the time is up
     });
     expect(stuck).toBeGreaterThan(30);
-    expect(m.faceplanted).toBe(false);
+    expect(gotUp).toBe(true);
   });
 });
 

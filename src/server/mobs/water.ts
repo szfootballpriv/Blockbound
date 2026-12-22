@@ -114,7 +114,7 @@ for (const type of ['cod', 'salmon', 'tropical_fish', 'pufferfish'] as const) {
 }
 
 /** Those a pufferfish is not afraid of (vanilla #not_scary_for_pufferfish). */
-const NOT_SCARY: ReadonlySet<MobType> = new Set<MobType>(['turtle', 'cod', 'pufferfish', 'salmon', 'tropical_fish', 'dolphin', 'squid', 'glow_squid', 'tadpole'] as MobType[]);
+const NOT_SCARY: ReadonlySet<MobType> = new Set<MobType>(['turtle', 'axolotl', 'cod', 'pufferfish', 'salmon', 'tropical_fish', 'dolphin', 'squid', 'glow_squid', 'tadpole'] as MobType[]);
 
 /** Whoever comes within 2 blocks makes it swell up in two steps, and touching it then hurts and poisons (vanilla Pufferfish). */
 export function tickPufferfish(m: Mob, env: MobEnv): void {

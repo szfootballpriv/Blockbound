@@ -391,8 +391,8 @@ is recorded as a limitation.
         trust and defend whoever bred them;
       - red, and snow foxes in cold biomes; found in taigas; wolves hunt it.
       Known gaps: no voice yet; no strolling through villages (there are
-      none yet); snow foxes do not hunt fish and no fox hunts baby turtles
-      (those mobs come in package J).
+      none yet); snow foxes do not hunt fish and foxes hunt baby
+      turtles since package J.
 
       H3, the cat and the ocelot: **Done** (commit "Stage 5 H3a"):
       - both keep away from players, creep up to one standing still with raw
@@ -507,7 +507,24 @@ is recorded as a limitation.
       wandering traders; horse armor other than leather is creative-only
       (vanilla finds it in structures); no fence gates; chests on animals
       do not open visibly; pigs cannot be ridden; no sounds of their own.
-   3. water mobs, with swimming navigation;
+   3. water mobs, with swimming navigation: **Done** (commits "Stage 5 J1"
+      and "J2"):
+      - cod, salmon in three sizes, tropical fish (vanilla's 2 shapes,
+        12 patterns and all colours), pufferfish that swell and sting, with
+        their raw and cooked food and buckets that keep each fish as it was;
+      - squid and glow squid with ink; dolphins that come up for air, leap,
+        lend grace, play with floating items and strike back together;
+      - turtles: a home beach, eggs dug into its sand that crack and hatch at
+        night, hatchlings that run for the sea while zombies and wild animals
+        hunt them, scutes and the turtle shell; zombies stamp eggs flat;
+      - axolotls in five colours (blue only by breeding, 1 in 1200): they
+        hunt fish and drowned, play dead and heal, dry out on land after five
+        minutes, travel in buckets and heal players who fight beside them;
+      - seagrass on sea, river and swamp floors, sheared or grown with bone
+        meal. It is new in chunks generated from now on.
+      Known gaps: axolotls come only from spawn eggs (no lush caves); no
+      kelp or coral; dolphins lead to no treasure (no structures); no sounds
+      of their own.
    4. bees;
    5. villagers, traders, witches, slimes, silverfish and bogged.
 5. Polish, performance with many mobs, full regression and the report.

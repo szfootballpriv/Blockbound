@@ -16,7 +16,7 @@ export function reachFor(mode: GameMode): number {
 const LEAVES = new Set(B.BLOCKS.filter((b) => B.ANY_LEAF_KIND[b.id]).map((b) => b.id));
 const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 /** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
-const SHEARABLE = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER]);
+const SHEARABLE = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER]);
 /** Swords cut these 1.5x faster (vanilla #sword_efficient). */
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
@@ -83,6 +83,7 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
   const one = (item: string | null, count = 1): ItemStack[] => (item && count > 0 ? [{ item, count }] : []);
   if (shears && SHEARABLE.has(blockId)) {
     if (blockId === B.TALL_GRASS || blockId === B.TALL_GRASS_UPPER) return one('blockbound:short_grass', 2);
+    if (blockId === B.TALL_SEAGRASS || blockId === B.TALL_SEAGRASS_UPPER) return one('blockbound:seagrass', 2);
     if (blockId === B.LARGE_FERN || blockId === B.LARGE_FERN_UPPER) return one('blockbound:fern', 2);
     return one(def.item);
   }

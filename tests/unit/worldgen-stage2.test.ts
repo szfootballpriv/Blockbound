@@ -238,7 +238,9 @@ describe('stage 2 generation: water and borders', () => {
       expect(hashSections(g2.generate(cx, cz).sections)).toBe(hashSections(chunk(cx, cz).sections));
     }
     // Pinned so accidental generator changes are noticed: an intentional
-    // change must bump CURRENT_GENERATOR and keep old worlds on their version.
+    // change of the terrain must bump CURRENT_GENERATOR and keep old worlds on
+    // their version. Plants that only stand on it, column by column, leave no
+    // seam and may simply be added (Stage 5: seagrass).
     expect(hashSections(chunk(0, 0).sections).toString(16)).toMatchSnapshot();
     expect(hashSections(chunk(-7, 3).sections).toString(16)).toMatchSnapshot();
   });

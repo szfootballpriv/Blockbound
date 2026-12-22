@@ -118,7 +118,7 @@ stages can pick it up. Nothing here is a bug in an existing system.
 
 **Armor, tools and items**
 
-- No netherite (no Nether) and no turtle shells (no turtles).
+- No netherite armor or tools (no Nether).
 - No armor trims or dyed leather armor.
 - No shields, crossbows, tridents or tipped arrows; bows have no
   enchantments.
@@ -190,7 +190,7 @@ Summary of the scope:
 - Visuals and sound: baby models, equipment on mob models, jockeys, egg and
   breeding particles, new sounds.
 - New mobs: land animals (done, from the wolf to the frog and the bat),
-  mounts with leads and name tags (done), then water mobs, bees, villagers and the remaining monsters.
+  mounts with leads and name tags (done), water mobs (done), then bees, villagers and the remaining monsters.
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 

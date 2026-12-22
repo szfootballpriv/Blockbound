@@ -17,7 +17,7 @@ function classify(id: number): Material {
   if (/^(dirt|coarse_dirt|podzol|gravel|clay|farmland.*)$/.test(n)) return 'gravel';
   if (/^hay_block/.test(n)) return 'grass';
   if (n === 'grass_block' || n === 'mycelium') return 'grass';
-  if (b.renderType === 'cross' || b.renderType === 'crop' || b.renderType === 'vine' || b.renderType === 'flat' || /leaves/.test(n)) return 'grass';
+  if (b.renderType === 'cross' || b.renderType === 'crop' || b.renderType === 'vine' || b.renderType === 'flat' || b.renderType === 'seagrass' || /leaves/.test(n)) return 'grass';
   if (b.tool === 'shovel') return 'gravel';
   if (b.tool === 'axe') return 'wood';
   return 'stone';

@@ -3,6 +3,7 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, IS_FENCE, fenceJoins, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE,
 } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -270,6 +271,9 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_BED: ob.reserve(24); emitBed(ob, id, x, y, z, i, input); continue;
           case RT_FARMLAND: ob.reserve(6); emitFarmland(ob, id, x, y, z, i, input); continue;
           case RT_CROP: ob.reserve(8); emitCrop(ob, id, x, y, z, i, input); continue;
+          // The water the plant stands in, and the plant swaying in it.
+          case RT_SEAGRASS: emitLiquid(wb, WATER, x, y, z, i, input); ob.reserve(8); emitCrop(ob, id, x, y, z, i, input, 0); continue;
+          case RT_TURTLE_EGG: ob.reserve(24); emitEggs(ob, id, x, y, z, i, input); continue;
           case RT_DOOR: ob.reserve(6); emitDoor(ob, id, x, y, z, i, input); continue;
           case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
           case RT_FENCE: ob.reserve(54); emitFence(ob, id, x, y, z, i, input); continue;
@@ -372,22 +376,30 @@ function emitFarmland(b: Builder, id: number, x: number, y: number, z: number, i
  * 12/16, sunk 1/16 so they stand on the lower farmland surface, drawn from
  * both sides without face shading.
  */
-function emitCrop(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
-  const layer = FACE_TILES[id * 6 + 2];
+function emitCrop(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput, sunk = 1): void {
+  const layer = FACE_TILES[id * 6 + 2], anim = LAYER_ANIM[layer];
   const [sky, blk] = cellLight(input.light, i);
-  const X = x * 16, Y = y * 16 - 1, Z = z * 16;
+  const X = x * 16, Y = y * 16 - sunk, Z = z * 16;
   // [x0, z0, x1, z1] for each plane.
   const planes = [[4, 0, 4, 16], [12, 0, 12, 16], [0, 4, 16, 4], [0, 12, 16, 12]];
   for (const [ax, az, bx, bz] of planes) {
     for (let side = 0; side < 2; side++) {
       const x0 = side ? bx : ax, z0 = side ? bz : az, x1 = side ? ax : bx, z1 = side ? az : bz;
-      b.vertex(X + x0, Y, Z + z0, side ? 16 : 0, 0, layer, 255, 255, 255, 0, 255, sky, blk);
-      b.vertex(X + x1, Y, Z + z1, side ? 0 : 16, 0, layer, 255, 255, 255, 0, 255, sky, blk);
-      b.vertex(X + x1, Y + 16, Z + z1, side ? 0 : 16, 16, layer, 255, 255, 255, 0, 255, sky, blk);
-      b.vertex(X + x0, Y + 16, Z + z0, side ? 16 : 0, 16, layer, 255, 255, 255, 0, 255, sky, blk);
+      b.vertex(X + x0, Y, Z + z0, side ? 16 : 0, 0, layer, 255, 255, 255, anim, 255, sky, blk);
+      b.vertex(X + x1, Y, Z + z1, side ? 0 : 16, 0, layer, 255, 255, 255, anim, 255, sky, blk);
+      b.vertex(X + x1, Y + 16, Z + z1, side ? 0 : 16, 16, layer, 255, 255, 255, anim, 255, sky, blk);
+      b.vertex(X + x0, Y + 16, Z + z0, side ? 16 : 0, 16, layer, 255, 255, 255, anim, 255, sky, blk);
       b.quad(false);
     }
   }
+}
+
+/** Where each of up to four turtle eggs lies in its block, a big one and smaller ones around it (vanilla template_four_turtle_eggs). */
+const EGG_BOXES = [[5, 0, 4, 11, 7, 10], [1, 0, 7, 5, 5, 11], [11, 0, 7, 14, 4, 10], [6, 0, 11, 10, 4, 15]];
+function emitEggs(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const layer = FACE_TILES[id * 6 + 2];
+  const [sky, blk] = cellLight(input.light, i);
+  for (let k = 0; k < EGG_STATE[id]!.eggs; k++) for (let f = 0; f < 6; f++) if (f !== 3) boxFace(b, f, x, y, z, EGG_BOXES[k], layer, 255, sky, blk);
 }
 
 /**

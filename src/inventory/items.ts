@@ -52,7 +52,7 @@ export interface FoodInfo {
 /** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
-export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond';
+export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond' | 'turtle';
 
 export interface ArmorInfo {
   slot: ArmorSlot;
@@ -64,7 +64,7 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing';
 
 export interface ItemDef {
   id: string;
@@ -236,6 +236,7 @@ const ARMOR: Record<ArmorMaterial, { name: string; defense: [number, number, num
   iron: { name: 'Iron', defense: [2, 6, 5, 2], toughness: 0, durability: 15 },
   golden: { name: 'Golden', defense: [2, 5, 3, 1], toughness: 0, durability: 7 },
   diamond: { name: 'Diamond', defense: [3, 8, 6, 3], toughness: 2, durability: 33 },
+  turtle: { name: 'Turtle', defense: [2, 0, 0, 0], toughness: 0, durability: 25 }, // a shell for the head only
 };
 const ARMOR_PIECES: { slot: ArmorSlot; id: string; name: string; base: number }[] = [
   { slot: 'head', id: 'helmet', name: 'Helmet', base: 11 },
@@ -246,9 +247,10 @@ const ARMOR_PIECES: { slot: ArmorSlot; id: string; name: string; base: number }[
 const LEATHER_NAMES: Record<ArmorSlot, string> = { head: 'Leather Cap', chest: 'Leather Tunic', legs: 'Leather Pants', feet: 'Leather Boots' };
 for (const [material, m] of Object.entries(ARMOR) as [ArmorMaterial, (typeof ARMOR)[ArmorMaterial]][]) {
   ARMOR_PIECES.forEach((piece, i) => {
+    if (m.defense[i] === 0) return;
     add({
       id: `blockbound:${material}_${piece.id}`,
-      displayName: material === 'leather' ? LEATHER_NAMES[piece.slot] : `${m.name} ${piece.name}`,
+      displayName: material === 'turtle' ? 'Turtle Shell' : material === 'leather' ? LEATHER_NAMES[piece.slot] : `${m.name} ${piece.name}`,
       maxStack: 1, maxDamage: piece.base * m.durability, use: 'equip',
       armor: { slot: piece.slot, material, defense: m.defense[i], toughness: m.toughness },
     });
@@ -265,6 +267,8 @@ add({ id: 'blockbound:pufferfish', displayName: 'Pufferfish', food: { nutrition:
 add({ id: 'blockbound:ink_sac', displayName: 'Ink Sac' });
 add({ id: 'blockbound:glow_ink_sac', displayName: 'Glow Ink Sac' });
 for (const [fish, name] of [['cod', 'Cod'], ['salmon', 'Salmon'], ['tropical_fish', 'Tropical Fish'], ['pufferfish', 'Pufferfish']]) add({ id: `blockbound:${fish}_bucket`, displayName: `Bucket of ${name}`, maxStack: 1, use: 'bucket', fluid: 'water', holds: fish });
+add({ id: 'blockbound:turtle_scute', displayName: 'Turtle Scute' });
+add({ id: 'blockbound:axolotl_bucket', displayName: 'Bucket of Axolotl', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'axolotl' });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
@@ -274,7 +278,7 @@ add({ id: 'blockbound:llama_spit', displayName: 'Llama Spit', creative: false })
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
-const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo']);
+const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
 
 /**
  * The texture tile an item shows as a flat sprite (in slots, in the hand,
@@ -297,6 +301,7 @@ export function iconTinted(item: ItemDef, tile: string): boolean {
 }
 
 ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
+ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.

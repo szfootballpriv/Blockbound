@@ -4,7 +4,7 @@ import {
 } from './goals';
 import { LongJumpGoal } from './goat';
 import { randomSwimTarget } from './pathfinding';
-import { AIR, COLLISION, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_SOLID, LILY_PAD } from '../../world/blocks';
+import { AIR, COLLISION, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_SOLID, LILY_PAD, WATER } from '../../world/blocks';
 import type { World } from '../../world/World';
 
 /**
@@ -82,6 +82,11 @@ class LaySpawnGoal extends SeekGoal {
   protected find() { return nearest(this.m, 8, (x, y, z) => spawnSpot(this.env.world, x, y, z) !== null); }
 }
 
+/** Out of the water it makes for some nearby (vanilla TryFindWater). */
+export class FindWaterGoal extends SeekGoal {
+  protected wanted(): boolean { return !this.m.inWater; }
+  protected find() { return nearest(this.m, 8, (x, y, z) => this.env.world.getBlockOr(x, y, z, AIR) === WATER); }
+}
 /** In the water it makes for land after a while (vanilla TryFindLand). */
 class FindLandGoal extends SeekGoal {
   protected wanted(): boolean { return this.m.inWater; }

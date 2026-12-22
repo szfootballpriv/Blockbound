@@ -33,7 +33,7 @@ import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv 
 import { MobManager } from './mobs/manager';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
-import { BUCKETS, MOB_TYPES, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
+import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
@@ -168,6 +168,7 @@ export class GameServer {
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
+    this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
     this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
@@ -211,6 +212,8 @@ export class GameServer {
         t.shoot(dx, p.y + (p.height ?? 1.8) / 3 - t.y + Math.hypot(dx, dz) * 0.2, dz, 1.5, 10, () => this.rng.next());
       },
       playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
+      trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
+      axolotlHelps: (id) => { const st = this.players.get(id)?.stats; st?.addEffect('regeneration', Math.min(2400, (st.effects.get('regeneration')?.duration ?? 0) + 100), 0); },
       flash: (x, y, z) => this.flash(x, y, z),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
       spawnItem: (x, y, z, st, v, delay) => { this.entities.spawnItem(x, y, z, st, v, delay); },
@@ -244,7 +247,8 @@ export class GameServer {
     world.onBlockChanged((ch) => {
       if (BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
-      if (def.survive === 'none' || def.fluid || FIRE_AGE[ch.prev] >= 0) return;
+      if (def.survive === 'none' || FIRE_AGE[ch.prev] >= 0) return;
+      if (def.survive === 'seagrass' && BLOCKS[ch.id].survive === 'seagrass') return; // grown taller
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;
       if (this.noDrop.delete(k)) return;
@@ -521,6 +525,14 @@ export class GameServer {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
       if (B.FARMLAND_MOISTURE[this.world.getBlock(bx, by, bz)] >= 0 && this.rng.next() < falling - 0.5) this.sim.turnToDirt(bx, by, bz);
     }
+    // Turtle eggs break underfoot: one time in 3 when landed on, one in 100 for each tick of walking over them unless sneaking.
+    if (p.onGround && !p.flying) {
+      const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
+      if (by >= 0 && B.EGG_STATE[this.world.getBlock(bx, by, bz)]) {
+        if (falling > 0) this.trampleEgg(bx, by, bz, 3);
+        if (!p.sneaking && (dx !== 0 || dz !== 0)) this.trampleEgg(bx, by, bz, 100);
+      }
+    }
     if (fall > 0) {
       const lastFall = p.stats.lastFall;
       this.damage(p, fall, 'fall');
@@ -703,6 +715,7 @@ export class GameServer {
     return {
       eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, inRain, inWall, touchingCactus,
       inThornyBush: thorns && moved,
+      turtleShell: p.inventory.armor[0]?.item === 'blockbound:turtle_helmet',
       belowWorld: p.y < -64,
     };
   }
@@ -1423,7 +1436,7 @@ export class GameServer {
     // vanilla Bucketable.bucketMobPickup: a water bucket takes a fish or a tadpole, and keeps its kind, its age and its name.
     const into = BUCKETS[m.type];
     if (held?.item === 'blockbound:water_bucket' && into) {
-      const data = m.type === 'tadpole' ? m.tadAge : bucketData(m.type, m.variant);
+      const data = m.type === 'tadpole' ? m.tadAge : bucketData(m.type, m.variant, m.growAge);
       const full: ItemStack = { item: into, count: 1, ...(data > 0 ? { data } : {}), ...(m.customName ? { name: m.customName } : {}) };
       this.fx('fillWater', m.x, m.y + 0.2, m.z);
       this.mobs.remove(m);
@@ -1475,7 +1488,10 @@ export class GameServer {
     // vanilla Animal.mobInteract: breeding food makes it fall in love, or helps a baby grow.
     if (m.def.food.includes(held.item)) {
       if (!this.mobs.feed(m, p.id)) return false;
-      useOne();
+      // vanilla Axolotl.usePlayerItem: it takes the fish and leaves the water.
+      if (m.type === 'axolotl') {
+        if (p.gameMode !== 'creative') { p.inventory.slots[p.inventory.selected] = { item: 'blockbound:water_bucket', count: 1 }; this.markInv(p); }
+      } else useOne();
       return true;
     }
     return false;
@@ -1903,7 +1919,9 @@ export class GameServer {
     }
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
-    const ok = this.world.setBlock(x, y, z, AIR);
+    // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
+    const eggs = p.gameMode === 'survival' ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
+    const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : B.remnant(id));
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
@@ -2108,7 +2126,7 @@ export class GameServer {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
-    if (item?.use === 'fertilize') return this.fertilize(p, x, y, z);
+    if (item?.use === 'fertilize') return this.fertilize(p, x, y, z) || this.fertilizeWater(p, x, y, z, face);
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
@@ -2118,11 +2136,16 @@ export class GameServer {
     const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
     if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) { this.reject(p, 'placeBlock', 'no target'); return false; }
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-    const [tx, ty, tz] = onWater ? [x, y + 1, z] : this.placementTarget(x, y, z, face);
+    // Another turtle egg joins the ones already there, up to four (vanilla TurtleEggBlock.canBeReplaced).
+    const laying = def.id === B.TURTLE_EGG;
+    const roomy = (id: number) => (B.EGG_STATE[id]?.eggs ?? 4) < 4;
+    const [tx, ty, tz] = onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : this.placementTarget(x, y, z, face);
     if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz)) return false;
     const existing = this.world.getBlock(tx, ty, tz);
     const existingDef = getBlock(existing);
-    if (!existingDef.replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
+    if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
+    else if (!existingDef.replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
     // Vines take the variant that hangs on the clicked block's face.
     if (def.survive === 'vine') {
       const v = vineForSide(face ^ 1);
@@ -2172,7 +2195,10 @@ export class GameServer {
       const step = B.chestPartnerStep(st);
       if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left')];
     }
-    if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
+    if (def.survive === 'seagrass') {
+      // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
+      if (FLUID_KIND[existing] !== FLUID_WATER || (FLUID_LEVEL[existing] !== 0 && FLUID_LEVEL[existing] !== 8)) { this.reject(p, 'placeBlock', 'needs water'); return false; }
+    } else if (def.survive !== 'none' && existingDef.fluid) { this.reject(p, 'placeBlock', 'needs dry ground'); return false; }
     if (!canSurvive(this.world, tx, ty, tz, def.id) && def.survive !== 'double_lower' && def.survive !== 'bed') { this.reject(p, 'placeBlock', 'needs support'); return false; }
     // Two-tall plants need room for the upper half.
     let upper = -1;
@@ -2280,7 +2306,7 @@ export class GameServer {
     const creative = p.gameMode === 'creative';
     if (item.fluid === '') {
       const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach, true);
-      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || !w.isLoadedAt(hit.x, hit.z)) return false;
+      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || B.remnant(hit.block) !== AIR || !w.isLoadedAt(hit.x, hit.z)) return false; // no water out of seagrass
       const lava = FLUID_KIND[hit.block] === FLUID_LAVA;
       w.setBlock(hit.x, hit.y, hit.z, AIR);
       this.fx(lava ? 'fillLava' : 'fillWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
@@ -2316,6 +2342,7 @@ export class GameServer {
       const m = this.mobs.spawn(item.holds as MobType, tx + 0.5, ty, tz + 0.5, yaw);
       if (m.type === 'tadpole') m.tadAge = stack.data ?? 0;
       else m.variant = bucketVariant(m.type, stack.data) ?? m.variant;
+      if (m.type === 'axolotl') m.setGrowAge(bucketAge(stack.data));
       m.persistent = true; // vanilla FromBucket
       if (stack.name) m.customName = stack.name;
     }
@@ -2403,6 +2430,9 @@ export class GameServer {
       const [lower, upper] = id === B.FERN ? [B.LARGE_FERN, B.LARGE_FERN_UPPER] : [B.TALL_GRASS, B.TALL_GRASS_UPPER];
       w.setBlock(x, y, z, lower);
       w.setBlock(x, y + 1, z, upper);
+    } else if (id === B.SEAGRASS) {
+      // vanilla SeagrassBlock.performBonemeal: taller, where there is water for it.
+      if (!this.growSeagrass(x, y, z)) return false;
     } else if (id === B.GRASS_BLOCK) {
       if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
       this.spreadGrass(x, y, z);
@@ -2414,6 +2444,55 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
+  }
+
+  private growSeagrass(x: number, y: number, z: number): boolean {
+    const w = this.world;
+    if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.WATER) return false;
+    w.setBlock(x, y, z, B.TALL_SEAGRASS);
+    w.setBlock(x, y + 1, z, B.TALL_SEAGRASS_UPPER);
+    return true;
+  }
+
+  /**
+   * Bone meal on the ground under water makes seagrass spring up around
+   * (vanilla BoneMealItem.growWaterPlant): 128 short random walks from the
+   * clicked spot; seagrass already there may grow tall.
+   */
+  private fertilizeWater(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+    const w = this.world, rng = this.rng;
+    const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
+    const cx = x + n[0], cy = y + n[1], cz = z + n[2];
+    if (!this.inReach(p, x, y, z) || cy < 1 || cy >= WORLD_HEIGHT || w.getBlock(cx, cy, cz) !== B.WATER || !IS_OPAQUE[w.getBlock(x, y, z)]) return false;
+    outer: for (let i = 0; i < 128; i++) {
+      let px = cx, py = cy, pz = cz;
+      for (let j = 0; j < i / 16; j++) {
+        px += rng.nextInt(3) - 1;
+        py += Math.trunc(((rng.nextInt(3) - 1) * rng.nextInt(3)) / 2);
+        pz += rng.nextInt(3) - 1;
+        if (py < 1 || py >= WORLD_HEIGHT || !w.isLoadedAt(px, pz) || IS_OPAQUE[w.getBlock(px, py, pz)]) continue outer;
+      }
+      const here = w.getBlock(px, py, pz);
+      if (here === B.WATER && canSurvive(w, px, py, pz, B.SEAGRASS)) w.setBlock(px, py, pz, B.SEAGRASS);
+      else if (here === B.SEAGRASS && rng.nextInt(10) === 0) this.growSeagrass(px, py, pz);
+    }
+    this.fxAt('bonemeal', cx + 0.5, cy + 0.5, cz + 0.5, 30, 'wide');
+    if (p.gameMode !== 'creative') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /**
+   * One of the turtle eggs at (x, y, z) breaks underfoot (vanilla
+   * TurtleEggBlock.destroyEgg), one time in `chance`.
+   */
+  trampleEgg(x: number, y: number, z: number, chance: number): void {
+    const id = this.world.getBlock(x, y, z), st = B.EGG_STATE[id];
+    if (!st || this.rng.nextInt(chance) !== 0) return;
+    this.breakFx(x, y, z, id);
+    this.world.setBlock(x, y, z, st.eggs > 1 ? B.TURTLE_EGGS[st.eggs - 1][st.hatch] : AIR);
   }
 
   /**
