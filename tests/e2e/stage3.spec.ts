@@ -170,7 +170,7 @@ test('gather and craft: punch a log, pick up the drop, craft planks, sticks and 
   await page.mouse.up();
   const pick = await page.evaluate(() => window.__blockbound!.game!.inventory.slots.find((s) => s?.item === 'blockbound:stone_pickaxe'));
   expect(pick?.damage).toBe(1);
-  await expect(page.locator('.hotbar .slot .dura')).toHaveCount(1);
+  await expect(page.locator('[data-testid=hotbar] .slot .dura')).toHaveCount(1);
   // The cobblestone drops; standing next to it, the player may already have picked it up.
   await expect.poll(async () => (await count(page, 'cobblestone')) > 0 || await page.evaluate(() =>
     [...window.__blockbound!.game!.server.entities.items.values()].some((e) => e.stack.item === 'blockbound:cobblestone'))).toBe(true);
@@ -253,7 +253,7 @@ test('attack cooldown: a swing at the air dips the sword and empties the crossha
   await expect(indicator).toBeVisible();
   // Java's proportions: 16 x 4 GUI pixels, 9 below the centre, blended over the world by inverting it.
   expect(await indicator.evaluate((el) => {
-    const px = parseFloat(getComputedStyle(document.querySelector('.hotbar .slot')!).width) / 20, r = el.getBoundingClientRect();
+    const px = parseFloat(getComputedStyle(document.querySelector('[data-testid=hotbar] .slot')!).width) / 20, r = el.getBoundingClientRect();
     return [r.width / px, r.height / px, (r.left - innerWidth / 2) / px, (r.top - innerHeight / 2) / px, getComputedStyle(el.parentElement!).mixBlendMode, el.parentElement!.parentElement!.tagName];
   })).toEqual([16, 4, -8, 9, 'exclusion', 'BODY']);
   await expect.poll(() => page.evaluate(() => Math.min(...(window as unknown as { dip: number[] }).dip)), { timeout: 2000 }).toBeLessThan(0.2);

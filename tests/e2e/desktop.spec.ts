@@ -33,7 +33,7 @@ test('main menu, world creation, loading screen and HUD', async ({ page }) => {
   await expect(page.locator('[data-screen=loading]')).toBeVisible();
   await waitPlaying(page);
   await expect(page.locator('.crosshair')).toBeVisible();
-  await expect(page.locator('.hotbar .slot')).toHaveCount(9);
+  await expect(page.locator('[data-testid=hotbar] .slot')).toHaveCount(9);
   await waitIdle(page);
   expect(await canvasVariety(page)).toBeGreaterThan(40); // a real rendered scene, not a flat colour
   const meta = await page.evaluate(() => window.__blockbound!.game!.meta);
@@ -252,7 +252,7 @@ test('survival: hold to break with progress, block goes to inventory, placing co
   await page.keyboard.up('KeyW');
   await page.waitForTimeout(300);
   s = await state(page);
-  await expect(page.locator('.hotbar .slot').first().locator('img')).toHaveCount(1);
+  await expect(page.locator('[data-testid=hotbar] .slot').first().locator('img')).toHaveCount(1);
 
   // Place it back: consumes the item.
   await look(page, 0, -35);
@@ -274,7 +274,7 @@ test('hotbar selection with number keys and mouse wheel; inventory screen', asyn
   await page.keyboard.press('Digit5');
   await page.waitForTimeout(100);
   expect((await state(page)).selected).toBe(4);
-  await expect(page.locator('.hotbar .slot').nth(4)).toHaveClass(/selected/);
+  await expect(page.locator('[data-testid=hotbar] .slot').nth(4)).toHaveClass(/selected/);
   await page.mouse.wheel(0, 100);
   await page.waitForTimeout(100);
   expect((await state(page)).selected).toBe(5);
@@ -307,7 +307,7 @@ test('hotbar selection with number keys and mouse wheel; inventory screen', asyn
   await expect(page.locator('[data-testid=inventory-screen]')).toBeHidden();
   s = await state(page);
   expect(s.state).toBe('playing');
-  await expect(page.locator('.hotbar .slot').first().locator('img')).toHaveCount(1);
+  await expect(page.locator('[data-testid=hotbar] .slot').first().locator('img')).toHaveCount(1);
 });
 
 test('survival inventory: move stacks between slots', async ({ page }) => {

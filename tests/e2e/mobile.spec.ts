@@ -33,7 +33,7 @@ test('touch controls appear in landscape and keep the centre of the view clear',
   expect(await page.evaluate(() => window.__blockbound!.touchMode)).toBe(true);
   await expect(page.locator('.touch-controls')).toBeVisible();
   await expect(page.locator('#rotate-hint')).toBeHidden();
-  for (const sel of ['.dpad-up', '.dpad-down', '.dpad-left', '.dpad-right', '.btn-sneak', '.btn-jump', '.btn-pause', '.btn-inventory', '.hotbar']) await expect(page.locator(sel)).toBeVisible();
+  for (const sel of ['.dpad-up', '.dpad-down', '.dpad-left', '.dpad-right', '.btn-sneak', '.btn-jump', '.btn-pause', '.btn-inventory', '[data-testid=hotbar]']) await expect(page.locator(sel)).toBeVisible();
   await expect(page.locator('.btn-descend')).toBeHidden(); // only while flying
   await expect(page.locator('.dpad-upLeft')).toHaveCSS('visibility', 'hidden'); // only while walking forward
   await expect(page.locator('.joy-base')).toHaveCount(0); // no joystick
@@ -41,7 +41,7 @@ test('touch controls appear in landscape and keep the centre of the view clear',
   // No control may overlap the central 50% x 50% of the screen.
   const { width, height } = vp(page);
   const centre = { x0: width * 0.25, x1: width * 0.75, y0: height * 0.25, y1: height * 0.75 };
-  for (const sel of ['.dpad', '.btn-jump', '.btn-pause', '.btn-inventory', '.hotbar']) {
+  for (const sel of ['.dpad', '.btn-jump', '.btn-pause', '.btn-inventory', '[data-testid=hotbar]']) {
     const b = (await page.locator(sel).boundingBox())!;
     const overlaps = b.x < centre.x1 && b.x + b.width > centre.x0 && b.y < centre.y1 && b.y + b.height > centre.y0;
     expect(overlaps, sel).toBe(false);
@@ -205,7 +205,7 @@ test('jump, double-tap sprint, sneak toggle, double-tap flight, button size, hot
   expect((await state(page)).y).toBeLessThan(yFly);
   expect(await page.evaluate(() => window.__blockbound!.input.descend)).toBe(false);
   // Hotbar tap.
-  await page.tap('.hotbar .slot >> nth=6');
+  await page.tap('[data-testid=hotbar] .slot >> nth=6');
   expect((await state(page)).selected).toBe(6);
   // Inventory button and Done.
   await page.tap('.btn-inventory');

@@ -98,7 +98,7 @@ test('touch: holding with food eats it; a long press on the hotbar throws the st
   await page.evaluate(() => { const p = window.__blockbound!.game!.server.players.get('local')!; p.stats.food = 10; p.stats.saturation = 0; });
   await give(page, 'apple', 2);
   await give(page, 'cobblestone', 20);
-  await page.tap('.hotbar .slot >> nth=0');
+  await page.tap('[data-testid=hotbar] .slot >> nth=0');
   await look(page, 0, 30); // the sky: nothing targeted
   const { width, height } = vp(page);
   await touch.down(4, width * 0.75, height * 0.45);
@@ -113,7 +113,7 @@ test('touch: holding with food eats it; a long press on the hotbar throws the st
 
   // Long press on the cobblestone's hotbar slot throws all 20.
   const cobble = await page.evaluate(() => window.__blockbound!.game!.inventory.slots.findIndex((s) => s?.item === 'blockbound:cobblestone'));
-  await longPress(page, touch, `.hotbar .slot >> nth=${cobble}`);
+  await longPress(page, touch, `[data-testid=hotbar] .slot >> nth=${cobble}`);
   expect((await state(page)).selected).toBe(cobble);
   expect(await count(page, 'cobblestone')).toBe(0);
   await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].filter((e) => e.stack.item === 'blockbound:cobblestone').reduce((n, e) => n + e.stack.count, 0))).toBe(20);
