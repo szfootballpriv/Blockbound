@@ -165,8 +165,7 @@ test('jump, double-tap sprint, sneak toggle, double-tap flight, button size, hot
   await page.waitForTimeout(800);
   // Sprint: double-tap forward and keep holding it; letting go stops sprinting.
   const up = await pad(page, 'up');
-  await touch.tap(1, up.x, up.y, 60);
-  await touch.down(1, up.x, up.y);
+  await touch.tapAndHold(1, up.x, up.y);
   expect(await page.evaluate(() => window.__blockbound!.input.sprint)).toBe(true);
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.physics.sprinting)).toBe(true);
   await expect(page.locator('.dpad')).toHaveClass(/sprinting/);

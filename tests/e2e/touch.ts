@@ -42,6 +42,16 @@ export class Touch {
     const end = this.cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [], timestamp: Date.now() / 1000 });
     await Promise.all([start, end]);
   }
+  /** A quick tap and a second press that stays down, `ms` apart, timed like tap(). */
+  async tapAndHold(id: number, x: number, y: number, ms = 60) {
+    const pt = [{ x, y, id, radiusX: 2, radiusY: 2, force: 1 }], sends: Promise<unknown>[] = [];
+    for (const [type, touchPoints] of [['touchStart', pt], ['touchEnd', []], ['touchStart', pt]] as const) {
+      if (sends.length) await new Promise((r) => setTimeout(r, ms));
+      sends.push(this.cdp.send('Input.dispatchTouchEvent', { type, touchPoints: [...touchPoints], timestamp: Date.now() / 1000 }));
+    }
+    this.points.set(id, { x, y });
+    await Promise.all(sends);
+  }
   async up(id: number) {
     this.points.delete(id);
     // touchEnd lists the remaining touches; the ended one is inferred.
