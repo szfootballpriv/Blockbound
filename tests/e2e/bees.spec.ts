@@ -82,7 +82,9 @@ test('honey is bottled and combs are cut from a full hive; its bees sting, and p
     const g = window.__blockbound!.game!, s = g.server, p = s.players.get('local')!;
     for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
     p.stats.effects.clear(); p.stats.health = 20;
-    return s.mobs.spawn('bee', p.x + 2, 141, p.z - 1).id;
+    const b = s.mobs.spawn('bee', p.x + 2, 141, p.z - 1);
+    b.bee!.flowerWait = 0; // (looks round at once; otherwise one in eight roams off this small floor first)
+    return b.id;
   });
   await expect.poll(() => page.evaluate((id) => ((window.__blockbound!.game! as unknown as { mobs: { mobs: Map<number, { extra: { stage?: number } | null }> } }).mobs.mobs.get(id)?.extra?.stage ?? 0) & 1, id), { timeout: 70_000, intervals: [1000] }).toBe(1);
   expect(errors).toEqual([]);

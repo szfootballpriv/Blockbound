@@ -53,7 +53,9 @@ const build = (p: WebPlayer, item: string) => p.page.evaluate((item) => {
     for (const yy of [y, y + 1]) if (name(x, yy, z) === item) return [x, yy, z] as [number, number, number];
     tried.push(on);
   }
-  throw new Error(`Nothing could be put on ${tried}`);
+  const round: string[] = [];
+  for (let y = Math.floor(g.physics.y) + 2; y >= g.physics.y - 4; y--) round.push(`${y}: ${[-1, 0, 1].map((d) => name(px + d, y, pz + 1).slice(11)).join(' ')}`);
+  throw new Error(`Nothing could be put on [${tried}] from ${g.physics.x.toFixed(2)} ${g.physics.y.toFixed(2)} ${g.physics.z.toFixed(2)}, loaded ${g.world.isLoadedAt(px, pz)}, flying ${g.physics.flying}, on ground ${g.physics.onGround}; ${round.join(' | ')}`);
 }, item);
 
 test('playing over a line 150 ms long that stalls: one\'s own moves are at once, others look smooth', async () => {
@@ -65,7 +67,7 @@ test('playing over a line 150 ms long that stalls: one\'s own moves are at once,
   // Its own steps do not wait for the server.
   const moved = await b.page.evaluate(async () => {
     const g = window.__blockbound!.game!, x = g.physics.x, z = g.physics.z;
-    g.yaw = 0; g.pitch = 0;
+    g.yaw = 180; g.pitch = 0; // (inland: the other way lies the water)
     window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyW' }));
     await new Promise((r) => setTimeout(r, 130));
     const d = Math.hypot(g.physics.x - x, g.physics.z - z);

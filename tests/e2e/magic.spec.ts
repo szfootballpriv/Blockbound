@@ -50,7 +50,11 @@ test('experience from a bottle, then the table, the anvil and the grindstone, an
   await expect.poll(async () => (await inv(page))[0]?.count).toBe(4);
   const filled = () => page.evaluate(() => { const x = window.__blockbound!.game!.server.players.get('local')!.stats.xp; return x.level + x.progress; });
   await expect.poll(filled).toBeGreaterThan(0);
-  await expect.poll(() => page.evaluate(() => (document.querySelector('[data-testid=xp-bar] i') as HTMLElement).getBoundingClientRect().width)).toBeGreaterThan(0);
+  // (A bottle holds 3 to 11 points. Seven make the first level exactly, and the bar is empty again.)
+  await expect.poll(() => page.evaluate(() => {
+    const x = window.__blockbound!.game!.server.players.get('local')!.stats.xp, w = (q: string) => document.querySelector(q)!.getBoundingClientRect().width;
+    return Math.abs(w('[data-testid=xp-bar] i') / w('[data-testid=xp-bar]') - x.progress) < 0.01 && (document.querySelector('[data-testid=xp-level]:not(.hidden)')?.textContent ?? '0') === String(x.level);
+  })).toBe(true);
 
   // The table, with nothing round it: three offers, the third costs three levels and three lapis.
   await pack(page, [S('diamond_sword'), S('lapis_lazuli', 10), S('iron_pickaxe', 1, { damage: 200 }), S('iron_pickaxe', 1, { damage: 200, ench: { efficiency: 2 } }), S('enchanted_book', 1, { ench: { unbreaking: 2, vanishing_curse: 1 } })], 30);
