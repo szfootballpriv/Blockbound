@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -89,6 +89,8 @@ export interface SavedMob {
   collar?: SheepColour;
   /** Coat or kind (vanilla variant): a wolf's coat. */
   variant?: string;
+  /** Foxes: the players it trusts (vanilla Trusted). */
+  trusted?: string[];
   /** Neutral mobs: ticks of anger left and at whom (vanilla AngerTime, AngryAt). */
   angerTime?: number;
   angryAt?: string;
@@ -266,6 +268,17 @@ export class Mob implements MovingBody {
   hopped = false;
   /** Rabbits: not hungry for carrots until this runs down (vanilla moreCarrotTicks). */
   carrotTicks = 0;
+  /** Foxes (vanilla Fox flags): asleep, crouched before a pounce (and for how long), leaping, head first in the snow. */
+  sleeping = false;
+  crouching = false;
+  crouchTicks = 0;
+  pouncing = false;
+  faceplanted = false;
+  /** Foxes: the players it trusts (vanilla Trusted, at most two), and whether it is defending one. */
+  trusted: string[] = [];
+  defending = false;
+  /** Foxes: ticks since it last ate, for eating what it carries (vanilla ticksSinceEaten). */
+  sinceEaten = 0;
   /** Last state sent to clients. */
   sentX: number; sentY: number; sentZ: number; sentYaw = 0; sentHead = 0; sentPitch = 0; sentFlags = 0;
 
@@ -425,7 +438,8 @@ export class Mob implements MovingBody {
     return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
-      | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0);
+      | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
+      | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -475,6 +489,7 @@ export class Mob implements MovingBody {
     if (this.chickenJockey) s.chickenJockey = true;
     if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
+    if (this.trusted.length) s.trusted = [...this.trusted];
     if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }
     for (const slot of EQUIP_SLOTS) {
       const st = this.equipment[slot];
@@ -735,6 +750,8 @@ export class Mob implements MovingBody {
 
   /** LookControl.tick plus the head-to-body clamp (vanilla max head turn 75 degrees). */
   private tickLook(): void {
+    // vanilla FoxLookControl: asleep it does not look about, and a pounce sets its own pitch.
+    if (this.sleeping || this.pouncing || this.faceplanted) { this.look = null; return; }
     const l = this.look;
     if (l && l.ticks > 0) {
       l.ticks--;

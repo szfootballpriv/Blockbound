@@ -82,6 +82,15 @@ export function zombieAttributes(m: Mob, env: FinalizeEnv, sm: number): void {
   }
 }
 
+/** What a wild fox may carry in its mouth (vanilla Fox.populateDefaultEquipmentSlots): one in five has something, and always drops it. */
+export function foxMouth(m: Mob, r: () => number): void {
+  if (!(r() < 0.2)) return;
+  const f = r();
+  const item = f < 0.05 ? 'emerald' : f < 0.2 ? 'egg' : f < 0.4 ? (r() < 0.5 ? 'rabbit_foot' : 'rabbit_hide') : f < 0.6 ? 'wheat' : f < 0.8 ? 'leather' : 'feather';
+  m.setEquip('mainhand', { item: `blockbound:${item}`, count: 1 });
+  m.dropChances.mainhand = 2;
+}
+
 /** Give a monster what vanilla gives it when it spawns. */
 export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): void {
   const r = () => env.rand();
@@ -90,6 +99,7 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
   // Cave spiders get nothing (vanilla CaveSpider.finalizeSpawn skips the spider's).
   if (m.type === 'cave_spider') return;
   switch (familyOf(m.type)) {
+    case 'fox': foxMouth(m, r); break;
     case 'zombie': {
       m.canPickUpLoot = r() < 0.55 * sm;
       // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.

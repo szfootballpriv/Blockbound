@@ -61,7 +61,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1, rabbit: 1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, wolf: 1, rabbit: 1, fox: 1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -77,6 +77,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   // No voice yet: the wolf's bark, growl and whine come with the sound rework.
   wolf: { voice: null, pitch: 1.2, step: 'pig' },
   rabbit: { voice: null, pitch: 1.4, step: 'sheep' }, // nor has the rabbit
+  fox: { voice: null, pitch: 1.3, step: 'sheep' }, // nor the fox
 };
 
 /**
@@ -703,6 +704,18 @@ export class Game {
       case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
       // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
       case 'shoot': this.sfx('bow.shoot', { ...pos, volume: 1, pitch: 1 / (Math.random() * 0.4 + 0.8) }); break;
+      case 'eatItem': {
+        // vanilla Fox entity event 45: crumbs of what it is eating, at its mouth.
+        const at2 = this.mobs.mouthOf(id);
+        if (!at2) break;
+        this.sfx('eat', { ...pos, volume: 1, pitch: Game.jitter(0.2) });
+        const fwd = new THREE.Vector3(-Math.sin(at2.yaw), 0, -Math.cos(at2.yaw));
+        const right = new THREE.Vector3(Math.cos(at2.yaw), 0, -Math.sin(at2.yaw));
+        // itemBurst places crumbs 0.6 ahead of and about 0.5 below the eyes it is given.
+        const eye = new THREE.Vector3(at2.x, at2.y + 0.5, at2.z).addScaledVector(fwd, -0.6);
+        this.particles.itemBurst(at2.item, 8, eye, fwd, right, new THREE.Vector3(0, 1, 0));
+        break;
+      }
       case 'tameFail':
         // vanilla TamableAnimal.spawnTamingParticles(false): 7 puffs of smoke.
         for (let i = 0; i < 7; i++) {

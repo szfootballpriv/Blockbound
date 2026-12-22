@@ -189,6 +189,7 @@ export class GameServer {
       doorProgress: (m, x, y, z, stage) => this.sendNear(x, y, z, 32, { t: 'blockCrack', id: m.id, x, y, z, stage }),
       doorBang: (x, y, z) => this.fxAt('doorBang', x + 0.5, y + 0.5, z + 0.5),
       breakDoor: (x, y, z) => this.zombieBreaksDoor(x, y, z),
+      harvestBerries: (x, y, z) => this.harvestBerries(x, y, z),
       blockBroken: (x, y, z, block) => this.breakFx(x, y, z, block),
       allocId: () => this.entities.allocId(),
     }, this.entities.removedThisTick);
@@ -1163,7 +1164,7 @@ export class GameServer {
     }
     // vanilla Mob.spawnOffspringFromSpawnEgg: an egg of the animal's own kind makes a baby.
     if (held.item === `blockbound:${m.type}_spawn_egg`) {
-      if (!this.mobs.spawnBabyFromEgg(m)) return false;
+      if (!this.mobs.spawnBabyFromEgg(m, p.id)) return false;
       useOne();
       return true;
     }
@@ -1584,13 +1585,19 @@ export class GameServer {
    * one more when ripe, popping out of the bush, which goes back to age 1.
    */
   pickBerries(x: number, y: number, z: number): boolean {
+    const n = this.harvestBerries(x, y, z);
+    if (n > 0) this.entities.popResource(x, y, z, { item: 'blockbound:sweet_berries', count: n });
+    return n > 0;
+  }
+
+  /** Strip a ripe bush: the berries it gave, or 0 when it had none. The caller puts them somewhere. */
+  private harvestBerries(x: number, y: number, z: number): number {
     const age = B.BERRY_AGE[this.world.getBlock(x, y, z)];
-    if (age < 2) return false;
+    if (!(age >= 2)) return 0;
     const n = 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
-    this.entities.popResource(x, y, z, { item: 'blockbound:sweet_berries', count: n });
     this.world.setBlock(x, y, z, B.SWEET_BERRY_BUSH[1]);
     this.fx('pickBerries', x + 0.5, y + 0.5, z + 0.5);
-    return true;
+    return n;
   }
 
   /**

@@ -25,6 +25,7 @@ export interface MobEnv {
   /** Sky light can reach the cell (vanilla canSeeSky). */
   seesSky(x: number, y: number, z: number): boolean;
   isDay(): boolean;
+  thundering(): boolean;
   /** Is the player or mob in water (vanilla isInWater)? */
   inWater(p: MobPlayer): boolean;
   /** May mobs change blocks (vanilla mobGriefing)? */
@@ -54,6 +55,10 @@ export interface MobEnv {
   breed(a: Mob, b: Mob): void;
   /** Mobs as target views, near a point. */
   view(o: Mob): MobPlayer;
+  /** Dropped items within `r` blocks on each axis that can be picked up. */
+  itemsNear(x: number, y: number, z: number, r: number): Iterable<{ x: number; y: number; z: number }>;
+  /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */
+  foxPicksBerries(m: Mob, x: number, y: number, z: number): void;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
   combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null;
 }

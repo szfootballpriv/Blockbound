@@ -156,6 +156,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'hop'
   /** A pet ate to heal. */
   | 'fed'
+  /** A fox chews what it carries (vanilla entity event 45). */
+  | 'eatItem'
   /** A wet wolf shakes itself dry (vanilla entity event 8). */
   | 'shake';
 

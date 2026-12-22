@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -49,6 +49,8 @@ export interface MobDef {
   climbs: boolean;
   /** Undead: breathes under water (vanilla MobType.UNDEAD canBreatheUnderwater). */
   undead: boolean;
+  /** Blocks it can fall unharmed (vanilla safe_fall_distance). */
+  safeFall: number;
   /** Takes no fall damage (vanilla Chicken flaps its wings). */
   noFallDamage: boolean;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
@@ -112,6 +114,14 @@ export function rabbitVariantFor(biome: string, rand: () => number): RabbitVaria
   return i < 50 ? 'brown' : i < 90 ? 'salt' : 'black';
 }
 
+/** Fox kinds (vanilla Fox.Variant): snow foxes where it is cold. */
+export const FOX_VARIANTS = ['red', 'snow'] as const;
+export type FoxVariant = (typeof FOX_VARIANTS)[number];
+/** vanilla #spawns_snow_foxes. */
+export function foxVariantFor(biome: string): FoxVariant {
+  return /^(snowy_|frozen_|deep_frozen_|jagged_peaks|ice_spikes|grove)/.test(biome) ? 'snow' : 'red';
+}
+
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
 export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
 export type EquipSlot = (typeof EQUIP_SLOTS)[number];
@@ -120,7 +130,7 @@ export const ARMOR_EQUIP_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, noFallDamage: false, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, safeFall: 3, noFallDamage: false, bushProof: false, ambientInterval: 80,
     seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
@@ -149,6 +159,12 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'rabbit', eggColours: [0x995f40, 0x734831], displayName: 'Rabbit', category: 'creature', maxHealth: 3, width: 0.4, height: 0.5,
     speed: 0.3, panicSpeed: 2.2, tempt: ['blockbound:carrot', 'blockbound:dandelion'], food: ['blockbound:carrot', 'blockbound:dandelion'], hops: true,
     spawnOn: ['grass_block', 'snow', 'snow_block', 'sand'].map((n) => `blockbound:${n}`),
+  }),
+  // vanilla Fox: 10 health, attack 2, speed 0.3, sees prey 32 blocks off, falls 5 blocks unharmed.
+  fox: def({
+    type: 'fox', eggColours: [0xd5b69f, 0xcc6920], displayName: 'Fox', category: 'creature', maxHealth: 10, width: 0.6, height: 0.7, eyeHeight: 0.4,
+    speed: 0.3, attack: 2, followRange: 32, panicSpeed: 2.2, food: ['blockbound:sweet_berries'], bushProof: true, safeFall: 5,
+    spawnOn: ['grass_block', 'snow', 'snow_block', 'podzol', 'coarse_dirt'].map((n) => `blockbound:${n}`),
   }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
@@ -184,6 +200,11 @@ export const MOB_ANGRY = 1024;
 export const MOB_INTERESTED = 2048;
 /** Soaked: a wolf's coat darkens until it shakes itself dry. */
 export const MOB_WET = 4096;
+/** Foxes (vanilla Fox flags): crouched to pounce, asleep, stuck head first in the snow, and in mid-pounce. */
+export const MOB_CROUCHING = 8192;
+export const MOB_SLEEPING = 16384;
+export const MOB_FACEPLANTED = 32768;
+export const MOB_POUNCING = 65536;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

@@ -367,8 +367,7 @@ is recorded as a limitation.
         a mixed collar;
       - angry face, tail by health, begging, sitting and shaking dry.
       Known gaps: the wolf has no voice yet (its bark, growl and whine
-      wait for the sound rework); no wolf armor yet (with the armadillo);
-      wolves do not hunt foxes yet (those come next).
+      wait for the sound rework); no wolf armor yet (with the armadillo).
 
       H2, the rabbit: **Done** (commit "Stage 5 H2b"):
       - moves only by hopping (low hops strolling, higher ones up a block,
@@ -379,7 +378,21 @@ is recorded as a limitation.
         drops hide, rabbit and (10% of player kills) a rabbit's foot;
       - wolves hunt it.
       Known gaps: no voice yet; no killer rabbit (command only in vanilla).
-      Fox: next.
+
+      H2, the fox: **Done** (commit "Stage 5 H2c"):
+      - hunts chickens and rabbits: stalks, crouches, leaps and lands on
+        them; a miss into snow leaves it stuck head first for 2 seconds;
+      - sleeps by day under cover, wakes when anything comes within 12
+        blocks (not for sneaking players or ones it trusts);
+      - carries one item in its mouth, swaps it for food, eats food after
+        30 seconds, always drops it on death; one in five spawn with one;
+      - eats ripe sweet berries off the bush, unhurt by the thorns;
+      - runs from players and wild wolves; breeds on sweet berries; cubs
+        trust and defend whoever bred them;
+      - red, and snow foxes in cold biomes; found in taigas; wolves hunt it.
+      Known gaps: no voice yet; no strolling through villages (there are
+      none yet); snow foxes do not hunt fish and no fox hunts baby turtles
+      (those mobs come in package J).
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

@@ -285,7 +285,7 @@ export class BegGoal extends Goal {
 }
 
 /** Animals a wild wolf hunts (vanilla Wolf.PREY_SELECTOR: sheep, rabbits and foxes). */
-const WOLF_PREY: ReadonlySet<MobType> = new Set<MobType>(['sheep', 'rabbit']);
+const WOLF_PREY: ReadonlySet<MobType> = new Set<MobType>(['sheep', 'rabbit', 'fox']);
 
 /** vanilla Wolf.registerGoals: priorities and speeds as in the game. */
 export function registerWolf(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {

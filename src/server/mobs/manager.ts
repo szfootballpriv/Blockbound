@@ -6,12 +6,12 @@ import {
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, rabbitVariantFor, wolfVariantFor, type MobType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, foxVariantFor, rabbitVariantFor, wolfVariantFor, type MobType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
 import { getItem, type EffectId } from '../../inventory/items';
-import { finalizeSpawn, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
+import { finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
@@ -20,7 +20,8 @@ import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPla
 import './monsters'; // hostile AI registers itself with the goal tables
 import './tamable'; // so do wolves
 import './rabbit';
-import { NaturalSpawner, groupSize, spawnsOn, type SpawnEntry } from './spawner';
+import { CROUCH_TICKS, clearFoxStates } from './fox';
+import { NaturalSpawner, babyInGroup, groupSize, spawnsOn, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
 export interface MobHost {
@@ -46,7 +47,7 @@ export interface MobHost {
   localDifficulty(x: number, y: number, z: number): number;
   spawnItem(x: number, y: number, z: number, stack: ItemStack, v?: [number, number, number]): void;
   /** Dropped items whose box touches the box given. */
-  itemsTouching(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Iterable<{ stack: ItemStack; pickupDelay: number }>;
+  itemsTouching(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number): Iterable<{ stack: ItemStack; pickupDelay: number; x: number; y: number; z: number }>;
   /** A mob took `count` of a dropped item (the item flies to it; the rest stays). */
   itemTaken(e: { stack: ItemStack; pickupDelay: number }, m: Mob, count: number): void;
   /** A zombie works at a door: crack stage 0-9, or -1 when it stops. */
@@ -55,6 +56,8 @@ export interface MobHost {
   doorBang(x: number, y: number, z: number): void;
   /** A zombie breaks a door down: both halves go, without a drop (vanilla levelEvents 1021 and 2001). */
   breakDoor(x: number, y: number, z: number): void;
+  /** Pick a ripe berry bush down to a bare one: how many berries it gave (0 when it was not ripe). */
+  harvestBerries(x: number, y: number, z: number): number;
   /** Break particles and sound of a block a mob destroyed. */
   blockBroken(x: number, y: number, z: number, block: number): void;
   allocId(): number;
@@ -85,7 +88,7 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: FARM_ANIMALS, birch_forest: FARM_ANIMALS, dark_forest: FARM_ANIMALS, flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5]],
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4]],
   snowy_plains: [['rabbit', 10, 2, 3]], snowy_slopes: [['rabbit', 4, 2, 3]], desert: [['rabbit', 4, 2, 3]],
   savanna: FARM_ANIMALS, savanna_plateau: [...FARM_ANIMALS, ['wolf', 8, 4, 8]],
   jungle: FARM_ANIMALS, sparse_jungle: [...FARM_ANIMALS, ['wolf', 8, 2, 4]], swamp: FARM_ANIMALS, windswept_hills: FARM_ANIMALS,
@@ -218,6 +221,7 @@ export class MobManager implements MobEnv {
     return this.host.localDifficulty(x, y, z);
   }
   isDay(): boolean { return this.host.isDay(); }
+  thundering(): boolean { return this.host.thundering(); }
   brightness(x: number, y: number, z: number): number {
     const sky = this.world.getSkyLight(x, y, z) - this.host.skyDarken();
     const block = this.world.getBlockLight(x, y, z);
@@ -339,6 +343,7 @@ export class MobManager implements MobEnv {
     const h = m.width / 2;
     for (const e of this.host.itemsTouching(m.x - h - 1, m.y, m.z - h - 1, m.x + h + 1, m.y + m.height, m.z + h + 1)) {
       if (e.pickupDelay > 0 || e.stack.count <= 0) continue;
+      if (m.type === 'fox') { if (this.foxTakes(m, e.stack)) { this.host.itemTaken(e, m, 1); return; } continue; }
       const got = pickupSlot(m, e.stack);
       if (!got) continue;
       const cur = m.equipment[got.slot];
@@ -350,6 +355,58 @@ export class MobManager implements MobEnv {
     }
   }
 
+  /**
+   * A fox takes one of anything with an empty mouth, or drops what it has
+   * for food once it is peckish (vanilla Fox.canHoldItem and pickUpItem).
+   */
+  private foxTakes(m: Mob, stack: ItemStack): boolean {
+    const cur = m.equipment.mainhand;
+    const isFood = (id: string) => !!getItem(id)?.food;
+    if (cur && !(m.sinceEaten > 0 && isFood(stack.item) && !isFood(cur.item))) return false;
+    if (cur) this.host.spawnItem(m.x - Math.sin(m.yaw), m.y + 1, m.z - Math.cos(m.yaw), { ...cur });
+    m.setEquip('mainhand', { ...stack, count: 1 });
+    m.dropChances.mainhand = 2;
+    m.sinceEaten = 0;
+    return true;
+  }
+
+  *itemsNear(x: number, y: number, z: number, r: number): Generator<{ x: number; y: number; z: number }> {
+    for (const e of this.host.itemsTouching(x - r, y - r, z - r, x + r, y + r, z + r)) if (e.pickupDelay <= 0 && e.stack.count > 0) yield e;
+  }
+
+  foxPicksBerries(m: Mob, x: number, y: number, z: number): void {
+    if (!this.griefing) return;
+    let n = this.host.harvestBerries(x, y, z);
+    if (n > 0 && !m.held) {
+      m.setEquip('mainhand', { item: 'blockbound:sweet_berries', count: 1 });
+      m.dropChances.mainhand = 2;
+      n--;
+    }
+    if (n > 0) this.host.spawnItem(x + 0.5, y + 0.5, z + 0.5, { item: 'blockbound:sweet_berries', count: n });
+  }
+
+  /**
+   * vanilla Fox.aiStep and tick: water, prey or thunder wake it, losing its
+   * prey ends the crouch, and 30 seconds after its last meal it eats the
+   * food it carries, chewing for the last two.
+   */
+  private tickFox(m: Mob): void {
+    const t = m.target ? this.player(m.target) : null;
+    if (m.target && !t) m.target = null;
+    if (m.sleeping && (m.inWater || m.target !== null || this.host.thundering())) clearFoxStates(m);
+    if (m.inWater || m.sleeping) m.sitting = false;
+    if (m.target === null) m.crouching = m.interested = false;
+    m.crouchTicks = m.crouching ? Math.min(CROUCH_TICKS, m.crouchTicks + 1) : 0;
+    m.sinceEaten++;
+    const food = m.held ? getItem(m.held)?.food : null;
+    if (!food || m.target !== null || !m.onGround || m.sleeping) return;
+    if (m.sinceEaten > 600) {
+      this.event(m, 'eatItem');
+      m.setEquip('mainhand', food.remainder ? { item: food.remainder, count: 1 } : null);
+      m.sinceEaten = 0;
+    } else if (m.sinceEaten > 560 && this.rand() < 0.1) this.event(m, 'eatItem');
+  }
+
   spawn(type: MobType, x: number, y: number, z: number, yaw = this.rand() * Math.PI * 2): Mob {
     const m = new Mob(this.host.allocId(), type, x, y, z);
     m.yaw = yaw; m.headYaw = yaw;
@@ -357,6 +414,7 @@ export class MobManager implements MobEnv {
     if (type === 'sheep') m.colour = randomSheepColour(() => this.rand());
     if (type === 'wolf') m.variant = wolfVariantFor(this.biomeAt(x, z) ?? '');
     if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(x, z) ?? '', () => this.rand());
+    if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'chicken') m.eggTime = 6000 + Math.floor(this.rand() * 6000);
     if (familyOf(type) === 'zombie') m.reinforce = this.rand() * 0.1; // vanilla Zombie.handleAttributes
     if (familyOf(type) === 'skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 }); // vanilla AbstractSkeleton: always a bow
@@ -504,6 +562,7 @@ export class MobManager implements MobEnv {
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     if (m.isAnimal) this.tickAnimal(m);
     if (m.type === 'wolf') this.tickWolf(m);
+    if (m.type === 'fox') this.tickFox(m);
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
@@ -541,7 +600,7 @@ export class MobManager implements MobEnv {
     const fell = m.travel(this.world);
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
-      const dmg = Math.ceil(fell - 3);
+      const dmg = Math.ceil(fell - m.def.safeFall);
       if (dmg > 0) this.hurt(m, dmg, { cause: 'fall' });
     }
     m.turnBody(m.x - ox, m.z - oz);
@@ -941,6 +1000,7 @@ export class MobManager implements MobEnv {
   breed(a: Mob, b: Mob): Mob | null {
     if (!this.canMate(a, b)) return null;
     const child = this.offspring(a, b);
+    if (a.type === 'fox') { clearFoxStates(a); clearFoxStates(b); }
     a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
     a.inLove = b.inLove = 0;
     a.loveCause = b.loveCause = null;
@@ -955,6 +1015,11 @@ export class MobManager implements MobEnv {
     if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
     // vanilla Rabbit.getBreedOffspring: one parent's coat, but 1 in 20 has the biome's own.
     if (a.type === 'rabbit' && Math.floor(this.rand() * 20) !== 0) child.variant = this.rand() < 0.5 ? a.variant : b.variant;
+    if (a.type === 'fox') {
+      // vanilla Fox.getBreedOffspring and FoxBreedGoal: one parent's kind, and it trusts whoever fed them.
+      child.variant = this.rand() < 0.5 ? a.variant : b.variant;
+      for (const id of [a.loveCause, b.loveCause]) if (id && !child.trusted.includes(id)) child.trusted.push(id);
+    }
     if (a.type === 'wolf') {
       // vanilla Wolf.getBreedOffspring: one parent's coat; a pet's pup belongs to the same owner, its collar mixed from both.
       child.variant = this.rand() < 0.5 ? a.variant : b.variant;
@@ -1042,10 +1107,11 @@ export class MobManager implements MobEnv {
   }
 
   /** A spawn egg used on an animal of its own kind makes a baby (vanilla Mob.spawnOffspringFromSpawnEgg). */
-  spawnBabyFromEgg(m: Mob): Mob | null {
+  spawnBabyFromEgg(m: Mob, playerId: string | null = null): Mob | null {
     if (!m.isAnimal || !m.alive) return null;
     const child = this.offspring(m, m);
     child.yaw = 0;
+    if (m.type === 'fox') child.trusted = playerId ? [playerId] : []; // vanilla Fox.onOffspringSpawnedFromEgg
     return child;
   }
 
@@ -1112,7 +1178,8 @@ export class MobManager implements MobEnv {
             if (type === 'rabbit') m.variant = rabbitVariantFor(this.biomeAt(m.x, m.z) ?? '', r);
             if (m.variant) m.variant = coat ??= m.variant;
             // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
-            if (inGroup++ > 0 && r() <= BABY_SPAWN_CHANCE) m.setGrowAge(BABY_START_AGE);
+            if (babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
+            if (type === 'fox') foxMouth(m, r);
             spawned++;
             break;
           }
@@ -1160,6 +1227,10 @@ export class MobManager implements MobEnv {
       if ((SHEEP_WOOL_COLOURS as readonly string[]).includes(s.collar ?? '')) m.collar = s.collar!;
     }
     if (m.type === 'rabbit' && (RABBIT_VARIANTS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
+    if (m.type === 'fox') {
+      m.variant = (FOX_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'red';
+      m.trusted = (Array.isArray(s.trusted) ? s.trusted : []).filter((t): t is string => typeof t === 'string' && t !== '').slice(0, 2);
+    }
     if (m.type === 'wolf') {
       m.variant = (WOLF_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'pale';
       // Mob ids change between sessions, so only anger at a player carries over.

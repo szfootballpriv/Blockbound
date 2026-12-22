@@ -188,3 +188,63 @@ test('rabbit: hops along the ground, bolts from the player, and is drawn mid-lea
   expect(seen.far).toBeGreaterThan(6);
   expect(errors).toEqual([]);
 });
+
+test('fox: creeps up on a chicken and pounces, carries off what it dropped, and sleeps through the day', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  // A lawn in the sky, so no hill or stray animal gets in the way; the player stands at its edge, trusted.
+  const fox = await page.evaluate(() => {
+    const app = window.__blockbound!, g = app.game!, sv = g.server, w = g.world;
+    sv.mobs.spawning = false;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
+    const grass = app.registry.blockId('blockbound:grass_block');
+    for (let x = px - 11; x <= px + 11; x++) for (let z = pz - 16; z <= pz + 4; z++) w.setBlock(x, y - 1, z, grass);
+    g.physics.x = px + 0.5; g.physics.y = y; g.physics.z = pz + 2.5; g.physics.vy = 0;
+    const p = sv.players.get('local')!;
+    p.x = g.physics.x; p.y = y; p.z = g.physics.z;
+    sv.setDayTime(18000);
+    const m = sv.mobs.spawn('fox', px - 6.5, y, pz - 8.5, 0);
+    m.trusted = ['local'];
+    const c = sv.mobs.spawn('chicken', px + 6.5, y, pz - 8.5, 0);
+    c.noAi = true;
+    return { id: m.id, prey: c.id, px, pz, y };
+  });
+  type Rep = { y: number; flags: number; skin: string; held: unknown; heldId: string | null };
+  const hunt = await page.evaluate(async ({ id, prey, y }) => {
+    const g = window.__blockbound!.game!;
+    const mobs = (g.mobs as unknown as { mobs: Map<number, Rep> }).mobs;
+    let crouch = 0, pounce = 0, peak = 0;
+    for (const end = performance.now() + 60_000; performance.now() < end;) {
+      await new Promise((f) => requestAnimationFrame(f));
+      const m = mobs.get(id);
+      if (!m) continue;
+      if (m.flags & 8192) crouch++;
+      if (m.flags & 65536) { pounce++; peak = Math.max(peak, m.y - y); }
+      if (!g.server.mobs.mobs.has(prey) && m.heldId) break;
+    }
+    const m = mobs.get(id)!;
+    return { crouch, pounce, peak, killed: !g.server.mobs.mobs.has(prey), heldId: m?.heldId, drawn: !!m?.held };
+  }, fox);
+  expect(hunt.crouch).toBeGreaterThan(3);
+  expect(hunt.pounce).toBeGreaterThan(3);
+  expect(hunt.peak).toBeGreaterThan(1.5);
+  expect(hunt.killed).toBe(true);
+  expect(['blockbound:chicken', 'blockbound:feather']).toContain(hunt.heldId);
+  expect(hunt.drawn).toBe(true);
+
+  // Morning, with a roof over the whole lawn: it curls up with its eyes shut.
+  await page.evaluate(({ px, pz, y }) => {
+    const app = window.__blockbound!, g = app.game!;
+    const planks = app.registry.blockId('blockbound:oak_planks');
+    for (let x = px - 11; x <= px + 11; x++) for (let z = pz - 16; z <= pz + 4; z++) g.world.setBlock(x, y + 4, z, planks);
+    g.server.setDayTime(3000);
+  }, fox);
+  await page.waitForFunction((id) => {
+    const m = (window.__blockbound!.game!.mobs as unknown as { mobs: Map<number, { flags: number; skin: string }> }).mobs.get(id);
+    return !!m && (m.flags & 16384) !== 0 && m.skin === 'red:asleep';
+  }, fox.id, { timeout: 90_000 });
+  expect(errors).toEqual([]);
+});

@@ -27,6 +27,11 @@ const MIN_PLAYER_DIST = 24;
 /** A spawn entry: the mob, its weight and its smallest and largest group (vanilla SpawnerData; 4 when left out, max = min when left out). */
 export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: number];
 
+/** Is the `n`th animal (from 0) of a spawning group a baby? 5% after the first; every fox after the second (vanilla FoxGroupData). */
+export function babyInGroup(type: MobType, n: number, rand: () => number): boolean {
+  return type === 'fox' ? n >= 2 : n > 0 && rand() <= 0.05;
+}
+
 /** How many of an entry spawn together (vanilla minCount + random(1 + maxCount - minCount)). */
 export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => number): number {
   return max > min ? min + Math.floor(rand() * (1 + max - min)) : min;
@@ -162,7 +167,7 @@ export class NaturalSpawner {
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
         if (m.variant) m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
-        if (m.isAnimal && inGroup++ > 0 && r() <= 0.05) m.setGrowAge(BABY_START_AGE);
+        if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
         spawned++;
         if (spawned >= 4) return spawned; // vanilla max spawn cluster size
       }
