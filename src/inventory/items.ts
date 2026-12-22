@@ -1,4 +1,5 @@
 import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { POTIONS, POTION_IDS, potionItem, splashItem, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
@@ -68,7 +69,7 @@ export interface ArmorInfo {
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
-export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing';
+export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance';
 
 export interface ItemDef {
   id: string;
@@ -87,6 +88,9 @@ export interface ItemDef {
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
   use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | null;
+  /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
+  potion?: PotionId;
+  splash?: boolean;
   /** Spawn eggs: the mob they hatch. */
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
@@ -278,6 +282,13 @@ add({ id: 'blockbound:glass_bottle', displayName: 'Glass Bottle' });
 add({ id: 'blockbound:honey_bottle', displayName: 'Honey Bottle', maxStack: 16, craftRemainder: 'blockbound:glass_bottle', food: { nutrition: 6, saturationModifier: 0.1, remainder: 'blockbound:glass_bottle', alwaysEdible: true, cures: 'poison', ticks: 40 } });
 add({ id: 'blockbound:axolotl_bucket', displayName: 'Bucket of Axolotl', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'axolotl' });
 add({ id: 'blockbound:tadpole_bucket', displayName: 'Bucket of Tadpole', maxStack: 1, use: 'bucket', fluid: 'water', holds: 'tadpole' });
+// Stage 5 L: what witches drink, throw and leave behind.
+add({ id: 'blockbound:gunpowder', displayName: 'Gunpowder' });
+add({ id: 'blockbound:glowstone_dust', displayName: 'Glowstone Dust' });
+for (const id of POTION_IDS) {
+  add({ id: potionItem(id), displayName: `Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'drink', potion: id });
+  add({ id: splashItem(id), displayName: `Splash Potion of ${POTIONS[id].name}`, maxStack: 1, use: 'throw', potion: id, splash: true });
+}
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });

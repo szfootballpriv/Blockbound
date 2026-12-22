@@ -935,6 +935,20 @@ export const SMALL_FLOWERS = [DANDELION, POPPY, BLUE_ORCHID, ALLIUM, AZURE_BLUET
 export const IS_FLOWER = new Uint8Array(4096);
 for (const id of [...SMALL_FLOWERS, LILAC, LILAC_UPPER, ROSE_BUSH, ROSE_BUSH_UPPER, PEONY, PEONY_UPPER]) IS_FLOWER[id] = 1;
 
+/**
+ * Infested blocks (vanilla InfestedBlock): stone that looks like any other
+ * but breaks in half the time, drops nothing and lets out a silverfish.
+ */
+export const INFESTED_HOST: Record<number, number> = {};
+export const HOST_INFESTED: Record<number, number> = {};
+for (const [host, name] of [[STONE, 'stone'], [COBBLESTONE, 'cobblestone'], [STONE_BRICKS, 'stone_bricks']] as const) {
+  const h = BLOCKS[host];
+  const id = register({ name: `blockbound:infested_${name}`, displayName: `Infested ${h.displayName}`, hardness: h.hardness / 2, tool: 'pickaxe', drops: null, textures: { all: name } }).id;
+  INFESTED_HOST[id] = host;
+  HOST_INFESTED[host] = id;
+}
+export const INFESTED_STONE = HOST_INFESTED[STONE];
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {

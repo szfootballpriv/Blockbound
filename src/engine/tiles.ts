@@ -1,4 +1,5 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
+import { POTION_IDS } from '../inventory/potions';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -77,6 +78,8 @@ export const TILE_NAMES = [
   // Stage 5 K: bees.
   'bee_nest_top', 'bee_nest_bottom', 'bee_nest_side', 'bee_nest_front', 'bee_nest_front_honey', 'beehive_end', 'beehive_side', 'beehive_front', 'beehive_front_honey',
   'honeycomb_block', 'honeycomb', 'glass_bottle', 'honey_bottle',
+  // Stage 5 L: potions and what witches carry.
+  'gunpowder', 'glowstone_dust', ...POTION_IDS.flatMap((p) => [`${p}_potion`, `splash_${p}_potion`] as const),
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',

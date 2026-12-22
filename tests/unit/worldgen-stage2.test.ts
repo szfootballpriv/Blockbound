@@ -240,8 +240,12 @@ describe('stage 2 generation: water and borders', () => {
     // Pinned so accidental generator changes are noticed: an intentional
     // change of the terrain must bump CURRENT_GENERATOR and keep old worlds on
     // their version. Plants that only stand on it, column by column, leave no
-    // seam and may simply be added (Stage 5: seagrass).
+    // seam and may simply be added (Stage 5: seagrass), and so may infested
+    // stone, which nobody can tell from the stone it replaces.
     expect(hashSections(chunk(0, 0).sections).toString(16)).toMatchSnapshot();
     expect(hashSections(chunk(-7, 3).sections).toString(16)).toMatchSnapshot();
+    // With its silverfish taken out, the mountain chunk is the one there was before them.
+    const plain = chunk(-7, 3).sections.map((s) => (s ? s.map((id) => (id === B.INFESTED_STONE ? B.STONE : id)) : s));
+    expect(hashSections(plain).toString(16)).toBe('f02359a6');
   });
 });

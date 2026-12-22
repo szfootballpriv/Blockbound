@@ -5,6 +5,7 @@ import { yawTowards, type Mob } from './Mob';
 import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import type { EffectId } from '../../inventory/items';
+import type { PotionId } from '../../inventory/potions';
 import type { Hive } from '../hive';
 
 /**
@@ -34,7 +35,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue'): void;
   /** Give a player a status effect. */
   effect(playerId: string, id: EffectId, ticks: number): void;
   /** Throw what it holds ahead (vanilla Dolphin's PlayWithItemsGoal.drop). */
@@ -54,6 +55,16 @@ export interface MobEnv {
   shoot(m: Mob, p: MobPlayer, power: number): void;
   /** Spit at a target (vanilla Llama.spit). */
   spit(m: Mob, p: MobPlayer): void;
+  /** Throw a splash potion at a target (vanilla Witch.performRangedAttack). */
+  throwPotion(m: Mob, p: MobPlayer, item: string): void;
+  /** Feel what a potion does, `k` of its full strength (1 when drunk). */
+  takePotion(m: Mob, potion: PotionId, k?: number, by?: Mob): void;
+  /** Break an infested block, letting out what hides in it (or just turn it to plain stone when mobs may not break blocks). */
+  wakeBlock(x: number, y: number, z: number): void;
+  /** Go in a puff, without dying (a silverfish crawling into stone). */
+  vanish(m: Mob): void;
+  /** A frog swallows a small slime (vanilla ShootTongue). */
+  swallow(m: Mob, prey: Mob): void;
   /** A thunderstorm's skeleton horse springs its trap (vanilla SkeletonTrapGoal). */
   springTrap(m: Mob): void;
   /** Vanilla local difficulty at a position (0 to 6.75). */
@@ -121,6 +132,9 @@ export interface MobPlayer {
   height?: number;
   /** The mob this player rides. */
   riding?: number;
+  /** Health, and whether an effect is on it (for witches). */
+  health?: number;
+  hasEffect?(id: EffectId): boolean;
 }
 
 export abstract class Goal {

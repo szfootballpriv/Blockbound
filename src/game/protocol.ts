@@ -65,6 +65,8 @@ export interface StatsSnapshot {
 export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
+  /** A splash potion bursts (`id`: the potion); a puff of smoke `count` tenths of a block wide. */
+  | 'splash' | 'puff'
   /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
   | 'bonemeal'
   /** Bees go in and out of a hive; its honey is cut out or bottled. */
@@ -173,6 +175,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
+  /** A frog's tongue shoots out. */
+  | 'tongue'
   /** A squid's arms close, and it lets out ink. */
   | 'pulse' | 'ink'
   /** A llama spat. */

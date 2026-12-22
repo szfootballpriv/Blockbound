@@ -1,6 +1,7 @@
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
 import { rayBox } from '../interaction/raycast';
+import { getItem } from '../inventory/items';
 import type { EntityState } from '../game/protocol';
 import { clipBlocks, type ArrowTarget } from './arrows';
 
@@ -34,6 +35,8 @@ export class Thrown {
   /** Ticks since it was thrown; the thrower cannot be hit until it has flown clear. */
   age = 0;
   removed = false;
+  /** The entity it broke on, if any. */
+  struck: ArrowTarget | null = null;
   owner: number | string | null = null;
   /** Position last sent to clients. */
   sentX = NaN; sentY = NaN; sentZ = NaN;
@@ -87,6 +90,7 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
   if (hit || block) {
     const k = hit ? best : block!.t;
     t.x += dx * k; t.y += dy * k; t.z += dz * k;
+    t.struck = hit;
     if (hit) host.hitEntity(t, hit);
     host.broke(t);
     t.removed = true;
@@ -96,6 +100,6 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
   const drag = inWater ? 0.8 : 0.99;
   t.vx *= drag; t.vy *= drag; t.vz *= drag;
-  t.vy -= t.item === 'blockbound:llama_spit' ? 0.06 : 0.03; // vanilla LlamaSpit.getDefaultGravity
+  t.vy -= t.item === 'blockbound:llama_spit' ? 0.06 : getItem(t.item)?.splash ? 0.05 : 0.03; // vanilla getDefaultGravity of each
   if (t.y < -64) t.removed = true;
 }

@@ -10,8 +10,9 @@ export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
-  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee'];
+  | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
+  | 'slime' | 'silverfish' | 'bogged' | 'witch';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
@@ -300,9 +301,13 @@ export function bucketVariant(type: MobType, data: number | undefined): string |
 /** The age of the axolotl a bucket remembers (vanilla Age: below 0 a baby, above 0 not breeding again yet). */
 export const bucketAge = (data: number | undefined): number => (data ? Math.max(-24000, Math.min(6000, Math.floor((data - 1) / 5) - 24000)) : 0);
 
+/** A slime's size, 1 to 4 (vanilla getSize; it spawns as 1, 2 or 4), kept as its variant. */
+export const slimeSize = (variant: string | undefined): number => Math.max(1, Math.min(4, Math.floor(Number(variant)) || 1));
+
 /** How large it is next to its kind's full size: salmon by size, pufferfish by how blown up they are (vanilla getDefaultDimensions). */
 export function sizeFactor(type: MobType, variant: string | undefined, puff: number | undefined): number {
   if (type === 'salmon') return variant === 'small' ? 0.5 : variant === 'large' ? 1.5 : 1;
+  if (type === 'slime') return slimeSize(variant);
   return type === 'pufferfish' ? (puff === 2 ? 1 : puff === 1 ? 0.7 : 0.5) : 1;
 }
 
@@ -473,9 +478,14 @@ export const MOBS: Record<MobType, MobDef> = {
     seatHeight: 2, mount: { seats: 2, saddle: true, armor: null, chest: false, temper: 0, gentle: true, dash: true },
   }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
+  // vanilla Slime at size 1: health is the square of its size, speed 0.2 + 0.1 a size, and only larger ones hurt (see Mob).
+  slime: def({ type: 'slime', eggColours: [0x51a03e, 0x7ebf6e], displayName: 'Slime', category: 'monster', maxHealth: 1, width: 0.52, height: 0.52, eyeHeight: 0.325, speed: 0.2 }),
+  silverfish: def({ type: 'silverfish', eggColours: [0x6e6e6e, 0x303030], displayName: 'Silverfish', category: 'monster', maxHealth: 8, width: 0.4, height: 0.3, eyeHeight: 0.13, speed: 0.25, attack: 1 }),
+  bogged: def({ type: 'bogged', eggColours: [0x8a9c72, 0x314d1b], displayName: 'Bogged', category: 'monster', maxHealth: 16, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  witch: def({ type: 'witch', eggColours: [0x340000, 0x51a03e], displayName: 'Witch', category: 'monster', maxHealth: 26, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.25 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
-MOBS.skeleton.family = MOBS.stray.family = 'skeleton';
+MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = 'skeleton';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
 MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
 MOBS.trader_llama.family = 'llama';
@@ -567,6 +577,8 @@ export interface MobInteractView {
   leash?: 'mine' | 'other';
   /** Something is tied to it. */
   holding?: boolean;
+  /** Shorn already. */
+  sheared?: boolean;
   /** The player holds an animal on a lead and sneaks; the tag in their hand has a name on it. */
   tying?: boolean;
   tagged?: boolean;
@@ -603,7 +615,8 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
     if (item && MOBS[type].tameItems.includes(item)) return !view.angry;
   }
   if (!item) return false;
-  if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
+  if (item === 'blockbound:shears') return type === 'sheep' || (type === 'bogged' && !view.sheared);
+  if (item.endsWith('_dye')) return type === 'sheep';
   if (item === 'blockbound:brush') return type === 'armadillo' && !view.baby;
   if (item === 'blockbound:water_bucket') return type in BUCKETS;
   if (item === 'blockbound:bucket') return type === 'cow' || type === 'goat';

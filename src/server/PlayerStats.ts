@@ -1,5 +1,6 @@
 import type { DamageCause, Difficulty, StatsSnapshot } from '../game/protocol';
 import type { EffectId } from '../inventory/items';
+import { EFFECT_IDS, FIRE_CAUSES } from '../mobs/effects';
 
 export type { Difficulty };
 
@@ -58,7 +59,7 @@ export interface SavedStats {
 
 /** A status effect in force: ticks left and level - 1 (vanilla MobEffectInstance). */
 export interface SavedEffect { id: EffectId; duration: number; amplifier: number }
-const EFFECT_IDS: ReadonlySet<string> = new Set<EffectId>(['hunger', 'poison', 'regeneration', 'absorption', 'nausea', 'dolphins_grace', 'water_breathing']);
+const KNOWN_EFFECTS: ReadonlySet<string> = new Set(EFFECT_IDS);
 
 /**
  * Health, hunger, air and fire of one player (vanilla LivingEntity, Player
@@ -166,6 +167,7 @@ export class PlayerStats {
   hurt(amount: number, cause: DamageCause, creative: boolean, absorb?: (dealt: number) => number): number {
     if (this.dead || amount <= 0) return 0;
     if (creative && !BYPASSES_CREATIVE.has(cause)) return 0;
+    if (this.effects.has('fire_resistance') && FIRE_CAUSES.has(cause)) return 0;
     let dealt: number;
     if (this.invulnerable > 10) {
       // Still recovering from the last hit: only a stronger hit deals its excess.
@@ -369,7 +371,7 @@ export class PlayerStats {
     this.effects.clear();
     if (Array.isArray(s.effects)) {
       for (const e of s.effects) {
-        if (e && EFFECT_IDS.has(e.id)) this.effects.set(e.id, { duration: Math.round(num(e.duration, 1, 1e6, 1)), amplifier: Math.round(num(e.amplifier, 0, 255, 0)) });
+        if (e && KNOWN_EFFECTS.has(e.id)) this.effects.set(e.id, { duration: Math.round(num(e.duration, 1, 1e6, 1)), amplifier: Math.round(num(e.amplifier, 0, 255, 0)) });
       }
     }
     this.absorption = this.effects.has('absorption') ? num(s.absorption, 0, 1024, 0) : 0;

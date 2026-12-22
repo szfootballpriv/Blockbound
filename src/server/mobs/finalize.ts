@@ -128,6 +128,15 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       zombieAttributes(m, env, sm);
       break;
     }
+    case 'slime': {
+      // vanilla Slime.finalizeSpawn: 1, 2 or 4, and larger where it is more dangerous.
+      let i = Math.floor(r() * 3);
+      if (i < 2 && r() < 0.5 * sm) i++;
+      m.variant = String(1 << i);
+      m.health = m.maxHealth;
+      m.extraVersion++;
+      break;
+    }
     case 'skeleton':
       // vanilla AbstractSkeleton.finalizeSpawn: armor, a bow, and item pickup.
       populateArmor(m, env, sm);

@@ -316,7 +316,7 @@ export class Particles {
    * passes through blocks and winds down from the full swirl to a spark.
    * `still` damps its sideways drift (vanilla: no motion given, as for arrows).
    */
-  effect(x: number, y: number, z: number, colour: number, still = false): void {
+  effect(x: number, y: number, z: number, colour: number, still = false): number {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.75;
     const life = Math.floor(8 / (Math.random() * 0.8 + 0.2));
     const i = this.sprite(EFFECT, x, y, z, 0.5 - Math.random(), 1, 0.5 - Math.random(), EFFECT_BASE + 7, 1, size, life, -0.1, 0.96, false);
@@ -324,6 +324,19 @@ export class Particles {
     if (still) { this.vx[i] *= 0.1; this.vz[i] *= 0.1; }
     this.aColor.setXYZ(i, ((colour >> 16) & 255) / 255, ((colour >> 8) & 255) / 255, (colour & 255) / 255);
     this.box[i] = 0;
+    return i;
+  }
+
+  /** A splash potion bursts: a ring of swirls in its colour thrown outwards (vanilla level event 2002). */
+  splash(x: number, y: number, z: number, colour: number): void {
+    for (let n = 0; n < 100; n++) {
+      const d = Math.random() * 4, a = Math.random() * Math.PI * 2, k = 0.75 + Math.random() * 0.25;
+      const c = [16, 8, 0].reduce((v, s) => v | (Math.min(255, Math.round(((colour >> s) & 255) * k)) << s), 0);
+      const i = this.effect(x + Math.cos(a) * d * 0.1, y + 0.3, z + Math.sin(a) * d * 0.1, c);
+      this.vx[i] = Math.cos(a) * d * 0.09;
+      this.vy[i] = (0.01 + Math.random() * 0.5) * 0.35;
+      this.vz[i] = Math.sin(a) * d * 0.09;
+    }
   }
 
   /** Crumbs of an item breaking in the world (vanilla ItemParticle: a thrown egg breaking). */

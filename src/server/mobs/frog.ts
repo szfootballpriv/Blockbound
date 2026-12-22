@@ -1,11 +1,12 @@
 import type { Mob } from './Mob';
 import {
-  BreedGoal, Goal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal, MOVE, setMobGoals, type MobEnv,
+  BreedGoal, Goal, LookAtPlayerGoal, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal, JUMP, LOOK, MOVE, setMobGoals, type MobEnv,
 } from './goals';
 import { LongJumpGoal } from './goat';
 import { randomSwimTarget } from './pathfinding';
 import { AIR, COLLISION, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, IS_SOLID, LILY_PAD, WATER } from '../../world/blocks';
 import type { World } from '../../world/World';
+import { slimeSize } from '../../mobs/defs';
 
 /**
  * Frogs and tadpoles (vanilla Frog, FrogAi, Tadpole, TadpoleAi). Frogs amble
@@ -130,6 +131,40 @@ class CroakGoal extends Goal {
   stop(): void { this.wait = 100; }
 }
 
+/** Snap up a small slime within reach of its tongue (vanilla ShootTongue). */
+class TongueGoal extends Goal {
+  readonly flags = MOVE | LOOK | JUMP;
+  private prey: Mob | null = null;
+  private out = 0;
+  canUse(): boolean {
+    if (Math.floor(this.env.rand() * 10) !== 0) return false;
+    let bestD = 100;
+    this.prey = null;
+    for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 10, 4, 10)) {
+      const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
+      if (o.type === 'slime' && slimeSize(o.variant) === 1 && d < bestD && this.env.canSee(this.m, o.x, o.eyeY, o.z)) { bestD = d; this.prey = o; }
+    }
+    return this.prey !== null;
+  }
+  canContinue(): boolean { return this.out > 0 || (this.prey!.alive && Math.hypot(this.prey!.x - this.m.x, this.prey!.z - this.m.z) < 12); }
+  start(): void { this.out = 0; }
+  stop(): void { this.out = 0; this.m.stopNavigation(); }
+  tick(): void {
+    const m = this.m, o = this.prey!;
+    if (this.out > 0) {
+      if (this.out === 6 && o.alive) this.env.swallow(m, o);
+      this.out--;
+      return;
+    }
+    m.lookAt(o.x, o.eyeY, o.z);
+    if (Math.hypot(o.x - m.x, o.y - m.y, o.z - m.z) >= 1.75) { if (m.age % 5 === 0 || !m.navigating) m.navigateTo(this.env.world, o.x, o.y, o.z, 1.5); return; }
+    m.stopNavigation();
+    m.yaw = m.headYaw = Math.atan2(-(o.x - m.x), -(o.z - m.z));
+    this.env.event(m, 'tongue');
+    this.out = 10;
+  }
+}
+
 /** Frogs stroll on land only; in water they swim instead. */
 class LandStrollGoal extends StrollGoal {
   canUse(): boolean { return !this.m.inWater && super.canUse(); }
@@ -141,6 +176,7 @@ setMobGoals('frog', (m, env, goals) => {
   goals.add(1, new PanicGoal(m, env, 2));
   goals.add(2, new BreedGoal(m, env, 1));
   goals.add(3, new TemptGoal(m, env, 1.25, m.def.tempt));
+  goals.add(3, new TongueGoal(m, env));
   goals.add(4, new LaySpawnGoal(m, env, 1, 40));
   goals.add(5, new LongJumpGoal(m, env, { across: 4, up: 2, pause: frogJumpPause, prefer: onPad }));
   goals.add(6, new FindLandGoal(m, env, 1.5, 100));

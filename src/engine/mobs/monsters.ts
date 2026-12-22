@@ -386,6 +386,61 @@ function mantle(p: [number, number, number], face: Face, u: number, v: number, w
   return shade(c, face, u, v, w, h, 0.14);
 }
 
+// --- Bogged ---------------------------------------------------------------------------
+
+const BOG_BONE: RGB = [142, 148, 110], MOSS: RGB = [78, 96, 48];
+
+/** Bone stained by the bog, moss creeping over it from below. */
+function bogBone(p: [number, number, number], face: Face, u: number, v: number, w: number, h: number): RGB {
+  let c = mix(BOG_BONE, [104, 104, 76], noise3(p[0] * 2, p[1] * 0.5, p[2] * 2, 2, 291) * 0.55);
+  if (noise3(p[0] * 1.2, p[1], p[2] * 1.2, 2.2, 292) > 0.62) c = mix(MOSS, [112, 128, 62], noise3(p[0], p[1], p[2], 1, 293));
+  return shade(grain(c, p, 0.1, 294), face, u, v, w, h, 0.15);
+}
+
+/** Mushrooms growing on its skull: stem and cap, two red and one brown. Shears take them all off. */
+const CAPS: [number, number, number, number, number][] = [[1.6, 32, -2, 3, 1], [-2.6, 32, 1.4, 4, 0], [3, 32, 2.6, 2, 0]]; // x, y, z, height, brown
+const caps = CAPS.flatMap(([x, y, z, t]) => [
+  { from: [x - 0.5, y, z - 0.5], size: [1, t - 1, 1], wool: true },
+  { from: [x - 1.5, y + t - 2, z - 1.5], size: [3, 2, 3], wool: true },
+] as PartDef['cubes']);
+
+export const BOGGED: ModelDef = {
+  parts: SKELETON_PARTS.map((q) => (q.name === 'head' ? { ...q, cubes: [...q.cubes, ...caps] } : q)),
+  paint(part, cube, face, u, v, w, h, p): RGB | RGBA | null {
+    if (part === 'armR' && cube > 0) return SKELETON.paint(part, cube, face, u, v, w, h, p);
+    if (part === 'head' && cube > 0) {
+      const n = (cube - 1) >> 1, brown = CAPS[n][4] === 1;
+      if ((cube - 1) % 2 === 0) return shade([222, 212, 188], face, u, v, w, h, 0.1);
+      if (face === 'bottom') return [206, 190, 160];
+      const c: RGB = brown ? [150, 110, 80] : [196, 40, 34];
+      if (!brown && hash3(u, v, n * 3 + face.length, 295) > 0.72) return [240, 226, 214];
+      return shade(grain(c, p, 0.08, 296), face, u, v, w, h, 0.16);
+    }
+    if (part === 'head') {
+      let c = bogBone(p, face, u, v, w, h);
+      if (face === 'front') {
+        // Hollow eyes with a sickly spark, roots across the teeth.
+        if ((v === 3 || v === 4) && ((u >= 1 && u <= 2) || (u >= 5 && u <= 6))) return v === 3 && (u === 2 || u === 5) ? [150, 186, 72, GLOW] : [20, 24, 14];
+        if (v === 5 && (u === 3 || u === 4)) return [34, 36, 22];
+        if (v === 6 && u >= 1 && u <= 6) return u === 3 ? MOSS : u % 2 ? [186, 186, 146] : [50, 52, 34];
+      }
+      if (face === 'top') c = mix(c, MOSS, 0.55);
+      return c;
+    }
+    if (part === 'body') {
+      const spine = Math.abs(p[0]) < 1.01, rib = p[1] > 15 && p[1] < 23.5 && Math.floor(p[1]) % 2 === 1;
+      // Roots and weed hang through its ribs.
+      const weed = hash3(Math.round(p[0] * 2), 3, Math.round(p[2] * 2), 297);
+      if (face === 'top' || (weed > 0.55 && p[1] > 23 - weed * 9)) return shade(grain(mix(MOSS, [52, 66, 34], weed), p, 0.14, 298), face, u, v, w, h, 0.12);
+      if (face === 'bottom' || spine || rib || p[1] < 14) return bogBone(p, face, u, v, w, h);
+      return mul([34, 34, 24], 0.9 + noise3(p[0], p[1], p[2], 1, 299) * 0.3);
+    }
+    // Weed wound round its limbs.
+    const wrap = Math.sin(p[1] * 1.4 + p[0] + (face === 'left' || face === 'right' ? p[2] * 2 : 0)) > 0.75;
+    return wrap ? shade(grain(MOSS, p, 0.14, 298), face, u, v, w, h, 0.12) : bogBone(p, face, u, v, w, h);
+  },
+};
+
 export const STRAY: ModelDef = {
   parts: SKELETON_PARTS,
   paint(part, cube, face, u, v, w, h, p): RGB | RGBA | null {

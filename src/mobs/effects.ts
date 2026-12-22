@@ -1,4 +1,5 @@
 import type { EffectId } from '../inventory/items';
+import { POTIONS, type PotionId } from '../inventory/potions';
 
 /**
  * Status effects as mobs carry them (vanilla MobEffects): their particle
@@ -25,9 +26,19 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   nausea: 0x551d4a,
   dolphins_grace: 0x88a3be,
   water_breathing: 0x98dac0,
+  fire_resistance: 0xff9900,
 };
 
-export const EFFECT_IDS: readonly EffectId[] = ['speed', 'slowness', 'strength', 'weakness', 'regeneration', 'poison', 'invisibility', 'hunger', 'absorption', 'nausea', 'dolphins_grace', 'water_breathing'];
+export const EFFECT_IDS: readonly EffectId[] = ['speed', 'slowness', 'strength', 'weakness', 'regeneration', 'poison', 'invisibility', 'hunger', 'absorption', 'nausea', 'dolphins_grace', 'water_breathing', 'fire_resistance'];
+
+/** Colour of a potion: its effect's, and those of the two that act at once. */
+export function potionColour(id: PotionId): number {
+  const e = POTIONS[id].effect;
+  return e === 'instant_health' ? 0xf82423 : e === 'instant_damage' ? 0xa9656a : EFFECT_COLOURS[e];
+}
+
+/** Fire and lava, which fire resistance keeps out (vanilla #is_fire). */
+export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava']);
 
 /** Undead mobs ignore these (vanilla LivingEntity.canBeAffected for the undead). */
 export const UNDEAD_IMMUNE: ReadonlySet<EffectId> = new Set(['poison', 'regeneration']);

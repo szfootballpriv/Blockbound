@@ -1,7 +1,7 @@
 import { LLAMA_TEMPT, familyOf } from '../../mobs/defs';
 import {
   BreedGoal, FloatGoal, FollowParentGoal, Goal, LOOK, LookAtPlayerGoal, MOVE, PanicGoal, RandomLookAroundGoal, StrollGoal, TemptGoal,
-  setMobGoals, type GoalSelector, type MobEnv,
+  setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
 import { BoltGoal } from './horse';
 import { CaravanGoal } from './leash';
@@ -35,8 +35,9 @@ export class SpitGoal extends Goal {
     if (--this.wait > 0 || !sees || d2 > this.radius ** 2) return;
     this.wait = this.interval;
     m.yaw = m.headYaw = Math.atan2(-(p.x - m.x), -(p.z - m.z));
-    this.env.spit(m, p);
+    this.fire(p);
   }
+  protected fire(p: MobPlayer): void { this.env.spit(this.m, p); }
 }
 
 /** Spit back at whoever hurt it, once (vanilla LlamaHurtByTargetGoal). */

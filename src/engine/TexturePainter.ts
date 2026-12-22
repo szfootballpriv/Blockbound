@@ -4,6 +4,7 @@ import { armorPixel } from './armorShapes';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
+import { paintMonsterItems } from './monsterTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -386,6 +387,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintMounts(make, r);
   paintWater(make, r);
   paintBees(make, r);
+  paintMonsterItems(make, r);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {

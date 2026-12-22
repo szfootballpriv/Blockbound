@@ -16,6 +16,8 @@ import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS, type MobType } from '../mobs/defs';
 import { EFFECT_IDS, effectColour } from '../mobs/effects';
 import type { EffectId } from '../inventory/items';
+import { potionColour } from '../mobs/effects';
+import type { PotionId } from '../inventory/potions';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
 import { Lightning } from '../engine/Lightning';
@@ -61,7 +63,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -85,6 +87,7 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
   cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
   squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' }, bee: { voice: null, pitch: 1, step: 'chicken' },
+  slime: { voice: null, pitch: 1, step: 'chicken' }, silverfish: { voice: null, pitch: 1.8, step: 'spider' }, bogged: { voice: 'skeleton', pitch: 0.8, step: 'skeleton' }, witch: { voice: null, pitch: 1, step: 'zombie' },
   frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
 };
 
@@ -232,6 +235,13 @@ export class Game {
     this.particles = new Particles(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z), (x, z, kind) => this.tintAt(x, z, kind));
     renderer.scene.add(this.particles.mesh);
     this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
+    // vanilla Slime.spawnParticles: eight bits for each size, in a ring under its edge.
+    this.mobs.onSplat = (x, y, z, size) => {
+      for (let i = 0; i < size * 8; i++) {
+        const f = Math.random() * Math.PI * 2, d = (Math.random() * 0.5 + 0.5) * size * 0.25;
+        this.particles.itemCrumbs('blockbound:slime_ball', x + Math.sin(f) * d, y + 0.05, z + Math.cos(f) * d, 1);
+      }
+    };
     this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
     // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
     this.mobs.onShake = (x, y, z, w) => {
@@ -392,6 +402,10 @@ export class Game {
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'splash' && msg.id) {
+          this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
+          this.particles.splash(msg.x, msg.y, msg.z, potionColour(msg.id as PotionId));
+        } else if (msg.kind === 'puff') this.mobs.onPoof!(msg.x, msg.y, msg.z, (msg.count ?? 5) / 10, (msg.count ?? 5) / 10);
         else if (msg.kind === 'thrownBreak' && msg.id) this.particles.itemCrumbs(msg.id, msg.x, msg.y, msg.z, 8);
         else if (msg.kind === 'bonemeal') {
           // vanilla ParticleUtils.spawnParticleInBlock / spawnParticles: around the block, or over the 3x3 above grass.
@@ -684,6 +698,7 @@ export class Game {
       case 'shearHive': this.sfx('sheep.shear', at); break;
       case 'fillBottle': this.sfx('milk', at); break;
       case 'milk': this.sfx('milk', at); break;
+      case 'splash': this.sfx('glass.break', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break; // vanilla splash_potion.break
       case 'dye': this.sfx('dye.use', at); break;
       // vanilla level events 1019 / 1021: volume 2, pitch (r - r) * 0.2 + 1.
       case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;

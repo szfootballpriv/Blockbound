@@ -5,13 +5,14 @@ import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
   type EquipSlot, type MobDef, type MobType,
-  sizeFactor,
+  sizeFactor, slimeSize,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
 import { getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
+import type { SlimeData } from './slime';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, type PathNode } from './pathfinding';
 
@@ -356,6 +357,10 @@ export class Mob implements MovingBody {
   scared = false;
   gotBamboo = false;
   didBite = false;
+  /** Slimes: where to and when it hops next (see slime.ts). */
+  slime: SlimeData | null = null;
+  /** Silverfish: ticks until it calls the others out (0: no reason to). */
+  alarm = 0;
   /** Polar bears: reared up on its hind legs. */
   standing = false;
   /** Parrots: ticks since it last left a shoulder (vanilla ShoulderRidingEntity.rideCooldownCounter). */
@@ -450,7 +455,7 @@ export class Mob implements MovingBody {
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   /** What messages call it. */
   get displayName(): string { return this.customName ?? this.def.displayName; }
@@ -473,7 +478,8 @@ export class Mob implements MovingBody {
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
    */
   get moveSpeed(): number {
-    const base = this.steed ? this.steed.speed : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
+    if (this.type === 'witch' && this.eating) return 0; // vanilla SPEED_MODIFIER_DRINKING takes away all it has
+    const base = this.steed ? this.steed.speed : this.type === 'slime' ? 0.2 + 0.1 * slimeSize(this.variant) : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
     return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
   }
   /** Turtles: where home is, on the way there, and ticks into digging a nest (0: not laying). */
@@ -520,7 +526,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.attack;
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.type === 'slime' ? slimeSize(this.variant) : this.def.attack;
     return Math.max(0, base + weapon + fx);
   }
 
@@ -684,6 +690,7 @@ export class Mob implements MovingBody {
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
     };
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
+    if (this.type === 'bogged' && this.sheared) s.sheared = true;
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
     if (this.isAnimal) {
@@ -943,6 +950,7 @@ export class Mob implements MovingBody {
     }
     const m = this.move;
     this.strafe = 0;
+    if (this.slime) { this.tickSlime(this.slime); return; }
     if (this.def.swimmer) this.rise = 0;
     if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
     if (this.def.flySpeed > 0) { this.tickFlyMove(); return; }
@@ -968,6 +976,19 @@ export class Mob implements MovingBody {
       m.jumping = true;
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
+  }
+
+  /**
+   * vanilla SlimeMoveControl: it turns where it wants to go, and only moves
+   * while a hop lasts: on the ground it waits out its pause standing still.
+   */
+  private tickSlime(s: SlimeData): void {
+    this.yaw = this.headYaw = rotateTowards(this.yaw, s.dir, 90 * DEG);
+    const want = s.want;
+    s.want = 0;
+    this.speed = this.forward = want * this.moveSpeed;
+    if (!want || !this.onGround) return;
+    if (s.wait-- <= 0) { s.wait = s.pause; this.jump(); } else this.speed = this.forward = 0;
   }
 
   /**

@@ -1,15 +1,16 @@
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
-import { isHay, FROGSPAWN,
+import { isHay, FROGSPAWN, INFESTED_HOST,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, IS_FENCE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
-import { EFFECT_IDS, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
+import { EFFECT_IDS, FIRE_CAUSES, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
+import { INSTANT_DAMAGE, INSTANT_HEALTH, POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
 import { getItem, type EffectId } from '../../inventory/items';
 import { finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
@@ -32,6 +33,9 @@ import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
 import './llama';
+import { touchPlayers } from './slime';
+import { ALARM_TICKS } from './silverfish';
+import { tickWitch } from './witch';
 import type { Hive } from '../hive';
 import { loadBee, newBee, sting, tickBee } from './bee';
 import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
@@ -74,6 +78,12 @@ export interface MobHost {
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
   /** A llama spits at someone (vanilla LlamaSpit). */
   spit(m: Mob, p: MobPlayer): void;
+  /** A witch throws a splash potion. */
+  throwPotion(m: Mob, p: MobPlayer, item: string): void;
+  /** How bright the moon is, 0 (new) to 1 (full). */
+  moon(): number;
+  /** A puff of smoke the size of a mob. */
+  puff(m: Mob): void;
   playerEffect(id: string, effect: EffectId, ticks: number): void;
   /** Regeneration for a player who fought beside an axolotl: 5 seconds more each time, 2 minutes at most. */
   axolotlHelps(id: string): void;
@@ -206,6 +216,8 @@ export class MobManager implements MobEnv {
       skyDarken: () => host.skyDarken(),
       thundering: () => host.thundering(),
       worldSpawn: () => host.worldSpawn(),
+      seed: host.seed,
+      moon: () => host.moon(),
       animalsAt: (x, z) => {
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
         return c ? BIOME_ANIMALS[biomeById(c.getBiome(x & 15, z & 15)).name.replace('blockbound:', '')] ?? null : null;
@@ -259,7 +271,7 @@ export class MobManager implements MobEnv {
   view(o: Mob): MobPlayer {
     return {
       id: `mob:${o.id}`, x: o.x, y: o.y, z: o.z, eyeY: o.eyeY, attackable: o.alive && o.playDead <= 0, held: o.held, sneaking: false,
-      mob: o, halfWidth: o.width / 2, height: o.height,
+      mob: o, halfWidth: o.width / 2, height: o.height, health: o.health, hasEffect: (id) => o.effects.has(id),
     };
   }
   *mobsNear(x: number, y: number, z: number, dx: number, dy: number, dz: number): Iterable<Mob> {
@@ -415,6 +427,67 @@ export class MobManager implements MobEnv {
     this.event(m, 'spit');
     this.host.spit(m, p);
   }
+  throwPotion(m: Mob, p: MobPlayer, item: string): void { this.event(m, 'attack'); this.host.throwPotion(m, p, item); }
+
+  /**
+   * What a potion does to a mob (vanilla MobEffect.applyInstantenousEffect,
+   * and splashes shortening an effect with distance): healing hurts the
+   * undead, and harming heals them.
+   */
+  takePotion(m: Mob, potion: PotionId, k = 1, by?: Mob, player?: { id: string; x: number; z: number }): void {
+    if (!m.alive) return;
+    const p = POTIONS[potion];
+    if (p.effect === 'instant_health' || p.effect === 'instant_damage') {
+      const heals = (p.effect === 'instant_health') !== m.def.undead;
+      const n = Math.floor(k * (heals ? INSTANT_HEALTH : INSTANT_DAMAGE) + 0.5);
+      if (heals) m.health = Math.min(m.maxHealth, m.health + n);
+      else if (n > 0) this.hurt(m, n, { cause: 'magic', mob: by, player });
+      return;
+    }
+    const ticks = Math.floor(k * p.duration + 0.5);
+    if (ticks > SPLASH_MIN_TICKS) this.addEffect(m, p.effect, ticks, 0);
+  }
+
+  wakeBlock(x: number, y: number, z: number): void {
+    const id = this.world.getBlockOr(x, y, z, AIR), host = INFESTED_HOST[id];
+    if (host === undefined) return;
+    if (!this.griefing) { this.world.setBlock(x, y, z, host); return; }
+    this.world.setBlock(x, y, z, AIR);
+    this.host.blockBroken(x, y, z, id);
+    this.releaseSilverfish(x, y, z);
+  }
+  /** One comes out of the block that was here (vanilla InfestedBlock.spawnInfestation). */
+  releaseSilverfish(x: number, y: number, z: number): Mob {
+    const m = this.spawn('silverfish', x + 0.5, y, z + 0.5);
+    this.host.puff(m);
+    return m;
+  }
+  vanish(m: Mob): void { this.host.puff(m); this.remove(m); }
+  swallow(m: Mob, prey: Mob): void {
+    this.hurt(prey, 10, { cause: 'mob', mob: m }); // vanilla Frog attack damage
+  }
+
+  /** Make a slime this big, at full health (vanilla Slime.setSize). */
+  setSlimeSize(m: Mob, size: number): void {
+    m.variant = String(size);
+    m.health = m.maxHealth;
+    m.extraVersion++;
+  }
+
+  /** What is left of a slime falls apart into two to four of half its size (vanilla Slime.remove). */
+  private split(m: Mob): void {
+    const size = slimeSize(m.variant);
+    if (size < 2) return;
+    const n = 2 + Math.floor(this.rand() * 3), f = m.width / 2;
+    for (let i = 0; i < n; i++) {
+      const s = this.spawn('slime', m.x + (i % 2 - 0.5) * f, m.y + 0.5, m.z + (Math.floor(i / 2) - 0.5) * f);
+      this.setSlimeSize(s, Math.floor(size / 2));
+      s.persistent = m.persistent;
+      s.customName = m.customName;
+      s.noAi = m.noAi;
+    }
+  }
+
   canSee(m: Mob, x: number, y: number, z: number): boolean {
     // March through the cells on the line (vanilla clips against block colliders).
     const sx = m.x, sy = m.eyeY, sz = m.z;
@@ -600,6 +673,7 @@ export class MobManager implements MobEnv {
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
     if (m.def.dolphin) { m.air = DOLPHIN_AIR; m.canPickUpLoot = true; }
     if (type === 'bee') m.bee = newBee(() => this.rand());
+    if (type === 'slime') { m.variant = '1'; m.slime = { dir: yaw, want: 0, wait: Math.floor(this.rand() * 10), pause: 10 }; }
     if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
@@ -762,7 +836,7 @@ export class MobManager implements MobEnv {
     if (m.invulnerable > 0) m.invulnerable--;
     if (m.dead) {
       // vanilla tickDeath: fall over for 20 ticks, then vanish in a puff.
-      if (++m.deathTime >= DEATH_TICKS) this.remove(m);
+      if (++m.deathTime >= DEATH_TICKS) { if (m.type === 'slime') this.split(m); this.remove(m); }
       return;
     }
     if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > HURT_MEMORY) m.lastHurtBy = null;
@@ -793,6 +867,7 @@ export class MobManager implements MobEnv {
       if (!m.noAi) tickBee(m, this);
     }
     if (m.type === 'armadillo') this.tickArmadillo(m);
+    if (m.type === 'witch' && !m.noAi) tickWitch(m, this);
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
     if (m.type === 'pufferfish' && !m.noAi) tickPufferfish(m, this);
     if (m.darkTicks > 0 && --m.darkTicks === 0) { m.variant = ''; m.extraVersion++; }
@@ -864,6 +939,7 @@ export class MobManager implements MobEnv {
       if (EGG_STATE[this.world.getBlockOr(ex, ey, ez, AIR)] && this.griefing) this.host.trampleEgg(ex, ey, ez, fell > 0 && familyOf(m.type) !== 'zombie' ? 3 : 100);
     }
     m.turnBody(m.x - ox, m.z - oz);
+    if (m.slime && !m.noAi) touchPlayers(m, this);
     if (m.canPickUpLoot && m.alive) this.pickUpLoot(m);
     if (m.eatTime > 0) m.eatTime--;
     if (m.type === 'chicken' && !m.baby && !m.chickenJockey && --m.eggTime <= 0) {
@@ -1014,6 +1090,8 @@ export class MobManager implements MobEnv {
   hurt(m: Mob, amount: number, src: MobDamage): number {
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
+    if (m.effects.has('fire_resistance') && FIRE_CAUSES.has(src.cause)) return 0;
+    if (m.type === 'witch' && src.cause === 'magic') { if (src.mob === m) return 0; amount *= 0.15; } // vanilla Witch.getDamageAfterMagicAbsorb
     if (m.roll !== 'idle') amount = Math.max(0, (amount - 1) / 2); // vanilla Armadillo.hurt: half of it stops at the shell
     let dealt: number;
     let fresh = false;
@@ -1062,6 +1140,7 @@ export class MobManager implements MobEnv {
     const from = src.from ?? src.player ?? src.mob;
     if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
+    if (m.type === 'silverfish' && m.alarm === 0 && (src.player || src.mob || src.cause === 'magic')) m.alarm = ALARM_TICKS;
     if (m.health <= 0) this.die(m, src);
     if (familyOf(m.type) === 'zombie' && before > m.health) this.callReinforcements(m, src);
     return before - m.health + absorbed;
@@ -1128,7 +1207,7 @@ export class MobManager implements MobEnv {
     // vanilla AxolotlAi.onStopAttacking: a player who finishes off what an axolotl fights is healed for it.
     if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 20, 20, 20)) if (o.type === 'axolotl' && o.target === `mob:${m.id}`) { this.host.axolotlHelps(src.player.id); break; }
     // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
-    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
+    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer, src.mob)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of this.equipmentDrops(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
   }
@@ -1209,7 +1288,7 @@ export class MobManager implements MobEnv {
   }
 
   /** Vanilla entity loot tables; meat comes out cooked when the mob died burning. */
-  loot(m: Mob, byPlayer: boolean): ItemStack[] {
+  loot(m: Mob, byPlayer: boolean, killer?: Mob): ItemStack[] {
     const r = () => this.rand();
     const upTo = (n: number) => Math.floor(r() * (n + 1));
     const between = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
@@ -1258,7 +1337,18 @@ export class MobManager implements MobEnv {
         add('blockbound:string', upTo(2));
         if (byPlayer) add('blockbound:spider_eye', Math.max(0, between(-1, 1)));
         break;
-      case 'skeleton': case 'stray': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
+      case 'slime':
+        // vanilla slime loot: only the smallest leave slimeballs, and always one inside a frog.
+        if (slimeSize(m.variant) === 1) add('blockbound:slime_ball', killer?.type === 'frog' ? 1 : upTo(2));
+        break;
+      case 'witch': {
+        // vanilla witch loot: one to three handfuls of her stock, and redstone.
+        const stock = ['glowstone_dust', 'sugar', 'spider_eye', 'glass_bottle', 'gunpowder', 'stick', 'stick'];
+        for (let i = between(1, 3); i > 0; i--) add(`blockbound:${stock[Math.floor(r() * stock.length)]}`, upTo(2));
+        add('blockbound:redstone', between(4, 8));
+        break;
+      }
+      case 'skeleton': case 'stray': case 'bogged': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
     }
     return out;
   }
@@ -1672,6 +1762,15 @@ export class MobManager implements MobEnv {
     return true;
   }
 
+  /** Cut the mushrooms off a bogged: two, of either kind (vanilla Bogged.shear). */
+  shearBogged(m: Mob): boolean {
+    if (m.type !== 'bogged' || m.sheared || !m.alive) return false;
+    m.sheared = true;
+    for (let i = 0; i < 2; i++) this.host.spawnItem(m.x, m.y + m.height, m.z, { item: this.rand() < 0.5 ? 'blockbound:brown_mushroom' : 'blockbound:red_mushroom', count: 1 });
+    this.event(m, 'shear');
+    return true;
+  }
+
   /** Shear a sheep (vanilla Sheep.shear): 1-3 wool popping out, and it is bare until it eats grass. */
   shear(m: Mob): boolean {
     if (m.type !== 'sheep' || m.sheared || !m.alive) return false;
@@ -1822,6 +1921,8 @@ export class MobManager implements MobEnv {
       m.home = Array.isArray(h) && h.length === 3 && h.every(Number.isFinite) ? { x: h[0], y: h[1], z: h[2] } : { x: Math.floor(m.x), y: Math.floor(m.y), z: Math.floor(m.z) };
       m.pregnant = s.pregnant === true;
     }
+    if (m.type === 'slime') { m.variant = String(slimeSize(s.variant)); m.slime = { dir: m.yaw, want: 0, wait: 10, pause: 10 }; }
+    if (m.type === 'bogged') m.sheared = s.sheared === true;
     if (m.type === 'bee') m.bee = loadBee(s.bee, () => this.rand());
     if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));
     if (m.def.drifts) m.squid = newSquid(() => this.rand());

@@ -190,7 +190,8 @@ Summary of the scope:
 - Visuals and sound: baby models, equipment on mob models, jockeys, egg and
   breeding particles, new sounds.
 - New mobs: land animals (done, from the wolf to the frog and the bat),
-  mounts with leads and name tags (done), water mobs (done), bees (done), then villagers and the remaining monsters.
+  mounts with leads and name tags (done), water mobs (done), bees (done), slimes, silverfish,
+  bogged and witches (done), then villagers and traders.
 - Saving, sync and multiplayer safety for all of it; full regression and a
   Stage 5 report.
 

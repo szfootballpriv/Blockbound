@@ -36,6 +36,8 @@ import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
+import { attackBonus } from '../mobs/effects';
+import { INSTANT_DAMAGE, INSTANT_HEALTH, POTIONS, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
@@ -218,6 +220,16 @@ export class GameServer {
         const dx = p.x - m.x, dz = p.z - m.z;
         t.shoot(dx, p.y + (p.height ?? 1.8) / 3 - t.y + Math.hypot(dx, dz) * 0.2, dz, 1.5, 10, () => this.rng.next());
       },
+      throwPotion: (m, p, item) => {
+        // vanilla Witch.performRangedAttack: a slow lob, higher the farther the target is.
+        const t = this.entities.spawnThrown(item, m.x, m.eyeY - 0.1, m.z);
+        t.owner = m.id;
+        const dx = p.x - m.x, dz = p.z - m.z;
+        t.shoot(dx, p.eyeY - 1.1 - t.y + Math.hypot(dx, dz) * 0.2, dz, 0.75, 8, () => this.rng.next());
+        this.fxAt('eggThrow', m.x, m.eyeY, m.z);
+      },
+      moon: () => MOON_BRIGHTNESS[moonPhase(this.sim.time.day)],
+      puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
       axolotlHelps: (id) => { const st = this.players.get(id)?.stats; st?.addEffect('regeneration', Math.min(2400, (st.effects.get('regeneration')?.duration ?? 0) + 100), 0); },
@@ -1105,6 +1117,40 @@ export class GameServer {
     p.using = { slot: p.inventory.selected, item: s.item, ticks: 0 };
   }
 
+  /** What a potion does to a player, `k` of its full strength (see MobManager.takePotion). */
+  private drinkPotion(p: ServerPlayer, id: PotionId, k = 1, by?: Mob | ServerPlayer): void {
+    const { effect, duration } = POTIONS[id];
+    if (effect === 'instant_health') { p.stats.heal(Math.floor(k * INSTANT_HEALTH + 0.5)); return; }
+    if (effect === 'instant_damage') {
+      const n = Math.floor(k * INSTANT_DAMAGE + 0.5);
+      if (n > 0) this.damage(p, n, 'magic', by && by !== p ? by : undefined);
+      return;
+    }
+    const ticks = Math.floor(k * duration + 0.5);
+    if (ticks > SPLASH_MIN_TICKS) p.stats.addEffect(effect, ticks, 0);
+  }
+
+  /**
+   * A splash potion bursts (vanilla ThrownSplashPotion.onHitAsPotion):
+   * everyone within four blocks feels it, less the farther they are; whoever
+   * it hit gets all of it.
+   */
+  private splash(t: Thrown, id: PotionId): void {
+    this.fx('splash', t.x, t.y, t.z, id);
+    const strength = (x: number, y: number, z: number, o: number | string) => (t.struck?.id === o ? 1 : 1 - Math.hypot(x - t.x, y - t.y, z - t.z) / SPLASH_RANGE);
+    const by = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
+    const R = SPLASH_RANGE;
+    for (const m of [...this.mobs.touching(t.x - R, t.y - R / 2, t.z - R, t.x + R, t.y + R / 2, t.z + R)]) {
+      const k = strength(m.x, m.y, m.z, m.id);
+      if (k > 0) this.mobs.takePotion(m, id, k, typeof t.owner === 'number' ? by as Mob : undefined, typeof t.owner === 'string' && by ? { id: t.owner, x: by.x, z: by.z } : undefined);
+    }
+    for (const p of this.players.values()) {
+      if (p.stats.dead || p.gameMode === 'spectator' || Math.abs(p.x - t.x) > R || p.y > t.y + R / 2 || p.y + poseHeight(p.sneaking) < t.y - R / 2 || Math.abs(p.z - t.z) > R) continue;
+      const k = strength(p.x, p.y, p.z, p.id);
+      if (k > 0) this.drinkPotion(p, id, k, by);
+    }
+  }
+
   private stopUsing(p: ServerPlayer, done: boolean): void {
     p.using = null;
     p.send({ t: 'useFinished', done });
@@ -1117,7 +1163,15 @@ export class GameServer {
     if (u.item === 'blockbound:bow') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     const food = getItem(s.item)?.food;
     if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
-    if (getItem(s.item)?.use === 'drink') {
+    const potion = getItem(s.item)?.potion;
+    if (potion) {
+      // vanilla PotionItem.finishUsingItem: feel it, and keep the bottle.
+      this.drinkPotion(p, potion);
+      if (p.gameMode !== 'creative') {
+        p.inventory.slots[u.slot] = { item: 'blockbound:glass_bottle', count: 1 };
+        this.markInv(p);
+      }
+    } else if (getItem(s.item)?.use === 'drink') {
       // vanilla MilkBucketItem.finishUsingItem: clear every effect, leave the empty bucket.
       p.stats.effects.clear();
       if (p.gameMode !== 'creative') {
@@ -1288,6 +1342,7 @@ export class GameServer {
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting,
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
+      health: p.stats.health, hasEffect: (id) => p.stats.effects.has(id),
     };
   }
 
@@ -1326,7 +1381,7 @@ export class GameServer {
     const sprintHit = p.sprinting && strong;
     const inWater = isInWater(this.world, p);
     const crit = strong && p.stats.fallDistance > 0 && !p.onGround && !isClimbing(this.world, p) && !inWater && !p.sprinting;
-    const damage = playerAttackDamage(item?.tool?.attackDamage ?? 1, f, crit);
+    const damage = playerAttackDamage(Math.max(0, (item?.tool?.attackDamage ?? 1) + attackBonus((id) => p.stats.effects.get(id))), f, crit);
     const sweep = strong && !crit && !sprintHit && p.onGround && item?.tool?.kind === 'sword';
     const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
     const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
@@ -1437,7 +1492,7 @@ export class GameServer {
     if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
     const held = p.inventory.selectedStack();
     if (this.nameOrLeash(p, m, held)) return true;
-    if (held?.item === 'blockbound:shears' && m.type === 'sheep' && this.mobs.shear(m)) {
+    if (held?.item === 'blockbound:shears' && (this.mobs.shear(m) || this.mobs.shearBogged(m))) {
       this.damageHeldItem(p, 1);
       return true;
     }
@@ -1565,6 +1620,7 @@ export class GameServer {
     a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4, () => this.rng.next());
     // vanilla Stray.getArrow: its arrows carry Slowness for 30 seconds.
     if (m.type === 'stray') a.effect = { id: 'slowness', duration: 600 };
+    if (m.type === 'bogged') a.effect = { id: 'poison', duration: 100 }; // vanilla Bogged.getArrow: five seconds
   }
 
   /** Mobs and living, non-spectating players near an arrow's path. */
@@ -1634,7 +1690,9 @@ export class GameServer {
     const cp = Math.cos(pitch);
     const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
     t.owner = p.id;
-    t.shoot(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, 1.5, 1, () => this.rng.next());
+    // vanilla SplashPotionItem: lobbed, 20 degrees above the look and slower than an egg.
+    const splash = getItem(stack.item)?.splash;
+    t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, splash ? 0.5 : 1.5, 1, () => this.rng.next());
     this.fx('eggThrow', p.x, p.y + 1.5, p.z);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
@@ -1645,6 +1703,7 @@ export class GameServer {
 
   /** A thrown egg struck someone: no damage, but it still knocks back and startles (vanilla hurt for 0). */
   private thrownHit(t: Thrown, target: ArrowTarget): void {
+    if (getItem(t.item)?.splash) return; // the burst does it all
     const back = { x: -t.vx, z: -t.vz };
     if (t.item === 'blockbound:llama_spit') {
       // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
@@ -1669,6 +1728,8 @@ export class GameServer {
    * chick hatches - 1 time in 32 of those, four.
    */
   private thrownBroke(t: Thrown): void {
+    const potion = getItem(t.item)?.potion;
+    if (potion) { this.splash(t, potion); return; }
     this.fx('thrownBreak', t.x, t.y, t.z, t.item);
     if (t.item !== 'blockbound:egg') return;
     if (Math.floor(this.rng.next() * 8) !== 0) return;
@@ -1958,6 +2019,7 @@ export class GameServer {
     p.breaking = null;
     this.breakFx(x, y, z, id);
     if (hive) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
+    if (B.INFESTED_HOST[id] !== undefined && p.gameMode === 'survival') this.mobs.releaseSilverfish(x, y, z);
     if (p.gameMode === 'survival') {
       for (const s of lootFor(lootId, held?.item ?? null, () => this.rng.next())) this.entities.popResource(x, lootY, z, s);
       p.stats.addExhaustion(0.005);

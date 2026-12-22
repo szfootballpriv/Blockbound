@@ -32,6 +32,8 @@ export function frogModel(kind: FrogVariant): ModelDef {
       { name: 'head', parent: 'body', pivot: [0, 4, 3], cubes: [{ from: [-3.5, 3, -4], size: [7, 3, 9], inflate: 0.02 }] },
       { name: 'eyeR', parent: 'head', pivot: [2, 7, -1.5], cubes: [{ from: [0.5, 6, -3], size: [3, 2, 3] }] },
       { name: 'eyeL', parent: 'head', pivot: [-2, 7, -1.5], cubes: [{ from: [-3.5, 6, -3], size: [3, 2, 3] }] },
+      // Three links that slide out of its mouth one after the other.
+      ...[0, 1, 2].map((i) => ({ name: `tongue${i}`, parent: 'body', pivot: [0, 3.4, -3] as [number, number, number], cubes: [{ from: [-1.5, 3.1, -3.9] as [number, number, number], size: [3, 0.6, 7] as [number, number, number] }, ...(i === 2 ? [{ from: [-2, 2.9, -4.4] as [number, number, number], size: [4, 1, 2] as [number, number, number] }] : [])] })),
       { name: 'throat', parent: 'body', pivot: [0, 2.2, -2], cubes: [{ from: [-3.5, 1, -4], size: [7, 2, 3], inflate: 0.1 }] },
       { name: 'armR', parent: 'body', pivot: [4, 3, -2.5], cubes: [{ from: [3, 0, -3.5], size: [2, 3, 3] }, { from: [0, 0.12, -7.5], size: [8, 0, 8] }] },
       { name: 'armL', parent: 'body', pivot: [-4, 3, -2.5], cubes: [{ from: [-5, 0, -3.5], size: [2, 3, 3] }, { from: [-8, 0.12, -7.5], size: [8, 0, 8] }] },
@@ -39,6 +41,7 @@ export function frogModel(kind: FrogVariant): ModelDef {
       { name: 'legL', pivot: [-3.5, 3, 4], cubes: [{ from: [-5.5, 0, 2], size: [3, 3, 4] }, { from: [-9.5, 0.08, 0], size: [8, 0, 8] }] },
     ],
     paint(part, cube, face, u, v, w, h, p) {
+      if (part.startsWith('tongue')) return shade(grain([222, 104, 112], p, 0.08, 305), face, u, v, w, h, 0.14);
       const limb = part.startsWith('arm') || part.startsWith('leg');
       if (limb && cube === 1) {
         const side = part.endsWith('R') ? 1 : -1, arm = part.startsWith('arm');

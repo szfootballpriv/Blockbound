@@ -5,6 +5,7 @@ import { MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
+import { isSlimeChunk } from './slime';
 
 /**
  * Natural spawning (vanilla NaturalSpawner): every tick, monsters may spawn
@@ -42,8 +43,9 @@ export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => numb
   return max > min ? min + Math.floor(rand() * (1 + max - min)) : min;
 }
 
-/** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has; zombie villagers count as zombies). */
-const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100]];
+/** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has; zombie villagers count as zombies). Slimes come up only in their own chunks (see slimeSpawn). */
+const OTHERS: SpawnEntry[] = [['slime', 100], ['witch', 5, 1, 1]];
+const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100], ...OTHERS];
 /**
  * Biomes with their own monsters (vanilla OverworldBiomes): husks in the
  * desert, strays on snowy plains, drowned in rivers (rarely frozen ones) and
@@ -52,8 +54,9 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 100], ['skeleton', 100
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
-  desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80]],
-  snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80]],
+  desert: [['spider', 100], ['zombie', 20], ['skeleton', 100], ['husk', 80], ...OTHERS],
+  snowy_plains: [['spider', 100], ['zombie', 100], ['skeleton', 20], ['stray', 80], ...OTHERS],
+  swamp: [['spider', 100], ['zombie', 100], ['skeleton', 70], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
   bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,
@@ -103,6 +106,9 @@ export interface SpawnerHost {
   skyDarken(): number;
   thundering(): boolean;
   worldSpawn(): { x: number; z: number };
+  seed: number;
+  /** Brightness of the moon, 0 to 1. */
+  moon(): number;
   /** Animals that may spawn on grass in the column's biome, or none. */
   animalsAt(x: number, z: number): SpawnEntry[] | null;
   /** The column's biome name, without the namespace. */
@@ -215,7 +221,7 @@ export class NaturalSpawner {
         if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
         if (!this.canSpawnAt(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
-        if (m.variant && type !== 'salmon') m.variant = coat ??= m.variant; // one coat for the whole group
+        if (m.variant && type !== 'salmon' && type !== 'slime') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
         spawned++;
@@ -275,6 +281,17 @@ export class NaturalSpawner {
     return y >= SEA_LEVEL - 13 && y <= SEA_LEVEL && wet(-1) && wet(1);
   }
 
+  /**
+   * vanilla Slime.checkSlimeSpawnRules: in a swamp on moonlit nights, or in
+   * any light far down in a slime chunk.
+   */
+  private slimeSpawn(x: number, y: number, z: number): boolean {
+    const h = this.host, w = h.world, r = () => h.rand();
+    if (h.biomeAt(x, z) === 'swamp' && y > 50 && y < 70 && r() < 0.5 && r() < h.moon()
+      && Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(r() * 8)) return true;
+    return y < 40 && Math.floor(r() * 10) === 0 && isSlimeChunk(h.seed, Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+  }
+
   /** Block, room and light checks (vanilla SpawnPlacements ON_GROUND + the type's spawn rules). */
   canSpawnAt(type: MobType, x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
@@ -295,6 +312,7 @@ export class NaturalSpawner {
         }
       }
     }
+    if (type === 'slime') return this.slimeSpawn(x, y, z);
     if (def.category === 'monster') {
       if (!this.darkEnough(x, y, z)) return false;
       // vanilla Husk/Stray spawn rules: only under the open sky.

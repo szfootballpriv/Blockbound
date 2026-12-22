@@ -537,5 +537,19 @@ is recorded as a limitation.
       broken nest is lost and a broken hive always comes out empty; no honey
       blocks or candles; nests only in chunks generated from now on; no
       sounds of their own.
-   5. villagers, traders, witches, slimes, silverfish and bogged.
+   5. slimes, silverfish, bogged and witches: **Done** (commit "Stage 5 L1"):
+      - slimes in three sizes that hop, squash and split, see-through with a
+        face inside; deep down in a tenth of all chunks, and in swamps by
+        moonlight. Frogs catch the small ones with their tongue;
+      - silverfish hidden in infested stone under the mountains, calling each
+        other out when hurt and crawling back when left alone. Infested stone
+        is new in chunks generated from now on;
+      - bogged in swamps, with poisoned arrows and mushrooms to shear;
+      - witches anywhere in the dark, throwing and drinking potions;
+      - ten potions, as a drink and as a splash. Fire resistance is a new
+        effect, strength and weakness now change how hard players hit, and
+        every effect is kept in the save.
+      Known gaps: no brewing, so potions come from witches or the creative
+      inventory; bogged drop no tipped arrows; no sounds of their own.
+   6. villagers, zombie villagers and wandering traders.
 5. Polish, performance with many mobs, full regression and the report.

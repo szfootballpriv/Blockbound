@@ -1004,6 +1004,17 @@ current Java Edition. Models, skins and sounds are this game's own.
   leaves the world and waits there as a `SavedMob`. Honey and facing are in the
   block id (`HIVE_STATE`, `hiveBlock`). Nests in new terrain come from the pure
   `nestSpot` (trees.ts) and get their bees through `WorldSim.onNest`.
+- Slime (`server/mobs/slime.ts`): its size is its `variant`; `slimeSize` and
+  `sizeFactor` (defs.ts) scale the box, health and drawing. `MobManager.split`
+  runs at the end of the death animation. The jelly is a second mesh on the
+  same bones with the `CLEAR` shader variant (`MobRenderer.wear`).
+- Silverfish (`server/mobs/silverfish.ts`): `INFESTED_HOST` (blocks.ts) maps an
+  infested block to the stone it looks like; breaking one in survival lets a
+  silverfish out, and `MobEnv.wakeBlock`/`vanish` move them in and out.
+- Witch (`server/mobs/witch.ts`): `chooseThrow` and `chooseDrink` pick from
+  `POTIONS` (`inventory/potions.ts`). `GameServer.splash` applies a broken
+  potion to players and mobs by distance; `MobManager.takePotion` does it for a
+  mob, the other way round for the undead.
 - Seagrass: plants that are water. Its blocks have a fluid level, so flow,
   swimming and drawing treat them as a source; `remnant` is what is left when
   one goes. The mesher draws the liquid and the plant.
@@ -1334,6 +1345,8 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/atlas.test.ts` | Packing two or four tiles per layer puts every pixel in the right slot and layer; the tile count needs packing to fit in 256 layers and fits once packed; `atlasPack` picks the smallest packing that fits |
 | `tests/e2e/atlas.spec.ts` | Real Chromium: a wall of every static opaque cube block rendered with the normal atlas, with `?atlas=packed` (2 tiles a layer) and with `?atlas=packed4` (4 a layer), close up and from 30 blocks back (mip levels), compared pixel for pixel |
 | `tests/e2e/animals.spec.ts` | Real Chromium, mouse and keyboard: planting sweet berries, growing the bush with bone meal, picking it, and walking through a row of ripe bushes at about half speed while losing health; taming a wolf with bones, dyeing its collar, healing it, telling it to stand and being followed; a rabbit leaping and bolting from the player; a fox pouncing on a chicken, carrying off its loot and sleeping by day; taming a cat with fish and finding it asleep on a bed; taming a parrot with seeds, having it fly after the player onto a shoulder, and shaking it off; a goat's charge throwing the player; a polar bear rearing up and striking; an armadillo curling up, brushing it, wolf armor drawn on a wolf; planting bamboo, growing it and cutting it with a sword, and a panda sitting down to eat it; laying frogspawn on water, carrying a tadpole in a bucket and pouring it out, feeding a frog, and a bat hanging from the roof |
+| `tests/unit/swamp-monsters.test.ts` | Slimes: size, hopping, touch damage, splitting, slime chunks, saving, frogs; silverfish: infested blocks, alarm, hiding; bogged: arrows and shearing; witches: what they throw, drink, resist and drop; potions drunk, splashed, saved, and strength and weakness; models and tiles |
+| `tests/e2e/monsters.spec.ts` | Real Chromium, mouse: shearing a bogged, splitting a slime with a splash potion, mining out a silverfish, a witch throwing and drinking |
 | `tests/e2e/bees.spec.ts` | Real Chromium: honey bottled and drunk, combs cut, the bees' revenge, a bee pollinating |
 | `tests/e2e/water.spec.ts` | Real Chromium, mouse and keyboard: fish and axolotls in and out of buckets, a pufferfish's sting, a dolphin's grace, feeding an axolotl, laying down and hatching turtle eggs |
 | `tests/e2e/mounts.spec.ts` | Real Chromium, mouse and keyboard: saddling, riding, leaping and getting off a horse; a donkey's chest and saving while riding; leading a cow, tying it to a fence and naming it; a llama's carpet and a camel's dash |

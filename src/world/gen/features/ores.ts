@@ -67,6 +67,8 @@ export const ORE_FEATURES: BlobFeature[] = [
   { name: 'lapis', block: B.LAPIS_ORE, size: 7, count: 2, extraChance: 0, height: triangle(0, 32), biomes: anywhere, replace: ORE_HOST },
   { name: 'diamond', block: B.DIAMOND_ORE, size: 8, count: 1, extraChance: 0.5, height: uniform(5, 16), biomes: anywhere, replace: ORE_HOST },
   { name: 'emerald', block: B.EMERALD_ORE, size: 1, count: 6, extraChance: 0, height: uniform(5, 100), biomes: mountains, replace: ORE_HOST },
+  // vanilla infested stone: silverfish in the rock of every mountain biome. Last, so that no other vein moves.
+  { name: 'infested', block: B.INFESTED_STONE, size: 9, count: 14, extraChance: 0, height: uniform(5, 63), biomes: mountains, replace: STONE_ONLY },
 ];
 
 export interface BlobTarget {
