@@ -90,7 +90,12 @@ export class World {
 
   onChunkAdded(l: ChunkListener): void { this.chunkAddedListeners.push(l); }
   onChunkRemoved(l: ChunkListener): void { this.chunkRemovedListeners.push(l); }
-  onBlockChanged(l: BlockListener): void { this.blockListeners.push(l); }
+  /**
+   * `first`: hear of a change before those already listening. Some of them
+   * change more blocks on the spot (lava set beside water hardens at once),
+   * and later listeners hear of those before the change that caused them.
+   */
+  onBlockChanged(l: BlockListener, first = false): void { if (first) this.blockListeners.unshift(l); else this.blockListeners.push(l); }
   onLightChanged(l: SectionsListener): void { this.lightListeners.push(l); }
 
   /** Block id at world coordinates. Unloaded chunks read as air. */

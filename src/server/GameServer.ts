@@ -136,6 +136,9 @@ const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
 
+/** What nobody may do while a match counts down. */
+const FROZEN_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['attack', 'startUse', 'placeBlock', 'useItem', 'startBreak', 'breakBlock', 'extinguish', 'interact', 'drop']);
+
 /** How far (horizontally) clients are told about dropped items (vanilla: 6 chunks). */
 export const ITEM_TRACKING_RANGE = 96;
 /** How far clients are told about mobs (vanilla tracking range: animals 10 chunks, monsters 8). */
@@ -466,6 +469,7 @@ export class GameServer {
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
+    if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
     switch (msg.t) {
       case 'move':
         this.handleMove(p, msg);
@@ -596,6 +600,8 @@ export class GameServer {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
     if ((msg.tp ?? 0) !== p.teleportId) return; // sent before a teleport
     if (p.sleeping || p.riding !== null) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed, or carried
+    // Before a round begins everyone stays where they were put.
+    if (this.rules?.frozen && Math.hypot(msg.x - p.x, msg.z - p.z) > 0.5) { this.teleport(p, p.x, p.y, p.z); return; }
     const dx = msg.x - p.x, dy = msg.y - p.y, dz = msg.z - p.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
@@ -1046,6 +1052,38 @@ export class GameServer {
     }
     const s = this.world.isLoadedAt(this.spawn.x, this.spawn.z) ? this.findSpawnPoint(Math.floor(this.spawn.x), Math.floor(this.spawn.z)) : this.spawn;
     this.teleport(p, s.x, s.y, s.z);
+  }
+
+  // --- Matches ------------------------------------------------------------------------
+
+  /** A player as good as new, somewhere else: health, hunger, effects, cooldowns and whatever they were doing. */
+  renew(p: ServerPlayer, x: number, y: number, z: number, yaw: number): void {
+    const dead = p.stats.dead;
+    this.closeMenu(p, false);
+    p.stats.reset();
+    p.foe = null;
+    p.using = p.breaking = null;
+    p.sprintSpent = p.sprinting = p.sneaking = false;
+    p.airVy = 0;
+    p.attackTicker = 100;
+    p.lastHeld = p.inventory.selectedStack()?.item ?? null;
+    for (const item of [...p.cooldowns.keys()]) this.setCooldown(p, item, 0);
+    this.markInv(p);
+    if (dead) this.playerSync.event(p, 'respawn');
+    p.send({ t: 'renewed' });
+    this.teleport(p, x, y, z, yaw);
+    p.pitch = 0;
+  }
+
+  /** Tell everyone to stand still, or that they may move. */
+  hold(on: boolean): void { for (const p of this.players.values()) p.send({ t: 'hold', on }); }
+
+  /** Set a block without loot or a burst of fragments for what was there. */
+  setQuietly(x: number, y: number, z: number, id: number): void {
+    const k = `${x},${y},${z}`;
+    this.noDrop.add(k);
+    this.world.setBlock(x, y, z, id);
+    this.noDrop.delete(k);
   }
 
   // --- Beds and sleeping ------------------------------------------------------------

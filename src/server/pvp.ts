@@ -28,6 +28,10 @@ export interface WorldRules {
   died(p: ServerPlayer, message: string): void;
   mayBreak(x: number, y: number, z: number): boolean;
   mayPlace(x: number, y: number, z: number): boolean;
+  /** Everyone stands still and keeps their hands to themselves (the count before a round). */
+  frozen: boolean;
+  /** A player hurt another. */
+  struck?(by: ServerPlayer, dealt: number): void;
 }
 
 /** Vertical motion the server gives a player standing on the ground (one tick of gravity and drag). */
@@ -72,6 +76,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   // Immune for now, or a shield took it: neither costs the attacker their sprint.
   if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
   t.foe = { name: p.name, tick: server.tickCount };
+  server.rules?.struck?.(p, dealt);
   const lx = Math.sin(p.yaw), lz = Math.cos(p.yaw);
   if (fresh) {
     const base = { strength: 0.4, x: p.x - t.x, z: p.z - t.z };

@@ -310,6 +310,9 @@ export type ServerMessage =
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
   | { t: 'knockback'; vx: number; vy: number; vz: number }
   /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */
+  /** Matches: stand still (or move again); and everything about you starts afresh. */
+  | { t: 'hold'; on: boolean }
+  | { t: 'renewed' }
   | { t: 'cooldown'; item: string; ticks: number }
   | { t: 'playerAdd'; player: PlayerState }
   | { t: 'playerRemove'; id: number }

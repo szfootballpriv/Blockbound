@@ -80,6 +80,8 @@ export class WorldSim {
   readonly time: TimeState;
   /** Difficulty id (0 peaceful .. 3 hard): fire spreads a little faster on harder difficulties. */
   difficultyId = 2;
+  /** Nothing happens by itself: no weather, no passing of the day, no growth, and fire stays where it was lit (arenas). */
+  still = false;
   /**
    * Remove a block without loot (burnt blocks leave nothing). The server
    * replaces this so its drop-on-removal hook skips the cell.
@@ -98,6 +100,7 @@ export class WorldSim {
       rainingAt: (x, y, z) => this.isRainingAt(x, y, z),
       get raining() { return sim.weather.raining; },
       get difficulty() { return sim.difficultyId; },
+      get still() { return sim.still; },
       remove: (x, y, z) => this.removeWithoutLoot(x, y, z),
       set: (x, y, z, id) => { this.world.setBlock(x, y, z, id); },
     };
@@ -194,6 +197,7 @@ export class WorldSim {
       }
     }
     this.time.game++;
+    if (this.still) return;
     this.time.day++;
     this.tickWeather();
     this.randomTicks();

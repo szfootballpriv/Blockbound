@@ -6,6 +6,7 @@
  */
 import type { ChunkGenerator } from './ChunkGenerator';
 import { OverworldGenerator } from './OverworldGenerator';
+import { ArenaGenerator } from './ArenaGenerator';
 import { LegacyOverworldGenerator } from './legacy/OverworldV1';
 
 export type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
@@ -27,6 +28,11 @@ export const DIMENSIONS: Record<string, DimensionType> = {
     hasSkyLight: true,
     createGenerator: (seed, version) =>
       version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed),
+  },
+  'blockbound:arena': {
+    id: 'blockbound:arena',
+    hasSkyLight: true,
+    createGenerator: (seed) => new ArenaGenerator(seed),
   },
 };
 

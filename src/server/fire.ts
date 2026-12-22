@@ -27,6 +27,8 @@ export interface FireContext {
   raining: boolean;
   /** Difficulty id: 0 peaceful .. 3 hard (fire spreads a little more on harder difficulties). */
   difficulty: number;
+  /** Fire neither spreads nor burns anything away: it dies down as on bare stone. */
+  still?: boolean;
   /** Remove a block that burned away: no loot. */
   remove(x: number, y: number, z: number): void;
   /** Set a block, as burning does (no loot from what it replaces). */
@@ -77,7 +79,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   if (ctx.raining && isNearRain(ctx, x, y, z) && r.next() < 0.2 + age * 0.03) { ctx.remove(x, y, z); return false; }
   const newAge = Math.min(15, age + (r.nextInt(3) >> 1));
   if (newAge !== age) ctx.set(x, y, z, FIRE_AGES[newAge]);
-  if (!hasFlammableNeighbour(w, x, y, z)) {
+  if (ctx.still || !hasFlammableNeighbour(w, x, y, z)) {
     if (!sturdyTop(w.getBlock(x, y - 1, z)) || age > 3) { ctx.remove(x, y, z); return false; }
     return true;
   }
