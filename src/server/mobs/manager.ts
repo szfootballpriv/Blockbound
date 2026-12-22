@@ -4,7 +4,8 @@ import { isHay, FROGSPAWN, INFESTED_HOST,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, IS_FENCE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS } from '../../world/blocks';
-import { FLUID_KIND } from '../../world/blocks';
+import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ, fenceBoxes } from '../../world/blocks';
+import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
@@ -152,6 +153,12 @@ export interface MobDamage {
 /** Harm wolf armor does not take in the wolf's stead (vanilla #bypasses_wolf_armor). */
 const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
 const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming']);
+
+/** Does the line from a point along (dx, dy, dz) pass through the box before its end? */
+function lineHits(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
+  const h = rayBox(ox, oy, oz, dx, dy, dz, ax, ay, az, bx, by, bz);
+  return !!h && h.t <= 1;
+}
 
 /** Vanilla maxEntityCramming game rule. */
 export const MAX_CRAMMING = 24;
@@ -652,21 +659,28 @@ export class MobManager implements MobEnv {
   }
 
   canSee(m: Mob, x: number, y: number, z: number): boolean {
-    // March through the cells on the line (vanilla clips against block colliders).
+    // Cell by cell along the line, against the shapes that are there (vanilla clips against block colliders):
+    // an open door hides only what is behind its thin panel, a slab only what is below its top.
     const sx = m.x, sy = m.eyeY, sz = m.z;
     const dx = x - sx, dy = y - sy, dz = z - sz;
-    const len = Math.hypot(dx, dy, dz);
-    const steps = Math.ceil(len * 4);
-    let last = -1;
-    for (let i = 1; i < steps; i++) {
-      const t = i / steps;
-      const cx = Math.floor(sx + dx * t), cy = Math.floor(sy + dy * t), cz = Math.floor(sz + dz * t);
-      const key = (cx * 73856093) ^ (cy * 19349663) ^ (cz * 83492791);
-      if (key === last) continue;
-      last = key;
+    let cx = Math.floor(sx), cy = Math.floor(sy), cz = Math.floor(sz);
+    const ix = Math.sign(dx), iy = Math.sign(dy), iz = Math.sign(dz);
+    // Fractions of the line: to the next cell wall on each axis, and from wall to wall.
+    const wx = ix ? 1 / Math.abs(dx) : Infinity, wy = iy ? 1 / Math.abs(dy) : Infinity, wz = iz ? 1 / Math.abs(dz) : Infinity;
+    let tx = ix ? (ix > 0 ? cx + 1 - sx : sx - cx) * wx : Infinity, ty = iy ? (iy > 0 ? cy + 1 - sy : sy - cy) * wy : Infinity, tz = iz ? (iz > 0 ? cz + 1 - sz : sz - cz) * wz : Infinity;
+    for (let guard = 0; guard < 400; guard++) {
       const id = this.world.getBlockOr(cx, cy, cz, BEDROCK), o = id * 6;
-      // (Fences and carpets hide nobody: the line passes over or between them.)
-      if (!Number.isNaN(COLLISION[o]) && !IS_FENCE[id] && COLLISION[o + 4] > 0.1) return false;
+      if (IS_FENCE[id]) {
+        for (const f of fenceBoxes(this.world, cx, cy, cz, 1)) if (lineHits(sx, sy, sz, dx, dy, dz, cx + f[0], cy, cz + f[2], cx + f[3], cy + 1, cz + f[5])) return false;
+      } else if (!Number.isNaN(COLLISION[o])) {
+        const c = COLLISION;
+        if (c[o] === 0 && c[o + 1] === 0 && c[o + 2] === 0 && c[o + 3] === 1 && c[o + 4] === 1 && c[o + 5] === 1) return false;
+        const bx = BAMBOO_STATE[id] ? bambooShiftX(cx, cz) : 0, bz = BAMBOO_STATE[id] ? bambooShiftZ(cx, cz) : 0;
+        if (lineHits(sx, sy, sz, dx, dy, dz, cx + bx + c[o], cy + c[o + 1], cz + bz + c[o + 2], cx + bx + c[o + 3], cy + c[o + 4], cz + bz + c[o + 5])) return false;
+      }
+      const next = Math.min(tx, ty, tz);
+      if (next > 1) break;
+      if (tx === next) { cx += ix; tx += wx; } else if (ty === next) { cy += iy; ty += wy; } else { cz += iz; tz += wz; }
     }
     return true;
   }

@@ -264,6 +264,49 @@ describe('helmets in the sun', () => {
   });
 });
 
+describe('what a mob can see', () => {
+  const see = (name: string | null, x = 4.5) => {
+    const { server, world } = setup();
+    const m = server.mobs.spawn('zombie', 4.5, 64, 2.5);
+    m.baby = false;
+    const id = name === null ? 0 : B.BLOCKS.findIndex((b) => b.name === `blockbound:${name}`);
+    expect(id).toBeGreaterThanOrEqual(0);
+    world.setBlock(4, 65, 4, id); // at eye height, on the way
+    return server.mobs.canSee(m, x, 65.7, 8);
+  };
+  it('is blocked by the shape of a block, not by its whole cell', () => {
+    expect(see(null)).toBe(true);
+    expect(see('stone')).toBe(false);
+    // A shut door across the way hides what is behind it; an open one only what is behind its edge.
+    expect(see('oak_door_upper_north_left')).toBe(false);
+    expect(see('oak_door_upper_north_left_open')).toBe(true);
+    // Over a carpet and past a fence post, but not through the post.
+    expect(see('white_carpet')).toBe(true);
+    expect(see('oak_fence')).toBe(false);
+    expect(see('oak_fence', 5.6)).toBe(true);
+  });
+
+  it('keeps a zombie at a shut door while a window shows it the player', () => {
+    for (let seed = 0; seed < 5; seed++) {
+      const { server, world, p } = setup('hard');
+      night(server);
+      const find = (n: string) => B.BLOCKS.findIndex((b) => b.name === `blockbound:${n}`);
+      for (let x = -2; x <= 4; x++) for (let z = -2; z <= 4; z++) for (let y = 0; y < 3; y++) {
+        if (y < 2 && x > -2 && x < 4 && z > -2 && z < 4) continue;
+        if (z === -2 && ((x === 0 && y < 2) || ((x === 1 || x === 2) && y === 1))) continue;
+        world.setBlock(x, 64 + y, z, B.COBBLESTONE);
+      }
+      world.setBlock(0, 64, -2, find('oak_door')); world.setBlock(0, 65, -2, find('oak_door_upper_north_left'));
+      Object.assign(p, { x: 2.8, z: -0.4 });
+      ticks(server, seed);
+      const m = server.mobs.spawn('zombie', 2.5, 64, -3.5);
+      m.baby = false; m.canBreakDoors = true;
+      for (let t = 0; t < 400 && world.getBlock(0, 64, -2) !== 0; t++) { p.stats.health = 20; server.tick(); }
+      expect(world.getBlock(0, 64, -2)).toBe(0);
+    }
+  });
+});
+
 describe('zombies breaking doors', () => {
   function doorScene(difficulty: 'normal' | 'hard') {
     const s = setup(difficulty);

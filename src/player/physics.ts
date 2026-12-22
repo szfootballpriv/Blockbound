@@ -56,7 +56,7 @@ export function eyeHeight(crouching: boolean): number { return crouching ? SNEAK
 
 const GRAVITY = 0.08;
 const DRAG = 0.98;
-const JUMP_VELOCITY = 0.42;
+export const JUMP_VELOCITY = 0.42;
 const SPRINT_JUMP_BOOST = 0.2;
 const WALK_SPEED = 0.1;
 const SPRINT_MULTIPLIER = 1.3;

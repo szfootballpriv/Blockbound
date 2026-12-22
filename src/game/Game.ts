@@ -9,7 +9,7 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
+import { JUMP_VELOCITY, EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
@@ -886,7 +886,8 @@ export class Game {
         if (this.mode !== 'creative') continue;
         if (at - this.lastJumpPress < 350) {
           this.physics.flying = !this.physics.flying;
-          this.physics.vy = 0;
+          // Both presses within one frame: still on the ground, so jump off it (vanilla LocalPlayer.aiStep).
+          this.physics.vy = this.physics.flying && this.physics.onGround ? JUMP_VELOCITY : 0;
           this.hooks.onFlyingChanged(this.physics.flying);
           this.lastJumpPress = -1e9;
         } else this.lastJumpPress = at;

@@ -72,11 +72,11 @@ test('a wooden door: placed, opened, saved, shut; it holds a zombie on Normal an
   await waitIdle(page);
   const at = await floor(page);
   await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(15000));
-  // A hut with its doorway ahead and a slit beside it to be seen through.
+  // A hut with its doorway ahead and a window slit beside it: the zombie at the door keeps seeing the player.
   const wall: [string, number, number, number][] = [];
-  for (let x = -2; x <= 2; x++) for (let z = -2; z <= 4; z++) for (let y = 0; y < 3; y++) {
-    if (y < 2 && x > -2 && x < 2 && z > -2 && z < 4) continue;
-    if ((x === 0 && z === -2 && y < 2) || (x === 1 && z === -2 && y === 1)) continue;
+  for (let x = -2; x <= 4; x++) for (let z = -2; z <= 4; z++) for (let y = 0; y < 3; y++) {
+    if (y < 2 && x > -2 && x < 4 && z > -2 && z < 4) continue;
+    if ((x === 0 && z === -2 && y < 2) || ((x === 1 || x === 2) && z === -2 && y === 1)) continue;
     wall.push(['cobblestone', x, y, z]);
   }
   await put(page, at, wall);
@@ -104,8 +104,8 @@ test('a wooden door: placed, opened, saved, shut; it holds a zombie on Normal an
   expect(await door()).not.toMatch(/_open$/);
 
   // A zombie that knows how to break doors, standing where the slit shows it the player.
-  await stand(page, at, 0, 2);
-  await look(page, 0, 0);
+  await stand(page, at, 2.3, -0.9);
+  await look(page, 65, -12);
   const id = await page.evaluate(([x, z, Y]) => {
     const s = window.__blockbound!.game!.server;
     s.setDayTime(15000);
@@ -113,24 +113,17 @@ test('a wooden door: placed, opened, saved, shut; it holds a zombie on Normal an
     m.baby = false; m.canBreakDoors = true; m.persistent = true; m.customName = 'Knocker';
     return m.id;
   }, [at.x, at.z, Y]);
-  // Walking up to the door it loses sight of the player: put back, it looks again.
-  const again = () => page.evaluate(([id, x, z, Y]) => { const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!; m.stopNavigation(); Object.assign(m, { x: x + 2.5, y: Y, z: z - 3.5, vx: 0, vy: 0, vz: 0 }); }, [id, at.x, at.z, Y]);
   const zombie = () => page.evaluate((id) => { const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!; return { z: m.z, hunting: !!m.target }; }, id);
   await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
   await expect.poll(async () => (await zombie()).z, { timeout: 20_000 }).toBeGreaterThan(at.z - 3.2);
   expect(await page.evaluate(() => window.__blockbound!.game!.server.difficulty)).toBe('normal');
-  // Longer than a door lasts on Hard, and at it more than once.
-  await page.waitForTimeout(14_000);
-  await again();
-  await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
-  await page.waitForTimeout(5000);
+  await page.waitForTimeout(16_000); // longer than a door lasts on Hard
+  expect((await zombie()).hunting).toBe(true); // it has wanted in all along
   expect(await door()).toMatch(/oak_door/);
   expect((await zombie()).z).toBeLessThan(at.z - 1);
 
   await page.evaluate(() => window.__blockbound!.game!.send({ t: 'setDifficulty', difficulty: 'hard' }));
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.server.difficulty)).toBe('hard');
-  await again();
-  await expect.poll(async () => (await zombie()).hunting, { timeout: 20_000 }).toBe(true);
   await page.waitForTimeout(7000);
   await page.screenshot({ path: 'test-results/g-door-cracking.png' });
   await expect.poll(door, { timeout: 60_000 }).toBe('blockbound:air');
