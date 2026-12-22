@@ -4,7 +4,8 @@ import { ARMOR_SLOTS, getItem, type ArmorMaterial, type ArmorSlot } from '../inv
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
 import { PLAYER, armorModel } from '../engine/player/playerModel';
-import { createItemMaterial, itemModel, lightPerObject } from '../engine/itemModels';
+import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../engine/itemModels';
+import { drawnLook } from '../engine/HeldItem';
 import { heldKind, heldMatrix } from '../engine/mobs/MobRenderer';
 import type { ChunkUniforms } from '../engine/materials';
 
@@ -57,7 +58,7 @@ export class PlayerPreview {
   readonly ok: boolean;
 
   /** What the hands hold. */
-  private held: ({ id: string; mesh: THREE.Mesh } | null)[] = [null, null];
+  private held: ({ id: string; look: string | null; mesh: THREE.Mesh } | null)[] = [null, null];
   private itemMaterial: THREE.ShaderMaterial | null = null;
 
   /** `world` is where the block and item pictures come from (without it the hands stay empty). */
@@ -112,21 +113,21 @@ export class PlayerPreview {
     });
   }
 
-  /** Show what the right hand and the left hold (item ids). */
-  setHeld(main: string | null, off: string | null): void {
+  /** Show what the right hand and the left hold. */
+  setHeld(main: ItemStack | null, off: ItemStack | null): void {
     if (!this.player || !this.itemMaterial) return;
-    [main, off].forEach((id, i) => {
-      const old = this.held[i];
-      if ((old?.id ?? null) === id) return;
+    [main, off].forEach((s, i) => {
+      const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, !!s?.loaded);
+      if ((old?.id ?? null) === id && (old?.look ?? null) === look) return;
       if (old) this.root.remove(old.mesh);
       this.held[i] = null;
       if (!id) return;
-      const mesh = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial!);
+      const mesh = new THREE.Mesh((look ? iconModel(look) : itemModel(id)).geometry, this.itemMaterial!);
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
       lightPerObject(mesh, () => [1, 1]);
       this.root.add(mesh);
-      this.held[i] = { id, mesh };
+      this.held[i] = { id, look, mesh };
     });
   }
 

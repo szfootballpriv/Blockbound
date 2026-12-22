@@ -4,7 +4,7 @@ import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
 import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
-import type { Hand, InventorySnapshot } from '../inventory/Inventory';
+import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { attackStrengthDelay, getItem } from '../inventory/items';
 import { compostChance } from '../server/composting';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
@@ -90,10 +90,15 @@ export class InteractionController {
     return Math.min(9, Math.floor(b.progress * 10));
   }
 
-  private held(hand: Hand = 'main'): string | null {
+  private held(hand: Hand = 'main'): string | null { return this.stack(hand)?.item ?? null; }
+
+  private stack(hand: Hand): ItemStack | null {
     const inv = this.ctx.inventory();
-    return (hand === 'off' ? inv.offhand : inv.slots[inv.selected])?.item ?? null;
+    return (hand === 'off' ? inv.offhand : inv.slots[inv.selected]) ?? null;
   }
+
+  /** A crossbow with its arrow in: using it shoots. */
+  loadedHeld(hand: Hand = 'main'): boolean { return !!this.stack(hand)?.loaded; }
 
   /** The item being used, or null. */
   get usingItem(): string | null {
@@ -128,9 +133,10 @@ export class InteractionController {
     return this.ctx.mode() === 'creative' || !!getItem(h)?.food?.alwaysEdible || this.ctx.stats().food < 20;
   }
 
-  /** A bow can be drawn with an arrow in the inventory, or always in creative (vanilla BowItem.use). */
+  /** A bow, or a crossbow not loaded yet, can be drawn with an arrow in the inventory, or always in creative (vanilla BowItem.use, CrossbowItem.use). */
   canDrawHeld(hand: Hand = 'main'): boolean {
-    if (this.held(hand) !== 'blockbound:bow') return false;
+    const s = this.stack(hand);
+    if (!s || s.loaded || (s.item !== 'blockbound:bow' && !getItem(s.item)?.loads)) return false;
     const inv = this.ctx.inventory();
     return this.ctx.mode() === 'creative' || inv.offhand?.item === 'blockbound:arrow' || inv.slots.some((s) => s?.item === 'blockbound:arrow');
   }
@@ -141,17 +147,18 @@ export class InteractionController {
     return !!h && getItem(h)?.use === 'block' && !this.ctx.coolingDown?.(h);
   }
 
-  /** The hand whose item "use" would hold on to: eat, drink, draw or block with; null when neither has one. */
+  /** The hand whose item "use" would act with: eat, drink, draw, shoot or block; null when neither has one. */
   holdingHand(): Hand | null {
-    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canBlockHeld(hand)) return hand;
+    for (const hand of ['main', 'off'] as const) if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.loadedHeld(hand) || this.canBlockHeld(hand)) return hand;
     return null;
   }
 
   /** What the held "use" is doing: eating, drawing a bow, holding up a shield, or nothing. */
-  get useKind(): 'eat' | 'drink' | 'bow' | 'block' | null {
+  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | null {
     const h = this.usingItem;
     if (this.eating === null) return null;
     const use = h ? getItem(h)?.use : null;
+    if (h && getItem(h)?.loads) return 'crossbow';
     return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : 'eat';
   }
 
@@ -180,7 +187,7 @@ export class InteractionController {
 
   /** What a held (not tapped) touch does: eat when holding edible food, else break. */
   holdAction(): 'attack' | 'use' {
-    return (this.canEatHeld() || this.canDrawHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
+    return (this.canEatHeld() || this.canDrawHeld() || this.loadedHeld() || this.canBlockHeld()) && !this.targetHasMenu() ? 'use' : 'attack';
   }
 
   private ticksFor(block: number): number {
@@ -195,7 +202,9 @@ export class InteractionController {
     }
     if (input.consume('tap')) {
       // Touch: a tap on a mob hits it, unless the held item does something to it (shears on a sheep).
-      if (this.entityTarget) { if (this.usesOnMob()) this.use(); else this.attackPress(true); }
+      // A loaded crossbow is for shooting, whoever is in front of it.
+      if (this.loadedHeld() && !this.usesOnMob()) this.use();
+      else if (this.entityTarget) { if (this.usesOnMob()) this.use(); else this.attackPress(true); }
       else if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
       else this.attackPress(true);
     }
@@ -303,16 +312,18 @@ export class InteractionController {
       return true;
     };
     /** Use the item along the look direction (or, for armor, on oneself). */
-    const useItem = (along: boolean): boolean => {
+    const useItem = (along: boolean, swings = true): boolean => {
       if (along && !this.lastRay) return false;
       const [, , , dx, dy, dz] = along ? this.lastRay! : [0, 0, 0, 0, 0, -1];
       this.ctx.send({ t: 'useItem', yaw: Math.atan2(-dx, -dz), pitch: Math.asin(Math.max(-1, Math.min(1, dy))), ...off });
-      this.ctx.swing(hand);
+      if (swings) this.ctx.swing(hand);
       return true;
     };
     if (t && this.targetHasMenu(hand)) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).
     if (t && this.plantsOnTarget(hand)) return place(t);
+    // A loaded crossbow shoots at once (and is drawn back again if the button stays down).
+    if (this.loadedHeld(hand)) return useItem(true, false);
     if (this.canEatHeld(hand) || this.canDrawHeld(hand) || this.canBlockHeld(hand)) {
       this.eating = 0;
       this.usingHand = hand;

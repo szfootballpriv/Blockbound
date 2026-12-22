@@ -197,11 +197,11 @@ levels, loadouts and rematches. The full brief is in
 - A bot with a player's body and limits, delayed senses and four skill levels.
 - Setup, match, result and pause screens for mouse and touch.
 
-## Stage 6.5 — Advanced Combat & Equipment (next, not started)
+## Stage 6.5 — Advanced Combat & Equipment (in progress)
 
 Crossbows, and a second look at every weapon, shield, bow and piece of armor,
 in survival and against the bot. The full brief is in
-[STAGE6_5_BRIEF.md](STAGE6_5_BRIEF.md). It starts when the go-ahead comes.
+[STAGE6_5_BRIEF.md](STAGE6_5_BRIEF.md). The brief is in STAGE6_5_BRIEF.md.
 
 ## Later stages (planned)
 

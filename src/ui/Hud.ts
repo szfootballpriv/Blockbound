@@ -1,7 +1,7 @@
-import type { InventorySnapshot } from '../inventory/Inventory';
+import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
-import { stackHtml } from './icons';
+import { itemIcon, stackHtml } from './icons';
 import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
@@ -308,6 +308,7 @@ export class Hud {
     if (sig === this.lastSnap) return;
     const prevSelected = this.lastSnap ? JSON.parse(this.lastSnap)[1] : -1;
     this.lastSnap = sig;
+    this.drawn = '';
     for (let i = 0; i < 9; i++) {
       const s = snap.slots[i];
       const el = this.slots[i];
@@ -325,6 +326,20 @@ export class Hud {
       this.showName(s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '');
     }
   }
+
+  /** The slot of a bow or crossbow being drawn shows how far it is (vanilla: the slot draws the same model as the hand). */
+  setDrawn(hand: Hand, look: string | null): void {
+    const key = look ? `${hand}:${look}` : '';
+    if (key === this.drawn) return;
+    this.drawn = key;
+    if (this.lastSnap === '') return;
+    const [slots, selected, off] = JSON.parse(this.lastSnap) as [(ItemStack | null)[], number, ItemStack | null];
+    for (const [h, el, s] of [['main', this.slots[selected], slots[selected]], ['off', this.offhand.firstElementChild, off]] as const) {
+      const img = el?.querySelector('img');
+      if (img && s) img.src = itemIcon(s.item, look && h === hand ? look : s.loaded ? 'crossbow_arrow' : null);
+    }
+  }
+  private drawn = '';
 
   /** Items cooling down, with how much is left (1-0): their slots are shaded from the bottom up (vanilla renderItemCooldown). */
   setCooldowns(left: ReadonlyMap<string, number>): void {

@@ -9,7 +9,7 @@ import { rayBox } from '../../interaction/raycast';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import type { ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
-import { bowStage } from '../HeldItem';
+import { crossbowPull, drawnLook } from '../HeldItem';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../itemModels';
 import { NameLabels } from '../mobs/leads';
 import { MAX_BONES, MOB_FRAG, MOB_VERT, heldKind, heldMatrix, type HeldKind } from '../mobs/MobRenderer';
@@ -25,7 +25,7 @@ const DEATH_TICKS = 20;
 const NAME_RANGE = 64, NAME_RANGE_SNEAKING = 32;
 
 /** An item in a fist. */
-interface Held { id: string; mesh: THREE.Mesh; stage: number }
+interface Held { id: string; mesh: THREE.Mesh; look: string | null }
 
 interface Replica {
   id: number;
@@ -221,16 +221,19 @@ export class PlayerRenderer {
       mesh.matrixAutoUpdate = false;
       lightPerObject(mesh, () => r.light);
       r.mesh.add(mesh);
-      r.held[hand] = { id, mesh, stage: -1 };
+      r.held[hand] = { id, mesh, look: null };
     }
   }
 
   private usingHand(r: Replica): Hand | null { return r.flags & PLAYER_USING ? (r.flags & PLAYER_USING_OFF ? 'off' : 'main') : null; }
 
+  private loaded(r: Replica, hand: Hand): boolean { return r.look.loaded === hand || r.look.loaded === 'both'; }
+
   private armPose(r: Replica, hand: Hand): ArmPose {
     const id = r.look[hand];
     if (!id) return 'empty';
-    if (this.usingHand(r) !== hand) return 'item';
+    if (this.usingHand(r) !== hand) return this.loaded(r, hand) && !r.swinging ? 'crossbowAim' : 'item';
+    if (getItem(id)?.loads) return 'crossbowLoad';
     return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : 'item';
   }
 
@@ -273,8 +276,8 @@ export class PlayerRenderer {
         if ((item?.food || item?.use === 'drink') && r.use >= 7 && r.use % 4 === 0) this.onEat?.(r.look[hand], r.x, r.y + (r.flags & PLAYER_SNEAKING ? 1.27 : 1.62), r.z, r.yaw, item.use === 'drink');
       }
       for (const h of ['main', 'off'] as const) {
-        const it = r.held[h], stage = it?.id === 'blockbound:bow' && hand === h ? bowStage(r.use) : -1;
-        if (it && it.stage !== stage) { it.stage = stage; it.mesh.geometry = (stage < 0 ? itemModel(it.id) : iconModel(`bow_pulling_${stage}`)).geometry; }
+        const it = r.held[h], look = it ? drawnLook(it.id, hand === h ? r.use : null, this.loaded(r, h)) : null;
+        if (it && it.look !== look) { it.look = look; it.mesh.geometry = (look === null ? itemModel(it.id) : iconModel(look)).geometry; }
       }
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 1, r.z);
       if (r.look.effectColour !== undefined && !dead && Math.random() < 0.25) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.6, r.y + Math.random() * 1.8, r.z + (Math.random() - 0.5) * 0.6, r.look.effectColour);
@@ -294,7 +297,7 @@ export class PlayerRenderer {
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
         posePlayer(r.pose, {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
-          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'),
+          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a),
         });
         poseMatrices(r.pose, r.material.uniforms.uBones.value as Float32Array);
         for (const hand of ['main', 'off'] as const) if (r.held[hand]) this.placeHeld(r, hand);

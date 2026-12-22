@@ -9,7 +9,10 @@ export interface ItemStack {
   data?: number;
   /** A name written on it (name tags). */
   name?: string;
+  /** A crossbow drawn back with an arrow in it; one loaded for nothing in creative cannot be picked up again. */
+  loaded?: Loaded;
 }
+export type Loaded = 'arrow' | 'free';
 
 /** The longest name (vanilla AnvilMenu.MAX_NAME_LENGTH), and a name as it may be written: no control characters, no spaces round it. */
 export const MAX_NAME = 50;
@@ -17,13 +20,14 @@ export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.repl
 
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
-  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '');
+  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded;
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
   const c: ItemStack = s.damage ? { item: s.item, count, damage: s.damage } : { item: s.item, count };
   if (s.data) c.data = s.data;
   if (s.name) c.name = s.name;
+  if (s.loaded) c.loaded = s.loaded;
   return c;
 }
 
@@ -68,7 +72,8 @@ export function sanitize(s: ItemStack): ItemStack {
   const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
   const data = def.holds && Number.isFinite(s.data) ? Math.max(0, Math.floor(s.data!)) : 0;
   const name = s.item === 'blockbound:name_tag' || getItem(s.item)?.holds ? cleanName(s.name) : '';
-  return { item: s.item, count, ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
+  const loaded = def.loads && (s.loaded === 'arrow' || s.loaded === 'free') ? s.loaded : undefined;
+  return { item: s.item, count, ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
 }
 
 /**

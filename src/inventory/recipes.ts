@@ -65,6 +65,11 @@ shaped('shield', ['WoW', 'WWW', ' W '], { W: '#planks', o: 'iron_ingot' }, 'shie
 shaped('shears', [' #', '# '], { '#': 'iron_ingot' }, 'shears');
 // Archery (vanilla bow and arrow recipes).
 shaped('bow', [' #X', '# X', ' #X'], { '#': 'stick', X: 'string' }, 'bow');
+shaped('tripwire_hook', ['I', 'S', '#'], { I: 'iron_ingot', S: 'stick', '#': '#planks' }, 'tripwire_hook', 2);
+shaped('crossbow', ['#&#', '~$~', ' # '], { '#': 'stick', '&': 'iron_ingot', '~': 'string', $: 'tripwire_hook' }, 'crossbow');
+// Snowballs pack into a block, and blocks spread into layers (vanilla snow_block, snow).
+shaped('snow_block', ['##', '##'], { '#': 'snowball' }, 'snow_block');
+shaped('snow', ['###'], { '#': 'snow_block' }, 'snow', 6);
 shaped('stick_from_bamboo', ['#', '#'], { '#': 'bamboo' }, 'stick');
 shaped('brush', ['X', '#', 'I'], { X: 'feather', '#': 'copper_ingot', I: 'stick' }, 'brush');
 shaped('wolf_armor', ['X  ', 'XXX', 'X X'], { X: 'armadillo_scute' }, 'wolf_armor');

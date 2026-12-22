@@ -22,7 +22,7 @@ import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
 import { Lightning } from '../engine/Lightning';
 import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
-import { HAND_FOV, HeldItem, viewBob } from '../engine/HeldItem';
+import { HAND_FOV, HeldItem, drawnLook, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
@@ -327,8 +327,7 @@ export class Game {
       case 'inventory':
         this.inventory = msg.inventory;
         this.hooks.onInventory(msg.inventory);
-        this.hand.setItem(msg.inventory.slots[msg.inventory.selected]?.item ?? null);
-        this.hand.setItem(msg.inventory.offhand?.item ?? null, 'off');
+        this.showHands();
         break;
       case 'menu':
         this.menu = msg.menu;
@@ -765,6 +764,9 @@ export class Game {
       // vanilla AbstractArrow.onHitBlock: volume 1, pitch 1.2 / (r * 0.2 + 0.9).
       // vanilla BowItem.releaseUsing: entity.arrow.shoot, pitch 1 / (r * 0.4 + 1.2) + power / 2.
       case 'bowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + (power ?? 1) * 0.5 }); break;
+      // Crossbows borrow sounds until they get their own: creaking wood, the arrow clicking in, and a deeper twang.
+      case 'crossbowLoad': this.sfx(power === 2 ? 'arrow.hit' : 'dig.wood', { ...at, volume: power === 2 ? 0.6 : 0.35, pitch: power === 2 ? 1.6 : power === 1 ? 1.75 : 1.45 }); break;
+      case 'crossbowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;
       // vanilla Player.attack sounds: volume 1, pitch 1 (the player's own sound source).
       case 'attackStrong': this.sfx('attack.strong', at); break;
@@ -796,6 +798,9 @@ export class Game {
       this.particles.crit(x + vx * width / 4, y + height * 0.5 + vy * height / 4, z + vz * width / 4, vx, vy + 0.2, vz);
     }
   }
+
+  /** The picture of the bow or crossbow being drawn right now, or null. */
+  drawnLook(): string | null { return this.interaction.eating === null ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false); }
 
   /** Everything cooling down, with how much is left. */
   cooling(): Map<string, number> {
@@ -1077,7 +1082,7 @@ export class Game {
     this.hand.visible = !dead && !bed && !this.spectating;
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, this.useTicks(), this.interaction.useKind === 'bow' ? 'bow' : this.interaction.useKind === 'block' ? 'block' : 'eat', this.interaction.usingHand);
+    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
@@ -1177,10 +1182,17 @@ export class Game {
     if (slot !== inv.selected) this.selectSlot(slot);
   }
 
+  /** Put what both hands hold into the first-person view. */
+  private showHands(): void {
+    const inv = this.inventory, main = inv.slots[inv.selected], off = inv.offhand;
+    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded);
+    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded);
+  }
+
   selectSlot(slot: number): void {
     if (slot < 0 || slot > 8) return;
     this.inventory = { ...this.inventory, selected: slot };
-    this.hand.setItem(this.inventory.slots[slot]?.item ?? null);
+    this.showHands();
     this.send({ t: 'selectSlot', slot });
     this.hooks.onInventory(this.inventory);
   }

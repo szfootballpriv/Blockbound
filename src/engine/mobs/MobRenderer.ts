@@ -315,13 +315,14 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'shield' | 'shieldUp';
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'crossbow' | 'shield' | 'shieldUp';
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
   generated: { r: [0, 0, 0], t: [0, 3, 1], s: 0.55 },
   handheld: { r: [0, -90, 55], t: [0, 4, 0.5], s: 0.85 },
   bow: { r: [-80, 260, -40], t: [-1, -2, 2.5], s: 0.9 },
+  crossbow: { r: [-90, 0, -60], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, -4], s: 1 },
   shieldUp: { r: [45, 155, 0], t: [-3.49, 11, -2], s: 1 },
 };
@@ -329,6 +330,7 @@ const HELD_TRANSFORMS: Record<HeldKind, Display> = {
 const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
   handheld: { r: [0, 90, -55], t: [0, 4, 0.5], s: 0.85 },
   bow: { r: [-80, -280, 40], t: [-1, -2, 2.5], s: 0.9 },
+  crossbow: { r: [-90, 0, 30], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, 12], s: 1 },
   shieldUp: { r: [45, 155, 0], t: [11.51, 7, 2.5], s: 1 },
 };
@@ -337,6 +339,7 @@ const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:bla
 
 export function heldKind(id: string): HeldKind {
   if (id === 'blockbound:bow') return 'bow';
+  if (getItem(id)?.loads) return 'crossbow';
   if (getItem(id)?.use === 'block') return 'shield';
   if (itemModel(id).cube) return 'block';
   const item = getItem(id);

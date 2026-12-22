@@ -20,6 +20,8 @@ function lookOf(p: ServerPlayer): PlayerLook {
   };
   const c = p.stats.effects.size ? effectColour(p.stats.effects) : null;
   if (c !== null) look.effectColour = c;
+  const main = !!inv.selectedStack()?.loaded, off = !!inv.offhand?.loaded;
+  if (main || off) look.loaded = main && off ? 'both' : main ? 'main' : 'off';
   return look;
 }
 

@@ -43,15 +43,17 @@ function tintFor(kind: string): number {
   }
 }
 
-export function itemIcon(itemId: string): string {
-  const hit = cache.get(itemId);
+/** An item's picture; `look`: the tile it shows instead of its own (a bow being drawn, a loaded crossbow). */
+export function itemIcon(itemId: string, look: string | null = null): string {
+  const key = look ?? itemId;
+  const hit = cache.get(key);
   if (hit) return hit;
   const item = getItem(itemId);
   const c = document.createElement('canvas');
   c.width = c.height = 64;
   const ctx = c.getContext('2d')!;
   ctx.imageSmoothingEnabled = false;
-  const flat = item ? flatIcon(item) : null;
+  const flat = look ?? (item ? flatIcon(item) : null);
   if (item?.use === 'block') {
     // The shield's whole face (vanilla draws its model in the slot, turned a little), with its edge on the left.
     const k = 2.45, tall = (half: number, part: string, shade: number) => ctx.drawImage(tileCanvas(`shield_front_${part}`, 0xffffff, shade), 0, 0, 12, 11, 0, half * 11, 12, 11);
@@ -133,7 +135,7 @@ export function itemIcon(itemId: string): string {
     }
   }
   const url = c.toDataURL();
-  cache.set(itemId, url);
+  cache.set(key, url);
   return url;
 }
 
@@ -152,7 +154,7 @@ export function tileDataUrl(name: string, scale = 4, shade = 1): string {
  * Inner HTML for a slot holding `s`: the icon, the count and, for worn
  * tools, a durability bar (vanilla: 13 px wide, green to red).
  */
-export function stackHtml(s: { item: string; count: number; damage?: number } | null): string {
+export function stackHtml(s: { item: string; count: number; damage?: number; loaded?: string } | null): string {
   if (!s) return '';
   let bar = '';
   const max = getItem(s.item)?.maxDamage ?? 0;
@@ -161,5 +163,5 @@ export function stackHtml(s: { item: string; count: number; damage?: number } | 
     const w = Math.round(f * 13);
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
-  return `<img src="${itemIcon(s.item)}" data-item="${s.item}" alt="">${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+  return `<img src="${itemIcon(s.item, s.loaded ? 'crossbow_arrow' : null)}" data-item="${s.item}" alt="">${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
 }

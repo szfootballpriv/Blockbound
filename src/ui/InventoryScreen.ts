@@ -28,7 +28,8 @@ const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt
 function itemName(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item);
-  const name = s.name ?? def?.displayName ?? s.item;
+  // vanilla ChargedProjectiles.addToTooltip.
+  const name = `${s.name ?? def?.displayName ?? s.item}${s.loaded ? '\nProjectile: Arrow' : ''}`;
   if (def && def.maxDamage > 0 && s.damage) return `${name}\nDurability: ${def.maxDamage - s.damage} / ${def.maxDamage}`;
   return name;
 }
@@ -404,7 +405,7 @@ export class InventoryScreen {
       this.preview ??= new PlayerPreview(this.uniforms);
       if (this.preview.ok) {
         this.preview.setArmor(armor);
-        this.preview.setHeld(snap.slots[snap.selected]?.item ?? null, snap.offhand?.item ?? null);
+        this.preview.setHeld(snap.slots[snap.selected], snap.offhand ?? null);
         this.preview.mount(host);
         host.classList.add('live');
       } else {

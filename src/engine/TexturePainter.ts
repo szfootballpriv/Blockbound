@@ -1655,6 +1655,12 @@ function paintMobDrops(make: Make, r: Random): void {
   make('arrow', (t) => { clear(t); arrowAt(t, 2, 13, 12); });
   // Bow: a curved stave from top left to bottom right, bulging up and right, with its string.
   // The pulling stages draw the string back towards the bottom left with an arrow nocked.
+  const flip = (t: Tile) => {
+    for (let y = 0; y < S; y++) for (let x = 0; x < S / 2; x++) for (let k = 0; k < 4; k++) {
+      const i = (y * S + x) * 4 + k, j = (y * S + S - 1 - x) * 4 + k, v = t.data[i];
+      t.data[i] = t.data[j]; t.data[j] = v;
+    }
+  };
   const bow = (t: Tile, pull: number) => {
     clear(t);
     for (let i = 0; i <= 40; i++) {
@@ -1675,6 +1681,8 @@ function paintMobDrops(make: Make, r: Random): void {
       t.set(Math.round(ax + (nx - ax) * k), Math.round(ay + (ny - ay) * k), [226, 224, 216]);
     }
     if (pull > 0) arrowAt(t, Math.round(nx) - 1, Math.round(ny) + 1, 9 + pull);
+    // Turned to face the top left, as vanilla's does: its display transforms point that corner away from whoever holds it.
+    flip(t);
   };
   make('bow', (t) => bow(t, 0));
   // Armor pieces in every material (shapes and colours in armorShapes.ts).
@@ -1689,6 +1697,73 @@ function paintMobDrops(make: Make, r: Random): void {
       });
     }
   }
+  /**
+   * Crossbow, lying across the picture with its front at the top left: a dark
+   * walnut stock, a lighter prod (the bow part) bent back over it, an iron
+   * stirrup in front and a string that travels down the stock as it is drawn.
+   */
+  const crossbow = (t: Tile, nock: number, loaded = false) => {
+    clear(t);
+    const px = (x: number, y: number, c: RGB) => { if (x >= 0 && y >= 0 && x < S && y < S) t.set(x, y, c); };
+    // Stirrup.
+    for (const [x, y, k] of [[1, 2, 1.1], [2, 1, 1.25], [3, 1, 1.05], [1, 3, 0.9], [2, 4, 0.72], [4, 2, 0.75]] as const) px(x, y, scale([158, 160, 170], k));
+    // Stock: three pixels thick, lit along its upper edge, wider at the butt.
+    for (let i = 4; i <= 14; i++) {
+      px(i, i, i % 3 === 0 ? [92, 56, 30] : [104, 65, 36]);
+      px(i + 1, i, [134, 88, 50]);
+      px(i, i + 1, [66, 39, 21]);
+      if (i >= 6) { px(i + 2, i, i % 2 ? [122, 78, 44] : [112, 70, 38]); px(i, i + 2, [48, 27, 15]); }
+    }
+    // The groove the arrow lies in, and an iron band behind the prod.
+    for (let i = 6; i <= 11; i++) px(i, i, [58, 34, 19]);
+    for (const [x, y, k] of [[6, 4, 1.15], [5, 5, 1], [4, 6, 0.78]] as const) px(x, y, scale([150, 152, 162], k));
+    // Prod: from the top right round the front of the stock to the bottom left.
+    const upper: [number, number][] = [[13, 1], [12, 1], [11, 2], [10, 2], [9, 2], [8, 3], [7, 3], [6, 3], [5, 4], [4, 4]];
+    for (const [x, y] of upper) {
+      px(x, y, [178, 118, 62]); px(x, y + 1, [120, 74, 38]);
+      px(y, x, [156, 100, 52]); px(y + 1, x, [104, 63, 32]);
+    }
+    px(14, 1, [214, 196, 160]); px(13, 0, [214, 196, 160]); px(1, 14, [186, 168, 134]); px(0, 13, [186, 168, 134]);
+    // String: from tip to tip through the nock.
+    const line = (x0: number, y0: number, x1: number, y1: number, c: RGB) => {
+      const n = Math.max(Math.abs(x1 - x0), Math.abs(y1 - y0));
+      for (let i = 0; i <= n; i++) px(Math.round(x0 + (x1 - x0) * i / n), Math.round(y0 + (y1 - y0) * i / n), c);
+    };
+    line(13, 2, nock + 1, nock, [226, 224, 216]);
+    line(2, 13, nock, nock + 1, [198, 196, 190]);
+    px(nock, nock, [240, 238, 232]);
+    if (loaded) {
+      // The arrow in its groove: flint in front, white vanes against the string.
+      for (let i = 3; i < nock; i++) { px(i, i, [196, 156, 104]); if (i > 3) px(i + 1, i, [160, 122, 78]); }
+      px(1, 1, [210, 212, 220]); px(2, 2, [150, 152, 162]); px(2, 1, [178, 180, 190]); px(1, 2, [116, 118, 128]);
+      px(nock - 1, nock - 2, [246, 246, 242]); px(nock - 2, nock - 1, [212, 212, 216]); px(nock - 1, nock - 1, [230, 230, 228]);
+    }
+  };
+  make('crossbow', (t) => crossbow(t, 7));
+  make('crossbow_pulling_0', (t) => crossbow(t, 8));
+  make('crossbow_pulling_1', (t) => crossbow(t, 10));
+  make('crossbow_pulling_2', (t) => crossbow(t, 11));
+  make('crossbow_arrow', (t) => crossbow(t, 11, true));
+  // Tripwire hook: an iron ring on a wooden peg.
+  make('tripwire_hook', (t) => {
+    clear(t);
+    for (let y = 2; y <= 7; y++) for (let x = 5; x <= 10; x++) {
+      const rim = x === 5 || x === 10 || y === 2 || y === 7, corner = (x === 5 || x === 10) && (y === 2 || y === 7);
+      if (!corner && (rim || x === 6 || x === 9 || y === 3 || y === 6) && !((x === 7 || x === 8) && (y === 4 || y === 5))) t.set(x, y, scale([152, 154, 164], y === 2 || x === 5 ? 1.28 : y === 7 || x === 10 ? 0.66 : 1));
+    }
+    for (let y = 8; y <= 14; y++) { t.set(7, y, scale([176, 132, 80], y === 8 ? 0.7 : 1.05)); t.set(8, y, scale([134, 96, 54], y === 14 ? 0.8 : 1)); }
+    t.set(6, 14, [104, 72, 40]); t.set(9, 14, [84, 56, 30]);
+  });
+  // Snowball: packed snow with soft blue shade and a few crumbs of light.
+  make('snowball', (t) => {
+    shape(t, ellipse(8, 8, 5.8, 5.6), (x, y, e) => {
+      const k = lit(x, y, e, 0.2), v = Math.min(1, Math.max(0, (k - 0.86) / 0.22));
+      let c: RGB = [186 + v * 66, 212 + v * 42, 230 + v * 24];
+      if (r.next() < 0.16) c = scale(c, 0.93);
+      if ((x - 5.8) ** 2 + (y - 5.4) ** 2 < 2.4) c = [255, 255, 255];
+      return c;
+    }, [142, 176, 200]);
+  });
   make('bow_pulling_0', (t) => bow(t, 1));
   make('bow_pulling_1', (t) => bow(t, 2));
   make('bow_pulling_2', (t) => bow(t, 3));

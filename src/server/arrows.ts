@@ -77,6 +77,9 @@ export class Arrow {
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;
   ownerName = '';
+  /** Whom it last glanced off, and when: it flies away from them, not into them again. */
+  private glanced: number | string | null = null;
+  private glancedAt = 0;
   /** Position last sent to clients. */
   sentX = NaN; sentY = NaN; sentZ = NaN;
   /** Stuck or freed this tick: clients get the full state again. */
@@ -98,6 +101,9 @@ export class Arrow {
     this.vx = x / m * speed; this.vy = y / m * speed; this.vz = z / m * speed;
     this.face();
   }
+
+  glance(id: number | string): void { this.glanced = id; this.glancedAt = this.age; }
+  offOf(id: number | string): boolean { return this.glanced === id && this.age - this.glancedAt < 5; }
 
   /** Point along the velocity. */
   face(): void {
@@ -197,7 +203,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
   const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
   let hitT = Infinity, hit: { t: ArrowTarget; } | null = null;
   for (const t of host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)) {
-    if (t.id === a.owner && a.age < 5) continue;
+    if ((t.id === a.owner && a.age < 5) || a.offOf(t.id)) continue;
     const g = t.halfWidth + 0.3;
     const r = rayBox(a.x, a.y, a.z, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);
     if (r && r.t <= reach && r.t < hitT) { hitT = r.t; hit = { t }; }
@@ -205,10 +211,13 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
   if (hit) {
     const speed = Math.hypot(dx, dy, dz);
     let dmg = Math.ceil(Math.max(0, speed * a.damage));
-    if (a.crit) dmg = Math.min(dmg + Math.floor(host.rand() * (dmg / 2 + 2)), 0x7fffffff);
+    if (a.crit) dmg = Math.min(dmg + Math.floor(host.rand() * (Math.floor(dmg / 2) + 2)), 0x7fffffff);
+    // It strikes from where it met them (vanilla stepMoveAndHit): that place decides whether a shield is in the way.
+    a.x += dx * hitT; a.y += dy * hitT; a.z += dz * hitT;
     if (host.hit(a, hit.t, dmg)) { a.removed = true; return; }
     // Shrugged off: bounce back (vanilla deflect on a failed hurt).
     a.vx *= -0.1; a.vy *= -0.1; a.vz *= -0.1;
+    a.glance(hit.t.id);
     a.yaw += Math.PI;
     if (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz < 1e-7) { a.removed = true; }
     return;

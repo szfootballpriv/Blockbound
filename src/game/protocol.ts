@@ -96,6 +96,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   | 'arrowHit'
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot'
+  /** A crossbow is drawn back (`count`: how far, 0 to 2 for the start, the middle and the arrow going in), and shoots. */
+  | 'crossbowLoad' | 'crossbowShoot'
   /** A shield took a hit; an axe knocked one aside, or one wore out. */
   | 'shieldBlock' | 'shieldBreak'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
@@ -105,6 +107,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming'
   | 'sweetBerryBush'
+  /** A snowball: no damage, only the push. */
+  | 'thrown'
   /** Hit by another player. */
   | 'player';
 
@@ -221,7 +225,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both' }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {

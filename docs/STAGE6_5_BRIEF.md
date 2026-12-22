@@ -1,7 +1,7 @@
 # Stage 6.5 brief (as given)
 
-**Status: not started.** It begins when the go-ahead comes, after the Stage 6
-report.
+**Status: in progress.** This is the second version of the brief, given after
+Stage 6 was reported; it replaces the first.
 
 ---
 
@@ -9,197 +9,198 @@ BLOCKBOUND — STAGE 6.5: ADVANCED COMBAT & EQUIPMENT
 
 Objective
 
-Expand BLOCKBOUND’s combat system into a polished, deep, Minecraft Java Edition-inspired combat experience.
+Build on the completed Stage 6 PvP Bot & Combat AI implementation.
 
-This stage builds directly on Stages 1–6. Improve the existing combat mechanics and equipment rather than creating disconnected systems.
+Stage 6 already introduced extensive combat mechanics, shields, offhand equipment, bows, arrows, combat AI, arenas, kits and match systems.
 
-The goal is responsive, balanced and satisfying combat in both survival gameplay and the Stage 6 PvP practice arena.
+Do not rebuild, duplicate or unnecessarily modify these systems.
 
-1. Audit Existing Combat
+This stage focuses on genuine missing features, incomplete Java Edition details, additional combat equipment and integration testing.
 
-Before implementing anything:
+1. Mandatory Stage 6 Audit
 
-* Inspect the current combat system and all existing weapons, tools and armour.
-* Review the Stage 6 PvP bot implementation.
-* Identify which mechanics already work and which are missing or incomplete.
-* Preserve working features and avoid duplicating existing systems.
-* Ensure all new systems integrate with the existing inventory, crafting, durability, health and damage systems.
+Before coding, inspect the actual repository and Stage 6 implementation.
 
-2. Advanced Combat Mechanics
-
-Implement and refine Java-style combat mechanics:
+Treat the following as already implemented unless testing proves otherwise:
 
 * Attack cooldowns and attack-strength scaling.
-* Critical hits, including correct jumping and falling conditions.
-* Sprint attacks and knockback.
-* Weapon-specific attack damage and attack speed.
-* Sword sweeping attacks.
-* Weapon reach and accurate hit detection.
-* Knockback resistance and damage calculations.
-* Attack interruption and damage immunity timing.
-* Proper combat feedback, hit sounds, particles and visual effects.
-* Accurate damage handling against players and mobs.
+* Critical hits and sweeping attacks.
+* Sprint attacks and W-tapping/S-tapping.
+* Player-versus-player damage and knockback.
+* Armour calculations and damage immunity.
+* Shields and offhand equipment.
+* Bows, arrows and projectile combat.
+* Cobwebs and environmental combat interactions.
+* Weapon switching, blocking, healing and combat AI.
+* PvP arenas, matches, kits and match resets.
 
-Combat must feel responsive and consistent. Avoid delayed hits, incorrect knockback, double damage or attacks registering through obstacles.
+Do not recreate these systems.
 
-3. Shields and Blocking
+Identify genuine missing or incomplete features and focus on those.
 
-Implement a complete shield system:
+2. Crossbows
 
-* Shield crafting and inventory integration.
-* Equipping shields in the off-hand.
-* Proper blocking direction and angle.
-* Correct damage reduction when blocking.
-* Shield durability and damage.
-* Shield disable mechanics when hit by an axe.
-* Appropriate blocking animations, sounds and visual feedback.
-* Correct interactions with arrows and other supported projectiles.
+Implement a complete Java-style crossbow system.
 
-Shield behaviour must be tested against both mobs and the Stage 6 PvP bot.
+Include:
 
-4. Ranged Combat
-
-Expand ranged combat with Java-style mechanics.
-
-Implement and integrate:
-
-* Bows and their charging mechanics.
-* Arrow ammunition and projectile physics.
-* Arrow trajectory, gravity and collision.
-* Draw strength affecting arrow speed and damage.
-* Accurate projectile damage and knockback.
-* Arrow pickup and recovery where applicable.
-* Crossbows, including loading, charging and firing.
-* Crossbow ammunition compatibility and projectile behaviour.
-
-Ensure projectiles interact correctly with blocks, shields, mobs and players.
-
-5. Equipment and Combat Balance
-
-Review existing equipment and improve its integration.
-
-* Ensure swords, axes and other existing weapons have distinct combat characteristics.
-* Ensure armour protection, toughness and durability work consistently.
-* Verify weapon and armour durability decreases correctly.
-* Ensure equipment is saved and restored correctly.
-* Ensure crafting recipes and materials are consistent with existing progression.
-* Avoid introducing equipment that duplicates existing items.
-
-Do not arbitrarily increase damage or health just to make combat feel harder.
-
-6. PvP Bot Integration
-
-The Stage 6 bot must understand the newly implemented mechanics.
-
-Verify that bots can:
-
-* Use shields intelligently.
-* Recognise and respond to ranged attacks.
-* Use appropriate weapons at different distances.
-* Respect attack cooldowns.
-* Use critical hits and sprint attacks when appropriate.
-* Avoid predictable, repetitive combat behaviour.
-* React to blocking and shield disabling.
-* Switch equipment when the situation requires it.
-
-The bot must follow the same legitimate combat rules as the player. No cheating, teleporting, impossible reactions or attacks through walls.
-
-7. Inventory, Crafting and Survival Integration
-
-Every new item must work throughout the game:
-
-* Correct inventory icons and item names.
-* Proper stack sizes.
-* Crafting recipes.
+* Crossbow item and inventory integration.
+* Correct crafting recipe.
+* Loading and charging mechanics.
+* Loading progress and visual feedback.
+* Arrow ammunition compatibility.
+* Firing and projectile behaviour.
+* Projectile damage and collision.
+* Correct interactions with shields and armour.
 * Durability and item breakage.
-* Dropping and picking up.
 * Saving and loading.
 * Creative inventory integration.
-* Correct death-drop behaviour.
-* Proper equipment interaction with existing armour and inventory slots.
 
-No decorative or non-functional equipment.
+Make sure the crossbow feels different from the existing bow.
 
-8. Visuals and Audio
+Do not implement enchantments or enchantment effects here. Those belong to Stage 7.
 
-Combat needs clear and satisfying feedback.
+Do not duplicate the existing bow system.
 
-Implement or improve:
+3. Shield Accuracy Audit
 
-* Weapon attack animations.
-* Shield blocking visuals.
-* Arrow and crossbow projectile visuals.
-* Critical-hit particles.
-* Hit and damage feedback.
-* Weapon-specific sounds.
-* Shield block and shield disable sounds.
-* Appropriate equipment and projectile sounds.
+Stage 6 implemented shields, but three Java Edition details remain unconfirmed.
 
-Use original or appropriately licensed sound assets. Do not use unauthorised Minecraft audio files.
+Investigate and verify:
 
-9. Desktop and Mobile Support
+* Exact shield blocking angle.
+* Exact durability damage rules.
+* Axe disabling duration and behaviour.
 
-All combat features must work on:
+Compare the implementation against the intended Java Edition behaviour.
 
-* Desktop keyboard and mouse.
-* Mobile landscape controls and touch input.
+Fix any inaccuracies found.
 
-Ensure mobile players can attack, block, aim, fire projectiles and switch equipment comfortably.
+Preserve the existing shield mechanics that are already correct.
 
-Do not introduce unnecessary additional buttons. Keep controls consistent with the existing interface.
+4. Thrown Projectile Verification
 
-10. Testing and Performance
+Verify the behaviour of:
+
+* Eggs.
+* Snowballs.
+
+Check:
+
+* Projectile movement and gravity.
+* Collision with blocks and entities.
+* Player and mob interactions.
+* Knockback behaviour.
+* Correct damage or lack of damage.
+* Inventory consumption.
+* Projectile visuals and sounds.
+
+Compare behaviour with Java Edition and correct any discrepancies.
+
+Do not invent damage or knockback where vanilla does not provide it.
+
+5. Combat AI Improvements
+
+Stage 6 already provides a sophisticated combat bot.
+
+Do not rebuild its brain, movement or existing decision-making.
+
+Investigate remaining limitations, particularly:
+
+* Sneaking behaviour.
+* Tactical use of existing equipment.
+* Situational positioning.
+* Combat decisions involving crossbows.
+* Reactions to thrown projectiles.
+
+Only implement improvements that genuinely add value.
+
+Keep all four difficulty levels fair. Do not increase health, damage, speed or reach to simulate intelligence.
+
+6. Combat and Equipment Integration
+
+Test all existing and newly implemented equipment together.
+
+Verify:
+
+* Swords and axes across all tiers.
+* Existing armour types.
+* Shields and offhand interactions.
+* Bows and arrows.
+* Crossbows and ammunition.
+* Eggs and snowballs.
+* Weapon cooldowns and durability.
+* Equipment switching.
+* Inventory, crafting and item dropping.
+* Death drops and save/load.
+
+Ensure equipment works in survival, creative mode and the existing PvP practice arena.
+
+7. Visual and Audio Feedback
+
+Add appropriate visual feedback for genuinely new or improved mechanics.
+
+Crossbows should have proper loading and firing feedback.
+
+Thrown projectiles should have appropriate visuals.
+
+Reuse existing sound infrastructure where appropriate. Do not attempt a complete audio overhaul here; that is reserved for Stage 8.5.
+
+Use original or appropriately licensed audio assets.
+
+8. Testing
 
 Test:
 
-* Every weapon and equipment type.
-* Attack cooldowns and damage calculations.
-* Critical hits and knockback.
-* Shield blocking and disabling.
-* Bow and crossbow charging and firing.
-* Projectile collision and damage.
-* Armour protection and durability.
-* Mob combat.
-* PvP bot combat.
-* Inventory, crafting and save/load.
-* Desktop and mobile gameplay.
+* Crossbow crafting, loading and firing.
+* Projectile physics and collision.
+* Shield blocking accuracy.
+* Shield durability and disabling.
+* Egg and snowball behaviour.
+* Combat bot interactions with new equipment.
+* Inventory and durability.
+* Save/load.
+* Desktop and mobile controls.
 * Regression across Stages 1–6.
 
-Fix genuine bugs before declaring completion.
+Run complete relevant unit and browser test suites.
 
-Report actual performance measurements. Do not invent real-device or GPU testing results.
+Do not weaken tests to manufacture passing results.
 
-11. Strict Stage Boundaries
+Clearly distinguish real game bugs from incorrect test expectations.
 
-Do NOT begin:
+9. Strict Stage Boundaries
+
+Do not implement:
 
 * XP progression.
-* Enchanting or enchantment tables.
-* Anvils or enchantment combinations.
-* Brewing stands or potion brewing.
+* Enchantments or enchanting tables.
+* Anvils.
+* Brewing or potions.
 * Nether progression.
-* Online multiplayer or server systems.
-* Tridents or unrelated remaining Java parity features reserved for later stages.
+* Online multiplayer.
+* Tridents or other remaining Java Edition parity features reserved for Stage 12.
+* The full Stage 8.5 sound overhaul.
 
-These belong to later roadmap stages.
+Do not add unrelated features.
 
-12. Final Report
+10. Final Report
 
-When complete, provide:
+Report:
 
-1. Features implemented.
-2. Existing features improved.
-3. Combat mechanics verified.
-4. Equipment and weapon testing results.
-5. PvP bot integration results.
-6. Desktop and mobile testing results.
-7. Performance measurements.
-8. Bugs fixed.
+1. What Stage 6 already provided and was preserved.
+2. New features implemented.
+3. Existing mechanics corrected.
+4. Crossbow testing results.
+5. Shield and projectile accuracy results.
+6. Bot improvements.
+7. Desktop and mobile testing.
+8. Performance measurements.
 9. Remaining limitations.
-10. Any incomplete features.
+10. Any incomplete work.
 
-Be honest about what was actually tested.
+Be precise and honest about what was actually tested.
 
-Completion requirement: Stage 6.5 must deliver a fully integrated, functional and tested advanced combat and equipment system. Do not simply create item models or interfaces without working mechanics.
+Completion requirement: Stage 6.5 must add meaningful functionality beyond Stage 6 without duplicating completed work. Preserve all previous stages.
 
-Preserve all previous stages. Do not begin Stage 7 until I approve Stage 6.5 as complete.
+Do not begin Stage 7 until I approve Stage 6.5.

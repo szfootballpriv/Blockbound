@@ -90,6 +90,8 @@ export interface ItemDef {
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
   use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | null;
+  /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
+  loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
   potion?: PotionId;
   splash?: boolean;
@@ -165,6 +167,7 @@ add({ id: 'blockbound:spider_eye', displayName: 'Spider Eye', food: { nutrition:
 add({ id: 'blockbound:leather', displayName: 'Leather' });
 add({ id: 'blockbound:feather', displayName: 'Feather' });
 add({ id: 'blockbound:egg', displayName: 'Egg', maxStack: 16, use: 'throw' });
+add({ id: 'blockbound:snowball', displayName: 'Snowball', maxStack: 16, use: 'throw' });
 add({ id: 'blockbound:string', displayName: 'String' });
 add({ id: 'blockbound:bone', displayName: 'Bone' });
 // Bone meal (vanilla BoneMealItem): grows crops, saplings and grass.
@@ -209,6 +212,14 @@ for (const material of HORSE_ARMOR_MATERIALS) {
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).
 add({ id: 'blockbound:bow', displayName: 'Bow', maxStack: 1, maxDamage: 384 });
+// Crossbow: pulled back for 25 ticks, then it keeps its arrow until it is shot (vanilla CrossbowItem).
+add({ id: 'blockbound:crossbow', displayName: 'Crossbow', maxStack: 1, maxDamage: 465, loads: true });
+/** Ticks a crossbow takes to load (vanilla getChargeDuration: 1.25 seconds). */
+export const CROSSBOW_LOAD_TICKS = 25;
+/** How fast it sends an arrow, in blocks a tick (vanilla CrossbowItem.ARROW_POWER; a full bow: 3). */
+export const CROSSBOW_SPEED = 3.15;
+// The crossbow's trigger. (Redstone is not in the game, so it cannot be hung on a wall yet.)
+add({ id: 'blockbound:tripwire_hook', displayName: 'Tripwire Hook' });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {

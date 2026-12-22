@@ -129,6 +129,9 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
   switch (blockId) {
     case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
     case B.CLAY: return one('blockbound:clay_ball', 4);
+    // vanilla: a snowball for the layer, four for the block.
+    case B.SNOW: return one('blockbound:snowball');
+    case B.SNOW_BLOCK: return one('blockbound:snowball', 4);
     case B.GRAVEL: return one(rand() < 0.1 ? 'blockbound:flint' : 'blockbound:gravel');
     case B.REDSTONE_ORE: return one('blockbound:redstone', between(rand, 4, 5));
     case B.LAPIS_ORE: return one('blockbound:lapis_lazuli', between(rand, 4, 9));

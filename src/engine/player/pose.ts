@@ -6,7 +6,7 @@ import type { Pose } from '../mobs/model';
  * down); our models stand the other way up, a half turn about z away, which
  * turns pitch and yaw round and leaves roll alone.
  */
-export type ArmPose = 'empty' | 'item' | 'block' | 'bow';
+export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim';
 export interface PlayerPose {
   /** Walk cycle position and swing amount (vanilla WalkAnimationState). */
   pos: number; amt: number;
@@ -18,6 +18,8 @@ export interface PlayerPose {
   swing: number; swingLeft: boolean;
   crouching: boolean;
   right: ArmPose; left: ArmPose;
+  /** How far back the string of a crossbow being loaded is, 0 to 1. */
+  pull?: number;
 }
 
 const DEG = Math.PI / 180;
@@ -44,6 +46,21 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
     near.y = -0.1 * i + head.y;
     far.y = 0.5 * i + head.y;
     near.x = far.x = -Math.PI / 2 + head.x;
+  }
+  // AnimationUtils.animateCrossbowCharge / animateCrossbowHold: one hand holds the stock, the other pulls the string or steadies the front.
+  const load = s.right === 'crossbowLoad' ? 1 : s.left === 'crossbowLoad' ? -1 : 0, aim = s.right === 'crossbowAim' ? 1 : s.left === 'crossbowAim' ? -1 : 0;
+  if (load) {
+    const [near, far] = load > 0 ? [R, L] : [L, R], f = clamp(s.pull ?? 0, 0, 1);
+    near.y = -0.8 * load;
+    near.x = -0.97079635;
+    far.y = (0.4 + 0.45 * f) * load;
+    far.x = near.x + (-Math.PI / 2 - near.x) * f;
+  } else if (aim) {
+    const [near, far] = aim > 0 ? [R, L] : [L, R];
+    near.y = -0.3 * aim + head.y;
+    far.y = 0.6 * aim + head.y;
+    near.x = -Math.PI / 2 + head.x + 0.1;
+    far.x = -1.5 + head.x;
   }
   // setupAttackAnimation: the body turns into the blow and the arm comes down across it.
   if (s.swing > 0) {

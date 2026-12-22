@@ -10,7 +10,7 @@ import { ATTACH_STEP, bedPartnerStep, canSurvive, partnerOf, sturdyTop, vineForS
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, cleanName, copyStack, type Hand, type ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, AXE_DISABLE_TICKS, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type ItemDef } from '../inventory/items';
+import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_LOAD_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type ItemDef } from '../inventory/items';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
@@ -560,6 +560,7 @@ export class GameServer {
       case 'stopUse':
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
         if (p.using?.item === 'blockbound:bow') this.releaseBow(p);
+        else if (p.using && getItem(p.using.item)?.loads) this.loadCrossbow(p);
         else if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
@@ -828,16 +829,17 @@ export class GameServer {
    * (`disables`, in ticks) knocks that shield aside.
    */
   strike(p: ServerPlayer, amount: number, cause: DamageCause, from?: { x: number; z: number }, disables = 0): Hit {
+    // Only a snowball counts for something without hurting (vanilla #knocks_back_players_even_with_zero_damage).
     const none: Hit = { dealt: 0, fresh: false, blocked: false };
     const creative = p.gameMode === 'creative';
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
-    if (p.gameMode === 'spectator' || amount <= 0 || p.stats.immuneTo(cause, creative)) return none;
+    if (p.gameMode === 'spectator' || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
     if (this.rules && !this.rules.hurts(p)) return none;
     const blocked = !!from && SHIELDED.has(cause) && shieldFaces(p, from);
-    if (blocked) this.shieldTakes(p, amount, disables);
+    if (blocked) this.shieldTakes(p, amount, disables, p.stats.invulnerable <= 10);
     const absorb = BYPASSES_ARMOR.has(cause) ? undefined : (d: number) => this.armorAbsorb(p, d);
     const { dealt, fresh } = p.stats.takeHit(blocked ? 0 : amount, cause, creative, absorb);
-    if (dealt > 0) {
+    if (dealt > 0 || (cause === 'thrown' && fresh && !blocked)) {
       this.playerSync.event(p, 'hurt');
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
@@ -850,9 +852,10 @@ export class GameServer {
   }
 
   /** A shield takes a hit: it wears by 1 + the damage from 3 up, and breaks when it runs out. */
-  private shieldTakes(p: ServerPlayer, amount: number, disables: number): void {
+  private shieldTakes(p: ServerPlayer, amount: number, disables: number, fresh: boolean): void {
     const u = p.using!;
-    this.fxAt('shieldBlock', p.x, p.y + 1, p.z);
+    // Silent on what comes within the half second after the last hit (vanilla BlocksAttacks.onBlocked: only for a hit of its own).
+    if (fresh) this.fxAt('shieldBlock', p.x, p.y + 1, p.z);
     if (amount >= SHIELD_WEAR_FROM) this.damageItemIn(p, u.slot, 1 + Math.floor(amount));
     if (!p.inventory.at(u.slot)) { this.stopUsing(p, false); this.fxAt('shieldBreak', p.x, p.y + 1, p.z); }
     if (disables > 0) {
@@ -1274,6 +1277,12 @@ export class GameServer {
       start();
       return;
     }
+    // A crossbow is drawn back the same way, unless it has its arrow already (then using it shoots: see shootCrossbow).
+    if (s && getItem(s.item)?.loads) {
+      if (s.loaded || (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0)) p.send({ t: 'useFinished', done: false });
+      else start();
+      return;
+    }
     // Milk can always be drunk (vanilla MilkBucketItem: ItemUtils.startUsingInstantly).
     if (s && getItem(s.item)?.use === 'drink') {
       start();
@@ -1331,6 +1340,12 @@ export class GameServer {
     const s = p.inventory.at(u.slot);
     if ((u.hand === 'main' && p.inventory.selected !== u.slot) || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
     if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
+    if (getItem(u.item)?.loads) {
+      u.ticks = Math.min(u.ticks + 1, 72000);
+      // vanilla CrossbowItem.onUseTick: heard at a fifth and at half of the way.
+      if (u.ticks === CROSSBOW_LOAD_TICKS * 0.2 || u.ticks === Math.ceil(CROSSBOW_LOAD_TICKS * 0.5)) this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, u.ticks < 10 ? 0 : 1);
+      return;
+    }
     const food = getItem(s.item)?.food;
     if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
     const potion = getItem(s.item)?.potion;
@@ -1400,6 +1415,44 @@ export class GameServer {
     }
     // vanilla: entity.arrow.shoot at volume 1, pitch 1 / (r * 0.4 + 1.2) + power / 2, heard by everyone near.
     this.fxAt('bowShoot', p.x, ey, p.z, power);
+  }
+
+  /**
+   * Letting go of a crossbow (vanilla CrossbowItem.releaseUsing): drawn back
+   * all the way, an arrow goes in and stays there; sooner, nothing happens
+   * and no arrow is spent.
+   */
+  private loadCrossbow(p: ServerPlayer): void {
+    const u = p.using!, inv = p.inventory, s = inv.at(u.slot), creative = p.gameMode === 'creative';
+    this.stopUsing(p, true);
+    if (u.ticks < CROSSBOW_LOAD_TICKS || !s || s.loaded) return;
+    const ammo = inv.ammoSlot();
+    if (ammo < 0 && !creative) return;
+    s.loaded = creative ? 'free' : 'arrow';
+    if (!creative) inv.removeFromSlot(ammo, 1);
+    this.markInv(p);
+    this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, 2);
+  }
+
+  /**
+   * Shoot a loaded crossbow (vanilla CrossbowItem.performShooting): at once
+   * and always at full strength, a little faster than a fully drawn bow and
+   * critical from a player's hands. It wears by one.
+   */
+  private shootCrossbow(p: ServerPlayer, yaw: number, pitch: number): void {
+    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded === 'free';
+    delete s.loaded;
+    const ey = p.y + eyeHeight(p.sneaking) - 0.1;
+    const a = this.entities.spawnArrow(p.x, ey, p.z);
+    a.owner = p.id;
+    a.ownerName = p.name;
+    a.pickup = free ? 'creativeOnly' : 'allowed';
+    a.crit = true;
+    const cp = Math.cos(pitch);
+    a.shoot(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, CROSSBOW_SPEED, 1, () => this.rng.next());
+    this.damageItemIn(p, inv.selected, 1);
+    this.markInv(p);
+    this.fxAt('crossbowShoot', p.x, ey, p.z);
   }
 
   // --- Items in the world ------------------------------------------------------
@@ -1871,7 +1924,7 @@ export class GameServer {
     if (amount <= 0) return true; // Peaceful: the arrow breaks harmlessly
     const prevAttacker = p.stats.lastAttacker;
     p.stats.lastAttacker = a.ownerName || 'Arrow';
-    const { dealt, fresh } = this.strike(p, amount, 'arrow', { x: p.x + back.x, z: p.z + back.z });
+    const { dealt, fresh } = this.strike(p, amount, 'arrow', a);
     if (typeof a.owner === 'string' && a.owner !== p.id && dealt > 0) p.foe = { name: a.ownerName, tick: this.tickCount };
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
     const archer = typeof a.owner === 'number' ? this.mobs.mobs.get(a.owner) : undefined;
@@ -1882,7 +1935,7 @@ export class GameServer {
   }
 
   /**
-   * Throw the held egg (vanilla EggItem.use): from just below the eyes along
+   * Throw the held egg or snowball (vanilla EggItem.use, SnowballItem.use): from just below the eyes along
    * the look at 1.5 blocks a tick with a little spread, with a throw sound;
    * one is used up outside creative.
    */
@@ -1903,7 +1956,11 @@ export class GameServer {
     return true;
   }
 
-  /** A thrown egg struck someone: no damage, but it still knocks back and startles (vanilla hurt for 0). */
+  /**
+   * An egg or a snowball struck someone. Neither hurts. Mobs flinch and are
+   * pushed by both (vanilla hurt for 0); players only by snowballs, and only
+   * without a shield in the way.
+   */
   private thrownHit(t: Thrown, target: ArrowTarget): void {
     if (getItem(t.item)?.splash) return; // the burst does it all
     const back = { x: -t.vx, z: -t.vz };
@@ -1911,7 +1968,7 @@ export class GameServer {
       // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
       const m = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : undefined;
       if (target.kind === 'mob') { const v = this.mobs.mobs.get(target.id as number); if (v && v !== m) this.mobs.hurt(v, 1, { cause: 'mob', from: { x: v.x + back.x, z: v.z + back.z }, mob: m }); }
-      else { const p = this.players.get(target.id as string); if (p) { p.stats.lastAttacker = m?.displayName ?? 'Llama'; this.damage(p, 1, 'mob', { x: p.x + back.x, z: p.z + back.z }); } }
+      else { const p = this.players.get(target.id as string); if (p) { p.stats.lastAttacker = m?.displayName ?? 'Llama'; this.damage(p, 1, 'mob', t); } }
       return;
     }
     if (target.kind === 'mob') {
@@ -1921,7 +1978,11 @@ export class GameServer {
       return;
     }
     const p = this.players.get(target.id as string);
-    if (!p || p.stats.dead || p.gameMode === 'creative' || p.gameMode === 'spectator') return;
+    if (!p || t.item !== 'blockbound:snowball') return;
+    const { fresh, blocked } = this.strike(p, 0, 'thrown', t);
+    if (!fresh || blocked) return;
+    const by = typeof t.owner === 'string' && t.owner !== p.id ? this.players.get(t.owner) : undefined;
+    if (by) p.foe = { name: by.name, tick: this.tickCount };
     this.knock(p, { strength: 0.4, x: back.x, z: back.z });
   }
 
@@ -2689,6 +2750,8 @@ export class GameServer {
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
+    // (No swing of the arm: vanilla answers CONSUME.)
+    if (stack?.loaded) { if (!p.using && !p.stats.dead && p.gameMode !== 'spectator') this.shootCrossbow(p, yaw, pitch); return false; }
     if (!stack || item?.use !== 'bucket') return false;
     const cp = Math.cos(pitch);
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;

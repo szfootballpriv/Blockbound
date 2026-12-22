@@ -39,7 +39,7 @@ export const GROUND_VY = -0.0784;
 /** For this long after a hit, another death still counts as part of the fight (vanilla CombatTracker: 100). */
 export const FOE_TICKS = 100;
 /** Damage a shield can take: it has to come from somewhere (vanilla: all but #bypasses_shield). */
-export const SHIELDED: ReadonlySet<DamageCause> = new Set(['mob', 'arrow', 'player']);
+export const SHIELDED: ReadonlySet<DamageCause> = new Set(['mob', 'arrow', 'player', 'thrown']);
 
 /** Is a shield up, and in front of where a hit comes from (vanilla BlocksAttacks: a 90 degree angle to either side)? */
 export function shieldFaces(p: ServerPlayer, from: { x: number; z: number }): boolean {

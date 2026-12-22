@@ -90,9 +90,9 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
   fletcher: [
     [buy('stick', 32, 16, 2), sell('arrow', 1, 16, 12, 1), make('gravel', 10, 'flint', 10, 12, 1)],
     [buy('flint', 26, 12, 10), sell('bow', 2, 1, 12, 5)],
-    [buy('string', 14, 16, 20)],
+    [buy('string', 14, 16, 20), sell('crossbow', 3, 1, 12, 10)],
     [buy('feather', 24, 16, 30)],
-    [],
+    [buy('tripwire_hook', 8, 12, 30)],
   ],
   butcher: [
     [buy('chicken', 14, 16, 2), buy('porkchop', 7, 16, 2), buy('rabbit', 4, 16, 2), sell('rabbit_stew', 1, 1, 12, 1)],

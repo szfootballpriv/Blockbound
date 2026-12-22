@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
 import { tileIndex } from './tiles';
-import { getItem } from '../inventory/items';
+import { CROSSBOW_LOAD_TICKS, getItem } from '../inventory/items';
 import type { Hand } from '../inventory/Inventory';
 import type { ChunkUniforms } from './materials';
 
@@ -65,6 +65,7 @@ export const HAND_FOV = 70;
 /** Vanilla's first-person display transforms: turn (degrees), shift (pixels) and size, for the right hand and the left. */
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const TOOL: [Display, Display] = [{ r: [0, -90, 25], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [0, 90, -25], t: [1.13, 3.2, 1.13], s: 0.68 }];
+const CROSSBOW: [Display, Display] = [{ r: [-90, 0, -55], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [-90, 0, 35], t: [1.13, 3.2, 1.13], s: 0.68 }];
 const FLAT: [Display, Display] = [TOOL[0], TOOL[0]];
 const CUBE: [Display, Display] = [{ r: [0, 45, 0], t: [0, 0, 0], s: 0.4 }, { r: [0, 225, 0], t: [0, 0, 0], s: 0.4 }];
 const SHIELD: [Display, Display] = [{ r: [0, 180, 5], t: [-10, 2, -10], s: 1.25 }, { r: [0, 180, 5], t: [10, 0, -10], s: 1.25 }];
@@ -77,17 +78,36 @@ interface HandState {
   wanted: string | null;
   height: number;
   prevHeight: number;
-  /** Bow pulling stage shown (-1 = the plain bow). */
-  pullStage: number;
+  /** The picture shown in place of the item's own: a bow or crossbow being drawn, or a loaded crossbow. */
+  look: string | null;
+  /** A crossbow with an arrow in it. */
+  loaded: boolean;
 }
 
 /** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
-export type UseKind = 'eat' | 'bow' | 'block';
+export type UseKind = 'eat' | 'bow' | 'crossbow' | 'block';
 
 /** Which bow_pulling picture shows after drawing for so many ticks (vanilla bow model overrides). */
 export function bowStage(ticks: number): number {
   const pull = ticks / 20;
   return pull >= 0.9 ? 2 : pull >= 0.65 ? 1 : 0;
+}
+
+/** How far back a crossbow is after so many ticks, 0 to 1 (vanilla CrossbowItem.getPowerForTime). */
+export const crossbowPull = (ticks: number): number => Math.min(1, Math.max(0, ticks) / CROSSBOW_LOAD_TICKS);
+
+/**
+ * The picture a drawn or loaded weapon shows in place of its own, or null
+ * (vanilla bow and crossbow item models). `ticks`: how long it has been
+ * drawn, null when it is not.
+ */
+export function drawnLook(item: string | null, ticks: number | null, loaded: boolean): string | null {
+  if (item === 'blockbound:bow') return ticks === null ? null : `bow_pulling_${bowStage(ticks)}`;
+  if (item === null || !getItem(item)?.loads) return null;
+  if (loaded) return 'crossbow_arrow';
+  if (ticks === null) return null;
+  const pull = crossbowPull(ticks);
+  return `crossbow_pulling_${pull >= 1 ? 2 : pull >= 0.58 ? 1 : 0}`;
 }
 
 /**
@@ -136,14 +156,18 @@ export class HeldItem {
       mesh.frustumCulled = false;
       lightPerObject(mesh, () => this.light);
       this.scene.add(mesh);
-      return { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, pullStage: -1 };
+      return { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, look: null, loaded: false };
     };
     this.hands = { main: hand(), off: hand() };
   }
 
-  /** What a hand holds changed (null = empty). */
-  setItem(item: string | null, hand: Hand = 'main'): void {
-    this.hands[hand].wanted = item;
+  /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it. */
+  setItem(item: string | null, hand: Hand = 'main', loaded = false): void {
+    const h = this.hands[hand];
+    // Shot: it kicks back and comes up again empty.
+    if (h.loaded && !loaded && item === h.wanted && item === h.shown) h.height = h.prevHeight = Math.max(0.35, h.height - 0.45);
+    h.wanted = item;
+    h.loaded = loaded;
   }
 
   /** What is drawn in a hand right now (it lags behind while the hand dips to change items). */
@@ -187,7 +211,7 @@ export class HeldItem {
       h.height += Math.max(-0.4, Math.min(0.4, (same ? (hand === 'main' ? f * f * f : 1) : 0) - h.height));
       if (!same && h.height < 0.1) {
         h.shown = h.wanted;
-        h.pullStage = -1;
+        h.look = null;
         h.mesh.geometry = h.shown ? itemModel(h.shown).geometry : this.armGeo;
       }
     }
@@ -200,12 +224,11 @@ export class HeldItem {
     if (this.use) this.use.ticks++;
     for (const hand of ['main', 'off'] as const) {
       const h = this.hands[hand];
-      // vanilla bow model overrides: pulling_0 while drawn, pulling_1 from 0.65, pulling_2 from 0.9 (pull = ticks / 20).
-      const drawn = h.shown === 'blockbound:bow' && this.use?.kind === 'bow' && this.use.hand === hand;
-      const stage = drawn ? bowStage(this.use!.ticks) : -1;
-      if (stage !== h.pullStage && h.shown) {
-        h.pullStage = stage;
-        h.mesh.geometry = stage < 0 ? itemModel(h.shown).geometry : iconModel(`bow_pulling_${stage}`).geometry;
+      const drawn = (this.use?.kind === 'bow' || this.use?.kind === 'crossbow') && this.use.hand === hand;
+      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown);
+      if (look !== h.look && h.shown) {
+        h.look = look;
+        h.mesh.geometry = look === null ? itemModel(h.shown).geometry : iconModel(look).geometry;
       }
     }
     this.prevSwayYaw = this.swayYaw;
@@ -236,10 +259,12 @@ export class HeldItem {
     let dSwing = this.swing - this.prevSwing;
     if (dSwing < 0) dSwing += 1;
     const swing = this.prevSwing + dSwing * a;
+    const drawing = this.use?.kind === 'bow' || this.use?.kind === 'crossbow';
     for (const hand of ['main', 'off'] as const) {
       const h = this.hands[hand];
-      // An empty left hand stays out of sight; so does the hand that is not drawing the bow (vanilla evaluateWhichHandsToRender).
-      h.mesh.visible = (hand === 'main' || h.shown !== null) && !(this.use?.kind === 'bow' && this.use.hand !== hand);
+      // An empty left hand stays out of sight; so does the one not drawing the bow or crossbow, and the left one
+      // while the right aims a loaded crossbow (vanilla evaluateWhichHandsToRender).
+      h.mesh.visible = (hand === 'main' || h.shown !== null) && !(drawing && this.use!.hand !== hand) && !(hand === 'off' && !this.use && this.hands.main.look === 'crossbow_arrow');
       if (!h.mesh.visible) continue;
       this.side = 1;
       this.m.identity();
@@ -273,6 +298,7 @@ export class HeldItem {
     // applyItemArmTransform
     this.tr(0.56, -0.52 + equip * -0.6, -0.72);
     if (use?.kind === 'bow') this.bowPose(use, a);
+    else if (use?.kind === 'crossbow') this.crossbowPose(use, a);
     else if (!use) {
       // applyItemArmAttackTransform
       const s = Math.sin(swing * swing * Math.PI);
@@ -281,11 +307,13 @@ export class HeldItem {
       this.rz(g * -20);
       this.rx(g * -80);
       this.ry(-45);
+      // A loaded crossbow is held up in the middle, along the look.
+      if (h.look === 'crossbow_arrow' && hand === 'main' && swing < 0.001) { this.tr(-0.641864, 0, 0); this.ry(10); }
     }
     // The item's own display transform (vanilla ItemTransform.apply: translate,
     // rotate XYZ, scale; the left hand's is given for the right and mirrored).
     const def = getItem(item), model = itemModel(item);
-    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
+    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
     const d = kinds[hand === 'main' ? 0 : 1];
     this.tr(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16);
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
@@ -305,6 +333,19 @@ export class HeldItem {
     const t = u.ticks + a;
     let f = t / 20;
     f = Math.min(1, (f * f + f * 2) / 3);
+    if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
+    this.tr(0, 0, f * 0.04);
+    this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));
+    this.ry(-45);
+  }
+
+  /** vanilla ItemInHandRenderer, UseAnim.CROSSBOW: laid across in front, pulled towards the eyes and trembling as the string comes back. */
+  private crossbowPose(u: { ticks: number }, a: number): void {
+    this.tr(-0.4785682, -0.094387, 0.05731531);
+    this.rx(-11.935);
+    this.ry(65.3);
+    this.rz(-9.785);
+    const t = u.ticks + a, f = crossbowPull(t);
     if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
     this.tr(0, 0, f * 0.04);
     this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));
