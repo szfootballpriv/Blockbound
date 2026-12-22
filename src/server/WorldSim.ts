@@ -16,7 +16,7 @@ const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3)]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3)]) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -111,6 +111,8 @@ export class WorldSim {
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.
     if (ch.id === B.FROGSPAWN && ch.prev !== B.FROGSPAWN) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(3600, 11999));
+    // vanilla FrostedIceBlock.onPlace: it holds for three to six seconds.
+    if (ch.id === B.FROSTED_ICE[0] && ch.prev !== ch.id) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(60, 120));
     // vanilla ComposterBlock: a full one is ready a second later.
     if (B.COMPOST_LEVEL[ch.id] === 7) this.world.ticks.schedule(ch.x, ch.y, ch.z, 20);
     // A log or leaves gone: leaves that hung on through it may now be cut off (vanilla LeavesBlock distance updates).
@@ -159,6 +161,29 @@ export class WorldSim {
     }
   }
 
+  /** Ice about this cell that Frost Walker made: fewer of it than `n`? */
+  private frostNear(x: number, y: number, z: number, n: number): boolean {
+    let c = 0;
+    for (const [dx, dy, dz] of NEIGHBOURS) if ((dx | dy | dz) !== 0 && B.FROSTED_ICE.includes(this.world.getBlockOr(x + dx, y + dy, z + dz, 0)) && ++c >= n) return false;
+    return true;
+  }
+  /** vanilla FrostedIceBlock.tick: in the light it cracks, the sooner the less ice is around it, and takes its neighbours along. */
+  private tickFrost(x: number, y: number, z: number, id: number): void {
+    const age = id - B.FROSTED_ICE[0], w = this.world;
+    if ((Math.floor(this.rng.next() * 3) === 0 || this.frostNear(x, y, z, 4)) && this.localLight(x, y, z) > 11 - age - 1) {
+      if (age < 3) { w.setBlock(x, y, z, id + 1); w.ticks.schedule(x, y, z, this.range(20, 40)); return; }
+      w.setBlock(x, y, z, B.WATER);
+      for (const [dx, dy, dz] of NEIGHBOURS) {
+        if ((dx | dy | dz) === 0) continue;
+        const nx = x + dx, ny = y + dy, nz = z + dz, n = w.getBlockOr(nx, ny, nz, 0);
+        if (!B.FROSTED_ICE.includes(n)) continue;
+        if (n === B.FROSTED_ICE[3]) { if (this.frostNear(nx, ny, nz, 2)) w.setBlock(nx, ny, nz, B.WATER); } else w.setBlock(nx, ny, nz, n + 1);
+      }
+      return;
+    }
+    w.ticks.schedule(x, y, z, this.range(20, 40));
+  }
+
   /** Block reader with light for survival rules. */
   readonly reader = {
     getBlock: (x: number, y: number, z: number) => this.world.getBlock(x, y, z),
@@ -183,6 +208,8 @@ export class WorldSim {
           this.onDecay?.(x, y, z, id);
           this.world.setBlock(x, y, z, B.AIR);
         }
+      } else if (id >= B.FROSTED_ICE[0] && id <= B.FROSTED_ICE[3]) {
+        this.tickFrost(x, y, z, id);
       } else if (B.HIVE_STATE[id]) {
         this.onNest?.(x, y, z);
       } else if (B.COMPOST_LEVEL[id] === 7) {
@@ -358,6 +385,8 @@ export class WorldSim {
       else if (B.CROP_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
       return;
     }
+    // vanilla NetherWartBlock.randomTick: one time in ten, whatever the light.
+    if (B.WART_AGE[id] >= 0) { if (this.rng.nextInt(10) === 0) w.setBlock(x, y, z, B.NETHER_WART[B.WART_AGE[id] + 1]); return; }
     const age = B.CROP_AGE[id];
     if (age >= 0 && age < 7 && this.localLight(x, y, z) >= 9) {
       // vanilla CropBlock.randomTick: 1 in (25 / speed + 1).

@@ -1,5 +1,6 @@
 import { TAGS, getItem } from './items';
 import type { ItemStack } from './Inventory';
+import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
 /** An ingredient is an item id or a tag (`#planks`). */
 export type Ingredient = string;
@@ -160,6 +161,19 @@ export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.
   stone: ['stone_bricks', 'chiseled_stone_bricks'], stone_bricks: ['chiseled_stone_bricks'],
   granite: ['polished_granite'], diorite: ['polished_diorite'], andesite: ['polished_andesite'],
 }).map(([k, v]) => [ns(k), v.map(ns)]));
+// Stage 7: books, enchanting, anvils and what brewing needs.
+shapeless('book', ['paper', 'paper', 'paper', 'leather'], 'book');
+shaped('bookshelf', ['###', 'XXX', '###'], { '#': '#planks', X: 'book' }, 'bookshelf');
+shaped('enchanting_table', [' B ', 'D#D', '###'], { B: 'book', D: 'diamond', '#': 'obsidian' }, 'enchanting_table');
+shaped('iron_block', ['###', '###', '###'], { '#': 'iron_ingot' }, 'iron_block');
+shapeless('iron_ingot_from_iron_block', ['iron_block'], 'iron_ingot', 9);
+shaped('anvil', ['III', ' i ', 'iii'], { I: 'iron_block', i: 'iron_ingot' }, 'anvil');
+shaped('brewing_stand', [' B ', '###'], { B: 'blaze_rod', '#': '#stone_tool_materials' }, 'brewing_stand');
+shapeless('blaze_powder', ['blaze_rod'], 'blaze_powder', 2);
+shapeless('magma_cream', ['blaze_powder', 'slime_ball'], 'magma_cream');
+shapeless('fermented_spider_eye', ['spider_eye', 'brown_mushroom', 'sugar'], 'fermented_spider_eye');
+shaped('glistering_melon_slice', ['###', '#X#', '###'], { '#': 'gold_nugget', X: 'melon_slice' }, 'glistering_melon_slice');
+shapeless('melon', Array(9).fill('melon_slice'), 'melon');
 shapeless('sugar', ['sugar_cane'], 'sugar');
 shaped('paper', ['###'], { '#': 'sugar_cane' }, 'paper', 3);
 for (const [nugget, ingot] of [['iron_nugget', 'iron_ingot'], ['gold_nugget', 'gold_ingot'], ['copper_nugget', 'copper_ingot']]) {
@@ -282,7 +296,9 @@ export function repairResult(grid: (ItemStack | null)[]): ItemStack | null {
   const max = def.maxDamage;
   const remaining = (max - (a.damage ?? 0)) + (max - (b.damage ?? 0)) + Math.floor((max * 5) / 100);
   const damage = Math.max(0, max - remaining);
-  return damage > 0 ? { item: a.item, count: 1, damage } : { item: a.item, count: 1 };
+  // vanilla RepairItemRecipe: enchantments are lost, but curses stay.
+  const ench = cleanEnchants(Object.fromEntries(Object.entries({ ...a.ench, ...b.ench }).filter(([e]) => enchantment(e as EnchantId).curse)));
+  return { item: a.item, count: 1, ...(damage > 0 ? { damage } : {}), ...(ench ? { ench } : {}) };
 }
 
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */

@@ -1,3 +1,4 @@
+import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import * as THREE from 'three';
 import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
@@ -292,7 +293,7 @@ export class Game {
       send: (m) => this.send(m),
       mode: () => this.mode,
       onGround: () => this.physics.onGround,
-      inWater: () => this.physics.inWater,
+      eyesInWater: () => this.env.submerged === 'water',
       inventory: () => this.inventory,
       stats: () => this.stats,
       swing: (hand) => this.hand.swingHand(hand),
@@ -308,7 +309,7 @@ export class Game {
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
         const p = this.physics;
-        if (p.sprinting && strength > 0.9) { p.vx *= 0.6; p.vz *= 0.6; }
+        if ((p.sprinting && strength > 0.9) || enchantLevel(this.inventory.slots[this.inventory.selected], 'knockback')) { p.vx *= 0.6; p.vz *= 0.6; }
       },
       hit: (x, y, z, block, face) => {
         this.particles.blockHit(x, y, z, block, face);
@@ -781,6 +782,9 @@ export class Game {
       case 'bowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + (power ?? 1) * 0.5 }); break;
       // Crossbows borrow sounds until they get their own: creaking wood, the arrow clicking in, and a deeper twang.
       case 'crossbowLoad': this.sfx(power === 2 ? 'arrow.hit' : 'dig.wood', { ...at, volume: power === 2 ? 0.6 : 0.35, pitch: power === 2 ? 1.6 : power === 1 ? 1.75 : 1.45 }); break;
+      // vanilla block.anvil.land and break: a clang of iron stands in for them.
+      case 'anvilLand': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.5 + Math.random() * 0.1 }); this.sfx('dig.stone', { ...at, volume: 0.6, pitch: 0.7 }); break;
+      case 'anvilBreak': this.sfx('tool.break', { ...at, volume: 1, pitch: 0.6 }); break;
       case 'crossbowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;
       // vanilla Player.attack sounds: volume 1, pitch 1 (the player's own sound source).
@@ -815,7 +819,7 @@ export class Game {
   }
 
   /** The picture of the bow or crossbow being drawn right now, or null. */
-  drawnLook(): string | null { return this.interaction.eating === null ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false); }
+  drawnLook(): string | null { return this.interaction.eating === null ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
 
   /** Everything cooling down, with how much is left. */
   cooling(): Map<string, number> {
@@ -1292,6 +1296,7 @@ export class Game {
         sneak: playing && this.input.sneak && !p.flying,
         sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
         speed: p.flying ? 1 : this.stats.speed ?? 1,
+        strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
         grace: this.stats.effects.includes('dolphins_grace'),
       }, this.world);
     }
@@ -1315,7 +1320,10 @@ export class Game {
   }
 
   /** How long what is in the hand takes to eat or drink. */
-  private useTicks(): number { return getItem(this.interaction.usingItem ?? '')?.food?.ticks ?? 32; }
+  private useTicks(): number {
+    if (this.interaction.useKind === 'crossbow') return loadTicks(this.interaction.usingHand === 'off' ? this.inventory.offhand : this.inventory.slots[this.inventory.selected]);
+    return getItem(this.interaction.usingItem ?? '')?.food?.ticks ?? 32;
+  }
 
   /** Mining, eating and the like, once a tick. */
   private useTick(): void {

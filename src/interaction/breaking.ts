@@ -3,6 +3,12 @@ import { getBlock } from '../world/blocks';
 import type { GameMode } from '../game/protocol';
 import { getItem, type ItemDef } from '../inventory/items';
 import type { ItemStack } from '../inventory/Inventory';
+import { efficiencyBonus, enchantsOf, type Enchants } from '../inventory/enchantments';
+
+/** What breaks a block: an item, or the very stack with its enchantments. */
+export type Tool = string | { item: string; ench?: Enchants } | null;
+const toolDef = (t: Tool): ItemDef | null => (t ? getItem(typeof t === 'string' ? t : t.item) ?? null : null);
+const toolEnch = (t: Tool): Enchants => (t && typeof t !== 'string' ? enchantsOf(t) : {});
 
 /** Survival reach (Java 1.20.5+) and creative reach in blocks. */
 export const REACH_SURVIVAL = 4.5;
@@ -19,6 +25,9 @@ const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER]);
 /** Swords cut these 1.5x faster (vanilla #sword_efficient). */
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
+
+/** Blocks Silk Touch takes up whole (vanilla loot tables with tool/can_silk_touch). */
+const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(stone|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
 
 export function isLeaves(id: number): boolean {
   return LEAVES.has(id);
@@ -54,17 +63,22 @@ export function canHarvest(blockId: number, held: ItemDef | null | undefined): b
 /**
  * Ticks needed to break a block, following vanilla: damage per tick =
  * speed / hardness / (canHarvest ? 30 : 100), divided by 5 when airborne and
- * again when underwater. Instant (0) when the damage reaches 1 in one tick.
+ * again when underwater (unless `aqua`: Aqua Affinity). Efficiency adds to a
+ * tool that suits the block, and Haste (`haste` levels) speeds up everything.
+ * Instant (0) when the damage reaches 1 in one tick.
  */
-export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: string | null = null): number {
+export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: Tool = null, boost: { aqua?: boolean; haste?: number } = {}): number {
   const def = getBlock(blockId);
   if (mode === 'creative') return 0;
   if (def.hardness < 0) return Infinity;
   if (def.hardness === 0) return 0;
-  const held = heldItem ? getItem(heldItem) : null;
-  let dmg = toolSpeed(blockId, held) / def.hardness / (canHarvest(blockId, held) ? 30 : 100);
+  const held = toolDef(heldItem);
+  let speed = toolSpeed(blockId, held);
+  if (speed > 1) speed += efficiencyBonus(toolEnch(heldItem).efficiency ?? 0);
+  speed *= 1 + 0.2 * (boost.haste ?? 0);
+  let dmg = speed / def.hardness / (canHarvest(blockId, held) ? 30 : 100);
   if (!onGround) dmg /= 5;
-  if (inWater) dmg /= 5;
+  if (inWater && !boost.aqua) dmg /= 5;
   if (dmg >= 1) return 0;
   return Math.ceil(1 / dmg);
 }
@@ -75,12 +89,20 @@ const between = (rand: Rand, lo: number, hi: number) => lo + Math.floor(rand() *
 
 /**
  * Items dropped when a block is broken in survival with `heldItem`
- * (vanilla block loot tables, without enchantments).
+ * (vanilla block loot tables). Silk Touch takes most blocks up whole, and
+ * Fortune raises what the others give.
  */
-export function lootFor(blockId: number, heldItem: string | null, rand: Rand): ItemStack[] {
+export function lootFor(blockId: number, heldItem: Tool, rand: Rand): ItemStack[] {
   const def = getBlock(blockId);
-  const held = heldItem ? getItem(heldItem) : null;
+  const held = toolDef(heldItem), { silk_touch: silk, fortune = 0 } = toolEnch(heldItem);
   if (!canHarvest(blockId, held)) return [];
+  if (silk && B.INFESTED_HOST[blockId] !== undefined) return [{ item: getBlock(B.INFESTED_HOST[blockId]).item!, count: 1 }];
+  if (silk && SILKABLE.has(blockId) && def.item) return [{ item: def.item, count: 1 }];
+  /** The three ways Fortune counts (vanilla ApplyBonusCount). */
+  const uniform = (n: number, k = 1) => n + (fortune > 0 ? Math.floor(rand() * (k * fortune + 1)) : 0);
+  const ore = (n: number) => (fortune > 0 ? n * (Math.max(0, Math.floor(rand() * (fortune + 2)) - 1) + 1) : n);
+  const crop = () => { let n = 0; for (let i = 0; i < 3 + fortune; i++) if (rand() < 0.5714286) n++; return n; };
+  const chance = (table: number[]) => rand() < table[Math.min(fortune, table.length - 1)];
   const shears = held?.tool?.kind === 'shears';
   const one = (item: string | null, count = 1): ItemStack[] => (item && count > 0 ? [{ item, count }] : []);
   if (shears && SHEARABLE.has(blockId)) {
@@ -93,61 +115,61 @@ export function lootFor(blockId: number, heldItem: string | null, rand: Rand): I
     const out: ItemStack[] = [];
     // vanilla BlockLootSubProvider.createLeavesDrops: a sapling 1/20 (jungle 1/40), sticks 1/50, apples 1/200 (oak, dark oak).
     const kind = B.WOOD_KINDS[B.ANY_LEAF_KIND[blockId] - 1];
-    if (rand() < (kind === 'jungle' ? 1 / 40 : 1 / 20)) out.push({ item: `blockbound:${kind}_sapling`, count: 1 });
-    if (rand() < 0.02) out.push({ item: 'blockbound:stick', count: between(rand, 1, 2) });
-    if ((kind === 'oak' || kind === 'dark_oak') && rand() < 0.005) out.push({ item: 'blockbound:apple', count: 1 });
+    if (chance(kind === 'jungle' ? [0.025, 0.027777778, 0.03125, 0.041666668, 0.1] : [0.05, 0.0625, 0.083333336, 0.1])) out.push({ item: `blockbound:${kind}_sapling`, count: 1 });
+    if (chance([0.02, 0.022222223, 0.025, 0.033333335, 0.1])) out.push({ item: 'blockbound:stick', count: between(rand, 1, 2) });
+    if ((kind === 'oak' || kind === 'dark_oak') && chance([0.005, 0.0055555557, 0.00625, 0.008333334, 0.025])) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
   }
-  if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', between(rand, 2, 4)); // vanilla: 2 to 4
+  if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', Math.min(4, uniform(between(rand, 2, 4)))); // vanilla: 2 to 4, never more than the block takes
   if (B.COMPOST_LEVEL[blockId] === 8) return [{ item: 'blockbound:composter', count: 1 }, { item: 'blockbound:bone_meal', count: 1 }];
   // Grass and ferns sometimes hide wheat seeds (vanilla: 1 in 8, the lower half of tall ones).
   if (blockId === B.SHORT_GRASS || blockId === B.FERN || blockId === B.TALL_GRASS || blockId === B.LARGE_FERN) {
-    return rand() < 0.125 ? one('blockbound:wheat_seeds') : [];
+    return rand() < 0.125 ? one('blockbound:wheat_seeds', blockId === B.SHORT_GRASS || blockId === B.FERN ? uniform(1, 2) : 1) : [];
   }
   if (B.WHEAT_AGE[blockId] >= 0) {
     // vanilla wheat loot: ripe gives wheat and 1 + binomial(3, 4/7) seeds; unripe gives the seed back.
     if (B.WHEAT_AGE[blockId] < 7) return one('blockbound:wheat_seeds');
-    let seeds = 1;
-    for (let i = 0; i < 3; i++) if (rand() < 4 / 7) seeds++;
-    return [{ item: 'blockbound:wheat', count: 1 }, { item: 'blockbound:wheat_seeds', count: seeds }];
+    return [{ item: 'blockbound:wheat', count: 1 }, { item: 'blockbound:wheat_seeds', count: 1 + crop() }];
   }
   if (B.CROP_KIND[blockId] === 2 || B.CROP_KIND[blockId] === 3) {
     // vanilla carrots / potatoes loot: one back while growing; ripe, 1 + binomial(3, 4/7), and ripe potatoes 2% a poisonous one.
     const item = B.CROP_KIND[blockId] === 2 ? 'blockbound:carrot' : 'blockbound:potato';
     if (B.CROP_AGE[blockId] < 7) return one(item);
-    let n = 1;
-    for (let i = 0; i < 3; i++) if (rand() < 4 / 7) n++;
-    const out = [{ item, count: n }];
+    const out = [{ item, count: 1 + crop() }];
     if (B.CROP_KIND[blockId] === 3 && rand() < 0.02) out.push({ item: 'blockbound:poisonous_potato', count: 1 });
     return out;
   }
   if (B.BERRY_AGE[blockId] >= 0) {
     // vanilla sweet berry bush loot: 2-3 berries when ripe (age 3), 1-2 at age 2, none younger.
     const age = B.BERRY_AGE[blockId];
-    return age === 3 ? one('blockbound:sweet_berries', between(rand, 2, 3)) : age === 2 ? one('blockbound:sweet_berries', between(rand, 1, 2)) : [];
+    return age === 3 ? one('blockbound:sweet_berries', uniform(between(rand, 2, 3))) : age === 2 ? one('blockbound:sweet_berries', uniform(between(rand, 1, 2))) : [];
   }
+  if (B.WART_AGE[blockId] >= 0) return one('blockbound:nether_wart', B.WART_AGE[blockId] === 3 ? uniform(between(rand, 2, 4)) : 1);
   switch (blockId) {
+    case B.BOOKSHELF: return one('blockbound:book', 3);
+    case B.MELON: return one('blockbound:melon_slice', Math.min(9, uniform(between(rand, 3, 7))));
     case B.DEAD_BUSH: return one('blockbound:stick', between(rand, 0, 2));
     case B.CLAY: return one('blockbound:clay_ball', 4);
     // vanilla: a snowball for the layer, four for the block.
     case B.SNOW: return one('blockbound:snowball');
     case B.SNOW_BLOCK: return one('blockbound:snowball', 4);
-    case B.GRAVEL: return one(rand() < 0.1 ? 'blockbound:flint' : 'blockbound:gravel');
-    case B.REDSTONE_ORE: return one('blockbound:redstone', between(rand, 4, 5));
-    case B.LAPIS_ORE: return one('blockbound:lapis_lazuli', between(rand, 4, 9));
-    case B.COPPER_ORE: return one('blockbound:raw_copper', between(rand, 2, 5));
+    case B.GRAVEL: return one(chance([0.1, 0.14285715, 0.25, 1]) ? 'blockbound:flint' : 'blockbound:gravel');
+    case B.REDSTONE_ORE: return one('blockbound:redstone', uniform(between(rand, 4, 5)));
+    case B.LAPIS_ORE: return one('blockbound:lapis_lazuli', ore(between(rand, 4, 9)));
+    case B.COPPER_ORE: return one('blockbound:raw_copper', ore(between(rand, 2, 5)));
+    case B.COAL_ORE: case B.IRON_ORE: case B.GOLD_ORE: case B.DIAMOND_ORE: case B.EMERALD_ORE: return one(def.drops, ore(1));
     case B.RED_MUSHROOM_BLOCK: case B.BROWN_MUSHROOM_BLOCK: return one(def.drops, Math.max(0, between(rand, -6, 2)));
   }
   return one(def.drops);
 }
 
-/** Experience an ore leaves when it is mined (vanilla DropExperienceBlock); metals keep theirs for the furnace. */
+/** Experience an ore leaves when it is mined (vanilla DropExperienceBlock); metals keep theirs for the furnace, and Silk Touch leaves it in the ore. */
 const ORE_XP: Record<number, [number, number]> = {
   [B.COAL_ORE]: [0, 2], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7],
 };
-export function blockXp(blockId: number, heldItem: string | null, rand: Rand): number {
+export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
   const xp = ORE_XP[blockId];
-  return xp && canHarvest(blockId, heldItem ? getItem(heldItem) : null) ? between(rand, xp[0], xp[1]) : 0;
+  return xp && !toolEnch(heldItem).silk_touch && canHarvest(blockId, toolDef(heldItem)) ? between(rand, xp[0], xp[1]) : 0;
 }
 
 /** Durability a tool loses for breaking `blockId` (vanilla mineBlock rules). */

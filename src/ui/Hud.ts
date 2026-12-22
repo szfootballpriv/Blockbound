@@ -2,6 +2,7 @@ import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory'
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
+import { nameHtml, nameOf } from './itemText';
 import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon, xpBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
@@ -333,16 +334,16 @@ export class Hud {
       const el = this.slots[i];
       el.classList.toggle('selected', i === snap.selected);
       el.innerHTML = stackHtml(s);
-      el.title = s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '';
+      el.title = s ? nameOf(s) : '';
     }
     const off = snap.offhand ?? null, slot = this.offhand.firstElementChild as HTMLElement;
     this.offhand.classList.toggle('hidden', !off);
     slot.innerHTML = stackHtml(off);
-    this.offhand.title = off ? off.name ?? getItem(off.item)?.displayName ?? off.item : 'Offhand';
+    this.offhand.title = off ? nameOf(off) : 'Offhand';
     this.shadeSlots(this.cooling);
     if (showName && prevSelected !== snap.selected) {
       const s = snap.slots[snap.selected];
-      this.showName(s ? s.name ?? getItem(s.item)?.displayName ?? s.item : '');
+      this.showName(s ? nameHtml(s) : '');
     }
   }
 
@@ -381,8 +382,9 @@ export class Hud {
   /** Touch screens keep the offhand's slot in view, since tapping it is how hands are swapped. */
   setTouch(on: boolean): void { this.root.classList.toggle('touch', on); }
 
+  /** The name of what is in hand, as HTML. */
   showName(name: string): void {
-    this.itemName.textContent = name;
+    this.itemName.innerHTML = name;
     this.itemName.style.opacity = name ? '1' : '0';
     clearTimeout(this.nameTimer);
     this.nameTimer = window.setTimeout(() => { this.itemName.style.opacity = '0'; }, 1800);

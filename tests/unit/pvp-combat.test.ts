@@ -231,18 +231,27 @@ describe('shields', () => {
     expect(b.p.using?.item).toBe('blockbound:shield');
   });
 
-  it('do not cost the attacker their sprint, and open the way for a hit without a push', () => {
+  it('do not cost the attacker their sprint, and open the way for a hit without a push of its own', () => {
     const { a, b, hit, run } = guard();
     a.move({ sprinting: true });
     hit();
     expect(a.p.sprinting).toBe(true);
-    // Lowered within the immunity: all of the next hit counts, but nothing pushes (vanilla).
+    // Lowered within the immunity: all of the next hit counts, but the hit itself does not push; the sprint does
+    // (vanilla Player.attack calls causeExtraKnockback whatever hurtServer made of the immunity).
     b.send({ t: 'stopUse' });
     run(5);
     a.p.attackTicker = 100;
     expect(hit()).toBe(true);
     expect(b.p.stats.health).toBeCloseTo(13);
-    expect(b.of('knockback')).toHaveLength(0);
+    expect(b.of('knockback')).toHaveLength(1);
+    expect(Math.hypot(b.of('knockback')[0].vx, b.of('knockback')[0].vz)).toBeCloseTo(0.5, 1);
+    const still = guard();
+    still.hit();
+    still.b.send({ t: 'stopUse' });
+    still.run(5);
+    still.a.p.attackTicker = 100;
+    expect(still.hit()).toBe(true);
+    expect(still.b.of('knockback')).toHaveLength(0);
   });
 
   it('stop arrows and mobs, not falls, fire or magic', () => {

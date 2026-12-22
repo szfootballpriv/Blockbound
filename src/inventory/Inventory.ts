@@ -1,4 +1,6 @@
 import { ARMOR_SLOTS, getItem } from './items';
+import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
+import type { SavedMob } from '../server/mobs/Mob';
 
 export interface ItemStack {
   item: string;
@@ -7,10 +9,16 @@ export interface ItemStack {
   damage?: number;
   /** What a bucket with an animal in it remembers of it (a tadpole's age in ticks); missing = 0. */
   data?: number;
-  /** A name written on it (name tags). */
+  /** A name given to it at an anvil. */
   name?: string;
   /** A crossbow drawn back with an arrow in it; one loaded for nothing in creative cannot be picked up again. */
   loaded?: Loaded;
+  /** Enchantments on it, or kept in it (enchanted books); missing = none. */
+  ench?: Enchants;
+  /** Levels an anvil adds for the work already done on it (vanilla repair_cost); missing = 0. */
+  prior?: number;
+  /** A hive taken up with silk touch: its honey, and the bees at home. */
+  hive?: { honey: number; bees: { bee: SavedMob; ticks: number; stay: number }[] };
 }
 export type Loaded = 'arrow' | 'free';
 
@@ -20,7 +28,8 @@ export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.repl
 
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
-  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded;
+  return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded
+    && (a.prior ?? 0) === (b.prior ?? 0) && sameEnchants(a.ench, b.ench) && a.hive === b.hive;
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
@@ -28,6 +37,9 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.data) c.data = s.data;
   if (s.name) c.name = s.name;
   if (s.loaded) c.loaded = s.loaded;
+  if (s.ench) c.ench = { ...s.ench };
+  if (s.prior) c.prior = s.prior;
+  if (s.hive) c.hive = s.hive; // never changed in place
   return c;
 }
 
@@ -71,9 +83,12 @@ export function sanitize(s: ItemStack): ItemStack {
   const count = Math.max(1, Math.min(Math.floor(s.count), def.maxStack));
   const damage = def.maxDamage > 0 ? Math.max(0, Math.min(def.maxDamage - 1, Math.floor(s.damage ?? 0))) : 0;
   const data = def.holds && Number.isFinite(s.data) ? Math.max(0, Math.floor(s.data!)) : 0;
-  const name = s.item === 'blockbound:name_tag' || getItem(s.item)?.holds ? cleanName(s.name) : '';
+  const name = cleanName(s.name);
+  const ench = cleanEnchants(s.ench);
+  const prior = Number.isFinite(s.prior) ? Math.max(0, Math.min(2147483647, Math.floor(s.prior!))) : 0;
+  const hive = s.hive && Array.isArray(s.hive.bees) && /:(bee_nest|beehive)$/.test(s.item) ? { honey: Math.max(0, Math.min(5, Math.floor(s.hive.honey) || 0)), bees: s.hive.bees.filter((o) => o?.bee?.mob === 'bee').slice(0, 3) } : undefined;
   const loaded = def.loads && (s.loaded === 'arrow' || s.loaded === 'free') ? s.loaded : undefined;
-  return { item: s.item, count, ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}) };
+  return { item: s.item, count, ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

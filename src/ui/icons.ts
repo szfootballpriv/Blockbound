@@ -1,5 +1,7 @@
 import { paintTiles, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
+import type { ItemStack } from '../inventory/Inventory';
+import { glints } from './itemText';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
 import { BLOCKS, BLOCK_BOXES } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, PLAINS } from '../world/biomes';
@@ -154,7 +156,7 @@ export function tileDataUrl(name: string, scale = 4, shade = 1): string {
  * Inner HTML for a slot holding `s`: the icon, the count and, for worn
  * tools, a durability bar (vanilla: 13 px wide, green to red).
  */
-export function stackHtml(s: { item: string; count: number; damage?: number; loaded?: string } | null): string {
+export function stackHtml(s: ItemStack | null): string {
   if (!s) return '';
   let bar = '';
   const max = getItem(s.item)?.maxDamage ?? 0;
@@ -163,5 +165,8 @@ export function stackHtml(s: { item: string; count: number; damage?: number; loa
     const w = Math.round(f * 13);
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
-  return `<img src="${itemIcon(s.item, s.loaded ? 'crossbow_arrow' : null)}" data-item="${s.item}" alt="">${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+  const icon = itemIcon(s.item, s.loaded ? 'crossbow_arrow' : null);
+  // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
+  const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
+  return `<img src="${icon}" data-item="${s.item}" alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
 }

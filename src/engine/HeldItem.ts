@@ -94,19 +94,19 @@ export function bowStage(ticks: number): number {
 }
 
 /** How far back a crossbow is after so many ticks, 0 to 1 (vanilla CrossbowItem.getPowerForTime). */
-export const crossbowPull = (ticks: number): number => Math.min(1, Math.max(0, ticks) / CROSSBOW_LOAD_TICKS);
+export const crossbowPull = (ticks: number, needed = CROSSBOW_LOAD_TICKS): number => Math.min(1, Math.max(0, ticks) / Math.max(1, needed));
 
 /**
  * The picture a drawn or loaded weapon shows in place of its own, or null
  * (vanilla bow and crossbow item models). `ticks`: how long it has been
- * drawn, null when it is not.
+ * drawn, null when it is not; `needed`: how long a crossbow takes to load.
  */
-export function drawnLook(item: string | null, ticks: number | null, loaded: boolean): string | null {
+export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number): string | null {
   if (item === 'blockbound:bow') return ticks === null ? null : `bow_pulling_${bowStage(ticks)}`;
   if (item === null || !getItem(item)?.loads) return null;
   if (loaded) return 'crossbow_arrow';
   if (ticks === null) return null;
-  const pull = crossbowPull(ticks);
+  const pull = crossbowPull(ticks, needed);
   return `crossbow_pulling_${pull >= 1 ? 2 : pull >= 0.58 ? 1 : 0}`;
 }
 
@@ -225,7 +225,7 @@ export class HeldItem {
     for (const hand of ['main', 'off'] as const) {
       const h = this.hands[hand];
       const drawn = (this.use?.kind === 'bow' || this.use?.kind === 'crossbow') && this.use.hand === hand;
-      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown);
+      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined);
       if (look !== h.look && h.shown) {
         h.look = look;
         h.mesh.geometry = look === null ? itemModel(h.shown).geometry : iconModel(look).geometry;
@@ -340,12 +340,12 @@ export class HeldItem {
   }
 
   /** vanilla ItemInHandRenderer, UseAnim.CROSSBOW: laid across in front, pulled towards the eyes and trembling as the string comes back. */
-  private crossbowPose(u: { ticks: number }, a: number): void {
+  private crossbowPose(u: { ticks: number; duration: number }, a: number): void {
     this.tr(-0.4785682, -0.094387, 0.05731531);
     this.rx(-11.935);
     this.ry(65.3);
     this.rz(-9.785);
-    const t = u.ticks + a, f = crossbowPull(t);
+    const t = u.ticks + a, f = crossbowPull(t, u.duration);
     if (f > 0.1) this.tr(0, Math.sin((t - 0.1) * 1.3) * (f - 0.1) * 0.004, 0);
     this.tr(0, 0, f * 0.04);
     this.mul(this.t.makeScale(1, 1, 1 + f * 0.2));

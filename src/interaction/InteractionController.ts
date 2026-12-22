@@ -1,3 +1,4 @@
+import { enchantLevel } from '../inventory/enchantments';
 import { CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
@@ -16,7 +17,8 @@ export interface InteractionContext {
   send(msg: ClientMessage): void;
   mode(): GameMode;
   onGround(): boolean;
-  inWater(): boolean;
+  /** Are the eyes under water (it slows digging down)? */
+  eyesInWater(): boolean;
   inventory(): InventorySnapshot;
   stats(): StatsSnapshot;
   /** Play the arm swing (breaking, placing, punching). */
@@ -191,7 +193,7 @@ export class InteractionController {
   }
 
   private ticksFor(block: number): number {
-    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.inWater(), this.held());
+    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.eyesInWater(), this.ctx.inventory().slots[this.ctx.inventory().selected], { aqua: enchantLevel(this.ctx.inventory().armor?.[0], 'aqua_affinity') > 0 });
   }
 
   /** Edge-triggered actions, handled every frame for minimum latency. */

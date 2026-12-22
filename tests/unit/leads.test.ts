@@ -211,7 +211,9 @@ describe('name tags', () => {
     const s = { ...S('name_tag'), name: 'Rex' };
     expect(copyStack(s)).toEqual(s);
     expect(sanitize(s)).toEqual(s);
-    expect(sanitize({ ...S('stone'), name: 'Rex' })).toEqual(S('stone'));
+// Anvils name anything (Stage 7); only what is no name at all is dropped.
+    expect(sanitize({ ...S('stone'), name: 'Rex' })).toEqual({ ...S('stone'), name: 'Rex' });
+    expect(sanitize({ ...S('stone'), name: 7 as unknown as string })).toEqual(S('stone'));
   });
 });
 

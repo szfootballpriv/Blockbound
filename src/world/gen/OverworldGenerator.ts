@@ -871,6 +871,23 @@ export class OverworldGenerator implements ChunkGenerator {
         }
       }
     }
+    // Melons in the grass of jungles (vanilla PATCH_MELON: one chunk in 6, or in 64 where they are sparse, and 64 tries within 7 blocks of a spot).
+    {
+      const h = hash4(this.seed, chunk.cx, chunk.cz, 0x3e10);
+      const sx = h & 15, sz = (h >>> 4) & 15, biome = cols[(sz + BORDER) * P + sx + BORDER].biome;
+      const one = biome === BIO.JUNGLE || biome === BIO.BAMBOO_JUNGLE ? 6 : biome === BIO.SPARSE_JUNGLE ? 64 : 0;
+      if (one && (h >>> 8) % one === 0) {
+        for (let i = 0; i < 64; i++) {
+          const k = hash4(this.seed, chunk.cx, chunk.cz, 0x3e20 + i);
+          const x = sx + (k & 7) - ((k >>> 3) & 7), z = sz + ((k >>> 6) & 7) - ((k >>> 9) & 7);
+          if (x < 0 || x > 15 || z < 0 || z > 15) continue;
+          const y = tops[columnIndex(x, z)] + ((k >>> 12) & 3) - ((k >>> 14) & 3);
+          if (y < 1 || y + 1 >= WORLD_HEIGHT || chunk.get(x, y, z) !== B.GRASS_BLOCK) continue;
+          const over = chunk.get(x, y + 1, z);
+          if (over === B.AIR || (B.IS_REPLACEABLE[over] === 1 && B.FLUID_KIND[over] === 0 && B.BLOCKS[over].survive !== 'double_lower')) chunk.set(x, y + 1, z, B.MELON);
+        }
+      }
+    }
     // A lone cane here and there in ordinary jungles (vanilla BAMBOO_LIGHT: one chunk in 4).
     {
       const h = hash4(this.seed, chunk.cx, chunk.cz, 0xba3b);

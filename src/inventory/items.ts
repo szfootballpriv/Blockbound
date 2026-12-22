@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 import { POTIONS, POTION_IDS, potionItem, splashItem, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
@@ -99,6 +99,9 @@ export interface ItemDef {
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
   armor?: ArmorInfo;
+  /** How its name is coloured (vanilla Rarity; common when absent), and whether it always shimmers. */
+  rarity?: 'uncommon' | 'rare' | 'epic';
+  glint?: boolean;
   /** Horse armor: the points it gives the horse wearing it (it never wears out). */
   horseArmor?: { material: HorseArmorMaterial; defense: number; toughness: number };
   /** Buckets: the fluid this one holds ('' for an empty bucket). */
@@ -327,6 +330,16 @@ add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use
 add({ id: 'blockbound:llama_spit', displayName: 'Llama Spit', creative: false });
 add({ id: 'blockbound:shears', displayName: 'Shears', maxStack: 1, maxDamage: 238, tool: { kind: 'shears', tier: null, attackDamage: 1, attackSpeed: BASE_ATTACK_SPEED } });
 
+// Stage 7: books, bottled experience, and what goes into a brewing stand.
+add({ id: 'blockbound:book', displayName: 'Book' });
+add({ id: 'blockbound:enchanted_book', displayName: 'Enchanted Book', maxStack: 1, rarity: 'rare', glint: true, creative: false });
+add({ id: 'blockbound:experience_bottle', displayName: "Bottle o' Enchanting", use: 'throw', rarity: 'uncommon', glint: true });
+add({ id: 'blockbound:melon_slice', displayName: 'Melon Slice', food: { nutrition: 2, saturationModifier: 0.3 } });
+add({ id: 'blockbound:nether_wart', displayName: 'Nether Wart', block: NETHER_WART[0], icon: 'nether_wart' });
+for (const [id, name] of [['glistering_melon_slice', 'Glistering Melon Slice'], ['blaze_rod', 'Blaze Rod'], ['blaze_powder', 'Blaze Powder'], ['ghast_tear', 'Ghast Tear'], ['magma_cream', 'Magma Cream'],
+  ['fermented_spider_eye', 'Fermented Spider Eye'], ['phantom_membrane', 'Phantom Membrane']]) add({ id: `blockbound:${id}`, displayName: name });
+add({ id: 'blockbound:dragon_breath', displayName: "Dragon's Breath", rarity: 'uncommon', craftRemainder: 'blockbound:glass_bottle' });
+
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
 
@@ -361,7 +374,7 @@ for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [
   ['blockbound:coal', 1600], ['blockbound:charcoal', 1600], ['blockbound:stick', 100], ['blockbound:bamboo', 50], ['blockbound:bowl', 100],
-  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
+  ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;

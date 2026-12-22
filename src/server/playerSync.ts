@@ -1,3 +1,5 @@
+import { isEnchanted, loadTicks } from '../inventory/enchantments';
+import { CROSSBOW_LOAD_TICKS, getItem } from '../inventory/items';
 import {
   PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_SNEAKING, PLAYER_SPRINTING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
@@ -21,6 +23,9 @@ function lookOf(p: ServerPlayer): PlayerLook {
   const c = p.stats.effects.size ? effectColour(p.stats.effects) : null;
   if (c !== null) look.effectColour = c;
   const main = !!inv.selectedStack()?.loaded, off = !!inv.offhand?.loaded;
+  for (const s of [inv.selectedStack(), inv.offhand]) if (s && getItem(s.item)?.loads && loadTicks(s) !== CROSSBOW_LOAD_TICKS) look.load = loadTicks(s);
+  const shines = [inv.selectedStack(), inv.offhand, ...inv.armor].reduce((n, s, i) => (s && (isEnchanted(s) || getItem(s.item)?.glint) ? n | (1 << i) : n), 0);
+  if (shines) look.glint = shines;
   if (main || off) look.loaded = main && off ? 'both' : main ? 'main' : 'off';
   return look;
 }

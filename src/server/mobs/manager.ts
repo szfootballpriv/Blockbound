@@ -1,3 +1,5 @@
+import { bonusDamage, enchantLevel, protection, wearAfter } from '../../inventory/enchantments';
+import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN, INFESTED_HOST,
@@ -9,7 +11,7 @@ import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type MobType, type PandaGene } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { EFFECT_IDS, FIRE_CAUSES, UNDEAD_IMMUNE, effectTicks } from '../../mobs/effects';
@@ -17,7 +19,6 @@ import { INSTANT_DAMAGE, INSTANT_HEALTH, POTIONS, SPLASH_MIN_TICKS, type PotionI
 import { getItem, type EffectId } from '../../inventory/items';
 import { finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
-import type { ItemStack } from '../../inventory/Inventory';
 import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
 import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
@@ -49,7 +50,7 @@ import { tickWitch } from './witch';
 import type { Hive } from '../hive';
 import { loadBee, newBee, sting, tickBee } from './bee';
 import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
-import { cleanName } from '../../inventory/Inventory';
+import { cleanName, copyStack, sanitize, type ItemStack } from '../../inventory/Inventory';
 import { tickCamel, standAtOnce } from './camel';
 import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
@@ -86,6 +87,10 @@ export interface MobHost {
   worldSpawn(): { x: number; z: number };
   /** A monster's melee hit on a player (difficulty scaling, knockback). */
   attackPlayer(m: Mob, p: MobPlayer, ram?: { strength: number; x: number; z: number }): boolean;
+  /** One mob's blow on another landed: what the enchantments of both do. */
+  afterHit(m: Mob, victim: Mob): void;
+  /** What a player holds in their main hand. */
+  heldBy(id: string): ItemStack | null;
   /** A skeleton looses an arrow at a target (a player or a mob). */
   shootArrow(m: Mob, p: MobPlayer, power: number): void;
   /** A llama spits at someone (vanilla LlamaSpit). */
@@ -572,9 +577,12 @@ export class MobManager implements MobEnv {
    */
   mobAttackMob(m: Mob, t: Mob): boolean {
     if (!t.alive || t === m) return false;
-    const dealt = this.hurt(t, m.attackDamage, { cause: 'mob', mob: m });
+    const weapon = m.equipment.mainhand;
+    const dealt = this.hurt(t, m.attackDamage + bonusDamage(weapon, targetKind(t)), { cause: 'mob', mob: m });
     if (dealt <= 0) return false;
-    this.hitEffects(m, t.x, t.z, (ticks) => { t.fire = Math.max(t.fire, ticks); }, (id, ticks) => { if (ticks > 0) t.addEffect(id, ticks, 0); });
+    this.knockback(t, 0.5 * enchantLevel(weapon, 'knockback'), m.x - t.x, m.z - t.z);
+    this.host.afterHit(m, t);
+    this.hitEffects(m, t.x, t.z, (ticks) => { setAlight(t, ticks); }, (id, ticks) => { if (ticks > 0) t.addEffect(id, ticks, 0); });
     return true;
   }
   difficulty(): Difficulty {
@@ -1241,8 +1249,8 @@ export class MobManager implements MobEnv {
     }
     const bx = Math.floor(m.x), by = Math.floor(m.eyeY), bz = Math.floor(m.z);
     if (m.inWater || this.host.rainingAt(bx, by, bz)) m.fire = 0;
-    if (m.inLava) { m.fire = Math.max(m.fire, 300); this.hurt(m, 4, { cause: 'lava' }); }
-    if (inFire) { if (!m.inWater) m.fire = Math.max(m.fire, 160); this.hurt(m, 1, { cause: 'inFire' }); }
+    if (m.inLava) { setAlight(m, 300); this.hurt(m, 4, { cause: 'lava' }); }
+    if (inFire) { if (!m.inWater) setAlight(m, 160); this.hurt(m, 1, { cause: 'inFire' }); }
     if (m.fire > 0) {
       if (m.fire % 20 === 0 && !m.inLava) this.hurt(m, 1, { cause: 'onFire' });
       m.fire--;
@@ -1257,10 +1265,10 @@ export class MobManager implements MobEnv {
         if (helmet) {
           const max = getItem(helmet.item)?.maxDamage ?? 0;
           if (max > 0) {
-            helmet.damage = (helmet.damage ?? 0) + Math.floor(this.rand() * 2);
+            helmet.damage = (helmet.damage ?? 0) + Math.floor(this.rand() * 2); // vanilla: Unbreaking does not count here
             if (helmet.damage >= max) { m.setEquip('head', null); this.event(m, 'itemBreak'); }
           }
-        } else m.fire = Math.max(m.fire, 160);
+        } else setAlight(m, 160);
       }
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
@@ -1294,7 +1302,8 @@ export class MobManager implements MobEnv {
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
     if (m.effects.has('fire_resistance') && FIRE_CAUSES.has(src.cause)) return 0;
-    if (m.type === 'witch' && src.cause === 'magic') { if (src.mob === m) return 0; amount *= 0.15; } // vanilla Witch.getDamageAfterMagicAbsorb
+    if (m.type === 'witch' && (src.cause === 'magic' || src.cause === 'thorns')) { if (src.mob === m) return 0; amount *= 0.15; } // vanilla Witch.getDamageAfterMagicAbsorb
+    if (src.cause === 'fallingAnvil' && m.equipment.head) { this.wearPiece(m, 'head', Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
     if (m.roll !== 'idle') amount = Math.max(0, (amount - 1) / 2); // vanilla Armadillo.hurt: half of it stops at the shell
     let dealt: number;
     let fresh = false;
@@ -1314,6 +1323,7 @@ export class MobManager implements MobEnv {
       const armor = m.armor;
       if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness);
     }
+    dealt *= 1 - protection(ARMOR_EQUIP_SLOTS.map((s) => m.equipment[s]), src.cause);
     let absorbed = 0;
     if (m.wolfArmor && !BYPASSES_WOLF_ARMOR.has(src.cause)) { absorbed = dealt; dealt = 0; this.wearWolfArmor(m, absorbed); }
     const before = m.health;
@@ -1421,12 +1431,15 @@ export class MobManager implements MobEnv {
     this.unleash(m, true);
     leaveCaravan(m);
     const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
+    /** What whoever struck the last blow holds: Looting counts for arrows too, and Fire Aspect cooks only what it struck itself. */
+    const weapon = src.player ? this.host.heldBy(src.player.id) : src.mob?.equipment.mainhand;
+    const killedWith = { looting: enchantLevel(weapon, 'looting'), cooks: (src.cause === 'player' || src.cause === 'mob') && enchantLevel(weapon, 'fire_aspect') > 0 };
     if (src.mob?.type === 'axolotl' && isPrey(m.type)) src.mob.huntWait = HUNT_COOLDOWN;
     // vanilla AxolotlAi.onStopAttacking: a player who finishes off what an axolotl fights is healed for it.
     if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 20, 20, 20)) if (o.type === 'axolotl' && o.target === `mob:${m.id}`) { this.host.axolotlHelps(src.player.id); break; }
     // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
-    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer, src.mob)) this.host.spawnItem(m.x, m.y, m.z, s);
-    for (const s of this.equipmentDrops(m, byPlayer)) this.host.spawnItem(m.x, m.y, m.z, s);
+    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer, src.mob, killedWith)) this.host.spawnItem(m.x, m.y, m.z, s);
+    for (const s of this.equipmentDrops(m, byPlayer, killedWith)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     if (byPlayer) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
   }
@@ -1453,15 +1466,16 @@ export class MobManager implements MobEnv {
    * have a chance above 1). Items that were not picked up come out worn: a
    * random part of their durability is used up.
    */
-  equipmentDrops(m: Mob, byPlayer: boolean): ItemStack[] {
+  equipmentDrops(m: Mob, byPlayer: boolean, { looting = 0 } = {}): ItemStack[] {
     const out: ItemStack[] = [];
     for (const slot of EQUIP_SLOTS) {
       const st = m.equipment[slot];
       if (!st) continue;
       const chance = m.dropChances[slot];
       const always = chance > 1;
-      if (!always && !(byPlayer && this.rand() < chance)) continue;
-      const drop = { ...st };
+      if (enchantLevel(st, 'vanishing_curse')) continue; // vanilla: a cursed item is never dropped
+      if (!always && !(byPlayer && this.rand() < chance + 0.01 * looting)) continue;
+      const drop = copyStack(st);
       const max = getItem(st.item)?.maxDamage ?? 0;
       if (!always && max > 0) {
         const a = Math.max(max - 25, 1);
@@ -1480,14 +1494,15 @@ export class MobManager implements MobEnv {
    */
   private wearArmor(m: Mob, damage: number): void {
     const wear = Math.max(1, Math.floor(damage / 4));
-    for (const slot of ARMOR_EQUIP_SLOTS) {
-      const st = m.equipment[slot];
-      if (!st) continue;
-      const item = getItem(st.item);
-      if (!item?.armor || item.maxDamage <= 0) continue;
-      st.damage = (st.damage ?? 0) + wear;
-      if (st.damage >= item.maxDamage) m.setEquip(slot, null);
-    }
+    for (const slot of ARMOR_EQUIP_SLOTS) this.wearPiece(m, slot, wear);
+  }
+
+  /** Wear one worn piece, as far as Unbreaking lets it. */
+  wearPiece(m: Mob, slot: EquipSlot, amount: number): void {
+    const st = m.equipment[slot], item = st ? getItem(st.item) : undefined;
+    if (!st || !item?.armor || item.maxDamage <= 0) return;
+    st.damage = (st.damage ?? 0) + wearAfter(st, amount, this.host.rand);
+    if (st.damage >= item.maxDamage) m.setEquip(slot, null);
   }
 
   /** Wolf armor takes the whole blow and a point of wear for each of damage (vanilla Wolf.actuallyHurt). */
@@ -1523,36 +1538,40 @@ export class MobManager implements MobEnv {
   }
 
   /** Vanilla entity loot tables; meat comes out cooked when the mob died burning. */
-  loot(m: Mob, byPlayer: boolean, killer?: Mob): ItemStack[] {
+  loot(m: Mob, byPlayer: boolean, killer?: Mob, { looting = 0, cooks = false } = {}): ItemStack[] {
     const r = () => this.rand();
     const upTo = (n: number) => Math.floor(r() * (n + 1));
     const between = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
-    const cook = (raw: string) => (m.fire > 0 ? `blockbound:cooked_${raw}` : `blockbound:${raw}`);
+    const cook = (raw: string) => (m.fire > 0 || cooks ? `blockbound:cooked_${raw}` : `blockbound:${raw}`);
     const out: ItemStack[] = [];
-    const add = (item: string, count: number) => { if (count > 0) out.push({ item, count }); };
+    // Looting adds up to its level to most things (vanilla enchanted_count_increase), `plain` ones aside.
+    const plain = (item: string, count: number) => { if (count > 0) out.push({ item, count }); };
+    const add = (item: string, count: number) => plain(item, count + (looting ? Math.round(r() * looting) : 0));
+    /** A rare find of a player's kill: `p`, or with Looting `q` and `per` more for each level past the first. */
+    const rare = (p: number, q: number, per: number) => byPlayer && r() < (looting ? q + per * (looting - 1) : p);
     switch (m.type) {
       case 'pig': add(cook('porkchop'), between(1, 3)); break;
       case 'cow': add('blockbound:leather', upTo(2)); add(cook('beef'), between(1, 3)); break;
       case 'sheep':
-        if (!m.sheared) add(`blockbound:${m.colour}_wool`, 1);
+        if (!m.sheared) plain(`blockbound:${m.colour}_wool`, 1);
         add(cook('mutton'), between(1, 2));
         break;
       case 'rabbit':
         // vanilla rabbit loot: hide 0-1, one rabbit, and a foot in 10% of player kills.
         add('blockbound:rabbit_hide', upTo(1));
         add(cook('rabbit'), 1);
-        if (byPlayer && r() < 0.1) add('blockbound:rabbit_foot', 1);
+        if (rare(0.1, 0.13, 0.03)) plain('blockbound:rabbit_foot', 1);
         break;
-      case 'cat': add('blockbound:string', upTo(2)); break;
+      case 'cat': plain('blockbound:string', upTo(2)); break;
       case 'horse': case 'donkey': case 'mule': case 'llama': case 'trader_llama': add('blockbound:leather', upTo(2)); break;
       case 'skeleton_horse': add('blockbound:bone', upTo(2)); break;
-      case 'panda': add('blockbound:bamboo', 1); break;
+      case 'panda': plain('blockbound:bamboo', 1); break;
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
       case 'polar_bear': add(cook(r() < 0.75 ? 'cod' : 'salmon'), upTo(2)); break;
       case 'parrot': add('blockbound:feather', between(1, 2)); break;
       // vanilla fish loot: the fish itself, and bone meal 1 time in 20.
-      case 'cod': case 'salmon': add(cook(m.type), 1); if (r() < 0.05) add('blockbound:bone_meal', 1); break;
-      case 'tropical_fish': case 'pufferfish': add(`blockbound:${m.type}`, 1); if (r() < 0.05) add('blockbound:bone_meal', 1); break;
+      case 'cod': case 'salmon': plain(cook(m.type), 1); if (r() < 0.05) plain('blockbound:bone_meal', 1); break;
+      case 'tropical_fish': case 'pufferfish': plain(`blockbound:${m.type}`, 1); if (r() < 0.05) plain('blockbound:bone_meal', 1); break;
       case 'turtle': add('blockbound:seagrass', upTo(2)); break;
       case 'squid': add('blockbound:ink_sac', between(1, 3)); break;
       case 'glow_squid': add('blockbound:glow_ink_sac', between(1, 3)); break;
@@ -1561,12 +1580,12 @@ export class MobManager implements MobEnv {
       case 'zombie': case 'husk': case 'zombie_villager':
         add('blockbound:rotten_flesh', upTo(2));
         // vanilla zombie loot: a rare drop for a player kill, 2.5%: an iron ingot, a carrot or a potato.
-        if (byPlayer && r() < 0.025) add(['blockbound:iron_ingot', 'blockbound:carrot', 'blockbound:potato'][Math.floor(r() * 3)], 1);
+        if (rare(0.025, 0.035, 0.01)) plain(['blockbound:iron_ingot', 'blockbound:carrot', m.fire > 0 || cooks ? 'blockbound:baked_potato' : 'blockbound:potato'][Math.floor(r() * 3)], 1);
         break;
       case 'drowned':
         // vanilla drowned loot: rotten flesh, and 11% a copper ingot for a player kill.
         add('blockbound:rotten_flesh', upTo(2));
-        if (byPlayer && r() < 0.11) add('blockbound:copper_ingot', 1);
+        if (rare(0.11, 0.13, 0.02)) plain('blockbound:copper_ingot', 1);
         break;
       case 'spider': case 'cave_spider':
         add('blockbound:string', upTo(2));
@@ -1574,7 +1593,7 @@ export class MobManager implements MobEnv {
         break;
       case 'slime':
         // vanilla slime loot: only the smallest leave slimeballs, and always one inside a frog.
-        if (slimeSize(m.variant) === 1) add('blockbound:slime_ball', killer?.type === 'frog' ? 1 : upTo(2));
+        if (slimeSize(m.variant) === 1) { if (killer?.type === 'frog') plain('blockbound:slime_ball', 1); else add('blockbound:slime_ball', upTo(2)); }
         break;
       case 'witch': {
         // vanilla witch loot: one to three handfuls of her stock, and redstone.
@@ -2118,8 +2137,7 @@ export class MobManager implements MobEnv {
     m.chickenJockey = m.type === 'chicken' && s.chickenJockey === true;
     const stack = (v: unknown): ItemStack | null => {
       const st = v as ItemStack | null, def = st && typeof st === 'object' ? getItem(st.item) : undefined;
-      if (!st || !def || !(st.count > 0)) return null;
-      return { ...st, count: Math.min(def.maxStack, Math.floor(st.count)), ...(st.damage && def.maxDamage > 0 ? { damage: Math.max(0, Math.min(def.maxDamage - 1, Math.floor(st.damage))) } : {}) };
+      return st && def && st.count > 0 ? sanitize(st) : null;
     };
     if (m.def.mount) {
       m.steed = loadMount(m.type, s.mount, () => this.rand(), stack);
@@ -2214,8 +2232,7 @@ export class MobManager implements MobEnv {
       for (const slot of EQUIP_SLOTS) {
         const st = s.equipment[slot];
         if (!st || !getItem(st.item) || !(st.count > 0)) continue;
-        const max = getItem(st.item)!.maxDamage;
-        m.equipment[slot] = { item: st.item, count: Math.min(64, Math.floor(st.count)), ...(st.damage && max > 0 ? { damage: Math.max(0, Math.min(max - 1, Math.floor(st.damage))) } : {}) };
+        m.equipment[slot] = sanitize(st);
         const c = s.dropChances?.[slot];
         m.dropChances[slot] = typeof c === 'number' && Number.isFinite(c) ? c : DEFAULT_DROP_CHANCE;
       }

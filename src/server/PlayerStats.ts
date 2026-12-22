@@ -16,10 +16,10 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1,
+  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, fallingAnvil: 0.1, wither: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic']);
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
 
@@ -41,6 +41,8 @@ export interface SurvivalEnv {
   inThornyBush?: boolean;
   /** A turtle shell on its head. */
   turtleShell?: boolean;
+  /** Respiration let it keep its breath this tick. */
+  spareAir?: boolean;
   /** Below the world (y < -64). */
   belowWorld: boolean;
 }
@@ -82,6 +84,8 @@ export class PlayerStats {
   air = MAX_AIR;
   /** Remaining ticks on fire. */
   fire = 0;
+  /** How long what lights the player burns, against the usual (Fire Protection: vanilla burning_time). */
+  burning: (ticks: number) => number = (t) => t;
   /** Ticks of damage immunity left (vanilla invulnerableTime, 20 after a hit). */
   invulnerable = 0;
   /** The last damage taken: hits during the first half of immunity only deal the excess. */
@@ -164,6 +168,7 @@ export class PlayerStats {
 
   /** Light the player for at least `ticks` (vanilla setSecondsOnFire keeps the longer). */
   ignite(ticks: number): void {
+    ticks = this.burning(ticks);
     if (this.fire < ticks) this.fire = ticks;
   }
 
@@ -262,7 +267,7 @@ export class PlayerStats {
     // vanilla Player.turtleHelmetTick: a turtle shell stores 10 seconds of breath for the next dive.
     if (env.turtleShell && !env.eyesInWater) this.addEffect('water_breathing', 200, 0);
     if (env.eyesInWater && !creative && !this.effects.has('water_breathing')) {
-      this.air--;
+      if (!env.spareAir) this.air--;
       if (this.air <= -20) { this.air = 0; damage(2, 'drown'); }
     } else if (this.air < MAX_AIR) {
       this.air = Math.min(MAX_AIR, this.air + 4);
@@ -442,6 +447,10 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'starve': return `${name} starved to death`;
     case 'outOfWorld': return `${name} fell out of the world`;
     case 'cramming': return `${name} was squished too much`;
+    case 'thorns': return `${name} was killed while trying to hurt ${attacker || 'someone'}`;
+    case 'fallingAnvil': return `${name} was squashed by a falling anvil`;
+    case 'wither': return `${name} withered away`;
+    case 'explosion': return `${name} blew up`;
     default: return `${name} died`;
   }
 }

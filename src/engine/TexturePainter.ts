@@ -6,6 +6,7 @@ import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
 import { paintMonsterItems } from './monsterTiles';
 import { paintWork } from './workTiles';
+import { paintMagic } from './magicTiles';
 import { ITEM_ART } from './itemTiles';
 import { arrowAt, bow, crossbow, handle, toolSprite } from './weaponTiles';
 import { MOBS, MOB_TYPES } from '../mobs/defs';
@@ -406,6 +407,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintBees(make, r);
   paintMonsterItems(make, r);
   paintWork(make, r);
+  paintMagic(make);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {

@@ -1,3 +1,4 @@
+import type { ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
 import { WorkerPool } from '../world/WorkerPool';
 import { WorldStorage, newWorldId, SAVE_VERSION, type WorldMeta } from '../save/WorldStorage';
@@ -460,18 +461,18 @@ export class App {
     if (!this.touchMode) void this.kbm.lock();
   }
 
-  private creativeTake(item: string, button: 0 | 1, shift: boolean): void {
+  private creativeTake(s: ItemStack, button: 0 | 1, shift: boolean): void {
     const g = this.game;
     if (!g) return;
-    const max = getItem(item)?.maxStack ?? 64;
+    const max = getItem(s.item)?.maxStack ?? 64;
     if (g.inventory.cursor) {
       g.send({ t: 'creativeSetCursor', stack: null });
     } else if (shift) {
       let slot = g.inventory.slots.findIndex((s, i) => i < 9 && !s);
       if (slot < 0) slot = g.inventory.selected;
-      g.send({ t: 'creativeSetSlot', slot, stack: { item, count: max } });
+      g.send({ t: 'creativeSetSlot', slot, stack: { ...s, count: max } });
     } else {
-      g.send({ t: 'creativeSetCursor', stack: { item, count: button === 1 ? 1 : max } });
+      g.send({ t: 'creativeSetCursor', stack: { ...s, count: button === 1 ? 1 : max } });
     }
   }
 

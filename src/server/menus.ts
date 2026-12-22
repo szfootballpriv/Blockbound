@@ -1,3 +1,4 @@
+import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
 import { STONECUTTING, craftingResult, fuelTicks, repairResult } from '../inventory/recipes';
@@ -15,6 +16,8 @@ export interface MenuOwner {
   /** Experience for the player, as orbs at their feet. */
   gainXp?(amount: number): void;
   rand?(): number;
+  /** In creative, where nothing costs levels and curses do not bind. */
+  creative?(): boolean;
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
   /** Worn armor changed (equip sound, HUD): the slot index 0-3 and what was there before. */
@@ -129,6 +132,8 @@ export abstract class Menu {
     if (!this.validAddr(addr)) return;
     const menuSlot = addr >= MENU_SLOT_BASE ? addr - MENU_SLOT_BASE : -1;
     const kind: SlotKind = menuSlot >= 0 ? this.slotKind(menuSlot) : 'normal';
+    // A piece with the Curse of Binding stays on until it breaks or its wearer dies (vanilla ArmorSlot.mayPickup).
+    if (Menu.isArmorAddr(addr) && enchantLevel(this.getAt(addr), 'binding_curse') && !this.owner.creative?.()) return;
     if (shift) { this.quickMove(addr); return; }
     const s = this.getAt(addr), c = inv.cursor;
 

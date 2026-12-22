@@ -1,3 +1,5 @@
+import { ENCHANTED_BOOK, ENCHANTMENTS, enchantList } from '../inventory/enchantments';
+import { tooltipHtml } from './itemText';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
@@ -13,7 +15,7 @@ import { LEVEL_NAMES } from '../mobs/trades';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
-  creativeTake(item: string, button: 0 | 1, shift: boolean): void;
+  creativeTake(stack: ItemStack, button: 0 | 1, shift: boolean): void;
   creativeTrash(): void;
   /** A stonecutter's pattern or a trader's offer was picked. */
   button(index: number): void;
@@ -23,16 +25,9 @@ export interface InventoryActions {
 /** Touch: holding a slot this long acts as a right click (split a stack / place one). */
 const LONG_PRESS_MS = 400;
 
+/** A tooltip as plain text, for screen readers. */
+const plain = (html: string): string => html.replace(/<[^>]*>/g, '').replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
 const esc = (s: string): string => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-
-function itemName(s: ItemStack | null | undefined): string {
-  if (!s) return '';
-  const def = getItem(s.item);
-  // vanilla ChargedProjectiles.addToTooltip.
-  const name = `${s.name ?? def?.displayName ?? s.item}${s.loaded ? '\nProjectile: Arrow' : ''}`;
-  if (def && def.maxDamage > 0 && s.damage) return `${name}\nDurability: ${def.maxDamage - s.damage} / ${def.maxDamage}`;
-  return name;
-}
 
 /**
  * Inventory and container screens. Survival shows the 2x2 crafting grid,
@@ -45,6 +40,8 @@ export class InventoryScreen {
   readonly root: HTMLDivElement;
   private cursorEl: HTMLDivElement;
   private tooltip: HTMLDivElement;
+  private tipTouch = false;
+  private tipTimer = 0;
   private snap: InventorySnapshot | null = null;
   private menu: MenuSnapshot | null = null;
   private mode: GameMode = 'survival';
@@ -76,8 +73,7 @@ export class InventoryScreen {
       this.mouseX = x; this.mouseY = y;
       this.cursorEl.style.left = `${x}px`;
       this.cursorEl.style.top = `${y}px`;
-      this.tooltip.style.left = `${x + 14}px`;
-      this.tooltip.style.top = `${y - 20}px`;
+      this.placeTip();
     };
     this.root.addEventListener('pointermove', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('pointerdown', (e) => track(e.clientX, e.clientY));
@@ -93,6 +89,25 @@ export class InventoryScreen {
       e.preventDefault();
       this.actions.click(SLOT_OUTSIDE, 0, false);
     });
+  }
+
+  /** Show a tooltip beside the pointer (HTML; '' hides it). */
+  private showTip(html: string, touch = false): void {
+    this.tipTouch = touch;
+    if (this.tooltip.innerHTML !== html) this.tooltip.innerHTML = html;
+    this.tooltip.classList.toggle('hidden', !html);
+    if (html) this.placeTip();
+  }
+
+  /** Beside the pointer, or above the finger, and never off the screen. */
+  private placeTip(): void {
+    if (this.tooltip.classList.contains('hidden')) return;
+    const w = this.tooltip.offsetWidth, h = this.tooltip.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
+    let x = this.mouseX + 14, y = this.mouseY - 20;
+    if (this.tipTouch) { x = this.mouseX - w / 2; y = this.mouseY - h - 36; if (y < 4) { y = 4; x = this.mouseX < vw / 2 ? this.mouseX + 44 : this.mouseX - w - 44; } }
+    else if (x + w > vw - 4) x = this.mouseX - w - 12;
+    this.tooltip.style.left = `${Math.max(4, Math.min(vw - w - 4, x))}px`;
+    this.tooltip.style.top = `${Math.max(4, Math.min(vh - h - 4, y))}px`;
   }
 
   get isOpen(): boolean {
@@ -265,7 +280,7 @@ export class InventoryScreen {
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
       const i = Number(el.dataset.menuSlot);
       el.dataset.slot = String(MENU_SLOT_BASE + i);
-      this.bindSlot(el, (b, shift) => this.actions.click(MENU_SLOT_BASE + i, b, shift), () => itemName(this.menu?.slots[i]));
+      this.bindSlot(el, (b, shift) => this.actions.click(MENU_SLOT_BASE + i, b, shift), () => tooltipHtml(this.menu?.slots[i]));
     }
     const armorCol = this.root.querySelector<HTMLElement>('.armor-col');
     if (armorCol) {
@@ -275,7 +290,7 @@ export class InventoryScreen {
         el.dataset.slot = String(ARMOR_SLOT_BASE + i);
         el.dataset.armor = ARMOR_SLOTS[i];
         el.style.setProperty('--outline', `url(${armorSlotOutline(ARMOR_SLOTS[i])})`);
-        this.bindSlot(el, (b, shift) => this.actions.click(ARMOR_SLOT_BASE + i, b, shift), () => itemName(this.snap?.armor?.[i]));
+        this.bindSlot(el, (b, shift) => this.actions.click(ARMOR_SLOT_BASE + i, b, shift), () => tooltipHtml(this.snap?.armor?.[i]));
         armorCol.appendChild(el);
       }
       const off = document.createElement('div');
@@ -283,7 +298,7 @@ export class InventoryScreen {
       off.dataset.slot = String(OFFHAND_SLOT);
       off.dataset.testid = 'offhand-slot';
       off.style.setProperty('--outline', `url(${armorSlotOutline('offhand')})`);
-      this.bindSlot(off, (b, shift) => this.actions.click(OFFHAND_SLOT, b, shift), () => itemName(this.snap?.offhand));
+      this.bindSlot(off, (b, shift) => this.actions.click(OFFHAND_SLOT, b, shift), () => tooltipHtml(this.snap?.offhand));
       (this.root.querySelector('.off-col') ?? armorCol).appendChild(off);
     }
     if (creative) this.renderPalette();
@@ -302,6 +317,9 @@ export class InventoryScreen {
       pressAt = performance.now();
       const t = e.changedTouches[0];
       if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; }
+      // What is under the finger says what it is, until a moment after it lifts.
+      clearTimeout(this.tipTimer);
+      this.showTip(name(), true);
       // Long press = right click, fired while still holding so the result is visible at once.
       timer = window.setTimeout(() => { timer = null; pressAt = -1; onClick(1, false); }, LONG_PRESS_MS);
     }, { passive: false });
@@ -310,12 +328,11 @@ export class InventoryScreen {
       if (timer !== null) { clearTimeout(timer); timer = null; }
       const t = e.changedTouches[0];
       if (t) { this.mouseX = t.clientX; this.mouseY = t.clientY; this.cursorEl.style.left = `${t.clientX}px`; this.cursorEl.style.top = `${t.clientY}px`; }
+      this.tipTimer = window.setTimeout(() => this.tooltip.classList.add('hidden'), 900);
       if (pressAt >= 0) onClick(0, false);
     }, { passive: false });
     el.addEventListener('mouseenter', () => {
-      const n = name();
-      this.tooltip.textContent = n;
-      this.tooltip.classList.toggle('hidden', !n);
+      this.showTip(name());
     });
     el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
   }
@@ -334,11 +351,11 @@ export class InventoryScreen {
         el.addEventListener('mouseleave', () => this.tooltip.classList.add('hidden'));
         box.appendChild(el);
       }
-      el.onmouseenter = () => { this.tooltip.textContent = name(i); this.tooltip.classList.remove('hidden'); };
+      el.onmouseenter = () => this.showTip(name(i));
       if (el.dataset.html !== h) { el.dataset.html = h; el.innerHTML = h; }
       el.classList.toggle('picked', i === picked);
       el.classList.toggle('off', off(i));
-      el.setAttribute('aria-label', name(i));
+      el.setAttribute('aria-label', plain(name(i)));
     });
   }
 
@@ -364,13 +381,17 @@ export class InventoryScreen {
     const pal = this.root.querySelector<HTMLDivElement>('[data-palette]');
     if (!pal) return;
     pal.innerHTML = '';
-    const items = creativeItems().filter((i) => !this.search || i.displayName.toLowerCase().includes(this.search));
-    for (const item of items) {
+    // Every enchantment has its book, at its highest level; a search finds the others too (vanilla's ingredients and search tabs).
+    const books = ENCHANTMENTS.flatMap((e) => Array.from({ length: this.search ? e.max : 1 }, (_, i): ItemStack => ({ item: ENCHANTED_BOOK, count: 1, ench: { [e.id]: this.search ? i + 1 : e.max } })));
+    const all: ItemStack[] = [...creativeItems().map((i) => ({ item: i.id, count: 1 })), ...books];
+    const words = (s: ItemStack) => [getItem(s.item)!.displayName, ...enchantList(s.ench).map((e) => e.name)].join(' ').toLowerCase();
+    for (const s of all) {
+      if (this.search && !words(s).includes(this.search)) continue;
       const el = document.createElement('div');
       el.className = 'inv-slot';
-      el.dataset.item = item.id;
-      el.innerHTML = `<img src="${itemIcon(item.id)}" alt="">`;
-      this.bindSlot(el, (b, shift) => this.actions.creativeTake(item.id, b, shift), () => item.displayName);
+      el.dataset.item = s.item;
+      el.innerHTML = stackHtml(s);
+      this.bindSlot(el, (b, shift) => this.actions.creativeTake(s, b, shift), () => tooltipHtml(s));
       pal.appendChild(el);
     }
   }
@@ -386,7 +407,7 @@ export class InventoryScreen {
           const el = document.createElement('div');
           el.className = 'inv-slot';
           el.dataset.slot = String(i);
-          this.bindSlot(el, (b, shift) => this.actions.click(i, b, shift), () => itemName(this.snap?.slots[i]));
+          this.bindSlot(el, (b, shift) => this.actions.click(i, b, shift), () => tooltipHtml(this.snap?.slots[i]));
           container.appendChild(el);
         }
       }
@@ -427,7 +448,7 @@ export class InventoryScreen {
       el.innerHTML = stackHtml(m?.slots[i] ?? null);
     }
     if (m?.kind === 'stonecutter') {
-      this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => itemName({ item: m.cuts![i], count: 1 }));
+      this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => tooltipHtml({ item: m.cuts![i], count: 1 }));
     }
     if (m?.kind === 'merchant') this.renderTrades(m);
     if (m?.kind === 'furnace') {

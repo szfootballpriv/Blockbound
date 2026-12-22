@@ -473,6 +473,28 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .gauge.flame .fill img { position: absolute; left: 0; bottom: 0; }
 .gauge.arrow-gauge .fill { top: 0; height: 100%; width: 0; }
 .tooltip { white-space: pre; }
+/* Names by how rare the thing is, given names in italics, and what an item says under its name (vanilla's chat colours). */
+.rarity-uncommon { color: #ffff55; }
+.rarity-rare { color: #55ffff; }
+.rarity-epic { color: #ff55ff; }
+.named { font-style: italic; }
+.lore { color: #a8a8a8; }
+.curse { color: #ff5555; }
+/* The shimmer of enchanted things: bands of violet light drifting across the picture, cut to its shape. */
+.foil {
+  position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0.8;
+  mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
+  background:
+    repeating-linear-gradient(115deg, rgba(128, 64, 204, 0) 0 18%, rgba(150, 84, 232, 0.85) 24%, rgba(128, 64, 204, 0) 31% 50%),
+    repeating-linear-gradient(62deg, rgba(128, 64, 204, 0.22) 0 26%, rgba(176, 116, 255, 0.6) 33%, rgba(128, 64, 204, 0.22) 40% 60%);
+  background-size: 220% 220%, 260% 260%;
+  animation: foil 9s linear infinite;
+}
+@keyframes foil { from { background-position: 0% 0%, 0% 100%; } to { background-position: 220% 0%, 260% 100%; } }
+.slot .foil { left: 10%; top: 10%; width: 80%; height: 80%; }
+.inv-slot .foil { inset: calc(1px + var(--px)); }
+.cursor-stack .foil { inset: 0; }
+.offer .good .foil { left: calc(2 * var(--px)); top: 0; width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
 
 /* ---------- Stage 3: death screen ---------- */
 .death-screen { background: linear-gradient(180deg, rgba(80, 0, 0, 0.38) 0%, rgba(128, 48, 48, 0.63) 100%); z-index: 20; }

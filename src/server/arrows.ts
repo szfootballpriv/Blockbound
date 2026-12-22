@@ -31,6 +31,8 @@ export interface SavedArrow {
   pickup: ArrowPickup;
   /** A tipped arrow's effect (a stray's slowness). */
   effect?: { id: EffectId; duration: number };
+  /** From the enchantments of the weapon: Punch and Piercing levels, and ticks left alight. */
+  punch?: number; pierce?: number; fire?: number;
 }
 
 /** Something an arrow can hit: a mob or a player. */
@@ -49,6 +51,8 @@ export interface ArrowHost {
   hit(a: Arrow, t: ArrowTarget, damage: number): boolean;
   /** The arrow struck a block (sound). */
   landed(a: Arrow): void;
+  /** Is it raining on this spot? */
+  rainingAt?(x: number, y: number, z: number): boolean;
   rand(): number;
 }
 
@@ -73,6 +77,10 @@ export class Arrow {
   pickup: ArrowPickup = 'disallowed';
   /** Applied to whatever it hits (vanilla Arrow effects; a stray's arrows carry slowness). */
   effect: { id: EffectId; duration: number } | null = null;
+  /** Punch and Piercing levels of the weapon that shot it, and ticks left alight (Flame). */
+  punch = 0; pierce = 0; fire = 0;
+  /** Whom it has gone through already. */
+  readonly pierced = new Set<number | string>();
   removed = false;
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;
@@ -116,7 +124,7 @@ export class Arrow {
     return {
       id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       stack: { item: 'blockbound:arrow', count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
-      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : {}),
+      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : {}), ...(this.fire > 0 ? { burning: true } : {}),
     };
   }
 
@@ -125,6 +133,7 @@ export class Arrow {
       kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
       ...(this.effect ? { effect: { ...this.effect } } : {}),
+      ...(this.punch ? { punch: this.punch } : {}), ...(this.pierce ? { pierce: this.pierce } : {}), ...(this.fire > 0 ? { fire: this.fire } : {}),
     };
   }
 
@@ -140,6 +149,8 @@ export class Arrow {
     a.crit = !!s.crit;
     a.pickup = s.pickup === 'allowed' || s.pickup === 'creativeOnly' ? s.pickup : 'disallowed';
     if (s.effect && EFFECT_IDS.includes(s.effect.id) && s.effect.duration > 0) a.effect = { id: s.effect.id, duration: Math.min(1e6, Math.floor(s.effect.duration)) };
+    const level = (v: unknown, max: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v as number))) : 0);
+    a.punch = level(s.punch, 2); a.pierce = level(s.pierce, 4); a.fire = level(s.fire, 2000);
     a.age = 100; // long clear of whoever shot it
     return a;
   }
@@ -182,6 +193,11 @@ export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx:
 /** Vanilla AbstractArrow.tick. */
 export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
   a.age++;
+  if (a.fire > 0) {
+    // Water and rain put it out (vanilla isInWaterOrRain).
+    const bx = Math.floor(a.x), by = Math.floor(a.y), bz = Math.floor(a.z);
+    if (--a.fire === 0 || FLUID_KIND[world.getBlockOr(bx, by, bz, 0)] === FLUID_WATER || host.rainingAt?.(bx, by, bz)) { a.fire = 0; a.stackChanged = true; }
+  }
   if (a.inGround) {
     if (world.getBlockOr(a.groundX, a.groundY, a.groundZ, a.groundBlock) !== a.groundBlock) {
       // The block went: drop out of it (vanilla startFalling).
@@ -201,20 +217,27 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
   const reach = block ? block.t : 1;
   // Entities along the way, up to the block hit (vanilla ProjectileUtil.getEntityHitResult, boxes grown by 0.3).
   const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
-  let hitT = Infinity, hit: { t: ArrowTarget; } | null = null;
-  for (const t of host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)) {
-    if ((t.id === a.owner && a.age < 5) || a.offOf(t.id)) continue;
-    const g = t.halfWidth + 0.3;
-    const r = rayBox(a.x, a.y, a.z, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);
-    if (r && r.t <= reach && r.t < hitT) { hitT = r.t; hit = { t }; }
-  }
-  if (hit) {
+  const sx = a.x, sy = a.y, sz = a.z, near = [...host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)];
+  // One that pierces goes on to the next, and the next (vanilla stepMoveAndHit).
+  for (;;) {
+    let hitT = Infinity, hit: { t: ArrowTarget } | null = null;
+    for (const t of near) {
+      if ((t.id === a.owner && a.age < 5) || a.offOf(t.id) || a.pierced.has(t.id)) continue;
+      const g = t.halfWidth + 0.3;
+      const r = rayBox(sx, sy, sz, dx, dy, dz, t.x - g, t.y - 0.3, t.z - g, t.x + g, t.y + t.height + 0.3, t.z + g);
+      if (r && r.t <= reach && r.t < hitT) { hitT = r.t; hit = { t }; }
+    }
+    if (!hit) break;
+    if (a.pierce > 0) {
+      if (a.pierced.size > a.pierce) { a.removed = true; return; } // spent
+      a.pierced.add(hit.t.id);
+    }
     const speed = Math.hypot(dx, dy, dz);
     let dmg = Math.ceil(Math.max(0, speed * a.damage));
     if (a.crit) dmg = Math.min(dmg + Math.floor(host.rand() * (Math.floor(dmg / 2) + 2)), 0x7fffffff);
     // It strikes from where it met them (vanilla stepMoveAndHit): that place decides whether a shield is in the way.
-    a.x += dx * hitT; a.y += dy * hitT; a.z += dz * hitT;
-    if (host.hit(a, hit.t, dmg)) { a.removed = true; return; }
+    a.x = sx + dx * hitT; a.y = sy + dy * hitT; a.z = sz + dz * hitT;
+    if (host.hit(a, hit.t, dmg)) { if (a.pierce > 0) continue; a.removed = true; return; }
     // Shrugged off: bounce back (vanilla deflect on a failed hurt).
     a.vx *= -0.1; a.vy *= -0.1; a.vz *= -0.1;
     a.glance(hit.t.id);
@@ -222,6 +245,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
     if (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz < 1e-7) { a.removed = true; }
     return;
   }
+  a.x = sx; a.y = sy; a.z = sz;
   if (block) {
     // Stick: stop just short of the surface along the flight (vanilla onHitBlock).
     a.x += dx * block.t; a.y += dy * block.t; a.z += dz * block.t;

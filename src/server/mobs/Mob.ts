@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
+import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
@@ -1318,6 +1318,8 @@ export class Mob implements MovingBody {
         this.fallDistance = 0;
       }
       this.moveSelf(world);
+      const slowed = groundSpeed(world, this);
+      this.vx *= slowed; this.vz *= slowed;
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
       this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : GRAVITY)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);

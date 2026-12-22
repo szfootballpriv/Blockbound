@@ -28,7 +28,7 @@ describe('attack strength and miss time (vanilla Player / Minecraft.startAttack)
     const inv: InventorySnapshot = { slots: [item ? { item, count: 1 } : null, { item: 'blockbound:wooden_axe', count: 1 }], selected: 0, cursor: null };
     let swings = 0;
     const ic = new InteractionController({
-      world: flatWorld(1), send: () => undefined, mode: () => 'survival', onGround: () => true, inWater: () => false,
+      world: flatWorld(1), send: () => undefined, mode: () => 'survival', onGround: () => true, eyesInWater: () => false,
       inventory: () => inv, stats: () => ({ health: 20, food: 20, saturation: 5, air: 300, fire: 0, dead: false } as never),
       swing: () => { swings++; },
     });
@@ -128,7 +128,7 @@ describe('using an item on a mob', () => {
       const inv: InventorySnapshot = { slots: [{ item: `blockbound:${before}`, count: 1 }], selected: 0, cursor: null };
       const sent: string[] = [];
       const ic = new InteractionController({
-        world: flatWorld(1), mode: () => 'survival', onGround: () => true, inWater: () => false,
+        world: flatWorld(1), mode: () => 'survival', onGround: () => true, eyesInWater: () => false,
         inventory: () => inv, stats: () => ({ health: 20, food: 10 } as never), swing: () => undefined,
         send: (m) => { sent.push(m.t); if (m.t === 'interact') inv.slots[0] = { item: `blockbound:${after}`, count: 1 }; },
       });

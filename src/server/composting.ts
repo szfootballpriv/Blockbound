@@ -7,8 +7,8 @@ const add = (chance: number, names: string) => { for (const n of names.split(' '
 const WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
 add(0.3, 'short_grass seagrass sweet_berries wheat_seeds');
 for (const w of WOODS) add(0.3, `${w}_leaves ${w}_sapling`);
-add(0.5, 'tall_grass cactus sugar_cane vine');
-add(0.65, 'apple carrot potato wheat fern large_fern lily_pad brown_mushroom red_mushroom mushroom_stem dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley lilac rose_bush peony');
+add(0.5, 'melon_slice tall_grass cactus sugar_cane vine');
+add(0.65, 'melon nether_wart apple carrot potato wheat fern large_fern lily_pad brown_mushroom red_mushroom mushroom_stem dandelion poppy blue_orchid allium azure_bluet red_tulip orange_tulip white_tulip pink_tulip oxeye_daisy cornflower lily_of_the_valley lilac rose_bush peony');
 add(0.85, 'baked_potato bread cookie hay_block red_mushroom_block brown_mushroom_block');
 add(1, 'pumpkin_pie');
 

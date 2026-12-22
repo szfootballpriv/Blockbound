@@ -276,7 +276,7 @@ export class PlayerRenderer {
         if ((item?.food || item?.use === 'drink') && r.use >= 7 && r.use % 4 === 0) this.onEat?.(r.look[hand], r.x, r.y + (r.flags & PLAYER_SNEAKING ? 1.27 : 1.62), r.z, r.yaw, item.use === 'drink');
       }
       for (const h of ['main', 'off'] as const) {
-        const it = r.held[h], look = it ? drawnLook(it.id, hand === h ? r.use : null, this.loaded(r, h)) : null;
+        const it = r.held[h], look = it ? drawnLook(it.id, hand === h ? r.use : null, this.loaded(r, h), r.look.load) : null;
         if (it && it.look !== look) { it.look = look; it.mesh.geometry = (look === null ? itemModel(it.id) : iconModel(look)).geometry; }
       }
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 1, r.z);
@@ -297,7 +297,7 @@ export class PlayerRenderer {
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
         posePlayer(r.pose, {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
-          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a),
+          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         poseMatrices(r.pose, r.material.uniforms.uBones.value as Float32Array);
         for (const hand of ['main', 'off'] as const) if (r.held[hand]) this.placeHeld(r, hand);

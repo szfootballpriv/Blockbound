@@ -100,7 +100,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   /** A player loosed an arrow (`count` carries the bow's power, 0-1). */
   | 'bowShoot'
   /** A crossbow is drawn back (`count`: how far, 0 to 2 for the start, the middle and the arrow going in), and shoots. */
-  | 'crossbowLoad' | 'crossbowShoot'
+  | 'crossbowLoad' | 'crossbowShoot' | 'anvilLand' | 'anvilBreak'
   /** A shield took a hit; an axe knocked one aside, or one wore out. */
   | 'shieldBlock' | 'shieldBreak'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
@@ -110,7 +110,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   /** Five more levels reached (`count`: the level). */
   | 'levelUp';
 
-export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming'
+export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   | 'sweetBerryBush'
   /** A snowball: no damage, only the push. */
   | 'thrown'
@@ -135,6 +135,8 @@ export interface EntityState {
   pitch?: number;
   inGround?: boolean;
   /** Tipped arrows: the swirl colour of their effect (0xRRGGBB). */
+  /** Arrows: alight. */
+  burning?: boolean;
   colour?: number;
 }
 
@@ -230,7 +232,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both' }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {

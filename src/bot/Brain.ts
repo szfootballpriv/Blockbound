@@ -1,5 +1,6 @@
+import { loadTicks } from '../inventory/enchantments';
 import type { PlayerEvent } from '../game/protocol';
-import { CROSSBOW_LOAD_TICKS, CROSSBOW_SPEED, attackStrengthDelay, getItem } from '../inventory/items';
+import { CROSSBOW_SPEED, attackStrengthDelay, getItem } from '../inventory/items';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
 import { COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
@@ -351,7 +352,7 @@ export class Brain implements Player {
   }
   /** Keep pulling until the string is back, then let go: true while the button stays down. */
   private pullBack(me: BotClient): boolean {
-    if ((me.interaction.eating ?? 0) < CROSSBOW_LOAD_TICKS + 1) return true;
+    if ((me.interaction.eating ?? 0) < loadTicks(me.interaction.usingHand === 'off' ? me.inventory.offhand : me.inventory.slots[me.inventory.selected]) + 1) return true;
     this.habits.loads++;
     return false;
   }

@@ -1,3 +1,4 @@
+import { enchantLevel } from '../inventory/enchantments';
 import type { ServerMessage, StatsSnapshot, PlayerEvent, PlayerLook } from '../game/protocol';
 import { PLAYER_DEAD, PLAYER_SNEAKING } from '../game/protocol';
 import { InputState } from '../input/InputState';
@@ -71,7 +72,7 @@ export class BotClient {
       send: (m) => server.handle(id, m),
       mode: () => 'survival',
       onGround: () => this.physics.onGround,
-      inWater: () => this.physics.inWater,
+      eyesInWater: () => this.physics.inWater,
       inventory: () => this.inventory,
       stats: () => this.stats,
       swing: () => undefined,
@@ -81,7 +82,7 @@ export class BotClient {
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
         const p = this.physics;
-        if (p.sprinting && strength > 0.9) { p.vx *= 0.6; p.vz *= 0.6; }
+        if ((p.sprinting && strength > 0.9) || enchantLevel(this.inventory.slots[this.inventory.selected], 'knockback')) { p.vx *= 0.6; p.vz *= 0.6; }
       },
     });
     server.addPlayer(this.player);
@@ -170,7 +171,7 @@ export class BotClient {
     this.pushed(p);
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,
-      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1,
+      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
     }, this.server.world);
     this.server.handle(this.player.id, {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: false,

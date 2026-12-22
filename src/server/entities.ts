@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName } from '../world/blocks';
+import { ANVILS, ANVIL_WEAR, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, SLIPPERINESS, IS_SOLID, IS_REPLACEABLE, AIR, BLOCKS, BLOCK_COUNT, blockByName } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -115,7 +115,7 @@ export function fluidFlow(world: World, x: number, y: number, z: number): [numbe
  */
 /** Blocks that fall when nothing holds them up (vanilla FallingBlock: sand, red sand, gravel). */
 export const GRAVITY = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) if (/:(sand|red_sand|gravel)$/.test(b.name)) GRAVITY[b.id] = 1;
+for (const b of BLOCKS) if (/:(sand|red_sand|gravel)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
 
 /** Can a falling block move into this cell (vanilla FallingBlock.isFree: air, fire, fluids, replaceable plants)? */
 export function isFree(id: number): boolean {
@@ -136,10 +136,12 @@ export class FallingBlock {
   vx = 0; vy = 0; vz = 0;
   onGround = false;
   time = 0;
+  /** How far it has come down. */
+  fallen = 0;
   removed = false;
   stackChanged = false;
   sentX = NaN; sentY = NaN; sentZ = NaN;
-  constructor(readonly id: number, readonly block: number, x: number, y: number, z: number) {
+  constructor(readonly id: number, public block: number, x: number, y: number, z: number) {
     this.x = x; this.y = y; this.z = z;
   }
 
@@ -156,6 +158,14 @@ export class FallingBlock {
   }
 }
 
+/** What a falling block does to the world it lands in. */
+export interface FallHost {
+  /** An anvil came down on whoever was under it, this hard. */
+  crush(e: FallingBlock, damage: number): void;
+  /** It came to rest: as a block, or in pieces. */
+  landed(e: FallingBlock, x: number, y: number, z: number, broke: boolean): void;
+}
+
 export class EntityManager {
   readonly items = new Map<number, ItemEntity>();
   readonly falling = new Map<number, FallingBlock>();
@@ -166,6 +176,7 @@ export class EntityManager {
   /** Hits on mobs and players, set by the server. */
   arrowHost: ArrowHost | null = null;
   thrownHost: ThrownHost | null = null;
+  fallHost: FallHost | null = null;
   orbHost: OrbHost | null = null;
   private nextId = 1;
   /** Ids removed this tick (sent to tracking players). */
@@ -320,7 +331,9 @@ export class EntityManager {
   private tickFalling(e: FallingBlock): void {
     e.time++;
     e.vy -= 0.04;
+    const y0 = e.y;
     moveBody(e, FALL_HALF, FALL_SIZE, this.world, e.vx, e.vy, e.vz);
+    if (e.y < y0) e.fallen += y0 - e.y;
     e.vx *= 0.98; e.vy *= 0.98; e.vz *= 0.98;
     if (e.onGround) { this.land(e); return; }
     if (e.time > 600 || e.y < -64) {
@@ -333,8 +346,20 @@ export class EntityManager {
   private land(e: FallingBlock): void {
     const w = this.world;
     const bx = Math.floor(e.x), by = Math.floor(e.y + 0.01), bz = Math.floor(e.z);
-    const here = w.getBlock(bx, by, bz);
+    const here = w.getBlock(bx, by, bz), wear = ANVIL_WEAR[e.block];
     this.remove(e);
+    if (wear >= 0) {
+      // vanilla FallingBlockEntity.causeFallDamage: 2 a block after the first, 40 at most, and the anvil itself may give.
+      const far = Math.ceil(e.fallen - 1);
+      if (far > 0) {
+        this.fallHost?.crush(e, Math.min(40, far * 2));
+        if (this.rand() < 0.05 + far * 0.05) {
+          if (wear === 2) { this.fallHost?.landed(e, bx, by, bz, true); return; }
+          e.block = ANVILS[wear + 1][BLOCKS[e.block].facing!];
+        }
+      }
+      this.fallHost?.landed(e, bx, by, bz, false);
+    }
     // Air, fire, fluids and replaceable plants give way (vanilla replaces them without drops);
     // anything else in the cell (a torch, a flower) leaves the block as an item.
     if (isFree(here) && !isFree(w.getBlock(bx, by - 1, bz))) w.setBlock(bx, by, bz, e.block);

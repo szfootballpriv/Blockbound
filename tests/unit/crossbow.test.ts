@@ -272,7 +272,7 @@ describe('with the button', () => {
     server.mobs.spawning = false;
     let swings = 0;
     const it = new InteractionController({
-      world, mode: () => p.gameMode, onGround: () => true, inWater: () => false, inventory: () => p.inventory.snapshot(), stats: () => p.stats.snapshot(), swing: () => { swings++; },
+      world, mode: () => p.gameMode, onGround: () => true, eyesInWater: () => false, inventory: () => p.inventory.snapshot(), stats: () => p.stats.snapshot(), swing: () => { swings++; },
       send: (m) => { sent.push(m); server.handle('p', m); }, pickEntity: () => (touch ? { id: 99, distance: 2 } : null),
     });
     const p = createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: 'survival', send: (m) => { if (m.t === 'useFinished') it.useFinished(); } });

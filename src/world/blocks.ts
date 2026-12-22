@@ -24,7 +24,7 @@ export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass';
+  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -102,7 +102,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -1111,14 +1111,17 @@ export const STONECUTTER = blockIdByName('blockbound:stonecutter');
 }
 export const GRINDSTONE = blockIdByName('blockbound:grindstone');
 
-/** The brewing stand: a glowing rod over three stone feet. There is no brewing yet: it is where clerics work. */
-export const BREWING_STAND = boxed({
-  name: 'blockbound:brewing_stand', displayName: 'Brewing Stand', hardness: 0.5, tool: 'pickaxe', requiresTool: true, lightEmission: 1,
+/** The brewing stand: a glowing rod over three stone feet, and whatever bottles stand on them (bit 0 east, 1 north-west, 2 south-west). */
+const STAND = {
+  displayName: 'Brewing Stand', hardness: 0.5, tool: 'pickaxe', requiresTool: true, lightEmission: 1, menu: 'brewing',
   selectionBox: [1 / 16, 0, 1 / 16, 15 / 16, 14 / 16, 15 / 16], collisionBox: [1 / 16, 0, 1 / 16, 15 / 16, 2 / 16, 15 / 16], textures: { all: 'brewing_stand_base', top: 'brewing_stand_rod' },
-}, [
+} satisfies Partial<BlockInit>;
+const STAND_FEET = [[9, 5], [1, 1], [1, 9]] as const;
+const STAND_BOXES: ModelBox[] = [
   { box: [7, 0, 7, 9, 14, 9], tiles: six('brewing_stand_rod') },
-  ...([[9, 5], [1, 1], [1, 9]] as const).map(([x, z]): ModelBox => ({ box: [x, 0, z, x + 6, 2, z + 6], tiles: six('brewing_stand_base') })),
-]);
+  ...STAND_FEET.map(([x, z]): ModelBox => ({ box: [x, 0, z, x + 6, 2, z + 6], tiles: six('brewing_stand_base') })),
+];
+export const BREWING_STAND = boxed({ name: 'blockbound:brewing_stand', ...STAND }, STAND_BOXES);
 
 // Stone a mason sells and a stonecutter cuts, and the light clerics deal in.
 for (const [name, displayName] of [['chiseled_stone_bricks', 'Chiseled Stone Bricks'], ['polished_granite', 'Polished Granite'], ['polished_diorite', 'Polished Diorite'], ['polished_andesite', 'Polished Andesite']] as const)
@@ -1132,6 +1135,69 @@ export const COBWEB = register({
 }).id;
 /** Barriers (vanilla BarrierBlock): unseen and unbreakable, they keep fighters inside an arena. */
 export const BARRIER = register({ name: 'blockbound:barrier', displayName: 'Barrier', renderType: 'none', solid: true, opaque: false, ao: false, hardness: -1, drops: null, item: null, creative: false, collisionBox: [0, 0, 0, 1, 1, 1] }).id;
+
+/** What Frost Walker makes of water (vanilla FrostedIceBlock): four stages of cracking, then it is water again. */
+export const FROSTED_ICE: readonly number[] = [0, 1, 2, 3].map((age) => register({
+  name: `blockbound:frosted_ice${age ? `_${age}` : ''}`, displayName: 'Frosted Ice', renderType: 'translucent', hardness: 0.5, tool: 'pickaxe', drops: null, item: null, creative: false,
+  cullsSelf: true, ao: false, lightOpacity: 1, slipperiness: 0.98, textures: { all: `frosted_ice_${age}` },
+}).id);
+
+// --- Stage 7: enchanting, anvils and brewing -------------------------------------
+/** Iron, nine ingots to the block: what anvils are made of. */
+export const IRON_BLOCK = register({ name: 'blockbound:iron_block', displayName: 'Block of Iron', hardness: 5, tool: 'pickaxe', requiresTool: true, harvestLevel: 1 }).id;
+export const BOOKSHELF = register({ name: 'blockbound:bookshelf', displayName: 'Bookshelf', hardness: 1.5, tool: 'axe', igniteOdds: 30, burnOdds: 20, textures: { all: 'bookshelf', top: 'oak_planks', bottom: 'oak_planks' } }).id;
+export const ENCHANTING_TABLE = boxed({
+  name: 'blockbound:enchanting_table', displayName: 'Enchanting Table', hardness: 5, tool: 'pickaxe', requiresTool: true, lightEmission: 7, menu: 'enchanting',
+  selectionBox: [0, 0, 0, 1, 12 / 16, 1], collisionBox: [0, 0, 0, 1, 12 / 16, 1], textures: { side: 'enchanting_table_side', top: 'enchanting_table_top', bottom: 'obsidian' },
+}, [{ box: [0, 0, 0, 16, 12, 16], tiles: ['enchanting_table_side', 'enchanting_table_side', 'enchanting_table_top', 'obsidian', 'enchanting_table_side', 'enchanting_table_side'] }]);
+
+/** Anvils (vanilla AnvilBlock) by how worn they are, 0 to 2: they stand across the way of whoever puts them down, and they fall. */
+export const ANVILS: Record<SideFacing, number>[] = [];
+/** How worn an anvil block is, or -1 for anything else. */
+export const ANVIL_WEAR = new Int8Array(4096).fill(-1);
+(['anvil', 'chipped_anvil', 'damaged_anvil'] as const).forEach((base, wear) => {
+  const ids = {} as Record<SideFacing, number>, shape = (top: string): ModelBox[] => [
+    { box: [2, 0, 2, 14, 4, 14], tiles: six('anvil') }, { box: [4, 4, 3, 12, 5, 13], tiles: six('anvil') }, { box: [6, 5, 4, 10, 10, 12], tiles: six('anvil') },
+    { box: [3, 10, 0, 13, 16, 16], tiles: ['anvil', 'anvil', top, 'anvil', 'anvil', 'anvil'] },
+  ];
+  for (const facing of FACINGS) {
+    // Facing north or south it lies from west to east.
+    const wide = !across(facing), box: Box6 = wide ? [0, 0, 3 / 16, 1, 1, 13 / 16] : [3 / 16, 0, 0, 13 / 16, 1, 1];
+    ids[facing] = boxed({
+      name: named(base, facing, 'south'), displayName: ['Anvil', 'Chipped Anvil', 'Damaged Anvil'][wear], hardness: 5, tool: 'pickaxe', requiresTool: true, facing, menu: 'anvil', creative: facing === 'south',
+      item: `blockbound:${base}`, drops: `blockbound:${base}`, selectionBox: box, collisionBox: box, textures: { all: 'anvil', top: `${base}_top` },
+    }, wide ? shape(`${base}_top_x`).map(quarter) : shape(`${base}_top`));
+    ANVIL_WEAR[ids[facing]] = wear;
+  }
+  ANVILS.push(ids);
+  turning(ids);
+});
+
+export const MELON = register({ name: 'blockbound:melon', displayName: 'Melon', hardness: 1, tool: 'axe', textures: { all: 'melon_side', top: 'melon_top', bottom: 'melon_top' } }).id;
+/** Soul sand (vanilla SoulSandBlock): two pixels sunk in, slow to cross, and the only ground nether wart takes to. */
+export const SOUL_SAND = register({ name: 'blockbound:soul_sand', displayName: 'Soul Sand', hardness: 0.5, tool: 'shovel', collisionBox: [0, 0, 0, 1, 14 / 16, 1] }).id;
+/** Nether wart (vanilla NetherWartBlock), ages 0 to 3. */
+export const NETHER_WART: readonly number[] = [5, 8, 11, 14].map((high, age) => register({
+  name: `blockbound:nether_wart_${age}`, displayName: 'Nether Wart', renderType: 'crop', solid: false, opaque: false, hardness: 0, survive: 'wart',
+  drops: null, item: 'blockbound:nether_wart', creative: false, textures: { all: `nether_wart_stage${age === 3 ? 2 : age ? 1 : 0}` }, selectionBox: [0, 0, 0, 1, high / 16, 1], collisionBox: null,
+}).id);
+export const WART_AGE = new Int8Array(4096).fill(-1);
+NETHER_WART.forEach((id, age) => { WART_AGE[id] = age; });
+
+/** Brewing stands by the bottles on them, a bit for each place. */
+export const BREWING_STANDS: number[] = [BREWING_STAND];
+/** The bottles on a brewing stand block, or -1 for anything else. */
+export const STAND_BOTTLES = new Int8Array(4096).fill(-1);
+for (let bits = 1; bits < 8; bits++) {
+  const glass = six('brewing_stand_bottle');
+  BREWING_STANDS[bits] = boxed({ name: `blockbound:brewing_stand_${bits}`, ...STAND, creative: false, item: 'blockbound:brewing_stand', drops: 'blockbound:brewing_stand' }, [
+    ...STAND_BOXES,
+    ...STAND_FEET.flatMap(([x, z], i): ModelBox[] => (bits & (1 << i) ? [
+      { box: [x + 1, 2, z + 1, x + 5, 6, z + 5], tiles: glass }, { box: [x + 2, 6, z + 2, x + 4, 8, z + 4], tiles: glass }, { box: [x + 2, 8, z + 2, x + 4, 9, z + 4], tiles: glass },
+    ] : [])),
+  ]);
+}
+BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 
 export const BLOCK_COUNT = BLOCKS.length;
 

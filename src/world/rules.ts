@@ -112,6 +112,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       const above = w.getBlock(x, y + 1, z);
       return !B.IS_SOLID[above];
     }
+    case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;
     case 'door': {

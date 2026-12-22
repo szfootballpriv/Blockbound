@@ -1,4 +1,4 @@
-import { BAMBOO_STATE, COBWEB, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS } from '../world/blocks';
+import { BAMBOO_STATE, COBWEB, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND } from '../world/blocks';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
@@ -110,6 +110,8 @@ export interface MoveInput {
   sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
   yaw: number;
+  /** Depth Strider level of the boots, 0 to 3. */
+  strider?: number;
   /** Has dolphin's grace. */
   grace?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
@@ -357,6 +359,12 @@ export function groundSlipperiness(world: BlockSource, s: { x: number; y: number
   return SLIPPERINESS[world.getBlockOr(Math.floor(s.x), Math.floor(s.y - 0.5000001), Math.floor(s.z), 0)];
 }
 
+/** How much of its speed a body keeps on the block it stands in or on (vanilla getBlockSpeedFactor: soul sand slows). */
+export function groundSpeed(world: BlockSource, s: { x: number; y: number; z: number }): number {
+  const x = Math.floor(s.x), z = Math.floor(s.z);
+  return world.getBlockOr(x, Math.floor(s.y), z, 0) === SOUL_SAND || world.getBlockOr(x, Math.floor(s.y - 0.500001), z, 0) === SOUL_SAND ? 0.4 : 1;
+}
+
 /** Applies movement intent to velocity in the facing frame (vanilla moveRelative). */
 function moveRelative(s: PhysicsState, strafe: number, forward: number, accel: number, yaw: number): void {
   let d = strafe * strafe + forward * forward;
@@ -425,10 +433,12 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
 
   if (s.inWater) {
     if (input.jump) s.vy += 0.04;
-    moveRelative(s, strafe, forward, WATER_ACCEL, input.yaw);
+    // vanilla travelInWater: Depth Strider brings the pace on land back, a third of it a level, and half as much off the bottom.
+    const stride = Math.min(3, input.strider ?? 0) / 3 * (s.onGround ? 1 : 0.5);
+    moveRelative(s, strafe, forward, WATER_ACCEL + (WALK_SPEED * (input.speed ?? 1) - WATER_ACCEL) * stride, input.yaw);
     moveWithCollision(s, world, s.vx, s.vy, s.vz);
     // vanilla: dolphin's grace all but takes the drag of the water away.
-    const drag = input.grace ? 0.96 : 0.8;
+    const drag = input.grace ? 0.96 : 0.8 + (0.54600006 - 0.8) * stride;
     s.vx *= drag; s.vy *= 0.8; s.vz *= drag;
     s.vy -= 0.02;
     // Climb out onto a ledge when pushing against it.
@@ -467,6 +477,8 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
   }
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
+  const slowed = groundSpeed(world, s);
+  s.vx *= slowed; s.vz *= slowed;
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
   s.vy = (s.vy - GRAVITY) * DRAG;
   const friction = slip * 0.91;
