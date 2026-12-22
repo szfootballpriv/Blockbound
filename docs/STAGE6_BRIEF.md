@@ -14,6 +14,42 @@ against one, better at higher difficulties. The game has no shields yet, so
 they are the first thing Stage 6 builds. Check each rule against the newest
 version before building it.
 
+### Match setup screen (added by the user)
+
+Each option is a button that cycles through its choices.
+
+| Option | Choices |
+| --- | --- |
+| Armor | none, then every armor in the game (leather, chainmail, iron, golden, diamond; turtle shell is a helmet only) |
+| Weapon | none, then every weapon in the game |
+| Axe | none, then every axe (wooden, stone, iron, golden, diamond) |
+| Shield | on / off |
+| Food | none, steak, golden apples (gaps) |
+| Gap amount | shown when gaps are picked: 10 to start with, then 16, 32, 64 |
+| Webs | none, 10, then larger amounts like the gaps. **Cobwebs are not in the game yet**, so Stage 6 adds them |
+| Water bucket | on / off |
+| Lava bucket | on / off |
+
+Rules that go with it:
+
+- Nobody can leave the arena, and nothing in it can be damaged for good. What a
+  player places (water, lava, webs) works normally during the round.
+- Every new round starts with the arena exactly as it was and every kit full
+  again: items, wear, health, hunger and effects.
+
+Suggested in addition (the user asked for "anything else u can think of"):
+
+- Bow with an arrow amount, and flint and steel.
+- The bot's kit: the same as the player's, or set separately.
+- First to 1, 3, 5 or 10 rounds, with the score shown.
+- A choice of arenas (open floor, one with cover and height).
+- Natural healing on / off, and an optional round timer.
+- Remembering the last setup, and saving a few named kits.
+- Quick presets, such as sword, axe and shield, gaps, and no armor.
+
+The bot has to use whatever it is given: eat gaps at the right time, web and
+bucket the player, and get itself out of webs, water and lava.
+
 ---
 
 BLOCKBOUND PRO — STAGE 6
