@@ -771,7 +771,7 @@ body:has(.screen:not(.hidden)) .match-hud { display: none; }
 .net-table { border-collapse: collapse; width: min(calc(270 * var(--px)), 94vw); font-size: calc(7 * var(--px)); background: rgba(0, 0, 0, .45); margin: calc(2 * var(--px)) auto; text-align: left; }
 .net-table th { font-weight: normal; color: #a0a0a0; padding: calc(1.5 * var(--px)) calc(5 * var(--px)); white-space: nowrap; vertical-align: top; }
 .net-table td { padding: calc(1.5 * var(--px)) calc(5 * var(--px)) calc(1.5 * var(--px)) 0; line-height: 1.35; overflow-wrap: anywhere; }
-.net-table.two { width: 100%; } .net-table.two td { text-align: right; }
+.net-table.two { width: 100%; } .net > .net-table.two { width: min(calc(200 * var(--px)), 94vw); } .net-table.two td { text-align: right; }
 .net-table.two th, .net-table.two td { padding-top: calc(.7 * var(--px)); padding-bottom: calc(.7 * var(--px)); }
 .net-id, .net-code { user-select: text; -webkit-user-select: text; color: #ffff55; letter-spacing: calc(.5 * var(--px)); }
 .net-code { font-size: calc(11 * var(--px)); background: #000; border: var(--px) solid #a0a0a0; padding: calc(6 * var(--px)) calc(8 * var(--px)); margin: calc(6 * var(--px)) auto; max-width: 94vw; overflow-wrap: anywhere; text-align: center; text-shadow: none; }
@@ -790,8 +790,8 @@ body:has(.screen:not(.hidden)) .match-hud { display: none; }
 .net-profile .net-form > div { flex: 1; width: 0; }
 .net-profile .mc-text { font-size: calc(6.5 * var(--px)); }
 .swatches { display: flex; flex-wrap: wrap; align-items: center; gap: calc(1.5 * var(--px)); margin: calc(3 * var(--px)) 0; font-size: calc(6.5 * var(--px)); color: #a0a0a0; }
-.swatches span { width: calc(17 * var(--px)); }
-.swatches button { width: calc(8.5 * var(--px)); height: calc(8.5 * var(--px)); padding: 0; border: var(--px) solid #000; cursor: pointer; }
+.swatches span { width: calc(19 * var(--px)); }
+.swatches button { width: calc(8.3 * var(--px)); height: calc(8.3 * var(--px)); padding: 0; border: var(--px) solid #000; cursor: pointer; }
 .swatches button.chosen, .swatches button:focus-visible { border-color: #fff; outline: none; }
 
 /* ---------- Chat ---------- */

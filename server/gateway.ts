@@ -14,6 +14,8 @@ export interface GatewayOptions {
   /** Pages of these sites may connect; empty: any. (Logging in goes by tokens a page holds itself, never by cookies.) */
   origins?: string[];
   connectionsPerIp?: number;
+  /** Pack messages: a quarter less to send, for a little more work. */
+  compress?: boolean;
 }
 
 const HELLO_MS = 15_000, LOGIN_MS = 10 * 60_000, BEAT_MS = 10_000, MAX_FRAME = 64 * 1024, MAX_BATCH = 200;
@@ -34,13 +36,15 @@ export class Gateway {
   private closing = false;
   readonly sent = { frames: 0, bytes: 0, wire: 0 };
   readonly received = { frames: 0, bytes: 0, refused: 0 };
-  private sockets = new Set<{ ws: WebSocket; alive: boolean; at: number; session: Session | null }>();
+  private sockets = new Set<{ ws: WebSocket; alive: boolean; at: number; session: Session | null; socket: Socket }>();
+  /** Everything sent so far, as it went over the line. */
+  get wire(): number { let n = this.sent.wire; for (const c of this.sockets) n += c.socket.bytesWritten; return n; }
 
   constructor(http: Server, private hub: Hub, private opts: GatewayOptions = {}) {
     this.wss = new WebSocketServer({
       noServer: true, maxPayload: MAX_FRAME, clientTracking: false,
       // Small repetitive messages shrink to a quarter when the compressor remembers the ones before. A small window keeps that at some 100 KB for a player.
-      perMessageDeflate: { threshold: 128, serverMaxWindowBits: 13, clientNoContextTakeover: true, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 },
+      perMessageDeflate: this.opts.compress !== false && { threshold: 128, serverMaxWindowBits: 13, clientNoContextTakeover: true, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 },
     });
     http.on('upgrade', (req: IncomingMessage, socket: Socket, head: Buffer) => this.upgrade(req, socket, head));
     this.beat = setInterval(() => this.heartbeat(), BEAT_MS);
@@ -60,7 +64,7 @@ export class Gateway {
   private connected(ws: WebSocket, ip: string, socket: Socket): void {
     socket.setNoDelay(true);
     this.perIp.set(ip, (this.perIp.get(ip) ?? 0) + 1);
-    const c = { ws, alive: true, at: 0, session: null as Session | null };
+    const c = { ws, alive: true, at: 0, session: null as Session | null, socket };
     this.sockets.add(c);
     let greeted = false, busy = false, over = false;
     // A player sends some 30 messages a second; after a stall, many at once.

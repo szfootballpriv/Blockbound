@@ -20,7 +20,8 @@ export class ChunkWorkers {
   }
 
   private start(i: number): void {
-    const w = new Worker(this.file);
+    // Making terrain leaves much behind to clean up. With a limit a thread cleans up sooner instead of growing to hundreds of megabytes.
+    const w = new Worker(this.file, { resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 8 } });
     this.workers[i] = w;
     this.busy[i] = 0;
     w.on('message', ({ id, result, error }: { id: number; result?: never; error?: string }) => {
