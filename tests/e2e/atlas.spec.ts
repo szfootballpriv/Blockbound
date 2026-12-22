@@ -9,13 +9,15 @@ import { collectErrors, createWorld, waitIdle } from './helpers';
  * is rendered both ways and compared pixel for pixel.
  */
 
-/** Plants knocked loose by the clearing drop as items that bob and drift: remove them. */
+/** Plants knocked loose by the clearing drop as items that bob and drift, and bees fly in from nests nearby: remove them. */
 async function settle(page: Page): Promise<void> {
   await waitIdle(page);
   await page.waitForTimeout(500);
   await page.evaluate(() => {
     const e = window.__blockbound!.game!.server.entities;
     for (const it of [...e.items.values(), ...e.falling.values()]) e.remove(it);
+    const mobs = window.__blockbound!.game!.server.mobs;
+    for (const m of [...mobs.mobs.values()]) mobs.remove(m);
   });
   await page.waitForTimeout(800);
 }

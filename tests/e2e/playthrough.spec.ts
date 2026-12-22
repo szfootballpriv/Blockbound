@@ -372,13 +372,17 @@ test('a fresh-world survival run: gather, craft, smelt, build, wear, farm, eat, 
 
   // --- Save and reload #2 --------------------------------------------------
   const before2 = await inv(page);
+  const stage = async () => Number(/^blockbound:wheat_(\d)$/.exec(await blockAt(page, X + 1, H, Z - 1))?.[1] ?? -1);
+  const sown = await stage();
   await saveQuitReload(page);
   const after2 = await inv(page);
   expect(after2.slots).toEqual(before2.slots);
   expect(after2.armor[3]).toMatchObject({ item: 'blockbound:iron_boots', damage: 1 });
   expect(after2.stats.food).toBe(before2.stats.food);
   expect(after2.stats.health).toBeCloseTo(before2.stats.health, 0);
-  expect(await blockAt(page, X + 1, H, Z - 1)).toBe(wheat);
+  // Still there and no smaller; it may have grown a stage in the seconds around the reload.
+  expect([sown, sown + 1]).toContain(await stage());
+  expect(sown).toBeGreaterThanOrEqual(Number(wheat.split('_')[1]));
   await expect(page.locator('[data-testid=armor]')).toHaveAttribute('data-points', '2');
 
   // --- Day three -----------------------------------------------------------
