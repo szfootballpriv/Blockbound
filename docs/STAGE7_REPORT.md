@@ -146,6 +146,9 @@ slowest ticks take somewhat longer, still half of what is available.
 Memory crept up by 2 MB in those 160 minutes. That does no harm in a browser session, but a server that runs for
 days would feel it, so the cause is on the list for Stage 7.5.
 
+*Found in Stage 7.5:* not a leak in the game. Half of it was the measuring tool's own list of times; the rest was the
+JavaScript engine's compiled code. The number of game objects stayed the same. A repeat gave 23.2 to 24.2 MB.
+
 | New in Stage 7 | Median tick | 99% under |
 | --- | --- | --- |
 | Nothing, for comparison | 0.10 ms | 0.3 ms |

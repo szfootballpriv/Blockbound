@@ -217,6 +217,17 @@ the results in [STAGE7_REPORT.md](STAGE7_REPORT.md).
 - Brewing stand, 42 potions in three forms, 26 status effects, lingering clouds.
 - Librarians, enchanted wares, enchanted monsters; kits and a bot with potions.
 
+## Stage 7.5 — Online Multiplayer & Servers (awaiting approval)
+
+The single-player `GameServer`, run by a Node process for many players at once. The brief is
+in [STAGE7_5_BRIEF.md](STAGE7_5_BRIEF.md), how it is built in [MULTIPLAYER.md](MULTIPLAYER.md), how to put it
+online in [HOSTING.md](HOSTING.md), the results in [STAGE7_5_REPORT.md](STAGE7_5_REPORT.md).
+
+- Accounts, sessions, profiles, statistics; SQLite or PostgreSQL.
+- Shared worlds that last, survival, combat and arenas; checks against cheating.
+- Servers with settings, roles, passwords, invitations, kicks and bans; a browser.
+- Friends, parties, chat, mute, block, report. Coming back by itself after a cut line.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
@@ -234,8 +245,6 @@ Order may change; each item lists what already exists to build on.
 - **Taller world and cave biomes:** −64 to 319 world height, Deep Dark, lush
   and dripstone caves.
 - **Other dimensions:** Nether and End (dimension registry already exists).
-- **Multiplayer:** move `GameServer` behind a WebSocket; the protocol is
-  already message-based and JSON-safe, and all player state is per player.
 - **Audio:** music. Block, player, weather, ambient and mob sounds are done.
 
 ## Progress log
@@ -256,3 +265,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 6 | PvP Bot mode: shields, offhand, cobwebs, other players' bodies, three arenas, matches with full resets, a bot with four skill levels, kit editor; Java's attack bar and inverting crosshair |
 | Stage 6.5 | Crossbows, tripwire hooks, snowballs; shield and projectile accuracy; bot with crossbow, snowballs and better footwork; scroll wheel setting, fullscreen option |
 | Stage 7 | Experience, enchanting table, 31 enchantments, anvil, grindstone, brewing stand, all potions and effects, lingering clouds, librarians and lecterns, enchanted trades and monster gear, enchantments and potions in PvP kits and the bot's use of them |
+| Stage 7.5 | Multiplayer server, accounts, player-made servers, server browser, friends, parties, invitations, chat, online practice arenas, movement checks, hosting set-up |

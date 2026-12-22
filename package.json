@@ -1,9 +1,12 @@
 {
   "name": "blockbound",
-  "version": "0.1.0",
+  "version": "0.7.5",
   "private": true,
-  "description": "BLOCKBOUND - a voxel sandbox game for the browser (Stage 2: Advanced World Generation & Exploration)",
+  "description": "BLOCKBOUND - a voxel sandbox game for the browser with online multiplayer",
   "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",

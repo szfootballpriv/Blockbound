@@ -10,14 +10,16 @@ it('netperf', async () => {
   const view = Number(process.env.VIEW ?? 6), counts = (process.env.COUNTS ?? '1,2,5,10,20').split(',').map(Number), secs = Number(process.env.SECONDS ?? 8), dir = mkdtempSync(join(tmpdir(), 'bb-perf-'));
   // FLY=1 (with RULES=creative): fast flight in all directions. SMALL=1: like a small host, one core for everything.
   const args = ['--max-old-space-size=220', 'dist-server/main.js'], small = process.env.SMALL === '1';
-  const proc = spawn(small ? 'taskset' : process.execPath, small ? ['-c', '0', process.execPath, ...args] : args, { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', STATS: '1', ...(process.env.SMALL === '1' ? { THREADS: '1' } : {}), DATA_FILE: join(dir, 'w.db'), SIGNUPS_PER_HOUR: '1000', CONNECTIONS_PER_IP: '100' } });
+  // SERVER=http://host:port measures one that already runs (with STATS=1), such as a container.
+  const there = process.env.SERVER;
+  const proc = there ? null : spawn(small ? 'taskset' : process.execPath, small ? ['-c', '0', process.execPath, ...args] : args, { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', STATS: '1', ...(process.env.SMALL === '1' ? { THREADS: '1' } : {}), DATA_FILE: join(dir, 'w.db'), SIGNUPS_PER_HOUR: '1000', CONNECTIONS_PER_IP: '100' } });
   let out = '';
-  proc.stdout.on('data', (d) => { out += d; });
-  const port = Number((await until(() => /ready on port (\d+)/.exec(out), 15_000, 'the server'))[1]), url = `ws://127.0.0.1:${port}/ws`;
-  const read = async () => (await fetch(`http://127.0.0.1:${port}/stats`)).json() as Promise<any>;
+  proc?.stdout.on('data', (d) => { out += d; });
+  const base = there ?? `http://127.0.0.1:${(await until(() => /ready on port (\d+)/.exec(out), 15_000, 'the server'))[1]}`, url = `${base.replace('http', 'ws')}/ws`;
+  const read = async () => (await fetch(`${base}/stats`)).json() as Promise<any>;
   // SHARE=0.1: a tenth of a core, dealt out every 100 ms as hosts do it.
   const share = Number(process.env.SHARE ?? 1);
-  const slice = share < 1 ? spawn('sh', ['-c', `while kill -CONT ${proc.pid} 2>/dev/null; do sleep ${(share * 0.1).toFixed(3)}; kill -STOP ${proc.pid}; sleep ${((1 - share) * 0.1).toFixed(3)}; done`]) : null;
+  const slice = proc && share < 1 ? spawn('sh', ['-c', `while kill -CONT ${proc.pid} 2>/dev/null; do sleep ${(share * 0.1).toFixed(3)}; kill -STOP ${proc.pid}; sleep ${((1 - share) * 0.1).toFixed(3)}; done`]) : null;
   const all: NetPlayer[] = [], rows: string[] = [`idle: ${Math.round((await read()).rss / 1048576)} MB`];
   let id = '';
   // Everyone walks their own way, jumps at what is in it, and turns now and then: new chunks all the time.
@@ -49,9 +51,9 @@ it('netperf', async () => {
   for (const p of all) p.close();
   await wait(500);
   const t = performance.now();
-  await new Promise((done) => { proc.on('exit', done); proc.kill('SIGTERM'); });
+  if (proc) await new Promise((done) => { proc.on('exit', done); proc.kill('SIGTERM'); });
   slice?.kill();
-  rows.push(`stopped and saved in ${Math.round(performance.now() - t)} ms, database ${Math.round(statSync(join(dir, 'w.db')).size / 1024)} KB`);
+  if (proc) rows.push(`stopped and saved in ${Math.round(performance.now() - t)} ms, database ${Math.round(statSync(join(dir, 'w.db')).size / 1024)} KB`);
   rmSync(dir, { recursive: true, force: true });
   console.log('NET\n' + rows.join('\n'));
 }, 300_000);

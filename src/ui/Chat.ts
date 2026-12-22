@@ -29,7 +29,7 @@ export class Chat {
     this.root = document.createElement('div');
     this.root.className = 'chat hidden';
     this.root.innerHTML = `<div class="chat-log" data-testid="chat-log" role="log"></div>
-      <div class="chat-bar hidden"><button class="btn" data-scope title="Whom to write to"></button><input type="text" maxlength="${LIMITS.chat}" data-testid="chat-input" aria-label="Chat message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"><button class="btn" data-send>Send</button><button class="btn" data-close aria-label="Close chat">&#10005;</button></div>
+      <div class="chat-bar hidden"><button class="btn" data-scope title="Whom to write to"></button><input type="text" maxlength="${LIMITS.chat}" data-testid="chat-input" aria-label="Chat message" autocomplete="off" autocapitalize="sentences" enterkeyhint="send"><button class="btn" data-send>Send</button><button class="btn" data-chat-close aria-label="Close chat">&#10005;</button></div>
       <div class="player-list hidden" data-testid="player-list"></div>`;
     parent.appendChild(this.root);
     const q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
@@ -47,7 +47,7 @@ export class Chat {
       }
     });
     q('[data-send]').addEventListener('click', () => this.send());
-    q('[data-close]').addEventListener('click', () => this.close());
+    q('[data-chat-close]').addEventListener('click', () => this.close());
     this.scopeBtn.addEventListener('click', () => { this.nextScope(); this.input.focus(); });
     // Touching a line private or from someone answers them.
     this.log.addEventListener('click', (e) => {

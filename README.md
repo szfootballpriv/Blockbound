@@ -141,6 +141,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   and potions to drink, throw and leave hanging in the air. Villagers sell
   enchanted goods, monsters wear them, and kits against the bot can have both.
   Results are in [docs/STAGE7_REPORT.md](docs/STAGE7_REPORT.md).
+- **Stage 7.5, Online Multiplayer & Servers:** a server program that runs shared,
+  saved worlds; accounts, public, private and password servers with roles, kicks
+  and bans, a server browser, friends, parties, invitations, chat, and practice
+  arenas for players against each other, on computers and phones together. It needs
+  the server running somewhere: see [docs/HOSTING.md](docs/HOSTING.md). Results are in
+  [docs/STAGE7_5_REPORT.md](docs/STAGE7_5_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -153,6 +159,7 @@ npm install
 npm run dev          # dev server at http://localhost:5173
 npm run build        # production build in dist/ (static, works from any path)
 npm run preview      # serve the production build at http://localhost:4173
+npm run server       # build everything and start the multiplayer server with the page at http://localhost:8080
 ```
 
 Requirements: a browser with WebGL2 (any current Chrome, Edge, Firefox or
@@ -194,6 +201,7 @@ when no GPU is available.
 | Pick block | Middle click |
 | Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed). Options > Mouse & Touch makes the wheel slower, faster or turns it off |
 | Inventory | E (armor slots and 2×2 crafting grid; shift-click moves stacks and puts armor on, right click splits, clicking outside the window throws) |
+| Chat (online) | T or Enter; Tab lists the players |
 | Pause | Esc (in bed: gets you up) |
 | Fullscreen | F11, or Options |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |

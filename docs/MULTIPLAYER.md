@@ -127,10 +127,15 @@ options are compared in [HOSTING.md](HOSTING.md). The same build runs on a compu
 host with a free database, or on any Linux machine. The server can also hand out the game's page itself, so one
 address is enough.
 
+### Practice arenas
+
+A server can be an arena instead of a world (`server/arenaHost.ts`): the arenas, kits and rounds of the
+PvP Bot mode, with players on both sides. Everyone gets the same kit, others wait and watch, and
+the arena is put back after each round. Nothing is carried between it and a world.
+
 ### Left out on purpose
 
-Nether, End, audio overhaul, redstone, commands and minigames (later stages); voice; sending the PvP
-arena online, which the brief wants kept apart from shared worlds.
+Nether, End, audio overhaul, redstone, commands and minigames (later stages); voice.
 
 ## 3. Order of work
 

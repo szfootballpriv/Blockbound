@@ -1,0 +1,22 @@
+# A free web service on render.com with a free PostgreSQL database elsewhere (docs/HOSTING.md has the steps).
+services:
+  - type: web
+    name: blockbound
+    runtime: node
+    plan: free
+    buildCommand: npm ci --include=dev && npx vite build && npx vite build -c vite.server.config.ts
+    startCommand: node --max-old-space-size=300 dist-server/main.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "22"
+      - key: DATABASE_URL # asked for when the service is made; never write it down here
+        sync: false
+      - key: PROXIES
+        value: "1"
+      - key: THREADS
+        value: "1"
+      - key: MAX_SERVERS
+        value: "2"
+      - key: MAX_PLAYERS
+        value: "10"

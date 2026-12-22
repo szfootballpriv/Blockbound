@@ -1334,6 +1334,15 @@ before each draw; dropped items are instances, whose sky light is raised by two 
 say so. Players send which of their things shine in `PlayerLook.glint`, mobs in
 `MobExtra.glint`.
 
+### 8r. Stage 7.5: multiplayer
+
+[MULTIPLAYER.md](MULTIPLAYER.md) has the whole picture. In short: `server/` is a Node process
+(`gateway` for sockets, `hub` for requests, `room` for one open server, `db` for SQLite or PostgreSQL)
+that runs the same `GameServer` as single-player. In the browser, `net/Online.ts` holds the session and
+`net/RemoteLink.ts` stands where the local server would: it keeps a copy of the world, moves the
+player at once, and plays others back a little late. `moveGuard.ts` holds each move against what the
+game's own physics allow. Neither rules nor mobs exist twice.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the

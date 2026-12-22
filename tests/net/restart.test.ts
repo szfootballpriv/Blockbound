@@ -75,8 +75,9 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     s = await start(database);
     const a3 = await a.again(s.url);
     for (const end = Date.now() + 40_000; ;) { const r = await refusal(a3.join(info.id, { view: 3 })); if (!r) break; if (Date.now() > end) throw new Error(`still ${r}`); await wait(1000); }
+    // (What they carry comes with the first tick after joining.)
+    await until(() => a3.world.isLoadedAt(set![0], set![2]) && a3.inventory.slots.some(Boolean));
     expect(a3.inventory.slots[7]).toMatchObject({ item: 'blockbound:emerald', count: 9 });
-    await until(() => a3.world.isLoadedAt(set![0], set![2]));
     expect(a3.world.getBlock(...set!)).toBe(B.BOOKSHELF);
     a3.close();
     await s.end('SIGTERM');
@@ -86,8 +87,8 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
 describe('bad lines', () => {
   it('a player far away (200 ms, uneven, with stalls) plays without being set back; a cut line is mended by coming back', async () => {
     const s = await start(join(dir, 'far.db')), line = new BadLine(s.port), far = await line.open();
+    Object.assign(line, { oneWay: 90, jitter: 25, loss: 0.02, stall: 250 }); // (before the first ping)
     const near = await NetPlayer.signUp(s.url, 'Near_1'), away = await NetPlayer.signUp(far, 'Away_1');
-    Object.assign(line, { oneWay: 90, jitter: 25, loss: 0.02, stall: 250 });
     const info = await near.ask<ServerInfo>('createServer', { name: 'Distances', visibility: 'public', rules: { mode: 'survival', difficulty: 'peaceful' }, seed: 'meadow' });
     await near.join(info.id, { view: 3 }); await away.join(info.id, { view: 3 });
     await until(() => near.sees(away) && away.sees(near) && away.p.onGround, 8000);
