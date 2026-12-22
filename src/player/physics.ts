@@ -282,7 +282,10 @@ export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource
   const landing = my !== dy && dy < 0;
   // Step up small ledges (slabs, paths) when walking into them on the ground.
   if ((s.onGround || landing) && (collidedX || collidedZ) && step) {
-    const stepBoxes = collectCollisions(world, expandTowards(box, dx, stepHeight, dz), []);
+    // (What lies just under the feet counts too: coming down again must end on it, not in it.)
+    const around = expandTowards(box, dx, stepHeight, dz);
+    around.minY += Math.min(0, dy);
+    const stepBoxes = collectCollisions(world, around, []);
     let [sx, sy, sz] = collide(stepBoxes, box, dx, stepHeight, dz);
     const raised = offset(box, sx, sy, sz);
     const down = clipY(stepBoxes, raised, -sy + (dy < 0 ? dy : 0));

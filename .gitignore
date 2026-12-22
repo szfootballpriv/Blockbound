@@ -11,3 +11,5 @@ playwright-report/
 /mobperf.txt
 /worldstats.txt
 /sprites.png
+dist-server/
+/data/

@@ -1,0 +1,410 @@
+import { FRAME_MOVES, COUNTED, LIMITS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type ServerRules } from '../src/net/wire';
+import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
+import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
+import { Inventory } from '../src/inventory/Inventory';
+import { cleanLayout, type MatchSetup } from '../src/pvp/kit';
+import type { PlayerData, WorldMeta } from '../src/save/WorldStorage';
+import { GameServer, createServerPlayer, type ServerPlayer } from '../src/server/GameServer';
+import { MoveGuard } from '../src/server/moveGuard';
+import { PlayerStats } from '../src/server/PlayerStats';
+import { CHUNK_SIZE, WORLD_HEIGHT, chunkKey } from '../src/world/constants';
+import { World } from '../src/world/World';
+import type { Account } from './accounts';
+import { ArenaHost } from './arenaHost';
+import { Turns, type Db, type Sql, type Value } from './db';
+import { RoomChunks } from './roomChunks';
+import { refuse } from './util';
+import type { ChunkWorkers } from './workers';
+
+/** A connection, as far as a room needs one. */
+export interface Wire {
+  text(s: string): void;
+  bytes(b: Uint8Array): void;
+  /** Bytes handed over and not yet sent. */
+  waiting(): number;
+}
+
+export interface Member { account: Account; wire: Wire; view: number; layout?: unknown }
+
+interface Seat extends Member {
+  p: ServerPlayer | null;
+  out: (ServerMessage | NetMessage)[];
+  moves: MoveEncoder;
+  /** Messages of the COUNTED kind dealt with, and how many of those it knows of. */
+  acted: number; told: number;
+  gone: boolean;
+  /** Counted into the time played up to here. */
+  since: number;
+}
+
+/** A player as stored with the world they play in. */
+type SavedPlayer = PlayerData & { set?: GameMode };
+
+export interface RoomHost {
+  notice(account: string, n: Notice): void;
+  /** Tell everyone in the room something. */
+  system(text: string, kind: 'join' | 'leave' | 'death' | 'info' | 'warn'): void;
+  /** Throws unless this process still has the say over the worlds in the database. */
+  ours(q: Sql): Promise<void>;
+  /** The room cannot go on. */
+  failed(e: unknown): void;
+}
+
+export const TICK_MS = 50;
+const SAVE_TICKS = 30 * 20;
+/** More than this waiting to be sent, and new terrain holds back; and with this much the connection is as good as dead. */
+const BUSY_BYTES = 96 * 1024;
+export const DEAD_BYTES = 8 * 1024 * 1024;
+
+/** Durations of the latest ticks, for the measurements. */
+export class Meter {
+  private a = new Float64Array(1200);
+  private n = 0;
+  add(ms: number): void { this.a[this.n++ % this.a.length] = ms; }
+  read(): { mean: number; p50: number; p95: number; p99: number; max: number; count: number } {
+    const all = [...this.a.subarray(0, Math.min(this.n, this.a.length))].sort((x, y) => x - y), at = (q: number) => all[Math.min(all.length - 1, Math.floor(all.length * q))] ?? 0;
+    return { mean: all.reduce((s, v) => s + v, 0) / (all.length || 1), p50: at(0.5), p95: at(0.95), p99: at(0.99), max: all.at(-1) ?? 0, count: this.n };
+  }
+}
+
+/**
+ * One open server: its world, running the very same GameServer as a
+ * single-player game, and whoever is on it. It exists only while someone is
+ * there; everything it knows is written to the database in one piece, so a
+ * crash at any moment finds the world, its chests and its players as they
+ * stood together at one tick.
+ */
+export class Room {
+  readonly world = new World();
+  readonly server: GameServer;
+  readonly chunks: RoomChunks;
+  readonly guard: MoveGuard;
+  private arena: ArenaHost | null = null;
+  readonly seats = new Map<string, Seat>();
+  /** Players who left since the last save. */
+  private away = new Map<string, SavedPlayer>();
+  private saves = new Turns();
+  private sinceSave = 0;
+  private flushing = false;
+  private errors = 0;
+  closed = false;
+  readonly ticks = new Meter();
+  readonly saveTimes = new Meter();
+  /** Milliseconds since when nobody has been here (0: somebody is). */
+  emptySince = Date.now();
+
+  private constructor(
+    readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Set<number>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | null,
+  ) {
+    this.server = new GameServer(this.world, {
+      weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader,
+    });
+    this.server.difficultyLocked = false;
+    this.guard = new MoveGuard(this.world, () => this.server.tickCount, (p) => this.crowd(p));
+    this.server.guard = this.guard;
+    this.world.onBlockChanged((c) => this.guard.blockChanged(c.x, c.y, c.z));
+    const terrain = { dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 };
+    this.chunks = new RoomChunks(this.world, workers, terrain, saved, async (cx, cz) => {
+      const r = await db.one<{ data: Uint8Array }>('SELECT data FROM chunks WHERE world = ? AND cx = ? AND cz = ?', meta.id, cx, cz);
+      return r ? new Uint8Array(r.data) : null;
+    });
+    if (meta.spawn) this.server.spawn = { ...meta.spawn };
+    this.server.record = (p, what, message) => {
+      const t = this.seats.get(p.id)?.account.totals;
+      if (what === 'death') this.host.system(message!, 'death');
+      if (!t) return;
+      if (what === 'death') t.deaths++; else if (what === 'playerKill') t.playerKills++; else if (what === 'mobKill') t.mobKills++; else if (what === 'break') t.blocksBroken++; else t.blocksPlaced++;
+    };
+    if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
+    this.applyRules(rules);
+  }
+
+  static async open(id: string, rules: ServerRules, meta: WorldMeta, setup: MatchSetup | null, db: Db, workers: ChunkWorkers, host: RoomHost): Promise<Room> {
+    const saved = new Set<number>();
+    if (!setup) for (const c of await db.all<{ cx: number; cz: number }>('SELECT cx, cz FROM chunks WHERE world = ?', meta.id)) saved.add(chunkKey(c.cx, c.cz));
+    if (!meta.spawn) {
+      const c = await workers.spawn({ dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 });
+      return new Room(id, rules, { ...meta, spawn: { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 } }, saved, db, workers, host, setup).unsettled();
+    }
+    return new Room(id, rules, meta, saved, db, workers, host, setup);
+  }
+  /** The height of the ground where the world begins is known once it is loaded. */
+  private groundKnown = true;
+  private unsettled(): this { this.groundKnown = false; return this; }
+
+  get persistent(): boolean { return !this.arena; }
+  get online(): number { let n = 0; for (const s of this.seats.values()) if (s.p) n++; return n; }
+
+  private crowd(p: ServerPlayer): number {
+    let n = 0;
+    for (const o of this.server.players.values()) if (o !== p && !o.stats.dead && Math.abs(o.x - p.x) < 0.8 && Math.abs(o.z - p.z) < 0.8 && Math.abs(o.y - p.y) < 2) n++;
+    for (const _ of this.server.mobs.touching(p.x - 0.6, p.y - 0.3, p.z - 0.6, p.x + 0.6, p.y + 2.1, p.z + 0.6)) n++;
+    return n;
+  }
+
+  // --- Coming and going -----------------------------------------------------------
+
+  /** Come in: load what is around, then stand there. What it takes from storage is this player's from the last save on, or from when they left. */
+  async join(m: Member): Promise<{ x: number; y: number; z: number; yaw: number; pitch: number; mode: GameMode; dead: boolean }> {
+    const id = m.account.id;
+    if (this.closed) return refuse('stopped', 'This server is just closing. Try again.');
+    this.leave(id);
+    const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), acted: 0, told: 0, gone: false, since: Date.now() };
+    this.seats.set(id, seat);
+    this.emptySince = 0;
+    try {
+      let saved = this.away.get(id) ?? null;
+      if (!saved && this.persistent) {
+        const r = await this.db.one<{ data: string }>('SELECT data FROM players WHERE world = ? AND account = ?', this.meta.id, id);
+        saved = this.away.get(id) ?? (r ? JSON.parse(r.data) as SavedPlayer : null);
+      }
+      const at = saved ?? { ...this.server.spawn, yaw: 0, pitch: 0 };
+      this.chunks.add(id, at.x, at.z, this.viewOf(m.view), { chunk: (b) => seat.wire.bytes(b), ready: () => seat.wire.waiting() < BUSY_BYTES });
+      const give = Date.now() + 60_000;
+      while (!this.chunks.around(at.x, at.z, 1)) {
+        if (seat.gone || this.closed) return refuse('stopped', 'You left before the world was ready.');
+        if (Date.now() > give) return refuse('busy', 'The world took too long to load. Try again.');
+        await new Promise((go) => setTimeout(go, 20));
+      }
+      if (seat.gone || this.closed) return refuse('stopped', 'You left before the world was ready.');
+      if (!saved) {
+        const { x, z } = this.server.spawn, off = () => (this.groundKnown && this.persistent ? Math.floor(Math.random() * 9) - 4 : 0);
+        const s = this.persistent ? this.server.findSpawnPoint(Math.floor(x) + off(), Math.floor(z) + off()) : this.server.spawn;
+        if (!this.groundKnown) { this.meta.spawn = { ...s }; this.server.spawn = { ...s }; this.groundKnown = true; }
+        Object.assign(at, s);
+      }
+      const inventory = new Inventory(), stats = new PlayerStats();
+      if (saved) { inventory.load(saved.inventory); stats.load(saved.stats); }
+      const mode: GameMode = saved?.set ?? this.baseMode;
+      const p = createServerPlayer({
+        id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, inventory, stats,
+        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders,
+      });
+      p.outfit = m.account.outfit;
+      if (saved?.set) this.set.set(id, saved.set);
+      seat.p = p;
+      this.server.addPlayer(p);
+      this.away.delete(id);
+      if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
+      return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
+    } catch (e) {
+      if (this.seats.get(id) === seat) { this.seats.delete(id); this.chunks.remove(id); }
+      this.checkEmpty();
+      throw e;
+    }
+  }
+
+  /** Is this the seat somebody has (and not one they had before)? */
+  leave(id: string): void {
+    const s = this.seats.get(id);
+    if (!s) return;
+    s.gone = true;
+    this.seats.delete(id);
+    this.chunks.remove(id);
+    if (s.p) {
+      this.countTime(s);
+      this.arena?.left(id);
+      // First out of whatever they were in the middle of (menus give back what lies in them), then what they have is noted.
+      this.server.closeMenu(s.p, false);
+      const data = this.playerData(s.p);
+      this.server.removePlayer(id);
+      this.guard.forget(id);
+      if (this.persistent) { this.away.set(id, data); this.sinceSave = Math.max(this.sinceSave, SAVE_TICKS - 40); }
+    }
+    this.checkEmpty();
+  }
+
+  private checkEmpty(): void {
+    if (this.seats.size || this.emptySince) return;
+    this.emptySince = Date.now();
+    // Nothing moves from here on: put it away at once.
+    if (!this.closed) void this.save().catch((e) => { console.error('Saving failed; closing the server tries again:', e); });
+  }
+
+  private countTime(s: Seat): void {
+    const now = Date.now();
+    s.account.totals.playSeconds += (now - s.since) / 1000;
+    s.account.lastPlayed = now;
+    s.since = now;
+  }
+
+  private playerData(p: ServerPlayer): SavedPlayer {
+    return {
+      x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
+      spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id),
+    };
+  }
+
+  private viewOf(v: unknown): number { return Number.isFinite(v) ? Math.max(LIMITS.view.min, Math.min(LIMITS.view.max, Math.floor(v as number))) : 6; }
+  setView(id: string, v: unknown): number {
+    const s = this.seats.get(id), view = this.viewOf(v);
+    if (s?.p) { s.view = view; this.chunks.move(id, s.p.x, s.p.z, view); }
+    return view;
+  }
+
+  // --- Rules --------------------------------------------------------------------
+
+  /** Players an administrator put in a mode of their own. */
+  private set = new Map<string, GameMode>();
+  private get baseMode(): GameMode { return this.rules.mode === 'creative' ? 'creative' : 'survival'; }
+
+  applyRules(r: ServerRules): void {
+    this.rules = r;
+    this.server.pvp = r.pvp || r.mode === 'arena';
+    this.server.keepInventory = r.keepInventory;
+    if (this.arena) return;
+    this.server.setDifficulty(r.difficulty);
+    for (const s of this.seats.values()) if (s.p && !this.set.has(s.p.id)) this.server.setGameMode(s.p, this.baseMode);
+  }
+
+  /** Give a player a mode of their own; the server's own mode takes it back. */
+  setMode(id: string, mode: 'survival' | 'creative'): void {
+    if (this.arena) refuse('denied', 'Arena servers have no other modes.');
+    if (mode === this.baseMode) this.set.delete(id); else this.set.set(id, mode);
+    const p = this.seats.get(id)?.p;
+    if (p) this.server.setGameMode(p, mode);
+    else refuse('missing', 'That player is not here.');
+  }
+  modeOf(id: string): GameMode | null { return this.seats.get(id)?.p?.gameMode ?? null; }
+
+  // --- Playing ------------------------------------------------------------------
+
+  handle(id: string, msgs: ClientMessage[]): void {
+    const s = this.seats.get(id);
+    if (!s?.p) return;
+    this.guard.actor = id;
+    for (const m of msgs) {
+      try {
+        this.server.handle(id, m);
+      } catch (e) {
+        console.error(`A ${m.t} message failed:`, e);
+      }
+      if (COUNTED.has(m.t)) s.acted++;
+    }
+    this.guard.actor = null;
+    this.soon();
+  }
+
+  /** Answers go out at once, not with the next tick: what a player does is seen as quickly as the wire allows. */
+  private soon(): void {
+    if (this.flushing) return;
+    this.flushing = true;
+    setImmediate(() => { this.flushing = false; this.flush(); });
+  }
+
+  private tell(s: Seat, msg: ServerMessage): void {
+    if (s.p) this.guard.told(s.p, msg as never);
+    switch (msg.t) {
+      case 'entityMoves': s.moves.add('entity', msg.data); return;
+      case 'mobMoves': s.moves.add('mob', msg.data); return;
+      case 'playerMoves': s.moves.add('player', msg.data); return;
+      case 'entityRemove': for (const id of msg.ids) s.moves.forget(id); break;
+      case 'playerRemove': s.moves.forget(msg.id); break;
+    }
+    s.out.push(msg);
+  }
+
+  private flush(): void {
+    const k = this.server.tickCount;
+    for (const [id, s] of this.seats) {
+      const changed = this.chunks.take(id);
+      if (!s.out.length && !changed && s.told === s.acted) continue;
+      // The world first: what follows may be about it.
+      const m: (ServerMessage | NetMessage)[] = [];
+      if (changed?.gone.length) m.push({ t: 'unload', d: changed.gone });
+      if (changed?.blocks.length) m.push({ t: 'blocks', d: changed.blocks });
+      for (const o of s.out) m.push(o);
+      if (s.told !== s.acted) m.push({ t: 'ack', n: s.told = s.acted });
+      s.out = [];
+      s.wire.text(JSON.stringify({ k, m }));
+    }
+  }
+
+  tick(): void {
+    if (this.closed || !this.seats.size) return;
+    const from = performance.now();
+    try {
+      if (this.server.players.size) {
+        this.server.tick();
+        this.arena?.tick();
+        for (const s of this.seats.values()) if (s.p) this.chunks.move(s.p.id, s.p.x, s.p.z);
+      }
+      this.chunks.tick(this.server.tickCount + (this.server.players.size ? 0 : 1));
+      this.flush();
+      if (this.server.tickCount % MOVE_TICKS === 0) {
+        for (const s of this.seats.values()) { const b = s.moves.pack(MOVE_KINDS, FRAME_MOVES, this.server.tickCount / MOVE_TICKS); if (b) s.wire.bytes(b); }
+      }
+      this.errors = 0;
+    } catch (e) {
+      console.error('A tick failed:', e);
+      if (++this.errors >= 40) { this.host.failed(e); return; }
+    }
+    this.ticks.add(performance.now() - from);
+    if (++this.sinceSave >= SAVE_TICKS) void this.save().catch((e) => { console.error('Saving failed; it is tried again:', e); });
+  }
+
+  // --- Saving --------------------------------------------------------------------
+
+  /** Everything, as of this moment, or nothing. */
+  save(): Promise<void> {
+    this.sinceSave = 0;
+    if (!this.persistent) return Promise.resolve();
+    return this.saves.run(async () => {
+      const from = performance.now(), now = Date.now();
+      this.server.prepareSave();
+      const world = this.chunks.collect(), away = new Map(this.away);
+      const totals: Account[] = [], players: [string, string][] = [...away].map(([id, d]) => [id, JSON.stringify(d)]);
+      for (const s of this.seats.values()) if (s.p) { players.push([s.p.id, JSON.stringify(this.playerData(s.p))]); this.countTime(s); totals.push(s.account); }
+      const { sim } = this.server;
+      Object.assign(this.meta, {
+        weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited),
+        difficulty: this.server.difficulty, lastPlayed: now,
+      });
+      const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
+      this.saveTimes.add(performance.now() - from);
+      try {
+        const rows: Value[][] = [];
+        for (let i = 0; i < world.chunks.length; i += 24) {
+          const part = world.chunks.slice(i, i + 24), blobs = await this.workers.pack({ op: 'pack', chunks: part, whole: true });
+          part.forEach((c, j) => rows.push([this.meta.id, c.cx, c.cz, blobs[j]]));
+        }
+        await this.db.tx(async (q) => {
+          for (let i = 0; i < rows.length; i += 24) {
+            const part = rows.slice(i, i + 24);
+            await q.run(`INSERT INTO chunks (world, cx, cz, data) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')} ON CONFLICT (world, cx, cz) DO UPDATE SET data = excluded.data`, ...part.flat());
+          }
+          for (const [id, data] of players) await q.run('INSERT INTO players (world, account, data) VALUES (?, ?, ?) ON CONFLICT (world, account) DO UPDATE SET data = excluded.data', this.meta.id, id, data);
+          for (const a of totals) await q.run('UPDATE accounts SET totals = ?, last_played = ? WHERE id = ?', JSON.stringify(a.totals), a.lastPlayed, a.id);
+          await this.host.ours(q);
+          await q.run('UPDATE worlds SET meta = ?, last_played = ? WHERE id = ?', meta, now, this.meta.id);
+        });
+      } catch (e) {
+        world.undo();
+        throw e;
+      }
+      world.stored();
+      for (const [id, d] of away) if (this.away.get(id) === d) this.away.delete(id);
+    });
+  }
+
+  /** Put everyone out, save, and stop. */
+  async close(): Promise<void> {
+    if (this.closed) return;
+    for (const id of [...this.seats.keys()]) this.leave(id);
+    this.closed = true;
+    // It has to be written: if the database is away for a moment, wait for it.
+    for (let i = 0; ; i++) {
+      try { await this.save(); break; } catch (e) {
+        console.error('Saving a closing server failed:', e);
+        if (i >= 5) throw e;
+        await new Promise((go) => setTimeout(go, 1000 * 2 ** i));
+      }
+    }
+    this.chunks.close();
+  }
+
+  private tellMatch(view: ArenaView | null): void { for (const id of this.seats.keys()) this.host.notice(id, { n: 'match', view }); }
+
+  /** Chunks a player stands among, for the status line. */
+  where(id: string): string | null { const p = this.seats.get(id)?.p; return p ? `${Math.floor(p.x / CHUNK_SIZE)},${Math.floor(p.z / CHUNK_SIZE)}` : null; }
+}

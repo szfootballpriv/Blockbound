@@ -59,6 +59,8 @@ import { NaturalSpawner, babyInGroup, biomeAllows, groupSize, spawnsOn, type Spa
 /** What the mob system needs from the server. */
 export interface MobHost {
   world: World;
+  /** A player struck something dead. */
+  killed?(playerId: string): void;
   /** Leave experience orbs at a spot. */
   dropXp(x: number, y: number, z: number, amount: number): void;
   rand(): number;
@@ -1433,6 +1435,7 @@ export class MobManager implements MobEnv {
     this.unleash(m, true);
     leaveCaravan(m);
     const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
+    if (src.player) this.host.killed?.(src.player.id);
     /** What whoever struck the last blow holds: Looting counts for arrows too, and Fire Aspect cooks only what it struck itself. */
     const weapon = src.player ? this.host.heldBy(src.player.id) : src.mob?.equipment.mainhand;
     const killedWith = { looting: enchantLevel(weapon, 'looting'), cooks: (src.cause === 'player' || src.cause === 'mob') && enchantLevel(weapon, 'fire_aspect') > 0 };

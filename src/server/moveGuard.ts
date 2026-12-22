@@ -1,0 +1,263 @@
+import type { ClientMessage } from '../game/protocol';
+import { enchantLevel } from '../inventory/enchantments';
+import { gravityOf } from '../mobs/effects';
+import {
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, isInLava, isInWater, moveBox, poseHeight, stuckIn,
+  type BlockSource,
+} from '../player/physics';
+import type { ServerPlayer } from './GameServer';
+
+type Move = Extract<ClientMessage, { t: 'move' }>;
+type Vec = { vx: number; vy: number; vz: number };
+
+const EPS = 2e-3;
+const GRAVITY = 0.08, DRAG = 0.98, RESTING = -GRAVITY * DRAG;
+/** Moves a client may be behind by and still have them all count (a stall of the connection, 2 s), and how many come in a second. */
+const BURST = 40, RATE = 21;
+/** A push, or an effect that ended, may still show in moves this much later. */
+const LATE_TICKS = 40;
+const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
+
+interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean }
+
+interface State {
+  /** The most horizontal and upward speed the next move can start with. */
+  vh: number; vv: number;
+  /** Stood on something at the end of the last move, and said so. */
+  ground: boolean;
+  flying: boolean;
+  /** How fast it would be falling had none of its moves been refused. */
+  fall: number;
+  tokens: number; at: number;
+  /** Pushes sent, not yet seen in a move; each may explain three, for something else may look like it first. */
+  pushes: { v: Vec; until: number; uses: number }[];
+  gaits: [Gait, Gait]; gaitTick: number;
+  refused: number;
+  fresh: boolean;
+  own: boolean;
+}
+
+/**
+ * Checks what clients say about where they are. A client simulates its own
+ * player and sends one move a tick, so each move is held against what one
+ * tick of the same physics could have done at most from where the last one
+ * ended: no faster, no higher, not through anything. Only the player's keys
+ * are unknown; everything else that moves a body (effects, ice, water,
+ * pushes) the server knows too.
+ */
+export class MoveGuard {
+  private states = new Map<string, State>();
+  private changes: { x: number; y: number; z: number; tick: number; by: string | null }[] = [];
+  /** Whose message is being handled: what they change themselves they already know of. */
+  actor: string | null = null;
+  total = 0;
+  /** What was wrong with the last move refused. */
+  why = '';
+
+  /** `crowd`: how many bodies touch this player, each of which nudges it. */
+  constructor(private world: BlockSource, private tick: () => number, private crowd: (p: ServerPlayer) => number, private now: () => number = () => performance.now()) {}
+
+  private state(p: ServerPlayer): State {
+    let s = this.states.get(p.id);
+    if (!s) {
+      const g = this.gait(p);
+      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), refused: 0, fresh: true, own: false });
+    }
+    return s;
+  }
+  forget(id: string): void { this.states.delete(id); }
+  refusedOf(id: string): number { return this.states.get(id)?.refused ?? 0; }
+
+  /** What the server tells a player that changes how it moves. */
+  told(p: ServerPlayer, msg: { t: string } & Partial<Vec>): void {
+    if (msg.t === 'knockback') {
+      const s = this.state(p);
+      s.pushes.push({ v: { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, until: this.tick() + LATE_TICKS * 1.5, uses: 3 });
+      if (s.pushes.length > 8) s.pushes.shift();
+    } else if (msg.t === 'teleport' || msg.t === 'mount') {
+      const s = this.state(p);
+      s.vh = 0; s.vv = 0; s.ground = false; s.fresh = true; s.pushes.length = 0;
+      if (!s.own) s.fall = 0;
+    }
+  }
+
+  /** A block changed: players near it may stand on, or walk through, what was there until they hear. */
+  blockChanged(x: number, y: number, z: number): void {
+    this.changes.push({ x, y, z, tick: this.tick(), by: this.actor });
+    if (this.changes.length > 512) this.changes.splice(0, 256);
+  }
+
+  private changedNear(p: ServerPlayer, m: Move): boolean {
+    const since = this.tick() - LATE_TICKS;
+    for (let i = this.changes.length - 1; i >= 0; i--) {
+      const c = this.changes[i];
+      if (c.tick < since) return false;
+      if (c.by === p.id) continue;
+      if (Math.abs(c.x + 0.5 - m.x) < 2 && Math.abs(c.z + 0.5 - m.z) < 2 && c.y > m.y - 2.5 && c.y < m.y + 3) return true;
+    }
+    return false;
+  }
+
+  private gait(p: ServerPlayer): Gait {
+    const e = p.stats.effects, level = e.get('jump_boost'), strider = Math.min(3, enchantLevel(p.inventory.armor[3], 'depth_strider'));
+    return {
+      speed: p.stats.speedFactor(), strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
+      grace: e.has('dolphins_grace'), feather: e.has('slow_falling'),
+    };
+  }
+
+  /** The best of now and the last moments, for the client hears of an effect's end late. */
+  private recentGait(p: ServerPlayer, s: State): Gait {
+    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather });
+    const g = this.gait(p), t = this.tick();
+    if (t - s.gaitTick >= LATE_TICKS) { s.gaits = [s.gaits[1], g]; s.gaitTick = t; } else s.gaits[1] = best(s.gaits[1], g);
+    return best(s.gaits[0], s.gaits[1]);
+  }
+
+  /** Is there something to stand on within `depth` under the feet? */
+  private support(x: number, y: number, z: number, depth = 0): boolean {
+    const h = PLAYER_WIDTH / 2 - 1e-6;
+    return collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y - depth - 1e-3, maxY: y + 1e-4 }, []).length > 0;
+  }
+
+  private blocked(x: number, y: number, z: number, height: number): boolean {
+    const h = PLAYER_WIDTH / 2 - 1e-4;
+    return collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y + 1e-4, maxY: y + height - 1e-4 }, []).length > 0;
+  }
+
+  /** Does the game's own way of moving, with its steps up and down, end there? */
+  private replays(p: ServerPlayer, dx: number, dy: number, dz: number, height: number, m: Move): boolean {
+    const b = { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, onGround: true, horizontalCollision: false };
+    moveBox(b, PLAYER_WIDTH / 2, height, this.world, dx, dy, dz, true);
+    return Math.abs(b.x - m.x) < 0.01 && Math.abs(b.y - m.y) < 0.01 && Math.abs(b.z - m.z) < 0.01;
+  }
+
+  /** Can the body get there? Up or down first, then sideways, one way round or the other (as moves are made). */
+  private through(p: ServerPlayer, m: Move, height: number, steps: boolean, vv: number): boolean {
+    if (this.blocked(m.x, m.y, m.z, height)) return this.blocked(p.x, p.y, p.z, height);
+    const dx = m.x - p.x, dy = m.y - p.y, dz = m.z - p.z;
+    for (let i = 1, n = Math.ceil(Math.abs(dy)); i < n; i++) if (this.blocked(p.x, p.y + dy * i / n, p.z, height)) return false;
+    const far = Math.max(Math.abs(dx), Math.abs(dz)), n = Math.ceil(far / 0.5);
+    if (n < 1 || (n === 1 && (dx === 0 || dz === 0))) return true;
+    const leg = (xFirst: boolean): boolean => {
+      for (let i = 1; i <= n; i++) if (this.blocked(xFirst ? p.x + dx * i / n : p.x, m.y, xFirst ? p.z : p.z + dz * i / n, height)) return false;
+      for (let i = 1; i < n; i++) if (this.blocked(xFirst ? m.x : p.x + dx * i / n, m.y, xFirst ? p.z + dz * i / n : m.z, height)) return false;
+      return true;
+    };
+    // (Over a low thing, up and down again in one tick.)
+    return leg(true) || leg(false) || (steps && [RESTING, Math.min(vv, dy), dy].some((v) => this.replays(p, dx, v, dz, height, m))) || this.blocked(p.x, p.y, p.z, height);
+  }
+
+  /**
+   * One move. Null: it is fine, and `msg.onGround` now says what the server
+   * found. Otherwise where the player is instead: falling where it was.
+   */
+  check(p: ServerPlayer, m: Move): { x: number; y: number; z: number } | null {
+    const s = this.state(p), at = this.now();
+    s.tokens = Math.min(BURST, s.tokens + (at - s.at) * RATE / 1000);
+    s.at = at;
+    const dx = m.x - p.x, dy = m.y - p.y, dz = m.z - p.z, d = Math.hypot(dx, dz);
+    if (p.gameMode === 'spectator') return d <= SPECTATOR_LIMIT && Math.abs(dy) <= SPECTATOR_LIMIT ? null : this.refuse(p, m, s, 'far');
+    if (s.tokens < 1) return this.refuse(p, m, s, 'often');
+    s.tokens--;
+    const g = this.recentGait(p, s), t = this.tick();
+    const mayFly = p.gameMode === 'creative', flying = mayFly && (m.flying || s.flying);
+    const feet = { x: p.x, y: p.y, z: p.z };
+    const water = isInWater(this.world, feet), lava = !water && isInLava(this.world, feet), climbing = isClimbing(this.world, feet);
+    // (Whoever was only just put here is not caught in anything until it has moved.)
+    const caught = s.fresh ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    s.fresh = false;
+    const height = poseHeight(!!m.sneaking);
+    const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
+
+    /** Would these starting speeds explain the move? Gives the friction that follows it, or -1. */
+    const explains = (vh: number, vv: number, extra: number): number => {
+      let up: number, accel: number, drag: number;
+      if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
+      else if (water) {
+        const stride = g.strider / 3;
+        accel = 0.02 + Math.max(0, 0.1 * g.speed - 0.02) * stride;
+        drag = Math.max(g.grace ? 0.96 : 0, 0.8 + (0.546 - 0.8) * g.glide / 3 * (s.ground ? 1 : 0.5));
+        up = Math.max(vv, 0.3) + 0.04;
+      } else if (lava) { accel = 0.02; drag = 0.5; up = Math.max(vv, 0.3) + 0.04; }
+      else {
+        const slip = s.ground ? groundSlipperiness(this.world, feet) : 1;
+        accel = s.ground ? 0.13 * g.speed * 0.21600002 / slip ** 3 : 0.026;
+        drag = slip * 0.91;
+        up = s.ground ? Math.max(vv, JUMP_VELOCITY + 0.1 * g.leap) : vv;
+        if (s.ground && dy > 0) vh += 0.2; // a sprinting jump
+        if (climbing) up = Math.max(up, 0.2, JUMP_VELOCITY + 0.1 * g.leap);
+      }
+      let far = vh + accel + extra;
+      if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
+      if (d > far + EPS) return -1;
+      if (dy > up + EPS && !landed) {
+        // A ledge: from the ground, or from what it lands on in this very tick.
+        const step = dy <= STEP_HEIGHT + EPS && endOn && (s.ground || this.support(p.x, p.y, p.z, water || lava ? 0.5 : Math.max(0, -vv) + EPS));
+        if (!step) return -1;
+      }
+      return caught >= 0 ? 0 : drag;
+    };
+
+    const nudge = () => Math.min(4, this.crowd(p)) * 0.075;
+    let drag = explains(s.vh, s.vv, 0);
+    if (drag < 0) {
+      const extra = nudge();
+      if (extra > 0) drag = explains(s.vh, s.vv, extra);
+      for (let i = 0; drag < 0 && i < s.pushes.length; i++) {
+        const { v, until } = s.pushes[i];
+        if (until < t) continue;
+        drag = explains(Math.hypot(v.vx, v.vz), v.vy, extra);
+        if (drag >= 0) { s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
+      }
+      if (drag < 0 && this.changedNear(p, m)) {
+        // Something under or around them went, or came, that they had not heard of: a web, water, the ground.
+        const pushed = s.pushes.reduce((v, q) => (q.until < t ? v : Math.max(v, Math.hypot(q.v.vx, q.v.vz))), s.vh);
+        if (d <= pushed + 0.33 * g.speed + extra + EPS && dy <= STEP_HEIGHT + 0.1 * g.leap + EPS) drag = 0.91;
+      }
+      if (drag < 0) return this.refuse(p, m, s, 'speed');
+    }
+    if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
+
+    const onGround = m.onGround && (landed || endOn);
+    s.vh = d * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m));
+    const kept = caught >= 0 || onGround ? 0 : dy; // (caught in a web, all motion is lost)
+    if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
+    else {
+      s.vv = (kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG;
+      if (g.feather && kept > 0) s.vv = Math.max(s.vv, -0.01 * DRAG); // (it may have bumped its head)
+      if (climbing) s.vv = Math.max(s.vv, (0.2 - GRAVITY) * DRAG);
+    }
+    s.ground = onGround;
+    s.flying = mayFly && m.flying;
+    s.fall = onGround || flying || water || lava || climbing || caught >= 0 ? 0 : Math.min(0, s.vv);
+    // Standing on something is for the server to say: a fall ends where there is ground (or where there is none, in nobody's word).
+    m.onGround = landed || endOn;
+    return null;
+  }
+
+  private refuse(p: ServerPlayer, m: Move, s: State, why: string): { x: number; y: number; z: number } {
+    s.refused++;
+    this.why = why;
+    this.total++;
+    const body = { x: p.x, y: p.y, z: p.z, vx: 0, vy: 0, vz: 0, onGround: false, horizontalCollision: false };
+    const floats = p.flying || p.gameMode === 'spectator' || isInWater(this.world, body) || isInLava(this.world, body) || isClimbing(this.world, body);
+    if (floats) s.fall = 0;
+    else {
+      s.fall = (s.fall - gravityOf(GRAVITY, p.stats.effects.has('slow_falling'), s.fall)) * DRAG;
+      moveBox(body, PLAYER_WIDTH / 2, poseHeight(p.sneaking), this.world, 0, s.fall, 0, false);
+      if (body.onGround) s.fall = 0;
+    }
+    m.x = body.x; m.y = body.y; m.z = body.z;
+    m.onGround = body.onGround || this.support(body.x, body.y, body.z);
+    return { x: body.x, y: body.y, z: body.z };
+  }
+
+  /** Put a player back without taking it for a fresh start. */
+  settle(p: ServerPlayer, put: () => void): void {
+    const s = this.state(p), fallen = p.stats.fallDistance;
+    s.own = true;
+    try { put(); } finally { s.own = false; }
+    p.stats.fallDistance = fallen;
+  }
+}

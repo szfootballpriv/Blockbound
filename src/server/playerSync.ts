@@ -9,6 +9,9 @@ import type { GameServer, ServerPlayer } from './GameServer';
 
 const FLAGS = PLAYER_SNEAKING | PLAYER_SPRINTING | PLAYER_ON_FIRE | PLAYER_ON_GROUND | PLAYER_USING | PLAYER_USING_OFF | PLAYER_DEAD;
 
+/** How far off other players are told of, in blocks: as far as anyone sees online (vanilla: 32 chunks, or the view distance). */
+const PLAYER_RANGE = 176;
+
 function flagsOf(p: ServerPlayer): number {
   return FLAGS & ((p.sneaking ? PLAYER_SNEAKING : 0) | (p.sprinting ? PLAYER_SPRINTING : 0) | (p.stats.fire > 0 ? PLAYER_ON_FIRE : 0)
     | (p.onGround ? PLAYER_ON_GROUND : 0) | (p.using ? PLAYER_USING : 0) | (p.using?.hand === 'off' ? PLAYER_USING_OFF : 0) | (p.stats.dead ? PLAYER_DEAD : 0));
@@ -48,20 +51,23 @@ export class PlayerSync {
   tick(): void {
     const ps = this.server.players;
     if (ps.size < 2) return;
+    const looks = new Map([...ps.values()].map((p) => { const look = lookOf(p); return [p, { flags: flagsOf(p), look, key: JSON.stringify(look) }] as const; }));
     for (const viewer of ps.values()) {
       const moves: number[] = [];
       for (const o of ps.values()) {
         if (o === viewer) continue;
         const known = viewer.others.get(o.entityId);
         // Only spectators see spectators.
-        if (o.gameMode === 'spectator' && viewer.gameMode !== 'spectator') {
+        // And nobody sees those far off.
+        const far = PLAYER_RANGE * (known ? 1.1 : 1);
+        if ((o.gameMode === 'spectator' && viewer.gameMode !== 'spectator') || (o.x - viewer.x) ** 2 + (o.z - viewer.z) ** 2 > far * far) {
           if (known) { viewer.others.delete(o.entityId); viewer.send({ t: 'playerRemove', id: o.entityId }); }
           continue;
         }
-        const flags = flagsOf(o), look = lookOf(o), key = JSON.stringify(look);
+        const { flags, look, key } = looks.get(o)!;
         if (!known) {
           viewer.others.set(o.entityId, { flags, look: key });
-          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look, ...(o.skin ? { skin: o.skin } : {}) };
+          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look, ...(o.skin ? { skin: o.skin } : {}), ...(o.outfit ? { outfit: o.outfit } : {}) };
           viewer.send({ t: 'playerAdd', player });
           continue;
         }

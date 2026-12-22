@@ -1,0 +1,57 @@
+import { DIFFICULTIES, SLOT_OUTSIDE, type ClientMessage } from '../game/protocol';
+import { getItem } from '../inventory/items';
+import { WORLD_HEIGHT } from '../world/constants';
+
+/**
+ * What came in over the network, as a message of the game: only the fields
+ * it has, each of the right kind and size, or null. Whether the player may
+ * do it is the game server's business; this only makes sure it can be asked.
+ */
+type Check = (v: unknown) => boolean;
+const FAR = 30_000_000;
+const num = (min: number, max: number): Check => (v) => typeof v === 'number' && v >= min && v <= max; // (NaN is neither)
+const int = (min: number, max: number): Check => (v) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
+const bool: Check = (v) => typeof v === 'boolean';
+const maybe = (c: Check): Check => (v) => v === undefined || c(v);
+const hand = maybe((v) => v === 'main' || v === 'off');
+const turn = num(-1e5, 1e5), along = num(-FAR, FAR), up = num(-4096, 4096);
+const cell = { x: int(-FAR, FAR), y: int(0, WORLD_HEIGHT - 1), z: int(-FAR, FAR) };
+const entity = { id: int(0, Number.MAX_SAFE_INTEGER) };
+const unit = num(-1, 1);
+
+const plain = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+/** A stack in creative: known, and small. What it says of itself is cleaned when it is put down (Inventory.sanitize). */
+const stack: Check = (v) => v === null || (plain(v) && typeof v.item === 'string' && v.item.length < 80 && !!getItem(v.item) && int(1, 64)(v.count)
+  && maybe((n) => typeof n === 'string' && n.length < 200)(v.name) && maybe(plain)(v.ench) && Object.keys(plain(v.ench) ? v.ench : {}).length < 64);
+
+const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
+  move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)) },
+  ride: { forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)) },
+  selectSlot: { slot: int(0, 8) },
+  startBreak: cell, abortBreak: {}, breakBlock: cell,
+  placeBlock: { ...cell, face: int(0, 5), hand },
+  pickBlock: cell,
+  inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
+  menuButton: { index: int(0, 1000) },
+  closeInventory: {}, openInventory: {},
+  creativeSetSlot: { slot: int(0, 100), stack }, creativeSetCursor: { stack },
+  drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },
+  anvilName: { name: (v) => typeof v === 'string' && v.length <= 200 },
+  stopUse: {}, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {},
+  setDifficulty: { difficulty: (v) => (DIFFICULTIES as readonly unknown[]).includes(v) },
+};
+
+export function readMessage(v: unknown): ClientMessage | null {
+  if (!plain(v) || typeof v.t !== 'string' || !Object.hasOwn(SHAPES, v.t)) return null;
+  const shape = SHAPES[v.t as ClientMessage['t']], out: Record<string, unknown> = { t: v.t };
+  for (const k in shape) {
+    if (!shape[k](v[k])) return null;
+    if (v[k] !== undefined) out[k] = v[k];
+  }
+  if (plain(out.stack)) {
+    // Bees in a hive are living things with a past of their own: nobody makes those up.
+    const { hive, ...rest } = out.stack as { hive?: { honey?: number } };
+    out.stack = hive && Number.isFinite(hive.honey) ? { ...rest, hive: { honey: hive.honey, bees: [] } } : rest;
+  }
+  return out as ClientMessage;
+}

@@ -1,0 +1,67 @@
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
+import { packEncoded, unpackEncoded } from '../src/net/chunkPacket';
+import { FRAME_CHUNK } from '../src/net/wire';
+import { decodeChunk, encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
+import { Chunk } from '../src/world/Chunk';
+import { createGenerator, type ChunkGenerator, type GeneratedChunk } from '../src/world/gen/TerrainGenerator';
+import { computeChunkLight, type ChunkLight } from '../src/world/light';
+
+/**
+ * The heavy work on chunks: making terrain, light, and packing. It runs in
+ * worker threads (chunkWorker.ts) so that the game's ticks never wait for it.
+ */
+export interface Terrain { dimension: string; seed: number; generator: number }
+export type ChunkTask =
+  | { op: 'generate'; terrain: Terrain; cx: number; cz: number }
+  | { op: 'load'; blob: Uint8Array }
+  /** Where a new world begins. */
+  | { op: 'spawn'; terrain: Terrain }
+  /** Ready to send, or to store (`whole`). */
+  | { op: 'pack'; chunks: EncodedChunk[]; whole: boolean };
+
+export interface ReadyChunk {
+  cx: number; cz: number;
+  sections: (Uint16Array | null)[]; biomes: Uint8Array; light: ChunkLight;
+  fluidTicks?: Uint32Array | Int32Array | Uint16Array;
+  /** From storage: what else was in it. */
+  extra?: Pick<Chunk, 'pendingTicks' | 'entities' | 'blockEntities' | 'hasSavedEntities'>;
+  packet: Uint8Array;
+}
+
+/** A frame for players: they get it as it is, whoever they are. */
+function frame(e: EncodedChunk): Uint8Array {
+  const z = deflateRawSync(packEncoded(e), { level: 6 }), out = new Uint8Array(z.length + 1);
+  out[0] = FRAME_CHUNK;
+  out.set(z, 1);
+  return out;
+}
+
+const generators = new Map<string, ChunkGenerator>();
+function generatorOf(t: Terrain): ChunkGenerator {
+  const k = `${t.dimension}|${t.seed}|${t.generator}`;
+  let g = generators.get(k);
+  if (!g) {
+    if (generators.size >= 4) generators.delete(generators.keys().next().value!);
+    generators.set(k, g = createGenerator(t.dimension, t.seed, t.generator));
+  }
+  return g;
+}
+
+export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; z: number } {
+  switch (t.op) {
+    case 'generate': {
+      const g: GeneratedChunk = generatorOf(t.terrain).generate(t.cx, t.cz), light = computeChunkLight(g.sections);
+      const packet = frame(encodeChunk(new Chunk(t.cx, t.cz, g.sections, g.biomes, light)));
+      return { cx: t.cx, cz: t.cz, sections: g.sections, biomes: g.biomes, light, fluidTicks: g.fluidTicks, packet };
+    }
+    case 'load': {
+      const e = unpackEncoded(inflateRawSync(t.blob)), c = decodeChunk(e);
+      return {
+        cx: e.cx, cz: e.cz, sections: c.sections, biomes: c.biomes, light: { light: c.light, fill: c.lightFill },
+        extra: { pendingTicks: c.pendingTicks, entities: c.entities, blockEntities: c.blockEntities, hasSavedEntities: c.hasSavedEntities }, packet: frame(e),
+      };
+    }
+    case 'spawn': return generatorOf(t.terrain).findSpawnColumn();
+    case 'pack': return t.chunks.map((e) => (t.whole ? deflateRawSync(packEncoded(e, true), { level: 6 }) : frame(e)));
+  }
+}

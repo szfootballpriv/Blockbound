@@ -70,7 +70,7 @@ export function canSeeBox(world: World, ex: number, ey: number, ez: number, x: n
 
 /** A player attacks another (vanilla Player.attack on a ServerPlayer). */
 export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlayer | undefined): boolean {
-  if (!t || t === p || t.stats.dead || t.gameMode === 'spectator') return false;
+  if (!t || t === p || t.stats.dead || t.gameMode === 'spectator' || !server.pvp) return false;
   const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
   const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking);
   const dx = Math.max(0, Math.abs(ex - t.x) - h), dz = Math.max(0, Math.abs(ez - t.z) - h);

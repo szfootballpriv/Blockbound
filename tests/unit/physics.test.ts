@@ -55,6 +55,19 @@ describe('player physics', () => {
     expect(s.sprinting).toBe(true);
   });
 
+  it('does not sink into the floor when a step up begins past an edge', () => {
+    // Just off a block, still counting as on the ground, moving at a corner of the next one of the same height.
+    const w = flatWorld();
+    for (let x = -4; x <= 4; x++) for (let z = -4; z <= 4; z++) w.setBlock(x, 63, z, B.AIR);
+    w.setBlock(0, 63, 0, B.STONE);
+    const s = createPhysicsState(-0.31, 64, 0.5);
+    Object.assign(s, { onGround: true, vx: 0.1, vy: -0.0784 });
+    tickPhysics(s, idle, w);
+    expect(s.y).toBe(64);
+    run(s, w, {}, 20);
+    expect(s.y).toBe(64);
+  });
+
   it('cannot walk through a wall', () => {
     const w = flatWorld();
     for (let y = 64; y < 67; y++) for (let x = -3; x <= 3; x++) w.setBlock(x, y, -3, B.STONE);

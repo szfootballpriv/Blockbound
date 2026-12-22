@@ -13,7 +13,9 @@ import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../in
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
-import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
+import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
+import type { Outfit } from '../net/wire';
+import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
@@ -47,13 +49,16 @@ import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
-import { attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
+import { EFFECTS, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
+
+/** Things a player did or that happened to them, for statistics. */
+export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 
 export interface ServerPlayer {
   id: string;
@@ -84,6 +89,8 @@ export interface ServerPlayer {
   using: { hand: Hand; slot: number; item: string; ticks: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
+  /** The clothes they chose, online. */
+  outfit?: Outfit;
   /** The number attacks name this player by. */
   entityId: number;
   /**
@@ -217,6 +224,15 @@ export class GameServer {
   /** Hardcore (vanilla): Hard difficulty for good, and a player who dies can only spectate. */
   readonly hardcore: boolean;
 
+  /** Checks what players say about where they are: set where they are not to be believed (online). */
+  guard: MoveGuard | null = null;
+  /** Players can hurt each other (vanilla server property pvp). */
+  pvp = true;
+  /** The dead keep what they carry, experience included (vanilla game rule keepInventory). */
+  keepInventory = false;
+  /** Whoever keeps count of what players do, and tells others who died. */
+  record: ((p: ServerPlayer, what: Deed, message?: string) => void) | null = null;
+
   constructor(readonly world: World, opts: {
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
     difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock;
@@ -271,6 +287,7 @@ export class GameServer {
       difficulty: () => this._difficulty,
       thundering: () => this.sim.weather.thundering,
       dropXp: (x, y, z, n) => this.entities.dropXp(x, y, z, n),
+      killed: (id) => { const p = this.players.get(id); if (p) this.record?.(p, 'mobKill'); },
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
       shoulder: (m) => this.takeOnShoulder(m),
       unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
@@ -665,7 +682,21 @@ export class GameServer {
     if (p.sleeping || p.riding !== null) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // lying still in bed, or carried
     // Before a round begins everyone stays where they were put.
     if (this.rules?.frozen && Math.hypot(msg.x - p.x, msg.z - p.z) > 0.5) { this.teleport(p, p.x, p.y, p.z); return; }
-    const dx = msg.x - p.x, dy = msg.y - p.y, dz = msg.z - p.z;
+    if (this.guard) {
+      if (p.stats.dead) { p.yaw = msg.yaw; p.pitch = msg.pitch; return; } // a body stays where it fell
+      const from = { x: p.x, y: p.y, z: p.z }, put = this.guard.check(p, msg);
+      if (put) {
+        this.moved(p, msg, from);
+        if (!p.stats.dead) this.guard.settle(p, () => this.teleport(p, put.x, put.y, put.z));
+        return;
+      }
+    }
+    this.moved(p, msg, p);
+  }
+
+  /** A player is where `msg` says; `from` is where it was. */
+  private moved(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>, from: { x: number; y: number; z: number }): void {
+    const dx = msg.x - from.x, dy = msg.y - from.y, dz = msg.z - from.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
@@ -1056,7 +1087,7 @@ export class GameServer {
     this.closeMenu(p, false);
     p.using = null;
     p.breaking = null;
-    if (this.rules?.keepInventory) { this.sendDeath(p); return; }
+    if (this.rules?.keepInventory || this.keepInventory) { this.sendDeath(p); return; }
     // Part of their experience stays behind for whoever comes for it; the rest is gone when they rise again.
     if (p.gameMode !== 'spectator') this.entities.dropXp(p.x, p.y, p.z, deathXp(p.stats.xp.level));
     p.stats.xp.level = p.stats.xp.progress = 0;
@@ -1086,6 +1117,11 @@ export class GameServer {
     p.send({ t: 'death', message, score: st.xp.total });
     this.playerSync.event(p, 'death');
     this.rules?.died(p, message);
+    if (this.record) {
+      this.record(p, 'death', message);
+      const by = foe && st.lastAttacker !== p.name ? [...this.players.values()].find((o) => o.name === foe && o !== p) : undefined;
+      if (by) this.record(by, 'playerKill');
+    }
   }
 
   /**
@@ -1116,7 +1152,9 @@ export class GameServer {
 
   respawn(p: ServerPlayer): void {
     if (this.rules && !this.rules.mayRespawn) return;
+    const xp = { ...p.stats.xp };
     p.stats.reset();
+    if (this.keepInventory) Object.assign(p.stats.xp, xp);
     p.foe = null;
     for (const item of [...p.cooldowns.keys()]) this.setCooldown(p, item, 0);
     this.playerSync.event(p, 'respawn');
@@ -1418,6 +1456,8 @@ export class GameServer {
 
   /** A mob or player feels a potion someone threw. */
   private feel(o: Mob | ServerPlayer, id: PotionId, k: number, by: Mob | ServerPlayer | undefined, last = 1): void {
+    // Where players cannot fight, what they throw does no harm to others either.
+    if (!this.pvp && 'inventory' in o && by && 'inventory' in by && by !== o && POTIONS[id].effects.some((e) => e.id === 'instant_damage' || (e.id !== 'instant_health' && EFFECTS[e.id].bad))) return;
     if ('inventory' in o) this.drinkPotion(o, id, k, by, last);
     else this.mobs.takePotion(o, id, k, by && !('inventory' in by) ? by : undefined, by && 'inventory' in by ? { id: by.id, x: by.x, z: by.z } : undefined, last);
   }
@@ -1782,6 +1822,7 @@ export class GameServer {
     const cx = Math.max(m.x - h, Math.min(ex, m.x + h)), cy = Math.max(m.y, Math.min(ey, m.y + m.height)), cz = Math.max(m.z - h, Math.min(ez, m.z + h));
     const reach = entityReach(creative) + 1;
     if ((cx - ex) ** 2 + (cy - ey) ** 2 + (cz - ez) ** 2 > reach * reach) { this.reject(p, 'attack', 'too far'); return false; }
+    if (!canSeeBox(this.world, ex, ey, ez, m.x, m.y, m.z, h, m.height)) { this.reject(p, 'attack', 'not in sight'); return false; }
     const { item, weapon, strong, sprintHit, crit, sweep, damage, plain, strength, push } = this.blow(p, targetKind(m));
     const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
     const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
@@ -2107,6 +2148,7 @@ export class GameServer {
     }
     const p = this.players.get(t.id as string);
     if (!p || p.stats.dead) return false;
+    if (typeof a.owner === 'string' && a.owner !== p.id && !this.pvp) return false; // it glances off
     const amount = typeof a.owner === 'number' ? p.stats.scaleMobDamage(damage) : damage;
     if (amount <= 0) return true; // Peaceful: the arrow breaks harmlessly
     const prevAttacker = p.stats.lastAttacker;
@@ -2169,7 +2211,7 @@ export class GameServer {
       return;
     }
     const p = this.players.get(target.id as string);
-    if (!p || t.item !== 'blockbound:snowball') return;
+    if (!p || t.item !== 'blockbound:snowball' || (!this.pvp && t.owner !== p.id)) return;
     const { fresh, blocked } = this.strike(p, 0, 'thrown', t);
     if (!fresh || blocked) return;
     const by = typeof t.owner === 'string' && t.owner !== p.id ? this.players.get(t.owner) : undefined;
@@ -2524,6 +2566,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
+    this.record?.(p, 'break');
     this.breakFx(x, y, z, id);
     if (hive && !silk) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
     if (B.INFESTED_HOST[id] !== undefined && p.gameMode === 'survival' && !silk) this.mobs.releaseSilverfish(x, y, z);
@@ -2944,6 +2987,7 @@ export class GameServer {
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
+    this.record?.(p, 'place');
     if (p.gameMode === 'survival') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);

@@ -1,3 +1,4 @@
+import type { Outfit } from '../net/wire';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
@@ -267,6 +268,7 @@ export interface PlayerState {
   look: PlayerLook;
   /** Whose clothes they wear. */
   skin?: 'rival';
+  outfit?: Outfit;
 }
 
 /** One-off things other players are seen doing. */

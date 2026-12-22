@@ -40,9 +40,9 @@ export class Match implements WorldRules {
   private fallen: string[] = [];
   private timer = 0;
   /** Damage each player has dealt this match, for the result screen. */
-  readonly tally: Record<string, { hits: number; damage: number }> = {};
+  tally: Record<string, { hits: number; damage: number }> = {};
 
-  constructor(private server: GameServer, readonly setup: MatchSetup, readonly layouts: Record<string, KitLayout>, readonly fighters: readonly [string, string]) {
+  constructor(private server: GameServer, readonly setup: MatchSetup, public layouts: Record<string, KitLayout>, public fighters: readonly [string, string]) {
     server.rules = this;
     server.sim.still = true;
     server.mobs.spawning = false;
@@ -91,6 +91,15 @@ export class Match implements WorldRules {
     this.state.round = 0;
     for (const f of this.fighters) { this.state.score[f] = 0; this.tally[f] = { hits: 0, damage: 0 }; }
     this.nextRound();
+  }
+
+  /** Other fighters take their turn in the same arena. */
+  between(fighters: readonly [string, string], layouts: Record<string, KitLayout>): void {
+    this.fighters = fighters;
+    this.layouts = layouts;
+    this.state.score = {};
+    this.tally = {};
+    this.start();
   }
 
   /** Put everything back, and both fighters at their ends. */
