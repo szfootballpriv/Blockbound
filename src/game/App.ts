@@ -14,6 +14,12 @@ import { Game } from './Game';
 import { SoundEngine } from '../audio/SoundEngine';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
+import { PvpSession, arenaMeta } from '../pvp/PvpSession';
+import { ARENA_NAMES } from '../pvp/arena';
+import type { KitLayout, MatchSetup } from '../pvp/kit';
+import type { MatchState } from '../pvp/match';
+import { MatchHud } from '../ui/MatchHud';
+import { PvpMenus } from '../ui/PvpMenus';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
@@ -39,6 +45,12 @@ export class App {
   readonly sleepScreen: SleepScreen;
   readonly nameScreen: NameTagScreen;
   readonly menus: Menus;
+  readonly pvpMenus: PvpMenus;
+  readonly matchHud: MatchHud;
+  /** The match being played, when the open world is an arena. */
+  session: PvpSession | null = null;
+  /** When the finished match's result comes up. */
+  private resultAt = 0;
   /** One sound engine for the whole page: menus and every world share it. */
   readonly sound = new SoundEngine();
   game: Game | null = null;
@@ -85,10 +97,11 @@ export class App {
     this.nameScreen = new NameTagScreen(uiRoot, { done: (name) => this.nameTagDone(name) });
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
+      pvp: () => this.pvpMenus.setupScreen(),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => { this.enterFullscreen(); void this.startWorld(meta); },
       createWorld: (name, seed, mode, difficulty, hardcore) => { this.enterFullscreen(); void this.createWorld(name, seed, mode, difficulty, hardcore); },
-      difficulty: () => (this.game ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
+      difficulty: () => (this.game && !this.session ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
       listWorlds: () => this.storage.listWorlds(),
@@ -97,6 +110,11 @@ export class App {
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
       playSound: (name) => { this.sound.unlock(); this.sound.play(name); },
     }, () => this.settings);
+    this.matchHud = new MatchHud(uiRoot);
+    this.pvpMenus = new PvpMenus(this.menus, {
+      fight: (setup, layout) => { this.enterFullscreen(); void this.startMatch(setup, layout); },
+      click: () => this.sound.play('click', { volume: 0.25 }),
+    });
     this.sound.setVolume(this.settings.volume);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
@@ -182,12 +200,65 @@ export class App {
     await this.startWorld(meta);
   }
 
-  async startWorld(meta: WorldMeta): Promise<void> {
+  /** A match against the bot, in an arena of its own: nothing of it is saved and no world is touched. */
+  async startMatch(setup: MatchSetup, layout: KitLayout): Promise<void> {
+    await this.startWorld(arenaMeta(setup), (game) => {
+      this.session = new PvpSession(game, setup, layout);
+      this.session.onChange = (s) => this.onMatch(s);
+      this.matchHud.setVisible(true);
+      this.session.start();
+    });
+  }
+
+  private onMatch(s: MatchState): void {
+    const g = this.game;
+    // The bags are packed anew for each round.
+    if (s.phase === 'countdown' && g?.state === 'inventory') this.closeInventory();
+    this.resultAt = s.phase === 'done' ? performance.now() + 2200 : 0;
+  }
+
+  private showResult(): void {
+    const g = this.game, m = this.session;
+    if (!g || !m) return;
+    this.resultAt = 0;
+    if (g.state === 'inventory') this.closeInventory();
+    // A beaten player goes on lying there; a winner's world stops.
+    if (g.state !== 'dead') g.setState('paused');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.touch.enabled = false;
+    this.touch.setVisible(false);
+    this.matchHud.setVisible(false);
+    const t = m.match.tally;
+    this.pvpMenus.resultScreen(m.view(), { you: t[g.playerId], bot: t[m.bot.player.id] }, ARENA_NAMES[m.setup.arena], {
+      rematch: () => this.rematch(),
+      setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
+      leave: () => void this.quitToTitle(),
+    });
+  }
+
+  private rematch(): void {
+    const g = this.game, m = this.session;
+    if (!g || !m) return;
+    this.menus.hide();
+    if (g.state !== 'dead') g.setState('playing');
+    this.matchHud.setVisible(true);
+    this.input.releaseAll();
+    m.start();
+    this.touch.enabled = this.touchMode;
+    this.touch.setVisible(this.touchMode);
+    if (!this.touchMode) void this.kbm.lock();
+  }
+
+  /** `ready` runs once a world is loaded, before the player gets hold of it. */
+  async startWorld(meta: WorldMeta, ready?: (game: Game) => void): Promise<void> {
     if (this.game) await this.quitToTitle(false);
     this.menus.loading('Loading world...', 0);
     try {
-      const savedKeys = await this.storage.listChunkKeys(meta.id);
-      const game = new Game(meta, this.renderer, this.pool, this.storage, () => this.settings, this.input, {
+      // (An arena is made for one match and never stored.)
+      const storage = ready ? null : this.storage;
+      const savedKeys = await storage?.listChunkKeys(meta.id) ?? new Set<string>();
+      const game = new Game(meta, this.renderer, this.pool, storage, () => this.settings, this.input, {
         onInventory: (snap) => {
           this.hud.setInventory(snap, true);
           this.inventoryScreen.update(snap);
@@ -208,6 +279,7 @@ export class App {
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
       this.menus.hide();
+      ready?.(game);
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
       this.hud.setHardcore(!!meta.hardcore);
@@ -248,7 +320,11 @@ export class App {
     g.setState('paused');
     this.kbm.unlock();
     this.touch.reset();
-    this.menus.pause(g.meta.name);
+    this.menus.pause(g.meta.name, this.session ? {
+      restart: () => this.rematch(),
+      setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
+      leave: () => void this.quitToTitle(),
+    } : undefined);
     void g.save().catch((e) => console.error('Save failed', e));
   }
 
@@ -301,6 +377,8 @@ export class App {
     if (!g) return;
     if (g.state === 'inventory') this.inventoryScreen.close();
     g.setState('dead');
+    // Between rounds there is nothing to choose: the next one begins by itself.
+    if (this.session) { this.touch.reset(); return; }
     this.kbm.unlock();
     this.touch.reset();
     this.touch.enabled = false;
@@ -385,7 +463,10 @@ export class App {
   async quitToTitle(showMenu = true): Promise<void> {
     const g = this.game;
     if (!g) return;
-    this.menus.loading('Saving world...', 1);
+    this.menus.loading(this.session ? 'Leaving the arena...' : 'Saving world...', 1);
+    this.session = null;
+    this.resultAt = 0;
+    this.matchHud.setVisible(false);
     this.kbm.enabled = false;
     this.touch.enabled = false;
     this.kbm.unlock();
@@ -425,12 +506,16 @@ export class App {
     } else if (g.state === 'naming') {
       if (this.input.consume('pause')) this.nameTagDone(null);
     } else if (g.state === 'paused') {
-      if (this.input.consume('pause') && this.menus.visible) this.resume();
+      if (this.input.consume('pause') && this.menus.visible && this.menus.screen !== 'pvp-result') this.resume();
     } else if (g.state === 'sleeping') {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
     }
     g.frame(dt);
+    if (this.session) {
+      this.matchHud.update(this.session.view(), now);
+      if (this.resultAt && now >= this.resultAt) this.showResult();
+    }
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.update(now);
     this.hud.setMount(this.game?.mountHud() ?? null);

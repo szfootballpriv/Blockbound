@@ -95,6 +95,8 @@ export class Match implements WorldRules {
 
   /** Put everything back, and both fighters at their ends. */
   private nextRound(): void {
+    // First what lies in an open crafting grid, which goes back to its owner: nobody keeps things from the last round.
+    for (const p of this.pair) this.server.closeMenu(p, false);
     this.restore();
     this.fallen = [];
     this.state.round++;

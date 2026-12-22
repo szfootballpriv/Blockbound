@@ -26,6 +26,8 @@ export class KeyboardMouse {
     this.on(canvas, 'wheel', (e) => this.wheel(e as WheelEvent), { passive: false });
     this.on(canvas, 'contextmenu', (e) => e.preventDefault());
     this.on(document, 'pointerlockchange', () => {
+      this.grabbed = this.locked;
+      this.firstMove = true;
       if (!this.locked) {
         this.keys.clear();
         this.sync();
@@ -43,6 +45,10 @@ export class KeyboardMouse {
   get locked(): boolean {
     return document.pointerLockElement === this.canvas;
   }
+
+  /** The pointer's capture has been announced. */
+  private grabbed = false;
+  private firstMove = true;
 
   async lock(): Promise<boolean> {
     if (this.locked) return true;
@@ -109,7 +115,13 @@ export class KeyboardMouse {
   }
 
   private mouseMove(e: MouseEvent): void {
-    if (!this.enabled || !this.locked) return;
+    if (!this.enabled || !this.locked || !this.grabbed) return;
+    // Just before or after the capture is announced, browsers may report the pointer's jump from where it
+    // was as movement (vanilla ignores the first move after grabbing the mouse for the same reason).
+    if (this.firstMove && (e.movementX || e.movementY)) {
+      this.firstMove = false;
+      if (Math.abs(e.movementX) > 150 || Math.abs(e.movementY) > 150) return;
+    }
     const s = this.settings();
     const d = degreesPerPixel(s.sensitivity);
     this.input.lookYaw += e.movementX * d;

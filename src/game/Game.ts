@@ -106,6 +106,10 @@ export class Game {
   readonly interaction: InteractionController;
   readonly playerId = 'local';
   private serverPlayer!: ServerPlayer;
+  /** Standing still for the count before a round of a match. */
+  held = false;
+  /** Runs after the server each tick: a match and its bot. */
+  onTick: (() => void) | null = null;
   inventory: InventorySnapshot;
   /** Survival stats as last reported by the server. */
   stats: StatsSnapshot = new PlayerStats().snapshot();
@@ -202,7 +206,8 @@ export class Game {
     readonly meta: WorldMeta,
     private renderer: Renderer,
     private pool: WorkerPool,
-    private storage: WorldStorage,
+    /** Where the world is saved; null for one that is not (an arena). */
+    private storage: WorldStorage | null,
     private settings: () => Settings,
     private input: InputState,
     private hooks: GameHooks,
@@ -364,6 +369,18 @@ export class Game {
         if (this.state === 'dead') this.hooks.onRespawn();
         break;
       }
+      case 'hold':
+        this.held = msg.on;
+        this.interaction.reset();
+        break;
+      case 'renewed':
+        // A new round: whatever was going on is over.
+        this.interaction.reset();
+        this.hand.setUse(null);
+        this.pitch = 0;
+        this.hurtTime = this.deathTicks = 0;
+        this.cooldowns.clear();
+        break;
       case 'mount': {
         const p = this.physics;
         this.mount = msg.id === null ? null : { id: msg.id, seat: msg.seat ?? 0 };
@@ -548,7 +565,7 @@ export class Game {
   async load(progress: (text: string, p: number) => void): Promise<void> {
     progress('Loading world...', 0);
     await this.pool.init(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1);
-    const saved = await this.storage.loadPlayer(this.meta.id);
+    const saved = await this.storage?.loadPlayer(this.meta.id);
     const inv = new Inventory();
     const stats = new PlayerStats();
     let needsSpawn = false;
@@ -572,7 +589,7 @@ export class Game {
     if (this.meta.spawn) this.server.spawn = { ...this.meta.spawn };
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
-      flying: this.physics.flying, gameMode: this.mode, op: true, inventory: inv, stats, send: (m) => this.receive(m),
+      flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
       spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders,
     });
     this.server.addPlayer(this.serverPlayer);
@@ -1018,7 +1035,7 @@ export class Game {
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     const ex = px, ey = py + this.eyeAt(a), ez = pz;
     this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
-    if (this.state === 'playing') {
+    if (this.state === 'playing' && !this.held) {
       this.interaction.frame(this.input);
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
@@ -1054,7 +1071,7 @@ export class Game {
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
       this.lastAutosave = performance.now();
-      void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
+      if (this.storage) void this.save().then(() => this.hooks.toast('World saved')).catch((e) => console.error('Autosave failed', e));
     }
     // First-person hand (hidden in bed, like vanilla).
     this.hand.visible = !dead && !bed && !this.spectating;
@@ -1178,6 +1195,7 @@ export class Game {
     this.others.tick();
     if (this.mount) this.rideTick();
     this.server.tick();
+    this.onTick?.();
     this.particles.tick();
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
     // Seen from inside the box, only those starting below the shoulders are made: one born at the eyes
@@ -1196,7 +1214,7 @@ export class Game {
       this.particles.happy(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + 0.5 + Math.random() * d.height * k, at.z + (Math.random() * 2 - 1) * d.width * k);
     }
     this.lightning.tick();
-    this.dayTime++;
+    if (!this.server.sim.still) this.dayTime++;
     this.gameTime++;
     this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
     this.hand.tick();
@@ -1229,7 +1247,7 @@ export class Game {
     }
     const wasFlying = p.flying;
     const creative = this.mode !== 'survival';
-    const playing = this.state === 'playing';
+    const playing = this.state === 'playing' && !this.held;
     // Eating slows you to a fifth and stops sprinting; sprinting needs more than 6 food (vanilla).
     const using = this.interaction.eating !== null;
     const slow = using ? 0.2 : 1;
@@ -1272,7 +1290,7 @@ export class Game {
 
   /** Mining, eating and the like, once a tick. */
   private useTick(): void {
-    if (this.state === 'playing' && !this.spectating) this.interaction.tick(this.input);
+    if (this.state === 'playing' && !this.spectating && !this.held) this.interaction.tick(this.input);
     // Crumbs while eating: every 4 ticks once 7 ticks in (vanilla shouldTriggerItemUseEffects).
     if (this.interaction.useKind === 'drink' && this.interaction.eating !== null) {
       // Gulps every 4 ticks (vanilla: entity.generic.drink, volume 0.5, pitch 0.9-1.0).
@@ -1355,13 +1373,15 @@ export class Game {
 
   /** Persist modified chunks, player and world info. Serialised: one save at a time. */
   async save(): Promise<void> {
+    const storage = this.storage;
+    if (!storage) return;
     if (this.saving) await this.saving.catch(() => undefined);
     const run = async () => {
       // Dropped items and furnaces are stored in their chunks.
       this.server.prepareSave();
       await this.chunks.saveAll();
       if (this.serverPlayer) {
-        await this.storage.savePlayer(this.meta.id, {
+        await storage.savePlayer(this.meta.id, {
           x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
@@ -1377,7 +1397,7 @@ export class Game {
       this.meta.difficultyLocked = this.server.difficultyLocked;
       this.meta.lastPlayed = Date.now();
       this.meta.playTime = this.playTime;
-      await this.storage.saveWorld(this.meta);
+      await storage.saveWorld(this.meta);
     };
     this.saving = run();
     try { await this.saving; } finally { this.saving = null; }
@@ -1446,7 +1466,7 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.3.0 (Stage 3)`,
+      `BLOCKBOUND 0.6.0 (Stage 6)`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,

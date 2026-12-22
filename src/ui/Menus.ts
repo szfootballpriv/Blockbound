@@ -9,12 +9,12 @@ const SPLASHES = [
   'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
 ];
 
-export const GAME_VERSION = '0.1.0';
+export const GAME_VERSION = '0.6.0';
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
 
-function esc(s: string): string {
+export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
@@ -35,6 +35,8 @@ export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number]['name
 
 export interface MenuActions {
   singleplayer(): void;
+  /** Set up a match against the bot. */
+  pvp(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
   createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean): void;
@@ -74,11 +76,14 @@ export class Menus {
     this.root.innerHTML = '';
   }
 
+  /** Which screen is up, or null. */
+  get screen(): string | null { return (this.root.firstElementChild as HTMLElement | null)?.dataset.screen ?? null; }
+
   get visible(): boolean {
     return this.root.childElementCount > 0;
   }
 
-  private show(html: string, opts: { dirt?: boolean; dim?: boolean; id: string }): HTMLDivElement {
+  show(html: string, opts: { dirt?: boolean; dim?: boolean; id: string }): HTMLDivElement {
     this.backgrounds();
     this.root.innerHTML = '';
     const el = document.createElement('div');
@@ -101,11 +106,13 @@ export class Menus {
         <div class="splash">${esc(splash)}</div>
       </div>
       <button class="btn" data-action="singleplayer">Singleplayer</button>
+      <button class="btn" data-action="pvp">PvP Bot</button>
       <button class="btn" data-action="options">Options...</button>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 3)</div>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 6)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
+    el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
   }
 
@@ -235,18 +242,21 @@ export class Menus {
     el.querySelector('[data-action=ok]')!.addEventListener('click', onClick);
   }
 
-  pause(worldName: string): void {
+  /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
+  pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void }): void {
     const el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
       <button class="btn" data-action="options">Options...</button>
       <button class="btn" data-action="controls">Controls...</button>
-      <button class="btn" data-action="quit">Save and Quit to Title</button>`, { dim: true, id: 'pause' });
+      ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart Match</button><button class="btn half" data-action="setup">Change Setup</button></div>
+      <button class="btn" data-action="leave">Leave Match</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
-    el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName)));
-    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName), true));
-    el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
+    el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));
+    el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));
+    if (match) for (const k of ['restart', 'setup', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => match[k]());
+    else el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
   }
 
   controls(back: () => void, inGame = false): void {
@@ -255,19 +265,20 @@ export class Menus {
       <div class="mc-text" style="font-size:calc(7*var(--px));line-height:1.7;max-width:92vw;white-space:pre-wrap">PC
   W A S D ........ Move           Space ...... Jump (double-tap: fly, creative)
   Shift .......... Sneak          Ctrl ....... Sprint (or double-tap W)
-  Mouse .......... Look           Left click . Break block
+  Mouse .......... Look           Left click . Attack / break
   Right click .... Use / place    Middle click Pick block
   1-9 / Wheel .... Hotbar         E .......... Inventory
   Q .............. Drop item      Ctrl+Q ..... Drop stack
+  F .............. Swap hands     Hold right . Eat, draw a bow, block
   Shift / C ...... Fly down       F3 ......... Debug info
   Esc ............ Pause
 
 Touch (landscape)
-  Left side ...... Movement joystick
-  Right side ..... Drag to look, tap to use/place, hold to break or eat
-  Hotbar ......... Tap to select, long-press to drop the stack
-  Buttons ........ Jump (double-tap to fly), sprint and sneak toggles,
-                   inventory, pause</div>
+  Left side ...... Direction pad (double-tap forward to sprint), sneak in its middle
+  Right side ..... Drag to look, tap to use/place/attack, hold to break or eat
+  Right button ... Jump (double-tap to fly in creative)
+  Item button .... Hold to raise a shield, draw a bow or eat
+  Hotbar ......... Tap to select, long-press to drop, tap the slot beside it to swap hands</div>
       <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
   }

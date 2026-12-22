@@ -60,6 +60,7 @@ export class BotClient {
     this.physics = createPhysicsState(at.x, at.y, at.z);
     this.yaw = at.yaw ?? 0;
     this.player = createServerPlayer({ id, name, x: at.x, y: at.y, z: at.z, yaw: at.yaw, gameMode: 'survival', send: (m) => this.receive(m) });
+    this.player.skin = 'rival';
     this.interaction = new InteractionController({
       world: server.world,
       send: (m) => server.handle(id, m),
