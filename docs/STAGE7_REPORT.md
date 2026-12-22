@@ -118,7 +118,28 @@ game explodes yet.
 
 ## 10. Bugs found and fixed
 
-@BUGS@
+**In what was there before**
+
+| Fault | Now |
+| --- | --- |
+| Arrows could be drawn black: their shader missed a value | Fixed |
+
+**Made and found during this stage**
+
+| Fault | Now |
+| --- | --- |
+| Two brews for Luck that Java does not have | Removed; the whole list is compared with Java's data |
+| "Everything" with the highest enchantments made fights that hardly ended | That preset uses strong ones |
+| The bot threw away its flint and steel to make room for potions before using it | It gives up empty bottles and such instead |
+| Effect icons sat 3 pixels low; their times overlapped on narrow screens | Fixed |
+| The anvil's name field was too big on phones | Fixed |
+| In the creative inventory each slot named its item twice, so tools that look for an item found two | Fixed |
+
+**Older tests that were changed, and why:** one now switches monsters off, because
+one woke the sleepers it was watching; one allows a witch among night monsters, which was
+always possible; the trader test knows its new goods; the name tag test names its tag
+at the anvil, since that is now the way; the kit test counts potions too. No limit was
+loosened to get a pass.
 
 ## 11. Limitations
 
