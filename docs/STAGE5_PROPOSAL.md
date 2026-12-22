@@ -424,6 +424,20 @@ is recorded as a limitation.
       to dance to, as the game has neither; a bird on your shoulder cannot be
       seen, because there is no third-person view yet (in vanilla too it is
       out of sight in first person).
+
+      H4, the goat and the polar bear: **Done** (commit "Stage 5 H4a"):
+      - goats: charge anything standing still (not other goats) after
+        lowering their head for a second, and throw it back; leap to ledges
+        they could not walk to; lose a horn against logs, stone or ore; give
+        milk; eat wheat; 1 in 50 is a screamer that charges far more often;
+        they drop nothing when killed, as in Java Edition;
+      - polar bears: neutral until struck or near their cubs, rear up before
+        a blow, hunt foxes, drop raw cod or salmon, live on snowy plains and
+        in frozen oceans (there on ice too).
+      Known gaps: no voices; a goat horn can be collected (eight tunes) but
+      not blown until the sound rework; no packed ice or powder snow; no
+      frozen peaks biome, one of the goat's homes.
+      Armadillo and panda: next.
    2. mounts, with player riding;
    3. water mobs, with swimming navigation;
    4. bees;

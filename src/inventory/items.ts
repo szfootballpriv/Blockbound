@@ -171,6 +171,8 @@ add({ id: 'blockbound:cod', displayName: 'Raw Cod', food: { nutrition: 2, satura
 add({ id: 'blockbound:cooked_cod', displayName: 'Cooked Cod', food: { nutrition: 5, saturationModifier: 0.6 } });
 add({ id: 'blockbound:salmon', displayName: 'Raw Salmon', food: { nutrition: 2, saturationModifier: 0.1 } });
 add({ id: 'blockbound:cooked_salmon', displayName: 'Cooked Salmon', food: { nutrition: 6, saturationModifier: 0.8 } });
+// Goat horns, one for each tune (vanilla Instruments); blowing one waits for the sound rework.
+for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'Dream']) add({ id: `blockbound:${t.toLowerCase()}_goat_horn`, displayName: `Goat Horn (${t})`, icon: 'goat_horn', maxStack: 1 });
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });
 // Bow: drawn by holding use, 384 durability (vanilla BowItem).

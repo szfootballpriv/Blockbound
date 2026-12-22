@@ -308,7 +308,7 @@ function registerFox(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSele
   }
   function* wolves(): Generator<MobPlayer> {
     if (m.defending) return;
-    for (const o of env.mobsNear(m.x, m.y, m.z, 8, 3, 8)) if (o.alive && o.type === 'wolf' && !o.tame) yield env.view(o);
+    for (const o of env.mobsNear(m.x, m.y, m.z, 8, 3, 8)) if (o.alive && (o.type === 'polar_bear' || (o.type === 'wolf' && !o.tame))) yield env.view(o);
   }
   goals.add(0, new FloatGoal(m, env));
   goals.add(1, new FaceplantGoal(m, env));

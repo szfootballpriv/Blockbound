@@ -2024,6 +2024,22 @@ function paintStage5H(make: Make, r: Random): void {
       return c;
     }, [96, 70, 44]);
   });
+  make('goat_horn', (t) => {
+    // A curved horn: wide ringed mouth at the bottom left, sweeping up to a dark tip at the top right.
+    clear(t);
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      const dx = x + 0.5 - 3.2, dy = y + 0.5 - 1.6, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx) / (Math.PI / 2); // 0 at the tip, 1 at the mouth
+      if (a < 0.02 || a > 1) continue;
+      const half = 0.8 + a * 2.3, off = d - 9.6;
+      if (Math.abs(off) > half) continue;
+      const ring = Math.floor(a * 9) % 2 === 0;
+      let c: RGB = a < 0.3 ? [84, 74, 68] : a < 0.62 ? [142, 126, 110] : [190, 174, 150];
+      c = scale(c, (ring ? 1 : 0.86) * (1 - off / half * 0.16) * (0.96 + r.next() * 0.08));
+      if (Math.abs(off) > half - 0.8) c = scale(c, 0.62);
+      if (a > 0.93) c = [96, 84, 72];
+      t.set(x, y, c);
+    }
+  });
   make('rabbit_foot', (t) => {
     // A furry foot on the diagonal: a pale pad and toes at the bottom left, the leg at the top right.
     blob(t, (x, y) => Math.min(ellipse(7, 9.5, 3.4, 5.4, -0.75)(x, y), ellipse(11.5, 4, 1.8, 3, -0.75)(x, y)), (x, y, d) => {

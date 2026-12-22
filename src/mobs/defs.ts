@@ -5,8 +5,8 @@
  * and sounds are this game's own.
  */
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
-  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot'];
+  | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider';
@@ -204,6 +204,17 @@ export const MOBS: Record<MobType, MobDef> = {
     speed: 0.2, flySpeed: 0.4, attack: 3, tameable: true, tameItems: PARROT_FOOD, noFallDamage: true, flutters: true,
     spawnOn: ['grass_block', ...['oak', 'birch', 'spruce', 'jungle', 'dark_oak', 'acacia'].flatMap((w) => [`${w}_leaves`, `${w}_log`])].map((n) => `blockbound:${n}`),
   }),
+  // vanilla Goat: 10 health, attack 2, and 10 blocks more of a safe fall than others.
+  goat: def({
+    type: 'goat', eggColours: [0xa5947c, 0x55493e], displayName: 'Goat', category: 'creature', maxHealth: 10, width: 0.9, height: 1.3,
+    speed: 0.2, attack: 2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25, safeFall: 13,
+    spawnOn: ['grass_block', 'stone', 'snow', 'snow_block', 'gravel'].map((n) => `blockbound:${n}`),
+  }),
+  // vanilla PolarBear: 30 health, attack 6; not bred. Its floor may be ice, but only in frozen oceans.
+  polar_bear: def({
+    type: 'polar_bear', eggColours: [0xf2f2f2, 0x959590], displayName: 'Polar Bear', category: 'creature', maxHealth: 30, width: 1.4, height: 1.4,
+    speed: 0.25, attack: 6, followRange: 20, panicSpeed: 2, scale: 1.2, spawnOn: ['grass_block', 'snow', 'snow_block', 'ice'].map((n) => `blockbound:${n}`),
+  }),
   cave_spider: def({ type: 'cave_spider', eggColours: [0x0c424e, 0xa80e0e], displayName: 'Cave Spider', category: 'monster', maxHealth: 12, width: 0.7, height: 0.5, eyeHeight: 0.45, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.4, scale: 0.7 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = 'zombie';
@@ -248,6 +259,8 @@ export const MOB_SPRINTING = 131072;
 export const MOB_LYING = 262144;
 /** A flier in the air (vanilla Parrot.isFlying). */
 export const MOB_FLYING = 524288;
+/** A polar bear reared up on its hind legs (vanilla DATA_STANDING_ID). */
+export const MOB_STANDING = 1048576;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {
@@ -301,7 +314,7 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   }
   if (!item) return false;
   if (item === 'blockbound:shears' || item.endsWith('_dye')) return type === 'sheep';
-  if (item === 'blockbound:bucket') return type === 'cow';
+  if (item === 'blockbound:bucket') return type === 'cow' || type === 'goat';
   if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && MOBS[type].category === 'creature';
   return MOBS[type].food.includes(item);
 }

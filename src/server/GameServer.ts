@@ -187,7 +187,7 @@ export class GameServer {
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
       shoulder: (m) => this.takeOnShoulder(m),
       worldSpawn: () => this.spawn,
-      attackPlayer: (m, p) => this.mobAttack(m, p),
+      attackPlayer: (m, p, ram) => this.mobAttack(m, p, ram),
       shootArrow: (m, p, power) => this.mobShoot(m, p, power),
       localDifficulty: (x, _y, z) => this.localDifficultyAt(x, z),
       spawnItem: (x, y, z, st, v) => { this.entities.spawnItem(x, y, z, st, v); },
@@ -1165,8 +1165,8 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
-    // vanilla Cow.mobInteract: a bucket on a grown cow fills with milk (creative keeps the empty bucket).
-    if (held?.item === 'blockbound:bucket' && m.type === 'cow' && !m.baby) {
+    // vanilla Cow and Goat.mobInteract: a bucket on a grown cow or goat fills with milk (creative keeps the empty bucket).
+    if (held?.item === 'blockbound:bucket' && (m.type === 'cow' || m.type === 'goat') && !m.baby) {
       this.fx('milk', m.x, m.y + 1, m.z);
       const inv = p.inventory;
       if (p.gameMode === 'creative') {
@@ -1220,7 +1220,7 @@ export class GameServer {
    * scaled by difficulty, knockback away from it, and a burning zombie may
    * set the player alight.
    */
-  private mobAttack(m: Mob, mp: MobPlayer): boolean {
+  private mobAttack(m: Mob, mp: MobPlayer, ram?: { strength: number; x: number; z: number }): boolean {
     const p = this.players.get(mp.id);
     if (!p || p.stats.dead || p.gameMode === 'creative') return false;
     const amount = p.stats.scaleMobDamage(m.attackDamage);
@@ -1228,6 +1228,8 @@ export class GameServer {
     p.stats.lastAttacker = m.def.displayName;
     const dealt = this.damage(p, amount, 'mob', m);
     if (dealt <= 0) return false;
+    // vanilla noAggroMobAttack: a goat's charge does not bring the player's pets down on it.
+    if (ram) { p.send({ t: 'knockback', strength: ram.strength, x: ram.x, z: ram.z }); return true; }
     this.mobs.noteFight(p.id, 'hurtBy', m);
     p.send({ t: 'knockback', strength: 0.4, x: m.x - p.x, z: m.z - p.z });
     // vanilla doHurtTarget: burning zombies set you alight, husks leave you hungry, cave spiders poison.

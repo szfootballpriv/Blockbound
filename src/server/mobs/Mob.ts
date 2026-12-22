@@ -3,7 +3,7 @@ import { CLIMBABLE, STUCK, groundSlipperiness, isInLava, isInWater, moveBox, col
 import { FLUID_KIND, FLUID_WATER, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING,
   type EquipSlot, type MobDef, type MobType,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, speedMultiplier, type EffectInstance } from '../../mobs/effects';
@@ -89,6 +89,11 @@ export interface SavedMob {
   collar?: SheepColour;
   /** Coat or kind (vanilla variant): a wolf's coat. */
   variant?: string;
+  /** Goats: horns left, the tune they play, ticks to the next charge and leap. */
+  horns?: number;
+  instrument?: number;
+  ramWait?: number;
+  jumpWait?: number;
   /** Ocelots: trusts players (vanilla Trusting). */
   trusting?: boolean;
   /** Foxes: the players it trusts (vanilla Trusted). */
@@ -228,6 +233,16 @@ export class Mob implements MovingBody {
   /** Fliers: upward input while steering through the air, and no gravity then (vanilla FlyingMoveControl). */
   private rise = 0;
   private hovering = false;
+  /** Goats: ticks to the next charge and leap, the horns it has (1 left, 2 right) and the tune its horns play (0-3). */
+  ramWait = 0;
+  jumpWait = 0;
+  horns = 0;
+  instrument = 0;
+  wasBaby = false;
+  /** Mid-leap: no drag at all (vanilla setDiscardFriction). */
+  discardFriction = false;
+  /** Polar bears: reared up on its hind legs. */
+  standing = false;
   /** Parrots: ticks since it last left a shoulder (vanilla ShoulderRidingEntity.rideCooldownCounter). */
   shoulderWait = 0;
   /** Chickens: a chicken jockey's mount (no eggs, may despawn; vanilla Chicken.isChickenJockey). */
@@ -365,7 +380,9 @@ export class Mob implements MovingBody {
     const st = this.equipment.mainhand;
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
-    return Math.max(0, this.def.attack + weapon + fx);
+    // vanilla Goat.ageBoundaryReached: a kid butts for 1.
+    const base = this.type === 'goat' && this.baby ? 1 : this.def.attack;
+    return Math.max(0, base + weapon + fx);
   }
 
   /** Put an item in a slot (null empties it). */
@@ -456,7 +473,7 @@ export class Mob implements MovingBody {
       | (this.conversionTime >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0);
+      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -472,6 +489,7 @@ export class Mob implements MovingBody {
     if (c !== null) { e.effectColour = c; any = true; }
     if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }
     if (this.variant) { e.variant = this.variant; any = true; }
+    if (this.type === 'goat') { e.horns = this.horns; any = true; }
     if (this.def.tameable) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
   }
@@ -506,6 +524,7 @@ export class Mob implements MovingBody {
     if (this.chickenJockey) s.chickenJockey = true;
     if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.variant) s.variant = this.variant;
+    if (this.type === 'goat') { s.horns = this.horns; s.instrument = this.instrument; s.ramWait = this.ramWait; s.jumpWait = this.jumpWait; }
     if (this.trusting) s.trusting = true;
     if (this.trusted.length) s.trusted = [...this.trusted];
     if (this.angerTime > 0 && this.angryAt) { s.angerTime = this.angerTime; s.angryAt = this.angryAt; }
@@ -920,9 +939,8 @@ export class Mob implements MovingBody {
       this.moveSelf(world);
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
-      this.vy = (this.vy - (this.hovering ? 0 : GRAVITY)) * (this.def.flySpeed > 0 ? friction : 0.98);
-      this.vx *= friction;
-      this.vz *= friction;
+      this.vy = (this.vy - (this.hovering ? 0 : GRAVITY)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
+      if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
       if (this.def.flutters && !this.onGround && !this.hovering && this.vy < 0) this.vy *= 0.6;

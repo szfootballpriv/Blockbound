@@ -31,7 +31,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop'): void;
   /** A block destroyed by a mob: its break particles and sound for nearby players (vanilla level event 2001). */
   blockBroken(x: number, y: number, z: number, block: number): void;
   /** Melee hit on a player; returns whether it hurt. */
@@ -57,6 +57,10 @@ export interface MobEnv {
   view(o: Mob): MobPlayer;
   /** Drop one of an item in front of a mob. */
   drop(m: Mob, item: string): void;
+  /** A goat's charge lands: damage without starting a feud, thrown back from (dx, dz) (vanilla RamTarget). */
+  ram(m: Mob, p: MobPlayer, strength: number, dx: number, dz: number): void;
+  /** Break one of a goat's horns off (vanilla Goat.dropHorn). */
+  dropHorn(m: Mob): void;
   /** Settle on its owner's shoulder, if it touches them and they will have it (vanilla setEntityOnShoulder). */
   sitOnShoulder(m: Mob): boolean;
   /** Dropped items within `r` blocks on each axis that can be picked up. */

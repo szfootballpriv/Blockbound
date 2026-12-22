@@ -356,3 +356,67 @@ test('parrot: tame with seeds, sit, fly after its owner onto a shoulder, shaken 
   expect(await page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.type === 'parrot' && m.owner === 'local').length)).toBe(1);
   expect(errors).toEqual([]);
 });
+
+test('goat and polar bear: a charge throws the player back; a struck bear rears up and hits', async ({ page }) => {
+  test.setTimeout(180_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'wolfpack' });
+  await waitIdle(page);
+  const at = await page.evaluate(() => {
+    const app = window.__blockbound!, g = app.game!, sv = g.server;
+    sv.mobs.spawning = false;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
+    const grass = app.registry.blockId('blockbound:grass_block');
+    for (let x = px - 12; x <= px + 12; x++) for (let z = pz - 12; z <= pz + 12; z++) g.world.setBlock(x, y - 1, z, grass);
+    g.physics.x = px + 0.5; g.physics.y = y; g.physics.z = pz + 0.5; g.physics.vy = 0;
+    const p = sv.players.get('local')!;
+    p.x = g.physics.x; p.y = y; p.z = g.physics.z;
+    const m = sv.mobs.spawn('goat', px + 0.5, y, pz - 5.5, 0);
+    m.variant = 'normal'; m.horns = 2; m.jumpWait = 1e6; m.ramWait = 40;
+    return { id: m.id, x: px + 0.5, y, z: pz + 0.5 };
+  });
+  await give(page, 'sing_goat_horn', 1);
+  await look(page, 0, -10);
+  const ram = await page.evaluate(async ({ id, x, z }) => {
+    const g = window.__blockbound!.game!;
+    const mobs = (g.mobs as unknown as { mobs: Map<number, { flags: number; crouch: number; skin: string }> }).mobs;
+    let low = 0, thrown = 0, least = 20, skin = '';
+    for (const end = performance.now() + 45_000; performance.now() < end;) {
+      await new Promise((f) => requestAnimationFrame(f));
+      const m = mobs.get(id);
+      if (m) { low = Math.max(low, m.crouch); skin = m.skin; }
+      least = Math.min(least, g.server.players.get('local')!.stats.health);
+      thrown = Math.max(thrown, Math.hypot(g.physics.x - x, g.physics.z - z));
+      if (least < 20 && thrown > 3) break;
+    }
+    return { low, thrown, least, skin };
+  }, at);
+  expect(ram.skin).toBe('horns2');
+  expect(ram.low).toBeGreaterThan(10);
+  expect(ram.least).toBe(18);
+  expect(ram.thrown).toBeGreaterThan(3);
+  await page.screenshot({ path: 'test-results/h4-goat.png' });
+
+  const bear = await page.evaluate(async ({ x, y, z }) => {
+    const g = window.__blockbound!.game!, sv = g.server, p = sv.players.get('local')!;
+    for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
+    g.physics.x = x; g.physics.y = y; g.physics.z = z; g.physics.vx = g.physics.vy = g.physics.vz = 0;
+    p.x = x; p.y = y; p.z = z;
+    p.stats.health = 20;
+    const b = sv.mobs.spawn('polar_bear', x, y, z - 6, Math.PI);
+    sv.mobs.hurt(b, 1, { cause: 'player', player: { id: 'local', x, z } });
+    const mobs = (g.mobs as unknown as { mobs: Map<number, { crouch: number }> }).mobs;
+    let up = 0, least = 20;
+    for (const end = performance.now() + 30_000; performance.now() < end && !(up >= 5 && least < 20);) {
+      await new Promise((f) => requestAnimationFrame(f));
+      up = Math.max(up, mobs.get(b.id)?.crouch ?? 0);
+      least = Math.min(least, p.stats.health);
+    }
+    sv.mobs.remove(b);
+    return { up, least };
+  }, at);
+  expect(bear.up).toBeGreaterThanOrEqual(5);
+  expect(bear.least).toBeLessThanOrEqual(14);
+  expect(errors).toEqual([]);
+});

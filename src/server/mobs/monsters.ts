@@ -61,7 +61,7 @@ export class NearestPlayerTargetGoal extends Goal {
   constructor(m: Mob, env: MobEnv, private mustSee = true) { super(m, env); }
   canUse(): boolean {
     if (Math.floor(this.env.rand() * 10) !== 0) return false;
-    const range = this.m.followRange;
+    const range = this.range;
     let best: MobPlayer | null = null, bestD = Infinity;
     for (const p of this.env.players()) {
       if (!p.attackable || !this.accepts(p)) continue;
@@ -75,6 +75,8 @@ export class NearestPlayerTargetGoal extends Goal {
     this.candidate = best;
     return best !== null;
   }
+  /** How far it looks (vanilla getFollowDistance). */
+  protected get range(): number { return this.m.followRange; }
   /** The goal's own condition on a target (vanilla targetConditions selector). */
   protected accepts(p: MobPlayer): boolean { void p; return true; }
   start(): void {
@@ -130,6 +132,7 @@ export class HurtByTargetGoal extends Goal {
     const m = this.m, r = m.followRange, by = this.env.player(m.lastHurtBy!);
     for (const o of this.env.mobsNear(m.x, m.y, m.z, r, 10, r)) {
       if (o === m || o.type !== m.type || o.target !== null || o.owner !== m.owner || o === by?.mob) continue;
+      if (o.type === 'polar_bear' && o.baby) continue; // vanilla: cubs stay out of it
       o.target = m.lastHurtBy;
     }
   }
@@ -158,7 +161,7 @@ export class SpiderTargetGoal extends NearestPlayerTargetGoal {
 export class MeleeAttackGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private repath = 0;
-  private cooldown = 0;
+  protected cooldown = 0;
   private lastCheck = -100;
   private pathed: { x: number; y: number; z: number } | null = null;
   constructor(m: Mob, env: MobEnv, private speed: number, private followUnseen: boolean) { super(m, env); }
@@ -203,14 +206,21 @@ export class MeleeAttackGoal extends Goal {
       if (!this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed)) this.repath += 15;
     }
     this.cooldown = Math.max(this.cooldown - 1, 0);
-    if (this.cooldown <= 0 && inMeleeRange(this.m, p) && sees) {
-      this.cooldown = 20;
-      this.m.swingTime = 6;
-      this.env.event(this.m, 'attack');
-      this.env.attack(this.m, p);
-    }
+    this.strike(p, sees, d2);
     // Zombies raise their arms when a hit is near (vanilla ZombieAttackGoal).
     if (familyOf(this.m.type) === 'zombie') this.m.aggressive = this.cooldown < 10;
+  }
+  /** vanilla checkAndPerformAttack. */
+  protected strike(p: MobPlayer, sees: boolean, d2: number): void {
+    void d2;
+    if (this.cooldown <= 0 && this.inReach(p) && sees) this.hit(p);
+  }
+  protected inReach(p: MobPlayer): boolean { return inMeleeRange(this.m, p); }
+  protected hit(p: MobPlayer): void {
+    this.cooldown = 20;
+    this.m.swingTime = 6;
+    this.env.event(this.m, 'attack');
+    this.env.attack(this.m, p);
   }
 }
 

@@ -29,7 +29,7 @@ export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: num
 
 /** Is the `n`th animal (from 0) of a spawning group a baby? 5% after the first; every fox after the second (vanilla FoxGroupData). */
 export function babyInGroup(type: MobType, n: number, rand: () => number): boolean {
-  if (type === 'ocelot') return n > 0; // vanilla Ocelot.finalizeSpawn: kittens around the first
+  if (type === 'ocelot' || type === 'polar_bear') return n > 0; // vanilla: kittens or cubs around the first
   return type === 'fox' ? n >= 2 : n > 0 && rand() <= 0.05;
 }
 
@@ -87,6 +87,11 @@ export function validFloor(id: number): boolean {
 /** May an animal of this kind spawn on this block (vanilla *_SPAWNABLE_ON tags)? */
 export function spawnsOn(type: MobType, floor: number): boolean {
   return MOBS[type].spawnOn.includes(BLOCKS[floor].name);
+}
+
+/** Polar bears stand on ice only in frozen oceans (vanilla #polar_bears_spawn_on_alternate_blocks). */
+export function biomeAllows(type: MobType, floor: number, biome: string | null): boolean {
+  return type !== 'polar_bear' || BLOCKS[floor].name !== 'blockbound:ice' || (biome ?? '').endsWith('frozen_ocean');
 }
 
 /** Leaves under an animal of a kind that spawns on them. */
@@ -245,7 +250,7 @@ export class NaturalSpawner {
     // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
     if (type === 'ocelot') return y >= SEA_LEVEL && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
     // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
-    if (!spawnsOn(type, below)) return false;
+    if (!spawnsOn(type, below) || !biomeAllows(type, below, h.biomeAt(x, z))) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;
   }
 }
