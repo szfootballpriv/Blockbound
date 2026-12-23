@@ -222,7 +222,7 @@ export class InteractionController {
       // A loaded crossbow is for shooting, whoever is in front of it.
       if (this.loadedHeld() && !this.usesOnMob()) this.use();
       else if (this.entityTarget) { if (this.usesOnMob()) this.use(); else this.attackPress(true); }
-      else if (this.targetHasMenu() || this.selectedPlacesBlock()) this.use();
+      else if (this.targetHasMenu() || this.selectedPlacesBlock() || (this.target && itemWorks(this.target.block, this.held()))) this.use();
       else this.attackPress(true);
     }
     while (input.consume('attack')) this.attackPress(); // every click counts, however slow the frames (vanilla)

@@ -650,7 +650,7 @@ export class App {
   private signWritten(at: { x: number; y: number; z: number }, lines: string[]): void {
     const g = this.game;
     if (!g) return;
-    g.send({ t: 'signText', ...at, lines });
+    g.send({ t: 'signText', x: at.x, y: at.y, z: at.z, lines });
     if (g.state !== 'inventory') return;
     g.setState('playing');
     if (!this.touchMode) void this.kbm.lock();
