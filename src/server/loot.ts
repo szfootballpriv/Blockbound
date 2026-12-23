@@ -73,6 +73,16 @@ export const LOOT: Record<string, Pool[]> = {
   ],
 };
 
+/** Near a ruined portal: what it takes to mend and light one, and gold. (Vanilla has a bell too, one line in 399; there are none yet.) */
+LOOT.ruined_portal = [
+  { rolls: [4, 8], lines: [
+    L('obsidian', 40, [1, 2]), L('flint', 40, [1, 4]), L('iron_nugget', 40, [9, 18]), L('flint_and_steel', 40), L('fire_charge', 40), L('golden_apple', 15), L('gold_nugget', 15, [4, 24]),
+    ...['sword', 'axe', 'hoe', 'shovel', 'pickaxe', 'boots', 'chestplate', 'helmet', 'leggings'].map((k) => E(`golden_${k}`, 15)),
+    L('glistering_melon_slice', 5, [4, 12]), L('golden_horse_armor', 5), L('light_weighted_pressure_plate', 5), L('golden_carrot', 5, [4, 12]), L('clock', 5), L('gold_ingot', 5, [2, 8]), L('enchanted_golden_apple'), L('gold_block', 1, [1, 2]),
+  ] },
+  { rolls: 1, lines: [none(1), L('lodestone', 2, [1, 2])] },
+];
+
 const many = (n: Count, r: Random): number => (typeof n === 'number' ? n : n[0] + r.nextInt(n[1] - n[0] + 1));
 
 /** What one filling of a chest comes to (vanilla LootTable.getRandomItems). */

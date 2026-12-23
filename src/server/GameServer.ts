@@ -2049,7 +2049,8 @@ export class GameServer {
   private mobPlayer(p: ServerPlayer): MobPlayer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking),
-      attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
+      attackable: p.gameMode !== 'creative' && !p.stats.dead && this._difficulty !== 'peaceful', // (vanilla LivingEntity.canAttack)
+      held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
       rest: p.stats.rest, masked: p.inventory.armor[0]?.item === 'blockbound:carved_pumpkin',

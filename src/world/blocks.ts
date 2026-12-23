@@ -1242,7 +1242,7 @@ export const {
 const TABLES: BuildingTables = { signs: [], banners: [], campfires: [], ghasts: [], stems: [], stripped: new Map(), planes: [], turns: [] };
 export const { signs: SIGN_STATE, banners: BANNER_STATE, campfires: CAMPFIRE_STATE, ghasts: GHAST_STATE, stems: STEM_STATE, stripped: STRIPPED, planes: BLOCK_PLANES, turns: BLOCK_TURN } = TABLES;
 export const {
-  LANTERN, SOUL_LANTERN, IRON_CHAIN, campfireBlock, LODESTONE, RAW_GOLD_BLOCK, JUKEBOX, PUMPKIN, CARVED_PUMPKINS, JACK_O_LANTERNS, PUMPKIN_STEMS, MELON_STEMS, SKULL_TURNS, bannerBlock, ghastBlock, BUBBLES_UP, BUBBLES_DOWN,
+  LANTERN, SOUL_LANTERN, IRON_CHAIN, campfireBlock, LODESTONE, RAW_GOLD_BLOCK, JUKEBOX, PUMPKIN, CARVED_PUMPKINS, JACK_O_LANTERNS, PUMPKIN_STEMS, MELON_STEMS, SKULL_TURNS, bannerBlock, ghastBlock, BUBBLES_UP, BUBBLES_DOWN, MOSSY_STONE_BRICKS, CRACKED_STONE_BRICKS,
 } = registerBuilding({ ...REGISTRAR, turning, tables: TABLES, skulls: SKULLS.floor, isLog: IS_LOG });
 export { ALL_WOODS, TURN_OF, type AnyWood, type SignState, type BannerState, type CampfireState, type GhastState } from './buildingBlocks';
 /** Shelves by whether they are one. */

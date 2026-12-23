@@ -60,6 +60,9 @@ const STONES: Family[] = [
   ]),
 ];
 
+/** What ruined portals stand on. */
+const OLD_STONES: Family[] = [{ base: 'mossy_stone_brick', display: 'Mossy Stone Brick', hardness: 1.5, slabHardness: 2, tool: 'pickaxe', side: 'mossy_stone_bricks', wall: true }];
+
 export function registerBuilding(reg: Registrar & { turning(ids: Record<string, number>): Record<string, number>; tables: BuildingTables; skulls: Record<Horizontal, number>; isLog: Uint8Array }) {
   const { register, boxed, logAxes, turning, tables, skulls, isLog } = reg;
   const B = (n: string) => `blockbound:${n}`;
@@ -296,5 +299,8 @@ export function registerBuilding(reg: Registrar & { turning(ids: Record<string, 
   });
   const BUBBLES_UP = column('bubble_column_up'), BUBBLES_DOWN = column('bubble_column_down');
 
-  return { LANTERN, SOUL_LANTERN, IRON_CHAIN, campfireBlock, LODESTONE, RAW_GOLD_BLOCK, JUKEBOX, PUMPKIN, CARVED_PUMPKINS, JACK_O_LANTERNS, PUMPKIN_STEMS, MELON_STEMS, SKULL_TURNS, bannerBlock, ghastBlock, BUBBLES_UP, BUBBLES_DOWN };
+  const [MOSSY_STONE_BRICKS, CRACKED_STONE_BRICKS] = (['mossy', 'cracked'] as const).map((k) => id({ name: B(`${k}_stone_bricks`), displayName: `${title(k)} Stone Bricks`, hardness: 1.5, resistance: 6, ...pick }));
+  registerShapes(reg, OLD_STONES, [], [['light_weighted', 'gold_block'], ['heavy_weighted', 'iron_block']]);
+
+  return { LANTERN, SOUL_LANTERN, IRON_CHAIN, campfireBlock, LODESTONE, RAW_GOLD_BLOCK, JUKEBOX, PUMPKIN, CARVED_PUMPKINS, JACK_O_LANTERNS, PUMPKIN_STEMS, MELON_STEMS, SKULL_TURNS, bannerBlock, ghastBlock, BUBBLES_UP, BUBBLES_DOWN, MOSSY_STONE_BRICKS, CRACKED_STONE_BRICKS };
 }

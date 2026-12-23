@@ -10,6 +10,7 @@ import { LAVA_SURFACE, NETHER_TOP, NetherNoise } from './nether/noise';
 import { NetherStructures } from './nether/structures';
 import { Sheet } from './nether/structures/draw';
 import { hashInts, Random } from './random';
+import { Ruins } from './ruins';
 
 /**
  * The Nether (vanilla noise settings "nether"): rock and caverns between two
@@ -45,7 +46,6 @@ const VEINS: Vein[] = [
 
 export class NetherGenerator implements ChunkGenerator {
   readonly id = 'blockbound:the_nether';
-  readonly version = 1;
   private readonly noise: NetherNoise;
   private readonly bares = new Map<number, Bare>();
   private readonly features = new Map<number, { early: number[]; late: number[] }>();
@@ -55,8 +55,18 @@ export class NetherGenerator implements ChunkGenerator {
   };
 
   readonly structures: NetherStructures;
+  /** Ruined portals, in worlds that have them (generator version 3). */
+  readonly ruins: Ruins | null;
 
-  constructor(readonly seed: number) { this.noise = new NetherNoise(seed); this.structures = new NetherStructures(seed, (x, z) => this.noise.biomeAt(x, z)); }
+  constructor(readonly seed: number, readonly version = 2) {
+    this.noise = new NetherNoise(seed);
+    this.structures = new NetherStructures(seed, (x, z) => this.noise.biomeAt(x, z));
+    this.ruins = version < 3 ? null : new Ruins(seed, {
+      // Not where a fortress or a bastion may be: the one would cut through the other.
+      land: (x, z) => (this.structures.near(x >> 4, z >> 4).length ? null : 'nether'), surface: () => NETHER_TOP - 1, cold: () => false,
+      column: (x, z) => (y) => { const id = this.terrain.block(x, y, z); return id !== B.AIR && !FLUID_KIND[id]; },
+    });
+  }
 
   biomeAt(x: number, z: number): number { return this.noise.biomeAt(x, z); }
   /** A block before ores and features. */
@@ -197,7 +207,11 @@ export class NetherGenerator implements ChunkGenerator {
     for (const l of lists) take(l.late);
     // Fortresses and bastions stand in all of it; what they were built through may have lost its hold.
     const sheet = new Sheet(out, cx, cz);
-    if (this.structures.draw(sheet)) for (let at = 256; at < VOLUME; at++) if (out[at] && B.BLOCKS[out[at]].survive !== 'none') grown.push(at);
+    const ruined = this.ruins?.draw({
+      cx, cz, get: (x, y, z) => sheet.get(x, y, z), chest: (c) => { sheet.left.blockEntities.push(c); },
+      set: (x, y, z, id) => { sheet.set(x, y, z, id); if (id === B.LAVA) lava.push(y << 8 | (z & 15) << 4 | (x & 15)); },
+    });
+    if (this.structures.draw(sheet) || ruined) for (let at = 256; at < VOLUME; at++) if (out[at] && B.BLOCKS[out[at]].survive !== 'none') grown.push(at);
 
     // Where one feature took the ground from under another, what stood on it goes. Up from the bottom, then down for what hangs.
     const world = { getBlock: (x: number, y: number, z: number) => (x < 0 || z < 0 || x > 15 || z > 15 || y < 0 || y >= NETHER_TOP ? B.AIR : out[y << 8 | z << 4 | x]) };

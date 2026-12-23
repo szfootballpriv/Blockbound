@@ -11,10 +11,13 @@ import {
 } from './lattice';
 import { growTree, nestSpot, MAX_TREE_REACH, type TreeKind, type TreeSpec, type TreeWriter } from './features/trees';
 import { ORE_FEATURES, placeBlob, type BlobFeature } from './features/ores';
+import { columnOver, CURRENT } from '../bubbles';
+import { Ruins, type RuinLand } from './ruins';
+import type { StructureChest } from './nether/structures/draw';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 
 /**
- * Stage 2 overworld generator (version 2).
+ * Stage 2 overworld generator (version 2; version 3 adds the steps marked 3).
  *
  * Pipeline per chunk column:
  *   1. climate       2D climate noise -> terrain height, 3D amplitude, biome (climate.ts)
@@ -30,10 +33,12 @@ import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
  *   6. lakes         small surface lakes in flat ground
  *   7. springs       water/lava sources in cave and cliff walls (they flow into
  *                    waterfalls once loaded; see fluidTicks)
+ *  7b. ruins         3: ruined portals (ruins.ts)
  *   8. trees         13 tree / huge-mushroom shapes chosen per biome (features/trees.ts)
  *   9. vegetation    grass, ferns, flowers, tall plants, mushrooms, cacti, sugar cane,
  *                    lily pads, dead bushes
  *  10. freeze        ice on cold water, snow layers on cold ground and leaves
+ *  11. magma         3: magma on the floors of flooded caves, and the bubble columns over it
  *
  * Everything is a pure function of (seed, position): features that cross chunk
  * borders (trees, lakes, ore blobs) are computed from deterministic candidates
@@ -77,6 +82,13 @@ const SEAGRASS: Record<string, [number, number]> = {
   deep_ocean: [0.17, 0.8], deep_cold_ocean: [0.14, 0.8], deep_lukewarm_ocean: [0.17, 0.8], deep_warm_ocean: [0.27, 0.8],
   river: [0.17, 0.4], swamp: [0.22, 0.6],
 };
+
+/** Vanilla HAS_RUINED_PORTAL_* biome tags. */
+function ruinLand(biome: number): RuinLand {
+  const name = BIO.biomeById(biome).name.slice('blockbound:'.length);
+  return /ocean/.test(name) ? 'ocean' : name === 'desert' ? 'desert' : /jungle/.test(name) ? 'jungle' : name === 'swamp' ? 'swamp'
+    : /badlands|windswept|plateau|peaks|slopes|stony|meadow/.test(name) ? 'mountain' : 'plain';
+}
 
 function hashF(a: number, b: number, c: number, d: number): number {
   return hash4(a, b, c, d) / 4294967296;
@@ -144,7 +156,6 @@ interface LakeSpec {
 
 export class OverworldGenerator implements ChunkGenerator {
   readonly id = 'blockbound:overworld';
-  readonly version = 2;
   readonly climate: Climate;
   readonly lattice: NoiseLattice;
   private surfaceNoise: FractalNoise;
@@ -161,7 +172,14 @@ export class OverworldGenerator implements ChunkGenerator {
   private lakeCache = new Map<number, LakeSpec | null>();
   private levels = new Float64Array(LAT_H * FIELDS);
 
-  constructor(readonly seed: number) {
+  /** Ruined portals, in worlds that have them. */
+  readonly ruins: Ruins | null;
+
+  constructor(readonly seed: number, readonly version = 2) {
+    this.ruins = version < 3 ? null : new Ruins(seed, {
+      land: (x, z) => ruinLand(this.climateAt(x, z).biome), surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z),
+      cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
+    });
     this.climate = new Climate(seed);
     this.lattice = new NoiseLattice(seed);
     const rng = new Random(seed ^ 0x0f7e2a);
@@ -286,6 +304,13 @@ export class OverworldGenerator implements ChunkGenerator {
     return this.carved(y, s, this.levels, this.ravineAt(x, z));
   }
 
+  /** What of a column is rock, once caves are cut into it. */
+  private groundColumn(x: number, z: number): (y: number) => boolean {
+    const s = this.surfaceAt(x, z), levels = new Float64Array(LAT_H * FIELDS), rav = this.ravineAt(x, z), dry = !isWetHeight(this.climateAt(x, z).height), kept = dry && this.nearWet(x, z);
+    columnLevels(this.lattice, x, z, levels);
+    return (y) => y <= s && ((kept && y <= SEA_LEVEL + 1) || !this.carved(y, s, levels, rav));
+  }
+
   private nearWet(x: number, z: number): boolean {
     for (let dz = -BORDER; dz <= BORDER; dz++) for (let dx = -BORDER; dx <= BORDER; dx++) {
       if (isWetHeight(this.climateAt(x + dx, z + dz).height)) return true;
@@ -360,14 +385,22 @@ export class OverworldGenerator implements ChunkGenerator {
     this.placeLakes(chunk);
     // 7. Springs.
     this.placeSprings(chunk, surf, wet);
+    // 7b. Ruined portals.
+    const chests: StructureChest[] = [];
+    this.ruins?.draw({
+      cx, cz, get: (x, y, z) => chunk.getWorld(x, y, z), chest: (c) => chests.push(c),
+      set: (x, y, z, id) => { chunk.set(x - ox, y, z - oz, id); if (id === B.LAVA) chunk.fluidTicks.push(y << 8 | (z - oz) << 4 | (x - ox)); },
+    });
     // 8. Trees and huge mushrooms.
     this.placeTrees(chunk);
     // 9. Vegetation.
     this.placeVegetation(chunk, cols, finalTop);
     // 10. Ice and snow.
     this.freeze(chunk, cols);
+    // 11. Magma under water.
+    if (this.version >= 3) this.placeMagma(chunk, surf);
 
-    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(chunk.fluidTicks) };
+    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(chunk.fluidTicks), ...(chests.length ? { left: { blockEntities: chests, mobs: [] } } : {}) };
   }
 
   private makeBands(rng: Random): Uint16Array {
@@ -733,7 +766,7 @@ export class OverworldGenerator implements ChunkGenerator {
         if (used.has(key)) { ok = false; break; }
         if (!this.groundOk(x + fx, z + fz, s)) { ok = false; break; }
       }
-      if (!ok) continue;
+      if (!ok || this.ruins?.covers(x, z)) continue;
       // Keep trunks apart (no two trees within 1 block of each other).
       for (let dz = -1; dz <= 2; dz++) for (let dx = -1; dx <= 2; dx++) used.add((x + dx) * 31 + (z + dz));
       out.push({ kind: choice.kind, x, y: s + 1, z, height: choice.height, salt: hash4(this.seed, x, s, z) });
@@ -1018,6 +1051,32 @@ export class OverworldGenerator implements ChunkGenerator {
         return r < 0.08 ? B.SHORT_GRASS : B.AIR;
       default:
         return r < 0.05 ? B.SHORT_GRASS : B.AIR;
+    }
+  }
+
+  /**
+   * Magma on the floors of flooded caves and ravines (vanilla
+   * UnderwaterMagmaFeature), where rock closes it in on every side but the top,
+   * and the columns of bubbles over all magma there is under water.
+   */
+  private placeMagma(chunk: ProtoChunk, surf: Int32Array): void {
+    const shut = (x: number, y: number, z: number) => { const id = chunk.get(x, y, z); return id !== B.AIR && !B.FLUID_KIND[id]; };
+    const r = new Random(hash4(this.seed, chunk.cx, chunk.cz, 0x3a63a));
+    for (let i = 0; i < 24; i++) {
+      const x = r.nextInt(16), z = r.nextInt(16), y0 = 5 + r.nextInt(SEA_LEVEL - 5), rolls = r.nextUint();
+      if (y0 > surf[(z + BORDER) * P + x + BORDER] - 2 || chunk.get(x, y0, z) !== B.WATER) continue;
+      let y = y0;
+      while (y > y0 - 5 && chunk.get(x, y, z) === B.WATER) y--;
+      if (!shut(x, y, z)) continue;
+      for (let k = 0; k < 27; k++) {
+        const a = x + k % 3 - 1, b = y + Math.floor(k / 9) - 1, c = z + Math.floor(k / 3) % 3 - 1;
+        if (!(rolls >>> k & 1) || a < 1 || c < 1 || a > 14 || c > 14 || b < 5 || !shut(a, b, c) || !shut(a, b - 1, c) || !shut(a + 1, b, c) || !shut(a - 1, b, c) || !shut(a, b, c + 1) || !shut(a, b, c - 1)) continue;
+        chunk.set(a, b, c, B.MAGMA_BLOCK);
+      }
+    }
+    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 5; y <= SEA_LEVEL; y++) {
+      const id = columnOver(chunk.get(x, y - 1, z));
+      if (id && chunk.get(x, y, z) === B.WATER) for (; chunk.get(x, y, z) === B.WATER && !CURRENT[chunk.get(x, y, z)]; y++) chunk.set(x, y, z, id);
     }
   }
 

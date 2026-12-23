@@ -1,7 +1,10 @@
 /**
  * Generator registry. Worlds store the generator version they were created
  * with (WorldMeta.generator): version 1 is the Stage 1 terrain, kept so that
- * old saves continue seamlessly; version 2 is the climate-driven generator.
+ * old saves continue seamlessly; version 2 is the climate-driven generator;
+ * version 3 adds ruined portals to it and to the Nether, and magma to flooded
+ * caves (worlds from before keep their land, as chunks nobody changed are made
+ * anew from the seed each time).
  * What each dimension's terrain is made by; its other rules are in
  * world/dimensions.ts.
  */
@@ -17,11 +20,11 @@ export { OverworldGenerator } from './OverworldGenerator';
 export { LegacyOverworldGenerator } from './legacy/OverworldV1';
 
 /** Generator version used for newly created worlds. */
-export const CURRENT_GENERATOR = 2;
+export const CURRENT_GENERATOR = 3;
 
 const GENERATORS: Record<string, (seed: number, version: number) => ChunkGenerator> = {
-  [OVERWORLD.id]: (seed, version) => (version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed)),
-  [NETHER.id]: (seed) => new NetherGenerator(seed),
+  [OVERWORLD.id]: (seed, version) => (version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version)),
+  [NETHER.id]: (seed, version) => new NetherGenerator(seed, version),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
 };
 

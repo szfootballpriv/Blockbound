@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
-import { MOBS, type MobCategory, type MobType } from '../../mobs/defs';
+import { PEACEABLE, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
@@ -182,7 +182,8 @@ export class NaturalSpawner {
     const h = this.host;
     const players = [...h.players()];
     if (players.length === 0) return;
-    const monsters = h.difficulty() !== 'peaceful';
+    // vanilla: the Nether has some that live on Peaceful too.
+    const peaceful = h.difficulty() === 'peaceful', monsters = !peaceful || !h.world.dimension.hasSkyLight;
     const animals = this.ticks % 400 === 0;
     // Chunks close enough to a player to spawn in.
     const chunks: [number, number][] = [];
@@ -243,6 +244,7 @@ export class NaturalSpawner {
           const entry = this.pick(category, x, y, z);
           if (!entry) break;
           type = entry[0];
+          if (category === 'monster' && !PEACEABLE.has(type) && h.difficulty() === 'peaceful') break;
           size = groupSize(entry, r); // vanilla spawn entries: mostly groups of 4, drowned one at a time
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).

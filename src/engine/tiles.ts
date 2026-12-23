@@ -128,6 +128,8 @@ export const TILE_NAMES = [
   ...DYE_COLOURS.map((c) => `${c}_harness` as const),
   // Particles: a bubble, and a soul let out of the sand.
   'bubble', 'soul',
+  // What ruined portals stand on.
+  'mossy_stone_bricks', 'cracked_stone_bricks',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

@@ -414,6 +414,26 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintNether(make);
   paintCraft(make);
   paintFinds(make);
+  // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
+  const old = new Random(0x57b1);
+  make('mossy_stone_bricks', (t) => {
+    stoneBricks(t, old);
+    const moss = (x: number, y: number, k: number) => { x &= 15; y &= 15; t.set(x, y, mixc(t.get(x, y), scale([92, 116, 48], 0.82 + old.next() * 0.36), k)); };
+    // It creeps along the joints and hangs down from them in tufts.
+    for (const [x0, y0, x1] of [[0, 7, 6], [10, 7, 15], [2, 15, 9], [13, 15, 17]]) for (let x = x0; x <= x1; x++) {
+      moss(x, y0, 0.9); moss(x, y0 + 1, 0.72);
+      for (let k = 2, n = old.nextInt(4); k <= n + 1; k++) moss(x, y0 + k, 0.8 - k * 0.09);
+      if (old.next() < 0.4) moss(x, y0 - 1, 0.7);
+    }
+    for (const [x, y, n] of [[15, 1, 5], [7, 9, 4], [15, 11, 2]]) for (let k = 0; k < n; k++) { moss(x, y + k, 0.85); if (old.next() < 0.5) moss(x - 1, y + k, 0.6); }
+  });
+  make('cracked_stone_bricks', (t) => {
+    stoneBricks(t, old);
+    for (const line of [[[2, 0], [3, 1], [3, 2], [4, 3], [5, 3], [5, 4], [6, 5], [6, 6]], [[11, 6], [11, 5], [12, 4], [13, 4], [13, 3], [14, 2]], [[1, 14], [2, 13], [2, 12], [3, 11], [4, 11], [5, 10]], [[10, 8], [10, 9], [11, 10], [12, 11], [12, 12], [13, 13], [13, 14]], [[8, 12], [9, 12], [10, 11]]]) {
+      for (const [x, y] of line) t.set(x, y, scale([58, 57, 58], 0.92 + old.next() * 0.16));
+      for (const [x, y] of line) if (y < 14 && y !== 6 && !line.some(([a, b]) => a === x && b === y + 1)) t.set(x, y + 1, [148, 147, 148]);
+    }
+  });
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {

@@ -12,8 +12,11 @@ import { fullCube } from '../world/rules';
 const HELD = { wood: 30, stone: 20 }, PLATE_CHECK = 20;
 const isStone = (base: string) => base === 'polished_blackstone';
 const AROUND: readonly [number, number, number][] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
-/** Anything that can be on a plate. Things lying about only press wooden ones. */
+/** Anything that can be on a plate. Things lying about do not press those of stone. */
 export interface Weight { x: number; y: number; z: number; width: number; thing?: boolean }
+
+/** How often a plate looks whether it is still trodden on: weighted ones are twice as quick (vanilla getPressedTime). */
+const plateCheck = (base: string): number => (base.endsWith('_weighted') ? PLATE_CHECK / 2 : PLATE_CHECK);
 
 type Switch = Extract<B.ShapeState, { kind: 'button' | 'plate' }>;
 const switchOf = (id: number): Switch | null => { const s = B.SHAPE_STATE[id]; return s?.kind === 'button' || s?.kind === 'plate' ? s : null; };
@@ -96,7 +99,7 @@ export class Switches {
       const s = switchOf(this.world.getBlockOr(x, y, z, 0));
       if (s?.kind !== 'plate' || s.pressed || (e.thing && isStone(s.base))) continue;
       this.set(x, y, z, s, true);
-      this.world.ticks.schedule(x, y, z, PLATE_CHECK);
+      this.world.ticks.schedule(x, y, z, plateCheck(s.base));
     }
   }
 
@@ -107,7 +110,7 @@ export class Switches {
     if (s.kind === 'plate') for (const e of on) {
       const h = e.width / 2;
       if ((e.thing && isStone(s.base)) || e.y < y - 0.01 || e.y > y + 0.25 || e.x + h < x + 0.0625 || e.x - h > x + 0.9375 || e.z + h < z + 0.0625 || e.z - h > z + 0.9375) continue;
-      this.world.ticks.schedule(x, y, z, PLATE_CHECK);
+      this.world.ticks.schedule(x, y, z, plateCheck(s.base));
       return;
     }
     this.set(x, y, z, s, false);

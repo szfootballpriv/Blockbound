@@ -278,7 +278,8 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
   for (const [base, tile] of pressed) {
     const hard = 0.5, stone = !tile.endsWith('_planks'), display = title(base);
     const common = { tool: stone ? 'pickaxe' as const : 'axe' as const, hardness: hard, textures: { all: tile }, resistance: 0.5 };
-    for (const pressed of [false, true]) for (const face of ['floor', 'wall', 'ceiling'] as const) for (const facing of FACINGS) {
+    // The weighted ones of gold and iron have no button to go with them.
+    if (!base.endsWith('_weighted')) for (const pressed of [false, true]) for (const face of ['floor', 'wall', 'ceiling'] as const) for (const facing of FACINGS) {
       const h = pressed ? 1 : 2;
       const box = turnBox(face === 'wall' ? [5, 6, 0, 11, 10, h] : face === 'floor' ? [5, 0, 6, 11, h, 10] : [5, 16 - h, 6, 11, 16, 10], facing);
       const first = !pressed && face === 'floor' && facing === 'south', name = `${base}_button`;

@@ -1,4 +1,4 @@
-import { MOBS, MOB_TYPES, type MobType } from '../mobs/defs';
+import { PEACEABLE, MOBS, MOB_TYPES, type MobType } from '../mobs/defs';
 
 /** What a spawner needs to know of the world and do in it. */
 export interface SpawnerWorld {
@@ -43,7 +43,7 @@ export class MobSpawner {
     let any = false;
     for (let i = 0; i < COUNT; i++) {
       const at = (o: number) => o + (w.rand() - w.rand()) * RANGE + 0.5, x = at(this.x), y = this.y + Math.floor(w.rand() * 3) - 1, z = at(this.z);
-      if ((MOBS[mob].category === 'monster' && w.peaceful()) || !w.fits(mob, x, y, z)) continue;
+      if ((MOBS[mob].category === 'monster' && w.peaceful() && !PEACEABLE.has(mob)) || !w.fits(mob, x, y, z)) continue;
       if (w.nearby(mob, this.x, this.y, this.z, RANGE) >= MOST) { any = true; break; }
       w.hatch(mob, x, y, z);
       any = true;

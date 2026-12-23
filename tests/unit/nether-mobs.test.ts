@@ -409,7 +409,7 @@ describe('spawning', () => {
     x.s.spawn = { x: 1000, y: 64, z: 1000 };
     x.join('p', 40.5, 64, 40.5); x.s.mobs.spawning = true;
     const seen = new Map<string, number>(); const ids = new Set<number>();
-    for (let i = 0; i < ticks; i++) { x.run(1); heal([...x.s.players.values()][0]); for (const m of [...x.s.mobs.mobs.values()]) { if (!ids.has(m.id)) { ids.add(m.id); seen.set(m.type, (seen.get(m.type) ?? 0) + 1); } if (i % 40 === 39) x.s.mobs.remove(m); } }
+    for (let i = 0; i < ticks; i++) { x.run(1); heal([...x.s.players.values()][0]); const now = [...x.s.mobs.mobs.values()]; for (const m of now) if (!ids.has(m.id)) { ids.add(m.id); if (o.difficulty !== 'peaceful' || !m.vehicle) seen.set(m.type, (seen.get(m.type) ?? 0) + 1); } if (i % 40 === 39) for (const m of now) x.s.mobs.remove(m); }
     return seen;
   };
   it('each biome has its own', () => {
@@ -418,10 +418,21 @@ describe('spawning', () => {
     for (const b of NETHER_BIOMES) for (const t of got[b]) expect(allowed[b], `${t} in ${b}`).toContain(t);
     expect(got.nether_wastes).toContain('zombified_piglin'); expect(got.basalt_deltas).toContain('magma_cube'); expect(got.crimson_forest).toContain('hoglin'); expect(got.crimson_forest).toContain('piglin'); expect(got.warped_forest).toEqual(['enderman']);
   }, 20_000);
-  it('none on Peaceful but striders, which come up in the lava', () => {
+  // Since 26.2 piglins and hoglins live on Peaceful as well, and harm nobody there.
+  it('only the harmless on Peaceful: striders, piglins and hoglins', () => {
     const lava = (w: ReturnType<typeof setup>['w']) => { for (let x = -48; x < 64; x++) for (let z = -48; z < 64; z++) { w.setBlock(x, 63, z, B.LAVA); } };
-    const got = [...spawnIn('nether_wastes', 2400, { difficulty: 'peaceful', prepare: lava }).keys()]; expect(got.filter((t) => t !== 'strider')).toEqual([]); 
+    // (A zombified piglin that comes up on a strider's back is gone the tick after, as in Java.)
+    const got = [...spawnIn('nether_wastes', 2400, { difficulty: 'peaceful', prepare: lava }).keys()]; expect(got.filter((t) => !['strider', 'piglin', 'hoglin'].includes(t))).toEqual([]);
+    expect([...spawnIn('crimson_forest', 500, { difficulty: 'peaceful' }).keys()].sort()).toEqual(['hoglin', 'piglin']);
   }, 30000);
+  it('which stay when it becomes peaceful, and leave people alone', () => {
+    for (const type of ['piglin', 'hoglin'] as const) {
+      const x = setup(), p = x.join('p', 5.5, 64, 5.5).p, m = x.s.mobs.spawn(type, 8.5, 64, 5.5)!, blaze = x.s.mobs.spawn('blaze', 2.5, 70, 5.5)!; heal(p);
+      x.s.setDifficulty('peaceful'); x.run(300);
+      expect(x.s.mobs.mobs.has(m.id)).toBe(true); expect(x.s.mobs.mobs.has(blaze.id)).toBe(false); expect(p.stats.health).toBe(20); expect(m.target).toBeFalsy();
+      x.s.setDifficulty('normal'); x.run(200); expect(p.stats.health).toBeLessThan(20);
+    }
+  });
   it('come armed as they should', () => {
     const { s } = setup(); const some = (t: MobType) => Array.from({ length: 200 }, () => s.mobs.spawnFinalized(t, 5, 64, 5, 0, 'natural'));
     const pig = some('piglin'), grown = pig.filter((m) => !m.baby); expect(pig.length - grown.length).toBeGreaterThan(20); expect(new Set(grown.map((m) => m.held))).toEqual(new Set(['blockbound:crossbow', 'blockbound:golden_sword', 'blockbound:golden_spear'])); expect(pig.filter((m) => m.baby).every((m) => !m.held)).toBe(true);

@@ -98,6 +98,7 @@ shaped('turtle_helmet', ['XXX', 'X X'], { X: 'turtle_scute' }, 'turtle_helmet');
 shaped('white_bed', ['WWW', '###'], { W: 'white_wool', '#': '#planks' }, 'white_bed');
 shaped('stone_bricks', ['##', '##'], { '#': 'stone' }, 'stone_bricks', 4);
 shapeless('mossy_cobblestone', ['cobblestone', 'vine'], 'mossy_cobblestone');
+shapeless('mossy_stone_bricks', ['stone_bricks', 'vine'], 'mossy_stone_bricks');
 shapeless('flint_and_steel', ['iron_ingot', 'flint'], 'flint_and_steel');
 
 // Stage 5: doors (vanilla: six planks of one wood make three doors).
@@ -164,7 +165,7 @@ export const cutCount = (item: string): number => (item.endsWith('_slab') ? 2 : 
 export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
   stone: ['stone_slab', 'stone_stairs', 'stone_bricks', 'stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'], stone_bricks: ['stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'],
   ...Object.fromEntries(['granite', 'diorite', 'andesite'].flatMap((s) => { const fine = [`polished_${s}_slab`, `polished_${s}_stairs`]; return [[s, [`${s}_slab`, `${s}_stairs`, `${s}_wall`, `polished_${s}`, ...fine]], [`polished_${s}`, fine]]; })),
-  ...Object.fromEntries([['cobblestone', 'cobblestone'], ['mossy_cobblestone', 'mossy_cobblestone'], ['bricks', 'brick'], ['sandstone', 'sandstone'], ['red_sandstone', 'red_sandstone']].map(([from, s]) => [from, [`${s}_slab`, `${s}_stairs`, `${s}_wall`]])),
+  ...Object.fromEntries([['cobblestone', 'cobblestone'], ['mossy_cobblestone', 'mossy_cobblestone'], ['mossy_stone_bricks', 'mossy_stone_brick'], ['bricks', 'brick'], ['sandstone', 'sandstone'], ['red_sandstone', 'red_sandstone']].map(([from, s]) => [from, [`${s}_slab`, `${s}_stairs`, `${s}_wall`]])),
   nether_bricks: ['nether_brick_slab', 'nether_brick_stairs', 'nether_brick_wall', 'chiseled_nether_bricks'], red_nether_bricks: ['red_nether_brick_slab', 'red_nether_brick_stairs', 'red_nether_brick_wall'],
   blackstone: ['blackstone_slab', 'blackstone_stairs', 'blackstone_wall', 'polished_blackstone', ...BLACKSTONE_CUTS], polished_blackstone: BLACKSTONE_CUTS,
   polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
@@ -205,7 +206,7 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
 
 // Stage 8: what the Nether is built of. (Stage 8.5: and the same shapes of the overworld's woods and stones.)
 const OVERWORLD = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
-const STONE_FAMILIES = [['stone', 'stone', 0], ['cobblestone', 'cobblestone', 1], ['mossy_cobblestone', 'mossy_cobblestone', 1], ['stone_brick', 'stone_bricks', 1], ['brick', 'bricks', 1], ['sandstone', 'sandstone', 1], ['red_sandstone', 'red_sandstone', 1],
+const STONE_FAMILIES = [['stone', 'stone', 0], ['cobblestone', 'cobblestone', 1], ['mossy_cobblestone', 'mossy_cobblestone', 1], ['stone_brick', 'stone_bricks', 1], ['mossy_stone_brick', 'mossy_stone_bricks', 1], ['brick', 'bricks', 1], ['sandstone', 'sandstone', 1], ['red_sandstone', 'red_sandstone', 1],
   ...['granite', 'diorite', 'andesite'].flatMap((s) => [[s, s, 1], [`polished_${s}`, `polished_${s}`, 0]] as const)] as readonly (readonly [string, string, number])[];
 for (const wood of ALL_WOODS) {
   const nether = wood === 'crimson' || wood === 'warped', [trunk, bark] = nether ? ['stem', 'hyphae'] : ['log', 'wood'];
@@ -227,6 +228,8 @@ for (const wood of ALL_WOODS) {
 }
 shapeless('stone_button', ['stone'], 'stone_button');
 shaped('stone_pressure_plate', ['##'], { '#': 'stone' }, 'stone_pressure_plate');
+shaped('light_weighted_pressure_plate', ['##'], { '#': 'gold_ingot' }, 'light_weighted_pressure_plate');
+shaped('heavy_weighted_pressure_plate', ['##'], { '#': 'iron_ingot' }, 'heavy_weighted_pressure_plate');
 shaped('chiseled_stone_bricks', ['#', '#'], { '#': 'stone_brick_slab' }, 'chiseled_stone_bricks');
 shapeless('polished_blackstone_button', ['polished_blackstone'], 'polished_blackstone_button');
 shaped('polished_blackstone_pressure_plate', ['##'], { '#': 'polished_blackstone' }, 'polished_blackstone_pressure_plate');
@@ -309,6 +312,7 @@ smelt('#logs', 'charcoal', 0.15);
 smelt('potato', 'baked_potato', 0.35);
 smelt('cactus', 'green_dye', 1);
 smelt('netherrack', 'nether_brick', 0.1);
+smelt('stone_bricks', 'cracked_stone_bricks', 0.1);
 smelt('nether_bricks', 'cracked_nether_bricks', 0.1);
 smelt('polished_blackstone_bricks', 'cracked_polished_blackstone_bricks', 0.1);
 smelt('basalt', 'smooth_basalt', 0.1);
