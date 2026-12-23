@@ -54,6 +54,8 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
   await cycle('rounds', ['First to 1', 'First to 3', 'First to 5', 'First to 10']);
   for (const k of ['shield', 'water', 'lava', 'bow', 'crossbow', 'flint']) await cycle(k, ['ON', 'OFF']);
   await cycle('snowballs', ['None', '8', '16']);
+  await cycle('strengths', ['None', '3 (II 1:30)', '6 (II 1:30)', '9 (II 1:30)', '12 (II 1:30)']);
+  for (const k of ['speeds', 'fires']) await cycle(k, ['None', '1 (8:00)', '2 (8:00)', '3 (8:00)', '5 (8:00)']);
   // Amounts only matter with the thing itself.
   await choose(page, 'food', 'Steak');
   await expect(opt(page, 'gaps')).toBeDisabled();

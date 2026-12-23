@@ -3,7 +3,7 @@ import { field } from './fighters';
 import { duel, idle, seeded } from './duel';
 import type { Player } from '../../src/bot/BotClient';
 import { FLOOR } from '../../src/pvp/arena';
-import { BOT_LEVELS, DEFAULT_LAYOUT, DEFAULT_SETUP, ENCHANT_LEVELS, HEAL_POTION, PRESETS, cleanLayout, cleanSetup, giveKit, kitArmor, laidOut, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
+import { BUFF_POTIONS, BOT_LEVELS, DEFAULT_LAYOUT, DEFAULT_SETUP, ENCHANT_LEVELS, HEAL_POTION, PRESETS, cleanLayout, cleanSetup, giveKit, kitArmor, laidOut, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
 import { COUNTDOWN_TICKS } from '../../src/pvp/match';
 import { Inventory, OFFHAND_SLOT } from '../../src/inventory/Inventory';
 import { cleanEnchants, enchantLevel, enchantment, type EnchantId } from '../../src/inventory/enchantments';
@@ -107,7 +107,7 @@ describe('kits with enchantments and potions', () => {
     }
     // A setup stored before there were any stays as it was.
     const old = { ...DEFAULT_SETUP } as Record<string, unknown>;
-    for (const k of ['ench', 'heals', 'drinks', 'splashes']) delete old[k];
+    for (const k of ['ench', 'heals', 'drinks', 'splashes', 'strengths', 'speeds', 'fires']) delete old[k];
     expect(cleanSetup(old)).toEqual(DEFAULT_SETUP);
     expect(cleanSetup({ ...DEFAULT_SETUP, heals: 99, ench: 'all' })).toEqual(DEFAULT_SETUP);
     expect(cleanLayout({ sword: 0, snowballs: 10 }).heals).toBe(DEFAULT_LAYOUT.heals);
@@ -158,13 +158,35 @@ describe('the bot and potions', () => {
     expect(d.bot.player.stats.health).toBeGreaterThanOrEqual(14);
     expect(d.potions(d.bot).length).toBe(2);
   });
+  it('splashes itself with Strength II, Speed and Fire Resistance for eight minutes, and again when it wears off', () => {
+    const d = fight('expert', { ...gear('Splash Pots') });
+    // Both have the same: everything asked for, and nothing left out.
+    const count = (item: string) => d.potions(d.foe).filter((x) => x === item).length;
+    expect([count(BUFF_POTIONS.strengths), count(BUFF_POTIONS.speeds), count(BUFF_POTIONS.fires), count(HEAL_POTION)]).toEqual([12, 2, 2, 12]);
+    d.put(d.foe, 0.5, 14.5); d.put(d.bot, 0.5, -14.5, Math.PI);
+    d.run(300, () => d.brain.habits.buffsThrown >= 3);
+    d.run(14);
+    const fx = d.bot.player.stats.effects, had = (e: 'strength' | 'speed' | 'fire_resistance') => fx.get(e)!;
+    expect([had('strength').amplifier, had('speed').amplifier]).toEqual([1, 0]);
+    // Its own feet: nearly all of the 1:30 and the 8:00.
+    expect(had('strength').duration).toBeGreaterThan(1300);
+    expect(had('speed').duration).toBeGreaterThan(7000);
+    expect(had('fire_resistance').duration).toBeGreaterThan(7000);
+    expect(d.brain.habits.buffsThrown).toBe(3);
+    d.put(d.foe, 0.5, 14.5); d.put(d.bot, 0.5, -14.5, Math.PI);
+    fx.delete('strength');
+    d.run(200, () => d.brain.habits.buffsThrown >= 4);
+    d.run(14);
+    expect(fx.has('strength')).toBe(true);
+  });
   it('gets more out of its bag when there is time, standing still with it open', () => {
     const d = fight('expert', { ...gear('Sword'), heals: 12, webs: 10, water: true, lava: true, bow: true, axe: 'iron', flint: true });
     d.put(d.foe, 0.5, 14.5); d.put(d.bot, 0.5, -14.5, Math.PI);
     const bar = () => d.bot.player.inventory.slots.slice(0, 9).filter((x) => x?.item === HEAL_POTION).length;
     d.bot.player.stats.health = 6;
     for (let i = 0; i < 9; i++) if (d.bot.player.inventory.slots[i]?.item === HEAL_POTION) d.bot.player.inventory.slots[i] = null;
-    d.server.handle('b', { t: 'closeInventory' });
+    // (What was taken away here it has to be told of, as of any change.)
+    (d.server as unknown as { markInv(p: unknown): void }).markInv(d.bot.player);
     const before = d.potions(d.bot).length;
     d.run(120, () => bar() > 0);
     expect(bar()).toBeGreaterThan(0);

@@ -1,5 +1,5 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -54,6 +54,9 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'heals'>({ key: 'heals', label: 'Healing Potions', values: HEAL_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['splash_healing_potion', !v] }),
   choice<'drinks'>({ key: 'drinks', label: 'Drink Potions', values: DRINKS, text: (v) => ({ none: 'None', speed: 'Speed', strength: 'Strength', both: 'Both', all: 'Both + Fire' })[v], icon: (v) => [v === 'strength' ? 'strength_potion' : 'swiftness_potion', v === 'none'] }),
   choice<'splashes'>({ key: 'splashes', label: 'Throw Potions', values: SPLASHES, text: (v) => (v === 'all' ? 'All Three' : cap(v)), icon: (v) => [`splash_${v === 'none' || v === 'all' ? 'poison' : v}_potion`, v === 'none'] }),
+  choice<'strengths'>({ key: 'strengths', label: 'Splash Strength', values: STRENGTH_AMOUNTS, text: (v) => (v ? `${v} (II 1:30)` : 'None'), icon: (v) => ['splash_strong_strength_potion', !v] }),
+  choice<'speeds'>({ key: 'speeds', label: 'Splash Speed', values: LONG_AMOUNTS, text: (v) => (v ? `${v} (8:00)` : 'None'), icon: (v) => ['splash_long_swiftness_potion', !v] }),
+  choice<'fires'>({ key: 'fires', label: 'Splash Fire Res.', values: LONG_AMOUNTS, text: (v) => (v ? `${v} (8:00)` : 'None'), icon: (v) => ['splash_long_fire_resistance_potion', !v] }),
   choice<'minutes'>({ key: 'minutes', label: 'Round Time', values: TIME_LIMITS, text: (v) => (v ? `${v} minutes` : 'No Limit'), icon: () => [''] }),
 ];
 

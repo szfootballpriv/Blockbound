@@ -18,6 +18,9 @@ export const ARROW_AMOUNTS = [16, 32, 64] as const;
 export const ENCHANT_LEVELS = ['none', 'light', 'strong', 'max', 'full'] as const;
 /** Splash Potions of Healing II. */
 export const HEAL_AMOUNTS = [0, 3, 6, 12] as const;
+/** Splash potions for oneself: Strength II (1:30), and Speed and Fire Resistance at 8:00. */
+export const STRENGTH_AMOUNTS = [0, 3, 6, 9, 12] as const;
+export const LONG_AMOUNTS = [0, 1, 2, 3, 5] as const;
 /** Potions to drink, and those to throw at the other. */
 export const DRINKS = ['none', 'speed', 'strength', 'both', 'all'] as const;
 export const SPLASHES = ['none', 'poison', 'slowness', 'weakness', 'all'] as const;
@@ -47,6 +50,9 @@ export interface MatchSetup {
   heals: (typeof HEAL_AMOUNTS)[number];
   drinks: (typeof DRINKS)[number];
   splashes: (typeof SPLASHES)[number];
+  strengths: (typeof STRENGTH_AMOUNTS)[number];
+  speeds: (typeof LONG_AMOUNTS)[number];
+  fires: (typeof LONG_AMOUNTS)[number];
   /** First to this many rounds wins. */
   rounds: (typeof ROUNDS)[number];
   minutes: (typeof TIME_LIMITS)[number];
@@ -54,20 +60,21 @@ export interface MatchSetup {
 
 export const DEFAULT_SETUP: MatchSetup = {
   level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
-  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', rounds: 3, minutes: 0,
+  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0, rounds: 3, minutes: 0,
 };
 
 /** Ready-made kits: what they change of a setup (the opponent, the arena and the rounds stay as chosen). */
 type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes'>;
 export const PRESETS: { name: string; gear: Gear }[] = [
-  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all' } },
-  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'Netherite', gear: { armor: 'netherite', sword: 'netherite', axe: 'netherite', shield: true, food: 'gaps', gaps: 16, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 0, drinks: 'none', splashes: 'none' } },
-  { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison' } },
+  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Netherite', gear: { armor: 'netherite', sword: 'netherite', axe: 'netherite', shield: true, food: 'gaps', gaps: 16, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Splash Pots', gear: { armor: 'netherite', sword: 'netherite', axe: 'none', shield: false, food: 'gaps', gaps: 64, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 12, drinks: 'none', splashes: 'none', strengths: 12, speeds: 2, fires: 2 } },
+  { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison', strengths: 0, speeds: 0, fires: 0 } },
 ];
 
 /** A stored setup, with anything missing or no longer known put back to its default. */
@@ -75,7 +82,7 @@ export function cleanSetup(o: unknown): MatchSetup {
   const s = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
   const allowed: { [K in keyof MatchSetup]: readonly MatchSetup[K][] } = {
     level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
-    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, rounds: ROUNDS, minutes: TIME_LIMITS,
+    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, strengths: STRENGTH_AMOUNTS, speeds: LONG_AMOUNTS, fires: LONG_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
   };
   const out = { ...DEFAULT_SETUP } as Record<string, unknown>;
   for (const [k, list] of Object.entries(allowed)) if ((list as readonly unknown[]).includes(s[k])) out[k] = s[k];
@@ -83,11 +90,11 @@ export function cleanSetup(o: unknown): MatchSetup {
 }
 
 /** The things of a kit that can be laid out, in the order they are laid out by default. */
-export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs', 'heals', 'speed', 'strength', 'fireproof', 'poison', 'slowness', 'weakness'] as const;
+export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs', 'heals', 'speed', 'strength', 'fireproof', 'poison', 'slowness', 'weakness', 'strengths', 'speeds', 'fires'] as const;
 export type Piece = (typeof PIECES)[number];
 /** Which slot each piece goes in (0-8 the hotbar, 9-35 above it, 40 the offhand). */
 export type KitLayout = Record<Piece, number>;
-export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10, heals: 11, speed: 12, strength: 13, fireproof: 14, poison: 15, slowness: 16, weakness: 17 };
+export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10, heals: 11, speed: 12, strength: 13, fireproof: 14, poison: 15, slowness: 16, weakness: 17, strengths: 18, speeds: 19, fires: 20 };
 
 const isSlot = (i: unknown): i is number => Number.isInteger(i) && (((i as number) >= 0 && (i as number) < INVENTORY_SIZE) || i === OFFHAND_SLOT);
 
@@ -132,8 +139,11 @@ function enchant(st: ItemStack, on: keyof typeof ENCHANTED, ench: Enchanting): I
   return Object.keys(e).length ? { ...st, ench: { ...e } } : st;
 }
 export const HEAL_POTION = potionItem('strong_healing', 'splash');
+/** What a fighter throws at its own feet, and how many of each a setup gives. */
+export const BUFF_POTIONS = { strengths: potionItem('strong_strength', 'splash'), speeds: potionItem('long_swiftness', 'splash'), fires: potionItem('long_fire_resistance', 'splash') } as const;
+const BUFFS = ['strengths', 'speeds', 'fires'] as const;
 
-/** The stacks a setup gives, by piece. (Potions do not stack: `kitExtras` has the healing ones after the first.) */
+/** The stacks a setup gives, by piece. (Potions do not stack: `kitExtras` has those after the first.) */
 export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   const one = (item: string, count = 1): ItemStack => ({ item: `blockbound:${item}`, count });
   const out: Partial<Record<Piece, ItemStack>> = {};
@@ -157,10 +167,16 @@ export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   if (drinks === 'strength' || drinks === 'both' || drinks === 'all') out.strength = bottle(potionItem('strong_strength'));
   if (drinks === 'all') out.fireproof = bottle(potionItem('fire_resistance'));
   for (const k of ['poison', 'slowness', 'weakness'] as const) if (splashes === k || splashes === 'all') out[k] = bottle(potionItem(k, 'splash'));
+  for (const k of BUFFS) if (s[k] > 0) out[k] = bottle(BUFF_POTIONS[k]);
   return out;
 }
 /** What a kit has more of than fits one slot: it fills what is free, the hotbar first. */
-export const kitExtras = (s: MatchSetup): ItemStack[] => Array.from({ length: Math.max(0, s.heals - 1) }, () => ({ item: HEAL_POTION, count: 1 }));
+export function kitExtras(s: MatchSetup): ItemStack[] {
+  const more: [item: string, left: number][] = [[HEAL_POTION, s.heals - 1], ...BUFFS.map((k): [string, number] => [BUFF_POTIONS[k], s[k] - 1])], out: ItemStack[] = [];
+  // In turn, so that whatever finds no room any more is not all of one kind.
+  for (let round = 0; more.some(([, n]) => n > round); round++) for (const [item, n] of more) if (n > round) out.push({ item, count: 1 });
+  return out;
+}
 
 export function kitArmor(s: MatchSetup): (ItemStack | null)[] {
   if (s.armor === 'turtle') return [enchant({ item: 'blockbound:turtle_helmet', count: 1 }, 'armor', s.ench), null, null, null];
@@ -184,7 +200,7 @@ export function placed(pieces: Partial<Record<Piece, ItemStack>>, layout: KitLay
   }
   return out;
 }
-const COMES_DOWN: readonly Piece[] = ['snowballs', 'heals', 'speed', 'strength', 'poison', 'slowness', 'weakness', 'fireproof'];
+const COMES_DOWN: readonly Piece[] = ['snowballs', 'heals', 'strengths', 'speeds', 'fires', 'speed', 'strength', 'poison', 'slowness', 'weakness', 'fireproof'];
 
 /** The whole kit slot by slot, the offhand at its own number; `extra` says which are more of the same rather than pieces. */
 export function laidOut(s: MatchSetup, wanted: KitLayout): { slots: (ItemStack | null)[]; extra: Set<number>; at: KitLayout } {

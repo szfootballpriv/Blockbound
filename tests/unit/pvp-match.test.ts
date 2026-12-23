@@ -74,12 +74,13 @@ describe('kits', () => {
   });
 
   it('lays things out as asked, each in a slot of its own', () => {
+    const ALL = { ...DEFAULT_SETUP, ...EVERYTHING, strengths: 3, speeds: 1, fires: 1 } as const;
     const inv = new Inventory();
-    giveKit(inv, { ...DEFAULT_SETUP, ...EVERYTHING }, cleanLayout({ sword: 4, shield: 0, food: OFFHAND_SLOT, axe: 4, bow: 99 }));
+    giveKit(inv, ALL, cleanLayout({ sword: 4, shield: 0, food: OFFHAND_SLOT, axe: 4, bow: 99 }));
     expect(inv.slots[4]!.item).toBe('blockbound:diamond_sword');
     expect(inv.slots[0]!.item).toBe('blockbound:shield');
     expect(inv.offhand).toEqual({ item: 'blockbound:golden_apple', count: 16 });
-    expect([...inv.slots, inv.offhand].filter(Boolean).length).toBe(PIECES.length + kitExtras({ ...DEFAULT_SETUP, ...EVERYTHING }).length);
+    expect([...inv.slots, inv.offhand].filter(Boolean).length).toBe(PIECES.length + kitExtras(ALL).length);
     expect(inv.selected).toBe(4);
   });
 
