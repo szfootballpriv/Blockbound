@@ -141,6 +141,9 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   and potions to drink, throw and leave hanging in the air. Villagers sell
   enchanted goods, monsters wear them, and kits against the bot can have both.
   Results are in [docs/STAGE7_REPORT.md](docs/STAGE7_REPORT.md).
+- **Skins**: draw your own straight onto the 3D character or on the flat picture, or bring one in
+  as a PNG (64 x 64, wide or slim arms, old 64 x 32 ones too); it is seen in the hand, in the
+  inventory and by everybody online, and follows your account to other devices
 - **Stage 7.5, Online Multiplayer & Servers:** a server program that runs shared,
   saved worlds; accounts, public, private and password servers with roles, kicks
   and bans, a server browser, friends, parties, invitations, chat, and practice
