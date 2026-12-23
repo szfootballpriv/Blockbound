@@ -205,7 +205,7 @@ export const fireAspectTicks = (level: number): number => 80 * level;
 /** How much of the blow a sweep passes on (vanilla sweeping_damage_ratio). */
 export const sweepRatio = (level: number): number => (level > 0 ? level / (level + 1) : 0);
 
-const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava']);
+const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor']);
 const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown']);
 
 /**
@@ -220,7 +220,7 @@ export function protection(pieces: Iterable<Enchanted>, cause: DamageCause): num
     const e = enchantsOf(s);
     points += e.protection ?? 0;
     if (FIRE.has(cause)) points += 2 * (e.fire_protection ?? 0);
-    if (cause === 'explosion') points += 2 * (e.blast_protection ?? 0);
+    if (cause === 'explosion' || cause === 'badRespawn') points += 2 * (e.blast_protection ?? 0);
     if (PROJECTILE.has(cause)) points += 2 * (e.projectile_protection ?? 0);
     if (cause === 'fall') points += 3 * (e.feather_falling ?? 0);
   }

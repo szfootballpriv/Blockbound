@@ -95,7 +95,7 @@ export interface StatsSnapshot {
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
+export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'setAnchor' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
   /** A splash potion bursts (`id`: the potion); a puff of smoke `count` tenths of a block wide. */
@@ -128,6 +128,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   | 'levelUp';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
+  /** Stood on magma; a bed or an anchor used in the wrong dimension. */
+  | 'hotFloor' | 'badRespawn'
   | 'sweetBerryBush'
   /** A snowball: no damage, only the push. */
   | 'thrown'
@@ -342,7 +344,9 @@ export type ServerMessage =
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
-  | { t: 'knockback'; vx: number; vy: number; vz: number }
+  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true }
+  /** Something blew up, and took blocks with it (`broke`) or not. */
+  | { t: 'explosion'; x: number; y: number; z: number; power: number; broke?: true }
   /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */
   /** Matches: stand still (or move again); and everything about you starts afresh. */
   | { t: 'hold'; on: boolean }

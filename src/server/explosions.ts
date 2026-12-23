@@ -1,0 +1,159 @@
+import * as B from '../world/blocks';
+import { AIR, BLOCKS, FIRE_AGE, FLUID_KIND, IS_OPAQUE, IS_SOLID } from '../world/blocks';
+import { WORLD_HEIGHT } from '../world/constants';
+import { bedPartnerStep, partnerOf } from '../world/rules';
+import type { DamageCause } from '../game/protocol';
+import { sameItem, type ItemStack } from '../inventory/Inventory';
+import { enchantLevel } from '../inventory/enchantments';
+import { lootFor } from '../interaction/breaking';
+import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
+import { clipBlocks } from './arrows';
+import { wornBy, type Fighter } from './enchantHits';
+import { fireStateAt } from './fire';
+import type { GameServer } from './GameServer';
+import type { Mob } from './mobs/Mob';
+
+/**
+ * Explosions (vanilla ServerExplosion): 1352 rays from the middle to the
+ * faces of a cube wear down as they pass through blocks and take out what
+ * they get through; whoever is within twice the power is hurt and flung by
+ * how near they are and how much of them the blast can see.
+ */
+export interface Blast {
+  x: number; y: number; z: number;
+  power: number;
+  /** Leaves fires where it was (one cell in three). */
+  fire?: boolean;
+  /** Takes blocks with it (not when mobs may not grief). */
+  breaks?: boolean;
+  cause: DamageCause;
+  /** The mob or player behind it, for revenge, loot and what is written of the dead. */
+  by?: Fighter;
+}
+
+const RAYS: readonly [number, number, number][] = (() => {
+  const out: [number, number, number][] = [];
+  for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) {
+    if (i && i < 15 && j && j < 15 && k && k < 15) continue;
+    const x = i / 15 * 2 - 1, y = j / 15 * 2 - 1, z = k / 15 * 2 - 1, d = Math.hypot(x, y, z);
+    out.push([x / d * 0.3, y / d * 0.3, z / d * 0.3]);
+  }
+  return out;
+})();
+
+/** The cells a blast breaks. */
+export function blastedCells(s: GameServer, b: { x: number; y: number; z: number; power: number }): [number, number, number][] {
+  const w = s.world, cells = new Map<number, [number, number, number]>();
+  // Every cell is looked at many times over: each keeps what it takes out of a ray.
+  const R = Math.ceil(b.power * 1.3 / 0.225 * 0.3) + 2, N = 2 * R + 1, ox = Math.floor(b.x) - R, oy = Math.floor(b.y) - R, oz = Math.floor(b.z) - R;
+  const cost = new Float32Array(N * N * N).fill(-1);
+  for (const [dx, dy, dz] of RAYS) {
+    let x = b.x, y = b.y, z = b.z;
+    for (let h = b.power * (0.7 + s.rand() * 0.6); h > 0; h -= 0.22500001) {
+      const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
+      if (cy < 0 || cy >= WORLD_HEIGHT || !w.isLoadedAt(cx, cz)) break;
+      const i = ((cy - oy) * N + (cz - oz)) * N + cx - ox;
+      let c = cost[i];
+      if (c < 0) { const id = w.getBlock(cx, cy, cz); c = cost[i] = id === AIR ? 0 : (B.RESISTANCE[id] + 0.3) * 0.3; }
+      h -= c;
+      if (h > 0 && c > 0 && !cells.has(i)) cells.set(i, [cx, cy, cz]);
+      x += dx; y += dy; z += dz;
+    }
+  }
+  return [...cells.values()].filter(([x, y, z]) => !FLUID_KIND[w.getBlock(x, y, z)] && (!s.rules || s.rules.mayBreak(x, y, z)));
+}
+
+/** How much of a body the blast sees, from 0 to 1 (vanilla getSeenPercent). */
+export function exposure(s: GameServer, b: { x: number; y: number; z: number }, x: number, y: number, z: number, half: number, height: number): number {
+  const sx = 1 / (half * 4 + 1), sy = 1 / (height * 2 + 1), off = (1 - Math.floor(1 / sx) * sx) / 2;
+  let seen = 0, all = 0;
+  for (let i = 0; i <= 1; i += sx) for (let j = 0; j <= 1; j += sy) for (let k = 0; k <= 1; k += sx) {
+    const px = x - half + i * half * 2 + off, py = y + j * height, pz = z - half + k * half * 2 + off;
+    all++;
+    if (!clipBlocks(s.world, px, py, pz, b.x - px, b.y - py, b.z - pz)) seen++;
+  }
+  return all ? seen / all : 0;
+}
+
+/** What is left of the push of a blast through Blast Protection (vanilla explosion_knockback_resistance, 15% a level). */
+const steadied = (f: Fighter): number => Math.max(0, 1 - 0.15 * wornBy(f).reduce((n, i) => n + enchantLevel(i, 'blast_protection'), 0));
+
+export function explode(s: GameServer, b: Blast): void {
+  const w = s.world, cells = b.breaks === false && !b.fire ? [] : blastedCells(s, b);
+  hurtAround(s, b);
+  s.told({ t: 'explosion', x: b.x, y: b.y, z: b.z, power: b.power, ...(b.breaks !== false && cells.length ? { broke: true } : {}) }, b.x, b.z, 128);
+  if (b.breaks !== false) breakCells(s, b, cells);
+  if (b.fire) for (const [x, y, z] of cells) {
+    if (Math.floor(s.rand() * 3) || w.getBlock(x, y, z) !== AIR || y < 1) continue;
+    const below = w.getBlock(x, y - 1, z);
+    if (!IS_SOLID[below] || !IS_OPAQUE[below]) continue;
+    const f = fireStateAt(w, x, y, z, 0);
+    if (f >= 0) w.setBlock(x, y, z, f);
+  }
+}
+
+function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]): void {
+  const w = s.world, piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
+  for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(s.rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+  for (const [x, y, z] of cells) {
+    const id = w.getBlock(x, y, z);
+    if (id === AIR || FLUID_KIND[id]) continue; // (went with its other half)
+    // A thing of two halves goes whole, and drops once.
+    const door = B.DOOR_STATE[id];
+    let loot = id;
+    const whole: [number, number, number][] = [[x, y, z]];
+    if (door) { const oy = door.half === 'upper' ? y - 1 : y + 1, o = w.getBlock(x, oy, z); if (B.DOOR_STATE[o]?.kind === door.kind) { if (door.half === 'upper') loot = o; whole.push([x, oy, z]); } }
+    if (BLOCKS[id].survive === 'bed') { const [dx, dz] = bedPartnerStep(id); if (w.getBlock(x + dx, y, z + dz) === partnerOf(id)) whole.push([x + dx, y, z + dz]); }
+    s.clearQuietly(whole);
+    if (FIRE_AGE[id] >= 0) continue;
+    for (const st of lootFor(loot, null, s.rand, true)) {
+      // vanilla ExplosionDecay: of each item, one in as many as the blast is strong is left.
+      let n = 0;
+      for (let i = 0; i < st.count; i++) if (s.rand() <= 1 / b.power) n++;
+      if (!n) continue;
+      const pile = piles.find((q) => q.stack.count + n <= 16 && sameItem(q.stack, st));
+      if (pile) pile.stack.count += n; else piles.push({ stack: { ...st, count: n }, x, y, z });
+    }
+  }
+  for (const q of piles) s.entities.popResource(q.x, q.y, q.z, q.stack);
+}
+
+function hurtAround(s: GameServer, b: Blast): void {
+  const reach = b.power * 2;
+  /** Harm and push for a body, or null when the blast does not get to it. */
+  const reaches = (x: number, y: number, z: number, eye: number, half: number, height: number): { harm: number; push: [number, number, number] } | null => {
+    const far = Math.hypot(x - b.x, y - b.y, z - b.z) / reach;
+    if (far > 1) return null;
+    const dx = x - b.x, dy = y + eye - b.y, dz = z - b.z, d = Math.hypot(dx, dy, dz);
+    if (d < 1e-6) return null;
+    const e = (1 - far) * exposure(s, b, x, y, z, half, height);
+    return { harm: (e * e + e) / 2 * 7 * reach + 1, push: [dx / d * e, dy / d * e, dz / d * e] };
+  };
+  const by = b.by, mob = by && 'equipment' in by ? by as Mob : undefined, player = by && !mob ? by as Exclude<Fighter, Mob> : undefined;
+  for (const p of [...s.players.values()]) {
+    if (p.stats.dead || p.gameMode === 'spectator') continue;
+    const hit = reaches(p.x, p.y, p.z, eyeHeight(p.sneaking), PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    if (!hit) continue;
+    if (by) p.stats.lastAttacker = mob ? mob.displayName : player!.name; else p.stats.lastAttacker = '';
+    // Explosions hit harder or softer with the difficulty, whoever set them off (vanilla scaling "always").
+    s.strike(p, p.stats.scaleMobDamage(hit.harm), b.cause, b);
+    const k = steadied(p);
+    if (!(p.flying && p.gameMode === 'creative') && !p.riding) s.fling(p, hit.push[0] * k, hit.push[1] * k, hit.push[2] * k);
+  }
+  for (const m of [...s.mobs.mobs.values()]) {
+    if (!m.alive) continue;
+    const hit = reaches(m.x, m.y, m.z, m.eyeY - m.y, m.width / 2, m.height);
+    if (!hit) continue;
+    const k = steadied(m);
+    s.mobs.hurt(m, hit.harm, { cause: b.cause, ...(mob ? { mob } : player ? { player: { id: player.id, x: player.x, z: player.z } } : {}), shoves: false });
+    m.vx += hit.push[0] * k; m.vy += hit.push[1] * k; m.vz += hit.push[2] * k;
+  }
+  for (const e of [...s.entities.items.values(), ...s.entities.orbs.values()]) {
+    if (e.removed) continue;
+    const hit = reaches(e.x, e.y, e.z, 0.2, 0.125, 0.25);
+    if (!hit) continue;
+    e.health -= hit.harm;
+    if (e.health <= 0) s.entities.remove(e);
+    else { e.vx += hit.push[0]; e.vy += hit.push[1]; e.vz += hit.push[2]; }
+  }
+}

@@ -188,7 +188,7 @@ export class WorldSim {
         if ((dx | dy | dz) === 0) continue;
         const nx = x + dx, ny = y + dy, nz = z + dz, n = w.getBlockOr(nx, ny, nz, 0);
         if (!B.FROSTED_ICE.includes(n)) continue;
-        if (n === B.FROSTED_ICE[3]) { if (this.frostNear(nx, ny, nz, 2)) w.setBlock(nx, ny, nz, B.WATER); } else w.setBlock(nx, ny, nz, n + 1);
+        if (n === B.FROSTED_ICE[3]) { if (this.frostNear(nx, ny, nz, 2)) w.setBlock(nx, ny, nz, w.dimension.ultraWarm ? B.AIR : B.WATER); } else w.setBlock(nx, ny, nz, n + 1);
       }
       return;
     }
@@ -426,7 +426,7 @@ export class WorldSim {
       }
     } else if (id === B.ICE) {
       // Melts near light sources (vanilla: block light > 11 - opacity).
-      if (w.getBlockLight(x, y, z) > 11 - LIGHT_OPACITY[B.ICE]) w.setBlock(x, y, z, B.WATER);
+      if (w.getBlockLight(x, y, z) > 11 - LIGHT_OPACITY[B.ICE]) w.setBlock(x, y, z, w.dimension.ultraWarm ? B.AIR : B.WATER);
     } else if (id === B.SNOW) {
       if (w.getBlockLight(x, y, z) > 11) w.setBlock(x, y, z, B.AIR);
     }

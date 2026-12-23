@@ -30,7 +30,7 @@ interface State {
   fall: number;
   tokens: number; at: number;
   /** Pushes sent, not yet seen in a move; each may explain three, for something else may look like it first. */
-  pushes: { v: Vec; until: number; uses: number }[];
+  pushes: { v: Vec; add: boolean; until: number; uses: number }[];
   gaits: [Gait, Gait]; gaitTick: number;
   refused: number;
   fresh: boolean;
@@ -69,10 +69,10 @@ export class MoveGuard {
   refusedOf(id: string): number { return this.states.get(id)?.refused ?? 0; }
 
   /** What the server tells a player that changes how it moves. */
-  told(p: ServerPlayer, msg: { t: string } & Partial<Vec>): void {
+  told(p: ServerPlayer, msg: { t: string; add?: true } & Partial<Vec>): void {
     if (msg.t === 'knockback') {
       const s = this.state(p);
-      s.pushes.push({ v: { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, until: this.tick() + LATE_TICKS * 1.5, uses: 3 });
+      s.pushes.push({ v: { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, add: !!msg.add, until: this.tick() + LATE_TICKS * 1.5, uses: 3 });
       if (s.pushes.length > 8) s.pushes.shift();
     } else if (msg.t === 'teleport' || msg.t === 'mount') {
       const s = this.state(p);
@@ -206,9 +206,9 @@ export class MoveGuard {
       const extra = nudge();
       if (extra > 0) drag = explains(s.vh, s.vv, extra);
       for (let i = 0; drag < 0 && i < s.pushes.length; i++) {
-        const { v, until } = s.pushes[i];
+        const { v, until, add } = s.pushes[i];
         if (until < t) continue;
-        drag = explains(Math.hypot(v.vx, v.vz), v.vy, extra);
+        drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra);
         if (drag >= 0) { s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
       }
       if (drag < 0 && this.changedNear(p, m)) {

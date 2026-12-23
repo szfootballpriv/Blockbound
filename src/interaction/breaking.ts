@@ -91,12 +91,13 @@ const between = (rand: Rand, lo: number, hi: number) => lo + Math.floor(rand() *
 /**
  * Items dropped when a block is broken in survival with `heldItem`
  * (vanilla block loot tables). Silk Touch takes most blocks up whole, and
- * Fortune raises what the others give.
+ * Fortune raises what the others give. A blast gets at everything that
+ * takes a tool.
  */
-export function lootFor(blockId: number, heldItem: Tool, rand: Rand): ItemStack[] {
+export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = false): ItemStack[] {
   const def = getBlock(blockId);
   const held = toolDef(heldItem), { silk_touch: silk, fortune = 0 } = toolEnch(heldItem);
-  if (!canHarvest(blockId, held)) return [];
+  if (!blast && !canHarvest(blockId, held)) return [];
   if (silk && B.INFESTED_HOST[blockId] !== undefined) return [{ item: getBlock(B.INFESTED_HOST[blockId]).item!, count: 1 }];
   if (silk && SILKABLE.has(blockId) && def.item) return [{ item: def.item, count: 1 }];
   /** The three ways Fortune counts (vanilla ApplyBonusCount). */

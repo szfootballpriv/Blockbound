@@ -65,7 +65,7 @@ function igniteOddsAt(w: World, x: number, y: number, z: number): number {
 
 /** The fire block of an age that can exist at (x,y,z), or -1 if fire cannot. */
 export function fireStateAt(w: World, x: number, y: number, z: number, age: number): number {
-  const id = FIRE_AGES[Math.max(0, Math.min(15, age))];
+  const id = canSurvive(w, x, y, z, B.SOUL_FIRE) ? B.SOUL_FIRE : FIRE_AGES[Math.max(0, Math.min(15, age))];
   return canSurvive(w, x, y, z, id) ? id : -1;
 }
 
@@ -76,6 +76,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   const age = FIRE_AGE[id];
   if (age < 0) return false;
   if (!canSurvive(w, x, y, z, id)) { ctx.remove(x, y, z); return false; }
+  if (id === B.SOUL_FIRE) return false; // it burns as it is for as long as its ground is there
   if (ctx.raining && isNearRain(ctx, x, y, z) && r.next() < 0.2 + age * 0.03) { ctx.remove(x, y, z); return false; }
   // vanilla #infiniburn: netherrack and magma feed a fire for ever.
   const below = w.getBlock(x, y - 1, z), forever = below === B.NETHERRACK || below === B.MAGMA_BLOCK;

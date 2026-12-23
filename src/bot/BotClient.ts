@@ -124,7 +124,7 @@ export class BotClient {
         this.teleportId = msg.tp;
         break;
       }
-      case 'knockback': this.physics.vx = msg.vx; this.physics.vy = msg.vy; this.physics.vz = msg.vz; break;
+      case 'knockback': { const k = msg.add ? 1 : 0, b = this.physics; b.vx = b.vx * k + msg.vx; b.vy = b.vy * k + msg.vy; b.vz = b.vz * k + msg.vz; break; }
       case 'useFinished': this.interaction.useFinished(); break;
       case 'cooldown': if (msg.ticks > 0) this.cooldowns.set(msg.item, this.ticks + msg.ticks); else this.cooldowns.delete(msg.item); break;
       case 'hurt': this.brain.hurt?.(msg.amount); break;

@@ -40,6 +40,7 @@ import { kneelTo } from './mobs/camel';
 import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
+import { explode, type Blast } from './explosions';
 import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
@@ -436,7 +437,7 @@ export class GameServer {
     world.onChunkRemoved((c) => { this.entities.storeInChunk(c, true); this.blockEntities.storeInChunk(c, true); });
     // Plants that lose their support or are washed away by water drop their loot.
     world.onBlockChanged((ch) => {
-      if (BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) this.bedRemoved(ch.x, ch.y, ch.z);
+      if ((BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) || (B.ANCHOR_CHARGE[ch.prev] >= 0 && B.ANCHOR_CHARGE[ch.id] < 0)) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
       if ((def.survive === 'none' && ch.prev !== B.COBWEB) || FIRE_AGE[ch.prev] >= 0) return;
       if (def.survive === 'seagrass' && BLOCKS[ch.id].survive === 'seagrass') return; // grown taller
@@ -957,14 +958,14 @@ export class GameServer {
     }
     // Cactus: any cactus cell overlapping the body (its collision box is inset, so touching counts).
     // Fire: any fire cell the body overlaps (vanilla entityInside).
-    let touchingCactus = false, inFire = false, thorns = false;
+    let touchingCactus = false, inFire = false, soulFire = false, thorns = false;
     const e = 1e-7;
     for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking) - e); y++) {
       for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
         for (let x = Math.floor(p.x - h + e); x <= Math.floor(p.x + h - e); x++) {
           const id = w.getBlock(x, y, z);
           if (id === CACTUS) touchingCactus = true;
-          else if (FIRE_AGE[id] >= 0) inFire = true;
+          else if (FIRE_AGE[id] >= 0) { inFire = true; if (id === B.SOUL_FIRE) soulFire = true; }
           else if (B.BERRY_AGE[id] > 0) thorns = true;
         }
       }
@@ -975,8 +976,10 @@ export class GameServer {
     const moved = Math.abs(p.x - p.tickX) >= 0.003 || Math.abs(p.z - p.tickZ) >= 0.003;
     p.tickX = p.x; p.tickZ = p.z;
     return {
-      eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, inRain, inWall, touchingCactus,
+      eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain, inWall, touchingCactus,
       inThornyBush: thorns && moved,
+      // vanilla MagmaBlock.stepOn: not for those who tread carefully.
+      hotFloor: p.onGround && !p.sneaking && !p.riding && w.getBlock(ex, Math.floor(p.y - 0.2), ez) === B.MAGMA_BLOCK && !enchantLevel(p.inventory.armor[3], 'frost_walker'),
       turtleShell: p.inventory.armor[0]?.item === 'blockbound:turtle_helmet',
       // vanilla decreaseAirSupply: with Respiration l, only one breath in l + 1 is used.
       spareAir: eyesInWater && this.rand() >= 1 / (enchantLevel(p.inventory.armor[0], 'respiration') + 1),
@@ -1056,6 +1059,19 @@ export class GameServer {
       if (p.onGround) vy = Math.min(0.4, vy / 2 + k.strength);
     }
     if (vx !== 0 || vz !== 0) p.send({ t: 'knockback', vx, vy, vz });
+  }
+
+  /** Something flings a player, on top of whatever motion they have (vanilla Entity.push from an explosion). */
+  fling(p: ServerPlayer, vx: number, vy: number, vz: number): void {
+    if (vx || vy || vz) p.send({ t: 'knockback', vx, vy, vz, add: true });
+  }
+
+  /** Something blows up. */
+  explode(b: Blast): void { explode(this, b); }
+
+  /** Tell everyone within `far` blocks. */
+  told(msg: ServerMessage, x: number, z: number, far: number): void {
+    for (const o of this.players.values()) if ((o.x - x) ** 2 + (o.z - z) ** 2 <= far * far) o.send(msg);
   }
 
   /** Run something with the offhand's item in the hand that does things. */
@@ -1233,7 +1249,8 @@ export class GameServer {
     if (this.rules && !this.rules.mayRespawn) return;
     // Back in the dimension of their bed or anchor, else where the world begins.
     const main = this.dimensions?.main.server ?? this, home = p.spawnPoint && this.dimensions?.get(p.spawnPoint.dimension ?? OVERWORLD.id)?.server || main;
-    if (home !== this) {
+    // (An anchor far from where they died has to be there before it can take them in.)
+    if (home !== this || (p.spawnPoint && this.dimensions && !this.world.dimension.natural && !this.world.isLoadedAt(p.spawnPoint.x, p.spawnPoint.z))) {
       const at = p.spawnPoint ?? main.spawn;
       this.dimensions!.travel(p, { to: home.world.dimension.id, x: at.x, y: at.y, z: at.z, reach: 1, arrive: (there) => there.revive(p) ?? this.beginAnew() });
       return;
@@ -1263,7 +1280,9 @@ export class GameServer {
         // Unloaded chunks do not change, and breaking a bed clears the points using it: it is still there.
         return { x: bed.x + 0.5, y: bed.y + 0.5625, z: bed.z + 0.5 };
       }
-      const at = BLOCKS[this.world.getBlock(bed.x, bed.y, bed.z)].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : null;
+      const id = this.world.getBlock(bed.x, bed.y, bed.z), charge = this.world.dimension.natural ? 0 : B.ANCHOR_CHARGE[id];
+      const at = BLOCKS[id].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : charge > 0 ? this.besideAnchor(bed.x, bed.y, bed.z) : null;
+      if (at && charge > 0) this.world.setBlock(bed.x, bed.y, bed.z, B.RESPAWN_ANCHORS[charge - 1]); // each time costs a charge
       if (at) return at;
       p.spawnPoint = null;
       p.send({ t: 'message', text: 'You have no home bed or charged respawn anchor, or it was obstructed' });
@@ -1309,6 +1328,13 @@ export class GameServer {
     this.noDrop.delete(k);
   }
 
+  /** Take away what belongs together (a bed, a door) at once: no half of it drops for want of the other. */
+  clearQuietly(cells: [number, number, number][]): void {
+    for (const [x, y, z] of cells) this.noDrop.add(`${x},${y},${z}`);
+    for (const [x, y, z] of cells) this.world.setBlock(x, y, z, B.remnant(this.world.getBlock(x, y, z)));
+    for (const [x, y, z] of cells) this.noDrop.delete(`${x},${y},${z}`);
+  }
+
   // --- Beds and sleeping ------------------------------------------------------------
 
   /** Is it day for sleeping right now (vanilla Level.isDay; thunderstorms count as night)? */
@@ -1333,6 +1359,14 @@ export class GameServer {
    */
   useBed(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const head = this.bedHead(x, y, z);
+    // vanilla: where no days pass, a bed blows up under whoever tries it.
+    if (!this.world.dimension.natural) {
+      if (p.stats.dead || p.gameMode === 'spectator') return false;
+      const at = head ?? { x, y, z }, id = this.world.getBlock(at.x, at.y, at.z), [dx, dz] = bedPartnerStep(id);
+      this.clearQuietly([[at.x, at.y, at.z], ...(this.world.getBlock(at.x + dx, at.y, at.z + dz) === partnerOf(id) ? [[at.x + dx, at.y, at.z + dz] as [number, number, number]] : [])]);
+      this.explode({ x: at.x + 0.5, y: at.y + 0.5, z: at.z + 0.5, power: 5, fire: true, cause: 'badRespawn' });
+      return true;
+    }
     if (!head || p.sleeping || p.stats.dead) return false;
     const headId = this.world.getBlock(head.x, head.y, head.z);
     const [fdx, fdz] = bedPartnerStep(headId);
@@ -1371,6 +1405,46 @@ export class GameServer {
     p.send({ t: 'sleep', x: head.x, y: head.y, z: head.z, facing: BLOCKS[headId].facing ?? 'south' });
     this.announceSleepers();
     return true;
+  }
+
+  /**
+   * Right-click on a respawn anchor (vanilla RespawnAnchorBlock): glowstone
+   * charges it, up to four; charged, it becomes the point to come back to
+   * in the Nether, and blows up anywhere else.
+   */
+  private useAnchor(p: ServerPlayer, x: number, y: number, z: number): boolean {
+    const w = this.world, charge = B.ANCHOR_CHARGE[w.getBlock(x, y, z)], held = p.inventory.selectedStack()?.item;
+    if (charge < 0 || p.stats.dead || p.gameMode === 'spectator') return false;
+    if (charge < 4 && held === 'blockbound:glowstone') {
+      w.setBlock(x, y, z, B.RESPAWN_ANCHORS[charge + 1]);
+      this.fx('chargeAnchor', x + 0.5, y + 0.5, z + 0.5);
+      if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+      return true;
+    }
+    if (charge === 0 || (charge < 4 && p.inventory.offhand?.item === 'blockbound:glowstone')) return false;
+    if (w.dimension.natural) {
+      this.clearQuietly([[x, y, z]]);
+      const wet = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, -1]].some(([dx, dy, dz]) => FLUID_KIND[w.getBlock(x + dx, y + dy, z + dz)] === FLUID_WATER);
+      this.explode({ x: x + 0.5, y: y + 0.5, z: z + 0.5, power: 5, fire: !wet, breaks: !wet, cause: 'badRespawn' });
+      return true;
+    }
+    const sp = p.spawnPoint;
+    if (!sp || sp.x !== x || sp.y !== y || sp.z !== z || sp.dimension !== w.dimension.id) {
+      p.spawnPoint = { x, y, z, dimension: w.dimension.id };
+      p.send({ t: 'message', text: 'Respawn point set' });
+      this.fx('setAnchor', x + 0.5, y + 0.5, z + 0.5);
+    }
+    return true;
+  }
+
+  /** Where there is room to stand around an anchor (vanilla findStandUpPosition): beside it, below, above, then on it. */
+  private besideAnchor(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
+    const w = this.world, free = (id: number) => !IS_SOLID[id] && !FLUID_KIND[id] && FIRE_AGE[id] < 0;
+    const fits = (cx: number, cy: number, cz: number) => free(w.getBlock(cx, cy, cz)) && free(w.getBlock(cx, cy + 1, cz)) && sturdyTop(w.getBlock(cx, cy - 1, cz)) && w.getBlock(cx, cy - 1, cz) !== B.MAGMA_BLOCK;
+    for (const dy of [0, -1, 1]) for (const [dx, dz] of [[0, -1], [-1, 0], [0, 1], [1, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      if (fits(x + dx, y + dy, z + dz)) return { x: x + dx + 0.5, y: y + dy, z: z + dz + 0.5 };
+    }
+    return fits(x, y + 1, z) ? { x: x + 0.5, y: y + 1, z: z + 0.5 } : null;
   }
 
   /** Get out of bed and stand up beside it (`slept`: the night was skipped). */
@@ -1415,7 +1489,7 @@ export class GameServer {
     for (const o of living) this.wake(o, true);
   }
 
-  /** A bed head was removed: players using it as their respawn point lose it, sleepers wake. */
+  /** A bed head or an anchor was removed: players using it as their respawn point lose it, sleepers wake. */
   private bedRemoved(x: number, y: number, z: number): void {
     for (const o of this.dimensions?.players() ?? this.players.values()) {
       const s = o.spawnPoint;
@@ -2681,7 +2755,7 @@ export class GameServer {
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
     const eggs = p.gameMode === 'survival' ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
-    const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && p.gameMode === 'survival' && !silk && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
+    const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && p.gameMode === 'survival' && !silk && !this.world.dimension.ultraWarm && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
@@ -2920,6 +2994,7 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.pickBerries(x, y, z);
     }
+    if (!bypass && B.ANCHOR_CHARGE[this.world.getBlock(x, y, z)] >= 0 && this.inReach(p, x, y, z) && this.useAnchor(p, x, y, z)) return true;
     if (!bypass && this.inReach(p, x, y, z) && (this.useComposter(p, x, y, z) || this.useCauldron(p, x, y, z))) return true;
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
@@ -3086,10 +3161,15 @@ export class GameServer {
     if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     const there = w.getBlock(tx, ty, tz);
     if (!holds(there)) { this.reject(p, 'useItem', 'occupied'); return false; }
+    // vanilla: water goes up in steam where the air burns.
+    const boils = item.fluid === 'water' && w.dimension.ultraWarm;
+    if (boils) this.fx('boil', tx + 0.5, ty + 0.5, tz + 0.5);
     // A plant in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
-    if (there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
-    w.setBlock(tx, ty, tz, fluid);
-    this.fx(item.fluid === 'lava' ? 'emptyLava' : 'emptyWater', tx + 0.5, ty + 0.5, tz + 0.5);
+    if (!boils && there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
+    if (!boils) {
+      w.setBlock(tx, ty, tz, fluid);
+      this.fx(item.fluid === 'lava' ? 'emptyLava' : 'emptyWater', tx + 0.5, ty + 0.5, tz + 0.5);
+    }
     // vanilla MobBucketItem: what was swimming in it comes out too.
     if (item.holds) {
       const m = this.mobs.spawn(item.holds as MobType, tx + 0.5, ty, tz + 0.5, yaw);
@@ -3299,7 +3379,8 @@ export class GameServer {
     if (fire < 0 && !portal) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
     if (!portal) this.world.setBlock(tx, ty, tz, fire);
     this.fx('ignite', tx + 0.5, ty + 0.5, tz + 0.5);
-    if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
+    // Flint and steel wears; a fire charge is gone (vanilla FireChargeItem.useOn).
+    if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
     return true;
   }
 

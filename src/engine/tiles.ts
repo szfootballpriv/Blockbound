@@ -47,7 +47,7 @@ export const TILE_NAMES = [
   ...frames('fire', 32), ...frames('lava', 32),
   'flint', 'flint_and_steel', 'farmland', 'farmland_moist', 'wheat_stage0', 'wheat_stage1', 'wheat_stage2', 'wheat_stage3', 'wheat_stage4', 'wheat_stage5', 'wheat_stage6', 'wheat_stage7', 'wheat_seeds', 'wheat', 'bread', 'oak_sapling', 'birch_sapling', 'spruce_sapling', 'jungle_sapling', 'acacia_sapling', 'dark_oak_sapling', 'bucket', 'water_bucket', 'lava_bucket',
   // Particle sprites.
-  ...frames('smoke', 8), 'flame', 'lava_spark', 'soul_flame',
+  ...frames('smoke', 8), 'flame', 'lava_spark', 'soul_flame', ...frames('explosion', 8),
   // Torches and beds.
   'torch', 'bed_head_top', 'bed_foot_top', 'bed_head_side', 'bed_foot_side', 'bed_head_end', 'bed_foot_end', 'bed_bottom', 'white_bed',
   // Mob drops.

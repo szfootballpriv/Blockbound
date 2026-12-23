@@ -3,7 +3,7 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK,
 } from '../world/blocks';
 import { joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
@@ -315,6 +315,7 @@ export function meshSection(input: MeshInput): MeshResult {
               cornerShade[c] = Math.round(fs * 255);
             }
           }
+          if (id === MAGMA_BLOCK) cornerBlk.fill(255); // it glows by itself (vanilla emissiveRendering)
           const corners = CORNERS[f];
           const uvs = FACE_ROT[id * 6 + f] ? UVS_ROT : UVS;
           for (let c = 0; c < 4; c++) {

@@ -152,7 +152,7 @@ export const PAST_RESISTANCE: ReadonlySet<string> = new Set(['starve', 'outOfWor
 export const gravityOf = (gravity: number, slowFalling: boolean, vy: number): number => (slowFalling && vy <= 0 ? Math.min(gravity, 0.01) : gravity);
 
 /** Fire and lava, which fire resistance keeps out (vanilla #is_fire). */
-export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava']);
+export const FIRE_CAUSES: ReadonlySet<string> = new Set(['inFire', 'onFire', 'lava', 'hotFloor']);
 
 /** Undead mobs ignore these (vanilla LivingEntity.canBeAffected for the undead). */
 export const UNDEAD_IMMUNE: ReadonlySet<EffectId> = new Set(['poison', 'regeneration']);

@@ -1291,6 +1291,21 @@ for (const b of BLOCKS) {
   if (c && b.solid) COLLISION.set(c, b.id * 6);
   else COLLISION[b.id * 6] = NaN;
 }
+/**
+ * What each block stands up to (vanilla explosionResistance): masonry is
+ * tougher than it is hard to dig, and so are planks and what is made of them.
+ */
+export const RESISTANCE = new Float32Array(BLOCK_COUNT);
+const TOUGH: [number, RegExp][] = [
+  [1200, /^(enchanting_table|(chipped_|damaged_)?anvil)/],
+  [6, /^(stone(_bricks)?|granite|diorite|andesite|chiseled_stone_bricks|polished_(granite|diorite|andesite)|(mossy_)?cobblestone|bricks|iron_block|grindstone)$/],
+  [4.2, /^(\w+_)?terracotta$/],
+  [3, /_(planks|fence|fence_gate)(_|$)/],
+];
+for (const b of BLOCKS) RESISTANCE[b.id] = TOUGH.find(([r, name]) => b.resistance < r && name.test(b.name.slice(11)))?.[0] ?? b.resistance;
+/** Charge of a respawn anchor, 0 to 4, or -1. */
+export const ANCHOR_CHARGE = new Int8Array(BLOCK_COUNT).fill(-1);
+RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,

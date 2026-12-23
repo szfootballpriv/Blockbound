@@ -517,6 +517,8 @@ export class Game {
         if (msg.kind === 'itemBurn') {
           // Burning up in fire or lava: a puff of smoke.
           for (let i = 0; i < 6; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.3, msg.y + Math.random() * 0.2, msg.z + (Math.random() - 0.5) * 0.3, 0, 0.02, 0, i < 2);
+        } else if (msg.kind === 'boil') {
+          for (let i = 0; i < 8; i++) this.particles.smoke(msg.x - 0.5 + Math.random(), msg.y - 0.5 + Math.random(), msg.z - 0.5 + Math.random(), 0, 0, 0, true);
         } else if (msg.kind === 'extinguish') {
           for (let i = 0; i < 4; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y - 0.4 + Math.random() * 0.3, msg.z + (Math.random() - 0.5) * 0.6, 0, 0.01, 0, true);
         }
@@ -565,9 +567,13 @@ export class Game {
       case 'knockback': {
         // The server's word replaces whatever motion there was (vanilla lerpMotion).
         const p = this.physics;
-        p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz;
+        if (msg.add) { p.vx += msg.vx; p.vy += msg.vy; p.vz += msg.vz; } else { p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz; }
         break;
       }
+      case 'explosion':
+        this.particles.explosion(msg.x, msg.y, msg.z, msg.power, !!msg.broke);
+        this.sfx('lightning.impact', { x: msg.x, y: msg.y, z: msg.z, volume: 4, pitch: (1 + (Math.random() - Math.random()) * 0.2) * 0.7 });
+        break;
       case 'cooldown':
         if (msg.ticks > 0) this.cooldowns.set(msg.item, { until: this.ticks + msg.ticks, total: msg.ticks });
         else this.cooldowns.delete(msg.item);
@@ -878,6 +884,7 @@ export class Game {
       // vanilla entity.player.levelup: the louder the higher, up to level 30.
       case 'levelUp': this.sfx('xp.level', { ...at, volume: Math.min(1, (power ?? 30) / 30) * 0.75 }); break;
       case 'ignite': this.sfx('fire.ignite', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
+      case 'boil': // vanilla block.fire.extinguish, as water goes up in steam
       case 'extinguish': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
       case 'itemBurn': this.sfx('fizz', { ...at, volume: 0.4, pitch: 2 + Math.random() * 0.4 }); break;
       // (A soft thud of wool until leads get a sound of their own.)

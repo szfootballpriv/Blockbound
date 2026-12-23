@@ -5,7 +5,7 @@ import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN, INFESTED_HOST,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
-import { BLOCKS } from '../../world/blocks';
+import { BLOCKS, MAGMA_BLOCK, SOUL_FIRE } from '../../world/blocks';
 import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../world/blocks';
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
@@ -157,12 +157,14 @@ export interface MobDamage {
   mob?: Mob;
   /** Where the knockback comes from when it is not the player's position (an arrow's flight). */
   from?: { x: number; z: number };
+  /** Knocks nobody back by itself (vanilla #no_knockback: an explosion pushes in its own way). */
+  shoves?: false;
 }
 
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 /** Harm wolf armor does not take in the wolf's stead (vanilla #bypasses_wolf_armor). */
 const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
-const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming']);
+const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
 
 /** Does the line from a point along (dx, dy, dz) pass through the box before its end? */
 function lineHits(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
@@ -1232,11 +1234,11 @@ export class MobManager implements MobEnv {
     if (m.y < -64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
-    let inFire = false, cactus = false, thorns = false;
+    let inFire = 0, cactus = false, thorns = false;
     for (let y = Math.floor(m.y + e); y <= Math.floor(m.y + m.height - e); y++) {
       for (let z = Math.floor(m.z - h + e); z <= Math.floor(m.z + h - e); z++) for (let x = Math.floor(m.x - h + e); x <= Math.floor(m.x + h - e); x++) {
         const id = w.getBlockOr(x, y, z, AIR);
-        if (FIRE_AGE[id] >= 0) inFire = true;
+        if (FIRE_AGE[id] >= 0) inFire = Math.max(inFire, id === SOUL_FIRE ? 2 : 1);
         else if (id === CACTUS) cactus = true;
         else if (BERRY_AGE[id] > 0) thorns = true;
       }
@@ -1253,8 +1255,9 @@ export class MobManager implements MobEnv {
     }
     const bx = Math.floor(m.x), by = Math.floor(m.eyeY), bz = Math.floor(m.z);
     if (m.inWater || this.host.rainingAt(bx, by, bz)) m.fire = 0;
-    if (m.inLava) { setAlight(m, 300); this.hurt(m, 4, { cause: 'lava' }); }
-    if (inFire) { if (!m.inWater) setAlight(m, 160); this.hurt(m, 1, { cause: 'inFire' }); }
+    if (m.def.fireImmune) m.fire = 0;
+    if (m.inLava) { if (!m.def.fireImmune) setAlight(m, 300); this.hurt(m, 4, { cause: 'lava' }); }
+    if (inFire) { if (!m.inWater && !m.def.fireImmune) setAlight(m, 160); this.hurt(m, inFire, { cause: 'inFire' }); }
     if (m.fire > 0) {
       if (m.fire % 20 === 0 && !m.inLava) this.hurt(m, 1, { cause: 'onFire' });
       m.fire--;
@@ -1293,6 +1296,7 @@ export class MobManager implements MobEnv {
     if (m.dead) return;
     if (m.inWall(w)) this.hurt(m, 1, { cause: 'inWall' });
     if (cactus) this.hurt(m, 1, { cause: 'cactus' });
+    if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
   }
 
   /**
@@ -1305,7 +1309,7 @@ export class MobManager implements MobEnv {
   hurt(m: Mob, amount: number, src: MobDamage): number {
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
-    if (m.effects.has('fire_resistance') && FIRE_CAUSES.has(src.cause)) return 0;
+    if ((m.def.fireImmune || m.effects.has('fire_resistance')) && FIRE_CAUSES.has(src.cause)) return 0;
     if (m.type === 'witch' && (src.cause === 'magic' || src.cause === 'thorns')) { if (src.mob === m) return 0; amount *= 0.15; } // vanilla Witch.getDamageAfterMagicAbsorb
     if (src.cause === 'fallingAnvil' && m.equipment.head) { this.wearPiece(m, 'head', Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
     if (m.roll !== 'idle') amount = Math.max(0, (amount - 1) / 2); // vanilla Armadillo.hurt: half of it stops at the shell
@@ -1356,7 +1360,7 @@ export class MobManager implements MobEnv {
       m.lastHurtByTime = m.age;
     }
     const from = src.from ?? src.player ?? src.mob;
-    if (fresh && from) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
+    if (fresh && from && src.shoves !== false) this.knockback(m, 0.4, from.x - m.x, from.z - m.z);
     if (fresh) this.event(m, 'hurt');
     if (m.type === 'villager' && src.player && m.health > 0) { think(m.trader!, src.player.id, 'hurt', 25); this.event(m, 'angry'); }
     if (m.type === 'silverfish' && m.alarm === 0 && (src.player || src.mob || src.cause === 'magic')) m.alarm = ALARM_TICKS;

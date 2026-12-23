@@ -37,8 +37,8 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11;
-let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12;
+let SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -76,7 +76,7 @@ export class Particles {
     };
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
-      SMOKE_BASE = tileIndex('smoke_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
+      SMOKE_BASE = tileIndex('smoke_0'); BLAST_BASE = tileIndex('explosion_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
       CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); ANGRY_LAYER = tileIndex('angry'); EFFECT_BASE = tileIndex('effect_0');
     }
     g.setAttribute('iPos', this.aPos);
@@ -446,9 +446,33 @@ export class Particles {
     this.box[i] = 0.1;
   }
 
+  /** Blasts still going off (vanilla HugeExplosionSeedParticle: eight ticks of clouds). */
+  private blasts: { x: number; y: number; z: number; age: number; r: number }[] = [];
+
+  /** An explosion: clouds of white fire bursting one after another, and smoke flung out of what it broke. */
+  explosion(x: number, y: number, z: number, power: number, broke: boolean): void {
+    if (broke && power >= 2) this.blasts.push({ x, y, z, age: 0, r: Math.min(4, power) });
+    else this.cloud(x, y, z, 1.6, 1);
+    const n = Math.round(16 * power);
+    for (let i = 0; i < n; i++) {
+      const u = Math.random() * 2 - 1, a = Math.random() * Math.PI * 2, s = Math.sqrt(1 - u * u), out = Math.random() ** 0.5 * power;
+      const dx = s * Math.cos(a), dy = u, dz = s * Math.sin(a), k = 0.5 / (out / power + 0.1) * (Math.random() * Math.random() + 0.3) * 0.5;
+      if (i & 1) this.poof(x + dx * out * 0.6, y + dy * out * 0.6, z + dz * out * 0.6, dx * k, dy * k, dz * k);
+      else this.smoke(x + dx * out, y + dy * out, z + dz * out, dx * k * 0.5, dy * k * 0.5, dz * k * 0.5, i % 4 === 0);
+    }
+  }
+  private cloud(x: number, y: number, z: number, size: number, grey = Math.random() * 0.4 + 0.6): void {
+    this.sprite(BLAST, x, y, z, 0, 0, 0, BLAST_BASE, grey, size, 6 + Math.floor(Math.random() * 4), 0, 0, true);
+  }
+
   /** Once per client tick: vanilla Particle.tick (gravity 0.04, drag 0.98, ground friction 0.7). */
   tick(): void {
     const b = this.body;
+    if (this.blasts.length) this.blasts = this.blasts.filter((e) => {
+      const g = () => (Math.random() - Math.random()) * e.r;
+      for (let i = 0; i < 9; i++) this.cloud(e.x + g(), e.y + g(), e.z + g(), 1.55 * (1 - 0.5 * e.age / 8) + 0.3);
+      return ++e.age < 8;
+    });
     for (let i = 0; i < this.count; i++) {
       if (++this.age[i] >= this.life[i]) {
         this.removeAt(i);
@@ -480,6 +504,9 @@ export class Particles {
         // vanilla: fast at first, then easing in; `back` runs it the other way (REVERSE_PORTAL).
         const t = this.age[i] / this.life[i], f = this.back[i] ? t : 1 + t - 2 * t * t;
         this.x[i] = this.grav[i] + this.vx[i] * f; this.y[i] = this.fric[i] + this.vy[i] * f + (this.back[i] ? 0 : 1 - t); this.z[i] = this.box[i] + this.vz[i] * f;
+        continue;
+      } else if (kind === BLAST) {
+        this.aTex.setZ(i, BLAST_BASE + Math.min(7, Math.floor(this.age[i] * 8 / this.life[i])));
         continue;
       } else if (kind === SWEEP) {
         this.aTex.setZ(i, SWEEP_BASE + Math.min(3, Math.floor(this.age[i] * 4 / this.life[i])));
@@ -537,7 +564,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

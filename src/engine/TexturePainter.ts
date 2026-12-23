@@ -979,6 +979,25 @@ function paintFx(make: Make, r: Random): void {
       t.set(x, y, scale([255, 255, 255], Math.min(1, shade)));
     }
   });
+  // An explosion (vanilla explosion_0..15): a white flash that billows out into a clump of puffs, which come apart and blow away.
+  const puffs = Array.from({ length: 9 }, (_, i) => ({ a: i ? i * 0.785 + r.next() * 0.5 : 0, out: i ? 0.75 + r.next() * 0.25 : 0, size: i ? 0.8 + r.next() * 0.35 : 1.35, late: r.next() * 0.3 }));
+  for (let k = 0; k < 8; k++) make(`explosion_${k}`, (t) => {
+    clear(t);
+    const g = k / 7, spread = 1.2 + 4.1 * Math.min(1, g * 2) ** 0.7;
+    for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+      let best = 0, light = 0;
+      for (const q of puffs) {
+        const px = 8 + Math.cos(q.a) * q.out * spread, py = 8 + Math.sin(q.a) * q.out * spread;
+        const size = q.size * (1.9 + 1.5 * Math.min(1, g * 2.5)) * Math.max(0, 1 - Math.max(0, g - 0.45 - q.late) * 2.2) * (q.out || g < 0.4 ? 1 : 1.4 - g);
+        const dx = x + 0.5 - px, dy = y + 0.5 - py, d = Math.hypot(dx, dy) / Math.max(0.01, size);
+        if (d < 1 && 1 - d > best) { best = 1 - d; light = -(dx + dy) / (size * 3); }
+      }
+      if (best <= 0 || (best < 0.3 && r.next() < 0.18 + g * 0.5)) continue;
+      const lit = 0.74 + 0.36 * Math.min(1, best * 1.8) + 0.14 * light - 0.2 * g + (r.next() - 0.5) * 0.07, heat = Math.max(0, 1 - g * 2.4) * (1 - best);
+      const c = (f: number) => Math.min(255, Math.round(255 * lit * f));
+      t.set(x, y, [c(1), c(1 - 0.14 * heat), c(1 - 0.45 * heat)]);
+    }
+  });
   for (const soul of [false, true]) make(soul ? 'soul_flame' : 'flame', (t) => {
     clear(t);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {

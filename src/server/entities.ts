@@ -407,9 +407,12 @@ export class EntityManager {
     // Fire and lava burn items (vanilla: fire 1 damage a tick, lava 4 and a hop).
     const inLava = inFluid && FLUID_KIND[fid] === FLUID_LAVA;
     const inFire = FIRE_AGE[fid] >= 0 || FIRE_AGE[w.getBlock(bx, Math.floor(e.y), bz)] >= 0;
-    let hurt = inLava ? 4 : inFire ? 1 : 0;
+    // vanilla damage_resistant: what is made of netherite floats on lava unharmed.
+    const proof = !!getItem(e.stack.item)?.fireproof;
+    let hurt = proof ? 0 : inLava ? 4 : inFire ? 1 : 0;
     if (inFluid && !inLava) e.fire = 0;
-    if (inLava) e.fire = 300;
+    if (proof) e.fire = 0;
+    else if (inLava) e.fire = 300;
     else if (e.fire > 0 && e.fire-- % 20 === 0) hurt += 1;
     if (hurt > 0) {
       e.health -= hurt;

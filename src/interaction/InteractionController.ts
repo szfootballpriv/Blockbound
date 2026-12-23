@@ -1,5 +1,5 @@
 import { enchantLevel } from '../inventory/enchantments';
-import { CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, SHAPE_STATE, getBlock, isWater } from '../world/blocks';
+import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, SHAPE_STATE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -189,6 +189,9 @@ export class InteractionController {
     const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
     if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
     if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:glass_bottle' && water > 0) || (held === 'blockbound:water_potion' && water < 3) || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
+    // A respawn anchor takes glowstone until it is full; with any charge in it, it is there to be used.
+    const charge = ANCHOR_CHARGE[at.block];
+    if (charge >= 0) return ((held === 'blockbound:glowstone' && charge < 4) || (charge > 0 && !(hand === 'main' && charge < 4 && this.held('off') === 'blockbound:glowstone'))) && !passes;
     if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door' && !opens(this.target.block)) return false;
     return !passes;
   }
