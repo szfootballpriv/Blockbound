@@ -39,6 +39,8 @@ export function rayBox(
     if (tmin > tmax) return null;
   }
   if (tmax < 0) return null;
+  // From inside the box: the side one looks away from (vanilla VoxelShape.clip, Direction.getApproximateNearest).
+  if (tmin < 0) axis = Math.abs(d[1]) >= Math.max(Math.abs(d[0]), Math.abs(d[2])) ? 1 : Math.abs(d[0]) > Math.abs(d[2]) ? 0 : 2;
   return { t: Math.max(0, tmin), axis: axis < 0 ? 1 : axis };
 }
 

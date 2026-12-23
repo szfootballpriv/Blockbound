@@ -117,12 +117,10 @@ export function tickFluid(w: FluidWorld, x: number, y: number, z: number): void 
 function spread(w: FluidWorld, x: number, y: number, z: number, id: number, kind: number): void {
   if (y > 0) {
     const below = w.getBlock(x, y - 1, z);
-    if (canPass(below, kind) || (kind === FLUID_LAVA && FLUID_KIND[below] === FLUID_WATER)) {
-      if (kind === FLUID_LAVA && FLUID_KIND[below] === FLUID_WATER) w.setBlock(x, y - 1, z, B.STONE);
-      else {
-        const falling = fluidBlock(kind, 8);
-        if (below !== falling) w.setBlock(x, y - 1, z, falling);
-      }
+    // Down first. Over its own kind that is done already: then a source spreads out to the sides as well, so one poured
+    // in mid-air comes down as five columns (vanilla FlowingFluid.spread, WaterFluid.canBeReplacedWith).
+    if (WASHABLE[below] === 1 || (kind === FLUID_LAVA && FLUID_KIND[below] === FLUID_WATER)) {
+      w.setBlock(x, y - 1, z, kind === FLUID_LAVA && FLUID_KIND[below] === FLUID_WATER ? B.STONE : fluidBlock(kind, 8));
       if (countSourceNeighbours(w, x, y, z, kind) >= 3) spreadSides(w, x, y, z, id, kind);
       return;
     }

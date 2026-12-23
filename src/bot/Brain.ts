@@ -4,7 +4,7 @@ import { CROSSBOW_SPEED, attackStrengthDelay, getItem, type EffectId } from '../
 import { potionItem } from '../inventory/potions';
 import { HEAL_POTION } from '../pvp/kit';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
-import { COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_REPLACEABLE } from '../world/blocks';
+import { AIR, COBWEB, COLLISION, FIRE_AGE, FLUID_KIND, FLUID_LAVA, IS_OPAQUE, IS_REPLACEABLE } from '../world/blocks';
 import { FOOD_SPRINT_MIN } from './numbers';
 import type { BotClient, Player, Rival } from './BotClient';
 import { bodyFooting, clearRun, footing, Navigator } from './nav';
@@ -17,11 +17,11 @@ export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat'
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number;
-  meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
+  cocoons: number; meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
   drinks: number; healsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, potionsThrown: 0, restocks: 0 });
+const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
@@ -88,6 +88,11 @@ export class Brain implements Player {
   private nextTrick = 0;
   /** Water it put down itself and will want back. */
   private poured: { x: number; y: number; z: number; until: number } | null = null;
+  /** Caught in a web: is it to be washed away? Null when in none. */
+  private washing: boolean | null = null;
+  /** Shut in between two webs of its own, where no blow gets through, for as long as it needs to eat. */
+  private cocoon: { x: number; y: number; z: number; since: number; put: number } | null = null;
+  private noCocoonUntil = 0;
   private volley = 0;
   private noBowUntil = 0;
   /** Since when it has been trying to line up a loaded crossbow. */
@@ -127,8 +132,8 @@ export class Brain implements Player {
     this.senses.reset();
     this.nav.reset();
     this.pending = [];
-    this.trick = this.poured = this.searchAt = this.aside = this.potion = this.bag = null;
-    this.noPotionUntil = this.noBagUntil = 0;
+    this.trick = this.poured = this.searchAt = this.aside = this.potion = this.bag = this.cocoon = this.washing = null;
+    this.noCocoonUntil = this.noPotionUntil = this.noBagUntil = 0;
     this.letGoUntil = this.backUntil = this.critUntil = this.jumpResetAt = this.guardUntil = this.guardAgain = this.retreatSince = this.fightOnUntil = this.noCritUntil = this.aimSince = -1;
     this.hitAt = this.hurtAt = -100;
     this.hurtTimes = [];
@@ -189,6 +194,7 @@ export class Brain implements Player {
 
     if (now >= this.nextThought) { this.nextThought = now + s.think; this.think(me, b, gap); }
     if (this.bag) { this.rummage(me, b, gap); if (this.bag) return; }
+    if (this.cocoon) { input.use = this.sitTight(me, b); if (this.cocoon) return; input.use = false; }
     if (this.rescue(me, b, gap)) { this.potion = null; return; }
     if (this.potion) { input.use = this.playPotion(me, b, gap); this.unstick(me); return; }
     if (this.trick) { this.playTrick(me, b); return; }
@@ -247,6 +253,7 @@ export class Brain implements Player {
       const finish = rivalNearlyDead(me) && health > 5 && s.think <= 6;
       if (!finish) {
         this.doing = 'retreat';
+        if (hurting && gaps && this.wantsCocoon(me, gap)) return;
         if (gap < 6) this.plan(me, b, gap, true);
         if (!this.trick && this.wantsThrow(me, b, gap, true)) this.doing = 'throw';
         return;
@@ -466,6 +473,9 @@ export class Brain implements Player {
       if (this.chance(s.sTap) && near < 2.4) { this.backUntil = now + 4; this.habits.sTaps++; }
       else if (this.chance(s.wTap)) { this.letGoUntil = now + 2; this.habits.wTaps++; }
     }
+
+    // Shut in behind webs: cut those first.
+    if (!e && it.target?.block === COBWEB && it.target.distance <= reach && near < 4 && !use && it.eating === null) input.attack = true;
 
     // --- Jumping into a blow ---------------------------------------------------------
     if (threatened && p.onGround && b.threat <= 1.5 && near < 3 && now > this.jumpResetAt + 14 && !use && !critting && left > 3) {
@@ -916,6 +926,66 @@ export class Brain implements Player {
     }
   }
 
+  /**
+   * Hurt, with someone close behind: a web at its own feet and another at its
+   * head. Whoever swings at it hits web, and it can eat in peace.
+   */
+  private wantsCocoon(me: BotClient, gap: number): boolean {
+    const p = me.physics, now = me.ticks, w = this.world;
+    // Where it comes to a stand.
+    const x = Math.floor(p.x + p.vx * 1.2), y = Math.floor(p.y + 0.01), z = Math.floor(p.z + p.vz * 1.2);
+    if (now < this.noCocoonUntil || gap > 7 || !p.onGround || p.inWater || me.stats.onFire || me.interaction.eating !== null || this.trick) return false;
+    if (this.count(me, id('cobweb')) < 2 || w.getBlock(x, y, z) !== AIR || w.getBlock(x, y + 1, z) !== AIR || !IS_OPAQUE[w.getBlock(x, y - 1, z)]) return false;
+    this.noCocoonUntil = now + 100;
+    if (!this.chance(this.skill.tricks)) return false;
+    this.cocoon = { x, y, z, since: now, put: 0 };
+    return true;
+  }
+  private count(me: BotClient, item: string): number { return me.inventory.slots.reduce((n, s, i) => n + (i < 9 && s?.item === item ? s.count : 0), 0); }
+
+  /** Put the webs up, mend them, and eat behind them; true while the use button stays down. */
+  private sitTight(me: BotClient, b: Belief | null): boolean {
+    const c = this.cocoon!, p = me.physics, it = me.interaction, w = this.world, now = me.ticks;
+    const feet = w.getBlock(c.x, c.y, c.z), head = w.getBlock(c.x, c.y + 1, c.z), all = me.stats.health + (me.stats.absorption ?? 0);
+    this.doing = 'eat';
+    const chew = chewing(me), done = all >= Math.min(24, this.skill.healAt + 9) || !this.has(me, id('golden_apple'));
+    // Out again: when it is well, when it has been pushed aside, when something burns, or when it takes too long to shut itself in.
+    if (((Math.floor(p.x) !== c.x || Math.floor(p.z) !== c.z) && now > c.since + 3) || FIRE_AGE[feet] >= 0 || FLUID_KIND[feet] === FLUID_LAVA || me.stats.onFire || (done && !chew) || (!c.put && now - c.since > 25) || now - c.since > 500) {
+      if (c.put && done) this.washing = this.has(me, id('water_bucket')) && this.chance(0.3 + this.skill.tricks); // it knows how it gets out of there
+      this.cocoon = null;
+      this.noCocoonUntil = now + 240;
+      this.nextThought = now + 1;
+      return false;
+    }
+    // Into the middle: an elbow sticking out of the web can be hit.
+    const mx = c.x + 0.5 - p.x - p.vx * 1.2, mz = c.z + 0.5 - p.z - p.vz * 1.2;
+    if (Math.max(Math.abs(mx), Math.abs(mz)) > 0.12) {
+      const e = Math.round(wrap(Math.atan2(-mx, -mz) - me.yaw) / (Math.PI / 4)), f = Math.cos(e * Math.PI / 4), st = Math.sin(e * Math.PI / 4);
+      me.input.forward = Math.abs(f) < 0.3 ? 0 : Math.sign(f);
+      me.input.strafe = Math.abs(st) < 0.3 ? 0 : Math.sign(st);
+      me.input.sneak = feet !== COBWEB;
+    }
+    const open = feet === AIR || head === AIR, mend = open && this.has(me, id('cobweb'));
+    if (mend && !(chew && it.eating! > 20)) {
+      if (it.eating !== null) return false;
+      me.selectSlot(this.slot(me, (i) => i === id('cobweb')));
+      // Straight down: on the ground for the lower one, on top of that for the other.
+      this.turn(me, me.yaw, -1.5, true);
+      const t = it.target;
+      if (me.pitch < -1.35 && t && t.face === 2 && t.x === c.x && t.z === c.z && t.y === (feet === AIR ? c.y - 1 : c.y) && !it.entityTarget) {
+        me.input.press('use');
+        this.habits.webs++;
+        if (++c.put === 2) this.habits.cocoons++;
+      }
+      return false;
+    }
+    if (it.eating !== null && !chew) return false;
+    if (b) this.faceRival(me, b);
+    if (it.eating === null) me.selectSlot(this.slot(me, (i) => i === id('golden_apple')));
+    else if (it.eating === 1) this.habits.meals++;
+    return true;
+  }
+
   /** Getting out of trouble: burning, in lava, or caught in a web. */
   private rescue(me: BotClient, b: Belief | null, gap: number): boolean {
     const p = me.physics, now = me.ticks, w = this.world, bx = Math.floor(p.x), by = Math.floor(p.y + 0.01), bz = Math.floor(p.z);
@@ -945,6 +1015,21 @@ export class Brain implements Player {
     if ((feet === COBWEB || head === COBWEB) && !(gap < 3.4 && me.interaction.attackStrength(0.5) > 0.9) && !this.trick) {
       this.doing = 'rescue';
       this.nextThought = Math.max(this.nextThought, now + 1);
+      // Water washes webs away, and faster than a sword cuts them: straight down, whichever web that hits (decided once a web).
+      if (this.washing === null) this.washing = this.has(me, id('water_bucket')) && this.chance(0.3 + this.skill.tricks);
+      const slot = this.washing ? this.slot(me, (i) => i === id('water_bucket')) : -1;
+      if (slot >= 0) {
+        me.selectSlot(slot);
+        me.input.attack = me.input.use = false;
+        this.turn(me, me.yaw, -1.5, true);
+        if (me.pitch < -1.2 && me.interaction.target?.block === COBWEB) {
+          me.input.press('use');
+          this.habits.waters++;
+          this.poured = { x: bx, y: head === COBWEB ? by + 2 : by + 1, z: bz, until: now + 80 };
+          this.washing = false;
+        }
+        return true;
+      }
       this.takeWeapon(me, false);
       this.lookAt(me, bx + 0.5, head === COBWEB ? by + 1.5 : by + 0.4, bz + 0.5, true);
       me.input.use = false;
@@ -952,6 +1037,7 @@ export class Brain implements Player {
       me.input.attack = !!t && t.block === COBWEB;
       return true;
     }
+    if (feet !== COBWEB && head !== COBWEB) this.washing = null;
     // The water has done its work: back in the bucket with it.
     if (this.poured && !me.stats.onFire && !this.trick && gap > 4 && this.has(me, id('bucket'))) {
       const o = this.poured;
