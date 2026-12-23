@@ -18,7 +18,7 @@ export interface DimensionType {
   readonly natural: boolean;
   /** Piglins live here without turning (vanilla piglin_safe). */
   readonly piglinSafe: boolean;
-  /** Light everything has even in the dark, 0 to 1 (vanilla ambient_light). */
+  /** Light everything has even in the dark, 0 to 1 (vanilla ambient_light, 0.1 in the Nether; a little more here, where faces are shaded more). */
   readonly ambientLight: number;
 }
 
@@ -26,7 +26,7 @@ export const OVERWORLD: DimensionType = {
   id: 'blockbound:overworld', name: 'Overworld', hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
 };
 export const NETHER: DimensionType = {
-  id: 'blockbound:the_nether', name: 'The Nether', hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.1,
+  id: 'blockbound:the_nether', name: 'The Nether', hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15,
 };
 export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena' };
 

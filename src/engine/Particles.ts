@@ -37,7 +37,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11;
 let SMOKE_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -54,6 +54,7 @@ export class Particles {
   private kind = new Uint8Array(MAX_PARTICLES);
   /** Gravity (vanilla Particle.gravity, applied as vy -= 0.04 * g) and drag per tick. */
   private grav = new F(MAX_PARTICLES); private fric = new F(MAX_PARTICLES);
+  private back = new Uint8Array(MAX_PARTICLES);
   /** Base half-size of sprite particles (their drawn size changes with age). */
   private size = new F(MAX_PARTICLES);
   // Render attributes (one entry per particle instance).
@@ -358,6 +359,43 @@ export class Particles {
     }
   }
 
+  /**
+   * What drifts in the air of the Nether (vanilla AshParticle, WhiteAshParticle
+   * and SuspendedParticle): ash sinking slowly through the haze, and spores
+   * that hang in it or trickle down.
+   */
+  mote(kind: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore', x: number, y: number, z: number): void {
+    const r = Math.random, ash = kind === 'ash' || kind === 'white_ash';
+    const life = Math.floor((ash ? 20 : 16) / (r() * 0.8 + 0.2)) + (ash ? 10 : 24);
+    const i = this.sprite(MOTE, x, y, z, 0, 0, 0, SMOKE_BASE + 1 + Math.floor(r() * 2), 1, (kind === 'white_ash' ? 0.075 : 0.055) * (r() * 0.6 + 0.7), life, 0, 1, false);
+    const g = () => r() + r() + r() - 1.5;
+    if (ash) { this.vx[i] = (r() - 0.5) * 0.06; this.vy[i] = -0.012 - r() * 0.03; this.vz[i] = (r() - 0.5) * 0.06; }
+    else { this.vx[i] = g() * 0.012; this.vy[i] = kind === 'warped_spore' ? -r() * r() * 0.09 : g() * 0.004; this.vz[i] = g() * 0.012; }
+    const s = r();
+    if (kind === 'ash') this.aColor.setXYZ(i, 0.3 + s * 0.25, 0.3 + s * 0.25, 0.3 + s * 0.27);
+    else if (kind === 'white_ash') this.aColor.setXYZ(i, 0.73 + s * 0.2, 0.69 + s * 0.2, 0.76 + s * 0.2);
+    else if (kind === 'crimson_spore') this.aColor.setXYZ(i, 0.9, 0.3 + s * 0.15, 0.4 + s * 0.15);
+    else this.aColor.setXYZ(i, 0.1 + s * 0.1, 0.45 + s * 0.35, 0.5 + s * 0.3);
+    this.box[i] = 0;
+  }
+
+  /** Violet sparks drawn into a portal, or anything that came through one (vanilla PortalParticle): from (dx, dy, dz) off they fall in on (x, y, z). */
+  portal(x: number, y: number, z: number, dx: number, dy: number, dz: number, back = false): void {
+    const k = Math.random() * 0.6 + 0.4;
+    const i = this.sprite(PORTAL, x, y, z, 0, 0, 0, SMOKE_BASE + 1 + Math.floor(Math.random() * 6), 1, 0.1 * (Math.random() * 0.2 + 0.5), 40 + Math.floor(Math.random() * 10), 0, 0, true);
+    this.aColor.setXYZ(i, k * 0.9, k * 0.3, k);
+    this.vx[i] = dx; this.vy[i] = dy; this.vz[i] = dz;
+    this.grav[i] = x; this.fric[i] = y; this.box[i] = z;
+    this.back[i] = back ? 1 : 0;
+  }
+
+  /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
+  drip(x: number, y: number, z: number, red: number, green: number, blue: number): void {
+    const i = this.sprite(DRIP, x, y, z, 0, 0, 0, SMOKE_BASE + 2, 1, 0.045, 60 + Math.floor(Math.random() * 40), 0, 0.98, true);
+    this.vx[i] = this.vy[i] = this.vz[i] = 0; this.box[i] = 0.05;
+    this.aColor.setXYZ(i, red, green, blue);
+  }
+
   /** Crumbs of an item breaking in the world (vanilla ItemParticle: a thrown egg breaking). */
   itemCrumbs(itemId: string, x: number, y: number, z: number, count: number): void {
     const item = getItem(itemId);
@@ -373,10 +411,10 @@ export class Particles {
   }
 
   /** A flame (vanilla FlameParticle): full-bright, drifts and shrinks. */
-  flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+  flame(x: number, y: number, z: number, xa = 0, ya = 0, za = 0, soul = false): void {
     const size = 0.1 * (Math.random() * 0.5 + 0.5) * 2 * 0.5;
     const life = Math.floor(8 / (Math.random() * 0.8 + 0.2)) + 4;
-    const i = this.sprite(FLAME, x, y, z, 0, 0, 0, FLAME_LAYER, 1, size, life, 0, 0.96, true);
+    const i = this.sprite(FLAME, x, y, z, 0, 0, 0, soul ? FLAME_LAYER + 2 : FLAME_LAYER, 1, size, life, 0, 0.96, true);
     this.vx[i] = this.vx[i] * 0.01 + xa; this.vy[i] = (this.vy[i] - 0.1) * 0.01 + ya; this.vz[i] = this.vz[i] * 0.01 + za;
     this.box[i] = 0.05;
   }
@@ -434,6 +472,15 @@ export class Particles {
         const left = 1 - this.age[i] / this.life[i], fall = (1 - left) ** 4;
         this.x[i] = this.grav[i] + this.vx[i] * left; this.y[i] = this.fric[i] + this.vy[i] * left - fall * 1.2; this.z[i] = this.box[i] + this.vz[i] * left;
         continue;
+      } else if (kind === MOTE) {
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
+        if ((this.age[i] & 7) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
+        continue;
+      } else if (kind === PORTAL) {
+        // vanilla: fast at first, then easing in; `back` runs it the other way (REVERSE_PORTAL).
+        const t = this.age[i] / this.life[i], f = this.back[i] ? t : 1 + t - 2 * t * t;
+        this.x[i] = this.grav[i] + this.vx[i] * f; this.y[i] = this.fric[i] + this.vy[i] * f + (this.back[i] ? 0 : 1 - t); this.z[i] = this.box[i] + this.vz[i] * f;
+        continue;
       } else if (kind === SWEEP) {
         this.aTex.setZ(i, SWEEP_BASE + Math.min(3, Math.floor(this.age[i] * 4 / this.life[i])));
         continue; // it hangs in the air
@@ -470,7 +517,7 @@ export class Particles {
     this.px[i] = this.px[last]; this.py[i] = this.py[last]; this.pz[i] = this.pz[last];
     this.vx[i] = this.vx[last]; this.vy[i] = this.vy[last]; this.vz[i] = this.vz[last];
     this.age[i] = this.age[last]; this.life[i] = this.life[last]; this.box[i] = this.box[last];
-    this.kind[i] = this.kind[last]; this.grav[i] = this.grav[last]; this.fric[i] = this.fric[last]; this.size[i] = this.size[last];
+    this.back[i] = this.back[last]; this.kind[i] = this.kind[last]; this.grav[i] = this.grav[last]; this.fric[i] = this.fric[last]; this.size[i] = this.size[last];
     this.aSize.setX(i, this.aSize.getX(last));
     this.aTex.setXYZW(i, this.aTex.getX(last), this.aTex.getY(last), this.aTex.getZ(last), this.aTex.getW(last));
     this.aColor.setXYZ(i, this.aColor.getX(last), this.aColor.getY(last), this.aColor.getZ(last));
@@ -490,11 +537,11 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;
-      p[i * 3 + 1] = this.py[i] + (this.y[i] - this.py[i]) * a + (this.kind[i] === GLYPH ? 0 : this.box[i] / 2);
+      p[i * 3 + 1] = this.py[i] + (this.y[i] - this.py[i]) * a + (this.kind[i] === GLYPH || this.kind[i] === PORTAL ? 0 : this.box[i] / 2);
       p[i * 3 + 2] = this.pz[i] + (this.z[i] - this.pz[i]) * a;
     }
     for (const attr of [this.aPos, this.aSize, this.aTex, this.aColor, this.aLight]) {

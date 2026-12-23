@@ -199,6 +199,9 @@ export class NetherGenerator implements ChunkGenerator {
     for (const at of grown) check(at);
     for (let i = grown.length - 1; i >= 0; i--) check(grown[i]);
 
+    // Nylium under something that shuts out the light is netherrack before long: so from the start.
+    for (let at = 256 * 30; at < VOLUME - 256; at++) if ((out[at] === B.CRIMSON.nylium || out[at] === B.WARPED.nylium) && B.IS_OPAQUE[out[at + 256]]) out[at] = B.NETHERRACK;
+
     const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
     for (let s = 0; s < NETHER_TOP >> 4; s++) sections[s] = out.slice(s * SECTION_VOLUME, (s + 1) * SECTION_VOLUME);
     // Lava that can still run on does so once somebody is near.

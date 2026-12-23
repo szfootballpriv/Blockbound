@@ -160,8 +160,10 @@ void main() {
  * Brightness (0 to 1) and Night Vision in one number: twice the hundredths of
  * Night Vision, plus the brightness. Night Vision lifts whatever is darker
  * up to its own level (vanilla's lightmap).
+ * And 256 times the hundredths of the light everything has where there is no
+ * sky (vanilla ambient_light).
  */
-export const GAMMA_GLSL = /* glsl */ `b = max(mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), mod(uGamma, 2.0)), vec2(floor(uGamma * 0.5) * 0.01));`;
+export const GAMMA_GLSL = /* glsl */ `b += (1.0 - b) * floor(uGamma / 256.0) * 0.01; b = max(mix(b, 1.0 - pow(1.0 - b, vec2(4.0)), mod(uGamma, 2.0)), vec2(mod(floor(uGamma * 0.5), 128.0) * 0.01));`;
 /** Seconds, for the shimmer on enchanted things; the renderer moves it on. */
 export const FOIL_TIME: THREE.IUniform<number> = { value: 0 };
 /** Violet bands sliding over what is enchanted, two ways at once (vanilla's glint, added to the picture). */
@@ -173,7 +175,7 @@ vec3 foil(vec2 uv, vec3 on) {
   // Less on what is bright already, or white metal would wash out.
   return vec3(0.44, 0.20, 0.74) * k * (1.0 - 0.72 * min(1.0, max(on.r, max(on.g, on.b))));
 }`;
-export const packGamma = (gamma: number, nightVision: number): number => gamma + 2 * Math.round(Math.max(0, Math.min(1, nightVision)) * 100);
+export const packGamma = (gamma: number, nightVision: number, ambient = 0): number => gamma + 2 * Math.round(Math.max(0, Math.min(1, nightVision)) * 100) + 256 * Math.round(ambient * 100);
 
 const FRAG = /* glsl */ `
 precision highp float;

@@ -2,6 +2,9 @@ import { SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { BLOCKS, BOOKSHELF, STAND_BOTTLES, ENCHANTING_TABLE, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
 import { sturdyTop } from '../world/rules';
 import type { Particles } from './Particles';
+import { CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
+import type { BiomeAir } from '../world/biomes';
+import { IS_OPAQUE } from '../world/blocks';
 
 /**
  * Client-side ambient block effects (vanilla ClientLevel.animateTick): every
@@ -15,7 +18,7 @@ export interface BlockGetter {
 }
 
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand. */
+/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
@@ -25,11 +28,20 @@ for (const b of BLOCKS) {
   else if (HIVE_STATE[b.id]?.honey === MAX_HONEY) KIND[b.id] = 5;
   else if (b.id === ENCHANTING_TABLE) KIND[b.id] = 6;
   else if (STAND_BOTTLES[b.id] >= 0) KIND[b.id] = 7;
+  else if (b.renderType === 'portal') KIND[b.id] = 8;
+  else if (b.id === CRYING_OBSIDIAN) KIND[b.id] = 9;
+  else if (RESPAWN_ANCHORS.indexOf(b.id) > 0) KIND[b.id] = 10;
 }
+const SOUL = new Set([SOUL_FIRE, SOUL_TORCH, ...Object.values(SOUL_WALL_TORCHES)]);
+/** Motes in the air stop here, or they would crowd out everything else. */
+const MOST_IN_AIR = 2600;
 
 export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
-  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace', x: number, y: number, z: number) => void) | null = null;
+  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal', x: number, y: number, z: number) => void) | null = null;
+
+  /** What drifts in the air over a column. */
+  airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
 
   constructor(public world: BlockGetter, private particles: Particles) {}
 
@@ -44,9 +56,13 @@ export class AmbientFx {
 
   private at(x: number, y: number, z: number): void {
     const id = this.world.getBlock(x, y, z);
-    const k = KIND[id];
+    const k = KIND[id], p = this.particles, rnd = Math.random;
+    if (id === AIR && this.airAt) {
+      const air = this.airAt(x, z);
+      if (air && rnd() <= air.chance && p.liveCount < MOST_IN_AIR) p.mote(air.particle, x + rnd(), y + rnd(), z + rnd());
+    }
     if (k === 0) return;
-    const w = this.world, p = this.particles, rnd = Math.random;
+    const w = this.world;
     if (k === 1) {
       // Vanilla FireBlock.animateTick.
       if (rnd() < 1 / 24) this.sound?.('fire', x + 0.5, y + 0.5, z + 0.5);
@@ -63,7 +79,9 @@ export class AmbientFx {
       if (IGNITE_ODDS[w.getBlock(x, y + 1, z)]) for (let n = 0; n < 2; n++) p.smoke(x + rnd(), y + 1 - rnd() * 0.1, z + rnd(), 0, 0, 0, true);
     } else if (k === 2) {
       // Vanilla LavaFluid.animateTick: embers pop out of open lava surfaces.
-      const above = w.getBlock(x, y + 1, z);
+      const above = w.getBlock(x, y + 1, z), below = w.getBlock(x, y - 1, z);
+      // Drops gather under a ceiling with lava on it.
+      if (IS_OPAQUE[below] && w.getBlock(x, y - 2, z) === AIR && rnd() < 0.1) p.drip(x + rnd(), y - 1.06, z + rnd(), 1, 0.45, 0.08);
       if (above !== AIR || IS_SOLID[above]) return;
       if (rnd() < 0.01) { p.lavaPop(x + rnd(), y + 1, z + rnd()); this.sound?.('lavaPop', x + 0.5, y + 1, z + 0.5); }
       if (rnd() < 0.005) this.sound?.('lava', x + 0.5, y + 1, z + 0.5);
@@ -87,7 +105,23 @@ export class AmbientFx {
         tx += sx * 0.27; tz += sz * 0.27; ty += 0.22;
       }
       p.smoke(tx, ty, tz);
-      p.flame(tx, ty, tz);
+      p.flame(tx, ty, tz, 0, 0, 0, SOUL.has(id));
+    } else if (k === 8) {
+      // vanilla NetherPortalBlock.animateTick: sparks from both sides.
+      if (rnd() < 0.01) this.sound?.('portal', x + 0.5, y + 0.5, z + 0.5);
+      for (let n = 0; n < 4; n++) {
+        const s = rnd() < 0.5 ? -1 : 1, out = rnd() * 2 * s, u = (rnd() - 0.5) * 0.5, v = (rnd() - 0.5) * 0.5;
+        if (id === NETHER_PORTAL_Z) p.portal(x + 0.5 + 0.25 * s, y + rnd(), z + rnd(), out, u, v); else p.portal(x + rnd(), y + rnd(), z + 0.5 + 0.25 * s, v, u, out);
+      }
+    } else if (k === 9) {
+      // vanilla CryingObsidianBlock.animateTick: tears from its sides and from below.
+      if (rnd() >= 0.2) return;
+      const [dx, dy, dz] = [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][Math.floor(rnd() * 5)];
+      if (IS_OPAQUE[w.getBlock(x + dx, y + dy, z + dz)]) return;
+      p.drip(dx ? x + 0.5 + dx * 0.56 : x + rnd(), dy ? y - 0.06 : y + rnd(), dz ? z + 0.5 + dz * 0.56 : z + rnd(), 0.51, 0.13, 0.95);
+    } else if (k === 10) {
+      // vanilla RespawnAnchorBlock.animateTick.
+      p.portal(x + rnd(), y + 1, z + rnd(), 0, rnd() * 0.6, 0, true);
     } else {
       // Vanilla FurnaceBlock.animateTick: smoke and a flame at the mouth.
       if (rnd() < 0.1) this.sound?.('furnace', x + 0.5, y, z + 0.5);

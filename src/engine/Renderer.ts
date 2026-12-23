@@ -27,6 +27,8 @@ export interface Environment {
   /** How much Night Vision lights up and how far Blindness has closed in, 0..1. */
   nightVision: number;
   blindness: number;
+  /** Under a roof, as in the Nether: no sky, only the haze of the biome (0xRRGGBB) near and all around, and the light everything has. */
+  enclosed?: { haze: number; ambient: number } | null;
 }
 
 /** 0xRRGGBB to sRGB components in [0, 1]. */
@@ -262,6 +264,8 @@ export class Renderer {
       const f = Math.min(1, env.flash) * 0.45;
       sky[0] = sky[0] * (1 - f) + 0.8 * f; sky[1] = sky[1] * (1 - f) + 0.8 * f; sky[2] = sky[2] * (1 - f) + f;
     }
+    const enclosed = env.enclosed;
+    if (enclosed) { const h = rgb(enclosed.haze); for (let i = 0; i < 3; i++) sky[i] = fog[i] = h[i]; }
     // The sky dome and chunk shaders write their result without an output
     // colour-space conversion, so their uniforms take sRGB values as they are.
     const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);
@@ -279,12 +283,13 @@ export class Renderer {
     else this.uniforms.uSunDir.value.set(-sx, -sy, -sz);
     this.uniforms.uGlint.value = sy > -0.05 ? sunUp : 0.3 * Math.min(1, (-sy - 0.05) / 0.15);
     this.sunGlow.value = (1 - rain) * sunUp;
-    const a = sr ? sr[3] * (1 - rain) : 0;
+    const a = sr && !enclosed ? sr[3] * (1 - rain) : 0;
+    if (enclosed) { this.uniforms.uGlint.value = this.sunGlow.value = 0; this.uniforms.uSkyTint.value.set(1, 0.9, 0.82); }
     this.sunrise.value.set(sr ? sr[0] : 0, sr ? sr[1] : 0, sr ? sr[2] : 0, a);
     this.celestial.update(this.camera.position, angle, moonPhase(env.dayTime), starBrightness(angle), rain);
 
     const u = this.uniforms;
-    u.uGamma.value = packGamma(this.gamma, env.nightVision);
+    u.uGamma.value = packGamma(this.gamma, env.nightVision, enclosed?.ambient);
     // vanilla FogRenderer: Night Vision brings the fog up to its brightest shade.
     if (env.nightVision > 0) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
     if (env.submerged === 'water') {
@@ -301,8 +306,9 @@ export class Renderer {
       this.setClear(LAVA_FOG);
     } else {
       u.uFogColor.value.copy(fogC);
-      u.uFogNear.value = this.fogFar * 0.7;
-      u.uFogFar.value = this.fogFar;
+      // vanilla Nether biomes: fog from ten blocks off to 96.
+      u.uFogNear.value = enclosed ? Math.min(10, this.fogFar * 0.1) : this.fogFar * 0.7;
+      u.uFogFar.value = enclosed ? Math.min(96, this.fogFar) : this.fogFar;
       this.setClear(fogC);
     }
     // vanilla BlindnessFogEnvironment: black, from a block and a quarter away to five.
@@ -319,7 +325,7 @@ export class Renderer {
     u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
     u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
-    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1;
+    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1 && !enclosed;
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */

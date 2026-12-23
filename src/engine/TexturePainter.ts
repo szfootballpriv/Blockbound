@@ -979,7 +979,7 @@ function paintFx(make: Make, r: Random): void {
       t.set(x, y, scale([255, 255, 255], Math.min(1, shade)));
     }
   });
-  make('flame', (t) => {
+  for (const soul of [false, true]) make(soul ? 'soul_flame' : 'flame', (t) => {
     clear(t);
     for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
       const v = (y + 0.5) / S; // 0 top .. 1 bottom
@@ -988,7 +988,7 @@ function paintFx(make: Make, r: Random): void {
       if (v < 0.08 || d > w) continue;
       const core = 1 - d / (w + 0.01);
       const heat = core * 0.7 + v * 0.45;
-      t.set(x, y, heat > 0.85 ? [255, 250, 214] : heat > 0.6 ? [255, 214, 86] : heat > 0.4 ? [250, 150, 36] : [214, 84, 20]);
+      t.set(x, y, soul ? (heat > 0.85 ? [226, 255, 255] : heat > 0.6 ? [122, 240, 244] : heat > 0.4 ? [44, 196, 214] : [18, 122, 150]) : heat > 0.85 ? [255, 250, 214] : heat > 0.6 ? [255, 214, 86] : heat > 0.4 ? [250, 150, 36] : [214, 84, 20]);
     }
   });
   make('lava_spark', (t) => {

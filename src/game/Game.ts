@@ -307,13 +307,14 @@ export class Game {
     this.arrows.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour, true);
     renderer.scene.add(this.lightning.group);
     this.ambient = new AmbientFx(this.world, this.particles);
+    this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
     // Ambient block sounds (vanilla animateTick volumes and pitches).
     this.ambient.sound = (kind, x, y, z) => {
       const r = Math.random;
       if (kind === 'fire') this.sfx('fire', { x, y, z, volume: 1 + r(), pitch: r() * 0.7 + 0.3 });
       else if (kind === 'lavaPop') this.sfx('lava.pop', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
       else if (kind === 'lava') this.sfx('lava', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
-      else this.sfx('furnace', { x, y, z });
+      else if (kind === 'furnace') this.sfx('furnace', { x, y, z });
     };
     this.hand = new HeldItem(renderer.uniforms);
     const game = this;
@@ -1284,7 +1285,7 @@ export class Game {
     // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
     if (--this.envRefresh <= 0) {
       this.envRefresh = 10;
-      let sr = 0, sg = 0, sb = 0, wr = 0, wg = 0, wb = 0, fr = 0, fg = 0, fb = 0, n = 0;
+      let sr = 0, sg = 0, sb = 0, wr = 0, wg = 0, wb = 0, fr = 0, fg = 0, fb = 0, hr = 0, hg = 0, hb = 0, n = 0;
       for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) {
         const x = ex + dx * 4, z = ez + dz * 4;
         const c = this.world.getChunk(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
@@ -1293,6 +1294,7 @@ export class Game {
         sr += b.skyColor >> 16; sg += (b.skyColor >> 8) & 255; sb += b.skyColor & 255;
         wr += b.waterColor >> 16; wg += (b.waterColor >> 8) & 255; wb += b.waterColor & 255;
         fr += b.waterFogColor >> 16; fg += (b.waterFogColor >> 8) & 255; fb += b.waterFogColor & 255;
+        hr += b.fogColor >> 16; hg += (b.fogColor >> 8) & 255; hb += b.fogColor & 255;
         n++;
       }
       if (n > 0) {
@@ -1300,17 +1302,19 @@ export class Game {
         env.skyColor = pack(sr, sg, sb);
         env.waterColor = pack(wr, wg, wb);
         env.waterFogColor = pack(fr, fg, fb);
+        const here = this.world.dimension;
+        env.enclosed = here.hasSkyLight ? null : { haze: pack(hr, hg, hb), ambient: here.ambientLight };
       }
     }
     this.renderer.setEnvironment(env);
     const s = this.settings();
-    this.clouds.group.visible = s.clouds && submerged === 'none' && env.blindness === 0;
+    this.clouds.group.visible = s.clouds && !env.enclosed && submerged === 'none' && env.blindness === 0;
     if (this.clouds.group.visible) {
       // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
       const dayF = skyBrightness(timeOfDay(env.dayTime));
       this.clouds.update(eye.x, eye.y, eye.z, this.time, (dayF * 0.9 + 0.1) * (1 - w.thunder * 0.3), w.rain, this.renderer.uniforms.uFogColor.value);
     }
-    this.precipitation.update(this.precipitationSource, eye.x, eye.y, eye.z, submerged === 'none' ? w.rain : 0, this.time, 0.35 + 0.65 * this.renderer.uniforms.uDaylight.value);
+    this.precipitation.update(this.precipitationSource, eye.x, eye.y, eye.z, submerged === 'none' && !env.enclosed ? w.rain : 0, this.time, 0.35 + 0.65 * this.renderer.uniforms.uDaylight.value);
   }
 
   /** Client view of where rain or snow falls: the biome at each column's surface. */
