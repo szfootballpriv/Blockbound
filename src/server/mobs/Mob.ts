@@ -129,6 +129,8 @@ export interface SavedMob {
   /** Neutral mobs: ticks of anger left and at whom (vanilla AngerTime, AngryAt). */
   angerTime?: number;
   angryAt?: string;
+  /** Ticks until a portal takes it again (vanilla PortalCooldown). */
+  portalWait?: number;
 }
 
 /** What makes one mount differ from the next, and what it wears and carries. */
@@ -251,6 +253,8 @@ export class Mob implements MovingBody {
   /** The mob it rides and the mobs riding it (vanilla vehicle / passengers). */
   vehicle: Mob | null = null;
   readonly passengers: Mob[] = [];
+  /** Ticks until a portal takes it (again). */
+  portalWait = 0;
   /** Mounts only (null for everything else), and the players riding, by id: the first one steers. */
   steed: MountData | null = null;
   readonly riders: string[] = [];
@@ -746,6 +750,7 @@ export class Mob implements MovingBody {
       if (this.dropChances[slot] !== DEFAULT_DROP_CHANCE) (s.dropChances ??= {})[slot] = this.dropChances[slot];
     }
     if (this.canPickUpLoot) s.canPickUpLoot = true;
+    if (this.portalWait > 0) s.portalWait = this.portalWait;
     if (this.effects.size) s.effects = saveEffects(this.effects);
     if (this.passengers.length) s.passengers = this.passengers.filter((p) => p.alive).map((p) => p.save());
     return s;

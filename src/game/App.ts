@@ -697,6 +697,7 @@ export class App {
       this.hud.setLag(g.link.silence > 3 ? 'The server is not answering...' : null);
     }
     this.sleepScreen.setDarkness(g.sleepOverlay());
+    this.hud.setPortal(g.portalView);
     this.hud.update(now);
     if (this.game) { this.hud.setEffects(this.game.effects.all, this.inventoryScreen.listsEffects); this.inventoryScreen.setEffects(this.game.effects.all); }
     this.hud.setMount(this.game?.mountHud() ?? null);

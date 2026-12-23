@@ -2,6 +2,7 @@ import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import * as THREE from 'three';
 import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
+import { touchedPortal } from '../world/portalShape';
 import { dimensionType, type DimensionType } from '../world/dimensions';
 import { Dimensions, otherServers, type Realm } from '../server/Dimensions';
 import type { WorkerPool } from '../world/WorkerPool';
@@ -13,7 +14,7 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { JUMP_VELOCITY, EYE_HEIGHT, RIDER_SINK, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
+import { JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
@@ -177,6 +178,10 @@ export class Game {
   pitch = 0;
   state: GameState = 'loading';
   private nausea = 0;
+  /** How far a portal has taken hold of the view, 0 to 1: a tick ago, now, and as drawn. */
+  private portalWas = 0;
+  private portalNow = 0;
+  portalView = 0;
   /** The player's status effects, counted down here. */
   readonly effects = new ActiveEffects();
   private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c));
@@ -243,7 +248,7 @@ export class Game {
     this.world = new World(dimensionType(link?.info.dimension ?? meta.dimension));
     const main = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
-      inhabited: meta.inhabited, trader: meta.trader,
+      inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
     });
     const realm = (server: GameServer): Realm => {
       const chunks = new ChunkManager(server.world, pool, storage, chunkStorageId(meta.id, server.world.dimension.id, meta.dimension), savedKeys);
@@ -688,7 +693,8 @@ export class Game {
     this.world = world;
     this.chunkRenderer.setWorld(world);
     this.books.setWorld(world);
-    this.mobs.world = this.particles.world = this.ambient.world = world;
+    this.mobs.world = this.particles.world = world;
+    this.ambient.watch(world);
     for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.growFx]) r.clear();
     this.renderer.clearMobCracks();
     this.interaction.reset();
@@ -696,9 +702,13 @@ export class Game {
     if (!this.streams.has(before)) before.clear();
   }
 
+  /** Came here or joined in a portal, and has not been out of it since: it does nothing yet. */
+  private fresh = true;
+
   /** The server sends us to another dimension: show nothing of this one any more, and wait for the ground over there. */
   private depart(id: string, x: number, y: number, z: number): void {
     const p = this.physics;
+    this.fresh = true;
     this.showWorld(this.dimensions?.get(id)?.server.world ?? new World(dimensionType(id)));
     Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false });
     this.prev = { x, y, z };
@@ -1190,7 +1200,9 @@ export class Game {
     this.renderer.setFov(s.fov * this.fovBoost * fluidFov);
     // vanilla: nausea eases in and out, and the view stretches and spins.
     this.nausea = Math.max(0, Math.min(1, this.nausea + (this.stats.effects.includes('nausea') ? dt / 7.5 : -dt)));
-    this.renderer.setNausea(this.nausea, (this.ticks + a) * 7 * DEG);
+    // vanilla: a portal does the same to the view, spinning faster.
+    this.portalView = this.portalWas + (this.portalNow - this.portalWas) * a;
+    this.renderer.setNausea(Math.max(this.nausea, this.portalView), (this.ticks + a) * (this.nausea > 0 ? 7 : 20) * DEG);
 
     // Targeting and interaction.
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
@@ -1405,7 +1417,12 @@ export class Game {
     if (this.hurtTime > 0) this.hurtTime--;
     const p = this.physics;
     this.prev = { x: p.x, y: p.y, z: p.z };
-    if (this.trip) { this.travelled(this.trip); if (this.trip) return; }
+    this.portalWas = this.portalNow;
+    if (this.trip) { this.portalWas = this.portalNow = 0; this.travelled(this.trip); if (this.trip) return; }
+    // vanilla LocalPlayer.handlePortalTransitionEffect: full after four seconds, gone in one. What has just brought someone here leaves them alone.
+    const inPortal = this.state !== 'dead' && !this.spectating && !this.mount && !!touchedPortal(this.world, p, PLAYER_WIDTH, poseHeight(p.crouching));
+    if (!inPortal) this.fresh = false;
+    this.portalNow = Math.max(0, Math.min(1, this.portalNow + (inPortal && !this.fresh ? 0.0125 : -0.05)));
     if (this.state === 'dead') { this.deathTicks++; return; }
     if (this.sleeping) {
       if (this.sleepTimer < 100) this.sleepTimer++;

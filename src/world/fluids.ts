@@ -39,7 +39,7 @@ const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 /** Blocks a flowing fluid may wash away and replace. */
 const WASHABLE = new Uint8Array(B.BLOCK_COUNT);
 for (const b of B.BLOCKS) {
-  WASHABLE[b.id] = !b.fluid && !IS_SOLID[b.id] && b.id !== B.SUGAR_CANE && b.id !== B.LILY_PAD ? 1 : 0;
+  WASHABLE[b.id] = !b.fluid && !IS_SOLID[b.id] && b.id !== B.SUGAR_CANE && b.id !== B.LILY_PAD && b.renderType !== 'portal' ? 1 : 0;
 }
 
 export function amountOf(id: number): number {

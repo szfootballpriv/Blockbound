@@ -2249,6 +2249,7 @@ export class MobManager implements MobEnv {
     if (familyOf(m.type) === 'skeleton' && !s.equipment) m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
     else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
     m.canPickUpLoot = s.canPickUpLoot === true;
+    m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
     for (const [id, e] of loadEffects(s.effects)) m.effects.set(id, e);
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
     this.add(m);

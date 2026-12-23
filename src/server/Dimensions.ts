@@ -2,6 +2,7 @@ import type { ClientMessage } from '../game/protocol';
 import { NETHER, OVERWORLD } from '../world/dimensions';
 import { World } from '../world/World';
 import { GameServer, type ServerPlayer } from './GameServer';
+import type { SavedPortal } from './portals';
 
 /** Whatever loads a dimension's chunks: around its players, and around these spots. */
 export interface ChunkKeeper {
@@ -27,13 +28,13 @@ export interface Journey {
 }
 
 /** What is kept with the world of a dimension besides its chunks (WorldMeta.dimensions). */
-export interface DimensionState { inhabited?: Record<string, number> }
+export interface DimensionState { inhabited?: Record<string, number>; portals?: SavedPortal[] }
 
 /** The servers of the other dimensions of a world that begins with this one: an overworld has its Nether, an arena nothing. */
 export function otherServers(main: GameServer, seed: number, saved: Record<string, DimensionState> = {}): GameServer[] {
   if (main.world.dimension !== OVERWORLD) return [];
   return [NETHER].map((d) => new GameServer(new World(d), {
-    main, seed: (seed ^ 0x6e657468) | 0, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited,
+    main, seed: (seed ^ 0x6e657468) | 0, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited, portals: saved[d.id]?.portals,
   }));
 }
 
@@ -58,7 +59,7 @@ export class Dimensions {
   private readonly realms = new Map<string, Realm>();
   private readonly trips = new Map<string, Trip>();
   /** Spots kept loaded for a while, by name, and until which tick. */
-  private readonly lingering = new Map<string, { realm: Realm; until: number }>();
+  private readonly lingering = new Map<string, { realm: Realm; until: number; r: number }>();
   /** A player is on the way: whoever sends them chunks now sends those of the other world (after the client was told). */
   onLeave: ((p: ServerPlayer, to: Realm, x: number, z: number) => void) | null = null;
 
@@ -117,9 +118,11 @@ export class Dimensions {
 
   /** Keep the chunks around a spot for a while: something came through there. */
   linger(realm: Realm, x: number, z: number, r = 1): void {
-    const cx = Math.floor(x / 16), cz = Math.floor(z / 16), name = `portal:${cx},${cz}`;
+    const cx = Math.floor(x / 16), cz = Math.floor(z / 16), name = `portal:${cx},${cz}`, key = `${realm.server.world.dimension.id}|${name}`;
+    const until = this.main.server.tickCount + LINGER, already = this.lingering.get(key);
+    if (already && already.r >= r) { already.until = until; return; }
     realm.chunks.hold(name, cx * 16 + 8, cz * 16 + 8, r);
-    this.lingering.set(`${realm.server.world.dimension.id}|${name}`, { realm, until: this.main.server.tickCount + LINGER });
+    this.lingering.set(key, { realm, until, r });
   }
 
   private arrive(id: string, t: Trip): void {
@@ -166,10 +169,10 @@ export class Dimensions {
     }
   }
 
-  /** What to keep with the world, other than chunks. */
+  /** What to keep with the world, other than chunks (of the one it begins in, the world keeps most itself). */
   state(): Record<string, DimensionState> {
     const out: Record<string, DimensionState> = {};
-    for (const [id, r] of this.realms) if (r !== this.main) out[id] = { inhabited: Object.fromEntries(r.server.inhabited) };
+    for (const [id, r] of this.realms) out[id] = { ...(r !== this.main ? { inhabited: Object.fromEntries(r.server.inhabited) } : {}), portals: r.server.portals.save() };
     return out;
   }
 

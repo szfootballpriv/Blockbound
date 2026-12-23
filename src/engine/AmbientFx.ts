@@ -5,6 +5,7 @@ import type { Particles } from './Particles';
 import { CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
 import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
+import type { World } from '../world/World';
 
 /**
  * Client-side ambient block effects (vanilla ClientLevel.animateTick): every
@@ -13,10 +14,6 @@ import { IS_OPAQUE } from '../world/blocks';
  * flicker. Purely visual; the server never sees it. `sound` is the hook the
  * sound system plugs into.
  */
-export interface BlockGetter {
-  getBlock(x: number, y: number, z: number): number;
-}
-
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
 /** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge. */
 const KIND = new Uint8Array(BLOCK_COUNT);
@@ -43,7 +40,25 @@ export class AmbientFx {
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
 
-  constructor(public world: BlockGetter, private particles: Particles) {}
+  private deaf: (() => void) | null = null;
+  constructor(private world: World, private particles: Particles) { this.watch(world); }
+
+  /** Look at this world from now on. */
+  watch(world: World): void {
+    this.deaf?.();
+    this.world = world;
+    // A frame that is lit fills with sparks.
+    this.deaf = world.onBlockChanged(({ x, y, z, prev, id }) => { if (KIND[id] === 8 && KIND[prev] !== 8) for (let n = 0; n < 6; n++) this.portalSparks(x, y, z, id); });
+  }
+
+  /** vanilla NetherPortalBlock.animateTick: sparks from both sides. */
+  private portalSparks(x: number, y: number, z: number, id: number): void {
+    const rnd = Math.random, p = this.particles;
+    for (let n = 0; n < 4; n++) {
+      const s = rnd() < 0.5 ? -1 : 1, out = rnd() * 2 * s, u = (rnd() - 0.5) * 0.5, v = (rnd() - 0.5) * 0.5;
+      if (id === NETHER_PORTAL_Z) p.portal(x + 0.5 + 0.25 * s, y + rnd(), z + rnd(), out, u, v); else p.portal(x + rnd(), y + rnd(), z + 0.5 + 0.25 * s, v, u, out);
+    }
+  }
 
   tick(px: number, py: number, pz: number): void {
     const bx = Math.floor(px), by = Math.floor(py), bz = Math.floor(pz);
@@ -107,12 +122,8 @@ export class AmbientFx {
       p.smoke(tx, ty, tz);
       p.flame(tx, ty, tz, 0, 0, 0, SOUL.has(id));
     } else if (k === 8) {
-      // vanilla NetherPortalBlock.animateTick: sparks from both sides.
       if (rnd() < 0.01) this.sound?.('portal', x + 0.5, y + 0.5, z + 0.5);
-      for (let n = 0; n < 4; n++) {
-        const s = rnd() < 0.5 ? -1 : 1, out = rnd() * 2 * s, u = (rnd() - 0.5) * 0.5, v = (rnd() - 0.5) * 0.5;
-        if (id === NETHER_PORTAL_Z) p.portal(x + 0.5 + 0.25 * s, y + rnd(), z + rnd(), out, u, v); else p.portal(x + rnd(), y + rnd(), z + 0.5 + 0.25 * s, v, u, out);
-      }
+      this.portalSparks(x, y, z, id);
     } else if (k === 9) {
       // vanilla CryingObsidianBlock.animateTick: tears from its sides and from below.
       if (rnd() >= 0.2) return;

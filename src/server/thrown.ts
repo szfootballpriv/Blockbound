@@ -29,6 +29,8 @@ export interface ThrownHost {
 }
 
 export class Thrown {
+  /** Ticks until a portal takes it (again). */
+  portalWait = 0;
   readonly kind = 'thrown' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;

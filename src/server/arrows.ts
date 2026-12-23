@@ -57,6 +57,8 @@ export interface ArrowHost {
 }
 
 export class Arrow {
+  /** Ticks until a portal takes it (again). */
+  portalWait = 0;
   readonly kind = 'arrow' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;

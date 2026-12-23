@@ -18,6 +18,7 @@ import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
 import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
+import { Portals, type SavedPortal } from './portals';
 import { Switches, type Weight } from './switches';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
@@ -136,6 +137,10 @@ export interface ServerPlayer {
   dimension: string;
   /** Came from another dimension, and its client has not said yet that it is here: until then what it asks for was meant for there, and nothing hurts it. The tick this ends at in any case, or 0. */
   unsettled: number;
+  /** Ticks in a portal, and ticks until one takes them again. */
+  portal: { time: number; wait: number };
+  /** The mount they came through a portal with, to sit on again when they are there. */
+  remount: number | null;
   /** Respawn point: the head of the bed last used, or null for the world spawn. */
   spawnPoint: SpawnPoint | null;
   /** Parrots riding along, at most two: left shoulder, then right (vanilla ShoulderEntityLeft/Right). */
@@ -168,7 +173,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory, stats, breaking: null, late: [], menu: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -255,12 +260,13 @@ export class GameServer {
 
   /** The other dimensions of its world, where it has any. */
   dimensions: Dimensions | null = null;
+  readonly portals: Portals;
 
   constructor(readonly world: World, opts: {
     /** The server of the dimension that keeps the clock: this one is another dimension of the same world. */
     main?: GameServer;
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock;
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[];
   } = {}) {
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
@@ -413,6 +419,7 @@ export class GameServer {
       hitEntity: (t, target) => this.thrownHit(t, target),
       broke: (t) => this.thrownBroke(t),
     };
+    this.portals = new Portals(this, opts.portals);
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.hiveHost = {
       world, rand,
@@ -481,6 +488,7 @@ export class GameServer {
     p.sent.stats = null;
     p.lastCell = ''; p.tickX = p.tickZ = NaN;
     p.breaking = null; p.late.length = 0;
+    p.portal = { time: 0, wait: 10 };
     p.stats.difficulty = this._difficulty;
     p.send({ t: 'difficulty', difficulty: this._difficulty, locked: this.difficultyLocked });
     // A stack carried when the game was saved goes back into the inventory.
@@ -512,6 +520,7 @@ export class GameServer {
     this.entities.tick();
     this.mobs.tick();
     for (const e of this.weights()) this.switches.tread(e);
+    this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
     for (const p of this.players.values()) this.tickPlayer(p);
@@ -830,7 +839,7 @@ export class GameServer {
   }
 
   /** Let go of the mount without going anywhere. */
-  private leaveSeat(p: ServerPlayer): Mob | null {
+  leaveSeat(p: ServerPlayer): Mob | null {
     const m = p.riding !== null ? this.mobs.mobs.get(p.riding) ?? null : null;
     if (p.riding === null) return null;
     p.riding = null;
@@ -1107,6 +1116,12 @@ export class GameServer {
     } else if (p.unsettled) {
       if (this.tickCount >= p.unsettled) p.unsettled = 0;
     } else if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
+      if (p.remount !== null) {
+        const m = this.mobs.mobs.get(p.remount);
+        p.remount = null;
+        if (m && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 16) this.getOn(p, m);
+      }
+      if (this.portals.tread(p)) return;
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
@@ -3280,9 +3295,9 @@ export class GameServer {
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
     if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
-    const fire = fireStateAt(this.world, tx, ty, tz, 0);
-    if (fire < 0) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
-    this.world.setBlock(tx, ty, tz, fire);
+    const fire = fireStateAt(this.world, tx, ty, tz, 0), portal = this.portals.light(tx, ty, tz);
+    if (fire < 0 && !portal) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
+    if (!portal) this.world.setBlock(tx, ty, tz, fire);
     this.fx('ignite', tx + 0.5, ty + 0.5, tz + 0.5);
     if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
     return true;

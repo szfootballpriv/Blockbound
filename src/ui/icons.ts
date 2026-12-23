@@ -34,6 +34,14 @@ function tileCanvas(name: string, tint: number, shade: number): HTMLCanvasElemen
   return c;
 }
 
+/** The frames of an animated block one above the other, as a picture for a page. */
+export function framesSheet(base: string, count: number): string {
+  const c = document.createElement('canvas'), ctx = c.getContext('2d')!;
+  c.width = S; c.height = S * count;
+  for (let k = 0; k < count; k++) ctx.drawImage(tileCanvas(`${base}_${k}`, 0xffffff, 1), 0, k * S);
+  return c.toDataURL();
+}
+
 function tintFor(kind: string): number {
   switch (kind) {
     case 'grass': return biomeById(PLAINS).grassColor;

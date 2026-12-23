@@ -7,7 +7,7 @@ import { getItem } from '../inventory/items';
 import type { EntityState } from '../game/protocol';
 import { CHUNK_SIZE } from '../world/constants';
 import type { MobManager } from './mobs/manager';
-import type { SavedMob } from './mobs/Mob';
+import type { Mob, SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
 import { XpOrb, type OrbHost, type SavedOrb } from './xpOrbs';
 import { splitXp } from '../player/xp';
@@ -44,7 +44,11 @@ export interface SavedEntity {
   health?: number;
 }
 
+type SavedAny = SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud;
+
 export class ItemEntity {
+  /** Ticks until a portal takes it (again). */
+  portalWait = 0;
   readonly kind = 'item' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;
@@ -481,45 +485,50 @@ export class EntityManager {
     // A chunk never stored is freshly generated: it comes with its animals.
     if (!chunk.modified && !saved) this.mobs?.chunkGenerated(chunk);
     if (!saved) return;
-    for (const s of saved as (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud)[]) {
-      if (s.kind === 'mob') { this.mobs?.load(s); continue; }
-      if (s.kind === 'arrow') {
-        const a = Arrow.load(this.nextId, s);
-        if (a) { this.nextId++; this.arrows.set(a.id, a); this.restoreGround(a); }
-        continue;
-      }
-      if (s.kind === 'xp') {
-        const o = XpOrb.load(this.nextId, s);
-        if (o) { this.nextId++; this.orbs.set(o.id, o); }
-        continue;
-      }
-      if (s.kind === 'cloud') {
-        const c = Cloud.load(this.nextId, s);
-        if (c) { this.nextId++; this.clouds.set(c.id, c); }
-        continue;
-      }
-      if (s.kind === 'thrown') {
-        const t = getItem(s.item) ? Thrown.load(this.nextId, s) : null;
-        if (t) { this.nextId++; this.thrown.set(t.id, t); }
-        continue;
-      }
-      if (s.kind === 'fallingBlock') {
-        const block = blockByName(s.block);
-        if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
-          const e = this.spawnFalling(block.id, s.x, s.y, s.z);
-          e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
-          e.time = Math.max(0, s.time | 0);
-        }
-        continue;
-      }
-      if (s.kind !== 'item' || !getItem(s.stack?.item) || !(s.stack.count > 0)) continue;
-      if (![s.x, s.y, s.z].every(Number.isFinite)) continue;
-      const e = this.spawnItem(s.x, s.y, s.z, s.stack, [s.vx || 0, s.vy || 0, s.vz || 0], Math.max(0, s.pickupDelay | 0));
-      if (e) {
-        e.age = Math.max(0, Math.min(ITEM_LIFETIME - 1, s.age | 0));
-        if (Number.isFinite(s.health) && s.health! > 0) e.health = Math.min(5, s.health!);
-      }
+    for (const s of saved as SavedAny[]) this.load(s);
+  }
+
+  /** Bring something saved back, with an id of its own; null when it makes no sense. */
+  load(s: SavedAny): Mob | ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud | null {
+    if (s.kind === 'mob') return this.mobs?.load(s) ?? null;
+    if (s.kind === 'arrow') {
+      const a = Arrow.load(this.nextId, s);
+      if (a) { this.nextId++; this.arrows.set(a.id, a); this.restoreGround(a); }
+      return a;
     }
+    if (s.kind === 'xp') {
+      const o = XpOrb.load(this.nextId, s);
+      if (o) { this.nextId++; this.orbs.set(o.id, o); }
+      return o;
+    }
+    if (s.kind === 'cloud') {
+      const c = Cloud.load(this.nextId, s);
+      if (c) { this.nextId++; this.clouds.set(c.id, c); }
+      return c;
+    }
+    if (s.kind === 'thrown') {
+      const t = getItem(s.item) ? Thrown.load(this.nextId, s) : null;
+      if (t) { this.nextId++; this.thrown.set(t.id, t); }
+      return t;
+    }
+    if (s.kind === 'fallingBlock') {
+      const block = blockByName(s.block);
+      if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
+        const e = this.spawnFalling(block.id, s.x, s.y, s.z);
+        e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
+        e.time = Math.max(0, s.time | 0);
+        return e;
+      }
+      return null;
+    }
+    if (s.kind !== 'item' || !getItem(s.stack?.item) || !(s.stack.count > 0)) return null;
+    if (![s.x, s.y, s.z].every(Number.isFinite)) return null;
+    const e = this.spawnItem(s.x, s.y, s.z, s.stack, [s.vx || 0, s.vy || 0, s.vz || 0], Math.max(0, s.pickupDelay | 0));
+    if (e) {
+      e.age = Math.max(0, Math.min(ITEM_LIFETIME - 1, s.age | 0));
+      if (Number.isFinite(s.health) && s.health! > 0) e.health = Math.min(5, s.health!);
+    }
+    return e;
   }
 
   /** A loaded stuck arrow sticks to the block it points into. */

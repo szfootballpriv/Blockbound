@@ -35,6 +35,8 @@ export interface OrbHost {
  * over once others like it have merged in, so a big pile stays a few entities.
  */
 export class XpOrb {
+  /** Ticks until a portal takes it (again). */
+  portalWait = 0;
   readonly kind = 'xp' as const;
   vx = 0; vy = 0; vz = 0;
   onGround = false;

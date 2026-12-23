@@ -1,7 +1,7 @@
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
-import { itemIcon, stackHtml } from './icons';
+import { framesSheet, itemIcon, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
@@ -25,6 +25,7 @@ export class Hud {
   private lag: HTMLDivElement;
   private toastEl: HTMLDivElement;
   private underwater: HTMLDivElement;
+  private portalView: HTMLDivElement;
   private clickToPlay: HTMLDivElement;
   private nameTimer = 0;
   private toastTimer = 0;
@@ -54,6 +55,7 @@ export class Hud {
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
       <div class="underwater hidden"></div>
+      <div class="portal-view hidden"></div>
       <div class="travel hidden"><span></span></div>
       <div class="hurt-flash"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
@@ -119,6 +121,7 @@ export class Hud {
     this.lag = this.root.querySelector('.net-lag')!;
     this.toastEl = this.root.querySelector('.toast')!;
     this.underwater = this.root.querySelector('.underwater')!;
+    this.portalView = this.root.querySelector('.portal-view')!;
     this.clickToPlay = this.root.querySelector('.click-to-play')!;
     this.survival = this.root.querySelector('.survival-bars')!;
     this.fire = this.root.querySelector('.fire-overlay')!;
@@ -458,8 +461,25 @@ export class Hud {
     const el = this.root.querySelector<HTMLDivElement>('.travel')!;
     el.classList.toggle('hidden', text === null);
     if (text === null) return;
+    this.usePortalSheet();
     el.dataset.look = look;
     el.firstElementChild!.textContent = text;
+  }
+
+  /** Standing in a portal: its light over the whole view, the more the longer (vanilla Gui.renderPortalOverlay). */
+  setPortal(strength: number): void {
+    if (strength === this.portalStrength) return;
+    this.portalStrength = strength;
+    this.usePortalSheet();
+    this.portalView.classList.toggle('hidden', strength <= 0);
+    this.portalView.style.opacity = String(strength < 1 ? strength ** 4 * 0.8 + 0.2 : 1);
+  }
+  private portalStrength = 0;
+  private sheetMade = false;
+  private usePortalSheet(): void {
+    if (this.sheetMade) return;
+    this.sheetMade = true;
+    this.root.style.setProperty('--portal-sheet', `url(${framesSheet('nether_portal', 32)})`);
   }
 
   setUnderwater(v: boolean): void {

@@ -106,7 +106,7 @@ export class Room {
   ) {
     this.world = new World(dimensionType(meta.dimension));
     this.server = new GameServer(this.world, {
-      weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader,
+      weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
     });
     this.levels = [this.server, ...otherServers(this.server, meta.seed, meta.dimensions)].map((server) => this.level(server, saved));
     this.dimensions = new Dimensions(this.levels[0], this.levels.slice(1));
