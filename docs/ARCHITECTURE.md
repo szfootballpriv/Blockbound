@@ -1393,6 +1393,12 @@ IndexedDB database `blockbound`, version 1:
   also work over a slot of an open bag.
 - **Sneak and Sprint, held or switched on** (`toggleSneak`, `toggleSprint`): switched on, they are kept in
   `InputState.sneakOn` and `sprintOn`, last through menus and end with a life. The middle of the D-pad follows the same setting.
+- **Remeshing** (`ChunkRenderer.update`): an edit within 9 blocks of the eye is meshed on the main thread, each section once a picture and 8 ms at most;
+  everything else, flowing water above all, goes to the workers. `aim(camera)` tests the sections against the view itself; their matrices never change.
+- **Dynamic Resolution** (`Pace`): when pictures come more than 20 ms apart and the game's own work is not the reason, the picture is drawn at 80, 64, then
+  50 % and stretched. If that does not help (a browser held at 30 to save power) it goes back and leaves it for a minute.
+- **One click, one block** (`InteractionController`): the first repeat comes after 7 ticks (Java: 4) and only once the button was seen down in 3 pictures; from then on every 4 ticks, as in Java.
+- **Cobwebs** (`STUCK`, `stuckIn`): hold players who do not fly, mobs except spiders, items, falling blocks, orbs and fishing floats.
 - **Coordinates** (`Hud.setCoords`): the block the player is in, top left, unless F3 is open or it is a match in an arena.
 - Short presses (jump, inventory, pause, pick) are latched until the next tick
   reads them, so a tap shorter than one tick is never lost.

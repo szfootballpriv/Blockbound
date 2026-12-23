@@ -94,6 +94,18 @@ describe('the movement guard and honest players', () => {
     expect(r.guard.total).toBe(0);
     expect(r.p.flying).toBe(true);
   });
+
+  it('lets creative players fly through cobwebs, and come to a stop in one', () => {
+    const w = flatWorld(4);
+    for (let x = -20; x <= 20; x += 2) for (let z = -20; z <= 20; z++) for (let y = 64; y < 72; y++) w.setBlock(x, y, z, B.COBWEB);
+    const r = online(w, 1.5, 66, 0.5, 3, 'creative');
+    for (let i = 0; i < 240; i++) {
+      if (i % 30 === 0) r.flying = i % 60 === 0;
+      r.tick({ forward: 1, sprint: true, jump: i % 60 < 8, yaw: i * 0.05 });
+    }
+    expect(r.guard.total).toBe(0);
+    expect(r.back).toBe(0);
+  });
 });
 
 describe('the movement guard and cheats', () => {

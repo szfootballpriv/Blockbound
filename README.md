@@ -228,7 +228,8 @@ Every key and mouse button below can be changed under Options > Key Binds.
 | Fullscreen | F11, or Options |
 | Coordinates | Top left; Options > Coordinates turns them off |
 | Tilt when hurt | Options > Damage Tilt, down to off |
-| Debug overlay | F3 (shows biome, light, weather, culling and memory) |
+| Smoother on slow devices | Options > Dynamic Resolution (on): the picture gets coarser when the graphics card cannot keep up, and sharp again when it can |
+| Debug overlay | F3 (shows biome, light, weather, culling and memory, the game's own work per picture, the picture's size and the graphics card in use) |
 
 ### Mobile and tablet (landscape)
 
