@@ -766,6 +766,12 @@ body:has(.screen:not(.hidden)) .match-hud { display: none; }
 .net-row i { color: #9a9a9a; font-style: normal; }
 .net-row b { font-weight: normal; color: #ffff9a; }
 .net-row.dim { opacity: .65; }
+.net-row .btn .net-badge { color: #fff; }
+.net-talk { display: flex; flex-direction: column; gap: calc(1.5 * var(--px)); padding: calc(3 * var(--px)); box-sizing: border-box; user-select: text; -webkit-user-select: text; }
+.net-talk .day { text-align: center; color: #9a9a9a; font-size: calc(6 * var(--px)); padding: calc(2 * var(--px)) 0; }
+.net-talk .said { max-width: 78%; align-self: flex-start; flex-shrink: 0; padding: calc(2 * var(--px)) calc(4 * var(--px)); background: rgba(255, 255, 255, .1); color: #fff; font-size: calc(7 * var(--px)); line-height: 1.35; overflow-wrap: anywhere; }
+.net-talk .said.mine { align-self: flex-end; background: rgba(76, 140, 60, .6); }
+.net-talk .said small { margin-left: calc(4 * var(--px)); color: #c8c8c8; font-size: calc(5.5 * var(--px)); }
 .net-part { color: #ffff55; font-size: calc(6.5 * var(--px)); padding: calc(3 * var(--px)) calc(3 * var(--px)) calc(1 * var(--px)); }
 .net .world-empty.small { padding: calc(12 * var(--px)); line-height: 1.5; font-size: calc(7 * var(--px)); }
 .net-table { border-collapse: collapse; width: min(calc(270 * var(--px)), 94vw); font-size: calc(7 * var(--px)); background: rgba(0, 0, 0, .45); margin: calc(2 * var(--px)) auto; text-align: left; }

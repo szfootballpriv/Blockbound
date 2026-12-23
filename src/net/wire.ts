@@ -25,6 +25,8 @@ export const LIMITS = {
   view: { min: 2, max: 10 },
   chat: 256, reason: 200,
   servers: 3, worlds: 5, friends: 200, party: 8,
+  /** Messages kept of each pair of friends. */
+  talk: 200,
 } as const;
 
 /** Colours to tell players apart by: their shirt. */
@@ -112,7 +114,10 @@ export interface MemberInfo { username: string; tag: string; role: Role | 'guest
 export interface FriendInfo { username: string; tag: string; online: boolean; status: 'friend' | 'asks' | 'asked'; lastPlayed?: number; server?: { id: string; name: string } }
 export interface PartyInfo { leader: string; members: { username: string; tag: string; online: boolean; server?: { id: string; name: string } }[]; invited: string[] }
 export interface InviteInfo { id: string; from: string; fromTag: string; kind: 'server' | 'party'; server?: { id: string; name: string }; at: number }
-export interface SocialState { friends: FriendInfo[]; blocked: string[]; party: PartyInfo | null; invites: InviteInfo[] }
+/** `unread`: by friend, how many of their messages have not been looked at. */
+export interface SocialState { friends: FriendInfo[]; blocked: string[]; party: PartyInfo | null; invites: InviteInfo[]; unread?: Record<string, number> }
+/** One message between friends. */
+export interface TalkLine { id: string; mine: boolean; text: string; at: number }
 
 /** What joining a server gives the client. */
 export interface JoinInfo {

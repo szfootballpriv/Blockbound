@@ -232,7 +232,7 @@ export class Accounts {
     await this.confirm(a, password, ip);
     await first();
     await this.db.tx(async (q) => {
-      for (const [table, ...columns] of [['sessions', 'account'], ['players', 'account'], ['members', 'account'], ['friends', 'a', 'b'], ['blocks', 'a', 'b'], ['invites', 'to_account', 'from_account'], ['reports', 'by_account']]) {
+      for (const [table, ...columns] of [['sessions', 'account'], ['players', 'account'], ['members', 'account'], ['friends', 'a', 'b'], ['blocks', 'a', 'b'], ['invites', 'to_account', 'from_account'], ['messages', 'to_account', 'from_account'], ['reports', 'by_account']]) {
         for (const c of columns) await q.run(`DELETE FROM ${table} WHERE ${c} = ?`, a.id);
       }
       await q.run('DELETE FROM accounts WHERE id = ?', a.id);

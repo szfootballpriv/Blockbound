@@ -134,7 +134,7 @@ export class App {
       arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
       title: () => this.menus.mainMenu(),
       game: () => this.pause(true),
-      message: (username) => { if (this.game?.link) { this.menus.hide(); this.openChat(username); } else this.menus.message('Not Now', 'Join a server first: that is where the chat is.', 'Back', () => this.onlineMenus.lobby('friends')); },
+      message: (username) => { if (this.game?.link) { this.menus.hide(); this.openChat(username); } else this.menus.message('Not Now', 'You can write to friends from here. For anyone else, join the server they are on.', 'Back', () => this.onlineMenus.lobby('friends')); },
     });
     this.wireOnline();
     this.sound.setVolume(this.settings.volume);
@@ -292,7 +292,10 @@ export class App {
   private wireOnline(): void {
     const o = this.online;
     o.onChange = () => this.onlineMenus.changed();
-    o.onLine = (l) => { if (this.game?.link) this.chat.add(l); };
+    o.onLine = (l) => {
+      if (this.game?.link) this.chat.add(l);
+      else if (l.kind === 'private' && !l.mine && this.onlineMenus.talkingTo !== l.from) this.hud.toast(`${l.tag}: ${l.text.length > 60 ? `${l.text.slice(0, 60)}...` : l.text}`);
+    };
     o.onInvite = (i) => {
       const text = i.kind === 'party' ? `${i.fromTag} invites you to a party` : `${i.fromTag} invites you to ${i.server!.name}`;
       if (this.game?.link) o.line('info', `${text}. See Friends in the game menu.`); else this.hud.toast(text);

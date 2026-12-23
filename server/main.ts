@@ -19,7 +19,10 @@ try {
     maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), maxView: num('MAX_VIEW', 10), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS !== '0', threads: num('THREADS', 0) || undefined,
   });
   console.log(`BLOCKBOUND server ready on port ${app.port}${existsSync(site) ? ` (http://localhost:${app.port})` : ', without the game page (run "npm run build" first to serve it too)'}`);
+  let stopping = false;
   const stop = async (why: string) => {
+    if (stopping) return;
+    stopping = true;
     console.log(`${why}: saving and closing...`);
     // Hosts wait some 30 seconds before they pull the plug.
     setTimeout(() => { console.error('Closing took too long.'); process.exit(1); }, 25_000).unref();
@@ -27,6 +30,13 @@ try {
     console.log('Everything is saved.');
     process.exit(0);
   };
+  // Started by cloudflare/start.mjs: it says when to stop, and takes the server along when it goes itself.
+  if (process.send) {
+    process.on('message', (m) => { if (m === 'stop') void stop('Stopping'); });
+    process.on('disconnect', () => void stop('The starter is gone'));
+  }
+  // The window was closed.
+  if (process.send || process.platform === 'win32') process.on('SIGHUP', () => void stop('Window closed'));
   process.on('SIGTERM', () => void stop('SIGTERM'));
   process.on('SIGINT', () => void stop('Interrupted'));
 } catch (e) {

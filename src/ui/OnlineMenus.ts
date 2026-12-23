@@ -1,6 +1,6 @@
 import { DIFFICULTIES } from '../game/protocol';
 import type { Online } from '../net/Online';
-import { HAIRS, LIMITS, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type WorldInfo } from '../net/wire';
+import { HAIRS, LIMITS, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
 import { hairColour, shirtColour, skinColour } from '../engine/player/playerModel';
 import type { MatchSetup } from '../pvp/kit';
 import { itemIcon } from './icons';
@@ -55,7 +55,7 @@ export class OnlineMenus {
   constructor(private menus: Menus, private online: Online, private act: OnlineActions) {}
 
   /** Friends, invitations or players changed. */
-  changed(): void { if (this.menus.screen === 'net-lobby' || this.menus.screen === 'net-players') this.redraw?.(); }
+  changed(): void { if (['net-lobby', 'net-players', 'net-talk'].includes(this.menus.screen ?? '')) this.redraw?.(); }
 
   // --- Small helpers -----------------------------------------------------------------------------
 
@@ -207,7 +207,7 @@ export class OnlineMenus {
     this.tab = tab;
     const me = this.online.me;
     if (!me) { void this.open(); return; }
-    const asks = () => this.online.social.invites.length + this.online.social.friends.filter((f) => f.status === 'asks').length;
+    const asks = () => this.online.social.invites.length + this.online.social.friends.filter((f) => f.status === 'asks').length + Object.values(this.online.social.unread ?? {}).reduce((s, n) => s + n, 0);
     const el = this.show(`
       <div class="net-head"><h2>Multiplayer</h2><div class="net-me">${face(me.outfit)}<span>${esc(me.tag)}</span><span data-ping></span></div></div>
       <div class="net-tabs" role="tablist">${([['servers', 'Servers'], ['mine', 'My Servers'], ['friends', 'Friends'], ['profile', 'Profile']] as const).map(([k, n]) => `<button class="btn" role="tab" aria-selected="${k === tab}" data-tab="${k}">${n}<b class="net-badge hidden"></b></button>`).join('')}</div>
@@ -545,14 +545,14 @@ export class OnlineMenus {
     const list = body.querySelector<HTMLElement>('.net-list')!, inGame = this.inGame;
     let drawn = '';
     const draw = () => {
-      const { friends, party, invites, blocked } = this.online.social, me = this.online.me!.username, lead = party?.leader === me;
+      const { friends, party, invites, blocked, unread } = this.online.social, me = this.online.me!.username, lead = party?.leader === me;
       const lamp = (on: boolean) => `<span class="lamp ${on ? 'on' : ''}"></span>`, b = (action: string, text: string, data: Record<string, string>) => `<button class="btn" data-action="${action}" ${Object.entries(data).map(([k, v]) => `data-${k}="${esc(v)}"`).join(' ')}>${text}</button>`;
       const html = [
         invites.length ? `<div class="net-part">Invitations</div>${invites.map((i) => `<div class="net-row"><span class="grow">${esc(i.fromTag)} invites you to ${i.kind === 'party' ? 'a party' : esc(i.server!.name)}<small> ${ago(i.at)}</small></span>${b('yes', i.kind === 'party' ? 'Accept' : 'Join', { invite: i.id })}${b('no', 'Decline', { invite: i.id })}</div>`).join('')}` : '',
         party ? `<div class="net-part">Party</div>${party.members.map((m) => `<div class="net-row">${lamp(m.online)}<span class="grow">${esc(m.tag)}<small>${m.username === party.leader ? ' Leader' : ''}${m.server ? ` on ${esc(m.server.name)}` : ''}</small></span>${m.server && m.username !== me && !inGame ? b('follow', 'Join', { id: m.server.id }) : ''}${lead && m.username !== me ? b('out', 'Remove', { who: m.username }) : ''}${m.username === me ? b('part', 'Leave Party', {}) : ''}</div>`).join('')}${party.invited.map((n) => `<div class="net-row dim">${lamp(false)}<span class="grow">${esc(n)}<small> Invited</small></span></div>`).join('')}` : '',
         `<div class="net-part">Friends</div>${friends.map((f) => `<div class="net-row">${lamp(f.online)}<span class="grow">${esc(f.tag)}${f.tag !== f.username ? ` <small>${esc(f.username)}</small>` : ''}<small> ${f.status === 'asks' ? 'wants to be friends' : f.status === 'asked' ? 'has not answered yet' : f.online ? (f.server ? `Playing on ${esc(f.server.name)}` : 'Online') : f.lastPlayed ? `Last played ${ago(f.lastPlayed)}` : 'Offline'}</small></span>
           ${f.status === 'asks' ? b('accept', 'Accept', { who: f.username }) + b('drop', 'Decline', { who: f.username }) : f.status === 'asked' ? b('drop', 'Cancel', { who: f.username })
-          : `${f.server && !inGame ? b('follow', 'Join', { id: f.server.id }) : ''}${f.online && (!party || lead) && !party?.members.some((m) => m.username === f.username) ? b('party', 'Party', { who: f.username }) : ''}${b('player', '...', { who: f.username })}`}</div>`).join('') || '<div class="world-empty small">No friends yet. Add one by username, or from the list of players on a server.</div>'}`,
+          : `${f.server && !inGame ? b('follow', 'Join', { id: f.server.id }) : ''}${f.online && (!party || lead) && !party?.members.some((m) => m.username === f.username) ? b('party', 'Party', { who: f.username }) : ''}${b('talk', `Message${unread?.[f.username] ? `<b class="net-badge">${unread[f.username]}</b>` : ''}`, { who: f.username })}${b('player', '...', { who: f.username })}`}</div>`).join('') || '<div class="world-empty small">No friends yet. Add one by username, or from the list of players on a server.</div>'}`,
         blocked.length ? `<div class="net-part">Blocked</div>${blocked.map((n) => `<div class="net-row"><span class="grow">${esc(n)}</span>${b('unblock', 'Unblock', { who: n })}</div>`).join('')}` : '',
       ].join('');
       if (html === drawn) return;
@@ -568,10 +568,66 @@ export class OnlineMenus {
       this.on(list, 'part', () => this.online.ask('partyLeave'));
       this.on(list, 'party', async (x) => { await this.online.ask('partyInvite', { username: x.dataset.who }); this.tell(`${x.dataset.who} has been invited to your party.`, true); });
       this.on(list, 'unblock', ask('unblock'));
+      this.on(list, 'talk', (x) => this.talk(x.dataset.who!, back));
       this.on(list, 'player', (x) => this.player(x.dataset.who!, back));
     };
     draw();
     this.redraw = draw;
+  }
+
+  /** Whom the screen now open is a conversation with. */
+  get talkingTo(): string | null { return this.menus.screen === 'net-talk' ? this.partner : null; }
+  private partner = '';
+
+  /** What two friends have written to each other, whether the other is there or not. */
+  async talk(username: string, back: () => unknown): Promise<void> {
+    const read = () => this.online.ask<TalkLine[]>('talk', { username });
+    let lines = await read();
+    const tag = this.online.social.friends.find((f) => f.username === username)?.tag ?? username;
+    const el = this.show(`<h2 class="net-title"><span class="lamp"></span>${esc(tag)}</h2>
+      <div class="world-list net-list tall net-talk" data-testid="talk" role="log"></div>
+      <div class="net-tools" data-form><input name="text" type="text" class="inv-search" placeholder="Write to ${esc(tag)}" maxlength="${LIMITS.chat}" autocomplete="off" aria-label="Message"><button class="btn" data-main data-action="send">Send</button></div>
+      <div class="net-error" role="alert"></div><button class="btn" data-action="back">Back</button>`, 'net-talk');
+    this.partner = username;
+    const list = el.querySelector<HTMLElement>('.net-list')!, input = el.querySelector<HTMLInputElement>('[name=text]')!;
+    const draw = () => {
+      el.querySelector('.lamp')!.classList.toggle('on', !!this.online.social.friends.find((f) => f.username === username)?.online);
+      const low = list.scrollTop + list.clientHeight > list.scrollHeight - 40 || !list.childElementCount;
+      let day = '';
+      list.innerHTML = lines.map((l) => {
+        const t = new Date(l.at), d = t.toLocaleDateString(), head = d === day ? '' : `<div class="day">${d === new Date().toLocaleDateString() ? 'Today' : esc(d)}</div>`;
+        day = d;
+        return `${head}<div class="said ${l.mine ? 'mine' : ''}">${esc(l.text)}<small>${esc(t.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }))}</small></div>`;
+      }).join('') || `<div class="world-empty small">Nothing yet. What you write is kept until ${esc(tag)} is there.</div>`;
+      if (low) list.scrollTop = list.scrollHeight;
+    };
+    // One look at a time; what comes in during one is caught by the next.
+    let looking = false;
+    const renew = async () => {
+      if (looking) return;
+      looking = true;
+      try {
+        for (let i = 0; i < 3; i++) {
+          lines = await read();
+          if (!this.online.social.unread?.[username]) break;
+          await new Promise((go) => setTimeout(go, 250));
+        }
+      } finally { looking = false; }
+      if (el.isConnected) draw();
+    };
+    this.on(el, 'send', async () => {
+      const text = input.value.trim();
+      if (!text) return;
+      await this.online.ask('chat', { scope: 'private', to: username, text });
+      input.value = '';
+      list.scrollTop = list.scrollHeight;
+      await renew();
+      input.focus();
+    });
+    this.on(el, 'back', back);
+    draw();
+    this.redraw = () => { if (this.online.social.unread?.[username]) void renew().catch(() => undefined); else draw(); };
+    if (!matchMedia('(pointer: coarse)').matches) input.focus();
   }
 
   /** Someone's card: who they are, and what one can do about them. */
@@ -586,7 +642,7 @@ export class OnlineMenus {
       ${server && this.online.role !== 'member' && online ? '<button class="btn" data-action="manage">Manage...</button>' : ''}`}
       <button class="btn" data-action="back">Back</button>`, 'net-player');
     this.on(el, 'friend', async () => { await this.online.ask(p.friend ? 'unfriend' : 'friend', { username }); return here(); });
-    this.on(el, 'message', () => this.act.message(p.username));
+    this.on(el, 'message', () => (p.friend ? this.talk(p.username, here) : this.act.message(p.username)));
     this.on(el, 'party', async () => { await this.online.ask('partyInvite', { username }); this.tell(`${p.tag} has been invited to your party.`, true); });
     this.on(el, 'invite', async () => { await this.online.ask('invite', { id: server!.id, username }); this.tell(`${p.tag} has been invited.`, true); });
     this.on(el, 'block', async () => { await this.online.ask(p.blocked ? 'unblock' : 'block', { username }); return here(); });

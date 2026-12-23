@@ -425,6 +425,17 @@ export class Hub {
     accept: async (s, d) => { const who = await this.accounts.byName(d.username); await this.social.accept(s.account, who); this.push([s.account.id, who.id]); },
     unfriend: async (s, d) => { const who = await this.accounts.byName(d.username); await this.social.part(s.account, who); this.push([s.account.id, who.id]); },
     block: async (s, d) => { const who = await this.accounts.byName(d.username); await this.social.block(s.account, who); this.push([s.account.id, who.id]); },
+    /** What was written between friends; it counts as read from then on. */
+    talk: async (s, d) => {
+      const who = await this.accounts.byName(d.username);
+      if (!(await this.social.friendsStored(s.account.id, who.id))) return refuse('denied', `You and ${who.tag} are not friends.`);
+      const { lines, fresh } = await this.social.talk(s.account, who);
+      if (fresh) this.push([s.account.id]);
+      // (A report goes with the last things somebody wrote, these too.)
+      for (const l of fresh ? lines.filter((x) => !x.mine).slice(-fresh) : []) if (!s.heard.some((h) => h.from === who.id && h.text === l.text)) s.heard.push({ from: who.id, text: l.text, at: l.at });
+      while (s.heard.length > 60) s.heard.shift();
+      return s.account.filter ? lines.map((l) => ({ ...l, text: clean(l.text) })) : lines;
+    },
     unblock: async (s, d) => { await this.social.unblock(s.account, await this.accounts.byName(d.username)); this.push([s.account.id]); },
     report: async (s, d) => {
       const who = await this.accounts.byName(d.username), reason = tidy(d.reason, LIMITS.reason);
@@ -498,9 +509,11 @@ export class Hub {
     } else {
       const who = await this.accounts.byName(d.to), there = this.sessions.get(who.id);
       if (who.id === s.account.id) refuse('bad', 'That is you.');
-      // Whether they are away, or do not want to hear from you, is theirs to know.
-      if (!there || !(await this.social.mayReach(s.account.id, who))) return refuse('denied', `${who.tag} cannot be reached right now.`);
-      to = [s, there];
+      // Whether they are away, or do not want to hear from you, is theirs to know. What friends write waits for them.
+      const friend = await this.social.friendsStored(s.account.id, who.id);
+      if ((!there && !friend) || !(await this.social.mayReach(s.account.id, who))) return refuse('denied', `${who.tag} cannot be reached right now.`);
+      if (friend) { await this.social.keep(s.account.id, who.id, text); this.push([who.id]); }
+      to = there ? [s, there] : [s];
       name = who.tag;
     }
     const id = this.lines++, tame = clean(text);

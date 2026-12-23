@@ -1,4 +1,4 @@
-import { LIMITS, type FriendInfo, type InviteInfo, type PartyInfo, type SocialState } from '../src/net/wire';
+import { LIMITS, type FriendInfo, type InviteInfo, type PartyInfo, type SocialState, type TalkLine } from '../src/net/wire';
 import { DAY, allows, type Account, type Accounts } from './accounts';
 import type { Db } from './db';
 import { newId, refuse } from './util';
@@ -7,6 +7,8 @@ interface FriendRow { a: string; b: string; asked: number; since: number | null 
 interface Party { id: string; leader: string; members: string[]; invited: Map<string, { from: string; at: number }> }
 export const INVITE_DAYS = 7;
 const PARTY_INVITE_MS = 10 * 60_000;
+
+const pairOf = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
 
 export interface Presence {
   online(account: string): boolean;
@@ -51,6 +53,23 @@ export class Social {
     if (await this.blocksStored(to.id, from)) return false;
     const p = this.partyOf.get(from);
     return allows(to.privacy.messages, await this.friendsStored(to.id, from)) || (!!p && p === this.partyOf.get(to.id));
+  }
+
+  // --- Messages between friends --------------------------------------------------------
+
+  private lastAt = 0;
+  /** Keep what one wrote, for when the other looks. Only the latest of a pair stay. */
+  async keep(from: string, to: string, text: string): Promise<void> {
+    const pair = pairOf(from, to), at = this.lastAt = Math.max(Date.now(), this.lastAt + 1);
+    await this.db.run('INSERT INTO messages (id, pair, from_account, to_account, text, at) VALUES (?, ?, ?, ?, ?, ?)', newId(), pair, from, to, text, at);
+    await this.db.run('DELETE FROM messages WHERE pair = ? AND at <= (SELECT at FROM messages WHERE pair = ? ORDER BY at DESC LIMIT 1 OFFSET ?)', pair, pair, LIMITS.talk);
+  }
+  /** What two friends wrote, oldest first; `a` has now seen it. `fresh`: how much of theirs was new. */
+  async talk(a: Account, b: Account): Promise<{ lines: TalkLine[]; fresh: number }> {
+    const rows = await this.db.all<{ id: string; from_account: string; text: string; at: number; seen: number }>('SELECT id, from_account, text, at, seen FROM messages WHERE pair = ? ORDER BY at', pairOf(a.id, b.id));
+    const news = rows.filter((r) => !r.seen && r.from_account !== a.id);
+    if (news.length) await this.db.run('UPDATE messages SET seen = 1 WHERE pair = ? AND to_account = ? AND at <= ?', pairOf(a.id, b.id), a.id, news.at(-1)!.at);
+    return { lines: rows.map((r) => ({ id: r.id, mine: r.from_account === a.id, text: r.text, at: r.at })), fresh: news.length };
   }
 
   // --- Friends ----------------------------------------------------------------------
@@ -205,7 +224,12 @@ export class Social {
       }
       for (const i of p.invited.keys()) { const o = await this.accounts.byId(i); if (o) party.invited.push(o.username); }
     }
-    return { friends, blocked, party, invites };
+    const unread: Record<string, number> = {};
+    for (const r of await this.db.all<{ from_account: string; n: number }>('SELECT from_account, COUNT(*) AS n FROM messages WHERE to_account = ? AND seen = 0 GROUP BY from_account', a.id)) {
+      const o = await this.friendsStored(a.id, r.from_account) && await this.accounts.byId(r.from_account);
+      if (o) unread[o.username] = Number(r.n);
+    }
+    return { friends, blocked, party, invites, unread };
   }
 
   async sweep(): Promise<void> { await this.db.run('DELETE FROM invites WHERE at < ?', Date.now() - INVITE_DAYS * DAY); }

@@ -1,6 +1,6 @@
 {
   "name": "blockbound",
-  "version": "0.7.5",
+  "version": "0.7.6",
   "private": true,
   "description": "BLOCKBOUND - a voxel sandbox game for the browser with online multiplayer",
   "type": "module",
@@ -17,6 +17,8 @@
     "test:all": "npm run typecheck && npm test && npm run build && npm run test:e2e",
     "build:server": "tsc -p server --noEmit && vite build -c vite.server.config.ts",
     "start": "node dist-server/main.js",
+    "website": "node cloudflare/site.mjs",
+    "online": "node cloudflare/start.mjs",
     "server": "npm run build && npm run build:server && npm start"
   },
   "dependencies": {

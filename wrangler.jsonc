@@ -1,0 +1,7 @@
+// The game page as a Cloudflare Worker with static files (CLOUDFLARE.md, "Your page, always up").
+{
+  "name": "blockbound",
+  "compatibility_date": "2026-12-01",
+  "build": { "command": "npm run website" },
+  "assets": { "directory": "./website" }
+}

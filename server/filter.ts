@@ -29,7 +29,11 @@ function foul(word: string): boolean {
 
 /** The text with foul words starred out. */
 export function clean(text: string): string {
-  const words = text.replace(/\S+/g, (w) => (foul(w) ? '*'.repeat([...w].length) : w));
+  const words = text.replace(/\S+/g, (w) => {
+    // (What ends the sentence is no part of the word.)
+    const end = /[.,;:!?)\]"']*$/.exec(w)![0], word = w.slice(0, w.length - end.length);
+    return foul(word) || foul(w) ? '*'.repeat([...word].length) + end : w;
+  });
   // Letters spelled out one by one: "f u c k".
   return words.replace(/(?<!\S)(?:\S[ ._-]){2,}\S(?!\S)/g, (run) => (foul(run.replace(/[ ._-]/g, '')) ? run.replace(/[^ ]/g, '*') : run));
 }

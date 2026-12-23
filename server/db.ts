@@ -41,6 +41,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS blocks (a TEXT NOT NULL, b TEXT NOT NULL, PRIMARY KEY (a, b))`,
   `CREATE TABLE IF NOT EXISTS invites (id TEXT PRIMARY KEY, to_account TEXT NOT NULL, from_account TEXT NOT NULL, server TEXT NOT NULL, at REAL NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS invites_to ON invites (to_account)`,
+  // Between friends. `pair`: both accounts, always in the same order.
+  `CREATE TABLE IF NOT EXISTS messages (id TEXT PRIMARY KEY, pair TEXT NOT NULL, from_account TEXT NOT NULL, to_account TEXT NOT NULL, text TEXT NOT NULL, at REAL NOT NULL, seen INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE INDEX IF NOT EXISTS messages_pair ON messages (pair, at)`,
+  `CREATE INDEX IF NOT EXISTS messages_to ON messages (to_account, seen)`,
   `CREATE TABLE IF NOT EXISTS lease (k INTEGER PRIMARY KEY, holder TEXT NOT NULL, ends REAL NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS reports (id TEXT PRIMARY KEY, by_account TEXT NOT NULL, about TEXT NOT NULL, server TEXT, reason TEXT NOT NULL, context TEXT NOT NULL, at REAL NOT NULL, handled INTEGER NOT NULL DEFAULT 0)`,
 ];

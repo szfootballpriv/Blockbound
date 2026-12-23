@@ -145,7 +145,8 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   saved worlds; accounts, public, private and password servers with roles, kicks
   and bans, a server browser, friends, parties, invitations, chat, and practice
   arenas for players against each other, on computers and phones together. It needs
-  the server running somewhere: see [docs/HOSTING.md](docs/HOSTING.md). Results are in
+  the server running somewhere: see [CLOUDFLARE.md](CLOUDFLARE.md) for the short way and
+  [docs/HOSTING.md](docs/HOSTING.md) for others. Results are in
   [docs/STAGE7_5_REPORT.md](docs/STAGE7_5_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
@@ -160,6 +161,8 @@ npm run dev          # dev server at http://localhost:5173
 npm run build        # production build in dist/ (static, works from any path)
 npm run preview      # serve the production build at http://localhost:4173
 npm run server       # build everything and start the multiplayer server with the page at http://localhost:8080
+npm run online       # the same for the internet, through a Cloudflare Tunnel (see CLOUDFLARE.md)
+npm run website      # the page alone in website/, to upload to Cloudflare
 ```
 
 Requirements: a browser with WebGL2 (any current Chrome, Edge, Firefox or

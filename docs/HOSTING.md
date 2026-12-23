@@ -7,6 +7,8 @@ accounts and the worlds, and runs every server players create. A static site can
 Nothing here costs money, and the project needs no paid service. What needs an account with somebody (Render, Neon) is
 for you to sign up for: no account was made for you.
 
+**You have a domain on Cloudflare?** [CLOUDFLARE.md](../CLOUDFLARE.md) is the short way: one file to open, and one place to paste a token.
+
 ## What was tested, and what was not
 
 | | |
@@ -30,7 +32,8 @@ Open `http://localhost:8080`, press **Multiplayer**, make an account. Others in 
 `http://<your computer's address>:8080` (on Windows `ipconfig` shows it, on a Mac `ipconfig getifaddr en0`).
 Everything is kept in `data/blockbound.db`; copy that file while the server is stopped to back it up.
 
-To let friends elsewhere in for an evening, Cloudflare's free quick tunnel needs no account:
+To let friends elsewhere in for an evening, Cloudflare's free quick tunnel needs no account. `npm run online` (or START-ONLINE
+in the main folder) starts server and tunnel together. By hand:
 
 ```sh
 cloudflared tunnel --url http://localhost:8080
@@ -76,7 +79,7 @@ Limits as their pages gave them in December 2026 ([Render free](https://render.c
 
 - **Any machine with Docker**: `docker build -t blockbound . && docker run -p 8080:8080 -v blockbound:/data blockbound`
 - **Oracle Cloud Always Free** gives a much stronger machine, but asks for a card when you sign up.
-- **The page on one host, the server on another**: build the page with `VITE_SERVER_URL=https://your-server.example npx vite build`,
+- **The page on one host, the server on another**: write the server's address into `<meta name="blockbound-server">` of the built `index.html` (`node cloudflare/site.mjs https://your-server.example` does), or build the page with `VITE_SERVER_URL=https://your-server.example npx vite build`,
   and set `ALLOWED_ORIGINS=https://your-page.example` on the server. Players can also type an address into
   *Multiplayer > Can't Connect > Server address*.
 - The game as a Claude artifact is a page without a server. Single-player works there; its Multiplayer button

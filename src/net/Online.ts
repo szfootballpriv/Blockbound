@@ -67,8 +67,8 @@ export class Online {
 
   // --- Where the server is ------------------------------------------------------------------
 
-  /** As typed by the player, as built into the page, or where the page came from. */
-  get address(): string { return this.store.address || (import.meta.env.VITE_SERVER_URL as string | undefined) || (/^https?:$/.test(location.protocol) ? location.host : ''); }
+  /** As typed by the player, as written or built into the page, or where the page came from. */
+  get address(): string { return this.store.address || document.querySelector<HTMLMetaElement>('meta[name=blockbound-server]')?.content.trim() || (import.meta.env.VITE_SERVER_URL as string | undefined) || (/^https?:$/.test(location.protocol) ? location.host : ''); }
   get custom(): boolean { return !!this.store.address; }
   setAddress(a: string): void {
     this.hangUp();

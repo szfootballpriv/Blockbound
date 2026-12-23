@@ -78,6 +78,9 @@ One WebSocket carries everything. Text frames are JSON; binary frames are chunks
   told in a tick into one frame.
 - *Chunks*: the save format, compressed. Light is not sent; each copy works it out.
 - *Notices*: chat, invitations, who came and went.
+- *Messages between friends* are chat of the private kind that is also stored (table `messages`, the latest 200 of each
+  pair), so they wait for whoever is away. `talk` reads a conversation and marks it as seen; the counts of what is new
+  travel with the friends list. For anyone who is not a friend, private lines still need both to be online.
 
 The first message must log in or sign up; the token is never part of an address, where logs would keep it.
 

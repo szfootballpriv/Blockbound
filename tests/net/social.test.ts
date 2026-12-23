@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Db } from '../../server/db';
 import { clean, decent } from '../../server/filter';
 import type { SocialState } from '../../src/net/wire';
 import { refusal, testApp } from './app';
@@ -76,6 +77,35 @@ describe('friends', () => {
     await until(() => chats(c).includes('private:Alma:back again'));
   });
 
+  it('messages between friends wait for the one who is away, and are nobody else\'s to read', async () => {
+    type Line = { mine: boolean; text: string };
+    const talk = async (n: NetPlayer, username: string) => (await n.ask<Line[]>('talk', { username })).map((l) => `${l.mine ? '>' : '<'} ${l.text}`);
+    const e = await NetPlayer.signUp(app.url, 'Emil'), f = await NetPlayer.signUp(app.url, 'Fritz');
+    expect(await refusal(e.ask('talk', { username: 'Fritz' }))).toBe('denied'); // not friends
+    await e.ask('friend', { username: 'Fritz' }); await f.ask('accept', { username: 'Emil' });
+    f.close();
+    await until(async () => (await state(e)).friends[0].online === false);
+    await e.ask('chat', { scope: 'private', to: 'Fritz', text: 'are you there?' });
+    await e.ask('chat', { scope: 'private', to: 'Fritz', text: 'oh shit, no' });
+    const g = await f.again(app.url);
+    expect((await state(g)).unread).toEqual({ Emil: 2 });
+    expect(await talk(g, 'Emil')).toEqual(['< are you there?', '< oh ****, no']);
+    expect((await state(g)).unread).toEqual({});
+    await g.ask('chat', { scope: 'private', to: 'Emil', text: 'now I am' });
+    await until(() => chats(e).includes('private:Fritz:now I am'));
+    await until(() => e.notice('social').at(-1)?.state.unread?.Fritz === 1);
+    expect(await talk(e, 'Fritz')).toEqual(['> are you there?', '> oh ****, no', '< now I am']);
+    expect(await refusal(c.ask('talk', { username: 'Fritz' }))).toBe('denied');
+    // Blocked: nothing more arrives, and what was written is out of reach.
+    await g.ask('block', { username: 'Emil' });
+    expect(await refusal(e.ask('chat', { scope: 'private', to: 'Fritz', text: 'hey' }))).toBe('denied');
+    expect(await refusal(e.ask('talk', { username: 'Fritz' }))).toBe('denied');
+    // A deleted account takes its messages with it.
+    await e.ask('deleteAccount', { password: 'Emil-secret-1' });
+    expect((await (app.hub as unknown as { db: Db }).db.all('SELECT id FROM messages')).length).toBe(0);
+    g.close();
+  }, 15_000);
+
   it('parties: made, joined, talked in, led, left', async () => {
     await a.ask('partyInvite', { username: 'Bert' });
     const i = await until(() => b.notice('invite').at(-1)?.invite.kind === 'party' && b.notice('invite').at(-1)!.invite);
@@ -143,6 +173,7 @@ describe('chat', () => {
   }, 20_000);
 
   it('the filter knows foul from innocent', () => {
+    expect(clean('oh shit, what an ass! (crap)')).toBe('oh ****, what an ***! (crap)'.replace('(crap)', '*****)'));
     for (const w of ['fuck', 'FUCKING', 'sh1t', 'f.u.c.k', 'f u c k', 'fuuuuck', 'b!tch', 'ass', 'a$$hole']) expect(clean(`you ${w} there`), w).toMatch(/\*/);
     for (const w of ['class', 'pass the grass', 'Scunthorpe', 'assassin', 'cocktail', 'peacock', 'therapist', 'spices', 'shitake', 'button', 'title', 'analysis', 'document', 'a b c d', 'I am at x: 10 y: 20']) expect(clean(w), w).toBe(w);
     for (const n of ['Grass_Master', 'Classic', 'Assassin99', 'Dickens', 'Hancock']) expect(decent(n), n).toBe(true);
