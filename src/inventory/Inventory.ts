@@ -1,4 +1,6 @@
 import { ARMOR_SLOTS, getItem } from './items';
+import { cleanPatterns, type BannerPatterns } from '../world/blockData';
+import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
 import type { SavedMob } from '../server/mobs/Mob';
 
@@ -19,7 +21,18 @@ export interface ItemStack {
   prior?: number;
   /** A hive taken up with silk touch: its honey, and the bees at home. */
   hive?: { honey: number; bees: { bee: SavedMob; ticks: number; stay: number }[] };
+  /** The patterns on a banner, from the bottom one up. */
+  patterns?: BannerPatterns;
+  /** What a piece of armor is trimmed with. */
+  trim?: Trim;
+  /** The lodestone a compass points to. */
+  lodestone?: LodestoneAt;
 }
+export interface Trim { pattern: string; material: string }
+export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
+/** Fields that are a small thing of their own: alike when they say the same. */
+const PARTS = ['patterns', 'trim', 'lodestone'] as const;
+const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free';
 
 /** The longest name (vanilla AnvilMenu.MAX_NAME_LENGTH), and a name as it may be written: no control characters, no spaces round it. */
@@ -29,7 +42,7 @@ export const cleanName = (s: unknown): string => (typeof s === 'string' ? s.repl
 /** Can `b` merge into `a` (same item and same damage)? */
 export function sameItem(a: ItemStack, b: ItemStack): boolean {
   return a.item === b.item && (a.damage ?? 0) === (b.damage ?? 0) && (a.data ?? 0) === (b.data ?? 0) && (a.name ?? '') === (b.name ?? '') && a.loaded === b.loaded
-    && (a.prior ?? 0) === (b.prior ?? 0) && sameEnchants(a.ench, b.ench) && a.hive === b.hive;
+    && (a.prior ?? 0) === (b.prior ?? 0) && sameEnchants(a.ench, b.ench) && a.hive === b.hive && sameParts(a, b);
 }
 
 export function copyStack(s: ItemStack, count = s.count): ItemStack {
@@ -39,7 +52,10 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.loaded) c.loaded = s.loaded;
   if (s.ench) c.ench = { ...s.ench };
   if (s.prior) c.prior = s.prior;
-  if (s.hive) c.hive = s.hive; // never changed in place
+  if (s.hive) c.hive = s.hive; // never changed in place, nor are these
+  if (s.patterns) c.patterns = s.patterns;
+  if (s.trim) c.trim = s.trim;
+  if (s.lodestone) c.lodestone = s.lodestone;
   return c;
 }
 
@@ -88,7 +104,10 @@ export function sanitize(s: ItemStack): ItemStack {
   const prior = Number.isFinite(s.prior) ? Math.max(0, Math.min(2147483647, Math.floor(s.prior!))) : 0;
   const hive = s.hive && Array.isArray(s.hive.bees) && /:(bee_nest|beehive)$/.test(s.item) ? { honey: Math.max(0, Math.min(5, Math.floor(s.hive.honey) || 0)), bees: s.hive.bees.filter((o) => o?.bee?.mob === 'bee').slice(0, 3) } : undefined;
   const loaded = def.loads && (s.loaded === 'arrow' || s.loaded === 'free') ? s.loaded : undefined;
-  return { item: s.item, count, ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  const patterns = s.patterns && /_banner$/.test(s.item) ? cleanPatterns(s.patterns) : [];
+  const trim = def.armor && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
+  const at = s.lodestone, lodestone = s.item === 'blockbound:compass' && at && [at.x, at.y, at.z].every(Number.isInteger) && typeof at.dimension === 'string' ? { x: at.x, y: at.y, z: at.z, dimension: at.dimension.slice(0, 60) } : undefined;
+  return { item: s.item, count, ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

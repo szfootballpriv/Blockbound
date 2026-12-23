@@ -1,0 +1,22 @@
+/** Armor trims (vanilla trim_pattern and trim_material): what can be found and used in this game. */
+export const TRIM_PATTERNS: Record<string, { name: string; /** What a template is copied with. */ copy: string }> = {
+  rib: { name: 'Rib', copy: 'netherrack' },
+  snout: { name: 'Snout', copy: 'blackstone' },
+};
+export const TRIM_MATERIALS: Record<string, { name: string; item: string; colour: number; /** Armor of the same stuff takes a darker shade, or it could not be seen. */ on?: string; dark?: number }> = {
+  quartz: { name: 'Quartz', item: 'quartz', colour: 0xe3d4c4 },
+  iron: { name: 'Iron', item: 'iron_ingot', colour: 0xececec, on: 'iron', dark: 0x8f9a9a },
+  netherite: { name: 'Netherite', item: 'netherite_ingot', colour: 0x625859, on: 'netherite', dark: 0x26201f },
+  redstone: { name: 'Redstone', item: 'redstone', colour: 0x971607 },
+  copper: { name: 'Copper', item: 'copper_ingot', colour: 0xb4684d },
+  gold: { name: 'Gold', item: 'gold_ingot', colour: 0xdeb12d, on: 'golden', dark: 0xa06a14 },
+  emerald: { name: 'Emerald', item: 'emerald', colour: 0x11a036 },
+  diamond: { name: 'Diamond', item: 'diamond', colour: 0x6eecd2, on: 'diamond', dark: 0x1d8f8c },
+  lapis: { name: 'Lapis', item: 'lapis_lazuli', colour: 0x416e97 },
+};
+/** The colour a trim shows in on a piece of armor. */
+export function trimColour(material: string, armor: string): number {
+  const m = TRIM_MATERIALS[material];
+  return m ? (m.on === armor ? m.dark! : m.colour) : 0xffffff;
+}
+export const trimTemplate = (pattern: string): string => `blockbound:${pattern}_armor_trim_smithing_template`;

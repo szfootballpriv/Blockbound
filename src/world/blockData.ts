@@ -1,0 +1,70 @@
+import { BANNER_STATE, CAMPFIRE_STATE, DYE_COLOURS, IS_SHELF, JUKEBOX, SIGN_STATE } from './blocks';
+import type { ItemStack } from '../inventory/Inventory';
+
+/**
+ * What a block knows beyond which block it is (vanilla block entity data):
+ * the words on a sign, what lies on a shelf or a campfire, the patterns of a
+ * banner, the disc in a jukebox. Kept by the server and shown by clients.
+ */
+export interface SignSide { lines: string[]; colour?: string; glow?: true }
+export type BannerPatterns = [pattern: string, colour: string][];
+export type BlockData =
+  | { kind: 'sign'; front: SignSide; back: SignSide; waxed?: true }
+  | { kind: 'shelf'; items: (ItemStack | null)[] }
+  | { kind: 'campfire'; items: (ItemStack | null)[]; /** Ticks each has been over the fire. */ time: number[] }
+  | { kind: 'banner'; patterns: BannerPatterns; name?: string }
+  | { kind: 'jukebox'; disc: ItemStack | null };
+export type DataKind = BlockData['kind'];
+
+/** What a block of this kind keeps, or null. */
+export function dataKind(id: number): DataKind | null {
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : null;
+}
+export function freshData(kind: DataKind): BlockData {
+  switch (kind) {
+    case 'sign': return { kind, front: { lines: ['', '', '', ''] }, back: { lines: ['', '', '', ''] } };
+    case 'shelf': return { kind, items: [null, null, null] };
+    case 'campfire': return { kind, items: [null, null, null, null], time: [0, 0, 0, 0] };
+    case 'banner': return { kind, patterns: [] };
+    case 'jukebox': return { kind, disc: null };
+  }
+}
+
+/** Letters a line of a sign takes: what is too wide to draw is left off by the client that wrote it. */
+export const SIGN_LINE = 60;
+/** A line as it may be written: no control characters, no formatting codes. */
+export const cleanLine = (s: unknown): string => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f\u00a7]/g, '').slice(0, SIGN_LINE) : '');
+const cleanSide = (v: unknown): SignSide => {
+  const s = (v ?? {}) as Partial<SignSide>;
+  const out: SignSide = { lines: [0, 1, 2, 3].map((i) => cleanLine(Array.isArray(s.lines) ? s.lines[i] : '')) };
+  if (typeof s.colour === 'string' && (DYE_COLOURS as readonly string[]).includes(s.colour) && s.colour !== 'black') out.colour = s.colour;
+  if (s.glow) out.glow = true;
+  return out;
+};
+export const cleanPatterns = (v: unknown): BannerPatterns => (Array.isArray(v) ? v.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === 'string' && /^[a-z_]{1,40}$/.test(p[0]) && (DYE_COLOURS as readonly unknown[]).includes(p[1])).slice(0, 16).map(([p, c]) => [p, c]) : []);
+
+/** Data out of a save, put right; `stack` makes a stack valid or null. */
+export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => ItemStack | null): BlockData {
+  const d = (v ?? {}) as Record<string, unknown>, items = (n: number) => Array.from({ length: n }, (_, i) => stack((d.items as unknown[] | undefined)?.[i]));
+  switch (kind) {
+    case 'sign': return { kind, front: cleanSide(d.front), back: cleanSide(d.back), ...(d.waxed ? { waxed: true as const } : {}) };
+    case 'shelf': return { kind, items: items(3) };
+    case 'campfire': return { kind, items: items(4), time: [0, 1, 2, 3].map((i) => { const t = (d.time as unknown[] | undefined)?.[i]; return Number.isFinite(t) ? Math.max(0, Math.min(600, Math.floor(t as number))) : 0; }) };
+    case 'banner': return { kind, patterns: cleanPatterns(d.patterns), ...(typeof d.name === 'string' && d.name ? { name: d.name.slice(0, 50) } : {}) };
+    case 'jukebox': return { kind, disc: stack(d.disc) };
+  }
+}
+
+/** Is there anything written on this side? */
+export const written = (s: SignSide): boolean => s.lines.some((l) => l !== '');
+/** Does someone at (px, pz) see the front of a sign turned `turn` sixteenths (vanilla SignBlockEntity.isFacingFrontText)? */
+export function seesFront(turn: number, x: number, z: number, px: number, pz: number): boolean {
+  const a = turn * Math.PI / 8;
+  return -Math.sin(a) * (px - x - 0.5) + Math.cos(a) * (pz - z - 0.5) >= 0;
+}
+/** The place on a shelf that was clicked, 0 to 2 from the left as one looks at it; `across` is how far along the face, seen from the front. */
+export const shelfSlot = (across: number): number => Math.max(0, Math.min(2, Math.floor(across * 3)));
+/** How far from the left a point on the front of a block is, for someone who looks at that face. */
+export function acrossOf(face: number, atX: number, atZ: number): number {
+  return face === 0 ? 1 - atZ : face === 1 ? atZ : face === 4 ? atX : face === 5 ? 1 - atX : 0.5;
+}

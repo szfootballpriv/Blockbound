@@ -1,5 +1,6 @@
-import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
+import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
@@ -363,6 +364,9 @@ add({ id: 'blockbound:fire_charge', displayName: 'Fire Charge', use: 'ignite' })
 add({ id: 'blockbound:ender_pearl', displayName: 'Ender Pearl', maxStack: 16, use: 'throw' });
 add({ id: 'blockbound:warped_fungus_on_a_stick', displayName: 'Warped Fungus on a Stick', maxStack: 1, maxDamage: 100, use: 'lure' });
 
+// Stage 8.5: what grows pumpkins and melons.
+for (const plant of ['pumpkin', 'melon'] as const) add({ id: `blockbound:${plant}_seeds`, displayName: `${plant === 'melon' ? 'Melon' : 'Pumpkin'} Seeds`, block: (plant === 'melon' ? MELON_STEMS : PUMPKIN_STEMS).ages[0], icon: `${plant}_seeds` });
+
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
 
@@ -373,7 +377,7 @@ const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'd
 export function flatIcon(item: ItemDef): string | null {
   if (item.block === null) return item.icon;
   const def = BLOCKS[item.block];
-  if (!FLAT_RENDER.has(def.renderType) && item.icon !== 'brewing_stand') return null;
+  if (!FLAT_RENDER.has(def.renderType) && item.icon !== 'brewing_stand' && !FLAT_ITEMS.has(item.id)) return null;
   if (item.icon) return item.icon;
   // Two-tall plants show their upper half, like vanilla.
   const partner = def.partner ? blockByName(def.partner) : undefined;
@@ -385,6 +389,14 @@ export function iconTinted(item: ItemDef, tile: string): boolean {
   if (item.block === null) return false;
   return Object.values(BLOCKS[item.block].textures).includes(tile);
 }
+
+/** Stage 8.5: signs, lanterns, campfires and banners show a drawing of themselves. */
+const FLAT_ITEMS = new Set<string>();
+for (const plant of ['pumpkin', 'melon']) FLAT_ITEMS.add(`blockbound:${plant}_seeds`);
+const drawn = (id: string, icon = id): ItemDef => { const d = ITEMS.get(`blockbound:${id}`)!; d.icon = icon; FLAT_ITEMS.add(d.id); return d; };
+for (const w of ALL_WOODS) for (const id of [`${w}_sign`, `${w}_hanging_sign`]) drawn(id).maxStack = 16;
+for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_campfire']) drawn(id, `${id}_item`);
+for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
 ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
 ITEMS.get('blockbound:brewing_stand')!.icon = 'brewing_stand';
@@ -402,10 +414,15 @@ const FUELS: [string, number][] = [
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300;
+const WOOD_FUEL: [string, number][] = [['_hanging_sign', 800], ['_sign', 200], ['_slab', 150], ['_button', 100], ['_log', 300], ['_wood', 300], ['_planks', 300], ['_stairs', 300], ['_fence_gate', 300], ['_trapdoor', 300], ['_pressure_plate', 300], ['_shelf', 300]];
 for (const item of ITEMS.values()) {
   // (The Nether's woods do not burn.)
-  if (/_(log|planks)$/.test(item.id) && !/crimson|warped/.test(item.id)) item.fuel = 300;
+  if (/crimson|warped/.test(item.id) || item.block === null) continue;
+  const wooden = WOOD_KINDS.some((w) => item.id.startsWith(`blockbound:${w}_`) || item.id.startsWith(`blockbound:stripped_${w}_`)), ticks = wooden && WOOD_FUEL.find(([end]) => item.id.endsWith(end));
+  if (ticks) item.fuel = ticks[1];
 }
+ITEMS.get('blockbound:jukebox')!.fuel = 300;
+for (const c of DYE_COLOURS) ITEMS.get(`blockbound:${c}_banner`)!.fuel = 300;
 
 export function getItem(id: string): ItemDef | undefined {
   return ITEMS.get(id);
@@ -424,10 +441,13 @@ export function creativeItems(): ItemDef[] {
 /** Item tags used by recipes (like vanilla's #planks, #logs). */
 export const TAGS: Record<string, string[]> = {
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
-  logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log')),
-  // Stems and bark are logs to a smoker or a crafter, but give no charcoal.
-  crimson_stems: ['blockbound:crimson_stem', 'blockbound:crimson_hyphae'],
-  warped_stems: ['blockbound:warped_stem', 'blockbound:warped_hyphae'],
+  logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log') || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
+  wooden_slabs: ALL_WOODS.map((w) => `blockbound:${w}_slab`),
+  ...Object.fromEntries(WOOD_KINDS.map((w) => [`${w}_logs`, [`${w}_log`, `${w}_wood`, `stripped_${w}_log`, `stripped_${w}_wood`].map((id) => `blockbound:${id}`)])),
+  crimson_stems: ['crimson_stem', 'crimson_hyphae', 'stripped_crimson_stem', 'stripped_crimson_hyphae'].map((id) => `blockbound:${id}`),
+  warped_stems: ['warped_stem', 'warped_hyphae', 'stripped_warped_stem', 'stripped_warped_hyphae'].map((id) => `blockbound:${id}`),
+  /** Anything with the grain of a trunk (vanilla #logs); `logs` are those that burn. */
+  any_logs: [...ITEMS.keys()].filter((id) => /_(log|stem|hyphae)$/.test(id) || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],

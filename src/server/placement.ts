@@ -4,7 +4,7 @@ import { WORLD_HEIGHT } from '../world/constants';
 import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
-import { ATTACH_STEP, canSurvive, partnerOf, vineForSide } from '../world/rules';
+import { ATTACH_STEP, canSurvive, fullCube, partnerOf, sturdyBottom, vineForSide } from '../world/rules';
 
 /**
  * Where a block would go and which one it would be, for whoever places it.
@@ -53,7 +53,20 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   else if (!existingDef.replaceable) return 'occupied';
   if (!joined && B.SHAPE_STATE[def.id]) def = shaped(def, p, face, height) ?? def;
   // A skull looks at whoever puts it down, or away from its wall (vanilla SkullBlock and WallSkullBlock).
-  if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULLS.floor[OPPOSITE[lookOf(p.yaw)]] : B.SKULLS.wall[FACE_SIDE[face]!]];
+  if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULL_TURNS[turnTo(p.yaw)] : B.SKULLS.wall[FACE_SIDE[face]!]];
+  const sign = B.SIGN_STATE[def.id], banner = B.BANNER_STATE[def.id];
+  if (sign || banner) {
+    const at = sign?.hanging ? hangingSign(world, tx, ty, tz, face, p, sign.wood) : upright(world, tx, ty, tz, face, p, sign ? (on, turn, side) => B.blockIdByName(`blockbound:${sign.wood}_${on === 'wall' ? `wall_sign_${side}` : turn ? `sign_${turn}` : 'sign'}`) : (on, turn) => B.bannerBlock({ colour: banner!.colour, on, turn }));
+    if (at < 0) return 'needs support';
+    def = BLOCKS[at];
+  }
+  // A lantern stands or hangs, whichever is nearer to what was clicked (vanilla LanternBlock.getStateForPlacement).
+  if (def.survive === 'lantern') {
+    const kind = def.id === B.SOUL_LANTERN.floor ? B.SOUL_LANTERN : B.LANTERN, hang = face === 3 || (face !== 2 && p.pitch > 0);
+    const order = hang ? [kind.hanging, kind.floor] : [kind.floor, kind.hanging], fits = order.find((id) => canSurvive(world, tx, ty, tz, id));
+    if (fits === undefined) return 'needs support';
+    def = BLOCKS[fits];
+  }
   // Vines take the variant that hangs on the clicked block's face.
   if (def.survive === 'vine') {
     const v = vineForSide(face ^ 1);
@@ -99,6 +112,12 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
     def = BLOCKS[way[steep ? 'up' : Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south')]];
   }
+  // A campfire put into water does not burn; a dried ghast there soaks it up.
+  if (FLUID_KIND[existing] === FLUID_WATER) {
+    const fire = B.CAMPFIRE_STATE[def.id], ghast = B.GHAST_STATE[def.id];
+    if (fire?.lit) def = BLOCKS[B.campfireBlock({ ...fire, lit: false })];
+    if (ghast && FLUID_LEVEL[existing] === 0) def = BLOCKS[B.ghastBlock({ ...ghast, wet: true })];
+  }
   // So do bee nests and hives, with their hole towards whoever puts them down.
   const hive = B.HIVE_STATE[def.id];
   if (hive) {
@@ -138,9 +157,43 @@ export function lookOf(yaw: number): B.Horizontal {
   const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
   return Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : lz > 0 ? 'south' : 'north';
 }
-const OPPOSITE: Record<B.Horizontal, B.Horizontal> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+export const OPPOSITE: Record<B.Horizontal, B.Horizontal> = { north: 'south', south: 'north', east: 'west', west: 'east' };
 /** The side a face of a block is on (null: its top or bottom). */
 const FACE_SIDE = ['east', 'west', null, null, 'south', 'north'] as const;
+
+/** The sixteenth of a turn in which something looks at whoever puts it down (vanilla RotationSegment). */
+export const turnTo = (yaw: number): number => Math.round(-yaw * 8 / Math.PI) & 15;
+/** The four sides, the way someone looks first. */
+const byLook = (yaw: number): B.Horizontal[] => (['east', 'west', 'south', 'north'] as const).map((a) => ({ a, d: -B.FACING_STEP[a][0] * Math.sin(yaw) - B.FACING_STEP[a][1] * Math.cos(yaw) })).sort((p, q) => q.d - p.d).map((e) => e.a);
+/** A sign or a banner: standing, or against the wall that was clicked, or that one looks at (vanilla StandingAndWallBlockItem). */
+function upright(world: World, x: number, y: number, z: number, face: number, p: Placer, make: (on: 'floor' | 'wall', turn: number, side: B.Horizontal) => number): number {
+  const side = FACE_SIDE[face], floor = make('floor', turnTo(p.yaw), 'south'), walls = byLook(p.yaw).map((a) => make('wall', B.TURN_OF[OPPOSITE[a]], OPPOSITE[a]));
+  const order = side ? [make('wall', B.TURN_OF[side], side), floor, ...walls] : face === 2 ? [floor, ...walls] : [...walls, floor];
+  return order.find((id) => canSurvive(world, x, y, z, id)) ?? -1;
+}
+/** A hanging sign: under what was clicked, or out from the side of a wall (vanilla HangingSignItem, CeilingHangingSignBlock, WallHangingSignBlock). */
+function hangingSign(world: World, x: number, y: number, z: number, face: number, p: Placer, wood: string): number {
+  const above = world.getBlockOr(x, y + 1, z, AIR), up = B.SIGN_STATE[above], clicked = FACE_SIDE[face];
+  const ceiling = (): number => {
+    const turn = turnTo(p.yaw), over = up?.hanging ? up : null;
+    // The chains meet in one point under what is narrow, or when one sneaks; under a sign that hangs the same way they stay apart.
+    const apart = !p.sneaking && (over ? !over.attached && over.turn % 8 === (Math.round(turn / 4) * 4) % 8 : sturdyBottom(above));
+    const q = (Math.round(turn / 4) * 4) & 15;
+    return B.blockIdByName(apart ? `blockbound:${wood}_hanging_sign${q ? `_${q}` : ''}` : `blockbound:${wood}_hanging_sign_attached_${turn}`);
+  };
+  const wall = (): number => {
+    for (const look of byLook(p.yaw)) {
+      const [fx, fz] = B.FACING_STEP[look];
+      if (clicked && (B.FACING_STEP[clicked][0] !== 0) === (fx !== 0)) continue; // it sticks out from the wall, not along it
+      /** Does the block to that side hold the bar? */
+      const holds = (s: number) => { const id = world.getBlockOr(x - fz * s, y, z + fx * s, AIR), o = B.SIGN_STATE[id]; return fullCube(id) || (o?.hanging === true && o.on === 'wall' && o.turn % 8 === B.TURN_OF[look] % 8); };
+      if (holds(1) || holds(-1)) return B.blockIdByName(`blockbound:${wood}_wall_hanging_sign_${OPPOSITE[look]}`);
+    }
+    return -1;
+  };
+  for (const id of face === 3 ? [ceiling(), wall()] : [wall(), ceiling()]) if (id >= 0 && canSurvive(world, x, y, z, id)) return id;
+  return -1;
+}
 
 /** Which way round slabs, stairs, gates, trapdoors and buttons go in (each one's vanilla getStateForPlacement). */
 function shaped(def: B.BlockDef, p: Placer, face: number, height: number): B.BlockDef | null {

@@ -5,7 +5,7 @@ import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
-import { BLOCKS, MAGMA_BLOCK, SOUL_FIRE } from '../../world/blocks';
+import { BLOCKS, MAGMA_BLOCK, CAMPFIRE_STATE, SOUL_FIRE } from '../../world/blocks';
 import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../world/blocks';
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
@@ -1325,12 +1325,13 @@ export class MobManager implements MobEnv {
     if (m.y < -64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
-    let inFire = 0, cactus = false, thorns = false;
+    let inFire = 0, cactus = false, thorns = false, campfire = 0;
     for (let y = Math.floor(m.y + e); y <= Math.floor(m.y + m.height - e); y++) {
       for (let z = Math.floor(m.z - h + e); z <= Math.floor(m.z + h - e); z++) for (let x = Math.floor(m.x - h + e); x <= Math.floor(m.x + h - e); x++) {
         const id = w.getBlockOr(x, y, z, AIR);
         if (FIRE_AGE[id] >= 0) inFire = Math.max(inFire, id === SOUL_FIRE ? 2 : 1);
         else if (id === CACTUS) cactus = true;
+        else if (CAMPFIRE_STATE[id]?.lit) campfire = Math.max(campfire, CAMPFIRE_STATE[id]!.soul ? 2 : 1);
         else if (BERRY_AGE[id] > 0) thorns = true;
       }
     }
@@ -1389,6 +1390,7 @@ export class MobManager implements MobEnv {
     if (m.dead) return;
     if (m.inWall(w)) this.hurt(m, 1, { cause: 'inWall' });
     if (cactus) this.hurt(m, 1, { cause: 'cactus' });
+    if (campfire && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, campfire, { cause: 'campfire' });
     if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
   }
 

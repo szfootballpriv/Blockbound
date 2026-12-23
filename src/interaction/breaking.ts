@@ -150,6 +150,10 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
     return age === 3 ? one('blockbound:sweet_berries', uniform(between(rand, 2, 3))) : age === 2 ? one('blockbound:sweet_berries', uniform(between(rand, 1, 2))) : [];
   }
   if (B.WART_AGE[blockId] >= 0) return one('blockbound:nether_wart', B.WART_AGE[blockId] === 3 ? uniform(between(rand, 2, 4)) : 1);
+  const fire = B.CAMPFIRE_STATE[blockId];
+  if (fire) return silk ? one(def.item) : fire.soul ? one('blockbound:soul_soil') : one('blockbound:charcoal', 2);
+  const stem = B.STEM_STATE[blockId];
+  if (stem) { let n = 0; for (let i = 0; i < 3; i++) if (rand() < (stem.age + 1) / 15) n++; return one(def.drops, n); } // vanilla createStemDrops
   switch (blockId) {
     case B.BOOKSHELF: return one('blockbound:book', 3);
     case B.MELON: return one('blockbound:melon_slice', Math.min(9, uniform(between(rand, 3, 7))));

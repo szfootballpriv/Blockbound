@@ -37,7 +37,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13;
 let SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -242,6 +242,13 @@ export class Particles {
     // BaseAshSmokeParticle: the random start velocity damped to 10%, plus the given one.
     this.vx[i] = this.vx[i] * 0.1 + xa; this.vy[i] = (this.vy[i] - 0.1) * 0.1 + ya; this.vz[i] = this.vz[i] * 0.1 + za;
     this.box[i] = 0.1;
+  }
+
+  /** Smoke of a campfire, that rises for blocks (vanilla CampfireSmokeParticle); over hay (`signal`) three times as high. */
+  plume(x: number, y: number, z: number, signal: boolean): void {
+    const i = this.sprite(PLUME, x, y, z, 0, 0, 0, SMOKE_BASE + 7, 0.55 + Math.random() * 0.25, 0.3 * (Math.random() * 0.5 + 0.5), Math.floor(Math.random() * 50) + (signal ? 280 : 80), 0, 1, false);
+    this.vx[i] = this.vz[i] = 0; this.vy[i] = 0.07 + Math.random() / 500;
+    this.box[i] = 0;
   }
 
   /**
@@ -496,6 +503,12 @@ export class Particles {
         const left = 1 - this.age[i] / this.life[i], fall = (1 - left) ** 4;
         this.x[i] = this.grav[i] + this.vx[i] * left; this.y[i] = this.fric[i] + this.vy[i] * left - fall * 1.2; this.z[i] = this.box[i] + this.vz[i] * left;
         continue;
+      } else if (kind === PLUME) {
+        this.vx[i] += Math.random() / 5000 * (Math.random() < 0.5 ? 1 : -1); this.vz[i] += Math.random() / 5000 * (Math.random() < 0.5 ? 1 : -1);
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
+        this.aTex.setZ(i, SMOKE_BASE + Math.max(3, Math.min(7, Math.floor((this.life[i] - this.age[i]) / 8) + 3)));
+        if ((this.age[i] & 7) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
+        continue;
       } else if (kind === MOTE) {
         this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
         if ((this.age[i] & 7) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
@@ -564,7 +577,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

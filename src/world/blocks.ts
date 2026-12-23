@@ -17,17 +17,18 @@
  */
 
 import { registerNether, type NetherWood } from './netherBlocks';
+import { registerBuilding, type BuildingTables } from './buildingBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal' | 'wet_boxes';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
   | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart'
-  | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate';
+  | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -893,7 +894,7 @@ export const TALL_SEAGRASS_UPPER = register({
   partner: 'blockbound:tall_seagrass', selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 15 / 16, 14 / 16],
 }).id;
 /** What is left of a cell when its block goes: the water a plant stood in, else air. */
-export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER ? WATER : AIR);
+export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet ? WATER : AIR);
 
 /** Turtle eggs (vanilla TurtleEggBlock): one to four to a block, cracking twice before they hatch. */
 export const TURTLE_EGGS: number[][] = [];
@@ -1229,12 +1230,24 @@ BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 export const LECTERN = blockIdByName('blockbound:lectern');
 
 // --- Stage 8: the Nether -------------------------------------------------------------
+const REGISTRAR = { register, boxed, door: registerDoor, fence: registerFence, torch: TORCH_COMMON, wallTorchBox: WALL_TORCH_BOX, logAxes: LOG_AXES, boxes: BLOCK_BOXES, idOf: blockIdByName };
 export const {
   NETHERRACK, NETHER_BRICKS, RED_NETHER_BRICKS, BLACKSTONE, GILDED_BLACKSTONE, POLISHED_BLACKSTONE, POLISHED_BLACKSTONE_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE,
   BASALT, POLISHED_BASALT, SMOOTH_BASALT, BONE_BLOCK, SOUL_SOIL, MAGMA_BLOCK, CRYING_OBSIDIAN, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, ANCIENT_DEBRIS, NETHERITE_BLOCK, GOLD_BLOCK,
   CRIMSON, WARPED, NETHER_SPROUTS, SHROOMLIGHT, NETHER_BRICK_FENCE, WEEPING_VINES, TWISTING_VINES, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES,
   NETHER_PORTAL_X, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SPAWNER, SKULLS,
-} = registerNether({ register, boxed, door: registerDoor, fence: registerFence, torch: TORCH_COMMON, wallTorchBox: WALL_TORCH_BOX, logAxes: LOG_AXES, boxes: BLOCK_BOXES });
+} = registerNether(REGISTRAR);
+
+// --- Stage 8.5: wood, signs, lanterns, campfires, pumpkins, banners... ----------------------
+const TABLES: BuildingTables = { signs: [], banners: [], campfires: [], ghasts: [], stems: [], stripped: new Map(), planes: [], turns: [] };
+export const { signs: SIGN_STATE, banners: BANNER_STATE, campfires: CAMPFIRE_STATE, ghasts: GHAST_STATE, stems: STEM_STATE, stripped: STRIPPED, planes: BLOCK_PLANES, turns: BLOCK_TURN } = TABLES;
+export const {
+  LANTERN, SOUL_LANTERN, IRON_CHAIN, campfireBlock, LODESTONE, RAW_GOLD_BLOCK, JUKEBOX, PUMPKIN, CARVED_PUMPKINS, JACK_O_LANTERNS, PUMPKIN_STEMS, MELON_STEMS, SKULL_TURNS, bannerBlock, ghastBlock, BUBBLES_UP, BUBBLES_DOWN,
+} = registerBuilding({ ...REGISTRAR, turning, tables: TABLES, skulls: SKULLS.floor, isLog: IS_LOG });
+export { ALL_WOODS, TURN_OF, type AnyWood, type SignState, type BannerState, type CampfireState, type GhastState } from './buildingBlocks';
+/** Shelves by whether they are one. */
+export const IS_SHELF = new Uint8Array(4096);
+for (const b of BLOCKS) if (/_shelf(_\w+)?$/.test(b.name)) IS_SHELF[b.id] = 1;
 export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
 
 export const BLOCK_COUNT = BLOCKS.length;
@@ -1268,7 +1281,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1309,7 +1322,7 @@ RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 

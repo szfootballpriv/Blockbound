@@ -1,3 +1,4 @@
+import { blockAnswers, itemWorks } from '../world/uses';
 import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -226,6 +227,7 @@ export class RemoteLink implements FrameSink {
     if (!stack || !item || item.block === null || item.use === 'ignite' || item.use === 'fertilize' || item.use === 'till' || item.use === 'spawn') return;
     const clicked = world.getBlock(m.x, m.y, m.z), d = getBlock(clicked);
     // A click on these may do something else than build.
+    if (itemWorks(clicked, stack.item) || (!p.sneaking && blockAnswers(clicked, stack.item, m.face))) return;
     if (!p.sneaking && (d.menu || d.bedPart || B.DOOR_STATE[clicked] || /^(gate|trapdoor|button)$/.test(B.SHAPE_STATE[clicked]?.kind ?? '') || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0 || B.ANCHOR_CHARGE[clicked] >= 0)) return;
     const pl = planPlacement(world, p, item.block, m.x, m.y, m.z, m.face, () => true, undefined, m.height);
     if (!pl || typeof pl === 'string' || 'door' in pl || B.EGG_STATE[pl.def.id] || blockedBy(pl, p)) return;

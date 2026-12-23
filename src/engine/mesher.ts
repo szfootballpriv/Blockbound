@@ -2,10 +2,11 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
   RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK,
 } from '../world/blocks';
-import { joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
+import { gateInWall, joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
+import type { CrossedPlanes } from '../world/buildingBlocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
 
@@ -282,7 +283,9 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_STAIRS: ob.reserve(18); emitStairs(ob, id, x, y, z, i, input); continue;
           case RT_WALL: ob.reserve(30); emitWall(ob, id, x, y, z, i, input); continue;
           case RT_PORTAL: wb.reserve(2); emitPortal(wb, id, x, y, z, i, input); continue;
-          case RT_BOXES: ob.reserve(BLOCK_BOXES[id]!.length * 6); emitBoxes(ob, id, x, y, z, i, input); continue;
+          // What stands in water: the water, and then the thing.
+          case RT_WET_BOXES: emitLiquid(wb, WATER, x, y, z, i, input); ob.reserve(BLOCK_BOXES[id]!.length * 6); emitBoxes(ob, id, x, y, z, i, input); continue;
+          case RT_BOXES: ob.reserve(BLOCK_BOXES[id]!.length * 6 + 4); emitBoxes(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
         const b = rt === RT_TRANSLUCENT ? wb : ob;
@@ -565,20 +568,58 @@ function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: n
   }
 }
 
-/** A shape made of boxes (composters, cauldrons, grindstones...): faces flush with the cell are left out against a solid neighbour. */
+/** Which face of the cell a face looks out of after quarter turns clockwise (seen from above). */
+const TURNED_FACE = [0, 1, 2, 3].map((q) => [0, 1, 2, 3, 4, 5].map((f) => { for (let k = 0; k < q; k++) f = [4, 5, 2, 3, 1, 0][f]; return f; }));
+
+/** A shape made of boxes (composters, signs, grindstones...): faces flush with the cell are left out against a solid neighbour. */
 function emitBoxes(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input;
   const [sky, blk] = cellLight(light, i);
+  const turn = BLOCK_TURN[id] ?? 0, quarters = turn / (Math.PI / 2), way = Number.isInteger(quarters) ? TURNED_FACE[quarters] : null;
+  // A gate between walls hangs three pixels lower (vanilla in_wall).
+  const down = SHAPE_STATE[id]?.kind === 'gate' && gateInWall(id, beside(blocks, i)) ? 3 : 0;
   for (const { box, tiles, water, uv } of BLOCK_BOXES[id]!) {
     if (water) tintFor(TINT_KIND[id], input.biomes, x, z, tint);
     for (let f = 0; f < 6; f++) {
       const t = tiles[f];
       if (!t) continue;
       const flush = f === 0 ? box[3] === 16 : f === 1 ? box[0] === 0 : f === 2 ? box[4] === 16 : f === 3 ? box[1] === 0 : f === 4 ? box[5] === 16 : box[2] === 0;
-      if (flush && IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]]) continue;
+      if (flush && !down && (way || f === 2 || f === 3) && IS_OPAQUE[blocks[i + FRONT_OFFSET[way ? way[f] : f]]]) continue;
       if (water) boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk, tint[0], tint[1], tint[2]);
+      else if (turn) turnedFace(b, f, x, y, z, box, tileIndex(t), sky, blk, uv ?? box, turn);
+      else if (down) boxFace(b, f, x, y, z, [box[0], box[1] - down, box[2], box[3], box[4] - down, box[5]], tileIndex(t), 255, sky, blk, 255, 255, 255, false, undefined, box);
       else boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk, 255, 255, 255, false, undefined, uv);
     }
+  }
+  const planes = BLOCK_PLANES[id];
+  if (planes) for (const p of planes) emitPlanes(b, p, x, y, z, sky, blk);
+}
+
+/** A face of a box turned about the middle of its cell, `turn` radians clockwise from above. */
+function turnedFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, sky: number, blk: number, uv: number[], turn: number): void {
+  const cos = Math.cos(turn), sin = Math.sin(turn);
+  // Light by the way it looks now: between the sides that look east and west and those that look north and south.
+  let shade = FACE_SHADE[f];
+  if (f !== 2 && f !== 3) { const nx = f === 0 ? cos : f === 1 ? -cos : f === 4 ? -sin : sin; shade = FACE_SHADE[0] * nx * nx + FACE_SHADE[4] * (1 - nx * nx); }
+  const anim = LAYER_ANIM[layer], q = (v: number) => Math.round(v * POS_SCALE) / POS_SCALE;
+  for (const k of CORNERS[f]) {
+    const px = (k[0] ? box[3] : box[0]) - 8, py = k[1] ? box[4] : box[1], pz = (k[2] ? box[5] : box[2]) - 8;
+    const sx = k[0] ? uv[3] : uv[0], sy = k[1] ? uv[4] : uv[1], sz = k[2] ? uv[5] : uv[2];
+    const u = f === 0 ? 16 - sz : f === 1 ? sz : f === 5 ? 16 - sx : sx, v = f === 2 ? 16 - sz : f === 3 ? sz : sy;
+    b.vertex(q(x * 16 + 8 + px * cos - pz * sin), y * 16 + py, q(z * 16 + 8 + px * sin + pz * cos), u, v, layer, 255, 255, 255, anim, Math.round(shade * 255), sky, blk);
+  }
+  b.quad(false);
+}
+
+/** Two upright planes crossed at 45 degrees, seen from both sides: chains, the flames of a campfire, stems. */
+function emitPlanes(b: Builder, p: CrossedPlanes, x: number, y: number, z: number, sky: number, blk: number): void {
+  const layer = tileIndex(p.tile), anim = LAYER_ANIM[layer], d = p.half * Math.SQRT1_2, X = x * 16 + p.x, Y = y * 16, Z = z * 16 + p.z, c = p.tint ?? 0xffffff;
+  const q = (v: number) => Math.round(v * POS_SCALE) / POS_SCALE, shade = p.glow ? 255 : 230, light = p.glow ? 255 : blk;
+  for (const s of [1, -1]) {
+    const at = (e: number, py: number, u: number, v: number) => b.vertex(q(X + e * d), Y + py, q(Z + e * d * s), u, v, layer, c >> 16, (c >> 8) & 255, c & 255, anim, shade, sky, light);
+    at(-1, p.y0, p.u0, p.v0); at(1, p.y0, p.u1, p.v0); at(1, p.y1, p.u1, p.v1); at(-1, p.y1, p.u0, p.v1);
+    b.quad(false);
+    b.backFace();
   }
 }
 

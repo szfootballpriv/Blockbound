@@ -41,7 +41,8 @@ const title = (s: string): string => s.split('_').map((w) => w[0].toUpperCase() 
 
 /** What a family of building blocks is cut from. */
 interface Material { base: string; display: string; hardness: number; tool: 'pickaxe' | 'axe'; side: string; top?: string; bottom?: string }
-const FAMILIES: (Material & { wall?: true; slabHardness?: number })[] = [
+export type Family = Material & { wall?: true; slabHardness?: number };
+const FAMILIES: Family[] = [
   { base: 'nether_brick', display: 'Nether Brick', hardness: 2, tool: 'pickaxe', side: 'nether_bricks', wall: true },
   { base: 'red_nether_brick', display: 'Red Nether Brick', hardness: 2, tool: 'pickaxe', side: 'red_nether_bricks', wall: true },
   { base: 'blackstone', display: 'Blackstone', hardness: 1.5, slabHardness: 2, tool: 'pickaxe', side: 'blackstone', top: 'blackstone_top', wall: true },
@@ -65,6 +66,7 @@ export interface Registrar {
   wallTorchBox: Record<Horizontal, Box6>;
   logAxes: Map<number, [number, number, number]>;
   boxes: (ModelBox[] | undefined)[];
+  idOf(name: string): number;
 }
 
 export function registerNether({ register, boxed, door, fence, torch, wallTorchBox, logAxes, boxes: BLOCK_BOXES }: Registrar) {
@@ -192,13 +194,32 @@ export function registerNether({ register, boxed, door, fence, torch, wallTorchB
     }, [{ box, tiles: [facing === 'east' ? front : side, facing === 'west' ? front : side, top, top, facing === 'south' ? front : side, facing === 'north' ? front : side], uv: [4, 0, 4, 12, 8, 12] }]);
   }
 
+  registerShapes({ register, boxed, boxes: BLOCK_BOXES }, FAMILIES, NETHER_WOODS, [['crimson', 'crimson_planks'], ['warped', 'warped_planks'], ['polished_blackstone', 'polished_blackstone']]);
+
+  return {
+    NETHERRACK, NETHER_BRICKS, RED_NETHER_BRICKS, BLACKSTONE, GILDED_BLACKSTONE, POLISHED_BLACKSTONE, POLISHED_BLACKSTONE_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE,
+    BASALT, POLISHED_BASALT, SMOOTH_BASALT, BONE_BLOCK, SOUL_SOIL, MAGMA_BLOCK, CRYING_OBSIDIAN, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, ANCIENT_DEBRIS, NETHERITE_BLOCK, GOLD_BLOCK,
+    CRIMSON, WARPED, NETHER_SPROUTS, SHROOMLIGHT, NETHER_BRICK_FENCE, WEEPING_VINES, TWISTING_VINES, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES,
+    NETHER_PORTAL_X, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SPAWNER, SKULLS,
+  };
+}
+
+/**
+ * Slabs, stairs, walls, gates, trapdoors, buttons and pressure plates.
+ * `burns` for the woods of the overworld, which catch fire (vanilla
+ * FireBlock.bootStrap: 5 to light, 20 to burn away).
+ */
+export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Registrar, 'register' | 'boxed' | 'boxes'>, families: readonly Family[], woods: readonly string[], pressed: readonly (readonly [string, string])[], burns = false): void {
+  const B = (n: string) => `blockbound:${n}`;
+  const id = (init: BlockInit) => register(init).id;
+  const flammable = burns ? { igniteOdds: 5, burnOdds: 20 } : {};
   // --- Shapes cut from the building blocks ---------------------------------------------------
   const put = (s: ShapeState, i: number): number => { SHAPE_STATE[i] = s; byState.set(key(s), i); return i; };
   const faces = (m: Material): Partial<FaceTextures> & { all: string } => ({ all: m.side, ...(m.top ? { top: m.top, bottom: m.bottom ?? m.top } : {}) });
   const tiles = (m: Material): string[] => [m.side, m.side, m.top ?? m.side, m.bottom ?? m.top ?? m.side, m.side, m.side];
 
-  for (const m of FAMILIES) {
-    const needs = m.tool === 'pickaxe', common = { tool: m.tool, requiresTool: needs, resistance: 6, textures: faces(m) };
+  for (const m of families) {
+    const needs = m.tool === 'pickaxe', common = { ...(needs ? {} : flammable), tool: m.tool, requiresTool: needs, resistance: 6, textures: faces(m) };
     // Slabs: the lower half, the upper half, and both in one block.
     const slab = `${m.base}_slab`, slabs = { ...common, displayName: `${m.display} Slab`, hardness: m.slabHardness ?? m.hardness, item: B(slab), drops: B(slab) };
     for (const half of ['bottom', 'top'] as const) {
@@ -227,9 +248,9 @@ export function registerNether({ register, boxed, door, fence, torch, wallTorchB
     }
   }
 
-  for (const wood of NETHER_WOODS) {
+  for (const wood of woods) {
     const display = title(wood), plank = `${wood}_planks`, t = six(plank);
-    const common = { tool: 'axe' as const, resistance: 3, textures: { all: plank } };
+    const common = { tool: 'axe' as const, resistance: 3, textures: { all: plank } }; // (gates burn; trapdoors, buttons and plates do not)
     // Gates (vanilla FenceGateBlock): shut they are as high as a fence to a body, open they are nothing.
     const post: Box6[] = [[0, 5, 7, 2, 16, 9], [14, 5, 7, 16, 16, 9]];
     const shut: Box6[] = [[6, 6, 7, 8, 15, 9], [8, 6, 7, 10, 15, 9], [2, 6, 7, 6, 9, 9], [2, 12, 7, 6, 15, 9], [10, 6, 7, 14, 9, 9], [10, 12, 7, 14, 15, 9]];
@@ -237,7 +258,7 @@ export function registerNether({ register, boxed, door, fence, torch, wallTorchB
     for (const open of [false, true]) for (const facing of FACINGS) {
       const first = !open && facing === 'south';
       put({ kind: 'gate', base: wood, facing, open }, boxed({
-        ...common, name: B(first ? `${wood}_fence_gate` : `${wood}_fence_gate_${facing}${open ? '_open' : ''}`), displayName: `${display} Fence Gate`, hardness: 2, creative: first,
+        ...common, ...flammable, name: B(first ? `${wood}_fence_gate` : `${wood}_fence_gate_${facing}${open ? '_open' : ''}`), displayName: `${display} Fence Gate`, hardness: 2, creative: first,
         item: B(`${wood}_fence_gate`), drops: B(`${wood}_fence_gate`), facing, solid: !open,
         selectionBox: cell(turnBox([0, 0, 6, 16, 16, 10], facing)), collisionBox: open ? null : cell(turnBox([0, 0, 6, 16, 24, 10], facing)),
       }, [...post, ...(open ? ajar : shut)].map((box) => ({ box: turnBox(box, facing), tiles: t }))));
@@ -254,8 +275,8 @@ export function registerNether({ register, boxed, door, fence, torch, wallTorchB
   }
 
   // Buttons and pressure plates (vanilla ButtonBlock, PressurePlateBlock): what they touch opens while they are down.
-  for (const [base, tile, hard] of [['crimson', 'crimson_planks', 0.5], ['warped', 'warped_planks', 0.5], ['polished_blackstone', 'polished_blackstone', 0.5]] as const) {
-    const stone = base === 'polished_blackstone', display = title(base);
+  for (const [base, tile] of pressed) {
+    const hard = 0.5, stone = !tile.endsWith('_planks'), display = title(base);
     const common = { tool: stone ? 'pickaxe' as const : 'axe' as const, hardness: hard, textures: { all: tile }, resistance: 0.5 };
     for (const pressed of [false, true]) for (const face of ['floor', 'wall', 'ceiling'] as const) for (const facing of FACINGS) {
       const h = pressed ? 1 : 2;
@@ -274,11 +295,4 @@ export function registerNether({ register, boxed, door, fence, torch, wallTorchB
       }, [{ box, tiles: six(tile) }]));
     }
   }
-
-  return {
-    NETHERRACK, NETHER_BRICKS, RED_NETHER_BRICKS, BLACKSTONE, GILDED_BLACKSTONE, POLISHED_BLACKSTONE, POLISHED_BLACKSTONE_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE,
-    BASALT, POLISHED_BASALT, SMOOTH_BASALT, BONE_BLOCK, SOUL_SOIL, MAGMA_BLOCK, CRYING_OBSIDIAN, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, ANCIENT_DEBRIS, NETHERITE_BLOCK, GOLD_BLOCK,
-    CRIMSON, WARPED, NETHER_SPROUTS, SHROOMLIGHT, NETHER_BRICK_FENCE, WEEPING_VINES, TWISTING_VINES, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES,
-    NETHER_PORTAL_X, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SPAWNER, SKULLS,
-  };
 }

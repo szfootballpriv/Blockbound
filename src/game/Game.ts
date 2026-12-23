@@ -29,6 +29,7 @@ import { potionColour } from '../mobs/effects';
 import type { PotionId } from '../inventory/potions';
 import { Particles } from '../engine/Particles';
 import { AmbientFx } from '../engine/AmbientFx';
+import { BlockDecor } from '../engine/BlockDecor';
 import { Lightning } from '../engine/Lightning';
 import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytime';
 import { HAND_FOV, HeldItem, drawnLook, viewBob } from '../engine/HeldItem';
@@ -64,6 +65,8 @@ export interface GameHooks {
   onRespawn(): void;
   /** The player lay down in a bed (true) or got up (false). */
   onSleep(sleeping: boolean): void;
+  /** The server hands over the pen for a sign. */
+  onEditSign(at: { x: number; y: number; z: number; block: string; lines: string[] }): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
   onAttackStrength?(f: number, ready: boolean): void;
   /** On the way to a dimension, or there (null). */
@@ -225,6 +228,8 @@ export class Game {
   gameTime = 0;
   /** Lightning bolts in the sky. */
   readonly lightning = new Lightning();
+  /** Writing on signs, things on shelves, cloth of banners. */
+  readonly decor: BlockDecor;
   /** The bed we lie in (its head block and foot-to-head facing), or null. */
   sleeping: { x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' } | null = null;
   /** Vanilla sleepCounter: 0..100 asleep; after a night's sleep it runs on to 110 as the view fades back in. */
@@ -322,6 +327,19 @@ export class Game {
     };
     this.arrows.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour, true);
     renderer.scene.add(this.lightning.group);
+    this.decor = new BlockDecor(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.decor.group);
+    this.decor.onBurn = (x, y, z, items) => {
+      // vanilla CampfireBlockEntity.particleTick: slow smoke that rises for blocks, and wisps off the food.
+      const r = Math.random, signal = B.isHay(this.world.getBlock(x, y - 1, z)), side = () => r() / 3 * (r() < 0.5 ? 1 : -1);
+      if (r() < 0.11) for (let i = 0; i < 2 + Math.floor(r() * 2); i++) this.particles.plume(x + 0.5 + side(), y + r() + r(), z + 0.5 + side(), signal);
+      const first = ['south', 'west', 'north', 'east'].indexOf(B.CAMPFIRE_STATE[this.world.getBlock(x, y, z)]?.facing ?? 'south');
+      items.forEach((s, i) => {
+        if (!s || r() >= 0.2) return;
+        const a = ((i + first) % 4) * Math.PI / 2, dx = -0.3125, dz = 0.3125;
+        for (let n = 0; n < 4; n++) this.particles.smoke(x + 0.5 + dx * Math.cos(a) - dz * Math.sin(a), y + 0.5, z + 0.5 + dx * Math.sin(a) + dz * Math.cos(a), 0, 0.0005, 0);
+      });
+    };
     this.ambient = new AmbientFx(this.world, this.particles);
     this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
     // Ambient block sounds (vanilla animateTick volumes and pitches).
@@ -331,6 +349,7 @@ export class Game {
       else if (kind === 'lavaPop') this.sfx('lava.pop', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
       else if (kind === 'lava') this.sfx('lava', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
       else if (kind === 'furnace') this.sfx('furnace', { x, y, z });
+      else if (kind === 'campfire') this.sfx('fire', { x, y, z, volume: 0.5 + r(), pitch: r() * 0.7 + 0.6 });
     };
     this.hand = new HeldItem(renderer.uniforms);
     const game = this;
@@ -533,10 +552,16 @@ export class Game {
           for (let i = 0; i < 6; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.3, msg.y + Math.random() * 0.2, msg.z + (Math.random() - 0.5) * 0.3, 0, 0.02, 0, i < 2);
         } else if (msg.kind === 'boil') {
           for (let i = 0; i < 8; i++) this.particles.smoke(msg.x - 0.5 + Math.random(), msg.y - 0.5 + Math.random(), msg.z - 0.5 + Math.random(), 0, 0, 0, true);
+        } else if (msg.kind === 'campfireOut') {
+          for (let i = 0; i < 20; i++) this.particles.plume(msg.x + (Math.random() - 0.5) * 0.7, msg.y + Math.random() * 0.5, msg.z + (Math.random() - 0.5) * 0.7, false);
+        } else if (msg.kind === 'signWax') {
+          for (let i = 0; i < 12; i++) this.particles.effect(msg.x + (Math.random() - 0.5) * 1.1, msg.y + (Math.random() - 0.5) * 1.1, msg.z + (Math.random() - 0.5) * 1.1, 0xf0a13a, true);
         } else if (msg.kind === 'extinguish') {
           for (let i = 0; i < 4; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y - 0.4 + Math.random() * 0.3, msg.z + (Math.random() - 0.5) * 0.6, 0, 0.01, 0, true);
         }
         break;
+      case 'blockData': this.decor.set(msg.x, msg.y, msg.z, msg.data, msg.played); break;
+      case 'editSign': this.hooks.onEditSign(msg); break;
       case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {
         const def = B.blockByName(msg.id);
@@ -716,6 +741,7 @@ export class Game {
     this.books.setWorld(world);
     this.mobs.world = this.particles.world = world;
     this.ambient.watch(world);
+    this.decor.watch(world);
     for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.growFx]) r.clear();
     this.renderer.clearMobCracks();
     this.interaction.reset();
@@ -899,6 +925,16 @@ export class Game {
       // vanilla entity.player.levelup: the louder the higher, up to level 30.
       case 'levelUp': this.sfx('xp.level', { ...at, volume: Math.min(1, (power ?? 30) / 30) * 0.75 }); break;
       case 'ignite': this.sfx('fire.ignite', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
+      // (Until these have sounds of their own.)
+      case 'strip': this.sfx('dig.wood', { ...at, pitch: 1.3 }); break;
+      case 'carve': this.sfx('sheep.shear', at); break;
+      case 'lodestone': this.sfx('armor.equip_iron', { ...at, pitch: 1.2 }); break;
+      case 'shelfPut': case 'shelfSwap': this.sfx('dig.wood', { ...at, volume: 0.6, pitch: 1.5 }); break;
+      case 'shelfTake': this.sfx('dig.wood', { ...at, volume: 0.5, pitch: 1.7 }); break;
+      case 'campfireAdd': this.sfx('dig.wood', { ...at, volume: 0.5, pitch: 1.1 }); break;
+      case 'campfireOut': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
+      case 'signGlow': this.sfx('dye.use', { ...at, pitch: 1.3 }); break;
+      case 'signWax': case 'signWaxed': this.sfx('dig.wool', { ...at, volume: 0.6, pitch: 1.3 }); break;
       case 'boil': // vanilla block.fire.extinguish, as water goes up in steam
       case 'extinguish': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
       case 'itemBurn': this.sfx('fizz', { ...at, volume: 0.4, pitch: 2 + Math.random() * 0.4 }); break;
@@ -1293,6 +1329,7 @@ export class Game {
     // Vanilla draws the hand at 70 degrees whatever the FOV setting; inside water or lava it narrows (fovEffectScale).
     const handFov = HAND_FOV * (this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1);
     this.updateSound(cam.position);
+    this.decor.frame(this.partialTick);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
       a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
     }));
@@ -1444,6 +1481,7 @@ export class Game {
       this.particles.happy(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + 0.5 + Math.random() * d.height * k, at.z + (Math.random() * 2 - 1) * d.width * k);
     }
     this.lightning.tick();
+    this.decor.tick(this.physics.x, this.physics.y + 1.6, this.physics.z);
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
     this.gameTime++;
     this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
@@ -1709,6 +1747,8 @@ export class Game {
     this.renderer.scene.remove(this.particles.mesh);
     this.renderer.scene.remove(this.lightning.group);
     this.lightning.clear();
+    this.renderer.scene.remove(this.decor.group);
+    this.decor.dispose();
     this.particles.dispose();
     this.hand.dispose();
     this.world.clear();

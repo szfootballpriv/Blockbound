@@ -16,7 +16,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
+  fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
@@ -36,6 +36,8 @@ export interface SurvivalEnv {
   soulFire?: boolean;
   /** Stood on magma, and not on tiptoe or in frosty boots. */
   hotFloor?: boolean;
+  /** In a lit campfire: what it hurts (vanilla: 1, a soul campfire 2). */
+  campfire?: number;
   /** Exposed to rain (puts out fire). */
   inRain: boolean;
   /** Head inside a suffocating block. */
@@ -296,6 +298,7 @@ export class PlayerStats {
     if (env.inWall) damage(1, 'inWall');
     if (env.touchingCactus) damage(1, 'cactus');
     if (env.hotFloor) damage(1, 'hotFloor');
+    if (env.campfire) damage(env.campfire, 'campfire');
     if (env.inThornyBush) damage(1, 'sweetBerryBush');
     if (env.belowWorld) damage(4, 'outOfWorld');
     if (this.dead || creative) return;
@@ -440,6 +443,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
       case 'lava': return `${name} tried to swim in lava to escape ${foe}`;
       case 'inFire': return `${name} walked into fire while fighting ${foe}`;
       case 'hotFloor': return `${name} walked into the danger zone due to ${foe}`;
+      case 'campfire': return `${name} walked into fire while fighting ${foe}`;
       case 'onFire': return `${name} was burned to a crisp while fighting ${foe}`;
       case 'drown': return `${name} drowned while trying to escape ${foe}`;
       case 'inWall': return `${name} suffocated in a wall while fighting ${foe}`;
@@ -470,6 +474,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'wither': return `${name} withered away`;
     case 'explosion': return attacker ? `${name} was blown up by ${attacker}` : `${name} blew up`;
     case 'hotFloor': return `${name} discovered the floor was lava`;
+    case 'campfire': return `${name} went up in flames`;
     case 'fireball': return `${name} was fireballed by ${attacker || 'a Ghast'}`;
     case 'badRespawn': return `${name} was killed by [Intentional Game Design]`;
     default: return `${name} died`;

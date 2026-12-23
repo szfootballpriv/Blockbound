@@ -1,4 +1,4 @@
-import { BERRY_AGE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { BERRY_AGE, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
 import { IS_TALL } from '../../world/shapes';
 import type { BlockSource } from '../../player/physics';
 
@@ -109,7 +109,7 @@ class Evaluator {
   /** Something it had better not touch. */
   harmful(id: number): boolean {
     if (id === CACTUS) return true;
-    if (id === MAGMA_BLOCK || FIRE_AGE[id] >= 0) return !this.fireproof;
+    if (id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || CAMPFIRE_STATE[id]?.lit) return !this.fireproof;
     return FLUID_KIND[id] === FLUID_LAVA && !this.lavaWalker;
   }
   private lava(x: number, y: number, z: number): boolean { return FLUID_KIND[this.block(x, y, z)] === FLUID_LAVA; }

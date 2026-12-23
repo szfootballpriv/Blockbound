@@ -57,13 +57,21 @@ export function sturdyTop(id: number): boolean {
   return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
 }
 
-/** A full-cube collision shape: every face is sturdy (stone, glass, leaves...). */
 /** Does the block's underside hold something up (vanilla isFaceSturdy DOWN)? */
 export function sturdyBottom(id: number): boolean {
   const s = B.SHAPE_STATE[id];
   return fullCube(id) || ((s?.kind === 'slab' || s?.kind === 'stairs') && s.half === 'bottom');
 }
 
+/** Something narrow that still holds up the middle of what is under or over it: a fence, a wall, an upright chain (vanilla SupportType.CENTER). */
+const narrow = (id: number): boolean => IS_TALL[id] === 1 || id === B.IRON_CHAIN[0] || B.SHAPE_STATE[id]?.kind === 'wall';
+/** Can something small stand on it, or hang under it? */
+export const holdsAbove = (id: number): boolean => sturdyTop(id) || narrow(id) || (B.SIGN_STATE[id]?.hanging === true && B.SIGN_STATE[id]!.on === 'wall');
+export const holdsBelow = (id: number): boolean => sturdyBottom(id) || narrow(id) || B.SIGN_STATE[id]?.hanging === true;
+/** Solid enough for a sign or a banner (vanilla BlockState.isSolid): other signs will do. */
+export const isFirm = (id: number): boolean => IS_SOLID[id] === 1 || !!B.SIGN_STATE[id] || !!B.BANNER_STATE[id];
+
+/** A full-cube collision shape: every face is sturdy (stone, glass, leaves...). */
 export function fullCube(id: number): boolean {
   return sturdyTop(id) && COLLISION[id * 6 + 1] <= 0 && B.SHAPE_STATE[id]?.kind !== 'stairs';
 }
@@ -148,6 +156,16 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       const below = w.getBlock(x, y - 1, z);
       return sturdyTop(below) || IS_TALL[below] === 1;
     }
+    case 'sign': {
+      const s = B.SIGN_STATE[id] ?? B.BANNER_STATE[id]!;
+      if (s.on === 'floor') return isFirm(w.getBlock(x, y - 1, z));
+      if (s.on === 'ceiling') return holdsBelow(w.getBlock(x, y + 1, z));
+      const [dx, dz] = B.FACING_STEP[def.facing as B.Horizontal];
+      return isFirm(w.getBlock(x - dx, y, z - dz));
+    }
+    case 'lantern': return holdsAbove(w.getBlock(x, y - 1, z));
+    case 'hung': return holdsBelow(w.getBlock(x, y + 1, z));
+    case 'bubbles': { const below = w.getBlock(x, y - 1, z); return below === id || below === (id === B.BUBBLES_UP ? B.SOUL_SAND : B.MAGMA_BLOCK); }
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;

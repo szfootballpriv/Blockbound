@@ -1,5 +1,6 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
+import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
@@ -111,6 +112,20 @@ export const TILE_NAMES = [
   ...frames('respawn_anchor_top', 16), 'respawn_anchor_top_off', 'respawn_anchor_bottom', 'spawner', 'wither_skeleton_skull_front', 'wither_skeleton_skull_side', 'wither_skeleton_skull_top',
   'quartz', 'nether_brick', 'netherite_scrap', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'fire_charge', 'ender_pearl', 'warped_fungus_on_a_stick',
   ...(['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `netherite_${k}` as const),
+  // Stage 8.5: stripped wood, signs, shelves, lanterns, campfires, pumpkins, banners, dried ghasts.
+  ...ALL_WOODS.flatMap((w) => [`stripped_${w}_log`, `stripped_${w}_log_top`, `${w}_sign_face`, `${w}_hanging_sign_face`, `${w}_shelf`, `${w}_sign`, `${w}_hanging_sign`] as const),
+  ...WOOD_KINDS.map((w) => `${w}_trapdoor` as const),
+  'sign_chains', 'iron_chain', 'iron_chain_along', 'iron_chain_item', 'lantern', 'lantern_top', 'lantern_item', 'soul_lantern', 'soul_lantern_top', 'soul_lantern_item',
+  'campfire_log', 'campfire_log_side', 'campfire_log_along', 'campfire_log_end', 'campfire_ash', 'campfire_log_lit', 'campfire_ash_lit', 'soul_campfire_log_lit', 'soul_campfire_ash_lit', 'campfire_item', 'soul_campfire_item',
+  ...frames('campfire_fire', 8), ...frames('soul_campfire_fire', 8), 'lodestone_side', 'lodestone_top', 'raw_gold_block', 'jukebox_side', 'jukebox_top',
+  'pumpkin_side', 'pumpkin_top', 'carved_pumpkin', 'jack_o_lantern', 'pumpkin_seeds', 'melon_seeds', 'stem', 'stem_attached_e', 'stem_attached_w', 'banner_pole', 'banner_pole_bar',
+  ...DYE_COLOURS.map((c) => `${c}_banner` as const),
+  ...([0, 1, 2, 3] as const).flatMap((h) => [`dried_ghast_${h}_side`, `dried_ghast_${h}_top`, `dried_ghast_${h}_front`, `dried_ghast_${h}_tentacles`] as const),
+  // Stage 8.5: what points and tells the time, spears, fishing, discs, templates, harnesses.
+  ...frames('compass', 32), ...frames('clock', 32), 'spectral_arrow', ...(['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'] as const).flatMap((m) => [`${m}_spear`, `${m}_spear_held`] as const),
+  'fishing_rod', 'fishing_rod_cast', 'fishing_bobber', 'music_disc_pigstep', 'music_disc_tears', 'music_disc_lava_chicken',
+  'flower_banner_pattern', 'skull_banner_pattern', 'piglin_banner_pattern', 'field_masoned_banner_pattern', 'bordure_indented_banner_pattern', 'rib_armor_trim_smithing_template', 'snout_armor_trim_smithing_template',
+  ...DYE_COLOURS.map((c) => `${c}_harness` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -133,6 +148,8 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'crimson_stem_0', frames: 16, ticksPerFrame: 4 },
   { base: 'warped_stem_0', frames: 16, ticksPerFrame: 4 },
   { base: 'soul_fire_0', frames: 32, ticksPerFrame: 1 },
+  { base: 'campfire_fire_0', frames: 8, ticksPerFrame: 2 },
+  { base: 'soul_campfire_fire_0', frames: 8, ticksPerFrame: 2 },
   { base: 'nether_portal_0', frames: 32, ticksPerFrame: 1 },
   { base: 'respawn_anchor_top_0', frames: 16, ticksPerFrame: 2 },
 ];

@@ -2,7 +2,7 @@ import { SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { BLOCKS, BOOKSHELF, STAND_BOTTLES, ENCHANTING_TABLE, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
 import { sturdyTop } from '../world/rules';
 import type { Particles } from './Particles';
-import { CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
+import { CAMPFIRE_STATE, CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
 import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
 import type { World } from '../world/World';
@@ -15,7 +15,7 @@ import type { World } from '../world/World';
  * sound system plugs into.
  */
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge. */
+/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge, 11 a campfire. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
@@ -27,6 +27,7 @@ for (const b of BLOCKS) {
   else if (STAND_BOTTLES[b.id] >= 0) KIND[b.id] = 7;
   else if (b.renderType === 'portal') KIND[b.id] = 8;
   else if (b.id === CRYING_OBSIDIAN) KIND[b.id] = 9;
+  else if (CAMPFIRE_STATE[b.id]?.lit) KIND[b.id] = 11;
   else if (RESPAWN_ANCHORS.indexOf(b.id) > 0) KIND[b.id] = 10;
 }
 const SOUL = new Set([SOUL_FIRE, SOUL_TORCH, ...Object.values(SOUL_WALL_TORCHES)]);
@@ -35,7 +36,7 @@ const MOST_IN_AIR = 2600;
 
 export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
-  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal', x: number, y: number, z: number) => void) | null = null;
+  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire', x: number, y: number, z: number) => void) | null = null;
 
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
@@ -130,6 +131,10 @@ export class AmbientFx {
       const [dx, dy, dz] = [[1, 0, 0], [-1, 0, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][Math.floor(rnd() * 5)];
       if (IS_OPAQUE[w.getBlock(x + dx, y + dy, z + dz)]) return;
       p.drip(dx ? x + 0.5 + dx * 0.56 : x + rnd(), dy ? y - 0.06 : y + rnd(), dz ? z + 0.5 + dz * 0.56 : z + rnd(), 0.51, 0.13, 0.95);
+    } else if (k === 11) {
+      // vanilla CampfireBlock.animateTick.
+      if (rnd() < 0.1) this.sound?.('campfire', x + 0.5, y + 0.5, z + 0.5);
+      if (!CAMPFIRE_STATE[id]!.soul && rnd() < 0.2) p.lavaPop(x + 0.5, y + 0.5, z + 0.5);
     } else if (k === 10) {
       // vanilla RespawnAnchorBlock.animateTick.
       p.portal(x + rnd(), y + 1, z + rnd(), 0, rnd() * 0.6, 0, true);

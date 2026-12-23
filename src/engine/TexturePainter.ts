@@ -2,6 +2,8 @@ import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
 import { paintNether } from './netherTiles';
+import { paintFinds } from './findTiles';
+import { paintCraft } from './craftTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
@@ -410,6 +412,8 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintWork(make, r);
   paintMagic(make);
   paintNether(make);
+  paintCraft(make);
+  paintFinds(make);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {

@@ -897,3 +897,12 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
 .skin-used button { border-width: calc(.5 * var(--px)); }
 .skin-tools .cap { font-size: calc(5.5 * var(--px)); line-height: 1; color: #b8b8b8; }
 .skin-flat { position: absolute; inset: 0 0 calc(10 * var(--px)); margin: auto; height: calc(100% - 10 * var(--px)); max-width: 100%; aspect-ratio: 1; image-rendering: pixelated; touch-action: none; cursor: crosshair; background: #1b1d22; }
+
+/* Writing on a sign: the board as large as fits, in the sign's own pixels. */
+.sign-edit { --s: calc(min(2.2 * var(--px), 94vw / 100, 60vh / 60)); }
+.sign-board { position: relative; display: flex; flex-direction: column; width: calc(96 * var(--s)); height: calc(48 * var(--s)); padding: calc(4 * var(--s)) calc(3 * var(--s)); background-size: calc(96 * var(--s)); image-rendering: pixelated; box-shadow: inset 0 0 0 calc(1.5 * var(--s)) rgba(0, 0, 0, 0.28), inset 0 calc(1.5 * var(--s)) 0 rgba(255, 255, 255, 0.16); }
+.sign-board.hanging { width: calc(70 * var(--s)); height: calc(50 * var(--s)); padding: calc(7 * var(--s)) calc(5 * var(--s)); }
+.sign-board input { flex: 1; min-height: 0; width: 100%; border: 0; padding: 0; background: transparent; text-align: center; font: calc(9 * var(--s)) / 1 'Minecraftish', 'Monocraft', ui-monospace, 'DejaVu Sans Mono', monospace; color: #000; caret-color: #000; outline: none; }
+.sign-board input:focus { background: rgba(255, 255, 255, 0.18); }
+.sign-post { width: calc(8 * var(--s)); height: calc(24 * var(--s)); background-size: calc(96 * var(--s)); image-rendering: pixelated; margin-bottom: calc(4 * var(--px)); }
+.sign-edit .btn { margin-top: calc(8 * var(--px)); }

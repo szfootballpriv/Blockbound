@@ -1,3 +1,6 @@
+import { blockAnswers, itemWorks } from '../world/uses';
+import { acrossOf } from '../world/blockData';
+import { IS_SHELF, STRIPPED } from '../world/blocks';
 import { enchantLevel } from '../inventory/enchantments';
 import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, SHAPE_STATE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
@@ -187,6 +190,7 @@ export class InteractionController {
     // Shears and bottles take the honey from a full hive.
     if (HIVE_STATE[at.block]?.honey === MAX_HONEY && (this.held(hand) === 'blockbound:shears' || this.held(hand) === 'blockbound:glass_bottle')) return !this.ctx.sneaking?.();
     const def = getBlock(this.target.block), held = this.held(hand);
+    if (blockAnswers(at.block, held, at.face)) return !passes && !(hand === 'off' && IS_SHELF[at.block]);
     // Composters take what rots and give the meal when ready; cauldrons fill and empty buckets.
     const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
     if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
@@ -321,7 +325,7 @@ export class InteractionController {
     }
     /** Use the item on the block at `at`. */
     const place = (at: RayHit): true => {
-      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, height: Math.round(Math.max(0, Math.min(1, at.at[1])) * 256) / 256, ...off });
+      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, height: Math.round(Math.max(0, Math.min(1, at.at[1])) * 256) / 256, ...(IS_SHELF[at.block] ? { across: Math.max(0, Math.min(1, acrossOf(at.face, at.at[0], at.at[2]))) } : {}), ...off });
       this.ctx.swing(hand);
       return true;
     };
@@ -334,6 +338,8 @@ export class InteractionController {
       return true;
     };
     if (t && this.targetHasMenu(hand)) return place(t);
+    // An axe strips the log rather than raising the shield, unless there is a shield to raise (vanilla AxeItem.playerHasBlockingItemUseIntent).
+    if (t && itemWorks(t.block, held) && held !== 'blockbound:water_bucket' && !(STRIPPED.has(t.block) && hand === 'main' && this.held('off') === 'blockbound:shield' && !this.ctx.sneaking?.())) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).
     if (t && this.plantsOnTarget(hand)) return place(t);
     // A loaded crossbow shoots at once (and is drawn back again if the button stays down).

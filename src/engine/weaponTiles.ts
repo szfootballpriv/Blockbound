@@ -11,7 +11,7 @@ export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword';
 
 /** Rim, shade, base, light, shine. */
 type Tones = [RGB, RGB, RGB, RGB, RGB];
-const TONES: Record<ToolMaterial, Tones> = {
+export const TONES: Record<ToolMaterial, Tones> = {
   wooden: [[66, 47, 22], [106, 79, 41], [141, 108, 60], [171, 134, 80], [196, 160, 104]],
   stone: [[62, 62, 64], [100, 100, 102], [138, 138, 139], [168, 168, 168], [194, 194, 194]],
   iron: [[74, 74, 78], [142, 142, 148], [198, 198, 202], [232, 232, 234], [255, 255, 255]],
@@ -19,7 +19,7 @@ const TONES: Record<ToolMaterial, Tones> = {
   diamond: [[12, 74, 72], [28, 146, 136], [58, 208, 194], [126, 240, 226], [224, 255, 250]],
   netherite: [[26, 20, 23], [52, 44, 48], [74, 65, 69], [102, 90, 93], [146, 128, 126]],
 };
-const WOOD: [RGB, RGB, RGB, RGB] = [[56, 38, 18], [98, 70, 36], [134, 98, 54], [160, 122, 72]];
+export const WOOD: [RGB, RGB, RGB, RGB] = [[56, 38, 18], [98, 70, 36], [134, 98, 54], [160, 122, 72]];
 
 /** The wooden handle along the rising diagonal, from column `from` to `to`. */
 export function handle(t: Tile, from: number, to: number): void {

@@ -1,4 +1,5 @@
 import { TAGS, getItem } from './items';
+import { ALL_WOODS } from '../world/buildingBlocks';
 import type { ItemStack } from './Inventory';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
@@ -49,7 +50,7 @@ function shapeless(id: string, ingredients: string[], result: string, count = 1)
   CRAFTING.push({ kind: 'shapeless', id, ingredients: ingredients.map(ns), result: { item: ns(result), count } });
 }
 
-for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) shapeless(`${wood}_planks`, [`${wood}_log`], `${wood}_planks`, 4);
+for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) shapeless(`${wood}_planks`, [`#${wood}_logs`], `${wood}_planks`, 4);
 shaped('stick', ['#', '#'], { '#': '#planks' }, 'stick', 4);
 shaped('crafting_table', ['##', '##'], { '#': '#planks' }, 'crafting_table');
 shaped('furnace', ['###', '# #', '###'], { '#': '#stone_tool_materials' }, 'furnace');
@@ -143,25 +144,26 @@ shapeless('sugar_from_honey', ['honey_bottle'], 'sugar', 3);
 shaped('hay_block', ['WWW', 'WWW', 'WWW'], { W: 'wheat' }, 'hay_block');
 shapeless('wheat_from_hay_block', ['hay_block'], 'wheat', 9);
 shaped('chest', ['###', '# #', '###'], { '#': '#planks' }, 'chest');
-// Stage 5 L: villagers' work blocks. Vanilla uses wooden slabs in the barrel and composter and a stone slab in the grindstone; whole planks and stone stand in for them.
-shaped('barrel', ['###', '# #', '# #'], { '#': '#planks' }, 'barrel');
-shaped('composter', ['# #', '# #', '###'], { '#': '#planks' }, 'composter');
+// Stage 5 L: villagers' work blocks.
+shaped('barrel', ['PSP', 'P P', 'PSP'], { P: '#planks', S: '#wooden_slabs' }, 'barrel');
+shaped('composter', ['# #', '# #', '###'], { '#': '#wooden_slabs' }, 'composter');
 shaped('loom', ['XX', '##'], { X: 'string', '#': '#planks' }, 'loom');
 shaped('fletching_table', ['XX', '##', '##'], { X: 'flint', '#': '#planks' }, 'fletching_table');
 shaped('smithing_table', ['XX', '##', '##'], { X: 'iron_ingot', '#': '#planks' }, 'smithing_table');
-shaped('smoker', [' # ', '#X#', ' # '], { '#': '#logs', X: 'furnace' }, 'smoker');
+shaped('smoker', [' # ', '#X#', ' # '], { '#': '#any_logs', X: 'furnace' }, 'smoker');
 shaped('blast_furnace', ['III', 'IXI', '###'], { '#': 'stone', X: 'furnace', I: 'iron_ingot' }, 'blast_furnace');
 shaped('cauldron', ['# #', '# #', '###'], { '#': 'iron_ingot' }, 'cauldron');
 shaped('stonecutter', [' I ', '###'], { I: 'iron_ingot', '#': 'stone' }, 'stonecutter');
-shaped('grindstone', ['I-I', '# #'], { I: 'stick', '-': 'stone', '#': '#planks' }, 'grindstone');
+shaped('grindstone', ['I-I', '# #'], { I: 'stick', '-': 'stone_slab', '#': '#planks' }, 'grindstone');
 for (const s of ['granite', 'diorite', 'andesite']) shaped(`polished_${s}`, ['##', '##'], { '#': s }, `polished_${s}`, 4);
 shaped('glowstone', ['##', '##'], { '#': 'glowstone_dust' }, 'glowstone');
 /** What a stonecutter cuts a block into (vanilla stonecutting recipes, for the stone there is): one for one, but two slabs. */
 const BLACKSTONE_CUTS = ['polished_blackstone_slab', 'polished_blackstone_stairs', 'polished_blackstone_wall', 'chiseled_polished_blackstone', 'polished_blackstone_bricks', 'polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'];
 export const cutCount = (item: string): number => (item.endsWith('_slab') ? 2 : 1);
 export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
-  stone: ['stone_bricks', 'chiseled_stone_bricks'], stone_bricks: ['chiseled_stone_bricks'],
-  granite: ['polished_granite'], diorite: ['polished_diorite'], andesite: ['polished_andesite'],
+  stone: ['stone_slab', 'stone_stairs', 'stone_bricks', 'stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'], stone_bricks: ['stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'],
+  ...Object.fromEntries(['granite', 'diorite', 'andesite'].flatMap((s) => { const fine = [`polished_${s}_slab`, `polished_${s}_stairs`]; return [[s, [`${s}_slab`, `${s}_stairs`, `${s}_wall`, `polished_${s}`, ...fine]], [`polished_${s}`, fine]]; })),
+  ...Object.fromEntries([['cobblestone', 'cobblestone'], ['mossy_cobblestone', 'mossy_cobblestone'], ['bricks', 'brick'], ['sandstone', 'sandstone'], ['red_sandstone', 'red_sandstone']].map(([from, s]) => [from, [`${s}_slab`, `${s}_stairs`, `${s}_wall`]])),
   nether_bricks: ['nether_brick_slab', 'nether_brick_stairs', 'nether_brick_wall', 'chiseled_nether_bricks'], red_nether_bricks: ['red_nether_brick_slab', 'red_nether_brick_stairs', 'red_nether_brick_wall'],
   blackstone: ['blackstone_slab', 'blackstone_stairs', 'blackstone_wall', 'polished_blackstone', ...BLACKSTONE_CUTS], polished_blackstone: BLACKSTONE_CUTS,
   polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
@@ -174,8 +176,7 @@ shaped('enchanting_table', [' B ', 'D#D', '###'], { B: 'book', D: 'diamond', '#'
 shaped('iron_block', ['###', '###', '###'], { '#': 'iron_ingot' }, 'iron_block');
 shapeless('iron_ingot_from_iron_block', ['iron_block'], 'iron_ingot', 9);
 shaped('anvil', ['III', ' i ', 'iii'], { I: 'iron_block', i: 'iron_ingot' }, 'anvil');
-// (Slabs are not in the game yet: planks stand in for them.)
-shaped('lectern', ['SSS', ' B ', ' S '], { S: '#planks', B: 'bookshelf' }, 'lectern');
+shaped('lectern', ['SSS', ' B ', ' S '], { S: '#wooden_slabs', B: 'bookshelf' }, 'lectern');
 shaped('brewing_stand', [' B ', '###'], { B: 'blaze_rod', '#': '#stone_tool_materials' }, 'brewing_stand');
 shapeless('blaze_powder', ['blaze_rod'], 'blaze_powder', 2);
 shapeless('magma_cream', ['blaze_powder', 'slime_ball'], 'magma_cream');
@@ -201,21 +202,35 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
   shapeless(`dye_${c}_carpet`, [`${c}_dye`, '#carpets'], `${c}_carpet`);
 }
 
-// Stage 8: what the Nether is built of.
-for (const wood of ['crimson', 'warped']) {
+// Stage 8: what the Nether is built of. (Stage 8.5: and the same shapes of the overworld's woods and stones.)
+const OVERWORLD = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
+const STONE_FAMILIES = [['stone', 'stone', 0], ['cobblestone', 'cobblestone', 1], ['mossy_cobblestone', 'mossy_cobblestone', 1], ['stone_brick', 'stone_bricks', 1], ['brick', 'bricks', 1], ['sandstone', 'sandstone', 1], ['red_sandstone', 'red_sandstone', 1],
+  ...['granite', 'diorite', 'andesite'].flatMap((s) => [[s, s, 1], [`polished_${s}`, `polished_${s}`, 0]] as const)] as readonly (readonly [string, string, number])[];
+for (const wood of ALL_WOODS) {
+  const nether = wood === 'crimson' || wood === 'warped', [trunk, bark] = nether ? ['stem', 'hyphae'] : ['log', 'wood'];
+  shaped(`${wood}_${bark}`, ['##', '##'], { '#': `${wood}_${trunk}` }, `${wood}_${bark}`, 3);
+  shaped(`stripped_${wood}_${bark}`, ['##', '##'], { '#': `stripped_${wood}_${trunk}` }, `stripped_${wood}_${bark}`, 3);
+  shaped(`${wood}_sign`, ['###', '###', ' X '], { '#': `${wood}_planks`, X: 'stick' }, `${wood}_sign`, 3);
+  shaped(`${wood}_hanging_sign`, ['X X', '###', '###'], { '#': `stripped_${wood}_${trunk}`, X: 'iron_chain' }, `${wood}_hanging_sign`, 6);
+  shaped(`${wood}_shelf`, ['###', '   ', '###'], { '#': `stripped_${wood}_${trunk}` }, `${wood}_shelf`, 6);
   const p = { '#': `${wood}_planks` };
-  shapeless(`${wood}_planks`, [`#${wood}_stems`], `${wood}_planks`, 4);
-  shaped(`${wood}_hyphae`, ['##', '##'], { '#': `${wood}_stem` }, `${wood}_hyphae`, 3);
-  shaped(`${wood}_door`, ['##', '##', '##'], p, `${wood}_door`, 3);
-  shaped(`${wood}_fence`, ['#/#', '#/#'], { ...p, '/': 'stick' }, `${wood}_fence`, 3);
+  if (nether) {
+    shapeless(`${wood}_planks`, [`#${wood}_stems`], `${wood}_planks`, 4);
+    shaped(`${wood}_door`, ['##', '##', '##'], p, `${wood}_door`, 3);
+    shaped(`${wood}_fence`, ['#/#', '#/#'], { ...p, '/': 'stick' }, `${wood}_fence`, 3);
+  }
   shaped(`${wood}_fence_gate`, ['/#/', '/#/'], { ...p, '/': 'stick' }, `${wood}_fence_gate`);
   shaped(`${wood}_trapdoor`, ['###', '###'], p, `${wood}_trapdoor`, 2);
   shapeless(`${wood}_button`, [`${wood}_planks`], `${wood}_button`);
   shaped(`${wood}_pressure_plate`, ['##'], p, `${wood}_pressure_plate`);
 }
+shapeless('stone_button', ['stone'], 'stone_button');
+shaped('stone_pressure_plate', ['##'], { '#': 'stone' }, 'stone_pressure_plate');
+shaped('chiseled_stone_bricks', ['#', '#'], { '#': 'stone_brick_slab' }, 'chiseled_stone_bricks');
 shapeless('polished_blackstone_button', ['polished_blackstone'], 'polished_blackstone_button');
 shaped('polished_blackstone_pressure_plate', ['##'], { '#': 'polished_blackstone' }, 'polished_blackstone_pressure_plate');
 for (const [base, block, wall] of [['nether_brick', 'nether_bricks', 1], ['red_nether_brick', 'red_nether_bricks', 1], ['blackstone', 'blackstone', 1], ['polished_blackstone', 'polished_blackstone', 1],
+  ...STONE_FAMILIES, ...OVERWORLD.map((w) => [w, `${w}_planks`, 0] as const),
   ['polished_blackstone_brick', 'polished_blackstone_bricks', 1], ['quartz', 'quartz_block', 0], ['smooth_quartz', 'smooth_quartz', 0], ['crimson', 'crimson_planks', 0], ['warped', 'warped_planks', 0]] as const) {
   shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
   shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': block }, `${base}_stairs`, 4);
@@ -241,6 +256,23 @@ shapeless('fire_charge', ['gunpowder', 'blaze_powder', '#coals'], 'fire_charge',
 shaped('warped_fungus_on_a_stick', ['  /', ' /~', '/ F'], { '/': 'stick', '~': 'string', F: 'warped_fungus' }, 'warped_fungus_on_a_stick');
 shapeless('netherite_ingot', [...Array(4).fill('netherite_scrap'), ...Array(4).fill('gold_ingot')], 'netherite_ingot');
 shaped('netherite_upgrade_smithing_template', ['#S#', '#C#', '###'], { '#': 'diamond', S: 'netherite_upgrade_smithing_template', C: 'netherrack' }, 'netherite_upgrade_smithing_template', 2);
+
+// Stage 8.5: lanterns, chains, campfires, lodestones, pumpkins, banners and their like.
+shaped('lantern', ['XXX', 'X#X', 'XXX'], { X: 'iron_nugget', '#': 'torch' }, 'lantern');
+shaped('soul_lantern', ['XXX', 'X#X', 'XXX'], { X: 'iron_nugget', '#': 'soul_torch' }, 'soul_lantern');
+shaped('iron_chain', ['N', 'I', 'N'], { N: 'iron_nugget', I: 'iron_ingot' }, 'iron_chain');
+shaped('campfire', [' S ', 'SCS', 'LLL'], { S: 'stick', C: '#coals', L: '#any_logs' }, 'campfire');
+shaped('soul_campfire', [' S ', 'S#S', 'LLL'], { S: 'stick', '#': '#soul_fire_base', L: '#any_logs' }, 'soul_campfire');
+shaped('lodestone', ['SSS', 'S#S', 'SSS'], { S: 'chiseled_stone_bricks', '#': 'iron_ingot' }, 'lodestone');
+shaped('jukebox', ['###', '#X#', '###'], { '#': '#planks', X: 'diamond' }, 'jukebox');
+shaped('raw_gold_block', ['###', '###', '###'], { '#': 'raw_gold' }, 'raw_gold_block');
+shapeless('raw_gold', ['raw_gold_block'], 'raw_gold', 9);
+shaped('jack_o_lantern', ['A', 'B'], { A: 'carved_pumpkin', B: 'torch' }, 'jack_o_lantern');
+shapeless('pumpkin_pie', ['pumpkin', 'sugar', 'egg'], 'pumpkin_pie');
+shapeless('pumpkin_seeds', ['pumpkin'], 'pumpkin_seeds', 4);
+shapeless('melon_seeds', ['melon_slice'], 'melon_seeds');
+shaped('dried_ghast', ['###', '#X#', '###'], { '#': 'ghast_tear', X: 'soul_sand' }, 'dried_ghast');
+for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) shaped(`${c}_banner`, ['###', '###', ' | '], { '#': `${c}_wool`, '|': 'stick' }, `${c}_banner`);
 
 export const SMELTING: SmeltingRecipe[] = [];
 function smelt(input: string, result: string, xp: number): void {

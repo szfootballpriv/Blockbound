@@ -19,6 +19,7 @@ import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, t
 import type { Outfit } from '../net/wire';
 import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { Portals, type SavedPortal } from './portals';
+import { BlockUses } from './BlockUses';
 import { Switches, type Weight } from './switches';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
@@ -161,7 +162,7 @@ export interface ServerPlayer {
   /** Item held last tick (switching items restarts the attack strength). */
   lastHeld: string | null;
   /** Last state sent, to send only changes. */
-  sent: { /** Spawners it knows of, by place, and how much of each. */ spawners: Map<string, number>; stats: StatsSnapshot | null; menuVersion: number; invDirty: boolean; menuDirty: boolean };
+  sent: { /** Spawners it knows of, by place, and how much of each. */ spawners: Map<string, number>; /** What it knows blocks to keep. */ blockData: Map<string, number>; stats: StatsSnapshot | null; menuVersion: number; invDirty: boolean; menuDirty: boolean };
   send: (msg: ServerMessage) => void;
 }
 
@@ -178,7 +179,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory, stats, breaking: null, late: [], menu: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -228,6 +229,8 @@ export class GameServer {
   /** Fluids, neighbour updates, random ticks and weather. */
   readonly sim: WorldSim;
   readonly switches: Switches;
+  /** Signs, shelves, campfires, and what tools do to blocks. */
+  readonly uses: BlockUses;
   readonly entities: EntityManager;
   readonly mobs: MobManager;
   readonly blockEntities: BlockEntityManager;
@@ -285,6 +288,7 @@ export class GameServer {
       else this.lightning(x, y, z);
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.uses = new BlockUses(this);
     this.switches = new Switches(world, (kind, x, y, z) => this.fx(kind, x, y, z));
     this.sim.onSwitch = (x, y, z) => this.switches.due(x, y, z, this.weights());
     world.onBlockChanged((ch) => { if (B.SHAPE_STATE[ch.prev] && !B.SHAPE_STATE[ch.id]) this.switches.gone(ch.x, ch.y, ch.z, ch.prev); });
@@ -413,7 +417,11 @@ export class GameServer {
       rand,
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
-      landed: (a) => this.fxAt('arrowHit', a.x, a.y, a.z),
+      landed: (a) => {
+        this.fxAt('arrowHit', a.x, a.y, a.z);
+        // vanilla CampfireBlock.onProjectileHit: an arrow on fire lights one that is out.
+        if (a.fire > 0) this.uses.kindle(a.groundX, a.groundY, a.groundZ);
+      },
       rainingAt: (x, y, z) => this.sim.isRainingAt(x, y, z),
     };
     this.entities.orbHost = {
@@ -518,7 +526,7 @@ export class GameServer {
     this.players.set(p.id, p);
     p.dimension = this.world.dimension.id;
     // Whoever comes from another dimension knows nothing of this one yet.
-    p.tracked.clear(); p.others.clear(); p.sent.spawners.clear();
+    p.tracked.clear(); p.others.clear(); p.sent.spawners.clear(); p.sent.blockData.clear();
     p.sent.stats = null;
     p.lastCell = ''; p.tickX = p.tickZ = NaN;
     p.breaking = null; p.late.length = 0;
@@ -543,6 +551,7 @@ export class GameServer {
     this.closeMenu(p, false);
     this.leaveSeat(p);
     p.sleeping = null;
+    this.uses.stop(id);
     this.players.delete(id);
     this.playerSync.left(p);
   }
@@ -551,6 +560,7 @@ export class GameServer {
     this.tickCount++;
     this.sim.tick();
     this.blockEntities.tick();
+    this.uses.tick();
     this.entities.tick();
     this.mobs.tick();
     for (const e of this.weights()) this.switches.tread(e);
@@ -567,6 +577,7 @@ export class GameServer {
     this.syncMobs();
     this.syncEntities();
     if (this.tickCount % 5 === 0) this.syncSpawners();
+    if (this.tickCount % 2 === 0) this.syncBlockData();
     this.playerSync.tick();
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
@@ -679,8 +690,9 @@ export class GameServer {
         this.breakBlock(p, msg.x, msg.y, msg.z);
         return;
       case 'placeBlock':
-        if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face, msg.height))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
+        if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face, msg.height, msg.across, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
+      case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
         return;
@@ -994,7 +1006,7 @@ export class GameServer {
     }
     // Cactus: any cactus cell overlapping the body (its collision box is inset, so touching counts).
     // Fire: any fire cell the body overlaps (vanilla entityInside).
-    let touchingCactus = false, inFire = false, soulFire = false, thorns = false;
+    let touchingCactus = false, inFire = false, soulFire = false, thorns = false, campfire = 0;
     const e = 1e-7;
     for (let y = Math.floor(p.y + e); y <= Math.floor(p.y + poseHeight(p.sneaking) - e); y++) {
       for (let z = Math.floor(p.z - h + e); z <= Math.floor(p.z + h - e); z++) {
@@ -1003,6 +1015,7 @@ export class GameServer {
           if (id === CACTUS) touchingCactus = true;
           else if (FIRE_AGE[id] >= 0) { inFire = true; if (id === B.SOUL_FIRE) soulFire = true; }
           else if (B.BERRY_AGE[id] > 0) thorns = true;
+          else if (B.CAMPFIRE_STATE[id]?.lit) campfire = Math.max(campfire, B.CAMPFIRE_STATE[id]!.soul ? 2 : 1);
         }
       }
     }
@@ -1015,6 +1028,7 @@ export class GameServer {
       eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain, inWall, touchingCactus,
       inThornyBush: thorns && moved,
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
+      campfire: enchantLevel(p.inventory.armor[3], 'frost_walker') ? 0 : campfire,
       hotFloor: p.onGround && !p.sneaking && !p.riding && w.getBlock(ex, Math.floor(p.y - 0.2), ez) === B.MAGMA_BLOCK && !enchantLevel(p.inventory.armor[3], 'frost_walker'),
       turtleShell: p.inventory.armor[0]?.item === 'blockbound:turtle_helmet',
       // vanilla decreaseAirSupply: with Respiration l, only one breath in l + 1 is used.
@@ -1685,6 +1699,7 @@ export class GameServer {
   private douse(t: Thrown): void {
     const x = Math.floor(t.x), y = Math.floor(t.y), z = Math.floor(t.z);
     for (const [dx, dy, dz] of [[0, 0, 0], [0, 1, 0], [0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+      this.uses.douse(x + dx, y + dy, z + dz);
       if (FIRE_AGE[this.world.getBlockOr(x + dx, y + dy, z + dz, AIR)] < 0) continue;
       this.world.setBlock(x + dx, y + dy, z + dz, AIR);
       this.fx('extinguish', x + dx + 0.5, y + dy + 0.5, z + dz + 0.5);
@@ -2652,6 +2667,22 @@ export class GameServer {
     }
   }
 
+  /** Tell players what is written, laid or hung near them (world/blockData.ts). */
+  private syncBlockData(): void {
+    const all = this.blockEntities.kept;
+    for (const p of this.players.values()) {
+      const known = p.sent.blockData;
+      for (const k of known.keys()) if (!all.has(k)) known.delete(k); // the client sees that the block is gone
+      for (const [k, b] of all) {
+        const far = Math.max(Math.abs(p.x - b.x), Math.abs(p.z - b.z)), v = known.get(k);
+        if (far > 96) { known.delete(k); continue; }
+        if (far > 80 || v === b.version) continue;
+        known.set(k, b.version);
+        p.send({ t: 'blockData', x: b.x, y: b.y, z: b.z, data: b.data, ...(b.data.kind === 'jukebox' && b.since >= 0 ? { played: this.tickCount - b.since } : {}) });
+      }
+    }
+  }
+
   // --- Menus -------------------------------------------------------------------
 
   private menuOwner(p: ServerPlayer): MenuOwner {
@@ -2785,7 +2816,7 @@ export class GameServer {
 
   // --- Sending ------------------------------------------------------------------
 
-  private markInv(p: ServerPlayer): void {
+  markInv(p: ServerPlayer): void {
     p.sent.invDirty = true;
   }
 
@@ -2812,7 +2843,7 @@ export class GameServer {
     p.send({ t: 'actionRejected', action, reason });
   }
 
-  private inReach(p: ServerPlayer, x: number, y: number, z: number): boolean {
+  inReach(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const dx = x + 0.5 - ex, dy = y + 0.5 - ey, dz = z + 0.5 - ez;
     // Distance to block centre; allow the half-diagonal of the block as slack.
@@ -2911,7 +2942,7 @@ export class GameServer {
   /**
    * Take the honey from a full hive (vanilla BeehiveBlock.useItemOn): three
    * honeycombs with shears, a bottle of honey with a glass bottle. The bees
-   * come out and are not pleased. (Smoke would calm them; there are no campfires yet.)
+   * come out and are not pleased, unless there is smoke to lull them.
    */
   private takeHoney(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const held = p.inventory.selectedStack(), st = B.HIVE_STATE[this.world.getBlock(x, y, z)]!;
@@ -2930,7 +2961,7 @@ export class GameServer {
     }
     this.world.setBlock(x, y, z, B.hiveBlock({ ...st, honey: 0 }));
     const h = this.blockEntities.hiveAt(x, y, z)!;
-    if (h.bees.length > 0) { // vanilla: with nobody home, nobody minds
+    if (h.bees.length > 0 && !this.uses.smoky(x, y, z)) { // vanilla: with nobody home, or smoke below, nobody minds
       this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, h.empty(this.blockEntities.hiveHost!), p.id);
       this.blockEntities.markDirty(h);
     }
@@ -3083,7 +3114,7 @@ export class GameServer {
   }
 
   /** Wear the selected tool; it breaks when its durability runs out. */
-  private damageHeldItem(p: ServerPlayer, amount: number): void {
+  damageHeldItem(p: ServerPlayer, amount: number): void {
     this.damageItemIn(p, p.inventory.selected, amount);
   }
 
@@ -3105,7 +3136,7 @@ export class GameServer {
   placementTarget(x: number, y: number, z: number, face: number): [number, number, number] { return placementTarget(this.world, x, y, z, face); }
 
   /** Right-click on a block: open its menu, or place the held block. */
-  useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0): boolean {
+  useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0, across?: number, hand: Hand = 'main'): boolean {
     // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
     const bypass = p.sneaking && (p.inventory.selectedStack() !== null || p.inventory.offhand !== null);
     if (!bypass && BLOCKS[this.world.getBlock(x, y, z)].bedPart) {
@@ -3134,6 +3165,10 @@ export class GameServer {
     if (getBlock(this.world.getBlock(x, y, z)).menu && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
+    }
+    if (!p.stats.dead && p.gameMode !== 'spectator' && this.inReach(p, x, y, z)) {
+      const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand)) ?? this.uses.work(p, x, y, z, face);
+      if (done !== null) return done;
     }
     return this.placeBlock(p, x, y, z, face, height);
   }
@@ -3181,6 +3216,8 @@ export class GameServer {
     return true;
   }
 
+  /** May this block be changed by using something on it? */
+  mayChange(x: number, y: number, z: number): boolean { return !this.rules || (this.rules.mayBreak(x, y, z) && this.rules.mayPlace(x, y, z)); }
   /** Do the rules of a match let something be put here? */
   private mayPlace(x: number, y: number, z: number): boolean { return !this.rules || this.rules.mayPlace(x, y, z); }
 
@@ -3212,6 +3249,9 @@ export class GameServer {
     }
     if (upper >= 0) this.world.setBlock(tx, ty + 1, tz, upper);
     if (joins) this.world.setBlock(joins[0], ty, joins[1], joins[2]);
+    const kept = this.blockEntities.keptAt(tx, ty, tz);
+    if (kept?.data.kind === 'banner') { if (stack.patterns) kept.data.patterns = stack.patterns; if (stack.name) kept.data.name = stack.name; this.blockEntities.changed(kept); }
+    if (kept?.data.kind === 'sign') this.uses.write(p, tx, ty, tz, true);
     if (B.BAMBOO_STATE[def.id] && this.world.getBlock(tx, ty - 1, tz) === B.BAMBOO_SAPLING) this.world.setBlock(tx, ty - 1, tz, B.bamboo(false)); // a shoot built on becomes a cane
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
@@ -3225,7 +3265,7 @@ export class GameServer {
   }
 
   /** One of the held stack becomes something else: in place, beside the rest of them, or thrown down when there is no room (vanilla ItemUtils.createFilledResult). */
-  private turnInto(p: ServerPlayer, item: string): void {
+  turnInto(p: ServerPlayer, item: string): void {
     const inv = p.inventory, st = inv.selectedStack()!;
     if (p.gameMode === 'creative') { if (inv.findSlot(item) < 0) inv.add(item, 1); }
     else if (st.count === 1) inv.slots[inv.selected] = { item, count: 1 };
@@ -3301,6 +3341,11 @@ export class GameServer {
     let [tx, ty, tz] = [hit.x, hit.y, hit.z];
     if (!holds(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
     if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
+    if (item.fluid === 'water' && !item.holds && this.mayChange(hit.x, hit.y, hit.z) && !w.dimension.ultraWarm && this.uses.douse(hit.x, hit.y, hit.z)) {
+      this.fx('emptyWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
+      if (!creative) { p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 }; this.markInv(p); }
+      return true;
+    }
     const there = w.getBlock(tx, ty, tz);
     if (!holds(there)) { this.reject(p, 'useItem', 'occupied'); return false; }
     // vanilla: water goes up in steam where the air burns.
@@ -3514,6 +3559,12 @@ export class GameServer {
     const clicked = this.world.getBlock(x, y, z);
     if (clicked === AIR || !getBlock(clicked).selectable) { this.reject(p, 'placeBlock', 'no target'); return false; }
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    const spent = (): true => {
+      // Flint and steel wears; a fire charge is gone (vanilla FireChargeItem.useOn).
+      if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
+      return true;
+    };
+    if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { this.fx('ignite', x + 0.5, y + 0.5, z + 0.5); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
     if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
@@ -3521,9 +3572,7 @@ export class GameServer {
     if (fire < 0 && !portal) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
     if (!portal) this.world.setBlock(tx, ty, tz, fire);
     this.fx('ignite', tx + 0.5, ty + 0.5, tz + 0.5);
-    // Flint and steel wears; a fire charge is gone (vanilla FireChargeItem.useOn).
-    if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
-    return true;
+    return spent();
   }
 
   pickBlock(p: ServerPlayer, x: number, y: number, z: number): void {

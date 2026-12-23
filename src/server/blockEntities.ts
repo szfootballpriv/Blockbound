@@ -8,6 +8,7 @@ import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { BrewingStand, type SavedBrewer } from './brewingStand';
 import { CHUNK_SIZE } from '../world/constants';
 import { fillChest, LOOT } from './loot';
+import { dataKind, freshData, loadData, type BlockData } from '../world/blockData';
 import { MobSpawner, type SavedSpawner, type SpawnerWorld } from './mobSpawner';
 
 export const FURNACE_INPUT = 0, FURNACE_FUEL = 1, FURNACE_OUTPUT = 2;
@@ -193,6 +194,11 @@ export class Chest {
 const holdsItems = (id: number) => !!CHEST_STATE[id] || IS_BARREL[id] === 1;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
+/** What a sign, shelf, campfire, banner or jukebox keeps (world/blockData.ts); clients near it are shown it. */
+export interface Kept { readonly type: 'data'; x: number; y: number; z: number; data: BlockData; /** Bumped on every change. */ version: number; /** The tick a disc went in; -1 when it has played to its end. */ since: number }
+export interface SavedKept { type: 'data'; x: number; y: number; z: number; data: BlockData }
+const stackOf = (v: unknown): ItemStack | null => { const s = v as ItemStack | null; return s && typeof s.item === 'string' && getItem(s.item) && s.count >= 1 ? sanitize(s) : null; };
+
 /**
  * Block entities (furnaces, chests, brewing stands and hives) of loaded chunks. Like entities, they are saved
  * with their chunk and restored when it loads. One whose block is removed
@@ -204,6 +210,7 @@ export class BlockEntityManager {
   readonly hives = new Map<string, Hive>();
   readonly stands = new Map<string, BrewingStand>();
   readonly spawners = new Map<string, MobSpawner>();
+  readonly kept = new Map<string, Kept>();
   /** Where spawners bring their mobs (set by the server). */
   spawnerWorld: SpawnerWorld | null = null;
   /** A brew is done (set by the server). */
@@ -226,6 +233,9 @@ export class BlockEntityManager {
       if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
       if (ch.prev === SPAWNER && ch.id !== SPAWNER) { const s = this.spawners.get(key(ch.x, ch.y, ch.z)); if (s) { s.removed = true; this.spawners.delete(key(ch.x, ch.y, ch.z)); } }
       else if (ch.id === SPAWNER && ch.prev !== SPAWNER) this.spawners.set(key(ch.x, ch.y, ch.z), new MobSpawner(ch.x, ch.y, ch.z));
+      const kind = dataKind(ch.id), had = this.kept.get(key(ch.x, ch.y, ch.z));
+      if (had && had.data.kind !== kind) this.removeKept(had);
+      if (kind && had?.data.kind !== kind) this.kept.set(key(ch.x, ch.y, ch.z), { type: 'data', x: ch.x, y: ch.y, z: ch.z, data: freshData(kind), version: 1, since: -1 });
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
@@ -273,6 +283,22 @@ export class BlockEntityManager {
     b.removed = true;
     this.stands.delete(key(x, y, z));
     for (const s of b.items) if (s) this.spill(x, y, z, s);
+  }
+
+  /** What the block at (x, y, z) keeps, or null. */
+  keptAt(x: number, y: number, z: number): Kept | null {
+    const kind = dataKind(this.world.getBlockOr(x, y, z, 0));
+    if (!kind) return null;
+    let k = this.kept.get(key(x, y, z));
+    if (k?.data.kind !== kind) this.kept.set(key(x, y, z), k = { type: 'data', x, y, z, data: freshData(kind), version: 1, since: -1 });
+    return k!;
+  }
+  /** Something about it is different now: save it, and let clients know. */
+  changed(k: Kept): void { k.version++; this.markDirty(k); }
+  private removeKept(k: Kept): void {
+    this.kept.delete(key(k.x, k.y, k.z));
+    const d = k.data;
+    for (const s of d.kind === 'shelf' || d.kind === 'campfire' ? d.items : d.kind === 'jukebox' ? [d.disc] : []) if (s) this.spill(k.x, k.y, k.z, s);
   }
 
   /** The hive or nest at (x, y, z), or null. */
@@ -344,7 +370,7 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
@@ -355,6 +381,11 @@ export class BlockEntityManager {
         // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
         if (loot && Object.hasOwn(LOOT, loot)) { fillChest(c.items, loot, seed ?? 0); chunk.dirty = chunk.modified = true; }
         this.chests.set(key(s.x, s.y, s.z), c);
+        continue;
+      }
+      if (s.type === 'data') {
+        const kind = dataKind(this.world.getBlock(s.x, s.y, s.z));
+        if (kind) this.kept.set(key(s.x, s.y, s.z), { type: 'data', x: s.x, y: s.y, z: s.z, data: loadData(kind, s.data, stackOf), version: 1, since: -1 });
         continue;
       }
       if (s.type === 'spawner') {
@@ -379,11 +410,16 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner)[] = [];
+    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept)[] = [];
     for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
       if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : this.furnaces).delete(key(f.x, f.y, f.z)); }
+    }
+    for (const [k, d] of this.kept) {
+      if (Math.floor(d.x / CHUNK_SIZE) !== chunk.cx || Math.floor(d.z / CHUNK_SIZE) !== chunk.cz) continue;
+      list.push({ type: 'data', x: d.x, y: d.y, z: d.z, data: structuredClone(d.data) });
+      if (unload) this.kept.delete(k);
     }
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;

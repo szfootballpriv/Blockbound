@@ -1,3 +1,4 @@
+import type { BlockData } from '../world/blockData';
 import type { Outfit } from '../net/wire';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
@@ -128,11 +129,19 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Sweet berries picked from a bush (vanilla block.sweet_berry_bush.pick_berries). */
   | 'pickBerries'
   /** Five more levels reached (`count`: the level). */
-  | 'levelUp';
+  | 'levelUp'
+  /** An axe strips a log; shears carve a pumpkin; a compass is set by a lodestone. */
+  | 'strip' | 'carve' | 'lodestone'
+  /** Something is put on a shelf, taken off it, or changes places with what was there. */
+  | 'shelfPut' | 'shelfTake' | 'shelfSwap'
+  /** Food goes over a campfire; one is put out. */
+  | 'campfireAdd' | 'campfireOut'
+  /** Ink on a sign, wax on one, and one that is waxed already. */
+  | 'signGlow' | 'signWax' | 'signWaxed';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
-  | 'hotFloor' | 'badRespawn'
+  | 'hotFloor' | 'badRespawn' | 'campfire'
   /** A ghast's or a blaze's fireball. */
   | 'fireball'
   | 'sweetBerryBush'
@@ -300,7 +309,9 @@ export type ClientMessage =
   | { t: 'abortBreak' }
   | { t: 'breakBlock'; x: number; y: number; z: number }
   /** Use the held item on a block: opens crafting tables and furnaces, otherwise places. */
-  | { t: 'placeBlock'; x: number; y: number; z: number; face: number; /** How far up the block it was clicked, 0 to 1: which half a slab or a flight of stairs goes in. */ height?: number; hand?: Hand }
+  | { t: 'placeBlock'; x: number; y: number; z: number; face: number; /** How far up the block it was clicked, 0 to 1: which half a slab or a flight of stairs goes in. */ height?: number; /** How far from the left of that face, seen from the front: which place on a shelf. */ across?: number; hand?: Hand }
+  /** What was written on the sign the server asked for. */
+  | { t: 'signText'; x: number; y: number; z: number; lines: string[] }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */
@@ -392,6 +403,10 @@ export type ServerMessage =
   /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
   | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string }
   /** What turns inside a spawner, and the ticks until more of it comes out. */
+  /** What a sign, shelf, campfire, banner or jukebox near the player keeps (`played`: ticks a disc has been going). */
+  | { t: 'blockData'; x: number; y: number; z: number; data: BlockData; played?: number }
+  /** Write on this sign: what is on that side of it now, and which block it is. */
+  | { t: 'editSign'; x: number; y: number; z: number; front: boolean; lines: string[]; block: string }
   | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }
   /** World clock (sent on join and every second; clients advance it between). */
   | { t: 'time'; dayTime: number; gameTime: number }

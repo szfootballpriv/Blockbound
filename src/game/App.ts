@@ -35,6 +35,7 @@ import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
 import { NetError } from '../net/connection';
 import { LIMITS, type ArenaView } from '../net/wire';
+import { SignEditor } from '../ui/SignEditor';
 import { Chat } from '../ui/Chat';
 import { faces, OnlineMenus } from '../ui/OnlineMenus';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
@@ -72,6 +73,7 @@ export class App {
   readonly online = new Online();
   readonly onlineMenus: OnlineMenus;
   readonly chat: Chat;
+  readonly signEditor: SignEditor;
   /** The player's skins, their way to and from the server, and the screens for them. */
   readonly wardrobe = new Wardrobe();
   readonly netSkins = new NetSkins(this.online, this.wardrobe);
@@ -155,6 +157,7 @@ export class App {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
       click: () => this.sound.play('click', { volume: 0.25 }),
     });
+    this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
     this.chat = new Chat(uiRoot, this.online, { close: () => this.chatClosed() });
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
       play: (id, password) => this.once(() => this.joinServer(id, password)),
@@ -483,6 +486,7 @@ export class App {
         onDeath: (message, score) => this.onDeath(message, score),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
+        onEditSign: (at) => this.onEditSign(at),
         onTravel: (to) => this.onTravel(to),
       }, savedKeys, this.sound, link);
       this.game = game;
@@ -588,7 +592,7 @@ export class App {
     if (!g) return;
     if (!menu) {
       // Closed by the server (block broken, walked away).
-      if (g.state === 'inventory' && !this.chat.open) { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open) { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
       return;
     }
     if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
@@ -599,6 +603,7 @@ export class App {
     const g = this.game;
     if (!g) return;
     this.chat.close();
+    this.signEditor.hide();
     if (g.state === 'inventory') this.inventoryScreen.close();
     if (g.state === 'paused') this.menus.hide();
     g.setState('dead');
@@ -631,6 +636,24 @@ export class App {
       this.touch.reset();
     }
     this.hud.setTravel(to ? (to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to && !to.natural ? 'nether' : 'overworld');
+  }
+
+  /** The server hands over the pen: the world goes on behind the board (vanilla SignEditScreen). */
+  private onEditSign(at: { x: number; y: number; z: number; block: string; lines: string[] }): void {
+    const g = this.game;
+    if (!g || g.state !== 'playing') { g?.send({ t: 'signText', x: at.x, y: at.y, z: at.z, lines: at.lines }); return; }
+    g.setState('inventory');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.signEditor.show(at, at.block, at.lines);
+  }
+  private signWritten(at: { x: number; y: number; z: number }, lines: string[]): void {
+    const g = this.game;
+    if (!g) return;
+    g.send({ t: 'signText', ...at, lines });
+    if (g.state !== 'inventory') return;
+    g.setState('playing');
+    if (!this.touchMode) void this.kbm.lock();
   }
 
   /** Lying down shows the "Leave Bed" screen and frees the mouse; getting up returns to play. */
@@ -694,6 +717,7 @@ export class App {
     this.deathScreen.hide();
     this.sleepScreen.hide();
     this.sleepScreen.setDarkness(0);
+    this.signEditor.hide();
     this.hud.setVisible(false);
     this.touch.setVisible(false);
     let lost: unknown = null;
@@ -726,6 +750,9 @@ export class App {
       if (this.input.consume('pause')) this.pause();
       else if (this.input.consume('inventory')) this.openInventory();
       else if (this.input.consume('chat')) this.openChat();
+    } else if (this.signEditor.open) {
+      if (this.input.consume('pause')) this.signEditor.finish();
+      else if (g && Math.hypot(g.physics.x - this.signEditor.where!.x - 0.5, g.physics.z - this.signEditor.where!.z - 0.5) > 8) this.signEditor.finish();
     } else if (this.chat.open) {
       if (this.input.consume('pause')) this.chat.close();
     } else if (g.state === 'inventory') {
