@@ -18,11 +18,16 @@ import { LEVEL_NAMES } from '../mobs/trades';
 import { EffectsList } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
 import { BookPreview } from './BookPreview';
+import type { BindId } from '../input/bindings';
 import { loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
   creativeTake(stack: ItemStack, button: 0 | 1, shift: boolean): void;
+  /** A key over a slot (see the inventoryKey message). */
+  key(slot: number, to: number | 'one' | 'all'): void;
+  /** The same over something of the creative list: a stack of it goes to that hotbar slot. */
+  creativeKey(stack: ItemStack, to: number): void;
   creativeTrash(): void;
   /** A stonecutter's pattern or a trader's offer was picked. */
   button(index: number): void;
@@ -340,6 +345,20 @@ export class InventoryScreen {
     this.renderSlots();
   }
 
+  /** Keys of the game while this is open: over a slot they move its stack (vanilla's hotbar, offhand and drop keys). True if the key is used up. */
+  onKeys(acts: readonly BindId[], ctrl: boolean): boolean {
+    if (!this.isOpen || acts.includes('inventory') || acts.includes('debug')) return false;
+    const el = document.elementFromPoint(this.mouseX, this.mouseY)?.closest<HTMLElement>('.inv-slot');
+    if (el && this.root.contains(el) && !this.snap?.cursor) for (const a of acts) {
+      const to = a === 'drop' ? (ctrl ? 'all' : 'one') : a === 'swapHands' ? OFFHAND_SLOT : a.startsWith('hotbar') ? Number(a.slice(6)) - 1 : null;
+      if (to === null) continue;
+      const listed = this.palette.get(el);
+      if (listed) { if (typeof to === 'number' && to < HOTBAR_SIZE) this.actions.creativeKey(listed, to); } else if (el.dataset.slot) this.actions.key(Number(el.dataset.slot), to);
+    }
+    return true;
+  }
+  private palette = new WeakMap<HTMLElement, ItemStack>();
+
   private bindSlot(el: HTMLElement, onClick: (button: 0 | 1, shift: boolean) => void, name: () => string): void {
     el.addEventListener('mousedown', (e) => {
       e.preventDefault();
@@ -444,6 +463,7 @@ export class InventoryScreen {
       el.innerHTML = stackHtml(s);
       el.querySelector('img')!.removeAttribute('data-item'); // the slot itself says what it is
       this.bindSlot(el, (b, shift) => this.actions.creativeTake(s, b, shift), () => tooltipHtml(s));
+      this.palette.set(el, s);
       pal.appendChild(el);
     }
   }

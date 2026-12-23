@@ -12,6 +12,7 @@ import { SleepScreen } from '../ui/SleepScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
 import { SoundEngine } from '../audio/SoundEngine';
+import { keyOf, readLayout } from '../input/bindings';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
@@ -129,12 +130,16 @@ export class App {
     this.inventoryScreen = new InventoryScreen(uiRoot, {
       click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
+      key: (slot, to) => this.game?.send({ t: 'inventoryKey', slot, to }),
+      creativeKey: (item, to) => this.game?.send({ t: 'creativeSetSlot', slot: to, stack: { ...item, count: getItem(item.item)?.maxStack ?? 64 } }),
       creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
       button: (index) => this.game?.send({ t: 'menuButton', index }),
       rename: (name) => this.game?.send({ t: 'anvilName', name }),
       close: () => this.closeInventory(),
     });
     this.inventoryScreen.uniforms = this.renderer.uniforms;
+    this.kbm.onScreen = (acts, ctrl) => this.inventoryScreen.onKeys(acts, ctrl);
+    void readLayout();
     this.menus = new Menus(uiRoot, {
       singleplayer: () => void this.menus.worldList(),
       multiplayer: () => void this.onlineMenus.open(),
@@ -185,7 +190,7 @@ export class App {
 
     window.addEventListener('keydown', (e) => {
       // Without it the browser's own F11 does what it always does.
-      if (e.code !== 'F11' || !canFullscreen()) return;
+      if (e.code !== keyOf(this.settings.keys, 'fullscreen') || !canFullscreen() || (e.target as HTMLElement)?.tagName === 'INPUT' && !/^F\d/.test(e.code)) return;
       e.preventDefault();
       if (!e.repeat) this.toggleFullscreen();
     });

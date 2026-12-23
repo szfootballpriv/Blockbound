@@ -4,6 +4,9 @@ import { existsSync } from 'node:fs';
 // Use a preinstalled Chromium when present (CI containers); otherwise Playwright's own.
 const executablePath = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browsers/chromium') ? '/opt/pw-browsers/chromium' : undefined);
 
+// A second copy of the game can be tested on a port of its own.
+const url = `http://localhost:${process.env.PORT ?? 4173}`;
+
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 180_000,
@@ -12,19 +15,19 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:4173',
+    baseURL: url,
     trace: 'off',
     actionTimeout: 15_000,
     launchOptions: { executablePath, args: ['--enable-unsafe-swiftshader'] },
   },
   webServer: {
     command: 'npm run build && npm run preview',
-    url: 'http://localhost:4173',
+    url,
     reuseExistingServer: true,
     timeout: 120_000,
   },
   projects: [
-    { name: 'desktop', testMatch: /(desktop|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|crossbow|magic|online|onlineJoin|onlineLine|onlineLobby|onlineTalk|onlinePortals|leaving|skins|onlineSkins|dimensions|portals|nether|netherMobs|onlineNether|structures|onlineStructures|stage85|onlineStage85)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
+    { name: 'desktop', testMatch: /(desktop|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|crossbow|magic|online|onlineJoin|onlineLine|onlineLobby|onlineTalk|onlinePortals|leaving|skins|onlineSkins|dimensions|portals|nether|netherMobs|onlineNether|structures|onlineStructures|stage85|onlineStage85|keybinds)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
     {
       name: 'mobile',
       testMatch: /(mobile|skins|crowd|portals|nether|netherMobs|structures|stage85)\.spec\.ts/,

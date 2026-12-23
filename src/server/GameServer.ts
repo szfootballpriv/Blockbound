@@ -728,6 +728,9 @@ export class GameServer {
         } else p.inventory.click(msg.slot, msg.button, msg.shift);
         this.markInv(p);
         return;
+      case 'inventoryKey':
+        if (p.menu) { if (typeof msg.to === 'number') p.menu.swap(msg.slot, msg.to); else p.menu.throwOut(msg.slot, msg.to === 'all'); p.sent.menuDirty = true; this.markInv(p); }
+        return;
       case 'menuButton':
         if (p.menu && Number.isInteger(msg.index)) { p.menu.choose(msg.index); p.sent.menuDirty = true; this.markInv(p); }
         return;

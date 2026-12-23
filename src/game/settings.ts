@@ -1,3 +1,5 @@
+import { readKeys, type Keys } from '../input/bindings';
+
 /**
  * User settings, persisted in localStorage. Everything has a sane default so
  * missing or corrupt stored values never break the game.
@@ -23,6 +25,7 @@ export interface Settings {
   touchSensitivity: number; // 0..1
   touchButtonSize: number; // 0.6..1.6, scale of the touch buttons
   volume: number; // master volume 0..1
+  keys: Keys; // the keys the player has changed
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -46,6 +49,7 @@ export const DEFAULT_SETTINGS: Settings = {
   touchSensitivity: 0.5,
   touchButtonSize: 1,
   volume: 1,
+  keys: {},
 };
 
 export const SETTING_LIMITS = {
@@ -78,6 +82,7 @@ export function loadSettings(): Settings {
       }
     }
   } catch { /* use defaults */ }
+  s.keys = readKeys(s.keys);
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;
     const v = Number(s[key]);

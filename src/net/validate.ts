@@ -33,6 +33,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   signText: { ...cell, lines: (v) => Array.isArray(v) && v.length === 4 && v.every((l) => typeof l === 'string' && l.length <= 200) },
   pickBlock: cell,
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
+  inventoryKey: { slot: int(0, 2000), to: (v) => v === 'one' || v === 'all' || v === 40 || int(0, 8)(v) },
   menuButton: { index: int(0, 1000) },
   closeInventory: {}, openInventory: {},
   creativeSetSlot: { slot: int(0, 100), stack }, creativeSetCursor: { stack },

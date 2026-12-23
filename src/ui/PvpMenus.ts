@@ -5,6 +5,8 @@ import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../i
 import { getItem } from '../inventory/items';
 import { itemIcon, stackHtml } from './icons';
 import { esc, type Menus } from './Menus';
+import { hotbarKeys } from './KeyBinds';
+import { keyMap, keyName, keyOf } from '../input/bindings';
 
 const KEY = 'blockbound.pvp';
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -128,7 +130,7 @@ export class PvpMenus {
         <div class="grid">${range(HOTBAR_SIZE, INVENTORY_SIZE)}</div>
         <div class="grid">${range(0, HOTBAR_SIZE)}</div>
       </div>
-      <div class="hint mc-text pvp-hint">Click a thing, then the slot it belongs in. Or point at it and press 1-9, or F for the other hand.<br>You start every round with your kit like this.</div>
+      <div class="hint mc-text pvp-hint">Click a thing, then the slot it belongs in. Or point at it and press ${hotbarKeys(this.menus.keys)}, or ${esc(keyName(keyOf(this.menus.keys, 'swapHands')))} for the other hand.<br>You start every round with your kit like this.</div>
       <div class="btn-row"><button class="btn half" data-action="reset">Reset</button><button class="btn half" data-action="done">Done</button></div>`, { dirt: true, id: 'pvp-kit' });
     const pieces = kitPieces(this.setup), armor = kitArmor(this.setup), name = el.querySelector<HTMLElement>('.kit-name')!;
     const ghost = document.createElement('div');
@@ -179,7 +181,7 @@ export class PvpMenus {
     }
     const key = (e: KeyboardEvent) => {
       if (!el.isConnected) { window.removeEventListener('keydown', key, true); return; }
-      const to = e.code.startsWith('Digit') ? Number(e.code.slice(5)) - 1 : e.code === 'KeyF' ? OFFHAND_SLOT : -1;
+      const to = keyMap(this.menus.keys).get(e.code)?.map((a) => (a === 'swapHands' ? OFFHAND_SLOT : a.startsWith('hotbar') ? Number(a.slice(6)) - 1 : -1)).find((n) => n >= 0) ?? -1;
       const p = over >= 0 ? at(over) : undefined;
       if (to < 0 || to > OFFHAND_SLOT || (to > 8 && to !== OFFHAND_SLOT) || !p || !pieces[p] || held) return;
       e.preventDefault();

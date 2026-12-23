@@ -235,7 +235,7 @@ test('portrait orientation asks to rotate the device', async ({ page }) => {
 test('first run on a phone uses the lighter mobile view distance and streams only that far', async ({ browser }) => {
   // A fresh context without the render-scale init script above: no saved settings.
   const { devices } = await import('@playwright/test');
-  const ctx = await browser.newContext({ ...devices['Pixel 7 landscape'], baseURL: 'http://localhost:4173' });
+  const ctx = await browser.newContext({ ...devices['Pixel 7 landscape'], baseURL: test.info().project.use.baseURL });
   const page = await ctx.newPage();
   await page.goto('/');
   await page.waitForSelector('[data-screen=main]');

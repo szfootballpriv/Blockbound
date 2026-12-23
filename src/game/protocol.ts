@@ -327,6 +327,8 @@ export type ClientMessage =
   | { t: 'signText'; x: number; y: number; z: number; lines: string[] }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
+  /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
+  | { t: 'inventoryKey'; slot: number; to: number | 'one' | 'all' }
   /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */
   | { t: 'menuButton'; index: number }
   /** Close the inventory or the open menu. */

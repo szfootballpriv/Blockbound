@@ -2,6 +2,8 @@ import type { WorldMeta } from '../save/WorldStorage';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { DEFAULT_SETTINGS, SETTING_LIMITS, isTouchDevice, type Settings } from '../game/settings';
 import { canFullscreen } from './fullscreen';
+import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
+import { KEY_BINDS_HTML, bindKeys, hotbarKeys } from './KeyBinds';
 import { tileDataUrl } from './icons';
 import { ALL_SOUNDS, type SoundName } from '../audio/synth';
 
@@ -281,29 +283,38 @@ export class Menus {
     else el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
   }
 
+  /** The keys the player has chosen. */
+  get keys(): Keys { return this.settings().keys; }
+
   controls(back: () => void, inGame = false): void {
+    const again = () => this.controls(back, inGame), k = (id: BindId) => keyName(keyOf(this.keys, id));
+    const keyboard = `
+        <h3>Keyboard and mouse</h3>
+        <p>Press ${esc(k('jump'))} twice to fly in creative, ${esc(k('sneak'))} or ${esc(k('flyDown'))} to go down again.</p>
+        <p>Hold ${esc(k('sprint'))} to sprint, or press ${esc(k('forward'))} twice.</p>
+        <p>Hold ${esc(k('use'))} to eat, draw a bow, load a crossbow or raise a shield.</p>
+        <p>The wheel goes along the hotbar. Ctrl+${esc(k('drop'))} drops the whole stack.</p>
+        <p>In the inventory, point at a slot and press ${hotbarKeys(this.keys)}, ${esc(k('swapHands'))} or ${esc(k('drop'))} to move or drop what is in it.</p>`, touch = `
+        <h3>Touch (hold the phone sideways)</h3>
+        <p>Left: direction pad, sneak in its middle. Tap forwards twice to sprint.</p>
+        <p>Right: drag to look, tap to use, place or attack, hold to break or eat.</p>
+        <p>Jump button: tap twice to fly in creative. Item button: hold to raise a shield, draw a bow, load a crossbow or eat.</p>
+        <p>Hotbar: tap to select, hold to drop. The slot beside it swaps hands.</p>`;
     const el = this.show(`
       <h2>Controls</h2>
-      <div class="mc-text" style="font-size:calc(7*var(--px));line-height:1.7;max-width:92vw;white-space:pre-wrap">PC
-  W A S D ........ Move           Space ...... Jump (double-tap: fly, creative)
-  Shift .......... Sneak          Ctrl ....... Sprint (or double-tap W)
-  Mouse .......... Look           Left click . Attack / break
-  Right click .... Use / place    Middle click Pick block
-  1-9 / Wheel .... Hotbar         E .......... Inventory
-  Q .............. Drop item      Ctrl+Q ..... Drop stack
-  F .............. Swap hands     Hold right . Eat, draw, load, block
-  T / Enter ...... Chat (online)  Tab ........ Players (online)
-  Shift / C ...... Fly down       F3 ......... Debug info
-  Esc ............ Pause          F11 ........ Fullscreen
-
-Touch (landscape)
-  Left side ...... Direction pad (double-tap forward to sprint), sneak in its middle
-  Right side ..... Drag to look, tap to use/place/attack, hold to break or eat
-  Right button ... Jump (double-tap to fly in creative)
-  Item button .... Hold to raise a shield, draw a bow, load a crossbow or eat
-  Hotbar ......... Tap to select, long-press to drop, tap the slot beside it to swap hands</div>
+      <div class="btn-row"><button class="btn half" data-action="keys">Key Binds...</button><button class="btn half" data-action="mouse">Mouse &amp; Touch...</button></div>
+      <div class="mc-text controls-help">
+        ${isTouchDevice() ? touch + keyboard : keyboard + touch}
+      </div>
       <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
+    el.querySelector('[data-action=keys]')!.addEventListener('click', () => this.keyBinds(again, inGame));
+    el.querySelector('[data-action=mouse]')!.addEventListener('click', () => this.mouseTouchOptions(again, inGame));
+  }
+
+  keyBinds(back: () => void, inGame: boolean): void {
+    const el = this.show(KEY_BINDS_HTML, { dirt: !inGame, dim: inGame, id: 'key-binds' });
+    bindKeys(el, () => this.keys, (k) => { const s = this.settings(); s.keys = k; this.actions.settingsChanged(s, 'keys'); }, back);
   }
 
   /** F11 was pressed: the button in Options, if that is open, says so. */
@@ -356,6 +367,7 @@ Touch (landscape)
       grid.appendChild(b);
     }
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
+    link('keyBinds', 'Key Binds...', () => this.keyBinds(() => this.options(back, inGame), inGame));
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
     link('soundTest', 'Sound Test...', () => this.soundTest(() => this.options(back, inGame), inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);

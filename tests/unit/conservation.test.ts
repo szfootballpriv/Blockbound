@@ -127,7 +127,7 @@ describe('item conservation under random clicking', () => {
           // A click on the result of a crafting menu would craft: skip those.
           const slot = pick(slotChoices(p));
           if (p.menu && !(p.menu instanceof FurnaceMenu) && slot === MENU_SLOT_BASE) continue;
-          msg = { t: 'inventoryClick', slot, button: r() < 0.6 ? 0 : 1, shift: r() < 0.25 };
+          msg = r() < 0.3 ? { t: 'inventoryKey', slot, to: pick([0, 1, 4, 8, 40, 40, 'one', 'all', 9, -1, 2.5] as const) } : { t: 'inventoryClick', slot, button: r() < 0.6 ? 0 : 1, shift: r() < 0.25 };
         }
         // Equipping armor by use is allowed (it only moves the piece), but no crafting: if a
         // crafting result exists and a shift-click could hit it, that is excluded above.
@@ -142,6 +142,29 @@ describe('item conservation under random clicking', () => {
       expect(after.has('blockbound:diamond#0')).toBe(false);
     });
   }
+
+  it('the hotbar, offhand and drop keys over a slot', () => {
+    const { server, a } = setup(), inv = a.inventory, key = (slot: number, to: number | 'one' | 'all') => server.handle('a', { t: 'inventoryKey', slot, to });
+    inv.slots.fill(null); inv.armor.fill(null); inv.offhand = null;
+    inv.slots[0] = S('dirt', 5); inv.slots[20] = S('stone', 7); inv.slots[21] = S('oak_log', 3); inv.slots[1] = S('carved_pumpkin', 9); inv.slots[30] = S('iron_helmet');
+    server.handle('a', { t: 'openInventory' });
+    key(20, 0); expect([inv.slots[0], inv.slots[20]]).toEqual([S('stone', 7), S('dirt', 5)]);
+    key(20, 40); expect([inv.offhand, inv.slots[20]]).toEqual([S('dirt', 5), null]);
+    // A helmet slot takes one pumpkin of nine; dirt does not go on a head.
+    key(ARMOR_SLOT_BASE, 1); expect([inv.armor[0], inv.slots[1]]).toEqual([S('carved_pumpkin'), S('carved_pumpkin', 8)]);
+    key(ARMOR_SLOT_BASE, 0); expect(inv.armor[0]).toEqual(S('carved_pumpkin'));
+    // What is crafted goes to the hotbar, once for each press, and nothing goes into the result.
+    server.handle('a', { t: 'inventoryClick', slot: 21, button: 0, shift: false }); server.handle('a', { t: 'inventoryClick', slot: MENU_SLOT_BASE + 1, button: 0, shift: false });
+    key(MENU_SLOT_BASE, 0); expect(inv.slots[0]).toEqual(S('stone', 7)); expect(a.menu!.slots[1]?.count).toBe(3);
+    key(MENU_SLOT_BASE, 5); expect(inv.slots[5]).toEqual(S('oak_planks', 4)); expect(a.menu!.slots[1]?.count).toBe(2);
+    const lying = () => [...server.entities.items.values()].reduce((n, e) => n + (e.stack.item === 'blockbound:oak_planks' ? e.stack.count : 0), 0);
+    key(MENU_SLOT_BASE, 'all'); expect(lying()).toBe(8); expect(a.menu!.slots[1]).toBeNull();
+    key(5, 'one'); expect(inv.slots[5]).toEqual(S('oak_planks', 3)); key(5, 'all'); expect(inv.slots[5]).toBeNull(); expect(lying()).toBe(12);
+    // Not with something in hand, and not a helmet that is cursed to stay.
+    server.handle('a', { t: 'inventoryClick', slot: 0, button: 0, shift: false }); key(30, 2); expect(inv.slots[2] ?? null).toBeNull();
+    server.handle('a', { t: 'inventoryClick', slot: 0, button: 0, shift: false });
+    inv.armor[0] = { ...S('iron_helmet'), ench: { binding_curse: 1 } }; key(ARMOR_SLOT_BASE, 6); key(ARMOR_SLOT_BASE, 'all'); expect(inv.armor[0]).not.toBeNull();
+  });
 
   it('saving a player with a full crafting grid and a held stack keeps every item', () => {
     const { server, a } = setup();

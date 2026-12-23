@@ -1,18 +1,21 @@
-import { InputState } from './InputState';
+import { InputState, type PressAction } from './InputState';
 import { WheelSteps } from './wheel';
+import { keyMap, type BindId, type Keys } from './bindings';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
+/** Things done as a key goes down; the others last for as long as it is held. */
+const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', chat: 'chat', attack: 'attack', use: 'use', pick: 'pick' };
+
 /**
- * Keyboard + mouse controller with pointer lock.
- *   WASD move, Space jump (double-tap: fly in creative), Shift sneak
- *   (descend while flying), Ctrl sprint (or double-tap W), C also descends
- *   while flying, mouse look, left click break,
- *   right click place, middle click pick block, 1-9 / wheel hotbar,
- *   E inventory, Q drop one (Ctrl+Q the stack), F swap hands, Esc pause, F3 debug overlay.
+ * Keyboard + mouse controller with pointer lock. What each key and button
+ * does is the player's choice (see bindings.ts). Beyond that: jump twice to
+ * fly in creative, forwards twice to sprint, the wheel goes along the hotbar,
+ * Ctrl with the drop key throws the whole stack, and Escape pauses.
  */
 export class KeyboardMouse {
+  /** Keys and mouse buttons that are down. */
   private keys = new Set<string>();
-  private lastWTap = -1e9;
+  private lastForward = -1e9;
   private sprintLatch = false;
   enabled = false;
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
@@ -20,9 +23,11 @@ export class KeyboardMouse {
   constructor(private canvas: HTMLCanvasElement, private input: InputState, private settings: () => Settings, private onPointerLockLost: () => void) {
     this.on(window, 'keydown', (e) => this.keyDown(e as KeyboardEvent));
     this.on(window, 'keyup', (e) => this.keyUp(e as KeyboardEvent));
-    this.on(window, 'blur', () => { this.keys.clear(); this.sync(); this.input.attack = this.input.use = false; });
+    this.on(window, 'blur', () => this.letGo());
     this.on(document, 'mousemove', (e) => this.mouseMove(e as MouseEvent));
     this.on(canvas, 'mousedown', (e) => this.mouseDown(e as MouseEvent));
+    // The other buttons work over the inventory too.
+    this.on(window, 'mousedown', (e) => { const m = e as MouseEvent; if (this.enabled && m.button > 0 && m.button !== 2 && m.target !== canvas && this.onScreen?.(this.map.get(`Mouse${m.button}`) ?? [], m.ctrlKey || m.metaKey)) m.preventDefault(); });
     this.on(window, 'mouseup', (e) => this.mouseUp(e as MouseEvent));
     this.on(canvas, 'wheel', (e) => this.wheel(e as WheelEvent), { passive: false });
     this.on(document, 'fullscreenchange', () => this.keepKeys());
@@ -31,9 +36,7 @@ export class KeyboardMouse {
       this.grabbed = this.locked;
       this.firstMove = true;
       if (!this.locked) {
-        this.keys.clear();
-        this.sync();
-        this.input.attack = this.input.use = false;
+        this.letGo();
         // Let go of by the game, not by the player with Escape. It may want the pointer back by now.
         const asked = this.letting, again = this.regrab;
         this.letting = this.regrab = false;
@@ -45,6 +48,24 @@ export class KeyboardMouse {
   private on(t: EventTarget, type: string, fn: EventListener, opts?: AddEventListenerOptions): void {
     t.addEventListener(type, fn, opts);
     this.handlers.push([t, type, fn, opts]);
+  }
+
+  /** What every key does, made anew when the player changes one. */
+  private get map(): Map<string, BindId[]> {
+    const k = this.settings().keys;
+    if (k !== this.mapped) { this.mapped = k; this.made = keyMap(k); }
+    return this.made;
+  }
+  private mapped: Keys | null = null;
+  private made = new Map<string, BindId[]>();
+  /** An open screen that takes keys of the game for itself: true if it has taken this one. */
+  onScreen: ((acts: readonly BindId[], ctrl: boolean) => boolean) | null = null;
+
+  private letGo(): void {
+    this.keys.clear();
+    this.sprintLatch = false;
+    this.sync();
+    this.input.attack = this.input.use = false;
   }
 
   get locked(): boolean {
@@ -83,7 +104,7 @@ export class KeyboardMouse {
    */
   private keepKeys(): void {
     const kb = (navigator as Navigator & { keyboard?: { lock?: (codes?: string[]) => Promise<void> } }).keyboard;
-    if (document.fullscreenElement && kb?.lock) void kb.lock(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'Escape', 'F11']).catch(() => undefined);
+    if (document.fullscreenElement && kb?.lock) void kb.lock([...[...this.map.keys()].filter((k) => !k.startsWith('Mouse')), 'Escape', 'F11']).catch(() => undefined);
   }
 
   unlock(): void {
@@ -94,49 +115,57 @@ export class KeyboardMouse {
   private keyDown(e: KeyboardEvent): void {
     if (!this.enabled) return;
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
-    const code = e.code;
-    if (['Space', 'Tab', 'F3', 'Escape', 'KeyQ'].includes(code) || code.startsWith('Digit')) e.preventDefault();
-    // Sprinting with Ctrl while moving must not trigger Ctrl+S (save page), Ctrl+D (bookmark) and the like.
-    if ((e.ctrlKey || e.metaKey) && ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyF', 'Space'].includes(code)) e.preventDefault();
-    // Q repeats while held, like vanilla (drops one item per repeat).
-    if (code === 'KeyQ') this.input.press(e.ctrlKey || e.metaKey ? 'dropAll' : 'drop');
-    if (e.repeat) return;
+    const code = e.code, acts = this.map.get(code) ?? [], ctrl = e.ctrlKey || e.metaKey;
+    // A key of the game does nothing else: not Ctrl+S or Ctrl+D while sprinting, no scrolling, no other focus.
+    if (code === 'Escape' || code === 'Space' || code === 'Tab' || acts.some((a) => a !== 'chat') || (acts.length && this.locked)) e.preventDefault(); // (or the chat key would be the first letter of the line)
+    if (code === 'Escape') { if (!e.repeat) this.input.press('pause'); return; }
+    if (!e.repeat || acts.includes('drop')) this.down(code, acts, ctrl, e.timeStamp, e.repeat);
+  }
+
+  private keyUp(e: KeyboardEvent): void { this.up(e.code); }
+
+  private down(code: string, acts: readonly BindId[], ctrl: boolean, at: number, repeat = false): void {
+    if (this.onScreen?.(acts, ctrl)) return;
+    // The drop key goes on while it is held, like vanilla (one item each time).
+    if (acts.includes('drop')) this.input.press(ctrl ? 'dropAll' : 'drop');
+    if (repeat) return;
     this.keys.add(code);
-    if (code === 'KeyW') {
-      const now = e.timeStamp;
-      if (now - this.lastWTap < 300) this.sprintLatch = true;
-      this.lastWTap = now;
-    }
-    if (code === 'Space') this.input.press('jump', e.timeStamp);
-    if (code === 'KeyE') this.input.press('inventory');
-    if (code === 'KeyF') this.input.press('swapHands');
-    if (code === 'Escape') this.input.press('pause');
-    if (code === 'F3') this.input.press('debug');
-    if (code === 'KeyT' || code === 'Enter') { this.input.press('chat'); if (this.locked) e.preventDefault(); } // (or the letter would be the first of the line)
-    if (code.startsWith('Digit')) {
-      const n = Number(code.slice(5));
-      if (n >= 1 && n <= 9) this.input.hotbarSelect = n - 1;
+    for (const a of acts) {
+      const press = PRESSES[a];
+      if (press) this.input.press(press);
+      if (a === 'attack') this.input.attack = true;
+      else if (a === 'use') this.input.use = true;
+      else if (a === 'jump') this.input.press('jump', at);
+      else if (a === 'forward') { if (at - this.lastForward < 300) this.sprintLatch = true; this.lastForward = at; }
+      else if (a.startsWith('hotbar')) this.input.hotbarSelect = Number(a.slice(6)) - 1;
     }
     this.sync();
   }
 
-  private keyUp(e: KeyboardEvent): void {
-    this.keys.delete(e.code);
-    if (e.code === 'KeyW') this.sprintLatch = false;
+  private up(code: string): void {
+    if (!this.keys.delete(code)) return;
+    const acts = this.map.get(code) ?? [];
+    if (acts.includes('attack')) this.input.attack = this.holds('attack');
+    if (acts.includes('use')) this.input.use = this.holds('use');
+    if (acts.includes('forward') && !this.holds('forward')) this.sprintLatch = false;
     this.sync();
+  }
+
+  private holds(a: BindId): boolean {
+    for (const k of this.keys) if (this.map.get(k)?.includes(a)) return true;
+    return false;
   }
 
   private sync(): void {
-    const k = this.keys;
-    this.input.forward = (k.has('KeyW') ? 1 : 0) - (k.has('KeyS') ? 1 : 0);
-    this.input.strafe = (k.has('KeyA') ? 1 : 0) - (k.has('KeyD') ? 1 : 0);
-    this.input.jump = k.has('Space');
-    this.input.descend = k.has('KeyC');
-    this.input.list = k.has('Tab');
-    // Java Edition defaults: Left Shift sneaks, Left Control sprints.
-    this.input.sneak = k.has('ShiftLeft') || k.has('ShiftRight');
-    this.input.sprintHeldWithCtrl = k.has('ControlLeft') || k.has('ControlRight');
-    this.input.sprint = this.input.sprintHeldWithCtrl || this.sprintLatch;
+    const h = (a: BindId) => this.holds(a);
+    this.input.forward = (h('forward') ? 1 : 0) - (h('back') ? 1 : 0);
+    this.input.strafe = (h('left') ? 1 : 0) - (h('right') ? 1 : 0);
+    this.input.jump = h('jump');
+    this.input.descend = h('flyDown');
+    this.input.list = h('players');
+    this.input.sneak = h('sneak');
+    this.input.sprintHeldWithCtrl = this.keys.has('ControlLeft') || this.keys.has('ControlRight');
+    this.input.sprint = h('sprint') || this.sprintLatch;
   }
 
   private mouseMove(e: MouseEvent): void {
@@ -160,14 +189,15 @@ export class KeyboardMouse {
       return;
     }
     e.preventDefault();
-    if (e.button === 0) { this.input.attack = true; this.input.press('attack'); }
-    else if (e.button === 2) { this.input.use = true; this.input.press('use'); }
-    else if (e.button === 1) this.input.press('pick');
+    const code = `Mouse${e.button}`;
+    this.down(code, this.map.get(code) ?? [], e.ctrlKey || e.metaKey, e.timeStamp);
   }
 
   private mouseUp(e: MouseEvent): void {
-    if (e.button === 0) this.input.attack = false;
-    else if (e.button === 2) this.input.use = false;
+    const code = `Mouse${e.button}`;
+    // (The buttons at the side would leave the page.)
+    if (this.enabled && e.button > 2 && this.map.has(code)) e.preventDefault();
+    this.up(code);
   }
 
   private wheelSteps = new WheelSteps();

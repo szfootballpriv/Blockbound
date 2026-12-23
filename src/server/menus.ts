@@ -180,6 +180,57 @@ export abstract class Menu {
     if (may(c) && c.count <= max(c.item)) { this.setAt(addr, c); inv.cursor = s; }
   }
 
+  /** What a slot is, and whether its stack may be taken out of it. */
+  private taking(addr: number): { i: number; kind: SlotKind; may: boolean } {
+    const i = addr >= MENU_SLOT_BASE ? addr - MENU_SLOT_BASE : -1, kind = i >= 0 ? this.slotKind(i) : 'normal';
+    return { i, kind, may: (i < 0 || kind === 'normal' || this.mayTake(i)) && (!Menu.isArmorAddr(addr) || !enchantLevel(this.getAt(addr), 'binding_curse') || !!this.owner.creative?.()) };
+  }
+
+  /** A hotbar key or the offhand key over a slot: the two stacks change places (vanilla ClickType.SWAP). */
+  swap(addr: number, to: number): void {
+    const inv = this.inv;
+    if (inv.cursor || !this.validAddr(addr) || addr === to || !((to >= 0 && to < HOTBAR_SIZE && Number.isInteger(to)) || to === OFFHAND_SLOT)) return;
+    const mine = this.getAt(to), s = this.getAt(addr), { i, kind, may } = this.taking(addr);
+    if ((!mine && !s) || (s && !may)) return;
+    if (mine && (kind !== 'normal' || !(Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, mine) : i < 0 || this.mayPlace(i, mine)))) return;
+    if (!mine) {
+      const taken = copyStack(s!);
+      this.setAt(to, copyStack(s!));
+      if (kind === 'result') this.onTakeResult(i, taken);
+      else { this.setAt(addr, null); if (kind === 'output') { this.onTakeOutput(); this.owner.onCrafted?.(taken); } }
+      return;
+    }
+    const most = Math.min(maxStack(mine.item), i >= 0 ? this.slotMax(i) : Menu.isArmorAddr(addr) ? 1 : 64);
+    if (mine.count <= most) { this.setAt(to, s); this.setAt(addr, mine); return; }
+    // More of them than the slot holds: it takes what it can, and what was in it finds a place or falls.
+    this.setAt(to, copyStack(mine, mine.count - most));
+    this.setAt(addr, copyStack(mine, most));
+    if (s) { const left = inv.addStack(s); if (left > 0) this.owner.drop(copyStack(s, left)); }
+  }
+
+  /** The drop key over a slot: one of its stack, or with Ctrl all, is thrown (vanilla ClickType.THROW). */
+  throwOut(addr: number, all: boolean): void {
+    if (this.inv.cursor || !this.validAddr(addr)) return;
+    const { i, kind, may } = this.taking(addr), first = this.getAt(addr);
+    if (!first || !may) return;
+    if (kind === 'result') {
+      // What is made comes out whole; with Ctrl, for as long as there is more of the same.
+      const like = copyStack(first);
+      for (let n = 0; n < (all ? 64 : 1); n++) {
+        const r = this.slots[i];
+        if (!r || !sameItem(r, like) || !this.mayTake(i)) return;
+        const taken = copyStack(r);
+        this.owner.drop(copyStack(r));
+        this.onTakeResult(i, taken);
+      }
+      return;
+    }
+    const n = all ? first.count : 1, out = copyStack(first, n);
+    this.setAt(addr, first.count > n ? copyStack(first, first.count - n) : null);
+    this.owner.drop(copyStack(out));
+    if (kind === 'output') { this.onTakeOutput(); this.owner.onCrafted?.(out); }
+  }
+
   /** The most one slot holds, whatever the item (vanilla Slot.getMaxStackSize). */
   protected slotMax(_i: number): number { return 64; }
 
