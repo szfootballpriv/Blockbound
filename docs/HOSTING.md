@@ -79,8 +79,8 @@ Limits as their pages gave them in December 2026 ([Render free](https://render.c
 - **The page on one host, the server on another**: build the page with `VITE_SERVER_URL=https://your-server.example npx vite build`,
   and set `ALLOWED_ORIGINS=https://your-page.example` on the server. Players can also type an address into
   *Multiplayer > Can't Connect > Server address*.
-- The game as a Claude artifact is a page without a server. Single-player works there; its Multiplayer button will most
-  likely be unable to connect, for such pages may not open connections to other sites.
+- The game as a Claude artifact is a page without a server. Single-player works there; its Multiplayer button
+  cannot connect to any server, for such pages may not open connections to other sites. It says so.
 
 Use **https** for anything on the internet: the hosts above do it for you. Without it, passwords travel unprotected.
 

@@ -90,7 +90,8 @@ sort. When there is none, it says so and offers to make one.
 - Free hosting has real limits: it sleeps after 15 minutes, takes about a minute to wake, and is weak (section 11). **Your
   own computer runs far more players than the free host.**
 - No service was bought, signed up for or switched on. The database address goes into the host's settings, never into the project.
-- The Claude page is a page without a server. Its Multiplayer button will most likely not be able to connect.
+- **Multiplayer cannot work on the Claude page**: such pages may not connect to other servers. The button there says
+  that no server can be reached; single-player and the bot work as before.
 
 ## 9. Tests with several players at once
 
