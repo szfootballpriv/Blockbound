@@ -311,7 +311,7 @@ export class Game {
     };
     this.mobs.onMote = (kind, x, y, z) => {
       const r = () => Math.random() - 0.5;
-      if (kind === 'smoke') this.particles.smoke(x, y, z, 0, 0, 0, true);
+      if (kind === 'smoke' || kind === 'wisp') this.particles.smoke(x, y, z, 0, 0, 0, kind === 'smoke');
       else if (kind === 'flame') this.particles.flame(x, y, z, 0, 0.01, 0);
       else this.particles.portal(x, y - 0.25, z, r() * 2, -Math.random(), r() * 2); // vanilla EnderMan.aiStep
     };

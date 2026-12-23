@@ -461,7 +461,7 @@ export class MobRenderer {
   onSplat: ((x: number, y: number, z: number, size: number, fire: boolean) => void) | null = null;
   onNectar: ((x: number, y: number, z: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
-  onMote: ((kind: 'smoke' | 'portal' | 'flame', x: number, y: number, z: number) => void) | null = null;
+  onMote: ((kind: 'smoke' | 'wisp' | 'portal' | 'flame', x: number, y: number, z: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
   /** Other bodies this frame that want a shadow, and flames when they burn: players. */
@@ -618,7 +618,7 @@ export class MobRenderer {
       c.oSpin = c.spin;
       if (!c.near) continue;
       const at = [c.x + Math.random(), c.y + Math.random(), c.z + Math.random()] as const;
-      this.onMote?.('smoke', ...at);
+      this.onMote?.('wisp', ...at);
       this.onMote?.('flame', ...at);
       if (c.delay > 0) c.delay--;
       c.spin += 1000 / (c.delay + 200);

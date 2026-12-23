@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { it } from 'vitest';
 import { NetPlayer, until, wait } from '../tests/net/player';
+import { testApp } from '../tests/net/app';
+import { NETHER } from '../src/world/dimensions';
 
 /** What the real server process costs with more and more players walking about. VIEW, COUNTS, RULES (survival, creative), SECONDS. */
 it('netperf', async () => {
@@ -12,6 +14,26 @@ it('netperf', async () => {
   const args = ['--max-old-space-size=220', 'dist-server/main.js'], small = process.env.SMALL === '1';
   // SERVER=http://host:port measures one that already runs (with STATS=1), such as a container.
   const there = process.env.SERVER;
+  // NETHER=0.5: that share of the players walks in the Nether. They are sent there beforehand, on the same database.
+  const below = Number(process.env.NETHER ?? 0), ready: NetPlayer[] = [];
+  let id = '';
+  if (below && !there) {
+    const app = await testApp({ database: join(dir, 'w.db') });
+    for (let i = 0; i < Math.max(...counts); i++) ready.push(await NetPlayer.signUp(app.url, `Walker_${i}`, 'walks a lot'));
+    id = (await ready[0].ask('createServer', { name: 'Load', visibility: 'public', capacity: 20, rules: { mode: process.env.RULES ?? 'survival', difficulty: 'normal' }, seed: 'load' })).id;
+    for (const [i, n] of ready.entries()) {
+      await n.join(id, { view: 3 });
+      if (i % 10 < below * 10) {
+        const spot = { x: (i % 4) * 90 + 0.5, z: (i >> 2) * 90 + 0.5 };
+        // Open ground to begin on: the first floor above the lava with room over it.
+        app.room(id).dimensions.travel(app.body(n), { to: NETHER.id, ...spot, y: 60, reach: 1, arrive: (w) => { for (let y = 32; y < 110; y++) if (w.world.getBlock(Math.floor(spot.x), y - 1, Math.floor(spot.z)) && !w.world.getBlock(Math.floor(spot.x), y, Math.floor(spot.z)) && !w.world.getBlock(Math.floor(spot.x), y + 1, Math.floor(spot.z))) return { ...spot, y }; return { ...spot, y: 60 }; } });
+        await until(() => !n.away && n.world.dimension.id === NETHER.id && !app.body(n).unsettled, 20_000, 'arriving');
+        // Nobody is to die on the way.
+        app.body(n).stats.addEffect('fire_resistance', 1e7, 0); app.body(n).stats.addEffect('resistance', 1e7, 4);
+      }
+    }
+    await app.stop();
+  }
   const proc = there ? null : spawn(small ? 'taskset' : process.execPath, small ? ['-c', '0', process.execPath, ...args] : args, { env: { ...process.env, PORT: '0', HOST: '127.0.0.1', STATS: '1', ...(process.env.SMALL === '1' ? { THREADS: '1' } : {}), DATA_FILE: join(dir, 'w.db'), SIGNUPS_PER_HOUR: '1000', CONNECTIONS_PER_IP: '100' } });
   let out = '';
   proc?.stdout.on('data', (d) => { out += d; });
@@ -21,13 +43,12 @@ it('netperf', async () => {
   const share = Number(process.env.SHARE ?? 1);
   const slice = proc && share < 1 ? spawn('sh', ['-c', `while kill -CONT ${proc.pid} 2>/dev/null; do sleep ${(share * 0.1).toFixed(3)}; kill -STOP ${proc.pid}; sleep ${((1 - share) * 0.1).toFixed(3)}; done`]) : null;
   const all: NetPlayer[] = [], rows: string[] = [`idle: ${Math.round((await read()).rss / 1048576)} MB`];
-  let id = '';
   // Everyone walks their own way, jumps at what is in it, and turns now and then: new chunks all the time.
   const fly = process.env.FLY === '1';
   const steer = setInterval(() => { for (const n of all) { if (fly) { n.p.flying = true; n.input = { forward: 1, sprint: true, jump: n.p.y < 110 }; continue; } const s = Math.hypot(n.p.vx, n.p.vz) < 0.02; n.input = { forward: 1, sprint: true, jump: s || n.p.inWater }; if (Math.random() < 0.02) n.yaw += Math.random() - 0.5; if (s && Math.random() < 0.1) n.yaw += 1.5; } }, 50);
   for (const n of counts) {
     while (all.length < n) {
-      const p = await NetPlayer.signUp(url, `Walker_${all.length}`, 'walks a lot');
+      const p = ready.length ? await ready[all.length].again(url) : await NetPlayer.signUp(url, `Walker_${all.length}`, 'walks a lot');
       if (!id) id = (await p.ask('createServer', { name: 'Load', visibility: 'public', capacity: 20, rules: { mode: process.env.RULES ?? 'survival', difficulty: 'normal' }, seed: 'load' })).id;
       const t = performance.now();
       await p.join(id, { view });

@@ -205,13 +205,6 @@ export class App {
     requestAnimationFrame((t) => this.loop(t));
   }
 
-  /**
-   * With the Fullscreen option on, go full screen while playing, and on touch
-   * screens hold landscape. Both need the tap that opens the world (a user
-   * gesture), so this runs inside the button's click; browsers that refuse
-   * either (iPhone Safari has no element fullscreen) keep the page as it is,
-   * and the rotate hint still covers portrait.
-   */
   /** On the way into a world: a second click on the same button must not begin another. */
   private entering = false;
   private once(go: () => Promise<unknown>): void {
@@ -224,6 +217,13 @@ export class App {
     }).finally(() => { this.entering = false; });
   }
 
+  /**
+   * With the Fullscreen option on, go full screen while playing, and on touch
+   * screens hold landscape. Both need the tap that opens the world (a user
+   * gesture), so this runs inside the button's click; browsers that refuse
+   * either (iPhone Safari has no element fullscreen) keep the page as it is,
+   * and the rotate hint still covers portrait.
+   */
   private enterFullscreen(): void {
     if (!this.settings.fullscreen || isFullscreen() || !document.documentElement.requestFullscreen) return;
     void setFullscreen(true).then((on) => {
