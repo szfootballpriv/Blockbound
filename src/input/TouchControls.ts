@@ -47,7 +47,9 @@ export class TouchControls {
   private lookLastY = 0;
   private lookStartX = 0;
   private lookStartY = 0;
-  private lookStart = 0;
+  /** The finger has rested long enough to mine or use; and a number for each touch. */
+  private holding = false;
+  private touchCount = 0;
   private lookMoved = 0;
   private holdTimer: number | null = null;
   enabled = false;
@@ -241,16 +243,19 @@ export class TouchControls {
       this.lookId = t.identifier;
       this.lookLastX = this.lookStartX = t.clientX;
       this.lookLastY = this.lookStartY = t.clientY;
-      // The touch's own timestamp: a slow frame between touchstart and
-      // touchend must not turn a quick tap into a long one.
-      this.lookStart = e.timeStamp || performance.now();
       this.lookMoved = 0;
+      this.holding = false;
+      const touch = ++this.touchCount;
+      // On a slow device the timer can go off before the browser tells that the finger is long gone:
+      // it tells before the next picture, so the hold begins there.
       this.holdTimer = window.setTimeout(() => {
         this.holdTimer = null;
-        if (this.lookId !== null && this.lookMoved < TAP_SLOP * 2) {
+        requestAnimationFrame(() => {
+          if (touch !== this.touchCount || this.lookId === null || this.lookMoved >= TAP_SLOP * 2) return;
+          this.holding = true;
           if (this.holdAction() === 'use') this.input.use = true;
           else this.input.attack = true;
-        }
+        });
       }, HOLD_MS);
     }
   }
@@ -277,7 +282,8 @@ export class TouchControls {
       if (t.identifier !== this.lookId) continue;
       this.lookId = null;
       // Whatever has not become a hold is a tap: nothing in between is lost.
-      const quick = this.holdTimer !== null && (e.timeStamp || performance.now()) - this.lookStart < HOLD_MS;
+      const quick = !this.holding;
+      this.holding = false;
       if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
       if (quick && this.lookMoved < TAP_SLOP && !this.input.attack) this.input.press('tap');
       this.input.attack = false;
