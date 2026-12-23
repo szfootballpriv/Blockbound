@@ -25,6 +25,9 @@ export interface Db extends Sql {
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS accounts (id TEXT PRIMARY KEY, username TEXT NOT NULL, name_key TEXT NOT NULL UNIQUE, tag TEXT NOT NULL, pass TEXT NOT NULL, recovery TEXT NOT NULL,
      bio TEXT NOT NULL DEFAULT '', outfit TEXT NOT NULL, privacy TEXT NOT NULL, filter INTEGER NOT NULL DEFAULT 1, totals TEXT NOT NULL, created REAL NOT NULL, last_played REAL)`,
+  // What people drew themselves (accounts say which one they wear).
+  `CREATE TABLE IF NOT EXISTS skins (account TEXT PRIMARY KEY, id TEXT NOT NULL, slim INTEGER NOT NULL, data TEXT NOT NULL)`,
+  `CREATE INDEX IF NOT EXISTS skins_id ON skins (id)`,
   `CREATE TABLE IF NOT EXISTS sessions (hash TEXT PRIMARY KEY, account TEXT NOT NULL, created REAL NOT NULL, used REAL NOT NULL, expires REAL NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS sessions_account ON sessions (account)`,
   `CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, meta TEXT NOT NULL, created REAL NOT NULL, last_played REAL NOT NULL)`,

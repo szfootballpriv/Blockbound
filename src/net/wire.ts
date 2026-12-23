@@ -36,7 +36,9 @@ export const HAIRS = ['brown', 'black', 'blond', 'red', 'grey', 'white'] as cons
 export type Hair = (typeof HAIRS)[number];
 export const SKINS = ['light', 'fair', 'tan', 'brown', 'dark'] as const;
 export type SkinTone = (typeof SKINS)[number];
-export interface Outfit { shirt: Shirt; hair: Hair; skin: SkinTone }
+export interface Outfit { shirt: Shirt; hair: Hair; skin: SkinTone; own?: OwnSkin }
+/** A skin of one's own over all that: what it is asked for by (null: none), and when it was put on. */
+export interface OwnSkin { id: string | null; at: number }
 export const DEFAULT_OUTFIT: Outfit = { shirt: 'teal', hair: 'brown', skin: 'tan' };
 
 /** What others may see of an account. */

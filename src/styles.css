@@ -831,3 +831,54 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
   .chat.open .chat-bar { bottom: auto; top: calc(2 * var(--px)); }
   .chat.open .chat-log { bottom: auto; top: calc(24 * var(--px)); max-height: 34vh; width: 80vw; }
 }
+
+/* ---------- Skins ---------- */
+.face.own { background-size: 100% 100%; background-position: 0 0; background-repeat: no-repeat; image-rendering: pixelated; }
+.screen[data-screen=skins] h2, .screen[data-screen=skin-new] h2 { margin: calc(2 * var(--px)) 0 calc(4 * var(--px)); }
+.skins { display: flex; gap: calc(5 * var(--px)); width: min(96vw, calc(400 * var(--px))); height: min(calc(100vh - 62 * var(--px)), calc(190 * var(--px))); min-height: calc(110 * var(--px)); }
+.skin-stand { display: flex; flex-direction: column; width: calc(112 * var(--px)); flex-shrink: 0; }
+.skin-stage { position: relative; flex: 1; min-height: 0; border: var(--px) solid #000; background: radial-gradient(circle at 50% 42%, #6f8296, #323a45 75%); }
+.skin-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.skin-stage.big .skin-canvas { cursor: crosshair; }
+.skin-tip { font-size: calc(6 * var(--px)); color: #c0c0c0; text-align: center; padding: calc(1.5 * var(--px)) 0; }
+.skin-stage .skin-tip { position: absolute; left: 0; right: 0; bottom: 0; pointer-events: none; color: #e6e6e6; }
+.skin-side { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(3 * var(--px)); }
+.skin-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; display: grid; grid-template-columns: repeat(auto-fill, minmax(calc(50 * var(--px)), 1fr)); align-content: start; gap: calc(3 * var(--px)); padding: calc(3 * var(--px)); background: rgba(0, 0, 0, .5); border: var(--px) solid #000; scrollbar-width: thin; scrollbar-color: #8b8b8b #000; }
+.skin-list.starts { flex: none; width: min(96vw, calc(330 * var(--px))); grid-template-columns: repeat(auto-fit, minmax(calc(68 * var(--px)), 1fr)); max-height: calc(100vh - 60 * var(--px)); }
+.skin-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: calc(2 * var(--px)); padding: calc(3 * var(--px)) calc(1 * var(--px)); background: rgba(255, 255, 255, .07); border: var(--px) solid transparent; color: #d8d8d8; font: calc(6.5 * var(--px)) var(--font); cursor: pointer; min-width: 0; touch-action: pan-y; }
+.skin-card:hover { background: rgba(255, 255, 255, .16); }
+.skin-card.chosen { border-color: #fff; background: rgba(255, 255, 255, .14); }
+.skin-card canvas { width: calc(24 * var(--px)); height: calc(48 * var(--px)); image-rendering: pixelated; pointer-events: none; }
+.skin-card span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.skin-card i { position: absolute; top: calc(1 * var(--px)); right: calc(1.5 * var(--px)); font-style: normal; font-size: calc(5.5 * var(--px)); color: #8dff7a; text-shadow: var(--px) var(--px) 0 #103a08; }
+.skin-acts, .skin-foot { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(2 * var(--px)); }
+.skin-acts .btn, .skin-foot .btn { width: auto; flex: 1 1 auto; height: calc(16 * var(--px)); margin: 0; font-size: calc(7 * var(--px)); padding: 0 calc(4 * var(--px)); }
+.skin-foot { width: min(96vw, calc(400 * var(--px))); }
+.screen[data-screen=skins] .btn.go:not(:disabled), .skin-top .btn.go { background-color: #3f7d35; }
+.screen[data-screen=skins] .net-error { min-height: calc(9 * var(--px)); font-size: calc(6.5 * var(--px)); line-height: calc(9 * var(--px)); color: #ff7070; text-align: center; }
+.screen[data-screen=skins] .net-error.good { color: #8dff7a; }
+
+.screen[data-screen=skin-edit] { padding: calc(3 * var(--px)); overflow: hidden; }
+.skin-top { display: flex; gap: calc(2 * var(--px)); width: 100%; max-width: calc(440 * var(--px)); margin-bottom: calc(3 * var(--px)); }
+.skin-top .btn { width: auto; height: calc(16 * var(--px)); margin: 0; font-size: calc(7 * var(--px)); white-space: nowrap; }
+.skin-name { flex: 1; min-width: calc(50 * var(--px)); height: calc(16 * var(--px)); background: #000; border: var(--px) solid #a0a0a0; color: #e0e0e0; font: calc(7 * var(--px)) var(--font); padding: 0 calc(3 * var(--px)); outline: none; user-select: text; -webkit-user-select: text; }
+.skin-room { display: flex; gap: calc(3 * var(--px)); width: 100%; max-width: calc(440 * var(--px)); height: calc(100vh - 26 * var(--px)); max-height: calc(300 * var(--px)); }
+.skin-tools { width: calc(66 * var(--px)); flex-shrink: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; gap: calc(1.5 * var(--px)); touch-action: pan-y; }
+.skin-tools.right { width: calc(88 * var(--px)); }
+.skin-tools .btn { width: 100%; height: calc(15 * var(--px)); margin: 0; font-size: calc(6.5 * var(--px)); padding: 0 calc(1 * var(--px)); flex-shrink: 0; white-space: nowrap; touch-action: pan-y; }
+.skin-tools .btn.chosen { color: #ffff55; border-color: #ffff55; }
+.skin-tools .btn.away { color: #8a8a8a; text-decoration: line-through; }
+.skin-tools .two { display: grid; grid-template-columns: 1fr 1fr; gap: calc(1.5 * var(--px)); }
+.skin-tools .three { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: calc(1.5 * var(--px)); }
+.skin-tools b { display: block; margin: auto; width: calc(var(--n) * 2.5 * var(--px)); height: calc(var(--n) * 2.5 * var(--px)); background: currentColor; }
+.skin-colour { display: flex; align-items: center; gap: calc(4 * var(--px)); font-size: calc(7 * var(--px)); }
+.skin-colour input { width: calc(30 * var(--px)); height: calc(15 * var(--px)); padding: 0; border: var(--px) solid #000; background: none; cursor: pointer; display: block; }
+.skin-colour input::-webkit-color-swatch-wrapper { padding: 0; }
+.skin-colour input::-webkit-color-swatch { border: 0; border-radius: 0; }
+.skin-palette { display: grid; grid-template-columns: repeat(6, 1fr); gap: var(--px); }
+.skin-palette button, .skin-used button { aspect-ratio: 1; padding: 0; border: var(--px) solid #000; cursor: pointer; touch-action: pan-y; min-width: 0; }
+.skin-palette button.chosen { border-color: #fff; }
+.skin-used { display: grid; grid-template-columns: repeat(10, 1fr); gap: calc(.5 * var(--px)); min-height: calc(8 * var(--px)); }
+.skin-used button { border-width: calc(.5 * var(--px)); }
+.skin-tools .cap { font-size: calc(5.5 * var(--px)); line-height: 1; color: #b8b8b8; }
+.skin-flat { position: absolute; inset: 0 0 calc(10 * var(--px)); margin: auto; height: calc(100% - 10 * var(--px)); max-width: 100%; aspect-ratio: 1; image-rendering: pixelated; touch-action: none; cursor: crosshair; background: #1b1d22; }

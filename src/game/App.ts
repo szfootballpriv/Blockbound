@@ -24,13 +24,18 @@ import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
+import { NetSkins } from '../net/skins';
+import { Wardrobe } from '../skin/wardrobe';
+import { SkinMenus } from '../ui/SkinMenus';
+import { playerModel } from '../engine/player/playerModel';
+import { skinOfModel } from '../engine/player/skinModel';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
 import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
 import { NetError } from '../net/connection';
 import { LIMITS, type ArenaView } from '../net/wire';
 import { Chat } from '../ui/Chat';
-import { OnlineMenus } from '../ui/OnlineMenus';
+import { faces, OnlineMenus } from '../ui/OnlineMenus';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
 /** What went wrong with the browser's storage, in words a player can do something with. */
@@ -66,6 +71,19 @@ export class App {
   readonly online = new Online();
   readonly onlineMenus: OnlineMenus;
   readonly chat: Chat;
+  /** The player's skins, their way to and from the server, and the screens for them. */
+  readonly wardrobe = new Wardrobe();
+  readonly netSkins = new NetSkins(this.online, this.wardrobe);
+  readonly skinMenus: SkinMenus;
+  private skinsBack: () => void = () => undefined;
+  private openSkins(back: () => void): void { this.skinsBack = back; this.skinMenus.open(); }
+  /** The game shows the player's own arm in what they wear, and others in theirs. */
+  private dress(): void {
+    const g = this.game, me = this.online.me;
+    if (!g) return;
+    g.hand.setSkin(this.wardrobe.wornSkin ?? (g.link && me ? skinOfModel(playerModel('player', me.outfit)) : null));
+    g.others.skins = this.wardrobe.others ? (own) => this.netSkins.get(own) : null;
+  }
   /** Counts comings and goings, so that what was on its way for an earlier one is dropped. */
   private trip = 0;
   /** When the finished match's result comes up. */
@@ -118,6 +136,7 @@ export class App {
       singleplayer: () => void this.menus.worldList(),
       multiplayer: () => void this.onlineMenus.open(),
       pvp: () => this.pvpMenus.setupScreen(),
+      skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
       createWorld: (name, seed, mode, difficulty, hardcore) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore)),
@@ -140,9 +159,17 @@ export class App {
       play: (id, password) => this.once(() => this.joinServer(id, password)),
       arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
       title: () => this.menus.mainMenu(),
+      skins: (back) => this.openSkins(back),
+      worn: () => this.wardrobe.wornSkin,
       game: () => this.pause(true),
       message: (username) => { if (this.game?.link) { this.menus.hide(); this.openChat(username); } else this.menus.message('Not Now', 'You can write to friends from here. For anyone else, join the server they are on.', 'Back', () => this.onlineMenus.lobby('friends')); },
     });
+    this.skinMenus = new SkinMenus(this.menus, this.wardrobe, { back: () => this.skinsBack(), outfit: () => this.online.me?.outfit });
+    this.wardrobe.onWorn(() => this.dress());
+    this.online.onEnter = () => void this.netSkins.sync();
+    this.netSkins.onTrouble = (t) => this.hud.toast(`Your skin could not be sent: ${t}`);
+    faces.skin = (own) => (this.wardrobe.others || own.id === this.online.me?.outfit.own?.id ? this.netSkins.get(own) : null);
+    this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin });
     this.wireOnline();
     this.sound.setVolume(this.settings.volume);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
@@ -457,6 +484,7 @@ export class App {
         onSleep: (sleeping) => this.onSleep(sleeping),
       }, savedKeys, this.sound, link);
       this.game = game;
+      this.dress();
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
       this.menus.hide();

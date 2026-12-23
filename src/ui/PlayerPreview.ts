@@ -5,6 +5,8 @@ import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
 import { PLAYER, armorModel, playerModel } from '../engine/player/playerModel';
 import type { Outfit } from '../net/wire';
+import type { Skin } from '../skin/skin';
+import { skinModel } from '../engine/player/skinModel';
 import { FOIL_TIME } from '../engine/materials';
 import { glints } from './itemText';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from '../engine/itemModels';
@@ -92,16 +94,19 @@ export class PlayerPreview {
 
   private material(texture: THREE.Texture, bones: Float32Array): THREE.ShaderMaterial { return previewMaterial(texture, bones); }
 
-  private outfit = '';
-  /** Another set of clothes. */
-  setOutfit(o: Outfit): void {
-    const key = Object.values(o).join();
-    if (!this.player || key === this.outfit) return;
-    this.outfit = key;
-    const model = buildModel(playerModel('player', o)), old = this.player.mesh.material as THREE.ShaderMaterial;
-    (old.uniforms.uSkin.value as THREE.Texture).dispose();
-    old.uniforms.uSkin.value = model.texture;
-    model.geometry.dispose();
+  private look: unknown = '';
+  /** Another set of clothes, or a skin over them all. */
+  setLook(o: Outfit | null, skin: Skin | null = null): void {
+    const key = skin ?? (o ? `${o.shirt},${o.hair},${o.skin}` : '');
+    if (!this.player || key === this.look) return;
+    this.look = key;
+    const model = skin ? skinModel(skin) : buildModel(o ? playerModel('player', o) : PLAYER), m = this.player.mesh.material as THREE.ShaderMaterial;
+    (m.uniforms.uSkin.value as THREE.Texture).dispose();
+    m.uniforms.uSkin.value = model.texture;
+    m.side = skin ? THREE.DoubleSide : THREE.FrontSide;
+    m.needsUpdate = true;
+    // The bones are the same ones in the same order.
+    this.player.mesh.geometry = model.geometry;
   }
 
   /** Show the armor worn in `armor` (head to feet). */

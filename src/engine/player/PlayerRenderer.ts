@@ -16,6 +16,9 @@ import { MAX_BONES, MOB_FRAG, MOB_VERT, heldKind, heldMatrix, type HeldKind } fr
 import { Pose, buildModel, poseMatrices, type BuiltModel, type ModelDef } from '../mobs/model';
 import { armorModel, playerModel, type PlayerSkin } from './playerModel';
 import { posePlayer, type ArmPose } from './pose';
+import { skinModel } from './skinModel';
+import type { OwnSkin } from '../../net/wire';
+import type { Skin } from '../../skin/skin';
 
 /** vanilla PlayerRenderer.scale. */
 const SCALE = 0.9375;
@@ -54,6 +57,8 @@ interface Replica {
   armorKey: (string | null)[];
   held: Record<Hand, Held | null>;
   labels: NameLabels;
+  /** The skin it wears, if one of its own. */
+  own?: string;
 }
 
 const _m = new THREE.Matrix4();
@@ -88,11 +93,14 @@ export class PlayerRenderer {
     return null;
   }
 
-  private asset(key: string, make: () => ModelDef): { model: BuiltModel; material: THREE.ShaderMaterial } {
+  /** Where the skins of others come from (at once if it has them); null: everybody in the game's own clothes. */
+  skins: ((own: OwnSkin) => Skin | null | Promise<Skin | null>) | null = null;
+
+  private asset(key: string, make: () => ModelDef | BuiltModel): { model: BuiltModel; material: THREE.ShaderMaterial } {
     let a = this.assets.get(key);
     if (!a) {
-      const model = buildModel(make()), u = this.uniforms;
-      model.geometry.boundingSphere!.radius += 1.2; // room for reach, and for falling over
+      const def = make(), model = 'paint' in def ? buildModel(def) : def, u = this.uniforms;
+      if ('paint' in def) model.geometry.boundingSphere!.radius += 1.2; // room for reach, and for falling over
       a = { model, material: new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         uniforms: {
@@ -132,6 +140,21 @@ export class PlayerRenderer {
     this.players.set(s.id, r);
     this.group.add(mesh, labels.group);
     this.dress(r);
+    const own = s.outfit?.own;
+    if (!own?.id || !this.skins) return;
+    const wear = (k: Skin | null) => { if (k && this.players.get(s.id) === r) this.wear(r, `own:${own.id}`, k); }, got = this.skins(own);
+    if (got instanceof Promise) void got.then(wear, () => undefined); else wear(got);
+  }
+
+  /** Into a skin of one's own: the same bones, another surface. */
+  private wear(r: Replica, key: string, skin: Skin): void {
+    const a = this.asset(key, () => skinModel(skin));
+    r.own = key;
+    r.mesh.geometry = a.model.geometry;
+    r.material.uniforms.uSkin = a.material.uniforms.uSkin;
+    // (One looks through the holes of a hat at the inside of it.)
+    r.material.side = THREE.DoubleSide;
+    r.material.needsUpdate = true;
   }
 
   remove(id: number): void {
@@ -141,6 +164,13 @@ export class PlayerRenderer {
     r.material.dispose();
     for (const a of r.armor) if (a) (a.material as THREE.Material).dispose();
     this.players.delete(id);
+    // Nobody else in it: skins come and go, so they are not all kept.
+    if (r.own && ![...this.players.values()].some((o) => o.own === r.own)) {
+      const a = this.assets.get(r.own);
+      a?.model.texture.dispose();
+      a?.material.dispose();
+      this.assets.delete(r.own);
+    }
   }
 
   /** Apply a server move batch: [id, x, y, z, yaw, pitch, ...]. */

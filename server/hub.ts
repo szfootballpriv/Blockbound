@@ -23,6 +23,7 @@ export interface Session {
   joining: number;
   chat: Bucket;
   asks: Bucket;
+  skins: Bucket;
   lastLine: string; repeats: number;
   /** What it heard others say lately, for reports. */
   heard: { from: string; text: string; at: number }[];
@@ -111,7 +112,7 @@ export class Hub {
     const old = this.sessions.get(e.account.id);
     if (old) { this.end(old); old.close(replaced, 'Logged in from somewhere else.'); }
     const s: Session = {
-      account: e.account, token: e.token, ip, wire, ping: 0, on: null, joining: 0, chat: new Bucket(5, 0.8), asks: new Bucket(40, 8), lastLine: '', repeats: 0, heard: [], close,
+      account: e.account, token: e.token, ip, wire, ping: 0, on: null, joining: 0, chat: new Bucket(5, 0.8), asks: new Bucket(40, 8), skins: new Bucket(8, 0.1), lastLine: '', repeats: 0, heard: [], close,
     };
     this.sessions.set(s.account.id, s);
     await this.social.load(s.account.id);
@@ -295,6 +296,15 @@ export class Hub {
       this.around(s.account.id);
       return this.accounts.own(s.account);
     },
+    skin: async (s, d) => {
+      if (!s.skins.take()) refuse('slow', 'You are changing your skin very often. Wait a minute.');
+      await this.accounts.wearSkin(s.account, d);
+      const p = s.on?.room.seats.get(s.account.id)?.p;
+      if (p) s.on!.room.dress(p, s.account.outfit);
+      this.around(s.account.id);
+      return this.accounts.own(s.account);
+    },
+    skinOf: (_s, d) => this.accounts.skin(d.id),
     password: async (s, d) => ({ token: s.token = await this.accounts.changePassword(s.account, d, s.ip) }),
     deleteAccount: (s, d) => this.accounts.remove(s.account, d.password, s.ip, async () => {
       this.away(s);
