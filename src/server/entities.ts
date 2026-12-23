@@ -149,6 +149,8 @@ export class FallingBlock {
   vx = 0; vy = 0; vz = 0;
   onGround = false;
   time = 0;
+  /** In a cobweb since the last move. */
+  webbed = false;
   /** How far it has come down. */
   fallen = 0;
   removed = false;
@@ -387,7 +389,7 @@ export class EntityManager {
     e.vy -= 0.04;
     const y0 = e.y;
     moveBody(e, FALL_HALF, FALL_SIZE, this.world, e.vx, e.vy, e.vz);
-    if (e.y < y0) e.fallen += y0 - e.y;
+    if (e.webbed) e.fallen = 0; else if (e.y < y0) e.fallen += y0 - e.y;
     e.vx *= 0.98; e.vy *= 0.98; e.vz *= 0.98;
     if (e.onGround) { this.land(e); return; }
     if (e.time > 600 || e.y < -64) {

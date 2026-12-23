@@ -177,7 +177,7 @@ export class MoveGuard {
     const feet = { x: p.x, y: p.y, z: p.z };
     const water = isInWater(this.world, feet), lava = !water && isInLava(this.world, feet), climbing = isClimbing(this.world, feet);
     // (Whoever was only just put here is not caught in anything until it has moved.)
-    const caught = s.fresh ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    const caught = s.fresh || flying ? -1 : stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
     s.fresh = false;
     const height = poseHeight(!!m.sneaking);
     const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));

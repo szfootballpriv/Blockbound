@@ -2,7 +2,7 @@ import { GlowPass } from './glow';
 import * as THREE from 'three';
 import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
 import { tileIndex } from './tiles';
-import { Celestial } from './Celestial';
+import { BEHIND_ALL, Celestial, SKY_ORDER } from './Celestial';
 import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
 
 // Raw sRGB values (see setEnvironment).
@@ -67,6 +67,8 @@ export class Renderer {
   private crackLayer: { value: number };
   private mobCracks = new Map<number, { mesh: THREE.Mesh; layer: { value: number } }>();
   private renderScale = 1;
+  /** Dynamic resolution's part of it (see Pace). */
+  private paceScale = 1;
   private fogFar = 128;
   private renderDistance = 8;
   private skyTop = SKY_ZENITH.clone();
@@ -127,9 +129,8 @@ export class Renderer {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      depthTest: false,
       uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: this.sunDir }, uGlow: this.sunGlow, uSunrise: this.sunrise },
-      vertexShader: 'varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); ${BEHIND_ALL} }`,
       // Zenith-to-horizon gradient, a soft warm halo around the sun and the
       // sunrise/sunset glow over the horizon on the sun's side (vanilla's sunrise fan).
       fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; uniform vec4 uSunrise; varying vec3 vPos;
@@ -148,7 +149,7 @@ export class Renderer {
         }`,
     });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(500, 24, 12), skyMat);
-    this.sky.renderOrder = -2;
+    this.sky.renderOrder = SKY_ORDER;
     this.sky.frustumCulled = false;
     this.scene.add(this.sky);
 
@@ -191,9 +192,17 @@ export class Renderer {
     this.resize();
   }
 
+  setPaceScale(scale: number): void {
+    if (scale === this.paceScale) return;
+    this.paceScale = scale;
+    // Stretched by odd amounts, hard pixels would come out uneven.
+    this.canvas.style.imageRendering = scale < 1 ? 'auto' : '';
+    this.resize();
+  }
+
   resize(): void {
     const w = window.innerWidth, h = window.innerHeight;
-    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * this.renderScale);
+    this.gl.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2) * this.renderScale * this.paceScale);
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();

@@ -1471,7 +1471,7 @@ export class Mob implements MovingBody {
   /**
    * Move by the velocity with collision (vanilla Entity.move). Caught in a
    * bush, the move is slowed and the motion lost; afterwards it notes what it
-   * is caught in now (foxes slip through bushes untouched).
+   * is caught in now (foxes slip through bushes untouched, spiders through webs).
    */
   private moveSelf(world: World): void {
     let dx = this.vx, dy = this.vy, dz = this.vz;
@@ -1482,10 +1482,8 @@ export class Mob implements MovingBody {
       this.stuck = -1;
     }
     moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true, this.def.stepHeight);
-    if (!this.def.bushProof) {
-      this.stuck = stuckIn(world, this.x, this.y, this.z, this.width / 2, this.height);
-      if (this.stuck >= 0) this.fallDistance = 0;
-    }
+    this.stuck = stuckIn(world, this.x, this.y, this.z, this.width / 2, this.height, this.def.bushProof ? 'web' : this.def.webProof ? 'bush' : null);
+    if (this.stuck >= 0) this.fallDistance = 0;
   }
 
   /** Movement done each tick after the AI (vanilla Mob.tickHeadTurn + body rotation). */

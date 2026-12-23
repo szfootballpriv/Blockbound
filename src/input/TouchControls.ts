@@ -1,7 +1,6 @@
 import { InputState } from './InputState';
 import type { Settings } from '../game/settings';
 
-const TAP_MS = 250;
 const HOLD_MS = 300;
 const TAP_SLOP = 12;
 /** Two presses of forward this close together start sprinting (vanilla: within 7 ticks). */
@@ -277,8 +276,9 @@ export class TouchControls {
     for (const t of Array.from(e.changedTouches)) {
       if (t.identifier !== this.lookId) continue;
       this.lookId = null;
+      // Whatever has not become a hold is a tap: nothing in between is lost.
+      const quick = this.holdTimer !== null && (e.timeStamp || performance.now()) - this.lookStart < HOLD_MS;
       if (this.holdTimer !== null) { clearTimeout(this.holdTimer); this.holdTimer = null; }
-      const quick = (e.timeStamp || performance.now()) - this.lookStart < TAP_MS;
       if (quick && this.lookMoved < TAP_SLOP && !this.input.attack) this.input.press('tap');
       this.input.attack = false;
       // The use button may still be held by the other thumb.

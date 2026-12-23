@@ -1149,6 +1149,8 @@ export class Game {
     this.ear.listen(cam.position, this.yaw, this.pitch, this.env.submerged === 'water');
     if (this.state === 'paused' && !this.link) this.ear.hush();
     this.decor.frame(this.partialTick);
+    cam.updateMatrixWorld();
+    this.chunkRenderer.aim(cam);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
       a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, tilt: s.damageTilt, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
     }));

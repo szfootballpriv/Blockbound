@@ -21,6 +21,7 @@ export interface Settings {
   brightness: number; // 0 (moody) .. 1 (bright)
   showFps: boolean;
   renderScale: number; // 0.5 .. 1
+  dynamicResolution: boolean; // fewer pixels while the graphics card cannot keep up (engine/Pace.ts)
   fullscreen: boolean; // while playing; on by default on phones and tablets
   guiScale: number; // 0 = auto, 1..4
   touchControls: 'auto' | 'on' | 'off';
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   brightness: 0.5,
   showFps: false,
   renderScale: 1,
+  dynamicResolution: true,
   fullscreen: false,
   guiScale: 0,
   touchControls: 'auto',

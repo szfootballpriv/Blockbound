@@ -47,6 +47,13 @@ export interface InteractionContext {
 
 const BREAK_DELAY = 5; // ticks between consecutive breaks while holding
 const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanilla rightClickDelay)
+/**
+ * Ticks from a click to the first repeat. Vanilla waits 4 here too, 200 ms,
+ * which a relaxed click easily takes: one click must place one block.
+ */
+const FIRST_REPEAT = 7;
+/** Pictures the button must have been seen down in, so that a hitch right after a click (the letting go still waits to be told) is not taken for holding. */
+const HELD_FRAMES = 3;
 
 /**
  * Client side of block interaction: keeps the crosshair target, accumulates
@@ -68,6 +75,8 @@ export class InteractionController {
   usingHand: Hand = 'main';
   private attackCooldown = 0;
   private useCooldown = 0;
+  /** Pictures since the click; Infinity once it counts as holding. */
+  private heldFrames = Infinity;
   /**
    * Ticks since the attack strength was last reset (vanilla
    * Player.attackStrengthTicker): swinging at air or at an entity, or
@@ -213,6 +222,7 @@ export class InteractionController {
 
   /** Edge-triggered actions, handled every frame for minimum latency. */
   frame(input: InputState): void {
+    if (input.use) this.heldFrames++;
     if (input.consume('pick') && this.target) {
       const t = this.target;
       this.ctx.send({ t: 'pickBlock', x: t.x, y: t.y, z: t.z });
@@ -315,8 +325,8 @@ export class InteractionController {
    */
   private use(clicked = true): void {
     if (this.eating !== null) return;
-    // Between two ticks: the one under way does not count, or a slow click of 150 ms would already place twice (vanilla: 200).
-    this.useCooldown = PLACE_DELAY + (clicked ? 1 : 0);
+    this.useCooldown = clicked ? FIRST_REPEAT : PLACE_DELAY;
+    this.heldFrames = clicked ? 0 : Infinity;
     if (!this.useHand('main')) this.useHand('off');
   }
 
@@ -454,7 +464,7 @@ export class InteractionController {
     }
     if (use && this.eating === null) {
       if (this.useCooldown > 0) this.useCooldown--;
-      if (this.useCooldown === 0) this.use(false);
+      if (this.useCooldown === 0 && this.heldFrames >= HELD_FRAMES) this.use(false);
     } else if (!input.use) this.useCooldown = 0;
   }
 

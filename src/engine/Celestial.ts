@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 
 /**
+ * The sky is drawn last of what is solid and lies behind everything, so that
+ * only what the world leaves open has to be painted: vertex shader code, and
+ * where it goes in the order.
+ */
+export const BEHIND_ALL = 'gl_Position.z = gl_Position.w * 0.999999;';
+export const SKY_ORDER = 10;
+
+/**
  * Sun, moon and stars (vanilla LevelRenderer.renderSky). They hang on a
  * sphere around the camera that turns with the time of day: the sun rises
  * in the east, the moon is opposite it and shows one of 8 phases, and 1500
@@ -53,13 +61,13 @@ export class Celestial {
   private axisY = new THREE.Vector3(0, 1, 0);
 
   constructor() {
-    // Opaque pass (drawn first, by renderOrder, before terrain) with additive blending.
-    const additive = { transparent: false, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending };
+    // Opaque pass, additive, after the sky and so after the terrain (see BEHIND_ALL).
+    const additive = { transparent: false, depthWrite: false, depthTest: true, blending: THREE.AdditiveBlending };
     // The sun: a hot square with a soft, slightly larger glow around it.
     this.sunMat = new THREE.ShaderMaterial({
       ...additive,
       uniforms: { uAlpha: { value: 1 } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); ${BEHIND_ALL} }`,
       fragmentShader: `uniform float uAlpha; varying vec2 vUv;
         void main(){
           vec2 p = abs(vUv - 0.5) * 2.0;
@@ -77,7 +85,7 @@ export class Celestial {
     this.moonMat = new THREE.ShaderMaterial({
       ...additive,
       uniforms: { uAlpha: { value: 1 }, uPhase: { value: 0 }, uTex: { value: moonTexture() } },
-      vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      vertexShader: `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); ${BEHIND_ALL} }`,
       fragmentShader: `uniform float uAlpha; uniform float uPhase; uniform sampler2D uTex; varying vec2 vUv;
         void main(){
           vec4 t = texture2D(uTex, vUv);
@@ -124,13 +132,13 @@ export class Celestial {
       ...additive,
       side: THREE.DoubleSide,
       uniforms: { uBright: { value: 0 } },
-      vertexShader: 'void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+      vertexShader: `void main(){ gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); ${BEHIND_ALL} }`,
       fragmentShader: 'uniform float uBright; void main(){ gl_FragColor = vec4(vec3(uBright), 1.0); }',
     });
     const stars = new THREE.Mesh(sg, this.starMat);
     for (const m of [stars, sun, moon]) { m.frustumCulled = false; this.group.add(m); }
-    stars.renderOrder = -1.5;
-    sun.renderOrder = moon.renderOrder = -1;
+    stars.renderOrder = SKY_ORDER + 1;
+    sun.renderOrder = moon.renderOrder = SKY_ORDER + 2;
     sun.material.side = moon.material.side = THREE.DoubleSide;
   }
 

@@ -20,14 +20,16 @@ STUCK.set([0.25, 0.05, 0.25], COBWEB * 3); // vanilla WebBlock.entityInside
 /**
  * The block a box of half width `hw` and height `h` is caught in, or -1
  * (vanilla checkInsideBlocks: every cell the box, shrunk by 1e-5, touches).
+ * `only` one kind of block: spiders mind no webs, foxes no berry bushes, and
+ * what is not alive only webs.
  */
-export function stuckIn(world: BlockSource, x: number, y: number, z: number, hw: number, h: number): number {
+export function stuckIn(world: BlockSource, x: number, y: number, z: number, hw: number, h: number, only: 'web' | 'bush' | null = null): number {
   const e = 1e-5;
   for (let by = Math.floor(y + e); by <= Math.floor(y + h - e); by++) {
     for (let bz = Math.floor(z - hw + e); bz <= Math.floor(z + hw - e); bz++) {
       for (let bx = Math.floor(x - hw + e); bx <= Math.floor(x + hw - e); bx++) {
         const id = world.getBlockOr(bx, by, bz, 0);
-        if (STUCK[id * 3] > 0) return id;
+        if (STUCK[id * 3] > 0 && (only === null || (only === 'web') === (id === COBWEB))) return id;
       }
     }
   }
@@ -324,6 +326,8 @@ export interface Body {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   onGround: boolean;
+  /** In a cobweb since the last move. */
+  webbed?: boolean;
 }
 
 /**
@@ -332,6 +336,12 @@ export interface Body {
  * vy, which the caller may want to bounce.
  */
 export function moveBody(b: Body, hw: number, h: number, world: BlockSource, dx: number, dy: number, dz: number): { hitY: boolean } {
+  if (b.webbed) {
+    // vanilla Entity.move, for things too: slowed by the web they are in, and their motion lost.
+    const k = COBWEB * 3;
+    dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
+    b.vx = b.vy = b.vz = 0;
+  }
   const box: Box = { minX: b.x - hw, minY: b.y, minZ: b.z - hw, maxX: b.x + hw, maxY: b.y + h, maxZ: b.z + hw };
   const boxes = collectCollisions(world, expandTowards(box, dx, dy, dz), scratch);
   const [mx, my, mz] = collide(boxes, box, dx, dy, dz);
@@ -339,6 +349,7 @@ export function moveBody(b: Body, hw: number, h: number, world: BlockSource, dx:
   b.onGround = my !== dy && dy < 0;
   if (mx !== dx) b.vx = 0;
   if (mz !== dz) b.vz = 0;
+  b.webbed = stuckIn(world, b.x, b.y, b.z, hw, h, 'web') >= 0;
   return { hitY: my !== dy };
 }
 
@@ -421,7 +432,8 @@ export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSourc
   tickMovement(s, input, world);
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
   if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
-  s.stuck = s.noClip ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching));
+  // Whoever flies goes through it (vanilla Player.makeStuckInBlock).
+  s.stuck = s.noClip || s.flying ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching));
 }
 
 function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): void {

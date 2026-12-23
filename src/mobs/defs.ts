@@ -134,6 +134,8 @@ export interface MobDef {
   hovers: boolean;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
   bushProof: boolean;
+  /** Not caught in cobwebs (vanilla Spider.makeStuckInBlock). */
+  webProof: boolean;
   /** Ticks between ambient sounds on average (vanilla getAmbientSoundInterval). */
   ambientInterval: number;
   /** Where a rider sits, above the feet and behind the centre (vanilla passenger attachment). */
@@ -343,7 +345,7 @@ const FLOWERS: readonly string[] = ['dandelion', 'poppy', 'blue_orchid', 'allium
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };

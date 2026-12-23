@@ -1,6 +1,6 @@
 import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LEVEL, FLUID_WATER } from '../world/blocks';
-import { fluidSurface, moveBox, eyeHeight } from '../player/physics';
+import { STUCK, fluidSurface, moveBox, eyeHeight, stuckIn } from '../player/physics';
 import { ENCHANTMENTS, enchantLevel, selectEnchants, toEnchants } from '../inventory/enchantments';
 import { getItem } from '../inventory/items';
 import type { Hand, ItemStack } from '../inventory/Inventory';
@@ -170,8 +170,10 @@ export class Fishing {
       } else b.dry = Math.min(10, b.dry + 1);
     }
     if (!wet) b.vy -= 0.03;
-    const body = { x: b.x, y: b.y, z: b.z, vx: b.vx, vy: b.vy, vz: b.vz, onGround: b.onGround, horizontalCollision: false };
-    moveBox(body, HALF, HALF * 2, w, b.vx, b.vy, b.vz, false);
+    // (A web holds the float too, and takes its motion.)
+    const web = stuckIn(w, b.x, b.y, b.z, HALF, HALF * 2, 'web'), k = web * 3, [sx, sy, sz] = web >= 0 ? [STUCK[k], STUCK[k + 1], STUCK[k + 2]] : [1, 1, 1], left = web >= 0 ? 0 : 1;
+    const body = { x: b.x, y: b.y, z: b.z, vx: b.vx * left, vy: b.vy * left, vz: b.vz * left, onGround: b.onGround, horizontalCollision: false };
+    moveBox(body, HALF, HALF * 2, w, b.vx * sx, b.vy * sy, b.vz * sz, false);
     b.x = body.x; b.y = body.y; b.z = body.z; b.vx = body.vx; b.vy = body.vy; b.vz = body.vz; b.onGround = body.onGround;
     if (b.mode === 'flying' && (body.onGround || body.horizontalCollision)) b.vx = b.vy = b.vz = 0;
     b.vx *= 0.92; b.vy *= 0.92; b.vz *= 0.92;

@@ -175,10 +175,31 @@ describe('one click is one use', () => {
     input.use = true; input.press('use');
     frame(2);
     expect(sent).toEqual(['placeBlock']);
-    // A slow click: 150 to 200 ms are not yet a hold.
-    frame(1); frame(1); frame(1); frame(1);
+    // A relaxed click: 300 ms are not yet a hold (a player got two blocks out of one click with 200).
+    for (let i = 0; i < 6; i++) frame(1);
     expect(sent.length).toBe(1);
     frame(1);
+    expect(sent.length).toBe(2);
+    for (let i = 0; i < 3; i++) frame(1);
+    expect(sent.length).toBe(2);
+    frame(1);
+    expect(sent.length).toBe(3);
+    input.use = false;
+    for (let i = 0; i < 9; i++) frame(1);
+    expect(sent.length).toBe(3);
+  });
+  it('places once although the game hangs right after the click, before it hears of the letting go', () => {
+    const { input, sent, frame } = setup('blockbound:cobweb');
+    input.use = true; input.press('use');
+    frame(0); frame(5); frame(5);
+    expect(sent).toEqual(['placeBlock']);
+    input.use = false; frame(1);
+    expect(sent.length).toBe(1);
+  });
+  it('goes on placing while held', () => {
+    const { input, sent, frame } = setup('blockbound:cobweb');
+    input.use = true; input.press('use');
+    for (let i = 0; i < 8; i++) frame(1);
     expect(sent.length).toBe(2);
     for (let i = 0; i < 4; i++) frame(1);
     expect(sent.length).toBe(3);

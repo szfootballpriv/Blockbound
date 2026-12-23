@@ -20,6 +20,7 @@ import type { Hive } from '../hive';
  * its vanilla counterpart.
  */
 export const MOVE = 1, LOOK = 2, JUMP = 4, TARGET = 8;
+const FLAGS = [MOVE, LOOK, JUMP, TARGET];
 
 /** What goals may ask of the world and the players. */
 export interface MobEnv {
@@ -217,13 +218,13 @@ export class GoalSelector {
     for (const s of this.slots) {
       if (s.running || (s.goal.flags & this.disabled) !== 0) continue;
       let free = true;
-      for (const f of [MOVE, LOOK, JUMP, TARGET]) {
+      for (const f of FLAGS) {
         if (!(s.goal.flags & f)) continue;
         const holder = this.locks.get(f);
         if (holder && (holder.priority <= s.priority || !holder.goal.interruptible())) { free = false; break; }
       }
       if (!free || !s.goal.canUse()) continue;
-      for (const f of [MOVE, LOOK, JUMP, TARGET]) {
+      for (const f of FLAGS) {
         if (!(s.goal.flags & f)) continue;
         const holder = this.locks.get(f);
         if (holder) this.stopSlot(holder);

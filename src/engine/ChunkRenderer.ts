@@ -1,11 +1,16 @@
 import * as THREE from 'three';
 import { World, type BlockChange } from '../world/World';
 import type { Chunk } from '../world/Chunk';
+import { AIR, FLUID_KIND } from '../world/blocks';
 import { SECTIONS_PER_CHUNK, SECTION_SIZE, chunkKey } from '../world/constants';
 import type { WorkerPool } from '../world/WorkerPool';
 import { FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
 
 interface SectionMeshes {
+  /** Lower corner, in blocks. */
+  x: number; y: number; z: number;
+  /** Reached by the occlusion walk; what is drawn is inside the view as well. */
+  seen: boolean;
   opaque: THREE.Mesh | null;
   water: THREE.Mesh | null;
   bytes: number;
@@ -17,19 +22,28 @@ export interface MeshOptions {
   smoothLighting: boolean;
 }
 
+/** Edits this near the eye (squared, in blocks) are on screen in the same frame. */
+const NEAR_EDIT = 9 * 9;
+/** What flows on by itself can wait a frame or two for the workers. */
+const flows = (id: number): boolean => id === AIR || FLUID_KIND[id] !== 0;
+
 const SECTION_SPHERE_RADIUS = Math.sqrt(3) * 8 + 0.01;
 
 /**
  * Turns world data into GPU meshes, one per 16^3 section and pass
  * (opaque+cutout, translucent water). Columns are meshed once they and their
- * eight neighbours are loaded; edits are remeshed synchronously on the main
- * thread for zero-latency feedback, everything else goes through the workers.
+ * eight neighbours are loaded. Edits near the eye are remeshed on the main
+ * thread before the next picture, each section once however much changed in
+ * it; everything else (far edits, flowing water, light) goes through the workers.
  */
 export class ChunkRenderer {
   readonly group = new THREE.Group();
   private sections = new Map<number, SectionMeshes>();
   private meshedColumns = new Set<number>();
   private dirty = new Set<number>();
+  /** To be remeshed on this thread before the next picture. */
+  private urgent = new Set<number>();
+  private eye = new THREE.Vector3();
   private inflight = new Set<number>();
   private versions = new Map<number, number>();
   private results: { key: number; version: number; result: MeshResult }[] = [];
@@ -56,6 +70,8 @@ export class ChunkRenderer {
 
   constructor(private world: World, private pool: WorkerPool, private materials: { opaque: THREE.Material; water: THREE.Material }) {
     this.group.name = 'chunks';
+    // Sections never move: their matrices are set once, when they are made.
+    this.group.updateMatrixWorld = noop;
     this.listen();
   }
 
@@ -73,6 +89,7 @@ export class ChunkRenderer {
     for (const f of this.deaf) f();
     for (const ck of [...this.meshedColumns]) this.removeColumn(Math.floor(ck / 0x400000) - 0x200000, (ck % 0x400000) - 0x200000);
     this.dirty.clear();
+    this.urgent.clear();
     this.results.length = 0;
     this.visibility.clear();
     this.visibleSet.clear();
@@ -85,11 +102,6 @@ export class ChunkRenderer {
   /** Light changed in these sections (keys match ChunkRenderer.key): remesh them in the workers. */
   private onLightChanged(keys: Set<number>): void {
     for (const k of keys) {
-      if (this.inflight.has(k) && !this.dirty.has(k)) {
-        // Re-dispatch: the in-flight mesh used the old light.
-        this.dirty.add(k);
-        continue;
-      }
       const [cx, sy, cz] = ChunkRenderer.unkey(k);
       if (!this.meshedColumns.has(chunkKey(cx, cz))) continue;
       const chunk = this.world.getChunk(cx, cz);
@@ -138,6 +150,7 @@ export class ChunkRenderer {
     for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
       const k = ChunkRenderer.key(cx, sy, cz);
       this.dirty.delete(k);
+      this.urgent.delete(k);
       this.inflight.delete(k);
       this.versions.set(k, (this.versions.get(k) ?? 0) + 1); // invalidate in-flight work
       this.disposeSection(k);
@@ -179,25 +192,27 @@ export class ChunkRenderer {
     if (lx === 0) xs.push(cx - 1); else if (lx === 15) xs.push(cx + 1);
     if (lz === 0) zs.push(cz - 1); else if (lz === 15) zs.push(cz + 1);
     const sy = ch.y >> 4;
-    // The edited section (and neighbours sharing the edited border) are remeshed
-    // right away; sections whose light changed further away arrive through
-    // onLightChanged and are meshed by the workers.
+    // The edited section (and neighbours sharing the edited border). Sections
+    // whose light changed further away arrive through onLightChanged.
+    const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= NEAR_EDIT;
+    const into = near && !(flows(ch.prev) && flows(ch.id)) ? this.urgent : this.dirty;
     const syMin = Math.max(0, ly === 0 ? sy - 1 : sy), syMax = Math.min(SECTIONS_PER_CHUNK - 1, ly === 15 ? sy + 1 : sy);
     for (const x of xs) for (const z of zs) {
       if (!this.meshedColumns.has(chunkKey(x, z))) continue;
-      for (let y = syMin; y <= syMax; y++) this.remeshNow(ChunkRenderer.key(x, y, z));
+      for (let y = syMin; y <= syMax; y++) into.add(ChunkRenderer.key(x, y, z));
     }
   }
 
   /** Mesh every pending section synchronously (tests and tools). */
   meshAllNow(): void {
-    for (const k of [...this.dirty]) this.remeshNow(k);
+    for (const k of [...this.urgent, ...this.dirty]) this.remeshNow(k);
   }
 
-  /** Synchronous remesh on the main thread (used for player edits). */
+  /** Synchronous remesh on the main thread. */
   remeshNow(k: number): void {
     const [cx, sy, cz] = ChunkRenderer.unkey(k);
     this.dirty.delete(k);
+    this.urgent.delete(k);
     this.inflight.delete(k);
     const version = (this.versions.get(k) ?? 0) + 1;
     this.versions.set(k, version);
@@ -211,16 +226,19 @@ export class ChunkRenderer {
 
   /** Dispatch dirty sections to the workers and upload finished meshes. */
   update(timeBudgetMs = 4): void {
-    if (this.dirty.size > 0) {
-      const list = [...this.dirty];
+    // An explosion touches many sections: what does not fit into this frame comes with the next.
+    const began = performance.now();
+    for (const k of [...this.urgent]) { this.remeshNow(k); if (performance.now() - began > 8) break; }
+    if (this.dirty.size > 0 && this.pool.pending <= this.pool.size * 4) {
       const dist = (k: number) => {
         const [cx, , cz] = ChunkRenderer.unkey(k);
         return (cx - this.centerX) ** 2 + (cz - this.centerZ) ** 2;
       };
-      list.sort((a, b) => dist(a) - dist(b));
+      // One being meshed already waits until that is done: what changes all the time still gets its turn.
+      const list = [...this.dirty].filter((k) => !this.inflight.has(k)).map((k) => ({ k, d: dist(k) })).sort((a, b) => a.d - b.d);
       const maxDispatch = Math.max(8, this.pool.size * 6);
       let dispatched = 0;
-      for (const k of list) {
+      for (const { k } of list) {
         if (this.pool.pending > this.pool.size * 4 || dispatched >= maxDispatch) break;
         this.dirty.delete(k);
         const [cx, sy, cz] = ChunkRenderer.unkey(k);
@@ -253,12 +271,13 @@ export class ChunkRenderer {
    * toward the camera. Sections that cannot be reached are hidden.
    */
   cull(camX: number, camY: number, camZ: number): void {
+    this.eye.set(camX, camY, camZ);
     const cx = Math.floor(camX / 16), cz = Math.floor(camZ / 16), sy = Math.floor(camY / 16);
     if (!this.occlusionCulling || sy < 0 || sy >= SECTIONS_PER_CHUNK) {
       if (this.visibleSet.size > 0 || this.culledSections > 0) {
         this.visibleSet.clear();
         this.culledSections = 0;
-        for (const s of this.sections.values()) { if (s.opaque) s.opaque.visible = true; if (s.water) s.water.visible = true; }
+        for (const s of this.sections.values()) s.seen = true;
       }
       this.lastCullSection = NaN;
       return;
@@ -298,21 +317,43 @@ export class ChunkRenderer {
     for (const [k, s] of this.sections) {
       const v = visible.has(k);
       if (!v) culled++;
-      if (s.opaque) s.opaque.visible = v;
-      if (s.water) s.water.visible = v;
+      s.seen = v;
     }
     this.culledSections = culled;
   }
 
-  /** Is the section containing block (x, y, z) currently drawn? */
+  private planes = new Float64Array(24);
+  private viewProjection = new THREE.Matrix4();
+  private frustum = new THREE.Frustum();
+  /**
+   * Show the sections that are inside the camera's view. Much cheaper here,
+   * with a few numbers per section, than for three.js one object at a time.
+   */
+  aim(camera: THREE.PerspectiveCamera): void {
+    this.frustum.setFromProjectionMatrix(this.viewProjection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    // Each plane moved out by what half a section reaches towards it, and to a section's middle.
+    const p = this.planes;
+    this.frustum.planes.forEach(({ normal: n, constant }, i) => {
+      p[i * 4] = n.x; p[i * 4 + 1] = n.y; p[i * 4 + 2] = n.z;
+      p[i * 4 + 3] = constant + 8 * (n.x + n.y + n.z) + 8.1 * (Math.abs(n.x) + Math.abs(n.y) + Math.abs(n.z));
+    });
+    for (const s of this.sections.values()) {
+      let v = s.seen;
+      for (let i = 0; v && i < 24; i += 4) v = p[i] * s.x + p[i + 1] * s.y + p[i + 2] * s.z + p[i + 3] >= 0;
+      if (s.opaque) s.opaque.visible = v;
+      if (s.water) s.water.visible = v;
+    }
+  }
+
+  /** Is the section containing block (x, y, z) drawn when one looks its way? */
   isSectionVisible(x: number, y: number, z: number): boolean {
     const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16), Math.floor(z / 16));
     const s = this.sections.get(k);
-    return !!s && (!!s.opaque?.visible || !!s.water?.visible);
+    return !!s?.seen;
   }
 
   get pendingWork(): number {
-    return this.dirty.size + this.results.length;
+    return this.urgent.size + this.dirty.size + this.results.length;
   }
 
   private buildMesh(data: MeshData, material: THREE.Material, cx: number, sy: number, cz: number): THREE.Mesh {
@@ -328,16 +369,21 @@ export class ChunkRenderer {
     m.position.set(cx * 16, sy * SECTION_SIZE, cz * 16);
     m.matrixAutoUpdate = false;
     m.updateMatrix();
+    m.matrixWorld.copy(m.matrix);
+    m.frustumCulled = false; // see aim
     m.userData.sectionHalf = SECTION_SIZE / 2; // see Renderer's transparent sort
     return m;
   }
 
   private applyResult(k: number, r: MeshResult): void {
     const [cx, sy, cz] = ChunkRenderer.unkey(k);
+    const looked = this.cullDirty, was = this.sections.has(k) ? this.visibility.get(k) ?? FULL_VIS : -1;
     this.disposeSection(k);
+    // The walk only has to be done again if one can see through it another way than before.
+    if (was === r.visibility) this.cullDirty = looked;
     if (r.visibility !== FULL_VIS) this.visibility.set(k, r.visibility);
     if (!r.opaque && !r.water) return;
-    const s: SectionMeshes = { opaque: null, water: null, bytes: 0, triangles: 0 };
+    const s: SectionMeshes = { x: cx * 16, y: sy * 16, z: cz * 16, seen: !this.occlusionCulling || this.visibleSet.size === 0 || this.visibleSet.has(k), opaque: null, water: null, bytes: 0, triangles: 0 };
     // First appearance after the column loaded: fade in (edits and relights do not).
     const bornAt = this.shown.has(k) || this.fadeMs <= 0 ? 0 : performance.now();
     this.shown.add(k);
@@ -347,7 +393,7 @@ export class ChunkRenderer {
       if (slot === 'water') mesh.renderOrder = 1;
       if (bornAt) this.addFade(mesh, bornAt);
       s[slot] = mesh;
-      mesh.visible = !this.occlusionCulling || this.visibleSet.size === 0 || this.visibleSet.has(k);
+      mesh.visible = s.seen;
       this.group.add(mesh);
       s.bytes += data.position.byteLength + data.tex.byteLength + data.tint.byteLength + data.light.byteLength + data.index.byteLength;
       s.triangles += data.index.length / 3;
@@ -401,7 +447,7 @@ export class ChunkRenderer {
     if (!this.meshedColumns.has(chunkKey(cx, cz))) return false;
     for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
       const k = ChunkRenderer.key(cx, sy, cz);
-      if (this.dirty.has(k) || this.inflight.has(k)) return false;
+      if (this.urgent.has(k) || this.dirty.has(k) || this.inflight.has(k)) return false;
     }
     return !this.results.some((r) => ChunkRenderer.unkey(r.key)[0] === cx && ChunkRenderer.unkey(r.key)[2] === cz);
   }
@@ -410,6 +456,7 @@ export class ChunkRenderer {
     for (const k of [...this.sections.keys()]) this.disposeSection(k);
     this.meshedColumns.clear();
     this.dirty.clear();
+    this.urgent.clear();
     this.inflight.clear();
     this.results.length = 0;
     this.visibility.clear();

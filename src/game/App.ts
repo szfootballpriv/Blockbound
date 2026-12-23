@@ -1,3 +1,4 @@
+import { Pace } from '../engine/Pace';
 import type { ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
 import { WorkerPool } from '../world/WorkerPool';
@@ -123,6 +124,9 @@ export class App {
     blockCount: () => BLOCKS.length,
     opaque: (id: number) => getBlock(id).opaque,
   };
+  /** Dynamic resolution: watches how fast pictures come. */
+  private pace = new Pace();
+  private worked = 0;
   private showDebug = false;
   private lastFrame = performance.now();
   private fpsFrames = 0;
@@ -286,6 +290,7 @@ export class App {
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
+    if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
@@ -775,7 +780,7 @@ export class App {
 
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
-    const dt = Math.min(0.25, (now - this.lastFrame) / 1000);
+    const interval = now - this.lastFrame, dt = Math.min(0.25, interval / 1000);
     this.lastFrame = now;
     this.fpsFrames++;
     if (now - this.fpsTime >= 1000) {
@@ -783,7 +788,10 @@ export class App {
       this.fpsFrames = 0;
       this.fpsTime = now;
     }
-    const g = this.game;
+    const g = this.game, began = performance.now();
+    if (this.settings.dynamicResolution && g?.state === 'playing' && !document.hidden) {
+      if (this.pace.frame(interval, this.worked)) this.renderer.setPaceScale(this.pace.scale);
+    }
     this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : 'nether');
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
     this.music.update(dt);
@@ -840,5 +848,6 @@ export class App {
       this.hud.setFps(this.settings.showFps && !this.showDebug ? `${this.fps} fps` : null);
     }
     this.hud.setClickToPlay(!this.touchMode && g.state === 'playing' && !this.kbm.locked);
+    this.worked = performance.now() - began;
   }
 }
