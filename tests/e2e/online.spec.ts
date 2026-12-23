@@ -141,14 +141,14 @@ test('the same monster for both: both hurt it, and it dies for both', async () =
   for (const p of [a, b]) give(p, 'blockbound:stone_sword');
   await hold(a, 'blockbound:stone_sword'); await hold(b, 'blockbound:stone_sword');
   await apart();
-  const m = room.server.spawnMob('zombie', X + 0.5, Y, Z + 0.5)!;
+  const m = room.server.spawnMob('husk', X + 0.5, Y, Z + 0.5)!; // (a zombie would burn in the sun between two blows)
   m.noAi = true;
   await expect.poll(async () => (await a.mobs()).some((x) => x.id === m.id) && (await b.mobs()).some((x) => x.id === m.id)).toBe(true);
   const strike = async (p: WebPlayer, yaw: number) => { await lock(p); await p.look(yaw, -10); await p.page.waitForTimeout(750); const h = m.health; await p.page.mouse.click(480, 300); await expect.poll(() => m.health, { timeout: 4000 }).toBeLessThan(h); m.x = X + 0.5; m.z = Z + 0.5; };
   await strike(a, -90);
   await strike(b, 90);
-  for (let i = 0; i < 6 && !m.dead; i++) await strike(i % 2 ? b : a, i % 2 ? 90 : -90);
-  expect(m.dead).toBe(true);
+  for (let i = 0; i < 6 && m.health > 0; i++) await strike(i % 2 ? b : a, i % 2 ? 90 : -90);
+  expect(m.health).toBe(0);
   await expect.poll(async () => [...(await a.mobs()), ...(await b.mobs())].filter((x) => x.id === m.id).length).toBe(0);
 });
 
@@ -189,8 +189,11 @@ test('the menu does not stop the world, and a page in the background keeps going
   await a.page.waitForSelector('[data-screen=pause]');
   const t = room.server.sim.time.day, up = Y + 3;
   place(a, X - 1.5, up, Z + 0.5);
-  await expect.poll(async () => (await b.sees('Alice'))!.y).toBeCloseTo(Y, 2); // she falls, with the menu open
-  expect(room.server.sim.time.day).toBeGreaterThan(t);
+  const alice = [...room.server.players.values()].find((p) => p.name === 'Alice')!;
+  expect(alice.y).toBe(up);
+  await expect.poll(() => alice.y).toBeCloseTo(Y, 2); // she falls, with the menu open
+  expect(room.server.sim.time.day).toBeGreaterThan(t + 5);
+  await expect.poll(async () => (await b.sees('Alice'))!.y).toBeCloseTo(Y, 2);
   await a.press('[data-action=players]');
   await expect(a.page.getByTestId('players')).toContainText('Bob');
   await a.press('[data-action=back]');

@@ -94,7 +94,17 @@ sort. When there is none, it says so and offers to make one.
 
 ## 9. Tests with several players at once
 
-@@TESTS@@
+| | Tests | Result |
+| --- | --- | --- |
+| Unit and network, together | 1099 | all pass |
+| Multiplayer in browsers | 26 | all pass, three full runs in a row |
+| All earlier stages in browsers, desktop and phone-sized | 93 | all pass; 2 of them only after the test was corrected |
+
+**What failed on the way.** In the full run of every browser test, 3 failed. All three were tests that depended on chance,
+not faults in the game: an experience bottle worth exactly one level leaves the bar empty, as it should; a bee sometimes roams off the
+small floor before it sees the flower; and one multiplayer test walked into a lake. Repeating the multiplayer tests brought out
+two more of the kind (a zombie burned in the sun between two blows; a check that looked too early), and two in the network
+tests. I corrected the tests without asking less of the game and ran them again, the one with the zombie twelve times.
 
 What the brief asked for:
 
@@ -127,13 +137,15 @@ The server alone in its process, players walking about in new land, view of 6 ch
 
 | Players | Tick, average / 99% under (50 ms allowed) | Of one core | Data to each | Memory |
 | --- | --- | --- | --- | --- |
-| 1 | 4.5 / 24 ms | 13% | 6 KB/s | 214 MB |
-| 10 | 4.4 / 21 ms | 25% | 10 KB/s | 312 MB |
-| 20 | 5.0 / 13 ms | 39% | 12 KB/s | 378 MB |
+| 1 | 4.9 / 21 ms | 17% | 9 KB/s | 222 MB |
+| 10 | 5.0 / 14 ms | 31% | 10 KB/s | 312 MB |
+| 20 | 5.7 / 14 ms | 33% | 12 KB/s | 383 MB |
 
-- Each player sends about 4 KB/s and gets some 32 messages a second. Standing still: 7 KB/s.
+All at the full 20 ticks a second. The first player is dearest, for the land and its mobs are all new.
+
+- Each player sends about 4 KB/s and gets some 32 messages a second. Standing still: 8 KB/s.
 - Worst case, ten flying as fast as they can through new land: 19 ticks a second, 18 ms each, 39 KB/s each, 545 MB.
-- A server with nobody on it takes 112 to 123 MB. The first to join waits 0.4 s. Saving with 20 players takes about 50 ms, spread over other threads; stopping, 100 ms.
+- A server with nobody on it takes 112 to 124 MB. The first to join waits 0.4 s. Saving takes about 50 ms, stopping with 20 players 130 ms.
 - **20 is the most tried.** I make no claim beyond it.
 
 A weak host, imitated by a Docker container held to these limits (512 MB):
@@ -161,6 +173,7 @@ The memory creep noted in Stage 7 was traced: not a leak in the game. Half was t
 - The name filter let through foul words with letters around them.
 - The chat's hidden close button had the same internal name as that of every other window.
 - Ping bars were empty at first; a few labels and tables did not fit.
+- A host can now limit how far players see, which weak ones need.
 
 ## 13. Known limitations
 
