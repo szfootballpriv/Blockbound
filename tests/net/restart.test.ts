@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
+import { packSkin } from '../../src/skin/pack';
+import { SKIN_BYTES, tidySkin } from '../../src/skin/skin';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
-import type { MemberInfo, ServerInfo } from '../../src/net/wire';
+import type { OwnProfile, MemberInfo, ServerInfo } from '../../src/net/wire';
 import * as B from '../../src/world/blocks';
 import { refusal } from './app';
 import { BadLine } from './line';
@@ -53,7 +55,8 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     }
     expect(set).not.toBe(null);
     await a.ask('role', { id: info.id, username: b.me.username, role: 'admin' });
-    const at = { x: a.p.x, y: a.p.y, z: a.p.z };
+    const at = { x: a.p.x, y: a.p.y, z: a.p.z }, skin = packSkin(tidySkin({ px: Uint8Array.from({ length: SKIN_BYTES }, (_, i) => (i % 4 === 3 ? 255 : (i * 7) % 253)), slim: true }));
+    const own = (await a.ask<OwnProfile>('skin', { data: skin, slim: true })).outfit.own!;
     // Restarted while both play.
     expect(await s.end('SIGTERM')).toBe(0);
     await until(() => a.closed && b.closed);
@@ -65,6 +68,8 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     expect(Math.hypot(a2.info.x - at.x, a2.info.y - at.y, a2.info.z - at.z)).toBeLessThan(0.2);
     expect(a2.inventory.slots[5]).toMatchObject({ item: 'blockbound:diamond_pickaxe', ench: { efficiency: 3 } });
     expect((await a2.ask<MemberInfo[]>('members', { id: info.id })).map((m) => [m.username, m.role])).toEqual(expect.arrayContaining([[a.me.username, 'owner'], [b.me.username, 'admin']]));
+    expect(a2.me.outfit.own).toEqual(own);
+    expect(await b2.ask('skinOf', { id: own.id })).toEqual({ data: skin, slim: true });
     // The process dies without a word, once something was saved by leaving.
     a2.now({ t: 'creativeSetSlot', slot: 7, stack: { item: 'blockbound:emerald', count: 9 } });
     await wait(200);
