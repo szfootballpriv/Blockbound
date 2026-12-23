@@ -20,8 +20,9 @@ const FACING_DIR = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] 
 export const CREEP = 0.6;
 export const DASH = 1.33;
 
-/** What a cat may bring its owner in the morning (vanilla cat_morning_gift, without the phantom membrane). */
-export const CAT_GIFTS = ['rabbit_hide', 'rabbit_foot', 'chicken', 'feather', 'rotten_flesh', 'string'].map((n) => `blockbound:${n}`);
+/** What a cat may bring its owner in the morning (vanilla cat_morning_gift); a phantom's membrane one time in five as often as the rest. */
+export const CAT_GIFTS = ['rabbit_hide', 'rabbit_foot', 'chicken', 'feather', 'rotten_flesh', 'string', 'phantom_membrane'].map((n) => `blockbound:${n}`);
+const gift = (rand: () => number): string => CAT_GIFTS[Math.min(CAT_GIFTS.length - 1, Math.floor(rand() * 62 / 10))];
 
 /**
  * Follow a player holding fish (vanilla TemptGoal with canScare): once
@@ -161,7 +162,7 @@ class RelaxOnOwnerGoal extends Goal {
     const m = this.m;
     // Its owner slept the night through: seven times in ten there is a gift.
     if (m.lying && this.slept >= 98 && this.env.isDay() && ownerOf(m, this.env) && this.env.rand() < 0.7) {
-      this.env.drop(m, CAT_GIFTS[Math.floor(this.env.rand() * CAT_GIFTS.length)]);
+      this.env.drop(m, gift(() => this.env.rand()));
     }
     m.lying = false;
     this.slept = 0;

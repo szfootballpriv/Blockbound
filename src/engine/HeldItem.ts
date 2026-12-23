@@ -70,6 +70,8 @@ export const HAND_FOV = 70;
 /** Vanilla's first-person display transforms: turn (degrees), shift (pixels) and size, for the right hand and the left. */
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const TOOL: [Display, Display] = [{ r: [0, -90, 25], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [0, 90, -25], t: [1.13, 3.2, 1.13], s: 0.68 }];
+/** vanilla item/handheld_rod: it leans away over the water. */
+const ROD: [Display, Display] = [{ r: [0, 90, 25], t: [0, 1.6, 0.8], s: 0.68 }, { r: [0, -90, -25], t: [0, 1.6, 0.8], s: 0.68 }];
 const CROSSBOW: [Display, Display] = [{ r: [-90, 0, -55], t: [1.13, 3.2, 1.13], s: 0.68 }, { r: [-90, 0, 35], t: [1.13, 3.2, 1.13], s: 0.68 }];
 const FLAT: [Display, Display] = [TOOL[0], TOOL[0]];
 const CUBE: [Display, Display] = [{ r: [0, 45, 0], t: [0, 0, 0], s: 0.4 }, { r: [0, 225, 0], t: [0, 0, 0], s: 0.4 }];
@@ -333,7 +335,7 @@ export class HeldItem {
     // The item's own display transform (vanilla ItemTransform.apply: translate,
     // rotate XYZ, scale; the left hand's is given for the right and mirrored).
     const def = getItem(item), model = itemModel(item);
-    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
+    const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.use === 'fish' || def?.use === 'lure' ? ROD : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
     const d = kinds[hand === 'main' ? 0 : 1];
     this.tr(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16);
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));

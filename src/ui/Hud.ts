@@ -2,7 +2,7 @@ import { liveLook } from '../engine/liveLooks';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
-import { framesSheet, itemIcon, stackHtml } from './icons';
+import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
@@ -39,6 +39,7 @@ export class Hud {
   /** Armor points worn (vanilla Player.getArmorValue), drawn above the hearts when above 0. */
   private armor = 0;
   private fire: HTMLDivElement;
+  private mask: HTMLDivElement;
   private hurtEl: HTMLDivElement;
   private stats: StatsSnapshot | null = null;
   private creative = false;
@@ -59,6 +60,7 @@ export class Hud {
       <div class="portal-view hidden"></div>
       <div class="travel hidden"><span></span></div>
       <div class="hurt-flash"></div>
+      <div class="pumpkin-view hidden" data-testid="pumpkin-view"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
@@ -126,6 +128,7 @@ export class Hud {
     this.clickToPlay = this.root.querySelector('.click-to-play')!;
     this.survival = this.root.querySelector('.survival-bars')!;
     this.fire = this.root.querySelector('.fire-overlay')!;
+    this.mask = this.root.querySelector('.pumpkin-view')!;
     this.hurtEl = this.root.querySelector('.hurt-flash')!;
     const make = (sel: string, list: HTMLImageElement[]) => {
       const bar = this.root.querySelector(sel)!;
@@ -367,6 +370,9 @@ export class Hud {
   }
 
   setInventory(snap: InventorySnapshot, showName: boolean): void {
+    const masked = snap.armor?.[0]?.item === 'blockbound:carved_pumpkin';
+    if (masked && !this.mask.style.backgroundImage) this.mask.style.backgroundImage = `url(${pumpkinView()})`;
+    this.mask.classList.toggle('hidden', !masked);
     this.setArmor((snap.armor ?? []).reduce((n, s) => n + (s ? getItem(s.item)?.armor?.defense ?? 0 : 0), 0));
     const sig = JSON.stringify([snap.slots.slice(0, 9), snap.selected, snap.offhand ?? null]);
     if (sig === this.lastSnap) return;

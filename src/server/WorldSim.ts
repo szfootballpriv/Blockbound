@@ -13,6 +13,11 @@ import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fir
 
 /** Blocks that take random ticks (vanilla isRandomlyTicking). */
 const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
+export const stemsOf = (plant: 'pumpkin' | 'melon') => (plant === 'melon' ? B.MELON_STEMS : B.PUMPKIN_STEMS);
+const FACINGS = ['north', 'east', 'south', 'west'] as const, STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
+/** What a fruit may lie on (vanilla #supports_stem_fruit, which is #supports_vegetation). */
+const FRUIT_GROUND: ReadonlySet<number> = new Set([...B.FARMLAND, ...B.BLOCKS.filter((b) => /^blockbound:(dirt|grass_block|podzol|coarse_dirt|mycelium|rooted_dirt|moss_block|pale_moss_block|mud|muddy_mangrove_roots)$/.test(b.name)).map((b) => b.id)]);
+for (const s of [B.PUMPKIN_STEMS, B.MELON_STEMS]) for (const id of s.ages) RANDOM_TICKING[id] = 1;
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
@@ -166,6 +171,9 @@ export class WorldSim {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind, w.dimension.ultraWarm));
       }
+      // vanilla AttachedStemBlock.updateShape: its fruit gone, it stands up again.
+      const stem = B.STEM_STATE[id];
+      if (stem?.to && w.getBlockOr(nx + STEP[stem.to][0], ny, nz + STEP[stem.to][1], B.AIR) !== (stem.plant === 'melon' ? B.MELON : B.PUMPKIN)) { w.setBlock(nx, ny, nz, stemsOf(stem.plant).ages[7]); continue; }
       if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {
           if (B.FARMLAND_MOISTURE[id] >= 0) this.turnToDirt(nx, ny, nz);
@@ -357,11 +365,28 @@ export class WorldSim {
       f += g;
     }
     // vanilla CropBlock.getGrowthSpeed: rows of the same crop grow faster than a crop surrounded by its own kind.
-    const same = (dx: number, dz: number) => B.CROP_KIND[w.getBlock(x + dx, y, z + dz)] === B.CROP_KIND[crop] && B.CROP_KIND[crop] > 0;
+    const stem = B.STEM_STATE[crop];
+    const same = (dx: number, dz: number) => stem ? stemsOf(stem.plant).ages.includes(w.getBlock(x + dx, y, z + dz)) : B.CROP_KIND[w.getBlock(x + dx, y, z + dz)] === B.CROP_KIND[crop] && B.CROP_KIND[crop] > 0;
     const ew = same(-1, 0) || same(1, 0), ns = same(0, -1) || same(0, 1);
     const diag = same(-1, -1) || same(1, -1) || same(1, 1) || same(-1, 1);
     if ((ew && ns) || diag) f /= 2;
     return f;
+  }
+
+  /**
+   * A pumpkin or melon stem (vanilla StemBlock.randomTick): it grows like
+   * a crop, and once ripe lays a fruit on open ground beside it and bends
+   * down to it.
+   */
+  growStem(x: number, y: number, z: number): void {
+    const w = this.world, id = w.getBlock(x, y, z), s = B.STEM_STATE[id];
+    if (!s || s.to || this.localLight(x, y, z) < 9 || this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) !== 0) return;
+    const all = stemsOf(s.plant);
+    if (s.age < 7) { w.setBlock(x, y, z, all.ages[s.age + 1]); return; }
+    const to = FACINGS[this.rng.nextInt(4)], [dx, dz] = STEP[to];
+    if (w.getBlockOr(x + dx, y, z + dz, B.STONE) !== B.AIR || !FRUIT_GROUND.has(w.getBlock(x + dx, y - 1, z + dz))) return;
+    w.setBlock(x + dx, y, z + dz, s.plant === 'melon' ? B.MELON : B.PUMPKIN);
+    w.setBlock(x, y, z, all.attached[to]);
   }
 
   /** Light with the sky dimmed for the time of day and weather (vanilla getMaxLocalRawBrightness): plants grow by this. */
@@ -435,6 +460,7 @@ export class WorldSim {
       if (this.rng.nextInt(Math.floor(25 / this.growthSpeed(x, y, z, id)) + 1) === 0) w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][age + 1]);
       return;
     }
+    if (B.STEM_STATE[id]) { this.growStem(x, y, z); return; }
     if (id === B.GRASS_BLOCK) {
       if (!this.canBeGrass(x, y, z)) { w.setBlock(x, y, z, B.DIRT); return; }
       if (this.light(x, y + 1, z) < 9) return;

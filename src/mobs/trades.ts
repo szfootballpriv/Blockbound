@@ -72,15 +72,15 @@ const dyes = (colours: string[], max: number, xp: number) => colours.map((c) => 
 export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
   farmer: [
     [buy('wheat', 20, 16, 2), buy('potato', 26, 16, 2), buy('carrot', 22, 16, 2), sell('bread', 1, 6, 16, 1)],
-    [sell('pumpkin_pie', 1, 4, 12, 5), sell('apple', 1, 4, 16, 5)],
-    [sell('cookie', 3, 18, 12, 10)],
+    [sell('pumpkin_pie', 1, 4, 12, 5), sell('apple', 1, 4, 16, 5), buy('pumpkin', 6, 12, 10)],
+    [buy('melon', 4, 12, 20), sell('cookie', 3, 18, 12, 10)],
     [sell('suspicious_stew', 1, 1, 12, 15)],
     [sell('golden_carrot', 3, 3, 12, 30)],
   ],
   fisherman: [
     [buy('string', 20, 16, 2), buy('coal', 10, 16, 2), make('cod', 6, 'cooked_cod', 6, 16, 1), sell('cod_bucket', 3, 1, 16, 1)],
-    [buy('cod', 15, 16, 10), make('salmon', 6, 'cooked_salmon', 6, 16, 5)],
-    [buy('salmon', 13, 16, 20)],
+    [buy('cod', 15, 16, 10), make('salmon', 6, 'cooked_salmon', 6, 16, 5), sell('campfire', 2, 1, 12, 5)],
+    [buy('salmon', 13, 16, 20), fine('fishing_rod', 3, 3, 10)],
     [buy('tropical_fish', 6, 12, 30)],
     [buy('pufferfish', 4, 12, 30)],
   ],
@@ -149,9 +149,9 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
   ],
   librarian: [
     [buy('paper', 24, 16, 2), sell('bookshelf', 9, 1, 12, 1), tome(1)],
-    [buy('book', 4, 12, 10), tome(5)],
+    [buy('book', 4, 12, 10), tome(5), sell('lantern', 1, 1, 12, 5)],
     [buy('ink_sac', 5, 12, 20), sell('glass', 1, 4, 12, 10), tome(10)],
-    [tome(15)],
+    [tome(15), sell('compass', 4, 1, 12, 15)],
     [],
   ],
 };
@@ -163,13 +163,13 @@ export const TRADER_STOCK: { pick: number; wares: Ware[] }[] = [
     sell('gunpowder', 1, 4, 2, 1), sell('podzol', 3, 3, 6, 1), ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'].map((w) => sell(`${w}_log`, 1, 8, 4, 1)),
     fine('iron_pickaxe', 1, 1, 1), sell('long_invisibility_potion', 5, 1, 1, 1),
   ] },
-  // Not in vanilla: what brewing needs from the End and phantoms, and melons, until this world has them.
-  { pick: 1, wares: [sell('phantom_membrane', 4, 1, 4, 1), sell('dragon_breath', 8, 1, 2, 1), sell('melon_slice', 1, 4, 6, 1)] },
+  // Not in vanilla: dragon's breath comes from a dragon in the End, which this world does not have.
+  { pick: 1, wares: [sell('dragon_breath', 8, 1, 2, 1)] },
   { pick: 5, wares: [
     sell('tropical_fish_bucket', 3, 1, 4, 1), sell('pufferfish_bucket', 3, 1, 4, 1), sell('slime_ball', 4, 1, 5, 1), sell('glowstone', 2, 1, 5, 1),
     sell('fern', 1, 1, 12, 1), sell('sugar_cane', 1, 1, 8, 1), sell('cactus', 3, 1, 8, 1), sell('vine', 1, 3, 4, 1), sell('lily_pad', 1, 5, 2, 1),
     ...['dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_bluet', 'red_tulip', 'orange_tulip', 'white_tulip', 'pink_tulip', 'oxeye_daisy', 'cornflower'].map((f) => sell(f, 1, 1, f === 'blue_orchid' ? 8 : 12, 1)),
-    sell('lily_of_the_valley', 1, 1, 7, 1), sell('wheat_seeds', 1, 1, 12, 1), ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'].map((w) => sell(`${w}_sapling`, 5, 1, 8, 1)),
+    sell('lily_of_the_valley', 1, 1, 7, 1), sell('wheat_seeds', 1, 1, 12, 1), sell('melon_seeds', 1, 1, 12, 1), sell('pumpkin_seeds', 1, 1, 12, 1), sell('pumpkin', 1, 1, 4, 1), ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'].map((w) => sell(`${w}_sapling`, 5, 1, 8, 1)),
     ...COLOURS.map((c) => sell(`${c}_dye`, 1, 3, 12, 1)), sell('brown_mushroom', 1, 3, 4, 1), sell('red_mushroom', 1, 3, 4, 1), sell('sand', 1, 8, 8, 1), sell('red_sand', 1, 4, 6, 1),
   ] },
 ];

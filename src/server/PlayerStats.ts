@@ -67,6 +67,8 @@ export interface SavedStats {
   xp?: XpState;
   /** What the enchanting table will offer next (vanilla XpSeed). */
   enchantSeed?: number;
+  /** Ticks since they last lay in a bed (vanilla TIME_SINCE_REST). */
+  rest?: number;
 }
 
 /**
@@ -103,6 +105,8 @@ export class PlayerStats {
   readonly xp: XpState = { level: 0, progress: 0, total: 0 };
   /** What the enchanting table offers this player until they enchant something (0: not rolled yet). */
   enchantSeed = 0;
+  /** Ticks since they last lay in a bed. */
+  rest = 0;
   /** Status effects in force, by id. */
   readonly effects = new Map<EffectId, EffectInstance>();
   /** Counts every effect that came, went or changed, so the client hears of it (it counts the ticks down itself). */
@@ -406,7 +410,7 @@ export class PlayerStats {
       foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
       effects: saveEffects(this.effects),
       ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
-      xp: { ...this.xp }, enchantSeed: this.enchantSeed,
+      xp: { ...this.xp }, enchantSeed: this.enchantSeed, rest: this.rest,
     };
   }
 
@@ -428,6 +432,7 @@ export class PlayerStats {
     this.xp.level = Math.round(num(s.xp?.level, 0, MAX_LEVEL, 0));
     this.xp.progress = Math.min(num(s.xp?.progress, 0, 1, 0), 0.9999999);
     this.xp.total = Math.round(num(s.xp?.total, 0, 2147483647, 0));
+    this.rest = Math.round(num(s.rest, 0, 2147483647, 0));
     this.enchantSeed = Math.round(num(s.enchantSeed, 0, 0xffffffff, 0));
     // A save made on the death screen loads dead; the player respawns from there.
     this.dead = this.health <= 0;

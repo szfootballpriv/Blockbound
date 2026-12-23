@@ -1,7 +1,7 @@
 import { Random } from '../world/gen/random';
 import { ALL_WOODS, type AnyWood } from '../world/buildingBlocks';
 import { DYE_COLOURS } from '../world/blocks';
-import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
+import { TINT_A, clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
 
 /** Stage 8.5 textures: stripped wood, signs, shelves, lanterns, campfires, pumpkins, banners and dried ghasts. */
 
@@ -235,7 +235,7 @@ function garden(make: Make, r: Random): void {
     }));
   });
   // Stems are grey: how ripe they are colours them. One stands in the middle, one bends over to its fruit.
-  make('stem', (t) => { clear(t); for (let y = 0; y < S; y++) { const w = [7, 8, 8, 7, 7, 8, 7, 7][y & 7]; t.set(w, y, scale([214, 214, 214], grain(r, 0.08))); t.set(w === 7 ? 8 : 7, y, scale([160, 160, 160], grain(r, 0.08))); if (y % 5 === 2) t.set(w === 7 ? 9 : 6, y, [190, 190, 190]); } });
+  make('stem', (t) => { clear(t); for (let y = 0; y < S; y++) { const w = [7, 8, 8, 7, 7, 8, 7, 7][y & 7]; t.set(w, y, scale([214, 214, 214], grain(r, 0.08)), TINT_A); t.set(w === 7 ? 8 : 7, y, scale([160, 160, 160], grain(r, 0.08)), TINT_A); if (y % 5 === 2) t.set(w === 7 ? 9 : 6, y, [190, 190, 190], TINT_A); } });
   const bent = (t: Tile, flip: boolean) => {
     clear(t);
     const set = (x: number, y: number, k: number) => t.set(flip ? 15 - x : x, y, scale([224, 199, 28], k * grain(r, 0.06)));

@@ -33,6 +33,7 @@ import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../inter
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
+import { stemsOf } from './WorldSim';
 import { Fishing, type Bobber } from './fishing';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
@@ -188,6 +189,8 @@ export function createServerPlayer(init: {
   };
 }
 
+/** One pearl in twenty lets an endermite out (vanilla ThrownEnderpearl.onHit). */
+const MITE_CHANCE = 0.05;
 const LURE = 'blockbound:warped_fungus_on_a_stick', PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
@@ -1208,7 +1211,7 @@ export class GameServer {
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
     if (p.breaking && this.tickCount % 5 === 0) this.playerSync.event(p, 'swing');
-    if (p.sleeping) this.tickSleeping(p);
+    if (p.sleeping) this.tickSleeping(p); else p.stats.rest++;
     // vanilla Player.aiStep: falling, swimming, flying and sleeping shake parrots off.
     if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
     if (p.xpDelay > 0) p.xpDelay--;
@@ -1243,6 +1246,7 @@ export class GameServer {
   }
 
   private die(p: ServerPlayer): void {
+    p.stats.rest = 0;
     if (p.sleeping) this.wake(p, false);
     this.leaveSeat(p);
     this.closeMenu(p, false);
@@ -1465,6 +1469,7 @@ export class GameServer {
     p.breaking = null;
     p.sleeping = { ...head };
     p.sleepTimer = 0;
+    p.stats.rest = 0;
     p.sneaking = false; p.sprinting = false;
     // Lie on the head half (vanilla setPosToBed: 0.6875 up, in the middle).
     this.teleport(p, head.x + 0.5, head.y + 0.6875, head.z + 0.5);
@@ -2038,6 +2043,7 @@ export class GameServer {
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
+      rest: p.stats.rest, masked: p.inventory.armor[0]?.item === 'blockbound:carved_pumpkin',
       gold: p.inventory.armor.some((st) => st?.item.startsWith('blockbound:golden_')),
       health: p.stats.health, hasEffect: (id) => p.stats.effects.has(id),
     };
@@ -2564,6 +2570,7 @@ export class GameServer {
     const p = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
     if (!p || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return;
     this.fx('blink', p.x, p.y, p.z);
+    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful') this.mobs.spawn('endermite', p.x, p.y, p.z);
     // Where it was a moment before it broke; a little aside or up when there is no room there.
     const spots = [0, 0.3, 0.6, 1].flatMap((up) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => ({ x: t.lastX + dx, y: t.lastY + up, z: t.lastZ + dz })));
     const to = spots.find((s) => fitsPose(this.world, s, false)) ?? spots[0];
@@ -3456,6 +3463,12 @@ export class GameServer {
     if (age >= 0) {
       if (age >= 7) return false;
       w.setBlock(x, y, z, B.CROPS[B.CROP_KIND[id]][Math.min(7, age + 2 + rng.nextInt(4))]);
+    } else if (B.STEM_STATE[id]) {
+      // vanilla StemBlock.performBonemeal: two to five stages; one that ripens tries for its fruit at once.
+      const s = B.STEM_STATE[id]!, to = Math.min(7, s.age + 2 + rng.nextInt(4));
+      if (s.age >= 7) return false;
+      w.setBlock(x, y, z, stemsOf(s.plant).ages[to]);
+      if (to === 7) this.sim.growStem(x, y, z);
     } else if (B.SAPLING_KIND[id]) {
       if (rng.next() < 0.45) {
         const [s0, s1] = B.SAPLINGS[B.WOOD_KINDS[B.SAPLING_KIND[id] - 1]];

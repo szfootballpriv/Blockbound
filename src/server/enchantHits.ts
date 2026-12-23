@@ -9,7 +9,7 @@ import type { Mob } from './mobs/Mob';
 export type Fighter = ServerPlayer | Mob;
 const isMob = (f: Fighter): f is Mob => 'equipment' in f;
 const ARMOR = ['head', 'chest', 'legs', 'feet'] as const;
-const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'bee']);
+const ARTHROPODS = new Set(['spider', 'cave_spider', 'silverfish', 'bee', 'endermite']);
 
 /** What a fighter is to the enchantments that care (vanilla #sensitive_to_smite and #sensitive_to_bane_of_arthropods). */
 export const targetKind = (f: Fighter): TargetKind => (isMob(f) ? { undead: f.def.undead, arthropod: ARTHROPODS.has(f.type) } : { undead: false, arthropod: false });

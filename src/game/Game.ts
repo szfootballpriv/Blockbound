@@ -83,14 +83,14 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { happy_ghast: 1, ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { phantom: 1, endermite: 1, happy_ghast: 1, ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
  * outright); the drowned has its own gurgling voice.
  */
 const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; step: Animal | Monster }> = {
-  happy_ghast: { voice: null, pitch: 1, step: 'pig' },
+  happy_ghast: { voice: null, pitch: 1, step: 'pig' }, phantom: { voice: null, pitch: 1, step: 'chicken' }, endermite: { voice: null, pitch: 1.8, step: 'spider' },
   pig: { voice: 'pig', pitch: 1, step: 'pig' }, cow: { voice: 'cow', pitch: 1, step: 'cow' },
   sheep: { voice: 'sheep', pitch: 1, step: 'sheep' }, chicken: { voice: 'chicken', pitch: 1, step: 'chicken' },
   zombie: { voice: 'zombie', pitch: 1, step: 'zombie' }, skeleton: { voice: 'skeleton', pitch: 1, step: 'skeleton' },
@@ -1649,9 +1649,9 @@ export class Game {
 
   /** Where the line leaves this player's own rod, in the first person (vanilla: a point on the near plane, moved by the swing). */
   private ownRodTip(cam: THREE.PerspectiveCamera, off: boolean, a: number): { x: number; y: number; z: number } {
-    const swing = Math.sin(Math.sqrt(this.hand.swingAt(a)) * Math.PI), h = Math.tan(HAND_FOV * Math.PI / 360) * 0.685;
-    const v = new THREE.Vector3((off ? -1 : 1) * 0.525 * h * cam.aspect, 0.42 * h, -0.685).applyEuler(new THREE.Euler(-swing * 0.7, (off ? -1 : 1) * swing * 0.5, 0));
-    return v.multiplyScalar(cam.fov / HAND_FOV).applyMatrix4(cam.matrixWorld);
+    const swing = Math.sin(Math.sqrt(this.hand.swingAt(a)) * Math.PI), h = Math.tan(cam.fov * Math.PI / 360) * 0.685;
+    const v = new THREE.Vector3((off ? -1 : 1) * 0.525 * h * cam.aspect, -0.13 * h, -0.685).applyEuler(new THREE.Euler(-swing * 0.7, (off ? -1 : 1) * swing * 0.5, 0));
+    return v.applyMatrix4(cam.matrixWorld);
   }
 
   /** Jukeboxes that play, and for how many ticks yet. */

@@ -254,6 +254,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
   | 'itemBreak'
+  /** A phantom comes down at someone. */
+  | 'swoop'
   /** A frog's tongue shoots out. */
   | 'tongue'
   /** A squid's arms close, and it lets out ink. */

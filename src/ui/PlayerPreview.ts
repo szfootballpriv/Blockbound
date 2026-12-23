@@ -1,9 +1,9 @@
 import * as THREE from 'three';
 import type { ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, getItem, type ArmorSlot } from '../inventory/items';
+import { ARMOR_SLOTS, type ArmorSlot } from '../inventory/items';
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
-import { PLAYER, armorModel, playerModel } from '../engine/player/playerModel';
+import { PLAYER, wornModel, playerModel } from '../engine/player/playerModel';
 import type { Outfit } from '../net/wire';
 import type { Skin } from '../skin/skin';
 import { skinModel } from '../engine/player/skinModel';
@@ -114,18 +114,17 @@ export class PlayerPreview {
     if (!this.player) return;
     ARMOR_SLOTS.forEach((slot: ArmorSlot, i) => {
       const s = armor[i];
-      const material = s ? getItem(s.item)?.armor?.material ?? null : null, trim = s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined;
-      const m = material && (trim ? `${material}:${trim}` : material);
-      if (m && m === this.worn[i]) (this.armor.get(`${slot}:${m}`)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
+      const look = wornModel(slot, s?.item, s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined), m = look?.key ?? null;
+      if (m && m === this.worn[i]) (this.armor.get(m)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       if (m === this.worn[i]) return;
-      const old = this.worn[i] ? this.armor.get(`${slot}:${this.worn[i]}`) : undefined;
+      const old = this.worn[i] ? this.armor.get(this.worn[i]!) : undefined;
       if (old) old.visible = false;
       this.worn[i] = m;
-      if (!m) return;
-      const key = `${slot}:${m}`;
+      if (!look) return;
+      const key = look.key;
       let mesh = this.armor.get(key);
       if (!mesh) {
-        const built = buildModel(armorModel(slot, material!, trim));
+        const built = buildModel(look.make());
         mesh = new THREE.Mesh(built.geometry, this.material(built.texture, this.player!.bones));
         mesh.frustumCulled = false;
         this.armor.set(key, mesh);

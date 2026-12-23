@@ -11,6 +11,8 @@ import type { LightProbe } from '../ItemEntities';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
 import { SLIME, SLIME_JELLY } from './slime';
+import { PHANTOM, posePhantom } from './phantom';
+import { ENDERMITE, poseEndermite } from './endermite';
 import { SILVERFISH, poseSilverfish } from './silverfish';
 import { WITCH, poseWitch } from './witch';
 import { WANDERING_TRADER, poseVillager, villagerModel } from './villager';
@@ -42,7 +44,7 @@ import { frogModel, TADPOLE } from './frog';
 import { BAT } from './bat';
 import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
-import { armorModel } from '../player/playerModel';
+import { wornModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
@@ -55,7 +57,7 @@ const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
-  ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
+  phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
@@ -313,7 +315,7 @@ interface TypeAssets {
 }
 
 const MODELS: Record<MobType, ModelDef> = {
-  happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
+  phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
@@ -344,12 +346,13 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown';
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'rod' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown';
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
   generated: { r: [0, 0, 0], t: [0, 3, 1], s: 0.55 },
   handheld: { r: [0, -90, 55], t: [0, 4, 0.5], s: 0.85 },
+  rod: { r: [0, 90, 55], t: [0, 4, 2.5], s: 0.85 },
   bow: { r: [-80, 260, -40], t: [-1, -2, 2.5], s: 0.9 },
   crossbow: { r: [-90, 0, -60], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, -4], s: 1 },
@@ -361,6 +364,7 @@ const HELD_TRANSFORMS: Record<HeldKind, Display> = {
 /** And in the left hand (vanilla thirdperson_lefthand, where a model has one; mirrored when it is applied). */
 const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
   handheld: { r: [0, 90, -55], t: [0, 4, 0.5], s: 0.85 },
+  rod: { r: [0, -90, -55], t: [0, 4, 2.5], s: 0.85 },
   bow: { r: [-80, -280, 40], t: [-1, -2, 2.5], s: 0.9 },
   crossbow: { r: [-90, 0, 30], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, 12], s: 1 },
@@ -376,6 +380,7 @@ export function heldKind(id: string): HeldKind {
   if (getItem(id)?.use === 'block') return 'shield';
   if (itemModel(id).cube) return 'block';
   const item = getItem(id);
+  if (item?.use === 'fish' || item?.use === 'lure') return 'rod';
   return item?.tool || HANDHELD.has(id) ? 'handheld' : 'generated';
 }
 
@@ -738,11 +743,10 @@ export class MobRenderer {
     const clothed = fam === 'zombie' || fam === 'skeleton' || fam === 'piglin';
     if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'villager' && fam !== 'wandering_trader') return;
     if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
-      const id = equip[slot];
-      const m = id ? getItem(id)?.armor?.material ?? null : null, trim = r.extra?.trims?.[slot];
+      const worn = wornModel(slot, equip[slot], r.extra?.trims?.[slot]);
       // A piglin's head is broader than most (vanilla's helmet for it is a hair larger, so the two do not flicker).
       const broad = fam === 'piglin' && slot === 'head';
-      this.wear(r, i, m ? `${slot}:${m}${trim ? `:${trim}` : ''}${broad ? ':broad' : ''}` : null, () => (broad ? roomy(armorModel(slot, m!, trim)) : armorModel(slot, m!, trim)));
+      this.wear(r, i, worn && `${worn.key}${broad ? ':broad' : ''}`, () => (broad ? roomy(worn!.make()) : worn!.make()));
     });
     const shine = r.extra?.glint ?? 0;
     r.armor.forEach((a, i) => { if (a && clothed) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
@@ -1050,6 +1054,8 @@ export class MobRenderer {
   private motes(r: Replica): void {
     const at = (w: number, h: number) => [r.x + (Math.random() - 0.5) * w, r.y + Math.random() * h, r.z + (Math.random() - 0.5) * w] as const;
     if (r.type === 'blaze') { if (Math.random() < 0.5) this.onMote?.('smoke', ...at(0.9, 1.6)); }
+    else if (r.type === 'endermite') { if (Math.random() < 0.8) this.onMote?.('portal', ...at(0.4, 0.3)); }
+    else if (r.type === 'phantom') { if (Math.random() < 0.5) this.onMote?.('smoke', r.x + Math.cos(r.yaw) * (Math.random() < 0.5 ? 1.2 : -1.2), r.y + 0.3, r.z - Math.sin(r.yaw) * (Math.random() < 0.5 ? 1.2 : -1.2)); }
     else if (r.type === 'enderman') for (let i = 0; i < 2; i++) this.onMote?.('portal', ...at(0.6, 2.9));
     else if (r.type === 'magma_cube' && Math.random() < 0.06 * slimeSize(r.extra?.variant)) this.onMote?.('flame', ...at(0.5 * slimeSize(r.extra?.variant), 0.5 * slimeSize(r.extra?.variant)));
   }
@@ -1087,7 +1093,8 @@ export class MobRenderer {
         m.multiply(_scale.makeScale(f, 1 / f, f));
       }
       // vanilla FoxRenderer.setupRotations: a pouncing fox points along its flight, and one stuck in the snow stands on its nose.
-      if (!r.dying && r.type !== 'dolphin' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
+      if (!r.dying && r.type !== 'dolphin' && r.type !== 'phantom' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
+      if (r.type === 'phantom') m.multiply(_scale.makeRotationX(-pitch)); // vanilla PhantomRenderer.setupRotations
       if (r.type === 'panda' && !r.dying) this.tumble(r, a, m);
       if (MOBS[r.type].swimmer === 'fish' && r.type !== 'tadpole') this.swim(r, a, m, pitch);
       // A villager in bed lies on its back, head on the pillow.
@@ -1659,6 +1666,8 @@ export class MobRenderer {
         });
         break;
       }
+      case 'phantom': posePhantom(p, r.age + a, r.id); break;
+      case 'endermite': poseEndermite(p, r.age + a); break;
       case 'silverfish': poseSilverfish(p, r.age + a); break;
       case 'witch':
         poseWitch(p, { age: r.age + a, pos, amt, id: r.id, drinking: (r.flags & MOB_EATING) !== 0, swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0 });

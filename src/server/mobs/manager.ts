@@ -39,6 +39,8 @@ import { DANGER_TICKS, scaredBySomething, scutePause } from './armadillo';
 import { GOAT_HORNS, jumpPause, ramPause, screaming } from './goat';
 import { feedMount, horsesMate, inheritHorse, loadMount, mountBusy, mountDrops, newMount, randomHorseVariant, randomLlama, rear, shearGear, tickMount, useOnMount } from './horse';
 import './llama';
+import { PhantomSpawner, tickPhantom } from './phantom';
+import { miteGone } from './endermite';
 import { TraderSpawner, VISIT_TICKS, besideCell, stockUp, tickTrader, type TraderClock } from './trader';
 import { dress, eatForChild, farewell, greet, loadTrader, newTrader, pocket, progress, think, tickVillager, traded, wakeUp, wantsItem } from './villager';
 import { Places, type Place } from './places';
@@ -297,6 +299,10 @@ export class MobManager implements MobEnv {
       spawn: (type, x, y, z, yaw) => this.spawnFinalized(type, x, y, z, yaw, 'natural'),
     });
     this.places = new Places(host.world);
+    this.phantoms = new PhantomSpawner({
+      world: host.world, rand: () => host.rand(), skyDarken: () => host.skyDarken(), players: () => host.players(), localDifficulty: (x, y, z) => this.localDifficulty(x, y, z), seesSky: (x, y, z) => this.seesSky(x, y, z),
+      level: () => ({ peaceful: 0, easy: 1, normal: 2, hard: 3 })[host.difficulty()], bring: (type, x, y, z) => { if (host.difficulty() !== 'peaceful') this.spawnFinalized(type, x, y, z, 0, 'natural'); },
+    });
     this.traders = new TraderSpawner(host.traderClock, {
       rand: () => host.rand(),
       players: () => [...host.players()],
@@ -314,6 +320,7 @@ export class MobManager implements MobEnv {
   // --- Villagers and traders --------------------------------------------------
   private readonly places: Places;
   readonly traders: TraderSpawner;
+  readonly phantoms: PhantomSpawner;
 
   dayTime(): number { return this.host.dayTime(); }
   gameTime(): number { return this.host.gameTime(); }
@@ -1025,7 +1032,7 @@ export class MobManager implements MobEnv {
       if (m.passengers.length) this.tickRiders(m, near);
     }
     this.push(ticked, players);
-    if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) this.traders.tick(); }
+    if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) { this.traders.tick(); this.phantoms.tick(); } }
   }
 
   private tickRiders(v: Mob, near: number): void {
@@ -1153,6 +1160,8 @@ export class MobManager implements MobEnv {
       case 'zombified_piglin': this.tickAnger(m); tickZombified(m, this); break;
       case 'piglin': case 'piglin_brute': tickPiglin(m, this); break;
       case 'enderman': tickEnderman(m, this); break;
+      case 'phantom': tickPhantom(m); break;
+      case 'endermite': if (miteGone(m)) { this.remove(m); return; } break;
       default: break;
     }
     if (m.type === 'strider') tickStrider(m, this);
@@ -1750,6 +1759,7 @@ export class MobManager implements MobEnv {
       case 'hoglin': add(cook('porkchop'), between(2, 4)); add('blockbound:leather', upTo(1)); break;
       case 'zoglin': add('blockbound:rotten_flesh', between(1, 3)); break;
       case 'strider': add('blockbound:string', between(2, 5)); break;
+      case 'phantom': if (byPlayer) add('blockbound:phantom_membrane', upTo(1)); break;
       case 'enderman': add('blockbound:ender_pearl', upTo(1)); break;
       case 'skeleton': case 'stray': case 'bogged': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
     }

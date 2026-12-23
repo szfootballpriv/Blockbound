@@ -1,6 +1,6 @@
 import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, getItem } from '../inventory/items';
+import { ARMOR_SLOTS, getItem, wornOn } from '../inventory/items';
 import { STONECUTTING, craftingResult, cutCount, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { priceOf, soldOut, type Offer } from '../mobs/trades';
@@ -93,7 +93,7 @@ export abstract class Menu {
 
   /** May this stack go into the armor slot at `addr` (vanilla ArmorSlot.mayPlace)? */
   private static fitsArmor(addr: number, stack: ItemStack): boolean {
-    return getItem(stack.item)?.armor?.slot === ARMOR_SLOTS[addr - ARMOR_SLOT_BASE];
+    return wornOn(stack.item) === ARMOR_SLOTS[addr - ARMOR_SLOT_BASE];
   }
 
   private getAt(addr: number): ItemStack | null {
@@ -152,7 +152,7 @@ export abstract class Menu {
       return;
     }
     const may = (st: ItemStack) => (Menu.isArmorAddr(addr) ? Menu.fitsArmor(addr, st) : menuSlot < 0 || this.mayPlace(menuSlot, st));
-    const max = (item: string) => Math.min(maxStack(item), menuSlot >= 0 ? this.slotMax(menuSlot) : 64);
+    const max = (item: string) => Math.min(maxStack(item), menuSlot >= 0 ? this.slotMax(menuSlot) : Menu.isArmorAddr(addr) ? 1 : 64);
     if (button === 0) {
       if (!c) { if (s) { inv.cursor = s; this.setAt(addr, null); } return; }
       if (!s) { if (may(c)) { const n = Math.min(c.count, max(c.item)); this.setAt(addr, copyStack(c, n)); c.count -= n; if (c.count <= 0) inv.cursor = null; } return; }
@@ -248,12 +248,12 @@ export abstract class Menu {
       return;
     }
     // A piece of armor goes on when its slot is free.
-    const piece = getItem(s.item)?.armor;
-    if (this.armorSlots && piece) {
-      const a = ARMOR_SLOT_BASE + ARMOR_SLOTS.indexOf(piece.slot);
+    const slot = wornOn(s.item);
+    if (this.armorSlots && slot) {
+      const a = ARMOR_SLOT_BASE + ARMOR_SLOTS.indexOf(slot);
       if (!this.getAt(a)) {
-        this.setAt(a, copyStack(s));
-        this.inv.slots[addr] = null;
+        this.setAt(a, copyStack(s, 1));
+        this.inv.slots[addr] = s.count > 1 ? copyStack(s, s.count - 1) : null;
         return;
       }
     }

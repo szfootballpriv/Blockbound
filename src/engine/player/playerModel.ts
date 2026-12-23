@@ -1,4 +1,5 @@
-import type { ArmorMaterial, ArmorSlot } from '../../inventory/items';
+import { getItem, type ArmorMaterial, type ArmorSlot } from '../../inventory/items';
+import { tilePixels } from '../TexturePainter';
 import type { Face, ModelDef, PartDef, RGB } from '../mobs/model';
 import { trimColour } from '../../inventory/trims';
 import type { Hair, Outfit, Shirt, SkinTone } from '../../net/wire';
@@ -242,6 +243,23 @@ function trimAt(pattern: string, slot: ArmorSlot, part: string, face: Face, u: n
   }
   if (slot === 'legs') return flat ? 0 : part === 'body' ? (Math.floor(p[1]) === 13 && u % 2 ? 1 : 0) : front ? (v === 3 && mid < 1 ? 0.75 : v === 4 ? 1 : v === 5 && mid > 1 ? 1 : 0) : v === 4 ? 0.8 : 0;
   return flat ? 0 : front ? (v === 9 ? 1 : v === 10 && mid > 1 ? 0.8 : 0) : v === 7 ? 0.8 : 0;
+}
+
+/** A block worn on the head (vanilla CustomHeadLayer): a pumpkin ten pixels across, or a skull a little larger than life. */
+function hatModel(item: string): ModelDef {
+  const skull = item.endsWith('_skull'), n = skull ? 8 : 16, half = skull ? 4.75 : 5;
+  const tile = (f: Face) => tilePixels().get(skull ? `wither_skeleton_skull_${f === 'front' ? 'front' : f === 'top' || f === 'bottom' ? 'top' : 'side'}` : f === 'top' || f === 'bottom' ? 'pumpkin_top' : f === 'front' ? 'carved_pumpkin' : 'pumpkin_side')!;
+  return {
+    parts: PARTS.map((pt) => ({ ...pt, cubes: pt.name === 'head' ? [{ from: [-half, 28 - half, -half], size: [half * 2, half * 2, half * 2], texels: [n, n, n] }] : [] })),
+    paint(_part, _cube, face, u, v, w, h) { const t = tile(face), i = (v * 16 + u) * 4; return shade([t[i], t[i + 1], t[i + 2]], face, u, v, w, h, 0); },
+  };
+}
+
+/** What a worn item looks like, and a name for that look; null for what does not show. */
+export function wornModel(slot: ArmorSlot, item: string | null | undefined, trim?: string): { key: string; make: () => ModelDef } | null {
+  const d = item ? getItem(item) : undefined, m = d?.armor?.material;
+  if (m) return { key: `${slot}:${m}${trim ? `:${trim}` : ''}`, make: () => armorModel(slot, m, trim) };
+  return d?.hat && slot === 'head' ? { key: `hat:${item}`, make: () => hatModel(item!) } : null;
 }
 
 /** One armor piece of one material, as a model with the player's skeleton (so the same pose fits it); `trim`: its pattern and what of, "rib:gold". */

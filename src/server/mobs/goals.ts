@@ -38,7 +38,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop'): void;
   /** Leave experience at a spot. */
   dropXp(x: number, y: number, z: number, amount: number): void;
   /** Give a player a status effect. */
@@ -159,6 +159,10 @@ export interface MobPlayer {
   sprinting?: boolean;
   /** Wears a piece of gold (piglins). */
   gold?: boolean;
+  /** Wears a carved pumpkin: endermen do not feel stared at. */
+  masked?: boolean;
+  /** Ticks since they last lay in a bed. */
+  rest?: number;
   /** How much of the usual distance they are noticed from (sneaking, invisible). */
   visible?: number;
   /** Which way a player looks (for animals a quick turn scares). */

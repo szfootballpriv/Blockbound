@@ -28,6 +28,8 @@ export interface CubeDef {
   size: [number, number, number];
   /** Grow the box by this many pixels on every side without changing its texture (vanilla CubeDeformation). */
   inflate?: number;
+  /** How finely it is painted, when not one texel to the pixel. */
+  texels?: [number, number, number];
   /** Wool: tinted by the sheep's colour and hidden when sheared. */
   wool?: boolean;
   /** Part of an item baked into the model (the skeleton's bow): hidden while the mob holds something else. */
@@ -102,7 +104,7 @@ export function buildModel(def: ModelDef): BuiltModel {
   def.parts.forEach((p, pi) => p.cubes.forEach((c, ci) => {
     for (const f of FACES) {
       if (c.skip?.includes(f)) continue;
-      const [w, h] = faceSize(f, c.size);
+      const [w, h] = faceSize(f, c.texels ?? c.size);
       if (w > 0 && h > 0) regions.push({ part: pi, cube: ci, face: f, w: Math.ceil(w), h: Math.ceil(h), x: 0, y: 0 });
     }
   }));
@@ -127,7 +129,7 @@ export function buildModel(def: ModelDef): BuiltModel {
     const cube = part.cubes[r.cube];
     const [cx1, cy1, cz1] = [cube.from[0] + cube.size[0], cube.from[1] + cube.size[1], cube.from[2] + cube.size[2]];
     const fr = faceFrame(r.face, cube.from[0], cube.from[1], cube.from[2], cx1, cy1, cz1);
-    const [fw, fh] = faceSize(r.face, cube.size);
+    const [fw, fh] = faceSize(r.face, cube.texels ?? cube.size);
     for (let v = 0; v < r.h; v++) for (let u = 0; u < r.w; u++) {
       const a = (u + 0.5) / fw, b = (v + 0.5) / fh;
       const at: [number, number, number] = [fr.o[0] + fr.u[0] * a + fr.v[0] * b, fr.o[1] + fr.u[1] * a + fr.v[1] * b, fr.o[2] + fr.u[2] * a + fr.v[2] * b];
@@ -157,7 +159,7 @@ export function buildModel(def: ModelDef): BuiltModel {
     const [x1, y1, z1] = [c.from[0] + c.size[0] + g, c.from[1] + c.size[1] + g, c.from[2] + c.size[2] + g];
     top = Math.max(top, y1);
     const { o, u, v, n } = faceFrame(r.face, x0, y0, z0, x1, y1, z1);
-    const [fw, fh] = faceSize(r.face, c.size);
+    const [fw, fh] = faceSize(r.face, c.texels ?? c.size);
     const base = pos.length / 3;
     const corners: [number, number][] = [[0, 0], [1, 0], [1, 1], [0, 1]];
     for (const [a, b] of corners) {

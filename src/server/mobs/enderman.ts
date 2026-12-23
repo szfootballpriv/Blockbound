@@ -1,3 +1,4 @@
+import { NearestMobTargetGoal } from './tamable';
 import { AIR, BLOCKS, COLLISION, DOOR_STATE, FLUID_KIND, IS_SOLID, blockIdByName } from '../../world/blocks';
 import { rayBox } from '../../interaction/raycast';
 import type { Mob } from './Mob';
@@ -12,7 +13,7 @@ import { HurtByTargetGoal, MeleeAttackGoal, targetOf } from './monsters';
 
 /** Does this player look it in the eye (vanilla LivingEntity.isLookingAtMe: the finer the farther off)? */
 export function stares(m: Mob, p: MobPlayer, env: MobEnv): boolean {
-  if (p.yaw === undefined || p.pitch === undefined || !p.attackable) return false;
+  if (p.yaw === undefined || p.pitch === undefined || p.masked || !p.attackable) return false;
   const dx = m.x - p.x, dy = m.eyeY - p.eyeY, dz = m.z - p.z, d = Math.hypot(dx, dy, dz);
   if (d < 1e-6 || d > 64) return false;
   const c = Math.cos(p.pitch), dot = (-Math.sin(p.yaw) * c * dx + Math.sin(p.pitch) * dy - Math.cos(p.yaw) * c * dz) / d;
@@ -155,6 +156,7 @@ setMobGoals('enderman', (m, env, goals, targets) => {
   goals.add(11, new TakeBlockGoal(m, env));
   targets.add(1, new StaredAtGoal(m, env));
   targets.add(2, new HurtByTargetGoal(m, env));
+  targets.add(3, new NearestMobTargetGoal(m, env, (o) => o.type === 'endermite', { mustSee: true }));
 });
 
 /** vanilla EnderMan.customServerAiStep: daylight sends it elsewhere, and makes it forget. */

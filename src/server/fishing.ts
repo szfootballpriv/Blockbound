@@ -34,7 +34,7 @@ export class Bobber {
   stackChanged = false;
   portalWait = 0;
   vx = 0; vy = 0; vz = 0;
-  sentX = NaN; sentY = NaN; sentZ = NaN;
+  sentX: number; sentY: number; sentZ: number;
   mode: 'flying' | 'hooked' | 'bobbing' = 'flying';
   hooked: Catch | null = null;
   /** Ticks it has lain on the ground. */
@@ -47,7 +47,7 @@ export class Bobber {
   /** In open water, which treasure asks for; and for how long it has been out of any. */
   open = true; dry = 0;
 
-  constructor(readonly id: number, readonly owner: string, readonly hand: Hand, public x: number, public y: number, public z: number, readonly luck: number, readonly lure: number) {}
+  constructor(readonly id: number, readonly owner: string, readonly hand: Hand, public x: number, public y: number, public z: number, readonly luck: number, readonly lure: number) { this.sentX = x; this.sentY = y; this.sentZ = z; }
 
   state(): EntityState { return { id: this.id, kind: 'bobber', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: ROD, count: 1 }, bob: 0, owner: this.owner, ...(this.hand === 'off' ? { off: true as const } : {}) }; }
 }

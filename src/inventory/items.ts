@@ -120,6 +120,8 @@ export interface ItemDef {
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
   armor?: ArmorInfo;
+  /** Not armor, but goes on the head all the same (vanilla Equippable: carved pumpkins, skulls). */
+  hat?: true;
   /** How its name is coloured (vanilla Rarity; common when absent), and whether it always shimmers. */
   rarity?: 'uncommon' | 'rare' | 'epic';
   glint?: boolean;
@@ -390,6 +392,9 @@ for (const [id, name] of [['netherite_scrap', 'Netherite Scrap'], ['netherite_in
 for (const id of ['ancient_debris', 'netherite_block']) ITEMS.get(`blockbound:${id}`)!.fireproof = true;
 add({ id: 'blockbound:netherite_upgrade_smithing_template', displayName: 'Netherite Upgrade', rarity: 'uncommon' });
 ITEMS.get('blockbound:wither_skeleton_skull')!.rarity = 'rare';
+for (const id of ['wither_skeleton_skull', 'carved_pumpkin']) ITEMS.get(`blockbound:${id}`)!.hat = true;
+/** Where an item is worn, if anywhere. */
+export function wornOn(item: string): ArmorSlot | null { const d = ITEMS.get(item); return d?.armor?.slot ?? (d?.hat ? 'head' : null); }
 /** Vanilla FireChargeItem: lights what it is put to, and is used up. */
 add({ id: 'blockbound:fire_charge', displayName: 'Fire Charge', use: 'ignite' });
 add({ id: 'blockbound:ender_pearl', displayName: 'Ender Pearl', maxStack: 16, use: 'throw' });

@@ -1,6 +1,6 @@
 import { clothCanvas } from '../engine/cloth';
 import { liveLook } from '../engine/liveLooks';
-import { paintTiles, TINT_A } from '../engine/TexturePainter';
+import { tilePixels, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
 import type { ItemStack } from '../inventory/Inventory';
 import { glints } from './itemText';
@@ -12,13 +12,11 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, PLAINS } from '../world/biome
  * Renders inventory icons from the same procedural tile art used in-world:
  * cubes as isometric blocks, plants as flat sprites. Cached as data URLs.
  */
-let tiles: Map<string, Uint8ClampedArray> | null = null;
 const cache = new Map<string, string>();
 const S = TILE_SIZE;
 
 function tileCanvas(name: string, tint: number, shade: number): HTMLCanvasElement {
-  tiles ??= paintTiles();
-  const src = tiles.get(name)!;
+  const src = tilePixels().get(name)!;
   const c = document.createElement('canvas');
   c.width = c.height = S;
   const ctx = c.getContext('2d')!;
@@ -206,4 +204,23 @@ export function stackHtml(s: ItemStack | null): string {
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
   return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+}
+
+/** The world as seen from inside a carved pumpkin: dark, but for two eyes and a ragged grin. */
+export function pumpkinView(): string {
+  const c = document.createElement('canvas'), W = 512, H = 288, g = c.getContext('2d')!;
+  c.width = W; c.height = H;
+  g.fillStyle = 'rgba(14, 8, 3, 0.93)';
+  g.fillRect(0, 0, W, H);
+  // Flesh of the pumpkin, faint streaks towards the rim.
+  for (let i = 0; i < 90; i++) { const a = i * 2.399, r = 150 + (i * 37) % 130; g.fillStyle = `rgba(${96 + (i * 13) % 40}, ${44 + (i * 7) % 22}, 10, 0.12)`; g.fillRect(W / 2 + Math.cos(a) * r * 1.5, H / 2 + Math.sin(a) * r, 26, 3); }
+  g.globalCompositeOperation = 'destination-out';
+  const cut = (pts: [number, number][]) => { g.beginPath(); pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y))); g.closePath(); g.fill(); };
+  for (const blur of [16, 8, 2]) {
+    g.filter = `blur(${blur}px)`;
+    cut([[70, 118], [118, 34], [214, 118]]);
+    cut([[442, 118], [394, 34], [298, 118]]);
+    cut([[60, 160], [120, 176], [146, 156], [178, 184], [222, 188], [240, 164], [272, 164], [290, 188], [334, 184], [366, 156], [392, 176], [452, 160], [420, 226], [370, 250], [346, 226], [318, 262], [194, 262], [166, 226], [142, 250], [92, 226]]);
+  }
+  return c.toDataURL();
 }
