@@ -61,6 +61,7 @@ import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
+import { fertilizeNether } from './netherPlants';
 
 /** Things a player did or that happened to them, for statistics. */
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
@@ -3175,7 +3176,11 @@ export class GameServer {
       if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
       this.spreadGrass(x, y, z);
       wide = true;
-    } else return false;
+    } else {
+      const grew = fertilizeNether(w, x, y, z, rng);
+      if (!grew) return false;
+      wide = grew === 'wide';
+    }
     this.fxAt('bonemeal', x + 0.5, y + (wide ? 1 : 0.5), z + 0.5, wide ? 30 : 15, wide ? 'wide' : undefined);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);

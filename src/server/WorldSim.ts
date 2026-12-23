@@ -155,7 +155,7 @@ export class WorldSim {
       }
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
-        w.ticks.schedule(nx, ny, nz, tickDelay(kind));
+        w.ticks.schedule(nx, ny, nz, tickDelay(kind, w.dimension.ultraWarm));
       }
       if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {

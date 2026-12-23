@@ -77,16 +77,19 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   if (age < 0) return false;
   if (!canSurvive(w, x, y, z, id)) { ctx.remove(x, y, z); return false; }
   if (ctx.raining && isNearRain(ctx, x, y, z) && r.next() < 0.2 + age * 0.03) { ctx.remove(x, y, z); return false; }
+  // vanilla #infiniburn: netherrack and magma feed a fire for ever.
+  const below = w.getBlock(x, y - 1, z), forever = below === B.NETHERRACK || below === B.MAGMA_BLOCK;
   const newAge = Math.min(15, age + (r.nextInt(3) >> 1));
   if (newAge !== age) ctx.set(x, y, z, FIRE_AGES[newAge]);
-  if (ctx.still || !hasFlammableNeighbour(w, x, y, z)) {
+  if (!forever && (ctx.still || !hasFlammableNeighbour(w, x, y, z))) {
     if (!sturdyTop(w.getBlock(x, y - 1, z)) || age > 3) { ctx.remove(x, y, z); return false; }
     return true;
   }
-  if (age === 15 && r.nextInt(4) === 0 && BURN_ODDS[w.getBlock(x, y - 1, z)] === 0 && IGNITE_ODDS[w.getBlock(x, y - 1, z)] === 0) {
+  if (!forever && age === 15 && r.nextInt(4) === 0 && BURN_ODDS[w.getBlock(x, y - 1, z)] === 0 && IGNITE_ODDS[w.getBlock(x, y - 1, z)] === 0) {
     ctx.remove(x, y, z);
     return false;
   }
+  if (ctx.still) return true;
   const humid = humidAt(w, x, z);
   const k = humid ? -50 : 0;
   burnOut(ctx, x + 1, y, z, 300 + k, age);

@@ -23,13 +23,15 @@ export interface FluidWorld {
   getBlock(x: number, y: number, z: number): number;
   setBlock(x: number, y: number, z: number, id: number): boolean;
   isLoadedAt(x: number, z: number): boolean;
+  /** Where it is as hot as in the Nether, lava runs three times as fast and twice as far (vanilla ultraWarm). */
+  readonly dimension?: { readonly ultraWarm: boolean };
 }
 
 export const WATER_TICK_DELAY = 5;
 export const LAVA_TICK_DELAY = 30;
 
-export function tickDelay(kind: number): number {
-  return kind === FLUID_LAVA ? LAVA_TICK_DELAY : WATER_TICK_DELAY;
+export function tickDelay(kind: number, ultraWarm = false): number {
+  return kind === FLUID_LAVA ? (ultraWarm ? 10 : LAVA_TICK_DELAY) : WATER_TICK_DELAY;
 }
 
 const DIRS: [number, number][] = [[1, 0], [-1, 0], [0, 1], [0, -1]];
@@ -50,12 +52,12 @@ function isSourceOf(id: number, kind: number): boolean {
   return FLUID_KIND[id] === kind && FLUID_LEVEL[id] === 0;
 }
 
-function dropOff(kind: number): number {
-  return kind === FLUID_LAVA ? 2 : 1;
+function dropOff(w: FluidWorld, kind: number): number {
+  return kind === FLUID_LAVA && !w.dimension?.ultraWarm ? 2 : 1;
 }
 
-function slopeDistance(kind: number): number {
-  return kind === FLUID_LAVA ? 2 : 4;
+function slopeDistance(w: FluidWorld, kind: number): number {
+  return kind === FLUID_LAVA && !w.dimension?.ultraWarm ? 2 : 4;
 }
 
 /** Can fluid of `kind` move into a block currently holding `id` (ignoring amounts)? */
@@ -77,7 +79,7 @@ export function newFluidState(w: FluidWorld, x: number, y: number, z: number, ki
     if (IS_SOLID[below] || isSourceOf(below, kind)) return fluidBlock(kind, 0);
   }
   if (y + 1 < WORLD_HEIGHT && FLUID_KIND[w.getBlock(x, y + 1, z)] === kind) return fluidBlock(kind, 8);
-  const amount = best - dropOff(kind);
+  const amount = best - dropOff(w, kind);
   return amount > 0 ? fluidBlock(kind, 8 - amount) : B.AIR;
 }
 
@@ -143,7 +145,7 @@ function isHole(w: FluidWorld, x: number, y: number, z: number, kind: number): b
 }
 
 function spreadSides(w: FluidWorld, x: number, y: number, z: number, id: number, kind: number): void {
-  let amount = amountOf(id) - dropOff(kind);
+  let amount = amountOf(id) - dropOff(w, kind);
   if (FLUID_LEVEL[id] === 8) amount = 7; // falling fluid spreads as level 1 (vanilla)
   if (amount <= 0) return;
   const target = fluidBlock(kind, 8 - amount);
@@ -182,7 +184,7 @@ function slope(w: FluidWorld, x: number, y: number, z: number, depth: number, fr
     const n = w.getBlock(nx, y, nz);
     if (!canPass(n, kind) || isSourceOf(n, kind)) continue;
     if (isHole(w, nx, y - 1, nz, kind)) return depth;
-    if (depth < slopeDistance(kind)) best = Math.min(best, slope(w, nx, y, nz, depth + 1, d ^ 1, kind));
+    if (depth < slopeDistance(w, kind)) best = Math.min(best, slope(w, nx, y, nz, depth + 1, d ^ 1, kind));
   }
   return best;
 }

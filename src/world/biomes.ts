@@ -7,7 +7,9 @@
 export type Precipitation = 'none' | 'rain' | 'snow';
 export type BiomeCategory =
   | 'ocean' | 'beach' | 'river' | 'plains' | 'forest' | 'taiga' | 'snowy' | 'desert' | 'savanna'
-  | 'jungle' | 'swamp' | 'badlands' | 'mountain';
+  | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'nether';
+/** What drifts through the air of a biome (vanilla ambient particles) and how likely a block of air shows one. */
+export interface BiomeAir { readonly particle: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore'; readonly chance: number }
 
 export interface BiomeDef {
   id: number;
@@ -25,6 +27,7 @@ export interface BiomeDef {
   waterFogColor: number;
   skyColor: number;
   fogColor: number;
+  air?: BiomeAir;
 }
 
 export const BIOMES: BiomeDef[] = [];
@@ -49,6 +52,8 @@ interface BiomeInit {
   water?: number;
   waterFog?: number;
   precipitation?: Precipitation;
+  fog?: number;
+  air?: BiomeAir;
 }
 
 function register(name: string, displayName: string, o: BiomeInit): number {
@@ -57,7 +62,7 @@ function register(name: string, displayName: string, o: BiomeInit): number {
     id, name: `blockbound:${name}`, displayName, category: o.category, temperature: o.temperature, downfall: o.downfall,
     precipitation: o.precipitation ?? (o.downfall <= 0 ? 'none' : o.temperature < 0.15 ? 'snow' : 'rain'),
     grassColor: o.grass, foliageColor: o.foliage, waterColor: o.water ?? 0x3f76e4, waterFogColor: o.waterFog ?? 0x050533,
-    skyColor: skyColorForTemperature(o.temperature), fogColor: 0xc0d8ff,
+    skyColor: skyColorForTemperature(o.temperature), fogColor: o.fog ?? 0xc0d8ff, air: o.air,
   };
   BIOMES.push(def);
   byName.set(def.name, def);
@@ -103,6 +108,15 @@ export const DEEP_LUKEWARM_OCEAN = register('deep_lukewarm_ocean', 'Deep Lukewar
 export const DEEP_COLD_OCEAN = register('deep_cold_ocean', 'Deep Cold Ocean', { category: 'ocean', temperature: 0.5, downfall: 0.5, grass: 0x8eb971, foliage: 0x71a74d, water: 0x3d57d6, waterFog: 0x050533 });
 export const DEEP_FROZEN_OCEAN = register('deep_frozen_ocean', 'Deep Frozen Ocean', { category: 'ocean', temperature: 0.5, downfall: 0.5, grass: 0x80b497, foliage: 0x60a17b, water: 0x3938c9, waterFog: 0x050533, precipitation: 'snow' });
 export const BAMBOO_JUNGLE = register('bamboo_jungle', 'Bamboo Jungle', { category: 'jungle', temperature: 0.95, downfall: 0.9, grass: 0x59c93c, foliage: 0x30bb0b, water: 0x14a2c5 });
+
+// The Nether (vanilla NetherBiomes): no weather, no sky, and a colour of its own in the air of each.
+const nether = (name: string, displayName: string, fog: number, air?: BiomeAir) =>
+  register(name, displayName, { category: 'nether', temperature: 2, downfall: 0, grass: 0xbfb755, foliage: 0xaea42a, fog, air });
+export const NETHER_WASTES = nether('nether_wastes', 'Nether Wastes', 0x330808);
+export const SOUL_SAND_VALLEY = nether('soul_sand_valley', 'Soul Sand Valley', 0x1b4745, { particle: 'ash', chance: 0.00625 });
+export const CRIMSON_FOREST = nether('crimson_forest', 'Crimson Forest', 0x330303, { particle: 'crimson_spore', chance: 0.025 });
+export const WARPED_FOREST = nether('warped_forest', 'Warped Forest', 0x1a051a, { particle: 'warped_spore', chance: 0.01428 });
+export const BASALT_DELTAS = nether('basalt_deltas', 'Basalt Deltas', 0x685f70, { particle: 'white_ash', chance: 0.118093334 });
 
 export const BIOME_COUNT = BIOMES.length;
 export const BIRCH_FOLIAGE = 0x80a755;

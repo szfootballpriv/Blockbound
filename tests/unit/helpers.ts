@@ -1,11 +1,12 @@
 import { World } from '../../src/world/World';
 import { Chunk } from '../../src/world/Chunk';
 import * as B from '../../src/world/blocks';
+import type { DimensionType } from '../../src/world/dimensions';
 import { OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
 
 /** A world of flat chunks: bedrock at 0, stone 1..groundY-2, dirt, grass at groundY-1. */
-export function flatWorld(radius = 2, groundY = 64): World {
-  const w = new World();
+export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType): World {
+  const w = new World(dimension);
   for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) {
     const c = new Chunk(cx, cz);
     for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
