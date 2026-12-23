@@ -158,7 +158,8 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
     // Let go at once: held on, the player would dig up the soil next.
     await untilGone(page, at.x, Y, at.z - 2);
     await page.mouse.up();
-    expect(await blockAt(page, at.x, Y - 1, at.z - 2)).toBe('blockbound:farmland');
+    // (Dry or wet: the water beside it soaks it at some random tick.)
+    expect(await blockAt(page, at.x, Y - 1, at.z - 2)).toMatch(/^blockbound:farmland(_7)?$/);
     // The harvest hops out up to a block or so in any direction: walk to it.
     await stand(page, at, 0, -1);
     await expect.poll(async () => {

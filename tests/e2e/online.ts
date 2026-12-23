@@ -27,6 +27,7 @@ export class WebPlayer {
     page.on('console', (m) => { if (m.type() === 'error' && !/404|WebSocket connection|cancelable=false/.test(m.text())) p.errors.push(m.text()); });
     await page.addInitScript(() => { if (!localStorage.getItem('blockbound.settings')) localStorage.setItem('blockbound.settings', JSON.stringify({ renderDistance: 3 })); });
     await page.goto(web);
+    await page.waitForFunction(() => window.__blockbound?.wardrobe, null, { timeout: 60_000 });
     return p;
   }
 
