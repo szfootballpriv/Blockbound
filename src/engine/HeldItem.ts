@@ -349,13 +349,14 @@ export class HeldItem {
       tired = 0.3 * ease((s - c.unseats[0]) / 8) + 0.3 * ease((s - c.pushes) / 8) + 0.4 * ease((s - c.hurts) / 8);
       shake = low >= 1 ? Math.sin(t * 1.9) * 0.0035 * (1 - tired) : 0;
     }
-    this.tr(0.5 - 0.16 * low, -0.42 + equip * -0.6 + 0.13 * low - 0.16 * tired + shake, -0.62 + 0.22 * back - 0.85 * out - 0.1 * low);
-    this.rx(9 - 7 * low - 16 * tired - 6 * out);
-    this.ry(90 + 7 - 4 * low);
-    // Slimmer than the staircase of its pixels.
-    this.mul(this.t.makeScale(1, 0.62, 0.7));
+    // At rest it points up and in, blade turned to the eye; lowered, or thrust, it lies along the line of sight.
+    const aim = Math.max(low, out);
+    this.tr(0.62 - 0.24 * aim, -0.5 + equip * -0.6 + 0.2 * aim - 0.16 * tired + shake, -0.86 + 0.22 * back - 0.75 * out);
+    this.rx(30 - 17 * aim - 16 * tired);
+    this.ry(90 + 24 - 9 * aim);
+    this.rx(38 - 14 * aim);
     this.rz(-45);
-    this.mul(this.t.makeScale(1.5, 1.5, 1.5));
+    this.mul(this.t.makeScale(1.12, 1.12, 1.12));
     this.tr(0.14, 0.14, 0);
   }
 

@@ -1,3 +1,4 @@
+import { bannerPattern } from '../inventory/bannerPatterns';
 import { ENCHANTED_BOOK, ENCHANTMENTS, enchantList } from '../inventory/enchantments';
 import { tooltipHtml } from './itemText';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
@@ -17,7 +18,7 @@ import { LEVEL_NAMES } from '../mobs/trades';
 import { EffectsList } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
 import { BookPreview } from './BookPreview';
-import { anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
+import { loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -251,6 +252,7 @@ export class InventoryScreen {
     } else if (L === 'enchanting') top = enchantPanel();
     else if (L === 'brewing') top = brewingPanel();
     else if (L === 'smithing') top = smithingPanel();
+    else if (L === 'loom') top = loomPanel();
     else if (L === 'anvil') { top = anvilPanel(); this.onAnvil = '-'; }
     else if (L.startsWith('merchant')) {
       top = `
@@ -504,6 +506,10 @@ export class InventoryScreen {
     }
     if (m?.kind === 'stonecutter') {
       this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => tooltipHtml({ item: m.cuts![i], count: 1 }));
+    }
+    if (m?.kind === 'loom') {
+      renderLoom(this.root, m);
+      this.choices(this.root.querySelector('[data-weaves]'), (m.cuts ?? []).map((id) => `<img src="${weaveIcon(id)}" alt="">`), 'cut weave', m.picked, (i) => bannerPattern(m.cuts![i])!.name);
     }
     if (m?.kind === 'merchant') this.renderTrades(m);
     if (m?.kind === 'enchanting') {

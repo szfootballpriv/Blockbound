@@ -47,7 +47,7 @@ import { explode, type Blast } from './explosions';
 import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
-import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, SmithingMenu } from './stationMenus';
+import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
 import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { compost, compostChance, emptyComposter } from './composting';
 import { crush } from './anvils';
@@ -300,6 +300,7 @@ export class GameServer {
       if (h && h.bees.length === 0) for (let i = 2 + this.rng.nextInt(2); i > 0; i--) h.settle(this.mobs.unborn('bee', x, y, z), this.rng.nextInt(599));
       if (h) this.blockEntities.markDirty(h);
     };
+    this.sim.onGhastling = (x, y, z, facing) => { this.mobs.hatchGhastling(x, y, z, B.TURN_OF[facing] * -Math.PI / 8 + Math.PI); this.fxAt('ghastling', x + 0.5, y + 0.5, z + 0.5); };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
     this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
     this.sim.onPortalTick = (x, y, z) => {
@@ -921,6 +922,7 @@ export class GameServer {
    * two down; failing that, where the mount itself stands.
    */
   private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
+    if (m.type === 'happy_ghast') { const y = m.y + m.height; if (fitsPose(this.world, { x: m.x, y, z: m.z }, false)) return { x: m.x, y, z: m.z }; } // vanilla: on its back
     const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
     const by = Math.floor(m.y);
     for (const turn of [-Math.PI / 2, Math.PI / 2, Math.PI, 0, -Math.PI * 0.75, Math.PI * 0.75, -Math.PI / 4, Math.PI / 4]) {
@@ -966,7 +968,7 @@ export class GameServer {
     if (msg.sneak) { this.getOff(p); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
-    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint };
+    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump };
     if (m.type === 'camel' && m.sitting && m.ridden && msg.forward > 0) kneelTo(m, false);
     // vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more.
     if (msg.leap !== undefined && Number.isFinite(msg.leap) && m.ridden) {
@@ -978,7 +980,7 @@ export class GameServer {
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
   private openMount(p: ServerPlayer, m: Mob | null): boolean {
-    if (!m || !m.steed || m.type === 'strider' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
+    if (!m || !m.steed || m.type === 'strider' || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
     this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
     return true;
   }
@@ -2787,6 +2789,8 @@ export class GameServer {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
       this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid, () => this.fxAt('grind', x + 0.5, y + 0.5, z + 0.5)));
+    } else if (kind === 'loom') {
+      this.openMenu(p, new LoomMenu(this.menuOwner(p), valid, () => this.fxAt('loom', x + 0.5, y + 0.5, z + 0.5)));
     } else if (kind === 'smithing') {
       this.openMenu(p, new SmithingMenu(this.menuOwner(p), valid, () => this.fxAt('smith', x + 0.5, y + 1, z + 0.5)));
     } else if (kind === 'enchanting') {

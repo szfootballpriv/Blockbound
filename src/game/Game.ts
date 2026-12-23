@@ -16,7 +16,7 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type PhysicsState } from '../player/physics';
+import { among, backOf, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
@@ -81,13 +81,14 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { happy_ghast: 1, ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
  * outright); the drowned has its own gurgling voice.
  */
 const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; step: Animal | Monster }> = {
+  happy_ghast: { voice: null, pitch: 1, step: 'pig' },
   pig: { voice: 'pig', pitch: 1, step: 'pig' }, cow: { voice: 'cow', pitch: 1, step: 'cow' },
   sheep: { voice: 'sheep', pitch: 1, step: 'sheep' }, chicken: { voice: 'chicken', pitch: 1, step: 'chicken' },
   zombie: { voice: 'zombie', pitch: 1, step: 'zombie' }, skeleton: { voice: 'skeleton', pitch: 1, step: 'skeleton' },
@@ -934,6 +935,7 @@ export class Game {
       // (Until these have sounds of their own.)
       case 'strip': this.sfx('dig.wood', { ...at, pitch: 1.3 }); break;
       case 'carve': this.sfx('sheep.shear', at); break;
+      case 'loom': this.sfx('armor.equip_leather', { ...at, pitch: 0.9 }); break;
       case 'spearJab': this.sfx('attack.sweep', { ...at, volume: 0.6, pitch: power ? 1.15 : 1.35 }); break;
       case 'spearHit': this.sfx('attack.strong', { ...at, pitch: 0.9 }); break;
       case 'spearLunge': this.sfx('attack.sweep', { ...at, pitch: 0.75 }); break;
@@ -1306,7 +1308,7 @@ export class Game {
     this.books.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.arrows.update(a);
     this.mobs.shadows = s.entityShadows;
-    this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering, yaw: this.yaw, pitch: this.pitch };
+    this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering && !this.rises, yaw: this.yaw, pitch: this.pitch };
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
     this.others.update(a, cam.position.x, cam.position.y, cam.position.z, this.mobs.guests);
     {
@@ -1544,7 +1546,7 @@ export class Game {
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       if (this.mode !== 'spectator') this.pushFromMobs(p);
-      tickPhysics(p, {
+      among(this.backsUnder(p), () => tickPhysics(p, {
         forward: playing ? this.input.forward * slow : 0, strafe: playing ? this.input.strafe * slow : 0,
         jump: playing && (this.input.jump || this.jumpQueued),
         // Sneak descends while flying (vanilla); C still works too.
@@ -1556,7 +1558,7 @@ export class Game {
         soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
         grace: this.stats.effects.includes('dolphins_grace'),
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
-      }, this.world);
+      }, this.world));
     }
     this.jumpQueued = false;
     this.prevEyeH = this.eyeH;
@@ -1607,30 +1609,33 @@ export class Game {
   /** The mount obeys: the front seat of a saddled one. */
   private get steering(): boolean {
     const l = this.mount && this.mobs.lookOf(this.mount.id);
-    if (!l || this.mount!.seat !== 0 || !l.extra?.saddle || !MOBS[l.type].mount?.saddle) return false;
+    if (!l || this.mount!.seat !== 0 || !(l.type === 'happy_ghast' ? l.extra?.body : l.extra?.saddle && MOBS[l.type].mount?.saddle)) return false;
     // A strider goes where it likes unless warped fungus is held out before it (vanilla Strider.getControllingPassenger).
     return l.type !== 'strider' || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === 'blockbound:warped_fungus_on_a_stick');
   }
+
+  /** On a happy ghast the jump key takes them up. */
+  private get rises(): boolean { return !!this.mount && this.mobs.lookOf(this.mount.id)?.type === 'happy_ghast'; }
 
   /** Send the mount its rider's keys, charging a jump while the key is held (vanilla LocalPlayer.aiStep). */
   private rideTick(): void {
     const on = this.state === 'playing', jump = on && this.input.jump;
     let leap: number | undefined;
-    if (this.steering) {
+    if (this.steering && !this.rises) {
       if (this.leapTicks < 0 && ++this.leapTicks === 0) this.leapScale = 0;
       if (this.wasLeaping && !jump) { this.leapTicks = -10; leap = Math.floor(this.leapScale * 100); }
       else if (!this.wasLeaping && jump) { this.leapTicks = 0; this.leapScale = 0; }
       else if (this.wasLeaping) { this.leapTicks++; this.leapScale = this.leapTicks < 10 ? this.leapTicks * 0.1 : 0.8 + 2 / (this.leapTicks - 9) * 0.1; }
     } else this.leapScale = 0;
     this.wasLeaping = jump;
-    this.send({ t: 'ride', forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, sprint: on && this.input.sprint && (this.mode === 'creative' || this.stats.food > 6), yaw: this.yaw, pitch: this.pitch, leap });
+    this.send({ t: 'ride', ...(this.rises && jump ? { jump } : {}), forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, sprint: on && this.input.sprint && (this.mode === 'creative' || this.stats.food > 6), yaw: this.yaw, pitch: this.pitch, leap });
   }
 
   /** The mount's health, and its jump charge while it can be steered, for the HUD. */
   mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
     if (!l) return null;
-    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
+    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' && l.type !== 'happy_ghast' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 
   /**
@@ -1708,6 +1713,19 @@ export class Game {
   }
 
   private *bodies() { yield* this.mobs.bodies(); yield* this.others.bodies(); }
+
+  /** The backs of happy ghasts under this player's feet are ground to stand on; one that comes up under them lifts them. */
+  private backsUnder(p: PhysicsState): Box[] {
+    const out: Box[] = [];
+    if (this.mode === 'spectator') return out;
+    for (const b of this.mobs.bodies()) {
+      const top = b.y + b.height;
+      if (!b.back || p.y < top - 0.5 || p.y > top + 4 || Math.abs(p.x - b.x) > b.halfWidth + 1 || Math.abs(p.z - b.z) > b.halfWidth + 1) continue;
+      if (p.y < top && p.vy <= 0 && Math.abs(p.x - b.x) < b.halfWidth + 0.3 && Math.abs(p.z - b.z) < b.halfWidth + 0.3) p.y = top;
+      out.push(backOf(b.x, top, b.z, b.halfWidth));
+    }
+    return out;
+  }
 
   /**
    * Mobs and other players push the player out of their bodies (vanilla LivingEntity.push

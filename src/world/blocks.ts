@@ -108,7 +108,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -1016,11 +1016,11 @@ export const IS_BARREL = new Uint8Array(4096);
 export const BARREL = blockIdByName('blockbound:barrel');
 
 export const LOOM = register({
-  name: 'blockbound:loom', displayName: 'Loom', hardness: 2.5, tool: 'axe', facing: 'south', igniteOdds: 5, burnOdds: 5,
+  name: 'blockbound:loom', displayName: 'Loom', menu: 'loom', hardness: 2.5, tool: 'axe', facing: 'south', igniteOdds: 5, burnOdds: 5,
   textures: { top: 'loom_top', bottom: 'loom_bottom', side: 'loom_side', south: 'loom_front' },
 }).id;
 turning({ south: LOOM, ...Object.fromEntries(FACINGS.slice(1).map((facing) => [facing, register({
-  name: `blockbound:loom_${facing}`, displayName: 'Loom', hardness: 2.5, tool: 'axe', facing, igniteOdds: 5, burnOdds: 5, creative: false, item: 'blockbound:loom', drops: 'blockbound:loom',
+  name: `blockbound:loom_${facing}`, displayName: 'Loom', menu: 'loom', hardness: 2.5, tool: 'axe', facing, igniteOdds: 5, burnOdds: 5, creative: false, item: 'blockbound:loom', drops: 'blockbound:loom',
   textures: { top: 'loom_top', bottom: 'loom_bottom', side: 'loom_side', [facing]: 'loom_front' },
 }).id])) });
 export const FLETCHING_TABLE = register({

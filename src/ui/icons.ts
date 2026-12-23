@@ -1,3 +1,4 @@
+import { clothCanvas } from '../engine/cloth';
 import { liveLook } from '../engine/liveLooks';
 import { paintTiles, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
@@ -161,6 +162,22 @@ export function tileDataUrl(name: string, scale = 4, shade = 1): string {
   return c.toDataURL();
 }
 
+/** A banner with something woven into it. */
+function bannerIcon(item: string, patterns: NonNullable<ItemStack['patterns']>): string {
+  const key = item + JSON.stringify(patterns), hit = cache.get(key);
+  if (hit) return hit;
+  const c = document.createElement('canvas');
+  c.width = c.height = 64;
+  const g = c.getContext('2d')!;
+  g.imageSmoothingEnabled = false;
+  g.fillStyle = '#6b4f2a'; g.fillRect(30, 8, 4, 54); g.fillStyle = '#8a683a'; g.fillRect(16, 5, 32, 4);
+  g.drawImage(clothCanvas(item.slice(11, -7), patterns), 18, 8, 28, 48);
+  const url = c.toDataURL();
+  if (cache.size > 4000) cache.clear();
+  cache.set(key, url);
+  return url;
+}
+
 /** Turn the needles and wheels of every compass and clock on the page (once a tick). */
 export function liveIcons(): void {
   document.querySelectorAll<HTMLImageElement>('img[data-live]').forEach((img) => {
@@ -185,7 +202,7 @@ export function stackHtml(s: ItemStack | null): string {
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
   const at = s.lodestone, live = liveLook(s.item, at);
-  const icon = itemIcon(s.item, s.loaded ? 'crossbow_arrow' : live);
+  const icon = s.patterns?.length ? bannerIcon(s.item, s.patterns) : itemIcon(s.item, s.loaded ? 'crossbow_arrow' : live);
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
   return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;

@@ -1,5 +1,6 @@
 import { cleanName, copyStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { anvilWork, enchantable, enchanted, grindResult, grindXp, grindable, offered, smithResult, smithSlot, tableOffers, type AnvilWork, type TableOffer } from '../inventory/stations';
+import { MAX_LAYERS, loomChoices } from '../inventory/bannerPatterns';
 import { BREWING_FUEL, BREW_TICKS, FUEL_USES, isBottle, isIngredient } from '../inventory/brewing';
 import { BREW_FUEL, BREW_INGREDIENT, type BrewingStand } from './brewingStand';
 import type { MenuSnapshot } from '../game/protocol';
@@ -142,6 +143,43 @@ export class SmithingMenu extends Menu {
   }
   stillValid(): boolean { return this.valid(); }
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'smithing', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+
+/** A loom (vanilla LoomMenu): a banner and a dye make a layer of the pattern picked; some patterns need a sheet of their own, which is kept. */
+export class LoomMenu extends Menu {
+  readonly kind = 'loom' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null, null];
+  protected readonly lent = [0, 1, 2];
+  private cuts: string[] = [];
+  private picked = -1;
+
+  constructor(owner: MenuOwner, private valid: () => boolean, private used: () => void = () => undefined) { super(owner); }
+
+  private static slotOf(item: string): number { return /_banner$/.test(item) ? 0 : /_dye$/.test(item) ? 1 : /_banner_pattern$/.test(item) ? 2 : -1; }
+  protected slotKind(i: number) { return i === 3 ? 'result' as const : 'normal' as const; }
+  protected mayPlace(i: number, s: ItemStack): boolean { return i < 3 && LoomMenu.slotOf(s.item) === i; }
+  protected quickMoveTargets(s: ItemStack): number[] | null { const i = LoomMenu.slotOf(s.item); return i < 0 ? null : [i]; }
+  protected changed(i: number): void {
+    if (i >= 3) return;
+    const [banner, dye, sheet] = this.slots, was = this.cuts[this.picked];
+    this.cuts = banner && dye ? loomChoices(sheet?.item ?? null).map((p) => p.id) : [];
+    // A sheet has one pattern, which is picked at once; else what was picked stays while it can.
+    this.picked = this.cuts.length === 1 ? 0 : this.cuts.indexOf(was ?? '');
+    this.update();
+  }
+  private update(): void {
+    const [banner, dye] = this.slots, id = this.cuts[this.picked];
+    this.slots[3] = banner && dye && id && (banner.patterns?.length ?? 0) < MAX_LAYERS ? { ...copyStack(banner, 1), patterns: [...(banner.patterns ?? []), [id, dye.item.slice(11, -4)]] } : null;
+  }
+  choose(i: number): void { if (i >= 0 && i < this.cuts.length) { this.picked = i; this.update(); } }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    for (let i = 0; i < 2; i++) { const s = this.slots[i]; if (s && --s.count <= 0) this.slots[i] = null; }
+    this.changed(0);
+    this.owner.onCrafted?.(taken);
+    this.used();
+  }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'loom', slots: this.slots.map((s) => (s ? copyStack(s) : null)), cuts: [...this.cuts], picked: this.picked }; }
 }
 
 /** A brewing stand's slots: three bottles, the ingredient, the powder (vanilla BrewingStandMenu). */

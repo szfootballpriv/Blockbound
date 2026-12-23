@@ -12,8 +12,8 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
-  | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman'];
+  | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
@@ -28,7 +28,7 @@ export interface MountDef {
   /** Takes a saddle, and obeys its rider once it wears one. */
   saddle: boolean;
   /** What it wears on its body: horse armor, a carpet, or nothing. */
-  armor: 'horse' | 'carpet' | null;
+  armor: 'horse' | 'carpet' | 'harness' | null;
   /** Can carry a chest. */
   chest: boolean;
   /** Wild ones must be ridden until they give in: the most temper they can have (vanilla getMaxTemper), or 0 for those nobody tames so. */
@@ -50,8 +50,9 @@ export const KNEEL_DROP = 1.43;
  * positionRider), down with a kneeling camel, which has room for a second
  * rider behind the hump.
  */
-export function seatOffset(type: MobType, seat: number, rear: number, kneel: number): { back: number; up: number } {
+export function seatOffset(type: MobType, seat: number, rear: number, kneel: number): { back: number; up: number; /** To the right. */ side?: number } {
   const d = MOBS[type];
+  if (type === 'happy_ghast') return { back: [-1.7, 0, 1.7, 0][seat] ?? 0, up: d.seatHeight, side: [0, -1.7, 0, 1.7][seat] ?? 0 };
   if (type === 'camel') return { back: seat === 0 ? -0.5 : 0.7, up: d.seatHeight - KNEEL_DROP * kneel };
   return { back: d.seatBack + 0.7 * rear, up: d.seatHeight + 0.15 * rear };
 }
@@ -510,6 +511,11 @@ export const MOBS: Record<MobType, MobDef> = {
   }),
   // The Nether's own (see server/mobs/nether.ts, piglin.ts, strider.ts), and endermen.
   ghast: def({ type: 'ghast', eggColours: [0xf9f9f9, 0xbcbcbc], displayName: 'Ghast', category: 'monster', maxHealth: 10, width: 4, height: 4, eyeHeight: 2.6, speed: 0.1, followRange: 100, fireImmune: true, floats: true, scale: 4.5, noFallDamage: true }),
+  // vanilla HappyGhast: a mount for the sky (see server/mobs/happyGhast.ts).
+  happy_ghast: def({
+    type: 'happy_ghast', eggColours: [0xf2ebe2, 0xd8a8a0], displayName: 'Happy Ghast', category: 'creature', maxHealth: 20, width: 4, height: 4, eyeHeight: 2.6, speed: 0.05, floats: true, scale: 4, babyScale: 0.2375, noFallDamage: true,
+    food: ['blockbound:snowball'], ambientInterval: 120, seatHeight: 4, mount: { seats: 4, saddle: false, armor: 'harness', chest: false, temper: 0, gentle: true },
+  }),
   blaze: def({ type: 'blaze', eggColours: [0xf6b201, 0xfff87e], displayName: 'Blaze', category: 'monster', maxHealth: 20, width: 0.6, height: 1.8, speed: 0.23, attack: 6, followRange: 48, fireImmune: true, hatesWater: true, flutters: true, noFallDamage: true, xp: 10 }),
   wither_skeleton: def({ type: 'wither_skeleton', eggColours: [0x141414, 0x474d4d], displayName: 'Wither Skeleton', category: 'monster', maxHealth: 20, width: 0.7, height: 2.4, eyeHeight: 2.1, speed: 0.25, attack: 4, fireImmune: true, undead: true, scale: 1.2, ridingOffset: -0.875 }),
   magma_cube: def({ type: 'magma_cube', eggColours: [0x340000, 0xfcfc00], displayName: 'Magma Cube', category: 'monster', maxHealth: 1, width: 0.52, height: 0.52, eyeHeight: 0.325, speed: 0.2, fireImmune: true, noFallDamage: true }),

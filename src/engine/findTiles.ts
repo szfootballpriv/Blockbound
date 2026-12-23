@@ -61,13 +61,12 @@ function spear(t: Tile, mat: ToolMaterial): void {
     [14, 1, light], [13, 2, light], [12, 3, light], [11, 4, base], [10, 5, rim], [12, 5, scale(rim, 0.8)], [10, 3, rim], [13, 4, shade], [9, 4, rim], [11, 2, shade], [12, 6, scale(rim, 0.8)],
   ] as [number, number, RGB][]) t.set(x, y, c);
 }
-/** The spear as it is held: twice as fine, so a thin shaft and a long point (drawn at twice the size). */
+/** The colours of a spear held in the hand, a texel each: along the shaft in the first row, the head in the second (see spearModel). */
 function spearHeld(t: Tile, mat: ToolMaterial): void {
   clear(t);
   const [rim, shade, base, light, shine] = TONES[mat];
-  for (let i = 0; i <= 12; i++) t.set(i, 15 - i, i === 11 || i === 12 ? [188, 176, 148] : i % 3 === 0 ? WOOD[3] : i % 3 === 1 ? WOOD[2] : WOOD[1]);
-  t.set(13, 2, base); t.set(14, 1, light); t.set(15, 0, shine);
-  t.set(12, 2, rim); t.set(13, 3, shade); t.set(13, 1, light); t.set(14, 2, shade); t.set(12, 3, base);
+  for (let i = 0; i < S; i++) t.set(i, 0, [WOOD[2], WOOD[1], WOOD[2], WOOD[3], WOOD[2], WOOD[3], WOOD[1]][i * 5 % 7]);
+  [rim, shade, base, light, shine, [196, 184, 154], [150, 134, 102], WOOD[0]].forEach((c, i) => t.set(i, 1, c as RGB));
 }
 
 function rod(t: Tile, cast: boolean): void {

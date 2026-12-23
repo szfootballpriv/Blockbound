@@ -1,3 +1,4 @@
+import { tickHappyGhast, useOnHappyGhast } from './happyGhast';
 import { bonusDamage, enchantLevel, protection, wearAfter } from '../../inventory/enchantments';
 import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
@@ -518,6 +519,7 @@ export class MobManager implements MobEnv {
   }
 
   raining(): boolean { return this.host.raining(); }
+  rainingAt(x: number, y: number, z: number): boolean { return this.host.rainingAt(x, y, z); }
   beesStayHome(): boolean { return this.host.beesStayHome(); }
   hiveAt(x: number, y: number, z: number): Hive | null { return this.host.hiveAt(x, y, z); }
   hivesNear(x: number, y: number, z: number, r: number): Hive[] { return this.host.hivesNear(x, y, z, r); }
@@ -597,6 +599,14 @@ export class MobManager implements MobEnv {
     const at = () => Math.max(0.2, Math.min(0.8, this.rand()));
     for (let n = 2 + Math.floor(this.rand() * 4); n > 0; n--) this.spawn('tadpole', x + at(), y - 0.5, z + at());
   }
+  /** A dried ghast has had water enough (vanilla DriedGhastBlock.spawnGhastling). */
+  hatchGhastling(x: number, y: number, z: number, yaw: number): void {
+    const m = this.spawn('happy_ghast', x + 0.5, y, z + 0.5, yaw);
+    m.setGrowAge(BABY_START_AGE);
+    m.persistent = true;
+    this.event(m, 'grow');
+  }
+
   /** Turtle eggs hatch: this beach is home to each of them (vanilla TurtleEggBlock.randomTick). */
   hatchTurtles(x: number, y: number, z: number, n: number): void {
     for (let i = 0; i < n; i++) {
@@ -1138,6 +1148,7 @@ export class MobManager implements MobEnv {
     if (m.calm > 0) m.calm--;
     if (!m.noAi) switch (m.type) {
       case 'ghast': tickGhast(m, this); break;
+      case 'happy_ghast': tickHappyGhast(m, this); break;
       case 'blaze': tickBlaze(m, this); break;
       case 'zombified_piglin': this.tickAnger(m); tickZombified(m, this); break;
       case 'piglin': case 'piglin_brute': tickPiglin(m, this); break;
@@ -1811,6 +1822,7 @@ export class MobManager implements MobEnv {
 
   /** A player uses an item, or a bare hand, on a mount nobody rides (vanilla AbstractHorse.mobInteract). */
   interactMount(m: Mob, playerId: string, item: string | null, sneaking = false): 'used' | 'done' | 'ride' | false {
+    if (m.type === 'happy_ghast') return useOnHappyGhast(m, item, sneaking, () => this.growBy(m, Math.floor(Math.floor(-m.growAge / 20) * 0.1)));
     if (m.type === 'strider') {
       // vanilla Strider.mobInteract: fed like any animal, saddled when grown, and then sat on.
       if (!m.alive) return false;
@@ -2191,6 +2203,13 @@ export class MobManager implements MobEnv {
   /** Mobs whose box touches the box given. */
   *touching(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Generator<Mob> {
     for (const m of this.mobs.values()) if (m.alive && m.touches(minX, minY, minZ, maxX, maxY, maxZ)) yield m;
+  }
+
+  /** Happy ghasts whose back someone at p may be standing on. */
+  backsNear(p: { x: number; y: number; z: number }): { x: number; z: number; top: number; halfWidth: number }[] {
+    const out: { x: number; z: number; top: number; halfWidth: number }[] = [];
+    for (const m of this.mobs.values()) if (m.type === 'happy_ghast' && m.alive && !m.baby && Math.abs(p.x - m.x) < 4 && Math.abs(p.z - m.z) < 4 && p.y > m.y + m.height - 1.2 && p.y < m.y + m.height + 5) out.push({ x: m.x, z: m.z, top: m.y + m.height, halfWidth: m.width / 2 });
+    return out;
   }
 
   // --- Chunks: generation spawns, saving and loading ------------------------

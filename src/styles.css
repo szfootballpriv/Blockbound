@@ -311,6 +311,14 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .grind-col { display: flex; flex-direction: column; gap: calc(2 * var(--px)); }
 .cuts, .offers { overflow-y: auto; background: #6f6f6f; box-shadow: inset var(--px) var(--px) 0 #373737, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #fff; padding: var(--px); touch-action: pan-y; }
 .cuts { width: calc(74 * var(--px)); height: calc(56 * var(--px)); display: grid; grid-template-columns: repeat(4, calc(16 * var(--px))); grid-auto-rows: calc(18 * var(--px)); }
+.loom-area { display: flex; align-items: center; gap: calc(6 * var(--px)); margin: 0 0 calc(5 * var(--px)); }
+.loom-in { display: flex; flex-direction: column; align-items: center; gap: calc(3 * var(--px)); }
+.loom-in > div:first-child { display: flex; gap: calc(3 * var(--px)); }
+.loom-cuts { width: calc(66 * var(--px)); grid-template-columns: repeat(4, calc(14 * var(--px))); grid-auto-rows: calc(22 * var(--px)); }
+.cut.weave img { width: calc(10 * var(--px)); height: calc(20 * var(--px)); }
+.loom-out { display: flex; flex-direction: column; align-items: center; gap: calc(4 * var(--px)); }
+.loom-out canvas { width: calc(20 * var(--px)); height: calc(40 * var(--px)); image-rendering: pixelated; background: #8b8b8b; box-shadow: 0 0 0 var(--px) #373737; }
+.loom-out canvas.full { box-shadow: 0 0 0 var(--px) #c03028; }
 .offers { width: calc(94 * var(--px)); height: calc(76 * var(--px)); flex: none; }
 [data-layout^=merchant] .inv-hint { display: none; }
 .cut, .offer { font-family: var(--font); background: #c6c6c6; border: 0; padding: 0; margin: 0; cursor: pointer; color: #fff; box-shadow: inset var(--px) var(--px) 0 #fff, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #7a7a7a; }

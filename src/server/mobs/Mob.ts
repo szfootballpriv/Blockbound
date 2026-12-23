@@ -1,3 +1,4 @@
+import { steerHappyGhast } from './ghastRide';
 import type { World } from '../../world/World';
 import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
@@ -160,7 +161,7 @@ export interface MountData {
 export type SavedMount = Omit<MountData, 'version'>;
 
 /** What the player steering a mount wants of it. */
-export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number; sprint?: boolean }
+export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number; sprint?: boolean; /** The jump key is down (happy ghasts rise). */ jump?: boolean }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
 export const BABY_START_AGE = -24000;
@@ -265,6 +266,8 @@ export class Mob implements MovingBody {
   steed: MountData | null = null;
   readonly riders: string[] = [];
   /** The steering player's keys and view, and a jump waiting to happen (0-1; vanilla playerJumpPendingScale). */
+  /** A happy ghast someone stands on keeps still for so many more ticks. */
+  still = 0;
   rideInput: RideInput | null = null;
   leap = 0;
   private leaping = false;
@@ -544,7 +547,7 @@ export class Mob implements MovingBody {
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
   /** A player holds the reins: saddled, and someone in front (vanilla getControllingPassenger). */
-  get ridden(): boolean { return (this.type !== 'strider' || this.lured) && this.rideInput !== null && this.riders.length > 0 && this.steed?.saddle != null; }
+  get ridden(): boolean { return (this.type !== 'strider' || this.lured) && this.rideInput !== null && this.riders.length > 0 && (this.type === 'happy_ghast' ? this.still <= 0 && this.steed?.body : this.steed?.saddle) != null; }
   get alive(): boolean { return !this.dead && !this.removed; }
 
   /** The held item's id, if any. */
@@ -684,7 +687,8 @@ export class Mob implements MovingBody {
    */
   seatAt(seat: number): { x: number; y: number; z: number } {
     const o = seatOffset(this.type, seat, this.rear, this.kneel);
-    return { x: this.x + Math.sin(this.yaw) * o.back, y: this.y + o.up, z: this.z + Math.cos(this.yaw) * o.back };
+    const s = o.side ?? 0;
+    return { x: this.x + Math.sin(this.yaw) * o.back + Math.cos(this.yaw) * s, y: this.y + o.up, z: this.z + Math.cos(this.yaw) * o.back - Math.sin(this.yaw) * s };
   }
 
   /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
@@ -1261,6 +1265,7 @@ export class Mob implements MovingBody {
    * water it swims with its back out.
    */
   private steer(world: World): void {
+    if (this.type === 'happy_ghast') { steerHappyGhast(this); return; }
     const r = this.rideInput!, mount = this.steed!;
     this.yaw = this.headYaw = wrap(r.yaw);
     this.pitch = r.pitch * 0.5;

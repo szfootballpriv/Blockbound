@@ -102,6 +102,8 @@ export interface MobEnv {
   foxPicksBerries(m: Mob, x: number, y: number, z: number): void;
   /** Is it raining anywhere; do bees keep to their hives now (night or rain)? */
   raining(): boolean;
+  /** Does rain fall on this cell? */
+  rainingAt(x: number, y: number, z: number): boolean;
   beesStayHome(): boolean;
   /** The hive at a cell, and those with room within `r` blocks, nearest first. */
   hiveAt(x: number, y: number, z: number): Hive | null;

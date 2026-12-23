@@ -28,7 +28,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
 export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
@@ -43,7 +43,7 @@ export interface MenuSnapshot {
    * mount: [saddle, body armor], then the 15 slots of its chest if it carries one;
    * stonecutter: [input, result]; grindstone, anvil and merchant: [input, input, result];
    * enchanting: [item, lapis lazuli]; brewing: [three bottles, ingredient, blaze powder];
-   * smithing: [template, what to upgrade, material, result].
+   * smithing: [template, what to upgrade, material, result]; loom: [banner, dye, pattern, result].
    */
   slots: (ItemStack | null)[];
   /** Furnace and brewing stand: remaining fuel (0-1) and progress (0-1); and the ticks a brew still takes. */
@@ -54,7 +54,7 @@ export interface MenuSnapshot {
   mob?: number;
   /** What it is called, where its kind does not say (a barrel, a smoker, a villager's trade). */
   title?: string;
-  /** Stonecutters: what the stone can be cut to, and which is chosen (-1: none). */
+  /** Stonecutters and looms: what the stone can be cut to or the patterns there are, and which is chosen (-1: none). */
   cuts?: string[];
   picked?: number;
   /** Traders: their list, and for villagers their level and how far they are to the next (0-1). */
@@ -133,7 +133,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** An axe strips a log; shears carve a pumpkin; a compass is set by a lodestone. */
   /** Spears: a jab, one that hit, the lunge after it, and lowered long enough to be carried into someone. `count` 1: a wooden one. */
   | 'spearJab' | 'spearHit' | 'spearLunge' | 'spearReady'
-  | 'strip' | 'carve' | 'lodestone'
+  | 'loom' | 'ghastling' | 'strip' | 'carve' | 'lodestone'
   /** Something is put on a shelf, taken off it, or changes places with what was there. */
   | 'shelfPut' | 'shelfTake' | 'shelfSwap'
   /** Food goes over a campfire; one is put out. */
@@ -309,7 +309,7 @@ export type ClientMessage =
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number }
+  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }

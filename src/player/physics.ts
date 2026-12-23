@@ -166,12 +166,23 @@ export function boxesIntersect(a: Box, b: Box): boolean {
   return a.minX < b.maxX && a.maxX > b.minX && a.minY < b.maxY && a.maxY > b.minY && a.minZ < b.maxZ && a.maxZ > b.minZ;
 }
 
+let bodies: Box[] = [];
+/** Do something in a world where these bodies are solid as well (the back of a happy ghast). */
+export function among<T>(boxes: Box[], fn: () => T): T {
+  const before = bodies;
+  bodies = boxes;
+  try { return fn(); } finally { bodies = before; }
+}
+/** The back of a mob for a player above it (vanilla HappyGhast.canBeCollidedWith): a thin floor. */
+export const backOf = (x: number, top: number, z: number, halfWidth: number): Box => ({ minX: x - halfWidth, maxX: x + halfWidth, minZ: z - halfWidth, maxZ: z + halfWidth, minY: top - 0.25, maxY: top });
+
 /**
  * Collision boxes of blocks that intersect `box`, using each block's own shape
  * (cactus, lily pads...). Unloaded chunks count as solid.
  */
 export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
   out.length = 0;
+  for (const b of bodies) if (boxesIntersect(b, box)) out.push(b);
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
   // One row further down: fences and walls reach half a block into the cell above them.
   const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);

@@ -47,6 +47,8 @@ export function defaultWeather(): WeatherState {
   return { raining: false, rainTime: 0, thundering: false, thunderTime: 0 };
 }
 
+/** Ticks from one stage of a dried ghast to the next (vanilla HYDRATION_TICK_DELAY). */
+export const HYDRATION_TICKS = 5000;
 /** Java Edition "randomTickSpeed" default. */
 export const RANDOM_TICK_SPEED = 3;
 /** Chunks within this distance (in chunks) of a player are simulated. */
@@ -71,6 +73,8 @@ export class WorldSim {
   /** Leaves at (x, y, z) decayed: the server drops their loot (called before the block goes). */
   /** Turtle eggs cracked (`hatched` 0) or hatched (how many) here. */
   onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
+  /** A dried ghast came to life here. */
+  onGhastling: ((x: number, y: number, z: number, facing: B.Horizontal) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
   /** A portal in a world of the living had its random tick: something may come through. */
   onPortalTick: ((x: number, y: number, z: number) => void) | null = null;
@@ -118,6 +122,9 @@ export class WorldSim {
     if (B.FIRE_AGE[ch.id] >= 0) this.world.ticks.schedule(ch.x, ch.y, ch.z, fireTickDelay(this.rng));
     // vanilla FrogspawnBlock.onPlace: it hatches in 3 to 10 minutes.
     if (ch.id === B.FROGSPAWN && ch.prev !== B.FROGSPAWN) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(3600, 11999));
+    // vanilla DriedGhastBlock: in water it gets livelier every 5000 ticks, out of it it dries up as slowly.
+    const ghast = B.GHAST_STATE[ch.id];
+    if (ghast && (ghast.wet || ghast.hydration > 0) && !this.world.ticks.isScheduled(ch.x, ch.y, ch.z)) this.world.ticks.schedule(ch.x, ch.y, ch.z, HYDRATION_TICKS);
     // vanilla FrostedIceBlock.onPlace: it holds for three to six seconds.
     if (ch.id === B.FROSTED_ICE[0] && ch.prev !== ch.id) this.world.ticks.schedule(ch.x, ch.y, ch.z, this.range(60, 120));
     // vanilla ComposterBlock: a full one is ready a second later.
@@ -229,6 +236,8 @@ export class WorldSim {
         this.onNest?.(x, y, z);
       } else if (B.COMPOST_LEVEL[id] === 7) {
         this.world.setBlock(x, y, z, B.COMPOSTERS[8]);
+      } else if (B.GHAST_STATE[id]) {
+        this.tickDriedGhast(x, y, z, id);
       } else if (id === B.FROGSPAWN) {
         const ok = canSurvive(this.reader, x, y, z, id);
         this.world.setBlock(x, y, z, B.AIR);
@@ -308,6 +317,12 @@ export class WorldSim {
         }
       }
     }
+  }
+
+  private tickDriedGhast(x: number, y: number, z: number, id: number): void {
+    const s = B.GHAST_STATE[id]!;
+    if (s.wet && s.hydration === 3) { this.world.setBlock(x, y, z, B.WATER); this.onGhastling?.(x, y, z, s.facing); return; }
+    if (s.wet || s.hydration > 0) this.world.setBlock(x, y, z, B.ghastBlock({ ...s, hydration: s.hydration + (s.wet ? 1 : -1) }));
   }
 
   private light(x: number, y: number, z: number): number {

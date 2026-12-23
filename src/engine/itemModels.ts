@@ -203,13 +203,47 @@ function spriteModel(tile: string, tint: [number, number, number]): THREE.Buffer
   return b.build();
 }
 
-/** The model for an item id (cached). Unknown items get a stone cube. */
+/**
+ * A spear for the hand, lying along the rising diagonal like the other
+ * tools: a straight slim shaft, a binding, and a long leaf-shaped blade with
+ * a ridge down its middle that runs out to a point. (A sprite's staircase
+ * of pixels is all shaft when it points away from the eye.)
+ */
+function spearModel(tile: string): THREE.BufferGeometry {
+  const b = new Builder(), layer = tileIndex(tile), r = Math.SQRT1_2, P = Math.SQRT2 / 28, white = [1, 1, 1];
+  // `l` along the spear from its butt, `c` across it, both in pixels of a 28th of its length.
+  const at = (l: number, c: number, z: number) => [-0.5 + (l * r - c * r) * P, -0.5 + (l * r + c * r) * P, z * P];
+  const box = (l0: number, l1: number, half: number, deep: number, col: number, row: number, shift = 0) => {
+    const u = (col + 0.5) / 16, v = (row + 0.5) / 16, uv = [[u, v], [u, v], [u, v], [u, v]], c0 = shift - half, c1 = shift + half;
+    b.quad(at(l0, c0, deep), at(l1, c0, deep), at(l1, c1, deep), at(l0, c1, deep), [0, 0, 1], uv, layer, white);
+    b.quad(at(l0, c1, -deep), at(l1, c1, -deep), at(l1, c0, -deep), at(l0, c0, -deep), [0, 0, -1], uv, layer, white);
+    b.quad(at(l0, c1, deep), at(l1, c1, deep), at(l1, c1, -deep), at(l0, c1, -deep), [-r, r, 0], uv, layer, white);
+    b.quad(at(l0, c0, -deep), at(l1, c0, -deep), at(l1, c0, deep), at(l0, c0, deep), [r, -r, 0], uv, layer, white);
+    b.quad(at(l1, c0, deep), at(l1, c0, -deep), at(l1, c1, -deep), at(l1, c1, deep), [r, r, 0], uv, layer, white);
+    b.quad(at(l0, c0, -deep), at(l0, c0, deep), at(l0, c1, deep), at(l0, c1, -deep), [-r, -r, 0], uv, layer, white);
+  };
+  for (let i = 0; i < 16; i++) box(i, i + 1, 0.42, 0.42, i % 16, 0);
+  for (let i = 0; i < 3; i++) box(15.5 + i * 0.7, 16.2 + i * 0.7, 0.66, 0.66, 5 + (i & 1), 1);
+  // Socket, then the blade row by row: a thin edge on both sides of a thicker ridge.
+  box(17.6, 18.7, 0.9, 0.7, 0, 1);
+  const rows = [1.25, 1.85, 2.1, 2.05, 1.95, 1.8, 1.65, 1.5, 1.3, 1.1, 0.9, 0.7, 0.45, 0.22];
+  rows.forEach((w, i) => {
+    const l = 18.7 + i;
+    if (w > 0.7) for (const s of [-1, 1]) {
+      box(l, l + 1, 0.3, 0.2, s > 0 ? 4 : 1, 1, s * (w - 0.3));
+      if (w > 1.2) box(l, l + 1, (w - 1.1) / 2, 0.34, s > 0 ? 3 : 2, 1, s * (0.5 + (w - 1.1) / 2));
+    }
+    box(l, l + 1, w > 0.7 ? 0.5 : w, i > 11 ? 0.3 : 0.56, i > 11 ? 4 : i > 8 ? 2 : 1, 1);
+  });
+  return b.build();
+}
+
 /** A flat sprite model of a texture tile by name (bow pulling stages). */
 export function iconModel(tile: string): ItemModel {
   const key = `icon:${tile}`;
   const hit = cache.get(key);
   if (hit) return hit;
-  const model = { geometry: spriteModel(tile, [1, 1, 1]), cube: false };
+  const model = { geometry: tile.endsWith('_spear_held') ? spearModel(tile) : spriteModel(tile, [1, 1, 1]), cube: false };
   cache.set(key, model);
   return model;
 }

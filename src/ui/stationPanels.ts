@@ -1,3 +1,5 @@
+import { clothCanvas } from '../engine/cloth';
+import { MAX_LAYERS } from '../inventory/bannerPatterns';
 import { enchantName } from '../inventory/enchantments';
 import { MAX_NAME } from '../inventory/Inventory';
 import { TOO_EXPENSIVE } from '../inventory/stations';
@@ -117,13 +119,40 @@ export function smithingPanel(): string {
       <div class="smith-main">
         <div class="smith-head"><img class="anvil-hammer" src="${hammer()}" alt=""><div class="title">Upgrade Gear</div></div>
         <div class="anvil-row">
-          ${slot(0, 'template', 'netherite_upgrade_smithing_template')}${slot(1, 'base', 'diamond_sword', 'diamond_chestplate', 'diamond_pickaxe', 'diamond_boots')}${slot(2, 'material', 'netherite_ingot')}
+          ${slot(0, 'template', 'netherite_upgrade_smithing_template', 'rib_armor_trim_smithing_template', 'netherite_upgrade_smithing_template', 'snout_armor_trim_smithing_template')}${slot(1, 'base', 'diamond_sword', 'diamond_chestplate', 'diamond_pickaxe', 'diamond_boots')}${slot(2, 'material', 'netherite_ingot', 'gold_ingot', 'netherite_ingot', 'emerald')}
           <img class="arrow" src="${arrowIcon(false)}" alt="" data-smith-arrow>
           <div class="inv-slot result" data-menu-slot="3" data-testid="smith-output"></div>
         </div>
       </div>
       <div class="player-preview smith-preview" data-testid="smith-preview"><img alt=""></div>
     </div>`;
+}
+
+/** A loom (vanilla LoomScreen): banner, dye and sheet on the left, the patterns to pick from, and the banner as it will hang. */
+export function loomPanel(): string {
+  const slot = (i: number, name: string, item: string) => `<div class="inv-slot smith-slot" data-menu-slot="${i}" data-testid="loom-${name}" style="--outline:url(${itemIcon(`blockbound:${item}`)})"></div>`;
+  return `
+    <div class="title">Loom</div>
+    <div class="loom-area" data-testid="loom">
+      <div class="loom-in"><div>${slot(0, 'banner', 'white_banner')}${slot(1, 'dye', 'yellow_dye')}</div>${slot(2, 'sheet', 'flower_banner_pattern')}</div>
+      <div class="cuts loom-cuts" data-weaves></div>
+      <div class="loom-out"><canvas width="20" height="40" data-cloth aria-hidden="true"></canvas><div class="inv-slot result" data-menu-slot="3" data-testid="loom-output"></div></div>
+    </div>`;
+}
+const weaves = new Map<string, string>();
+/** The picture on a pattern's button: the pattern in white on dark cloth. */
+export function weaveIcon(id: string): string {
+  let src = weaves.get(id);
+  if (!src) weaves.set(id, src = clothCanvas('gray', [[id, 'white']]).toDataURL());
+  return src;
+}
+/** The cloth with everything on it, the layer to come included. */
+export function renderLoom(root: HTMLElement, m: MenuSnapshot): void {
+  const s = m.slots[3] ?? m.slots[0], c = root.querySelector<HTMLCanvasElement>('[data-cloth]')!, g = c.getContext('2d')!;
+  g.clearRect(0, 0, c.width, c.height);
+  if (s) g.drawImage(clothCanvas(s.item.slice(11, -7), s.patterns ?? []), 0, 0);
+  // (vanilla: a banner that has no room for another layer.)
+  c.classList.toggle('full', !!s && !m.slots[3] && (s.patterns?.length ?? 0) >= MAX_LAYERS);
 }
 
 /** A cross goes over the arrow when what is there makes nothing. */

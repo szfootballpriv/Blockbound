@@ -128,6 +128,7 @@ export class Room {
     const { meta, db } = this, { world } = server, dimension = world.dimension.id, main = dimension === meta.dimension;
     server.difficultyLocked = false;
     const guard = new MoveGuard(world, () => server.tickCount, (p) => this.crowd(server, p));
+    guard.backs = (p) => server.mobs.backsNear(p);
     server.guard = guard;
     world.onBlockChanged((c) => guard.blockChanged(c.x, c.y, c.z));
     const chunks = new RoomChunks(world, this.workers, { dimension, seed: meta.seed, generator: meta.generator ?? 1 }, saved.get(dimension) ?? new Set(), async (cx, cz) => {

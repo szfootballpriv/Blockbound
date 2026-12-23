@@ -2,7 +2,7 @@ import type { ClientMessage } from '../game/protocol';
 import { enchantLevel } from '../inventory/enchantments';
 import { gravityOf } from '../mobs/effects';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, moveBox, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, moveBox, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
 import type { ServerPlayer } from './GameServer';
@@ -56,6 +56,9 @@ export class MoveGuard {
 
   /** `crowd`: how many bodies touch this player, each of which nudges it. */
   constructor(private world: BlockSource, private tick: () => number, private crowd: (p: ServerPlayer) => number, private now: () => number = () => performance.now()) {}
+
+  /** The backs near a player that hold them (happy ghasts). */
+  backs: (p: ServerPlayer) => { x: number; z: number; top: number; halfWidth: number }[] = () => [];
 
   private state(p: ServerPlayer): State {
     let s = this.states.get(p.id);
@@ -154,6 +157,13 @@ export class MoveGuard {
    * found. Otherwise where the player is instead: falling where it was.
    */
   check(p: ServerPlayer, m: Move): { x: number; y: number; z: number } | null {
+    const backs = this.backs(p);
+    if (!backs.length) return this.judge(p, m);
+    // (They see it a moment late: a little higher or lower than it is now is as good.)
+    return among(backs.map((b) => backOf(b.x, Math.max(b.top - 0.8, Math.min(b.top + 0.8, m.y)), b.z, b.halfWidth + 0.3)), () => this.judge(p, m));
+  }
+
+  private judge(p: ServerPlayer, m: Move): { x: number; y: number; z: number } | null {
     const s = this.state(p), at = this.now();
     s.tokens = Math.min(BURST, s.tokens + (at - s.at) * RATE / 1000);
     s.at = at;

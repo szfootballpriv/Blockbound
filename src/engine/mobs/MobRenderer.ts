@@ -17,6 +17,7 @@ import { WANDERING_TRADER, poseVillager, villagerModel } from './villager';
 import { BOGGED, CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, WITHER_SKELETON, ZOMBIE } from './monsters';
 import { piglinModel, posePiglin } from './piglin';
 import { ENDERMAN, poseEnderman } from './enderman';
+import { HAPPY_GHAST, harnessModel, poseHappyGhast } from './happyGhast';
 import { ghastModel, poseGhast } from './ghast';
 import { BLAZE, poseBlaze } from './blaze';
 import { MAGMA_CUBE, poseMagmaCube } from './magmaCube';
@@ -54,7 +55,7 @@ const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
-  ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
+  ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
@@ -312,7 +313,7 @@ interface TypeAssets {
 }
 
 const MODELS: Record<MobType, ModelDef> = {
-  ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
+  happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
@@ -416,6 +417,10 @@ export function bodyArmorOf(type: MobType, extra: MobExtra | null): { key: strin
   if (familyOf(type) === 'llama') {
     const c = extra?.body?.match(/:(\w+)_carpet$/)?.[1] ?? (type === 'trader_llama' ? 'trader' : null);
     return c ? { key: `llama:${c}`, make: () => llamaDecorModel(c as DyeColour | 'trader') } : null;
+  }
+  if (type === 'happy_ghast') {
+    const c = extra?.body?.match(/:(\w+)_harness$/)?.[1];
+    return c ? { key: `harness:${c}`, make: () => harnessModel(c as DyeColour) } : null;
   }
   const m = extra?.body ? getItem(extra.body)?.horseArmor?.material : undefined;
   return m && type === 'horse' ? { key: `horse:${m}`, make: () => horseArmorModel(m) } : null;
@@ -693,7 +698,7 @@ export class MobRenderer {
     const r = this.mobs.get(id);
     if (!r) return null;
     const o = seatOffset(r.type, seat, r.oCrouch + (r.crouch - r.oCrouch) * a, r.oSit + (r.sit - r.oSit) * a), yaw = lerpAngle(r.pyaw, r.yaw, a);
-    return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * o.back, y: r.py + (r.y - r.py) * a + o.up, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * o.back };
+    return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * o.back + Math.cos(yaw) * (o.side ?? 0), y: r.py + (r.y - r.py) * a + o.up, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * o.back - Math.sin(yaw) * (o.side ?? 0) };
   }
 
   /** What a mob looks like, for drawing it elsewhere. */
@@ -815,12 +820,12 @@ export class MobRenderer {
    * local player out of them (vanilla LocalPlayer pushEntities). Riders
    * move with their vehicle and are left out.
    */
-  *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {
+  *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number; /** It can be stood on. */ back?: boolean }> {
     for (const r of this.mobs.values()) {
       if (r.dying || r.extra?.vehicle !== undefined || r.id === this.mount?.id) continue;
       const d = MOBS[r.type], baby = (r.flags & MOB_BABY) !== 0;
-      const k = (baby ? 0.5 : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
-      yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k };
+      const k = (baby ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
+      yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, back: !baby && r.type === 'happy_ghast' };
     }
   }
 
@@ -1632,6 +1637,7 @@ export class MobRenderer {
         break;
       }
       case 'slime': head.rx = head.ry = 0; if (r.type === 'magma_cube') poseMagmaCube(p, r.oCrouch + (r.crouch - r.oCrouch) * a); break;
+      case 'happy_ghast': poseHappyGhast(p, { age: r.age + a + r.id * 7, ridden: !!r.extra?.riders?.length }); break;
       case 'ghast': poseGhast(p, { age: r.age + a + r.id * 7, charge: r.oCrouch + (r.crouch - r.oCrouch) * a }); break;
       case 'blaze': poseBlaze(p, { age: r.age + a + r.id * 7, blazing: r.oCrouch + (r.crouch - r.oCrouch) * a }); break;
       case 'enderman':
