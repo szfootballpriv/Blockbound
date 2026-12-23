@@ -127,6 +127,9 @@ export class App {
   /** Dynamic resolution: watches how fast pictures come. */
   private pace = new Pace();
   private worked = 0;
+  /** How far apart pictures are and what the game itself does for each, evened out (F3). */
+  private every = 16.7;
+  private ownWork = 5;
   private showDebug = false;
   private lastFrame = performance.now();
   private fpsFrames = 0;
@@ -844,10 +847,12 @@ export class App {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;
-      this.hud.setDebug(this.showDebug ? g.debugLines(this.fps) : null);
+      this.hud.setDebug(this.showDebug ? [...g.debugLines(this.fps), `Frame: every ${this.every.toFixed(1)} ms, the game's own work ${this.ownWork.toFixed(1)} ms  Picture ${this.renderer.picture}`, `Graphics card: ${this.renderer.card}`] : null);
       this.hud.setFps(this.settings.showFps && !this.showDebug ? `${this.fps} fps` : null);
     }
     this.hud.setClickToPlay(!this.touchMode && g.state === 'playing' && !this.kbm.locked);
     this.worked = performance.now() - began;
+    this.every += (interval - this.every) * 0.05;
+    this.ownWork += (this.worked - this.ownWork) * 0.05;
   }
 }

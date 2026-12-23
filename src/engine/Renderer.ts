@@ -413,6 +413,19 @@ export class Renderer {
     }
   }
 
+  /** What draws the pictures, as the browser tells it. */
+  get card(): string {
+    if (this.cardName === null) {
+      const gl = this.gl.getContext(), ext = gl.getExtension('WEBGL_debug_renderer_info');
+      const name = String(gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
+      this.cardName = /swiftshader|llvmpipe|softpipe|basic render/i.test(name) ? `none in use (${name.slice(0, 40)}): turn on hardware acceleration in the browser's settings` : name.slice(0, 90);
+    }
+    return this.cardName;
+  }
+  private cardName: string | null = null;
+  /** The size of the picture drawn, in pixels. */
+  get picture(): string { return `${this.canvas.width}x${this.canvas.height}${this.paceScale < 1 ? ` (${Math.round(this.paceScale * 100)}%, dynamic)` : ''}`; }
+
   info(): { calls: number; triangles: number; geometries: number; textures: number } {
     const i = this.gl.info;
     return { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures };

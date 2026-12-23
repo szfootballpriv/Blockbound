@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { collectErrors, ensurePointerLock, waitIdle, waitPlaying } from './helpers';
+import { collectErrors, createWorld, ensurePointerLock, look, waitIdle, waitPlaying } from './helpers';
 import { S, pack, state } from './hands';
 import { Touch } from './touch';
 
@@ -96,5 +96,41 @@ test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) =>
   await page.locator('[data-setting=damageTilt] input').fill('0'); await expect(page.locator('[data-setting=damageTilt] .label')).toHaveText('Damage Tilt: OFF');
   await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await page.waitForTimeout(1000);
   expect(await lean()).toBeLessThan(0.001);
+  expect(errors).toEqual([]);
+});
+
+/** Cobwebs, set by hand: one click or tap, one web, however long the finger rests on it. */
+test('one click or tap sets one cobweb; F3 tells what is slow; dynamic resolution can be switched off', async ({ page }) => {
+  const mobile = test.info().project.name === 'mobile', errors = collectErrors(page), press = (s: string) => (mobile ? page.tap(s) : page.click(s));
+  await page.addInitScript(() => localStorage.setItem('blockbound.settings', JSON.stringify({ renderDistance: 3 })));
+  await createWorld(page, { seed: 'webs', mode: 'creative' }); await waitIdle(page);
+  const at = await page.evaluate(() => {
+    const g = window.__blockbound!.game!, s = g.server, q = s.players.get(g.playerId)!, x = Math.floor(q.x), z = Math.floor(q.z), stone = window.__blockbound!.registry.blockId('blockbound:stone');
+    s.mobs.spawning = false; for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
+    for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) s.world.setBlock(x + a, 150, z + b, stone);
+    s.teleport(q, x + 0.5, 151, z + 0.5); g.send({ t: 'creativeSetSlot', slot: 0, stack: { item: 'blockbound:cobweb', count: 64 } });
+    return [x, 151, z];
+  });
+  const count = () => page.evaluate(([x, y, z]) => { const w = window.__blockbound!.game!.server.world, web = window.__blockbound!.registry.blockId('blockbound:cobweb'); let n = 0; for (let a = -5; a <= 5; a++) for (let b = -5; b <= 5; b++) for (let h = 0; h < 6; h++) if (w.getBlock(x + a, y + h, z + b) === web) n++; return n; }, at);
+  await waitIdle(page);
+  if (!mobile) { await ensurePointerLock(page); await page.evaluate(() => window.addEventListener('mousemove', (e) => e.stopImmediatePropagation(), true)); }
+  const touch = mobile ? new Touch(await page.context().newCDPSession(page)) : null, { width, height } = page.viewportSize()!;
+  for (const [i, ms] of (mobile ? [40, 120] : [40, 120, 200, 240]).entries()) {
+    await look(page, i * 80, -45);
+    if (touch) await touch.tap(1, width * 0.6, height * 0.5, ms); else { await page.mouse.down({ button: 'right' }); await page.waitForTimeout(ms); await page.mouse.up({ button: 'right' }); }
+    await page.waitForTimeout(500);
+    expect(await count(), `${ms} ms`).toBe(i + 1);
+  }
+  if (!mobile) {
+    await page.keyboard.press('F3');
+    await expect(page.locator('.debug')).toContainText(/Frame: every [\d.]+ ms, the game's own work [\d.]+ ms {1,2}Picture \d+x\d+/);
+    await expect(page.locator('.debug')).toContainText('Graphics card: none in use');
+    await page.keyboard.press('F3');
+  }
+  // Switched off, the picture has all its pixels, whatever the pace.
+  await page.evaluate(() => window.__blockbound!.pause?.()); if (!mobile && !(await page.locator('[data-action=options]').isVisible())) await page.keyboard.press('Escape');
+  await press('[data-action=options]'); await expect(page.locator('[data-setting=dynamicResolution]')).toHaveText('Dynamic Resolution: ON');
+  await press('[data-setting=dynamicResolution]'); await expect(page.locator('[data-setting=dynamicResolution]')).toHaveText('Dynamic Resolution: OFF');
+  expect(await page.evaluate(() => { const c = document.querySelector<HTMLCanvasElement>('#game-canvas')!; return Math.abs(c.width - innerWidth * Math.min(devicePixelRatio, 2)); })).toBeLessThan(2);
   expect(errors).toEqual([]);
 });
