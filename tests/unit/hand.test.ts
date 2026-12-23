@@ -3,9 +3,10 @@ import * as THREE from 'three';
 import { attackStrengthDelay } from '../../src/inventory/items';
 import { InteractionController } from '../../src/interaction/InteractionController';
 import type { InventorySnapshot } from '../../src/inventory/Inventory';
-import type { InputState } from '../../src/input/InputState';
+import { InputState } from '../../src/input/InputState';
 import { itemModel } from '../../src/engine/itemModels';
 import { viewBob } from '../../src/engine/HeldItem';
+import * as B from '../../src/world/blocks';
 import { flatWorld } from './helpers';
 
 describe('attack speed (vanilla attribute values)', () => {
@@ -146,4 +147,43 @@ describe('using an item on a mob', () => {
       expect(ic.eating).toBeNull();
     });
   }
+});
+
+describe('one click is one use', () => {
+  const setup = (item: string, mode: 'survival' | 'creative' = 'survival') => {
+    const w = flatWorld(1), sent: string[] = [], input = new InputState();
+    const ic = new InteractionController({
+      world: w, mode: () => mode, onGround: () => true, eyesInWater: () => false,
+      send: (m) => {
+        if (m.t !== 'placeBlock' && m.t !== 'breakBlock') return;
+        sent.push(m.t);
+        if (m.t === 'placeBlock') w.setBlock(m.x, m.y + 1, m.z, B.COBWEB); else w.setBlock(m.x, m.y, m.z, B.AIR);
+      },
+      inventory: () => ({ slots: [{ item, count: 64 }], selected: 0, cursor: null }), stats: () => ({ health: 20, food: 20, saturation: 5, air: 300, fire: 0, dead: false } as never), swing: () => undefined,
+    });
+    const look = () => ic.updateTarget(8.5, 66.6, 8.5, 0, -1, 0);
+    /** A frame as the game runs it: ticks that are due, then the clicks. */
+    const frame = (ticks: number) => { for (let i = 0; i < ticks; i++) ic.tick(input); look(); ic.frame(input); look(); };
+    frame(1);
+    return { input, sent, frame };
+  };
+  it('places once although a tick falls between the click and its frame', () => {
+    const { input, sent, frame } = setup('blockbound:cobweb');
+    input.use = true; input.press('use');
+    frame(2);
+    expect(sent).toEqual(['placeBlock']);
+    // A slow click: 150 to 200 ms are not yet a hold.
+    frame(1); frame(1); frame(1); frame(1);
+    expect(sent.length).toBe(1);
+    frame(1);
+    expect(sent.length).toBe(2);
+    for (let i = 0; i < 4; i++) frame(1);
+    expect(sent.length).toBe(3);
+  });
+  it('breaks once in creative', () => {
+    const { input, sent, frame } = setup('blockbound:cobweb', 'creative');
+    input.attack = true; input.press('attack');
+    frame(2);
+    expect(sent).toEqual(['breakBlock']);
+  });
 });

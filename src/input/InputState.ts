@@ -40,6 +40,9 @@ export class InputState {
     return this.consumeTime(a) !== null;
   }
 
+  /** Is a press of `a` still to be handled? */
+  waiting(a: PressAction): boolean { return this.presses.some((p) => p.a === a); }
+
   /**
    * Take the oldest queued press of `a` and return when it happened
    * (performance.now() at the press), or null. Double-tap detection uses the

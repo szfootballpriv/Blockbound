@@ -293,9 +293,10 @@ export class InteractionController {
    * open a menu block, place its block, start eating - and when it has
    * nothing to do here, the other hand.
    */
-  private use(): void {
+  private use(clicked = true): void {
     if (this.eating !== null) return;
-    this.useCooldown = PLACE_DELAY;
+    // Between two ticks: the one under way does not count, or a slow click of 150 ms would already place twice (vanilla: 200).
+    this.useCooldown = PLACE_DELAY + (clicked ? 1 : 0);
     if (!this.useHand('main')) this.useHand('off');
   }
 
@@ -373,8 +374,13 @@ export class InteractionController {
     this.useCooldown = PLACE_DELAY;
   }
 
-  /** Held actions, advanced at 20 ticks per second. */
+  /**
+   * Held actions, advanced at 20 ticks per second. A button whose click is
+   * still waiting for `frame` is not held yet: else one click would count
+   * twice, for the tick and for itself.
+   */
   tick(input: InputState): void {
+    const attack = input.attack && !input.waiting?.('attack'), use = input.use && !input.waiting?.('use');
     if (this.attackCooldown > 0) this.attackCooldown--;
     if (!input.attack) this.missTime = 0; // vanilla continueAttack: a click of its own is never held up
     else if (this.missTime > 0) this.missTime--;
@@ -387,7 +393,7 @@ export class InteractionController {
       if (!input.use) { this.ctx.send({ t: 'stopUse' }); this.eating = null; }
       else this.eating++;
     }
-    if (input.attack && this.eating === null && this.missTime <= 0) {
+    if (attack && this.eating === null && this.missTime <= 0) {
       const t = this.target;
       if (!t) {
         if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
@@ -421,9 +427,9 @@ export class InteractionController {
       this.ctx.send({ t: 'abortBreak' });
       this.breaking = null;
     }
-    if (input.use && this.eating === null) {
+    if (use && this.eating === null) {
       if (this.useCooldown > 0) this.useCooldown--;
-      if (this.useCooldown === 0) this.use();
+      if (this.useCooldown === 0) this.use(false);
     } else if (!input.use) this.useCooldown = 0;
   }
 
