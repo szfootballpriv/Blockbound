@@ -33,6 +33,7 @@ it('PvP practice: two fight, the third watches; the winner stays; nothing of it 
   expect(before).toBe(20);
   a.now({ t: 'attack', id: pb.entityId });
   await until(() => view(a)?.phase === 'done', 3000, 'the match to end');
+  await until(() => view(b)?.phase === 'done', 3000, 'the other to hear of it');
   expect(view(b)!.winner).toBe(a.info.playerId);
   await until(() => view(c)?.b.name === 'Green_1' && view(c)!.a.name === 'Red_1', 9000, 'the next pair');
   await until(() => c.mode === 'survival' && b.mode === 'spectator');

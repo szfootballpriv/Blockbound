@@ -45,10 +45,11 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
     for (const v of [...values.slice(1), values[0]]) { await opt(page, key).click(); await expect(opt(page, key).locator('.val')).toHaveText(v); }
   };
   await cycle('level', ['Easy', 'Normal', 'Hard', 'Expert']);
-  await cycle('armor', ['None', 'Turtle Shell', 'Leather', 'Gold', 'Chainmail', 'Iron', 'Diamond']);
-  await cycle('sword', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond']);
-  await cycle('axe', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond']);
+  await cycle('armor', ['None', 'Turtle Shell', 'Leather', 'Gold', 'Chainmail', 'Iron', 'Diamond', 'Netherite']);
+  await cycle('sword', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond', 'Netherite']);
+  await cycle('axe', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond', 'Netherite']);
   await cycle('food', ['None', 'Steak', 'Gold Apples']);
+  await cycle('ench', ['None', 'Light', 'Strong', 'Maximum', 'Full']);
   await cycle('webs', ['None', '10', '16', '32', '64']);
   await cycle('rounds', ['First to 1', 'First to 3', 'First to 5', 'First to 10']);
   for (const k of ['shield', 'water', 'lava', 'bow', 'crossbow', 'flint']) await cycle(k, ['ON', 'OFF']);

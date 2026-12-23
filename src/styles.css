@@ -574,6 +574,7 @@ body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-a
 .applies { color: #5555ff; }
 .boon { color: #5555ff; }
 .applied { color: #aa00aa; }
+.own { color: #00aa00; }
 /* The shimmer of enchanted things: bands of violet light drifting across the picture, cut to its shape. */
 .foil {
   position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0.8;

@@ -1,6 +1,6 @@
 import { HOTBAR_SIZE, INVENTORY_SIZE, Inventory, OFFHAND_SLOT, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
-import type { Enchants } from '../inventory/enchantments';
+import { ENCHANTMENTS, compatible, enchantment, type EnchantId, type Enchants } from '../inventory/enchantments';
 import { potionItem } from '../inventory/potions';
 import { ARENAS, type ArenaId } from './arena';
 
@@ -14,8 +14,8 @@ export const GAP_AMOUNTS = [10, 16, 32, 64] as const;
 export const WEB_AMOUNTS = [0, 10, 16, 32, 64] as const;
 export const SNOWBALL_AMOUNTS = [0, 8, 16] as const;
 export const ARROW_AMOUNTS = [16, 32, 64] as const;
-/** How strongly the armor and weapons are enchanted. */
-export const ENCHANT_LEVELS = ['none', 'light', 'strong', 'max'] as const;
+/** How strongly the armor and weapons are enchanted. `full`: every enchantment a thing can take, at its highest, but never Thorns. */
+export const ENCHANT_LEVELS = ['none', 'light', 'strong', 'max', 'full'] as const;
 /** Splash Potions of Healing II. */
 export const HEAL_AMOUNTS = [0, 3, 6, 12] as const;
 /** Potions to drink, and those to throw at the other. */
@@ -66,6 +66,7 @@ export const PRESETS: { name: string; gear: Gear }[] = [
   { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
   { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all' } },
   { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none' } },
+  { name: 'Netherite', gear: { armor: 'netherite', sword: 'netherite', axe: 'netherite', shield: true, food: 'gaps', gaps: 16, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 0, drinks: 'none', splashes: 'none' } },
   { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison' } },
 ];
 
@@ -106,7 +107,7 @@ export function cleanLayout(o: unknown): KitLayout {
 
 /** What the levels of enchanting put on each kind of thing. */
 type Enchanting = MatchSetup['ench'];
-const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow' | 'shield', Record<Exclude<Enchanting, 'none'>, Enchants>> = {
+const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow' | 'shield', Record<Exclude<Enchanting, 'none' | 'full'>, Enchants>> = {
   armor: { light: { protection: 1 }, strong: { protection: 2, unbreaking: 2 }, max: { protection: 4, unbreaking: 3 } },
   boots: { light: { protection: 1 }, strong: { protection: 2, feather_falling: 2, unbreaking: 2 }, max: { protection: 4, feather_falling: 4, unbreaking: 3 } },
   sword: { light: { sharpness: 1 }, strong: { sharpness: 3, unbreaking: 2 }, max: { sharpness: 5, sweeping_edge: 3, unbreaking: 3 } },
@@ -115,8 +116,19 @@ const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow'
   crossbow: { light: { quick_charge: 1 }, strong: { quick_charge: 2, unbreaking: 2 }, max: { quick_charge: 3, unbreaking: 3 } },
   shield: { light: {}, strong: { unbreaking: 2 }, max: { unbreaking: 3 } },
 };
+/** Of enchantments that shut each other out, the ones a fighter takes; the rest of each group is left off. */
+const PREFERRED: readonly EnchantId[] = ['protection', 'sharpness', 'depth_strider', 'infinity', 'piercing', 'fortune'];
+/** Everything an item can carry, each as high as it goes: no curses, and no Thorns. */
+export function fullEnchants(item: string): Enchants {
+  const def = getItem(item), out: Enchants = {};
+  if (!def) return out;
+  const fits = ENCHANTMENTS.filter((e) => !e.curse && e.id !== 'thorns' && e.on(def)).map((e) => e.id);
+  const chosen = PREFERRED.filter((e) => fits.includes(e));
+  for (const e of fits) if (chosen.every((c) => c === e || compatible(c, e))) out[e] = enchantment(e).max;
+  return out;
+}
 function enchant(st: ItemStack, on: keyof typeof ENCHANTED, ench: Enchanting): ItemStack {
-  const e = ench === 'none' ? {} : ENCHANTED[on][ench];
+  const e = ench === 'none' ? {} : ench === 'full' ? fullEnchants(st.item) : ENCHANTED[on][ench];
   return Object.keys(e).length ? { ...st, ench: { ...e } } : st;
 }
 export const HEAL_POTION = potionItem('strong_healing', 'splash');
@@ -137,7 +149,7 @@ export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   if (s.crossbow) out.crossbow = enchant(one('crossbow'), 'crossbow', s.ench);
   if (s.bow || s.crossbow) out.arrows = one('arrow', s.arrows);
   if (s.snowballs > 0) out.snowballs = one('snowball', s.snowballs);
-  if (s.flint) out.flint = one('flint_and_steel');
+  if (s.flint) out.flint = s.ench === 'full' ? { ...one('flint_and_steel'), ench: fullEnchants('blockbound:flint_and_steel') } : one('flint_and_steel');
   const bottle = (item: string): ItemStack => ({ item, count: 1 });
   if (s.heals > 0) out.heals = bottle(HEAL_POTION);
   const drinks = s.drinks, splashes = s.splashes;

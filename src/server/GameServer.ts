@@ -2382,7 +2382,7 @@ export class GameServer {
       if (dealt > 0 && shooter) this.mobs.noteFight(shooter.id, 'hit', m);
       if (dealt <= 0) { m.fire = fire; return false; }
       if (a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
-      if (a.punch && m.alive) { const [px, pz] = shoved(a); m.vx += px; m.vy += 0.1; m.vz += pz; }
+      if (a.punch && m.alive) { const [px, pz] = shoved(a), k = 1 - m.steady; if (k > 0) { m.vx += px * k; m.vy += 0.1; m.vz += pz * k; } }
       afterHit(this, shooter ?? mobShooter, m, null, false);
       return true;
     }

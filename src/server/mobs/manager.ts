@@ -1558,7 +1558,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
     if (m.type === 'hoglin' && m.baby) return 0;
-    let xp = m.def.family === 'slime' ? slimeSize(m.variant) : m.def.xp ?? (m.baby ? 12 : 5);
+    let xp = m.def.family === 'slime' ? slimeSize(m.variant) : m.def.xp || (m.baby && m.def.family === 'zombie' ? 12 : 5);
     for (const slot of EQUIP_SLOTS) if (m.equipment[slot] && m.dropChances[slot] <= 1) xp += few();
     return xp;
   }

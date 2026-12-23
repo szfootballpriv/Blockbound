@@ -116,7 +116,21 @@ export function newWorldId(): string {
  * Unmodified chunks are never stored: they are regenerated from the seed.
  */
 export class WorldStorage {
-  private constructor(private db: IDBDatabase, readonly persistent: boolean) {}
+  private constructor(private db: IDBDatabase, readonly persistent: boolean, private readonly again: () => Promise<IDBDatabase>) {}
+  private closed = false;
+  private opening: Promise<IDBDatabase> | null = null;
+
+  /**
+   * Browsers may close a database under a page that has it open (memory runs
+   * short, the disk was away, the machine slept): then it is opened again.
+   */
+  private async start(stores: string | string[], mode: IDBTransactionMode): Promise<IDBTransaction> {
+    try { return this.db.transaction(stores, mode); } catch (e) {
+      if (this.closed || (e as DOMException)?.name !== 'InvalidStateError') throw e;
+      this.db = await (this.opening ??= this.again().finally(() => { this.opening = null; }));
+      return this.db.transaction(stores, mode);
+    }
+  }
 
   /**
    * Open the save database. Where the browser refuses IndexedDB (a sandboxed
@@ -126,11 +140,13 @@ export class WorldStorage {
   static async open(name = 'blockbound'): Promise<WorldStorage> {
     try {
       if (typeof indexedDB === 'undefined') throw new Error('no IndexedDB');
-      return new WorldStorage(await WorldStorage.openWith(indexedDB, name), true);
+      const open = () => WorldStorage.openWith(indexedDB, name);
+      return new WorldStorage(await open(), true, open);
     } catch (e) {
       console.warn('IndexedDB unavailable; worlds will not be saved after this page closes', e);
       const { IDBFactory } = await import('fake-indexeddb');
-      return new WorldStorage(await WorldStorage.openWith(new IDBFactory(), name), false);
+      const factory = new IDBFactory(), open = () => WorldStorage.openWith(factory, name);
+      return new WorldStorage(await open(), false, open);
     }
   }
 
@@ -149,28 +165,29 @@ export class WorldStorage {
   }
 
   close(): void {
+    this.closed = true;
     this.db.close();
   }
 
   async listWorlds(): Promise<WorldMeta[]> {
-    const tx = this.db.transaction('worlds', 'readonly');
+    const tx = await this.start('worlds', 'readonly');
     const all = await req(tx.objectStore('worlds').getAll() as IDBRequest<WorldMeta[]>);
     return all.sort((a, b) => b.lastPlayed - a.lastPlayed);
   }
 
   async getWorld(id: string): Promise<WorldMeta | undefined> {
-    const tx = this.db.transaction('worlds', 'readonly');
+    const tx = await this.start('worlds', 'readonly');
     return req(tx.objectStore('worlds').get(id) as IDBRequest<WorldMeta | undefined>);
   }
 
   async saveWorld(meta: WorldMeta): Promise<void> {
-    const tx = this.db.transaction('worlds', 'readwrite');
+    const tx = await this.start('worlds', 'readwrite');
     tx.objectStore('worlds').put(meta);
     await done(tx);
   }
 
   async deleteWorld(id: string): Promise<void> {
-    const tx = this.db.transaction(['worlds', 'players', 'chunks'], 'readwrite');
+    const tx = await this.start(['worlds', 'players', 'chunks'], 'readwrite');
     tx.objectStore('worlds').delete(id);
     tx.objectStore('players').delete(id);
     tx.objectStore('chunks').delete(worldRange(id));
@@ -178,12 +195,12 @@ export class WorldStorage {
   }
 
   async loadPlayer(worldId: string): Promise<PlayerData | undefined> {
-    const tx = this.db.transaction('players', 'readonly');
+    const tx = await this.start('players', 'readonly');
     return req(tx.objectStore('players').get(worldId) as IDBRequest<StoredPlayer | undefined>);
   }
 
   async savePlayer(worldId: string, data: PlayerData): Promise<void> {
-    const tx = this.db.transaction('players', 'readwrite');
+    const tx = await this.start('players', 'readwrite');
     const rec: StoredPlayer = { ...data, worldId };
     tx.objectStore('players').put(rec);
     await done(tx);
@@ -191,7 +208,7 @@ export class WorldStorage {
 
   /** Keys of every stored chunk for a world, used to decide load-vs-generate. */
   async listChunkKeys(worldId: string): Promise<Set<string>> {
-    const tx = this.db.transaction('chunks', 'readonly');
+    const tx = await this.start('chunks', 'readonly');
     const keys = await req(tx.objectStore('chunks').getAllKeys(worldRange(worldId)));
     return new Set(keys as string[]);
   }
@@ -199,7 +216,7 @@ export class WorldStorage {
   /** Saves the given chunks in a single transaction. */
   async saveChunks(worldId: string, chunks: Chunk[]): Promise<void> {
     if (chunks.length === 0) return;
-    const tx = this.db.transaction('chunks', 'readwrite');
+    const tx = await this.start('chunks', 'readwrite');
     const store = tx.objectStore('chunks');
     for (const c of chunks) {
       const rec: StoredChunk = { ...encodeChunk(c), key: chunkStorageKey(worldId, c.cx, c.cz), worldId };
@@ -209,14 +226,14 @@ export class WorldStorage {
   }
 
   async loadChunk(worldId: string, cx: number, cz: number, hasSky = true): Promise<Chunk | null> {
-    const tx = this.db.transaction('chunks', 'readonly');
+    const tx = await this.start('chunks', 'readonly');
     const rec = await req(tx.objectStore('chunks').get(chunkStorageKey(worldId, cx, cz)) as IDBRequest<StoredChunk | undefined>);
     return rec ? decodeChunk(rec, hasSky) : null;
   }
 
   /** Approximate number of bytes used by a world's chunk records. */
   async worldSize(worldId: string): Promise<{ chunks: number; bytes: number }> {
-    const tx = this.db.transaction('chunks', 'readonly');
+    const tx = await this.start('chunks', 'readonly');
     const all = await req(tx.objectStore('chunks').getAll(worldRange(worldId)) as IDBRequest<StoredChunk[]>);
     let bytes = 0;
     for (const c of all) bytes += c.runs.byteLength + c.biomes.byteLength + JSON.stringify(c.palette).length;

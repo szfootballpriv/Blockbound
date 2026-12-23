@@ -3,7 +3,7 @@ import { field } from './fighters';
 import { duel, idle, seeded } from './duel';
 import type { Player } from '../../src/bot/BotClient';
 import { FLOOR } from '../../src/pvp/arena';
-import { BOT_LEVELS, DEFAULT_LAYOUT, DEFAULT_SETUP, HEAL_POTION, PRESETS, cleanLayout, cleanSetup, giveKit, kitArmor, laidOut, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
+import { BOT_LEVELS, DEFAULT_LAYOUT, DEFAULT_SETUP, ENCHANT_LEVELS, HEAL_POTION, PRESETS, cleanLayout, cleanSetup, giveKit, kitArmor, laidOut, type BotLevel, type MatchSetup } from '../../src/pvp/kit';
 import { COUNTDOWN_TICKS } from '../../src/pvp/match';
 import { Inventory, OFFHAND_SLOT } from '../../src/inventory/Inventory';
 import { cleanEnchants, enchantLevel, enchantment, type EnchantId } from '../../src/inventory/enchantments';
@@ -99,7 +99,7 @@ const gear = (name: string) => PRESETS.find((p) => p.name === name)!.gear;
 
 describe('kits with enchantments and potions', () => {
   it('every enchantment in them is one the thing can have, and none are given unasked', () => {
-    for (const ench of ['none', 'light', 'strong', 'max'] as const) for (const armor of ['iron', 'turtle'] as const) {
+    for (const ench of ENCHANT_LEVELS) for (const armor of ['iron', 'turtle'] as const) {
       const s: MatchSetup = { ...DEFAULT_SETUP, ...gear('Everything'), ench, armor };
       const all = [...laidOut(s, DEFAULT_LAYOUT).slots, ...kitArmor(s)].filter((x) => !!x);
       for (const x of all) { expect(legal(x.item, x.ench), x.item).toBe(true); if (ench === 'none') expect(x.ench).toBeUndefined(); }

@@ -2,7 +2,7 @@ import { enchantList, isEnchanted } from '../inventory/enchantments';
 import { LINGERING_SCALE, POTIONS, type PotionEffect, type PotionId } from '../inventory/potions';
 import { EFFECTS, clock, effectName } from '../mobs/effects';
 import type { ItemStack } from '../inventory/Inventory';
-import { getItem } from '../inventory/items';
+import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
 
 /** What an item says about itself: its name, coloured by how rare it is, and the lines under it (vanilla ItemStack.getTooltipLines). */
@@ -39,6 +39,19 @@ function potionLines(id: PotionId, lingers: boolean): string[] {
   return does.length ? [...lines, '', '<span class="applied">When Applied:</span>', ...does] : lines;
 }
 
+const WORN_ON = { head: 'Head', chest: 'Body', legs: 'Legs', feet: 'Feet' } as const;
+/** What it adds while held or worn (vanilla ItemStack.addAttributeTooltips): a weapon's own numbers in green, bonuses in blue. */
+function attributeLines(def: ItemDef): string[] {
+  const num = (n: number) => String(Math.round(n * 100) / 100), when = (s: string) => ['', `<span class="lore">When ${s}:</span>`];
+  const plus = (n: number | undefined, what: string) => (n ? [`<span class="boon">+${num(n)} ${what}</span>`] : []);
+  if (def.tool && def.tool.kind !== 'shears') return [...when('in Main Hand'), ` <span class="own">${num(def.tool.attackDamage)} Attack Damage</span>`, ` <span class="own">${num(def.tool.attackSpeed)} Attack Speed</span>`];
+  const a = def.armor, h = def.horseArmor;
+  // Knockback resistance is shown ten times over: a tenth of a knock is one point.
+  if (a) return [...when(`on ${WORN_ON[a.slot]}`), ...plus(a.defense, 'Armor'), ...plus(a.toughness, 'Armor Toughness'), ...plus((a.steady ?? 0) * 10, 'Knockback Resistance')];
+  if (h) return [...when('Equipped'), ...plus(h.defense, 'Armor'), ...plus(h.toughness, 'Armor Toughness'), ...plus(h.material === 'netherite' ? 1 : 0, 'Knockback Resistance')];
+  return [];
+}
+
 /** The whole tooltip as HTML ('' for nothing). */
 export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
@@ -48,6 +61,7 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (s.item === UPGRADE) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Diamond Equipment</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Netherite Ingot</span>');
   if (s.loaded) lines.push('Projectile: Arrow'); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
+  if (def) lines.push(...attributeLines(def));
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);
   return lines.join('\n');
 }
