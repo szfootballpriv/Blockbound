@@ -1,5 +1,5 @@
 import { encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
-import { Chunk } from '../src/world/Chunk';
+import { Chunk, settle } from '../src/world/Chunk';
 import { CHUNK_SIZE, chunkKey, keyToChunk } from '../src/world/constants';
 import type { ChunkKeeper } from '../src/server/Dimensions';
 import type { World } from '../src/world/World';
@@ -176,7 +176,7 @@ export class RoomChunks implements ChunkKeeper {
       if (this.closed || this.world.hasChunk(cx, cz) || !this.near(cx, cz)) return;
       const c = new Chunk(cx, cz, r.sections, r.biomes, r.light, this.world.dimension.hasSkyLight);
       if (r.extra) { Object.assign(c, r.extra); c.modified = true; }
-      else if (r.fluidTicks?.length) c.pendingTicks = Array.from(r.fluidTicks as ArrayLike<number>, (p) => ({ x: cx * 16 + (p & 15), y: p >> 8, z: cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));
+      else settle(c, r.fluidTicks as ArrayLike<number> | undefined, r.left);
       this.packets.set(key, { frame: r.packet, later: [], asked: true });
       this.loads++;
       this.world.addChunk(c);

@@ -537,6 +537,7 @@ export class Game {
           for (let i = 0; i < 4; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y - 0.4 + Math.random() * 0.3, msg.z + (Math.random() - 0.5) * 0.6, 0, 0.01, 0, true);
         }
         break;
+      case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {
         const def = B.blockByName(msg.id);
         if (def) {
@@ -1418,7 +1419,7 @@ export class Game {
       return near(this.physics) ? this.physics : this.others.near(near);
     }, this.physics.x, this.physics.z);
     this.arrows.tick();
-    this.mobs.tick();
+    this.mobs.tick(this.physics);
     this.others.tick();
     if (this.mount) this.rideTick();
     if (this.link) this.link.tick(); else this.dimensions!.tick();

@@ -60,6 +60,10 @@ import { admire, pocketed, piglinHoard, piglinHurt, piglinSlot, piglinTakes, tak
 import { HOMESICK_TICKS, hoglinHurt, outOfPlace, tickBlaze, tickGhast, tickStrider, tickZombified, tuskThrow } from './nether';
 import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
+import { NETHER } from '../../world/dimensions';
+import { NetherNoise } from '../../world/gen/nether/noise';
+import { NetherStructures } from '../../world/gen/nether/structures';
+import { collectCollisions } from '../../player/physics';
 import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
@@ -71,6 +75,8 @@ export interface MobHost {
   dropXp(x: number, y: number, z: number, amount: number): void;
   rand(): number;
   seed: number;
+  /** The seed the land was made from: where its structures stand follows from it. */
+  terrain: number;
   players(): Iterable<MobPlayer>;
   player(id: string): MobPlayer | null;
   isDay(): boolean;
@@ -255,10 +261,13 @@ export class MobManager implements MobEnv {
   /** Natural spawning on (vanilla doMobSpawning). */
   spawning = true;
   readonly spawner: NaturalSpawner;
+  /** Where fortresses stand, in a dimension that has them. */
+  private readonly structures: NetherStructures | null;
   readonly world: World;
 
   constructor(private host: MobHost, private removedThisTick: number[]) {
     this.world = host.world;
+    if (host.world.dimension.id === NETHER.id) { const n = new NetherNoise(host.terrain); this.structures = new NetherStructures(host.terrain, (x, z) => n.biomeAt(x, z)); } else this.structures = null;
     this.spawner = new NaturalSpawner({
       world: host.world,
       rand: () => host.rand(),
@@ -276,6 +285,7 @@ export class MobManager implements MobEnv {
       biomeAt: (x, z) => {
         return this.biomeAt(x, z);
       },
+      fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
       living: () => this.mobs.values(),
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
       count: (cat) => {
@@ -2190,7 +2200,17 @@ export class MobManager implements MobEnv {
    * Seeded by the chunk, so a chunk regenerated from the seed gets the same
    * animals; the chunk is then kept in storage with them.
    */
+  /** Is there room for the body of one with its feet here? */
+  roomFor(type: MobType, x: number, y: number, z: number): boolean {
+    const { width: w, height: h } = MOBS[type];
+    return this.world.isLoadedAt(x, z) && collectCollisions(this.world, { minX: x - w / 2, minY: y, minZ: z - w / 2, maxX: x + w / 2, maxY: y + h, maxZ: z + w / 2 }).length === 0;
+  }
+
   chunkGenerated(chunk: Chunk): number {
+    // Those a structure came with stay for good.
+    for (const b of chunk.born ?? []) if ((MOB_TYPES as readonly string[]).includes(b.type)) this.spawnFinalized(b.type as MobType, b.x, b.y, b.z, b.yaw, 'structure').persistent = true;
+    if (chunk.born?.length) chunk.dirty = chunk.modified = true;
+    chunk.born = null;
     const x0 = chunk.cx * CHUNK_SIZE, z0 = chunk.cz * CHUNK_SIZE;
     const rng = new Random((this.host.seed ^ Math.imul(chunk.cx, 341873128) ^ Math.imul(chunk.cz, 132897987) ^ 0x5eed) | 0);
     const r = () => rng.next();

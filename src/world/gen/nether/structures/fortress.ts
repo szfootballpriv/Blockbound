@@ -1,5 +1,4 @@
 import * as B from '../../../blocks';
-import type { Horizontal } from '../../../blocks';
 import type { Random } from '../../random';
 import { hashInts } from '../../random';
 import { boxOf, from, meets, turned, Pen, type Box, type Door, type Sheet, type Way } from './draw';
@@ -253,4 +252,3 @@ export function layFortress(x: number, z: number, r: Random, taken: readonly Box
 }
 
 export function drawFortress(p: Part, sheet: Sheet): void { KINDS[p.kind as PieceKind].draw(new Pen(sheet, p.door), p.seed); }
-export type { Horizontal };

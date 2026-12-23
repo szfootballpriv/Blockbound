@@ -420,7 +420,7 @@ describe('the wandering trader', () => {
     expect(llamas.length).toBe(2);
     expect(llamas.every((l) => l.leashMob === m)).toBe(true);
     s.beside(m); s.send({ t: 'interact', id: m.id }); s.run(1);
-    expect(s.menu()!.offers!.length).toBe(12); // vanilla's nine, and three from the shelf that stands in for the Nether
+    expect(s.menu()!.offers!.length).toBe(10); // vanilla's nine, and one of what has no other source yet
     expect(s.menu()!.title).toBe('Wandering Trader');
     expect(s.menu()!.level).toBeUndefined();
     m.leaveIn = 5;

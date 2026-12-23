@@ -1,12 +1,14 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
+import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { BrewingStand, type SavedBrewer } from './brewingStand';
 import { CHUNK_SIZE } from '../world/constants';
+import { fillChest, LOOT } from './loot';
+import { MobSpawner, type SavedSpawner, type SpawnerWorld } from './mobSpawner';
 
 export const FURNACE_INPUT = 0, FURNACE_FUEL = 1, FURNACE_OUTPUT = 2;
 
@@ -201,6 +203,9 @@ export class BlockEntityManager {
   readonly chests = new Map<string, Chest>();
   readonly hives = new Map<string, Hive>();
   readonly stands = new Map<string, BrewingStand>();
+  readonly spawners = new Map<string, MobSpawner>();
+  /** Where spawners bring their mobs (set by the server). */
+  spawnerWorld: SpawnerWorld | null = null;
   /** A brew is done (set by the server). */
   brewed: (x: number, y: number, z: number) => void = () => undefined;
   /** Lets bees in and out (set by the server). */
@@ -219,6 +224,8 @@ export class BlockEntityManager {
       if (now) this.furnaceAt(ch.x, ch.y, ch.z, true);
       if (IS_BARREL[ch.prev] && !IS_BARREL[ch.id]) this.removeChest(ch.x, ch.y, ch.z);
       if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
+      if (ch.prev === SPAWNER && ch.id !== SPAWNER) { const s = this.spawners.get(key(ch.x, ch.y, ch.z)); if (s) { s.removed = true; this.spawners.delete(key(ch.x, ch.y, ch.z)); } }
+      else if (ch.id === SPAWNER && ch.prev !== SPAWNER) this.spawners.set(key(ch.x, ch.y, ch.z), new MobSpawner(ch.x, ch.y, ch.z));
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
@@ -322,6 +329,7 @@ export class BlockEntityManager {
       if (brewed) this.brewed(b.x, b.y, b.z);
       if (changed) this.markDirty(b);
     }
+    if (this.spawnerWorld) for (const s of this.spawners.values()) if (s.tick(this.spawnerWorld)) this.markDirty(s);
     this.ticks++;
     if (this.hiveHost) for (const h of this.hives.values()) {
       if (h.bees.length === 0) continue;
@@ -336,13 +344,22 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
       if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
       if (s.type === 'chest') {
-        if (holdsItems(this.world.getBlock(s.x, s.y, s.z))) this.chests.set(key(s.x, s.y, s.z), Chest.load(s));
+        if (!holdsItems(this.world.getBlock(s.x, s.y, s.z))) continue;
+        const c = Chest.load(s), { loot, seed } = s as { loot?: string; seed?: number };
+        // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
+        if (loot && Object.hasOwn(LOOT, loot)) { fillChest(c.items, loot, seed ?? 0); chunk.dirty = chunk.modified = true; }
+        this.chests.set(key(s.x, s.y, s.z), c);
+        continue;
+      }
+      if (s.type === 'spawner') {
+        if (this.world.getBlock(s.x, s.y, s.z) === SPAWNER) this.spawners.set(key(s.x, s.y, s.z), MobSpawner.load(s));
+        chunk.dirty = chunk.modified = true;
         continue;
       }
       if (s.type === 'hive') {
@@ -362,11 +379,11 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer)[] = [];
-    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values()]) {
+    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner)[] = [];
+    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : this.furnaces).delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;

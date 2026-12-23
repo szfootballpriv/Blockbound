@@ -1,5 +1,5 @@
 import { World } from './World';
-import { Chunk } from './Chunk';
+import { Chunk, settle } from './Chunk';
 import type { ChunkKeeper } from '../server/Dimensions';
 import { CHUNK_SIZE, chunkKey } from './constants';
 import type { WorkerPool } from './WorkerPool';
@@ -117,10 +117,7 @@ export class ChunkManager implements ChunkKeeper {
       if (!g) return finish(null);
       this.generatedCount++;
       const chunk = new Chunk(g.cx, g.cz, g.sections, g.biomes, g.light, this.world.dimension.hasSkyLight);
-      if (g.fluidTicks && g.fluidTicks.length > 0) {
-        // Springs placed by the generator start flowing once loaded.
-        chunk.pendingTicks = Array.from(g.fluidTicks, (p) => ({ x: g.cx * 16 + (p & 15), y: p >> 8, z: g.cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));
-      }
+      settle(chunk, g.fluidTicks, g.left);
       finish(chunk);
     }).catch((e) => {
       console.error('Chunk generation failed', cx, cz, e);

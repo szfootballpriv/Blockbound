@@ -163,8 +163,8 @@ export const TRADER_STOCK: { pick: number; wares: Ware[] }[] = [
     sell('gunpowder', 1, 4, 2, 1), sell('podzol', 3, 3, 6, 1), ...['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'].map((w) => sell(`${w}_log`, 1, 8, 4, 1)),
     fine('iron_pickaxe', 1, 1, 1), sell('long_invisibility_potion', 5, 1, 1, 1),
   ] },
-  // Not in vanilla: what brewing needs from the Nether, the End and phantoms, and melons, until this world has them.
-  { pick: 3, wares: [sell('nether_wart', 3, 3, 4, 1), sell('soul_sand', 2, 4, 4, 1), sell('blaze_rod', 5, 1, 4, 1), sell('ghast_tear', 8, 1, 2, 1), sell('phantom_membrane', 4, 1, 4, 1), sell('dragon_breath', 8, 1, 2, 1), sell('melon_slice', 1, 4, 6, 1)] },
+  // Not in vanilla: what brewing needs from the End and phantoms, and melons, until this world has them.
+  { pick: 1, wares: [sell('phantom_membrane', 4, 1, 4, 1), sell('dragon_breath', 8, 1, 2, 1), sell('melon_slice', 1, 4, 6, 1)] },
   { pick: 5, wares: [
     sell('tropical_fish_bucket', 3, 1, 4, 1), sell('pufferfish_bucket', 3, 1, 4, 1), sell('slime_ball', 4, 1, 5, 1), sell('glowstone', 2, 1, 5, 1),
     sell('fern', 1, 1, 12, 1), sell('sugar_cane', 1, 1, 8, 1), sell('cactus', 3, 1, 8, 1), sell('vine', 1, 3, 4, 1), sell('lily_pad', 1, 5, 2, 1),

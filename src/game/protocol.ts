@@ -230,6 +230,8 @@ export interface MobExtra {
 
 /** One-off things a mob does that clients show (vanilla entity events). */
 export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatGrass' | 'shear' | 'egg' | 'crit' | 'sweep'
+  /** It came out of a spawner in a cloud. */
+  | 'poof'
   /** Animals: fell in love or had young (a burst of hearts), a heart while in love, a baby fed (green sparkles). */
   | 'love' | 'heart' | 'grow'
   /** A worn or held item wore out (vanilla entity.item.break and item crumbs). */
@@ -389,6 +391,8 @@ export type ServerMessage =
   | { t: 'gameMode'; mode: GameMode }
   /** A block was destroyed at (x,y,z) (vanilla level event 2001): clients burst its particles. */
   | { t: 'blockBreakFx'; x: number; y: number; z: number; id: string }
+  /** What turns inside a spawner, and the ticks until more of it comes out. */
+  | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }
   /** World clock (sent on join and every second; clients advance it between). */
   | { t: 'time'; dayTime: number; gameTime: number }
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */

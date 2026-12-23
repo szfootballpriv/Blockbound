@@ -34,7 +34,7 @@ export interface DimensionState { inhabited?: Record<string, number>; portals?: 
 export function otherServers(main: GameServer, seed: number, saved: Record<string, DimensionState> = {}): GameServer[] {
   if (main.world.dimension !== OVERWORLD) return [];
   return [NETHER].map((d) => new GameServer(new World(d), {
-    main, seed: (seed ^ 0x6e657468) | 0, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited, portals: saved[d.id]?.portals,
+    main, seed: (seed ^ 0x6e657468) | 0, terrain: seed, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited, portals: saved[d.id]?.portals,
   }));
 }
 

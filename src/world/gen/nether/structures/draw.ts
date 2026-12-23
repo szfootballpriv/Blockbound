@@ -22,6 +22,8 @@ const VOLUME = 128 * 256;
 /** One chunk to draw in. */
 export class Sheet {
   readonly left: Left = { blockEntities: [], mobs: [] };
+  /** Drawing only what goes down to the ground, or all but that. */
+  footing = false;
   constructor(readonly out: Uint16Array, readonly cx: number, readonly cz: number) {}
   set(x: number, y: number, z: number, id: number): void {
     x -= this.cx * 16; z -= this.cz * 16;
@@ -60,16 +62,23 @@ export class Pen {
 
   fill(a0: number, h0: number, d0: number, a1: number, h1: number, d1: number, paint: Paint): void {
     const b = boxOf(this.door, a0, h0, d0, a1, h1, d1), s = this.sheet;
+    if (s.footing) return;
     const x0 = Math.max(b.x0, s.cx * 16), x1 = Math.min(b.x1, s.cx * 16 + 15), z0 = Math.max(b.z0, s.cz * 16), z1 = Math.min(b.z1, s.cz * 16 + 15);
     for (let y = Math.max(1, b.y0); y <= Math.min(126, b.y1); y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
       const id = typeof paint === 'number' ? paint : paint(x, y, z);
       if (id >= 0) s.out[y << 8 | (z & 15) << 4 | (x & 15)] = id;
     }
   }
+  /** A paint that goes by the place as seen from the door. */
+  local(f: (a: number, h: number, d: number) => number): Paint {
+    const { x: ox, y: oy, z: oz, facing } = this.door, [fx, fz] = STEP[facing];
+    return (x, y, z) => f((x - ox) * -fz + (z - oz) * fx, y - oy, (x - ox) * fx + (z - oz) * fz);
+  }
   put(a: number, h: number, d: number, paint: Paint): void { this.fill(a, h, d, a, h, d, paint); }
   /** From here down to the ground (vanilla fillColumnDown), over a whole area. */
   pillar(a0: number, d0: number, a1: number, d1: number, h: number, paint: Paint): void {
     const b = boxOf(this.door, a0, h, d0, a1, h, d1), s = this.sheet;
+    if (!s.footing) return;
     for (let z = Math.max(b.z0, s.cz * 16); z <= Math.min(b.z1, s.cz * 16 + 15); z++) for (let x = Math.max(b.x0, s.cx * 16); x <= Math.min(b.x1, s.cx * 16 + 15); x++)
       for (let y = b.y0; y > 1 && canReplace(s.get(x, y, z)); y--) s.out[y << 8 | (z & 15) << 4 | (x & 15)] = typeof paint === 'number' ? paint : paint(x, y, z);
   }
@@ -80,18 +89,18 @@ export class Pen {
   /** A chest that opens towards `way`. */
   chest(a: number, h: number, d: number, way: Way, loot: string, seed: number): void {
     const [x, y, z] = from(this.door, a, h, d);
-    if (!this.sheet.has(x, z)) return;
+    if (!this.sheet.has(x, z) || this.sheet.footing) return;
     this.sheet.set(x, y, z, B.chestBlock(turned(this.door.facing, way), 'single'));
     this.sheet.left.blockEntities.push({ type: 'chest', x, y, z, loot, seed });
   }
   spawner(a: number, h: number, d: number, mob: string): void {
     const [x, y, z] = from(this.door, a, h, d);
-    if (!this.sheet.has(x, z)) return;
+    if (!this.sheet.has(x, z) || this.sheet.footing) return;
     this.sheet.set(x, y, z, B.SPAWNER);
     this.sheet.left.blockEntities.push({ type: 'spawner', x, y, z, mob });
   }
   mob(type: string, a: number, h: number, d: number, seed: number): void {
     const [x, y, z] = from(this.door, a, h, d);
-    if (this.sheet.has(x, z)) this.sheet.left.mobs.push({ type, x: x + 0.5, y, z: z + 0.5, yaw: (seed >>> 8) % 628 / 100, seed });
+    if (this.sheet.has(x, z) && !this.sheet.footing) this.sheet.left.mobs.push({ type, x: x + 0.5, y, z: z + 0.5, yaw: (seed >>> 8) % 628 / 100, seed });
   }
 }

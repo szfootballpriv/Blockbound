@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON } from '../../world/blocks';
+import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
@@ -86,6 +86,8 @@ export function lavaUnderRoof(w: World, x: number, z: number): number | null {
   while (y > 1 && w.getBlockOr(x, y, z, BEDROCK) === AIR) y--;
   return FLUID_KIND[w.getBlockOr(x, y, z, AIR)] === FLUID_LAVA ? y : null;
 }
+/** Within a fortress its own come instead (vanilla NetherFortressStructure.FORTRESS_ENEMIES). */
+export const FORTRESS_MONSTERS: SpawnEntry[] = [['blaze', 10, 2, 3], ['zombified_piglin', 5, 4], ['wither_skeleton', 8, 5], ['skeleton', 2, 5], ['magma_cube', 3, 4]];
 /** Monsters of a biome (by name without the namespace). */
 export function monstersOf(biome: string): SpawnEntry[] {
   return BIOME_MONSTERS[biome] ?? COMMON;
@@ -137,6 +139,8 @@ export interface SpawnerHost {
   biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
   count(category: MobCategory): number;
+  /** Whether a place is in a fortress, or at least within the bounds of one. */
+  fortress(x: number, y: number, z: number): 'inside' | 'around' | null;
   /** Bats see further around Halloween (vanilla: 20 October to 3 November). */
   halloween(): boolean;
   /** Everything alive that spawned here (for how close together some kinds come). */
@@ -236,7 +240,7 @@ export class NaturalSpawner {
         if ((spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < MIN_PLAYER_DIST * MIN_PLAYER_DIST) continue;
         if (!w.isLoadedAt(px, pz)) continue;
         if (type === null) {
-          const entry = this.pick(category, x, z);
+          const entry = this.pick(category, x, y, z);
           if (!entry) break;
           type = entry[0];
           size = groupSize(entry, r); // vanilla spawn entries: mostly groups of 4, drowned one at a time
@@ -255,9 +259,9 @@ export class NaturalSpawner {
     return spawned;
   }
 
-  private pick(category: MobCategory, x: number, z: number): SpawnEntry | null {
-    const biome = this.host.biomeAt(x, z);
-    const table: SpawnEntry[] | null = category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+  private pick(category: MobCategory, x: number, y: number, z: number): SpawnEntry | null {
+    const biome = this.host.biomeAt(x, z), hold = category === 'monster' ? this.host.fortress(x, y, z) : null;
+    const table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;
@@ -330,6 +334,13 @@ export class NaturalSpawner {
     if (h.biomeAt(x, z) === 'swamp' && y > 50 && y < 70 && r() < 0.5 && r() < h.moon()
       && Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(r() * 8)) return true;
     return y < 40 && Math.floor(r() * 10) === 0 && isSlimeChunk(h.seed, Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
+  }
+
+  /** May a spawner bring one up here, its feet at the bottom of the block (vanilla SpawnPlacements.checkSpawnRules: the rules of its kind, but no floor needed)? */
+  fromSpawner(type: MobType, x: number, y: number, z: number): boolean {
+    if (type === 'magma_cube' || type === 'blaze' || MOBS[type].family === 'piglin' || type === 'hoglin') return true;
+    if (type === 'ghast') return Math.floor(this.host.rand() * 20) === 0;
+    return MOBS[type].category === 'monster' && type !== 'slime' ? this.darkEnough(x, y, z) : this.canSpawnAt(type, x, y, z);
   }
 
   /** Block, room and light checks (vanilla SpawnPlacements ON_GROUND + the type's spawn rules). */

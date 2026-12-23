@@ -45,7 +45,7 @@ import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
-import { COLLISION, BEDROCK, type DyeColour } from '../../world/blocks';
+import { COLLISION, BEDROCK, SPAWNER, type DyeColour } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 export const MAX_BONES = 24;
@@ -555,11 +555,17 @@ export class MobRenderer {
   }
 
   add(s: MobState): void {
-    const old = this.mobs.get(s.id);
+    const old = this.mobs.get(s.id), r = this.make(s);
     if (old) { this.drop(old); }
+    if (!r) return;
+    this.mobs.set(s.id, r);
+    this.applyLook(r);
+    this.group.add(r.mesh);
+  }
+  private make(s: MobState): Replica | null {
     const skin = skinOf(s.mob, s.flags, s.extra ?? null);
     const a = this.assetsFor(s.mob, skin);
-    if (!a) return;
+    if (!a) return null;
     // Each mob gets its own uniforms (bones, light, flash) on a clone sharing the program and skin.
     const material = a.material.clone();
     material.uniforms.uSkin = a.material.uniforms.uSkin;
@@ -580,9 +586,64 @@ export class MobRenderer {
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
-    this.mobs.set(s.id, r);
+    return r;
+  }
+
+  /** What turns in the spawners about, by the place of their block. */
+  private readonly caged = new Map<string, { x: number; y: number; z: number; delay: number; spin: number; oSpin: number; near: boolean; r: Replica }>();
+  /** The server says what is in one, and how long until more of it comes. */
+  cage(x: number, y: number, z: number, mob: MobType, delay: number): void {
+    const k = `${x},${y},${z}`, old = this.caged.get(k);
+    if (old?.r.type === mob) { old.delay = delay; return; }
+    if (old) this.uncage(k);
+    const r = this.make({ id: -1, mob, x: x + 0.5, y, z: z + 0.5, yaw: 0, headYaw: 0, pitch: 0, flags: 0, health: 1, deathTime: 0 });
+    if (!r) return;
     this.applyLook(r);
-    this.group.add(mesh);
+    this.group.add(r.mesh);
+    this.caged.set(k, { x, y, z, delay, spin: 0, oSpin: 0, near: false, r });
+  }
+  get spawners(): number { return this.caged.size; }
+  private uncage(k: string): void {
+    const c = this.caged.get(k)!;
+    this.group.remove(c.r.mesh);
+    c.r.material.dispose();
+    this.caged.delete(k);
+  }
+  /** vanilla BaseSpawner.clientTick: with a player near it burns and turns, faster as the time comes. */
+  private tickCages(who: { x: number; y: number; z: number }): void {
+    for (const [k, c] of this.caged) {
+      const here = this.world.getBlockOr(c.x, c.y, c.z, SPAWNER), d2 = (who.x - c.x - 0.5) ** 2 + (who.y - c.y - 0.5) ** 2 + (who.z - c.z - 0.5) ** 2;
+      if (here !== SPAWNER || d2 > 128 * 128) { this.uncage(k); continue; }
+      c.near = d2 < 16 * 16;
+      c.oSpin = c.spin;
+      if (!c.near) continue;
+      const at = [c.x + Math.random(), c.y + Math.random(), c.z + Math.random()] as const;
+      this.onMote?.('smoke', ...at);
+      this.onMote?.('flame', ...at);
+      if (c.delay > 0) c.delay--;
+      c.spin += 1000 / (c.delay + 200);
+      if (c.spin > 360) { c.spin -= 360; c.oSpin -= 360; }
+      if ((this.age++ & 15) === 0) c.r.light = this.light(c.x + 0.5, c.y + 0.5, c.z + 0.5);
+    }
+  }
+  private age = 0;
+  private eye = { x: 0, y: 0, z: 0 };
+  private drawCages(a: number): void {
+    for (const c of this.caged.values()) {
+      const { r } = c, d = MOBS[r.type];
+      this.animate(r, 0, 0, 0);
+      poseMatrices(r.pose, r.bones);
+      // vanilla SpawnerRenderer: small enough for the cage, tilted 30 degrees.
+      const size = Math.max(d.width, d.height), k = 0.53125 / Math.max(1, size) * d.scale, m = r.mesh.matrix;
+      m.makeTranslation(c.x + 0.5, c.y + 0.4, c.z + 0.5);
+      m.multiply(_scale.makeRotationY((c.oSpin + (c.spin - c.oSpin) * a) * 10 * DEG));
+      m.multiply(_scale.makeTranslation(0, -0.2, 0));
+      m.multiply(_scale.makeRotationX(30 * DEG));
+      m.multiply(_scale.makeScale(k, k, k));
+      r.mesh.matrixWorldNeedsUpdate = true;
+      (r.material.uniforms.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
+      r.material.uniforms.uHideWool.value = d.tameable ? 1 : 0;
+    }
   }
 
   /** Apply a server move batch: [id, x, y, z, yaw, headYaw, pitch, ...]. */
@@ -764,6 +825,7 @@ export class MobRenderer {
     switch (ev) {
       case 'hurt': r.hurtTime = 10; break;
       case 'death': r.dying = true; r.deathTime = 0; r.hurtTime = 10; break;
+      case 'poof': this.onPoof?.(r.x, r.y, r.z, MOBS[r.type].width, MOBS[r.type].height); break;
       case 'eatGrass': r.eat = 40; break;
       case 'attack': r.attack = familyOf(r.type) === 'hoglin' ? TUSK_TICKS : SWING_TICKS; break;
       case 'hop': r.hop = 10; break;
@@ -839,7 +901,8 @@ export class MobRenderer {
   }
 
   /** Once per client tick: previous positions, walk cycle, timers and footsteps. */
-  tick(): void {
+  tick(who: { x: number; y: number; z: number } = this.eye): void {
+    this.tickCages(who);
     for (const r of this.mobs.values()) {
       const dx = r.x - r.px, dy = r.y - r.py, dz = r.z - r.pz;
       r.px = r.x; r.py = r.y; r.pz = r.z;
@@ -1059,6 +1122,8 @@ export class MobRenderer {
       sh[shadows * 4] = g.x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = g.z; sh[shadows * 4 + 3] = g.radius;
       al[shadows++] = s.alpha;
     }
+    this.drawCages(a);
+    this.eye = { x: camX, y: camY, z: camZ };
     this.drawLeads(a);
     this.fireMesh.visible = fireQuads > 0;
     if (fireQuads > 0) {
@@ -1838,6 +1903,7 @@ export class MobRenderer {
 
   clear(): void {
     for (const r of [...this.mobs.values()]) this.drop(r);
+    for (const k of [...this.caged.keys()]) this.uncage(k);
   }
 
   dispose(): void {

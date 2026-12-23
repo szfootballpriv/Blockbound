@@ -109,8 +109,8 @@ stages can pick it up. Nothing here is a bug in an existing system.
 **Progression** (experience, enchanting and brewing came with Stage 7; its own
 gaps are in [STAGE7_REPORT.md](STAGE7_REPORT.md))
 
-- What brewing needs from the Nether and the End is sold by the wandering trader
-  until those worlds exist.
+- Phantom membranes, dragon's breath and melons are sold by the wandering trader
+  until phantoms, the End and melon plants exist.
 
 **Armor, tools and items**
 

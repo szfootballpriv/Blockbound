@@ -7,6 +7,8 @@ import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 import { placeBlob, type BlobFeature } from './features/ores';
 import { decorate, mayReplace, type Over, type Terrain } from './nether/features';
 import { LAVA_SURFACE, NETHER_TOP, NetherNoise } from './nether/noise';
+import { NetherStructures } from './nether/structures';
+import { Sheet } from './nether/structures/draw';
 import { hashInts, Random } from './random';
 
 /**
@@ -52,7 +54,9 @@ export class NetherGenerator implements ChunkGenerator {
     biome: (x, z) => this.bare(x >> 4, z >> 4).biomes[(z & 15) << 4 | (x & 15)],
   };
 
-  constructor(readonly seed: number) { this.noise = new NetherNoise(seed); }
+  readonly structures: NetherStructures;
+
+  constructor(readonly seed: number) { this.noise = new NetherNoise(seed); this.structures = new NetherStructures(seed, (x, z) => this.noise.biomeAt(x, z)); }
 
   biomeAt(x: number, z: number): number { return this.noise.biomeAt(x, z); }
   /** A block before ores and features. */
@@ -191,6 +195,9 @@ export class NetherGenerator implements ChunkGenerator {
     for (const l of lists) take(l.early);
     for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.placeOres(out, cx, cz, cx + dx, cz + dz);
     for (const l of lists) take(l.late);
+    // Fortresses and bastions stand in all of it; what they were built through may have lost its hold.
+    const sheet = new Sheet(out, cx, cz);
+    if (this.structures.draw(sheet)) for (let at = 256; at < VOLUME; at++) if (out[at] && B.BLOCKS[out[at]].survive !== 'none') grown.push(at);
 
     // Where one feature took the ground from under another, what stood on it goes. Up from the bottom, then down for what hangs.
     const world = { getBlock: (x: number, y: number, z: number) => (x < 0 || z < 0 || x > 15 || z > 15 || y < 0 || y >= NETHER_TOP ? B.AIR : out[y << 8 | z << 4 | x]) };
@@ -207,7 +214,7 @@ export class NetherGenerator implements ChunkGenerator {
     // Lava that can still run on does so once somebody is near.
     const open = (at: number, d: number) => out[at + d] === B.AIR;
     const ticks = lava.filter((at) => FLUID_KIND[out[at]] && (open(at, -256) || (at & 15) === 0 || (at & 15) === 15 || (at & 240) === 0 || (at & 240) === 240 || open(at, 1) || open(at, -1) || open(at, 16) || open(at, -16)));
-    return { cx, cz, sections, biomes: bare.biomes.slice(), fluidTicks: Int32Array.from(ticks) };
+    return { cx, cz, sections, biomes: bare.biomes.slice(), fluidTicks: Int32Array.from(ticks), ...(sheet.left.blockEntities.length || sheet.left.mobs.length ? { left: sheet.left } : {}) };
   }
 
   /** Open ground near the middle of the world, for whoever arrives without a portal. */

@@ -161,7 +161,7 @@ export interface ServerPlayer {
   /** Item held last tick (switching items restarts the attack strength). */
   lastHeld: string | null;
   /** Last state sent, to send only changes. */
-  sent: { stats: StatsSnapshot | null; menuVersion: number; invDirty: boolean; menuDirty: boolean };
+  sent: { /** Spawners it knows of, by place, and how much of each. */ spawners: Map<string, number>; stats: StatsSnapshot | null; menuVersion: number; invDirty: boolean; menuDirty: boolean };
   send: (msg: ServerMessage) => void;
 }
 
@@ -178,7 +178,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory, stats, breaking: null, late: [], menu: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -271,7 +271,7 @@ export class GameServer {
   constructor(readonly world: World, opts: {
     /** The server of the dimension that keeps the clock: this one is another dimension of the same world. */
     main?: GameServer;
-    weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
+    weather?: WeatherState; time?: TimeState; seed?: number; /** What its land was made from, when that is not `seed`. */ terrain?: number; spawn?: { x: number; y: number; z: number } | null;
     difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[];
   } = {}) {
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
@@ -325,7 +325,7 @@ export class GameServer {
     };
     const seed = opts.seed ?? 1;
     this.mobs = new MobManager({
-      world, rand, seed,
+      world, rand, seed, terrain: opts.terrain ?? seed,
       players: () => this.mobPlayers(),
       player: (id) => { const p = this.players.get(id); return p ? this.mobPlayer(p) : null; },
       isDay: () => this.isDayNow(),
@@ -454,6 +454,13 @@ export class GameServer {
       release: (bee) => this.mobs.load(bee),
       fx: (kind, x, y, z) => this.fx(kind, x, y, z),
     };
+    this.blockEntities.spawnerWorld = {
+      rand, peaceful: () => this._difficulty === 'peaceful',
+      playerWithin: (x, y, z, r) => { for (const p of this.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < r * r) return true; return false; },
+      fits: (type, x, y, z) => this.mobs.roomFor(type, x, y, z) && this.mobs.spawner.fromSpawner(type, Math.floor(x), Math.floor(y), Math.floor(z)),
+      nearby: (type, x, y, z, r) => { let n = 0; for (const m of this.mobs.mobs.values()) { const h = m.width / 2; if (m.type === type && !m.removed && m.x + h > x - r && m.x - h < x + 1 + r && m.z + h > z - r && m.z - h < z + 1 + r && m.y + m.height > y - r && m.y < y + 1 + r) n++; } return n; },
+      hatch: (type, x, y, z) => this.mobEvent(this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'), 'poof'),
+    };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
     this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
@@ -511,7 +518,7 @@ export class GameServer {
     this.players.set(p.id, p);
     p.dimension = this.world.dimension.id;
     // Whoever comes from another dimension knows nothing of this one yet.
-    p.tracked.clear(); p.others.clear();
+    p.tracked.clear(); p.others.clear(); p.sent.spawners.clear();
     p.sent.stats = null;
     p.lastCell = ''; p.tickX = p.tickZ = NaN;
     p.breaking = null; p.late.length = 0;
@@ -559,6 +566,7 @@ export class GameServer {
     this.checkSleep();
     this.syncMobs();
     this.syncEntities();
+    if (this.tickCount % 5 === 0) this.syncSpawners();
     this.playerSync.tick();
     // The clock, once a second (vanilla ServerLevel sends time every 20 ticks).
     if (this.tickCount % 20 === 0) for (const p of this.players.values()) this.sendTime(p);
@@ -2628,6 +2636,22 @@ export class GameServer {
     mobs.events.length = 0;
   }
 
+  /** Tell players what turns in the spawners near them, and how long until it comes out. */
+  private syncSpawners(): void {
+    const all = this.blockEntities.spawners;
+    for (const p of this.players.values()) {
+      const known = p.sent.spawners;
+      for (const k of known.keys()) if (!all.has(k)) known.delete(k);
+      for (const [k, s] of all) {
+        const far = Math.max(Math.abs(p.x - s.x), Math.abs(p.z - s.z)), v = known.get(k);
+        if (far > 80) { known.delete(k); continue; }
+        if (!s.mob || far > 64 || v === s.version) continue;
+        known.set(k, s.version);
+        p.send({ t: 'spawner', x: s.x, y: s.y, z: s.z, mob: s.mob, delay: s.delay });
+      }
+    }
+  }
+
   // --- Menus -------------------------------------------------------------------
 
   private menuOwner(p: ServerPlayer): MenuOwner {
@@ -3012,6 +3036,13 @@ export class GameServer {
     if (!stack || !type || !(MOB_TYPES as readonly string[]).includes(type)) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     const clicked = this.world.getBlock(x, y, z);
+    const cage = this.blockEntities.spawners.get(`${x},${y},${z}`);
+    if (cage) { // vanilla: the egg goes into the spawner
+      cage.set(type as MobType);
+      this.blockEntities.markDirty(cage);
+      if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+      return true;
+    }
     const empty = !B.IS_SOLID[clicked];
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const [tx, ty, tz] = empty ? [x, y, z] : [x + n[0], y + n[1], z + n[2]];

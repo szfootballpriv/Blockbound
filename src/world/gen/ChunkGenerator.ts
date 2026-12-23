@@ -1,4 +1,5 @@
 import type { ChunkLight } from '../light';
+import type { Left } from './nether/structures/draw';
 /** Result of generating one chunk column (transferable between threads). */
 export interface GeneratedChunk {
   cx: number;
@@ -10,6 +11,8 @@ export interface GeneratedChunk {
    * flow into waterfalls). Packed local positions: (y << 8) | (z << 4) | x.
    */
   fluidTicks?: Int32Array;
+  /** Chests, spawners and inhabitants of structures, for the server to bring to life when the chunk is first added. */
+  left?: Left;
   /** Column light, filled in by the worker after generation (see world/light.ts). */
   light?: ChunkLight;
 }

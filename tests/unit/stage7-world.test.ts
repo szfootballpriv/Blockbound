@@ -86,9 +86,9 @@ describe('villagers', () => {
     }
     expect(books).toBeGreaterThanOrEqual(3);
   });
-  it('the wandering trader has what brewing needs from other worlds, marked as a stand-in', () => {
+  it('the wandering trader has what brewing still lacks a source for', () => {
     const names = TRADER_STOCK.at(-2)!.wares.concat(TRADER_STOCK.at(-1)!.wares, TRADER_STOCK.flatMap((s) => s.wares)).map((w) => w.gives[0]);
-    for (const n of ['nether_wart', 'blaze_rod', 'ghast_tear', 'soul_sand', 'phantom_membrane', 'dragon_breath']) expect(names).toContain(n);
+    for (const n of ['phantom_membrane', 'dragon_breath']) expect(names).toContain(n);
     expect(names).toContain('long_invisibility_potion');
     const o = traderOffers(seeded(4));
     for (const x of o) { expect(getItem(x.a.item)).toBeTruthy(); expect(getItem(x.gives.item)).toBeTruthy(); }

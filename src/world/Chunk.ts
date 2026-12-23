@@ -2,6 +2,7 @@ import {
   CHUNK_SIZE, COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_VOLUME, WORLD_HEIGHT,
   columnIndex, sectionIndex,
 } from './constants';
+import type { Left } from './gen/nether/structures/draw';
 import { AIR, IS_OPAQUE } from './blocks';
 import { computeChunkLight, type ChunkLight } from './light';
 import type { PendingTick } from './ticks';
@@ -42,6 +43,8 @@ export class Chunk {
   hasSavedEntities = false;
   /** Block entities (furnaces), handled like `entities`. */
   blockEntities: SavedBlockEntityData[] | null = null;
+  /** Those who live in a structure here; they come with the chunk when it is new. */
+  born: Left['mobs'] | null = null;
   /** Changed since last save. */
   dirty = false;
   /** Has ever been changed from generated state (therefore lives in storage). */
@@ -175,3 +178,10 @@ export class Chunk {
 }
 
 export const SECTION_HEIGHT = SECTION_SIZE;
+
+/** A new chunk keeps what the generator left in it: water and lava about to flow, and what a structure holds. */
+export function settle(c: Chunk, fluidTicks?: ArrayLike<number>, left?: Left): void {
+  if (fluidTicks?.length) c.pendingTicks = Array.from(fluidTicks, (p) => ({ x: c.cx * 16 + (p & 15), y: p >> 8, z: c.cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));
+  if (left?.blockEntities.length) c.blockEntities = left.blockEntities as unknown as SavedBlockEntityData[];
+  if (left?.mobs.length) c.born = left.mobs;
+}

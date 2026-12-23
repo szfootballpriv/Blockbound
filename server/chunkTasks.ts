@@ -24,6 +24,7 @@ export interface ReadyChunk {
   cx: number; cz: number;
   sections: (Uint16Array | null)[]; biomes: Uint8Array; light: ChunkLight;
   fluidTicks?: Uint32Array | Int32Array | Uint16Array;
+  left?: GeneratedChunk['left'];
   /** From storage: what else was in it. */
   extra?: Pick<Chunk, 'pendingTicks' | 'entities' | 'blockEntities' | 'hasSavedEntities'>;
   packet: Uint8Array;
@@ -55,7 +56,7 @@ export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; 
     case 'generate': {
       const g: GeneratedChunk = generatorOf(t.terrain).generate(t.cx, t.cz), sky = dimensionType(t.terrain.dimension).hasSkyLight, light = computeChunkLight(g.sections, sky);
       const packet = frame(encodeChunk(new Chunk(t.cx, t.cz, g.sections, g.biomes, light, sky)));
-      return { cx: t.cx, cz: t.cz, sections: g.sections, biomes: g.biomes, light, fluidTicks: g.fluidTicks, packet };
+      return { cx: t.cx, cz: t.cz, sections: g.sections, biomes: g.biomes, light, fluidTicks: g.fluidTicks, left: g.left, packet };
     }
     case 'load': {
       const e = unpackEncoded(inflateRawSync(t.blob)), c = decodeChunk(e, dimensionType(t.dimension).hasSkyLight);

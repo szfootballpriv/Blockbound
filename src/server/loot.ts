@@ -1,0 +1,118 @@
+import { ENCHANTED_BOOK, ENCHANTMENTS, type EnchantId } from '../inventory/enchantments';
+import { getItem } from '../inventory/items';
+import type { ItemStack } from '../inventory/Inventory';
+import { maxStack } from '../inventory/Inventory';
+import { Random } from '../world/gen/random';
+
+/**
+ * What the chests of structures hold (vanilla loot tables of the same names,
+ * 26.4). A pool is rolled so many times, each roll taking one line by weight.
+ * Lines whose item this game does not have yet are left out: spectral arrows,
+ * lodestones, chains, banner patterns, music discs, armor trims, diamond
+ * spears and enchanted golden apples.
+ */
+type Count = number | readonly [min: number, max: number];
+interface Line { item: string | null; w: number; n: Count; ench?: 'any' | EnchantId; left?: readonly [number, number] }
+interface Pool { rolls: Count; lines: Line[] }
+/** An item: its weight and how many. */
+const L = (item: string, w = 1, n: Count = 1): Line => ({ item, w, n });
+/** An enchanted one, perhaps worn: `left` is the part of its durability that remains. */
+const E = (item: string, w = 1, left?: readonly [number, number], ench: 'any' | EnchantId = 'any'): Line => ({ item, w, n: 1, ench, left });
+const none = (w: number): Line => ({ item: null, w, n: 0 });
+const template = (nothing: number): Pool => ({ rolls: 1, lines: [...(nothing ? [none(nothing)] : []), L('netherite_upgrade_smithing_template')] });
+
+export const LOOT: Record<string, Pool[]> = {
+  nether_bridge: [
+    { rolls: [2, 4], lines: [
+      L('diamond', 5, [1, 3]), L('iron_ingot', 5, [1, 5]), L('gold_ingot', 15, [1, 3]), L('golden_sword', 5), L('golden_chestplate', 5), L('flint_and_steel', 5), L('nether_wart', 5, [3, 7]),
+      L('saddle', 10), L('golden_horse_armor', 8), L('copper_horse_armor', 5), L('iron_horse_armor', 5), L('diamond_horse_armor', 3), L('obsidian', 2, [2, 4]),
+    ] },
+  ],
+  bastion_bridge: [
+    { rolls: [1, 2], lines: [
+      E('crossbow', 1, [0.1, 0.5]), L('gilded_blackstone', 1, [8, 12]), L('crying_obsidian', 1, [3, 8]), L('gold_block'), L('gold_ingot', 1, [4, 9]), L('iron_ingot', 1, [4, 9]), L('golden_sword'),
+      E('golden_chestplate'), E('golden_helmet'), E('golden_leggings'), E('golden_boots'), E('golden_axe'),
+    ] },
+    { rolls: [2, 4], lines: [L('string', 1, [1, 6]), L('leather', 1, [1, 3]), L('arrow', 1, [5, 17]), L('iron_nugget', 1, [2, 6]), L('gold_nugget', 1, [2, 6])] },
+    template(9),
+  ],
+  bastion_hoglin_stable: [
+    { rolls: 1, lines: [
+      E('diamond_shovel', 15, [0.15, 0.8]), E('diamond_pickaxe', 12, [0.15, 0.95]), L('netherite_scrap', 8), L('ancient_debris', 12), L('ancient_debris', 5, 2), L('saddle', 12), L('gold_block', 16, [2, 4]),
+      L('golden_carrot', 10, [8, 17]), L('golden_apple', 10),
+    ] },
+    { rolls: [3, 4], lines: [
+      E('golden_axe'), L('crying_obsidian', 1, [1, 5]), L('glowstone', 1, [3, 6]), L('gilded_blackstone', 1, [2, 5]), L('soul_sand', 1, [2, 7]), L('crimson_nylium', 1, [2, 7]), L('gold_nugget', 1, [2, 8]), L('leather', 1, [1, 3]),
+      L('arrow', 1, [5, 17]), L('string', 1, [3, 8]), L('porkchop', 1, [2, 5]), L('cooked_porkchop', 1, [2, 5]), L('crimson_fungus', 1, [2, 7]), L('crimson_roots', 1, [2, 7]),
+    ] },
+    template(9),
+  ],
+  bastion_other: [
+    { rolls: 1, lines: [
+      E('diamond_pickaxe', 6), L('diamond_shovel', 6), E('crossbow', 6, [0.1, 0.9]), L('ancient_debris', 12), L('netherite_scrap', 4), L('golden_carrot', 12, [6, 17]), L('golden_apple', 9), E('book', 10, undefined, 'soul_speed'),
+    ] },
+    { rolls: 2, lines: [
+      E('iron_sword', 2, [0.1, 0.9]), L('iron_block', 2), E('golden_boots', 1, undefined, 'soul_speed'), E('golden_axe'), L('gold_block', 2), L('crossbow'), L('gold_ingot', 2, [1, 6]), L('iron_ingot', 2, [1, 6]),
+      L('golden_sword'), L('golden_chestplate'), L('golden_helmet'), L('golden_leggings'), L('golden_boots'), L('crying_obsidian', 2, [1, 5]),
+    ] },
+    { rolls: [3, 4], lines: [
+      L('gilded_blackstone', 2, [1, 5]), L('magma_cream', 2, [2, 6]), L('bone_block', 1, [3, 6]), L('iron_nugget', 1, [2, 8]), L('obsidian', 1, [4, 6]), L('gold_nugget', 1, [2, 8]), L('string', 1, [4, 6]), L('arrow', 2, [5, 17]), L('cooked_porkchop'),
+    ] },
+    template(9),
+  ],
+  bastion_treasure: [
+    { rolls: 3, lines: [
+      L('netherite_ingot', 15), L('ancient_debris', 10), L('netherite_scrap', 8), L('ancient_debris', 4, 2),
+      ...['sword', 'chestplate', 'helmet', 'leggings', 'boots'].map((k) => E(`diamond_${k}`, 6, [0.8, 1])),
+      L('diamond_sword', 6), L('diamond_chestplate', 5), L('diamond_helmet', 5), L('diamond_boots', 5), L('diamond_leggings', 5), L('diamond', 5, [2, 6]),
+    ] },
+    { rolls: [3, 4], lines: [
+      L('gold_block', 1, [2, 5]), L('iron_block', 1, [2, 5]), L('gold_ingot', 1, [3, 9]), L('iron_ingot', 1, [3, 9]), L('crying_obsidian', 1, [3, 5]), L('quartz', 1, [8, 23]), L('gilded_blackstone', 1, [5, 15]), L('magma_cream', 1, [3, 8]),
+    ] },
+    template(0),
+  ],
+};
+
+const many = (n: Count, r: Random): number => (typeof n === 'number' ? n : n[0] + r.nextInt(n[1] - n[0] + 1));
+
+/** What one filling of a chest comes to (vanilla LootTable.getRandomItems). */
+export function rollLoot(table: string, seed: number): ItemStack[] {
+  const r = new Random(seed), out: ItemStack[] = [];
+  for (const p of LOOT[table] ?? []) {
+    const total = p.lines.reduce((a, l) => a + l.w, 0);
+    for (let i = many(p.rolls, r); i > 0; i--) {
+      let at = r.nextInt(total);
+      const l = p.lines.find((q) => (at -= q.w) < 0)!;
+      if (!l.item) continue;
+      const s: ItemStack = { item: `blockbound:${l.item}`, count: many(l.n, r) }, def = getItem(s.item);
+      if (!def) continue;
+      const worth = def.maxDamage;
+      if (l.left && worth > 0) { const d = Math.floor((1 - (l.left[0] + r.next() * (l.left[1] - l.left[0]))) * worth); if (d > 0) s.damage = d; }
+      if (l.ench) {
+        // vanilla enchant_randomly: any one that fits it, at any of its levels.
+        const pool = ENCHANTMENTS.filter((e) => (l.ench === 'any' ? !e.elsewhere && (l.item === 'book' || e.on(def)) : e.id === l.ench)), e = pool[r.nextInt(pool.length)];
+        if (e) { s.ench = { [e.id]: 1 + r.nextInt(e.max) }; if (l.item === 'book') s.item = ENCHANTED_BOOK; }
+      }
+      out.push(s);
+    }
+  }
+  return out;
+}
+
+/** Spread it over a chest: stacks are split at random while there is room (vanilla LootTable.fill and shuffleAndSplitItems). */
+export function fillChest(items: (ItemStack | null)[], table: string, seed: number): void {
+  const r = new Random(seed ^ 0x10075eed), free = items.flatMap((s, i) => (s ? [] : [i]));
+  for (let i = free.length - 1; i > 0; i--) { const j = r.nextInt(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
+  const whole: ItemStack[] = [], split: ItemStack[] = [];
+  for (const s of rollLoot(table, seed)) {
+    const max = maxStack(s.item);
+    for (let left = s.count; left > 0; left -= max) { const n = Math.min(left, max); (n > 1 ? split : whole).push({ ...s, count: n }); }
+  }
+  while (free.length - whole.length - split.length > 0 && split.length > 0) {
+    const s = split.splice(r.nextInt(split.length), 1)[0], n = 1 + r.nextInt(Math.floor(s.count / 2));
+    for (const half of [{ ...s, count: s.count - n }, { ...s, count: n }]) (half.count > 1 && r.next() < 0.5 ? split : whole).push(half);
+  }
+  const all = [...whole, ...split];
+  for (let i = all.length - 1; i > 0; i--) { const j = r.nextInt(i + 1); [all[i], all[j]] = [all[j], all[i]]; }
+  for (const s of all) { const slot = free.pop(); if (slot === undefined) return; items[slot] = s; }
+}
