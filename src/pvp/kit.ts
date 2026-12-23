@@ -14,8 +14,9 @@ export const GAP_AMOUNTS = [10, 16, 32, 64] as const;
 export const WEB_AMOUNTS = [0, 10, 16, 32, 64] as const;
 export const SNOWBALL_AMOUNTS = [0, 8, 16] as const;
 export const ARROW_AMOUNTS = [16, 32, 64] as const;
-/** How strongly the armor and weapons are enchanted. `full`: every enchantment a thing can take, at its highest, but never Thorns. */
+/** How strongly the armor and weapons are enchanted. `full`: every enchantment a thing can take, at its highest, but never Thorns, and Knockback only as asked for. */
 export const ENCHANT_LEVELS = ['none', 'light', 'strong', 'max', 'full'] as const;
+export const KNOCK_LEVELS = [0, 1, 2] as const;
 /** Splash Potions of Healing II. */
 export const HEAL_AMOUNTS = [0, 3, 6, 12] as const;
 /** Splash potions for oneself: Strength II (1:30), and Speed and Fire Resistance at 8:00. */
@@ -47,6 +48,8 @@ export interface MatchSetup {
   flint: boolean;
   snowballs: (typeof SNOWBALL_AMOUNTS)[number];
   ench: (typeof ENCHANT_LEVELS)[number];
+  /** Level of Knockback on the sword, whatever else is on it (fighters in Java leave it off). */
+  knock: (typeof KNOCK_LEVELS)[number];
   heals: (typeof HEAL_AMOUNTS)[number];
   drinks: (typeof DRINKS)[number];
   splashes: (typeof SPLASHES)[number];
@@ -60,11 +63,11 @@ export interface MatchSetup {
 
 export const DEFAULT_SETUP: MatchSetup = {
   level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
-  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0, rounds: 3, minutes: 0,
+  water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', knock: 0, heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0, rounds: 3, minutes: 0,
 };
 
 /** Ready-made kits: what they change of a setup (the opponent, the arena and the rounds stay as chosen). */
-type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes'>;
+type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes' | 'knock'>;
 export const PRESETS: { name: string; gear: Gear }[] = [
   { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
   { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
@@ -82,7 +85,7 @@ export function cleanSetup(o: unknown): MatchSetup {
   const s = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
   const allowed: { [K in keyof MatchSetup]: readonly MatchSetup[K][] } = {
     level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
-    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, strengths: STRENGTH_AMOUNTS, speeds: LONG_AMOUNTS, fires: LONG_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
+    water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, knock: KNOCK_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, strengths: STRENGTH_AMOUNTS, speeds: LONG_AMOUNTS, fires: LONG_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
   };
   const out = { ...DEFAULT_SETUP } as Record<string, unknown>;
   for (const [k, list] of Object.entries(allowed)) if ((list as readonly unknown[]).includes(s[k])) out[k] = s[k];
@@ -125,11 +128,11 @@ const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow'
 };
 /** Of enchantments that shut each other out, the ones a fighter takes; the rest of each group is left off. */
 const PREFERRED: readonly EnchantId[] = ['protection', 'sharpness', 'depth_strider', 'infinity', 'piercing', 'fortune'];
-/** Everything an item can carry, each as high as it goes: no curses, and no Thorns. */
+/** Everything an item can carry, each as high as it goes: no curses, no Thorns and no Knockback. */
 export function fullEnchants(item: string): Enchants {
   const def = getItem(item), out: Enchants = {};
   if (!def) return out;
-  const fits = ENCHANTMENTS.filter((e) => !e.curse && e.id !== 'thorns' && e.on(def)).map((e) => e.id);
+  const fits = ENCHANTMENTS.filter((e) => !e.curse && e.id !== 'thorns' && e.id !== 'knockback' && e.on(def)).map((e) => e.id);
   const chosen = PREFERRED.filter((e) => fits.includes(e));
   for (const e of fits) if (chosen.every((c) => c === e || compatible(c, e))) out[e] = enchantment(e).max;
   return out;
@@ -147,7 +150,7 @@ const BUFFS = ['strengths', 'speeds', 'fires'] as const;
 export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   const one = (item: string, count = 1): ItemStack => ({ item: `blockbound:${item}`, count });
   const out: Partial<Record<Piece, ItemStack>> = {};
-  if (s.sword !== 'none') out.sword = enchant(one(`${s.sword}_sword`), 'sword', s.ench);
+  if (s.sword !== 'none') { const st = enchant(one(`${s.sword}_sword`), 'sword', s.ench); out.sword = s.knock ? { ...st, ench: { ...st.ench, knockback: s.knock } } : st; }
   if (s.axe !== 'none') out.axe = enchant(one(`${s.axe}_axe`), 'axe', s.ench);
   if (s.shield) out.shield = enchant(one('shield'), 'shield', s.ench);
   if (s.food === 'steak') out.food = one('cooked_beef', 64);

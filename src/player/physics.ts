@@ -109,6 +109,8 @@ export interface MoveInput {
   jump: boolean;
   descend: boolean;
   sprint: boolean;
+  /** A sprint there already is goes on while walking forwards, whatever else is done (vanilla: eating, drawing a bow or sneaking only keep one from starting). */
+  sprintOn?: boolean;
   /** Sneak held: slow, crouched, and no walking off edges. */
   sneak?: boolean;
   /** Yaw in radians; 0 looks toward -Z (north). */
@@ -430,7 +432,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const slow = s.crouching ? SNEAK_SPEED : 1;
   const forward = input.forward * 0.98 * slow;
   const strafe = input.strafe * 0.98 * slow;
-  s.sprinting = input.sprint && input.forward > 0 && !s.inWater && !s.crouching && !(s.horizontalCollision && !s.flying);
+  s.sprinting = ((input.sprint && !s.crouching) || (s.sprinting && !!input.sprintOn)) && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);
   s.inWater = !s.flying && isInWater(world, s);
   s.inLava = !s.flying && !s.inWater && isInLava(world, s);
   s.jumped = false;

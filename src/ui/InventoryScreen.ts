@@ -1,6 +1,7 @@
 import { bannerPattern } from '../inventory/bannerPatterns';
 import { ENCHANTED_BOOK, ENCHANTMENTS, enchantList } from '../inventory/enchantments';
 import { tooltipHtml } from './itemText';
+import { placeTip } from './tip';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
@@ -127,12 +128,7 @@ export class InventoryScreen {
   /** Beside the pointer, or above the finger, and never off the screen. */
   private placeTip(): void {
     if (this.tooltip.classList.contains('hidden')) return;
-    const w = this.tooltip.offsetWidth, h = this.tooltip.offsetHeight, vw = window.innerWidth, vh = window.innerHeight;
-    let x = this.mouseX + 14, y = this.mouseY - 20;
-    if (this.tipTouch) { x = this.mouseX - w / 2; y = this.mouseY - h - 36; if (y < 4) { y = 4; x = this.mouseX < vw / 2 ? this.mouseX + 44 : this.mouseX - w - 44; } }
-    else if (x + w > vw - 4) x = this.mouseX - w - 12;
-    this.tooltip.style.left = `${Math.max(4, Math.min(vw - w - 4, x))}px`;
-    this.tooltip.style.top = `${Math.max(4, Math.min(vh - h - 4, y))}px`;
+    placeTip(this.tooltip, this.mouseX, this.mouseY, this.tipTouch);
   }
 
   get isOpen(): boolean {

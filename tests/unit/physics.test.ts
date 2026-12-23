@@ -40,6 +40,26 @@ describe('player physics', () => {
     expect(s.onGround).toBe(true);
   });
 
+  it('eating on the run: the sprint goes on at a fifth of the push, but none starts (vanilla since 25w04a)', () => {
+    const w = flatWorld(4), slow = { forward: 0.2, sprint: false, sprintOn: true }, far = (input: Partial<MoveInput>, before: Partial<MoveInput>) => {
+      const s = createPhysicsState(0.5, 64, 40.5);
+      run(s, w, before, 20); const z = s.z;
+      run(s, w, input, 32);
+      return { d: z - s.z, sprinting: s.sprinting };
+    };
+    const sprint = { forward: 1, sprint: true, sprintOn: true };
+    // Jumping along, each jump still gives the push of a sprint: most of the pace stays.
+    const eaten = far({ ...slow, jump: true }, sprint), walked = far({ ...slow, jump: true }, { forward: 1, sprintOn: true }), full = far({ ...sprint, jump: true }, sprint);
+    expect(eaten.sprinting).toBe(true); expect(walked.sprinting).toBe(false);
+    expect(eaten.d).toBeGreaterThan(walked.d * 1.8); expect(eaten.d).toBeLessThan(full.d * 0.75);
+    // On the ground it is a fifth of a sprint.
+    const s = createPhysicsState(0.5, 64, 40.5); run(s, w, sprint, 20); run(s, w, slow, 20); const z = s.z; run(s, w, slow, 20);
+    expect(z - s.z).toBeCloseTo(5.612 * 0.2, 2);
+    // Sneaking goes on with it too, and standing still ends it.
+    run(s, w, { ...slow, sneak: true }, 5); expect(s.sprinting).toBe(true);
+    run(s, w, { ...slow, forward: 0 }, 1); expect(s.sprinting).toBe(false); run(s, w, slow, 1); expect(s.sprinting).toBe(false);
+  });
+
   it('walks at ~4.3 m/s and sprints at ~5.6 m/s', () => {
     const w = flatWorld(4);
     const s = createPhysicsState(0.5, 64, 0.5);

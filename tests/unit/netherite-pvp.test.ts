@@ -2,10 +2,12 @@ import { describe, expect, it, vi } from 'vitest';
 import { ENCHANTMENTS, compatible, enchantment, type EnchantId } from '../../src/inventory/enchantments';
 import { getItem } from '../../src/inventory/items';
 import { OFFHAND_SLOT } from '../../src/inventory/Inventory';
-import { DEFAULT_LAYOUT, DEFAULT_SETUP, PRESETS, cleanSetup, kitArmor, laidOut } from '../../src/pvp/kit';
+import { DEFAULT_LAYOUT, DEFAULT_SETUP, PRESETS, cleanSetup, kitArmor, kitPieces, laidOut } from '../../src/pvp/kit';
 import { COUNTDOWN_TICKS } from '../../src/pvp/match';
 import { tooltipHtml } from '../../src/ui/itemText';
 import { duel, idle } from './duel';
+import { createPhysicsState, tickPhysics } from '../../src/player/physics';
+import { flatWorld } from './helpers';
 import { S, field } from './fighters';
 
 /** Netherite between players: what it takes off a knock, what its sword does, and the kit with every enchantment but Thorns. */
@@ -43,7 +45,33 @@ describe('knockback resistance', () => {
       expect(k.up).toBeCloseTo(Math.min(0.4, Math.min(0.4, FALL / 2 + 0.4 * r) / 2 + extra * r), 5);
     }
   });
-  it('diamond has none', () => { expect(hit(0, { armor: 'diamond' }).flat).toBeCloseTo(0.4, 5); });
+  it('every other armor has none, in a plain hit and in a sprint hit', () => {
+    for (const armor of ['leather', 'golden', 'chainmail', 'iron', 'diamond']) {
+      const k = hit(0, { armor }), s = hit(0, { armor, sprint: true });
+      expect([k.flat, k.up], armor).toEqual([expect.closeTo(0.4, 5), expect.closeTo(0.3608, 5)]);
+      expect([s.flat, s.up], armor).toEqual([expect.closeTo(0.7, 5), expect.closeTo(0.4, 5)]);
+    }
+  });
+  it('how far that throws somebody who stands still, as Java works it out tick by tick', () => {
+    // The motion by itself: 0.91 in the air, 0.6 x 0.91 on the ground, 0.08 of gravity and 0.98 of drag.
+    const java = (flat: number, up: number) => { let d = 0, y = 0, v = flat, vy = up, ground = true; for (let i = 0; i < 80; i++) { d += v; y = Math.max(0, y + vy); const lands = y === 0 && vy < 0; v *= ground ? 0.546 : 0.91; ground = lands; vy = ((lands ? 0 : vy) - 0.08) * 0.98; if (v < 0.003) v = 0; } return d; };
+    const flies = (o: Parameters<typeof hit>[1], n: number) => {
+      const k = hit(n, o), w = flatWorld(3, 64), s = createPhysicsState(0.5, 64, 0.5), still = { forward: 0, strafe: 0, jump: false, descend: false, sprint: false, yaw: 0 };
+      for (let i = 0; i < 3; i++) tickPhysics(s, still, w); // (standing, not just put there)
+      s.vx = 0; s.vz = k.flat; s.vy = k.up;
+      for (let i = 0; i < 80; i++) tickPhysics(s, still, w);
+      return [s.z - 0.5, java(k.flat, k.up)];
+    };
+    const far: Record<string, number> = {};
+    for (const [name, o, n] of [['diamond', {}, 0], ['diamond sprint', { sprint: true }, 0], ['netherite', {}, 4], ['netherite sprint', { sprint: true }, 4], ['netherite sprint + Knockback II', { sprint: true, ench: { knockback: 2 } }, 4]] as const) {
+      const [here, there] = flies(o, n);
+      expect(here, name).toBeCloseTo(there, 3);
+      far[name] = Math.round(here * 100) / 100;
+    }
+    expect(far['netherite sprint'] / far['diamond sprint']).toBeCloseTo(0.6, 1);
+    expect(far['netherite sprint + Knockback II']).toBeGreaterThan(far['netherite sprint'] * 2);
+    expect(far).toEqual({ diamond: 1.99, 'diamond sprint': 3.62, netherite: 1.03, 'netherite sprint': 2.17, 'netherite sprint + Knockback II': 5.27 });
+  });
   it('mobs in netherite: less from a blow and less from Punch', () => {
     const push = (dressed: boolean) => {
       const { server, a } = field(), m = server.mobs.spawn('zombie', 0.5, 64, 6, 0);
@@ -91,14 +119,19 @@ describe('the fully enchanted kit', () => {
       expect(has).not.toContain('thorns');
       for (const e of has) { expect(x.ench![e], `${x.item} ${e}`).toBe(enchantment(e).max); expect(fits.map((f) => f.id)).toContain(e); expect(enchantment(e).curse).toBeFalsy(); }
       // Nothing is left out but what another of them rules out.
-      for (const f of fits) if (!has.includes(f.id)) expect(has.some((h) => !compatible(h, f.id)), `${x.item} lacks ${f.id}`).toBe(true);
+      for (const f of fits) if (!has.includes(f.id) && f.id !== 'knockback') expect(has.some((h) => !compatible(h, f.id)), `${x.item} lacks ${f.id}`).toBe(true);
       for (const p of has) for (const q of has) if (p !== q) expect(compatible(p, q)).toBe(true);
     }
     expect(seen).toBe(10); // four of armor, sword, axe, bow, crossbow, shield, flint and steel
     const of = (id: string) => all.find((x) => x.item === `blockbound:${id}`)!.ench;
-    expect(of('netherite_sword')).toEqual({ sharpness: 5, sweeping_edge: 3, fire_aspect: 2, knockback: 2, looting: 3, unbreaking: 3, mending: 1 });
+    expect(of('netherite_sword')).toEqual({ sharpness: 5, sweeping_edge: 3, fire_aspect: 2, looting: 3, unbreaking: 3, mending: 1 });
     expect(of('netherite_boots')).toEqual({ protection: 4, feather_falling: 4, depth_strider: 3, soul_speed: 3, unbreaking: 3, mending: 1 });
     expect(of('bow')).toEqual({ power: 5, punch: 2, flame: 1, infinity: 1, unbreaking: 3 });
+  });
+  it('has Knockback on the sword only when asked for, whatever else is on it', () => {
+    const sword = (o: object) => kitPieces({ ...DEFAULT_SETUP, sword: 'netherite', ...o }).sword!.ench ?? {};
+    for (const ench of ['none', 'max', 'full'] as const) { expect(sword({ ench }).knockback).toBeUndefined(); expect(sword({ ench, knock: 2 }).knockback).toBe(2); }
+    expect(cleanSetup({ knock: 7 }).knock).toBe(0);
   });
   it('is remembered, and there is a ready-made kit of it', () => {
     expect(cleanSetup(s)).toEqual(s);

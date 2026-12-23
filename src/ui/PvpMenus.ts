@@ -1,11 +1,15 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { itemIcon, stackHtml } from './icons';
 import { esc, type Menus } from './Menus';
 import { hotbarKeys } from './KeyBinds';
+import { nameHtml, tooltipHtml } from './itemText';
+import { enchantList } from '../inventory/enchantments';
+import type { ItemStack } from '../inventory/Inventory';
+import { tipFor } from './tip';
 import { keyMap, keyName, keyOf } from '../input/bindings';
 
 const KEY = 'blockbound.pvp';
@@ -42,6 +46,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice(tiered('sword', 'Sword')),
   choice(tiered('axe', 'Axe')),
   choice<'ench'>({ key: 'ench', label: 'Enchantments', values: ENCHANT_LEVELS, text: (v) => ({ none: 'None', light: 'Light', strong: 'Strong', max: 'Maximum', full: 'Full' })[v], icon: (v) => [v === 'none' ? 'book' : 'enchanted_book', v === 'none'], when: (s) => s.armor !== 'none' || s.sword !== 'none' || s.axe !== 'none' || s.bow || s.crossbow || s.shield || s.flint }),
+  choice<'knock'>({ key: 'knock', label: 'Sword Knockback', values: KNOCK_LEVELS, text: (v) => ['None', 'I', 'II'][v], icon: (v) => ['iron_sword', !v], when: (s) => s.sword !== 'none' }),
   choice(yes('shield', 'Shield', 'shield')),
   choice<'food'>({ key: 'food', label: 'Food', values: FOODS, text: (v) => ({ none: 'None', steak: 'Steak', gaps: 'Gold Apples' })[v], icon: (v) => [v === 'gaps' ? 'golden_apple' : 'cooked_beef', v === 'none'] }),
   choice<'gaps'>({ key: 'gaps', label: 'Golden Apples', values: GAP_AMOUNTS, text: (v) => `${v}`, icon: () => ['golden_apple'], when: (s) => s.food === 'gaps' }),
@@ -99,6 +104,14 @@ export class PvpMenus {
       });
       PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.classList.toggle('chosen', (Object.keys(p.gear) as (keyof typeof p.gear)[]).every((k) => this.setup[k] === p.gear[k])));
     };
+    // What a choice gives, with everything on it, while the pointer is over it.
+    const tip = tipFor(el);
+    const about = (k: keyof MatchSetup): string => {
+      const p = kitPieces(this.setup);
+      if (k === 'armor') return kitArmor(this.setup).filter((x): x is ItemStack => !!x).map((x) => [nameHtml(x), ...enchantList(x.ench).map((e) => `<span class="lore">${esc(e.name)}</span>`)].join('\n')).join('\n\n');
+      const piece = k === 'ench' || k === 'knock' ? p.sword ?? p.axe ?? p.bow ?? p.crossbow : k === 'sword' || k === 'axe' || k === 'bow' || k === 'crossbow' || k === 'shield' || k === 'heals' || k === 'strengths' || k === 'speeds' || k === 'fires' || k === 'food' ? p[k] : undefined;
+      return tooltipHtml(piece);
+    };
     const cycle = (c: Choice<keyof MatchSetup>, by: number) => {
       const n = c.values.length, i = c.values.indexOf(this.setup[c.key]);
       this.setup = { ...this.setup, [c.key]: c.values[(i + by + n) % n] };
@@ -108,7 +121,10 @@ export class PvpMenus {
     CHOICES.forEach((c, i) => {
       const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`);
       if (!b) return;
-      b.addEventListener('click', (e) => cycle(c, e.shiftKey ? -1 : 1));
+      b.addEventListener('click', (e) => { cycle(c, e.shiftKey ? -1 : 1); if (pointed) tip(about(c.key), pointed); });
+      let pointed: PointerEvent | null = null;
+      for (const t of ['pointerenter', 'pointermove'] as const) b.addEventListener(t, (e) => { if (e.pointerType === 'mouse') tip(about(c.key), pointed = e); });
+      b.addEventListener('pointerleave', (e) => { pointed = null; tip('', e); });
       // Right click goes back one.
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (b.disabled) return; this.actions.click(); cycle(c, -1); });
     });
@@ -160,18 +176,22 @@ export class PvpMenus {
       this.layout = cleanLayout(out);
       this.save();
     };
+    const tip = tipFor(el), lying = (i: number) => (i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT ? armor[i - ARMOR_SLOT_BASE] : i >= 0 ? shown(i) : null);
     const label = (i: number) => {
-      const st = held ? pieces[held] : i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT ? armor[i - ARMOR_SLOT_BASE] : i >= 0 ? shown(i) : null;
+      const st = held ? pieces[held] : lying(i);
       name.textContent = st ? getItem(st.item)?.displayName ?? '' : i === OFFHAND_SLOT ? 'Offhand' : '';
     };
     const follow = (e: PointerEvent) => { ghost.style.left = `${e.clientX}px`; ghost.style.top = `${e.clientY}px`; };
     el.addEventListener('pointermove', follow);
     for (const s of el.querySelectorAll<HTMLElement>('[data-slot]')) {
       const i = Number(s.dataset.slot);
-      s.addEventListener('pointerenter', () => { over = i; label(i); });
-      s.addEventListener('pointerleave', () => { over = -1; label(-1); });
+      s.addEventListener('pointerenter', (e) => { over = i; label(i); tip(held ? '' : tooltipHtml(lying(i)), e); });
+      s.addEventListener('pointermove', (e) => tip(held && e.pointerType === 'mouse' ? '' : tooltipHtml(held ? pieces[held] : lying(i)), e));
+      s.addEventListener('pointerleave', (e) => { over = -1; label(-1); if (e.pointerType === 'mouse') tip('', e); });
       s.addEventListener('pointerdown', (e) => {
         follow(e);
+        // (A finger cannot point without pressing: what it touches says what it is.)
+        tip(e.pointerType === 'mouse' ? '' : tooltipHtml(lying(i)), e);
         if (s.classList.contains('worn')) return;
         const p = at(i);
         if (held) { move(held, i); held = null; } else if (p && pieces[p]) held = p;

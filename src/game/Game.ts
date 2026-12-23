@@ -391,9 +391,9 @@ export class Game {
       riding: () => this.mount !== null,
       knotAt: (x, y, z) => this.mobs.tiedTo(`knot:${x},${y},${z}`),
       attacked: (_id, strength) => {
-        // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
+        // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60% and ends the sprint (holding the key starts the next).
         const p = this.physics;
-        if ((p.sprinting && strength > 0.9) || enchantLevel(this.inventory.slots[this.inventory.selected], 'knockback')) { p.vx *= 0.6; p.vz *= 0.6; }
+        if ((p.sprinting && strength > 0.9) || enchantLevel(this.inventory.slots[this.inventory.selected], 'knockback')) { p.vx *= 0.6; p.vz *= 0.6; p.sprinting = false; }
       },
       hit: (x, y, z, block, face) => {
         this.particles.blockHit(x, y, z, block, face);
@@ -1572,12 +1572,12 @@ export class Game {
     const wasFlying = p.flying;
     const creative = this.mode !== 'survival';
     const playing = this.state === 'playing' && !this.held;
-    // Eating slows you to a fifth and stops sprinting; sprinting needs more than 6 food (vanilla).
+    // Eating slows you to a fifth, and no sprint starts meanwhile, but one there is goes on; sprinting needs more than 6 food (vanilla).
     // (vanilla use_effects: a lowered spear slows nobody.)
     const using = this.interaction.eating !== null && this.interaction.useKind !== 'spear';
     const slow = using ? 0.2 : 1;
     // (vanilla LocalPlayer.canStartSprinting: nor does anyone blind start to.)
-    const canSprint = (creative || this.stats.food > 6) && !using && (p.sprinting || !this.effects.get('blindness'));
+    const fed = creative || this.stats.food > 6, canSprint = fed && !using && !this.effects.get('blindness');
     // Freeze the player while the chunk they stand in is not loaded yet.
     if (this.world.isLoadedAt(p.x, p.z)) {
       if (this.mode !== 'spectator') this.pushFromMobs(p);
@@ -1587,7 +1587,7 @@ export class Game {
         // Sneak descends while flying (vanilla); C still works too.
         descend: playing && (this.input.descend || (p.flying && this.input.sneak)),
         sneak: playing && this.input.sneak && !p.flying,
-        sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
+        sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, yaw: this.yaw,
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
         soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
