@@ -24,6 +24,7 @@ export interface HandFrame {
   /** Hurt shake: 0..1 through vanilla's hurt animation (1 just hit, 0 none), and the hit's direction in degrees. */
   hurt: number;
   hurtDir: number;
+  tilt: number;
   /** World light at the eyes (sky, block) in 0..1. */
   light: [number, number];
   /**
@@ -44,13 +45,14 @@ const _t = new THREE.Matrix4();
  * @param death death ticks so far (+a, capped at 20), 0 while alive
  * @param walked distance walked (vanilla walkDist, interpolated)
  * @param bob bob amount (0 when view bobbing is off)
+ * @param tilt how much of the hurt tilt the player wants (vanilla damageTiltStrength, 0..1)
  */
-export function viewBob(m: THREE.Matrix4, hurt: number, hurtDir: number, death: number, walked: number, bob: number): THREE.Matrix4 {
+export function viewBob(m: THREE.Matrix4, hurt: number, hurtDir: number, death: number, walked: number, bob: number, tilt = 1): THREE.Matrix4 {
   const rz = (d: number) => m.multiply(_t.makeRotationZ(d * DEG));
   const ry = (d: number) => m.multiply(_t.makeRotationY(d * DEG));
   if (death > 0) rz(40 - 8000 / (Math.min(death, 20) + 200));
-  if (hurt > 0) {
-    const h = Math.sin(hurt ** 4 * Math.PI);
+  if (hurt > 0 && tilt > 0) {
+    const h = Math.sin(hurt ** 4 * Math.PI) * tilt;
     ry(-hurtDir);
     rz(-h * 14);
     ry(hurtDir);
@@ -290,7 +292,7 @@ export class HeldItem {
       this.side = 1;
       this.m.identity();
       // Vanilla GameRenderer.renderItemInHand: bobHurt and bobView, then the sway.
-      viewBob(this.m, f.hurt, f.hurtDir, 0, f.bobPhase, f.bob);
+      viewBob(this.m, f.hurt, f.hurtDir, 0, f.bobPhase, f.bob, f.tilt);
       // Sway (renderHandsWithItems). Vanilla's pitch (xRot) and yaw (yRot) run
       // the other way to ours, hence the negated angles.
       const sy = this.prevSwayYaw + (this.swayYaw - this.prevSwayYaw) * a;

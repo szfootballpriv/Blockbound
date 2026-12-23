@@ -124,6 +124,9 @@ describe('view bob (vanilla bobHurt / bobView)', () => {
     const up = new THREE.Vector3(0, 1, 0).applyMatrix4(roll);
     expect(up.x).toBeLessThan(0); // +Z rotation: up tilts towards -X
     // Half a step in (walkDist 0.5) the bob is sideways only; at a whole step it is lowest.
+    // A hit tilts the view as far as the player wants it to, down to not at all.
+    const angle = (t?: number) => { const q = new THREE.Quaternion().setFromRotationMatrix(viewBob(new THREE.Matrix4(), 0.8, 30, 0, 0, 0, t)); return 2 * Math.acos(Math.min(1, Math.abs(q.w))); };
+    expect(angle()).toBeGreaterThan(0.2); expect(angle(0.5)).toBeCloseTo(angle() / 2, 6); expect(angle(0)).toBe(0);
     const step = viewBob(new THREE.Matrix4(), 0, 0, 0, 1, 0.1);
     expect(new THREE.Vector3().applyMatrix4(step).y).toBeCloseTo(-0.1);
   });

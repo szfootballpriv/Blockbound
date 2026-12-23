@@ -45,6 +45,8 @@ test('a fortress spawner and a bastion chest', async ({ page }) => {
   await expect.poll(() => chest(page, at), { timeout: 30_000 }).not.toBeNull();
   await expect.poll(async () => (await server(page)).types.filter((t) => t === 'piglin_brute').length, { timeout: 30_000 }).toBe(3);
   await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server; for (const m of s.mobs.mobs.values()) m.noAi = true; const p = s.players.get(g.playerId)!; p.stats.health = 20; p.stats.fire = 0; });
+  // The treasure hall's own spawner goes on making magma cubes, which would knock the player about while the chest is opened.
+  await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server; for (const b of s.blockEntities.spawners.values()) b.delay = 30000; for (const m of [...s.mobs.mobs.values()]) if (m.type === 'magma_cube') s.mobs.remove(m); });
   const owners = (await server(page)).types;
   expect(owners.filter((t) => t === 'piglin').length).toBeGreaterThanOrEqual(5);
   const inside = (await chest(page, at))!, some = inside.filter(Boolean) as string[];

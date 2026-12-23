@@ -141,6 +141,7 @@ test('fire: flint and steel lights planks with a right click, fire spreads and s
 
   // A fire on planks may burn out by itself within two seconds: a fresh one for each check below.
   const relight = () => page.evaluate((f) => {
+    window.__blockbound!.game!.world.setBlock(f.x, f.y - 1, f.z, window.__blockbound!.registry.blockId('blockbound:oak_planks')); // (it may have burnt away, and the fire would not be under the stick)
     window.__blockbound!.game!.world.setBlock(f.x, f.y, f.z, window.__blockbound!.registry.blockId('blockbound:fire'));
   }, fireAt);
 
@@ -151,7 +152,10 @@ test('fire: flint and steel lights planks with a right click, fire spreads and s
     g.server.entities.spawnItem(f.x + 0.5, f.y + 0.1, f.z + 0.5, { item: 'blockbound:stick', count: 1 }, [0, 0, 0]);
   }, fireAt);
   await page.waitForTimeout(600);
-  expect(await page.evaluate((f) => [...window.__blockbound!.game!.server.entities.items.values()].some((e) => e.stack.item === 'blockbound:stick'), fireAt)).toBe(false);
+  // The plank under the fire can burn away just then (5 times in 400), and the stick falls out of it: into a fresh fire with it.
+  const stick = () => page.evaluate((f) => { const e = [...window.__blockbound!.game!.server.entities.items.values()].find((q) => q.stack.item === 'blockbound:stick'); if (e && e.y < f.y) e.y = f.y + 0.1; return !!e; }, fireAt);
+  if (await stick()) { await relight(); await stick(); await page.waitForTimeout(600); }
+  expect(await stick()).toBe(false);
 
   // Left click on the burning block's face puts the fire out.
   await look(page, 0, -35);

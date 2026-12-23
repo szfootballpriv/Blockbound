@@ -16,6 +16,7 @@ export interface Settings {
   clouds: boolean;
   viewBobbing: boolean;
   entityShadows: boolean;
+  damageTilt: number; // 0 (off) to 1: how far the view tilts when hurt (vanilla damageTiltStrength)
   fovEffects: boolean;
   brightness: number; // 0 (moody) .. 1 (bright)
   showFps: boolean;
@@ -54,6 +55,7 @@ export const DEFAULT_SETTINGS: Settings = {
   clouds: true,
   viewBobbing: true,
   entityShadows: true,
+  damageTilt: 1,
   fovEffects: true,
   brightness: 0.5,
   showFps: false,
@@ -86,6 +88,7 @@ export const SETTING_LIMITS = {
   sensitivity: [0, 1],
   scrollSensitivity: [0, 3],
   brightness: [0, 1],
+  damageTilt: [0, 1],
   renderScale: [0.5, 1],
   guiScale: [0, 4],
   touchSensitivity: [0, 1],

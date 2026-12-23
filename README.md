@@ -227,6 +227,7 @@ Every key and mouse button below can be changed under Options > Key Binds.
 | Pause | Esc (in bed: gets you up) |
 | Fullscreen | F11, or Options |
 | Coordinates | Top left; Options > Coordinates turns them off |
+| Tilt when hurt | Options > Damage Tilt, down to off |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
 ### Mobile and tablet (landscape)

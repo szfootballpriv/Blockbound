@@ -376,6 +376,7 @@ export class Menus {
     toggle('clouds', (v) => `Clouds: ${v ? 'Fancy' : 'OFF'}`, (v) => !v);
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
     toggle('entityShadows', (v) => `Entity Shadows: ${onOff(v)}`, (v) => !v);
+    slider('damageTilt', (v) => `Damage Tilt: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('showCoords', (v) => `Coordinates: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);

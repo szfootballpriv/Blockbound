@@ -1066,7 +1066,7 @@ export class Game {
     const bobOn = s.viewBobbing && !this.physics.flying;
     const bobAmt = bobOn ? this.prevBobAmount + (this.bobAmount - this.prevBobAmount) * a : 0;
     if (!bed && (dead || hurt > 0 || bobAmt > 0)) {
-      viewBob(this.shake.identity(), hurt, this.hurtDir, dead ? deathT : 0, walked, dead ? 0 : bobAmt);
+      viewBob(this.shake.identity(), hurt, this.hurtDir, dead ? deathT : 0, walked, dead ? 0 : bobAmt, s.damageTilt);
       cam.updateMatrix();
       cam.matrix.multiply(this.shake.invert());
       cam.matrix.decompose(cam.position, cam.quaternion, cam.scale);
@@ -1150,7 +1150,7 @@ export class Game {
     if (this.state === 'paused' && !this.link) this.ear.hush();
     this.decor.frame(this.partialTick);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
-      a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
+      a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, tilt: s.damageTilt, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
     }));
   }
 

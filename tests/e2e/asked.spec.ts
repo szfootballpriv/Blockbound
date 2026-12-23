@@ -84,5 +84,17 @@ test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) =>
     await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=options]'); await page.click('[data-setting=showCoords]');
     await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await expect(coords).toBeHidden();
   }
+  // The view leans over when one is hurt, or not at all.
+  const lean = () => page.evaluate(async () => {
+    const g = window.__blockbound!.game!, p = g.server.players.get(g.playerId)!; p.stats.health = 20; p.stats.invulnerable = 0;
+    g.server.damage(p, 1, 'cactus'); let most = 0;
+    for (const t = performance.now(); performance.now() - t < 900;) { await new Promise((r) => requestAnimationFrame(r)); most = Math.max(most, Math.abs(g.renderer.camera.matrix.elements[1])); }
+    return most;
+  });
+  expect(await lean()).toBeGreaterThan(0.05);
+  if (phone()) { await press(page, '[data-btn=pause]'); await press(page, '[data-screen=pause] [data-action=options]'); } else { await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=options]'); }
+  await page.locator('[data-setting=damageTilt] input').fill('0'); await expect(page.locator('[data-setting=damageTilt] .label')).toHaveText('Damage Tilt: OFF');
+  await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await page.waitForTimeout(1000);
+  expect(await lean()).toBeLessThan(0.001);
   expect(errors).toEqual([]);
 });
