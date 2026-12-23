@@ -264,6 +264,59 @@ describe('how the bot fights', () => {
     expect(took).toBeLessThan(200);
   });
 
+  it('washes webs away when it has water', () => {
+    let poured = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const d = fight('expert', gear('UHC'), idle, seed);
+      d.go();
+      d.put(d.foe, 0.5, 15.5);
+      const x = Math.floor(d.bot.physics.x), z = Math.floor(d.bot.physics.z);
+      for (const y of [0, 1]) d.world.setBlock(x, FLOOR + y, z, B.COBWEB);
+      const webs = () => [0, 1].filter((y) => d.world.getBlock(x, FLOOR + y, z) === B.COBWEB).length;
+      expect(d.run(80, () => webs() === 0)).toBeLessThan(80);
+      poured += d.brain.habits.waters;
+    }
+    expect(poured).toBeGreaterThanOrEqual(3); // it does not always think of it
+  });
+
+  it('shuts itself in between two webs when hurt, eats where no blow gets through, and washes its way out', () => {
+    let shut = 0, washed = 0;
+    for (let seed = 1; seed <= 4; seed++) {
+      const d = fight('expert', gear('UHC'), swinger(), seed);
+      d.go();
+      d.put(d.foe, 0.5, 9.5);
+      d.put(d.bot, 0.5, 5.5, Math.PI);
+      d.brain.senses.reset();
+      d.bot.player.stats.health = 7;
+      const cell = (y: number) => d.world.getBlock(Math.floor(d.bot.physics.x), FLOOR + y, Math.floor(d.bot.physics.z));
+      const both = () => cell(0) === B.COBWEB && cell(1) === B.COBWEB;
+      if (d.run(120, both) >= 120) continue;
+      shut++;
+      expect(d.brain.habits.webs).toBeGreaterThanOrEqual(2);
+      // Eight seconds with a sword swinging at it from a step away.
+      let least = Infinity, was = d.match.tally.a.hits;
+      d.put(d.foe, d.bot.physics.x, d.bot.physics.z + 2);
+      d.run(160, () => { least = Math.min(least, d.bot.player.stats.health); return !both(); });
+      expect(d.match.tally.a.hits, 'blows landed through the webs').toBe(was);
+      expect(d.bot.player.stats.health + d.bot.player.stats.absorption).toBeGreaterThan(9);
+      expect(d.brain.habits.meals).toBeGreaterThanOrEqual(1);
+      d.run(300, () => cell(0) !== B.COBWEB && cell(1) !== B.COBWEB && d.brain.habits.hits > 0);
+      washed += d.brain.habits.waters;
+      expect(cell(0)).not.toBe(B.COBWEB);
+    }
+    expect(shut).toBeGreaterThanOrEqual(3);
+    expect(washed).toBeGreaterThanOrEqual(2);
+  });
+
+  it('cuts through to a rival who has done the same', () => {
+    const d = fight('hard', gear('UHC'));
+    d.go();
+    d.put(d.foe, 0.5, 9.5);
+    d.put(d.bot, 0.5, 5.5, Math.PI);
+    for (const y of [0, 1]) d.world.setBlock(0, FLOOR + y, 9, B.COBWEB);
+    expect(d.run(400, () => d.match.tally.b.hits > 0)).toBeLessThan(400);
+  });
+
   it('walks round lava and fire in its way', () => {
     const d = fight('normal');
     d.go();

@@ -371,6 +371,32 @@ describe('cobwebs', () => {
   });
 });
 
+describe('a water bucket in a fight', () => {
+  it.each([-1.5, -0.4])('frees whoever is caught in webs, poured looking down or ahead (%s)', (pitch) => {
+    const { a, world, run } = setup();
+    const [x, z] = [Math.floor(a.p.x), Math.floor(a.p.z)];
+    for (const y of [64, 65]) world.setBlock(x, y, z, B.COBWEB);
+    a.p.inventory.slots[0] = S('water_bucket');
+    a.send({ t: 'selectSlot', slot: 0 });
+    a.send({ t: 'useItem', yaw: 0, pitch });
+    expect(a.p.inventory.slots[0]!.item).toBe('blockbound:bucket');
+    run(40);
+    for (const y of [64, 65]) expect(world.getBlock(x, y, z), `the web at ${y}`).not.toBe(B.COBWEB);
+  });
+
+  it('spreads from a source in mid-air to all four sides, and falls from there', () => {
+    const { world, run } = setup();
+    world.setBlock(5, 70, 5, B.WATER);
+    run(60);
+    for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) expect(B.isWater(world.getBlock(5 + dx, 67, 5 + dz)), `${dx},${dz}`).toBe(true);
+    expect(B.isWater(world.getBlock(6, 67, 6))).toBe(false);
+    world.setBlock(5, 70, 5, B.AIR);
+    run(200);
+    expect(world.getBlock(5, 70, 5)).toBe(B.AIR);
+    for (const y of [65, 67, 69]) expect(B.isWater(world.getBlock(6, y, 5))).toBe(false);
+  });
+});
+
 describe('what others see', () => {
   it('tells players of each other, and of leaving', () => {
     const { a, b, server, run, hit } = setup();

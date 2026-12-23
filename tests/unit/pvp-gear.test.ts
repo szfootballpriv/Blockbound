@@ -231,7 +231,7 @@ describe('fair play', () => {
       const d = duel({ ...gear(kit), rounds: 1 }, BOT_LEVELS[i - 1], BOT_LEVELS[i], 700 + n);
       const reject = d.server.reject.bind(d.server);
       d.server.reject = (p, what, why) => { refused.push(`${p.id} ${what}: ${why}`); reject(p, what, why); };
-      d.run(4000, () => d.match.state.phase === 'done');
+      d.run(8000, () => d.match.state.phase === 'done'); // to the end: some take over 200 seconds
       of++;
       if (d.match.state.winner === 'b') won++;
     }
