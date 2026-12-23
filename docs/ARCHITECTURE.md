@@ -120,7 +120,10 @@ automatically.
   `gen/legacy/OverworldV1.ts`, pinned by fingerprint tests) and `2` is the
   Stage 2 generator. Old worlds keep generating new chunks with their own
   version, so their terrain never changes. `CURRENT_GENERATOR` is used for new
-  worlds; an incompatible generator change must bump it.
+  worlds; an incompatible generator change must bump it. Version `3` adds ruined portals and
+  magma. A **superflat** world is saved with 100 more (`FLAT`): its Overworld comes from
+  `FlatGenerator`, its Nether from the version left over. `World.seaLevel` is 1 there, not 62, for the rules of
+  spawning that ask about the sea.
 - **Climate** (`climate.ts`), like Java Edition 1.18: continentalness, erosion,
   weirdness (folded into peaks-and-valleys), temperature and humidity, plus a
   river noise. They give each column a terrain height, a 3D noise amplitude
@@ -157,8 +160,7 @@ automatically.
 - **Reserved:** structures (villages, mineshafts) go between steps 7 and 8.
   Cave biomes (the Deep Dark, lush caves) extend step 4, which already
   produces the cave regions such biomes would decorate.
-- **Dimensions:** `DIMENSIONS` maps `blockbound:overworld` to
-  `createGenerator(seed, version)`. Other dimensions register here later.
+- **Dimensions:** `createGenerator(dimension, seed, version)` picks the generator (`TerrainGenerator.ts`).
 - **Spawn:** `findSpawnColumn` searches outward for dry land near the origin.
 
 ## 4. Chunk streaming (`world/ChunkManager.ts`, `world/WorkerPool.ts`)
@@ -596,83 +598,39 @@ as block changes. Every 20 TPS tick it runs:
   `bushProof` mobs (fox, bee) skip both. Mob paths add `BUSH_COST` (8) per
   bush cell.
 
-### 8a4. Sounds (`audio/`)
+### 8a4. Sounds and music (`audio/`, `game/GameSounds.ts`, `tools/sounds/`)
 
-There are no audio files. Every sound is synthesized from noise, RBJ biquad
-filters and damped resonators (`synth.ts`, pure and tested in Node).
-
-- **Voices** (players, animals, zombies, drowned) use a small source-filter
-  speech model, redone in Stage 5 F because the earlier voices (a sum of
-  sine harmonics through parallel band-passes) sounded buzzy and harsh:
-  - `pulses`: a train of glottal flow pulses (Rosenberg shape,
-    differentiated) with per-cycle jitter and shimmer, optional creak
-    (alternate pulses longer and weaker, for groans and grunts) and
-    breath noise riding on the airflow.
-  - `tract`: a cascade of two-pole resonators (Klatt style) whose formant
-    frequencies and bandwidths glide over the sound, plus an optional
-    anti-resonance for nasal sounds (pig oinks, the cow's closed-mouth
-    start).
-  - `swell`: smooth sin² onsets and cos² releases, so voices never click.
-- **Tone:** footsteps, digging and other noisy sounds are kept dark
-  (lowpassed around 2–3 kHz, little energy above 5 kHz) with a soft body
-  thud, instead of bright hiss.
-- **Loudness:** each sound is levelled to a target for its kind — the RMS of
-  its loudest 100 ms (`loudnessFor`, `shortTermLoudness`) — not to a common
-  peak, which had made dense voices about 10 dB louder than footsteps. In
-  dBFS: footsteps −19, mob footsteps −20, digging −17, mob voices −19
-  (hurt −17, death −18), player hurt −16, blows −16, the no-damage tap −24,
-  click −22, fire −24, furnace −26, impacts and bangs −13/−14, thunder −9.
-  A sound whose peak would pass 0.97 first stays a little quieter.
-- **Sound Test:** Options › Sound Test lists every sound in six groups
-  (Blocks, Player, Animals, Monsters, Combat, World); a button plays a random
-  variant, as heard in play.
-- **Synthesis:** each sound has 2–6 variants from different seeds, played
-  at random like vanilla's numbered sound files. All variants of the 96
-  sounds (142 s of audio) take about 1.4 s of CPU (measured in Node). They are built in a worker
-  (`synth.worker.ts`) from page load, footsteps, digging and the UI click
-  first, and are usually ready before the first click. A sound needed
-  before its samples arrive is made on the spot (one variant).
-- **Block sound types** (`materials.ts`, vanilla SoundType): stone, wood,
-  gravel (dirt, farmland and clay too), grass (plants and leaves too),
-  sand, snow, wool (cactus too) and glass. Glass and ice shatter when
-  broken but otherwise use the stone sounds, as in vanilla.
-- **Playback** (`SoundEngine.ts`, Web Audio):
-  - The context starts on the first click, key or touch.
-  - Positional sounds fade linearly to silence at 16 × volume blocks
-    (vanilla attenuation) and pan by the listener's facing.
-  - At most 40 voices play at once.
-  - The context suspends while the tab is hidden.
-  - A lowpass at 520 Hz muffles everything with the eyes underwater.
-  - A master gain follows the Options slider ("Master Volume", OFF at 0).
-- **Rain:** one seamless loop. Its level follows the weather where it
-  rains (not in snowy or dry biomes) and fades out with less sky light at
-  the head (silent deep underground). Its lowpass closes indoors. It
-  fades out while paused.
-- **Events and vanilla values:**
-
-  | Event | Sound | Volume, pitch |
-  | --- | --- | --- |
-  | Footstep: moveDist += 0.6 per horizontal block, one at each whole number, block 0.2 below the feet | step | 0.15, 1 |
-  | Mining: on ticks 0, 4, 8, … of the same block | step | 0.25, 0.5 |
-  | Break (server `blockBreakFx`, heard by everyone within 64 blocks) | dig / glass shatter | 1, 0.8 |
-  | Place (server `fx 'place'` with the block name) | dig | 1, 0.8 |
-  | Eating: every 4 ticks once 25 or fewer remain | eat | 0.5 or 1, 1 ± 0.2 |
-  | Finished eating | burp | 0.5, 0.9–1.0 |
-  | Item pickup, at the item | pop | 0.2, 2 ± 1.4 |
-  | Damage | hurt | 1, 1 ± 0.2 |
-  | Fall damage | fall.small (≤ 4) or fall.big, plus the landing block's step sound | 1; 0.5, 0.75 |
-  | Tool breaks | tool.break | 0.8, 0.8–1.2 |
-  | Lightning | thunder; impact | 10000 (heard everywhere), 0.8–1.0; 2, 0.5–0.7 |
-  | Fire (1/24 per animate tick) | fire | 1–2, 0.3–1.0 |
-  | Lava pop and ambience | lava.pop, lava | 0.2–0.4, 0.9–1.05 |
-  | Lit furnace (1/10) | furnace | 1, 1 |
-  | Bucket fill / empty (water, lava) | bucket.* | 1, 1 |
-  | Flint and steel | fire.ignite | 1, 0.8–1.2 |
-  | Fire put out / item burnt | fizz | 0.5, 2.6 ± 0.8 / 0.4, 2–2.4 |
-  | Entering water | splash | from speed (doWaterSplashEffect), 1 ± 0.4 |
-  | Button | click | 0.25 |
-
-  `SoundEngine.played` counts every request (the browser tests check it).
+- **Recordings.** `tools/sounds/build.py` cuts, layers, filters and pitches licensed recordings (CC0, CC BY, MIT; who made
+  what is in [AUDIO_CREDITS.md](AUDIO_CREDITS.md)) into eight banks: `audio/bank/*.mp3`, every variant its own small MP3,
+  with `index.json` saying where each is. Its recipes (`tools/sounds/recipes/`) are the only place a sound is described.
+  It also writes `names.ts`: 907 names, those of Java's `sound_event` registry where Java has the event. The type
+  `SoundName` makes a wrong name a compile error on both sides of the line. How to build them: `tools/sounds/README.md`.
+- **Who says what is heard.** The server sends what happened (`fx`, `mobEvent`, `playerEvent`) and, for what is only a
+  sound, `{t:'sound', name, x, y, z, volume, pitch}` to everyone within 16 blocks times its volume. `GameSounds` (`game.ear`)
+  turns all of it into sounds, and makes those that need no server: steps, swimming, mining, voices of creatures at rest,
+  what blocks near by murmur. So two players hear the same thing from where each stands.
+- **Whose voice.** `voices.ts` gives each mob its name, volume and pitch for each event, the young and sizes included;
+  `blocks.ts` gives each block one of 53 families, by the first rule that fits its name.
+- **`SoundEngine`** (Web Audio):
+  - The context starts on the first click, key or touch and sleeps while the tab is hidden.
+  - Banks stay compressed in memory; a sound is decoded when first needed and kept while 32 MB last. `ready()` decodes
+    ahead: `GameSounds` asks for the voices of creatures that come near and the sounds of blocks about.
+  - A sound fades in a straight line to nothing at 16 blocks, further when its volume is above 1. Direction is a pan with
+    26% left on the far ear.
+  - At most 56 sounds at once (32 on touch screens), 7 of the same, two of the same within 35 ms. Past that the least
+    important and faintest gives way (`PRIORITY`: screens, players, monsters, the world and animals, weather and air).
+  - A sound that would start more than 450 ms late is dropped. `era` rises when the world is left, so that nothing still
+    being decoded is heard in the next one.
+  - Seven categories with a slider each, then a filter under water, a limiter and the master volume.
+  - `stats` and `played` count what was started, late, crowded out or failed; tests and the debug screen read them.
+- **`Soundscape`**: the loop and stirrings of each Nether biome, fortress and bastion air (from the blocks around), Java's
+  "moodiness" of dark places, the sea about the ears, rain by how much sky is overhead.
+- **`MusicPlayer`** streams pieces through two audio elements, so none is ever whole in memory. Menu, Overworld, Nether and
+  records; one fades out before the next begins, never two at once. Pauses between pieces are a setting.
+- **`UiSounds`** compares what a click asked for with the bag before and after, so that picking up, putting down, crafting
+  and equipping are heard once and only when they happened.
+- **A trap.** In single-player the server hands messages to the client by reference. Block data is therefore cloned when
+  sent: a record put into a jukebox was silent while both held one object.
 
 ### 8b. Item entities (`server/entities.ts`)
 
@@ -885,7 +843,7 @@ current Java Edition. Models, skins and sounds are this game's own.
       at random above `rand(32)`; the remaining level must be at most
       `rand(8)`, with the sky darker during thunder.
     - 5% of zombies are babies (faster, half size).
-  - Despawning: Peaceful removes monsters. A mob vanishes beyond 128 blocks
+  - Despawning: Peaceful removes monsters, except piglins and hoglins (as in Java since 26.2). A mob vanishes beyond 128 blocks
     from every player. Beyond 32 blocks it has a 1-in-800 chance each tick
     once idle for 30 s.
   - Beds refuse sleep while a monster is within 8 blocks horizontally and
@@ -1430,6 +1388,12 @@ IndexedDB database `blockbound`, version 1:
     `touchButtonSize` setting through the `--touch-scale` CSS variable. A tap is under 250 ms and a hold starts at 300 ms. Taps are
     timed with the touch events' own timestamps, so a slow frame between
     finger down and finger up can't turn a quick tap into a long one.
+- **Keys** (`input/bindings.ts`): 27 actions; the settings keep only those that were changed. `ui/KeyBinds.ts` is their
+  screen. Everything asks `keyMap`, no code asks for a key by name. The keys for the hotbar, the offhand and dropping
+  also work over a slot of an open bag.
+- **Sneak and Sprint, held or switched on** (`toggleSneak`, `toggleSprint`): switched on, they are kept in
+  `InputState.sneakOn` and `sprintOn`, last through menus and end with a life. The middle of the D-pad follows the same setting.
+- **Coordinates** (`Hud.setCoords`): the block the player is in, top left, unless F3 is open or it is a match in an arena.
 - Short presses (jump, inventory, pause, pick) are latched until the next tick
   reads them, so a tap shorter than one tick is never lost.
 - The UI is DOM-based and scales in whole steps, like vanilla's GUI scale.
@@ -1496,7 +1460,11 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/cat.test.ts` | Cats and ocelots: shyness, fish and sudden moves; taming, trust, saving; beds, warm furnaces, sleeping beside the owner and gifts; hunting; landing unhurt; coats, moon, jungle spawning; solid beds |
 | `tests/unit/fox.test.ts` | Stalking, pouncing and face-planting; sleep, shelter and what wakes it; carrying, swapping, eating and dropping items without loss or copies; berries; trust, defence, breeding and saving; wolves; coats, cubs and spawn blocks |
 | `tests/unit/rabbit.test.ts` | Hopping (no ground gained between leaps, climbing a block, fleeing speed); fleeing players, wolves and monsters; carrots, dandelions and breeding; raiding carrots only; loot; coats by biome, saved, on one texture layout |
-| `tests/unit/sound.test.ts` | Every variant of every sound finite, click-free at both ends and at its category's loudness; the mix ordering (footsteps under voices under blows, thunder loudest); every sound listed in a Sound Test group; seamless rain loop; build time and total length |
+| `tests/unit/sound.test.ts` | Every sound has a file, a category and variants; every mob, block and screen names sounds that exist; every mob has a voice of its own; distance, limits and priorities; what the server says is heard, and from where |
+| `tests/net/sound.test.ts` | Two players on one server: what one does the other hears, from the right place, within the right distance, once, also after a cut line |
+| `tests/e2e/audio.spec.ts` | Real Chromium, desktop and phone, listening to the actual output: left and right, near and far, a crowd within the limit, the Nether and back, records, sliders, muting, saved settings, nothing failed |
+| `tests/e2e/keybinds.spec.ts` | Real Chromium: choosing, clashing, clearing and resetting keys, and playing with them |
+| `tests/unit/stage85-asked.test.ts`, `tests/e2e/asked.spec.ts` | Superflat worlds, coordinates, the crafting arrow's size, what is made going to the front of the hotbar, sneaking and sprinting held or switched on |
 | `tests/unit/mob-visuals.test.ts` | How each item is held; the held item at the fist of a hanging arm and a sword pointing forward; the skeleton's carved bow marked as a held item on the right arm; armor built on the humanoid bones in the same order; tipped arrows sending their swirl colour |
 | `tests/unit/hardcore.test.ts` | Hardcore locked at Hard; a death drops everything and respawns as a spectator; outside Hardcore a respawn stays survival; spectators cannot break, place, attack, drop, open menus or pick up; no damage, hunger or fire; ignored by mobs and arrows; not needed for sleep; dropped as a zombie target; no-clip flight through blocks |
 | `tests/unit/armor.test.ts` | Armor points, toughness and durability; equipping by use and by slot (only the right slot, swap, creative copy, the creative screen's armor slots); reduction, damage that bypasses armor, wear and breaking; death drops; armor saved; tool and armor repair in the grid; container remainders |
@@ -1547,31 +1515,21 @@ the server: ticks by population, path finding, saving).
 
 ## 13. Known limitations (planned for later stages)
 
-- Mobs are limited to pig, cow, sheep, chicken, wolf, rabbit, fox, cat, ocelot, parrot, goat, polar bear, armadillo, panda, frog, tadpole, bat, horse, donkey, mule, skeleton horse, llama, trader llama, camel, cod, salmon, tropical fish, pufferfish, squid, glow squid, dolphin, turtle, axolotl, bee, zombie, husk, drowned,
-  spider, cave spider, skeleton, stray, slime, silverfish, bogged, witch,
-  villager, zombie villager and wandering trader.
-  Creepers, endermen and other Minecraft-specific characters are left out
-  on purpose. Drowned carry no tridents, nautilus shells or fishing rods;
-  skeletons do not turn into strays (no powder snow); cave spiders come
-  only from spawn eggs (no mineshafts).
-- Player armor has no trims, and there are no netherite pieces. Mobs hold items in the right hand only (no off-hand).
+- Mobs are those of `mobs/defs.ts`. Drowned carry no tridents or nautilus shells; skeletons do not turn into strays (no
+  powder snow); cave spiders come only from spawn eggs (no mineshafts). Mobs hold items in the right hand only.
 - The creative inventory has no tabs. Its armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab).
 - Arrows do not stick visibly in mobs or players. Crossbows shoot only arrows (no fireworks), and players have no
-  tipped arrows. Shields have no
-  banners.
-- There is no third-person view of oneself. Other players have bodies, but the
-  only other player so far is the PvP bot: there is no online play.
+  tipped arrows. Shields have no banners.
+- There is no third-person view of oneself.
 - Hardcore follows vanilla's current behaviour: after a death you can only
   spectate. There is no "delete world" button on the death screen, and the
   world list delete button is the way to remove the world. Spectators
   cannot use the spectator hotbar menu, cannot fly through other players'
   eyes, and have no on-screen speed indicator (vanilla has none either).
-- Sounds are synthesized, not vanilla's recordings, so they are similar in
-  kind and timing but not identical. There are no swimming strokes (just
-  the splash) and no music yet. Rain is one loop shaped by the sky above, not vanilla's
-  per-raindrop sounds.
+- Sounds are recordings of our own choosing, not Minecraft's: alike in kind and timing, not the same. There is no echo in
+  caves (Java has none either), and rain is one loop shaped by the sky above, not a sound for each drop.
 - Bone meal does not work on sugar cane or cactus (as in vanilla) and has
   no dispenser use (there are no dispensers). Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
@@ -1583,20 +1541,14 @@ the server: ticks by population, path finding, saving).
 - There is no powder snow.
 - Beds come only in white, and there is no
   third-person view, so you never see yourself lying in one.
-- Torches are not knocked off by explosions (there are none) and there are
-  no soul or redstone torches.
-- There are no structures (villages, mineshafts) or cave biomes (Deep Dark,
+- There are no redstone torches.
+- The Overworld's only structures are ruined portals: no villages or mineshafts, and no cave biomes (Deep Dark,
   lush caves) yet; the generator reserves stages for them.
 - Translucent quads are sorted per section, not per face, so overlapping
   water and ice seen from below can blend in the wrong order.
-- Only logs have an axis. There are no stripped logs or wood blocks.
 - iPhone Safari has no element fullscreen and no orientation lock, so
   there the game stays in the browser frame and relies on the
   rotate-device hint.
-- There is no experience (XP), so there are no anvils, enchanting or XP
-  drops.
-- There is no brewing: potions come from witches, trades and the creative
-  inventory.
 - The packed texture atlas (for GPUs with fewer array layers than tiles,
   see section 5) is tested only on SwiftShader with `?atlas=packed` and
   `?atlas=packed4` forced. No real device with a 256-layer limit has been tried.

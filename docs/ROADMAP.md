@@ -143,7 +143,6 @@ gaps are in [STAGE7_REPORT.md](STAGE7_REPORT.md))
 - iPhone Safari cannot go fullscreen or lock orientation.
 - No third-person view, so other players have no body model yet.
 - Translucent water and ice are sorted per section, not per face.
-- Sounds are synthesized, not vanilla recordings; there is no music.
 - Multiplayer is prepared (per-player server state, JSON protocol) but the
   server is not yet behind a network transport.
 
@@ -154,8 +153,7 @@ skeleton: an audit of their implementation and a work-package plan are in
 [STAGE5_PROPOSAL.md](STAGE5_PROPOSAL.md). Approved with mob variants (husk,
 drowned, stray, cave spider), wooden doors, carrots and potatoes, and dyes.
 What came of it, with test results, measurements and known gaps:
-[STAGE5_REPORT.md](STAGE5_REPORT.md). Still open from this stage: the sound
-rework, which has its own go-ahead to wait for.
+[STAGE5_REPORT.md](STAGE5_REPORT.md). The sounds were redone in Stage 8.5.
 
 Summary of the scope:
 
@@ -227,7 +225,7 @@ online in [HOSTING.md](HOSTING.md), the results in [STAGE7_5_REPORT.md](STAGE7_5
 - Servers with settings, roles, passwords, invitations, kicks and bans; a browser.
 - Friends, parties, chat, mute, block, report. Coming back by itself after a cut line.
 
-## Stage 8 — The Nether (awaiting approval)
+## Stage 8 — The Nether (complete)
 
 A second dimension with a survival progression of its own. The brief is in
 [STAGE8_BRIEF.md](STAGE8_BRIEF.md), the results, gaps included, in [STAGE8_REPORT.md](STAGE8_REPORT.md).
@@ -237,6 +235,16 @@ A second dimension with a survival progression of its own. The brief is in
 - Ten Nether mobs and the enderman, bartering, striders to ride.
 - Quartz, ancient debris, smithing table, netherite; respawn anchors, explosions, soul fire, magma.
 - Asked for on the way: skins to draw or import, netherite and splash potions in PvP kits.
+
+## Stage 8.5 — Nether Completion & Sound (awaiting approval)
+
+What Stage 8 left out, then every sound anew. The brief is in [STAGE8_5_BRIEF.md](STAGE8_5_BRIEF.md), the results in
+[STAGE8_5_PART1_REPORT.md](STAGE8_5_PART1_REPORT.md) and [STAGE8_5_PART2_REPORT.md](STAGE8_5_PART2_REPORT.md).
+
+- Signs, shelves, lanterns, campfires, lodestones, pumpkins, banners, trims, spears, jukebox, fishing.
+- Happy ghasts, phantoms, endermites; bubble columns, ruined portals, all kinds of things through portals.
+- A sound engine with places, priorities, limits and categories; recordings with licences; music.
+- Asked for on the way: key binds, superflat worlds, coordinates, Sneak and Sprint held or switched on.
 
 ## Later stages (planned)
 
@@ -249,13 +257,13 @@ Order may change; each item lists what already exists to build on.
   raw metals, armor and a few small items were redrawn in Stage 6.5; food, dyes and
   blocks are still to be gone over.
 - **PvP extras:** several saved kits, more than one bot at a time.
-- **Block behaviour:** redstone basics, stripped logs and wood blocks.
+- **Block behaviour:** redstone basics, waterlogging.
   Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
 - **Taller world and cave biomes:** −64 to 319 world height, Deep Dark, lush
   and dripstone caves.
 - **The End** (Stage 8 made worlds of several dimensions).
-- **Audio:** music. Block, player, weather, ambient and mob sounds are done.
+- **Audio:** bells and note blocks with their blocks; more music.
 
 ## Progress log
 
@@ -277,3 +285,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 7 | Experience, enchanting table, 31 enchantments, anvil, grindstone, brewing stand, all potions and effects, lingering clouds, librarians and lecterns, enchanted trades and monster gear, enchantments and potions in PvP kits and the bot's use of them |
 | Stage 7.5 | Multiplayer server, accounts, player-made servers, server browser, friends, parties, invitations, chat, online practice arenas, movement checks, hosting set-up |
 | Stage 8 | The Nether: dimensions, portals, five biomes, structures, mobs, bartering, netherite, explosions, anchors; player skins; netherite and splash potions in PvP |
+| Stage 8.5 | The Nether's missing blocks, items and creatures; key binds; all sounds replaced by licensed recordings, music, Nether ambience, volume settings; superflat worlds, coordinates, Sneak and Sprint held or switched on |

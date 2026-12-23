@@ -108,7 +108,7 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
     with an empty hotbar, as in Java Edition.
   - On graphics chips that allow fewer texture layers than the game has
     block textures, two textures share each layer, so the game still loads.
-- **Stage 5 (complete, but for new sounds):** 48 kinds of mob and their AI:
+- **Stage 5:** 48 kinds of mob and their AI:
   breeding and baby animals, monster equipment and variants (husk, drowned,
   stray, cave spider), and the new land animals: wolf, cat, ocelot, parrot,
   fox, rabbit, goat, polar bear, panda, armadillo, frog, tadpole and bat;
@@ -122,8 +122,7 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   and trade; zombie villagers to cure; and the wandering trader with its
   llamas. Work blocks do their job for you too: smoker, blast furnace,
   barrel, composter, cauldron, stonecutter and grindstone.
-  Doors, carrots, potatoes and sixteen dyes came with them. Most of the new
-  mobs have no voices yet. Test results and known gaps are in
+  Doors, carrots, potatoes and sixteen dyes came with them. Test results and known gaps are in
   [docs/STAGE5_REPORT.md](docs/STAGE5_REPORT.md).
 - **Stage 6, PvP Bot & Combat AI:** a mode of its own on the main menu. Pick
   a difficulty, one of three arenas and a kit, and fight a bot that has the
@@ -157,10 +156,19 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   netherite at the smithing table, respawn anchors, explosions, magma and soul
   fire. It works alone and online, with players in both worlds at once. Results
   are in [docs/STAGE8_REPORT.md](docs/STAGE8_REPORT.md).
+- **Stage 8.5, Nether Completion & Sound:** signs, shelves, lanterns, campfires,
+  banners, armor trims, spears, fishing, happy ghasts, phantoms, ruined portals and
+  more; then all sounds replaced by recordings: 907 of them, a voice for every
+  mob, five Nether atmospheres, music, and a volume slider for each kind. Also key binds,
+  superflat worlds, coordinates, and Sneak and Sprint held or switched on. Results are in
+  [Part 1](docs/STAGE8_5_PART1_REPORT.md) and [Part 2](docs/STAGE8_5_PART2_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
-Microsoft. All textures are painted procedurally at startup, and all sounds
-are synthesized there too: there are no image or audio files.
+Microsoft. All textures are painted procedurally at startup: there are no image
+files. Sounds and music are made from recordings whose licences allow it (CC0,
+CC BY and MIT), none of them Minecraft's; their authors are named in
+[docs/AUDIO_CREDITS.md](docs/AUDIO_CREDITS.md) and in the game, under Options >
+Music & Sounds > Sound Credits.
 
 ## Running
 
@@ -196,14 +204,16 @@ when no GPU is available.
 
 ### Desktop
 
+Every key and mouse button below can be changed under Options > Key Binds.
+
 | Action | Key |
 | --- | --- |
 | Move | W A S D |
 | Look | Mouse (click the game to capture the pointer) |
 | Jump | Space |
 | Fly (creative) | Double-tap Space. Space rises, C descends |
-| Sprint | Left Ctrl, or double-tap W |
-| Sneak | Left Shift (hold) |
+| Sprint | Left Ctrl, or double-tap W. Options > Sprint: hold the key, or press it to switch on and off |
+| Sneak | Left Shift. Options > Sneak: hold, or press to switch on and off |
 | Break block | Left click (hold). Clicking a fire puts it out |
 | Place block / use | Right click: places the held block, opens a crafting table or furnace, sleeps in a bed, lights a fire with flint and steel, puts on armor, uses bone meal, milks a cow with a bucket, or eats and drinks (hold) |
 | Raise a shield | Right click (hold), from either hand |
@@ -216,6 +226,7 @@ when no GPU is available.
 | Chat (online) | T or Enter; Tab lists the players |
 | Pause | Esc (in bed: gets you up) |
 | Fullscreen | F11, or Options |
+| Coordinates | Top left; Options > Coordinates turns them off |
 | Debug overlay | F3 (shows biome, light, weather, culling and memory) |
 
 ### Mobile and tablet (landscape)
@@ -234,12 +245,15 @@ when no GPU is available.
 | Right click in inventories | Long-press a slot (splits a stack or places one item) |
 | Jump / fly up | △ button, bottom right (double-tap to toggle flight in creative) |
 | Sprint | Double-tap ▲ and keep holding it |
-| Sneak | Middle of the D-pad (toggles) |
+| Sneak | Middle of the D-pad: tap to switch on and off, or hold it, as set under Options > Sneak |
 | Descend while flying | Hold the middle of the D-pad (▼ while flying) |
 | Button size | Options → Mouse & Touch Settings → Button Size (60–160%) |
 | Hotbar | Tap a slot |
 | Inventory | ⋯ button beside the hotbar |
 | Pause | II button (top right) |
+
+World type: Default, or Superflat (four layers, plains everywhere), chosen when a
+world or an online server is created.
 
 Touch controls switch on automatically on touch devices. You can force them on
 or off under Options → Mouse & Touch → Touch Controls.
@@ -290,12 +304,14 @@ mobs/defs.ts            mob types and stats shared by server and client
   pvp/                    arenas, kits, the course of a match
   bot/                    the PvP bot: its client, senses, ways round things, tactics and skill levels
   interaction/            raycast, break timing, interaction controller
+  audio/                  sound engine, voices, block sounds, ambience, music; bank/ and music/ hold the recordings
   inventory/              items, tools, food, recipes and the inventory model
   input/                  input abstraction, keyboard and mouse, touch
   save/                   IndexedDB storage, chunk codec
   ui/                     HUD (hearts, hunger, air), inventory/crafting/furnace screens, death screen, menus, icons
 tests/unit/               Vitest
 tests/e2e/                Playwright: one spec for each group of systems, and `*.mobile` ones for touch
+tools/sounds/             builds the sound banks from the recordings
 tools/                    world analysis scripts (biome finder, world statistics, leak checks)
 docs/ARCHITECTURE.md      how the systems fit together
 docs/ROADMAP.md           stages and progress
