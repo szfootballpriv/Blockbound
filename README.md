@@ -151,6 +151,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   the server running somewhere: see [CLOUDFLARE.md](CLOUDFLARE.md) for the short way and
   [docs/HOSTING.md](docs/HOSTING.md) for others. Results are in
   [docs/STAGE7_5_REPORT.md](docs/STAGE7_5_REPORT.md).
+- **Stage 8, The Nether:** a dimension of its own behind obsidian portals: five
+  biomes over a sea of lava, fossils, fortresses and four kinds of bastions with
+  loot and spawners, eleven kinds of mobs, bartering, quartz, ancient debris and
+  netherite at the smithing table, respawn anchors, explosions, magma and soul
+  fire. It works alone and online, with players in both worlds at once. Results
+  are in [docs/STAGE8_REPORT.md](docs/STAGE8_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup, and all sounds
@@ -275,7 +281,8 @@ server/mobs/            mobs, goals (AI), pathfinding, monsters, natural spawnin
 mobs/defs.ts            mob types and stats shared by server and client
   world/                  blocks, biomes, chunks, World, light engine, fluids, survival rules,
                           scheduled ticks, ChunkManager, workers
-  world/gen/              climate, terrain, caves, ores, trees and vegetation (generator v2; v1 in legacy/)
+  world/gen/              climate, terrain, caves, ores, trees and vegetation (generator v2; v1 in legacy/);
+                          nether/ (land, features, fortresses and bastions)
   engine/                 renderer, chunk meshing, cave culling, weather, shaders, procedural textures,
                           item models, dropped items, particles, first-person hand,
                           mobs/ (mob models, GPU-skinned mob and arrow renderers)

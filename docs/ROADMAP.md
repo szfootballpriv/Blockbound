@@ -114,7 +114,6 @@ gaps are in [STAGE7_REPORT.md](STAGE7_REPORT.md))
 
 **Armor, tools and items**
 
-- No netherite armor or tools (no Nether).
 - No armor trims or dyed leather armor.
 - No tridents or tipped arrows.
 - Repeated gathering in the long playthrough test is stood in for by giving
@@ -217,7 +216,7 @@ the results in [STAGE7_REPORT.md](STAGE7_REPORT.md).
 - Brewing stand, 42 potions in three forms, 26 status effects, lingering clouds.
 - Librarians, enchanted wares, enchanted monsters; kits and a bot with potions.
 
-## Stage 7.5 — Online Multiplayer & Servers (awaiting approval)
+## Stage 7.5 — Online Multiplayer & Servers (complete)
 
 The single-player `GameServer`, run by a Node process for many players at once. The brief is
 in [STAGE7_5_BRIEF.md](STAGE7_5_BRIEF.md), how it is built in [MULTIPLAYER.md](MULTIPLAYER.md), how to put it
@@ -227,6 +226,17 @@ online in [HOSTING.md](HOSTING.md), the results in [STAGE7_5_REPORT.md](STAGE7_5
 - Shared worlds that last, survival, combat and arenas; checks against cheating.
 - Servers with settings, roles, passwords, invitations, kicks and bans; a browser.
 - Friends, parties, chat, mute, block, report. Coming back by itself after a cut line.
+
+## Stage 8 — The Nether (awaiting approval)
+
+A second dimension with a survival progression of its own. The brief is in
+[STAGE8_BRIEF.md](STAGE8_BRIEF.md), the results, gaps included, in [STAGE8_REPORT.md](STAGE8_REPORT.md).
+
+- Worlds of several dimensions, alone and on servers; portals for players, mobs and things.
+- Five biomes, their blocks and plants, fossils, fortresses, bastions, loot, spawners.
+- Ten Nether mobs and the enderman, bartering, striders to ride.
+- Quartz, ancient debris, smithing table, netherite; respawn anchors, explosions, soul fire, magma.
+- Asked for on the way: skins to draw or import, netherite and splash potions in PvP kits.
 
 ## Later stages (planned)
 
@@ -244,7 +254,7 @@ Order may change; each item lists what already exists to build on.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
 - **Taller world and cave biomes:** −64 to 319 world height, Deep Dark, lush
   and dripstone caves.
-- **Other dimensions:** Nether and End (dimension registry already exists).
+- **The End** (Stage 8 made worlds of several dimensions).
 - **Audio:** music. Block, player, weather, ambient and mob sounds are done.
 
 ## Progress log
@@ -266,3 +276,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 6.5 | Crossbows, tripwire hooks, snowballs; shield and projectile accuracy; bot with crossbow, snowballs and better footwork; scroll wheel setting, fullscreen option |
 | Stage 7 | Experience, enchanting table, 31 enchantments, anvil, grindstone, brewing stand, all potions and effects, lingering clouds, librarians and lecterns, enchanted trades and monster gear, enchantments and potions in PvP kits and the bot's use of them |
 | Stage 7.5 | Multiplayer server, accounts, player-made servers, server browser, friends, parties, invitations, chat, online practice arenas, movement checks, hosting set-up |
+| Stage 8 | The Nether: dimensions, portals, five biomes, structures, mobs, bartering, netherite, explosions, anchors; player skins; netherite and splash potions in PvP |

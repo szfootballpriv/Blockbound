@@ -1343,6 +1343,25 @@ that runs the same `GameServer` as single-player. In the browser, `net/Online.ts
 player at once, and plays others back a little late. `moveGuard.ts` holds each move against what the
 game's own physics allow. Neither rules nor mobs exist twice.
 
+### 8s. Stage 8: dimensions and the Nether
+
+- **One `GameServer` for each dimension** (`server/Dimensions.ts`), each with a world, chunks, mobs and players of its
+  own. They share the clock, the difficulty and the players' records. A player is in one of them or on the way, never
+  in two: `travel` takes them out of one, holds the chunks at the goal, and `arrive` puts them into the other. Single
+  player and the rooms of the Node server run the same class. The client keeps one world and is told `{t:'dimension'}`.
+- **Seeds.** A Nether's `seed` is for its own dice; `terrain` is the world's seed, which its land was made from.
+  Whatever asks where a structure is has to use `terrain`.
+- **Portals** (`world/portalShape.ts`, `server/portals.ts`): frames are looked for in the world, never remembered;
+  a list of portals for each dimension serves to find the other end quickly and is checked against the world.
+- **Land** (`world/gen/NetherGenerator.ts`): density noise, then features, then structures, then whatever cannot stand
+  any longer goes. A result may carry `left`: chests, spawners and mobs that `settle()` puts into the new chunk once.
+  They are saved with it, so they are never made again.
+- **Structures** (`world/gen/nether/structures/`): the grid cell a structure begins in decides all of it, so any chunk
+  can be drawn alone and in any order. Drawn in two passes, supports first, so that the legs of one bridge never stand
+  in the way of another.
+- **Loot** (`server/loot.ts`) is rolled when a chest is first loaded; **spawners** (`server/mobSpawner.ts`) are block
+  entities that tick on the server.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the
