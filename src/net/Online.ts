@@ -53,6 +53,8 @@ export class Online {
   /** Something came in. */
   onTraffic: () => void = () => undefined;
   onChange: () => void = () => undefined;
+  /** Logged in, or in again. */
+  onEnter: () => void = () => undefined;
   onLine: (l: ChatLine) => void = () => undefined;
   onInvite: (i: InviteInfo) => void = () => undefined;
   onMatch: (v: ArenaView | null) => void = () => undefined;
@@ -153,6 +155,7 @@ export class Online {
     this.me = r.me;
     this.store.name = r.me.username;
     this.setToken(r.token);
+    this.onEnter();
     void this.ask<SocialState>('friends').then((s) => { this.social = s; this.onChange(); }, () => undefined);
     this.onChange();
     return r.recovery;
@@ -175,7 +178,9 @@ export class Online {
     keep(this.store);
     this.hangUp();
   }
-  async editProfile(d: Record<string, unknown>): Promise<void> { this.me = await this.ask<OwnProfile>('profile', d); this.onChange(); }
+  async editProfile(d: Record<string, unknown>): Promise<void> { this.changed(await this.ask<OwnProfile>('profile', d)); }
+  /** The account is like this now. */
+  changed(me: OwnProfile): void { this.me = me; this.onChange(); }
 
   ask<T = unknown>(op: string, d: unknown = {}, ms?: number): Promise<T> {
     return this.conn ? this.conn.ask<T>(op, d, ms) : Promise.reject(new NetError('offline', 'You are not connected to the multiplayer server.'));

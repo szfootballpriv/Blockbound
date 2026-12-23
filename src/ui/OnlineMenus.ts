@@ -1,11 +1,13 @@
 import { DIFFICULTIES } from '../game/protocol';
 import type { Online } from '../net/Online';
-import { HAIRS, LIMITS, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
+import { HAIRS, LIMITS, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type OwnSkin, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
 import { hairColour, shirtColour, skinColour } from '../engine/player/playerModel';
 import type { MatchSetup } from '../pvp/kit';
 import { itemIcon } from './icons';
 import { DIFFICULTY_NAMES, esc, type Menus } from './Menus';
 import { PlayerPreview } from './PlayerPreview';
+import { skinFace } from './SkinMenus';
+import type { Skin } from '../skin/skin';
 
 export interface OnlineActions {
   /** Go and play there. */
@@ -13,6 +15,9 @@ export interface OnlineActions {
   /** Settle the kit of an arena server with the match screen, then come back. */
   arenaSetup(setup: MatchSetup | undefined, done: (s: MatchSetup) => void): void;
   title(): void;
+  /** The Skins screens, and what is worn. */
+  skins(back: () => void): void;
+  worn(): Skin | null;
   /** Back from a screen opened in the game. */
   game(): void;
   /** Write to someone. */
@@ -36,7 +41,15 @@ function playTime(s: number): string { const m = Math.floor(s / 60); return m < 
 export function bars(ping: number): string { const n = ping <= 0 ? 0 : ping < 80 ? 5 : ping < 150 ? 4 : ping < 250 ? 3 : ping < 500 ? 2 : 1; return `<span class="bars b${n}" title="${Math.round(ping)} ms"><i></i><i></i><i></i><i></i><i></i></span>`; }
 const css = (c: readonly number[]) => `rgb(${c.join(',')})`;
 /** A small face in someone's colours. */
-export function face(o: Outfit): string { return `<span class="face" style="--skin:${css(skinColour(o.skin))};--hair:${css(hairColour(o.hair))};--shirt:${css(shirtColour(o.shirt))}"></span>`; }
+export function face(o: Outfit): string {
+  const s = o.own?.id ? faces.skin(o.own) : null;
+  // (One that has to be fetched first is put in wherever it is wanted once it is here.)
+  if (s instanceof Promise) void s.then((k) => { if (k) for (const e of document.querySelectorAll<HTMLElement>(`.face[data-own="${o.own!.id}"]`)) { e.classList.add('own'); e.style.backgroundImage = `url(${skinFace(k)})`; } });
+  else if (s) return `<span class="face own" style="background-image:url(${skinFace(s)})"></span>`;
+  return `<span class="face"${s ? ` data-own="${o.own!.id}"` : ''} style="--skin:${css(skinColour(o.skin))};--hair:${css(hairColour(o.hair))};--shirt:${css(shirtColour(o.shirt))}"></span>`;
+}
+/** Where skins of players' own come from. */
+export const faces: { skin: (own: OwnSkin) => Skin | null | Promise<Skin | null> } = { skin: () => null };
 
 /** Every screen of the multiplayer part: logging in, servers, friends, profile, and running a server. */
 export class OnlineMenus {
@@ -684,16 +697,16 @@ export class OnlineMenus {
       <div class="mc-text grey">Username: ${esc(me.username)}</div>${this.field('tag', 'Gamer tag', { value: me.tag, max: LIMITS.tag.max })}${this.field('bio', 'About you', { value: me.bio, max: LIMITS.bio, place: 'Optional' })}
       ${(['shirt', 'hair', 'skin'] as const).map((k) => `<div class="swatches" data-swatch="${k}" role="group" aria-label="${cap(k)} colour"><span class="mc-text">${cap(k)}</span>${{ shirt: SHIRTS.map((c) => [c, shirtColour(c)] as const), hair: HAIRS.map((c) => [c, hairColour(c)] as const), skin: SKINS.map((c) => [c, skinColour(c)] as const) }[k].map(([c, rgb]) => `<button data-colour="${c}" aria-label="${c}" title="${cap(c)}" style="background:${css(rgb)}"></button>`).join('')}</div>`).join('')}</div>
       <div>${this.totals(me)}<div class="net-choices"><button class="btn" data-pick="profile"></button><button class="btn" data-pick="presence"></button><button class="btn" data-pick="messages"></button><button class="btn" data-pick="filter"></button></div></div></div></div>`;
-    foot.innerHTML = '<button class="btn" data-action="save">Save</button><button class="btn" data-action="password">Password...</button><button class="btn" data-action="logout">Log Out</button><button class="btn danger" data-action="delete">Delete Account...</button><button class="btn" data-action="back">Back</button>';
+    foot.innerHTML = '<button class="btn" data-action="save">Save</button><button class="btn" data-action="skins">Skins...</button><button class="btn" data-action="password">Password...</button><button class="btn" data-action="logout">Log Out</button><button class="btn danger" data-action="delete">Delete Account...</button><button class="btn" data-action="back">Back</button>';
     const p = this.preview ??= new PlayerPreview();
-    if (p.ok) { p.mount(body.querySelector<HTMLElement>('.doll')!); p.setOutfit(outfit); } else body.querySelector('.doll')!.classList.add('hidden');
+    if (p.ok) { p.mount(body.querySelector<HTMLElement>('.doll')!); p.setLook(outfit, this.act.worn()); } else body.querySelector('.doll')!.classList.add('hidden');
     const draw = () => {
       for (const b of body.querySelectorAll<HTMLElement>('[data-colour]')) b.classList.toggle('chosen', outfit[b.parentElement!.dataset.swatch as keyof Outfit] === b.dataset.colour);
       const t = (k: string, s: string) => { body.querySelector(`[data-pick=${k}]`)!.textContent = s; };
       t('profile', `Statistics Seen by: ${AUDIENCE[privacy.profile]}`); t('presence', `Online Seen by: ${AUDIENCE[privacy.presence]}`); t('messages', `Messages from: ${AUDIENCE[privacy.messages]}`); t('filter', `Hide Foul Language: ${filter ? 'ON' : 'OFF'}`);
-      p.setOutfit(outfit);
+      p.setLook(outfit, this.act.worn());
     };
-    for (const b of body.querySelectorAll<HTMLElement>('[data-colour]')) b.addEventListener('click', () => { (outfit as Record<string, string>)[b.parentElement!.dataset.swatch!] = b.dataset.colour!; draw(); });
+    for (const b of body.querySelectorAll<HTMLElement>('[data-colour]')) b.addEventListener('click', () => { (outfit as unknown as Record<string, string>)[b.parentElement!.dataset.swatch!] = b.dataset.colour!; draw(); });
     for (const k of ['profile', 'presence', 'messages'] as const) body.querySelector(`[data-pick=${k}]`)!.addEventListener('click', () => { privacy[k] = next(['everyone', 'friends', 'nobody'] as const, privacy[k]); draw(); });
     body.querySelector('[data-pick=filter]')!.addEventListener('click', () => { filter = !filter; draw(); });
     draw();
@@ -702,6 +715,7 @@ export class OnlineMenus {
       this.lobby('profile');
       this.tell('Saved.', true);
     });
+    this.on(foot, 'skins', () => this.act.skins(() => this.lobby('profile')));
     this.on(foot, 'password', () => this.password());
     this.on(foot, 'logout', async () => { await this.online.logOut(); this.act.title(); });
     this.on(foot, 'delete', () => this.confirm('Delete Your Account?', 'Your profile, friends, servers and online worlds will be gone forever. Nothing can bring them back.', 'Delete Everything', () => this.lobby('profile'), async (pw) => { await this.online.deleteAccount(pw); this.act.title(); }, { label: 'Your password', type: 'password' }));

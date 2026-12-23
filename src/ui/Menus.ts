@@ -39,6 +39,7 @@ export interface MenuActions {
   multiplayer(): void;
   /** Set up a match against the bot. */
   pvp(): void;
+  skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
   createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean): void;
@@ -110,13 +111,14 @@ export class Menus {
       <button class="btn" data-action="singleplayer">Singleplayer</button>
       <button class="btn" data-action="multiplayer">Multiplayer</button>
       <button class="btn" data-action="pvp">PvP Bot</button>
-      <button class="btn" data-action="options">Options...</button>
+      <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="skins">Skins...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
       <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 8)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
+    el.querySelector('[data-action=skins]')!.addEventListener('click', () => this.actions.skins());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
   }
 

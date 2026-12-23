@@ -5,6 +5,7 @@ import {
 } from '../src/net/wire';
 import type { Db } from './db';
 import { clean, decent } from './filter';
+import { packSkin, unpackSkin } from '../src/skin/pack';
 import { Buckets, isPlain, newId, oneOf, refuse, tidy } from './util';
 
 /**
@@ -232,7 +233,7 @@ export class Accounts {
     await this.confirm(a, password, ip);
     await first();
     await this.db.tx(async (q) => {
-      for (const [table, ...columns] of [['sessions', 'account'], ['players', 'account'], ['members', 'account'], ['friends', 'a', 'b'], ['blocks', 'a', 'b'], ['invites', 'to_account', 'from_account'], ['messages', 'to_account', 'from_account'], ['reports', 'by_account']]) {
+      for (const [table, ...columns] of [['sessions', 'account'], ['skins', 'account'], ['players', 'account'], ['members', 'account'], ['friends', 'a', 'b'], ['blocks', 'a', 'b'], ['invites', 'to_account', 'from_account'], ['messages', 'to_account', 'from_account'], ['reports', 'by_account']]) {
         for (const c of columns) await q.run(`DELETE FROM ${table} WHERE ${c} = ?`, a.id);
       }
       await q.run('DELETE FROM accounts WHERE id = ?', a.id);
@@ -247,10 +248,31 @@ export class Accounts {
       if (clean(bio) !== bio) refuse('bad', 'Please keep your profile friendly.');
       a.bio = bio;
     }
-    if (isPlain(d.outfit)) a.outfit = { shirt: oneOf(d.outfit.shirt, SHIRTS, a.outfit.shirt), hair: oneOf(d.outfit.hair, HAIRS, a.outfit.hair), skin: oneOf(d.outfit.skin, SKINS, a.outfit.skin) };
+    if (isPlain(d.outfit)) a.outfit = { shirt: oneOf(d.outfit.shirt, SHIRTS, a.outfit.shirt), hair: oneOf(d.outfit.hair, HAIRS, a.outfit.hair), skin: oneOf(d.outfit.skin, SKINS, a.outfit.skin), ...(a.outfit.own ? { own: a.outfit.own } : {}) };
     if (isPlain(d.privacy)) for (const k of ['profile', 'presence', 'messages'] as const) a.privacy[k] = oneOf(d.privacy[k], AUDIENCES, a.privacy[k]);
     if (typeof d.filter === 'boolean') a.filter = d.filter;
     await this.db.run('UPDATE accounts SET tag = ?, bio = ?, outfit = ?, privacy = ?, filter = ? WHERE id = ?', a.tag, a.bio, JSON.stringify(a.outfit), JSON.stringify(a.privacy), a.filter ? 1 : 0, a.id);
+  }
+
+  /** Put on a skin of one's own, or take it off. What is kept is made anew from its pixels, never what was sent. */
+  async wearSkin(a: Account, d: Record<string, unknown>): Promise<void> {
+    let own: { id: string; slim: boolean; data: string } | null = null;
+    if (d.data !== null) {
+      const skin = unpackSkin(d.data, d.slim === true);
+      if (!skin) return refuse('bad', 'That is not a skin.');
+      own = { id: createHash('sha256').update(skin.slim ? 'slim' : 'wide').update(skin.px).digest('hex').slice(0, 32), slim: skin.slim, data: packSkin(skin) };
+    }
+    const outfit = { ...a.outfit, own: { id: own?.id ?? null, at: Math.max(Date.now(), (a.outfit.own?.at ?? 0) + 1) } };
+    await this.db.tx(async (q) => {
+      await q.run('DELETE FROM skins WHERE account = ?', a.id);
+      if (own) await q.run('INSERT INTO skins (account, id, slim, data) VALUES (?, ?, ?, ?)', a.id, own.id, own.slim ? 1 : 0, own.data);
+      await q.run('UPDATE accounts SET outfit = ? WHERE id = ?', JSON.stringify(outfit), a.id);
+    });
+    a.outfit = outfit;
+  }
+  async skin(id: unknown): Promise<{ data: string; slim: boolean }> {
+    const r = typeof id === 'string' ? await this.db.one<{ data: string; slim: number }>('SELECT data, slim FROM skins WHERE id = ? LIMIT 1', id) : undefined;
+    return r ? { data: r.data, slim: !!r.slim } : refuse('missing', 'Nobody wears that skin any more.');
   }
 
   async saveTotals(a: Account): Promise<void> {

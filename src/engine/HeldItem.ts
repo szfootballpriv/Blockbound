@@ -3,7 +3,10 @@ import { createItemMaterial, iconModel, itemModel, lightPerObject } from './item
 import { tileIndex } from './tiles';
 import { CROSSBOW_LOAD_TICKS, getItem } from '../inventory/items';
 import type { Hand } from '../inventory/Inventory';
-import type { ChunkUniforms } from './materials';
+import { FOIL_TIME, type ChunkUniforms } from './materials';
+import { MAX_BONES, MOB_FRAG, MOB_VERT } from './mobs/MobRenderer';
+import { armShape, skinTexture } from './player/skinModel';
+import type { Skin } from '../skin/skin';
 
 const DEG = Math.PI / 180;
 /** Vanilla swing duration in ticks. */
@@ -147,7 +150,8 @@ export class HeldItem {
   private side = 1;
   visible = true;
 
-  constructor(uniforms: ChunkUniforms) {
+  constructor(private shared: ChunkUniforms) {
+    const uniforms = shared;
     this.material = createItemMaterial(uniforms, false);
     this.armGeo = armGeometry();
     const hand = (): HandState => {
@@ -214,7 +218,7 @@ export class HeldItem {
       if (!same && h.height < 0.1) {
         h.shown = h.wanted;
         h.look = null;
-        h.mesh.geometry = h.shown ? itemModel(h.shown).geometry : this.armGeo;
+        this.fill(h);
       }
     }
     this.prevSwing = this.swing;
@@ -393,7 +397,29 @@ export class HeldItem {
     this.tr(-6 / 16, 6 / 16, 0);
   }
 
+  /** The bare arm in a skin of one's own; null: the usual sleeve. */
+  private bare: { geometry: THREE.BufferGeometry; material: THREE.ShaderMaterial } | null = null;
+  setSkin(s: Skin | null): void {
+    this.bare?.material.uniforms.uSkin.value.dispose();
+    this.bare?.material.dispose();
+    this.bare = s && { geometry: armShape(s.slim), material: new THREE.ShaderMaterial({
+      glslVersion: THREE.GLSL3, side: THREE.DoubleSide, vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
+      uniforms: {
+        uSkin: { value: skinTexture(s.px.slice()) }, uFogColor: this.shared.uFogColor, uFogNear: { value: 1000 }, uFogFar: { value: 2000 }, uDaylight: this.shared.uDaylight, uGamma: this.shared.uGamma,
+        uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
+        uBones: { value: Float32Array.from({ length: MAX_BONES * 16 }, (_, i) => (i % 16 % 5 === 0 ? 1 : 0)) },
+      },
+    }) };
+    for (const h of Object.values(this.hands)) this.fill(h);
+  }
+  /** Put what a hand shows into its mesh. */
+  private fill(h: HandState): void {
+    h.mesh.geometry = h.shown ? itemModel(h.shown).geometry : this.bare?.geometry ?? this.armGeo;
+    h.mesh.material = !h.shown && this.bare ? this.bare.material : this.material;
+  }
+
   dispose(): void {
+    this.setSkin(null);
     this.armGeo.dispose();
     this.material.dispose();
   }

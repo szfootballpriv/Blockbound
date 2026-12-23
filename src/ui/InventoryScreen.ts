@@ -8,6 +8,8 @@ import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
 import { armorSlotOutline, playerDoll } from './playerDoll';
 import { PlayerPreview } from './PlayerPreview';
+import type { Outfit } from '../net/wire';
+import type { Skin } from '../skin/skin';
 import { MountPreview, type MountLook } from './MountPreview';
 import type { ChunkUniforms } from '../engine/materials';
 import { MOBS } from '../mobs/defs';
@@ -56,6 +58,8 @@ export class InventoryScreen {
   private mouseY = 0;
   /** The 3D player beside the armor slots (created on first use). */
   private preview: PlayerPreview | null = null;
+  /** What the player looks like. */
+  look: () => { outfit: Outfit | null; skin: Skin | null } = () => ({ outfit: null, skin: null });
   /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
   private mountPreview: MountPreview | null = null;
   /** The book on the enchanting screen. */
@@ -474,6 +478,8 @@ export class InventoryScreen {
       const armor = made && on >= 0 ? ARMOR_SLOTS.map((_, i) => (i === on ? made : snap.armor?.[i] ?? null)) : snap.armor ?? [];
       this.preview ??= new PlayerPreview(this.uniforms);
       if (this.preview.ok) {
+        const { outfit, skin } = this.look();
+        this.preview.setLook(outfit, skin);
         this.preview.setArmor(armor);
         this.preview.setHeld(made && on < 0 ? made : snap.slots[snap.selected], snap.offhand ?? null);
         this.preview.mount(host);
