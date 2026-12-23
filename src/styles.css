@@ -381,6 +381,15 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .anvil-row .plus { width: calc(13 * var(--px)); height: calc(13 * var(--px)); image-rendering: pixelated; }
 .anvil-row .arrow { width: calc(22 * var(--px)); height: calc(15 * var(--px)); image-rendering: pixelated; }
 .anvil-row .barred { background: linear-gradient(to top right, transparent 44%, #c01818 44%, #c01818 56%, transparent 56%), linear-gradient(to bottom right, transparent 44%, #c01818 44%, #c01818 56%, transparent 56%); }
+.smith-area { display: flex; gap: calc(4 * var(--px)); margin: 0 0 calc(5 * var(--px)); align-items: stretch; }
+.smith-main { flex: 1; display: flex; flex-direction: column; justify-content: space-between; }
+.smith-head { display: flex; align-items: center; gap: calc(4 * var(--px)); }
+.smith-main .anvil-row { justify-content: flex-start; margin-bottom: calc(4 * var(--px)); }
+.smith-main .anvil-row .arrow { margin: 0 calc(3 * var(--px)); }
+.smith-preview { width: calc(44 * var(--px)); margin-left: 0; height: calc(62 * var(--px)); flex: none; }
+.smith-slot.empty::before { content: ''; position: absolute; inset: calc(var(--px)); background: var(--outline) center / contain no-repeat; image-rendering: pixelated; filter: grayscale(1) brightness(.75); opacity: .4; }
+.smith-slot.turns.empty::before { animation: smith-turns 6s step-end infinite; }
+@keyframes smith-turns { 0% { background-image: var(--outline); } 25% { background-image: var(--outline1); } 50% { background-image: var(--outline2); } 75% { background-image: var(--outline3); } }
 .anvil-cost { min-height: calc(11 * var(--px)); margin-bottom: calc(3 * var(--px)); text-align: right; font-size: calc(7 * var(--px)); line-height: calc(11 * var(--px)); color: #80ff20; text-shadow: var(--px) var(--px) 0 #203f08; padding-right: calc(4 * var(--px)); }
 .anvil-cost:not(:empty) { background: rgba(0, 0, 0, .31); }
 .anvil-cost.no { color: #ff6060; text-shadow: var(--px) var(--px) 0 #3f1515; }
@@ -562,6 +571,7 @@ body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-a
 .named { font-style: italic; }
 .lore { color: #a8a8a8; }
 .curse { color: #ff5555; }
+.applies { color: #5555ff; }
 .boon { color: #5555ff; }
 .applied { color: #aa00aa; }
 /* The shimmer of enchanted things: bands of violet light drifting across the picture, cut to its shape. */

@@ -107,7 +107,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -1027,7 +1027,7 @@ export const FLETCHING_TABLE = register({
   textures: { top: 'fletching_table_top', bottom: 'birch_planks', side: 'fletching_table_side', north: 'fletching_table_front', south: 'fletching_table_front' },
 }).id;
 export const SMITHING_TABLE = register({
-  name: 'blockbound:smithing_table', displayName: 'Smithing Table', hardness: 2.5, tool: 'axe', igniteOdds: 5, burnOdds: 5,
+  name: 'blockbound:smithing_table', displayName: 'Smithing Table', menu: 'smithing', hardness: 2.5, tool: 'axe', igniteOdds: 5, burnOdds: 5,
   textures: { top: 'smithing_table_top', bottom: 'smithing_table_bottom', side: 'smithing_table_side', north: 'smithing_table_front', south: 'smithing_table_front' },
 }).id;
 

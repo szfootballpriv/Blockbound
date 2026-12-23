@@ -3,6 +3,7 @@ import { LINGERING_SCALE, POTIONS, type PotionEffect, type PotionId } from '../i
 import { EFFECTS, clock, effectName } from '../mobs/effects';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
+import { UPGRADE } from '../inventory/stations';
 
 /** What an item says about itself: its name, coloured by how rare it is, and the lines under it (vanilla ItemStack.getTooltipLines). */
 
@@ -43,6 +44,8 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item), lines = [nameHtml(s)];
   if (def?.potion) lines.push(...potionLines(def.potion, !!def.lingers));
+  // vanilla SmithingTemplateItem: what it is for.
+  if (s.item === UPGRADE) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Diamond Equipment</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Netherite Ingot</span>');
   if (s.loaded) lines.push('Projectile: Arrow'); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);

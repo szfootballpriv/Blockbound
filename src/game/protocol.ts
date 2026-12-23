@@ -27,7 +27,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
 export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
@@ -41,7 +41,8 @@ export interface MenuSnapshot {
    * furnace: [input, fuel, output]; chest: its 27 slots, or 54 for a double one;
    * mount: [saddle, body armor], then the 15 slots of its chest if it carries one;
    * stonecutter: [input, result]; grindstone, anvil and merchant: [input, input, result];
-   * enchanting: [item, lapis lazuli]; brewing: [three bottles, ingredient, blaze powder].
+   * enchanting: [item, lapis lazuli]; brewing: [three bottles, ingredient, blaze powder];
+   * smithing: [template, what to upgrade, material, result].
    */
   slots: (ItemStack | null)[];
   /** Furnace and brewing stand: remaining fuel (0-1) and progress (0-1); and the ticks a brew still takes. */
@@ -95,7 +96,7 @@ export interface StatsSnapshot {
 }
 
 /** World effects the server reports to nearby players. */
-export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'setAnchor' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
+export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smith' | 'setAnchor' | 'ignite' | 'leash' | 'fillWater' | 'fillLava' | 'emptyWater' | 'emptyLava' | 'till' | 'place'
   /** A piece of armor was put on; `id` is its material (vanilla item.armor.equip_*). */
   | 'equip'
   /** A splash potion bursts (`id`: the potion); a puff of smoke `count` tenths of a block wide. */

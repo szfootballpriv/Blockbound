@@ -522,6 +522,14 @@ export class Mob implements MovingBody {
     return Math.min(30, a);
   }
 
+  /** How much of a knock it swallows: by nature, and a tenth for each piece of netherite it wears. */
+  get steady(): number {
+    let k = this.def.steady;
+    for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) k += getItem(st.item)?.armor?.steady ?? 0; }
+    if (this.steed?.body?.item === 'blockbound:netherite_horse_armor') k += 0.1;
+    return Math.min(1, k);
+  }
+
   get toughness(): number {
     let t = 0;
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) t += getItem(st.item)?.armor?.toughness ?? 0; }

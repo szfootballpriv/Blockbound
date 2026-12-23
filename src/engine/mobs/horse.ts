@@ -293,6 +293,7 @@ const ARMOR: Record<HorseArmorMaterial, { plate: RGB; dark: RGB; light: RGB; clo
   iron: { plate: [204, 206, 210], dark: [134, 138, 146], light: [240, 242, 246], cloth: [92, 96, 108] },
   golden: { plate: [240, 200, 72], dark: [178, 126, 36], light: [255, 238, 144], cloth: [150, 40, 40] },
   diamond: { plate: [92, 214, 206], dark: [40, 144, 146], light: [184, 250, 244], cloth: [40, 74, 126] },
+  netherite: { plate: [74, 65, 69], dark: [42, 35, 39], light: [126, 112, 114], cloth: [92, 58, 44] },
 };
 
 /** Horse armor over the same bones: a crinet and chamfron, a breastplate and a skirted barding. */

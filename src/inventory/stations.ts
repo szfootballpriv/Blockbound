@@ -158,6 +158,23 @@ function setDamage(s: ItemStack, damage: number): void {
 /** The chance that using an anvil wears it. */
 export const ANVIL_WEAR_CHANCE = 0.12;
 
+// --- Smithing tables --------------------------------------------------------------------
+
+export const UPGRADE = 'blockbound:netherite_upgrade_smithing_template', UPGRADE_WITH = 'blockbound:netherite_ingot';
+/** What a diamond thing becomes under a netherite upgrade, or null (vanilla netherite_*_smithing recipes). */
+export function upgradeOf(item: string): string | null {
+  const to = item.startsWith('blockbound:diamond_') ? item.replace(':diamond_', ':netherite_') : '';
+  return to && getItem(to) ? to : null;
+}
+/** Which of the three slots of a smithing table something goes in: template, thing to upgrade, material; -1 for none. */
+export const smithSlot = (item: string): number => (item === UPGRADE ? 0 : upgradeOf(item) ? 1 : item === UPGRADE_WITH ? 2 : -1);
+/** What a smithing table makes: the same thing in netherite, with its enchantments, name, wear and all (vanilla SmithingTransformRecipe). */
+export function smithResult(template: ItemStack | null, base: ItemStack | null, addition: ItemStack | null): ItemStack | null {
+  const to = base && upgradeOf(base.item);
+  if (!to || template?.item !== UPGRADE || addition?.item !== UPGRADE_WITH) return null;
+  return { ...copyStack(base, 1), item: to };
+}
+
 // --- Grindstones ----------------------------------------------------------------------
 
 /** May this lie on a grindstone at all? */

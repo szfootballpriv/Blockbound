@@ -15,7 +15,7 @@ import { LEVEL_NAMES } from '../mobs/trades';
 import { EffectsList } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
 import { BookPreview } from './BookPreview';
-import { anvilPanel, bindAnvil, brewingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
+import { anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
   click(slot: number, button: 0 | 1, shift: boolean): void;
@@ -246,6 +246,7 @@ export class InventoryScreen {
         </div>`;
     } else if (L === 'enchanting') top = enchantPanel();
     else if (L === 'brewing') top = brewingPanel();
+    else if (L === 'smithing') top = smithingPanel();
     else if (L === 'anvil') { top = anvilPanel(); this.onAnvil = '-'; }
     else if (L.startsWith('merchant')) {
       top = `
@@ -466,12 +467,15 @@ export class InventoryScreen {
       el.innerHTML = stackHtml(s);
       el.classList.toggle('empty', !s);
     }
-    const host = this.root.querySelector<HTMLElement>('[data-testid=player-preview]');
+    const host = this.root.querySelector<HTMLElement>('[data-testid=player-preview], [data-testid=smith-preview]');
     if (host) {
+      // At a smithing table: with what comes out of it on, or in hand.
+      const made = this.menu?.kind === 'smithing' ? this.menu.slots[3] : null, on = made ? ARMOR_SLOTS.indexOf(getItem(made.item)?.armor?.slot as never) : -1;
+      const armor = made && on >= 0 ? ARMOR_SLOTS.map((_, i) => (i === on ? made : snap.armor?.[i] ?? null)) : snap.armor ?? [];
       this.preview ??= new PlayerPreview(this.uniforms);
       if (this.preview.ok) {
         this.preview.setArmor(armor);
-        this.preview.setHeld(snap.slots[snap.selected], snap.offhand ?? null);
+        this.preview.setHeld(made && on < 0 ? made : snap.slots[snap.selected], snap.offhand ?? null);
         this.preview.mount(host);
         host.classList.add('live');
       } else {
@@ -504,6 +508,7 @@ export class InventoryScreen {
     }
     if (m?.kind === 'anvil') this.onAnvil = renderAnvil(this.root, m, this.onAnvil, this.mode === 'creative');
     if (m?.kind === 'brewing') renderBrewing(this.root, m);
+    if (m?.kind === 'smithing') renderSmithing(this.root, m);
     if (m?.kind === 'furnace') {
       const flame = this.root.querySelector<HTMLElement>('[data-flame]');
       const arrow = this.root.querySelector<HTMLElement>('[data-arrow]');

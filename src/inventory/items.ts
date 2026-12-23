@@ -215,10 +215,10 @@ for (const [id, name] of [['sugar', 'Sugar'], ['paper', 'Paper'], ['iron_nugget'
 add({ id: 'blockbound:golden_carrot', displayName: 'Golden Carrot', food: { nutrition: 6, saturationModifier: 1.2 } });
 add({ id: 'blockbound:golden_apple', displayName: 'Golden Apple', food: { nutrition: 4, saturationModifier: 1.2, alwaysEdible: true, effects: [{ id: 'regeneration', duration: 100, amplifier: 1, chance: 1 }, { id: 'absorption', duration: 2400, amplifier: 0, chance: 1 }] } });
 add({ id: 'blockbound:saddle', displayName: 'Saddle', maxStack: 1 });
-const HORSE_ARMOR: Record<HorseArmorMaterial, [name: string, defense: number, toughness: number]> = { leather: ['Leather', 3, 0], copper: ['Copper', 4, 0], iron: ['Iron', 5, 0], golden: ['Golden', 7, 0], diamond: ['Diamond', 11, 2] };
+const HORSE_ARMOR: Record<HorseArmorMaterial, [name: string, defense: number, toughness: number]> = { leather: ['Leather', 3, 0], copper: ['Copper', 4, 0], iron: ['Iron', 5, 0], golden: ['Golden', 7, 0], diamond: ['Diamond', 11, 2], netherite: ['Netherite', 19, 3] };
 for (const material of HORSE_ARMOR_MATERIALS) {
   const [name, defense, toughness] = HORSE_ARMOR[material];
-  add({ id: `blockbound:${material}_horse_armor`, displayName: `${name} Horse Armor`, maxStack: 1, horseArmor: { material, defense, toughness } });
+  add({ id: `blockbound:${material}_horse_armor`, displayName: `${name} Horse Armor`, maxStack: 1, horseArmor: { material, defense, toughness }, fireproof: material === 'netherite' });
 }
 // The 16 dyes (vanilla DyeItem): dye sheep, colour wool.
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_dye`, displayName: `${COLOUR_NAMES[c]} Dye` });

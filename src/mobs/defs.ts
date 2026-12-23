@@ -4,8 +4,8 @@
  * spawn rules follow the current Java Edition attributes; models, textures
  * and sounds are this game's own.
  */
-/** What horse armor is made of (vanilla horse armor items; netherite is not in the game). */
-export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond'] as const;
+/** What horse armor is made of (vanilla horse armor items). */
+export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond', 'netherite'] as const;
 export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
@@ -106,6 +106,8 @@ export interface MobDef {
   undead: boolean;
   /** Fire and lava do it no harm (vanilla fireImmune). */
   fireImmune: boolean;
+  /** How much of a knock it swallows, 0 to 1 (vanilla knockback_resistance). */
+  steady: number;
   /** Blocks it can fall unharmed (vanilla safe_fall_distance). */
   safeFall: number;
   /** Takes no fall damage (vanilla #fall_damage_immune). */
@@ -327,7 +329,7 @@ const FLOWERS: readonly string[] = ['dandelion', 'poppy', 'blue_orchid', 'allium
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, fireImmune: false, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, hovers: false, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, hovers: false, bushProof: false, ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };

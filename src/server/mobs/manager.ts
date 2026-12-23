@@ -1405,6 +1405,7 @@ export class MobManager implements MobEnv {
    * of the attacker - halving the current motion, and pop up off the ground.
    */
   knockback(m: Mob, strength: number, dx: number, dz: number): void {
+    strength *= 1 - m.steady;
     if (strength <= 0) return;
     let len = Math.hypot(dx, dz);
     if (len < 1e-5) { dx = this.rand() - this.rand(); dz = this.rand() - this.rand(); len = Math.hypot(dx, dz) || 1; }

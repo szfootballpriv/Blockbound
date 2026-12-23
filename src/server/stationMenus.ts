@@ -1,5 +1,5 @@
 import { cleanName, copyStack, sameItem, type ItemStack } from '../inventory/Inventory';
-import { anvilWork, enchantable, enchanted, grindResult, grindXp, grindable, offered, tableOffers, type AnvilWork, type TableOffer } from '../inventory/stations';
+import { anvilWork, enchantable, enchanted, grindResult, grindXp, grindable, offered, smithResult, smithSlot, tableOffers, type AnvilWork, type TableOffer } from '../inventory/stations';
 import { BREWING_FUEL, BREW_TICKS, FUEL_USES, isBottle, isIngredient } from '../inventory/brewing';
 import { BREW_FUEL, BREW_INGREDIENT, type BrewingStand } from './brewingStand';
 import type { MenuSnapshot } from '../game/protocol';
@@ -120,6 +120,28 @@ export class GrindstoneMenu extends Menu {
   }
   stillValid(): boolean { return this.valid(); }
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'grindstone', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+}
+
+/** A smithing table (vanilla SmithingMenu): a template, what it is for and the material make one better thing. */
+export class SmithingMenu extends Menu {
+  readonly kind = 'smithing' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null, null];
+  protected readonly lent = [0, 1, 2];
+
+  constructor(owner: MenuOwner, private valid: () => boolean, private used: () => void = () => undefined) { super(owner); }
+
+  protected slotKind(i: number) { return i === 3 ? 'result' as const : 'normal' as const; }
+  protected mayPlace(i: number, s: ItemStack): boolean { return i < 3 && smithSlot(s.item) === i; }
+  protected quickMoveTargets(s: ItemStack): number[] | null { const i = smithSlot(s.item); return i < 0 ? null : [i]; }
+  protected changed(i: number): void { if (i < 3) this.slots[3] = smithResult(this.slots[0], this.slots[1], this.slots[2]); }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    for (let i = 0; i < 3; i++) { const s = this.slots[i]; if (s && --s.count <= 0) this.slots[i] = null; }
+    this.changed(0);
+    this.owner.onCrafted?.(taken);
+    this.used();
+  }
+  stillValid(): boolean { return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'smithing', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
 /** A brewing stand's slots: three bottles, the ingredient, the powder (vanilla BrewingStandMenu). */

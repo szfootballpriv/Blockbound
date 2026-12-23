@@ -84,7 +84,7 @@ describe('kits', () => {
   });
 
   it('puts right a stored setup that no longer makes sense', () => {
-    expect(cleanSetup({ armor: 'netherite', rounds: 4, webs: 16, level: 'expert' })).toEqual({ ...DEFAULT_SETUP, webs: 16, level: 'expert' });
+    expect(cleanSetup({ armor: 'emerald', rounds: 4, webs: 16, level: 'expert' })).toEqual({ ...DEFAULT_SETUP, webs: 16, level: 'expert' });
     expect(cleanSetup(null)).toEqual(DEFAULT_SETUP);
     expect(cleanLayout('x')).toEqual(DEFAULT_LAYOUT);
   });

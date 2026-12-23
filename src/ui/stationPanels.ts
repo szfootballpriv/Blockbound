@@ -109,6 +109,29 @@ export function anvilPanel(): string {
     <div class="anvil-cost" data-testid="anvil-cost" aria-live="polite"></div>`;
 }
 
+/** A smithing table (vanilla SmithingScreen): template, thing and material in, the better thing out, and what it looks like on you. */
+export function smithingPanel(): string {
+  const slot = (i: number, name: string, ...items: string[]) => `<div class="inv-slot smith-slot${items.length > 1 ? ' turns' : ''}" data-menu-slot="${i}" data-testid="smith-${name}" style="${items.map((item, k) => `--outline${k || ''}:url(${itemIcon(`blockbound:${item}`)})`).join(';')}"></div>`;
+  return `
+    <div class="smith-area" data-testid="smithing">
+      <div class="smith-main">
+        <div class="smith-head"><img class="anvil-hammer" src="${hammer()}" alt=""><div class="title">Upgrade Gear</div></div>
+        <div class="anvil-row">
+          ${slot(0, 'template', 'netherite_upgrade_smithing_template')}${slot(1, 'base', 'diamond_sword', 'diamond_chestplate', 'diamond_pickaxe', 'diamond_boots')}${slot(2, 'material', 'netherite_ingot')}
+          <img class="arrow" src="${arrowIcon(false)}" alt="" data-smith-arrow>
+          <div class="inv-slot result" data-menu-slot="3" data-testid="smith-output"></div>
+        </div>
+      </div>
+      <div class="player-preview smith-preview" data-testid="smith-preview"><img alt=""></div>
+    </div>`;
+}
+
+/** A cross goes over the arrow when what is there makes nothing. */
+export function renderSmithing(root: HTMLElement, m: MenuSnapshot): void {
+  const [t, base, add, out] = m.slots;
+  root.querySelector('[data-smith-arrow]')!.classList.toggle('barred', !!(t && base && add && !out));
+}
+
 export function bindAnvil(root: HTMLElement, rename: (name: string) => void, close: () => void): void {
   const input = root.querySelector<HTMLInputElement>('.anvil-name');
   if (!input) return;

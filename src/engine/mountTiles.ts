@@ -35,6 +35,7 @@ const ARMOR_COLOURS: Record<HorseArmorMaterial, { o: RGB; L: RGB; B: RGB; D: RGB
   iron: { o: [70, 70, 74], L: [244, 244, 244], B: [204, 204, 206], D: [148, 148, 152], G: [150, 52, 44] },
   golden: { o: [112, 70, 10], L: [255, 246, 150], B: [244, 200, 52], D: [196, 138, 22], G: [168, 60, 40] },
   diamond: { o: [14, 82, 82], L: [196, 255, 246], B: [84, 222, 208], D: [34, 150, 144], G: [44, 92, 168] },
+  netherite: { o: [22, 17, 20], L: [126, 112, 114], B: [74, 65, 69], D: [48, 41, 45], G: [110, 72, 52] },
 };
 
 /** Stage 5 I textures: hay, chests, nuggets, golden food and riding gear. */

@@ -7,8 +7,8 @@ import { ARENAS, type ArenaId } from './arena';
 /** What a PvP match is played with and for. The bot always gets the player's own kit. */
 export const BOT_LEVELS = ['easy', 'normal', 'hard', 'expert'] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
-export const ARMORS = ['none', 'turtle', 'leather', 'golden', 'chainmail', 'iron', 'diamond'] as const;
-export const TIERS = ['none', 'wooden', 'golden', 'stone', 'iron', 'diamond'] as const;
+export const ARMORS = ['none', 'turtle', 'leather', 'golden', 'chainmail', 'iron', 'diamond', 'netherite'] as const;
+export const TIERS = ['none', 'wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite'] as const;
 export const FOODS = ['none', 'steak', 'gaps'] as const;
 export const GAP_AMOUNTS = [10, 16, 32, 64] as const;
 export const WEB_AMOUNTS = [0, 10, 16, 32, 64] as const;

@@ -932,6 +932,8 @@ export class Game {
       case 'brew': this.sfx('fizz', { ...at, volume: 0.3, pitch: 1.5 }); this.sfx('bucket.fill', { ...at, volume: 0.5, pitch: 1.7 + Math.random() * 0.2 }); break;
       case 'grind': this.sfx('dig.gravel', { ...at, volume: 0.7, pitch: 1.4 }); this.sfx('dig.stone', { ...at, volume: 0.5, pitch: 1.7 }); break;
       case 'enchant': this.sfx('xp.pickup', { ...at, volume: 0.7, pitch: 0.5 }); this.sfx('xp.level', { ...at, volume: 0.35, pitch: 1.35 + Math.random() * 0.1 }); break;
+      // vanilla block.smithing_table.use has no sound of its own here yet.
+      case 'smith': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'anvilBreak': this.sfx('tool.break', { ...at, volume: 1, pitch: 0.6 }); break;
       case 'crossbowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
       case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;

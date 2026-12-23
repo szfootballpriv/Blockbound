@@ -36,7 +36,7 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'level'>({ key: 'level', label: 'Difficulty', values: BOT_LEVELS, text: (v) => LEVEL_NAMES[v], icon: () => [''] }),
   choice<'arena'>({ key: 'arena', label: 'Arena', values: ARENAS, text: (v) => ARENA_NAMES[v], icon: (v) => [{ colosseum: 'stone_bricks', glade: 'grass_block', ruins: 'sandstone' }[v]] }),
   choice<'rounds'>({ key: 'rounds', label: 'Rounds', values: ROUNDS, text: (v) => `First to ${v}`, icon: () => [''] }),
-  choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
+  choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond', netherite: 'Netherite' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
   choice(tiered('sword', 'Sword')),
   choice(tiered('axe', 'Axe')),
   choice<'ench'>({ key: 'ench', label: 'Enchantments', values: ENCHANT_LEVELS, text: (v) => ({ none: 'None', light: 'Light', strong: 'Strong', max: 'Maximum' })[v], icon: (v) => [v === 'none' ? 'book' : 'enchanted_book', v === 'none'], when: (s) => s.armor !== 'none' || s.sword !== 'none' || s.axe !== 'none' || s.bow || s.crossbow || s.shield }),

@@ -44,7 +44,7 @@ import { explode, type Blast } from './explosions';
 import { BlockEntityManager } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
-import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu } from './stationMenus';
+import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, SmithingMenu } from './stationMenus';
 import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { compost, compostChance, emptyComposter } from './composting';
 import { crush } from './anvils';
@@ -1050,13 +1050,17 @@ export class GameServer {
    */
   knock(p: ServerPlayer, ...pushes: { strength: number; x: number; z: number; lift?: number }[]): void {
     let vx = 0, vz = 0, vy = p.onGround ? GROUND_VY : p.airVy;
+    const firm = 1 - p.inventory.armor.reduce((n, s) => n + ((s && getItem(s.item)?.armor?.steady) || 0), 0);
     for (const k of pushes) {
-      if (k.lift) { vx += k.x; vz += k.z; vy += k.lift; continue; } // added as it is (Punch)
+      if (k.lift) { vx += k.x * firm; vz += k.z * firm; vy += k.lift; continue; } // added as it is (Punch)
       const d = Math.hypot(k.x, k.z);
       if (d < 1e-5) continue;
-      vx = vx / 2 - k.x / d * k.strength;
-      vz = vz / 2 - k.z / d * k.strength;
-      if (p.onGround) vy = Math.min(0.4, vy / 2 + k.strength);
+      // vanilla knockback_resistance: a tenth of it is lost on each piece of netherite.
+      const by = k.strength * firm;
+      if (by <= 0) continue;
+      vx = vx / 2 - k.x / d * by;
+      vz = vz / 2 - k.z / d * by;
+      if (p.onGround) vy = Math.min(0.4, vy / 2 + by);
     }
     if (vx !== 0 || vz !== 0) p.send({ t: 'knockback', vx, vy, vz });
   }
@@ -2618,6 +2622,8 @@ export class GameServer {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
       this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid, () => this.fxAt('grind', x + 0.5, y + 0.5, z + 0.5)));
+    } else if (kind === 'smithing') {
+      this.openMenu(p, new SmithingMenu(this.menuOwner(p), valid, () => this.fxAt('smith', x + 0.5, y + 1, z + 0.5)));
     } else if (kind === 'enchanting') {
       const owner = this.menuOwner(p);
       this.openMenu(p, new EnchantingMenu(owner, valid, () => this.shelfPower(x, y, z), () => this.fxAt('enchant', x + 0.5, y + 0.75, z + 0.5)));

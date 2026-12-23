@@ -7,9 +7,9 @@ import { S, field } from './fighters';
 
 /** Every piece of fighting gear together: in hand, worn, thrown, dropped, lost and saved, in survival and in creative. */
 
-const TIERS = ['wooden', 'golden', 'stone', 'iron', 'diamond'];
-const DAMAGE = { sword: [4, 4, 5, 6, 7], axe: [7, 7, 9, 9, 9] };
-const ARMOR = { leather: 7, golden: 11, chainmail: 12, iron: 15, diamond: 20 };
+const TIERS = ['wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite'];
+const DAMAGE = { sword: [4, 4, 5, 6, 7, 8], axe: [7, 7, 9, 9, 9, 10] };
+const ARMOR = { leather: 7, golden: 11, chainmail: 12, iron: 15, diamond: 20, netherite: 20 };
 const SLOTS = ['helmet', 'chestplate', 'leggings', 'boots'];
 const GEAR = [...TIERS.flatMap((t) => [`${t}_sword`, `${t}_axe`]), ...Object.keys(ARMOR).flatMap((m) => SLOTS.map((s) => `${m}_${s}`)), 'turtle_helmet', 'shield', 'bow', 'crossbow', 'arrow', 'egg', 'snowball'];
 
@@ -31,7 +31,7 @@ describe('weapons and armor', () => {
       const { b, server } = field();
       SLOTS.forEach((s, i) => { b.inv.armor[i] = S(`${m}_${s}`); });
       server.strike(b.p, 8, 'arrow', { x: 0.5, z: 8 });
-      const tough = m === 'diamond' ? 8 : 0, cut = Math.min(20, Math.max(points / 5, points - (4 * 8) / (tough + 8))) / 25;
+      const tough = m === 'diamond' ? 8 : m === 'netherite' ? 12 : 0, cut = Math.min(20, Math.max(points / 5, points - (4 * 8) / (tough + 8))) / 25;
       expect(20 - b.p.stats.health, m).toBeCloseTo(8 * (1 - cut), 4);
       for (const s of b.inv.armor) expect(s!.damage, m).toBe(2);
     }
