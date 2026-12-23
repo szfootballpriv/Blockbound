@@ -30,6 +30,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS worlds (id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, meta TEXT NOT NULL, created REAL NOT NULL, last_played REAL NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS worlds_owner ON worlds (owner)`,
   `CREATE TABLE IF NOT EXISTS chunks (world TEXT NOT NULL, cx INTEGER NOT NULL, cz INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (world, cx, cz))`,
+  // The other dimensions of a world (`chunks` has the one it begins in).
+  `CREATE TABLE IF NOT EXISTS dimension_chunks (world TEXT NOT NULL, dimension TEXT NOT NULL, cx INTEGER NOT NULL, cz INTEGER NOT NULL, data BLOB NOT NULL, PRIMARY KEY (world, dimension, cx, cz))`,
   `CREATE TABLE IF NOT EXISTS players (world TEXT NOT NULL, account TEXT NOT NULL, data TEXT NOT NULL, PRIMARY KEY (world, account))`,
   `CREATE TABLE IF NOT EXISTS servers (id TEXT PRIMARY KEY, owner TEXT NOT NULL, world TEXT NOT NULL, name TEXT NOT NULL, name_key TEXT NOT NULL, description TEXT NOT NULL, visibility TEXT NOT NULL,
      pass TEXT, capacity INTEGER NOT NULL, rules TEXT NOT NULL, stopped INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL)`,

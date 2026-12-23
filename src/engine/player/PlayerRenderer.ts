@@ -332,8 +332,10 @@ export class PlayerRenderer {
     h.mesh.matrixWorldNeedsUpdate = true;
   }
 
+  clear(): void { for (const id of [...this.players.keys()]) this.remove(id); }
+
   dispose(): void {
-    for (const id of [...this.players.keys()]) this.remove(id);
+    this.clear();
     for (const a of this.assets.values()) { a.model.geometry.dispose(); a.model.texture.dispose(); a.material.dispose(); }
     this.itemMaterial.dispose();
   }

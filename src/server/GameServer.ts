@@ -1,3 +1,5 @@
+import { OVERWORLD } from '../world/dimensions';
+import type { Dimensions } from './Dimensions';
 import type { SavedMob } from './mobs/Mob';
 import { World } from '../world/World';
 import {
@@ -62,6 +64,9 @@ import { fertilizeBamboo, growSapling } from './plants';
 /** Things a player did or that happened to them, for statistics. */
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 
+/** Where someone comes back to life: a bed's head, or a respawn anchor. Without a dimension, the overworld (older saves). */
+export interface SpawnPoint { x: number; y: number; z: number; dimension?: string }
+
 export interface ServerPlayer {
   id: string;
   /** Display name (death messages, later the player list). */
@@ -125,8 +130,12 @@ export interface ServerPlayer {
   sleeping: { x: number; y: number; z: number } | null;
   /** Ticks asleep, up to 100 (vanilla sleepCounter): the night passes when everyone reaches 100. */
   sleepTimer: number;
+  /** The dimension it is in, or was last. */
+  dimension: string;
+  /** Came from another dimension, and its client has not said yet that it is here: until then what it asks for was meant for there, and nothing hurts it. The tick this ends at in any case, or 0. */
+  unsettled: number;
   /** Respawn point: the head of the bed last used, or null for the world spawn. */
-  spawnPoint: { x: number; y: number; z: number } | null;
+  spawnPoint: SpawnPoint | null;
   /** Parrots riding along, at most two: left shoulder, then right (vanilla ShoulderEntityLeft/Right). */
   shoulders: SavedMob[];
   /** Tick the last one settled (vanilla timeEntitySatOnShoulder). */
@@ -148,7 +157,7 @@ export interface ServerPlayer {
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
-  spawnPoint?: { x: number; y: number; z: number } | null; shoulders?: SavedMob[];
+  spawnPoint?: SpawnPoint | null; shoulders?: SavedMob[]; dimension?: string;
 }): ServerPlayer {
   const inventory = init.inventory ?? new Inventory(), stats = init.stats ?? new PlayerStats();
   stats.burning = (ticks) => burnTicks(ticks, inventory.armor);
@@ -157,7 +166,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory, stats, breaking: null, late: [], menu: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -241,7 +250,12 @@ export class GameServer {
   /** Whoever keeps count of what players do, and tells others who died. */
   record: ((p: ServerPlayer, what: Deed, message?: string) => void) | null = null;
 
+  /** The other dimensions of its world, where it has any. */
+  dimensions: Dimensions | null = null;
+
   constructor(readonly world: World, opts: {
+    /** The server of the dimension that keeps the clock: this one is another dimension of the same world. */
+    main?: GameServer;
     weather?: WeatherState; time?: TimeState; seed?: number; spawn?: { x: number; y: number; z: number } | null;
     difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock;
   } = {}) {
@@ -249,7 +263,7 @@ export class GameServer {
     this.hardcore = !!opts.hardcore;
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
     this.difficultyLocked = this.hardcore || !!opts.difficultyLocked;
-    this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time);
+    this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time, opts.main?.sim.time);
     this.sim.onLightning = (x, y, z) => {
       // vanilla ServerLevel.tickThunder: sometimes a bolt burns nothing and leaves a skeleton horse standing there.
       if (this.mobs.spawning && this.rng.next() < this.localDifficultyAt(x, z) * 0.01) { this.mobs.setTrap(x + 0.5, y, z + 0.5); this.flash(x + 0.5, y, z + 0.5); }
@@ -279,7 +293,7 @@ export class GameServer {
     this.rng = new Random((opts.seed ?? 1) ^ 0x17e3);
     this.spawn = opts.spawn ?? { x: 0.5, y: 100, z: 0.5 };
     const rand = () => this.rng.next();
-    this.entities = new EntityManager(world, rand);
+    this.entities = new EntityManager(world, rand, opts.main?.entities.ids);
     this.entities.fallHost = {
       crush: (e, dmg) => crush(this, e, dmg),
       landed: (_e, x, y, z, broke) => this.fxAt(broke ? 'anvilBreak' : 'anvilLand', x + 0.5, y + 0.5, z + 0.5),
@@ -437,18 +451,30 @@ export class GameServer {
   /** Change the world difficulty for everyone (returns false when locked). */
   setDifficulty(d: Difficulty): boolean {
     if (this.difficultyLocked && d !== this._difficulty) return false;
+    for (const s of this.family()) s.applyDifficulty(d);
+    return true;
+  }
+  private applyDifficulty(d: Difficulty): void {
     this._difficulty = d;
     this.sim.difficultyId = DIFFICULTIES.indexOf(d);
     for (const p of this.players.values()) {
       p.stats.difficulty = d;
       p.send({ t: 'difficulty', difficulty: d, locked: this.difficultyLocked });
     }
-    return true;
   }
+
+  /** The servers of all dimensions of this world, this one included. */
+  private *family(): Generator<GameServer> { if (this.dimensions) for (const r of this.dimensions.all) yield r.server; else yield this; }
 
   addPlayer(p: ServerPlayer): void {
     if (!p.entityId) p.entityId = this.entities.allocId();
     this.players.set(p.id, p);
+    p.dimension = this.world.dimension.id;
+    // Whoever comes from another dimension knows nothing of this one yet.
+    p.tracked.clear(); p.others.clear();
+    p.sent.stats = null;
+    p.lastCell = ''; p.tickX = p.tickZ = NaN;
+    p.breaking = null; p.late.length = 0;
     p.stats.difficulty = this._difficulty;
     p.send({ t: 'difficulty', difficulty: this._difficulty, locked: this.difficultyLocked });
     // A stack carried when the game was saved goes back into the inventory.
@@ -515,7 +541,7 @@ export class GameServer {
   /** Set the day clock (the /time set command; tests). */
   setDayTime(day: number): void {
     this.sim.time.day = Math.max(0, Math.floor(day));
-    for (const p of this.players.values()) this.sendTime(p);
+    for (const s of this.family()) for (const p of s.players.values()) this.sendTime(p);
   }
 
   /**
@@ -570,6 +596,10 @@ export class GameServer {
   }
 
   private handleMessage(p: ServerPlayer, msg: ClientMessage): void {
+    if (p.unsettled) {
+      if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) return;
+      p.unsettled = 0;
+    }
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
@@ -953,7 +983,7 @@ export class GameServer {
     const none: Hit = { dealt: 0, fresh: false, blocked: false };
     const creative = p.gameMode === 'creative';
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
-    if (p.gameMode === 'spectator' || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
+    if (p.gameMode === 'spectator' || p.unsettled || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
     if (this.rules && !this.rules.hurts(p)) return none;
     const blocked = !!from && !pierces && SHIELDED.has(cause) && shieldFaces(p, from);
     if (cause === 'fallingAnvil' && p.inventory.armor[0]) { this.wearPiece(p, 0, Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
@@ -1067,6 +1097,8 @@ export class GameServer {
     if (p.gameMode === 'spectator') {
       // No hunger, air, fire or damage while spectating.
       st.fire = 0;
+    } else if (p.unsettled) {
+      if (this.tickCount >= p.unsettled) p.unsettled = 0;
     } else if (!st.dead && this.world.isLoadedAt(p.x, p.z)) {
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
@@ -1177,6 +1209,25 @@ export class GameServer {
 
   respawn(p: ServerPlayer): void {
     if (this.rules && !this.rules.mayRespawn) return;
+    // Back in the dimension of their bed or anchor, else where the world begins.
+    const main = this.dimensions?.main.server ?? this, home = p.spawnPoint && this.dimensions?.get(p.spawnPoint.dimension ?? OVERWORLD.id)?.server || main;
+    if (home !== this) {
+      const at = p.spawnPoint ?? main.spawn;
+      this.dimensions!.travel(p, { to: home.world.dimension.id, x: at.x, y: at.y, z: at.z, reach: 1, arrive: (there) => there.revive(p) ?? this.beginAnew() });
+      return;
+    }
+    const at = this.revive(p);
+    if (at) { this.teleport(p, at.x, at.y, at.z); return; }
+    if (main !== this) {
+      this.dimensions!.travel(p, { to: main.world.dimension.id, x: main.spawn.x, y: main.spawn.y, z: main.spawn.z, reach: 1, arrive: () => this.beginAnew() });
+      return;
+    }
+    const s = this.beginAnew();
+    this.teleport(p, s.x, s.y, s.z);
+  }
+
+  /** Alive again, at their bed if it is still there: where to stand, or null when it is not and they have to start from where the world begins. */
+  private revive(p: ServerPlayer): { x: number; y: number; z: number } | null {
     const xp = { ...p.stats.xp };
     p.stats.reset();
     if (this.keepInventory) Object.assign(p.stats.xp, xp);
@@ -1188,16 +1239,20 @@ export class GameServer {
     if (bed) {
       if (!this.world.isLoadedAt(bed.x, bed.z)) {
         // Unloaded chunks do not change, and breaking a bed clears the points using it: it is still there.
-        this.teleport(p, bed.x + 0.5, bed.y + 0.5625, bed.z + 0.5);
-        return;
+        return { x: bed.x + 0.5, y: bed.y + 0.5625, z: bed.z + 0.5 };
       }
       const at = BLOCKS[this.world.getBlock(bed.x, bed.y, bed.z)].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : null;
-      if (at) { this.teleport(p, at.x, at.y, at.z); return; }
+      if (at) return at;
       p.spawnPoint = null;
       p.send({ t: 'message', text: 'You have no home bed or charged respawn anchor, or it was obstructed' });
     }
-    const s = this.world.isLoadedAt(this.spawn.x, this.spawn.z) ? this.findSpawnPoint(Math.floor(this.spawn.x), Math.floor(this.spawn.z)) : this.spawn;
-    this.teleport(p, s.x, s.y, s.z);
+    return null;
+  }
+
+  /** Where the world begins, on its ground if that is loaded. */
+  private beginAnew(): { x: number; y: number; z: number } {
+    const s = this.dimensions?.main.server ?? this, { spawn } = s;
+    return s.world.isLoadedAt(spawn.x, spawn.z) ? s.findSpawnPoint(Math.floor(spawn.x), Math.floor(spawn.z)) : spawn;
   }
 
   // --- Matches ------------------------------------------------------------------------
@@ -1264,8 +1319,9 @@ export class GameServer {
     const above = this.world.getBlock(head.x, head.y + 1, head.z);
     if (IS_SOLID[above] && IS_OPAQUE[above]) { p.send({ t: 'message', text: 'This bed is obstructed' }); return false; }
     const sp = p.spawnPoint;
-    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z) {
-      p.spawnPoint = { ...head };
+    const here = this.world.dimension.id;
+    if (!sp || sp.x !== head.x || sp.y !== head.y || sp.z !== head.z || (sp.dimension ?? OVERWORLD.id) !== here) {
+      p.spawnPoint = { ...head, dimension: here };
       p.send({ t: 'message', text: 'Respawn point set' });
     }
     if (this.isDayNow()) { p.send({ t: 'message', text: 'You can sleep only at night' }); return false; }
@@ -1339,9 +1395,9 @@ export class GameServer {
 
   /** A bed head was removed: players using it as their respawn point lose it, sleepers wake. */
   private bedRemoved(x: number, y: number, z: number): void {
-    for (const o of this.players.values()) {
+    for (const o of this.dimensions?.players() ?? this.players.values()) {
       const s = o.spawnPoint;
-      if (s && s.x === x && s.y === y && s.z === z) o.spawnPoint = null;
+      if (s && s.x === x && s.y === y && s.z === z && (s.dimension ?? OVERWORLD.id) === this.world.dimension.id) o.spawnPoint = null;
     }
   }
 

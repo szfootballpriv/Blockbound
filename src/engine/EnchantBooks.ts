@@ -101,17 +101,23 @@ export class EnchantBooks {
   private model: BuiltModel | null = null;
   private pose: Pose | null = null;
 
-  constructor(world: World, private uniforms: ChunkUniforms, private light: LightProbe) {
+  constructor(world: World, private uniforms: ChunkUniforms, private light: LightProbe) { this.setWorld(world); }
+
+  private deaf: (() => void)[] = [];
+  /** Look for them in this world from now on. */
+  setWorld(world: World): void {
+    for (const f of this.deaf) f();
+    for (const [k, b] of this.books) this.drop(k, b);
     const scan = (c: Chunk) => c.sections.forEach((s, si) => {
       if (!s || !s.includes(ENCHANTING_TABLE)) return;
       for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) if (c.get(x, si * 16 + y, z) === ENCHANTING_TABLE) this.add(c.cx * 16 + x, si * 16 + y, c.cz * 16 + z);
     });
-    world.onChunkAdded(scan);
-    world.onChunkRemoved((c) => { for (const [k, b] of this.books) if (b.x >> 4 === c.cx && b.z >> 4 === c.cz) this.drop(k, b); });
+    this.deaf = [world.onChunkAdded(scan), world.onChunkRemoved((c) => { for (const [k, b] of this.books) if (b.x >> 4 === c.cx && b.z >> 4 === c.cz) this.drop(k, b); }),
     world.onBlockChanged(({ x, y, z, prev, id }) => {
       if (id === ENCHANTING_TABLE) this.add(x, y, z);
       else if (prev === ENCHANTING_TABLE) { const k = `${x},${y},${z}`, b = this.books.get(k); if (b) this.drop(k, b); }
-    });
+    })];
+    for (const c of world.allChunks()) scan(c);
   }
 
   get count(): number { return this.books.size; }

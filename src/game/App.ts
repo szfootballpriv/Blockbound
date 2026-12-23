@@ -24,6 +24,7 @@ import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
+import type { DimensionType } from '../world/dimensions';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
 import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
@@ -436,6 +437,7 @@ export class App {
         onDeath: (message, score) => this.onDeath(message, score),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
+        onTravel: (to) => this.onTravel(to),
       }, savedKeys, this.sound, link);
       this.game = game;
       await game.load((text, p) => this.menus.loading(text, p));
@@ -570,6 +572,18 @@ export class App {
     this.touch.enabled = this.touchMode;
     this.touch.setVisible(this.touchMode);
     if (!this.touchMode) void this.kbm.lock();
+  }
+
+  /** Between two dimensions: a veil over the world until the other one is there. */
+  private onTravel(to: DimensionType | null): void {
+    const g = this.game;
+    if (!g) return;
+    if (to) {
+      if (this.inventoryScreen.isOpen) this.closeInventory();
+      this.input.releaseAll();
+      this.touch.reset();
+    }
+    this.hud.setTravel(to ? (to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to && !to.natural ? 'nether' : 'overworld');
   }
 
   /** Lying down shows the "Leave Bed" screen and frees the mouse; getting up returns to play. */

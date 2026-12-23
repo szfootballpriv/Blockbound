@@ -89,9 +89,9 @@ export class WorldSim {
   removeWithoutLoot: (x: number, y: number, z: number) => void = (x, y, z) => { this.world.setBlock(x, y, z, B.AIR); };
   private fire: FireContext;
 
-  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState) {
+  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState, /** The clock of the dimension that keeps it, in another. */ private clock?: TimeState) {
     this.weather = weather ?? defaultWeather();
-    this.time = { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
+    this.time = clock ?? { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
     this.rng = new Random(seed ^ 0x51a7e);
     world.onBlockChanged((ch) => this.onBlockChanged(ch));
     const sim = this;
@@ -223,10 +223,10 @@ export class WorldSim {
         if (tickFire(this.fire, x, y, z)) this.world.ticks.schedule(x, y, z, fireTickDelay(this.rng));
       }
     }
-    this.time.game++;
+    if (!this.clock) this.time.game++;
     if (this.still) return;
-    this.time.day++;
-    this.tickWeather();
+    if (!this.clock) this.time.day++;
+    if (this.world.dimension.hasSkyLight) this.tickWeather();
     this.randomTicks();
   }
 
@@ -278,7 +278,7 @@ export class WorldSim {
         if (dx * dx + dz * dz <= r2) { near = true; break; }
       }
       if (!near) continue;
-      if (this.rng.nextInt(16) === 0) this.precipitationTick(c.cx, c.cz);
+      if (this.world.dimension.hasSkyLight && this.rng.nextInt(16) === 0) this.precipitationTick(c.cx, c.cz);
       // Vanilla ServerLevel.tickChunk: a 1 in 100000 chance per chunk per tick in a thunderstorm.
       if (this.weather.thundering && this.weather.raining && this.rng.nextInt(100000) === 0) this.lightningIn(c.cx, c.cz);
       for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {

@@ -17,7 +17,8 @@ import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetM
 
 /** What the link has to know of the game to show the player's own doings at once. */
 export interface LinkGame {
-  world: World;
+  /** The dimension the player is in (it changes with a `dimension` message). */
+  readonly world: World;
   pool: WorkerPool;
   receive(m: ServerMessage): void;
   inventory(): InventorySnapshot;
@@ -100,13 +101,13 @@ export class RemoteLink implements FrameSink {
     const job = { later: [] as number[] };
     this.unpacking.set(key, job);
     this.chunksReceived++;
-    pool.unpack(b.slice(CHUNK_HEAD), () => 0).then((c) => {
+    pool.unpack(b.slice(CHUNK_HEAD), world.dimension.hasSkyLight, () => 0).then((c) => {
       if (this.unpacking.get(key) !== job) return; // it was taken away again, or replaced
       this.unpacking.delete(key);
       if (!c || !this.game) return;
       const { later } = job;
       if (world.hasChunk(cx, cz)) world.removeChunk(cx, cz);
-      world.addChunk(new Chunk(cx, cz, c.sections, c.biomes, c.light));
+      world.addChunk(new Chunk(cx, cz, c.sections, c.biomes, c.light, world.dimension.hasSkyLight));
       for (let i = 0; i < later.length; i += 4) this.setTruth(later[i], later[i + 1], later[i + 2], later[i + 3]);
     }, (e) => { console.error('A chunk could not be read:', cx, cz, e); this.unpacking.delete(key); });
   }
@@ -130,6 +131,14 @@ export class RemoteLink implements FrameSink {
         for (let i = 0; i < m.d.length; i += 2) { this.unpacking.delete(chunkKey(m.d[i], m.d[i + 1])); world.removeChunk(m.d[i], m.d[i + 1]); }
         return;
       case 'ack': this.settle(m.n); return;
+      case 'dimension':
+        // All that was said of the world so far was said of another.
+        this.unpacking.clear();
+        this.guesses.clear();
+        this.echoes.clear();
+        this.playback.clear();
+        this.decoder = new MoveDecoder();
+        break;
       case 'entityAdd': this.playback.add(m.entity.id, 'entity', k, [m.entity.x, m.entity.y, m.entity.z]); break;
       case 'mobAdd': this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
       case 'playerAdd': this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;

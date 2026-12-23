@@ -54,6 +54,7 @@ export class Hud {
     this.root.className = 'hud hidden';
     this.root.innerHTML = `
       <div class="underwater hidden"></div>
+      <div class="travel hidden"><span></span></div>
       <div class="hurt-flash"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
@@ -450,6 +451,15 @@ export class Hud {
   setLag(text: string | null): void {
     this.lag.classList.toggle('hidden', text === null);
     if (text !== null) this.lag.textContent = text;
+  }
+
+  /** Between dimensions: a veil with a word on it, until the other one is there; null takes it away. */
+  setTravel(text: string | null, look = ''): void {
+    const el = this.root.querySelector<HTMLDivElement>('.travel')!;
+    el.classList.toggle('hidden', text === null);
+    if (text === null) return;
+    el.dataset.look = look;
+    el.firstElementChild!.textContent = text;
   }
 
   setUnderwater(v: boolean): void {

@@ -943,7 +943,7 @@ export class MobManager implements MobEnv {
       if (m.passengers.length) this.tickRiders(m, near);
     }
     this.push(ticked, players);
-    if (this.spawning) { this.spawner.tick(); this.traders.tick(); }
+    if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) this.traders.tick(); }
   }
 
   private tickRiders(v: Mob, near: number): void {

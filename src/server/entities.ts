@@ -182,7 +182,8 @@ export class EntityManager {
   /** What lingering potions leave in the air. */
   readonly clouds = new Map<number, Cloud>();
   cloudHost: CloudHost | null = null;
-  private nextId = 1;
+  private get nextId(): number { return this.ids.next; }
+  private set nextId(n: number) { this.ids.next = n; }
   /** Ids removed this tick (sent to tracking players). */
   readonly removedThisTick: number[] = [];
   /** Where items burned up this tick (x, y, z triples), for the burn effect. */
@@ -191,7 +192,8 @@ export class EntityManager {
   /** Mobs, which share the id space and are stored with chunks too (set by the server). */
   mobs: MobManager | null = null;
 
-  constructor(private world: World, private rand: () => number) {}
+  /** `ids`: the last id given out, one sequence for all dimensions of a world. */
+  constructor(private world: World, private rand: () => number, readonly ids = { next: 1 }) {}
 
   /** A fresh entity id (items, falling blocks and mobs share one sequence). */
   allocId(): number {

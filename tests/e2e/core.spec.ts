@@ -208,7 +208,7 @@ test('torches light the night; a bed sets the spawn point, sleeps through the ni
   await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(6000));
   await page.mouse.click(640, 360, { button: 'right' });
   await expect(toast).toHaveText('You can sleep only at night');
-  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1 });
+  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1, dimension: 'blockbound:overworld' });
 
   // At night: lie down, then get up with the Leave Bed button.
   await page.evaluate(() => window.__blockbound!.game!.server.setDayTime(18000));
@@ -248,6 +248,6 @@ test('torches light the night; a bed sets the spawn point, sleeps through the ni
   await page.locator('.world-entry').click();
   await page.click('[data-action=play]');
   await waitPlaying(page);
-  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1 });
+  expect(await page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.spawnPoint)).toEqual({ x: foot.x, y: foot.y, z: foot.z - 1, dimension: 'blockbound:overworld' });
   expect(errors).toEqual([]);
 });

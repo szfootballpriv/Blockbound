@@ -90,7 +90,7 @@ function structuredCloneSafe<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T;
 }
 
-export function decodeChunk(e: EncodedChunk): Chunk {
+export function decodeChunk(e: EncodedChunk, hasSky = true): Chunk {
   if (e.v !== 1 && e.v !== 2 && e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
   const ids = e.palette.map((n) => blockByName(n)?.id ?? AIR); // unknown blocks become air
   const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
@@ -114,7 +114,7 @@ export function decodeChunk(e: EncodedChunk): Chunk {
     const b = biomeIds[e.biomes[i]];
     biomes[i] = b === undefined || b < 0 ? PLAINS : b;
   }
-  const chunk = new Chunk(e.cx, e.cz, sections, biomes);
+  const chunk = new Chunk(e.cx, e.cz, sections, biomes, undefined, hasSky);
   chunk.modified = true;
   if (Array.isArray(e.entities)) { chunk.entities = e.entities; chunk.hasSavedEntities = e.entities.length > 0; }
   if (Array.isArray(e.blockEntities)) chunk.blockEntities = e.blockEntities;

@@ -4,6 +4,7 @@ import {
 } from './constants';
 import { AIR, BEDROCK } from './blocks';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
+import { OVERWORLD, type DimensionType } from './dimensions';
 import { FULL_SKY, LightEngine } from './light';
 import { TickScheduler } from './ticks';
 
@@ -23,6 +24,11 @@ type BlockListener = (change: BlockChange) => void;
 /** Section keys (see light.sectionKey) whose light changed. */
 type SectionsListener = (keys: Set<number>) => void;
 
+function listen<T>(all: T[], l: T, first = false): () => void {
+  if (first) all.unshift(l); else all.push(l);
+  return () => { const i = all.indexOf(l); if (i >= 0) all.splice(i, 1); };
+}
+
 /**
  * Authoritative block storage for one dimension. It knows nothing about
  * rendering, loading or saving: those systems subscribe to its events.
@@ -40,8 +46,8 @@ export class World {
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
 
-  constructor() {
-    this.light = new LightEngine(this);
+  constructor(readonly dimension: DimensionType = OVERWORLD) {
+    this.light = new LightEngine(this, dimension.hasSkyLight);
     this.light.onSectionsChanged = (keys) => { for (const l of this.lightListeners) l(keys); };
   }
 
@@ -88,15 +94,16 @@ export class World {
     return c;
   }
 
-  onChunkAdded(l: ChunkListener): void { this.chunkAddedListeners.push(l); }
-  onChunkRemoved(l: ChunkListener): void { this.chunkRemovedListeners.push(l); }
+  // Each returns how to stop listening.
+  onChunkAdded(l: ChunkListener): () => void { return listen(this.chunkAddedListeners, l); }
+  onChunkRemoved(l: ChunkListener): () => void { return listen(this.chunkRemovedListeners, l); }
   /**
    * `first`: hear of a change before those already listening. Some of them
    * change more blocks on the spot (lava set beside water hardens at once),
    * and later listeners hear of those before the change that caused them.
    */
-  onBlockChanged(l: BlockListener, first = false): void { if (first) this.blockListeners.unshift(l); else this.blockListeners.push(l); }
-  onLightChanged(l: SectionsListener): void { this.lightListeners.push(l); }
+  onBlockChanged(l: BlockListener, first = false): () => void { return listen(this.blockListeners, l, first); }
+  onLightChanged(l: SectionsListener): () => void { return listen(this.lightListeners, l); }
 
   /** Block id at world coordinates. Unloaded chunks read as air. */
   getBlock(x: number, y: number, z: number): number {
@@ -137,7 +144,7 @@ export class World {
     return true;
   }
 
-  /** Sky light (0-15) at a position; 15 above the world, 0 in unloaded chunks. */
+  /** Sky light (0-15) at a position; 15 above the world, 0 in unloaded chunks and where there is no sky. */
   getSkyLight(x: number, y: number, z: number): number {
     return this.light.getPacked(x, y, z) >> 4;
   }
@@ -182,6 +189,7 @@ export class World {
             continue;
           }
           if (y >= WORLD_HEIGHT) {
+            if (!this.dimension.hasSkyLight) continue;
             for (let pz = pz0; pz <= pz0 + (dz === 0 ? z1 - z0 : 0); pz++) {
               for (let px = px0; px <= px0 + (dx === 0 ? x1 - x0 : 0); px++) light[(py * PAD + pz) * PAD + px] = FULL_SKY;
             }

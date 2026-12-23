@@ -31,7 +31,7 @@ export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
   sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace', x: number, y: number, z: number) => void) | null = null;
 
-  constructor(private world: BlockGetter, private particles: Particles) {}
+  constructor(public world: BlockGetter, private particles: Particles) {}
 
   tick(px: number, py: number, pz: number): void {
     const bx = Math.floor(px), by = Math.floor(py), bz = Math.floor(pz);

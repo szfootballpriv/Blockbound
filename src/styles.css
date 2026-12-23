@@ -249,6 +249,10 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
   font-size: calc(7 * var(--px)); background: rgba(0,0,0,0.6); padding: calc(3 * var(--px)) calc(6 * var(--px)); transition: opacity 0.5s;
 }
 .underwater { position: absolute; inset: 0; background: rgba(20, 50, 160, 0.25); }
+.travel { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; background: #1b1028; animation: travel-swirl 6s linear infinite; }
+.travel[data-look=nether] { background: radial-gradient(circle at 30% 40%, #7a2bd0 0, transparent 45%), radial-gradient(circle at 75% 60%, #4a12a0 0, transparent 50%), radial-gradient(circle at 50% 90%, #a050f0 0, transparent 40%), #1d0838; background-size: 160% 160%; }
+.travel[data-look=overworld] { background: radial-gradient(circle at 60% 30%, #6a2bc0 0, transparent 45%), radial-gradient(circle at 25% 70%, #3c1a90 0, transparent 50%), #160a30; background-size: 160% 160%; }
+@keyframes travel-swirl { 0% { background-position: 0 0, 100% 0, 50% 100%; } 50% { background-position: 80% 60%, 10% 90%, 0 20%; } 100% { background-position: 0 0, 100% 0, 50% 100%; } }
 .click-to-play {
   position: absolute; left: 50%; top: 60%; transform: translateX(-50%);
   font-size: calc(8 * var(--px)); background: rgba(0,0,0,0.5); padding: calc(4 * var(--px)) calc(8 * var(--px));

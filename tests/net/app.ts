@@ -10,7 +10,7 @@ export async function testApp(more: Partial<AppOptions> = {}): Promise<App & { u
   const app = await startApp({ port: 0, host: '127.0.0.1', database: ':memory:', workers: new ChunkWorkers(2, resolve('dist-server/chunkWorker.js')), signupsPerHour: 1000, connectionsPerIp: 100, ...more });
   return {
     ...app, url: `ws://127.0.0.1:${app.port}/ws`, room: (id) => app.hub.rooms.get(id)!,
-    body: (n) => { for (const r of app.hub.rooms.values()) { const p = r.server.players.get(n.info.playerId); if (p) return p; } throw new Error('not on a server'); },
+    body: (n) => { for (const r of app.hub.rooms.values()) { const p = r.dimensions.player(n.info.playerId); if (p) return p; } throw new Error('not on a server'); },
   };
 }
 

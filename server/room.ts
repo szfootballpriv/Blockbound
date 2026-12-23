@@ -5,7 +5,9 @@ import { Inventory } from '../src/inventory/Inventory';
 import { cleanLayout, type MatchSetup } from '../src/pvp/kit';
 import type { PlayerData, WorldMeta } from '../src/save/WorldStorage';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../src/server/GameServer';
+import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
+import { dimensionType } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
 import { CHUNK_SIZE, WORLD_HEIGHT, chunkKey } from '../src/world/constants';
 import { World } from '../src/world/World';
@@ -36,6 +38,9 @@ interface Seat extends Member {
   /** Counted into the time played up to here. */
   since: number;
 }
+
+/** One dimension of the world, as the room keeps it. */
+interface Level extends Realm { readonly chunks: RoomChunks; readonly guard: MoveGuard }
 
 /** A player as stored with the world they play in. */
 type SavedPlayer = PlayerData & { set?: GameMode };
@@ -75,10 +80,13 @@ export class Meter {
  * stood together at one tick.
  */
 export class Room {
-  readonly world = new World();
+  /** The dimension the world begins in. */
+  readonly world: World;
   readonly server: GameServer;
   readonly chunks: RoomChunks;
   readonly guard: MoveGuard;
+  readonly dimensions: Dimensions;
+  private readonly levels: Level[];
   private arena: ArenaHost | null = null;
   readonly seats = new Map<string, Seat>();
   /** Players who left since the last save. */
@@ -94,22 +102,19 @@ export class Room {
   emptySince = Date.now();
 
   private constructor(
-    readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Set<number>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | null,
+    readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Map<string, Set<number>>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | null,
   ) {
+    this.world = new World(dimensionType(meta.dimension));
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader,
     });
-    this.server.difficultyLocked = false;
-    this.guard = new MoveGuard(this.world, () => this.server.tickCount, (p) => this.crowd(p));
-    this.server.guard = this.guard;
-    this.world.onBlockChanged((c) => this.guard.blockChanged(c.x, c.y, c.z));
-    const terrain = { dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 };
-    this.chunks = new RoomChunks(this.world, workers, terrain, saved, async (cx, cz) => {
-      const r = await db.one<{ data: Uint8Array }>('SELECT data FROM chunks WHERE world = ? AND cx = ? AND cz = ?', meta.id, cx, cz);
-      return r ? new Uint8Array(r.data) : null;
-    });
+    this.levels = [this.server, ...otherServers(this.server, meta.seed, meta.dimensions)].map((server) => this.level(server, saved));
+    this.dimensions = new Dimensions(this.levels[0], this.levels.slice(1));
+    this.dimensions.onLeave = (p, to, x, z) => this.moveOver(p, to as Level, x, z);
+    this.chunks = this.levels[0].chunks;
+    this.guard = this.levels[0].guard;
     if (meta.spawn) this.server.spawn = { ...meta.spawn };
-    this.server.record = (p, what, message) => {
+    for (const l of this.levels) l.server.record = (p, what, message) => {
       const t = this.seats.get(p.id)?.account.totals;
       if (what === 'death') this.host.system(message!, 'death');
       if (!t) return;
@@ -119,9 +124,40 @@ export class Room {
     this.applyRules(rules);
   }
 
+  private level(server: GameServer, saved: Map<string, Set<number>>): Level {
+    const { meta, db } = this, { world } = server, dimension = world.dimension.id, main = dimension === meta.dimension;
+    server.difficultyLocked = false;
+    const guard = new MoveGuard(world, () => server.tickCount, (p) => this.crowd(server, p));
+    server.guard = guard;
+    world.onBlockChanged((c) => guard.blockChanged(c.x, c.y, c.z));
+    const chunks = new RoomChunks(world, this.workers, { dimension, seed: meta.seed, generator: meta.generator ?? 1 }, saved.get(dimension) ?? new Set(), async (cx, cz) => {
+      const r = await (main ? db.one<{ data: Uint8Array }>('SELECT data FROM chunks WHERE world = ? AND cx = ? AND cz = ?', meta.id, cx, cz)
+        : db.one<{ data: Uint8Array }>('SELECT data FROM dimension_chunks WHERE world = ? AND dimension = ? AND cx = ? AND cz = ?', meta.id, dimension, cx, cz));
+      return r ? new Uint8Array(r.data) : null;
+    });
+    return { server, chunks, guard };
+  }
+  /** The level a player is in, or on the way to. */
+  private levelOf(id: string): Level { return (this.dimensions.of(id) ?? this.levels[0]) as Level; }
+
+  /** A player went off to another dimension: from now on they get the chunks of that one. */
+  private moveOver(p: ServerPlayer, to: Level, x: number, z: number): void {
+    const s = this.seats.get(p.id);
+    if (!s) return;
+    for (const l of this.levels) { l.chunks.remove(p.id); l.guard.forget(p.id); }
+    // All that was said of the old one, and that it is over, is out before anything of the new one follows.
+    s.moves = new MoveEncoder();
+    this.flushSeat(s, null);
+    to.chunks.add(p.id, x, z, this.viewOf(s.view), { chunk: (b) => s.wire.bytes(b), ready: () => s.wire.waiting() < BUSY_BYTES });
+  }
+
   static async open(id: string, rules: ServerRules, meta: WorldMeta, setup: MatchSetup | null, db: Db, workers: ChunkWorkers, host: RoomHost): Promise<Room> {
-    const saved = new Set<number>();
-    if (!setup) for (const c of await db.all<{ cx: number; cz: number }>('SELECT cx, cz FROM chunks WHERE world = ?', meta.id)) saved.add(chunkKey(c.cx, c.cz));
+    const saved = new Map<string, Set<number>>();
+    const put = (d: string, cx: number, cz: number) => { let s = saved.get(d); if (!s) saved.set(d, s = new Set()); s.add(chunkKey(cx, cz)); };
+    if (!setup) {
+      for (const c of await db.all<{ cx: number; cz: number }>('SELECT cx, cz FROM chunks WHERE world = ?', meta.id)) put(meta.dimension, c.cx, c.cz);
+      for (const c of await db.all<{ dimension: string; cx: number; cz: number }>('SELECT dimension, cx, cz FROM dimension_chunks WHERE world = ?', meta.id)) put(c.dimension, c.cx, c.cz);
+    }
     if (!meta.spawn) {
       const c = await workers.spawn({ dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 });
       return new Room(id, rules, { ...meta, spawn: { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 } }, saved, db, workers, host, setup).unsettled();
@@ -135,17 +171,17 @@ export class Room {
   get persistent(): boolean { return !this.arena; }
   get online(): number { let n = 0; for (const s of this.seats.values()) if (s.p) n++; return n; }
 
-  private crowd(p: ServerPlayer): number {
+  private crowd(server: GameServer, p: ServerPlayer): number {
     let n = 0;
-    for (const o of this.server.players.values()) if (o !== p && !o.stats.dead && Math.abs(o.x - p.x) < 0.8 && Math.abs(o.z - p.z) < 0.8 && Math.abs(o.y - p.y) < 2) n++;
-    for (const _ of this.server.mobs.touching(p.x - 0.6, p.y - 0.3, p.z - 0.6, p.x + 0.6, p.y + 2.1, p.z + 0.6)) n++;
+    for (const o of server.players.values()) if (o !== p && !o.stats.dead && Math.abs(o.x - p.x) < 0.8 && Math.abs(o.z - p.z) < 0.8 && Math.abs(o.y - p.y) < 2) n++;
+    for (const _ of server.mobs.touching(p.x - 0.6, p.y - 0.3, p.z - 0.6, p.x + 0.6, p.y + 2.1, p.z + 0.6)) n++;
     return n;
   }
 
   // --- Coming and going -----------------------------------------------------------
 
   /** Come in: load what is around, then stand there. What it takes from storage is this player's from the last save on, or from when they left. */
-  async join(m: Member): Promise<{ x: number; y: number; z: number; yaw: number; pitch: number; mode: GameMode; dead: boolean }> {
+  async join(m: Member): Promise<{ dimension: string; x: number; y: number; z: number; yaw: number; pitch: number; mode: GameMode; dead: boolean }> {
     const id = m.account.id;
     if (this.closed) return refuse('stopped', 'This server is just closing. Try again.');
     this.leave(id);
@@ -159,9 +195,10 @@ export class Room {
         saved = this.away.get(id) ?? (r ? JSON.parse(r.data) as SavedPlayer : null);
       }
       const at = saved ?? { ...this.server.spawn, yaw: 0, pitch: 0 };
-      this.chunks.add(id, at.x, at.z, this.viewOf(m.view), { chunk: (b) => seat.wire.bytes(b), ready: () => seat.wire.waiting() < BUSY_BYTES });
+      const level = (saved && this.levels.find((l) => l.server.world.dimension.id === saved.dimension)) || this.levels[0];
+      level.chunks.add(id, at.x, at.z, this.viewOf(m.view), { chunk: (b) => seat.wire.bytes(b), ready: () => seat.wire.waiting() < BUSY_BYTES });
       const give = Date.now() + 60_000;
-      while (!this.chunks.around(at.x, at.z, 1)) {
+      while (!level.chunks.around(at.x, at.z, 1)) {
         if (seat.gone || this.closed) return refuse('stopped', 'You left before the world was ready.');
         if (Date.now() > give) return refuse('busy', 'The world took too long to load. Try again.');
         await new Promise((go) => setTimeout(go, 20));
@@ -178,17 +215,17 @@ export class Room {
       const mode: GameMode = saved?.set ?? this.baseMode;
       const p = createServerPlayer({
         id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, inventory, stats,
-        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders,
+        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id,
       });
       p.outfit = m.account.outfit;
       if (saved?.set) this.set.set(id, saved.set);
       seat.p = p;
-      this.server.addPlayer(p);
+      this.dimensions.join(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
-      return { x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
+      return { dimension: p.dimension, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
     } catch (e) {
-      if (this.seats.get(id) === seat) { this.seats.delete(id); this.chunks.remove(id); }
+      if (this.seats.get(id) === seat) { this.seats.delete(id); for (const l of this.levels) l.chunks.remove(id); }
       this.checkEmpty();
       throw e;
     }
@@ -200,15 +237,16 @@ export class Room {
     if (!s) return;
     s.gone = true;
     this.seats.delete(id);
-    this.chunks.remove(id);
+    for (const l of this.levels) l.chunks.remove(id);
     if (s.p) {
       this.countTime(s);
       this.arena?.left(id);
       // First out of whatever they were in the middle of (menus give back what lies in them), then what they have is noted.
-      this.server.closeMenu(s.p, false);
+      const level = this.levelOf(id);
+      level.server.closeMenu(s.p, false);
       const data = this.playerData(s.p);
-      this.server.removePlayer(id);
-      this.guard.forget(id);
+      this.dimensions.leave(id);
+      level.guard.forget(id);
       if (this.persistent) { this.away.set(id, data); this.sinceSave = Math.max(this.sinceSave, SAVE_TICKS - 40); }
     }
     this.checkEmpty();
@@ -230,7 +268,7 @@ export class Room {
 
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
-      x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
+      x: p.x, y: p.y, z: p.z, dimension: p.dimension, yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
       spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id),
     };
   }
@@ -238,7 +276,7 @@ export class Room {
   private viewOf(v: unknown): number { return Number.isFinite(v) ? Math.max(LIMITS.view.min, Math.min(LIMITS.view.max, Math.floor(v as number))) : 6; }
   setView(id: string, v: unknown): number {
     const s = this.seats.get(id), view = this.viewOf(v);
-    if (s?.p) { s.view = view; this.chunks.move(id, s.p.x, s.p.z, view); }
+    if (s?.p) { s.view = view; if (!this.dimensions.travelling(id)) this.levelOf(id).chunks.move(id, s.p.x, s.p.z, view); }
     return view;
   }
 
@@ -250,11 +288,13 @@ export class Room {
 
   applyRules(r: ServerRules): void {
     this.rules = r;
-    this.server.pvp = r.pvp || r.mode === 'arena';
-    this.server.keepInventory = r.keepInventory;
+    for (const { server } of this.levels) {
+      server.pvp = r.pvp || r.mode === 'arena';
+      server.keepInventory = r.keepInventory;
+    }
     if (this.arena) return;
     this.server.setDifficulty(r.difficulty);
-    for (const s of this.seats.values()) if (s.p && !this.set.has(s.p.id)) this.server.setGameMode(s.p, this.baseMode);
+    for (const s of this.seats.values()) if (s.p && !this.set.has(s.p.id)) this.levelOf(s.p.id).server.setGameMode(s.p, this.baseMode);
   }
 
   /** Give a player a mode of their own; the server's own mode takes it back. */
@@ -262,13 +302,13 @@ export class Room {
     if (this.arena) refuse('denied', 'Arena servers have no other modes.');
     if (mode === this.baseMode) this.set.delete(id); else this.set.set(id, mode);
     const p = this.seats.get(id)?.p;
-    if (p) this.server.setGameMode(p, mode);
+    if (p) this.levelOf(id).server.setGameMode(p, mode);
     else refuse('missing', 'That player is not here.');
   }
   /** Other clothes: everyone is told of the player anew. */
   dress(p: ServerPlayer, o: Outfit): void {
     p.outfit = o;
-    for (const v of this.server.players.values()) if (v.others.delete(p.entityId)) v.send({ t: 'playerRemove', id: p.entityId });
+    for (const v of this.levelOf(p.id).server.players.values()) if (v.others.delete(p.entityId)) v.send({ t: 'playerRemove', id: p.entityId });
   }
   modeOf(id: string): GameMode | null { return this.seats.get(id)?.p?.gameMode ?? null; }
 
@@ -277,17 +317,18 @@ export class Room {
   handle(id: string, msgs: ClientMessage[]): void {
     const s = this.seats.get(id);
     if (!s?.p) return;
-    this.guard.actor = id;
     for (const m of msgs) {
+      const { guard } = this.levelOf(id);
+      guard.actor = id;
       try {
-        this.server.handle(id, m);
+        this.dimensions.handle(id, m);
       } catch (e) {
         console.error(`A ${m.t} message failed:`, e);
       }
+      guard.actor = null;
       if (COUNTED.has(m.t)) s.acted++;
       if (m.t === 'placeBlock') s.p.sent.invDirty = true; // the client has taken one off already, and may be wrong
     }
-    this.guard.actor = null;
     this.soon();
   }
 
@@ -299,7 +340,7 @@ export class Room {
   }
 
   private tell(s: Seat, msg: ServerMessage): void {
-    if (s.p) this.guard.told(s.p, msg as never);
+    if (s.p) this.levelOf(s.p.id).guard.told(s.p, msg as never);
     switch (msg.t) {
       case 'entityMoves': s.moves.add('entity', msg.data); return;
       case 'mobMoves': s.moves.add('mob', msg.data); return;
@@ -311,36 +352,37 @@ export class Room {
   }
 
   private flush(): void {
-    const k = this.server.tickCount;
-    for (const [id, s] of this.seats) {
-      const changed = this.chunks.take(id);
-      if (!s.out.length && !changed && s.told === s.acted) continue;
-      // The world first: what follows may be about it.
-      const m: (ServerMessage | NetMessage)[] = [];
-      if (changed?.gone.length) m.push({ t: 'unload', d: changed.gone });
-      if (changed?.blocks.length) m.push({ t: 'blocks', d: changed.blocks });
-      for (const o of s.out) m.push(o);
-      if (s.told !== s.acted) m.push({ t: 'ack', n: s.told = s.acted });
-      s.out = [];
-      s.wire.text(JSON.stringify({ k, m }));
-    }
+    for (const [id, s] of this.seats) this.flushSeat(s, this.levelOf(id).chunks.take(id));
+  }
+  private flushSeat(s: Seat, changed: ReturnType<RoomChunks['take']>): void {
+    if (!s.out.length && !changed && s.told === s.acted) return;
+    // The world first: what follows may be about it.
+    const m: (ServerMessage | NetMessage)[] = [];
+    if (changed?.gone.length) m.push({ t: 'unload', d: changed.gone });
+    if (changed?.blocks.length) m.push({ t: 'blocks', d: changed.blocks });
+    for (const o of s.out) m.push(o);
+    if (s.told !== s.acted) m.push({ t: 'ack', n: s.told = s.acted });
+    s.out = [];
+    s.wire.text(JSON.stringify({ k: this.server.tickCount, m }));
   }
 
   tick(): void {
     if (this.closed || !this.seats.size) return;
     const from = performance.now();
     try {
-      if (this.server.players.size) {
-        this.server.tick();
+      let playing = false;
+      for (const s of this.seats.values()) if (s.p) { playing = true; break; }
+      if (playing) {
+        this.dimensions.tick();
         this.arena?.tick();
         for (const s of this.seats.values()) {
           if (!s.p) continue;
-          this.chunks.move(s.p.id, s.p.x, s.p.z);
+          if (!this.dimensions.travelling(s.p.id)) this.levelOf(s.p.id).chunks.move(s.p.id, s.p.x, s.p.z);
           // They see others as the last updates had them, and what they do takes as long again to get here.
           s.p.lag = Math.ceil(s.ping() / TICK_MS) + MOVE_TICKS + 2;
         }
       }
-      this.chunks.tick(this.server.tickCount + (this.server.players.size ? 0 : 1));
+      for (const l of this.levels) l.chunks.tick(this.server.tickCount + (playing ? 0 : 1));
       this.flush();
       if (this.server.tickCount % MOVE_TICKS === 0) {
         for (const s of this.seats.values()) { const b = s.moves.pack(MOVE_KINDS, FRAME_MOVES, this.server.tickCount / MOVE_TICKS); if (b) s.wire.bytes(b); }
@@ -362,27 +404,31 @@ export class Room {
     if (!this.persistent) return Promise.resolve();
     return this.saves.run(async () => {
       const from = performance.now(), now = Date.now();
-      this.server.prepareSave();
-      const world = this.chunks.collect(), away = new Map(this.away);
+      this.dimensions.prepareSave();
+      const parts = this.levels.map((l) => ({ dimension: l.server.world.dimension.id, ...l.chunks.collect() })), away = new Map(this.away);
       const totals: Account[] = [], players: [string, string][] = [...away].map(([id, d]) => [id, JSON.stringify(d)]);
       for (const s of this.seats.values()) if (s.p) { players.push([s.p.id, JSON.stringify(this.playerData(s.p))]); this.countTime(s); totals.push(s.account); }
       const { sim } = this.server;
       Object.assign(this.meta, {
-        weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited),
+        weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited), dimensions: this.dimensions.state(),
         difficulty: this.server.difficulty, lastPlayed: now,
       });
       const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
       this.saveTimes.add(performance.now() - from);
       try {
-        const rows: Value[][] = [];
-        for (let i = 0; i < world.chunks.length; i += 24) {
-          const part = world.chunks.slice(i, i + 24), blobs = await this.workers.pack({ op: 'pack', chunks: part, whole: true });
-          part.forEach((c, j) => rows.push([this.meta.id, c.cx, c.cz, blobs[j]]));
+        const rows: Value[][] = [], others: Value[][] = [];
+        for (const { dimension, chunks } of parts) for (let i = 0; i < chunks.length; i += 24) {
+          const part = chunks.slice(i, i + 24), blobs = await this.workers.pack({ op: 'pack', chunks: part, whole: true });
+          part.forEach((c, j) => { if (dimension === this.meta.dimension) rows.push([this.meta.id, c.cx, c.cz, blobs[j]]); else others.push([this.meta.id, dimension, c.cx, c.cz, blobs[j]]); });
         }
         await this.db.tx(async (q) => {
           for (let i = 0; i < rows.length; i += 24) {
             const part = rows.slice(i, i + 24);
             await q.run(`INSERT INTO chunks (world, cx, cz, data) VALUES ${part.map(() => '(?, ?, ?, ?)').join(', ')} ON CONFLICT (world, cx, cz) DO UPDATE SET data = excluded.data`, ...part.flat());
+          }
+          for (let i = 0; i < others.length; i += 24) {
+            const part = others.slice(i, i + 24);
+            await q.run(`INSERT INTO dimension_chunks (world, dimension, cx, cz, data) VALUES ${part.map(() => '(?, ?, ?, ?, ?)').join(', ')} ON CONFLICT (world, dimension, cx, cz) DO UPDATE SET data = excluded.data`, ...part.flat());
           }
           for (const [id, data] of players) await q.run('INSERT INTO players (world, account, data) VALUES (?, ?, ?) ON CONFLICT (world, account) DO UPDATE SET data = excluded.data', this.meta.id, id, data);
           for (const a of totals) await q.run('UPDATE accounts SET totals = ?, last_played = ? WHERE id = ?', JSON.stringify(a.totals), a.lastPlayed, a.id);
@@ -390,10 +436,10 @@ export class Room {
           await q.run('UPDATE worlds SET meta = ?, last_played = ? WHERE id = ?', meta, now, this.meta.id);
         });
       } catch (e) {
-        world.undo();
+        for (const p of parts) p.undo();
         throw e;
       }
-      world.stored();
+      for (const p of parts) p.stored();
       for (const [id, d] of away) if (this.away.get(id) === d) this.away.delete(id);
     });
   }
@@ -411,7 +457,7 @@ export class Room {
         await new Promise((go) => setTimeout(go, 1000 * 2 ** i));
       }
     }
-    this.chunks.close();
+    for (const l of this.levels) l.chunks.close();
   }
 
   private tellMatch(view: ArenaView | null): void { for (const id of this.seats.keys()) this.host.notice(id, { n: 'match', view }); }

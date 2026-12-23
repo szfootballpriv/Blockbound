@@ -64,7 +64,7 @@ export class Particles {
   private aLight: THREE.InstancedBufferAttribute;
   private body: Body = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, onGround: false };
 
-  constructor(uniforms: ChunkUniforms, private world: BlockSource, private light: LightProbe, private tint: TintProbe) {
+  constructor(uniforms: ChunkUniforms, public world: BlockSource, private light: LightProbe, private tint: TintProbe) {
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0], 3));
     g.setIndex([0, 1, 2, 0, 2, 3]);

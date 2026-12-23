@@ -364,6 +364,8 @@ export type ServerMessage =
   | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */
   | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
+  /** On the way to another dimension, somewhere near this spot: nothing of the one before counts any more. A `teleport` says when and where the player is there. */
+  | { t: 'dimension'; id: string; x: number; y: number; z: number }
   /** You now ride the mob `id` in seat `seat`, looking its way; or nothing (null; a teleport puts you beside it). */
   | { t: 'mount'; id: number | null; seat?: number; yaw?: number; pitch?: number }
   /** Eating finished (or was cancelled when `done` is false). */

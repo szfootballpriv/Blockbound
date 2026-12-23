@@ -2,6 +2,8 @@ import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import * as THREE from 'three';
 import { World } from '../world/World';
 import { ChunkManager } from '../world/ChunkManager';
+import { dimensionType, type DimensionType } from '../world/dimensions';
+import { Dimensions, otherServers, type Realm } from '../server/Dimensions';
 import type { WorkerPool } from '../world/WorkerPool';
 import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
@@ -31,7 +33,7 @@ import { DAY_LENGTH, moonPhase, skyBrightness, timeOfDay } from '../world/daytim
 import { HAND_FOV, HeldItem, drawnLook, viewBob } from '../engine/HeldItem';
 import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
-import type { WorldMeta, WorldStorage } from '../save/WorldStorage';
+import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/WorldStorage';
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
@@ -62,6 +64,8 @@ export interface GameHooks {
   onSleep(sleeping: boolean): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
   onAttackStrength?(f: number, ready: boolean): void;
+  /** On the way to a dimension, or there (null). */
+  onTravel?(to: DimensionType | null): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
 }
@@ -104,11 +108,14 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
  * server, chunk streaming, the local player and the frame/tick loop.
  */
 export class Game {
-  readonly world = new World();
-  /** The world's own server, running in this page; null when it is elsewhere (`link`). */
-  private readonly local: GameServer | null;
-  /** Streams the world in; a server elsewhere does that itself. */
-  readonly chunks: ChunkManager | null;
+  /** The dimension the player is in, as this page knows it. */
+  world: World;
+  /** The world's own server, with all its dimensions, running in this page; null when it is elsewhere (`link`). */
+  readonly dimensions: Dimensions | null;
+  /** What streams each of them in, in this page; a server elsewhere does that itself. */
+  private readonly streams = new Map<World, ChunkManager>();
+  /** On the way to another dimension: ticks so far, and whether the server has put us there. */
+  private trip: { ticks: number; there: boolean } | null = null;
   readonly chunkRenderer: ChunkRenderer;
   readonly physics: PhysicsState;
   readonly interaction: InteractionController;
@@ -232,11 +239,17 @@ export class Game {
     this.mode = meta.gameMode;
     this.dayTime = meta.time?.day ?? 0;
     this.gameTime = meta.time?.game ?? 0;
-    this.local = link ? null : new GameServer(this.world, {
+    this.world = new World(dimensionType(link?.info.dimension ?? meta.dimension));
+    const main = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
       inhabited: meta.inhabited, trader: meta.trader,
     });
-    this.chunks = link ? null : new ChunkManager(this.world, pool, storage, meta.id, savedKeys);
+    const realm = (server: GameServer): Realm => {
+      const chunks = new ChunkManager(server.world, pool, storage, chunkStorageId(meta.id, server.world.dimension.id, meta.dimension), savedKeys);
+      this.streams.set(server.world, chunks);
+      return { server, chunks };
+    };
+    this.dimensions = main && new Dimensions(realm(main), otherServers(main, meta.seed, meta.dimensions).map(realm));
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
     renderer.scene.add(this.precipitation.mesh);
@@ -302,8 +315,9 @@ export class Game {
       else this.sfx('furnace', { x, y, z });
     };
     this.hand = new HeldItem(renderer.uniforms);
+    const game = this;
     this.interaction = new InteractionController({
-      world: this.world,
+      get world() { return game.world; },
       send: (m) => this.send(m),
       mode: () => this.mode,
       onGround: () => this.physics.onGround,
@@ -336,15 +350,17 @@ export class Game {
     this.playTimeBase = meta.playTime;
   }
 
-  /** The server in this page. Only for what is never done on a server elsewhere: saving, the PvP bot, tests. */
+  /** The server, in this page, of the dimension the player is in. Only for what is never done on a server elsewhere: saving, the PvP bot, tests. */
   get server(): GameServer {
-    if (!this.local) throw new Error('The server of this world is elsewhere');
-    return this.local;
+    if (!this.dimensions) throw new Error('The server of this world is elsewhere');
+    return (this.dimensions.of(this.playerId) ?? this.dimensions.main).server;
   }
+  /** What streams in the dimension the player is in. */
+  get chunks(): ChunkManager | null { return this.streams.get(this.world) ?? null; }
 
   /** Client -> server. In singleplayer this is a direct call. */
   send(msg: ClientMessage): void {
-    if (this.link) this.link.send(msg); else this.server.handle(this.playerId, msg);
+    if (this.link) this.link.send(msg); else this.dimensions!.handle(this.playerId, msg);
   }
 
   private receive(msg: ServerMessage): void {
@@ -391,9 +407,13 @@ export class Game {
         if (msg.yaw !== undefined) this.yaw = msg.yaw;
         this.prev = { x: msg.x, y: msg.y, z: msg.z };
         this.teleportId = msg.tp;
+        if (this.trip) this.trip.there = true;
         if (this.state === 'dead') this.hooks.onRespawn();
         break;
       }
+      case 'dimension':
+        this.depart(msg.id, msg.x, msg.y, msg.z);
+        break;
       case 'hold':
         this.held = msg.on;
         this.interaction.reset();
@@ -586,8 +606,8 @@ export class Game {
     const s = this.settings();
     // Elsewhere, the server decides how far there is anything to see.
     const seen = this.link ? Math.min(s.renderDistance, this.link.info.farthest - 1) : s.renderDistance;
-    if (this.chunks) this.chunks.radius = s.renderDistance + 1;
-    else if (prev && prev.renderDistance !== s.renderDistance) void this.link!.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
+    for (const c of this.streams.values()) c.radius = s.renderDistance + 1;
+    if (!this.link) { /* nobody to tell */ } else if (prev && prev.renderDistance !== s.renderDistance) void this.link.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
     this.chunkRenderer.radius = seen;
     this.renderer.setRenderDistance(seen);
     this.renderer.setGamma(s.brightness);
@@ -625,13 +645,15 @@ export class Game {
       // A new world starts with an empty inventory in every mode, as in vanilla.
     }
     this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
-    if (this.meta.spawn) this.server.spawn = { ...this.meta.spawn };
+    const dims = this.dimensions!;
+    if (this.meta.spawn) dims.main.server.spawn = { ...this.meta.spawn };
+    this.showWorld((dims.get(saved?.dimension ?? this.meta.dimension) ?? dims.main).server.world);
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
-      spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders,
+      spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: this.world.dimension.id,
     });
-    this.server.addPlayer(this.serverPlayer);
+    dims.join(this.serverPlayer);
   }
 
   /** The server elsewhere has put the player into its world already. */
@@ -641,16 +663,68 @@ export class Game {
     this.yaw = i.yaw; this.pitch = i.pitch;
     this.mode = i.mode;
     this.prev = { x: i.x, y: i.y, z: i.z };
+    const game = this;
     link.start({
-      world: this.world, pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode, others: () => this.others.bodies(),
+      get world() { return game.world; },
+      pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode, others: () => this.others.bodies(),
       player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching }),
     });
   }
 
+  /** Load the dimension the player is in around them, and only what is held of the others. */
+  private stream(cx: number, cz: number): void {
+    for (const [world, c] of this.streams) {
+      if (world === this.world) c.setCenter(cx, cz); else c.clearCenter();
+      c.update();
+    }
+  }
+
+  /** Everything seen and touched is of this world from now on. */
+  private showWorld(world: World): void {
+    if (world === this.world) return;
+    const before = this.world;
+    this.world = world;
+    this.chunkRenderer.setWorld(world);
+    this.books.setWorld(world);
+    this.mobs.world = this.particles.world = this.ambient.world = world;
+    for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.growFx]) r.clear();
+    this.renderer.clearMobCracks();
+    this.interaction.reset();
+    this.envRefresh = 0;
+    if (!this.streams.has(before)) before.clear();
+  }
+
+  /** The server sends us to another dimension: show nothing of this one any more, and wait for the ground over there. */
+  private depart(id: string, x: number, y: number, z: number): void {
+    const p = this.physics;
+    this.showWorld(this.dimensions?.get(id)?.server.world ?? new World(dimensionType(id)));
+    Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false });
+    this.prev = { x, y, z };
+    this.mount = null;
+    this.trip = { ticks: 0, there: false };
+    this.hooks.onTravel?.(this.world.dimension);
+    this.stream(this.chunkX(), this.chunkZ());
+    this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
+  }
+
+  /** Once a tick on the way: we are there when the ground around is to be seen, or soon after (the player can stand on it by then). */
+  private travelled(t: { ticks: number; there: boolean }): void {
+    t.ticks++;
+    if (!t.there) return;
+    const cx = this.chunkX(), cz = this.chunkZ();
+    let seen = true;
+    for (let dz = -1; dz <= 1 && seen; dz++) for (let dx = -1; dx <= 1; dx++) if (!this.chunkRenderer.isColumnMeshed(cx + dx, cz + dz)) { seen = false; break; }
+    if (!seen && !(t.ticks > 200 && this.world.hasChunk(cx, cz))) return;
+    this.trip = null;
+    this.hooks.onTravel?.(null);
+  }
+  /** Between two dimensions. */
+  get travelling(): boolean { return !!this.trip; }
+
   /** Load or create the player, stream in the spawn area and start playing. */
   async load(progress: (text: string, p: number) => void): Promise<void> {
     progress('Loading world...', 0);
-    await this.pool.init(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1);
+    await this.pool.init(this.meta.seed, this.meta.generator ?? 1);
     if (this.link) this.enterRemote(this.link);
     else await this.enterLocal();
     this.applySettings();
@@ -662,8 +736,7 @@ export class Game {
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dz * dz <= (r + 0.5) ** 2) needed.push([cx + dx, cz + dz]);
     const started = performance.now();
     for (;;) {
-      this.chunks?.setCenter(cx, cz);
-      this.chunks?.update();
+      this.stream(cx, cz);
       this.chunkRenderer.update(12);
       const done = needed.filter(([x, z]) => this.chunkRenderer.isColumnMeshed(x, z)).length;
       const loaded = needed.filter(([x, z]) => this.world.hasChunk(x, z)).length;
@@ -1120,7 +1193,7 @@ export class Game {
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     const ex = px, ey = py + this.eyeAt(a), ez = pz;
     this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
-    if (this.state === 'playing' && !this.held) {
+    if (this.state === 'playing' && !this.held && !this.trip) {
       this.interaction.frame(this.input);
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
@@ -1151,8 +1224,7 @@ export class Game {
     this.particles.update(a);
 
     // Streaming.
-    this.chunks?.setCenter(this.chunkX(), this.chunkZ());
-    this.chunks?.update();
+    this.stream(this.chunkX(), this.chunkZ());
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
     this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);
@@ -1298,7 +1370,7 @@ export class Game {
     this.mobs.tick();
     this.others.tick();
     if (this.mount) this.rideTick();
-    if (this.link) this.link.tick(); else this.server.tick();
+    if (this.link) this.link.tick(); else this.dimensions!.tick();
     this.onTick?.();
     this.particles.tick();
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
@@ -1327,6 +1399,7 @@ export class Game {
     if (this.hurtTime > 0) this.hurtTime--;
     const p = this.physics;
     this.prev = { x: p.x, y: p.y, z: p.z };
+    if (this.trip) { this.travelled(this.trip); if (this.trip) return; }
     if (this.state === 'dead') { this.deathTicks++; return; }
     if (this.sleeping) {
       if (this.sleepTimer < 100) this.sleepTimer++;
@@ -1493,23 +1566,27 @@ export class Game {
     if (this.saving) await this.saving.catch(() => undefined);
     const run = async () => {
       // Dropped items and furnaces are stored in their chunks.
-      this.server.prepareSave();
-      await this.chunks!.saveAll();
+      const dims = this.dimensions!, main = dims.main.server;
+      dims.prepareSave();
+      for (const c of this.streams.values()) await c.saveAll();
       if (this.serverPlayer) {
+        // On the way they are still where they left from.
+        const at = dims.travelling(this.playerId) || this.trip ? this.serverPlayer : this.physics;
         await storage.savePlayer(this.meta.id, {
-          x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
+          x: at.x, y: at.y, z: at.z, dimension: this.serverPlayer.dimension, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
           spawnPoint: this.serverPlayer.spawnPoint, shoulders: this.serverPlayer.shoulders,
           gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
         });
       }
-      this.meta.weather = { ...this.server.sim.weather };
-      this.meta.time = { ...this.server.sim.time };
-      this.meta.trader = { ...this.server.mobs.traders.clock };
-      this.meta.inhabited = Object.fromEntries(this.server.inhabited);
-      this.meta.difficulty = this.server.difficulty;
-      this.meta.difficultyLocked = this.server.difficultyLocked;
+      this.meta.weather = { ...main.sim.weather };
+      this.meta.time = { ...main.sim.time };
+      this.meta.trader = { ...main.mobs.traders.clock };
+      this.meta.inhabited = Object.fromEntries(main.inhabited);
+      this.meta.dimensions = dims.state();
+      this.meta.difficulty = main.difficulty;
+      this.meta.difficultyLocked = main.difficultyLocked;
       this.meta.lastPlayed = Date.now();
       this.meta.playTime = this.playTime;
       await storage.saveWorld(this.meta);
@@ -1571,6 +1648,7 @@ export class Game {
     this.particles.dispose();
     this.hand.dispose();
     this.world.clear();
+    for (const w of this.streams.keys()) w.clear();
   }
 
   debugLines(fps: number): string[] {
@@ -1586,7 +1664,7 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.7.5 (Stage 7.5)`,
+      `BLOCKBOUND 0.8.0 (Stage 8)  ${this.world.dimension.id}`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
@@ -1599,7 +1677,7 @@ export class Game {
       `Day ${Math.floor(this.dayTime / DAY_LENGTH) + 1}, time ${Math.floor(this.dayTime % DAY_LENGTH)}  moon phase ${moonPhase(this.dayTime)}`,
       `Weather: ${this.weather.thundering ? 'thunder' : this.weather.raining ? 'rain' : 'clear'} (rain ${this.weather.rain.toFixed(2)})  precipitation columns: ${this.precipitation.columns}`,
       `Health: ${this.stats.health.toFixed(1)}  Food: ${this.stats.food}  Saturation: ${this.stats.saturation.toFixed(1)}  Air: ${this.stats.air}${this.stats.onFire ? '  ON FIRE' : ''}  Difficulty: ${this.difficulty}${this.difficultyLocked ? ' (locked)' : ''}`,
-      this.local ? `Mobs: ${this.local.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.local.entities.count} (client ${this.items.count})  Furnaces: ${this.local.blockEntities.furnaces.size}`
+      this.dimensions ? `Mobs: ${this.server.mobs.mobs.size} (client ${this.mobs.count})  Item entities: ${this.server.entities.count} (client ${this.items.count})  Furnaces: ${this.server.blockEntities.furnaces.size}`
         : `Server: ${this.link!.info.server.name}  ping ${Math.round(this.link!.conn.ping)} ms  others shown ${Math.round(this.link!.playback.delay * 50)} ms ago  mobs ${this.mobs.count}  items ${this.items.count}  received ${(this.link!.conn.received.bytes / 1048576).toFixed(1)} MB`,
       `Target: ${this.interaction.entityTarget ? this.others.positionOf(this.interaction.entityTarget.id)?.name ?? `mob #${this.interaction.entityTarget.id} (${this.mobs.positionOf(this.interaction.entityTarget.id)?.type ?? '?'})` : t ? `${B.getBlock(t.block).name} @ ${t.x} ${t.y} ${t.z}` : 'none'}`,
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,

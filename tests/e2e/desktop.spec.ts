@@ -49,10 +49,10 @@ test('same seed generates the same terrain in the browser; other seeds differ', 
   // world keeps changing after load, like vanilla: grass spreads, snow falls,
   // springs flow, so it is not a fixed function of the seed.)
   const fingerprint = () => page.evaluate(async () => {
-    const g = window.__blockbound!.game! as unknown as { pool: { generate(cx: number, cz: number, p: () => number, c: () => boolean): Promise<{ sections: (Uint16Array | null)[]; biomes: Uint8Array } | null> } };
+    const g = window.__blockbound!.game! as unknown as { pool: { generate(dimension: string, cx: number, cz: number, p: () => number, c: () => boolean): Promise<{ sections: (Uint16Array | null)[]; biomes: Uint8Array } | null> } };
     let h = 0x811c9dc5;
     for (let cx = -2; cx < 2; cx++) for (let cz = -2; cz < 2; cz++) {
-      const c = (await g.pool.generate(cx, cz, () => 0, () => false))!;
+      const c = (await g.pool.generate('blockbound:overworld', cx, cz, () => 0, () => false))!;
       for (const s of c.sections) {
         if (!s) { h = Math.imul(h ^ 0xffff, 16777619); continue; }
         for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s[i], 16777619);

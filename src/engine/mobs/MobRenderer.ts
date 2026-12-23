@@ -451,7 +451,7 @@ export class MobRenderer {
   private firePos: THREE.BufferAttribute;
   private fireUv: THREE.BufferAttribute;
 
-  constructor(private uniforms: ChunkUniforms, private light: LightProbe, private world: BlockSource) {
+  constructor(private uniforms: ChunkUniforms, private light: LightProbe, public world: BlockSource) {
     this.leads = new LeadRenderer(uniforms, light);
     this.names = new NameLabels();
     this.group.add(this.leads.group, this.names.group);

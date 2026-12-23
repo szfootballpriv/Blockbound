@@ -1,6 +1,7 @@
 import { encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
 import { Chunk } from '../src/world/Chunk';
 import { CHUNK_SIZE, chunkKey, keyToChunk } from '../src/world/constants';
+import type { ChunkKeeper } from '../src/server/Dimensions';
 import type { World } from '../src/world/World';
 import type { Terrain } from './chunkTasks';
 import type { ChunkWorkers } from './workers';
@@ -49,7 +50,8 @@ function ring(r: number): Int32Array {
  * and no faster than their connection takes them, and after that only what
  * changes in those.
  */
-export class RoomChunks {
+export class RoomChunks implements ChunkKeeper {
+  private holds = new Map<string, { cx: number; cz: number; r: number }>();
   private viewers = new Map<string, Viewer>();
   private packets = new Map<number, Packet>();
   private loading = new Set<number>();
@@ -93,6 +95,8 @@ export class RoomChunks {
       if ((x0 - cx) ** 2 + (z0 - cz) ** 2 > far) { v.sent.delete(key); v.gone.push(x0, z0); }
     }
   }
+  hold(name: string, x: number, z: number, r: number): void { this.holds.set(name, { cx: Math.floor(x / CHUNK_SIZE), cz: Math.floor(z / CHUNK_SIZE), r }); }
+  letGo(name: string): void { this.holds.delete(name); }
   /** Is everything within `r` chunks of a spot loaded? */
   around(x: number, z: number, r: number): boolean {
     const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
@@ -113,6 +117,7 @@ export class RoomChunks {
 
   /** Once a tick. */
   tick(tickCount: number): void {
+    for (const h of this.holds.values()) for (let dz = -h.r; dz <= h.r; dz++) for (let dx = -h.r; dx <= h.r; dx++) this.want(h.cx + dx, h.cz + dz);
     for (const v of this.viewers.values()) this.serve(v);
     if (tickCount % 20 === 0) this.unload();
   }
@@ -125,7 +130,7 @@ export class RoomChunks {
       whole = false;
       const chunk = this.world.getChunk(cx, cz);
       if (!chunk) {
-        if (this.loading.size < LOADING && !this.loading.has(key) && !this.broken.has(key)) this.load(cx, cz, key);
+        this.want(cx, cz, key);
         continue;
       }
       if (sends <= 0 || !v.sink.ready()) continue;
@@ -136,6 +141,10 @@ export class RoomChunks {
       v.sent.add(key);
       for (const n of p.later) v.blocks.push(n);
     }
+  }
+
+  private want(cx: number, cz: number, key = chunkKey(cx, cz)): void {
+    if (this.loading.size < LOADING && !this.loading.has(key) && !this.broken.has(key) && !this.world.hasChunk(cx, cz)) this.load(cx, cz, key);
   }
 
   private packetOf(chunk: Chunk, key: number): Packet {
@@ -165,7 +174,7 @@ export class RoomChunks {
     this.fetch(cx, cz, key).then((r) => {
       this.loading.delete(key);
       if (this.closed || this.world.hasChunk(cx, cz) || !this.near(cx, cz)) return;
-      const c = new Chunk(cx, cz, r.sections, r.biomes, r.light);
+      const c = new Chunk(cx, cz, r.sections, r.biomes, r.light, this.world.dimension.hasSkyLight);
       if (r.extra) { Object.assign(c, r.extra); c.modified = true; }
       else if (r.fluidTicks?.length) c.pendingTicks = Array.from(r.fluidTicks as ArrayLike<number>, (p) => ({ x: cx * 16 + (p & 15), y: p >> 8, z: cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));
       this.packets.set(key, { frame: r.packet, later: [], asked: true });
@@ -180,13 +189,14 @@ export class RoomChunks {
   private async fetch(cx: number, cz: number, key: number) {
     if (this.saved.has(key)) {
       const blob = await this.read(cx, cz);
-      if (blob) return this.workers.chunk({ op: 'load', blob }).catch((e) => { this.broken.add(key); throw e; });
+      if (blob) return this.workers.chunk({ op: 'load', dimension: this.terrain.dimension, blob }).catch((e) => { this.broken.add(key); throw e; });
     }
     return this.workers.chunk({ op: 'generate', terrain: this.terrain, cx, cz });
   }
 
   private near(cx: number, cz: number): boolean {
     for (const v of this.viewers.values()) if ((v.cx - cx) ** 2 + (v.cz - cz) ** 2 <= (v.view + SLACK + 0.5) ** 2) return true;
+    for (const h of this.holds.values()) if (Math.max(Math.abs(h.cx - cx), Math.abs(h.cz - cz)) <= h.r) return true;
     return false;
   }
 

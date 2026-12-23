@@ -41,6 +41,8 @@ export class Playback {
   /** Where something is that was not known before. */
   add(id: number, kind: MoveKind, k: number, place: number[]): void { this.tracks.set(id, { kind, samples: [[k, ...place]], shown: null }); }
   remove(id: number): void { this.tracks.delete(id); }
+  /** Nobody is where they were: another dimension. */
+  clear(): void { this.tracks.clear(); this.direct = null; }
 
   sample(k: number, kind: MoveKind, id: number, x: number, y: number, z: number, angles: number[]): void {
     const t = this.tracks.get(id), s = [k, x, y, z, ...angles];

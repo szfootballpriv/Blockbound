@@ -36,24 +36,24 @@ export class WorkerPool {
     }
   }
 
-  /** Configure every worker for a world. */
-  async init(dimension: string, seed: number, generator: number): Promise<void> {
+  /** Configure every worker for a world: its dimensions share the seed and the generator version. */
+  async init(seed: number, generator: number): Promise<void> {
     this.clearQueue();
     await Promise.all(this.workers.map((w, i) => new Promise<void>((resolve, reject) => {
       const id = this.nextId++;
       this.inflight.set(id, { id, payload: {}, transfer: [], priority: () => 0, cancelled: () => false, resolve: () => resolve(), reject });
       this.busy[i]++;
-      w.postMessage({ id, type: 'init', dimension, seed, generator });
+      w.postMessage({ id, type: 'init', seed, generator });
     })));
   }
 
-  generate(cx: number, cz: number, priority: () => number, cancelled: () => boolean): Promise<GeneratedChunk | null> {
-    return this.enqueue({ type: 'generate', cx, cz }, [], priority, cancelled) as Promise<GeneratedChunk | null>;
+  generate(dimension: string, cx: number, cz: number, priority: () => number, cancelled: () => boolean): Promise<GeneratedChunk | null> {
+    return this.enqueue({ type: 'generate', dimension, cx, cz }, [], priority, cancelled) as Promise<GeneratedChunk | null>;
   }
 
   /** A chunk as it came from a server elsewhere, with its light worked out. */
-  unpack(packed: Uint8Array, priority: () => number): Promise<GeneratedChunk | null> {
-    return this.enqueue({ type: 'unpack', packed }, [packed.buffer as ArrayBuffer], priority, () => false) as Promise<GeneratedChunk | null>;
+  unpack(packed: Uint8Array, hasSky: boolean, priority: () => number): Promise<GeneratedChunk | null> {
+    return this.enqueue({ type: 'unpack', packed, hasSky }, [packed.buffer as ArrayBuffer], priority, () => false) as Promise<GeneratedChunk | null>;
   }
 
   mesh(input: MeshInput, priority: () => number, cancelled: () => boolean): Promise<MeshResult | null> {

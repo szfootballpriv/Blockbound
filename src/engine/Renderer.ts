@@ -341,6 +341,7 @@ export class Renderer {
    * destroyBlockProgress, a zombie at a door), keyed by the breaker; stage
    * -1 removes one. Each is its own box with its own crack stage.
    */
+  clearMobCracks(): void { for (const id of [...this.mobCracks.keys()]) this.setMobCrack(id, -1, 0, 0, 0); }
   setMobCrack(id: number, stage: number, x: number, y: number, z: number, box: BlockBox | null = null): void {
     let c = this.mobCracks.get(id);
     if (stage < 0 || stage > 9) {

@@ -1,3 +1,5 @@
+import type { DimensionState } from '../server/Dimensions';
+import type { SpawnPoint } from '../server/GameServer';
 import type { SavedMob } from '../server/mobs/Mob';
 import type { TimeState, WeatherState } from '../server/WorldSim';
 import type { Chunk } from '../world/Chunk';
@@ -30,6 +32,8 @@ export interface WorldMeta {
   time?: TimeState;
   /** Ticks players spent near each chunk ("cx,cz"), for local difficulty (vanilla InhabitedTime). */
   inhabited?: Record<string, number>;
+  /** The same and more for the other dimensions. */
+  dimensions?: Record<string, DimensionState>;
   /** When the next wandering trader comes (vanilla WanderingTraderSpawnDelay and SpawnChance). */
   trader?: { delay: number; chance: number };
   /** World difficulty (missing in Stage 1-3 saves: normal). */
@@ -50,8 +54,10 @@ export interface PlayerData {
   inventory: InventorySnapshot;
   /** Health, food, air, fire (missing in Stage 1-2 saves: full health). */
   stats?: SavedStats;
+  /** The dimension it is in (missing in saves from before there were others: the overworld). */
+  dimension?: string;
   /** Respawn point: the head of the bed last slept in (null or missing: world spawn). */
-  spawnPoint?: { x: number; y: number; z: number } | null;
+  spawnPoint?: SpawnPoint | null;
   /** Parrots on the player's shoulders. */
   shoulders?: SavedMob[];
   /** The player's own game mode when it differs from the world's (spectator after a hardcore death). */
@@ -82,6 +88,11 @@ function done(tx: IDBTransaction): Promise<void> {
     tx.onerror = () => reject(tx.error);
     tx.onabort = () => reject(tx.error ?? new Error('Transaction aborted'));
   });
+}
+
+/** Under what the chunks of a dimension of a world are kept: those of the one the world begins in under its own id. */
+export function chunkStorageId(worldId: string, dimension: string, main: string): string {
+  return dimension === main ? worldId : `${worldId}/${dimension}`;
 }
 
 export function chunkStorageKey(worldId: string, cx: number, cz: number): string {
@@ -197,10 +208,10 @@ export class WorldStorage {
     await done(tx);
   }
 
-  async loadChunk(worldId: string, cx: number, cz: number): Promise<Chunk | null> {
+  async loadChunk(worldId: string, cx: number, cz: number, hasSky = true): Promise<Chunk | null> {
     const tx = this.db.transaction('chunks', 'readonly');
     const rec = await req(tx.objectStore('chunks').get(chunkStorageKey(worldId, cx, cz)) as IDBRequest<StoredChunk | undefined>);
-    return rec ? decodeChunk(rec) : null;
+    return rec ? decodeChunk(rec, hasSky) : null;
   }
 
   /** Approximate number of bytes used by a world's chunk records. */

@@ -1,6 +1,7 @@
 import { World } from './World';
 import { Chunk } from './Chunk';
-import { chunkKey } from './constants';
+import type { ChunkKeeper } from '../server/Dimensions';
+import { CHUNK_SIZE, chunkKey } from './constants';
 import type { WorkerPool } from './WorkerPool';
 import { WorldStorage, chunkStorageKey } from '../save/WorldStorage';
 
@@ -8,11 +9,13 @@ import { WorldStorage, chunkStorageKey } from '../save/WorldStorage';
  * Streams chunk columns in and out around a centre point (the player).
  * Columns come from storage if they were ever modified, otherwise from the
  * generator workers. Modified columns are written back when unloaded and
- * on every autosave. In multiplayer this runs on the server per player.
+ * on every autosave. Each dimension has one; without a centre (the player
+ * is elsewhere) it keeps only what is held and lets go of the rest. (A
+ * server elsewhere does all this itself: server/roomChunks.ts.)
  */
-export class ChunkManager {
-  private centerX = 0;
-  private centerZ = 0;
+export class ChunkManager implements ChunkKeeper {
+  private center: { x: number; z: number } | null = null;
+  private holds = new Map<string, { x: number; z: number; r: number }>();
   /** Radius (in chunks) of columns kept loaded. */
   radius = 9;
   private pending = new Set<number>();
@@ -31,19 +34,30 @@ export class ChunkManager {
     this.savedKeys = savedKeys;
   }
 
-  setCenter(cx: number, cz: number): void {
-    this.centerX = cx;
-    this.centerZ = cz;
+  setCenter(cx: number, cz: number): void { this.center = { x: cx, z: cz }; }
+  /** Nobody is here to load anything around. */
+  clearCenter(): void { this.center = null; }
+
+  hold(name: string, x: number, z: number, r: number): void { this.holds.set(name, { x: Math.floor(x / CHUNK_SIZE), z: Math.floor(z / CHUNK_SIZE), r }); }
+  letGo(name: string): void { this.holds.delete(name); }
+  around(x: number, z: number, r: number): boolean {
+    const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (!this.world.hasChunk(cx + dx, cz + dz)) return false;
+    return true;
   }
 
+  /** How far a column is from the nearest place something is wanted at (what is held comes first). */
   private distSq(cx: number, cz: number): number {
-    const dx = cx - this.centerX, dz = cz - this.centerZ;
-    return dx * dx + dz * dz;
+    let d = this.center ? (cx - this.center.x) ** 2 + (cz - this.center.z) ** 2 : Infinity;
+    for (const h of this.holds.values()) d = Math.min(d, (cx - h.x) ** 2 + (cz - h.z) ** 2);
+    return d;
   }
 
   private wanted(cx: number, cz: number, extra = 0): boolean {
-    const r = this.radius + extra + 0.5;
-    return this.distSq(cx, cz) <= r * r;
+    const c = this.center, r = this.radius + extra + 0.5;
+    if (c && (cx - c.x) ** 2 + (cz - c.z) ** 2 <= r * r) return true;
+    for (const h of this.holds.values()) if (Math.max(Math.abs(cx - h.x), Math.abs(cz - h.z)) <= h.r) return true;
+    return false;
   }
 
   get pendingCount(): number {
@@ -52,16 +66,8 @@ export class ChunkManager {
 
   /** Schedule missing columns and unload far ones. Call every frame. */
   update(): void {
-    const r = this.radius;
-    for (let dz = -r; dz <= r; dz++) {
-      for (let dx = -r; dx <= r; dx++) {
-        const cx = this.centerX + dx, cz = this.centerZ + dz;
-        if (!this.wanted(cx, cz)) continue;
-        const key = chunkKey(cx, cz);
-        if (this.pending.has(key) || this.world.hasChunk(cx, cz)) continue;
-        this.request(cx, cz, key);
-      }
-    }
+    for (const h of this.holds.values()) this.fill(h.x, h.z, h.r);
+    if (this.center) this.fill(this.center.x, this.center.z, this.radius);
     // Unload with hysteresis (2 extra chunks) to avoid thrashing at the edge.
     for (const c of this.world.allChunks()) {
       if (!this.wanted(c.cx, c.cz, 2)) {
@@ -75,6 +81,15 @@ export class ChunkManager {
     }
   }
 
+  private fill(x: number, z: number, r: number): void {
+    for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
+      const cx = x + dx, cz = z + dz;
+      if (!this.wanted(cx, cz)) continue;
+      const key = chunkKey(cx, cz);
+      if (!this.pending.has(key) && !this.world.hasChunk(cx, cz)) this.request(cx, cz, key);
+    }
+  }
+
   private request(cx: number, cz: number, key: number): void {
     this.pending.add(key);
     const prio = () => this.distSq(cx, cz);
@@ -85,7 +100,7 @@ export class ChunkManager {
       this.world.addChunk(chunk);
     };
     if (this.storage && this.savedKeys.has(chunkStorageKey(this.worldId, cx, cz))) {
-      this.storage.loadChunk(this.worldId, cx, cz).then((c) => {
+      this.storage.loadChunk(this.worldId, cx, cz, this.world.dimension.hasSkyLight).then((c) => {
         if (c) { this.loadedFromDisk++; finish(c); }
         else this.generate(cx, cz, prio, cancelled, finish);
       }).catch((e) => {
@@ -98,10 +113,10 @@ export class ChunkManager {
   }
 
   private generate(cx: number, cz: number, prio: () => number, cancelled: () => boolean, finish: (c: Chunk | null) => void): void {
-    this.pool.generate(cx, cz, prio, cancelled).then((g) => {
+    this.pool.generate(this.world.dimension.id, cx, cz, prio, cancelled).then((g) => {
       if (!g) return finish(null);
       this.generatedCount++;
-      const chunk = new Chunk(g.cx, g.cz, g.sections, g.biomes, g.light);
+      const chunk = new Chunk(g.cx, g.cz, g.sections, g.biomes, g.light, this.world.dimension.hasSkyLight);
       if (g.fluidTicks && g.fluidTicks.length > 0) {
         // Springs placed by the generator start flowing once loaded.
         chunk.pendingTicks = Array.from(g.fluidTicks, (p) => ({ x: g.cx * 16 + (p & 15), y: p >> 8, z: g.cz * 16 + ((p >> 4) & 15), delay: 1 + (p % 7) }));

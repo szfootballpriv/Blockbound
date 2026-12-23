@@ -19,6 +19,7 @@ export class PotionClouds {
     this.clouds.set(s.id, { x: s.x, y: s.y, z: s.z, radius: s.radius ?? 3, waits: s.waits ?? 0, colour: s.colour ?? 0x385dc6 });
   }
 
+  clear(): void { this.clouds.clear(); }
   remove(ids: number[]): void { for (const id of ids) this.clouds.delete(id); }
 
   /** Once a client tick, for those within `far` of the eyes. */

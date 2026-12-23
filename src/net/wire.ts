@@ -7,7 +7,7 @@ import { BLOCKS } from '../world/blocks';
  * top of the game's own messages (game/protocol.ts). Text frames are JSON of
  * the shapes below; binary frames start with one of the FRAME_* bytes.
  */
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
 
@@ -123,6 +123,8 @@ export interface TalkLine { id: string; mine: boolean; text: string; at: number 
 export interface JoinInfo {
   playerId: string;
   server: ServerInfo;
+  /** The dimension they are in. */
+  dimension: string;
   x: number; y: number; z: number; yaw: number; pitch: number;
   mode: GameMode;
   /** Chunks each way that will be sent. */

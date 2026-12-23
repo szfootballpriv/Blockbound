@@ -50,8 +50,9 @@ export class Chunk {
   /**
    * `light` is the column's own light from computeChunkLight (computed here
    * when omitted). It is stitched to neighbours when added to a World.
+   * `hasSky`: false in a dimension the sky does not light.
    */
-  constructor(cx: number, cz: number, sections?: (Uint16Array | null)[], biomes?: Uint8Array, light?: ChunkLight) {
+  constructor(cx: number, cz: number, sections?: (Uint16Array | null)[], biomes?: Uint8Array, light?: ChunkLight, readonly hasSky = true) {
     this.cx = cx;
     this.cz = cz;
     this.sections = sections ?? new Array(SECTIONS_PER_CHUNK).fill(null);
@@ -60,20 +61,20 @@ export class Chunk {
     this.biomes = biomes ?? new Uint8Array(COLUMN_AREA);
     this.recount();
     this.recomputeHeightmap();
-    const l = light ?? computeChunkLight(this.sections);
+    const l = light ?? computeChunkLight(this.sections, hasSky);
     this.light = l.light;
     this.lightFill = l.fill;
   }
 
   /** Recompute this column's light from scratch (ignores neighbours). */
   relight(): void {
-    const l = computeChunkLight(this.sections);
+    const l = computeChunkLight(this.sections, this.hasSky);
     for (let si = 0; si < SECTIONS_PER_CHUNK; si++) { this.light[si] = l.light[si]; this.lightFill[si] = l.fill[si]; }
   }
 
   /** Packed light byte (sky << 4 | block) at local coordinates. */
   getLight(x: number, y: number, z: number): number {
-    if (y >= WORLD_HEIGHT) return 0xf0;
+    if (y >= WORLD_HEIGHT) return this.hasSky ? 0xf0 : 0;
     if (y < 0) return 0;
     const a = this.light[y >> 4];
     return a ? a[sectionIndex(x, y & 15, z)] : this.lightFill[y >> 4];

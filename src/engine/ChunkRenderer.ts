@@ -56,10 +56,30 @@ export class ChunkRenderer {
 
   constructor(private world: World, private pool: WorkerPool, private materials: { opaque: THREE.Material; water: THREE.Material }) {
     this.group.name = 'chunks';
-    world.onChunkAdded((c) => this.onChunkAdded(c));
-    world.onChunkRemoved((c) => this.removeColumn(c.cx, c.cz));
-    world.onBlockChanged((ch) => this.onBlockChanged(ch));
-    world.onLightChanged((keys) => this.onLightChanged(keys));
+    this.listen();
+  }
+
+  private deaf: (() => void)[] = [];
+  private listen(): void {
+    const w = this.world;
+    this.deaf = [
+      w.onChunkAdded((c) => this.onChunkAdded(c)), w.onChunkRemoved((c) => this.removeColumn(c.cx, c.cz)),
+      w.onBlockChanged((ch) => this.onBlockChanged(ch)), w.onLightChanged((keys) => this.onLightChanged(keys)),
+    ];
+  }
+
+  /** Show another world from now on: nothing of the one before stays. */
+  setWorld(world: World): void {
+    for (const f of this.deaf) f();
+    for (const ck of [...this.meshedColumns]) this.removeColumn(Math.floor(ck / 0x400000) - 0x200000, (ck % 0x400000) - 0x200000);
+    this.dirty.clear();
+    this.results.length = 0;
+    this.visibility.clear();
+    this.visibleSet.clear();
+    this.cullDirty = true;
+    this.world = world;
+    this.listen();
+    for (const c of world.allChunks()) this.tryScheduleColumn(c.cx, c.cz);
   }
 
   /** Light changed in these sections (keys match ChunkRenderer.key): remesh them in the workers. */

@@ -32,8 +32,8 @@ let blkBuf: Uint8Array | null = null;
 let opBuf: Uint8Array | null = null;
 let queue: Int32Array | null = null;
 
-/** Light a single chunk column, treating everything outside it as dark. */
-export function computeChunkLight(sections: (Uint16Array | null)[]): ChunkLight {
+/** Light a single chunk column, treating everything outside it as dark. Without a sky only blocks give light. */
+export function computeChunkLight(sections: (Uint16Array | null)[], hasSky = true): ChunkLight {
   skyBuf ??= new Uint8Array(VOL);
   blkBuf ??= new Uint8Array(VOL);
   opBuf ??= new Uint8Array(VOL);
@@ -62,30 +62,32 @@ export function computeChunkLight(sections: (Uint16Array | null)[]): ChunkLight 
   // Block light BFS.
   bfs(blk, op, q, qt, false);
   // Sky: straight down from the top until the first non-clear block.
-  const colTop = new Int16Array(256); // lowest y lit at 15 in each column
-  for (let c = 0; c < 256; c++) {
-    let y = topY - 1;
-    while (y >= 0 && op[(y << 8) | c] === 0) { sky[(y << 8) | c] = 15; y--; }
-    colTop[c] = y + 1;
+  if (hasSky) {
+    const colTop = new Int16Array(256); // lowest y lit at 15 in each column
+    for (let c = 0; c < 256; c++) {
+      let y = topY - 1;
+      while (y >= 0 && op[(y << 8) | c] === 0) { sky[(y << 8) | c] = 15; y--; }
+      colTop[c] = y + 1;
+    }
+    sky.fill(15, topY << 8);
+    // Seeds: 15-cells next to a darker column, and the bottom 15-cell of each column.
+    qt = 0;
+    for (let c = 0; c < 256; c++) {
+      const x = c & 15, z = c >> 4;
+      let hi = colTop[c];
+      if (x > 0) hi = Math.max(hi, colTop[c - 1]);
+      if (x < 15) hi = Math.max(hi, colTop[c + 1]);
+      if (z > 0) hi = Math.max(hi, colTop[c - 16]);
+      if (z < 15) hi = Math.max(hi, colTop[c + 16]);
+      const lo = colTop[c];
+      if (lo < WORLD_HEIGHT) q[qt++] = (lo << 8) | c; // lights the block below and its sides
+      for (let y = lo + 1; y < hi; y++) q[qt++] = (y << 8) | c;
+    }
+    bfs(sky, op, q, qt, true);
   }
-  sky.fill(15, topY << 8);
-  // Seeds: 15-cells next to a darker column, and the bottom 15-cell of each column.
-  qt = 0;
-  for (let c = 0; c < 256; c++) {
-    const x = c & 15, z = c >> 4;
-    let hi = colTop[c];
-    if (x > 0) hi = Math.max(hi, colTop[c - 1]);
-    if (x < 15) hi = Math.max(hi, colTop[c + 1]);
-    if (z > 0) hi = Math.max(hi, colTop[c - 16]);
-    if (z < 15) hi = Math.max(hi, colTop[c + 16]);
-    const lo = colTop[c];
-    if (lo < WORLD_HEIGHT) q[qt++] = (lo << 8) | c; // lights the block below and its sides
-    for (let y = lo + 1; y < hi; y++) q[qt++] = (y << 8) | c;
-  }
-  bfs(sky, op, q, qt, true);
   // Pack into sections.
   const light: (Uint8Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
-  const fill = new Uint8Array(SECTIONS_PER_CHUNK).fill(FULL_SKY);
+  const fill = new Uint8Array(SECTIONS_PER_CHUNK).fill(hasSky ? FULL_SKY : 0);
   for (let si = 0; si <= top; si++) {
     const base = si * SECTION_VOLUME;
     const first = (sky[base] << 4) | blk[base];
@@ -187,7 +189,10 @@ export class LightEngine {
   /** Section keys (cx, sy, cz packed via `sectionKey`) touched by the last update. */
   onSectionsChanged: ((keys: Set<number>) => void) | null = null;
 
-  constructor(private world: LightWorld) {}
+  /** Which lights there are: sky (true) and blocks. */
+  private readonly kinds: boolean[];
+
+  constructor(private world: LightWorld, private hasSky = true) { this.kinds = hasSky ? [true, false] : [false]; }
 
   private chunkAt(x: number, z: number): LightChunk | undefined {
     const cx = x >> 4, cz = z >> 4;
@@ -234,9 +239,9 @@ export class LightEngine {
     if (ly === 0 && sy > 0) ch.add(sectionKey(cx, sy - 1, cz)); else if (ly === 15 && sy < 15) ch.add(sectionKey(cx, sy + 1, cz));
   }
 
-  /** Read the packed light byte at world coordinates (0xf0 above the world, 0 when unloaded). */
+  /** Read the packed light byte at world coordinates (full sky above the world, 0 when unloaded). */
   getPacked(x: number, y: number, z: number): number {
-    if (y >= WORLD_HEIGHT) return FULL_SKY;
+    if (y >= WORLD_HEIGHT) return this.hasSky ? FULL_SKY : 0;
     if (y < 0) return 0;
     const c = this.chunkAt(x, z);
     if (!c) return 0;
@@ -248,7 +253,7 @@ export class LightEngine {
   /** Propagate light across the borders between `chunk` and its loaded neighbours. */
   stitch(chunk: LightChunk): void {
     this.lastChunk = undefined;
-    for (const sky of [true, false]) {
+    for (const sky of this.kinds) {
       const q = this.inc;
       q.clear();
       for (let d = 0; d < 4; d++) {
@@ -284,7 +289,7 @@ export class LightEngine {
     if (LIGHT_OPACITY[prev] === LIGHT_OPACITY[id] && LIGHT_EMISSION[prev] === LIGHT_EMISSION[id]) return;
     const c = this.chunkAt(x, z);
     if (!c) return;
-    for (const sky of [true, false]) {
+    for (const sky of this.kinds) {
       const old = this.get(c, x, y, z, sky);
       this.inc.clear();
       this.dec.clear();

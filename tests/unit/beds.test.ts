@@ -135,7 +135,7 @@ describe('beds', () => {
     server.setDayTime(6000);
     send({ t: 'placeBlock', x: 2, y: 64, z: 0, face: FACE_UP });
     expect(texts()).toEqual(['Respawn point set', 'You can sleep only at night']);
-    expect(p.spawnPoint).toEqual({ x: 2, y: 64, z: -1 });
+    expect(p.spawnPoint).toEqual({ x: 2, y: 64, z: -1, dimension: 'blockbound:overworld' });
     expect(p.sleeping).toBeNull();
     // Thunderstorms darken the sky enough to sleep, even at noon (vanilla isDay).
     server.sim.setWeather('thunder', 5000);

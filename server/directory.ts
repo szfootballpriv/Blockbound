@@ -258,7 +258,7 @@ export class Directory {
 
   async worlds(a: Account): Promise<WorldInfo[]> {
     const rows = await this.db.all<{ id: string; name: string; meta: string; created: number; last_played: number; chunks: number; used: string | null }>(
-      'SELECT w.id, w.name, w.meta, w.created, w.last_played, (SELECT COUNT(*) FROM chunks c WHERE c.world = w.id) AS chunks, (SELECT s.name FROM servers s WHERE s.world = w.id) AS used FROM worlds w WHERE w.owner = ? ORDER BY w.last_played DESC', a.id);
+      'SELECT w.id, w.name, w.meta, w.created, w.last_played, (SELECT COUNT(*) FROM chunks c WHERE c.world = w.id) + (SELECT COUNT(*) FROM dimension_chunks d WHERE d.world = w.id) AS chunks, (SELECT s.name FROM servers s WHERE s.world = w.id) AS used FROM worlds w WHERE w.owner = ? ORDER BY w.last_played DESC', a.id);
     return rows.map((w) => ({ id: w.id, name: w.name, seed: (JSON.parse(w.meta) as WorldMeta).seedText, created: w.created, lastPlayed: w.last_played, chunks: Number(w.chunks), usedBy: w.used }));
   }
   renameWorld(a: Account, d: Record<string, unknown>): Promise<void> {
@@ -277,6 +277,7 @@ export class Directory {
   }
   private async dropWorld(q: Sql, id: string): Promise<void> {
     await q.run('DELETE FROM chunks WHERE world = ?', id);
+    await q.run('DELETE FROM dimension_chunks WHERE world = ?', id);
     await q.run('DELETE FROM players WHERE world = ?', id);
     await q.run('DELETE FROM worlds WHERE id = ?', id);
   }
