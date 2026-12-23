@@ -48,8 +48,9 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     for (const [dx, dz] of [[2, 0], [-2, 0], [0, 2], [0, -2], [2, 1], [1, 2]]) {
       for (let y = Y + 2; y > Y - 3 && !set; y--) if (a.world.getBlock(X + dx, y, Z + dz) !== B.AIR && a.world.getBlock(X + dx, y + 1, Z + dz) === B.AIR) {
         a.now({ t: 'placeBlock', x: X + dx, y, z: Z + dz, face: 2 });
-        await wait(150);
-        if (a.world.getBlock(X + dx, y + 1, Z + dz) === B.BOOKSHELF && b.world.getBlock(X + dx, y + 1, Z + dz) === B.BOOKSHELF) set = [X + dx, y + 1, Z + dz];
+        const there = () => [a, b].every((n) => n.world.isLoadedAt(X + dx, Z + dz) && n.world.getBlock(X + dx, y + 1, Z + dz) === B.BOOKSHELF);
+        for (const end = Date.now() + 1500; !there() && Date.now() < end;) await wait(20);
+        if (there()) set = [X + dx, y + 1, Z + dz];
       }
       if (set) break;
     }
@@ -63,7 +64,8 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     s = await start(database);
     const a2 = await a.again(s.url), b2 = await b.again(s.url);
     await a2.join(info.id, { view: 3 }); await b2.join(info.id, { view: 3 }); // no password asked again
-    await until(() => a2.world.isLoadedAt(set![0], set![2]));
+    // (What they carry comes with the first tick after joining.)
+    await until(() => a2.world.isLoadedAt(set![0], set![2]) && a2.inventory.slots.some(Boolean));
     expect(a2.world.getBlock(...set!)).toBe(B.BOOKSHELF);
     expect(Math.hypot(a2.info.x - at.x, a2.info.y - at.y, a2.info.z - at.z)).toBeLessThan(0.2);
     expect(a2.inventory.slots[5]).toMatchObject({ item: 'blockbound:diamond_pickaxe', ench: { efficiency: 3 } });
@@ -80,7 +82,6 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
     s = await start(database);
     const a3 = await a.again(s.url);
     for (const end = Date.now() + 40_000; ;) { const r = await refusal(a3.join(info.id, { view: 3 })); if (!r) break; if (Date.now() > end) throw new Error(`still ${r}`); await wait(1000); }
-    // (What they carry comes with the first tick after joining.)
     await until(() => a3.world.isLoadedAt(set![0], set![2]) && a3.inventory.slots.some(Boolean));
     expect(a3.inventory.slots[7]).toMatchObject({ item: 'blockbound:emerald', count: 9 });
     expect(a3.world.getBlock(...set!)).toBe(B.BOOKSHELF);

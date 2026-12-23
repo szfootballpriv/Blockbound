@@ -117,9 +117,11 @@ checked against these.
 
 These cover Stages 1 to 7.5 as well, so they are the regression check too. One full run of the browser tests had three
 failures, all in the tests: one expected dry soil beside water, one read the page before it had loaded, and one compared
-pictures of blocks that move or change (stem veins, nylium). They were corrected and pass. In the last full run of the
-unit tests one ran out of its five seconds while the machine was busy; it takes 2.6 alone and now has 20.
-A new network test also claimed a database that another one was using, which the server rightly refuses; it now has its own.
+pictures of blocks that move or change (stem veins, nylium). They were corrected and pass. The unit tests had failures only when
+twice as many ran as the machine has cores: two ran out of their five seconds, two missed a speed limit by a hair, and the
+restart test looked before things had arrived. The waits were made right (the restart test then passed 16 times of 16, most
+of them under full load), the speed limits left as they are. The numbers above are from one clean run on the final code.
+A new network test also claimed a database that another one was using, which the server rightly refuses; it has its own now.
 
 What was played for the Nether, among others:
 

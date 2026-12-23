@@ -417,7 +417,7 @@ describe('spawning', () => {
     const allowed: Record<string, string[]> = { nether_wastes: ['zombified_piglin', 'piglin', 'ghast', 'magma_cube', 'enderman'], soul_sand_valley: ['skeleton', 'ghast', 'enderman'], basalt_deltas: ['magma_cube', 'ghast'], crimson_forest: ['hoglin', 'piglin', 'zombified_piglin'], warped_forest: ['enderman'] };
     for (const b of NETHER_BIOMES) for (const t of got[b]) expect(allowed[b], `${t} in ${b}`).toContain(t);
     expect(got.nether_wastes).toContain('zombified_piglin'); expect(got.basalt_deltas).toContain('magma_cube'); expect(got.crimson_forest).toContain('hoglin'); expect(got.crimson_forest).toContain('piglin'); expect(got.warped_forest).toEqual(['enderman']);
-  });
+  }, 20_000);
   it('none on Peaceful but striders, which come up in the lava', () => {
     const lava = (w: ReturnType<typeof setup>['w']) => { for (let x = -48; x < 64; x++) for (let z = -48; z < 64; z++) { w.setBlock(x, 63, z, B.LAVA); } };
     const got = [...spawnIn('nether_wastes', 2400, { difficulty: 'peaceful', prepare: lava }).keys()]; expect(got.filter((t) => t !== 'strider')).toEqual([]); 
