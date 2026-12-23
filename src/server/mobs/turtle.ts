@@ -61,6 +61,7 @@ class LayEggGoal extends MoveToBlockGoal {
     if (m.laying <= 200) return;
     const p = this.pos!;
     this.env.world.setBlock(p.x, p.y + 1, p.z, TURTLE_EGGS[1 + Math.floor(this.env.rand() * 4)][0]);
+    this.env.sound(m, 'entity.turtle.lay_egg', 0.3, 0.9 + Math.random() * 0.2);
     m.pregnant = false;
     m.setLaying(0);
     m.inLove = 600;
@@ -183,8 +184,8 @@ class StompEggsGoal extends MoveToBlockGoal {
     if (!EGG_STATE[id]) return;
     if (this.ticks > 0 && m.onGround) m.vy = 0.3;
     if (this.ticks % 2 === 0 && !m.onGround) m.vy = Math.min(m.vy, -0.3);
-    if (this.ticks % 6 === 5) this.env.blockBroken(p.x, p.y, p.z, id);
-    if (this.ticks++ > 60) { this.env.blockBroken(p.x, p.y, p.z, id); w.setBlock(p.x, p.y, p.z, AIR); }
+    if (this.ticks % 6 === 5) { this.env.blockBroken(p.x, p.y, p.z, id); this.env.sound(m, 'entity.zombie.destroy_egg', 0.5, 0.9 + Math.random() * 0.2); }
+    if (this.ticks++ > 60) { this.env.blockBroken(p.x, p.y, p.z, id); this.env.sound(m, 'entity.turtle.egg_break', 0.7, 0.9 + Math.random() * 0.2); w.setBlock(p.x, p.y, p.z, AIR); }
   }
 }
 

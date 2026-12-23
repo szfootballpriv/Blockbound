@@ -1,3 +1,4 @@
+import type { SoundName } from '../../audio/names';
 import { tickHappyGhast, useOnHappyGhast } from './happyGhast';
 import { bonusDamage, enchantLevel, protection, wearAfter } from '../../inventory/enchantments';
 import { setAlight, targetKind } from '../enchantHits';
@@ -60,7 +61,7 @@ import { tickCamel, standAtOnce } from './camel';
 import { CREEP, DASH } from './cat';
 import { CROUCH_TICKS, clearFoxStates } from './fox';
 import './piglin';
-import { admire, pocketed, piglinHoard, piglinHurt, piglinSlot, piglinTakes, takesGold, tickPiglin, angerPiglins } from './piglin';
+import { admire, lovedByPiglins, pocketed, piglinHoard, piglinHurt, piglinSlot, piglinTakes, takesGold, tickPiglin, angerPiglins } from './piglin';
 import { HOMESICK_TICKS, hoglinHurt, outOfPlace, tickBlaze, tickGhast, tickStrider, tickZombified, tuskThrow } from './nether';
 import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
@@ -125,6 +126,8 @@ export interface MobHost {
   throwPotion(m: Mob, p: MobPlayer, item: string): void;
   /** How bright the moon is, 0 (new) to 1 (full). */
   moon(): number;
+  /** Something to be heard at a place. */
+  sound?(name: SoundName, x: number, y: number, z: number, volume?: number, pitch?: number): void;
   /** A puff of smoke the size of a mob. */
   puff(m: Mob): void;
   playerEffect(id: string, effect: EffectId, ticks: number): void;
@@ -576,6 +579,44 @@ export class MobManager implements MobEnv {
   event(m: Mob, event: MobEvent): void {
     this.events.push({ id: m.id, event });
   }
+  sound(m: Mob, name: SoundName, volume = 1, pitch = 1): void {
+    this.host.sound?.(name, m.x, m.y + m.height / 2, m.z, volume, pitch * (m.baby ? 1.5 : 1));
+  }
+  /**
+   * What a change of mood sounds like (vanilla: the piglins' and hoglins'
+   * brains, Fox and EnderMan setTarget): the moment it goes for someone,
+   * runs from something, or holds up a piece of gold.
+   */
+  private voiceMood(m: Mob): void {
+    const after = m.target !== null && !m.dead, runs = m.fleeing !== null, looks = m.admiring > 0, was = m.mood;
+    if (after && !was.after) {
+      const name = ({ piglin: 'entity.piglin.angry', piglin_brute: 'entity.piglin_brute.angry', hoglin: 'entity.hoglin.angry', zoglin: 'entity.zoglin.angry', zombified_piglin: 'entity.zombified_piglin.angry', fox: 'entity.fox.aggro', wolf: 'entity.wolf.growl', enderman: 'entity.enderman.scream', ocelot: 'entity.cat.hiss' } as Partial<Record<MobType, SoundName>>)[m.type];
+      if (name) this.sound(m, name, 1, 0.9 + Math.random() * 0.2);
+    }
+    if (runs && !was.runs && (m.type === 'piglin' || m.type === 'hoglin')) this.sound(m, `entity.${m.type}.retreat`);
+    if (looks && !was.looks) this.sound(m, 'entity.piglin.admiring_item');
+    was.after = after; was.runs = runs; was.looks = looks;
+    if (m.type === 'strider' && m.tempted && Math.random() < 1 / 140) this.sound(m, 'entity.strider.happy');
+    else if (m.type === 'strider' && m.lastHurtBy !== null && Math.random() < 1 / 60) this.sound(m, 'entity.strider.retreat');
+    if (m.bee?.pollinating && m.age % 20 === 0 && Math.random() < 0.4) this.sound(m, 'entity.bee.pollinate');
+    if (m.type === 'happy_ghast') {
+      const ridden = m.riders.length > 0;
+      if (ridden !== was.ridden) this.sound(m, ridden ? 'entity.happy_ghast.harness_goggles_down' : 'entity.happy_ghast.harness_goggles_up');
+      was.ridden = ridden;
+    }
+    if (m.leapt) { this.sound(m, m.leapt === 'dash' ? 'entity.camel.dash' : 'entity.horse.jump', m.leapt === 'dash' ? 1 : 0.4); m.leapt = null; }
+    if (m.def.mount?.dash && m.dashWait === 1) this.sound(m, 'entity.camel.dash_ready');
+  }
+  /** What it says of itself (vanilla PiglinAi.getSoundForCurrentActivity and AbstractVillager.getAmbientSound); null: its usual. */
+  private speech(m: Mob): SoundName | null {
+    if (m.type === 'villager' || m.type === 'wandering_trader') return m.trader?.customer != null ? `entity.${m.type}.trade` : null;
+    if (m.type !== 'piglin' || m.baby || m.target !== null) return null;
+    if (m.fleeing) return 'entity.piglin.retreat';
+    if (m.admiring > 0) return 'entity.piglin.admiring_item';
+    if (m.merry > 0) return 'entity.piglin.celebrate';
+    for (const p of this.host.players()) if (p.held && lovedByPiglins(p.held) && (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 < 64 && this.canSee(m, p.x, p.eyeY, p.z)) return 'entity.piglin.jealous';
+    return null;
+  }
   attack(m: Mob, p: MobPlayer): boolean {
     const hit = p.mob ? this.mobAttackMob(m, p.mob) : this.host.attackPlayer(m, p);
     if (hit && m.def.family === 'hoglin') {
@@ -591,6 +632,7 @@ export class MobManager implements MobEnv {
   }
   dropHorn(m: Mob): void {
     if (!m.horns) return;
+    this.sound(m, 'entity.goat.horn_break');
     const side = m.horns === 3 ? 1 + Math.floor(this.rand() * 2) : m.horns;
     m.horns &= ~side;
     m.extraVersion++;
@@ -599,6 +641,7 @@ export class MobManager implements MobEnv {
   }
   laySpawn(m: Mob, x: number, y: number, z: number): void {
     this.world.setBlock(x, y, z, FROGSPAWN);
+    this.sound(m, 'entity.frog.lay_spawn');
     m.persistent = true;
   }
   /**
@@ -864,6 +907,7 @@ export class MobManager implements MobEnv {
     const cur = m.equipment.mainhand;
     const isFood = (id: string) => !!getItem(id)?.food;
     if (cur && !(m.sinceEaten > 0 && isFood(stack.item) && !isFood(cur.item))) return false;
+    if (cur) this.sound(m, 'entity.fox.spit');
     if (cur) this.host.spawnItem(m.x - Math.sin(m.yaw), m.y + 1, m.z - Math.cos(m.yaw), { ...cur });
     m.setEquip('mainhand', { ...stack, count: 1 });
     m.dropChances.mainhand = 2;
@@ -1203,8 +1247,10 @@ export class MobManager implements MobEnv {
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
       m.ambientTime = -m.def.ambientInterval;
-      this.event(m, 'ambient');
+      const own = this.speech(m);
+      if (own) this.sound(m, own, 1, 0.9 + Math.random() * 0.2); else this.event(m, 'ambient');
     }
+    this.voiceMood(m);
     this.tickSurroundings(m);
     if (m.dead) return;
     if (familyOf(m.type) === 'zombie' && !m.noAi && this.tickConversion(m)) return;
@@ -1217,7 +1263,7 @@ export class MobManager implements MobEnv {
     let taut = false;
     if (m.leash && !m.vehicle) {
       const s = tickLeash(m, this.leashWorld, m.lastHurtBy !== null && m.age - m.lastHurtByTime < 60);
-      if (s === 'broken') this.unleash(m, true);
+      if (s === 'broken') { this.unleash(m, true); this.sound(m, 'item.lead.break'); }
       taut = s === 'taut';
     }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
@@ -1339,6 +1385,7 @@ export class MobManager implements MobEnv {
     f.headYaw = m.headYaw;
     f.noAi = m.noAi;
     this.event(f, 'grow');
+    this.sound(f, 'entity.tadpole.grow_up', 0.15);
     this.remove(m);
   }
 
@@ -1810,12 +1857,13 @@ export class MobManager implements MobEnv {
     if (m.growAge === 0 && m.inLove <= 0) {
       m.inLove = LOVE_TICKS;
       m.loveCause = playerId;
-      this.event(m, 'love');
+      this.event(m, 'love'); this.event(m, 'fed');
       return true;
     }
     if (m.baby) {
       // vanilla AgeableMob.ageUp(getSpeedUpSecondsWhenFeeding(-age), true)
       this.growBy(m, Math.floor(Math.floor(-m.growAge / 20) * 0.1));
+      this.event(m, 'fed');
       return true;
     }
     return false;
@@ -1840,12 +1888,16 @@ export class MobManager implements MobEnv {
 
   /** A player uses an item, or a bare hand, on a mount nobody rides (vanilla AbstractHorse.mobInteract). */
   interactMount(m: Mob, playerId: string, item: string | null, sneaking = false): 'used' | 'done' | 'ride' | false {
-    if (m.type === 'happy_ghast') return useOnHappyGhast(m, item, sneaking, () => this.growBy(m, Math.floor(Math.floor(-m.growAge / 20) * 0.1)));
+    if (m.type === 'happy_ghast') {
+      const did = useOnHappyGhast(m, item, sneaking, () => this.growBy(m, Math.floor(Math.floor(-m.growAge / 20) * 0.1)));
+      if (did === 'used') { if (m.baby) this.event(m, 'fed'); else this.sound(m, 'entity.happy_ghast.equip'); }
+      return did;
+    }
     if (m.type === 'strider') {
       // vanilla Strider.mobInteract: fed like any animal, saddled when grown, and then sat on.
       if (!m.alive) return false;
       if (item && m.def.food.includes(item)) return this.feed(m, playerId) ? 'used' : false;
-      if (item === 'blockbound:saddle' && !m.baby && !m.steed!.saddle) { m.steed!.saddle = { item, count: 1 }; m.steed!.version++; m.extraVersion++; return 'used'; }
+      if (item === 'blockbound:saddle' && !m.baby && !m.steed!.saddle) { m.steed!.saddle = { item, count: 1 }; m.steed!.version++; m.extraVersion++; this.sound(m, 'entity.strider.saddle', 0.5); return 'used'; }
       return m.steed!.saddle && !m.isVehicle && !sneaking ? 'ride' : false;
     }
     if (!m.alive || m.passengers.length || m.riders.length >= (m.def.mount?.seats ?? 0)) return false;
@@ -1853,7 +1905,14 @@ export class MobManager implements MobEnv {
       const ate = feedMount(m, item, playerId, this, (b, s) => this.growBy(b, s), (b, id) => { b.inLove = LOVE_TICKS; b.loveCause = id; this.event(b, 'love'); });
       return ate ? 'used' : false;
     }
-    return useOnMount(m, item);
+    const did = useOnMount(m, item);
+    if (did === 'used') {
+      const llama = familyOf(m.type) === 'llama';
+      if (item === 'blockbound:saddle') this.sound(m, 'item.saddle.equip', 0.5);
+      else if (item === 'blockbound:chest') this.sound(m, llama ? 'entity.llama.chest' : 'entity.donkey.chest', 1, 0.9 + Math.random() * 0.2);
+      else this.sound(m, llama ? 'entity.llama.swag' : 'entity.horse.armor', 0.5);
+    } else if (did === 'done' && m.standing) this.sound(m, `entity.${m.type === 'donkey' || m.type === 'mule' ? m.type : 'horse'}.angry`, 0.8);
+    return did;
   }
 
   /** Shears take a mount's saddle or armor off; false when it wears none. */
@@ -1862,6 +1921,7 @@ export class MobManager implements MobEnv {
     if (!st) return false;
     this.host.spawnItem(m.x, m.y + m.height * 0.75, m.z, st);
     this.event(m, 'shear');
+    if (m.type === 'happy_ghast') this.sound(m, 'entity.happy_ghast.unequip');
     return true;
   }
 
@@ -2040,6 +2100,7 @@ export class MobManager implements MobEnv {
       if (item === 'blockbound:wolf_armor' && !worn && !m.baby) {
         m.setEquip('chest', damage > 0 ? { item, count: 1, damage } : { item, count: 1 });
         m.dropChances.chest = 2;
+        this.sound(m, 'item.armor.equip_generic');
         return 'used';
       }
       if (item === 'blockbound:shears' && worn) {
@@ -2051,6 +2112,7 @@ export class MobManager implements MobEnv {
       if (item === 'blockbound:armadillo_scute' && worn && (worn.damage ?? 0) > 0 && m.orderedToSit) {
         worn.damage = Math.max(0, worn.damage! - 8);
         if (worn.damage === 0) delete worn.damage;
+        this.sound(m, 'item.armor.equip_generic', 1, 1.3);
         m.extraVersion++;
         return 'used';
       }
@@ -2104,6 +2166,7 @@ export class MobManager implements MobEnv {
     if (!m.noAi && (m.age + m.id) % 5 === 0 && scaredBySomething(m, this)) m.danger = DANGER_TICKS;
     if (!m.baby && --m.scuteTime <= 0) {
       this.drop(m, 'blockbound:armadillo_scute');
+      this.sound(m, 'entity.armadillo.scute_drop', 1, 0.8 + Math.random() * 0.4);
       m.scuteTime = scutePause(this);
     }
   }

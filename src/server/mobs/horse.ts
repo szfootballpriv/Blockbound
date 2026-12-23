@@ -143,7 +143,7 @@ export function tickMount(m: Mob, env: MobEnv): void {
   if (m.type === 'camel') return;
   if (m.type !== 'skeleton_horse' && !m.noAi) {
     if (!m.eating && !m.isVehicle && !m.standing && Math.floor(env.rand() * 300) === 0
-      && env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y) - 1, Math.floor(m.z), AIR) === GRASS_BLOCK) { m.eating = true; m.grazeTime = 0; }
+      && env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y) - 1, Math.floor(m.z), AIR) === GRASS_BLOCK) { m.eating = true; m.grazeTime = 0; if (familyOf(m.type) === 'horse') env.sound(m, 'entity.horse.eat', 0.6); }
     if (m.eating && (++m.grazeTime > 50 || m.isVehicle)) { m.eating = false; m.grazeTime = 0; }
   }
   if (m.standing) {
@@ -265,7 +265,7 @@ export class RandomRearGoal extends Goal {
     }
     return false;
   }
-  start(): void { rear(this.m); }
+  start(): void { rear(this.m); this.env.event(this.m, 'ambient'); }
   canContinue(): boolean { return false; }
 }
 

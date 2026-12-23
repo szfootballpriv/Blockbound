@@ -192,6 +192,11 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .controls-help { font-size: calc(7 * var(--px)); line-height: 1.5; width: min(calc(300 * var(--px)), 92vw); flex-shrink: 1; min-height: 0; overflow-y: auto; margin: calc(3 * var(--px)) 0; }
 .controls-help h3 { font-size: inherit; color: #ffff55; font-weight: normal; margin: calc(4 * var(--px)) 0 calc(1 * var(--px)); }
 .controls-help p { margin: 0 0 calc(1 * var(--px)); }
+.screen[data-screen=sounds] .options-grid { flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: #8b8b8b #000; }
+.credits { flex-shrink: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; width: min(calc(340 * var(--px)), 94vw); box-sizing: border-box; padding: calc(4 * var(--px)) calc(8 * var(--px)); background: rgba(0, 0, 0, 0.45); font-size: max(calc(6 * var(--px)), 11px); line-height: 1.5; text-align: left; overflow-wrap: anywhere; scrollbar-width: thin; scrollbar-color: #8b8b8b #000; }
+.credits h2, .credits h3 { font-size: calc(8 * var(--px)); margin: calc(6 * var(--px)) 0 calc(3 * var(--px)); }
+.credits p, .credits li { margin: calc(2 * var(--px)) 0; }
+.credits a { color: #8fc7ff; text-shadow: none; }
 .sound-grid { max-width: calc(400 * var(--px)); }
 .sound-grid .btn { width: calc(96 * var(--px)); max-width: 30vw; }
 

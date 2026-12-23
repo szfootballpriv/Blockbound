@@ -5,7 +5,9 @@ import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
 import { KEY_BINDS_HTML, bindKeys, hotbarKeys } from './KeyBinds';
 import { tileDataUrl } from './icons';
-import { ALL_SOUNDS, type SoundName } from '../audio/synth';
+import { ALL_SOUNDS, categoryOf, type SoundCategory } from '../audio/SoundEngine';
+import type { SoundName } from '../audio/names';
+import { MOBS } from '../mobs/defs';
 
 const SPLASHES = [
   'Now in 3D!', 'Block by block!', 'Seeded and deterministic!', '100% procedural!', 'Chunk-based!',
@@ -21,22 +23,40 @@ export function esc(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]!);
 }
 
-const SOUND_GROUPS = [
-  { name: 'Blocks' }, { name: 'Player' }, { name: 'Animals' }, { name: 'Monsters' }, { name: 'Combat' }, { name: 'World' },
-] as const;
+/** The pages of the Sound Test. */
+export const SOUND_GROUPS = ['Block Materials', 'Other Blocks', 'Items', 'Player', 'Animals', 'Monsters', 'Surroundings', 'Menus & Matches'] as const;
 
-/** The Sound Test group a sound is listed under. */
-export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number]['name'] {
-  const head = name.split('.')[0];
-  if (head === 'step' || head === 'dig' || name === 'glass.break' || head === 'door' || head === 'berries') return 'Blocks';
-  if (['pig', 'cow', 'sheep', 'chicken'].includes(head) || name === 'dye.use') return 'Animals';
-  if (['zombie', 'skeleton', 'spider', 'drowned'].includes(head)) return 'Monsters';
-  if (head === 'attack' || head === 'bow' || head === 'arrow' || head === 'armor') return 'Combat';
-  if (head === 'hurt' || head === 'fall' || ['eat', 'burp', 'drink', 'milk', 'pop', 'click', 'tool'].includes(head)) return 'Player';
-  return 'World';
+/** The page a sound is listed on. */
+export function soundGroup(name: SoundName): (typeof SOUND_GROUPS)[number] {
+  const [head, second] = name.split('.');
+  if (head === 'ui' || head === 'match') return 'Menus & Matches';
+  if (head === 'ambient' || head === 'weather' || second === 'lightning_bolt' || head === 'particle') return 'Surroundings';
+  if (head === 'block') return /\.(break|place|step|hit|fall)$/.test(name) ? 'Block Materials' : 'Other Blocks';
+  if (head === 'item' || head === 'event') return 'Items';
+  if (second === 'player' || second === 'generic' || !(second.replace(/^baby_/, '') in MOBS || ['puffer_fish', 'ghastling'].includes(second))) return categoryOf(name) === 'hostile' ? 'Monsters' : second === 'player' || second === 'generic' ? 'Player' : 'Items';
+  return categoryOf(name) === 'hostile' ? 'Monsters' : 'Animals';
+}
+
+/** The sliders of Music & Sounds, in the order of Java's. */
+const LEVELS: [keyof typeof SETTING_LIMITS & `${string}olume`, string, SoundCategory | 'music'][] = [
+  ['musicVolume', 'Music', 'music'], ['weatherVolume', 'Weather', 'weather'], ['effectsVolume', 'Blocks & Effects', 'effects'], ['hostileVolume', 'Hostile Mobs', 'hostile'],
+  ['friendlyVolume', 'Friendly Mobs', 'friendly'], ['playerVolume', 'Players', 'player'], ['ambientVolume', 'Ambient', 'ambient'], ['uiVolume', 'Interface', 'ui'],
+];
+
+/** The credits as they are written: headings, paragraphs and tables, with their links. */
+export function creditsHtml(md: string): string {
+  const inline = (t: string) => esc(t).replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>').replace(/`([^`]+)`/g, '$1');
+  return md.split('\n').map((l) => {
+    if (/^#+ /.test(l)) return `<h3>${inline(l.replace(/^#+ /, ''))}</h3>`;
+    if (/^\|[ -|]*-[ -|]*$/.test(l) && !/[a-z]/i.test(l)) return '';
+    if (l.startsWith('|')) { const [who, licence, from, what] = l.split('|').slice(1, -1).map((c) => c.trim()); return who === 'Author' || who === 'Title' ? '' : `<p>${[who, licence, from, what].filter(Boolean).map(inline).join(' &middot; ')}</p>`; }
+    return l.trim() ? `<p>${inline(l)}</p>` : '';
+  }).join('');
 }
 
 export interface MenuActions {
+  /** A slider of the options was dragged a little. */
+  sliderMoved(): void;
   singleplayer(): void;
   multiplayer(): void;
   /** Set up a match against the bot. */
@@ -55,6 +75,8 @@ export interface MenuActions {
   settingsChanged(s: Settings, key: keyof Settings): void;
   /** Play a sound by name, for the Sound Test screen. */
   playSound(name: SoundName): void;
+  /** Let a volume be heard, after its slider moved. */
+  previewSound(of: SoundCategory | 'music' | 'master'): void;
 }
 
 /**
@@ -336,7 +358,7 @@ export class Menus {
     const { slider, toggle, link } = this.optionControls(grid, s);
     const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
     slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
-    slider('volume', (v) => `Master Volume: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);
+    link('sounds', 'Music & Sounds...', () => this.soundOptions(() => this.options(back, inGame), inGame));
     slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
@@ -369,7 +391,6 @@ export class Menus {
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));
     link('keyBinds', 'Key Binds...', () => this.keyBinds(() => this.options(back, inGame), inGame));
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
-    link('soundTest', 'Sound Test...', () => this.soundTest(() => this.options(back, inGame), inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
       for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
@@ -378,6 +399,35 @@ export class Menus {
       }
       this.options(back, inGame);
     });
+  }
+
+  /** Volumes, each heard as its slider moves; muting; how often there is music; every sound there is, and who made them. */
+  soundOptions(back: () => void, inGame: boolean): void {
+    const s = this.settings();
+    const el = this.show(`
+      <h2>Music &amp; Sound Options</h2>
+      <div class="options-grid" data-grid></div>
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sounds' });
+    const again = () => this.soundOptions(back, inGame), { slider, toggle, link } = this.optionControls(el.querySelector<HTMLDivElement>('[data-grid]')!, s);
+    const label = (name: string) => (v: number) => `${name}: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`;
+    slider('volume', label('Master Volume'), 0.01, () => this.actions.previewSound('master'));
+    toggle('muted', (v) => `Mute Everything: ${v ? 'ON' : 'OFF'}`, (v) => !v);
+    for (const [key, name, of] of LEVELS) slider(key, label(name), 0.01, () => this.actions.previewSound(of));
+    toggle('musicFrequency', (v) => `Music Frequency: ${{ constant: 'Constant', frequent: 'Frequent', default: 'Default' }[v]}`, (v) => (v === 'default' ? 'frequent' : v === 'frequent' ? 'constant' : 'default'));
+    link('soundTest', 'Sound Test...', () => this.soundTest(again, inGame));
+    link('credits', 'Sound Credits...', () => void this.soundCredits(again, inGame));
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+  }
+
+  /** Who made the sounds and the music: docs/AUDIO_CREDITS.md, as a list. */
+  async soundCredits(back: () => void, inGame: boolean): Promise<void> {
+    const el = this.show(`
+      <h2>Sound Credits</h2>
+      <div class="credits" data-credits>...</div>
+      <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sound-credits' });
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
+    const md = await import('../../docs/AUDIO_CREDITS.md?raw').then((m) => m.default, () => 'The list could not be loaded.');
+    el.querySelector('[data-credits]')!.innerHTML = creditsHtml(md);
   }
 
   /**
@@ -392,14 +442,15 @@ export class Menus {
       <div class="btn-row"><button class="btn" data-action="done">Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'sound-test' });
     const g = SOUND_GROUPS[group];
     const groupBtn = el.querySelector<HTMLButtonElement>('[data-action=group]')!;
-    groupBtn.textContent = `Group: ${g.name}`;
+    groupBtn.textContent = `Group: ${g}`;
     groupBtn.addEventListener('click', () => this.soundTest(back, inGame, (group + 1) % SOUND_GROUPS.length));
     const grid = el.querySelector<HTMLDivElement>('[data-grid]')!;
-    for (const name of ALL_SOUNDS.filter((n) => soundGroup(n) === g.name)) {
+    for (const name of ALL_SOUNDS.filter((n) => soundGroup(n) === g)) {
       const b = document.createElement('button');
       b.className = 'btn';
       b.dataset.sound = name;
-      b.textContent = name;
+      b.textContent = name.replace(/^(block|entity|item|ambient)\./, '').replace(/_/g, ' ');
+      b.title = name;
       b.addEventListener('click', () => this.actions.playSound(name));
       grid.appendChild(b);
     }
@@ -424,7 +475,7 @@ export class Menus {
 
   /** Builders for option sliders, toggles and sub-screen buttons appended to `grid`. */
   private optionControls(grid: HTMLDivElement, s: Settings) {
-    const slider = (key: keyof typeof SETTING_LIMITS, label: (v: number) => string, step: number) => {
+    const slider = (key: keyof typeof SETTING_LIMITS, label: (v: number) => string, step: number, moved?: () => void) => {
       const [lo, hi] = SETTING_LIMITS[key];
       const wrap = document.createElement('div');
       wrap.className = 'slider';
@@ -443,6 +494,7 @@ export class Menus {
         (s as unknown as Record<string, number>)[key] = Number(input.value);
         sync();
         this.actions.settingsChanged(s, key);
+        if (moved) moved(); else this.actions.sliderMoved();
       });
       sync();
       grid.appendChild(wrap);

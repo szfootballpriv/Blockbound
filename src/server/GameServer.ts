@@ -1,3 +1,4 @@
+import type { SoundName } from '../audio/names';
 import { OVERWORLD } from '../world/dimensions';
 import type { Dimensions } from './Dimensions';
 import type { SavedMob } from './mobs/Mob';
@@ -61,7 +62,7 @@ import { GUARDED } from './mobs/piglin';
 import { spurt } from './mobs/nether';
 import { validFloor } from './mobs/spawner';
 import { CURRENT } from '../world/bubbles';
-import { portalAxis } from '../world/portalShape';
+import { isPortal, portalAxis } from '../world/portalShape';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
@@ -108,6 +109,8 @@ export interface ServerPlayer {
   tickZ: number;
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
+  /** The chest or barrel they are looking into: where, for its lid's sound. */
+  lid: { key: string; kind: 'chest' | 'barrel'; x: number; y: number; z: number } | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
   using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
@@ -184,7 +187,7 @@ export function createServerPlayer(init: {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
-    inventory, stats, breaking: null, late: [], menu: null, using: null,
+    inventory, stats, breaking: null, late: [], menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
@@ -299,7 +302,7 @@ export class GameServer {
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.uses = new BlockUses(this);
-    this.switches = new Switches(world, (kind, x, y, z) => this.fx(kind, x, y, z));
+    this.switches = new Switches(world, (kind, x, y, z, id) => this.fx(kind, x, y, z, id));
     this.sim.onSwitch = (x, y, z) => this.switches.due(x, y, z, this.weights());
     world.onBlockChanged((ch) => { if (B.SHAPE_STATE[ch.prev] && !B.SHAPE_STATE[ch.id]) this.switches.gone(ch.x, ch.y, ch.z, ch.prev); });
     this.sim.onNest = (x, y, z) => {
@@ -310,7 +313,8 @@ export class GameServer {
     };
     this.sim.onGhastling = (x, y, z, facing) => { this.mobs.hatchGhastling(x, y, z, B.TURN_OF[facing] * -Math.PI / 8 + Math.PI); this.fxAt('ghastling', x + 0.5, y + 0.5, z + 0.5); };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
-    this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
+    this.sim.onHydration = (x, y, z) => this.sound('block.dried_ghast.transition', x + 0.5, y + 0.5, z + 0.5);
+    this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); this.sound(hatched ? 'entity.turtle.egg_hatch' : 'entity.turtle.egg_crack', x + 0.5, y + 0.2, z + 0.5, 0.7, 0.9 + Math.random() * 0.2); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
     this.sim.onPortalTick = (x, y, z) => {
       // vanilla NetherPortalBlock.randomTick: now and then a zombified piglin comes through on its own.
       if (!this.mobs.spawning || this.rng.nextInt(2000) >= DIFFICULTIES.indexOf(this._difficulty)) return;
@@ -383,8 +387,8 @@ export class GameServer {
         t.owner = m.id;
         const dx = p.x - m.x, dz = p.z - m.z;
         t.shoot(dx, p.eyeY - 1.1 - t.y + Math.hypot(dx, dz) * 0.2, dz, 0.75, 8, () => this.rng.next());
-        this.fxAt('eggThrow', m.x, m.eyeY, m.z);
       },
+      sound: (name, x, y, z, volume, pitch) => this.sound(name, x, y, z, volume, pitch),
       moon: () => MOON_BRIGHTNESS[moonPhase(this.sim.time.day)],
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
@@ -430,7 +434,7 @@ export class GameServer {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
       landed: (a) => {
-        this.fxAt('arrowHit', a.x, a.y, a.z);
+        this.arrowStruck(a);
         // vanilla CampfireBlock.onProjectileHit: an arrow on fire lights one that is out.
         if (a.fire > 0) this.uses.kindle(a.groundX, a.groundY, a.groundZ);
       },
@@ -482,6 +486,7 @@ export class GameServer {
       hatch: (type, x, y, z) => this.mobEvent(this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'), 'poof'),
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
+    this.blockEntities.humming = (x, y, z) => this.sound('block.beehive.work', x + 0.5, y, z + 0.5);
     this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
     this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
     this.blockEntities.rand = rand;
@@ -489,7 +494,10 @@ export class GameServer {
     world.onChunkAdded((c) => { this.entities.chunkLoaded(c); this.blockEntities.chunkLoaded(c); });
     world.onChunkRemoved((c) => { this.entities.storeInChunk(c, true); this.blockEntities.storeInChunk(c, true); });
     // Plants that lose their support or are washed away by water drop their loot.
+    let portalOut = -1;
     world.onBlockChanged((ch) => {
+      // A portal goes out all at once: it is heard once.
+      if (isPortal(ch.prev) && !isPortal(ch.id) && portalOut !== this.tickCount) { portalOut = this.tickCount; this.sound('block.portal.break', ch.x + 0.5, ch.y + 0.5, ch.z + 0.5); }
       if ((BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) || (B.ANCHOR_CHARGE[ch.prev] >= 0 && B.ANCHOR_CHARGE[ch.id] < 0)) this.bedRemoved(ch.x, ch.y, ch.z);
       const def = getBlock(ch.prev);
       if ((def.survive === 'none' && ch.prev !== B.COBWEB) || FIRE_AGE[ch.prev] >= 0) return;
@@ -497,7 +505,8 @@ export class GameServer {
       if (ch.id !== AIR && FLUID_KIND[ch.id] !== FLUID_WATER) return;
       const k = `${ch.x},${ch.y},${ch.z}`;
       if (this.noDrop.delete(k)) return;
-      this.breakFx(ch.x, ch.y, ch.z, ch.prev);
+      // (Water takes them without a sound: vanilla FlowingFluid.beforeDestroyingBlock only drops them.)
+      if (ch.id === AIR) this.breakFx(ch.x, ch.y, ch.z, ch.prev);
       if (def.survive === 'double_upper') return; // the lower half carries the loot
       for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand)) this.entities.popResource(ch.x, ch.y, ch.z, s);
     });
@@ -1184,6 +1193,7 @@ export class GameServer {
     if (s.damage >= def.maxDamage) {
       p.inventory.armor[i] = null;
       p.send({ t: 'toolBroke', item: s.item });
+      this.sound('entity.item.break', p.x, p.y + 1, p.z, 0.8, 0.8 + Math.random() * 0.4, p);
     }
     this.markInv(p);
   }
@@ -1363,7 +1373,7 @@ export class GameServer {
       }
       const id = this.world.getBlock(bed.x, bed.y, bed.z), charge = this.world.dimension.natural ? 0 : B.ANCHOR_CHARGE[id];
       const at = BLOCKS[id].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : charge > 0 ? this.besideAnchor(bed.x, bed.y, bed.z) : null;
-      if (at && charge > 0) this.world.setBlock(bed.x, bed.y, bed.z, B.RESPAWN_ANCHORS[charge - 1]); // each time costs a charge
+      if (at && charge > 0) { this.world.setBlock(bed.x, bed.y, bed.z, B.RESPAWN_ANCHORS[charge - 1]); this.sound('block.respawn_anchor.deplete', bed.x + 0.5, bed.y + 0.5, bed.z + 0.5); } // each time costs a charge
       if (at) return at;
       p.spawnPoint = null;
       p.send({ t: 'message', text: 'You have no home bed or charged respawn anchor, or it was obstructed' });
@@ -1642,7 +1652,7 @@ export class GameServer {
 
   private startUsing(p: ServerPlayer, hand: Hand): void {
     const slot = p.inventory.handSlot(hand), s = p.inventory.at(slot);
-    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; };
+    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
     if (s && (p.cooldowns.get(s.item) ?? 0) > this.tickCount) { p.send({ t: 'useFinished', done: false }); return; }
     if (s && (getItem(s.item)?.use === 'block' || getItem(s.item)?.use === 'spear')) { start(); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
@@ -1770,7 +1780,7 @@ export class GameServer {
       u.ticks = Math.min(u.ticks + 1, 72000);
       // vanilla CrossbowItem.onUseTick: heard at a fifth and at half of the way.
       const load = loadTicks(s), begun = Math.ceil(load * 0.2), half = Math.ceil(load * 0.5);
-      if (u.ticks === begun || u.ticks === half) this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, u.ticks === begun ? 0 : 1);
+      if (u.ticks === begun || u.ticks === half) { if (u.ticks === begun && enchantLevel(s, 'quick_charge')) this.sound('item.crossbow.quick_charge', p.x, p.y + 1, p.z, 0.5); else this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, u.ticks === begun ? 0 : 1); }
       return;
     }
     const food = getItem(s.item)?.food;
@@ -1808,6 +1818,7 @@ export class GameServer {
         }
         this.markInv(p);
       }
+      this.sound('entity.player.burp', p.x, p.y + 1.5, p.z, 0.5, 0.9 + Math.random() * 0.1, p);
     }
     this.stopUsing(p, true);
   }
@@ -1879,6 +1890,7 @@ export class GameServer {
     const cp = Math.cos(pitch), sp = Math.sin(pitch), sy = Math.sin(yaw), cy = Math.cos(yaw);
     for (const side of enchantLevel(s, 'multishot') ? [0, 1, -1] : [0]) {
       const a = this.entities.spawnArrow(p.x, ey, p.z);
+      a.crossbow = true;
       a.owner = p.id;
       a.ownerName = p.name;
       a.pickup = free || side ? 'creativeOnly' : 'allowed';
@@ -2202,7 +2214,7 @@ export class GameServer {
         return true;
       }
     }
-    if (m.leash?.holder === p.id) { this.mobs.unleash(m, p.gameMode !== 'creative'); this.leashSound(m.x, m.y + 0.5, m.z); return true; }
+    if (m.leash?.holder === p.id) { this.mobs.unleash(m, p.gameMode !== 'creative'); this.sound('item.lead.untied', m.x, m.y + 0.5, m.z); return true; }
     if (held?.item === 'blockbound:lead' && canLeash(m) && !(m.leash && !/^(mob|knot):/.test(m.leash.holder))) {
       if (m.leash) this.mobs.unleash(m, true);
       this.mobs.leash(m, p.id);
@@ -2251,11 +2263,12 @@ export class GameServer {
     // vanilla Armadillo.mobInteract: brushing one costs the brush 16 of its 64 uses.
     if (held?.item === 'blockbound:brush' && this.mobs.brush(m)) {
       this.damageHeldItem(p, 16);
+      this.sound('entity.armadillo.brush', m.x, m.y + 0.3, m.z);
       return true;
     }
     // vanilla Cow and Goat.mobInteract: a bucket on a grown cow or goat fills with milk (creative keeps the empty bucket).
     if (held?.item === 'blockbound:bucket' && (m.type === 'cow' || m.type === 'goat') && !m.baby) {
-      this.fx('milk', m.x, m.y + 1, m.z);
+      this.fx('milk', m.x, m.y + 1, m.z, m.type);
       const inv = p.inventory;
       if (p.gameMode === 'creative') {
         if (inv.findSlot('blockbound:milk_bucket') < 0) inv.add('blockbound:milk_bucket', 1);
@@ -2400,6 +2413,9 @@ export class GameServer {
   }
 
   /** Mobs and living, non-spectating players near an arrow's path. */
+  private arrowStruck(a: Arrow): void {
+    if (a.crossbow) this.sound('item.crossbow.hit', a.x, a.y, a.z, 1, 1.2 / (Math.random() * 0.2 + 0.9)); else this.fxAt('arrowHit', a.x, a.y, a.z);
+  }
   private *arrowTargets(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, owner?: number | string | null): Generator<ArrowTarget> {
     // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
@@ -2439,6 +2455,7 @@ export class GameServer {
         player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
         mob: mobShooter?.alive ? mobShooter : undefined,
       });
+      if (dealt > 0) this.arrowStruck(a);
       if (dealt > 0 && shooter) this.mobs.noteFight(shooter.id, 'hit', m);
       if (dealt <= 0) { m.fire = fire; return false; }
       if (a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
@@ -2458,6 +2475,10 @@ export class GameServer {
     const { dealt, fresh } = this.strike(p, amount, 'arrow', a, 0, a.pierce > 0);
     if (typeof a.owner === 'string' && a.owner !== p.id && dealt > 0) p.foe = { name: a.ownerName, tick: this.tickCount };
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
+    this.arrowStruck(a);
+    // The archer hears that it struck home (vanilla ClientboundGameEvent ARROW_HIT_PLAYER).
+    const by = typeof a.owner === 'string' && a.owner !== p.id ? this.players.get(a.owner) : undefined;
+    if (by) by.send({ t: 'sound', name: 'entity.arrow.hit_player', x: by.x, y: by.y + 1, z: by.z, volume: 0.18, pitch: 0.45 });
     const archer = typeof a.owner === 'number' ? this.mobs.mobs.get(a.owner) : undefined;
     if (archer?.alive) this.mobs.noteFight(p.id, 'hurtBy', archer);
     const base = { strength: 0.4, x: back.x, z: back.z };
@@ -2483,7 +2504,7 @@ export class GameServer {
     // vanilla SplashPotionItem: lobbed, 20 degrees above the look and slower than an egg.
     const bottle = stack.item === 'blockbound:experience_bottle', splash = bottle || getItem(stack.item)?.splash; // vanilla ExperienceBottleItem: the same, a little faster
     t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, bottle ? 0.7 : splash ? 0.5 : 1.5, 1, () => this.rng.next());
-    this.fx('eggThrow', p.x, p.y + 1.5, p.z);
+    this.fx('eggThrow', p.x, p.y + 1.5, p.z, stack.item);
     if (stack.item === PEARL) this.setCooldown(p, PEARL, 20);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
@@ -2722,7 +2743,7 @@ export class GameServer {
         if (far > 96) { known.delete(k); continue; }
         if (far > 80 || v === b.version) continue;
         known.set(k, b.version);
-        p.send({ t: 'blockData', x: b.x, y: b.y, z: b.z, data: b.data, ...(b.data.kind === 'jukebox' && b.since >= 0 ? { played: this.tickCount - b.since } : {}) });
+        p.send({ t: 'blockData', x: b.x, y: b.y, z: b.z, data: structuredClone(b.data) /* a game in the same process must not see it change by itself */, ...(b.data.kind === 'jukebox' && b.since >= 0 ? { played: this.tickCount - b.since } : {}) });
       }
     }
   }
@@ -2751,6 +2772,7 @@ export class GameServer {
   }
 
   private openMenu(p: ServerPlayer, menu: Menu): void {
+    this.dropLid(p);
     p.menu = menu;
     p.sent.menuDirty = true;
     this.markInv(p);
@@ -2761,10 +2783,23 @@ export class GameServer {
     if (!p.menu) return;
     p.menu.close();
     p.menu = null;
+    this.dropLid(p);
     p.sent.menuDirty = false;
     this.returnCursor(p);
     if (notify) p.send({ t: 'menu', menu: null });
     this.markInv(p);
+  }
+
+  /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
+  private lift(p: ServerPlayer, kind: 'chest' | 'barrel', x: number, y: number, z: number): void {
+    const key = `${x},${y},${z}`, first = ![...this.players.values()].some((o) => o.lid?.key === key);
+    p.lid = { key, kind, x, y, z };
+    if (first) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
+  }
+  private dropLid(p: ServerPlayer): void {
+    const l = p.lid;
+    p.lid = null;
+    if (l && ![...this.players.values()].some((o) => o.lid?.key === l.key)) this.sound(`block.${l.kind}.close`, l.x, l.y, l.z, 0.5, 0.9 + Math.random() * 0.1);
   }
 
   private returnCursor(p: ServerPlayer): void {
@@ -2798,6 +2833,7 @@ export class GameServer {
     if (st.type === 'left') cells.reverse(); // the right half is the upper rows
     const parts = cells.map(([cx, cz]) => this.blockEntities.chestAt(cx, y, cz)!);
     this.openMenu(p, new ChestMenu(this.menuOwner(p), parts, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead, (c) => this.blockEntities.markDirty(c)));
+    this.lift(p, 'chest', cells.reduce((n, c) => n + c[0], 0) / cells.length + 0.5, y + 0.5, cells.reduce((n, c) => n + c[1], 0) / cells.length + 0.5);
     return true;
   }
 
@@ -2814,6 +2850,7 @@ export class GameServer {
       this.openChest(p, x, y, z);
     } else if (kind === 'barrel') {
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.markDirty(c), 'Barrel'));
+      this.lift(p, 'barrel', x + 0.5, y + 0.5, z + 0.5);
     } else if (kind === 'stonecutter') {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
@@ -3142,6 +3179,21 @@ export class GameServer {
     return true;
   }
 
+  /**
+   * Something is heard at a place, by everyone it carries to (vanilla
+   * Level.playSound: 16 blocks, and as many more for each unit of volume
+   * above 1); not by `but`, whose own game plays it already.
+   */
+  sound(name: SoundName, x: number, y: number, z: number, volume = 1, pitch = 1, but?: ServerPlayer): void {
+    const range = 16 * Math.max(1, volume);
+    for (const o of this.players.values()) {
+      if (o === but || (o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 > range * range) continue;
+      o.send({ t: 'sound', name, x, y, z, ...(volume === 1 ? {} : { volume }), ...(pitch === 1 ? {} : { pitch }) });
+    }
+  }
+
+
+
   /** Tell players within 64 blocks about an effect (particles and sounds); `id` names the block involved. */
   fx(kind: FxKind, x: number, y: number, z: number, id?: string, power?: number): void {
     for (const o of this.players.values()) {
@@ -3174,6 +3226,7 @@ export class GameServer {
     if (s.damage >= def.maxDamage) {
       inv.put(slot, null);
       p.send({ t: 'toolBroke', item: s.item });
+      this.sound('entity.item.break', p.x, p.y + 1, p.z, 0.8, 0.8 + Math.random() * 0.4, p);
     }
     this.markInv(p);
   }
@@ -3225,7 +3278,7 @@ export class GameServer {
     if (B.COMPOST_LEVEL[w.getBlock(x, y, z)] < 0) return false;
     if (emptyComposter(w, x, y, z)) {
       this.entities.popResource(x, y + 1, z, { item: 'blockbound:bone_meal', count: 1 });
-      this.fx('place', x + 0.5, y + 0.5, z + 0.5, 'blockbound:composter');
+      this.sound('block.composter.empty', x + 0.5, y + 0.5, z + 0.5);
       return true;
     }
     const st = p.inventory.selectedStack();
@@ -3238,7 +3291,8 @@ export class GameServer {
   }
   /** Something went into a composter: a rustle, and green sparks when it rose. */
   private composted(x: number, y: number, z: number, grew: boolean): void {
-    this.fx('place', x + 0.5, y + 0.5, z + 0.5, 'blockbound:composter');
+    this.sound(grew ? 'block.composter.fill_success' : 'block.composter.fill', x + 0.5, y + 0.5, z + 0.5);
+    if (B.COMPOST_LEVEL[this.world.getBlock(x, y, z)] >= 7) this.sound('block.composter.ready', x + 0.5, y + 0.5, z + 0.5);
     if (grew) this.fxAt('bonemeal', x + 0.5, y + 0.8, z + 0.5, 8);
   }
 
@@ -3250,7 +3304,7 @@ export class GameServer {
     if ((st.item === 'blockbound:glass_bottle' && level > 0) || (st.item === potionItem('water') && level < 3)) {
       const out = st.item === 'blockbound:glass_bottle';
       this.world.setBlock(x, y, z, B.CAULDRONS[level + (out ? -1 : 1)]);
-      this.fx(out ? 'fillBottle' : 'emptyWater', x + 0.5, y + 0.5, z + 0.5);
+      if (out) this.fx('fillBottle', x + 0.5, y + 0.5, z + 0.5); else this.sound('item.bottle.empty', x + 0.5, y + 0.5, z + 0.5);
       this.turnInto(p, out ? potionItem('water') : 'blockbound:glass_bottle');
       return true;
     }
@@ -3570,6 +3624,7 @@ export class GameServer {
     const id = this.world.getBlock(x, y, z), st = B.EGG_STATE[id];
     if (!st || this.rng.nextInt(chance) !== 0) return;
     this.breakFx(x, y, z, id);
+    this.sound('entity.turtle.egg_break', x + 0.5, y + 0.2, z + 0.5, 0.7, 0.9 + Math.random() * 0.2);
     this.world.setBlock(x, y, z, st.eggs > 1 ? B.TURTLE_EGGS[st.eggs - 1][st.hatch] : AIR);
   }
 
@@ -3612,19 +3667,22 @@ export class GameServer {
     const clicked = this.world.getBlock(x, y, z);
     if (clicked === AIR || !getBlock(clicked).selectable) { this.reject(p, 'placeBlock', 'no target'); return false; }
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+    const charge = p.inventory.selectedStack()?.item === 'blockbound:fire_charge';
+    const strike = (x: number, y: number, z: number): void => { if (charge) this.sound('item.firecharge.use', x + 0.5, y + 0.5, z + 0.5, 1, 1 + (Math.random() - Math.random()) * 0.2); else this.fx('ignite', x + 0.5, y + 0.5, z + 0.5); };
     const spent = (): true => {
       // Flint and steel wears; a fire charge is gone (vanilla FireChargeItem.useOn).
       if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
       return true;
     };
-    if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { this.fx('ignite', x + 0.5, y + 0.5, z + 0.5); return spent(); }
+    if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
     if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
     const fire = fireStateAt(this.world, tx, ty, tz, 0), portal = this.portals.light(tx, ty, tz);
     if (fire < 0 && !portal) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
     if (!portal) this.world.setBlock(tx, ty, tz, fire);
-    this.fx('ignite', tx + 0.5, ty + 0.5, tz + 0.5);
+    strike(tx, ty, tz);
+    if (portal) this.sound('block.portal.light', tx + 0.5, ty + 0.5, tz + 0.5, 0.8);
     return spent();
   }
 

@@ -336,6 +336,9 @@ export class BlockEntityManager {
     this.spillXp(x, y, z, f.takeXp(this.rand));
   }
 
+  /** Bees are at work in the hive here. */
+  humming: ((x: number, y: number, z: number) => void) | null = null;
+
   tick(): void {
     for (const f of this.furnaces.values()) {
       const { litChanged, changed } = f.tick();
@@ -359,6 +362,8 @@ export class BlockEntityManager {
     this.ticks++;
     if (this.hiveHost) for (const h of this.hives.values()) {
       if (h.bees.length === 0) continue;
+      // vanilla BeehiveBlockEntity.serverTick: now and then one hears them at work in there.
+      if (Math.random() < 0.005) this.humming?.(h.x, h.y, h.z);
       const fire = this.ticks % 20 === 0 && h.nearFire(this.world); // vanilla: fire beside it drives them out
       if (fire ? h.empty(this.hiveHost).length > 0 : h.tick(this.hiveHost)) this.markDirty(h);
     }

@@ -1,0 +1,77 @@
+[
+ {
+  "folder": "Meta-open-sound",
+  "url": "https://github.com/facebookincubator/Meta-open-sound.git",
+  "commit": "a35af6ccc89efbb119778d41d12db03ecafb3889"
+ },
+ {
+  "folder": "VoxeLibre",
+  "url": "https://github.com/VoxeLibre/VoxeLibre.git",
+  "commit": "4492ce6ff8d856daa4567abe2ea689f4e7a39842"
+ },
+ {
+  "folder": "animalia",
+  "url": "https://github.com/ElCeejo/animalia.git",
+  "commit": "5895f403fd43a9464e06b3675af3495f50565a3f"
+ },
+ {
+  "folder": "minetest_game",
+  "url": "https://github.com/luanti-org/minetest_game.git",
+  "commit": "2617ea9081882955f16a98bb0298fab656e351eb"
+ },
+ {
+  "folder": "z-opengameart-kenney-sound-effect",
+  "url": "https://github.com/zuujis-cc0/opengameart-kenney-sound-effect.git",
+  "commit": "675577412f226513294863c9a4ef8271f46cd7f2"
+ },
+ {
+  "folder": "z-opengameart-sound-effect",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect.git",
+  "commit": "ab006b44403a6a01cd85bfe149f324e6bd4c8a3f"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-10",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-10.git",
+  "commit": "538d3bddc49aa1df623de928267b7c7bcdfad7a6"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-2",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-2.git",
+  "commit": "83232b5d812fc452df6f71f1079203b2d8c8429d"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-3",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-3.git",
+  "commit": "3b62423ed6c29b2a5e173209edb3686f8dff6c18"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-4",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-4.git",
+  "commit": "6df21033da2d1ed12c6fcfc7e11adf124f33dbb5"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-5",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-5.git",
+  "commit": "4609618aef77a472b64e5036a92f2b8cdb23bc7b"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-6",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-6.git",
+  "commit": "b76336673acf60555705512a96937609958984ed"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-7",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-7.git",
+  "commit": "83a5630be9c463eda9cd0c0dd6b85acc35f1cbf9"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-8",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-8.git",
+  "commit": "f6a6985c6e6afd51e6219e77f01a789f82cc0c66"
+ },
+ {
+  "folder": "z-opengameart-sound-effect-9",
+  "url": "https://github.com/zuujis-cc0/opengameart-sound-effect-9.git",
+  "commit": "4c8ca812745b12d1bc4322097e7869a861de629e"
+ }
+]

@@ -1,5 +1,6 @@
 import { Bobbers } from '../engine/Bobbers';
-import { discOf } from '../inventory/discs';
+import { discOf, type Disc } from '../inventory/discs';
+import { DISC_RANGE } from '../audio/MusicPlayer';
 import { setLiveView, tickLive } from '../engine/liveLooks';
 import { liveIcons } from '../ui/icons';
 import { enchantLevel, loadTicks } from '../inventory/enchantments';
@@ -24,7 +25,7 @@ import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
 import { MobRenderer } from '../engine/mobs/MobRenderer';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
-import { MOBS, type MobType } from '../mobs/defs';
+import { MOBS } from '../mobs/defs';
 import { effectColour } from '../mobs/effects';
 import { glints } from '../ui/itemText';
 import { ActiveEffects } from './activeEffects';
@@ -49,9 +50,8 @@ import { IS_SHAPED, boundsOf, shapeAt } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
-import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
-import type { Animal, Monster, SoundName } from '../audio/synth';
-import { soundTypeOf } from '../audio/materials';
+import { hasSound, type SoundEngine } from '../audio/SoundEngine';
+import { GameSounds } from './GameSounds';
 
 export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
 
@@ -71,6 +71,8 @@ export interface GameHooks {
   onSleep(sleeping: boolean): void;
   /** The server hands over the pen for a sign. */
   onEditSign(at: { x: number; y: number; z: number; block: string; lines: string[] }): void;
+  /** Another slot of the hotbar is in hand. */
+  onHotbar?(): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
   onAttackStrength?(f: number, ready: boolean): void;
   /** On the way to a dimension, or there (null). */
@@ -81,41 +83,6 @@ export interface GameHooks {
 
 const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
-
-/** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { phantom: 1, endermite: 1, happy_ghast: 1, ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
-/**
- * Which voice a mob uses and at what pitch: variants share their family's
- * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
- * outright); the drowned has its own gurgling voice.
- */
-const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; step: Animal | Monster }> = {
-  happy_ghast: { voice: null, pitch: 1, step: 'pig' }, phantom: { voice: null, pitch: 1, step: 'chicken' }, endermite: { voice: null, pitch: 1.8, step: 'spider' },
-  pig: { voice: 'pig', pitch: 1, step: 'pig' }, cow: { voice: 'cow', pitch: 1, step: 'cow' },
-  sheep: { voice: 'sheep', pitch: 1, step: 'sheep' }, chicken: { voice: 'chicken', pitch: 1, step: 'chicken' },
-  zombie: { voice: 'zombie', pitch: 1, step: 'zombie' }, skeleton: { voice: 'skeleton', pitch: 1, step: 'skeleton' },
-  spider: { voice: 'spider', pitch: 1, step: 'spider' },
-  husk: { voice: 'zombie', pitch: 0.8, step: 'zombie' }, drowned: { voice: 'drowned', pitch: 1, step: 'zombie' },
-  stray: { voice: 'skeleton', pitch: 0.85, step: 'skeleton' }, cave_spider: { voice: 'spider', pitch: 1, step: 'spider' },
-  // The Nether's own have none either, until the sound rework; wither skeletons rattle like the others.
-  wither_skeleton: { voice: 'skeleton', pitch: 0.7, step: 'skeleton' }, ghast: { voice: null, pitch: 1, step: 'sheep' }, blaze: { voice: null, pitch: 1, step: 'sheep' }, magma_cube: { voice: null, pitch: 1, step: 'chicken' },
-  piglin: { voice: null, pitch: 1, step: 'pig' }, piglin_brute: { voice: null, pitch: 0.8, step: 'pig' }, zombified_piglin: { voice: null, pitch: 1, step: 'pig' }, hoglin: { voice: null, pitch: 0.8, step: 'cow' }, zoglin: { voice: null, pitch: 0.7, step: 'cow' },
-  strider: { voice: null, pitch: 1.1, step: 'sheep' }, enderman: { voice: null, pitch: 0.7, step: 'zombie' },
-  // No voice yet: the wolf's bark, growl and whine come with the sound rework.
-  wolf: { voice: null, pitch: 1.2, step: 'pig' },
-  rabbit: { voice: null, pitch: 1.4, step: 'sheep' }, // nor has the rabbit
-  fox: { voice: null, pitch: 1.3, step: 'sheep' }, // nor the fox
-  cat: { voice: null, pitch: 1.4, step: 'sheep' }, ocelot: { voice: null, pitch: 1.3, step: 'sheep' }, // nor the cats
-  parrot: { voice: null, pitch: 1.5, step: 'chicken' }, // nor the parrot, nor its imitations
-  goat: { voice: null, pitch: 1.1, step: 'sheep' }, polar_bear: { voice: null, pitch: 0.7, step: 'cow' }, armadillo: { voice: null, pitch: 1.4, step: 'pig' }, panda: { voice: null, pitch: 0.8, step: 'cow' },
-  horse: { voice: null, pitch: 1, step: 'cow' }, donkey: { voice: null, pitch: 1.1, step: 'cow' }, mule: { voice: null, pitch: 1.1, step: 'cow' }, skeleton_horse: { voice: null, pitch: 1.2, step: 'skeleton' }, // nor horses
-  llama: { voice: null, pitch: 1.1, step: 'sheep' }, trader_llama: { voice: null, pitch: 1.1, step: 'sheep' }, camel: { voice: null, pitch: 0.8, step: 'cow' }, // nor llamas and camels
-  cod: { voice: null, pitch: 1.6, step: 'chicken' }, salmon: { voice: null, pitch: 1.6, step: 'chicken' }, tropical_fish: { voice: null, pitch: 1.6, step: 'chicken' }, pufferfish: { voice: null, pitch: 1.6, step: 'chicken' }, // nor sea life
-  squid: { voice: null, pitch: 1, step: 'chicken' }, glow_squid: { voice: null, pitch: 1, step: 'chicken' }, dolphin: { voice: null, pitch: 1, step: 'chicken' }, turtle: { voice: null, pitch: 1, step: 'chicken' }, axolotl: { voice: null, pitch: 1.5, step: 'chicken' }, bee: { voice: null, pitch: 1, step: 'chicken' },
-  slime: { voice: null, pitch: 1, step: 'chicken' }, silverfish: { voice: null, pitch: 1.8, step: 'spider' }, bogged: { voice: 'skeleton', pitch: 0.8, step: 'skeleton' }, witch: { voice: null, pitch: 1, step: 'zombie' },
-  villager: { voice: null, pitch: 1, step: 'zombie' }, wandering_trader: { voice: null, pitch: 1, step: 'zombie' }, zombie_villager: { voice: 'zombie', pitch: 1.1, step: 'zombie' },
-  frog: { voice: null, pitch: 1.6, step: 'chicken' }, tadpole: { voice: null, pitch: 1.6, step: 'chicken' }, bat: { voice: null, pitch: 1.6, step: 'chicken' }, // nor these
-};
 
 /**
  * One play session in one world: owns the world replica, the integrated
@@ -159,13 +126,8 @@ export class Game {
   readonly ambient: AmbientFx;
   /** The food being eaten (for its crumbs). */
   private eatingItem: string | null = null;
-  /** Footsteps (vanilla Entity.moveDist / nextStep): a step sound every 1/0.6 blocks moved. */
-  private moveDist = 0;
-  private nextStep = 1;
-  private wasInWater = false;
-  /** Ticks spent mining the current block, for the hit sound every 4 ticks. */
-  private mineTicks = 0;
-  private mineKey = '';
+  /** What is heard of all this. */
+  readonly ear: GameSounds;
   /** World difficulty as last told by the server. */
   difficulty: Difficulty = 'normal';
   difficultyLocked = false;
@@ -254,10 +216,11 @@ export class Game {
     private input: InputState,
     private hooks: GameHooks,
     savedKeys: Set<string>,
-    private sound: SoundEngine | null = null,
+    sound: SoundEngine | null = null,
     /** The way to the server, when that is not in this page. */
     readonly link: RemoteLink | null = null,
   ) {
+    this.ear = new GameSounds(sound ?? undefined, () => this.world);
     this.playerId = link?.info.playerId ?? 'local';
     this.mode = meta.gameMode;
     this.dayTime = meta.time?.day ?? 0;
@@ -287,20 +250,19 @@ export class Game {
     renderer.scene.add(this.books.group);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
-    // Mob footsteps (vanilla playStepSound: volume 0.15) and the puff of smoke when a body vanishes.
-    this.mobs.onStep = (type, x, y, z) => { this.sfx(`${VOICES[type].step}.step`, { x, y, z, volume: 0.15 }); };
+    this.mobs.onMove = (m, what, force) => this.ear.moves(m, what, force);
+    this.mobs.onTurn = (m, was, puffWas) => this.ear.turns(m, was, puffWas);
     this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.others.group);
-    // Someone else's footsteps, on whatever they walk on.
-    this.others.onStep = (x, y, z) => {
-      const below = this.world.getBlock(Math.floor(x), Math.floor(y - 0.2), Math.floor(z));
-      if (below !== B.AIR && !B.FLUID_KIND[this.world.getBlock(Math.floor(x), Math.floor(y), Math.floor(z))]) this.sfx(this.blockSound(below, 'step'), { x, y, z, volume: 0.15 });
-    };
+    // Someone else's footsteps, on whatever they walk on, their strokes and splashes.
+    this.others.onStep = (x, y, z) => { this.ear.footstep(x, y, z); };
+    this.others.inWater = (x, y, z) => B.FLUID_KIND[this.world.getBlockOr(Math.floor(x), Math.floor(y + 0.4), Math.floor(z), B.AIR)] === B.FLUID_WATER;
+    this.others.onSwim = (x, y, z, vx, vy, vz, into) => { if (into) this.ear.splash(x, y, z, vx, vy, vz); else this.ear.swim(x, y, z, vx, vy, vz); };
     this.others.onEat = (item, x, y, z, yaw, drink) => {
-      if (drink) { this.sfx('drink', { x, y, z, volume: 0.5, pitch: 0.9 + Math.random() * 0.1 }); return; }
+      this.ear.mouthful(item, drink, { x, y, z });
+      if (drink) return;
       const fwd = new THREE.Vector3(-Math.sin(yaw), 0, -Math.cos(yaw)), right = new THREE.Vector3(Math.cos(yaw), 0, -Math.sin(yaw));
       this.particles.itemBurst(item, 5, new THREE.Vector3(x, y, z), fwd, right, new THREE.Vector3(0, 1, 0));
-      this.sfx('eat', { x, y, z, volume: 0.5 + 0.5 * Math.floor(Math.random() * 2), pitch: Game.jitter(0.2) });
     };
     this.arrows = new ArrowRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.arrows.group);
@@ -343,7 +305,7 @@ export class Game {
     this.decor.onDisc = (x, y, z, item, played) => {
       const k = `${x},${y},${z}`, disc = item ? discOf(item) : undefined;
       if (!disc) { this.discs.delete(k); return; }
-      this.discs.set(k, { x, y, z, left: disc.seconds * 20 - played });
+      this.discs.set(k, { x, y, z, disc, left: disc.seconds * 20 - played });
       if (played < 40 && Math.hypot(x + 0.5 - this.physics.x, y + 0.5 - this.physics.y, z + 0.5 - this.physics.z) < 65) this.hooks.toast(`Now Playing: ${disc.title}`);
     };
     this.decor.onBurn = (x, y, z, items) => {
@@ -359,15 +321,7 @@ export class Game {
     };
     this.ambient = new AmbientFx(this.world, this.particles);
     this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
-    // Ambient block sounds (vanilla animateTick volumes and pitches).
-    this.ambient.sound = (kind, x, y, z) => {
-      const r = Math.random;
-      if (kind === 'fire') this.sfx('fire', { x, y, z, volume: 1 + r(), pitch: r() * 0.7 + 0.3 });
-      else if (kind === 'lavaPop') this.sfx('lava.pop', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
-      else if (kind === 'lava') this.sfx('lava', { x, y, z, volume: 0.2 + r() * 0.2, pitch: 0.9 + r() * 0.15 });
-      else if (kind === 'furnace') this.sfx('furnace', { x, y, z });
-      else if (kind === 'campfire') this.sfx('fire', { x, y, z, volume: 0.5 + r(), pitch: r() * 0.7 + 0.6 });
-    };
+    this.ambient.sound = (kind, x, y, z) => this.ear.ambientBlock(kind, x, y, z);
     this.hand = new HeldItem(renderer.uniforms);
     const game = this;
     this.interaction = new InteractionController({
@@ -397,10 +351,7 @@ export class Game {
       },
       hit: (x, y, z, block, face) => {
         this.particles.blockHit(x, y, z, block, face);
-        // Vanilla continueDestroyBlock: the hit sound every 4 ticks, volume (v + 1) / 8, pitch 0.5.
-        const key = `${x},${y},${z}`;
-        if (key !== this.mineKey) { this.mineKey = key; this.mineTicks = 0; }
-        if (this.mineTicks++ % 4 === 0) this.sfx(this.blockSound(block, 'step'), { x: x + 0.5, y: y + 0.5, z: z + 0.5, volume: 0.25, pitch: 0.5 });
+        this.ear.mining(block, x, y, z);
       },
     });
     this.playTimeBase = meta.playTime;
@@ -439,22 +390,14 @@ export class Game {
         this.hurtTime = 10;
         // vanilla LocalPlayer.animateHurt: the shake tilts away from where the hit came from.
         this.hurtDir = msg.dir === undefined ? 0 : msg.dir - (180 - this.yaw / DEG);
-        // vanilla Player.getHurtSound: burning and drowning damage have their own voices.
-        const burning = msg.cause === 'onFire' || msg.cause === 'inFire' || msg.cause === 'lava';
-        this.sfx(burning ? 'hurt.fire' : msg.cause === 'drown' ? 'hurt.drown' : 'hurt', { pitch: Game.jitter(0.2) });
-        if (msg.cause === 'fall') {
-          // Vanilla causeFallDamage: fall.big above 4 damage, and the landing block's fall sound (volume 0.5, pitch 0.75).
-          this.sfx(msg.amount > 4 ? 'fall.big' : 'fall.small');
-          const p = this.physics;
-          const below = this.world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.2), Math.floor(p.z));
-          if (below !== B.AIR) this.sfx(this.blockSound(below, 'step'), { x: p.x, y: p.y, z: p.z, volume: 0.5, pitch: 0.75 });
-        }
+        this.ear.hurt(msg.cause, msg.amount, this.physics);
         this.hooks.onHurt(msg.amount, msg.cause);
         break;
       }
       case 'death':
         this.deathTicks = 0;
         this.interaction.reset();
+        this.ear.play('entity.player.death', { pitch: 0.9 + Math.random() * 0.2 });
         this.hooks.onDeath(msg.message, msg.score ?? 0);
         break;
       case 'teleport': {
@@ -497,7 +440,7 @@ export class Game {
         // Finishing a meal sprays a last burst of crumbs (vanilla completeUsingItem).
         if (msg.done && this.eatingItem && getItem(this.eatingItem)?.food) {
           this.itemParticles(this.eatingItem, 16);
-          this.sfx('burp', { volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
+          this.ear.play('entity.player.burp', { volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
         }
         this.eatingItem = null;
         this.interaction.useFinished();
@@ -507,7 +450,7 @@ export class Game {
       case 'toolBroke':
         this.hooks.toast(`${getItem(msg.item)?.displayName ?? 'Tool'} broke`);
         this.itemParticles(msg.item, 5);
-        this.sfx('tool.break', { volume: 0.8, pitch: 0.8 + Math.random() * 0.4 });
+        this.ear.play('entity.item.break', { volume: 0.8, pitch: 0.8 + Math.random() * 0.4 });
         break;
       case 'gameMode':
         this.setMode(msg.mode);
@@ -523,9 +466,7 @@ export class Game {
         break;
       case 'lightning':
         this.lightning.strike(msg.x, msg.y, msg.z, msg.seed);
-        // Vanilla LightningBolt: thunder at volume 10000 (heard everywhere), the crack at 2.
-        this.sfx('thunder', { x: msg.x, y: msg.y, z: msg.z, volume: 10000, pitch: 0.8 + Math.random() * 0.2 });
-        this.sfx('lightning.impact', { x: msg.x, y: msg.y, z: msg.z, volume: 2, pitch: 0.5 + Math.random() * 0.2 });
+        this.ear.lightning(msg.x, msg.y, msg.z);
         break;
       case 'sleep':
         this.sleeping = { x: msg.x, y: msg.y, z: msg.z, facing: msg.facing };
@@ -543,7 +484,7 @@ export class Game {
         this.hooks.toast(msg.text);
         break;
       case 'fx':
-        this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
+        this.ear.fx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
@@ -581,14 +522,14 @@ export class Game {
         }
         break;
       case 'blockData': this.decor.set(msg.x, msg.y, msg.z, msg.data, msg.played); break;
+      case 'sound': if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch }); break;
       case 'editSign': this.hooks.onEditSign(msg); break;
       case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {
         const def = B.blockByName(msg.id);
         if (def) {
           this.particles.blockBreak(msg.x, msg.y, msg.z, def.id);
-          // Vanilla level event 2001: the break sound at volume (v + 1) / 2, pitch 0.8.
-          this.sfx(this.blockSound(def.id, 'break'), { x: msg.x + 0.5, y: msg.y + 0.5, z: msg.z + 0.5, volume: 1, pitch: 0.8 });
+          this.ear.blockBreak(def.id, msg.x, msg.y, msg.z);
         }
         break;
       }
@@ -615,6 +556,7 @@ export class Game {
         break;
       case 'mobAdd':
         this.mobs.add(msg.mob);
+        { const m = this.mobs.positionOf(msg.mob.id); if (m) this.ear.expect(m); }
         break;
       case 'mobMoves':
         this.mobs.moves(msg.data);
@@ -635,7 +577,7 @@ export class Game {
       }
       case 'explosion':
         this.particles.explosion(msg.x, msg.y, msg.z, msg.power, !!msg.broke);
-        this.sfx('lightning.impact', { x: msg.x, y: msg.y, z: msg.z, volume: 4, pitch: (1 + (Math.random() - Math.random()) * 0.2) * 0.7 });
+        this.ear.explosion(msg.x, msg.y, msg.z);
         break;
       case 'cooldown':
         if (msg.ticks > 0) this.cooldowns.set(msg.item, { until: this.ticks + msg.ticks, total: msg.ticks });
@@ -649,13 +591,13 @@ export class Game {
       case 'itemPickup': {
         if (this.orbs.has(msg.id)) {
           // vanilla: experience_orb.pickup at volume 0.1, pitch 0.55 to 1.25.
-          this.sfx('xp.pickup', { ...this.orbs.positionOf(msg.id)!, volume: 0.1, pitch: (Math.random() - Math.random()) * 0.35 + 0.9 });
+          this.ear.play('entity.experience_orb.pickup', { ...this.orbs.positionOf(msg.id)!, volume: 0.1, pitch: (Math.random() - Math.random()) * 0.35 + 0.9 });
           this.orbs.pickup(msg.id, () => (msg.playerId === this.playerId ? this.physics : null));
           break;
         }
         // Vanilla handleTakeItemEntity: a pop at the item, volume 0.2, pitch 2 + (r - r) * 1.4.
         const at = this.items.positionOf(msg.id) ?? this.arrows.positionOf(msg.id);
-        if (at) this.sfx('pop', { ...at, volume: 0.2, pitch: Game.jitter(0.7) * 2 });
+        if (at) this.ear.play('entity.item.pickup', { ...at, volume: 0.2, pitch: Game.jitter(0.7) * 2 });
         if (this.arrows.has(msg.id)) { this.arrows.remove([msg.id]); break; }
         if (msg.mobId !== undefined) {
           const mid = msg.mobId;
@@ -786,6 +728,8 @@ export class Game {
     this.prev = { x, y, z };
     this.mount = null;
     this.trip = { ticks: 0, there: false };
+    this.ear.leave();
+    this.ear.portal('travel');
     this.hooks.onTravel?.(this.world.dimension);
     this.stream(this.chunkX(), this.chunkZ());
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
@@ -898,47 +842,6 @@ export class Game {
     this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + this.eyeH, p.z), fwd, right, up);
   }
 
-  /**
-   * The listener follows the camera;
-   * rain loops while it rains here (not in snowy or dry biomes) and fades
-   * and dulls with less sky above the head; water muffles everything.
-   */
-  private updateSound(cam: THREE.Vector3): void {
-    const snd = this.sound;
-    if (!snd) return;
-    snd.setListener(cam.x, cam.y, cam.z, this.yaw, this.pitch);
-    snd.setUnderwater(this.env.submerged === 'water');
-    const bx = Math.floor(cam.x), by = Math.floor(cam.y), bz = Math.floor(cam.z);
-    const c = this.world.getChunk(Math.floor(bx / CHUNK_SIZE), Math.floor(bz / CHUNK_SIZE));
-    const biome = c ? biomeById(c.getBiome(bx & 15, bz & 15)) : null;
-    const rains = !!biome && biome.precipitation === 'rain' && !isColdAt(biome, by);
-    const sky = this.world.getSkyLight(bx, Math.min(WORLD_HEIGHT - 1, Math.max(0, by)), bz);
-    // Pausing silences the world's loops (UI clicks still play).
-    snd.setRain(rains && this.state !== 'paused' ? this.weather.rain * Math.max(0, Math.min(1, (sky - 4) / 8)) : 0, sky / 15);
-  }
-
-  /**
-   * Footsteps and splashes (vanilla Entity.move and doWaterSplashEffect):
-   * moveDist grows 0.6 per block walked horizontally, and each time it
-   * passes the next whole number the block under the feet plays its step
-   * sound (volume 0.15). Steps wait while there is air underfoot, so a
-   * landing usually makes one.
-   */
-  private stepSounds(p: PhysicsState, horizontal: number): void {
-    if (p.inWater && !this.wasInWater) {
-      const f = Math.min(1, Math.sqrt(p.vx * p.vx * 0.2 + p.vy * p.vy + p.vz * p.vz * 0.2) * 0.2);
-      this.sfx('splash', { x: p.x, y: p.y, z: p.z, volume: Math.max(0.05, f), pitch: Game.jitter(0.4) });
-    }
-    this.wasInWater = p.inWater;
-    this.moveDist += horizontal * 0.6;
-    if (this.moveDist <= this.nextStep || p.flying || p.inWater) return;
-    const below = this.world.getBlock(Math.floor(p.x), Math.floor(p.y - 0.2), Math.floor(p.z));
-    if (below === B.AIR) return;
-    this.nextStep = Math.floor(this.moveDist) + 1;
-    this.sfx(this.blockSound(below, 'step'), { x: p.x, y: p.y, z: p.z, volume: 0.15 });
-  }
-
-  /** Sounds for server effects (vanilla volumes and pitches). */
   /** Spray and bubbles about a fishing line (vanilla FISHING, BUBBLE and SPLASH particles). */
   private fishFx(kind: string, x: number, y: number, z: number): void {
     const r = Math.random, drop = (n: number, wide: number, up: number) => { for (let i = 0; i < n; i++) this.particles.spray(x + (r() - 0.5) * wide, y + 0.05, z + (r() - 0.5) * wide, (r() - 0.5) * up * 0.5, r() * up, (r() - 0.5) * up * 0.5); };
@@ -948,108 +851,12 @@ export class Game {
     else if (kind === 'fishBites') drop(22, 0.5, 0.24);
   }
 
-  private fxSound(kind: string, x: number, y: number, z: number, id?: string, power?: number): void {
-    const at = { x, y, z };
-    switch (kind) {
-      case 'place': {
-        const def = id ? B.blockByName(id) : undefined;
-        if (def) this.sfx(this.blockSound(def.id, 'dig'), { ...at, volume: 1, pitch: 0.8 });
-        break;
-      }
-      // vanilla entity.player.levelup: the louder the higher, up to level 30.
-      case 'levelUp': this.sfx('xp.level', { ...at, volume: Math.min(1, (power ?? 30) / 30) * 0.75 }); break;
-      case 'ignite': this.sfx('fire.ignite', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
-      // (Until these have sounds of their own.)
-      case 'strip': this.sfx('dig.wood', { ...at, pitch: 1.3 }); break;
-      case 'carve': this.sfx('sheep.shear', at); break;
-      // (Their own sounds come with the sound overhaul.)
-      case 'cast': case 'reel': this.sfx('attack.sweep', { ...at, volume: 0.25, pitch: kind === 'cast' ? 0.6 : 1.5 }); break;
-      case 'bobberSplash': this.sfx('splash', { ...at, volume: 0.15, pitch: 1.4 }); break;
-      case 'fishBites': this.sfx('splash', { ...at, volume: 0.35, pitch: 1.1 }); break;
-      case 'loom': this.sfx('armor.equip_leather', { ...at, pitch: 0.9 }); break;
-      case 'spearJab': this.sfx('attack.sweep', { ...at, volume: 0.6, pitch: power ? 1.15 : 1.35 }); break;
-      case 'spearHit': this.sfx('attack.strong', { ...at, pitch: 0.9 }); break;
-      case 'spearLunge': this.sfx('attack.sweep', { ...at, pitch: 0.75 }); break;
-      case 'spearReady': this.sfx('armor.equip_iron', { ...at, volume: 0.35, pitch: 1.4 }); break;
-      case 'lodestone': this.sfx('armor.equip_iron', { ...at, pitch: 1.2 }); break;
-      case 'shelfPut': case 'shelfSwap': this.sfx('dig.wood', { ...at, volume: 0.6, pitch: 1.5 }); break;
-      case 'shelfTake': this.sfx('dig.wood', { ...at, volume: 0.5, pitch: 1.7 }); break;
-      case 'campfireAdd': this.sfx('dig.wood', { ...at, volume: 0.5, pitch: 1.1 }); break;
-      case 'campfireOut': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
-      case 'signGlow': this.sfx('dye.use', { ...at, pitch: 1.3 }); break;
-      case 'signWax': case 'signWaxed': this.sfx('dig.wool', { ...at, volume: 0.6, pitch: 1.3 }); break;
-      case 'boil': // vanilla block.fire.extinguish, as water goes up in steam
-      case 'extinguish': this.sfx('fizz', { ...at, volume: 0.5, pitch: 2.6 + (Math.random() - Math.random()) * 0.8 }); break;
-      case 'itemBurn': this.sfx('fizz', { ...at, volume: 0.4, pitch: 2 + Math.random() * 0.4 }); break;
-      // (A soft thud of wool until leads get a sound of their own.)
-      case 'leash': this.sfx('dig.wool', { ...at, volume: 0.6 }); break;
-      case 'fillWater': this.sfx('bucket.fill', at); break;
-      case 'fillLava': this.sfx('bucket.fill_lava', at); break;
-      case 'emptyWater': this.sfx('bucket.empty', at); break;
-      case 'emptyLava': this.sfx('bucket.empty_lava', at); break;
-      case 'till': this.sfx('dig.gravel', at); break; // vanilla item.hoe.till
-      case 'bonemeal': this.sfx('bonemeal', at); break;
-      case 'shearHive': this.sfx('sheep.shear', at); break;
-      case 'fillBottle': this.sfx('milk', at); break;
-      case 'milk': this.sfx('milk', at); break;
-      case 'splash': this.sfx('glass.break', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break; // vanilla splash_potion.break
-      case 'dye': this.sfx('dye.use', at); break;
-      // vanilla level events 1019 / 1021: volume 2, pitch (r - r) * 0.2 + 1.
-      case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
-      case 'doorBreak': this.sfx('door.break', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
-      // vanilla entity.egg.throw: volume 0.5, pitch 0.4 / (r * 0.4 + 0.8).
-      case 'eggThrow': this.sfx('bow.shoot', { ...at, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) }); break;
-      // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
-      // vanilla block.*_button / pressure_plate click_on, click_off: a small click, lower when it lets go.
-      case 'clickOn': this.sfx('click', { ...at, volume: 0.3, pitch: 0.8 }); break;
-      case 'clickOff': this.sfx('click', { ...at, volume: 0.3, pitch: 0.7 }); break;
-      case 'doorOpen': this.sfx('door.open', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
-      // vanilla SweetBerryBushBlock: volume 1, pitch 0.8-1.2.
-      case 'pickBerries': this.sfx('berries.pick', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
-      case 'doorClose': this.sfx('door.close', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
-      case 'doorBang': this.sfx('door.bang', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
-      case 'doorBreak': this.sfx('door.break', { ...at, volume: 2, pitch: Game.jitter(0.2) }); break;
-      case 'equip': {
-        const sound = ({ leather: 'leather', chainmail: 'chain', iron: 'iron', golden: 'gold', diamond: 'diamond' } as Record<string, string>)[id ?? ''];
-        if (sound) this.sfx(`armor.equip_${sound}` as SoundName, at);
-        break;
-      }
-      // vanilla AbstractArrow.onHitBlock: volume 1, pitch 1.2 / (r * 0.2 + 0.9).
-      // vanilla BowItem.releaseUsing: entity.arrow.shoot, pitch 1 / (r * 0.4 + 1.2) + power / 2.
-      case 'bowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 1 / (Math.random() * 0.4 + 1.2) + (power ?? 1) * 0.5 }); break;
-      // Crossbows borrow sounds until they get their own: creaking wood, the arrow clicking in, and a deeper twang.
-      case 'crossbowLoad': this.sfx(power === 2 ? 'arrow.hit' : 'dig.wood', { ...at, volume: power === 2 ? 0.6 : 0.35, pitch: power === 2 ? 1.6 : power === 1 ? 1.75 : 1.45 }); break;
-      // vanilla block.anvil.land and break: a clang of iron stands in for them.
-      case 'anvilLand': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.5 + Math.random() * 0.1 }); this.sfx('dig.stone', { ...at, volume: 0.6, pitch: 0.7 }); break;
-      // vanilla block.anvil.use, grindstone.use and enchantment_table.use have no sounds of their own here yet.
-      case 'anvilUse': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.7 + Math.random() * 0.1 }); this.sfx('dig.stone', { ...at, volume: 0.4, pitch: 1.3 }); break;
-      case 'brew': this.sfx('fizz', { ...at, volume: 0.3, pitch: 1.5 }); this.sfx('bucket.fill', { ...at, volume: 0.5, pitch: 1.7 + Math.random() * 0.2 }); break;
-      case 'grind': this.sfx('dig.gravel', { ...at, volume: 0.7, pitch: 1.4 }); this.sfx('dig.stone', { ...at, volume: 0.5, pitch: 1.7 }); break;
-      case 'enchant': this.sfx('xp.pickup', { ...at, volume: 0.7, pitch: 0.5 }); this.sfx('xp.level', { ...at, volume: 0.35, pitch: 1.35 + Math.random() * 0.1 }); break;
-      // vanilla block.smithing_table.use has no sound of its own here yet.
-      case 'smith': this.sfx('armor.equip_iron', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
-      case 'anvilBreak': this.sfx('tool.break', { ...at, volume: 1, pitch: 0.6 }); break;
-      case 'crossbowShoot': this.sfx('bow.shoot', { ...at, volume: 1, pitch: 0.9 + Math.random() * 0.1 }); break;
-      case 'arrowHit': this.sfx('arrow.hit', { ...at, volume: 1, pitch: 1.2 / (Math.random() * 0.2 + 0.9) }); break;
-      // vanilla Player.attack sounds: volume 1, pitch 1 (the player's own sound source).
-      case 'attackStrong': this.sfx('attack.strong', at); break;
-      case 'attackWeak': this.sfx('attack.weak', at); break;
-      case 'attackCrit': this.sfx('attack.crit', at); break;
-      case 'attackSweep': this.sfx('attack.sweep', at); break;
-      case 'attackKnockback': this.sfx('attack.knockback', at); break;
-      case 'attackNoDamage': this.sfx('attack.nodamage', at); break;
-      // vanilla item.shield.block (volume 1, pitch 0.8-1.2) and item.shield.break: wood knocks and tool breaks stand in for them.
-      case 'shieldBlock': this.sfx('dig.wood', { ...at, volume: 1, pitch: 0.8 + Math.random() * 0.4 }); break;
-      case 'shieldBreak': this.sfx('tool.break', { ...at, volume: 0.8, pitch: 0.8 + Math.random() * 0.4 }); break;
-    }
-  }
-
   /** Another player did something, or something happened to them. */
   private playerEvent(id: number, ev: PlayerEvent): void {
     this.others.event(id, ev);
     const at = this.others.positionOf(id);
     if (!at) return;
-    if (ev === 'hurt') this.sfx('hurt', { x: at.x, y: at.y + 1, z: at.z, pitch: Game.jitter(0.2) });
+    if (ev === 'hurt' || ev === 'death') this.ear.play(`entity.player.${ev}`, { x: at.x, y: at.y + 1, z: at.z, pitch: Game.jitter(0.2) });
     if (ev === 'crit') this.critBurst(at.x, at.y, at.z, 0.6, at.height);
   }
 
@@ -1101,28 +908,12 @@ export class Game {
     this.mobs.event(id, ev);
     if (!at) return;
     const type = at.type;
-    const voice = VOICES[type].voice;
-    // vanilla getSoundVolume (cows 0.4) and getVoicePitch ((r - r) * 0.2 + 1, babies 1.5).
-    const volume = ANIMAL_SOUNDS[type];
-    const pitch = (Game.jitter(0.2) + (at.baby ? 0.5 : 0)) * VOICES[type].pitch;
-    const pos = { x: at.x, y: at.y + MOBS[type].height * 0.5, z: at.z };
+    this.ear.mob(at, ev);
     switch (ev) {
-      case 'hurt': if (voice) this.sfx(`${voice}.hurt`, { ...pos, volume, pitch }); break;
-      // vanilla LivingEntity.breakItem: entity.item.break at 0.8, pitch 0.8-1.2.
-      case 'itemBreak': this.sfx('tool.break', { ...pos, volume: 0.8, pitch: 0.8 + Math.random() * 0.4 }); break;
-      case 'death': if (voice) this.sfx(`${voice}.death`, { ...pos, volume, pitch }); break;
-      case 'ambient': if (voice) this.sfx(`${voice}.say`, { ...pos, volume, pitch }); break;
-      // vanilla level events 1040/1041 (converted_to_drowned, husk converted_to_zombie): its new voice, loud and low.
-      case 'converted': if (voice) this.sfx(`${voice}.say`, { ...pos, volume: 2, pitch: 0.8 + Math.random() * 0.2 }); break;
-      case 'shear': this.sfx('sheep.shear', { ...pos, volume: 1, pitch: 1 }); break;
-      case 'egg': this.sfx('chicken.egg', { ...pos, volume: 1, pitch: Game.jitter(0.2) }); break;
-      // vanilla AbstractSkeleton.performRangedAttack: volume 1, pitch 1 / (r * 0.4 + 0.8).
-      case 'shoot': this.sfx('bow.shoot', { ...pos, volume: 1, pitch: 1 / (Math.random() * 0.4 + 0.8) }); break;
       case 'eatItem': {
         // vanilla Fox entity event 45: crumbs of what it is eating, at its mouth.
         const at2 = this.mobs.mouthOf(id);
         if (!at2) break;
-        this.sfx('eat', { ...pos, volume: 1, pitch: Game.jitter(0.2) });
         const fwd = new THREE.Vector3(-Math.sin(at2.yaw), 0, -Math.cos(at2.yaw));
         const right = new THREE.Vector3(Math.cos(at2.yaw), 0, -Math.sin(at2.yaw));
         // itemBurst places crumbs 0.6 ahead of and about 0.5 below the eyes it is given.
@@ -1130,7 +921,6 @@ export class Game {
         this.particles.itemBurst(at2.item, 8, eye, fwd, right, new THREE.Vector3(0, 1, 0));
         break;
       }
-      case 'fed': this.sfx('eat', { ...pos, volume: 0.8, pitch: Game.jitter(0.2) }); break;
       case 'ink':
         // vanilla Squid.spawnInk: a cloud of dark puffs behind it.
         for (let i = 0; i < 30; i++) {
@@ -1174,8 +964,6 @@ export class Game {
         }
         break;
       case 'cure':
-        // vanilla zombie_villager.cure, a hiss as the apple takes.
-        this.sfx('fizz', { ...pos, volume: 1, pitch: 0.7 + Math.random() * 0.4 });
         for (let i = 0; i < 12; i++) this.particles.effect(at.x + Math.random() - 0.5, at.y + Math.random() * 2, at.z + Math.random() - 0.5, 0xf2c230);
         break;
       case 'grow':
@@ -1187,21 +975,6 @@ export class Game {
         break;
       }
     }
-  }
-
-  private sfx(name: SoundName, o?: PlayOptions): void {
-    this.sound?.play(name, o);
-  }
-
-  /**
-   * A block's sound (vanilla SoundType): `dig` for breaking and placing,
-   * `step` for footsteps, mining hits and landing. Glass and ice break with
-   * their own shatter but otherwise use the stone sounds, as in vanilla.
-   */
-  private blockSound(id: number, kind: 'dig' | 'step' | 'break'): SoundName {
-    const m = soundTypeOf(id);
-    if (m === 'glass') return kind === 'break' ? 'glass.break' : `${kind === 'step' ? 'step' : 'dig'}.stone`;
-    return `${kind === 'step' ? 'step' : 'dig'}.${m}`;
   }
 
   /** Vanilla's usual random pitch spread: 1 + (r - r) * spread. */
@@ -1372,7 +1145,8 @@ export class Game {
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
     // Vanilla draws the hand at 70 degrees whatever the FOV setting; inside water or lava it narrows (fovEffectScale).
     const handFov = HAND_FOV * (this.env.submerged !== 'none' && s.fovEffects ? 6 / 7 : 1);
-    this.updateSound(cam.position);
+    this.ear.listen(cam.position, this.yaw, this.pitch, this.env.submerged === 'water');
+    if (this.state === 'paused' && !this.link) this.ear.hush();
     this.decor.frame(this.partialTick);
     this.renderer.render(this.time, (gl) => this.hand.render(gl, {
       a, bobPhase: walked, bob: bobAmt, hurt, hurtDir: this.hurtDir, light: eye, fov: handFov, aspect: this.renderer.camera.aspect,
@@ -1482,6 +1256,7 @@ export class Game {
 
   selectSlot(slot: number): void {
     if (slot < 0 || slot > 8) return;
+    if (slot !== this.inventory.selected) this.hooks.onHotbar?.();
     this.inventory = { ...this.inventory, selected: slot };
     this.showHands();
     this.send({ t: 'selectSlot', slot });
@@ -1529,6 +1304,13 @@ export class Game {
     this.lightning.tick();
     this.decor.tick(this.physics.x, this.physics.y + 1.6, this.physics.z);
     this.tickDiscs();
+    if (!this.trip) {
+      const c = this.renderer.camera.position;
+      this.ear.air(c.x, c.y, c.z, this.env.submerged === 'water', this.weather.rain);
+      this.ear.soaring(this.rises ? Math.hypot(c.x - this.lastEar.x, c.y - this.lastEar.y, c.z - this.lastEar.z) : 0);
+      this.lastEar.copy(c);
+      this.ear.buzz((type, most) => this.mobs.nearest(type, most, c.x, c.y, c.z, 16));
+    }
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
     setLiveView({ x: this.physics.x, z: this.physics.z, yaw: this.yaw, dimension: this.world.dimension.id, spawn: this.compassAt, time: this.dayTime });
     tickLive();
@@ -1544,6 +1326,7 @@ export class Game {
     // vanilla LocalPlayer.handlePortalTransitionEffect: full after four seconds, gone in one. What has just brought someone here leaves them alone.
     const inPortal = this.state !== 'dead' && !this.spectating && !this.mount && !!touchedPortal(this.world, p, PLAYER_WIDTH, poseHeight(p.crouching));
     if (!inPortal) this.fresh = false;
+    if (inPortal && !this.fresh && this.portalNow === 0) this.ear.portal('trigger');
     this.portalNow = Math.max(0, Math.min(1, this.portalNow + (inPortal && !this.fresh ? 0.0125 : -0.05)));
     if (this.state === 'dead') { this.deathTicks++; return; }
     if (this.sleeping) {
@@ -1604,7 +1387,7 @@ export class Game {
     const hd = Math.hypot(p.x - this.prev.x, p.z - this.prev.z);
     this.prevBobPhase = this.bobPhase;
     this.bobPhase += hd * 0.6;
-    this.stepSounds(p, hd);
+    this.ear.body(p, p.x - this.prev.x, p.y - this.prev.y, p.z - this.prev.z);
     const targetBob = p.onGround && !p.flying ? Math.min(0.1, hd) : 0;
     this.bobAmount += (targetBob - this.bobAmount) * 0.4;
     this.send({
@@ -1627,7 +1410,7 @@ export class Game {
     if (this.interaction.useKind === 'drink' && this.interaction.eating !== null) {
       // Gulps every 4 ticks (vanilla: entity.generic.drink, volume 0.5, pitch 0.9-1.0).
       const remaining = 32 - this.interaction.eating;
-      if (remaining <= 25 && remaining > 0 && remaining % 4 === 0) this.sfx('drink', { volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
+      if (remaining <= 25 && remaining > 0 && remaining % 4 === 0) this.ear.mouthful(this.interaction.usingItem ?? '', true, null);
     }
     const eating = this.interaction.useKind === 'eat' ? this.interaction.eating : null;
     if (eating !== null) {
@@ -1635,8 +1418,7 @@ export class Game {
       const remaining = this.useTicks() - eating;
       if (this.eatingItem && remaining <= 25 && remaining > 0 && remaining % 4 === 0) {
         this.itemParticles(this.eatingItem, 5);
-        // Vanilla triggerItemUseEffects: the eating sound, volume 0.5 or 1, pitch 1 +- 0.2.
-        this.sfx('eat', { volume: 0.5 + 0.5 * Math.floor(Math.random() * 2), pitch: Game.jitter(0.2) });
+        this.ear.mouthful(this.eatingItem, false, null);
       }
     }
   }
@@ -1657,14 +1439,24 @@ export class Game {
   }
 
   /** Jukeboxes that play, and for how many ticks yet. */
-  private discs = new Map<string, { x: number; y: number; z: number; left: number }>();
+  private discs = new Map<string, { x: number; y: number; z: number; left: number; disc: Disc }>();
   private tickDiscs(): void {
     for (const [k, d] of this.discs) {
       if (--d.left <= 0) { this.discs.delete(k); continue; }
       if (d.left % 20 === 0) this.particles.note(d.x + 0.5, d.y + 1.2, d.z + 0.5);
     }
   }
+  /** The nearest jukebox that plays within earshot, for the music player. */
+  record(): { key: string; piece: string; seconds: number; x: number; y: number; z: number } | null {
+    let best = null, near = DISC_RANGE;
+    for (const [key, d] of this.discs) {
+      const r = Math.hypot(d.x + 0.5 - this.physics.x, d.y + 0.5 - this.physics.y, d.z + 0.5 - this.physics.z);
+      if (r < near) { near = r; best = { key, piece: d.disc.piece, seconds: d.disc.seconds - d.left / 20, x: d.x + 0.5, y: d.y + 0.5, z: d.z + 0.5 }; }
+    }
+    return best;
+  }
 
+  private readonly lastEar = new THREE.Vector3();
   /** On a happy ghast the jump key takes them up. */
   private get rises(): boolean { return !!this.mount && this.mobs.lookOf(this.mount.id)?.type === 'happy_ghast'; }
 
@@ -1802,7 +1594,7 @@ export class Game {
     const wasLoading = this.state === 'loading';
     this.state = 'closed';
     this.link?.close();
-    this.sound?.stopLoops();
+    this.ear.leave();
     // Saved or not, nothing of this world may stay behind: whoever asked hears of the failure once it is gone.
     try { if (!wasLoading) await this.save(); } finally { this.release(); }
   }

@@ -1,0 +1,19 @@
+[
+ {"id":"first_light_particles","title":"First Light Particles","author":"Yoiyami","group":"overworld","where":"Overworld","file":"first-light-particles-*","source":"https://opengameart.org/content/first-light-particles-%E2%80%93-cc0-atmospheric-pianoambient-track"},
+ {"id":"yoiyami_core_theme","title":"Yoiyami Core Theme","author":"Yoiyami","group":"overworld","where":"Overworld","file":"yoiyami-core-theme-*","source":"https://opengameart.org/content/yoiyami-core-theme-%E2%80%93-deep-blue-ambient-piano"},
+ {"id":"simple_piano","title":"Simple Piano with Electric Melody","author":"Tozan","group":"overworld","where":"Overworld","file":"simple-piano-with-electric-melody__*","source":"https://opengameart.org/content/simple-piano-with-electric-melody"},
+ {"id":"dreamlike_state","title":"Dreamlike State","author":"Tarush Singhal","group":"overworld","where":"Overworld","file":"dreamlike-state__*","source":"https://opengameart.org/content/dreamlike-state"},
+ {"id":"midnights_dream","title":"A Midnight's Dream","author":"Tsorthan Grove","group":"overworld","where":"Overworld","file":"a-midnights-dream__*","source":"https://opengameart.org/content/a-midnights-dream"},
+ {"id":"winged_forest","title":"The Winged Forest","author":"Tsorthan Grove","group":"overworld","where":"Overworld","file":"the-winged-forest__*","source":"https://opengameart.org/content/the-winged-forest"},
+ {"id":"starfield_dreams","title":"Starfield Dreams","author":"congusbongus","group":"overworld","where":"Overworld","file":"starfield-dreams__*","source":"https://opengameart.org/content/starfield-dreams"},
+ {"id":"calm_piano","title":"Calm Piano 1 (Vaporware)","author":"cynicmusic","group":"overworld","where":"Overworld","file":"calm-piano-1-vaporware__*","source":"https://opengameart.org/content/calm-piano-1-vaporware"},
+ {"id":"dark_ambient_drone","title":"Dark Ambient Drone","author":"Tsorthan Grove","group":"nether","where":"Nether","max":210,"file":"dark-ambient-drone__*","source":"https://opengameart.org/content/dark-ambient-drone"},
+ {"id":"deeper_caverns","title":"The Deeper Caverns","author":"Tsorthan Grove","group":"nether","where":"Nether","file":"the-deeper-caverns__*","source":"https://opengameart.org/content/the-deeper-caverns"},
+ {"id":"refraction","title":"Crystal Caverns: Refraction","author":"Tsorthan Grove","group":"nether","where":"Nether","file":"crystal-caverns__refraction*","source":"https://opengameart.org/content/crystal-caverns"},
+ {"id":"streets","title":"Background Drones Vol 2: Streets","author":"Tsorthan Grove","group":"nether","where":"Nether","file":"background-drones-vol-2__streets*","source":"https://opengameart.org/content/background-drones-vol-2"},
+ {"id":"celestial_peace","title":"The Chamber of Celestial Peace","author":"Tsorthan Grove","group":"menu","where":"Main menu","file":"the-chamber-of-celestial-peace__*","source":"https://opengameart.org/content/the-chamber-of-celestial-peace"},
+ {"id":"calm_track","title":"Calm Track","author":"pmiller","group":"menu","where":"Main menu","max":200,"file":"calm-track__*","source":"https://opengameart.org/content/calm-track"},
+ {"id":"day_jobs","title":"Day Jobs","author":"Holizna","group":"disc","where":"Music disc (Pigstep)","file":"chillout-instrumentals-collection__02*","source":"https://opengameart.org/content/chillout-instrumentals-collection"},
+ {"id":"boredom","title":"Boredom","author":"Holizna","group":"disc","where":"Music disc (Tears)","file":"relaxing-instrumentals-collection__03*","source":"https://opengameart.org/content/relaxing-instrumentals-collection"},
+ {"id":"pixel_party","title":"Pixel Party","author":"Holizna","group":"disc","where":"Music disc (Lava Chicken)","file":"chill-chiptunes-collection__03*","source":"https://opengameart.org/content/chill-chiptunes-collection"}
+]

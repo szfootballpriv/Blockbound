@@ -224,6 +224,7 @@ export function progress(t: TraderData): number {
 export function traded(m: Mob, o: Offer, env: MobEnv): void {
   const t = m.trader!;
   t.version++;
+  if (m.type === 'villager') env.sound(m, 'entity.villager.yes', 1, 0.9 + Math.random() * 0.2);
   // vanilla rewardTradeXp: 3 to 6 points, and 5 more for the trade that takes a villager up a level.
   let xp = 3 + Math.floor(env.rand() * 4);
   if (m.type !== 'villager') { env.event(m, 'happy'); env.dropXp(m.x, m.y + 0.5, m.z, xp); return; }
@@ -244,6 +245,7 @@ export function tickVillager(m: Mob, env: MobEnv): void {
     t.version++;
     dress(m);
     m.addEffect('regeneration', 200, 0);
+    env.sound(m, 'entity.villager.celebrate');
     env.event(m, 'happy');
   }
   const day = Math.floor(env.dayTime() / 24000);

@@ -11,7 +11,9 @@ import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
 import { Menus } from '../ui/Menus';
 import { Game } from './Game';
-import { SoundEngine } from '../audio/SoundEngine';
+import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/SoundEngine';
+import { UiSounds } from '../audio/UiSounds';
+import { MusicPlayer } from '../audio/MusicPlayer';
 import { keyOf, readLayout } from '../input/bindings';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
@@ -94,6 +96,24 @@ export class App {
   private resultAt = 0;
   /** One sound engine for the whole page: menus and every world share it. */
   readonly sound = new SoundEngine();
+  readonly ui = new UiSounds(this.sound);
+  readonly music = new MusicPlayer(this.sound);
+  private setVolumes(s: Settings): void {
+    this.sound.setVolume(s.muted ? 0 : s.volume);
+    for (const c of SOUND_CATEGORIES) this.sound.setLevel(c, s[`${c}Volume`]);
+    this.music.setLevel(s.musicVolume);
+    this.music.frequency = s.musicFrequency;
+  }
+  private previewAt = 0;
+  /** A slider moves: let it be heard, a few times a second at most. Music that is silent just now begins. */
+  private preview(of: SoundCategory | 'music' | 'master'): void {
+    this.sound.unlock();
+    if (of === 'music') { this.music.soon(); return; }
+    const now = performance.now();
+    if (now - this.previewAt < 220) return;
+    this.previewAt = now;
+    this.sound.preview(of === 'master' ? 'effects' : of);
+  }
   game: Game | null = null;
   /** Block registry lookups (used by debugging tools and browser tests). */
   readonly registry = {
@@ -128,7 +148,7 @@ export class App {
     });
     this.sleepScreen = new SleepScreen(uiRoot, { leave: () => this.game?.leaveBed() });
     this.inventoryScreen = new InventoryScreen(uiRoot, {
-      click: (slot, button, shift) => this.game?.send({ t: 'inventoryClick', slot, button, shift }),
+      click: (slot, button, shift) => { this.ui.clicked(slot, shift); this.game?.send({ t: 'inventoryClick', slot, button, shift }); },
       creativeTake: (item, button, shift) => this.creativeTake(item, button, shift),
       key: (slot, to) => this.game?.send({ t: 'inventoryKey', slot, to }),
       creativeKey: (item, to) => this.game?.send({ t: 'creativeSetSlot', slot: to, stack: { ...item, count: getItem(item.item)?.maxStack ?? 64 } }),
@@ -155,12 +175,14 @@ export class App {
       resume: () => this.resume(),
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
-      playSound: (name) => { this.sound.unlock(); this.sound.play(name); },
+      playSound: (name) => { this.sound.unlock(); this.sound.play(name, { patience: 3000 }); },
+      previewSound: (of) => this.preview(of),
+      sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
-      click: () => this.sound.play('click', { volume: 0.25 }),
+      click: () => this.ui.click(),
     });
     this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
     this.chat = new Chat(uiRoot, this.online, { close: () => this.chatClosed() });
@@ -180,11 +202,11 @@ export class App {
     faces.skin = (own) => (this.wardrobe.others || own.id === this.online.me?.outfit.own?.id ? this.netSkins.get(own) : null);
     this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin });
     this.wireOnline();
-    this.sound.setVolume(this.settings.volume);
+    this.setVolumes(this.settings);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn');
-      if (b && !b.disabled && !b.dataset.sound) this.sound.play('click', { volume: 0.25 });
+      if (b && !b.disabled && !b.dataset.sound) this.ui.click();
     }, true);
     if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';
 
@@ -265,7 +287,7 @@ export class App {
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
-    if (key === 'volume') this.sound.setVolume(s.volume);
+    if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
       document.getElementById('rotate-hint')?.classList.toggle('enabled', this.touchMode);
@@ -348,10 +370,14 @@ export class App {
     const o = this.online;
     o.onChange = () => this.onlineMenus.changed();
     o.onLine = (l) => {
+      if (l.kind === 'join' || l.kind === 'leave') this.ui.play(`ui.server.${l.kind}`, 0.5);
+      else if (l.kind === 'warn') this.ui.play('ui.error', 0.5);
+      else if (!l.mine && (l.kind === 'private' || l.kind === 'party' || l.kind === 'server')) { const me = this.online.me?.tag.split('#')[0].toLowerCase(); this.ui.play(l.kind === 'private' || (me && l.text.toLowerCase().includes(me)) ? 'ui.chat.mention' : 'ui.chat.message', 0.6); }
       if (this.game?.link) this.chat.add(l);
       else if (l.kind === 'private' && !l.mine && this.onlineMenus.talkingTo !== l.from) this.hud.toast(`${l.tag}: ${l.text.length > 60 ? `${l.text.slice(0, 60)}...` : l.text}`);
     };
     o.onInvite = (i) => {
+      this.ui.play('ui.toast.in', 0.7);
       const text = i.kind === 'party' ? `${i.fromTag} invites you to a party` : `${i.fromTag} invites you to ${i.server!.name}`;
       if (this.game?.link) o.line('info', `${text}. See Friends in the game menu.`); else this.hud.toast(text);
     };
@@ -465,6 +491,7 @@ export class App {
   /** How the fight on an arena server stands, as the match display shows it: the player on the left, if they are in it. */
   private showMatch(v: ArenaView, now: number): void {
     const me = this.game!.playerId, mine = v.b.id === me, you = mine ? v.b : v.a, other = mine ? v.a : v.b, watching = you.id !== me;
+    this.ui.fight(v.phase, v.ticks, watching || !v.winner ? null : v.winner === me);
     this.matchHud.update({ state: { phase: v.phase, round: v.round, ticks: v.ticks, winner: v.winner, message: v.message, score: {} }, rounds: v.rounds, you, bot: other }, now, you.id, watching);
   }
 
@@ -478,9 +505,11 @@ export class App {
       const savedKeys = await storage?.listChunkKeys(meta.id) ?? new Set<string>();
       const game = new Game(meta, this.renderer, this.pool, storage, () => this.settings, this.input, {
         onInventory: (snap) => {
+          this.ui.inventory(snap);
           this.hud.setInventory(snap, true);
           this.inventoryScreen.update(snap);
         },
+        onHotbar: () => this.ui.hotbar(),
         onFlyingChanged: (f) => this.touch.setFlying(f),
         onAttackStrength: (f, ready) => this.hud.setAttackStrength(f, ready),
         toast: (m) => this.hud.toast(m),
@@ -499,6 +528,7 @@ export class App {
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;
       this.menus.hide();
+      this.ui.play(link ? 'ui.server.join' : 'ui.world.enter', 0.6);
       ready?.(game);
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
@@ -589,6 +619,8 @@ export class App {
     this.touch.reset();
     this.inventoryScreen.mountLook = (id) => g.mobs.lookOf(id);
     this.inventoryScreen.open(g.mode, g.inventory, g.menu);
+    this.ui.menuChanged(g.menu);
+    this.ui.opened(g.menu);
   }
 
   /** The server opened, updated or closed a menu (crafting table, furnace, 2x2 grid). */
@@ -597,11 +629,11 @@ export class App {
     if (!g) return;
     if (!menu) {
       // Closed by the server (block broken, walked away).
-      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open) { this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open) { this.ui.closed(); this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
       return;
     }
     if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
-    else this.inventoryScreen.setMenu(menu);
+    else { this.inventoryScreen.setMenu(menu); this.ui.menuChanged(menu); }
   }
 
   private onDeath(message: string, score: number): void {
@@ -686,6 +718,7 @@ export class App {
     const g = this.game;
     if (!g || g.state !== 'inventory') return;
     g.send({ t: 'closeInventory' });
+    this.ui.closed();
     this.inventoryScreen.close();
     g.setState('playing');
     if (!this.touchMode) void this.kbm.lock();
@@ -713,6 +746,7 @@ export class App {
     this.chat.setVisible(false);
     this.touch.setChat(false);
     this.session = null;
+    this.ui.noFight();
     this.resultAt = 0;
     this.matchHud.setVisible(false);
     this.kbm.enabled = false;
@@ -732,7 +766,7 @@ export class App {
       console.error('Failed to save on exit', e);
       lost = e;
     }
-    if (g.link) this.online.leave();
+    if (g.link) { this.online.leave(); this.ui.play('ui.server.leave', 0.6); }
     this.game = null;
     if (showMenu && lost) this.menus.message('World Not Saved', storageTrouble(lost), 'Back to Title', () => this.menus.mainMenu());
     else if (showMenu) this.menus.mainMenu();
@@ -749,6 +783,9 @@ export class App {
       this.fpsTime = now;
     }
     const g = this.game;
+    this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : 'nether');
+    this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
+    this.music.update(dt);
     if (!g || g.state === 'loading' || g.state === 'closed') return;
     if (this.input.consume('debug')) this.showDebug = !this.showDebug;
     if (g.state === 'playing') {
@@ -770,11 +807,13 @@ export class App {
     }
     g.frame(dt);
     if (this.session) {
-      this.matchHud.update(this.session.view(), now);
+      const v = this.session.view();
+      this.matchHud.update(v, now);
+      this.ui.fight(v.state.phase, v.state.ticks, v.state.winner ? v.state.winner === g.playerId : null);
       if (this.resultAt && now >= this.resultAt) this.showResult();
     }
     if (g.link) {
-      if (this.online.match) this.showMatch(this.online.match, now);
+      if (this.online.match) this.showMatch(this.online.match, now); else this.ui.noFight();
       this.chat.showList(this.input.list && g.state === 'playing');
       this.hud.setLag(g.link.silence > 3 ? 'The server is not answering...' : null);
     }

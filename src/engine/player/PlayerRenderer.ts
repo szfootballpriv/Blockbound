@@ -51,7 +51,7 @@ interface Replica {
   use: number;
   age: number;
   light: [number, number];
-  moveDist: number; nextStep: number;
+  moveDist: number; nextStep: number; wet: boolean;
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
   pose: Pose;
@@ -79,6 +79,9 @@ export class PlayerRenderer {
   private assets = new Map<string, { model: BuiltModel; material: THREE.ShaderMaterial }>();
   private itemMaterial: THREE.ShaderMaterial;
   onStep: ((x: number, y: number, z: number) => void) | null = null;
+  /** A stroke through water, or a fall into it (`into`), at a speed. */
+  onSwim: ((x: number, y: number, z: number, vx: number, vy: number, vz: number, into: boolean) => void) | null = null;
+  inWater: (x: number, y: number, z: number) => boolean = () => false;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Crumbs from the mouth of someone eating: every fourth tick once started (vanilla shouldTriggerItemUseEffects). */
@@ -136,7 +139,7 @@ export class PlayerRenderer {
     const r: Replica = {
       id: s.id, playerId: s.playerId, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
-      light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
+      light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, wet: false, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels,
     };
     this.players.set(s.id, r);
@@ -314,7 +317,12 @@ export class PlayerRenderer {
       r.walkSpeedOld = r.walkSpeed;
       r.walkSpeed += (Math.min(dist * 4, 1) - r.walkSpeed) * 0.4;
       r.walkPos += r.walkSpeed;
-      if (!dead && dist > 0.01 && Math.abs(dy) < 0.02) {
+      const wet = !dead && this.inWater(r.x, r.y, r.z);
+      if (wet !== r.wet) { r.wet = wet; if (wet && r.age > 2 && dy < 0) this.onSwim?.(r.x, r.y, r.z, dx, dy, dz, true); }
+      if (wet) {
+        r.moveDist += Math.hypot(dx, dy, dz) * 0.6;
+        if (r.moveDist > r.nextStep) { r.nextStep = Math.floor(r.moveDist) + 1; this.onSwim?.(r.x, r.y, r.z, dx, dy, dz, false); }
+      } else if (!dead && dist > 0.01 && Math.abs(dy) < 0.02) {
         r.moveDist += dist * 0.6;
         if (r.moveDist > r.nextStep) { r.nextStep = Math.floor(r.moveDist) + 1; if (!(r.flags & PLAYER_SNEAKING)) this.onStep?.(r.x, r.y, r.z); }
       }

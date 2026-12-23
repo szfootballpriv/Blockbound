@@ -136,7 +136,8 @@ export class RamGoal extends Goal {
     }
     if (!same(cellOf(m), this.from!)) { m.crouching = false; this.ready = 0; if (!m.navigating) this.walk(); return; }
     m.crouching = true; // head down (vanilla entity event 58)
-    if (++this.ready < 20) return;
+    if (++this.ready === 1) this.env.sound(m, 'entity.goat.prepare_ram');
+    if (this.ready < 20) return;
     // vanilla getEdgeOfBlock: to the far edge of the block the victim stands in.
     this.to = { x: at.x + 0.5 + 0.5 * Math.sign(at.x - this.from!.x), y: at.y, z: at.z + 0.5 + 0.5 * Math.sign(at.z - this.from!.z) };
     this.time = 0;

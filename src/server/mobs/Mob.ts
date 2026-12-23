@@ -466,6 +466,10 @@ export class Mob implements MovingBody {
   private hopDelay = 0;
   private hopGrounded = false;
   hopped = false;
+  /** Its rider had it leap, or a camel dash, this tick. */
+  leapt: 'jump' | 'dash' | null = null;
+  /** What it was about when it was last listened to (see MobManager.voiceMood). */
+  readonly mood = { after: false, runs: false, looks: false, ridden: false };
   /** Rabbits: not hungry for carrots until this runs down (vanilla moreCarrotTicks). */
   carrotTicks = 0;
   /** Foxes (vanilla Fox flags): asleep, crouched before a pounce (and for how long), leaping, head first in the snow. */
@@ -1304,6 +1308,7 @@ export class Mob implements MovingBody {
       this.leaping = false;
       if (this.leap > 0) {
         this.vy = mount.jump * this.leap;
+        this.leapt = 'jump';
         this.leaping = true;
         this.onGround = false;
         if (this.forward > 0) {
@@ -1325,6 +1330,7 @@ export class Mob implements MovingBody {
     this.vy += 1.4285 * this.leap * this.steed!.jump;
     this.onGround = false;
     this.dashWait = 55;
+    this.leapt = 'dash';
     this.extraVersion++;
   }
 

@@ -34,6 +34,7 @@ export function afterHit(server: GameServer, by: Fighter | undefined, victim: Fi
   wornBy(victim).forEach((s, i) => {
     const n = by ? thornsDamage(enchantLevel(s, 'thorns'), rand) : 0;
     if (!n || !by) return;
+    server.sound('enchant.thorns.hit', by.x, by.y + 1, by.z, 0.7, 0.9 + Math.random() * 0.2);
     if (isMob(by)) server.mobs.hurt(by, n, { cause: 'thorns', ...(isMob(victim) ? { mob: victim } : { player: { id: victim.id, x: victim.x, z: victim.z } }) });
     else {
       by.stats.lastAttacker = isMob(victim) ? victim.displayName : victim.name;

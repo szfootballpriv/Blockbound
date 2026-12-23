@@ -28,7 +28,7 @@ export function tickBat(m: Mob, env: MobEnv): void {
     m.forward = 0;
     let near = false;
     for (const p of env.players()) if ((p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 < 16) near = true;
-    if (!holds(env, m) || near) m.sleeping = false;
+    if (!holds(env, m) || near) { m.sleeping = false; if (near) env.sound(m, 'entity.bat.takeoff', 0.3, 0.9 + Math.random() * 0.2); }
     else if (r(200) === 0) m.headYaw = env.rand() * Math.PI * 2;
     return;
   }

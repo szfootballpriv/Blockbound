@@ -300,6 +300,7 @@ class DolphinJumpGoal extends Goal {
     m.vx += dx * 0.6; m.vy += 0.7; m.vz += dz * 0.6;
     m.pouncing = true;
     this.out = false;
+    this.env.sound(m, 'entity.dolphin.jump');
   }
   canContinue(): boolean {
     const m = this.m;
@@ -324,7 +325,7 @@ class PlayWithItemsGoal extends Goal {
   canUse(): boolean { return this.wait <= this.m.age && this.m.inWater && (this.m.held !== null || this.item() !== null); }
   start(): void { this.go(); }
   tick(): void {
-    if (this.m.held) { this.env.toss(this.m); this.wait = this.m.age + Math.floor(this.env.rand() * 100); }
+    if (this.m.held) { this.env.toss(this.m); this.env.sound(this.m, 'entity.dolphin.play'); this.wait = this.m.age + Math.floor(this.env.rand() * 100); }
     else if (this.m.age % 5 === 0) this.go();
   }
   stop(): void { if (this.m.held) this.env.toss(this.m); }

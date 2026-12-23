@@ -38,6 +38,7 @@ export function scaredBySomething(m: Mob, env: MobEnv): boolean {
 class BallUpGoal extends Goal {
   readonly flags = MOVE | LOOK | JUMP;
   private time = 0;
+  private peek = 0;
   canUse(): boolean { return this.m.danger > 0 && this.m.onGround && canCurl(this.m); }
   canContinue(): boolean { return this.m.roll !== 'idle' && canCurl(this.m); }
   start(): void {
@@ -45,6 +46,7 @@ class BallUpGoal extends Goal {
     m.stopNavigation();
     m.inLove = 0;
     m.roll = 'rolling';
+    this.peek = 100 + Math.floor(this.env.rand() * 300);
     this.time = 0;
   }
   stop(): void { this.m.roll = 'idle'; }
@@ -52,7 +54,9 @@ class BallUpGoal extends Goal {
     const m = this.m;
     this.time++;
     if (m.roll === 'rolling' && this.time >= ROLL_TICKS) m.roll = 'scared';
-    else if (m.roll === 'scared' && m.danger < UNROLL_TICKS) { m.roll = 'unrolling'; this.time = 0; }
+    else if (m.roll === 'scared' && m.danger < UNROLL_TICKS) { m.roll = 'unrolling'; this.time = 0; this.env.sound(m, 'entity.armadillo.unroll_start', 0.4); }
+    // vanilla ArmadilloBallUp: every 5 to 20 seconds it looks out to see whether they are gone.
+    else if (m.roll === 'scared' && --this.peek <= 0) { this.peek = 100 + Math.floor(this.env.rand() * 300); this.env.sound(m, 'entity.armadillo.peek', 0.4); }
     else if (m.roll === 'unrolling') {
       if (m.danger > UNROLL_TICKS) m.roll = 'scared';
       else if (this.time >= UNROLL_TICKS) m.roll = 'idle';

@@ -1,5 +1,5 @@
 import { SHELF_SPOTS, shelfAt } from '../inventory/stations';
-import { BLOCKS, BOOKSHELF, STAND_BOTTLES, ENCHANTING_TABLE, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
+import { BLOCKS, BOOKSHELF, STAND_BOTTLES, ENCHANTING_TABLE, FIRE_AGE, HIVE_STATE, MAX_HONEY, FLUID_KIND, FLUID_LEVEL, GHAST_STATE, FLUID_LAVA, IGNITE_ODDS, IS_SOLID, AIR, BLOCK_COUNT } from '../world/blocks';
 import { sturdyTop } from '../world/rules';
 import type { Particles } from './Particles';
 import { CAMPFIRE_STATE, CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
@@ -16,12 +16,14 @@ import type { World } from '../world/World';
  * sound system plugs into.
  */
 const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] };
-/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge, 11 a campfire. */
+/** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge, 11 a campfire, 12 a bubble column, 13 running water, 14 a dried ghast. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   if (CURRENT[b.id]) KIND[b.id] = 12;
+  else if (GHAST_STATE[b.id]) KIND[b.id] = 14;
   else if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
   else if (FLUID_KIND[b.id] === FLUID_LAVA) KIND[b.id] = 2;
+  else if (FLUID_KIND[b.id] && FLUID_LEVEL[b.id] > 0 && FLUID_LEVEL[b.id] < 8) KIND[b.id] = 13;
   else if (b.menu === 'furnace' && b.lightEmission > 0) KIND[b.id] = 3;
   else if (b.renderType === 'torch') KIND[b.id] = 4;
   else if (HIVE_STATE[b.id]?.honey === MAX_HONEY) KIND[b.id] = 5;
@@ -38,7 +40,7 @@ const MOST_IN_AIR = 2600;
 
 export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
-  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire' | 'upwelling' | 'whirlpool', x: number, y: number, z: number) => void) | null = null;
+  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire' | 'upwelling' | 'whirlpool' | 'anchor' | 'drip' | 'water' | 'ghast', x: number, y: number, z: number) => void) | null = null;
 
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
@@ -112,7 +114,7 @@ export class AmbientFx {
       p.smoke(x + 0.4 + rnd() * 0.2, y + 0.7 + rnd() * 0.3, z + 0.4 + rnd() * 0.2);
     } else if (k === 5) {
       // vanilla BeehiveBlock.animateTick: honey drips from under it.
-      if (rnd() < 0.7 && !IS_SOLID[w.getBlock(x, y - 1, z)]) p.honey(x + rnd(), y - 0.06, z + rnd());
+      if (rnd() < 0.7 && !IS_SOLID[w.getBlock(x, y - 1, z)]) { p.honey(x + rnd(), y - 0.06, z + rnd()); if (rnd() < 0.04) this.sound?.('drip', x + 0.5, y, z + 0.5); }
     } else if (k === 4) {
       // Vanilla TorchBlock / WallTorchBlock.animateTick: smoke and a flame at the tip,
       // which leans 0.27 away from the wall and sits 0.22 higher on a wall torch.
@@ -143,8 +145,15 @@ export class AmbientFx {
       if (down) p.bubble(x + 0.5, y + 0.8, z + 0.5, true);
       else { p.bubble(x + 0.5, y, z + 0.5); p.bubble(x + rnd(), y + rnd(), z + rnd()); }
       if (rnd() < 0.005) this.sound?.(down ? 'whirlpool' : 'upwelling', x + 0.5, y + 0.5, z + 0.5);
+    } else if (k === 14) {
+      // vanilla DriedGhastBlock.animateTick: 1 time in 40, livelier in water.
+      if (rnd() < 1 / 40) this.sound?.('ghast', x + 0.5, y + 0.5, z + 0.5);
+    } else if (k === 13) {
+      // vanilla WaterFluid.animateTick: a stream murmurs.
+      if (rnd() < 1 / 64) this.sound?.('water', x + 0.5, y + 0.5, z + 0.5);
     } else if (k === 10) {
       // vanilla RespawnAnchorBlock.animateTick.
+      if (rnd() < 0.01) this.sound?.('anchor', x + 0.5, y + 0.5, z + 0.5);
       p.portal(x + rnd(), y + 1, z + rnd(), 0, rnd() * 0.6, 0, true);
     } else {
       // Vanilla FurnaceBlock.animateTick: smoke and a flame at the mouth.

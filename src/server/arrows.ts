@@ -91,6 +91,8 @@ export class Arrow {
   removed = false;
   /** A spectral one: whom it hits glows for ten seconds. */
   spectral = false;
+  /** Out of a crossbow: it lands with another sound. */
+  crossbow = false;
   get item(): string { return this.spectral ? SPECTRAL : 'blockbound:arrow'; }
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;

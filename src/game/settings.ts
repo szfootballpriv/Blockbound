@@ -1,3 +1,4 @@
+import type { MusicFrequency } from '../audio/MusicPlayer';
 import { readKeys, type Keys } from '../input/bindings';
 
 /**
@@ -25,6 +26,17 @@ export interface Settings {
   touchSensitivity: number; // 0..1
   touchButtonSize: number; // 0.6..1.6, scale of the touch buttons
   volume: number; // master volume 0..1
+  muted: boolean;
+  /** Each kind of sound by itself, 0..1 (audio/SoundEngine.ts). */
+  musicVolume: number;
+  effectsVolume: number; // blocks, doors, machines, explosions
+  ambientVolume: number;
+  weatherVolume: number;
+  playerVolume: number;
+  hostileVolume: number;
+  friendlyVolume: number;
+  uiVolume: number;
+  musicFrequency: MusicFrequency;
   keys: Keys; // the keys the player has changed
 }
 
@@ -49,6 +61,16 @@ export const DEFAULT_SETTINGS: Settings = {
   touchSensitivity: 0.5,
   touchButtonSize: 1,
   volume: 1,
+  muted: false,
+  musicVolume: 0.6,
+  effectsVolume: 1,
+  ambientVolume: 1,
+  weatherVolume: 1,
+  playerVolume: 1,
+  hostileVolume: 1,
+  friendlyVolume: 1,
+  uiVolume: 1,
+  musicFrequency: 'default',
   keys: {},
 };
 
@@ -63,6 +85,14 @@ export const SETTING_LIMITS = {
   touchSensitivity: [0, 1],
   touchButtonSize: [0.6, 1.6],
   volume: [0, 1],
+  musicVolume: [0, 1],
+  effectsVolume: [0, 1],
+  ambientVolume: [0, 1],
+  weatherVolume: [0, 1],
+  playerVolume: [0, 1],
+  hostileVolume: [0, 1],
+  friendlyVolume: [0, 1],
+  uiVolume: [0, 1],
 } as const;
 
 const KEY = 'blockbound.settings';
@@ -83,6 +113,7 @@ export function loadSettings(): Settings {
     }
   } catch { /* use defaults */ }
   s.keys = readKeys(s.keys);
+  if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;
     const v = Number(s[key]);

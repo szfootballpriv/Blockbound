@@ -29,7 +29,7 @@ function seat(s: Switch): readonly [number, number, number] {
 }
 
 export class Switches {
-  constructor(private world: World, private fx: (kind: 'doorOpen' | 'doorClose' | 'clickOn' | 'clickOff', x: number, y: number, z: number) => void) {}
+  constructor(private world: World, private fx: (kind: 'doorOpen' | 'doorClose' | 'clickOn' | 'clickOff', x: number, y: number, z: number, block: string) => void) {}
 
   /** Is the cell beside a switch that is down, or beside a full block with one on it? */
   powered(x: number, y: number, z: number): boolean {
@@ -59,7 +59,7 @@ export class Switches {
       w.setBlock(x, ly, z, B.doorBlock({ ...lower, open }));
     } else if ((s?.kind === 'gate' || s?.kind === 'trapdoor') && s.open !== open) w.setBlock(x, y, z, B.shapeBlock({ ...s, open }));
     else return false;
-    this.fx(open ? 'doorOpen' : 'doorClose', x + 0.5, y + 0.5, z + 0.5);
+    this.fx(open ? 'doorOpen' : 'doorClose', x + 0.5, y + 0.5, z + 0.5, B.BLOCKS[id].name);
     return true;
   }
 
@@ -77,7 +77,7 @@ export class Switches {
 
   private set(x: number, y: number, z: number, s: Switch, pressed: boolean): void {
     if (!this.world.setBlock(x, y, z, B.shapeBlock({ ...s, pressed }))) return;
-    this.fx(pressed ? 'clickOn' : 'clickOff', x + 0.5, y + 0.5, z + 0.5);
+    this.fx(pressed ? 'clickOn' : 'clickOff', x + 0.5, y + 0.5, z + 0.5, B.BLOCKS[B.shapeBlock({ ...s, pressed })].name);
     this.follow(x, y, z, s, pressed);
   }
 

@@ -1,3 +1,4 @@
+import type { SoundName } from '../audio/names';
 import type { BlockData } from '../world/blockData';
 import type { Outfit } from '../net/wire';
 import type { EffectId } from '../inventory/items';
@@ -405,6 +406,8 @@ export type ServerMessage =
   /** A mob's flags changed (fire, sheared, aggression), or its equipment, riding or effects (`extra`, sent whole). */
   | { t: 'mobData'; id: number; flags: number; extra?: MobExtra | null; colour?: number }
   | { t: 'mobEvent'; id: number; event: MobEvent }
+  /** Something to be heard at a place (vanilla ClientboundSoundPacket). */
+  | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number }
   /** You died; `score` is the experience gathered in this life. */
   | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */

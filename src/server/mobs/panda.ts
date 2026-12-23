@@ -90,6 +90,7 @@ export function tickPanda(m: Mob, env: MobEnv): void {
   // Sneezing: a second's run-up, then every grown panda near jumps (vanilla afterSneeze).
   if (m.sneezeTime > 0 && ++m.sneezeTime > 20) {
     m.sneezeTime = 0;
+    env.sound(m, 'entity.panda.sneeze');
     for (const o of env.mobsNear(m.x, m.y, m.z, 10, 10, 10)) if (o.type === 'panda' && !o.baby && o.alive && o.onGround && !o.inWater && pandaFree(o, env)) o.jump();
     if (Math.floor(env.rand() * 700) === 0) env.drop(m, 'blockbound:slime_ball');
   }

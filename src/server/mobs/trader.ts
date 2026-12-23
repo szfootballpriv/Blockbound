@@ -60,6 +60,7 @@ export function tickTrader(m: Mob, env: MobEnv): void {
     m.eating = false;
     m.munchTime = 0;
     if (m.held === 'blockbound:milk_bucket') { m.effects.clear(); m.extraVersion++; } else env.takePotion(m, 'invisibility');
+    env.sound(m, m.held === 'blockbound:milk_bucket' ? 'entity.wandering_trader.reappeared' : 'entity.wandering_trader.disappeared');
     m.setEquip('mainhand', null);
     return;
   }
@@ -69,6 +70,7 @@ export function tickTrader(m: Mob, env: MobEnv): void {
     m.setEquip('mainhand', { item: day ? 'blockbound:milk_bucket' : potionItem('invisibility'), count: 1 });
     m.eating = true;
     m.munchTime = 0;
+    env.sound(m, 'entity.wandering_trader.drink_potion');
   }
 }
 

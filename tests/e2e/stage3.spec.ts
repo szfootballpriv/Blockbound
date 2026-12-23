@@ -270,10 +270,10 @@ test('sounds: audio starts on the first click; footsteps, mining hits, breaking,
   const spot = await standOnFlatGround(page);
   await ensurePointerLock(page);
   const played = () => page.evaluate(() => ({ ...window.__blockbound!.sound.played }));
-  const count = (p: Record<string, number>, prefix: string) => Object.entries(p).filter(([k]) => k.startsWith(prefix)).reduce((n, [, v]) => n + v, 0);
+  const count = (p: Record<string, number>, what: RegExp) => Object.entries(p).filter(([k]) => what.test(k)).reduce((n, [, v]) => n + v, 0);
   expect(await page.evaluate(() => window.__blockbound!.sound.started)).toBe(true);
   // Button clicks played on the way in.
-  expect((await played()).click).toBeGreaterThan(0);
+  expect((await played())['ui.button.click']).toBeGreaterThan(0);
 
   // Footsteps: one per 1/0.6 blocks walked (vanilla moveDist).
   const before = await played();
@@ -284,7 +284,7 @@ test('sounds: audio starts on the first click; footsteps, mining hits, breaking,
   const end = await state(page);
   const walked = Math.hypot(end.x - spot.x, end.z - spot.z);
   expect(walked).toBeGreaterThan(3);
-  const steps = count(await played(), 'step.') - count(before, 'step.');
+  const steps = count(await played(), /^block\..*\.step$/) - count(before, /^block\..*\.step$/);
   expect(steps).toBeGreaterThanOrEqual(Math.floor(walked * 0.6) - 1);
   expect(steps).toBeLessThanOrEqual(Math.ceil(walked * 0.6) + 1);
   // Back to where the ground is known to be flat: on a busy machine the walk can reach the slope beyond it.
@@ -301,12 +301,12 @@ test('sounds: audio starts on the first click; footsteps, mining hits, breaking,
   await page.mouse.up();
   const mined = await played();
   // 60 ticks of mining by hand: a hit on ticks 0, 4, 8, ... (15, give or take one at either end).
-  expect((mined['step.wood'] ?? 0) - (mining['step.wood'] ?? 0)).toBeGreaterThanOrEqual(13);
-  expect((mined['dig.wood'] ?? 0) - (mining['dig.wood'] ?? 0)).toBe(1);
+  expect((mined['block.wood.hit'] ?? 0) - (mining['block.wood.hit'] ?? 0)).toBeGreaterThanOrEqual(13);
+  expect((mined['block.wood.break'] ?? 0) - (mining['block.wood.break'] ?? 0)).toBe(1);
 
   // Walk onto the drop: the pickup pop.
   await page.keyboard.down('KeyW');
-  await expect.poll(async () => (await played()).pop ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await played())['entity.item.pickup'] ?? 0, { timeout: 5000 }).toBeGreaterThan(0);
   await page.keyboard.up('KeyW');
 
   // Step back and place it on the ground ahead: the wood place sound.
@@ -316,9 +316,9 @@ test('sounds: audio starts on the first click; footsteps, mining hits, breaking,
   await select(page, 'oak_log');
   await look(page, 0, -35);
   await page.waitForTimeout(200);
-  const placing = (await played())['dig.wood'] ?? 0;
+  const placing = (await played())['block.wood.place'] ?? 0;
   await page.mouse.click(640, 360, { button: 'right' });
-  await expect.poll(async () => (await played())['dig.wood'] ?? 0).toBe(placing + 1);
+  await expect.poll(async () => (await played())['block.wood.place'] ?? 0).toBe(placing + 1);
   expect(errors).toEqual([]);
 });
 

@@ -72,7 +72,7 @@ class StaredAtGoal extends Goal {
     }
     return false;
   }
-  start(): void { this.pending = 5; this.blinkIn = 0; this.m.staredAt = true; }
+  start(): void { this.pending = 5; this.blinkIn = 0; this.m.staredAt = true; this.env.sound(this.m, 'entity.enderman.stare', 2.5); }
   stop(): void { this.who = null; this.m.staredAt = false; this.m.target = null; }
   canContinue(): boolean {
     const p = this.who ? this.env.player(this.who) : null;

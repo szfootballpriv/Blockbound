@@ -63,6 +63,7 @@ export function tickWitch(m: Mob, env: MobEnv): void {
   const drink = chooseDrink(m, targetOf(m, env), () => env.rand());
   if (!drink) return;
   m.setEquip('mainhand', { item: potionItem(drink), count: 1 });
+  env.sound(m, 'entity.witch.drink', 1, 0.8 + Math.random() * 0.4);
   m.eating = true;
   m.munchTime = 0;
 }

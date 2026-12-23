@@ -258,6 +258,7 @@ class PerchGoal extends Goal {
     this.m.lookAt(this.m.x + this.dx, this.m.eyeY, this.m.z + this.dz, 10 * DEG, 40 * DEG);
   }
   private turn(): void {
+    if (this.env.rand() < 0.4) this.env.sound(this.m, 'entity.fox.sniff', 0.6);
     const a = Math.PI * 2 * this.env.rand();
     this.dx = Math.cos(a); this.dz = Math.sin(a);
     this.lookTime = 80 + Math.floor(this.env.rand() * 20);

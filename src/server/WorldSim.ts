@@ -79,6 +79,8 @@ export class WorldSim {
   /** Leaves at (x, y, z) decayed: the server drops their loot (called before the block goes). */
   /** Turtle eggs cracked (`hatched` 0) or hatched (how many) here. */
   onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
+  /** One drank its fill, or dried out, by a stage. */
+  onHydration: ((x: number, y: number, z: number) => void) | null = null;
   /** A dried ghast came to life here. */
   onGhastling: ((x: number, y: number, z: number, facing: B.Horizontal) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
@@ -336,6 +338,7 @@ export class WorldSim {
     const s = B.GHAST_STATE[id]!;
     if (s.wet && s.hydration === 3) { this.world.setBlock(x, y, z, B.WATER); this.onGhastling?.(x, y, z, s.facing); return; }
     if (s.wet || s.hydration > 0) this.world.setBlock(x, y, z, B.ghastBlock({ ...s, hydration: s.hydration + (s.wet ? 1 : -1) }));
+    if (s.wet || s.hydration > 0) this.onHydration?.(x, y, z);
   }
 
   private light(x: number, y: number, z: number): number {

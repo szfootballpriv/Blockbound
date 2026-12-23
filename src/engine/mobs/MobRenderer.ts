@@ -49,7 +49,7 @@ import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
-import { COLLISION, BEDROCK, SPAWNER, type DyeColour } from '../../world/blocks';
+import { AIR, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, type DyeColour } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 export const MAX_BONES = 24;
@@ -200,7 +200,7 @@ void main() {
 /** Fire quads drawn per burning mob, at most (vanilla stacks one every 0.45 of the scaled height). */
 const FIRE_MAX_QUADS = 256;
 
-interface Replica {
+export interface Replica {
   id: number;
   type: MobType;
   /** Server positions at the previous and the latest tick. */
@@ -233,6 +233,9 @@ interface Replica {
   /** Footstep tracking (vanilla moveDist / nextStep). */
   moveDist: number;
   nextStep: number;
+  /** Stands or swims in water; and how far it has fallen. */
+  wet: boolean;
+  fell: number;
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
   pose: Pose;
@@ -466,7 +469,10 @@ export class MobRenderer {
   lookedAt: number | null = null;
   /** Where a player holds the leads they carry: the local one's id, and a point by its hand each frame. */
   leadHand: { id: string; x: number; y: number; z: number } | null = null;
-  onStep: ((type: MobType, x: number, y: number, z: number) => void) | null = null;
+  /** Its body does something that is heard: a step, a stroke, a fall into water, a landing, a wingbeat; and how hard. */
+  onMove: ((m: Readonly<Replica>, what: 'step' | 'swim' | 'splash' | 'land' | 'flap' | 'burn', force: number) => void) | null = null;
+  /** How it stands or looks changed: its flags (and how puffed up it was) before. */
+  onTurn: ((m: Readonly<Replica>, was: number, puffWas: number) => void) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   /** A status-effect swirl in a colour (0xRRGGBB). */
   /** Drops flying off a wolf shaking itself dry. */
@@ -594,7 +600,7 @@ export class MobRenderer {
       flags: s.flags, colour: s.colour ?? 0, extra: s.extra ?? null, hurtTime: 0, deathTime: s.deathTime, dying: s.deathTime > 0,
       walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, eat: 0, attack: 0,
       flap: 0, oFlap: 0, flapSpeed: 0, oFlapSpeed: 0, flapping: 1, onGround: true, age: 0, light: this.light(s.x, s.y + 0.5, s.z),
-      moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
+      moveDist: 0, nextStep: 1, wet: false, fell: 0, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
       sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
@@ -673,7 +679,7 @@ export class MobRenderer {
 
   setFlags(id: number, flags: number): void {
     const r = this.mobs.get(id);
-    if (r) { r.flags = flags; this.applyLook(r); }
+    if (r) { const was = r.flags; r.flags = flags; this.applyLook(r); if (was !== flags) this.onTurn?.(r, was, r.extra?.puff ?? 0); }
   }
 
   /** Coat, mood and collar colour, after its flags or extras changed. */
@@ -714,7 +720,7 @@ export class MobRenderer {
 
   setExtra(id: number, extra: MobExtra | null): void {
     const r = this.mobs.get(id);
-    if (r) { r.extra = extra; r.equipDirty = true; this.applyLook(r); }
+    if (r) { const puff = r.extra?.puff ?? 0; r.extra = extra; r.equipDirty = true; this.applyLook(r); if ((extra?.puff ?? 0) !== puff) this.onTurn?.(r, r.flags, puff); }
   }
 
   /**
@@ -869,10 +875,18 @@ export class MobRenderer {
     return { item, x: r.x - Math.sin(r.head) * 0.6 * k, y: r.y + 0.35 * k, z: r.z - Math.cos(r.head) * 0.6 * k, yaw: r.head };
   }
 
+  /** The nearest few of a kind within a distance. */
+  nearest(type: MobType, most: number, x: number, y: number, z: number, within: number): Readonly<Replica>[] {
+    const d = (r: Replica) => (r.x - x) ** 2 + (r.y - y) ** 2 + (r.z - z) ** 2;
+    const out: Replica[] = [];
+    for (const r of this.mobs.values()) if (r.type === type && !r.dying && d(r) < within * within) out.push(r);
+    return out.length > 1 ? out.sort((a, b) => d(a) - d(b)).slice(0, most) : out;
+  }
+
   /** Where a mob is now (for sounds and particles), or null. */
-  positionOf(id: number): { x: number; y: number; z: number; type: MobType; baby: boolean; yaw: number } | null {
+  positionOf(id: number): { id: number; x: number; y: number; z: number; type: MobType; baby: boolean; yaw: number; flags: number; extra: MobExtra | null; wet: boolean } | null {
     const r = this.mobs.get(id);
-    return r ? { x: r.x, y: r.y, z: r.z, type: r.type, baby: (r.flags & MOB_BABY) !== 0, yaw: r.yaw } : null;
+    return r ? { id, x: r.x, y: r.y, z: r.z, type: r.type, baby: (r.flags & MOB_BABY) !== 0, yaw: r.yaw, flags: r.flags, extra: r.extra, wet: r.wet } : null;
   }
 
   remove(ids: number[]): void {
@@ -1034,12 +1048,14 @@ export class MobRenderer {
         if (!r.onGround && r.flapping < 1) r.flapping = 1;
         r.flapping *= 0.9;
         r.flap += r.flapping * 2;
+        if (r.type === 'parrot' && !r.onGround && (r.age + r.id) % 6 === 0) this.onMove?.(r, 'flap', 0);
       }
       // Footsteps: one every block-and-a-bit walked on the ground (vanilla moveDist * 0.6).
       if (!r.dying && r.onGround && dist > 0.01) {
         r.moveDist += dist * 0.6;
-        if (r.moveDist > r.nextStep) { r.nextStep = r.moveDist + 1; this.onStep?.(r.type, r.x, r.y, r.z); }
+        if (r.moveDist > r.nextStep) { r.nextStep = r.moveDist + 1; this.onMove?.(r, r.wet ? 'swim' : 'step', dist); }
       }
+      if (!r.dying) this.listen(r, dist, dy);
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + MOBS[r.type].height * 0.5, r.z);
       // vanilla LivingEntity.tickEffects: a swirl one tick in four somewhere in its box.
       const fx = r.extra?.effectColour;
@@ -1048,6 +1064,17 @@ export class MobRenderer {
         this.onEffect?.(r.x + (Math.random() * 2 - 1) * d.width * k * 0.5, r.y + Math.random() * d.height * k, r.z + (Math.random() * 2 - 1) * d.width * k * 0.5, fx);
       }
     }
+  }
+
+  /** In and out of water, off the ground and back: what its body can be heard doing. */
+  private listen(r: Replica, dist: number, rise: number): void {
+    const wet = FLUID_KIND[this.world.getBlockOr(Math.floor(r.x), Math.floor(r.y + 0.3), Math.floor(r.z), AIR)] === FLUID_WATER;
+    if (wet !== r.wet) { r.wet = wet; if (wet && r.age > 2 && (rise < -0.12 || r.type === 'dolphin')) this.onMove?.(r, 'splash', Math.hypot(rise, dist * 0.45)); }
+    if (wet && !r.onGround && (r.moveDist += Math.hypot(dist, rise) * 0.6) > r.nextStep) { r.nextStep = r.moveDist + 1; this.onMove?.(r, 'swim', Math.hypot(dist * 0.45, rise)); }
+    if (r.onGround || wet) { if (r.fell > 0.3 && !wet) this.onMove?.(r, 'land', r.fell); r.fell = 0; } else if (rise < 0) r.fell -= rise; else r.fell = 0;
+    // vanilla Phantom.tick: once each time the wings come down.
+    if (r.type === 'phantom') { const beat = (t: number) => Math.cos((r.id * 3 + t) * 7.448451 * DEG + Math.PI); if (beat(r.age) > 0 && beat(r.age + 1) <= 0) this.onMove?.(r, 'flap', 0); }
+    else if (r.type === 'blaze' && Math.random() < 1 / 24) this.onMove?.(r, 'burn', 0);
   }
 
   /** What some mobs shed as they go: smoke off a blaze, violet motes about an enderman, a cold strider's breath. */

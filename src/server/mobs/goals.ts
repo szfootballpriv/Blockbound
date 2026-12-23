@@ -1,3 +1,4 @@
+import type { SoundName } from '../../audio/names';
 import type { World } from '../../world/World';
 import { AIR, FLUID_KIND, GRASS_BLOCK, SHORT_GRASS, DIRT } from '../../world/blocks';
 import { randomWalkTarget } from './pathfinding';
@@ -38,7 +39,9 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient'): void;
+  /** A sound of its own, from where it is. */
+  sound(m: Mob, name: SoundName, volume?: number, pitch?: number): void;
   /** Leave experience at a spot. */
   dropXp(x: number, y: number, z: number, amount: number): void;
   /** Give a player a status effect. */
