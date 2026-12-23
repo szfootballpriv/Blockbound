@@ -189,8 +189,8 @@ export class BlockDecor {
   private write(e: Entry, g: THREE.Group, d: Extract<BlockData, { kind: 'sign' }>): void {
     const s = SIGN_STATE[e.block]!;
     g.rotation.y = -s.turn * Math.PI / 8;
-    // vanilla SignRenderer and HangingSignRenderer: where the middle of the board is, how far in front of it the letters, and how big.
-    const wall = s.on === 'wall' && !s.hanging, y = s.hanging ? 0.3125 : wall ? 0.5208 : 0.8333, z = wall ? -0.3965 : 0, out = s.hanging ? 0.0665 : 0.0445, px = s.hanging ? 0.9 / 64 : 1 / 96;
+    // vanilla SignRenderer and HangingSignRenderer: where the middle of the board is, how far in front of it the letters (a hair more than there, for the board's corners lie on quarters of a pixel), and how big.
+    const wall = s.on === 'wall' && !s.hanging, y = s.hanging ? 0.3125 : wall ? 0.5208 : 0.8333, z = wall ? -0.3965 : 0, out = s.hanging ? 0.0665 : 0.05, px = s.hanging ? 0.9 / 64 : 1 / 96;
     const w = signWidth(s.hanging) + 4, line = s.hanging ? 9 : 10, h = line * 4 + 4;
     for (const [side, sign] of [[d.front, 1], [d.back, -1]] as const) {
       if (!written(side)) continue;

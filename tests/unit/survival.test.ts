@@ -228,12 +228,14 @@ describe('dropped items', () => {
     send({ t: 'drop', all: true });
     expect(p.inventory.slots[0]).toBeNull();
     world.setBlock(8, 64, 8, B.LAVA);
-    server.entities.spawnItem(8.5, 64.2, 8.5, S('stick'));
-    const n = server.entities.count;
+    const stick = server.entities.spawnItem(8.5, 64.2, 8.5, S('stick'))!;
     // Vanilla: 4 lava damage a tick against 5 item health, so it burns up on the second tick.
     server.tick();
+    expect(server.entities.items.has(stick.id)).toBe(true);
     server.tick();
-    expect(server.entities.count).toBe(n - 1);
+    expect(server.entities.items.has(stick.id)).toBe(false);
+    // The two throws are one stack by now (vanilla: merged on flying into the next block), and nothing is lost.
+    expect([...server.entities.items.values()].reduce((k, i) => k + i.stack.count, 0)).toBe(10);
     const old = server.entities.spawnItem(-10.5, 64, -10.5, S('stick'))!;
     old.age = 5999;
     server.tick();

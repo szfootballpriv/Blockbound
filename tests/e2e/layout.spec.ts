@@ -146,7 +146,7 @@ test('HUD and container screens fit and do not overlap at 800x600 to 2560x1440',
   expect(errors).toEqual([]);
 });
 
-test('the table, anvil, grindstone, brewing stand and smithing table fit at the same sizes, and the experience bar stays clear of its neighbours', async ({ page }) => {
+test('the table, anvil, grindstone, brewing stand, smithing table and loom fit at the same sizes, and the experience bar stays clear of its neighbours', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'stage4-layout' });
@@ -165,7 +165,7 @@ test('the table, anvil, grindstone, brewing stand and smithing table fit at the 
     app.input.takeLook();
     g.yaw = 0; g.pitch = -10 * Math.PI / 180;
   }, block);
-  const parts: Record<string, string> = { enchanting_table: '[data-offer]', anvil: '.anvil-name', grindstone: '[data-menu-slot="2"]', brewing_stand: '[data-testid=brew-ingredient]', smithing_table: '[data-menu-slot="3"]' };
+  const parts: Record<string, string> = { enchanting_table: '[data-offer]', anvil: '.anvil-name', grindstone: '[data-menu-slot="2"]', brewing_stand: '[data-testid=brew-ingredient]', smithing_table: '[data-menu-slot="3"]', loom: '[data-menu-slot="3"]' };
   for (const block of Object.keys(parts)) {
     await page.setViewportSize({ width: 1280, height: 720 });
     await place(block);

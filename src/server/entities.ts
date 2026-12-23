@@ -475,7 +475,8 @@ export class EntityManager {
     e.age++;
     // Despawn after 5 minutes, or once fallen out of the world (vanilla discards below the void).
     if (e.age >= ITEM_LIFETIME || e.y < -64) { this.remove(e); return; }
-    const moved = Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4;
+    // vanilla ItemEntity.tick: every other tick on entering another block, else every two seconds.
+    const moved = Math.floor(e.x) !== Math.floor(e.sentX) || Math.floor(e.y) !== Math.floor(e.sentY) || Math.floor(e.z) !== Math.floor(e.sentZ);
     if (e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
   }
 

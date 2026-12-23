@@ -1985,7 +1985,8 @@ export class GameServer {
     const range2 = ITEM_TRACKING_RANGE * ITEM_TRACKING_RANGE;
     const moved: ReturnType<typeof ents.all> extends Generator<infer E> ? E[] : never = [];
     for (const e of all) {
-      if (Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) > 1e-4) moved.push(e);
+      // (Not yet sent at all is NaN, and that counts as moved.)
+      if (!(Math.abs(e.x - e.sentX) + Math.abs(e.y - e.sentY) + Math.abs(e.z - e.sentZ) <= 1e-4)) moved.push(e);
     }
     for (const p of this.players.values()) {
       const removed: number[] = [];

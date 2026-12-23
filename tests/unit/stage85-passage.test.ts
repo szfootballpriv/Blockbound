@@ -256,3 +256,20 @@ it('Soul Speed lets souls out of the ground under running feet, and only there',
   walk(20); expect(f.a.fx('soulStep')).toBe(n);
 });
 
+
+it('everything that falls or flies is told to those who watch, every tick that it moves, until it lies still', () => {
+  const f = field(), e = f.server.entities;
+  const all = [e.spawnItem(2, 70, 2, S('dirt'), [0, 0, 0])!, e.spawnFalling(B.SAND, 4.5, 72, 2.5), f.shoot(6, 2, 0, -1, 1), e.spawnThrown(bb('snowball'), -4, 80, 2)];
+  e.dropXp(-2, 70, 2, 3); const orb = [...e.orbs.values()][0];
+  const y0 = [...all, orb].map((w) => w.y);
+  f.a.msgs.length = 0; f.run(6);
+  for (const [i0, w] of [...all, orb].entries()) {
+    const at: number[][] = [];
+    for (const m of f.a.of('entityMoves')) for (let i = 0; i < m.data.length; i += 4) if (m.data[i] === w.id) at.push(m.data.slice(i + 1, i + 4));
+    expect(at.length, String(w.id)).toBeGreaterThan(4);
+    expect(at.at(-1)).toEqual([w.x, w.y, w.z]);
+    if (w !== orb) expect(w.y, String(i0)).toBeLessThan(y0[i0]);
+  }
+  f.run(200); f.a.msgs.length = 0; f.run(20);
+  expect(f.a.of('entityMoves').length).toBeLessThan(21);
+});
