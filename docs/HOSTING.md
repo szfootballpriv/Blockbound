@@ -96,7 +96,7 @@ All by environment variable; none is needed on your own computer.
 | `PORT`, `HOST` | 8080, every address | Where to listen |
 | `DATABASE_URL` | none | A PostgreSQL database, `postgresql://...`. Secret |
 | `DATA_FILE` | `data/blockbound.db` | The SQLite file, when there is no `DATABASE_URL` |
-| `SITE_DIR` | `dist` | The built page to serve |
+| `SITE_DIR` | `dist`, else `website` | The built page to serve |
 | `PROXIES` | 0 | How many proxies stand before the server (1 at Render), to know visitors' real addresses for the limits. Too high, and visitors can make theirs up |
 | `ALLOWED_ORIGINS` | any | Pages that may connect, separated by commas |
 | `MAX_SERVERS` | 8 | Servers open at the same time |

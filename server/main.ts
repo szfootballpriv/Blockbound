@@ -10,7 +10,9 @@ const num = (name: string, or: number): number => {
   if (!Number.isFinite(Number(v))) { console.error(`${name} must be a number, not "${v}".`); process.exit(1); }
   return Number(v);
 };
-const site = env.SITE_DIR ?? fileURLToPath(new URL('../dist', import.meta.url));
+// The page as built here (dist), or as it comes in the ZIP (website).
+const folder = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
+const site = env.SITE_DIR ?? (existsSync(folder('dist')) ? folder('dist') : folder('website'));
 
 try {
   const app = await startApp({
