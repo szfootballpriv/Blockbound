@@ -87,6 +87,13 @@ export function touchedPortal(w: Reader, b: { x: number; y: number; z: number },
   return null;
 }
 
+/** How far along a step a small thing first meets the sheet of a portal, 0 to 1, or Infinity: what is fast must not leap over it. */
+export function meetsPortal(w: Reader, x: number, y: number, z: number, dx: number, dy: number, dz: number, size = 0.25): number {
+  const n = Math.max(1, Math.ceil(Math.hypot(dx, dy, dz) / 0.2));
+  for (let i = 0; i <= n; i++) if (touchedPortal(w, { x: x + dx * i / n, y: y + dy * i / n, z: z + dz * i / n }, size, size)) return i / n;
+  return Infinity;
+}
+
 type Editor = Reader & { setBlock(x: number, y: number, z: number, id: number): boolean; getHeight(x: number, z: number): number };
 const free = (id: number): boolean => (id === AIR || IS_REPLACEABLE[id] === 1) && FLUID_KIND[id] === 0;
 

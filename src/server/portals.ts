@@ -8,7 +8,8 @@ import { PLAYER_WIDTH, fitsPose, poseHeight } from '../player/physics';
 import type { Realm } from './Dimensions';
 import type { GameServer, ServerPlayer } from './GameServer';
 import type { Mob, SavedMob } from './mobs/Mob';
-import type { ItemEntity } from './entities';
+import type { FallingBlock, ItemEntity } from './entities';
+import type { Cloud } from './clouds';
 import type { XpOrb } from './xpOrbs';
 import type { Arrow } from './arrows';
 import type { Thrown } from './thrown';
@@ -16,7 +17,10 @@ import type { Thrown } from './thrown';
 /** Ticks a player stands in a portal before it takes them (vanilla players_nether_portal_default_delay, _creative_delay). */
 export const PORTAL_TICKS = 80;
 /** After coming out, a portal does nothing until they have been out of it for this long (vanilla getDimensionChangingDelay). */
-const PLAYER_WAIT = 10, OTHERS_WAIT = 300;
+export const PLAYER_WAIT = 10;
+const OTHERS_WAIT = 300;
+/** Things stay in the sheet while the other side loads, but not for longer than this (10 seconds); after that it leaves them be for five. */
+const HOLD = 200, LET_BE = 100;
 /** How far around where one should come out a portal is looked for (vanilla PortalForcer.findClosestPortalPosition). */
 const LOOK = { nether: 16, overworld: 128 };
 /** No portal leads further out than this. */
@@ -25,7 +29,7 @@ const FAR = 29_999_872;
 /** A portal as it is saved. */
 export type SavedPortal = [number, number, number, Axis, number, number];
 /** Whatever else can go through a portal. */
-type Thing = ItemEntity | XpOrb | Arrow | Thrown;
+type Thing = ItemEntity | XpOrb | Arrow | Thrown | FallingBlock | Cloud;
 /** What goes along when something changes worlds, and what does not. */
 interface Body { x: number; y: number; z: number; yaw: number }
 
@@ -169,7 +173,7 @@ export class Portals {
     }
     if (g.wait > 0) { g.wait = PLAYER_WAIT; return false; }
     if (++g.time < (p.gameMode === 'creative' ? 1 : PORTAL_TICKS)) return false;
-    g.time = 0; g.wait = PLAYER_WAIT;
+    g.time = 0;
     const from = this.at(t.x, t.y, t.z), way = this.way(p);
     if (!from || !way) return false;
     const body: Body = { x: p.x, y: p.y, z: p.z, yaw: p.yaw };
@@ -184,42 +188,58 @@ export class Portals {
     });
   }
 
+  /** Before anything moves: things in flight look out for portals only where there are some. */
+  ready(): void { if (this.known.size && this.s.dimensions) this.s.entities.portals = true; }
+
   tick(): void {
     if (!this.works) return;
     if (this.fires.length) for (const c of this.fires.splice(0)) if (FIRE_AGE[this.s.world.getBlock(...c)] >= 0) this.light(...c);
     if (this.torn.length) for (const c of this.torn.splice(0)) this.tear(...c);
-    if (!this.known.size || !this.s.dimensions) return;
+    const e = this.s.entities;
+    if (!this.known.size || !this.s.dimensions) {
+      // The last one is gone: what it held is free.
+      if (e.portals) { e.portals = false; for (const t of [...e.all(), ...this.s.mobs.mobs.values()]) t.gripped = 0; }
+      return;
+    }
     for (const m of [...this.s.mobs.mobs.values()]) {
       if (m.vehicle || !m.alive) continue;
       if (this.waits(m, m.width, m.height)) this.carry(m, m.width, m.height, (at, there) => this.moveMob(m, at, there));
     }
-    const e = this.s.entities;
-    for (const list of [e.items, e.orbs, e.arrows, e.thrown]) for (const t of [...list.values()] as Thing[]) {
-      if (!t.removed && this.waits(t, 0.25, 0.25)) this.carry(t, 0.25, 0.25, (at, there) => {
+    for (const list of [e.items, e.orbs, e.arrows, e.thrown, e.falling, e.clouds]) for (const t of [...list.values()] as Thing[]) {
+      // (A block that falls is nearly a block wide; of a cloud it is the middle that counts.)
+      const size = t.kind === 'fallingBlock' ? 0.98 : 0.25;
+      if (!t.removed && this.waits(t, size, size)) this.carry(t, size, size, (at, there) => {
         const saved = { ...t.save(), x: at.x, y: at.y, z: at.z };
-        [saved.vx, saved.vz] = at.turned ? [saved.vz, -saved.vx] : [saved.vx, saved.vz];
+        if ('vx' in saved && at.turned) [saved.vx, saved.vz] = [saved.vz, -saved.vx];
         e.remove(t);
         const n = there.entities.load(saved) as Thing | null;
-        if (n) n.portalWait = OTHERS_WAIT;
+        if (!n) return;
+        n.portalWait = OTHERS_WAIT;
+        // Whose it is goes with it.
+        if ((n.kind === 'arrow' && t.kind === 'arrow') || (n.kind === 'thrown' && t.kind === 'thrown')) n.owner = t.owner;
+        if (n.kind === 'arrow' && t.kind === 'arrow') n.ownerName = t.ownerName;
       });
     }
   }
 
   /** Is it in a portal that takes it now? */
-  private waits(e: { x: number; y: number; z: number; portalWait: number }, width: number, height: number): boolean {
+  private waits(e: { x: number; y: number; z: number; portalWait: number; gripped: number }, width: number, height: number): boolean {
     const inside = this.s.world.isLoadedAt(e.x, e.z) && touchedPortal(this.s.world, e, width, height);
-    if (!inside) { if (e.portalWait > 0) e.portalWait--; return false; }
+    if (!inside) { e.gripped = 0; if (e.portalWait > 0) e.portalWait--; else e.portalWait = 0; return false; }
     if (e.portalWait > 0) { e.portalWait = OTHERS_WAIT; return false; }
+    if (e.portalWait < 0) { e.portalWait++; return false; }
+    if (e.gripped >= HOLD) { e.gripped = 0; e.portalWait = -LET_BE; return false; }
     return true;
   }
 
   /** Take something through once the other side is loaded; until then it stays where it is, so nothing is lost on the way. */
-  private carry(e: { x: number; y: number; z: number; yaw?: number }, width: number, height: number, move: (at: Body & { turned: boolean }, there: GameServer) => void): void {
+  private carry(e: { x: number; y: number; z: number; yaw?: number; gripped: number }, width: number, height: number, move: (at: Body & { turned: boolean }, there: GameServer) => void): void {
     const t = touchedPortal(this.s.world, e, width, height)!, from = this.at(t.x, t.y, t.z), way = this.way(e);
     if (!from || !way) return;
     const { to, load } = way, there = to.server;
     this.s.dimensions!.linger(to, load.x, load.z, load.r);
-    if (!to.chunks.around(load.x, load.z, load.r)) return;
+    if (!to.chunks.around(load.x, load.z, load.r)) { e.gripped++; return; }
+    e.gripped = 0;
     const out = there.portals.exit(way.at, from.axis);
     move({ ...throughPortal(from, out, { x: e.x, y: e.y, z: e.z, yaw: e.yaw ?? 0 }, width, height), turned: out.axis !== from.axis }, there);
   }
@@ -238,10 +258,10 @@ export class Portals {
     s.mobs.remove(m);
     const n = there.mobs.load(saved);
     if (n) n.portalWait = OTHERS_WAIT;
+    if (n && riders.length) n.awaits = { riders: riders.map((p) => p.id), until: there.mobs.time + 1200 };
     for (const p of riders) {
       const go = s.dimensions!.travel(p, { to: there.world.dimension.id, x: at.x, y: at.y, z: at.z, reach: 1, arrive: () => ({ x: at.x, y: at.y, z: at.z, yaw: at.yaw }) });
       if (go && n) p.remount = n.id;
-      p.portal.wait = PLAYER_WAIT;
     }
   }
 }

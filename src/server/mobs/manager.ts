@@ -15,6 +15,7 @@ import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
+import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
 import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
@@ -98,6 +99,8 @@ export interface MobHost {
   unseat(m: Mob): void;
   /** A saved mount is back in the world: those of `riders` who are here get back on. */
   reseat(m: Mob, riders: string[]): void;
+  /** A player has come here but is not standing in the world yet. */
+  arriving(id: string): boolean;
   /** The mount fell, and its riders feel it too. */
   ridersFell(m: Mob, damage: number): void;
   /** The world spawn (no natural spawning within 24 blocks of it). */
@@ -497,7 +500,7 @@ export class MobManager implements MobEnv {
   }
 
   /** Ticks run, the clock for what players remember of their fights. */
-  private time = 0;
+  time = 0;
   /** Each player's last fight, for their pets (vanilla lastHurtMob, lastHurtByMob). */
   private fights = new Map<string, { hit?: { id: string; time: number }; hurtBy?: { id: string; time: number } }>();
   /** A player hit this mob, or was hurt by it: their pets join in. */
@@ -838,7 +841,7 @@ export class MobManager implements MobEnv {
       }
       if (m.type === 'dolphin') {
         // vanilla Dolphin.pickUpItem: the whole stack, into an empty mouth.
-        if (m.held) continue;
+        if (m.gripped) continue;
         const n = e.stack.count;
         m.setEquip('mainhand', { ...e.stack });
         m.dropChances.mainhand = 2;
@@ -1027,6 +1030,8 @@ export class MobManager implements MobEnv {
       let near = Infinity;
       for (const p of players) near = Math.min(near, (p.x - m.x) ** 2 + (p.z - m.z) ** 2);
       if (near > 128 * 128 && players.length > 0) continue;
+      if (m.gripped) continue;
+      if (m.awaits) { if (m.riders.length < m.awaits.riders.length && this.time < m.awaits.until && m.awaits.riders.some((id) => this.host.arriving(id))) continue; m.awaits = null; }
       this.tickMob(m, near);
       ticked.push(m);
       if (m.passengers.length) this.tickRiders(m, near);
@@ -1113,7 +1118,8 @@ export class MobManager implements MobEnv {
    * have a 1-in-800 chance each tick once idle for 30 seconds.
    */
   private checkDespawn(m: Mob, players: MobPlayer[], peaceful: boolean): boolean {
-    if (peaceful && m.def.category === 'monster') { this.remove(m); return true; }
+    // (Hoglins are beasts, and stay on Peaceful; they do no harm there.)
+    if (peaceful && m.def.category === 'monster' && m.type !== 'hoglin') { this.remove(m); return true; }
     if (m.persistent || m.leash || m.customName || players.length === 0 || m.dead || m.riders.length) return false;
     if (m.type === 'ocelot' && (m.trusting || m.age <= 2400)) return false; // vanilla Ocelot.removeWhenFarAway
     let d2 = Infinity;
@@ -1404,7 +1410,7 @@ export class MobManager implements MobEnv {
       // vanilla WaterAnimal.handleAirSupply: 15 seconds out of water, then it dries out.
       if (m.inWater) m.air = 300;
       else if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
-    } else if (m.eyesInWater(w) && !m.def.undead && !m.swimmer) {
+    } else if (m.eyesInWater(w) && !m.def.undead && !m.swimmer && !CURRENT[w.getBlockOr(Math.floor(m.x), Math.floor(m.eyeY), Math.floor(m.z), 0)]) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;

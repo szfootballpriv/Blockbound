@@ -33,6 +33,7 @@ export class Bobber {
   removed = false;
   stackChanged = false;
   portalWait = 0;
+  gripped = 0;
   vx = 0; vy = 0; vz = 0;
   sentX: number; sentY: number; sentZ: number;
   mode: 'flying' | 'hooked' | 'bobbing' = 'flying';

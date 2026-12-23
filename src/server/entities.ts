@@ -5,6 +5,8 @@ import { bodyInsideBlock, moveBody } from '../player/physics';
 import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { EntityState } from '../game/protocol';
+import { carryInBubbles } from '../world/bubbles';
+import { meetsPortal } from '../world/portalShape';
 import { CHUNK_SIZE } from '../world/constants';
 import type { MobManager } from './mobs/manager';
 import type { Mob, SavedMob } from './mobs/Mob';
@@ -32,6 +34,8 @@ export interface SavedFallingBlock {
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
   time: number;
+  /** How far it has come down (what an anvil does depends on it). */
+  fallen?: number;
 }
 
 export interface SavedEntity {
@@ -48,8 +52,9 @@ export interface SavedEntity {
 type SavedAny = SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud;
 
 export class ItemEntity {
-  /** Ticks until a portal takes it (again). */
+  /** Ticks until a portal takes it (again), and how long it has been held in one while the other side loads. */
   portalWait = 0;
+  gripped = 0;
   readonly kind = 'item' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;
@@ -137,6 +142,8 @@ const FALL_HALF = 0.49, FALL_SIZE = 0.98;
  * or drops as an item where it cannot (a torch, a slab of air in a plant...).
  */
 export class FallingBlock {
+  portalWait = 0;
+  gripped = 0;
   readonly kind = 'fallingBlock' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;
@@ -156,7 +163,7 @@ export class FallingBlock {
   }
 
   save(): SavedFallingBlock {
-    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time };
+    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time, ...(this.fallen ? { fallen: this.fallen } : {}) };
   }
 
   state(): EntityState {
@@ -322,36 +329,45 @@ export class EntityManager {
     return e;
   }
 
+  /** There are portals in this world. */
+  portals = false;
+  /** Where on its next step something in flight goes into a portal that takes it: nothing behind that is its concern. */
+  private gate(e: Arrow | Thrown): number {
+    return !this.portals || e.portalWait !== 0 || (e.kind === 'arrow' && e.inGround) ? Infinity : meetsPortal(this.world, e.x, e.y, e.z, e.vx, e.vy, e.vz);
+  }
+
   tick(): void {
     for (const e of this.items.values()) {
-      if (e.removed) continue;
+      if (e.removed || e.gripped) continue;
       if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen at the edge of loaded terrain
       this.tickItem(e);
     }
     for (const e of this.falling.values()) {
-      if (e.removed) continue;
+      if (e.removed || e.gripped) continue;
       if (!this.world.isLoadedAt(e.x, e.z)) continue; // frozen like items until its chunk is saved
       this.tickFalling(e);
     }
     if (this.orbHost) this.tickOrbs(this.orbHost);
     if (this.cloudHost) {
       for (const c of this.clouds.values()) {
-        if (!this.world.isLoadedAt(c.x, c.z)) continue;
+        if (c.gripped || !this.world.isLoadedAt(c.x, c.z)) continue;
         c.tick(this.cloudHost);
         if (c.removed) { c.removed = false; this.remove(c); }
       }
     }
     if (this.arrowHost) {
       for (const a of this.arrows.values()) {
-        if (!this.world.isLoadedAt(a.x, a.z)) continue;
-        tickArrow(a, this.world, this.arrowHost);
+        if (a.gripped || !this.world.isLoadedAt(a.x, a.z)) continue;
+        tickArrow(a, this.world, this.arrowHost, this.gate(a));
+        if (!a.removed && !a.inGround) carryInBubbles(this.world, a, 0.25, 0.5);
         if (a.removed) this.remove(a);
       }
     }
     if (this.thrownHost) {
       for (const t of this.thrown.values()) {
-        if (!this.world.isLoadedAt(t.x, t.z)) continue;
-        tickThrown(t, this.world, this.thrownHost);
+        if (t.gripped || !this.world.isLoadedAt(t.x, t.z)) continue;
+        tickThrown(t, this.world, this.thrownHost, this.gate(t));
+        if (!t.removed && !t.fireball) carryInBubbles(this.world, t, 0.125, 0.25);
         if (t.removed) { t.removed = false; this.remove(t); }
       }
     }
@@ -359,7 +375,7 @@ export class EntityManager {
 
   private tickOrbs(host: OrbHost): void {
     for (const o of this.orbs.values()) {
-      if (o.removed || !this.world.isLoadedAt(o.x, o.z)) continue;
+      if (o.removed || o.gripped || !this.world.isLoadedAt(o.x, o.z)) continue;
       if (!o.tick(this.world, host)) { this.remove(o); continue; }
       if (o.age % 20 === 1) this.mergeOrbs(o);
     }
@@ -455,6 +471,7 @@ export class EntityManager {
       if (e.onGround && e.vy < 0) e.vy *= -0.5;
       if (e.onGround && Math.abs(e.vy) < 0.01) e.vy = 0;
     }
+    if (inFluid && !inLava) carryInBubbles(w, e, ITEM_HALF, ITEM_SIZE);
     e.age++;
     // Despawn after 5 minutes, or once fallen out of the world (vanilla discards below the void).
     if (e.age >= ITEM_LIFETIME || e.y < -64) { this.remove(e); return; }
@@ -531,6 +548,7 @@ export class EntityManager {
         const e = this.spawnFalling(block.id, s.x, s.y, s.z);
         e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
         e.time = Math.max(0, s.time | 0);
+        e.fallen = Number.isFinite(s.fallen) ? Math.max(0, Math.min(400, s.fallen!)) : 0;
         return e;
       }
       return null;

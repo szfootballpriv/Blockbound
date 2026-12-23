@@ -56,6 +56,8 @@ export interface PlayerData {
   stats?: SavedStats;
   /** The dimension it is in (missing in saves from before there were others: the overworld). */
   dimension?: string;
+  /** Above 0: it has just come through a portal and not been out of it since. */
+  portalWait?: number;
   /** Respawn point: the head of the bed last slept in (null or missing: world spawn). */
   spawnPoint?: SpawnPoint | null;
   /** Parrots on the player's shoulders. */

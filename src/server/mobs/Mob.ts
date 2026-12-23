@@ -1,10 +1,11 @@
 import { steerHappyGhast } from './ghastRide';
 import type { World } from '../../world/World';
+import { carryInBubbles } from '../../world/bubbles';
 import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
-  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
+  MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING,
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
 } from '../../mobs/defs';
@@ -262,6 +263,15 @@ export class Mob implements MovingBody {
   readonly passengers: Mob[] = [];
   /** Ticks until a portal takes it (again). */
   portalWait = 0;
+  /** Piglins: whom they are after, where the last of them fell, how long they make merry about it, and whether they dance. */
+  foe: { id: string; mob?: Mob; x: number; y: number; z: number } | null = null;
+  feast: { x: number; y: number; z: number } | null = null;
+  merry = 0;
+  dancing = false;
+  /** How long a portal holds it while the other side loads. */
+  gripped = 0;
+  /** Players who sat on it when it went through one: it stands still until they are there too, or this tick. */
+  awaits: { riders: string[]; until: number } | null = null;
   /** Mounts only (null for everything else), and the players riding, by id: the first one steers. */
   steed: MountData | null = null;
   readonly riders: string[] = [];
@@ -703,7 +713,7 @@ export class Mob implements MovingBody {
       | (this.angry || (this.type === 'enderman' && this.target !== null) ? MOB_ANGRY : 0) | (this.interested || this.staredAt || this.admiring > 0 ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
       | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
-      | (this.eating ? MOB_EATING : 0) | (this.scared || this.cold ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0);
+      | (this.eating ? MOB_EATING : 0) | (this.scared || this.cold ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0) | (this.dancing ? MOB_DANCING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -1412,6 +1422,7 @@ export class Mob implements MovingBody {
       if (this.def.flutters && !this.onGround && !this.hovering && this.vy < 0) this.vy *= 0.6;
     }
     if (this.def.lavaWalker) this.standOnLava(world);
+    if (this.inWater && carryInBubbles(world, this, this.width / 2, this.height)) this.fallDistance = 0;
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
     if (this.def.climbs) this.climbing = this.horizontalCollision;

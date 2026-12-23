@@ -39,6 +39,9 @@ export class Cloud {
   readonly vy = 0;
   readonly vz = 0;
   radius = RADIUS;
+  /** Ticks until a portal takes it (again), and how long one holds it. */
+  portalWait = 0;
+  gripped = 0;
   age = 0;
   removed = false;
   owner: string | null = null;

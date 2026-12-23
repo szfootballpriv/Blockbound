@@ -9,7 +9,7 @@ import { anvilWork, smithResult, upgradeOf } from '../../src/inventory/stations'
 import { enchantable } from '../../src/inventory/stations';
 import { S, field } from './fighters';
 
-const GEAR = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots', 'horse_armor'];
+const GEAR = ['sword', 'pickaxe', 'axe', 'shovel', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots', 'horse_armor', 'spear'];
 const countItems = (inv: Inventory, item: string) => inv.slots.reduce((n, s) => n + (s?.item === item ? s.count : 0), 0);
 const T = S('netherite_upgrade_smithing_template'), N = S('netherite_ingot');
 

@@ -34,6 +34,7 @@ export interface ThrownHost {
 export class Thrown {
   /** Ticks until a portal takes it (again). */
   portalWait = 0;
+  gripped = 0;
   readonly kind = 'thrown' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;
@@ -84,7 +85,7 @@ export class Thrown {
 }
 
 /** Vanilla ThrowableProjectile.tick. */
-export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
+export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Infinity): void {
   t.age++;
   t.lastX = t.x; t.lastY = t.y; t.lastZ = t.z;
   if (t.fireball) {
@@ -94,8 +95,10 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
     t.vx *= k; t.vy *= k; t.vz *= k;
   }
   const dx = t.vx, dy = t.vy, dz = t.vz;
-  const block = clipBlocks(world, t.x, t.y, t.z, dx, dy, dz);
-  const reach = block ? block.t : 1;
+  let block = clipBlocks(world, t.x, t.y, t.z, dx, dy, dz);
+  const through = gate <= (block ? block.t : 1); // (see tickArrow)
+  if (through) block = null;
+  const reach = through ? gate : block ? block.t : 1;
   const ex = t.x + dx * reach, ey = t.y + dy * reach, ez = t.z + dz * reach;
   let best = Infinity, hit: ArrowTarget | null = null;
   for (const e of host.targets(Math.min(t.x, ex) - 1, Math.min(t.y, ey) - 1, Math.min(t.z, ez) - 1, Math.max(t.x, ex) + 1, Math.max(t.y, ey) + 1, Math.max(t.z, ez) + 1, t.owner)) {
@@ -119,6 +122,7 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
     t.removed = true;
     return;
   }
+  if (through) { t.x += dx * gate; t.y += dy * gate; t.z += dz * gate; return; }
   t.x += dx; t.y += dy; t.z += dz;
   if (t.fireball) { if (t.y < -64 || t.age > 600) t.removed = true; return; }
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;

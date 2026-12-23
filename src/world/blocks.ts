@@ -894,7 +894,7 @@ export const TALL_SEAGRASS_UPPER = register({
   partner: 'blockbound:tall_seagrass', selectionBox: [2 / 16, 0, 2 / 16, 14 / 16, 15 / 16, 14 / 16],
 }).id;
 /** What is left of a cell when its block goes: the water a plant stood in, else air. */
-export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet ? WATER : AIR);
+export const remnant = (id: number): number => (id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet || id === BUBBLES_UP || id === BUBBLES_DOWN ? WATER : AIR);
 
 /** Turtle eggs (vanilla TurtleEggBlock): one to four to a block, cracking twice before they hatch. */
 export const TURTLE_EGGS: number[][] = [];

@@ -33,7 +33,7 @@ function duel(type: MobType = 'zombie', weapon: ItemStack | null = null) {
 }
 
 describe('the list', () => {
-  it('has the thirty-two that have equipment in the game, at vanilla levels', () => {
+  it('has the thirty-five that have equipment in the game, at vanilla levels', () => {
     const max = Object.fromEntries(ENCHANTMENTS.map((e) => [e.id, e.max]));
     expect(max).toEqual({
       sharpness: 5, smite: 5, bane_of_arthropods: 5, knockback: 2, fire_aspect: 2, looting: 3, sweeping_edge: 3,
@@ -41,6 +41,7 @@ describe('the list', () => {
       protection: 4, fire_protection: 4, blast_protection: 4, projectile_protection: 4, thorns: 3, feather_falling: 4, respiration: 3, aqua_affinity: 1, depth_strider: 3, frost_walker: 2,
       power: 5, punch: 2, flame: 1, infinity: 1, quick_charge: 3, multishot: 1, piercing: 4,
       mending: 1, binding_curse: 1, vanishing_curse: 1, soul_speed: 3,
+      luck_of_the_sea: 3, lure: 3, lunge: 3,
     });
   });
 

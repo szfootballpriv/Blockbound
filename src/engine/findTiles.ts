@@ -138,6 +138,20 @@ export function paintFinds(make: Make): void {
     t.set(7, 4, [70, 60, 60]); t.set(8, 4, [50, 42, 42]);
     for (const [x, y] of [[8, 12], [8, 13], [7, 14], [6, 13]]) t.set(x, y, [130, 132, 142]);
   });
+  make('bubble', (t) => {
+    clear(t);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x - 7.5, y - 7.5);
+      if (d < 7.6 && d > 5.6) t.set(x, y, scale([196, 224, 255], x + y < 13 ? 1.12 : 0.82));
+    }
+    for (const [x, y] of [[5, 4], [4, 5], [5, 5], [6, 4], [4, 6]]) t.set(x, y, [255, 255, 255]);
+  });
+  make('soul', (t) => {
+    // A pale face with a trailing wisp.
+    clear(t);
+    const rows = ['....####....', '..########..', '.##########.', '.##########.', '.##..##..##.', '.##..##..##.', '.##########.', '..####.###..', '..###..###..', '...######...', '....#####...', '.....####...', '......###...', '.......#....'];
+    rows.forEach((row, y) => [...row].forEach((c, x) => { if (c === '#') t.set(x + 2, y + 1, mixc([236, 250, 250], [92, 196, 204], Math.min(1, Math.max(0, y / 13 * 0.9 + (r.next() - 0.5) * 0.25)))); else if (y > 3 && y < 9 && x > 1 && x < 10) t.set(x + 2, y + 1, [30, 74, 84]); }));
+  });
   for (const [id, look] of Object.entries(DISC_LOOKS)) make(`music_disc_${id}`, (t) => disc(t, look));
   const ink: RGB = [58, 50, 44];
   make('flower_banner_pattern', (t) => sheet(t, r, ['.##.##..', '.##.##..', '##+++##.', '..+++...', '##+++##.', '.##.##..', '.##.##..'], [176, 74, 60]));

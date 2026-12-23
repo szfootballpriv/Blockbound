@@ -133,6 +133,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** An axe strips a log; shears carve a pumpkin; a compass is set by a lodestone. */
   /** Spears: a jab, one that hit, the lunge after it, and lowered long enough to be carried into someone. `count` 1: a wooden one. */
   | 'spearJab' | 'spearHit' | 'spearLunge' | 'spearReady'
+  /** Soul Speed at work: `power` is the way they run. */
+  | 'soulStep'
   | 'cast' | 'reel' | 'bobberSplash' | 'fishTrail' | 'fishBites' | 'fishRipple'
   | 'loom' | 'ghastling' | 'strip' | 'carve' | 'lodestone'
   /** Something is put on a shelf, taken off it, or changes places with what was there. */
@@ -365,6 +367,8 @@ export type ServerMessage =
   /** The open menu (null when closed by the server, e.g. its block was broken). */
   | { t: 'menu'; menu: MenuSnapshot | null }
   | { t: 'blockChange'; x: number; y: number; z: number; id: string }
+  /** The portal someone stands in does nothing until they have been out of it. */
+  | { t: 'portalRest' }
   | { t: 'weather'; raining: boolean; thundering: boolean }
   | { t: 'actionRejected'; action: ClientMessage['t']; reason: string }
   | { t: 'entityAdd'; entity: EntityState }

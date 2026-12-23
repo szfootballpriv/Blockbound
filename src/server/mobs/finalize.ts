@@ -124,13 +124,13 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
     case 'zombified_piglin':
       m.canPickUpLoot = r() < 0.55 * sm;
       if (reason !== 'jockey' && r() < 0.05) m.baby = true;
-      hold('golden_sword');
+      hold(Math.floor(r() * 20) === 0 ? 'golden_spear' : 'golden_sword');
       enchantGear(m, env, sm);
       return;
     case 'piglin':
       m.canPickUpLoot = true;
       if (reason !== 'structure' && r() < 0.2) { m.baby = true; return; }
-      hold(r() < 0.5 ? 'crossbow' : 'golden_sword');
+      hold(r() < 0.5 ? 'crossbow' : Math.floor(r() * 10) === 0 ? 'golden_spear' : 'golden_sword');
       for (const slot of ['head', 'chest', 'legs', 'feet'] as const) if (r() < 0.1) m.setEquip(slot, { item: `blockbound:golden_${PIECE[slot]}`, count: 1 });
       enchantGear(m, env, sm);
       m.huntIn = 600 + Math.floor(r() * 1801);
@@ -178,9 +178,10 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       const doors = r() < sm * 0.1;
       if (!drowned) m.canBreakDoors = doors;
       if (!drowned) populateArmor(m, env, sm);
-      // vanilla Zombie.populateDefaultEquipmentSlots: an iron sword or shovel, 1% (5% on Hard).
+      // vanilla Zombie.populateDefaultEquipmentSlots: an iron sword, spear or shovel, 1% (5% on Hard).
       if (!drowned && r() < (env.difficulty() === 'hard' ? 0.05 : 0.01)) {
-        m.setEquip('mainhand', { item: Math.floor(r() * 3) === 0 ? 'blockbound:iron_sword' : 'blockbound:iron_shovel', count: 1 });
+        const n = Math.floor(r() * 6);
+        m.setEquip('mainhand', { item: `blockbound:iron_${n === 0 ? 'sword' : n === 1 ? 'spear' : 'shovel'}`, count: 1 });
       }
       if (!drowned) enchantGear(m, env, sm);
       zombieAttributes(m, env, sm);

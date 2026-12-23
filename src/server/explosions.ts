@@ -148,6 +148,15 @@ function hurtAround(s: GameServer, b: Blast): void {
     s.mobs.hurt(m, hit.harm, { cause: b.cause, ...(mob ? { mob } : player ? { player: { id: player.id, x: player.x, z: player.z } } : {}), shoves: false });
     m.vx += hit.push[0] * k; m.vy += hit.push[1] * k; m.vz += hit.push[2] * k;
   }
+  // What flies or falls is thrown about too; an arrow stuck in a block goes only if the block does.
+  for (const e of [...s.entities.arrows.values(), ...s.entities.thrown.values(), ...s.entities.falling.values(), ...s.entities.bobbers.values()]) {
+    if (e.removed) continue;
+    const [half, height] = e.kind === 'arrow' ? [0.25, 0.5] : e.kind === 'fallingBlock' ? [0.49, 0.98] : e.kind === 'thrown' && e.fireball === 'big' ? [0.5, 1] : [0.125, 0.25];
+    const hit = reaches(e.x, e.y, e.z, height * 0.85, half, height);
+    if (!hit) continue;
+    e.vx += hit.push[0]; e.vy += hit.push[1]; e.vz += hit.push[2];
+    if (e.kind !== 'bobber' && !(e.kind === 'arrow' && e.inGround)) e.stackChanged = true;
+  }
   for (const e of [...s.entities.items.values(), ...s.entities.orbs.values()]) {
     if (e.removed) continue;
     const hit = reaches(e.x, e.y, e.z, 0.2, 0.125, 0.25);

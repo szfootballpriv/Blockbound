@@ -424,8 +424,8 @@ describe('spawning', () => {
   }, 30000);
   it('come armed as they should', () => {
     const { s } = setup(); const some = (t: MobType) => Array.from({ length: 200 }, () => s.mobs.spawnFinalized(t, 5, 64, 5, 0, 'natural'));
-    const pig = some('piglin'), grown = pig.filter((m) => !m.baby); expect(pig.length - grown.length).toBeGreaterThan(20); expect(new Set(grown.map((m) => m.held))).toEqual(new Set(['blockbound:crossbow', 'blockbound:golden_sword'])); expect(pig.filter((m) => m.baby).every((m) => !m.held)).toBe(true);
-    expect(some('wither_skeleton').every((m) => m.held === 'blockbound:stone_sword')).toBe(true); expect(some('zombified_piglin').every((m) => m.held === 'blockbound:golden_sword')).toBe(true);
+    const pig = some('piglin'), grown = pig.filter((m) => !m.baby); expect(pig.length - grown.length).toBeGreaterThan(20); expect(new Set(grown.map((m) => m.held))).toEqual(new Set(['blockbound:crossbow', 'blockbound:golden_sword', 'blockbound:golden_spear'])); expect(pig.filter((m) => m.baby).every((m) => !m.held)).toBe(true);
+    expect(some('wither_skeleton').every((m) => m.held === 'blockbound:stone_sword')).toBe(true); const zp = some('zombified_piglin').map((m) => m.held); expect(new Set(zp)).toEqual(new Set(['blockbound:golden_sword', 'blockbound:golden_spear'])); expect(zp.filter((h) => h === 'blockbound:golden_spear').length).toBeLessThan(30);
     const st = some('strider'); expect(st.some((m) => m.passengers.some((r) => r.type === 'zombified_piglin'))).toBe(true); expect(st.some((m) => m.passengers.some((r) => r.type === 'strider' && r.baby))).toBe(true);
     expect(new Set(some('magma_cube').map((m) => m.variant)).size).toBeGreaterThan(1);
   });

@@ -63,6 +63,7 @@ export interface ArrowHost {
 export class Arrow {
   /** Ticks until a portal takes it (again). */
   portalWait = 0;
+  gripped = 0;
   readonly kind = 'arrow' as const;
   x: number; y: number; z: number;
   vx = 0; vy = 0; vz = 0;
@@ -201,7 +202,7 @@ export function clipBlocks(world: World, x0: number, y0: number, z0: number, dx:
 }
 
 /** Vanilla AbstractArrow.tick. */
-export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
+export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infinity): void {
   a.age++;
   if (a.fire > 0) {
     // Water and rain put it out (vanilla isInWaterOrRain).
@@ -223,8 +224,11 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
     }
   }
   let dx = a.vx, dy = a.vy, dz = a.vz;
-  const block = clipBlocks(world, a.x, a.y, a.z, dx, dy, dz);
-  const reach = block ? block.t : 1;
+  let block = clipBlocks(world, a.x, a.y, a.z, dx, dy, dz);
+  // A portal is before it: that far and no further (vanilla stepMoveAndHit goes through before it looks at what it hit).
+  const through = gate <= (block ? block.t : 1);
+  if (through) block = null;
+  const reach = through ? gate : block ? block.t : 1;
   // Entities along the way, up to the block hit (vanilla ProjectileUtil.getEntityHitResult, boxes grown by 0.3).
   const ex = a.x + dx * reach, ey = a.y + dy * reach, ez = a.z + dz * reach;
   const sx = a.x, sy = a.y, sz = a.z, near = [...host.targets(Math.min(a.x, ex) - 1, Math.min(a.y, ey) - 1, Math.min(a.z, ez) - 1, Math.max(a.x, ex) + 1, Math.max(a.y, ey) + 1, Math.max(a.z, ez) + 1, a.owner)];
@@ -256,6 +260,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost): void {
     return;
   }
   a.x = sx; a.y = sy; a.z = sz;
+  if (through) { a.x += dx * gate; a.y += dy * gate; a.z += dz * gate; return; }
   if (block) {
     // Stick: stop just short of the surface along the flight (vanilla onHitBlock).
     a.x += dx * block.t; a.y += dy * block.t; a.z += dz * block.t;

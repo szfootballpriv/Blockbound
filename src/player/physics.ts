@@ -1,5 +1,6 @@
 import { gravityOf } from '../mobs/effects';
 import { BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
+import { carryInBubbles } from '../world/bubbles';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
@@ -417,6 +418,7 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   tickMovement(s, input, world);
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
+  if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
   s.stuck = s.noClip ? -1 : stuckIn(world, s.x, s.y, s.z, PLAYER_WIDTH / 2, poseHeight(s.crouching));
 }
 

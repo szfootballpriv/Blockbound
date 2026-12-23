@@ -126,6 +126,8 @@ export const TILE_NAMES = [
   'fishing_rod', 'fishing_rod_cast', 'fishing_bobber', 'note', 'music_disc_pigstep', 'music_disc_tears', 'music_disc_lava_chicken',
   'flower_banner_pattern', 'skull_banner_pattern', 'piglin_banner_pattern', 'field_masoned_banner_pattern', 'bordure_indented_banner_pattern', 'rib_armor_trim_smithing_template', 'snout_armor_trim_smithing_template',
   ...DYE_COLOURS.map((c) => `${c}_harness` as const),
+  // Particles: a bubble, and a soul let out of the sand.
+  'bubble', 'soul',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

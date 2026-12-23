@@ -2,7 +2,7 @@ import { markGlow } from '../glow';
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
-  MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from '../materials';
@@ -1659,7 +1659,7 @@ export class MobRenderer {
       case 'piglin': {
         const bow = getItem(r.heldId ?? '')?.loads !== undefined;
         posePiglin(p, {
-          age: r.age + a, pos, amt, id: r.id, headYaw, pitch, riding, baby: (r.flags & MOB_BABY) !== 0, dead: r.type === 'zombified_piglin' && !r.dying,
+          age: r.age + a, pos, amt, id: r.id, headYaw, pitch, riding, baby: (r.flags & MOB_BABY) !== 0, dead: r.type === 'zombified_piglin' && !r.dying, dancing: (r.flags & MOB_DANCING) !== 0,
           aggressive: (r.flags & MOB_AGGRESSIVE) !== 0 && !r.dying, admiring: !!r.off && (r.flags & MOB_INTERESTED) !== 0, armed: !!r.held && !bow,
           draw: bow && r.flags & MOB_DRAWING ? Math.min(1, (r.crouch + a) / 25) : -1, aim: bow && (r.flags & MOB_AGGRESSIVE) !== 0 && !(r.flags & MOB_DRAWING),
           swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0,

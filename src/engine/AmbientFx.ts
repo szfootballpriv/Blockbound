@@ -5,6 +5,7 @@ import type { Particles } from './Particles';
 import { CAMPFIRE_STATE, CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
 import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
+import { CURRENT } from '../world/bubbles';
 import type { World } from '../world/World';
 
 /**
@@ -18,7 +19,8 @@ const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: 
 /** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge, 11 a campfire. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
-  if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
+  if (CURRENT[b.id]) KIND[b.id] = 12;
+  else if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
   else if (FLUID_KIND[b.id] === FLUID_LAVA) KIND[b.id] = 2;
   else if (b.menu === 'furnace' && b.lightEmission > 0) KIND[b.id] = 3;
   else if (b.renderType === 'torch') KIND[b.id] = 4;
@@ -36,7 +38,7 @@ const MOST_IN_AIR = 2600;
 
 export class AmbientFx {
   /** Called for ambient sounds (kind, position, chance already rolled). */
-  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire', x: number, y: number, z: number) => void) | null = null;
+  sound: ((kind: 'fire' | 'lavaPop' | 'lava' | 'furnace' | 'portal' | 'campfire' | 'upwelling' | 'whirlpool', x: number, y: number, z: number) => void) | null = null;
 
   /** What drifts in the air over a column. */
   airAt: ((x: number, z: number) => BiomeAir | undefined) | null = null;
@@ -135,6 +137,12 @@ export class AmbientFx {
       // vanilla CampfireBlock.animateTick.
       if (rnd() < 0.1) this.sound?.('campfire', x + 0.5, y + 0.5, z + 0.5);
       if (!CAMPFIRE_STATE[id]!.soul && rnd() < 0.2) p.lavaPop(x + 0.5, y + 0.5, z + 0.5);
+    } else if (k === 12) {
+      // vanilla BubbleColumnBlock.animateTick.
+      const down = CURRENT[id] < 0;
+      if (down) p.bubble(x + 0.5, y + 0.8, z + 0.5, true);
+      else { p.bubble(x + 0.5, y, z + 0.5); p.bubble(x + rnd(), y + rnd(), z + rnd()); }
+      if (rnd() < 0.005) this.sound?.(down ? 'whirlpool' : 'upwelling', x + 0.5, y + 0.5, z + 0.5);
     } else if (k === 10) {
       // vanilla RespawnAnchorBlock.animateTick.
       p.portal(x + rnd(), y + 1, z + rnd(), 0, rnd() * 0.6, 0, true);

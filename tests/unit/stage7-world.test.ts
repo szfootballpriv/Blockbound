@@ -53,7 +53,7 @@ describe('villagers', () => {
   it('sell their better goods enchanted, dearer by the levels it took', () => {
     const rand = seeded(9);
     const fine = Object.values(TRADES).flat(2).filter((w) => w.ench === 'levels');
-    expect(fine.map((w) => w.gives[0]).sort()).toEqual(['bow', 'crossbow', 'diamond_axe', 'diamond_axe', 'diamond_boots', 'diamond_chestplate', 'diamond_helmet', 'diamond_leggings', 'diamond_pickaxe', 'diamond_shovel', 'diamond_sword', 'iron_axe', 'iron_pickaxe', 'iron_shovel', 'iron_sword']);
+    expect(fine.map((w) => w.gives[0]).sort()).toEqual(['bow', 'crossbow', 'diamond_axe', 'diamond_axe', 'diamond_boots', 'diamond_chestplate', 'diamond_helmet', 'diamond_leggings', 'diamond_pickaxe', 'diamond_shovel', 'diamond_sword', 'fishing_rod', 'iron_axe', 'iron_pickaxe', 'iron_shovel', 'iron_sword']);
     for (const w of fine) for (let i = 0; i < 40; i++) {
       const o = offerOf(w, rand);
       expect(o.gives.ench, w.gives[0]).toBeTruthy();
@@ -88,7 +88,8 @@ describe('villagers', () => {
   });
   it('the wandering trader has what brewing still lacks a source for', () => {
     const names = TRADER_STOCK.at(-2)!.wares.concat(TRADER_STOCK.at(-1)!.wares, TRADER_STOCK.flatMap((s) => s.wares)).map((w) => w.gives[0]);
-    for (const n of ['phantom_membrane', 'dragon_breath']) expect(names).toContain(n);
+    expect(names).toContain('dragon_breath');
+    expect(names).not.toContain('phantom_membrane'); // phantoms leave it (Stage 8.5)
     expect(names).toContain('long_invisibility_potion');
     const o = traderOffers(seeded(4));
     for (const x of o) { expect(getItem(x.a.item)).toBeTruthy(); expect(getItem(x.gives.item)).toBeTruthy(); }

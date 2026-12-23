@@ -546,6 +546,7 @@ export class Game {
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
         else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
@@ -668,6 +669,7 @@ export class Game {
       case 'actionRejected':
         if (msg.reason === 'player in the way' || msg.reason === 'needs support') this.hooks.toast(msg.reason === 'player in the way' ? "Can't place a block where you stand" : 'That needs suitable ground');
         break;
+      case 'portalRest': this.fresh = true; break;
       case 'weather':
         this.weather.raining = msg.raining;
         this.weather.thundering = msg.thundering;
@@ -726,7 +728,7 @@ export class Game {
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
-      spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: this.world.dimension.id,
+      spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
     });
     dims.join(this.serverPlayer);
   }
@@ -772,8 +774,8 @@ export class Game {
     if (!this.streams.has(before)) before.clear();
   }
 
-  /** Came here or joined in a portal, and has not been out of it since: it does nothing yet. */
-  private fresh = true;
+  /** Came here in a portal, and has not been out of it since: it does nothing yet. */
+  private fresh = false;
 
   /** The server sends us to another dimension: show nothing of this one any more, and wait for the ground over there. */
   private depart(id: string, x: number, y: number, z: number): void {
@@ -1739,7 +1741,7 @@ export class Game {
         // On the way they are still where they left from.
         const at = dims.travelling(this.playerId) || this.trip ? this.serverPlayer : this.physics;
         await storage.savePlayer(this.meta.id, {
-          x: at.x, y: at.y, z: at.z, dimension: this.serverPlayer.dimension, yaw: this.yaw, pitch: this.pitch,
+          x: at.x, y: at.y, z: at.z, dimension: this.serverPlayer.dimension, portalWait: this.serverPlayer.portal.wait || undefined, yaw: this.yaw, pitch: this.pitch,
           flying: this.physics.flying, inventory: this.server.savedInventory(this.serverPlayer),
           stats: this.serverPlayer.stats.save(),
           spawnPoint: this.serverPlayer.spawnPoint, shoulders: this.serverPlayer.shoulders,

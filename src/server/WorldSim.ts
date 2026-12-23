@@ -3,6 +3,7 @@ import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
 import { biomeById, isColdAt } from '../world/biomes';
 import { canSurvive, vineFamily } from '../world/rules';
+import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
@@ -171,6 +172,8 @@ export class WorldSim {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind, w.dimension.ultraWarm));
       }
+      // vanilla SoulSandBlock and MagmaBlock: a second after they lie under still water, it bubbles.
+      if (columnOver(id) && !kind && (dy === -1 || (dx | dy | dz) === 0) && ny + 1 < WORLD_HEIGHT && FLUID_KIND[w.getBlock(nx, ny + 1, nz)] === FLUID_WATER) w.ticks.schedule(nx, ny, nz, 20);
       // vanilla AttachedStemBlock.updateShape: its fruit gone, it stands up again.
       const stem = B.STEM_STATE[id];
       if (stem?.to && w.getBlockOr(nx + STEP[stem.to][0], ny, nz + STEP[stem.to][1], B.AIR) !== (stem.plant === 'melon' ? B.MELON : B.PUMPKIN)) { w.setBlock(nx, ny, nz, stemsOf(stem.plant).ages[7]); continue; }
@@ -225,8 +228,10 @@ export class WorldSim {
       const x = due[i], y = due[i + 1], z = due[i + 2];
       if (!this.world.isLoadedAt(x, z)) continue;
       const id = this.world.getBlock(x, y, z);
-      if (FLUID_KIND[id]) {
+      if (id === B.SOUL_SAND || id === B.MAGMA_BLOCK) raiseColumn(this.world, x, y + 1, z);
+      else if (FLUID_KIND[id]) {
         this.stats.fluidTicks++;
+        if (CURRENT[id]) raiseColumn(this.world, x, y + 1, z);
         tickFluid(this.world, x, y, z);
       } else if (GRAVITY[id]) {
         if (y > 0 && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);

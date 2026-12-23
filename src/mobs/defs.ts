@@ -593,6 +593,8 @@ export const MOB_EATING = 4194304;
 export const MOB_SCARED = 8388608;
 /** A swimmer that is in water (frogs kick instead of walking). */
 export const MOB_SWIMMING = 16777216;
+/** A piglin dancing for joy. */
+export const MOB_DANCING = 33554432;
 
 /** Entity reach for attacking (vanilla entity_interaction_range: 3, creative 5). */
 export function entityReach(creative: boolean): number {

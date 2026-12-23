@@ -158,7 +158,7 @@ export interface PiglinPose {
   age: number; pos: number; amt: number; id: number; headYaw: number; pitch: number;
   /** Swing of the arm, 0 to 1. */
   swing: number;
-  riding: boolean; baby: boolean; dead: boolean; aggressive: boolean; admiring: boolean;
+  riding: boolean; baby: boolean; dead: boolean; aggressive: boolean; admiring: boolean; dancing?: boolean;
   /** How far a crossbow is drawn, 0 to 1 (-1: none in hand); `aim`: it is loaded and held to the shoulder. */
   draw: number; aim: boolean; armed: boolean;
 }
@@ -177,6 +177,16 @@ export function posePiglin(p: Pose, s: PiglinPose): void {
   const f = s.age * 0.1 + s.pos * 0.5 + s.id, sway = 0.08 + s.amt * 0.4;
   p.get('earR').rz = Math.cos(f) * sway; p.get('earL').rz = -Math.cos(f * 1.2) * sway;
   const f1 = Math.sin(s.swing * Math.PI), f2 = Math.sin((1 - (1 - s.swing) ** 2) * Math.PI);
+  if (s.dancing) {
+    // vanilla PiglinModel: elbows out, bouncing from one foot to the other, ears flapping.
+    const f = s.age / 60, bob = Math.sin(f * 40), deg = Math.PI / 180;
+    p.get('earR').rz = deg * Math.sin(f * 30) * 10; p.get('earL').rz = -deg * Math.cos(f * 30) * 10;
+    head.ox += Math.sin(f * 10); head.oy -= bob + 0.4;
+    R.rz = deg * (70 + Math.cos(f * 40) * 10); L.rz = -R.rz;
+    R.oy -= bob * 0.5 - 0.5; L.oy -= bob * 0.5 + 0.5;
+    p.get('body').oy -= bob * 0.35;
+    return;
+  }
   if (s.dead) {
     const reach = Math.PI / (s.aggressive ? 1.5 : 2.25);
     R.ry = 0.1 - f1 * 0.6; L.ry = -R.ry;

@@ -5,6 +5,7 @@ import {
   JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, moveBox, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
+import { carryInBubbles } from '../world/bubbles';
 import type { ServerPlayer } from './GameServer';
 
 type Move = Extract<ClientMessage, { t: 'move' }>;
@@ -238,6 +239,12 @@ export class MoveGuard {
       s.vv = (kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG;
       if (g.feather && kept > 0) s.vv = Math.max(s.vv, -0.01 * DRAG); // (it may have bumped its head)
       if (climbing) s.vv = Math.max(s.vv, (0.2 - GRAVITY) * DRAG);
+    }
+    if (!flying) {
+      // What a bubble column adds counts from the next move on.
+      const b = { x: m.x, y: m.y, z: m.z, vy: s.vv };
+      carryInBubbles(this.world, b, PLAYER_WIDTH / 2, height);
+      s.vv = Math.max(s.vv, b.vy);
     }
     s.ground = onGround;
     s.flying = mayFly && m.flying;

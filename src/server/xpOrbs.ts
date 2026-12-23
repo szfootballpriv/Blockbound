@@ -1,3 +1,4 @@
+import { carryInBubbles } from '../world/bubbles';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_LAVA, SLIPPERINESS } from '../world/blocks';
 import { bodyInsideBlock, moveBody } from '../player/physics';
@@ -37,6 +38,7 @@ export interface OrbHost {
 export class XpOrb {
   /** Ticks until a portal takes it (again). */
   portalWait = 0;
+  gripped = 0;
   readonly kind = 'xp' as const;
   vx = 0; vy = 0; vz = 0;
   onGround = false;
@@ -104,6 +106,7 @@ export class XpOrb {
       // A small bounce (vanilla: the falling speed turned round, times 0.4).
       if (this.onGround && falling < 0) this.vy = falling < -0.06 ? -falling * 0.4 : 0;
     }
+    if (FLUID_KIND[feet]) carryInBubbles(world, this, ORB_HALF, ORB_SIZE);
     return ++this.age < ORB_LIFETIME && this.y >= -64;
   }
 }

@@ -2,7 +2,7 @@ import type { ClientMessage } from '../game/protocol';
 import { NETHER, OVERWORLD } from '../world/dimensions';
 import { World } from '../world/World';
 import { GameServer, type ServerPlayer } from './GameServer';
-import type { SavedPortal } from './portals';
+import { PLAYER_WAIT, type SavedPortal } from './portals';
 
 /** Whatever loads a dimension's chunks: around its players, and around these spots. */
 export interface ChunkKeeper {
@@ -25,6 +25,8 @@ export interface Journey {
   reach: number;
   /** The place is loaded: say where exactly the player comes out. */
   arrive(there: GameServer, p: ServerPlayer): { x: number; y: number; z: number; yaw?: number };
+  /** They are there. */
+  after?(there: GameServer, p: ServerPlayer): void;
 }
 
 /** What is kept with the world of a dimension besides its chunks (WorldMeta.dimensions). */
@@ -129,12 +131,15 @@ export class Dimensions {
     this.trips.delete(id);
     const there = t.to.server, at = t.goal.arrive(there, t.p);
     this.enter(t.p, t.to, at);
+    t.goal.after?.(there, t.p);
     t.to.chunks.letGo(`trip:${id}`);
     this.linger(t.to, at.x, at.z);
   }
 
   private enter(p: ServerPlayer, realm: Realm, at: { x: number; y: number; z: number; yaw?: number }): void {
     p.x = at.x; p.y = at.y; p.z = at.z;
+    // Whatever portal they come out of leaves them alone until they have been out of it.
+    p.portal.wait = PLAYER_WAIT;
     realm.server.addPlayer(p);
     realm.server.teleport(p, at.x, at.y, at.z, at.yaw);
     p.unsettled = realm.server.tickCount + SETTLE;

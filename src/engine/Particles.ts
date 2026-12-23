@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { BLOCKS, GRASS_BLOCK, type BlockDef } from '../world/blocks';
+import { BLOCKS, FLUID_KIND, FLUID_WATER, GRASS_BLOCK, type BlockDef } from '../world/blocks';
 import { flatIcon, getItem } from '../inventory/items';
 import { moveBody, type BlockSource, type Body } from '../player/physics';
 import { FACE_NORTH, FACE_TILES, FACE_UP, tileIndex } from './tiles';
@@ -37,7 +37,7 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14;
 let SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
@@ -403,6 +403,20 @@ export class Particles {
     this.back[i] = back ? 1 : 0;
   }
 
+  /** A bubble in water (vanilla BubbleColumnUpParticle and WaterCurrentDownParticle): up it hurries, down it goes round and round; at the surface it is gone. */
+  bubble(x: number, y: number, z: number, down = false): void {
+    const r = Math.random, life = down ? Math.floor(r() * 60) + 30 : Math.floor(40 / (r() * 0.8 + 0.2));
+    const i = this.sprite(BUBBLE, x, y, z, 0, 0, 0, tileIndex('bubble'), 1, 0.1 * (r() * 0.5 + 0.5) * (r() * 0.6 + 0.4), life, 0, 1, false);
+    this.vx[i] = (r() - 0.5) * 0.02; this.vz[i] = (r() - 0.5) * 0.02; this.vy[i] = down ? -0.05 : 0.04 + r() * 0.02;
+    this.back[i] = down ? 1 : 0; this.box[i] = 0; this.grav[i] = r() * 6.28;
+  }
+
+  /** Souls stirred up by quick feet (vanilla SOUL, a RisingParticle). */
+  soul(x: number, y: number, z: number, dx: number, dz: number): void {
+    const r = Math.random, i = this.sprite(MOTE, x, y, z, 0, 0, 0, tileIndex('soul'), 1, 0.15 + r() * 0.05, Math.floor(8 / (r() * 0.8 + 0.2)) + 14, 0, 1, true);
+    this.vx[i] = dx + (r() - 0.5) * 0.02; this.vy[i] = 0.05 + r() * 0.03; this.vz[i] = dz + (r() - 0.5) * 0.02; this.box[i] = 0;
+  }
+
   /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
   spray(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
     this.drip(x, y, z, 0.62, 0.78, 1);
@@ -526,6 +540,13 @@ export class Particles {
         this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
         if ((this.age[i] & 7) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
         continue;
+      } else if (kind === BUBBLE) {
+        if (this.back[i]) { const a = this.grav[i] += 0.08 * 4; this.vx[i] = Math.cos(a) * 0.045; this.vz[i] = Math.sin(a) * 0.045; }
+        else { this.vy[i] = Math.min(0.32, this.vy[i] + 0.012); this.vx[i] *= 0.9; this.vz[i] *= 0.9; }
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
+        if (FLUID_KIND[this.world.getBlockOr(Math.floor(this.x[i]), Math.floor(this.y[i] + 0.12), Math.floor(this.z[i]), 0)] !== FLUID_WATER) this.age[i] = this.life[i];
+        if ((this.age[i] & 7) === 0) { const [sky, blk] = this.light(this.x[i], this.y[i], this.z[i]); this.aLight.setXY(i, sky, blk); }
+        continue;
       } else if (kind === PORTAL) {
         // vanilla: fast at first, then easing in; `back` runs it the other way (REVERSE_PORTAL).
         const t = this.age[i] / this.life[i], f = this.back[i] ? t : 1 + t - 2 * t * t;
@@ -590,7 +611,7 @@ export class Particles {
       if (kind !== TERRAIN) {
         const t = (this.age[i] + a) / this.life[i];
         // Smoke swells in over its first frames; flames and embers shrink as they die.
-        sz[i] = this.size[i] * (kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
+        sz[i] = this.size[i] * (kind === PLUME ? Math.min(1, 0.5 + t * 6, (this.life[i] - this.age[i] - a) / 30) : kind === MOTE ? Math.min(1, t * 8, (1 - t) * 8) : kind === PORTAL ? 1 - (1 - Math.min(1, t + 0.15)) ** 2 : kind === SMOKE || kind === HEART ? Math.min(1, t * 32) : kind === FLAME ? 1 - t * t * 0.5 : kind === SWEEP || kind === BLAST || kind === EFFECT || kind === GLYPH || kind === BUBBLE ? 1 : kind === DRIP ? Math.min(1, 0.4 + (this.age[i] + a) / 60) : kind === CRIT ? 1 - t * 0.5 : 1 - t * t);
       }
       // The collision box's bottom is at y; the quad is centred on the box.
       p[i * 3] = this.px[i] + (this.x[i] - this.px[i]) * a;

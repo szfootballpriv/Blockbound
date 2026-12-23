@@ -220,7 +220,7 @@ export class Room {
       const mode: GameMode = saved?.set ?? this.baseMode;
       const p = createServerPlayer({
         id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, inventory, stats,
-        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id,
+        send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
       });
       p.outfit = m.account.outfit;
       if (saved?.set) this.set.set(id, saved.set);
@@ -273,7 +273,7 @@ export class Room {
 
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
-      x: p.x, y: p.y, z: p.z, dimension: p.dimension, yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
+      x: p.x, y: p.y, z: p.z, dimension: p.dimension, ...(p.portal.wait ? { portalWait: p.portal.wait } : {}), yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
       spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id),
     };
   }

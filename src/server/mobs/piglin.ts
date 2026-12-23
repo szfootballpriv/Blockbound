@@ -35,6 +35,7 @@ export function lovedByPiglins(item: string): boolean {
   return id.startsWith('golden_') || /^(gold_block|gilded_blackstone|gold_ingot|glistering_melon_slice|raw_gold|gold_ore|nether_gold_ore|raw_gold_block|clock|bell)$/.test(id);
 }
 const FOOD: ReadonlySet<string> = new Set(['blockbound:porkchop', 'blockbound:cooked_porkchop']);
+const PREFERRED: ReadonlySet<string> = new Set(['blockbound:crossbow', 'blockbound:golden_spear']);
 const REPELLENTS: ReadonlySet<string> = new Set(['blockbound:soul_torch']);
 /** vanilla #piglin_repellents. */
 const REPELS: ReadonlySet<number> = new Set([SOUL_FIRE, ...BLOCKS.filter((b) => /soul_(wall_)?torch/.test(b.name)).map((b) => b.id)]);
@@ -87,10 +88,11 @@ export function admire(m: Mob, st: ItemStack): void {
 export function piglinSlot(m: Mob, st: ItemStack): { slot: EquipSlot; count: number } | null {
   const slot: EquipSlot = getItem(st.item)?.armor?.slot ?? 'mainhand', cur = m.equipment[slot] ?? null;
   if (cur) {
-    const dear = (s: ItemStack) => lovedByPiglins(s.item) || (slot === 'mainhand' && s.item === 'blockbound:crossbow');
+    const dear = (s: ItemStack) => lovedByPiglins(s.item) || (slot === 'mainhand' && (s.item === 'blockbound:crossbow' || s.item === 'blockbound:golden_spear'));
     const a = dear(st), b = dear(cur);
     if (a !== b) return a ? { slot, count: 1 } : null;
-    if (!m.baby && cur.item === 'blockbound:crossbow' && st.item !== 'blockbound:crossbow') return null;
+    // (vanilla #piglin_preferred_weapons)
+    if (!m.baby && PREFERRED.has(cur.item) !== PREFERRED.has(st.item)) return PREFERRED.has(st.item) ? { slot, count: 1 } : null;
     return canReplace(st, cur, slot) ? { slot, count: 1 } : null;
   }
   const got = pickupSlot(m, st);
@@ -150,8 +152,37 @@ function tossTo(m: Mob, env: MobEnv, st: ItemStack): void {
   env.throwAt(m, to.x, to.y, to.z, st);
 }
 
+/** How long they make merry where someone they fought has fallen (vanilla StartCelebratingIfTargetDead, 300 ticks). */
+const MERRY_TICKS = 300;
+/**
+ * Whom it was after is dead: it goes there and is glad of it; over a hoglin
+ * one time in ten with a dance, all who fought it together (vanilla
+ * PiglinAi.wantsToDance, which goes by the tick).
+ */
+function tickMerry(m: Mob, env: MobEnv): void {
+  if (m.merry > 0 && (--m.merry === 0 || m.target !== null)) { m.merry = 0; m.feast = null; m.dancing = false; }
+  const was = m.foe;
+  if (was) {
+    const p = env.player(was.id), fell = was.mob ? was.mob.dead : !!p && (p.health ?? 1) <= 0;
+    if (fell) {
+      m.foe = null; m.target = null; m.angryAt = null; m.angerTime = 0;
+      m.feast = { x: was.x, y: was.y, z: was.z }; m.merry = MERRY_TICKS;
+      m.dancing = was.mob?.type === 'hoglin' && luckOf(env.gameTime()) < 0.1;
+      return;
+    }
+    if (p) { was.x = p.x; was.y = p.y; was.z = p.z; }
+  }
+  if (m.target === null) { if (was && !was.mob) return; m.foe = was?.mob && was.mob.alive ? was : null; return; }
+  if (was?.id === m.target) return;
+  const t = env.player(m.target);
+  if (t) m.foe = { id: t.id, mob: t.mob, x: t.x, y: t.y, z: t.z };
+}
+/** The same for everyone within one tick. */
+const luckOf = (tick: number): number => { let h = Math.imul(tick ^ 0x9e3779b9, 0x85ebca6b); h = Math.imul(h ^ (h >>> 13), 0xc2b2ae35); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+
 /** Its own clocks, and the end of a long look at gold. */
 export function tickPiglin(m: Mob, env: MobEnv): void {
+  if (m.type === 'piglin' && !m.baby) tickMerry(m, env);
   if (m.noGold > 0) m.noGold--;
   if (m.fedFor > 0) m.fedFor--;
   if (m.huntIn > 0) m.huntIn--;
@@ -219,6 +250,20 @@ class AdmireGoal extends Goal {
     // vanilla: its head bowed over its left hand (the client draws that).
     const m = this.m, a = m.yaw + 0.5;
     m.lookAt(m.x - Math.sin(a), m.y + 1, m.z - Math.cos(a), 10 * DEG, 20 * DEG);
+  }
+}
+
+/** Gathers with the others where the prey fell; whoever dances keeps to the spot and is slower about it (vanilla celebrate activity). */
+class MerryGoal extends Goal {
+  readonly flags = MOVE;
+  canUse(): boolean { return this.m.feast !== null; }
+  stop(): void { this.m.stopNavigation(); }
+  tick(): void {
+    const m = this.m, at = m.feast;
+    if (!at || m.navigating || m.age % 10) return;
+    const far = m.dancing ? 4 : 2, d2 = (at.x - m.x) ** 2 + (at.y - m.y) ** 2 + (at.z - m.z) ** 2;
+    if (d2 > far * far) { m.navigateTo(this.env.world, at.x, at.y, at.z, m.dancing ? 0.6 : 1); return; }
+    if (this.env.rand() < 0.25) { const a = this.env.rand() * Math.PI * 2; m.navigateTo(this.env.world, m.x + Math.cos(a) * 2, m.y, m.z + Math.sin(a) * 2, 0.6); }
   }
 }
 
@@ -344,6 +389,7 @@ setMobGoals('piglin', (m, env, goals, targets) => {
   goals.add(3, new CrossbowGoal(m, env));
   goals.add(3, new PiglinMeleeGoal(m, env, 1, true));
   goals.add(4, new FetchGoldGoal(m, env));
+  goals.add(5, new MerryGoal(m, env));
   goals.add(6, new StrollGoal(m, env, 0.6, 60));
   goals.add(7, new LookAtPlayerGoal(m, env, 8));
   goals.add(8, new RandomLookAroundGoal(m, env));

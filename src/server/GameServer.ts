@@ -20,7 +20,7 @@ import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
 import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
-import { Portals, type SavedPortal } from './portals';
+import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BlockUses } from './BlockUses';
 import { Switches, type Weight } from './switches';
 import { Trails, canTouch } from './lag';
@@ -60,6 +60,7 @@ import { MobManager } from './mobs/manager';
 import { GUARDED } from './mobs/piglin';
 import { spurt } from './mobs/nether';
 import { validFloor } from './mobs/spawner';
+import { CURRENT } from '../world/bubbles';
 import { portalAxis } from '../world/portalShape';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
@@ -176,7 +177,7 @@ export interface ServerPlayer {
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
   gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
-  spawnPoint?: SpawnPoint | null; shoulders?: SavedMob[]; dimension?: string;
+  spawnPoint?: SpawnPoint | null; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
 }): ServerPlayer {
   const inventory = init.inventory ?? new Inventory(), stats = init.stats ?? new PlayerStats();
   stats.burning = (ticks) => burnTicks(ticks, inventory.armor);
@@ -185,7 +186,7 @@ export function createServerPlayer(init: {
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
     inventory, stats, breaking: null, late: [], menu: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
-    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: 10 }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
+    tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
 
@@ -353,6 +354,7 @@ export class GameServer {
       shoulder: (m) => this.takeOnShoulder(m),
       unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
       reseat: (m, riders) => { for (const id of riders) { const p = this.players.get(id); if (p) this.getOn(p, m); } },
+      arriving: (id) => { const p = this.players.get(id); return p ? p.unsettled > 0 || p.remount !== null : !!this.dimensions?.travelling(id); },
       ridersFell: (m, dmg) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.damage(p, dmg, 'fall'); } },
       worldSpawn: () => this.spawn,
       attackPlayer: (m, p, ram) => this.mobAttack(m, p, ram),
@@ -540,7 +542,8 @@ export class GameServer {
     p.sent.stats = null;
     p.lastCell = ''; p.tickX = p.tickZ = NaN;
     p.breaking = null; p.late.length = 0;
-    p.portal = { time: 0, wait: 10 };
+    p.portal = { time: 0, wait: p.portal.wait };
+    if (p.portal.wait > 0) p.send({ t: 'portalRest' });
     p.stats.difficulty = this._difficulty;
     p.send({ t: 'difficulty', difficulty: this._difficulty, locked: this.difficultyLocked });
     // A stack carried when the game was saved goes back into the inventory.
@@ -571,6 +574,7 @@ export class GameServer {
     this.sim.tick();
     this.blockEntities.tick();
     this.uses.tick();
+    this.portals.ready();
     this.entities.tick();
     this.fishing.tick();
     this.mobs.tick();
@@ -1004,7 +1008,8 @@ export class GameServer {
     let eyesInWater = false;
     if (FLUID_KIND[eyeId] === FLUID_WATER) {
       const full = FLUID_KIND[w.getBlock(ex, eyb + 1, ez)] === FLUID_WATER;
-      eyesInWater = ey - eyb < (full ? 1 : fluidSurface(eyeId));
+      // vanilla LivingEntity.baseTick: there is air to breathe among bubbles.
+      eyesInWater = !CURRENT[eyeId] && ey - eyb < (full ? 1 : fluidSurface(eyeId));
     }
     const h = PLAYER_WIDTH / 2;
     // Suffocation: a 0.8-wide slice at eye height inside a suffocating block (vanilla isInWall).
@@ -1188,6 +1193,9 @@ export class GameServer {
     if (held !== p.lastHeld) { p.attackTicker = 0; p.lastHeld = held; }
     // Stepping onto a new block (vanilla LivingEntity.onChangedBlock).
     const cell = `${Math.floor(p.x)},${Math.floor(p.y)},${Math.floor(p.z)}`;
+    // vanilla Soul Speed: every quarter second a soul gets out from under the feet.
+    if (this.tickCount % 5 === 0 && p.onGround && !p.flying && p.riding === null && p.gameMode !== 'spectator' && !st.dead && enchantLevel(p.inventory.armor[3], 'soul_speed') && Math.hypot(p.x - p.tickX, p.z - p.tickZ) > 1e-3 && onSouls(this.world, p))
+      this.fx('soulStep', p.x + (this.rand() - 0.5) * PLAYER_WIDTH, p.y + 0.1, p.z + (this.rand() - 0.5) * PLAYER_WIDTH, undefined, Math.atan2(p.tickX - p.x, p.tickZ - p.z));
     if (cell !== p.lastCell && p.onGround && p.gameMode !== 'spectator' && !st.dead) {
       p.lastCell = cell;
       const frost = enchantLevel(p.inventory.armor[3], 'frost_walker');
@@ -1982,7 +1990,7 @@ export class GameServer {
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id) ?? ents.orbs.get(id) ?? ents.bobbers.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id) ?? ents.orbs.get(id) ?? ents.clouds.get(id) ?? ents.bobbers.get(id);
         if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
@@ -2567,16 +2575,20 @@ export class GameServer {
   private pearlLands(t: Thrown): void {
     this.fx('thrownBreak', t.x, t.y, t.z, t.item);
     this.fx('blink', t.x, t.y, t.z);
-    const p = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
+    const id = typeof t.owner === 'string' ? t.owner : '', dims = this.dimensions;
+    // Whoever threw it may be in another dimension: it went through a portal.
+    const home = this.players.has(id) || !dims || dims.travelling(id) ? this as GameServer : dims.of(id)?.server ?? this, p = home.players.get(id);
     if (!p || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return;
-    this.fx('blink', p.x, p.y, p.z);
-    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful') this.mobs.spawn('endermite', p.x, p.y, p.z);
+    home.fx('blink', p.x, p.y, p.z);
+    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful') home.mobs.spawn('endermite', p.x, p.y, p.z);
     // Where it was a moment before it broke; a little aside or up when there is no room there.
     const spots = [0, 0.3, 0.6, 1].flatMap((up) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => ({ x: t.lastX + dx, y: t.lastY + up, z: t.lastZ + dz })));
     const to = spots.find((s) => fitsPose(this.world, s, false)) ?? spots[0];
+    // (It hurts also whoever is only just arriving in another world: vanilla ServerPlayer.isInvulnerableTo.)
+    const lands = (): void => { const wait = p.unsettled; p.unsettled = 0; p.stats.lastAttacker = ''; if (p.gameMode !== 'creative') this.damage(p, 5, 'fall'); p.unsettled = wait; };
+    if (home !== this) { dims!.travel(p, { to: this.world.dimension.id, ...to, reach: 1, arrive: () => to, after: lands }); return; }
     this.teleport(p, to.x, to.y, to.z);
-    p.stats.lastAttacker = '';
-    if (p.gameMode !== 'creative') this.damage(p, 5, 'fall');
+    lands();
   }
 
   /** Pick up landed arrows the player may take (vanilla AbstractArrow.playerTouch). */
@@ -3126,10 +3138,10 @@ export class GameServer {
   }
 
   /** Tell players within 64 blocks about an effect (particles and sounds); `id` names the block involved. */
-  fx(kind: FxKind, x: number, y: number, z: number, id?: string): void {
+  fx(kind: FxKind, x: number, y: number, z: number, id?: string, power?: number): void {
     for (const o of this.players.values()) {
       const dx = o.x - x, dy = o.y - y, dz = o.z - z;
-      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send(id === undefined ? { t: 'fx', kind, x, y, z } : { t: 'fx', kind, x, y, z, id });
+      if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send({ t: 'fx', kind, x, y, z, ...(id === undefined ? {} : { id }), ...(power === undefined ? {} : { count: power }) });
     }
   }
 
@@ -3346,7 +3358,7 @@ export class GameServer {
     const creative = p.gameMode === 'creative';
     if (item.fluid === '') {
       const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach, true);
-      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || B.remnant(hit.block) !== AIR || !w.isLoadedAt(hit.x, hit.z) || (this.rules && !this.rules.mayBreak(hit.x, hit.y, hit.z))) return false; // no water out of seagrass
+      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || (B.remnant(hit.block) !== AIR && !CURRENT[hit.block]) || !w.isLoadedAt(hit.x, hit.z) || (this.rules && !this.rules.mayBreak(hit.x, hit.y, hit.z))) return false; // no water out of seagrass
       const lava = FLUID_KIND[hit.block] === FLUID_LAVA;
       w.setBlock(hit.x, hit.y, hit.z, AIR);
       this.fx(lava ? 'fillLava' : 'fillWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
