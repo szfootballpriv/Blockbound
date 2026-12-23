@@ -133,6 +133,10 @@ What was played for the Nether, among others:
 - *Unit:* one chain from wart, rods and cream out of a fortress to a potion and a walk in lava; sixty journeys there and
   back; a bastion and a fortress unloaded and loaded thirty times; land a million blocks out.
 
+**From the old version to the new:** a world, an account and an online server were made with the Stage 7.5 version and opened
+with this one, in the same browser and on the same database. Blocks, things, levels and places were as left, and the old
+world has a Nether.
+
 "Phone" means Chromium set up as a Pixel 7, not a phone.
 
 ## 12. Performance
