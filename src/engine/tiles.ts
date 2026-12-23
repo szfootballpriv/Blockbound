@@ -1,4 +1,5 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
+import { NETHER_WOODS } from '../world/netherBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
@@ -99,6 +100,17 @@ export const TILE_NAMES = [
   ...frames('frosted_ice', 4), 'bookshelf', 'enchanting_table_top', 'enchanting_table_side', 'enchanting_book', 'anvil', 'anvil_top', 'chipped_anvil_top', 'damaged_anvil_top', 'anvil_top_x', 'chipped_anvil_top_x', 'damaged_anvil_top_x', 'iron_block',
   'melon_side', 'melon_top', 'soul_sand', 'nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage2', 'brewing_stand_bottle', 'lectern_wood', 'lectern_top',
   'book', 'enchanted_book', 'melon_slice', 'glistering_melon_slice', 'ghast_tear', 'blaze_rod', 'blaze_powder', 'fermented_spider_eye', 'phantom_membrane', 'nether_wart', 'experience_bottle', 'dragon_breath', 'magma_cream', ...frames('rune', 4),
+  // Stage 8: the Nether.
+  'netherrack', 'nether_bricks', 'red_nether_bricks', 'cracked_nether_bricks', 'chiseled_nether_bricks', 'blackstone', 'blackstone_top', 'gilded_blackstone', 'polished_blackstone', 'polished_blackstone_bricks',
+  'cracked_polished_blackstone_bricks', 'chiseled_polished_blackstone', 'basalt_side', 'basalt_top', 'polished_basalt_side', 'polished_basalt_top', 'smooth_basalt', 'bone_block_side', 'bone_block_top', 'soul_soil',
+  ...frames('magma_block', 12), 'crying_obsidian', 'nether_quartz_ore', 'nether_gold_ore', 'ancient_debris_side', 'ancient_debris_top', 'netherite_block', 'gold_block',
+  'quartz_block_side', 'quartz_block_top', 'quartz_block_bottom', 'quartz_bricks', 'chiseled_quartz_block', 'chiseled_quartz_block_top', 'quartz_pillar', 'quartz_pillar_top',
+  ...NETHER_WOODS.flatMap((w) => [`${w}_nylium`, `${w}_nylium_side`, ...frames(`${w}_stem`, 16), `${w}_stem_top`, `${w}_planks`, `${w}_fungus`, `${w}_roots`, `${w}_door_top`, `${w}_door_bottom`, `${w}_door`, `${w}_trapdoor`] as const),
+  'nether_wart_block', 'warped_wart_block', 'nether_sprouts', 'shroomlight', 'weeping_vines', 'weeping_vines_plant', 'twisting_vines', 'twisting_vines_plant',
+  ...frames('soul_fire', 32), 'soul_torch', ...frames('nether_portal', 32), 'respawn_anchor_side0', 'respawn_anchor_side1', 'respawn_anchor_side2', 'respawn_anchor_side3', 'respawn_anchor_side4',
+  ...frames('respawn_anchor_top', 16), 'respawn_anchor_top_off', 'respawn_anchor_bottom', 'spawner', 'wither_skeleton_skull_front', 'wither_skeleton_skull_side', 'wither_skeleton_skull_top',
+  'quartz', 'nether_brick', 'netherite_scrap', 'netherite_ingot', 'netherite_upgrade_smithing_template', 'fire_charge', 'ender_pearl', 'warped_fungus_on_a_stick',
+  ...(['pickaxe', 'axe', 'shovel', 'hoe', 'sword', 'helmet', 'chestplate', 'leggings', 'boots'] as const).map((k) => `netherite_${k}` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -117,6 +129,12 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'tall_seagrass_bottom_0', frames: 12, ticksPerFrame: 4 },
   { base: 'tall_seagrass_top_0', frames: 12, ticksPerFrame: 4 },
   { base: 'stonecutter_saw_0', frames: 3, ticksPerFrame: 1 },
+  { base: 'magma_block_0', frames: 12, ticksPerFrame: 4 },
+  { base: 'crimson_stem_0', frames: 16, ticksPerFrame: 4 },
+  { base: 'warped_stem_0', frames: 16, ticksPerFrame: 4 },
+  { base: 'soul_fire_0', frames: 32, ticksPerFrame: 1 },
+  { base: 'nether_portal_0', frames: 32, ticksPerFrame: 1 },
+  { base: 'respawn_anchor_top_0', frames: 16, ticksPerFrame: 2 },
 ];
 
 export type TileName = (typeof TILE_NAMES)[number];

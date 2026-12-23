@@ -1,3 +1,4 @@
+import { shapeAt } from '../../src/world/shapes';
 import { describe, expect, it } from 'vitest';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
@@ -35,7 +36,7 @@ describe('fences', () => {
   it('join fences and solid faces, stand a block and a half high to bodies, and let arrows over', () => {
     const { world } = setup();
     world.setBlock(5, 64, 5, FENCE); world.setBlock(6, 64, 5, FENCE); world.setBlock(5, 64, 6, B.blockIdByName('blockbound:stone')); world.setBlock(4, 64, 5, B.blockIdByName('blockbound:oak_leaves'));
-    const boxes = B.fenceBoxes(world, 5, 64, 5, 1);
+    const boxes = shapeAt(world, FENCE, 5, 64, 5, false);
     expect(boxes).toHaveLength(2);
     expect(boxes[0].slice(0, 4)).toEqual([6 / 16, 0, 6 / 16, 1]); // east, not to the leaves in the west
     expect(boxes[1][5]).toBe(1); // south

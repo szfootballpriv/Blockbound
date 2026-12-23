@@ -1,7 +1,7 @@
 import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem } from '../inventory/items';
-import { STONECUTTING, craftingResult, fuelTicks } from '../inventory/recipes';
+import { STONECUTTING, craftingResult, cutCount, fuelTicks } from '../inventory/recipes';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { priceOf, soldOut, type Offer } from '../mobs/trades';
 import type { Mob } from './mobs/Mob';
@@ -463,7 +463,7 @@ export class StonecutterMenu extends Menu {
   }
   private update(): void {
     const cut = this.slots[0] ? this.cuts[this.picked] : undefined;
-    this.slots[1] = cut ? { item: cut, count: 1 } : null;
+    this.slots[1] = cut ? { item: cut, count: cutCount(cut) } : null;
   }
   choose(i: number): void {
     if (i < 0 || i >= this.cuts.length) return;

@@ -1,4 +1,5 @@
-import { BERRY_AGE, COLLISION, DOOR_STATE, IS_FENCE, FIRE_AGE, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { BERRY_AGE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { IS_TALL } from '../../world/shapes';
 import type { BlockSource } from '../../player/physics';
 
 /**
@@ -61,6 +62,7 @@ function collisionTop(id: number): number {
 }
 
 function harmful(id: number): boolean {
+  if (id === MAGMA_BLOCK) return true;
   return FLUID_KIND[id] === FLUID_LAVA || FIRE_AGE[id] >= 0 || id === CACTUS;
 }
 
@@ -151,7 +153,7 @@ class Evaluator {
       const below = this.block(x + dx, y - 1, z + dz);
       if (harmful(below)) return 'danger';
       // A door is no floor (vanilla: the top of a door panel is never a walkable node).
-      if (collisionTop(below) >= 0.4 /* turtle eggs too */ && !DOOR_STATE[below] && !IS_FENCE[below]) solid = true;
+      if (collisionTop(below) >= 0.4 /* turtle eggs too */ && !DOOR_STATE[below] && !IS_TALL[below]) solid = true;
     }
     return water ? 'water' : solid ? 'solid' : 'none';
   }

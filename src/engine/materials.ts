@@ -33,8 +33,8 @@ export interface ChunkUniforms {
 /**
  * The block texture array: one 16x16 tile per layer. WebGL2 only promises 256
  * array layers (MAX_ARRAY_TEXTURE_LAYERS) and there are more tiles than that,
- * so where the device allows fewer layers than tiles, two (or, once there are
- * more than twice as many tiles as layers, four) tiles share each layer side
+ * so where the device allows fewer layers than tiles, two, four or
+ * eight tiles (as few as it takes) share each layer side
  * by side. Shaders read through `atlasAt` (ATLAS_GLSL), which maps a tile index
  * to its layer and slot. Mip levels stop at 4 there (1x1 per tile): level 5
  * would blend neighbouring tiles. `?atlas=packed` (or `packed4`) forces the
@@ -68,10 +68,10 @@ export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: TH
   return { texture: tex, pack };
 }
 
-/** Tiles per layer for a device with `maxLayers` array layers: 1, 2 or 4 (at least `min`). */
+/** Tiles per layer for a device with `maxLayers` array layers: 1, 2, 4 or 8 (at least `min`). */
 export function atlasPack(maxLayers: number, min = 1, count = TILE_COUNT): number {
-  for (const pack of [1, 2, 4]) if (pack >= min && Math.ceil(count / pack) <= maxLayers) return pack;
-  return 4;
+  for (const pack of [1, 2, 4, 8]) if (pack >= min && Math.ceil(count / pack) <= maxLayers) return pack;
+  return 8;
 }
 
 /** `pack` 16x16 tiles side by side per layer: tile t goes to layer floor(t / pack), slot t mod pack from the left. */
@@ -136,8 +136,12 @@ void main() {
 #ifndef WATER
   // Animated textures (fire, lava): tint alpha = frames | (ticksPerFrame - 1) << 6.
   float anim = floor(tint.a * 255.0 + 0.5);
-  if (anim > 0.0) layer += mod(floor(uTime * 20.0 / (floor(anim / 64.0) + 1.0)), mod(anim, 64.0));
+#else
+  // Among what one sees through only portals move this way; 255 is water, which has waves instead.
+  float anim = floor(tint.a * 255.0 + 0.5);
+  if (anim > 127.0) anim = 0.0;
 #endif
+  if (anim > 0.0) layer += mod(floor(uTime * 20.0 / (floor(anim / 64.0) + 1.0)), mod(anim, 64.0));
   vUv = vec3(tex.x / 16.0, tex.y / 16.0, layer);
   vTint = tint;
   vLight = light.xyz;
@@ -146,9 +150,9 @@ void main() {
 #ifdef WATER
   vec4 wp = modelMatrix * vec4(p, 1.0);
   vWorld = wp.xyz;
-  vWave = (sin(wp.x * 1.3 + uTime * 1.7) * 0.5 + sin(wp.z * 1.1 + uTime * 1.3) * 0.5) * tint.a;
+  vWave = (sin(wp.x * 1.3 + uTime * 1.7) * 0.5 + sin(wp.z * 1.1 + uTime * 1.3) * 0.5) * step(0.5, tint.a);
   // Wave slope, used to ripple the reflection normal.
-  vSlope = vec2(cos(wp.x * 1.3 + uTime * 1.7) * 0.65, cos(wp.z * 1.1 + uTime * 1.3) * 0.55) * tint.a;
+  vSlope = vec2(cos(wp.x * 1.3 + uTime * 1.7) * 0.65, cos(wp.z * 1.1 + uTime * 1.3) * 0.55) * step(0.5, tint.a);
 #endif
 }`;
 

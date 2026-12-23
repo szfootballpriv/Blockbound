@@ -3,6 +3,7 @@ import { AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, LILY_PAD, furnaceFac
 import { WORLD_HEIGHT } from '../world/constants';
 import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
+import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { ATTACH_STEP, canSurvive, partnerOf, vineForSide } from '../world/rules';
 
 /**
@@ -20,12 +21,14 @@ export interface Placement {
   /** A chest beside it that becomes the other half of a double one: x, z, block. */
   joins: [number, number, number] | null;
   bedHead: [number, number, number, number] | null;
+  /** What it keeps bodies out of, within its cell. */
+  boxes: readonly B.Box6[];
 }
 /** Doors go their own way. */
 export interface DoorPlacement { door: number; x: number; y: number; z: number; existing: number }
 
 /** A placement, or why there is none (null: for no reason worth telling). */
-export function planPlacement(world: World, p: Placer, block: number, x: number, y: number, z: number, face: number, inReach: () => boolean, may?: (x: number, y: number, z: number) => boolean): Placement | DoorPlacement | string | null {
+export function planPlacement(world: World, p: Placer, block: number, x: number, y: number, z: number, face: number, inReach: () => boolean, may?: (x: number, y: number, z: number) => boolean, height = 0): Placement | DoorPlacement | string | null {
   const clicked = world.getBlock(x, y, z);
   let def = BLOCKS[block];
   // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
@@ -35,13 +38,22 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   // Another turtle egg joins the ones already there, up to four (vanilla TurtleEggBlock.canBeReplaced).
   const laying = def.id === B.TURTLE_EGG;
   const roomy = (id: number) => (B.EGG_STATE[id]?.eggs ?? 4) < 4;
-  const [tx, ty, tz] = onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : placementTarget(world, x, y, z, face);
+  // A slab fills up the other half of one like it: clicked on its open side, or put into its cell from beside it (vanilla SlabBlock.canBeReplaced).
+  const slab = B.SHAPE_STATE[def.id], cut = slab?.kind === 'slab' ? slab : null;
+  const halfOf = (id: number) => { const s = B.SHAPE_STATE[id]; return cut && s?.kind === 'slab' && s.base === cut.base && s.half !== 'double' ? s.half : null; };
+  const open = halfOf(clicked), upperClick = height > 0.5, side = face !== 2 && face !== 3;
+  const fills = open === 'bottom' ? face === 2 || (side && upperClick) : open === 'top' ? face === 3 || (side && !upperClick) : false;
+  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : placementTarget(world, x, y, z, face);
   if (ty < 0 || ty >= WORLD_HEIGHT || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
   const existing = world.getBlock(tx, ty, tz);
   const existingDef = getBlock(existing);
   const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
   if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
+  else if (cut && halfOf(existing)) def = BLOCKS[B.shapeBlock({ ...cut, half: 'double' })];
   else if (!existingDef.replaceable) return 'occupied';
+  if (!joined && B.SHAPE_STATE[def.id]) def = shaped(def, p, face, height) ?? def;
+  // A skull looks at whoever puts it down, or away from its wall (vanilla SkullBlock and WallSkullBlock).
+  if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULLS.floor[OPPOSITE[lookOf(p.yaw)]] : B.SKULLS.wall[FACE_SIDE[face]!]];
   // Vines take the variant that hangs on the clicked block's face.
   if (def.survive === 'vine') {
     const v = vineForSide(face ^ 1);
@@ -50,7 +62,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   }
   // Torches: on the clicked side of a wall, or standing on the floor (vanilla StandingAndWallBlockItem).
   if (def.survive === 'torch') {
-    const t = torchFor(world, tx, ty, tz, face, p.yaw);
+    const t = torchFor(world, tx, ty, tz, face, p.yaw, def.id === B.SOUL_TORCH);
     if (t < 0) return 'needs support';
     def = BLOCKS[t];
   }
@@ -117,15 +129,40 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     if (ty + 1 >= WORLD_HEIGHT || !above.replaceable || above.fluid) return 'occupied';
     upper = partnerOf(def.id);
   }
-  return { x: tx, y: ty, z: tz, def, existing, upper, joins, bedHead };
+  const boxes = !def.solid || !def.collisionBox ? [] : IS_SHAPED[def.id] ? shapeBoxes(def.id, (dx, dy, dz) => world.getBlockOr(tx + dx, ty + dy, tz + dz, AIR), true) : [def.collisionBox];
+  return { x: tx, y: ty, z: tz, def, existing, upper, joins, bedHead, boxes };
+}
+
+/** The way someone looks, along the ground. */
+export function lookOf(yaw: number): B.Horizontal {
+  const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
+  return Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : lz > 0 ? 'south' : 'north';
+}
+const OPPOSITE: Record<B.Horizontal, B.Horizontal> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+/** The side a face of a block is on (null: its top or bottom). */
+const FACE_SIDE = ['east', 'west', null, null, 'south', 'north'] as const;
+
+/** Which way round slabs, stairs, gates, trapdoors and buttons go in (each one's vanilla getStateForPlacement). */
+function shaped(def: B.BlockDef, p: Placer, face: number, height: number): B.BlockDef | null {
+  const s = B.SHAPE_STATE[def.id]!, look = lookOf(p.yaw), wall = FACE_SIDE[face];
+  /** The half that was clicked: over something the lower, under something the upper. */
+  const half = face === 2 || (wall && height <= 0.5) ? 'bottom' : 'top';
+  switch (s.kind) {
+    case 'slab': return s.half === 'double' ? def : BLOCKS[B.shapeBlock({ ...s, half })];
+    case 'stairs': return BLOCKS[B.shapeBlock({ ...s, facing: look, half })];
+    case 'gate': return BLOCKS[B.shapeBlock({ ...s, facing: look })];
+    case 'trapdoor': return BLOCKS[B.shapeBlock({ ...s, facing: wall ?? OPPOSITE[look], half })];
+    case 'button': return BLOCKS[B.shapeBlock({ ...s, face: wall ? 'wall' : face === 2 ? 'floor' : 'ceiling', facing: wall ?? look })];
+    default: return def;
+  }
 }
 
 /** Would it stand in someone? */
 export function blockedBy(pl: Placement, o: { x: number; y: number; z: number; sneaking: boolean }): boolean {
-  const { def, bedHead } = pl, c = def.collisionBox;
-  if (!c || !def.solid) return false;
+  const { bedHead, boxes } = pl;
+  if (!boxes.length) return false;
   const h = PLAYER_WIDTH / 2, body = { minX: o.x - h, minY: o.y, minZ: o.z - h, maxX: o.x + h, maxY: o.y + poseHeight(o.sneaking), maxZ: o.z + h };
-  return [[pl.x, pl.y, pl.z], ...(bedHead ? [bedHead] : [])].some(([bx, by, bz]) => boxesIntersect({ minX: bx + c[0], minY: by + c[1], minZ: bz + c[2], maxX: bx + c[3], maxY: by + c[4], maxZ: bz + c[5] }, body));
+  return [[pl.x, pl.y, pl.z], ...(bedHead ? [bedHead] : [])].some(([bx, by, bz]) => boxes.some((c) => boxesIntersect({ minX: bx + c[0], minY: by + c[1], minZ: bz + c[2], maxX: bx + c[3], maxY: by + c[4], maxZ: bz + c[5] }, body)));
 }
 
 /** Where a block would go when using the item on (x,y,z) face `face`. */
@@ -162,7 +199,8 @@ export function chestPlacement(world: World, x: number, y: number, z: number, fa
  * the clicked wall, else standing, else against another wall, preferring the
  * one the player faces (vanilla getNearestLookingDirections). -1: nowhere.
  */
-export function torchFor(world: World, x: number, y: number, z: number, face: number, yaw: number): number {
+export function torchFor(world: World, x: number, y: number, z: number, face: number, yaw: number, soul = false): number {
+  const FLOOR = soul ? B.SOUL_TORCH : B.TORCH, WALL = soul ? B.SOUL_WALL_TORCHES : B.WALL_TORCHES;
   const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
   const byLook = (['east', 'west', 'south', 'north'] as const)
     .map((a) => ({ a, d: ATTACH_STEP[a][0] * lx + ATTACH_STEP[a][1] * lz }))
@@ -170,9 +208,9 @@ export function torchFor(world: World, x: number, y: number, z: number, face: nu
   // Clicked side face: the support is behind the new torch (face index: east, west, up, down, south, north).
   const clickedWall = (['west', 'east', null, null, 'north', 'south'] as const)[face] ?? null;
   const order: number[] = [];
-  if (clickedWall) order.push(B.WALL_TORCHES[clickedWall], B.TORCH);
-  else if (face === 2) order.push(B.TORCH, ...byLook.map((a) => B.WALL_TORCHES[a]));
-  else order.push(...byLook.map((a) => B.WALL_TORCHES[a]), B.TORCH);
+  if (clickedWall) order.push(WALL[clickedWall], FLOOR);
+  else if (face === 2) order.push(FLOOR, ...byLook.map((a) => WALL[a]));
+  else order.push(...byLook.map((a) => WALL[a]), FLOOR);
   for (const id of order) if (canSurvive(world, x, y, z, id)) return id;
   return -1;
 }

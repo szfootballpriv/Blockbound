@@ -1,5 +1,6 @@
 import { gravityOf } from '../mobs/effects';
-import { BAMBOO_STATE, COBWEB, IS_FENCE, fenceBoxes, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND } from '../world/blocks';
+import { BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND } from '../world/blocks';
+import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
@@ -170,13 +171,13 @@ export function boxesIntersect(a: Box, b: Box): boolean {
 export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
   out.length = 0;
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
-  // One row further down: fences reach half a block into the cell above them.
+  // One row further down: fences and walls reach half a block into the cell above them.
   const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);
   const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ - 1e-9);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const id = world.getBlockOr(x, y, z, BEDROCK), o = id * 6;
-    if (IS_FENCE[id]) {
-      for (const f of fenceBoxes(world, x, y, z, 1.5)) {
+    if (IS_SHAPED[id]) {
+      for (const f of shapeAt(world, id, x, y, z, true)) {
         const c = { minX: x + f[0], minY: y + f[1], minZ: z + f[2], maxX: x + f[3], maxY: y + f[4], maxZ: z + f[5] };
         if (boxesIntersect(c, box)) out.push(c);
       }

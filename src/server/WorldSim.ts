@@ -2,7 +2,7 @@ import type { World, BlockChange } from '../world/World';
 import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
 import { biomeById, isColdAt } from '../world/biomes';
-import { canSurvive } from '../world/rules';
+import { canSurvive, vineFamily } from '../world/rules';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
 import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
@@ -16,7 +16,10 @@ const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3)]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium]) RANDOM_TICKING[id] = 1;
+/** Buttons and pressure plates that are down. */
+const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
+for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id)) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -70,6 +73,8 @@ export class WorldSim {
   onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
   onHatch: ((x: number, y: number, z: number) => void) | null = null;
+  /** A button or plate that is down has been so for its time. */
+  onSwitch: ((x: number, y: number, z: number) => void) | null = null;
   /** A nest that grew with its tree gets its bees. */
   onNest: ((x: number, y: number, z: number) => void) | null = null;
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
@@ -156,9 +161,15 @@ export class WorldSim {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {
           if (B.FARMLAND_MOISTURE[id] >= 0) this.turnToDirt(nx, ny, nz);
           else w.setBlock(nx, ny, nz, B.remnant(id));
-        }
+        } else if (vineFamily(id)) this.shapeVine(nx, ny, nz, id);
       }
     }
+  }
+
+  /** The end of a growing vine is its tip, everything before it the plant (vanilla GrowingPlantBlock.updateShape). */
+  private shapeVine(x: number, y: number, z: number, id: number): void {
+    const kin = vineFamily(id)!, on = vineFamily(this.world.getBlockOr(x, y + (kin === B.WEEPING_VINES ? -1 : 1), z, B.AIR)) === kin;
+    if (on !== (id === kin.plant)) this.world.setBlock(x, y, z, on ? kin.plant : kin.tip);
   }
 
   /** Ice about this cell that Frost Walker made: fewer of it than `n`? */
@@ -210,6 +221,8 @@ export class WorldSim {
         }
       } else if (id >= B.FROSTED_ICE[0] && id <= B.FROSTED_ICE[3]) {
         this.tickFrost(x, y, z, id);
+      } else if (isSwitch(id)) {
+        this.onSwitch?.(x, y, z);
       } else if (B.HIVE_STATE[id]) {
         this.onNest?.(x, y, z);
       } else if (B.COMPOST_LEVEL[id] === 7) {
@@ -385,6 +398,17 @@ export class WorldSim {
       else if (B.CROP_AGE[w.getBlock(x, y + 1, z)] < 0) this.turnToDirt(x, y, z);
       return;
     }
+    // vanilla GrowingPlantHeadBlock.randomTick: one time in ten it grows a block, until it has its length (some 13 blocks in the middle).
+    const kin = vineFamily(id);
+    if (kin) {
+      const ny = y + (kin === B.WEEPING_VINES ? -1 : 1);
+      if (id === kin.tip && ny >= 0 && ny < WORLD_HEIGHT && this.rng.nextInt(10) === 0 && w.getBlock(x, ny, z) === B.AIR) w.setBlock(x, ny, z, this.rng.nextInt(13) === 0 ? kin.still : kin.tip);
+      return;
+    }
+    // vanilla NyliumBlock.randomTick: covered up it turns back to netherrack.
+    if (id === B.CRIMSON.nylium || id === B.WARPED.nylium) { if (LIGHT_OPACITY[w.getBlockOr(x, y + 1, z, B.AIR)] >= 15) w.setBlock(x, y, z, B.NETHERRACK); return; }
+    // A switch left down by a save that was cut short.
+    if (isSwitch(id)) { if (!w.ticks.isScheduled(x, y, z)) this.onSwitch?.(x, y, z); return; }
     // vanilla NetherWartBlock.randomTick: one time in ten, whatever the light.
     if (B.WART_AGE[id] >= 0) { if (this.rng.nextInt(10) === 0) w.setBlock(x, y, z, B.NETHER_WART[B.WART_AGE[id] + 1]); return; }
     const age = B.CROP_AGE[id];

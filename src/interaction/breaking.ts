@@ -22,12 +22,13 @@ export function reachFor(mode: GameMode): number {
 const LEAVES = new Set(B.BLOCKS.filter((b) => B.ANY_LEAF_KIND[b.id]).map((b) => b.id));
 const VINES = new Set([B.VINE_NORTH, B.VINE_SOUTH, B.VINE_EAST, B.VINE_WEST]);
 /** Blocks shears harvest as themselves (vanilla loot tables with a shears condition). */
-const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER]);
+const SHEARABLE = new Set([B.COBWEB, ...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.DEAD_BUSH, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.SEAGRASS, B.TALL_SEAGRASS, B.TALL_SEAGRASS_UPPER, B.NETHER_SPROUTS]);
+const NETHER_VINES = new Set([...Object.values(B.WEEPING_VINES), ...Object.values(B.TWISTING_VINES)]);
 /** Swords cut these 1.5x faster (vanilla #sword_efficient). */
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
 /** Blocks Silk Touch takes up whole (vanilla loot tables with tool/can_silk_touch). */
-const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(stone|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
+const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(stone|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
 
 export function isLeaves(id: number): boolean {
   return LEAVES.has(id);
@@ -120,6 +121,9 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand): ItemStack[
     if ((kind === 'oak' || kind === 'dark_oak') && chance([0.005, 0.0055555557, 0.00625, 0.008333334, 0.025])) out.push({ item: 'blockbound:apple', count: 1 });
     return out;
   }
+  if (NETHER_VINES.has(blockId)) return shears || chance([0.33, 0.55, 0.77, 1]) ? one(def.item) : [];
+  const shape = B.SHAPE_STATE[blockId];
+  if (shape?.kind === 'slab' && shape.half === 'double') return one(def.item, 2);
   if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', Math.min(4, uniform(between(rand, 2, 4)))); // vanilla: 2 to 4, never more than the block takes
   if (B.COMPOST_LEVEL[blockId] === 8) return [{ item: 'blockbound:composter', count: 1 }, { item: 'blockbound:bone_meal', count: 1 }];
   // Grass and ferns sometimes hide wheat seeds (vanilla: 1 in 8, the lower half of tall ones).
@@ -156,6 +160,9 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand): ItemStack[
     case B.GRAVEL: return one(chance([0.1, 0.14285715, 0.25, 1]) ? 'blockbound:flint' : 'blockbound:gravel');
     case B.REDSTONE_ORE: return one('blockbound:redstone', uniform(between(rand, 4, 5)));
     case B.LAPIS_ORE: return one('blockbound:lapis_lazuli', ore(between(rand, 4, 9)));
+    case B.NETHER_GOLD_ORE: return one('blockbound:gold_nugget', ore(between(rand, 2, 6)));
+    case B.NETHER_QUARTZ_ORE: return one('blockbound:quartz', ore(1));
+    case B.GILDED_BLACKSTONE: return chance([0.1, 0.14285715, 0.25, 1]) ? one('blockbound:gold_nugget', between(rand, 2, 5)) : one(def.item);
     case B.COPPER_ORE: return one('blockbound:raw_copper', ore(between(rand, 2, 5)));
     case B.COAL_ORE: case B.IRON_ORE: case B.GOLD_ORE: case B.DIAMOND_ORE: case B.EMERALD_ORE: return one(def.drops, ore(1));
     case B.RED_MUSHROOM_BLOCK: case B.BROWN_MUSHROOM_BLOCK: return one(def.drops, Math.max(0, between(rand, -6, 2)));
@@ -166,6 +173,7 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand): ItemStack[
 /** Experience an ore leaves when it is mined (vanilla DropExperienceBlock); metals keep theirs for the furnace, and Silk Touch leaves it in the ore. */
 const ORE_XP: Record<number, [number, number]> = {
   [B.COAL_ORE]: [0, 2], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7],
+  [B.NETHER_QUARTZ_ORE]: [2, 5], [B.NETHER_GOLD_ORE]: [0, 1], [B.SPAWNER]: [15, 43],
 };
 export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
   const xp = ORE_XP[blockId];

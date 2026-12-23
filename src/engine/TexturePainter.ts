@@ -1,6 +1,7 @@
 import { Random } from '../world/gen/random';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
+import { paintNether } from './netherTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
@@ -408,6 +409,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintMonsterItems(make, r);
   paintWork(make, r);
   paintMagic(make);
+  paintNether(make);
 
   const out = new Map<string, Uint8ClampedArray>();
   for (const name of TILE_NAMES) {
@@ -754,7 +756,7 @@ function paintStage3(make: Make, r: Random): void {
     t.set(5, 7, [255, 200, 200]);
   });
   make('shears', drawn('shears'));
-  for (const mat of ['wooden', 'stone', 'iron', 'golden', 'diamond'] as const) {
+  for (const mat of ['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'] as const) {
     for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) make(`${mat}_${kind}`, (t) => toolSprite(t, kind, mat));
   }
   // First-person arm: a cloth sleeve over the upper rows, then skin with soft shading.
@@ -1518,7 +1520,7 @@ function paintMobDrops(make: Make, r: Random): void {
   make('arrow', (t) => { clear(t); arrowAt(t, 2, 13, 12); });
   make('bow', (t) => bow(t, 0));
   // Armor pieces in every material (shapes and colours in armorShapes.ts).
-  for (const material of ['leather', 'chainmail', 'iron', 'golden', 'diamond'] as const) {
+  for (const material of ['leather', 'chainmail', 'iron', 'golden', 'diamond', 'netherite'] as const) {
     for (const [slot, piece] of [['head', 'helmet'], ['chest', 'chestplate'], ['legs', 'leggings'], ['feet', 'boots']] as const) {
       make(`${material}_${piece}`, (t) => {
         clear(t);

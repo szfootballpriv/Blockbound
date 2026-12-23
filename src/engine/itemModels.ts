@@ -225,7 +225,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel() : def.renderType === 'boxes' ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+      model = { geometry: def.renderType === 'chest' ? chestModel() : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
   } else if (item?.use === 'block') {
     const geometry = shieldModel();

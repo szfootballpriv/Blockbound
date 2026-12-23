@@ -156,10 +156,16 @@ shaped('stonecutter', [' I ', '###'], { I: 'iron_ingot', '#': 'stone' }, 'stonec
 shaped('grindstone', ['I-I', '# #'], { I: 'stick', '-': 'stone', '#': '#planks' }, 'grindstone');
 for (const s of ['granite', 'diorite', 'andesite']) shaped(`polished_${s}`, ['##', '##'], { '#': s }, `polished_${s}`, 4);
 shaped('glowstone', ['##', '##'], { '#': 'glowstone_dust' }, 'glowstone');
-/** What a stonecutter cuts a block into (vanilla stonecutting recipes, for the stone there is): one for one. */
+/** What a stonecutter cuts a block into (vanilla stonecutting recipes, for the stone there is): one for one, but two slabs. */
+const BLACKSTONE_CUTS = ['polished_blackstone_slab', 'polished_blackstone_stairs', 'polished_blackstone_wall', 'chiseled_polished_blackstone', 'polished_blackstone_bricks', 'polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'];
+export const cutCount = (item: string): number => (item.endsWith('_slab') ? 2 : 1);
 export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
   stone: ['stone_bricks', 'chiseled_stone_bricks'], stone_bricks: ['chiseled_stone_bricks'],
   granite: ['polished_granite'], diorite: ['polished_diorite'], andesite: ['polished_andesite'],
+  nether_bricks: ['nether_brick_slab', 'nether_brick_stairs', 'nether_brick_wall', 'chiseled_nether_bricks'], red_nether_bricks: ['red_nether_brick_slab', 'red_nether_brick_stairs', 'red_nether_brick_wall'],
+  blackstone: ['blackstone_slab', 'blackstone_stairs', 'blackstone_wall', 'polished_blackstone', ...BLACKSTONE_CUTS], polished_blackstone: BLACKSTONE_CUTS,
+  polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
+  quartz_block: ['quartz_slab', 'quartz_stairs', 'quartz_bricks', 'chiseled_quartz_block', 'quartz_pillar'], smooth_quartz: ['smooth_quartz_slab', 'smooth_quartz_stairs'],
 }).map(([k, v]) => [ns(k), v.map(ns)]));
 // Stage 7: books, enchanting, anvils and what brewing needs.
 shapeless('book', ['paper', 'paper', 'paper', 'leather'], 'book');
@@ -195,6 +201,47 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
   shapeless(`dye_${c}_carpet`, [`${c}_dye`, '#carpets'], `${c}_carpet`);
 }
 
+// Stage 8: what the Nether is built of.
+for (const wood of ['crimson', 'warped']) {
+  const p = { '#': `${wood}_planks` };
+  shapeless(`${wood}_planks`, [`#${wood}_stems`], `${wood}_planks`, 4);
+  shaped(`${wood}_hyphae`, ['##', '##'], { '#': `${wood}_stem` }, `${wood}_hyphae`, 3);
+  shaped(`${wood}_door`, ['##', '##', '##'], p, `${wood}_door`, 3);
+  shaped(`${wood}_fence`, ['#/#', '#/#'], { ...p, '/': 'stick' }, `${wood}_fence`, 3);
+  shaped(`${wood}_fence_gate`, ['/#/', '/#/'], { ...p, '/': 'stick' }, `${wood}_fence_gate`);
+  shaped(`${wood}_trapdoor`, ['###', '###'], p, `${wood}_trapdoor`, 2);
+  shapeless(`${wood}_button`, [`${wood}_planks`], `${wood}_button`);
+  shaped(`${wood}_pressure_plate`, ['##'], p, `${wood}_pressure_plate`);
+}
+shapeless('polished_blackstone_button', ['polished_blackstone'], 'polished_blackstone_button');
+shaped('polished_blackstone_pressure_plate', ['##'], { '#': 'polished_blackstone' }, 'polished_blackstone_pressure_plate');
+for (const [base, block, wall] of [['nether_brick', 'nether_bricks', 1], ['red_nether_brick', 'red_nether_bricks', 1], ['blackstone', 'blackstone', 1], ['polished_blackstone', 'polished_blackstone', 1],
+  ['polished_blackstone_brick', 'polished_blackstone_bricks', 1], ['quartz', 'quartz_block', 0], ['smooth_quartz', 'smooth_quartz', 0], ['crimson', 'crimson_planks', 0], ['warped', 'warped_planks', 0]] as const) {
+  shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
+  shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': block }, `${base}_stairs`, 4);
+  if (wall) shaped(`${base}_wall`, ['###', '###'], { '#': block }, `${base}_wall`, 6);
+}
+for (const [from, to] of [['blackstone', 'polished_blackstone'], ['polished_blackstone', 'polished_blackstone_bricks'], ['basalt', 'polished_basalt'], ['quartz_block', 'quartz_bricks']]) shaped(to, ['##', '##'], { '#': from }, to, 4);
+for (const [slab, to] of [['polished_blackstone_slab', 'chiseled_polished_blackstone'], ['nether_brick_slab', 'chiseled_nether_bricks'], ['quartz_slab', 'chiseled_quartz_block']]) shaped(to, ['#', '#'], { '#': slab }, to);
+shaped('nether_bricks', ['NN', 'NN'], { N: 'nether_brick' }, 'nether_bricks');
+shaped('red_nether_bricks', ['NW', 'WN'], { N: 'nether_brick', W: 'nether_wart' }, 'red_nether_bricks');
+shaped('nether_brick_fence', ['#-#', '#-#'], { '#': 'nether_bricks', '-': 'nether_brick' }, 'nether_brick_fence', 6);
+shaped('quartz_block', ['##', '##'], { '#': 'quartz' }, 'quartz_block');
+shaped('quartz_pillar', ['#', '#'], { '#': 'quartz_block' }, 'quartz_pillar', 2);
+shaped('nether_wart_block', ['###', '###', '###'], { '#': 'nether_wart' }, 'nether_wart_block');
+shaped('magma_block', ['##', '##'], { '#': 'magma_cream' }, 'magma_block');
+for (const [whole, part] of [['gold_block', 'gold_ingot'], ['netherite_block', 'netherite_ingot'], ['bone_block', 'bone_meal']]) {
+  shaped(whole, ['###', '###', '###'], { '#': part }, whole);
+  shapeless(`${part}_from_${whole}`, [whole], part, 9);
+}
+shaped('respawn_anchor', ['OOO', 'GGG', 'OOO'], { O: 'crying_obsidian', G: 'glowstone' }, 'respawn_anchor');
+shaped('soul_torch', ['C', '/', 'S'], { C: '#coals', '/': 'stick', S: '#soul_fire_base' }, 'soul_torch', 4);
+shapeless('fire_charge', ['gunpowder', 'blaze_powder', '#coals'], 'fire_charge', 3);
+// (There is no fishing rod to hang it on: its sticks and string go in here.)
+shaped('warped_fungus_on_a_stick', ['  /', ' /~', '/ F'], { '/': 'stick', '~': 'string', F: 'warped_fungus' }, 'warped_fungus_on_a_stick');
+shapeless('netherite_ingot', [...Array(4).fill('netherite_scrap'), ...Array(4).fill('gold_ingot')], 'netherite_ingot');
+shaped('netherite_upgrade_smithing_template', ['#S#', '#C#', '###'], { '#': 'diamond', S: 'netherite_upgrade_smithing_template', C: 'netherrack' }, 'netherite_upgrade_smithing_template', 2);
+
 export const SMELTING: SmeltingRecipe[] = [];
 function smelt(input: string, result: string, xp: number): void {
   SMELTING.push({ input: ns(input), result: ns(result), xp, time: 200 });
@@ -217,6 +264,14 @@ smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
 smelt('potato', 'baked_potato', 0.35);
 smelt('cactus', 'green_dye', 1);
+smelt('netherrack', 'nether_brick', 0.1);
+smelt('nether_bricks', 'cracked_nether_bricks', 0.1);
+smelt('polished_blackstone_bricks', 'cracked_polished_blackstone_bricks', 0.1);
+smelt('basalt', 'smooth_basalt', 0.1);
+smelt('quartz_block', 'smooth_quartz', 0.1);
+smelt('nether_quartz_ore', 'quartz', 0.2);
+smelt('nether_gold_ore', 'gold_ingot', 1);
+smelt('ancient_debris', 'netherite_scrap', 2);
 // Iron and golden gear melts down to a nugget (vanilla *_nugget_from_smelting).
 for (const [prefix, nugget, more] of [['iron', 'iron_nugget', 'chainmail'], ['golden', 'gold_nugget', null], ['copper', 'copper_nugget', null]] as const) {
   if (prefix !== 'copper') for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);

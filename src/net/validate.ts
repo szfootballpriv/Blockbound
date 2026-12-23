@@ -29,7 +29,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   ride: { forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)) },
   selectSlot: { slot: int(0, 8) },
   startBreak: cell, abortBreak: {}, breakBlock: cell,
-  placeBlock: { ...cell, face: int(0, 5), hand },
+  placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), hand },
   pickBlock: cell,
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
   menuButton: { index: int(0, 1000) },

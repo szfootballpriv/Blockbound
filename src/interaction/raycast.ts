@@ -1,4 +1,5 @@
-import { bambooShiftX, bambooShiftZ, fenceBoxes, getBlock } from '../world/blocks';
+import { bambooShiftX, bambooShiftZ, getBlock } from '../world/blocks';
+import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../engine/tiles';
 
 const FLUID_BOX = [0, 0, 0, 1, 8 / 9, 1];
@@ -14,6 +15,8 @@ export interface RayHit {
   nz: number;
   distance: number;
   block: number;
+  /** Where on the block, from its lower west and north edges (0 to 1). */
+  at: [number, number, number];
 }
 
 export interface BlockReader {
@@ -66,11 +69,12 @@ export function raycast(world: BlockReader, ox: number, oy: number, oz: number, 
     const fluidHit = fluidSources && def.fluid !== null && def.fluid.level === 0;
     if (def.selectable || fluidHit) {
       let b = fluidHit ? FLUID_BOX : def.selectionBox;
-      if (def.renderType === 'fence') {
-        // The nearer of its two runs.
+      if (IS_SHAPED[id]) {
+        // The nearest of its parts.
         let near = Infinity;
-        for (const f of fenceBoxes({ getBlockOr: (fx, fy, fz) => world.getBlock(fx, fy, fz) }, x, y, z, 1)) {
-          const h = rayBox(ox, oy, oz, dx, dy, dz, x + f[0], y, z + f[2], x + f[3], y + 1, z + f[5]);
+        const cx = x, cy = y, cz = z;
+        for (const f of shapeBoxes(id, (ax, ay, az) => world.getBlock(cx + ax, cy + ay, cz + az), false)) {
+          const h = rayBox(ox, oy, oz, dx, dy, dz, x + f[0], y + f[1], z + f[2], x + f[3], y + f[4], z + f[5]);
           if (h && h.t < near) { near = h.t; b = f; }
         }
       }
@@ -83,7 +87,7 @@ export function raycast(world: BlockReader, ox: number, oy: number, oz: number, 
         const face = hit.axis === 0 ? (n[0] > 0 ? FACE_EAST : FACE_WEST)
           : hit.axis === 1 ? (n[1] > 0 ? FACE_UP : FACE_DOWN)
             : (n[2] > 0 ? FACE_SOUTH : FACE_NORTH);
-        return { x, y, z, face, nx: n[0], ny: n[1], nz: n[2], distance: hit.t, block: id };
+        return { x, y, z, face, nx: n[0], ny: n[1], nz: n[2], distance: hit.t, block: id, at: [ox + dx * hit.t - x, oy + dy * hit.t - y, oz + dz * hit.t - z] };
       }
     }
     if (tMaxX < tMaxY && tMaxX < tMaxZ) { x += stepX; t = tMaxX; tMaxX += tDeltaX; }

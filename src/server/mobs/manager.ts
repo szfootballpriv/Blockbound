@@ -3,10 +3,11 @@ import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { isHay, FROGSPAWN, INFESTED_HOST,
-  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, IS_FENCE, SWEET_BERRY_BUSH, type SheepColour,
+  AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS } from '../../world/blocks';
-import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ, fenceBoxes } from '../../world/blocks';
+import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../world/blocks';
+import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
@@ -683,8 +684,8 @@ export class MobManager implements MobEnv {
     let tx = ix ? (ix > 0 ? cx + 1 - sx : sx - cx) * wx : Infinity, ty = iy ? (iy > 0 ? cy + 1 - sy : sy - cy) * wy : Infinity, tz = iz ? (iz > 0 ? cz + 1 - sz : sz - cz) * wz : Infinity;
     for (let guard = 0; guard < 400; guard++) {
       const id = this.world.getBlockOr(cx, cy, cz, BEDROCK), o = id * 6;
-      if (IS_FENCE[id]) {
-        for (const f of fenceBoxes(this.world, cx, cy, cz, 1)) if (lineHits(sx, sy, sz, dx, dy, dz, cx + f[0], cy, cz + f[2], cx + f[3], cy + 1, cz + f[5])) return false;
+      if (IS_SHAPED[id]) {
+        for (const f of shapeAt(this.world, id, cx, cy, cz, false)) if (lineHits(sx, sy, sz, dx, dy, dz, cx + f[0], cy + f[1], cz + f[2], cx + f[3], cy + f[4], cz + f[5])) return false;
       } else if (!Number.isNaN(COLLISION[o])) {
         const c = COLLISION;
         if (c[o] === 0 && c[o + 1] === 0 && c[o + 2] === 0 && c[o + 3] === 1 && c[o + 4] === 1 && c[o + 5] === 1) return false;

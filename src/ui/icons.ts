@@ -101,7 +101,7 @@ export function itemIcon(itemId: string, look: string | null = null): string {
       box(7, 4, 5, 9, 12, 8); box(7, 4, 12, 9, 12, 15);
       box(6, 0, 0, 10, 4, 16);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-    } else if (def.renderType === 'boxes') {
+    } else if (def.renderType === 'boxes' || def.renderType === 'stairs' || def.renderType === 'wall') {
       // Its boxes from the farthest to the nearest, each with the three faces that show.
       const k = 30 / 16;
       const face = (tile: string | null, shade: number, sx: number, sy: number, w: number, h: number, dx: number, dy: number) => { if (tile && w > 0 && h > 0) ctx.drawImage(tileCanvas(tile, tint, shade), sx, sy, w, h, dx, dy, w, h); };

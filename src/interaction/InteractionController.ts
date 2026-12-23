@@ -1,5 +1,5 @@
 import { enchantLevel } from '../inventory/enchantments';
-import { CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, getBlock, isWater } from '../world/blocks';
+import { CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, SHAPE_STATE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -49,6 +49,9 @@ const PLACE_DELAY = 4; // ticks between repeated placements while holding (vanil
  * "use" is held and turns input into protocol messages. The server
  * re-validates everything it receives.
  */
+/** Gates, trapdoors and buttons do something of their own when used. */
+const opens = (id: number): boolean => { const k = SHAPE_STATE[id]?.kind; return k === 'gate' || k === 'trapdoor' || k === 'button'; };
+
 export class InteractionController {
   target: RayHit | null = null;
   /** The entity under the crosshair when it is nearer than any block (vanilla EntityHitResult). */
@@ -186,7 +189,7 @@ export class InteractionController {
     const level = COMPOST_LEVEL[at.block], water = CAULDRON_LEVEL[at.block];
     if (level >= 0) return (level === 8 || (held !== null && compostChance(held) > 0)) && !passes;
     if (water >= 0) return (held === 'blockbound:water_bucket' || (held === 'blockbound:glass_bottle' && water > 0) || (held === 'blockbound:water_potion' && water < 3) || (held === 'blockbound:bucket' && water === 3)) && !this.ctx.sneaking?.();
-    if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door') return false;
+    if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door' && !opens(this.target.block)) return false;
     return !passes;
   }
 
@@ -312,7 +315,7 @@ export class InteractionController {
     }
     /** Use the item on the block at `at`. */
     const place = (at: RayHit): true => {
-      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, ...off });
+      this.ctx.send({ t: 'placeBlock', x: at.x, y: at.y, z: at.z, face: at.face, height: Math.round(Math.max(0, Math.min(1, at.at[1])) * 256) / 256, ...off });
       this.ctx.swing(hand);
       return true;
     };

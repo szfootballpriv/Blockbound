@@ -2,9 +2,10 @@ import { SECTION_SIZE } from '../world/constants';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
-  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, BLOCK_BOXES, IS_FENCE, fenceJoins, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
+  RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
   RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE,
 } from '../world/blocks';
+import { joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
 
@@ -278,6 +279,9 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_BAMBOO: ob.reserve(10); emitBamboo(ob, id, x, y, z, i, input); continue;
           case RT_FENCE: ob.reserve(54); emitFence(ob, id, x, y, z, i, input); continue;
           case RT_CHEST: ob.reserve(12); emitChest(ob, id, x, y, z, i, input); continue;
+          case RT_STAIRS: ob.reserve(18); emitStairs(ob, id, x, y, z, i, input); continue;
+          case RT_WALL: ob.reserve(30); emitWall(ob, id, x, y, z, i, input); continue;
+          case RT_PORTAL: wb.reserve(2); emitPortal(wb, id, x, y, z, i, input); continue;
           case RT_BOXES: ob.reserve(BLOCK_BOXES[id]!.length * 6); emitBoxes(ob, id, x, y, z, i, input); continue;
         }
         // cube, cutout or translucent cube
@@ -288,7 +292,7 @@ export function meshSection(input: MeshInput): MeshResult {
           const fi = i + FRONT_OFFSET[f];
           const n = blocks[fi];
           if (!shouldDrawFace(id, n, fancyLeaves)) continue;
-          const layer = FACE_TILES[id * 6 + f];
+          const layer = FACE_TILES[id * 6 + f], anim = LAYER_ANIM[layer];
           const ao = AO_OFFSETS[f];
           const fs = FACE_SHADE[f];
           for (let c = 0; c < 4; c++) {
@@ -316,7 +320,7 @@ export function meshSection(input: MeshInput): MeshResult {
           for (let c = 0; c < 4; c++) {
             const k = corners[c];
             b.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, uvs[c][0] * 16, uvs[c][1] * 16, layer,
-              tint[0], tint[1], tint[2], 0, cornerShade[c], cornerSky[c], cornerBlk[c]);
+              tint[0], tint[1], tint[2], anim, cornerShade[c], cornerSky[c], cornerBlk[c]);
           }
           const b0 = cornerShade[0] * (cornerSky[0] + cornerBlk[0] + 1), b1 = cornerShade[1] * (cornerSky[1] + cornerBlk[1] + 1);
           const b2 = cornerShade[2] * (cornerSky[2] + cornerBlk[2] + 1), b3 = cornerShade[3] * (cornerSky[3] + cornerBlk[3] + 1);
@@ -427,7 +431,7 @@ function emitDoor(b: Builder, id: number, x: number, y: number, z: number, i: nu
 }
 
 /** Axis-aligned box face emitter used by cactus, snow layers, vines and doors (`mirror` flips u). */
-function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, shade: number, sky: number, blk: number, tr = 255, tg = 255, tb = 255, mirror = false): void {
+function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: number[], layer: number, shade: number, sky: number, blk: number, tr = 255, tg = 255, tb = 255, mirror = false, anim = LAYER_ANIM[layer], uv = box): void {
   // box in 1/16 units: [x0,y0,z0,x1,y1,z1]
   const corners = CORNERS[f];
   for (let c = 0; c < 4; c++) {
@@ -435,11 +439,12 @@ function boxFace(b: Builder, f: number, x: number, y: number, z: number, box: nu
     const px = k[0] ? box[3] : box[0], py = k[1] ? box[4] : box[1], pz = k[2] ? box[5] : box[2];
     // UVs follow the face plane so partial faces show the matching part of the texture.
     let u: number, v: number;
-    if (f <= 1) { u = f === 0 ? 16 - pz : pz; v = py; }
-    else if (f <= 3) { u = px; v = f === 2 ? 16 - pz : pz; }
-    else { u = f === 4 ? px : 16 - px; v = py; }
+    const sx = k[0] ? uv[3] : uv[0], sy = k[1] ? uv[4] : uv[1], sz = k[2] ? uv[5] : uv[2];
+    if (f <= 1) { u = f === 0 ? 16 - sz : sz; v = sy; }
+    else if (f <= 3) { u = sx; v = f === 2 ? 16 - sz : sz; }
+    else { u = f === 4 ? sx : 16 - sx; v = sy; }
     if (mirror) u = 16 - u;
-    b.vertex(x * 16 + px, y * 16 + py, z * 16 + pz, u, v, layer, tr, tg, tb, 0, Math.round(FACE_SHADE[f] * shade), sky, blk);
+    b.vertex(x * 16 + px, y * 16 + py, z * 16 + pz, u, v, layer, tr, tg, tb, anim, Math.round(FACE_SHADE[f] * shade), sky, blk);
   }
   b.quad(false);
 }
@@ -498,6 +503,50 @@ function emitBamboo(b: Builder, id: number, x: number, y: number, z: number, i: 
   }
 }
 
+/** The block next to a cell of the padded section, as the shared shapes ask for it. */
+const beside = (blocks: Uint16Array, i: number) => (dx: number, dy: number, dz: number): number => blocks[i + (dy * PAD + dz) * PAD + dx] ?? AIR;
+/** Is a face of a box flush with its cell and against a solid block? */
+const hidden = (f: number, bx: number[], blocks: Uint16Array, i: number): boolean =>
+  (f === 0 ? bx[3] === 16 : f === 1 ? bx[0] === 0 : f === 2 ? bx[4] === 16 : f === 3 ? bx[1] === 0 : f === 4 ? bx[5] === 16 : bx[2] === 0) && IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]] === 1;
+const FACE_TO = { east: 0, west: 1, south: 4, north: 5 };
+
+/** A flight of stairs: a slab and its step, round the corner where another flight meets it. */
+function emitStairs(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const [sky, blk] = cellLight(light, i);
+  const s = SHAPE_STATE[id] as { facing: keyof typeof FACE_TO; half: 'bottom' | 'top' }, shape = stairShape(id, beside(blocks, i));
+  stairsOf(id, shape).forEach((part, k) => {
+    const bx = part.map((v) => v * 16);
+    for (let f = 0; f < 6; f++) {
+      // Where the step sits on the slab, and the inner corner against the step, nothing shows.
+      if ((k > 0 && f === (s.half === 'bottom' ? 3 : 2)) || (k === 2 && f === FACE_TO[s.facing]) || hidden(f, bx, blocks, i)) continue;
+      boxFace(b, f, x, y, z, bx, FACE_TILES[id * 6 + f], 255, sky, blk);
+    }
+  });
+}
+
+/** A wall: its post, and an arm to each side it reaches out to (vanilla template_wall_post, template_wall_side and _tall). */
+function emitWall(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input;
+  const [sky, blk] = cellLight(light, i);
+  const shape = wallShape(id, beside(blocks, i)), post = shape & 256;
+  const box = (bx: number[], skip: number) => { for (let f = 0; f < 6; f++) if (!(skip >> f & 1) && !hidden(f, bx, blocks, i)) boxFace(b, f, x, y, z, bx, FACE_TILES[id * 6 + f], 255, sky, blk); };
+  if (post) box([4, 0, 4, 12, 16, 12], 0);
+  const high = (bit: number) => ((shape >> 4) & bit ? 16 : 14), edge = post ? 4 : 8;
+  // (The inner end of an arm shows only where it stands higher than the arm across from it.)
+  if (shape & 1) box([16 - edge, 0, 5, 16, high(1), 11], post || high(1) <= high(2) ? 3 : 1);
+  if (shape & 2) box([0, 0, 5, edge, high(2), 11], post || high(2) <= high(1) ? 3 : 2);
+  if (shape & 4) box([5, 0, 16 - edge, 11, high(4), 16], post || high(4) <= high(8) ? 48 : 16);
+  if (shape & 8) box([5, 0, 0, 11, high(8), edge], post || high(8) <= high(4) ? 48 : 32);
+}
+
+/** The sheet of a portal: two faces four pixels apart, swirling (drawn with the water, as one sees through it). */
+function emitPortal(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const [sky, blk] = cellLight(input.light, i), layer = FACE_TILES[id * 6 + 2], along = BLOCKS[id].selectionBox[0] === 0;
+  const bx = along ? [0, 0, 6, 16, 16, 10] : [6, 0, 0, 10, 16, 16];
+  for (const f of along ? [4, 5] : [0, 1]) boxFace(b, f, x, y, z, bx, layer, 255, sky, blk, 255, 255, 255, false, LAYER_ANIM[layer]);
+}
+
 /** A fence: a post, and two rails towards each block it joins (vanilla fence_post and fence_side models). */
 function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input;
@@ -505,12 +554,13 @@ function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: n
   const box = (bx: number[], skip: number) => { for (let f = 0; f < 6; f++) if (!(skip >> f & 1)) boxFace(b, f, x, y, z, bx, FACE_TILES[id * 6 + f], 255, sky, blk); };
   const up = blocks[i + FRONT_OFFSET[2]], down = blocks[i + FRONT_OFFSET[3]];
   box([6, 0, 6, 10, 16, 10], (IS_FENCE[up] || IS_OPAQUE[up] ? 4 : 0) | (IS_FENCE[down] || IS_OPAQUE[down] ? 8 : 0));
+  const mask = joinMask(id, beside(blocks, i));
   for (const lo of [6, 12]) {
     const hi = lo + 3;
-    if (fenceJoins(blocks[i + FRONT_OFFSET[0]])) box([10, lo, 7, 16, hi, 9], 3);
-    if (fenceJoins(blocks[i + FRONT_OFFSET[1]])) box([0, lo, 7, 6, hi, 9], 3);
-    if (fenceJoins(blocks[i + FRONT_OFFSET[4]])) box([7, lo, 10, 9, hi, 16], 48);
-    if (fenceJoins(blocks[i + FRONT_OFFSET[5]])) box([7, lo, 0, 9, hi, 6], 48);
+    if (mask & 1) box([10, lo, 7, 16, hi, 9], 3);
+    if (mask & 2) box([0, lo, 7, 6, hi, 9], 3);
+    if (mask & 4) box([7, lo, 10, 9, hi, 16], 48);
+    if (mask & 8) box([7, lo, 0, 9, hi, 6], 48);
   }
 }
 
@@ -518,7 +568,7 @@ function emitFence(b: Builder, id: number, x: number, y: number, z: number, i: n
 function emitBoxes(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input;
   const [sky, blk] = cellLight(light, i);
-  for (const { box, tiles, water } of BLOCK_BOXES[id]!) {
+  for (const { box, tiles, water, uv } of BLOCK_BOXES[id]!) {
     if (water) tintFor(TINT_KIND[id], input.biomes, x, z, tint);
     for (let f = 0; f < 6; f++) {
       const t = tiles[f];
@@ -526,7 +576,7 @@ function emitBoxes(b: Builder, id: number, x: number, y: number, z: number, i: n
       const flush = f === 0 ? box[3] === 16 : f === 1 ? box[0] === 0 : f === 2 ? box[4] === 16 : f === 3 ? box[1] === 0 : f === 4 ? box[5] === 16 : box[2] === 0;
       if (flush && IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]]) continue;
       if (water) boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk, tint[0], tint[1], tint[2]);
-      else boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk);
+      else boxFace(b, f, x, y, z, box, tileIndex(t), 255, sky, blk, 255, 255, 255, false, undefined, uv);
     }
   }
 }
@@ -604,7 +654,7 @@ function emitFire(b: Builder, id: number, x: number, y: number, z: number, i: nu
   const sky = (light[i] >> 4) * 17;
   const X = x * 16, Y = y * 16, Z = z * 16;
   const H = 22; // 1.4 blocks
-  if (fireFloor(blocks[i - PAD_AREA])) {
+  if (id === SOUL_FIRE || fireFloor(blocks[i - PAD_AREA])) {
     // Two leaning planes across each axis (vanilla rotates them 22.5 degrees).
     fireQuad(b, X, Y, Z, [0, 0, 12, 16, 0, 12, 16, H, 3, 0, H, 3], layer, anim, sky);
     fireQuad(b, X, Y, Z, [16, 0, 4, 0, 0, 4, 0, H, 13, 16, H, 13], layer, anim, sky);

@@ -16,15 +16,18 @@
  * DOM and three.js imports.
  */
 
+import { registerNether, type NetherWood } from './netherBlocks';
+
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
-  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart';
+  | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart'
+  | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -60,6 +63,8 @@ export interface BlockDef {
   replaceable: boolean;
   /** Java hardness value; -1 = unbreakable. */
   hardness: number;
+  /** How well it stands up to explosions (vanilla explosionResistance; as its hardness unless said otherwise). */
+  resistance: number;
   /** Tool type that speeds up breaking (tools arrive in a later stage). */
   tool: ToolType;
   /** True when the block only drops something if mined with the correct tool. */
@@ -119,7 +124,7 @@ export interface BlockDef {
   rotatedFaces: number;
 }
 
-type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
+export type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
   name: string;
   displayName: string;
   textures?: Partial<FaceTextures> & { all?: string; side?: string; top?: string; bottom?: string };
@@ -159,6 +164,7 @@ function register(init: BlockInit): BlockDef {
     selectable: init.selectable ?? (renderType !== 'none' && renderType !== 'liquid'),
     replaceable: init.replaceable ?? false,
     hardness: init.hardness ?? 1,
+    resistance: init.resistance ?? ((init.hardness ?? 1) < 0 ? 3_600_000 : init.hardness ?? 1),
     tool: init.tool ?? 'none',
     requiresTool: init.requiresTool ?? false,
     harvestLevel: init.harvestLevel ?? 0,
@@ -318,7 +324,7 @@ const NATURAL_STONE = { hardness: 1.5, tool: 'pickaxe' as const, requiresTool: t
 export const GRANITE = register({ ...NATURAL_STONE, name: 'blockbound:granite', displayName: 'Granite' }).id;
 export const DIORITE = register({ ...NATURAL_STONE, name: 'blockbound:diorite', displayName: 'Diorite' }).id;
 export const ANDESITE = register({ ...NATURAL_STONE, name: 'blockbound:andesite', displayName: 'Andesite' }).id;
-export const OBSIDIAN = register({ name: 'blockbound:obsidian', displayName: 'Obsidian', hardness: 50, tool: 'pickaxe', requiresTool: true, harvestLevel: 3 }).id;
+export const OBSIDIAN = register({ name: 'blockbound:obsidian', displayName: 'Obsidian', hardness: 50, tool: 'pickaxe', requiresTool: true, harvestLevel: 3, resistance: 1200 }).id;
 export const ICE = register({
   name: 'blockbound:ice', displayName: 'Ice', renderType: 'translucent', hardness: 0.5, tool: 'pickaxe', drops: null,
   cullsSelf: true, ao: false, lightOpacity: 1, slipperiness: 0.98,
@@ -451,6 +457,7 @@ export const FIRE = FIRE_AGES[0];
  * (`attach` = the side of the cell its support is on; it leans away from it).
  * Light 14, no collision, broken instantly and washed away by water.
  */
+export type TorchCommon = typeof TORCH_COMMON;
 const TORCH_COMMON = {
   displayName: 'Torch', renderType: 'torch' as const, solid: false, opaque: false, hardness: 0, lightEmission: 14,
   survive: 'torch' as const, collisionBox: null, textures: { all: 'torch' }, item: 'blockbound:torch', drops: 'blockbound:torch',
@@ -656,7 +663,8 @@ for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CR
  * opposite one), the hinge side and open or closed. Both halves drop one
  * door. Players open and close them; on Hard, zombies break them.
  */
-export interface DoorState { kind: WoodKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean }
+export type DoorKind = WoodKind | NetherWood;
+export interface DoorState { kind: DoorKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean }
 export const DOOR_STATE: (DoorState | undefined)[] = [];
 const doorIds = new Map<string, number>();
 const doorKey = (s: DoorState) => `${s.kind}|${s.half}|${s.facing}|${s.hinge}|${s.open ? 1 : 0}`;
@@ -680,8 +688,7 @@ export function doorBox(facing: DoorState['facing'], hinge: DoorState['hinge'], 
     default: return [0, 0, 0, t, 1, 1];
   }
 }
-for (const kind of WOOD_KINDS) {
-  const display = `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Door`;
+function registerDoor(kind: DoorKind, display: string): void {
   for (const half of ['lower', 'upper'] as const) for (const facing of ['north', 'south', 'east', 'west'] as const)
     for (const hinge of ['left', 'right'] as const) for (const open of [false, true]) {
       const st: DoorState = { kind, half, facing, hinge, open };
@@ -698,6 +705,7 @@ for (const kind of WOOD_KINDS) {
       doorIds.set(doorKey(st), id);
     }
 }
+for (const kind of WOOD_KINDS) registerDoor(kind, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Door`);
 /** The door block for a state. */
 export function doorBlock(s: DoorState): number {
   return doorIds.get(doorKey(s))!;
@@ -859,12 +867,13 @@ for (const c of DYE_COLOURS) {
 }
 
 /** Wooden fences: a post, with rails to every fence and solid face beside it (see fenceJoins). One and a half blocks high to a body. */
-for (const kind of WOOD_KINDS) {
-  register({
-    name: `blockbound:${kind}_fence`, displayName: `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Fence`, renderType: 'fence', solid: true, opaque: false, ao: false,
-    hardness: 2, tool: 'axe', textures: { all: `${kind}_planks` }, selectionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16], collisionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16],
-  });
+function registerFence(name: string, displayName: string, tile: string, over: Partial<BlockInit> = {}): number {
+  return register({
+    name: `blockbound:${name}`, displayName, renderType: 'fence', solid: true, opaque: false, ao: false,
+    hardness: 2, tool: 'axe', textures: { all: tile }, selectionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16], collisionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16], ...over,
+  }).id;
 }
+for (const kind of WOOD_KINDS) registerFence(`${kind}_fence`, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Fence`, `${kind}_planks`);
 
 // --- Stage 5 J: seagrass and turtle eggs -----------------------------------------
 /** Seagrass stands in a water source of its own (vanilla SeagrassBlock, TallSeagrassBlock): the cell is water with a plant in it. */
@@ -958,7 +967,7 @@ export const INFESTED_STONE = HOST_INFESTED[STONE];
  * corner. Each face shows the part of its tile it covers; null leaves a face
  * out. Order of the tiles: east, west, top, bottom, south, north.
  */
-export interface ModelBox { box: Box6; tiles: (string | null)[]; water?: boolean }
+export interface ModelBox { box: Box6; tiles: (string | null)[]; water?: boolean; /** Where in the cell its texture is drawn for, when it is not where the box is. */ uv?: Box6 }
 export const BLOCK_BOXES: (ModelBox[] | undefined)[] = [];
 export type SideFacing = (typeof FACINGS)[number];
 const named = (base: string, facing: string, first: string) => `blockbound:${base}${facing === first ? '' : `_${facing}`}`;
@@ -1219,6 +1228,15 @@ BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 }
 export const LECTERN = blockIdByName('blockbound:lectern');
 
+// --- Stage 8: the Nether -------------------------------------------------------------
+export const {
+  NETHERRACK, NETHER_BRICKS, RED_NETHER_BRICKS, BLACKSTONE, GILDED_BLACKSTONE, POLISHED_BLACKSTONE, POLISHED_BLACKSTONE_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE,
+  BASALT, POLISHED_BASALT, SMOOTH_BASALT, BONE_BLOCK, SOUL_SOIL, MAGMA_BLOCK, CRYING_OBSIDIAN, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, ANCIENT_DEBRIS, NETHERITE_BLOCK, GOLD_BLOCK,
+  CRIMSON, WARPED, NETHER_SPROUTS, SHROOMLIGHT, NETHER_BRICK_FENCE, WEEPING_VINES, TWISTING_VINES, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES,
+  NETHER_PORTAL_X, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SPAWNER, SKULLS,
+} = registerNether({ register, boxed, door: registerDoor, fence: registerFence, torch: TORCH_COMMON, wallTorchBox: WALL_TORCH_BOX, logAxes: LOG_AXES, boxes: BLOCK_BOXES });
+export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -1250,7 +1268,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1274,31 +1292,11 @@ for (const b of BLOCKS) {
   else COLLISION[b.id * 6] = NaN;
 }
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
-/** Blocks a fence puts a rail to (vanilla FenceBlock.connectsTo): other fences and full sides, but not leaves. */
-const FENCE_JOINS = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) {
-  const c = b.collisionBox;
-  IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
-  FENCE_JOINS[b.id] = IS_FENCE[b.id] || (b.solid && c && c[0] <= 0 && c[1] <= 0 && c[2] <= 0 && c[3] >= 1 && c[4] >= 1 && c[5] >= 1 && !b.name.endsWith('_leaves') && !/pumpkin|melon/.test(b.name)) ? 1 : 0;
-}
-/** Is there a rail from a fence towards the block `n` beside it? */
-export const fenceJoins = (n: number): boolean => FENCE_JOINS[n] === 1;
-/**
- * The boxes of a fence at (x, y, z), `high` tall: a run west to east and one
- * north to south, the post among them (one of them is the post alone when
- * nothing joins that way).
- */
-export function fenceBoxes(w: { getBlockOr(x: number, y: number, z: number, fallback: number): number }, x: number, y: number, z: number, high: number): [number, number, number, number, number, number][] {
-  const at = (dx: number, dz: number) => fenceJoins(w.getBlockOr(x + dx, y, z + dz, 0));
-  const e = at(1, 0), v = at(-1, 0), s = at(0, 1), n = at(0, -1), a = 6 / 16, b = 10 / 16;
-  const out: [number, number, number, number, number, number][] = [];
-  if (e || v || !(s || n)) out.push([v ? 0 : a, 0, a, e ? 1 : b, high, b]);
-  if (s || n) out.push([a, 0, n ? 0 : a, b, high, s ? 1 : b]);
-  return out;
-}
+for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
+FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 
 export function isFire(id: number): boolean {
   return FIRE_AGE[id] >= 0;

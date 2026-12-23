@@ -1,5 +1,6 @@
 import * as B from './blocks';
 import { BLOCKS, COLLISION, FLUID_KIND, FLUID_LEVEL, IGNITE_ODDS, IS_OPAQUE, IS_SOLID } from './blocks';
+import { IS_TALL } from './shapes';
 
 /**
  * Block survival rules ("canSurvive" in Java Edition). The server checks
@@ -50,13 +51,21 @@ function sturdy(id: number): boolean {
 /** Does the block's top face fully support something (vanilla isFaceSturdy UP)? */
 export function sturdyTop(id: number): boolean {
   if (!IS_SOLID[id]) return false;
+  const s = B.SHAPE_STATE[id];
+  if (s?.kind === 'stairs') return s.half === 'top';
   const o = id * 6;
   return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
 }
 
 /** A full-cube collision shape: every face is sturdy (stone, glass, leaves...). */
+/** Does the block's underside hold something up (vanilla isFaceSturdy DOWN)? */
+export function sturdyBottom(id: number): boolean {
+  const s = B.SHAPE_STATE[id];
+  return fullCube(id) || ((s?.kind === 'slab' || s?.kind === 'stairs') && s.half === 'bottom');
+}
+
 export function fullCube(id: number): boolean {
-  return sturdyTop(id) && COLLISION[id * 6 + 1] <= 0;
+  return sturdyTop(id) && COLLISION[id * 6 + 1] <= 0 && B.SHAPE_STATE[id]?.kind !== 'stairs';
 }
 
 /** Offset of the block a wall torch rests against, per side. */
@@ -79,6 +88,13 @@ export function hasFlammableNeighbour(w: BlockReader, x: number, y: number, z: n
   return false;
 }
 
+/** The kind of growing vine a block belongs to, or undefined. */
+export const vineFamily = (id: number) => (id === B.WEEPING_VINES.tip || id === B.WEEPING_VINES.still || id === B.WEEPING_VINES.plant ? B.WEEPING_VINES
+  : id === B.TWISTING_VINES.tip || id === B.TWISTING_VINES.still || id === B.TWISTING_VINES.plant ? B.TWISTING_VINES : undefined);
+/** What burns blue (vanilla #soul_fire_base_blocks). */
+export const SOUL_GROUND = new Uint8Array(B.BLOCK_COUNT);
+SOUL_GROUND[B.SOUL_SAND] = SOUL_GROUND[B.SOUL_SOIL] = 1;
+
 export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: number): boolean {
   const def = BLOCKS[id];
   switch (def.survive) {
@@ -86,7 +102,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       return true;
     case 'torch': {
       // Vanilla: a standing torch needs a sturdy centre below; a wall torch a sturdy face behind it.
-      if (!def.attach) return sturdyTop(w.getBlock(x, y - 1, z)) || B.IS_FENCE[w.getBlock(x, y - 1, z)] === 1;
+      if (!def.attach) return sturdyTop(w.getBlock(x, y - 1, z)) || IS_TALL[w.getBlock(x, y - 1, z)] === 1;
       const [dx, dz] = ATTACH_STEP[def.attach];
       return fullCube(w.getBlock(x + dx, y, z + dz));
     }
@@ -111,6 +127,26 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       // vanilla FarmBlock.canSurvive: nothing solid on top.
       const above = w.getBlock(x, y + 1, z);
       return !B.IS_SOLID[above];
+    }
+    case 'hanging': {
+      const above = w.getBlock(x, y + 1, z);
+      return vineFamily(above) === B.WEEPING_VINES || sturdyBottom(above);
+    }
+    case 'standing': {
+      const below = w.getBlock(x, y - 1, z);
+      return vineFamily(below) === B.TWISTING_VINES || sturdyTop(below);
+    }
+    case 'soul_fire': return SOUL_GROUND[w.getBlock(x, y - 1, z)] === 1;
+    case 'attached': {
+      const s = B.SHAPE_STATE[id] as { face: 'floor' | 'wall' | 'ceiling'; facing: B.Horizontal };
+      if (s.face === 'floor') return sturdyTop(w.getBlock(x, y - 1, z));
+      if (s.face === 'ceiling') return sturdyBottom(w.getBlock(x, y + 1, z));
+      const [dx, dz] = B.FACING_STEP[s.facing];
+      return fullCube(w.getBlock(x - dx, y, z - dz));
+    }
+    case 'plate': {
+      const below = w.getBlock(x, y - 1, z);
+      return sturdyTop(below) || IS_TALL[below] === 1;
     }
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
@@ -169,7 +205,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     }
     case 'mushroom': {
       const below = w.getBlock(x, y - 1, z);
-      if (below === B.PODZOL) return true;
+      if (below === B.PODZOL || below === B.CRIMSON.nylium || below === B.WARPED.nylium) return true;
       if (!IS_OPAQUE[below]) return false;
       return !w.getLight || w.getLight(x, y, z) < 13;
     }

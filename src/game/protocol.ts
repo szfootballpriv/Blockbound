@@ -121,7 +121,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'ignite' | 'leash' | 'fillWater
   /** A shield took a hit; an axe knocked one aside, or one wore out. */
   | 'shieldBlock' | 'shieldBreak'
   /** A door opened or closed, a zombie pounded on one, or broke it down. */
-  | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak'
+  | 'clickOn' | 'clickOff' | 'doorOpen' | 'doorClose' | 'doorBang' | 'doorBreak'
   /** Sweet berries picked from a bush (vanilla block.sweet_berry_bush.pick_berries). */
   | 'pickBerries'
   /** Five more levels reached (`count`: the level). */
@@ -287,7 +287,7 @@ export type ClientMessage =
   | { t: 'abortBreak' }
   | { t: 'breakBlock'; x: number; y: number; z: number }
   /** Use the held item on a block: opens crafting tables and furnaces, otherwise places. */
-  | { t: 'placeBlock'; x: number; y: number; z: number; face: number; hand?: Hand }
+  | { t: 'placeBlock'; x: number; y: number; z: number; face: number; /** How far up the block it was clicked, 0 to 1: which half a slab or a flight of stairs goes in. */ height?: number; hand?: Hand }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */

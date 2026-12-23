@@ -17,7 +17,8 @@ import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, p
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
-import { blockedBy, placementTarget, planPlacement } from './placement';
+import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
+import { Switches, type Weight } from './switches';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
@@ -214,6 +215,7 @@ export class GameServer {
   tickCount = 0;
   /** Fluids, neighbour updates, random ticks and weather. */
   readonly sim: WorldSim;
+  readonly switches: Switches;
   readonly entities: EntityManager;
   readonly mobs: MobManager;
   readonly blockEntities: BlockEntityManager;
@@ -270,6 +272,9 @@ export class GameServer {
       else this.lightning(x, y, z);
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
+    this.switches = new Switches(world, (kind, x, y, z) => this.fx(kind, x, y, z));
+    this.sim.onSwitch = (x, y, z) => this.switches.due(x, y, z, this.weights());
+    world.onBlockChanged((ch) => { if (B.SHAPE_STATE[ch.prev] && !B.SHAPE_STATE[ch.id]) this.switches.gone(ch.x, ch.y, ch.z, ch.prev); });
     this.sim.onNest = (x, y, z) => {
       const h = this.blockEntities.hiveAt(x, y, z);
       // vanilla BeehiveDecorator: two or three bees, some way into their stay.
@@ -505,6 +510,7 @@ export class GameServer {
     this.blockEntities.tick();
     this.entities.tick();
     this.mobs.tick();
+    for (const e of this.weights()) this.switches.tread(e);
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
     for (const p of this.players.values()) this.tickPlayer(p);
@@ -628,7 +634,7 @@ export class GameServer {
         this.breakBlock(p, msg.x, msg.y, msg.z);
         return;
       case 'placeBlock':
-        if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
+        if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face, msg.height))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
@@ -2738,18 +2744,16 @@ export class GameServer {
    * swing together, with the door sound for everyone nearby.
    */
   toggleDoor(x: number, y: number, z: number): boolean {
-    const w = this.world;
-    const st = B.DOOR_STATE[w.getBlock(x, y, z)];
+    const st = B.DOOR_STATE[this.world.getBlock(x, y, z)];
     if (!st) return false;
-    const ly = st.half === 'lower' ? y : y - 1;
-    const lower = B.DOOR_STATE[w.getBlock(x, ly, z)], upper = B.DOOR_STATE[w.getBlock(x, ly + 1, z)];
-    if (!lower || !upper) return false;
-    const open = !lower.open;
-    // Set the upper half first so the lower half never sees a mismatched partner.
-    w.setBlock(x, ly + 1, z, B.doorBlock({ ...upper, open }));
-    w.setBlock(x, ly, z, B.doorBlock({ ...lower, open }));
-    this.fx(open ? 'doorOpen' : 'doorClose', x + 0.5, ly + 0.5, z + 0.5);
-    return true;
+    const lower = B.DOOR_STATE[this.world.getBlock(x, st.half === 'lower' ? y : y - 1, z)];
+    return !!lower && this.switches.swing(x, y, z, !lower.open);
+  }
+  /** Whoever and whatever can press a plate. */
+  private *weights(): Iterable<Weight> {
+    for (const p of this.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH };
+    for (const m of this.mobs.mobs.values()) if (m.alive) yield m;
+    for (const i of this.entities.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, thing: true };
   }
 
   /**
@@ -2876,7 +2880,7 @@ export class GameServer {
   placementTarget(x: number, y: number, z: number, face: number): [number, number, number] { return placementTarget(this.world, x, y, z, face); }
 
   /** Right-click on a block: open its menu, or place the held block. */
-  useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+  useOnBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0): boolean {
     // Sneaking with an item in hand uses the item instead of opening the block (vanilla).
     const bypass = p.sneaking && (p.inventory.selectedStack() !== null || p.inventory.offhand !== null);
     if (!bypass && BLOCKS[this.world.getBlock(x, y, z)].bedPart) {
@@ -2887,6 +2891,11 @@ export class GameServer {
     if (B.DOOR_STATE[this.world.getBlock(x, y, z)] && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.toggleDoor(x, y, z);
+    }
+    const shape = B.SHAPE_STATE[this.world.getBlock(x, y, z)]?.kind;
+    if ((shape === 'gate' || shape === 'trapdoor' || shape === 'button') && !bypass) {
+      if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
+      return this.switches.use(x, y, z, lookOf(p.yaw));
     }
     if (B.HIVE_STATE[this.world.getBlock(x, y, z)]?.honey === B.MAX_HONEY && !bypass && this.takeHoney(p, x, y, z)) return true;
     // Picking sweet berries (vanilla SweetBerryBushBlock.useItemOn / useWithoutItem): bone meal grows a bush that is not ripe yet instead.
@@ -2900,7 +2909,7 @@ export class GameServer {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
       return this.openBlockMenu(p, x, y, z);
     }
-    return this.placeBlock(p, x, y, z, face);
+    return this.placeBlock(p, x, y, z, face, height);
   }
 
   /** Compost what is held, or take the bone meal out of a composter that is ready (vanilla ComposterBlock). */
@@ -2949,7 +2958,7 @@ export class GameServer {
   /** Do the rules of a match let something be put here? */
   private mayPlace(x: number, y: number, z: number): boolean { return !this.rules || this.rules.mayPlace(x, y, z); }
 
-  placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
+  placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0): boolean {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (item?.use === 'ignite') return this.ignite(p, x, y, z, face);
@@ -2957,7 +2966,7 @@ export class GameServer {
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
-    const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined);
+    const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined, height);
     if (pl === null) return false;
     if (typeof pl === 'string') { this.reject(p, 'placeBlock', pl); return false; }
     if ('door' in pl) return this.placeDoor(p, pl.x, pl.y, pl.z, pl.door, pl.existing);

@@ -1,4 +1,5 @@
 import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { NETHER_WOODS } from '../world/netherBlocks';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
@@ -9,8 +10,8 @@ import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from 
  * orientations, furnace facings). Plain items such as ingots have no block.
  */
 export interface ToolTier {
-  name: 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond';
-  /** Harvest level: 0 wood/gold, 1 stone, 2 iron, 3 diamond (vanilla Tiers). */
+  name: 'wooden' | 'stone' | 'iron' | 'golden' | 'diamond' | 'netherite';
+  /** Harvest level: 0 wood/gold, 1 stone, 2 iron, 3 diamond, 4 netherite (vanilla Tiers). */
   level: number;
   /** Durability (uses). */
   uses: number;
@@ -24,6 +25,7 @@ export const TIERS: Record<ToolTier['name'], ToolTier> = {
   iron: { name: 'iron', level: 2, uses: 250, speed: 6 },
   golden: { name: 'golden', level: 0, uses: 32, speed: 12 },
   diamond: { name: 'diamond', level: 3, uses: 1561, speed: 8 },
+  netherite: { name: 'netherite', level: 4, uses: 2031, speed: 9 },
 };
 
 export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears';
@@ -59,7 +61,7 @@ export interface FoodInfo {
 /** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
 export const ARMOR_SLOTS = ['head', 'chest', 'legs', 'feet'] as const;
 export type ArmorSlot = (typeof ARMOR_SLOTS)[number];
-export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond' | 'turtle';
+export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamond' | 'turtle' | 'netherite';
 
 export interface ArmorInfo {
   slot: ArmorSlot;
@@ -68,6 +70,8 @@ export interface ArmorInfo {
   defense: number;
   /** Armor toughness: lessens how much big hits get through. */
   toughness: number;
+  /** How much of a knock it swallows (vanilla knockback_resistance: a tenth for each netherite piece). */
+  steady?: number;
 }
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
@@ -111,6 +115,8 @@ export interface ItemDef {
   fluid?: 'water' | 'lava' | '';
   /** Buckets with an animal in them: the mob that comes out with the water. */
   holds?: string;
+  /** Neither fire nor lava harms it when it lies about (vanilla damage_resistant is_fire). */
+  fireproof?: boolean;
   /** Item left in the furnace's fuel slot once this fuel is used (a lava bucket leaves its bucket). */
   craftRemainder?: string;
 }
@@ -229,30 +235,30 @@ add({ id: 'blockbound:tripwire_hook', displayName: 'Tripwire Hook' });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
-  sword: { wooden: 4, stone: 5, iron: 6, golden: 4, diamond: 7 },
-  axe: { wooden: 7, stone: 9, iron: 9, golden: 7, diamond: 9 },
-  pickaxe: { wooden: 2, stone: 3, iron: 4, golden: 2, diamond: 5 },
-  shovel: { wooden: 2.5, stone: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5 },
-  hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1 },
+  sword: { wooden: 4, stone: 5, iron: 6, golden: 4, diamond: 7, netherite: 8 },
+  axe: { wooden: 7, stone: 9, iron: 9, golden: 7, diamond: 9, netherite: 10 },
+  pickaxe: { wooden: 2, stone: 3, iron: 4, golden: 2, diamond: 5, netherite: 6 },
+  shovel: { wooden: 2.5, stone: 3.5, iron: 4.5, golden: 2.5, diamond: 5.5, netherite: 6.5 },
+  hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
 };
 // Vanilla attack speed per kind and tier (the player's base 4.0 plus the item's modifier).
 const SPEED: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
-  sword: { wooden: 1.6, stone: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6 },
-  axe: { wooden: 0.8, stone: 0.8, iron: 0.9, golden: 1, diamond: 1 },
-  pickaxe: { wooden: 1.2, stone: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2 },
-  shovel: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1 },
-  hoe: { wooden: 1, stone: 2, iron: 3, golden: 1, diamond: 4 },
+  sword: { wooden: 1.6, stone: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6, netherite: 1.6 },
+  axe: { wooden: 0.8, stone: 0.8, iron: 0.9, golden: 1, diamond: 1, netherite: 1 },
+  pickaxe: { wooden: 1.2, stone: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2, netherite: 1.2 },
+  shovel: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
+  hoe: { wooden: 1, stone: 2, iron: 3, golden: 1, diamond: 4, netherite: 4 },
 };
 /** Attack speed of the player with nothing (or a non-weapon) in hand (vanilla Attributes.ATTACK_SPEED). */
 export const BASE_ATTACK_SPEED = 4;
-const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond' };
+const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond', netherite: 'Netherite' };
 const KIND_NAMES: Record<Exclude<ToolKind, 'shears'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
 for (const tier of Object.values(TIERS)) {
   for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
     add({
       id: `blockbound:${tier.name}_${kind}`, displayName: `${TIER_NAMES[tier.name]} ${KIND_NAMES[kind]}`, maxStack: 1,
       maxDamage: tier.uses, tool: { kind, tier, attackDamage: DAMAGE[kind][tier.name], attackSpeed: SPEED[kind][tier.name] },
-      fuel: tier.name === 'wooden' ? 200 : 0, use: kind === 'hoe' ? 'till' : null,
+      fuel: tier.name === 'wooden' ? 200 : 0, use: kind === 'hoe' ? 'till' : null, fireproof: tier.name === 'netherite',
     });
   }
 }
@@ -263,6 +269,7 @@ const ARMOR: Record<ArmorMaterial, { name: string; defense: [number, number, num
   iron: { name: 'Iron', defense: [2, 6, 5, 2], toughness: 0, durability: 15 },
   golden: { name: 'Golden', defense: [2, 5, 3, 1], toughness: 0, durability: 7 },
   diamond: { name: 'Diamond', defense: [3, 8, 6, 3], toughness: 2, durability: 33 },
+  netherite: { name: 'Netherite', defense: [3, 8, 6, 3], toughness: 3, durability: 37 },
   turtle: { name: 'Turtle', defense: [2, 0, 0, 0], toughness: 0, durability: 25 }, // a shell for the head only
 };
 const ARMOR_PIECES: { slot: ArmorSlot; id: string; name: string; base: number }[] = [
@@ -279,7 +286,7 @@ for (const [material, m] of Object.entries(ARMOR) as [ArmorMaterial, (typeof ARM
       id: `blockbound:${material}_${piece.id}`,
       displayName: material === 'turtle' ? 'Turtle Shell' : material === 'leather' ? LEATHER_NAMES[piece.slot] : `${m.name} ${piece.name}`,
       maxStack: 1, maxDamage: piece.base * m.durability, use: 'equip',
-      armor: { slot: piece.slot, material, defense: m.defense[i], toughness: m.toughness },
+      armor: { slot: piece.slot, material, defense: m.defense[i], toughness: m.toughness, ...(material === 'netherite' ? { steady: 0.1 } : {}) }, fireproof: material === 'netherite',
     });
   });
 }
@@ -345,6 +352,17 @@ for (const [id, name] of [['glistering_melon_slice', 'Glistering Melon Slice'], 
   ['fermented_spider_eye', 'Fermented Spider Eye'], ['phantom_membrane', 'Phantom Membrane']]) add({ id: `blockbound:${id}`, displayName: name });
 add({ id: 'blockbound:dragon_breath', displayName: "Dragon's Breath", rarity: 'uncommon', craftRemainder: 'blockbound:glass_bottle' });
 
+// Stage 8: what the Nether is mined, melted and hunted for.
+for (const [id, name] of [['quartz', 'Nether Quartz'], ['nether_brick', 'Nether Brick']]) add({ id: `blockbound:${id}`, displayName: name });
+for (const [id, name] of [['netherite_scrap', 'Netherite Scrap'], ['netherite_ingot', 'Netherite Ingot']]) add({ id: `blockbound:${id}`, displayName: name, fireproof: true });
+for (const id of ['ancient_debris', 'netherite_block']) ITEMS.get(`blockbound:${id}`)!.fireproof = true;
+add({ id: 'blockbound:netherite_upgrade_smithing_template', displayName: 'Netherite Upgrade', rarity: 'uncommon' });
+ITEMS.get('blockbound:wither_skeleton_skull')!.rarity = 'rare';
+/** Vanilla FireChargeItem: lights what it is put to, and is used up. */
+add({ id: 'blockbound:fire_charge', displayName: 'Fire Charge', use: 'ignite' });
+add({ id: 'blockbound:ender_pearl', displayName: 'Ender Pearl', maxStack: 16, use: 'throw' });
+add({ id: 'blockbound:warped_fungus_on_a_stick', displayName: 'Warped Fungus on a Stick', maxStack: 1, maxDamage: 100 });
+
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
 
@@ -372,7 +390,7 @@ ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
 ITEMS.get('blockbound:brewing_stand')!.icon = 'brewing_stand';
 ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
-for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
+for (const kind of [...WOOD_KINDS, ...NETHER_WOODS]) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
 for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
 
@@ -385,7 +403,8 @@ for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
 for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300;
 for (const item of ITEMS.values()) {
-  if (/_(log|planks)$/.test(item.id)) item.fuel = 300;
+  // (The Nether's woods do not burn.)
+  if (/_(log|planks)$/.test(item.id) && !/crimson|warped/.test(item.id)) item.fuel = 300;
 }
 
 export function getItem(id: string): ItemDef | undefined {
@@ -406,7 +425,11 @@ export function creativeItems(): ItemDef[] {
 export const TAGS: Record<string, string[]> = {
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log')),
-  stone_tool_materials: ['blockbound:cobblestone'],
+  // Stems and bark are logs to a smoker or a crafter, but give no charcoal.
+  crimson_stems: ['blockbound:crimson_stem', 'blockbound:crimson_hyphae'],
+  warped_stems: ['blockbound:warped_stem', 'blockbound:warped_hyphae'],
+  soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
+  stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
   carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),

@@ -13,7 +13,7 @@ function classify(id: number): Material {
   if (/snow/.test(n)) return 'snow';
   if (/glass|^ice$|^frosted_ice/.test(n)) return 'glass';
   if (/wool|carpet|cactus/.test(n)) return 'wool';
-  if (/(^|_)(log|planks|wood)$|crafting_table|torch|bed_|mushroom_(stem|block)|_mushroom_block/.test(n)) return 'wood';
+  if (/(^|_)(log|planks|wood|stem(_[xz])?|hyphae(_[xz])?)$|crafting_table|torch|bed_|mushroom_(stem|block)|_mushroom_block/.test(n)) return 'wood';
   if (/^(dirt|coarse_dirt|podzol|gravel|clay|farmland.*)$/.test(n)) return 'gravel';
   if (/^hay_block/.test(n)) return 'grass';
   if (n === 'grass_block' || n === 'mycelium') return 'grass';

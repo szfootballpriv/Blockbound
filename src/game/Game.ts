@@ -39,6 +39,7 @@ import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, Mo
 import type { Settings } from './settings';
 import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
 import * as B from '../world/blocks';
+import { IS_SHAPED, boundsOf, shapeAt } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
@@ -887,6 +888,9 @@ export class Game {
       // vanilla entity.egg.throw: volume 0.5, pitch 0.4 / (r * 0.4 + 0.8).
       case 'eggThrow': this.sfx('bow.shoot', { ...at, volume: 0.5, pitch: 0.4 / (Math.random() * 0.4 + 0.8) }); break;
       // vanilla: door sounds at volume 1, pitch 0.9-1.0; the zombie's bang and break at volume 2, pitch 0.8-1.2.
+      // vanilla block.*_button / pressure_plate click_on, click_off: a small click, lower when it lets go.
+      case 'clickOn': this.sfx('click', { ...at, volume: 0.3, pitch: 0.8 }); break;
+      case 'clickOff': this.sfx('click', { ...at, volume: 0.3, pitch: 0.7 }); break;
       case 'doorOpen': this.sfx('door.open', { ...at, pitch: 0.9 + Math.random() * 0.1 }); break;
       // vanilla SweetBerryBushBlock: volume 1, pitch 0.8-1.2.
       case 'pickBerries': this.sfx('berries.pick', { ...at, pitch: 0.8 + Math.random() * 0.4 }); break;
@@ -963,11 +967,9 @@ export class Game {
     return c ? Math.max(0, Math.min(1, (c.until - this.ticks - a) / c.total)) : 0;
   }
 
-  /** What the selection frame goes round: a fence with its rails, or the block's own box. */
+  /** What the selection frame goes round: a fence with its rails, stairs, a wall; or the block's own box. */
   private outlineBox(t: { x: number; y: number; z: number; block: number }): [number, number, number, number, number, number] {
-    if (!B.IS_FENCE[t.block]) return B.getBlock(t.block).selectionBox;
-    const [a, b] = B.fenceBoxes(this.world, t.x, t.y, t.z, 1);
-    return b ? [Math.min(a[0], b[0]), 0, Math.min(a[2], b[2]), Math.max(a[3], b[3]), 1, Math.max(a[5], b[5])] : a;
+    return IS_SHAPED[t.block] ? boundsOf(shapeAt(this.world, t.block, t.x, t.y, t.z, false)) : B.getBlock(t.block).selectionBox;
   }
 
   /** Sounds and particles of a mob event (vanilla volumes and pitches). */
