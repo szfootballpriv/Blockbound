@@ -11,6 +11,9 @@ interface Job {
   reject: (e: unknown) => void;
 }
 
+/** The fewest and the most jobs a worker has waiting. */
+const LEAST = 2, MOST = 12;
+
 /**
  * A small pool of chunk workers with a priority queue. Priorities are
  * re-evaluated at dispatch time (closest to the player first) and jobs whose
@@ -22,7 +25,13 @@ export class WorkerPool {
   private queue: Job[] = [];
   private inflight = new Map<number, Job>();
   private nextId = 1;
-  private readonly perWorker = 2;
+  /**
+   * Jobs a worker is given at once. A worker only gets the next when this
+   * thread has a moment; where pictures are slow that takes long, and it would
+   * stand idle: the more, then, the more is given ahead (see onResult).
+   */
+  private perWorker = LEAST;
+  private ranDry = 0;
   readonly size: number;
 
   constructor(size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) {
@@ -97,7 +106,8 @@ export class WorkerPool {
   }
 
   private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string }): void {
-    this.busy[worker]--;
+    if (--this.busy[worker] === 0 && this.queue.length > 0) { this.ranDry = performance.now(); this.perWorker = Math.min(MOST, this.perWorker + 1); }
+    else if (this.perWorker > LEAST && performance.now() - this.ranDry > 2000) { this.ranDry = performance.now(); this.perWorker--; }
     const job = this.inflight.get(data.id);
     this.inflight.delete(data.id);
     if (job) {

@@ -145,16 +145,15 @@ function isHole(w: FluidWorld, x: number, y: number, z: number, kind: number): b
 }
 
 function spreadSides(w: FluidWorld, x: number, y: number, z: number, id: number, kind: number): void {
-  let amount = amountOf(id) - dropOff(w, kind);
-  if (FLUID_LEVEL[id] === 8) amount = 7; // falling fluid spreads as level 1 (vanilla)
-  if (amount <= 0) return;
-  const target = fluidBlock(kind, 8 - amount);
+  if (FLUID_LEVEL[id] !== 8 && amountOf(id) <= dropOff(w, kind)) return;
   for (const d of spreadDirections(w, x, y, z, kind)) {
     const [dx, dz] = DIRS[d];
     const nx = x + dx, nz = z + dz;
     const n = w.getBlock(nx, y, nz);
-    if (WASHABLE[n]) w.setBlock(nx, y, nz, target);
-    else if (FLUID_KIND[n] === kind && FLUID_LEVEL[n] !== 0 && FLUID_LEVEL[n] !== 8 && amountOf(n) < amount) w.setBlock(nx, y, nz, target);
+    if (!WASHABLE[n] && (FLUID_KIND[n] !== kind || FLUID_LEVEL[n] === 0 || FLUID_LEVEL[n] === 8)) continue;
+    // What it would become by itself (vanilla getSpread): anything else, and the two would take turns for ever.
+    const target = newFluidState(w, nx, y, nz, kind);
+    if (WASHABLE[n] || amountOf(n) < amountOf(target)) w.setBlock(nx, y, nz, target);
   }
 }
 

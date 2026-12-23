@@ -196,7 +196,8 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
   const piglets = () => page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.type === 'pig' && m.baby).length);
   await expect.poll(piglets, { timeout: 30_000 }).toBe(1);
   await page.screenshot({ path: 'test-results/g-piglet.png' });
-  await page.evaluate(() => { for (const m of window.__blockbound!.game!.server.mobs.mobs.values()) { m.noAi = true; m.customName ||= 'Piglet'; m.persistent = true; } });
+  // (Bees may have come out of a nest somewhere near.)
+  await page.evaluate(() => { for (const m of window.__blockbound!.game!.server.mobs.mobs.values()) if (m.type === 'pig') { m.noAi = true; m.customName ||= 'Piglet'; m.persistent = true; } });
 
   // A white sheep, dyed red and shorn.
   await stand(page, at, -4, 3);
@@ -223,7 +224,7 @@ test('carrots and potatoes are farmed, carrots breed pigs, and a dyed sheep give
   // All of it is there after a reload, once.
   const wool = await count(page, 'red_wool');
   await saveAndReload(page);
-  const after = await page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].map((m) => `${m.customName} ${m.type} ${m.baby ? 'baby' : 'grown'} ${m.type === 'sheep' ? `${m.colour} ${m.sheared}` : ''}`.trim()).sort());
+  const after = await page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.type !== 'bee').map((m) => `${m.customName} ${m.type} ${m.baby ? 'baby' : 'grown'} ${m.type === 'sheep' ? `${m.colour} ${m.sheared}` : ''}`.trim()).sort());
   expect(after).toEqual(['Dolly sheep grown red true', 'Pig 0 pig grown', 'Pig 1 pig grown', 'Piglet pig baby']);
   expect(await page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.customName?.startsWith('Pig ')).every((m) => m.growAge > 0))).toBe(true); // still resting
   expect(await count(page, 'red_wool')).toBe(wool);

@@ -238,10 +238,9 @@ automatically.
   - Builds one opaque mesh and one translucent mesh per section.
   - A column is meshed only once all 8 of its neighbours are loaded, so edge
     faces are never wrong.
-  - Block edits remesh synchronously on the main thread, along with any
-    neighbouring sections the edit touches and the sections between the old
-    and new height, so there is no visible frame of lag. All other meshing
-    goes to the workers, and uploads are limited by a per-frame time budget.
+  - Edits within 9 blocks of the eye are remeshed on the main thread before the next picture, each section once. Everything
+    else (far edits, flowing water, light) goes through the workers. How much they are given at once follows how slowly
+    pictures come (`feed`, `WorkerPool.perWorker`), and land not seen yet goes before what is only drawn anew.
   - Light changes from the light engine re-queue only the affected sections.
   - **Cave (occlusion) culling**, like vanilla's chunk visibility graph: a BFS
     over sections starting at the camera's section. It enters a neighbour only
@@ -488,6 +487,8 @@ as block changes. Every 20 TPS tick it runs:
   turns to obsidian (source) or cobblestone (flowing); lava flowing down onto
   water makes stone. Flowing fluid washes away plants. Fluids never flow into
   unloaded chunks; the tick waits until the neighbour loads.
+  - What a fluid pours to its side is what that block would become by itself (`newFluidState`). Falling lava once put level 1
+    there, the rule level 2: the two took turns for ever, and with them the light and the meshes of every lava fall.
 - **Neighbour updates:** every block change checks the changed cell and its
   six neighbours. Fluids get a tick; blocks with a survival rule
   (`world/rules.ts`) that can no longer survive are removed: plants without
@@ -625,7 +626,7 @@ as block changes. Every 20 TPS tick it runs:
   - `stats` and `played` count what was started, late, crowded out or failed; tests and the debug screen read them.
 - **`Soundscape`**: the loop and stirrings of each Nether biome, fortress and bastion air (from the blocks around), Java's
   "moodiness" of dark places, the sea about the ears, rain by how much sky is overhead.
-- **`MusicPlayer`** streams pieces through two audio elements, so none is ever whole in memory. Menu, Overworld, Nether and
+- **`MusicPlayer`** plays pieces through two audio elements; a piece is fetched whole, but stays packed (two megabytes or so). Menu, Overworld, Nether and
   records; one fades out before the next begins, never two at once. Pauses between pieces are a setting.
 - **`UiSounds`** compares what a click asked for with the bag before and after, so that picking up, putting down, crafting
   and equipping are heard once and only when they happened.
@@ -1399,6 +1400,7 @@ IndexedDB database `blockbound`, version 1:
   50 % and stretched. If that does not help (a browser held at 30 to save power) it goes back and leaves it for a minute.
 - **One click, one block** (`InteractionController`): the first repeat comes after 7 ticks (Java: 4) and only once the button was seen down in 3 pictures; from then on every 4 ticks, as in Java.
 - **Cobwebs** (`STUCK`, `stuckIn`): hold players who do not fly, mobs except spiders, items, falling blocks, orbs and fishing floats.
+- **Music files** (`Deck` in `MusicPlayer.ts`) are fetched whole and played from memory: Cloudflare's static files never come in parts, which Safari's player asks for, and starting in the middle of a record needs.
 - **Coordinates** (`Hud.setCoords`): the block the player is in, top left, unless F3 is open or it is a match in an arena.
 - Short presses (jump, inventory, pause, pick) are latched until the next tick
   reads them, so a tap shorter than one tick is never lost.

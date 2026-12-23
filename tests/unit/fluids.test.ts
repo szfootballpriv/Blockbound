@@ -170,6 +170,28 @@ describe('lava', () => {
   });
 });
 
+describe('comes to rest', () => {
+  it('lava that falls spreads at the foot of its fall as strong as it stays there', () => {
+    const { w, sim } = setup();
+    w.setBlock(0, 68, 0, B.STONE); w.setBlock(0, 69, 0, B.LAVA);
+    for (const [x, z] of [[-1, 0], [0, 1], [0, -1]]) w.setBlock(x, 69, z, B.STONE); // it can only go over the edge at x = 1
+    expect(settle(w, sim)).toBeLessThan(4000);
+    expect(level(w, 1, 64, 0)).toBe(8);
+    expect([2, 3, 4].map((x) => level(w, x, 64, 0))).toEqual([2, 4, 6]);
+    expect(w.getBlock(5, 64, 0)).toBe(B.AIR);
+  });
+
+  it.each([['water', B.WATER], ['lava', B.LAVA]])('%s in any cave', (_name, source) => {
+    let s = 1; const rand = () => (s = (s * 48271) % 2147483647) / 2147483647;
+    for (let cave = 0; cave < 12; cave++) {
+      const { w, sim } = setup();
+      for (let x = -9; x <= 9; x++) for (let z = -9; z <= 9; z++) for (let y = 64; y < 76; y++) if (Math.max(Math.abs(x), Math.abs(z)) === 9 || rand() < 0.35) w.setBlock(x, y, z, B.STONE);
+      for (let i = 0; i < 6; i++) w.setBlock(Math.floor(rand() * 15) - 7, 66 + Math.floor(rand() * 9), Math.floor(rand() * 15) - 7, source);
+      expect(settle(w, sim, 6000), `cave ${cave}`).toBeLessThan(6000);
+    }
+  });
+});
+
 describe('scheduled ticks persist', () => {
   it('pending fluid ticks survive unloading, the chunk codec and reloading', () => {
     const { w, sim } = setup();

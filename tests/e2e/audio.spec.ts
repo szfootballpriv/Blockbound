@@ -148,7 +148,9 @@ test('in the world: left and right, near and far, materials, records, a crowd, t
   expect((await played(page))['block.portal.travel'] ?? 0).toBe((before['block.portal.travel'] ?? 0) + 1);
   await page.evaluate(() => window.__blockbound!.music.soon());
   await expect.poll(async () => (await usage(page)).music.music?.group).toBe('nether');
-  expect(await playing()).toBe(1);
+  // (Fetched first, then heard.) Never two at once.
+  await expect.poll(playing).toBe(1);
+  for (let i = 0; i < 15; i++) { expect(await playing()).toBe(1); await page.waitForTimeout(100); }
   await expect.poll(async () => (await hear(page, 500, null))[0]).toBeGreaterThan(0.0005);
   await page.screenshot({ path: test.info().outputPath('nether.png') });
   await page.evaluate(() => (window.__blockbound! as any).pause());
@@ -157,4 +159,42 @@ test('in the world: left and right, near and far, materials, records, a crowd, t
   await expect.poll(async () => { const u = await usage(page); return [u.loops.length, u.music.mood]; }).toEqual([0, 'menu']);
   expect((await usage(page)).failed).toBe(0);
   expect(errors).toEqual([]);
+});
+
+test('music from a host that only ever sends whole files (Cloudflare): it plays, and a record begins where it is', async ({ page }) => {
+  const errors = collectErrors(page), asked: string[] = [];
+  let whole = true;
+  await page.route(/\/(day_jobs|calm_track)[^/]*\.mp3/, async (route) => {
+    const q = route.request(), name = /(day_jobs|calm_track)/.exec(q.url())![1];
+    asked.push(`${name} ${q.resourceType()}${(await q.allHeaders()).range ? ' part' : ''}`);
+    if (!whole && q.resourceType() === 'fetch') return route.abort();
+    // Slow enough that things happen while it is on its way.
+    const r = await route.fetch({ headers: { ...q.headers(), range: '' } });
+    await new Promise((go) => setTimeout(go, 700));
+    await route.fulfill({ status: 200, body: await r.body(), headers: { 'content-type': 'audio/mpeg' } });
+  });
+  await page.goto('/');
+  await press(page, '[data-screen=main] [data-action=options]'); await press(page, '[data-action=sounds]');
+  await page.waitForFunction(() => window.__blockbound!.sound.started, null, { timeout: 40_000 });
+  await wire(page);
+  // (On the menu the game itself keeps saying that there is no jukebox; here the test speaks.)
+  const put = (piece: string | null, seconds = 0, paused = false) => page.evaluate(([piece, seconds, paused]) => { const a = window.__blockbound! as any; a.settings.musicVolume = 0.8; a.music.setLevel(0.8); (a.music.record = () => undefined, a.music.constructor.prototype.record).call(a.music, piece ? { key: piece, piece, seconds, x: 0, y: 0, z: 0 } : null, paused); }, [piece, seconds, paused] as const);
+  const disc = () => page.evaluate(() => { const d = (window.__blockbound!.music as any).disc; return { piece: d.piece?.id ?? null, at: d.el.currentTime as number, still: d.el.paused as boolean }; });
+  // Changed for another before it is there: only the other is heard, from where it is by then.
+  await put('calm_track', 10); await page.waitForTimeout(100); await put('day_jobs', 40); await page.waitForTimeout(100); await put('day_jobs', 41);
+  await expect.poll(async () => (await disc()).at).toBeGreaterThan(41);
+  expect((await disc()).at).toBeLessThan(60);
+  expect(await disc()).toMatchObject({ piece: 'day_jobs', still: false });
+  await expect.poll(async () => (await hear(page, 500, null))[0]).toBeGreaterThan(0.001);
+  // Held, and on from another place.
+  await put('day_jobs', 50, true); expect((await disc()).still).toBe(true);
+  await put('day_jobs', 20); await expect.poll(async () => { const d = await disc(); return !d.still && d.at > 20 && d.at < 40; }).toBe(true);
+  await put(null); await expect.poll(async () => (await disc()).piece).toBeNull();
+  // The browser never had to ask for a part of a file: Safari plays nothing without getting one.
+  expect(asked.filter((a) => !/ fetch$/.test(a))).toEqual([]);
+  // Where fetching does not work, the file itself is played.
+  whole = false; await put('calm_track');
+  await expect.poll(async () => (await disc()).at).toBeGreaterThan(0.2);
+  expect(asked.some((a) => a.startsWith('calm_track media'))).toBe(true);
+  expect(errors.filter((e) => !/ERR_FAILED/.test(e))).toEqual([]);
 });

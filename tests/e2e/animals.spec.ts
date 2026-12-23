@@ -484,6 +484,7 @@ test('bamboo and the panda: plant and grow a cane, cut it with a sword; feed a p
   const at = await page.evaluate(() => {
     const app = window.__blockbound!, g = app.game!, sv = g.server;
     sv.mobs.spawning = false;
+    (sv.sim as unknown as { randomTicks(): void }).randomTicks = () => undefined; // nothing grows but by bone meal
     for (const m of [...sv.mobs.mobs.values()]) sv.mobs.remove(m);
     const px = Math.floor(g.physics.x), pz = Math.floor(g.physics.z), y = 120;
     const grass = app.registry.blockId('blockbound:grass_block');

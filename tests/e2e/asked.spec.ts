@@ -27,7 +27,7 @@ test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) =>
   // Where one is, and where one has gone.
   const coords = page.locator('[data-testid=coords]');
   await expect(coords).toHaveText(`X: ${Math.floor(first.x)}  Y: 4  Z: ${Math.floor(first.z)}`);
-  await page.evaluate(() => { const g = window.__blockbound!.game!; g.server.mobs.spawning = false; g.server.teleport(g.server.players.get(g.playerId)!, -12.5, 4, 30.5); });
+  await page.evaluate(() => { const g = window.__blockbound!.game!; g.server.mobs.spawning = false; for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m); g.server.teleport(g.server.players.get(g.playerId)!, -12.5, 4, 30.5); }); // (a slime's shove makes the view sway, too)
   await expect(coords).toHaveText('X: -13  Y: 4  Z: 30');
   await shot('flat');
   // It does not lie over anything else on the screen.

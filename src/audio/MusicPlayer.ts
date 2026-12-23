@@ -17,13 +17,29 @@ const LEVEL = 0.5, DISC_LEVEL = 1;
 /** vanilla: a record is heard for 64 blocks (its volume is 4). */
 export const DISC_RANGE = 64;
 
-/** One stream of music: an audio element, so that a long piece is never held in memory whole. */
+/**
+ * One stream of music. A piece is fetched whole (two megabytes or so, packed) and
+ * played from there: some hosts, Cloudflare's among them, never send a part of a
+ * file, and without parts Safari plays nothing and no browser can start in the
+ * middle of a record.
+ */
 class Deck {
   readonly el = new Audio();
   gain: GainNode | null = null;
   out: AudioNode | null = null;
   piece: Piece | null = null;
-  constructor() { this.el.preload = 'none'; }
+  /** Where in the piece to begin, and whether it is held, by the time it has arrived. */
+  private from = 0;
+  private held = false;
+  private begun: (() => void) | undefined;
+  /** On its way: what to call off if something else is wanted. */
+  private coming: AbortController | null = null;
+  private local = '';
+  constructor() {
+    this.el.preload = 'none';
+    // A page that may not play from memory gets the file itself, as well as its host can.
+    this.el.addEventListener('error', () => { if (this.piece && this.local) this.start(fileOf(this.piece.id), false); });
+  }
   wire(ctx: AudioContext, to: AudioNode, between?: AudioNode): void {
     if (this.gain) return;
     this.gain = ctx.createGain();
@@ -33,13 +49,44 @@ class Deck {
     this.el.src = HUSH;
     void this.el.play().catch(() => undefined);
   }
-  play(p: Piece, from = 0): void {
-    this.piece = p;
-    this.el.src = fileOf(p.id);
-    if (from > 0.5) this.el.currentTime = from;
-    void this.el.play().catch(() => undefined);
+  /** It has come to its end, or cannot be played. */
+  get over(): boolean { return !this.coming && (this.el.ended || (!!this.el.error && !this.local)); }
+  /** `begun`: called when it can be heard. */
+  play(p: Piece, from = 0, begun?: () => void): void {
+    this.stop();
+    this.piece = p; this.from = from; this.held = false; this.begun = begun;
+    const mine = this.coming = new AbortController(), file = fileOf(p.id);
+    const here = (src: string, local: boolean) => { if (this.coming === mine) { this.coming = null; this.start(src, local); } else if (local) URL.revokeObjectURL(src); };
+    fetch(file, { signal: mine.signal }).then((r) => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer(); })
+      .then((b) => here(URL.createObjectURL(new Blob([b], { type: 'audio/mpeg' })), true)).catch(() => here(file, false));
   }
-  stop(): void { this.piece = null; this.el.pause(); this.el.removeAttribute('src'); this.el.load(); }
+  private start(src: string, local: boolean): void {
+    this.forget();
+    if (local) this.local = src;
+    const { el, from } = this;
+    // (Safari forgets a place it is given before it knows how long the piece is.)
+    el.onloadedmetadata = from > 0.5 ? () => { el.onloadedmetadata = null; el.currentTime = from; } : null;
+    el.src = src;
+    if (this.held) el.load(); else void el.play().catch(() => undefined);
+    this.begun?.();
+    this.begun = undefined;
+  }
+  /** Keep to a record that is `seconds` in, or held. */
+  follow(seconds: number, held: boolean): void {
+    this.held = held;
+    if (this.coming) { this.from = seconds; return; }
+    const el = this.el;
+    if (held === el.paused || el.ended) return;
+    if (held) { el.pause(); return; }
+    if (Math.abs(el.currentTime - seconds) > 1.5) el.currentTime = seconds;
+    void el.play().catch(() => undefined);
+  }
+  private forget(): void { if (this.local) URL.revokeObjectURL(this.local); this.local = ''; }
+  stop(): void {
+    this.piece = null; this.begun = undefined;
+    this.coming?.abort(); this.coming = null;
+    this.el.onloadedmetadata = null; this.el.pause(); this.forget(); this.el.removeAttribute('src'); this.el.load();
+  }
 }
 
 /**
@@ -113,7 +160,7 @@ export class MusicPlayer {
     if (this.leaving > 0) { if ((this.leaving -= dt) <= 0) { this.leaving = 0; this.deck.stop(); } return; }
     const d = this.deck;
     if (d.piece) {
-      if (d.el.ended || d.el.error) { d.stop(); const [a, b] = PAUSES[this.frequency]; this.rest = this.mood === 'menu' ? 4 + this.rand() * 12 : a + this.rand() * (b - a); }
+      if (d.over) { d.stop(); const [a, b] = PAUSES[this.frequency]; this.rest = this.mood === 'menu' ? 4 + this.rand() * 12 : a + this.rand() * (b - a); }
       return;
     }
     if (!this.mood || this.at || this.level <= 0) return;
@@ -123,9 +170,11 @@ export class MusicPlayer {
     const p = from[Math.floor(this.rand() * from.length)];
     this.recent = [p.id, ...this.recent].slice(0, Math.max(1, Math.floor(all.length / 2)));
     this.played[p.id] = (this.played[p.id] ?? 0) + 1;
-    d.play(p);
-    const g = d.gain!.gain, t = this.sound.output!.ctx.currentTime;
-    g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.linearRampToValueAtTime(LEVEL, t + FADE_IN);
+    d.play(p, 0, () => {
+      if (this.leaving > 0) return;
+      const g = d.gain!.gain, t = this.sound.output!.ctx.currentTime;
+      g.cancelScheduledValues(t); g.setValueAtTime(0, t); g.linearRampToValueAtTime(LEVEL, t + FADE_IN);
+    });
   }
 
   /** The jukebox to listen to (the nearest that plays), how far into its record it is; or none. */
@@ -140,8 +189,7 @@ export class MusicPlayer {
     if (p.positionX) { p.positionX.value = j.x; p.positionY.value = j.y; p.positionZ.value = j.z; }
     else (p as unknown as { setPosition(x: number, y: number, z: number): void }).setPosition(j.x, j.y, j.z);
     if (this.at?.key === j.key && this.at.piece.id === j.piece) {
-      const el = this.disc.el;
-      if (paused !== el.paused && !el.ended) { if (paused) el.pause(); else { if (Math.abs(el.currentTime - j.seconds) > 1.5) el.currentTime = j.seconds; void el.play().catch(() => undefined); } }
+      this.disc.follow(j.seconds, paused);
       return;
     }
     const piece = MUSIC.find((m) => m.id === j.piece);

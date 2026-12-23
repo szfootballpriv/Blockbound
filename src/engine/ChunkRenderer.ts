@@ -44,6 +44,11 @@ export class ChunkRenderer {
   /** To be remeshed on this thread before the next picture. */
   private urgent = new Set<number>();
   private eye = new THREE.Vector3();
+  /** How many sections may be with the workers at once, and when `update` last ran. */
+  private feed = 12;
+  /** Those of them that are on screen already. */
+  private again = new Set<number>();
+  private updated = 0;
   private inflight = new Set<number>();
   private versions = new Map<number, number>();
   private results: { key: number; version: number; result: MeshResult }[] = [];
@@ -227,19 +232,28 @@ export class ChunkRenderer {
   /** Dispatch dirty sections to the workers and upload finished meshes. */
   update(timeBudgetMs = 4): void {
     // An explosion touches many sections: what does not fit into this frame comes with the next.
-    const began = performance.now();
+    const began = performance.now(), since = Math.min(500, began - this.updated);
+    this.updated = began;
+    // Where pictures are slow there is more to do for each, or the land would come as slowly as they do.
+    const share = Math.max(timeBudgetMs, since * 0.12);
     for (const k of [...this.urgent]) { this.remeshNow(k); if (performance.now() - began > 8) break; }
-    if (this.dirty.size > 0 && this.pool.pending <= this.pool.size * 4) {
+    // Enough on its way that the workers do not run dry before the next picture.
+    const least = this.pool.size * 4;
+    if (this.dirty.size > 0) this.feed = this.inflight.size === 0 ? Math.min(least * 8, this.feed * 2) : this.inflight.size * 2 > this.feed ? Math.max(least, this.feed >> 1) : this.feed;
+    if (this.dirty.size > 0 && this.inflight.size < this.feed) {
       const dist = (k: number) => {
         const [cx, , cz] = ChunkRenderer.unkey(k);
         return (cx - this.centerX) ** 2 + (cz - this.centerZ) ** 2;
       };
       // One being meshed already waits until that is done: what changes all the time still gets its turn.
       const list = [...this.dirty].filter((k) => !this.inflight.has(k)).map((k) => ({ k, d: dist(k) })).sort((a, b) => a.d - b.d);
-      const maxDispatch = Math.max(8, this.pool.size * 6);
-      let dispatched = 0;
-      for (const { k } of list) {
-        if (this.pool.pending > this.pool.size * 4 || dispatched >= maxDispatch) break;
+      const start = performance.now();
+      // While there is land still to come, what is only drawn anew (flowing water, light) must not keep it, but for what is right here.
+      const mostAgain = this.pool.pending > this.inflight.size ? 1 : Infinity;
+      for (const { k, d } of list) {
+        if (this.inflight.size >= this.feed || performance.now() - start > share) break;
+        const again = this.sections.has(k);
+        if (again && d > 2 && this.again.size >= mostAgain) continue;
         this.dirty.delete(k);
         const [cx, sy, cz] = ChunkRenderer.unkey(k);
         const chunk = this.world.getChunk(cx, cz);
@@ -248,16 +262,16 @@ export class ChunkRenderer {
         const version = (this.versions.get(k) ?? 0) + 1;
         this.versions.set(k, version);
         const p = this.world.extractPadded(cx, sy, cz);
-        dispatched++;
         this.inflight.add(k);
+        if (again) this.again.add(k);
         this.pool.mesh({ ...p, sectionY: sy, ...this.options }, () => dist(k), () => this.versions.get(k) !== version)
           .then((r) => { if (r) this.results.push({ key: k, version, result: r }); })
           .catch((e) => console.error('Meshing failed', e))
-          .finally(() => { if (this.versions.get(k) === version) this.inflight.delete(k); });
+          .finally(() => { this.again.delete(k); if (this.versions.get(k) === version) this.inflight.delete(k); });
       }
     }
     const start = performance.now();
-    while (this.results.length > 0 && performance.now() - start < timeBudgetMs) {
+    while (this.results.length > 0 && performance.now() - start < share) {
       const { key, version, result } = this.results.shift()!;
       if (this.versions.get(key) !== version) continue;
       this.applyResult(key, result);
