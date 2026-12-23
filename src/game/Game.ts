@@ -1545,7 +1545,11 @@ export class Game {
     this.state = 'closed';
     this.link?.close();
     this.sound?.stopLoops();
-    if (!wasLoading) await this.save();
+    // Saved or not, nothing of this world may stay behind: whoever asked hears of the failure once it is gone.
+    try { if (!wasLoading) await this.save(); } finally { this.release(); }
+  }
+
+  private release(): void {
     this.pool.clearQueue();
     this.renderer.scene.remove(this.chunkRenderer.group);
     this.chunkRenderer.dispose();

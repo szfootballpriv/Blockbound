@@ -100,3 +100,21 @@ describe('world storage (IndexedDB)', () => {
     s.close();
   });
 });
+
+describe('a database the browser closed under the page', () => {
+  it('is opened again, once, by whatever needs it next', async () => {
+    const st = await WorldStorage.open('closed-under');
+    await st.saveWorld(meta('a'));
+    const inner = st as unknown as { db: IDBDatabase };
+    inner.db.close();
+    const [worlds, keys] = await Promise.all([st.listWorlds(), st.listChunkKeys('a'), st.saveWorld(meta('b')), st.saveChunks('a', [new Chunk(1, 2)])]);
+    expect(worlds.map((w) => w.id)).toContain('a');
+    expect(keys.size).toBeLessThanOrEqual(1);
+    inner.db.close();
+    expect((await st.listWorlds()).map((w) => w.id).sort()).toEqual(['a', 'b']);
+    expect((await st.listChunkKeys('a')).size).toBe(1);
+    // Closed by the game itself it stays closed.
+    st.close();
+    await expect(st.listWorlds()).rejects.toThrow();
+  });
+});

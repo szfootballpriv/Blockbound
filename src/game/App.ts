@@ -33,6 +33,13 @@ import { Chat } from '../ui/Chat';
 import { OnlineMenus } from '../ui/OnlineMenus';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
 
+/** What went wrong with the browser's storage, in words a player can do something with. */
+function storageTrouble(e: unknown): string {
+  const name = (e as { name?: string } | null)?.name;
+  if (name === 'QuotaExceededError') return 'This browser has no room left for saves. Delete a world you no longer need, or free some space on the device.';
+  return `The browser did not let the game save (${e instanceof Error ? e.message : String(e)}). Reload the page and try again.`;
+}
+
 /**
  * Top-level application: boot, menus, and the lifecycle of game sessions.
  * Long-lived resources (WebGL renderer, worker pool, storage) are created once
@@ -112,8 +119,8 @@ export class App {
       multiplayer: () => void this.onlineMenus.open(),
       pvp: () => this.pvpMenus.setupScreen(),
       options: (back) => this.menus.options(back, !!this.game),
-      playWorld: (meta) => { this.enterFullscreen(); void this.startWorld(meta); },
-      createWorld: (name, seed, mode, difficulty, hardcore) => { this.enterFullscreen(); void this.createWorld(name, seed, mode, difficulty, hardcore); },
+      playWorld: (meta) => this.once(() => this.startWorld(meta)),
+      createWorld: (name, seed, mode, difficulty, hardcore) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore)),
       difficulty: () => (this.game && !this.session && !(this.game.link && (this.online.role === 'member' || this.online.rules?.mode === 'arena')) ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
@@ -125,12 +132,12 @@ export class App {
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
     this.pvpMenus = new PvpMenus(this.menus, {
-      fight: (setup, layout) => { this.enterFullscreen(); void this.startMatch(setup, layout); },
+      fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
       click: () => this.sound.play('click', { volume: 0.25 }),
     });
     this.chat = new Chat(uiRoot, this.online, { close: () => this.chatClosed() });
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
-      play: (id, password) => { this.enterFullscreen(); void this.joinServer(id, password); },
+      play: (id, password) => this.once(() => this.joinServer(id, password)),
       arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
       title: () => this.menus.mainMenu(),
       game: () => this.pause(true),
@@ -177,6 +184,18 @@ export class App {
    * either (iPhone Safari has no element fullscreen) keep the page as it is,
    * and the rotate hint still covers portrait.
    */
+  /** On the way into a world: a second click on the same button must not begin another. */
+  private entering = false;
+  private once(go: () => Promise<unknown>): void {
+    if (this.entering) return;
+    this.entering = true;
+    this.enterFullscreen();
+    go().catch((e) => {
+      console.error(e);
+      this.menus.message('Something Went Wrong', storageTrouble(e), 'Back to Title', () => this.menus.mainMenu());
+    }).finally(() => { this.entering = false; });
+  }
+
   private enterFullscreen(): void {
     if (!this.settings.fullscreen || isFullscreen() || !document.documentElement.requestFullscreen) return;
     void setFullscreen(true).then((on) => {
@@ -497,7 +516,7 @@ export class App {
       setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
       leave: () => void this.quitToTitle(),
     } : undefined);
-    void g.save().catch((e) => console.error('Save failed', e));
+    void g.save().catch((e) => { console.error('Save failed', e); this.hud.toast(`Could not save: ${storageTrouble(e)}`); });
   }
 
   resume(): void {
@@ -635,14 +654,17 @@ export class App {
     this.sleepScreen.setDarkness(0);
     this.hud.setVisible(false);
     this.touch.setVisible(false);
+    let lost: unknown = null;
     try {
       await g.close();
     } catch (e) {
       console.error('Failed to save on exit', e);
+      lost = e;
     }
     if (g.link) this.online.leave();
     this.game = null;
-    if (showMenu) this.menus.mainMenu();
+    if (showMenu && lost) this.menus.message('World Not Saved', storageTrouble(lost), 'Back to Title', () => this.menus.mainMenu());
+    else if (showMenu) this.menus.mainMenu();
   }
 
   private loop(now: number): void {
