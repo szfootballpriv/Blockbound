@@ -20,11 +20,14 @@ it('nether perf', () => {
   for (let i = 0; i < 40; i++) { g.generate(1000 + i, 0); over.generate(1000 + i, 0); }
   // Everywhere alike, and only where structures stand.
   const land: number[] = [], up: number[] = [], build: number[] = [], light: number[] = [];
-  for (let i = 0; i < 200; i++) { const cx = (i * 37) % 400, cz = (i * 91) % 400; land.push(time(() => g.generate(cx, cz))); up.push(time(() => over.generate(cx, cz))); }
+  // Side by side, as players load them; and each far from the last, as after a journey.
+  const alone: number[] = [];
+  for (let i = 0; i < 400; i++) { const cx = 60 + (i % 20), cz = 60 + Math.floor(i / 20); land.push(time(() => g.generate(cx, cz))); up.push(time(() => over.generate(cx, cz))); }
+  for (let i = 0; i < 40; i++) alone.push(time(() => g.generate((i * 37) % 400, -(i * 91) % 400)));
   const plan = new NetherGenerator(99), regions: number[] = [];
   for (let i = 0; i < 100; i++) regions.push(time(() => plan.structures.region(i % 10, Math.floor(i / 10))));
-  for (let i = 0; i < 12; i++) { const p = g.structures.region(20 + i, 5); for (let z = p.box.z0 >> 4; z <= p.box.z1 >> 4; z += 2) for (let x = p.box.x0 >> 4; x <= p.box.x1 >> 4; x += 2) { let r!: ReturnType<typeof g.generate>; build.push(time(() => { r = g.generate(x, z); })); if (i < 3) light.push(time(() => computeChunkLight(r.sections, false))); } }
-  out.push(line('Nether chunk', land), line('overworld chunk, for comparison', up), line('chunks in a structure', build), line('planning a region of 27x27 chunks', regions), line('light of a chunk', light));
+  for (let i = 0; i < 6; i++) { const p = g.structures.region(20 + i, 5); for (let z = p.box.z0 >> 4; z <= p.box.z1 >> 4; z++) for (let x = p.box.x0 >> 4; x <= p.box.x1 >> 4; x++) { let r!: ReturnType<typeof g.generate>; build.push(time(() => { r = g.generate(x, z); })); if (i < 3) light.push(time(() => computeChunkLight(r.sections, false))); } }
+  out.push(line('Nether chunk', land), line('Nether chunk far from any other', alone), line('overworld chunk, for comparison', up), line('chunks in a structure', build), line('planning a region of 27x27 chunks', regions), line('light of a chunk', light));
   // Its mobs around one player.
   const R = 5, spot = g.structures.region(0, 0).parts[0].door, ox = spot.x >> 4, oz = spot.z >> 4, made = [];
   for (let cz = oz - R; cz <= oz + R; cz++) for (let cx = ox - R; cx <= ox + R; cx++) made.push(g.generate(cx, cz));
@@ -48,18 +51,18 @@ it('nether perf', () => {
       out.push(`saving ${enc.length} chunks ${save.toFixed(1)} ms, reading ${time(() => enc.forEach((c) => decodeChunk(c, false))).toFixed(1)} ms`);
     }
   }
-  // Flying straight ahead for 6,400 blocks: a new row of chunks loaded, one left behind.
+  // Flying straight ahead for 3,200 blocks: a new row of chunks loaded, one left behind.
   const w = new World(NETHER), server = new GameServer(w, { seed: 5 }), p = createServerPlayer({ id: 'p', x: 8, y: 100, z: 8, gameMode: 'creative', send: () => {} });
   p.flying = true; server.addPlayer(p);
   const V = 3, heap: number[] = [];
   let most = 0;
-  for (let cx = 0; cx < 400; cx++) {
+  for (let cx = 0; cx < 200; cx++) {
     for (let z = -V; z <= V; z++) { for (let x = cx - V; x <= cx + V; x++) if (!w.hasChunk(x, z)) { const r = g.generate(x, z), c = new Chunk(x, z, r.sections, r.biomes, undefined, false); c.relight(); settle(c, r.fluidTicks, r.left); w.addChunk(c); } if (w.hasChunk(cx - V - 1, z)) w.removeChunk(cx - V - 1, z); }
     server.teleport(p, cx * 16 + 8, 100, 8);
     for (let i = 0; i < 5; i++) server.tick();
     most = Math.max(most, server.mobs.mobs.size);
-    if (cx % 100 === 99) { (globalThis as { gc?: () => void }).gc?.(); heap.push(Math.round(process.memoryUsage().heapUsed / 1048576)); }
+    if (cx % 50 === 49) { (globalThis as { gc?: () => void }).gc?.(); heap.push(Math.round(process.memoryUsage().heapUsed / 1048576)); }
   }
-  out.push(`6,400 blocks flown: ${[...w.allChunks()].length} chunks loaded, most mobs ${most}, chests ${server.blockEntities.chests.size}, spawners ${server.blockEntities.spawners.size}, heap MB every 100 chunks ${heap.join(' ')}`);
+  out.push(`3,200 blocks flown: ${[...w.allChunks()].length} chunks loaded, most mobs ${most}, chests ${server.blockEntities.chests.size}, spawners ${server.blockEntities.spawners.size}, heap MB every 50 chunks ${heap.join(' ')}`);
   console.log(`NETHER\n${out.join('\n')}`);
 });

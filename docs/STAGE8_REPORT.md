@@ -105,9 +105,63 @@ checked against these.
 - Leaving, a cut line and a restart of the server in the Nether, or in the middle of a journey, bring everyone back
   where they were. Tried with the file database and with PostgreSQL.
 
-@@TESTS@@
+## 11. Tests
 
-@@PERF@@
+| Kind | Result |
+| --- | --- |
+| Unit | 1,226 tests, all pass |
+| Network, with the file database and PostgreSQL | 81 tests, all pass |
+| Browser, desktop | 121 tests, all pass |
+| Browser, phone-sized with touch | 22 tests, all pass |
+| Deployed, real devices | not done |
+
+These cover Stages 1 to 7.5 as well, so they are the regression check too. One full run of the browser tests had three
+failures, all in the tests: one expected dry soil beside water, one read the page before it had loaded, and one compared
+pictures of blocks that move or change (stem veins, nylium). They were corrected and pass. In the last full run of the
+unit tests one ran out of its five seconds while the machine was busy; it takes 2.6 alone and now has 20.
+A new network test also claimed a database that another one was using, which the server rightly refuses; it now has its own.
+
+What was played for the Nether, among others:
+
+- *Browser, desktop:* a portal built and lit by hand, through it, back, saved and reopened; netherite at the table;
+  bartering, a strider, fights; fortress and bastion with chest and spawner; every screen from 800×600 to 2560×1440.
+- *Browser, touch:* the same portal, a barter, a strider and a structure with thumbs in landscape.
+- *Browser, two players:* through a portal together, apart and together again; one barter, one mob, one chest, one
+  spawner for both.
+- *Network:* both worlds at once at the same spot, a cut line on the way, restarts, two looting one stack, a bed blowing
+  up between two, one anchor for one of two.
+- *Unit:* one chain from wart, rods and cream out of a fortress to a potion and a walk in lava; sixty journeys there and
+  back; a bastion and a fortress unloaded and loaded thirty times; land a million blocks out.
+
+"Phone" means Chromium set up as a Pixel 7, not a phone.
+
+## 12. Performance
+
+Measured on the container, so compare the numbers with each other rather than with your computer.
+
+| What | Typical | 95% under |
+| --- | --- | --- |
+| A Nether chunk, loaded beside others | 6.7 ms | 18 ms |
+| An overworld chunk, for comparison | 12.7 ms | 14 ms |
+| A chunk with a piece of a structure | 6.7 ms | 17 ms |
+| The first chunk after a long journey | 61 ms | 104 ms |
+| A server tick with 50 / 100 / 200 Nether mobs (50 ms allowed) | 3.0 / 3.6 / 5.4 ms | 6.5 / 7.2 / 10.3 ms |
+| Saving 121 changed chunks / reading them | 96 / 306 ms | |
+
+The real server in a process of its own, half of the players in each world, all walking into new land:
+
+| Players | Tick, average / 99% under | Of one core | Data to each | Memory |
+| --- | --- | --- | --- | --- |
+| 2 | 7.6 / 37 ms | 20% | 10 KB/s | 270 MB |
+| 10 | 11.7 / 37 ms | 54% | 10 KB/s | 364 MB |
+
+Both kept the full 20 ticks a second. Two worlds cost more than one: in Stage 7.5 ten players in one world took 31% of a
+core. **Ten is the most I tried with the Nether.**
+
+- **There and back 17 times in the browser:** memory went from 43 to 45 MB in the first six trips and stood at 46 after
+  the last; what is held on the graphics side did not grow. The world left behind is unloaded but for the spawn.
+- **3,200 blocks flown in a line:** the number of loaded chunks stays the same, memory stays at about 50 MB.
+- The page's frame rate was measured without a graphics card (12 to 20 frames a second), which says nothing about yours.
 
 ## 13. Bugs found and fixed
 

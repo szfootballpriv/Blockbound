@@ -68,7 +68,7 @@ describe('the Nether for two', () => {
     give(a, 0, S('dirt'));
     a.now({ t: 'placeBlock', x: at[0], y: at[1], z: at[2], face: 2 });
     await until(() => app.body(a).spawnPoint, 3000, 'the anchor being theirs');
-    for (const n of [a, b]) { app.body(n).stats.effects.clear(); hell().damage(app.body(n), 1000, 'void'); }
+    for (const n of [a, b]) { app.body(n).stats.effects.clear(); hell().damage(app.body(n), 1000, 'outOfWorld'); }
     await until(() => [a, b].every((n) => (n.stats?.health ?? 1) <= 0), 4000, 'both dying');
     for (const n of [a, b]) n.now({ t: 'respawn' });
     await until(() => !b.away && b.world.dimension.id === OVERWORLD.id && !app.body(b).unsettled, 15_000, 'waking above');

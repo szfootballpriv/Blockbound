@@ -1,11 +1,12 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Client } from 'pg';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as B from '../../src/world/blocks';
 import { NETHER, OVERWORLD } from '../../src/world/dimensions';
 import { NetherGenerator } from '../../src/world/gen/NetherGenerator';
-import type { ChestEntity } from '../../src/server/blockEntities';
+import type { Chest } from '../../src/server/blockEntities';
 import type { Placed } from '../../src/world/gen/nether/structures';
 import { MENU_SLOT_BASE } from '../../src/game/protocol';
 import { testApp } from './app';
@@ -14,7 +15,10 @@ import { NetPlayer, until, wait } from './player';
 /** What a structure holds is made once: shared by all who come, and the same after a restart with players among it. */
 const dir = mkdtempSync(join(tmpdir(), 'bb-struct-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
-const pg = process.env.TEST_DATABASE_URL;
+// Only one server at a time may open worlds of a database (server/lease.ts), and restart.test.ts runs beside this: a schema of its own.
+const given = process.env.TEST_DATABASE_URL, SCHEMA = 'structures_test';
+const pg = given && `${given}${given.includes('?') ? '&' : '?'}options=${encodeURIComponent(`-c search_path=${SCHEMA}`)}`;
+beforeAll(async () => { if (!given) return; const c = new Client({ connectionString: given }); await c.connect(); await c.query(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA}`); await c.end(); });
 
 describe.each([['SQLite', join(dir, 'w.db')], ...(pg ? [['PostgreSQL', pg]] : [])])('structures on a server with %s', (_kind, database) => {
   it('a chest is looted once, by whoever is first, and stays so; spawners and inhabitants are neither lost nor doubled', async () => {
@@ -33,7 +37,7 @@ describe.each([['SQLite', join(dir, 'w.db')], ...(pg ? [['PostgreSQL', pg]] : []
     const there = (n: NetPlayer) => until(() => !n.away && n.world.dimension.id === NETHER.id && n.world.isLoadedAt(n.p.x, n.p.z) && !app.body(n).unsettled, 15_000, 'arriving');
     go(a, door.x + 0.5, 100, door.z + 0.5);
     await there(a);
-    const chest = await until(() => [...hell().blockEntities.chests.entries()].find(([, c]) => (c as ChestEntity).items.some(Boolean)), 10_000, 'a chest with something in it');
+    const chest = await until(() => [...hell().blockEntities.chests.entries()].find(([, c]) => (c as Chest).items.some(Boolean)), 10_000, 'a chest with something in it');
     const at = chest[0].split(',').map(Number) as [number, number, number];
     // Both stand on it, in a space cut out for them, safe from those who guard it.
     for (let y = 1; y < 4; y++) for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) hell().world.setBlock(at[0] + x, at[1] + y, at[2] + z, B.AIR);
@@ -43,7 +47,7 @@ describe.each([['SQLite', join(dir, 'w.db')], ...(pg ? [['PostgreSQL', pg]] : []
     for (const n of [a, b]) go(n, at[0] + 0.5, at[1] + 1, at[2] + 0.5);
     await there(a); await there(b);
     for (const m of [...hell().mobs.mobs.values()]) if (Math.hypot(m.x - at[0], m.z - at[2]) < 24) hell().mobs.remove(m);
-    const items = () => (hell().blockEntities.chests.get(chest[0]) as ChestEntity).items, count = (l: ({ item: string; count: number } | null)[]) => l.reduce((n, s) => n + (s?.count ?? 0), 0);
+    const items = () => (hell().blockEntities.chests.get(chest[0]) as Chest).items, count = (l: ({ item: string; count: number } | null)[]) => l.reduce((n, s) => n + (s?.count ?? 0), 0);
     const before = count(items()), slot = items().findIndex(Boolean), first = { ...items()[slot]! };
     a.now({ t: 'placeBlock', x: at[0], y: at[1], z: at[2], face: 2 });
     b.now({ t: 'placeBlock', x: at[0], y: at[1], z: at[2], face: 2 });

@@ -44,7 +44,7 @@ describe('every mob together', () => {
         if (t % 5 === 0) sane(s, t);
       }
       expect(s.mobs().length).toBeGreaterThan(20);
-    });
+    }, 20_000);
   }
 
   it('each comes back once, as it was, however often its chunk goes and returns', () => {
