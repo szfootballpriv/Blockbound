@@ -27,7 +27,8 @@ import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
-import type { DimensionType } from '../world/dimensions';
+import { ARENA, type DimensionType } from '../world/dimensions';
+import { FLAT } from '../world/constants';
 import { NetSkins } from '../net/skins';
 import { Wardrobe } from '../skin/wardrobe';
 import { SkinMenus } from '../ui/SkinMenus';
@@ -167,7 +168,7 @@ export class App {
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
-      createWorld: (name, seed, mode, difficulty, hardcore) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore)),
+      createWorld: (name, seed, mode, difficulty, hardcore, flat) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat)),
       difficulty: () => (this.game && !this.session && !(this.game.link && (this.online.role === 'member' || this.online.rules?.mode === 'arena')) ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
@@ -301,12 +302,12 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false): Promise<void> {
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
       id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
-      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR,
+      dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (flat ? FLAT : 0),
       // Hardcore (vanilla): survival, Hard and locked.
       difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}),
     };
@@ -830,6 +831,8 @@ export class App {
       const hand = g.interaction.holdingHand(), inv = g.inventory, held = hand === 'main' ? inv.slots[inv.selected] : inv.offhand;
       this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, held.loaded ? 'crossbow_arrow' : null) : null);
     }
+    // Not in a match: there is nowhere to go back to.
+    this.hud.setCoords(this.settings.showCoords && !this.showDebug && g.world.dimension.id !== ARENA.id ? g.physics : null);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

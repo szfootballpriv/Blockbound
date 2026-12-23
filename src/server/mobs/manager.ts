@@ -12,7 +12,7 @@ import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../worl
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
-import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
+import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { PEACEABLE, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
@@ -2368,7 +2368,7 @@ export class MobManager implements MobEnv {
     const top = Math.min(WORLD_HEIGHT - 2, w.getHeight(x, z) + 1);
     for (let y = top; y > Math.max(0, top - 24); y--) {
       const floor = w.getBlockOr(x, y - 1, z, AIR);
-      if (type === 'turtle' && y >= SEA_LEVEL + 4) continue; // vanilla checkTurtleSpawnRules
+      if (type === 'turtle' && y >= w.seaLevel + 4) continue; // vanilla checkTurtleSpawnRules
       if (!spawnsOn(type, floor) || !biomeAllows(type, floor, this.biomeAt(x, z))) continue;
       let free = true;
       for (let k = 0; k < Math.ceil(height); k++) if (!Number.isNaN(COLLISION[w.getBlockOr(x, y + k, z, BEDROCK) * 6])) { free = false; break; }

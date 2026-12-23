@@ -110,7 +110,7 @@ export interface ServerInfo {
   players?: string[];
 }
 
-export interface WorldInfo { id: string; name: string; seed: string; created: number; lastPlayed: number; chunks: number; usedBy: string | null }
+export interface WorldInfo { id: string; name: string; seed: string; /** Superflat. */ flat?: true; created: number; lastPlayed: number; chunks: number; usedBy: string | null }
 export interface MemberInfo { username: string; tag: string; role: Role | 'guest' | 'invited' | 'banned'; online: boolean; until?: number; reason?: string; muted?: boolean }
 
 export interface FriendInfo { username: string; tag: string; online: boolean; status: 'friend' | 'asks' | 'asked'; lastPlayed?: number; server?: { id: string; name: string } }

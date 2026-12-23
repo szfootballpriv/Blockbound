@@ -1,6 +1,6 @@
 import { Chunk } from './Chunk';
 import {
-  CHUNK_SIZE, SECTION_SIZE, WORLD_HEIGHT, chunkKey, columnIndex, sectionIndex,
+  CHUNK_SIZE, SEA_LEVEL, SECTION_SIZE, WORLD_HEIGHT, chunkKey, columnIndex, sectionIndex,
 } from './constants';
 import { AIR, BEDROCK } from './blocks';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
@@ -46,7 +46,8 @@ export class World {
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
 
-  constructor(readonly dimension: DimensionType = OVERWORLD) {
+  /** `seaLevel`: where the sea is, for what lives in it or above it. */
+  constructor(readonly dimension: DimensionType = OVERWORLD, readonly seaLevel = SEA_LEVEL) {
     this.light = new LightEngine(this, dimension.hasSkyLight);
     this.light.onSectionsChanged = (keys) => { for (const l of this.lightListeners) l(keys); };
   }

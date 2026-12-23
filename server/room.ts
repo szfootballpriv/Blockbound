@@ -9,7 +9,7 @@ import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
 import { dimensionType } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
-import { CHUNK_SIZE, WORLD_HEIGHT, chunkKey } from '../src/world/constants';
+import { CHUNK_SIZE, WORLD_HEIGHT, chunkKey, seaLevelOf } from '../src/world/constants';
 import { World } from '../src/world/World';
 import type { Account } from './accounts';
 import { ArenaHost } from './arenaHost';
@@ -108,7 +108,7 @@ export class Room {
   private constructor(
     readonly id: string, public rules: ServerRules, readonly meta: WorldMeta, saved: Map<string, Set<number>>, private db: Db, private workers: ChunkWorkers, private host: RoomHost, setup: MatchSetup | null,
   ) {
-    this.world = new World(dimensionType(meta.dimension));
+    this.world = new World(dimensionType(meta.dimension), seaLevelOf(meta.generator));
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
     });

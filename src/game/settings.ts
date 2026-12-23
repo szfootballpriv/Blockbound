@@ -37,6 +37,9 @@ export interface Settings {
   friendlyVolume: number;
   uiVolume: number;
   musicFrequency: MusicFrequency;
+  toggleSneak: boolean; // a press starts it and another ends it; else while held (vanilla toggleCrouch). On by default on phones and tablets
+  toggleSprint: boolean;
+  showCoords: boolean;
   keys: Keys; // the keys the player has changed
 }
 
@@ -71,6 +74,9 @@ export const DEFAULT_SETTINGS: Settings = {
   friendlyVolume: 1,
   uiVolume: 1,
   musicFrequency: 'default',
+  toggleSneak: false,
+  toggleSprint: false,
+  showCoords: true,
   keys: {},
 };
 
@@ -98,8 +104,11 @@ export const SETTING_LIMITS = {
 const KEY = 'blockbound.settings';
 export const MOBILE_RENDER_DISTANCE = 6;
 
+/** The defaults on this device. */
+export const defaultSettings = (): Settings => ({ ...DEFAULT_SETTINGS, fullscreen: isTouchDevice(), toggleSneak: isTouchDevice() });
+
 export function loadSettings(): Settings {
-  const s: Settings = { ...DEFAULT_SETTINGS, fullscreen: isTouchDevice() };
+  const s = defaultSettings();
   try {
     const raw = localStorage.getItem(KEY);
     // First run on a phone or tablet: a lighter default view distance (the

@@ -1,0 +1,88 @@
+import { expect, test, type Page } from '@playwright/test';
+import { collectErrors, ensurePointerLock, waitIdle, waitPlaying } from './helpers';
+import { S, pack, state } from './hands';
+import { Touch } from './touch';
+
+/** A superflat world made in the menu, and in it: coordinates, the crafting arrow, shift-click on what was made, sneaking held or switched on. */
+const phone = () => test.info().project.name === 'mobile';
+const press = (page: Page, sel: string) => (phone() ? page.tap(sel) : page.click(sel));
+const size = (page: Page, sel: string) => page.evaluate((sel) => { const e = document.querySelector<HTMLElement>(sel)!, r = e.getBoundingClientRect(), slot = document.querySelector('.inv-slot')!.getBoundingClientRect().width / 18; return [Math.round(r.width / slot), Math.round(r.height / slot)]; }, sel);
+const sneaking = (page: Page) => page.evaluate(() => { const b = window.__blockbound!; return { asked: b.input.sneak, server: b.game!.server.players.get(b.game!.playerId)!.sneaking }; });
+
+test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = collectErrors(page), shot = (n: string) => page.screenshot({ path: test.info().outputPath(`${n}.png`) });
+  await page.goto('/'); await page.waitForSelector('[data-screen=main]');
+  await press(page, '[data-action=singleplayer]'); await press(page, '[data-action=create]');
+  const type = page.locator('[data-action=worldType]');
+  await expect(type).toHaveText('World Type: Default');
+  await press(page, '[data-action=worldType]'); await expect(type).toHaveText('World Type: Superflat');
+  await shot('create');
+  await press(page, '[data-screen=create] [data-action=create]');
+  await waitPlaying(page); await waitIdle(page);
+  const first = await state(page);
+  expect(first.y).toBeCloseTo(4, 1);
+  expect(await page.evaluate(() => { const b = window.__blockbound!, w = b.game!.world; return [0, 1, 2, 3, 4].map((y) => b.registry.blockName(w.getBlock(20, y, -20)).slice(11)); })).toEqual(['bedrock', 'dirt', 'dirt', 'grass_block', 'air']);
+
+  // Where one is, and where one has gone.
+  const coords = page.locator('[data-testid=coords]');
+  await expect(coords).toHaveText(`X: ${Math.floor(first.x)}  Y: 4  Z: ${Math.floor(first.z)}`);
+  await page.evaluate(() => { const g = window.__blockbound!.game!; g.server.mobs.spawning = false; g.server.teleport(g.server.players.get(g.playerId)!, -12.5, 4, 30.5); });
+  await expect(coords).toHaveText('X: -13  Y: 4  Z: 30');
+  await shot('flat');
+  // It does not lie over anything else on the screen.
+  expect(await page.evaluate(() => {
+    const r = document.querySelector('.coords')!.getBoundingClientRect();
+    return [...document.querySelectorAll('.touch-controls [data-btn], .dpad, .hotbar, .effects-hud > *')].filter((e) => { const q = e.getBoundingClientRect(); return q.width > 0 && q.left < r.right && q.right > r.left && q.top < r.bottom && q.bottom > r.top; }).map((e) => e.className);
+  })).toEqual([]);
+
+  // The arrow beside the grid, and what is made goes to the front.
+  await pack(page, [S('stone'), null, S('oak_log', 3)]);
+  const bag = () => state(page).then((s) => s.slots.map((x, i) => (x?.item === 'blockbound:oak_planks' ? [i, x.count] : null)).filter(Boolean));
+  if (phone()) await press(page, '[data-btn=inventory]'); else { await ensurePointerLock(page); await page.keyboard.press('KeyE'); }
+  await page.waitForSelector('[data-testid=inventory-screen]');
+  expect(await size(page, '.craft-area.small .arrow')).toEqual([16, 13]);
+  expect(await size(page, '.craft-area.small .inv-slot.result')).toEqual([18, 18]);
+  await shot('bag');
+  if (!phone()) {
+    await page.click('[data-testid=inventory-screen] .inv-slot[data-slot="2"]'); await page.click('[data-testid=inventory-screen] [data-menu-slot="1"]');
+    await page.click('[data-testid=craft-result]', { modifiers: ['Shift'] });
+    await expect.poll(bag).toEqual([[1, 12]]);
+    await page.keyboard.press('KeyE');
+  } else await page.evaluate(() => window.__blockbound!.game!.setState('playing'));
+
+  // Sneaking: held, then switched on.
+  if (phone()) {
+    await page.reload(); await page.waitForSelector('[data-screen=main]'); await press(page, '[data-action=singleplayer]');
+    await expect(page.locator('.world-list')).toContainText('Superflat');
+    await page.locator('.world-list .world-entry').first().tap(); await press(page, '[data-action=play]'); await waitPlaying(page); await waitIdle(page);
+    const t = new Touch(await page.context().newCDPSession(page));
+    const box = (await page.locator('.dpad').boundingBox())!, mid = [box.x + box.width / 2, box.y + box.height / 2] as const;
+    await t.tap(1, ...mid); await expect.poll(() => sneaking(page)).toEqual({ asked: true, server: true });
+    await t.tap(1, ...mid); await expect.poll(() => sneaking(page)).toEqual({ asked: false, server: false });
+    await press(page, '[data-btn=pause]'); await press(page, '[data-screen=pause] [data-action=options]');
+    const s = page.locator('[data-setting=toggleSneak]'); await expect(s).toHaveText('Sneak: Toggle'); await s.tap(); await expect(s).toHaveText('Sneak: Hold');
+    await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]');
+    await t.down(1, ...mid); await expect.poll(() => sneaking(page)).toEqual({ asked: true, server: true });
+    await t.up(1); await expect.poll(() => sneaking(page)).toEqual({ asked: false, server: false });
+  } else {
+    await ensurePointerLock(page);
+    await page.keyboard.down('ShiftLeft'); await expect.poll(() => sneaking(page)).toEqual({ asked: true, server: true });
+    await page.keyboard.up('ShiftLeft'); await expect.poll(() => sneaking(page)).toEqual({ asked: false, server: false });
+    await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=options]');
+    for (const [k, name] of [['toggleSneak', 'Sneak'], ['toggleSprint', 'Sprint']]) { const s = page.locator(`[data-setting=${k}]`); await expect(s).toHaveText(`${name}: Hold`); await s.click(); await expect(s).toHaveText(`${name}: Toggle`); }
+    await shot('options');
+    await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await ensurePointerLock(page);
+    await page.keyboard.press('ShiftLeft'); await expect.poll(() => sneaking(page)).toEqual({ asked: true, server: true });
+    // It outlasts the bag being looked into.
+    await page.keyboard.press('KeyE'); await page.waitForSelector('[data-testid=inventory-screen]'); await page.keyboard.press('KeyE'); await ensurePointerLock(page);
+    await expect.poll(() => sneaking(page)).toEqual({ asked: true, server: true });
+    await page.keyboard.press('ShiftLeft'); await expect.poll(() => sneaking(page)).toEqual({ asked: false, server: false });
+    await page.keyboard.press('ControlLeft'); expect(await page.evaluate(() => window.__blockbound!.input.sprint)).toBe(true);
+    await page.keyboard.press('ControlLeft'); expect(await page.evaluate(() => window.__blockbound!.input.sprint)).toBe(false);
+    // Off, the coordinates go.
+    await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=options]'); await page.click('[data-setting=showCoords]');
+    await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await expect(coords).toBeHidden();
+  }
+  expect(errors).toEqual([]);
+});

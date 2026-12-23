@@ -1,6 +1,7 @@
 import type { WorldMeta } from '../save/WorldStorage';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
-import { DEFAULT_SETTINGS, SETTING_LIMITS, isTouchDevice, type Settings } from '../game/settings';
+import { SETTING_LIMITS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
+import { isFlat } from '../world/constants';
 import { canFullscreen } from './fullscreen';
 import { keyName, keyOf, type BindId, type Keys } from '../input/bindings';
 import { KEY_BINDS_HTML, bindKeys, hotbarKeys } from './KeyBinds';
@@ -14,7 +15,7 @@ const SPLASHES = [
   'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
 ];
 
-export const GAME_VERSION = '0.8.0';
+export const GAME_VERSION = '0.8.5';
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
@@ -64,7 +65,7 @@ export interface MenuActions {
   skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean): void;
   /** The open world's difficulty, or null on the title screen. */
   difficulty(): { value: Difficulty; locked: boolean; hardcore?: boolean } | null;
   setDifficulty(d: Difficulty): void;
@@ -137,7 +138,7 @@ export class Menus {
       <button class="btn" data-action="pvp">PvP Bot</button>
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="skins">Skins...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 8)</div>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 8.5)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
@@ -180,7 +181,7 @@ export class Menus {
       const date = new Date(w.lastPlayed).toLocaleString();
       entry.innerHTML = `<div class="name">${esc(w.name)}</div>
         <div class="meta">${esc(date)} &middot; ${w.hardcore ? '<span class="hardcore-label">Hardcore Mode!</span>' : w.gameMode === 'creative' ? 'Creative' : 'Survival'}</div>
-        <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}</div>`;
+        <div class="meta">Seed: ${esc(w.seedText || String(w.seed))}${isFlat(w.generator) ? ' &middot; Superflat' : ''}</div>`;
       entry.addEventListener('click', () => {
         list.querySelectorAll('.selected').forEach((n) => n.classList.remove('selected'));
         entry.classList.add('selected');
@@ -226,7 +227,8 @@ export class Menus {
       </div>
       <button class="btn" data-action="mode">Game Mode: Survival</button>
       <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(4*var(--px))"></div>
-      <button class="btn" data-action="difficulty" style="margin-bottom:calc(6*var(--px))">Difficulty: Normal</button>
+      <button class="btn" data-action="difficulty">Difficulty: Normal</button>
+      <button class="btn" data-action="worldType" style="margin-bottom:calc(6*var(--px))">World Type: Default</button>
       <div class="btn-row">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
@@ -248,9 +250,12 @@ export class Menus {
     updateMode();
     modeBtn.addEventListener('click', () => { mode = modes[(modes.indexOf(mode) + 1) % modes.length]; updateMode(); });
     diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); updateMode(); });
+    let flat = false;
+    const typeBtn = el.querySelector<HTMLButtonElement>('[data-action=worldType]')!;
+    typeBtn.addEventListener('click', () => { flat = !flat; typeBtn.textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`; });
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore');
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat);
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
@@ -372,7 +377,10 @@ export class Menus {
     toggle('viewBobbing', (v) => `View Bobbing: ${onOff(v)}`, (v) => !v);
     toggle('entityShadows', (v) => `Entity Shadows: ${onOff(v)}`, (v) => !v);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
+    toggle('showCoords', (v) => `Coordinates: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
+    toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
+    toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     const diff = inGame ? this.actions.difficulty() : null;
     if (diff) {
       // Vanilla's in-game Options screen carries the world difficulty.
@@ -393,8 +401,9 @@ export class Menus {
     link('controls', 'Controls...', () => this.controls(() => this.options(back, inGame), inGame));
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
     el.querySelector('[data-action=reset]')!.addEventListener('click', () => {
-      for (const k of Object.keys(DEFAULT_SETTINGS) as (keyof Settings)[]) {
-        (s as unknown as Record<string, unknown>)[k] = k === 'fullscreen' ? isTouchDevice() : DEFAULT_SETTINGS[k];
+      const here = defaultSettings();
+      for (const k of Object.keys(here) as (keyof Settings)[]) {
+        (s as unknown as Record<string, unknown>)[k] = here[k];
         this.actions.settingsChanged(s, k);
       }
       this.options(back, inGame);

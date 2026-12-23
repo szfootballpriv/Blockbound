@@ -1,5 +1,4 @@
 import { COLLISION, FLUID_KIND } from '../../world/blocks';
-import { SEA_LEVEL } from '../../world/constants';
 import type { World } from '../../world/World';
 import type { MobType } from '../../mobs/defs';
 import type { Mob } from './Mob';
@@ -74,7 +73,7 @@ class StrategyGoal extends Goal {
   }
   private above(): void {
     const p = targetOf(this.m, this.env);
-    if (p) mindOf(this.m).anchor = { x: Math.floor(p.x), y: Math.max(SEA_LEVEL + 1, Math.floor(p.y) + 20 + Math.floor(this.env.rand() * 20)), z: Math.floor(p.z) };
+    if (p) mindOf(this.m).anchor = { x: Math.floor(p.x), y: Math.max(this.env.world.seaLevel + 1, Math.floor(p.y) + 20 + Math.floor(this.env.rand() * 20)), z: Math.floor(p.z) };
   }
 }
 
@@ -168,7 +167,7 @@ export class PhantomSpawner {
     if (this.s.skyDarken() < 5 && world.dimension.hasSkyLight) return;
     for (const p of [...this.s.players()]) {
       const x = Math.floor(p.x), y = Math.floor(p.y), z = Math.floor(p.z);
-      if (y < SEA_LEVEL || !this.s.seesSky(x, y, z) || this.s.localDifficulty(x, y, z) <= rand() * 3) continue;
+      if (y < world.seaLevel || !this.s.seesSky(x, y, z) || this.s.localDifficulty(x, y, z) <= rand() * 3) continue;
       if (r(Math.max(1, p.rest ?? 0)) < SLEEPLESS) continue;
       const at = { x: x - 10 + r(21), y: y + 20 + r(15), z: z - 10 + r(21) };
       if (!world.isLoadedAt(at.x, at.z)) continue;

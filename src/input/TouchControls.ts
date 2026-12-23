@@ -184,7 +184,7 @@ export class TouchControls {
     const t = e.changedTouches[0];
     this.padId = t.identifier;
     const c = this.cellAt(t.clientX, t.clientY);
-    // A fresh press in the middle toggles sneaking (on the ground).
+    // A fresh press in the middle toggles sneaking (on the ground); set to Hold, it lasts as long as the thumb stays down, wherever it slides.
     if (c === 'centre' && !this.flying) this.toggleSneak();
     this.setCell(c, e.timeStamp || performance.now());
   }
@@ -206,6 +206,7 @@ export class TouchControls {
     for (const t of Array.from(e.changedTouches)) {
       if (t.identifier !== this.padId) continue;
       this.padId = null;
+      if (this.sneakOn && !this.settings().toggleSneak) this.toggleSneak();
       this.setCell(null, e.timeStamp || performance.now());
     }
   }
@@ -285,7 +286,7 @@ export class TouchControls {
     }
   }
 
-  /** Sneak is a toggle on touch screens (classic pocket controls), so the thumb stays free. */
+  /** Sneak is a toggle on touch screens (classic pocket controls) unless the player wants to hold it, so the thumb stays free. */
   private toggleSneak(): void {
     this.sneakOn = !this.sneakOn;
     this.input.sneak = this.sneakOn;
@@ -299,9 +300,9 @@ export class TouchControls {
     this.sprinting = false;
     this.lastForward = -Infinity;
     this.setCell(null, -Infinity);
-    this.input.sprint = false;
+    this.input.sprint = this.input.sprintOn;
     this.sneakOn = false;
-    this.input.sneak = false;
+    this.input.sneak = this.input.sneakOn; // (a key's doing, which lasts)
     for (const b of this.root.querySelectorAll('.active')) b.classList.remove('active');
   }
 

@@ -4,7 +4,6 @@ import {
 } from './goals';
 import { NearestMobTargetGoal } from './tamable';
 import { AIR, COLLISION, EGG_STATE, FLUID_KIND, FLUID_WATER, IS_SOLID, RED_SAND, SAND, TURTLE_EGGS, WATER } from '../../world/blocks';
-import { SEA_LEVEL } from '../../world/constants';
 import { familyOf } from '../../mobs/defs';
 import type { World } from '../../world/World';
 
@@ -128,7 +127,7 @@ class TravelGoal extends Goal {
   start(): void {
     const m = this.m, r = (n: number) => Math.floor(this.env.rand() * (2 * n + 1)) - n;
     let up = r(4);
-    if (m.y + up > SEA_LEVEL - 1) up = 0;
+    if (m.y + up > this.env.world.seaLevel - 1) up = 0;
     this.to = { x: m.x + r(512), y: m.y + up, z: m.z + r(512) };
     this.stuck = false;
   }

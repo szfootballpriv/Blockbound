@@ -194,7 +194,7 @@ export class InventoryScreen {
             <div class="title">Crafting</div>
             <div class="craft-area small" data-testid="crafting-2x2">
               <div class="craft-grid g2" data-menu-grid="1-4"></div>
-              <img class="arrow" src="${arrowIcon(false)}" alt="">
+              <img class="arrow" src="${arrowIcon(false, true)}" alt="">
               <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
             </div>
           </div>
@@ -262,7 +262,7 @@ export class InventoryScreen {
         <div class="trade-area" data-testid="merchant">
           <div class="offers" data-offers></div>
           <div class="grind-col"><div class="inv-slot" data-menu-slot="0" data-testid="trade-a"></div><div class="inv-slot" data-menu-slot="1" data-testid="trade-b"></div></div>
-          <img class="arrow" src="${arrowIcon(false)}" alt="">
+          <img class="arrow" src="${arrowIcon(false, true)}" alt="">
           <div class="inv-slot result" data-menu-slot="2" data-testid="trade-output"></div>
         </div>`;
     }

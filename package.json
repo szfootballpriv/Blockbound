@@ -1,6 +1,6 @@
 {
   "name": "blockbound",
-  "version": "0.8.0",
+  "version": "0.8.5",
   "private": true,
   "description": "BLOCKBOUND - a voxel sandbox game for the browser with online multiplayer",
   "type": "module",

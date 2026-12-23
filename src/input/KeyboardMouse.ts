@@ -136,6 +136,8 @@ export class KeyboardMouse {
       if (a === 'attack') this.input.attack = true;
       else if (a === 'use') this.input.use = true;
       else if (a === 'jump') this.input.press('jump', at);
+      else if (a === 'sneak') this.input.sneakOn = this.settings().toggleSneak && !this.input.sneakOn;
+      else if (a === 'sprint') this.input.sprintOn = this.settings().toggleSprint && !this.input.sprintOn;
       else if (a === 'forward') { if (at - this.lastForward < 300) this.sprintLatch = true; this.lastForward = at; }
       else if (a.startsWith('hotbar')) this.input.hotbarSelect = Number(a.slice(6)) - 1;
     }
@@ -163,9 +165,12 @@ export class KeyboardMouse {
     this.input.jump = h('jump');
     this.input.descend = h('flyDown');
     this.input.list = h('players');
-    this.input.sneak = h('sneak');
+    const { toggleSneak, toggleSprint } = this.settings();
+    if (!toggleSneak) this.input.sneakOn = false;
+    if (!toggleSprint) this.input.sprintOn = false;
+    this.input.sneak = toggleSneak ? this.input.sneakOn : h('sneak');
     this.input.sprintHeldWithCtrl = this.keys.has('ControlLeft') || this.keys.has('ControlRight');
-    this.input.sprint = h('sprint') || this.sprintLatch;
+    this.input.sprint = (toggleSprint ? this.input.sprintOn : h('sprint')) || this.sprintLatch;
   }
 
   private mouseMove(e: MouseEvent): void {

@@ -6,6 +6,7 @@ import { cleanSetup } from '../src/pvp/kit';
 import { arenaMeta } from '../src/pvp/PvpSession';
 import { SAVE_VERSION, type WorldMeta } from '../src/save/WorldStorage';
 import { CURRENT_GENERATOR } from '../src/world/gen/TerrainGenerator';
+import { FLAT, isFlat } from '../src/world/constants';
 import { seedFromString } from '../src/world/gen/random';
 import { DAY, hashPassword, matches, nameKey, type Account, type Accounts } from './accounts';
 import { Turns, type Db, type Sql } from './db';
@@ -33,6 +34,9 @@ export const readCode = (v: unknown): string => (typeof v === 'string' ? v.toUpp
 
 const DEFAULT_RULES: ServerRules = { mode: 'survival', difficulty: 'normal', pvp: true, keepInventory: false };
 /** `base` with what of `d` makes sense. */
+/** What a world is made from, as its owner may see it. */
+const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'flat'> => ({ seed: m.seedText, ...(isFlat(m.generator) ? { flat: true as const } : {}) });
+
 export function readRules(d: unknown, base: ServerRules = DEFAULT_RULES): ServerRules {
   const o = isPlain(d) ? d : {}, mode = oneOf(o.mode, SERVER_MODES, base.mode);
   return {
@@ -189,7 +193,7 @@ export class Directory {
     const name = this.readText(d.worldName, LIMITS.worldName, 'world name') || 'World';
     const meta: WorldMeta = {
       id, name, seedText: seedText || String(seed), seed, gameMode: rules.mode === 'creative' ? 'creative' : 'survival', dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0,
-      spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR, difficulty: rules.difficulty,
+      spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (d.flat === true ? FLAT : 0), difficulty: rules.difficulty,
     };
     await this.db.run('INSERT INTO worlds (id, owner, name, meta, created, last_played) VALUES (?, ?, ?, ?, ?, ?)', id, a.id, name, JSON.stringify(meta), now, now);
     return id;
@@ -259,7 +263,7 @@ export class Directory {
   async worlds(a: Account): Promise<WorldInfo[]> {
     const rows = await this.db.all<{ id: string; name: string; meta: string; created: number; last_played: number; chunks: number; used: string | null }>(
       'SELECT w.id, w.name, w.meta, w.created, w.last_played, (SELECT COUNT(*) FROM chunks c WHERE c.world = w.id) + (SELECT COUNT(*) FROM dimension_chunks d WHERE d.world = w.id) AS chunks, (SELECT s.name FROM servers s WHERE s.world = w.id) AS used FROM worlds w WHERE w.owner = ? ORDER BY w.last_played DESC', a.id);
-    return rows.map((w) => ({ id: w.id, name: w.name, seed: (JSON.parse(w.meta) as WorldMeta).seedText, created: w.created, lastPlayed: w.last_played, chunks: Number(w.chunks), usedBy: w.used }));
+    return rows.map((w) => ({ id: w.id, name: w.name, ...landOf(JSON.parse(w.meta) as WorldMeta), created: w.created, lastPlayed: w.last_played, chunks: Number(w.chunks), usedBy: w.used }));
   }
   renameWorld(a: Account, d: Record<string, unknown>): Promise<void> {
     return this.turns.run(async () => {

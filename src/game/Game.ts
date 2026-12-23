@@ -44,7 +44,7 @@ import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/World
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
+import { CHUNK_SIZE, WORLD_HEIGHT, seaLevelOf } from '../world/constants';
 import * as B from '../world/blocks';
 import { IS_SHAPED, boundsOf, shapeAt } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
@@ -225,7 +225,7 @@ export class Game {
     this.mode = meta.gameMode;
     this.dayTime = meta.time?.day ?? 0;
     this.gameTime = meta.time?.game ?? 0;
-    this.world = new World(dimensionType(link?.info.dimension ?? meta.dimension));
+    this.world = new World(dimensionType(link?.info.dimension ?? meta.dimension), seaLevelOf(meta.generator));
     const main = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
       inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
@@ -395,6 +395,7 @@ export class Game {
         break;
       }
       case 'death':
+        this.input.resetToggles();
         this.deathTicks = 0;
         this.interaction.reset();
         this.ear.play('entity.player.death', { pitch: 0.9 + Math.random() * 0.2 });
@@ -1645,7 +1646,7 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.8.0 (Stage 8)  ${this.world.dimension.id}`,
+      `BLOCKBOUND 0.8.5 (Stage 8.5)  ${this.world.dimension.id}`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,

@@ -16,6 +16,9 @@ export class InputState {
   sprintHeldWithCtrl = false;
   /** Sneak held (Shift; the touch sneak toggle). */
   sneak = false;
+  /** Set by a key that toggles: they last until the next press, through menus too (vanilla ToggleKeyMapping). */
+  sneakOn = false;
+  sprintOn = false;
   /** The list of players is held open (Tab). */
   list = false;
   attack = false;
@@ -61,10 +64,15 @@ export class InputState {
     return r;
   }
 
+  /** On coming to life, nothing is switched on (vanilla KeyMapping.resetToggleKeys). */
+  resetToggles(): void { this.sneakOn = this.sprintOn = this.sneak = this.sprint = false; }
+
   /** Release everything (used when a menu opens or focus is lost). */
   releaseAll(): void {
     this.forward = this.strafe = 0;
-    this.jump = this.descend = this.sprint = this.sneak = this.attack = this.use = false;
+    this.jump = this.descend = this.attack = this.use = false;
+    this.sneak = this.sneakOn;
+    this.sprint = this.sprintOn;
     this.lookYaw = this.lookPitch = 0;
     this.presses.length = 0;
     this.hotbarSelect = null;

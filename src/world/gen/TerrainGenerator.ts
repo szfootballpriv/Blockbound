@@ -5,6 +5,7 @@
  * version 3 adds ruined portals to it and to the Nether, and magma to flooded
  * caves (worlds from before keep their land, as chunks nobody changed are made
  * anew from the seed each time).
+ * A superflat world is 100 more than the version its other dimensions are of.
  * What each dimension's terrain is made by; its other rules are in
  * world/dimensions.ts.
  */
@@ -13,6 +14,8 @@ import { OverworldGenerator } from './OverworldGenerator';
 import { ArenaGenerator } from './ArenaGenerator';
 import { LegacyOverworldGenerator } from './legacy/OverworldV1';
 import { NetherGenerator } from './NetherGenerator';
+import { FlatGenerator } from './FlatGenerator';
+import { FLAT, isFlat } from '../constants';
 import { ARENA, NETHER, OVERWORLD } from '../dimensions';
 
 export type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
@@ -23,8 +26,8 @@ export { LegacyOverworldGenerator } from './legacy/OverworldV1';
 export const CURRENT_GENERATOR = 3;
 
 const GENERATORS: Record<string, (seed: number, version: number) => ChunkGenerator> = {
-  [OVERWORLD.id]: (seed, version) => (version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version)),
-  [NETHER.id]: (seed, version) => new NetherGenerator(seed, version),
+  [OVERWORLD.id]: (seed, version) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version)),
+  [NETHER.id]: (seed, version) => new NetherGenerator(seed, version % FLAT),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
 };
 

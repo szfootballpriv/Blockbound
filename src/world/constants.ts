@@ -13,6 +13,18 @@ export const COLUMN_AREA = CHUNK_SIZE * CHUNK_SIZE;
 export const SEA_LEVEL = 62;
 export const MAX_LIGHT = 15;
 
+/**
+ * Added to the generator version a world is saved with when its Overworld is
+ * superflat (vanilla's "Classic Flat"): everything that makes chunks is told
+ * the one number, here and on the servers.
+ */
+export const FLAT = 100;
+export const isFlat = (generator: number | undefined): boolean => (generator ?? 1) >= FLAT;
+/** The topmost layer of such a world, its grass: bedrock, dirt, dirt, grass. */
+export const FLAT_TOP = 3;
+/** Where the sea would be: in a flat world at its very bottom, so that what looks for land above the sea finds it (vanilla FlatLevelSource.getSeaLevel). */
+export const seaLevelOf = (generator: number | undefined): number => (isFlat(generator) ? 1 : SEA_LEVEL);
+
 /** Index of a block inside a section: x fastest, then z, then y. */
 export function sectionIndex(x: number, y: number, z: number): number {
   return (y << 8) | (z << 4) | x;

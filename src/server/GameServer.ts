@@ -32,7 +32,7 @@ import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
-import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
+import { WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { stemsOf } from './WorldSim';
 import { Fishing, type Bobber } from './fishing';
@@ -1644,7 +1644,7 @@ export class GameServer {
         if (!IS_SOLID[a] && !FLUID_KIND[a] && !IS_SOLID[b2] && !FLUID_KIND[b2]) return { x: px + 0.5, y: y + 1, z: pz + 0.5 };
       }
     }
-    const h = Math.max(w.getHeight(x, z), SEA_LEVEL + 1);
+    const h = Math.max(w.getHeight(x, z), w.seaLevel + 1);
     return { x: x + 0.5, y: h + 1, z: z + 0.5 };
   }
 

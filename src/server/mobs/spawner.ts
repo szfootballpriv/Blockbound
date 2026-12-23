@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
 import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
-import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
+import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
 import { PEACEABLE, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
@@ -309,7 +309,7 @@ export class NaturalSpawner {
     if (!this.darkEnough(x, y, z)) return false;
     const biome = this.host.biomeAt(x, z) ?? '';
     if (biome === 'river' || biome === 'frozen_river') return Math.floor(this.host.rand() * 15) === 0;
-    return Math.floor(this.host.rand() * 40) === 0 && y < SEA_LEVEL - 5;
+    return Math.floor(this.host.rand() * 40) === 0 && y < w.seaLevel - 5;
   }
 
   /**
@@ -322,9 +322,9 @@ export class NaturalSpawner {
     if (!wet(0)) return false;
     if (type === 'glow_squid') {
       const above = w.getBlockOr(x, y + 1, z, AIR);
-      return y <= SEA_LEVEL - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
+      return y <= w.seaLevel - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
     }
-    return y >= SEA_LEVEL - 13 && y <= SEA_LEVEL && wet(-1) && wet(1);
+    return y >= w.seaLevel - 13 && y <= w.seaLevel && wet(-1) && wet(1);
   }
 
   /**
@@ -390,8 +390,8 @@ export class NaturalSpawner {
       return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(h.rand() * (spooky ? 7 : 4));
     }
     // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
-    if (type === 'ocelot') return y >= SEA_LEVEL && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
-    if (type === 'turtle' && y >= SEA_LEVEL + 4) return false; // vanilla Turtle.checkTurtleSpawnRules
+    if (type === 'ocelot') return y >= w.seaLevel && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
+    if (type === 'turtle' && y >= w.seaLevel + 4) return false; // vanilla Turtle.checkTurtleSpawnRules
     // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
     if (!spawnsOn(type, below) || !biomeAllows(type, below, h.biomeAt(x, z))) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;

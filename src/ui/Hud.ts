@@ -23,6 +23,8 @@ export class Hud {
   private modeLabel: HTMLDivElement;
   private debug: HTMLDivElement;
   private fps: HTMLDivElement;
+  private coords: HTMLDivElement;
+  private place = '';
   private lag: HTMLDivElement;
   private toastEl: HTMLDivElement;
   private underwater: HTMLDivElement;
@@ -64,6 +66,7 @@ export class Hud {
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
+      <div class="coords hidden" data-testid="coords"></div>
       <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
       <div class="item-name" style="opacity:0"></div>
@@ -121,6 +124,7 @@ export class Hud {
     this.modeLabel = this.root.querySelector('.mode-label')!;
     this.debug = this.root.querySelector('.debug')!;
     this.fps = this.root.querySelector('.fps')!;
+    this.coords = this.root.querySelector('.coords')!;
     this.lag = this.root.querySelector('.net-lag')!;
     this.toastEl = this.root.querySelector('.toast')!;
     this.underwater = this.root.querySelector('.underwater')!;
@@ -455,6 +459,14 @@ export class Hud {
   setFps(text: string | null): void {
     this.fps.classList.toggle('hidden', text === null);
     if (text !== null) this.fps.textContent = text;
+  }
+
+  /** Which block the player is in, or nothing. */
+  setCoords(at: { x: number; y: number; z: number } | null): void {
+    const text = at ? `X: ${Math.floor(at.x)}  Y: ${Math.floor(at.y)}  Z: ${Math.floor(at.z)}` : '';
+    if (text === this.place) return;
+    this.place = this.coords.textContent = text;
+    this.coords.classList.toggle('hidden', !text);
   }
 
   /** Trouble with the line to the server. */

@@ -74,3 +74,21 @@ describe('a portal and a cut line', () => {
     expect(bodies[0].inventory.slots.filter((s) => s?.item === 'blockbound:diamond').map((s) => s!.count)).toEqual([7]);
   }, 60_000);
 });
+
+describe('a superflat world', () => {
+  it('can be chosen for a new server: everyone gets the same flat land, and its owner sees which world it is', async () => {
+    const c = await NetPlayer.signUp(app.url, 'Flatlander'), d = await NetPlayer.signUp(app.url, 'Visitor');
+    const s = await c.ask('createServer', { name: 'Flat land', visibility: 'public', rules: { mode: 'survival', difficulty: 'peaceful' }, seed: 'any', flat: true });
+    await c.join(s.id, { view: 3 }); await d.join(s.id, { view: 3 });
+    for (const n of [c, d]) {
+      const x = Math.floor(n.p.x), z = Math.floor(n.p.z);
+      await until(() => n.world.getBlock(x, 3, z) === B.GRASS_BLOCK, 8000, 'the grass');
+      expect([0, 1, 2, 3, 4].map((y) => n.world.getBlock(x, y, z))).toEqual([B.BEDROCK, B.DIRT, B.DIRT, B.GRASS_BLOCK, B.AIR]);
+      expect(app.body(n).y).toBeCloseTo(4, 1);
+    }
+    const mine = await c.ask('worlds');
+    expect(mine).toMatchObject([{ flat: true }]);
+    expect((await a.ask('worlds'))[0].flat).toBeUndefined();
+    c.close?.(); d.close?.();
+  }, 40_000);
+});

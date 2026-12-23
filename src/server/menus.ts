@@ -46,8 +46,12 @@ export abstract class Menu {
   protected abstract mayPlace(i: number, stack: ItemStack): boolean;
   /** Shift-click from the player inventory: menu slots to try, or null to move hotbar <-> main. */
   protected abstract quickMoveTargets(stack: ItemStack): number[] | null;
-  /** Shift-click from a menu slot: player slots to fill and whether to fill from the end. */
-  protected quickMoveBack(i: number): { reverse: boolean } { return { reverse: this.slotKind(i) === 'result' || this.slotKind(i) === 'output' }; }
+  /**
+   * Shift-click from a menu slot, in which order the player's slots fill: the
+   * main inventory first ('main'); or the hotbar from its far end, as vanilla
+   * does ('end'); or from its front, which is where things made here go.
+   */
+  protected quickMoveBack(i: number): 'main' | 'end' | 'front' { return this.slotKind(i) === 'result' || this.slotKind(i) === 'output' ? 'front' : 'main'; }
   protected changed(_i: number, _prev: ItemStack | null): void { /* recompute results etc. */ }
   /** Taking from a result slot (crafting) consumes ingredients. */
   protected onTakeResult(_i: number, _taken: ItemStack): void { /* crafting only */ }
@@ -272,9 +276,8 @@ export abstract class Menu {
     if (addr >= MENU_SLOT_BASE) {
       const i = addr - MENU_SLOT_BASE;
       const kind = this.slotKind(i);
-      // Player slots: main inventory then hotbar, or (results) hotbar end first like vanilla.
-      const { reverse } = this.quickMoveBack(i);
-      const targets = reverse ? [...Menu.range(0, HOTBAR_SIZE, true), ...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE, true)] : [...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE), ...Menu.range(0, HOTBAR_SIZE)];
+      const to = this.quickMoveBack(i), end = to === 'end';
+      const targets = to !== 'main' ? [...Menu.range(0, HOTBAR_SIZE, end), ...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE, end)] : [...Menu.range(HOTBAR_SIZE, INVENTORY_SIZE), ...Menu.range(0, HOTBAR_SIZE)];
       if (kind === 'result') {
         // Craft as many as fit, one batch at a time.
         for (let guard = 0; guard < 64; guard++) {
@@ -452,7 +455,7 @@ export class ChestMenu extends Menu {
   protected mayPlace(): boolean { return true; }
   protected get menuOnly(): boolean { return true; }
   protected quickMoveTargets(): number[] { return this.slots.map((_, i) => i); }
-  protected quickMoveBack(): { reverse: boolean } { return { reverse: true }; }
+  protected quickMoveBack(): 'end' { return 'end'; }
   protected changed(i: number): void { const c = this.part(i); c.version++; this.onChange(c); }
   get version(): number { return this.parts.reduce((n, c) => n + c.version, 0); }
   stillValid(): boolean { return this.parts.every((c) => !c.removed) && this.valid(); }

@@ -1,5 +1,4 @@
 import { COLLISION, DOOR_STATE, FLUID_KIND, FLUID_WATER } from '../../world/blocks';
-import { SEA_LEVEL } from '../../world/constants';
 import { familyOf } from '../../mobs/defs';
 import type { Mob } from './Mob';
 import {
@@ -522,7 +521,7 @@ export class DrownedGoToBeachGoal extends Goal {
   canUse(): boolean {
     if (this.nextStart > 0) { this.nextStart--; return false; }
     this.nextStart = 200 + Math.floor(this.env.rand() * 200);
-    if (this.env.isDay() || !this.m.inWater || this.m.y < SEA_LEVEL - 3) return false;
+    if (this.env.isDay() || !this.m.inWater || this.m.y < this.env.world.seaLevel - 3) return false;
     this.spot = this.find();
     return this.spot !== null;
   }
@@ -579,7 +578,7 @@ export class DrownedSwimUpGoal extends Goal {
   private stuck = false;
   constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
   canUse(): boolean {
-    return !this.env.isDay() && this.m.inWater && this.m.y < SEA_LEVEL - 2;
+    return !this.env.isDay() && this.m.inWater && this.m.y < this.env.world.seaLevel - 2;
   }
   canContinue(): boolean { return this.canUse() && !this.stuck; }
   start(): void {
@@ -591,12 +590,12 @@ export class DrownedSwimUpGoal extends Goal {
     this.m.stopNavigation();
   }
   tick(): void {
-    if (this.m.y >= SEA_LEVEL - 1 || this.m.navigating) return;
+    if (this.m.y >= this.env.world.seaLevel - 1 || this.m.navigating) return;
     // vanilla DefaultRandomPos.getPosTowards(4, 8, the surface above it): a nearby open spot higher up.
     const r = () => this.env.rand();
     for (let i = 0; i < 10; i++) {
       const x = Math.floor(this.m.x + (r() * 2 - 1) * 4), z = Math.floor(this.m.z + (r() * 2 - 1) * 4);
-      const y = Math.min(SEA_LEVEL - 1, Math.floor(this.m.y) + 1 + Math.floor(r() * 8));
+      const y = Math.min(this.env.world.seaLevel - 1, Math.floor(this.m.y) + 1 + Math.floor(r() * 8));
       if (!isWater(this.env, x, y, z)) continue;
       this.m.navigateTo(this.env.world, x + 0.5, y, z + 0.5, this.speed);
       return;

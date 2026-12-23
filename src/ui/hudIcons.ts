@@ -170,26 +170,41 @@ export function bubbleIcon(pop: boolean): string {
   return pop ? sprite('bubble-pop', BUBBLE_POP, BUBBLE_PAL) : sprite('bubble', BUBBLE, BUBBLE_PAL);
 }
 
-/** Furnace progress arrow (22x15), empty or lit. */
-export function arrowIcon(full: boolean): string {
-  const rows = [
-    '..............K.......',
-    '..............KK......',
-    '..............KFK.....',
-    '..............KFFK....',
-    'KKKKKKKKKKKKKKKFFFK...',
-    'KFFFFFFFFFFFFFFFFFFK..',
-    'KFFFFFFFFFFFFFFFFFFFK.',
-    'KFFFFFFFFFFFFFFFFFFFFK',
-    'KFFFFFFFFFFFFFFFFFFFK.',
-    'KFFFFFFFFFFFFFFFFFFK..',
-    'KKKKKKKKKKKKKKKFFFK...',
-    '..............KFFK....',
-    '..............KFK.....',
-    '..............KK......',
-    '..............K.......',
-  ];
-  return sprite(`arrow-${full}`, rows, full ? { K: '#ffffff', F: '#ffffff' } : { K: '#8b8b8b', F: '#8b8b8b' });
+/** What points at what comes out: 22 x 15 at a station, 16 x 13 beside the 2 x 2 grid (as in vanilla's crafting_table.png and inventory.png). */
+const ARROW = [
+  '..............F.......',
+  '..............FF......',
+  '..............FFF.....',
+  '..............FFFF....',
+  '..............FFFFF...',
+  '..............FFFFFF..',
+  'FFFFFFFFFFFFFFFFFFFFF.',
+  'FFFFFFFFFFFFFFFFFFFFFF',
+  'FFFFFFFFFFFFFFFFFFFFF.',
+  '..............FFFFFF..',
+  '..............FFFFF...',
+  '..............FFFF....',
+  '..............FFF.....',
+  '..............FF......',
+  '..............F.......',
+];
+const SMALL_ARROW = [
+  '.........F......',
+  '.........FF.....',
+  '.........FFF....',
+  '.........FFFF...',
+  '.........FFFFF..',
+  'FFFFFFFFFFFFFFF.',
+  'FFFFFFFFFFFFFFFF',
+  'FFFFFFFFFFFFFFF.',
+  '.........FFFFF..',
+  '.........FFFF...',
+  '.........FFF....',
+  '.........FF.....',
+  '.........F......',
+];
+export function arrowIcon(full: boolean, small = false): string {
+  return sprite(`arrow-${full}-${small}`, small ? SMALL_ARROW : ARROW, { F: full ? '#ffffff' : '#8b8b8b' });
 }
 
 /** Furnace flame (14x14), unlit outline or burning. */

@@ -198,7 +198,7 @@ export class BrewingMenu extends Menu {
     if (s.item === BREWING_FUEL) return [BREW_FUEL, BREW_INGREDIENT];
     return isIngredient(s.item) ? [BREW_INGREDIENT] : isBottle(s.item) ? [0, 1, 2] : null;
   }
-  protected quickMoveBack(): { reverse: boolean } { return { reverse: true }; }
+  protected quickMoveBack(): 'end' { return 'end'; }
   protected changed(): void { this.stand.version++; }
   get version(): number { return this.stand.version; }
   stillValid(): boolean { return !this.stand.removed && this.valid(); }
