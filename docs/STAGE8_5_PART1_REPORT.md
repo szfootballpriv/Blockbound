@@ -90,6 +90,7 @@ Run on commit `b44926f`, in this order, after the last change to Part 1.
 | Browser, online play, two pages | 35 of 35 passed |
 | Browser, desktop | 19 of 19 passed |
 | Browser, phone emulation | 23 of 23 passed |
+| Every browser spec, at the end of the stage | 153 run: 150 passed at first, 3 after their tests were corrected (causes in the Part 2 report) |
 | Type checks and builds (page and server) | clean |
 
 The browser is headless Chromium, which draws in software; the phone is one that Chromium imitates. These browser runs cover

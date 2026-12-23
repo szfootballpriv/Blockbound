@@ -80,8 +80,8 @@ test('stripping, stairs and slabs, a sign, a campfire, a jukebox, a pumpkin and 
   await use();
   await expect.poll(async () => (await state(page)).slots.filter(Boolean).length, { timeout: 15_000 }).toBeGreaterThan(1);
 
-  // The beef is done.
-  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].filter((i: any) => i.stack.item === 'blockbound:cooked_beef').length), { timeout: 90_000 }).toBe(2);
+  // The beef is done: two pieces, or one stack of two where they fell close together.
+  await expect.poll(() => page.evaluate(() => [...window.__blockbound!.game!.server.entities.items.values()].reduce((n: number, i: any) => n + (i.stack.item === 'blockbound:cooked_beef' ? i.stack.count : 0), 0)), { timeout: 90_000 }).toBe(2);
 
   // Close the page, open the world again: everything stands.
   await page.evaluate(() => window.__blockbound!.game!.save?.());
