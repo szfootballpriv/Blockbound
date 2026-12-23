@@ -181,7 +181,7 @@ export class BotClient {
     this.pushed(p);
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,
-      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1, leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
+      sprint: input.sprint && this.stats.food > 6 && !using, yaw: this.yaw, speed: this.stats.speed ?? 1, leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'), soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
     }, this.server.world);
     this.server.handle(this.player.id, {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: false,

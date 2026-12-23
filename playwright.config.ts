@@ -24,10 +24,10 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    { name: 'desktop', testMatch: /(desktop|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|crossbow|magic|online|onlineJoin|onlineLine|onlineLobby|onlineTalk|onlinePortals|dimensions|portals|nether)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
+    { name: 'desktop', testMatch: /(desktop|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|crossbow|magic|online|onlineJoin|onlineLine|onlineLobby|onlineTalk|onlinePortals|dimensions|portals|nether|netherMobs|onlineNether)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
     {
       name: 'mobile',
-      testMatch: /(mobile|crowd|portals|nether)\.spec\.ts/,
+      testMatch: /(mobile|crowd|portals|nether|netherMobs)\.spec\.ts/,
       use: { ...devices['Pixel 7 landscape'], launchOptions: { executablePath, args: ['--enable-unsafe-swiftshader'] } },
     },
   ],

@@ -11,7 +11,7 @@ import { grain, hash3, mix, mul, noise3, shade } from './animals';
 
 // --- Humanoid skeleton (shared by zombie and skeleton) ---------------------------
 
-function humanoid(limb: number): PartDef[] {
+export function humanoid(limb: number): PartDef[] {
   const h = limb / 2;
   return [
     { name: 'head', pivot: [0, 24, 0], cubes: [{ from: [-4, 24, -4], size: [8, 8, 8] }] },
@@ -385,6 +385,47 @@ function mantle(p: [number, number, number], face: Face, u: number, v: number, w
   if (noise3(p[0], p[1] * 1.5, p[2], 1.6, 96) > 0.74) c = mix(c, FROST, 0.55);
   return shade(c, face, u, v, w, h, 0.14);
 }
+
+// --- Wither skeleton -------------------------------------------------------------------
+
+const CHAR: RGB = [54, 52, 54], CHAR_DARK: RGB = [28, 26, 28], SOOT: RGB = [16, 14, 16];
+
+/** Bone burned black, ashy along the edges. */
+function charred(p: [number, number, number], face: Face, u: number, v: number, w: number, h: number): RGB {
+  let c = mix(CHAR, CHAR_DARK, noise3(p[0] * 2, p[1] * 0.5, p[2] * 2, 2, 71));
+  if (noise3(p[0] * 3, p[1] * 3, p[2] * 3, 1, 72) > 0.84) c = [92, 88, 88];
+  return shade(grain(c, p, 0.16, 73), face, u, v, w, h, 0.15);
+}
+
+/** A head taller than the common skeleton (drawn at 1.2), and black. */
+export const WITHER_SKELETON: ModelDef = {
+  parts: humanoid(2),
+  paint(part, _cube, face, u, v, w, h, p): RGB | RGBA | null {
+    let c = charred(p, face, u, v, w, h);
+    if (part === 'head') {
+      if (face === 'front') {
+        const socket = (u >= 1 && u <= 2) || (u >= 5 && u <= 6);
+        if ((v === 3 || v === 4) && socket) return [8, 7, 9];
+        if (v === 2 && socket) return mul(c, 1.5); // heavy brows
+        if (v === 5 && (u === 3 || u === 4)) return SOOT;
+        if (v === 6 && u >= 1 && u <= 6) return u % 2 ? [104, 100, 98] : SOOT;
+        if (v === 5 && (u === 1 || u === 6)) c = mul(c, 1.25);
+      }
+      return c;
+    }
+    if (part === 'body') {
+      const spine = Math.abs(p[0]) < 1.01, rib = p[1] > 15 && p[1] < 23.5 && Math.floor(p[1]) % 2 === 1;
+      const pelvis = p[1] < 14 && (Math.abs(p[0]) <= 1 || p[1] > 12.5), collar = p[1] > 23;
+      if (rib || pelvis || collar || (spine && face !== 'front')) return rib ? mul(c, 1.12) : c;
+      if (spine && p[1] < 15) return c;
+      return face === 'front' && p[1] > 16 ? [18, 15, 18] : null;
+    }
+    // Knuckled joints at the elbow and knee.
+    const y = part.startsWith('arm') ? p[1] - 12 : p[1];
+    if (Math.abs(y - 6) < 0.8) c = mul(c, 1.35);
+    return y < 1 ? mul(c, 0.8) : c;
+  },
+};
 
 // --- Bogged ---------------------------------------------------------------------------
 

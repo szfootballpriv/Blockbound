@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
-  MOBS, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
+  MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
 } from '../../mobs/defs';
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from '../materials';
@@ -13,7 +13,14 @@ import { SLIME, SLIME_JELLY } from './slime';
 import { SILVERFISH, poseSilverfish } from './silverfish';
 import { WITCH, poseWitch } from './witch';
 import { WANDERING_TRADER, poseVillager, villagerModel } from './villager';
-import { BOGGED, CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, ZOMBIE } from './monsters';
+import { BOGGED, CAVE_SPIDER, DROWNED, HUSK, SKELETON, SPIDER, STRAY, WITHER_SKELETON, ZOMBIE } from './monsters';
+import { piglinModel, posePiglin } from './piglin';
+import { ENDERMAN, poseEnderman } from './enderman';
+import { ghastModel, poseGhast } from './ghast';
+import { BLAZE, poseBlaze } from './blaze';
+import { MAGMA_CUBE, poseMagmaCube } from './magmaCube';
+import { hoglinModel, poseHoglin } from './hoglin';
+import { poseStrider, striderModel } from './strider';
 import { wolfModel } from './wolf';
 import { rabbitModel } from './rabbit';
 import { foxModel } from './fox';
@@ -45,7 +52,9 @@ export const MAX_BONES = 24;
 const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
-const SHADOW_RADIUS: Record<MobType, number> = { villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
+const SHADOW_RADIUS: Record<MobType, number> = {
+  ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
+  villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
 export const MOB_VERT = /* glsl */ `
 uniform mat4 uBones[${MAX_BONES}];
@@ -243,6 +252,9 @@ interface Replica {
   shake: number; oShake: number;
   /** How far a fox has crouched, in pixels (vanilla crouchAmount). */
   crouch: number; oCrouch: number;
+  /** The item in the left hand (a piglin's gold), or the block an enderman carries. */
+  off: THREE.Mesh | null;
+  offId: string | null;
   /** Equipment changed since the meshes were last made. */
   equipDirty: boolean;
 }
@@ -264,6 +276,8 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'bee') return `${flags & MOB_ANGRY ? 'angry' : ''}${(extra?.stage ?? 0) & 1 ? 'nectar' : ''}${(extra?.stage ?? 0) & 2 ? 'stung' : ''}`;
   if (type === 'goat') return `horns${extra?.horns ?? 3}`;
   if (type === 'parrot') return (PARROT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'red_blue';
+  if (type === 'ghast') return flags & MOB_DRAWING ? 'shooting' : '';
+  if (type === 'strider') return flags & MOB_SCARED ? 'cold' : '';
   if (type !== 'wolf') return '';
   const coat = (WOLF_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'pale';
   // vanilla Wolf.getTexture: a pet never bares its teeth.
@@ -286,6 +300,8 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'frog' ? frogModel(skin as FrogVariant)
             : type === 'axolotl' ? axolotlModel(skin as AxolotlVariant)
             : type === 'bee' ? beeModel(skin.includes('angry'), skin.includes('nectar'), skin.includes('stung'))
+            : type === 'ghast' ? ghastModel(skin === 'shooting')
+            : type === 'strider' ? striderModel(skin === 'cold')
             : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
 }
 
@@ -295,6 +311,8 @@ interface TypeAssets {
 }
 
 const MODELS: Record<MobType, ModelDef> = {
+  ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
+  piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
   husk: HUSK, drowned: DROWNED, stray: STRAY, cave_spider: CAVE_SPIDER,
   wolf: wolfModel('pale', false), rabbit: rabbitModel('brown'), fox: foxModel('red', false),
@@ -306,11 +324,15 @@ const MODELS: Record<MobType, ModelDef> = {
   cod: COD, salmon: SALMON, tropical_fish: tropicalFishModel(''), pufferfish: PUFFERFISH, squid: squidModel(false), glow_squid: squidModel(true), dolphin: DOLPHIN, turtle: TURTLE, axolotl: axolotlModel('lucy'), bee: beeModel(false, false, false),
 };
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
-const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
+const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { hoglin: [8, 6, 1.58], pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
+/** A hoglin throws its head up for ten (vanilla attackAnimationRemainingTicks). */
+const TUSK_TICKS = 10;
+/** Armor grown by a hair. */
+const roomy = (m: ModelDef): ModelDef => ({ ...m, parts: m.parts.map((p) => ({ ...p, cubes: p.cubes.map((c) => ({ ...c, inflate: (c.inflate ?? 0) + 0.12 })) })) });
 
 const _scale = new THREE.Matrix4();
 const _t = new THREE.Matrix4();
@@ -436,9 +458,10 @@ export class MobRenderer {
   onShake: ((x: number, y: number, z: number, width: number) => void) | null = null;
   /** A drop of nectar falling from a bee. */
   /** A slime of a size lands. */
-  onSplat: ((x: number, y: number, z: number, size: number) => void) | null = null;
+  onSplat: ((x: number, y: number, z: number, size: number, fire: boolean) => void) | null = null;
   onNectar: ((x: number, y: number, z: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
+  onMote: ((kind: 'smoke' | 'portal' | 'flame', x: number, y: number, z: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
   /** Other bodies this frame that want a shadow, and flames when they burn: players. */
@@ -551,7 +574,7 @@ export class MobRenderer {
       walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, eat: 0, attack: 0,
       flap: 0, oFlap: 0, flapSpeed: 0, oFlapSpeed: 0, flapping: 1, onGround: true, age: 0, light: this.light(s.x, s.y + 0.5, s.z),
       moveDist: 0, nextStep: 1, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
-      armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, equipDirty: true,
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
       sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
     };
@@ -634,20 +657,24 @@ export class MobRenderer {
       this.wear(r, 1, equip.chest === 'blockbound:wolf_armor' ? `wolf:${crack}` : null, () => wolfArmorModel(crack));
       return;
     }
-    if (fam === 'slime') { this.wear(r, 1, 'slime:jelly', () => SLIME_JELLY, true); return; }
+    if (r.type === 'slime') { this.wear(r, 1, 'slime:jelly', () => SLIME_JELLY, true); return; }
+    if (fam === 'piglin' || r.type === 'enderman') this.syncOff(r);
     if (MOBS[r.type].mount) {
       const worn = bodyArmorOf(r.type, r.extra);
       this.wear(r, 1, worn?.key ?? null, worn?.make ?? (() => MODELS[r.type]));
       return;
     }
-    if (fam !== 'zombie' && fam !== 'skeleton' && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'villager' && fam !== 'wandering_trader') return;
-    if (fam === 'zombie' || fam === 'skeleton') ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
+    const clothed = fam === 'zombie' || fam === 'skeleton' || fam === 'piglin';
+    if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'villager' && fam !== 'wandering_trader') return;
+    if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
       const id = equip[slot];
       const m = id ? getItem(id)?.armor?.material ?? null : null;
-      this.wear(r, i, m ? `${slot}:${m}` : null, () => armorModel(slot, m!));
+      // A piglin's head is broader than most (vanilla's helmet for it is a hair larger, so the two do not flicker).
+      const broad = fam === 'piglin' && slot === 'head';
+      this.wear(r, i, m ? `${slot}:${m}${broad ? ':broad' : ''}` : null, () => (broad ? roomy(armorModel(slot, m!)) : armorModel(slot, m!)));
     });
     const shine = r.extra?.glint ?? 0;
-    r.armor.forEach((a, i) => { if (a && (fam === 'zombie' || fam === 'skeleton')) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
+    r.armor.forEach((a, i) => { if (a && clothed) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
     let held = equip.mainhand ?? null;
     const baked = fam === 'skeleton' && held === 'blockbound:bow';
     r.material.uniforms.uHideHeld.value = baked ? 0 : 1;
@@ -662,6 +689,19 @@ export class MobRenderer {
     lightPerObject(mesh, () => r.light, () => ((r.extra?.glint ?? 0) & 1) !== 0);
     r.held = mesh;
     r.mesh.add(mesh);
+  }
+
+  /** Gold a piglin looks over, or the block an enderman carries off. */
+  private syncOff(r: Replica): void {
+    const id = r.extra?.offhand ?? null;
+    if (id === r.offId) return;
+    r.offId = id;
+    if (r.off) { r.mesh.remove(r.off); r.off = null; }
+    if (!id || !getItem(id)) return;
+    r.off = new THREE.Mesh(itemModel(id).geometry, this.itemMaterial);
+    r.off.matrixAutoUpdate = false;
+    lightPerObject(r.off, () => r.light, () => false);
+    r.mesh.add(r.off);
   }
 
   /** Put the armor `key` stands for on slot `i` of a mob, or take it off (null). `clear`: seen through, and part of the body (a slime's jelly). */
@@ -725,7 +765,7 @@ export class MobRenderer {
       case 'hurt': r.hurtTime = 10; break;
       case 'death': r.dying = true; r.deathTime = 0; r.hurtTime = 10; break;
       case 'eatGrass': r.eat = 40; break;
-      case 'attack': r.attack = SWING_TICKS; break;
+      case 'attack': r.attack = familyOf(r.type) === 'hoglin' ? TUSK_TICKS : SWING_TICKS; break;
       case 'hop': r.hop = 10; break;
       case 'shake': r.shake = r.oShake = 0; break;
       case 'roll': r.roll = 0; break;
@@ -735,6 +775,9 @@ export class MobRenderer {
       case 'pulse': r.sit = 0; break;
       case 'spit': r.croak = 0; break;
       case 'work': r.attack = SWING_TICKS; break;
+      case 'warn': r.croak = 0; break;
+      // Somewhere else at once: no sliding across.
+      case 'blink': r.px = r.x; r.py = r.y; r.pz = r.z; r.walkSpeed = r.walkSpeedOld = 0; break;
       case 'no': r.sulk = 0; break;
       case 'tongue': r.roll = 0; break;
     }
@@ -761,7 +804,7 @@ export class MobRenderer {
       const r = this.mobs.get(id);
       if (!r) continue;
       // A body that finished dying vanishes in a puff of smoke (vanilla entity event 60).
-      const k = r.type === 'slime' ? slimeSize(r.extra?.variant) : 1;
+      const k = familyOf(r.type) === 'slime' ? slimeSize(r.extra?.variant) : 1;
       if (r.dying) this.onPoof?.(r.x, r.y, r.z, MOBS[r.type].width * k, MOBS[r.type].height * k);
       this.drop(r);
     }
@@ -789,7 +832,7 @@ export class MobRenderer {
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
         const leash = r.extra?.leash;
-        best = { id: r.id, distance: t, type: r.type, view: { leash: leash ? (leash === me ? 'mine' : 'other') : undefined, holding: this.tiedTo(`mob:${r.id}`), sheared: (r.flags & MOB_SHEARED) !== 0, leashable: d.leashable && !(r.type === 'wolf' && r.flags & MOB_ANGRY) && (!leash || /^(mob|knot):/.test(leash)), tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, full: (r.extra?.riders?.length ?? 0) >= (d.mount?.seats ?? 1) } };
+        best = { id: r.id, distance: t, type: r.type, view: { leash: leash ? (leash === me ? 'mine' : 'other') : undefined, holding: this.tiedTo(`mob:${r.id}`), sheared: (r.flags & MOB_SHEARED) !== 0, leashable: d.leashable && !(r.type === 'wolf' && r.flags & MOB_ANGRY) && (!leash || /^(mob|knot):/.test(leash)), tame, ownedByMe: tame && r.extra?.owner === me, angry: (r.flags & MOB_ANGRY) !== 0, baby: (r.flags & MOB_BABY) !== 0, health: r.extra?.health, maxHealth: r.extra?.maxHealth, full: (r.extra?.riders?.length ?? 0) >= (d.mount?.seats ?? 1), saddled: !!r.extra?.saddle, busy: !!r.extra?.offhand || (r.flags & (MOB_ANGRY | MOB_AGGRESSIVE)) !== 0 } };
       }
     }
     return best;
@@ -839,15 +882,19 @@ export class MobRenderer {
       }
       if (r.croak >= 0 && ++r.croak > 60) r.croak = -1;
       if (r.type === 'frog' && r.roll >= 0 && ++r.roll > 10) r.roll = -1;
-      if (r.type === 'slime') {
+      if (familyOf(r.type) === 'slime') {
         // vanilla Slime.tick: it stretches as it leaves the ground and flattens as it lands, splashing bits of itself about.
         r.oCrouch = r.crouch;
         r.crouch += (r.sit - r.crouch) * 0.5;
         const down = r.back > 0;
-        if (r.onGround && !down) { r.sit = -0.5; this.onSplat?.(r.x, r.y, r.z, slimeSize(r.extra?.variant)); } else if (!r.onGround && down) r.sit = 1;
+        if (r.onGround && !down) { r.sit = -0.5; this.onSplat?.(r.x, r.y, r.z, slimeSize(r.extra?.variant), r.type === 'magma_cube'); } else if (!r.onGround && down) r.sit = 1;
         r.back = r.onGround ? 1 : 0;
         r.sit *= 0.6;
       }
+      if (r.type === 'blaze') { r.oCrouch = r.crouch; r.crouch += ((r.flags & MOB_ON_FIRE ? 1 : 0) - r.crouch) * 0.15; }
+      if (r.type === 'ghast') { r.oCrouch = r.crouch; r.crouch = Math.max(0, Math.min(1, r.crouch + (r.flags & MOB_DRAWING ? 0.1 : -0.2))); }
+      if (familyOf(r.type) === 'piglin') { r.oCrouch = r.crouch; r.crouch = r.flags & MOB_DRAWING ? Math.min(25, r.crouch + 1) : 0; }
+      if (!r.dying && !(r.flags & MOB_INVISIBLE)) this.motes(r);
       if (r.type === 'witch' && !r.dying && Math.random() < 0.00075) {
         // vanilla Witch entity event 15: now and then a gust of violet sparks round her head.
         for (let i = 10 + Math.floor(Math.random() * 35); i > 0; i--) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.4, r.y + 2.2 + Math.random() * 0.4, r.z + (Math.random() - 0.5) * 0.4, 0x9a3fd0);
@@ -920,10 +967,18 @@ export class MobRenderer {
       // vanilla LivingEntity.tickEffects: a swirl one tick in four somewhere in its box.
       const fx = r.extra?.effectColour;
       if (fx !== undefined && !r.dying && Math.random() < 0.25) {
-        const d = MOBS[r.type], k = (r.flags & MOB_BABY ? 0.5 : 1) * d.scale;
+        const d = MOBS[r.type], k = (r.flags & MOB_BABY ? 0.5 : 1);
         this.onEffect?.(r.x + (Math.random() * 2 - 1) * d.width * k * 0.5, r.y + Math.random() * d.height * k, r.z + (Math.random() * 2 - 1) * d.width * k * 0.5, fx);
       }
     }
+  }
+
+  /** What some mobs shed as they go: smoke off a blaze, violet motes about an enderman, a cold strider's breath. */
+  private motes(r: Replica): void {
+    const at = (w: number, h: number) => [r.x + (Math.random() - 0.5) * w, r.y + Math.random() * h, r.z + (Math.random() - 0.5) * w] as const;
+    if (r.type === 'blaze') { if (Math.random() < 0.5) this.onMote?.('smoke', ...at(0.9, 1.6)); }
+    else if (r.type === 'enderman') for (let i = 0; i < 2; i++) this.onMote?.('portal', ...at(0.6, 2.9));
+    else if (r.type === 'magma_cube' && Math.random() < 0.06 * slimeSize(r.extra?.variant)) this.onMote?.('flame', ...at(0.5 * slimeSize(r.extra?.variant), 0.5 * slimeSize(r.extra?.variant)));
   }
 
   /** Per frame: pose and place every mob, and lay their shadows. `a` is the tick fraction. */
@@ -945,14 +1000,15 @@ export class MobRenderer {
       if (r.equipDirty) this.syncEquip(r);
       poseMatrices(r.pose, r.bones);
       if (r.held) this.placeHeld(r);
+      if (r.off) this.placeOff(r);
       const m = r.mesh.matrix;
       m.makeRotationY(yaw);
       m.setPosition(x, y, z);
       const baby = (r.flags & MOB_BABY) !== 0;
       // Variants share their family's model at their own size (a cave spider is 0.7 of a spider).
-      const k = (baby ? (r.type === 'turtle' ? 0.24 : 0.5) : 1) * MOBS[r.type].scale * (r.type === 'salmon' || r.type === 'slime' ? sizeFactor(r.type, r.extra?.variant, 0) : 1);
+      const k = (baby ? (r.type === 'turtle' ? 0.24 : 0.5) : 1) * MOBS[r.type].scale * (r.type === 'salmon' || familyOf(r.type) === 'slime' ? sizeFactor(r.type, r.extra?.variant, 0) : 1);
       if (k !== 1) m.multiply(_scale.makeScale(k, k, k));
-      if (r.type === 'slime') {
+      if (familyOf(r.type) === 'slime') {
         // vanilla SlimeRenderer.scale: what it loses in width it gains in height; small ones wobble most.
         const s = (r.oCrouch + (r.crouch - r.oCrouch) * a) / (k * 0.5 + 1), f = 1 / (s + 1);
         m.multiply(_scale.makeScale(f, 1 / f, f));
@@ -979,17 +1035,18 @@ export class MobRenderer {
       // Under an invisibility effect only what it wears and holds shows.
       const hidden = (r.flags & MOB_INVISIBLE) !== 0 && !r.dying;
       r.material.visible = !hidden;
-      (u.uLight.value as THREE.Vector2).set(r.light[0], r.light[1]);
+      // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
+      (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
       u.uHurt.value = r.hurtTime > 0 || r.dying ? 1 : 0;
       // A wolf's collar is drawn like wool: tinted, and hidden until it is tamed.
       u.uHideWool.value = (MOBS[r.type].tameable || r.type === 'ocelot' ? !(r.flags & MOB_TAME) : r.flags & MOB_SHEARED) ? 1 : 0;
       // vanilla Wolf.getWetShade: 0.75 when soaked, back to 1 as it shakes.
       u.uShade.value = r.flags & MOB_WET ? Math.min(1, 0.75 + Math.max(0, r.shake) / 2 * 0.25) : 1;
-      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r.id, MOBS[r.type].width * k, MOBS[r.type].height * k, x, y, z, camX, camZ);
+      if (r.flags & MOB_ON_FIRE) fireQuads = this.flame(fireQuads, r.id, MOBS[r.type].width * k / MOBS[r.type].scale, MOBS[r.type].height * k / MOBS[r.type].scale, x, y, z, camX, camZ);
       if (this.shadows && !r.dying && !hidden) {
         const s = this.shadowFor(x, y, z, camX, camY, camZ);
         if (s) {
-          sh[shadows * 4] = x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = z; sh[shadows * 4 + 3] = SHADOW_RADIUS[r.type] * (baby ? MOBS[r.type].babyScale : r.type === 'slime' ? k : 1);
+          sh[shadows * 4] = x; sh[shadows * 4 + 1] = s.y; sh[shadows * 4 + 2] = z; sh[shadows * 4 + 3] = SHADOW_RADIUS[r.type] * (baby ? MOBS[r.type].babyScale : familyOf(r.type) === 'slime' ? k : 1);
           al[shadows] = s.alpha;
           shadows++;
         }
@@ -1153,6 +1210,23 @@ export class MobRenderer {
     }
     r.held!.matrix.multiplyMatrices(r.pose.world[r.pose.model.index.get('armR')!], hand);
     r.held!.matrixWorldNeedsUpdate = true;
+  }
+
+  /** A piglin's gold in its left fist, or the block an enderman holds before it (vanilla CarriedBlockLayer). */
+  private placeOff(r: Replica): void {
+    if (r.type === 'enderman') {
+      _hand.makeTranslation(0, 0.85, -0.78);
+      _hand.multiply(_t.makeRotationX(-20 * DEG));
+      _hand.multiply(_t.makeRotationY(45 * DEG));
+      _hand.multiply(_t.makeScale(0.5, 0.5, 0.5));
+      r.off!.matrix.copy(_hand);
+    } else {
+      const kind = heldKind(r.offId!), key = `${kind}:left`;
+      let hand = HELD_MATRICES.get(key);
+      if (!hand) { hand = heldMatrix(kind, r.pose.model.parts[r.pose.model.index.get('armL')!].pivot, new THREE.Matrix4(), true); HELD_MATRICES.set(key, hand); }
+      r.off!.matrix.multiplyMatrices(r.pose.world[r.pose.model.index.get('armL')!], hand);
+    }
+    r.off!.matrixWorldNeedsUpdate = true;
   }
 
   /**
@@ -1487,7 +1561,28 @@ export class MobRenderer {
         body.oy = Math.abs(Math.cos(w)) * 0.4 * k + (1 + Math.sin(t * 0.12)) * 0.06;
         break;
       }
-      case 'slime': head.rx = head.ry = 0; break;
+      case 'slime': head.rx = head.ry = 0; if (r.type === 'magma_cube') poseMagmaCube(p, r.oCrouch + (r.crouch - r.oCrouch) * a); break;
+      case 'ghast': poseGhast(p, { age: r.age + a + r.id * 7, charge: r.oCrouch + (r.crouch - r.oCrouch) * a }); break;
+      case 'blaze': poseBlaze(p, { age: r.age + a + r.id * 7, blazing: r.oCrouch + (r.crouch - r.oCrouch) * a }); break;
+      case 'enderman':
+        poseEnderman(p, { age: r.age + a, pos, amt, angry: (r.flags & MOB_ANGRY) !== 0 && !r.dying, carrying: r.off !== null, swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0 });
+        break;
+      case 'hoglin':
+        poseHoglin(p, { age: r.age + a, pos, amt, headYaw, id: r.id, butt: r.attack > 0 ? (r.attack - a) / TUSK_TICKS : 0 });
+        break;
+      case 'strider':
+        poseStrider(p, { age: r.age + a, pos, amt, headYaw, pitch, id: r.id, ridden: !!r.extra?.riders?.length, saddle: !!r.extra?.saddle, cold: (r.flags & MOB_SCARED) !== 0 });
+        break;
+      case 'piglin': {
+        const bow = getItem(r.heldId ?? '')?.loads !== undefined;
+        posePiglin(p, {
+          age: r.age + a, pos, amt, id: r.id, headYaw, pitch, riding, baby: (r.flags & MOB_BABY) !== 0, dead: r.type === 'zombified_piglin' && !r.dying,
+          aggressive: (r.flags & MOB_AGGRESSIVE) !== 0 && !r.dying, admiring: !!r.off && (r.flags & MOB_INTERESTED) !== 0, armed: !!r.held && !bow,
+          draw: bow && r.flags & MOB_DRAWING ? Math.min(1, (r.crouch + a) / 25) : -1, aim: bow && (r.flags & MOB_AGGRESSIVE) !== 0 && !(r.flags & MOB_DRAWING),
+          swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0,
+        });
+        break;
+      }
       case 'silverfish': poseSilverfish(p, r.age + a); break;
       case 'witch':
         poseWitch(p, { age: r.age + a, pos, amt, id: r.id, drinking: (r.flags & MOB_EATING) !== 0, swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0 });
@@ -1689,6 +1784,11 @@ export class MobRenderer {
           armL.ry = -(0.1 - f * 0.6);
           armR.rx = -(reach + f * 1.2 - f1 * 0.4);
           armL.rx = -(reach + f * 1.2 - f1 * 0.4);
+        } else if (r.type === 'wither_skeleton' && aggressive && !r.dying) {
+          // vanilla SkeletonModel.setupAnim without a bow: both arms out, the sword striking down.
+          const f = Math.sin(swingT * Math.PI), f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);
+          armR.rz = armL.rz = 0; armR.ry = 0.1 - f * 0.6; armL.ry = -armR.ry;
+          armR.rx = armL.rx = Math.PI / 2 - f * 1.2 + f1 * 0.4;
         } else if (fam === 'skeleton' && aggressive && !r.dying) {
           // vanilla HumanoidModel BOW_AND_ARROW: both arms up along the aim, the bow arm a little out.
           armR.ry = headYaw + 0.1;

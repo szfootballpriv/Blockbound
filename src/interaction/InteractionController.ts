@@ -35,6 +35,8 @@ export interface InteractionContext {
   pickEntity?(ex: number, ey: number, ez: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number; type?: MobType; view?: MobInteractView } | null;
   /** This player leads an animal; and this block is a fence with one tied to it. */
   leading?(): boolean;
+  /** On a mob's back. */
+  riding?(): boolean;
   knotAt?(x: number, y: number, z: number): boolean;
   /** An attack on an entity was sent, at this attack strength (for the sprint-hit slowdown). */
   attacked?(id: number, strength: number): void;
@@ -114,7 +116,7 @@ export class InteractionController {
   private selectedPlacesBlock(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
     const item = h ? getItem(h) : undefined;
-    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block'));
+    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && (item.use !== 'lure' || !!this.ctx.riding?.())));
   }
 
   /**
@@ -345,6 +347,8 @@ export class InteractionController {
     const use = held ? getItem(held)?.use : null;
     // Armor goes on (or swaps with what is worn) from the hand (vanilla Equipable.swapWithEquipmentSlot).
     if (use === 'equip') return useItem(false);
+    // Dangled before a strider that is ridden, it hurries it on (the server knows whether one is).
+    if (use === 'lure' && this.ctx.riding?.()) return useItem(false);
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
     // Buckets are used along it too; the server traces the ray (fluid sources included).
     if (use === 'throw' || use === 'bucket') return useItem(true);

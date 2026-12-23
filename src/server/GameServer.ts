@@ -25,7 +25,7 @@ import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
-import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, stuckIn } from '../player/physics';
+import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
@@ -1157,6 +1157,8 @@ export class GameServer {
       p.lastCell = cell;
       const frost = enchantLevel(p.inventory.armor[3], 'frost_walker');
       if (frost && p.riding === null) frostWalk(this, p, frost);
+      // vanilla Soul Speed: one new block of soul sand or soil in 25 wears the boots.
+      if (p.riding === null && enchantLevel(p.inventory.armor[3], 'soul_speed') && this.rand() < 0.04 && onSouls(this.world, p)) this.wearPiece(p, 3, 1);
     }
     if (p.gameMode === 'spectator') {
       // No hunger, air, fire or damage while spectating.

@@ -509,7 +509,7 @@ export const MOBS: Record<MobType, MobDef> = {
     followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7,
   }),
   // The Nether's own (see server/mobs/nether.ts, piglin.ts, strider.ts), and endermen.
-  ghast: def({ type: 'ghast', eggColours: [0xf9f9f9, 0xbcbcbc], displayName: 'Ghast', category: 'monster', maxHealth: 10, width: 4, height: 4, eyeHeight: 2.6, speed: 0.1, followRange: 100, fireImmune: true, floats: true, noFallDamage: true }),
+  ghast: def({ type: 'ghast', eggColours: [0xf9f9f9, 0xbcbcbc], displayName: 'Ghast', category: 'monster', maxHealth: 10, width: 4, height: 4, eyeHeight: 2.6, speed: 0.1, followRange: 100, fireImmune: true, floats: true, scale: 4.5, noFallDamage: true }),
   blaze: def({ type: 'blaze', eggColours: [0xf6b201, 0xfff87e], displayName: 'Blaze', category: 'monster', maxHealth: 20, width: 0.6, height: 1.8, speed: 0.23, attack: 6, followRange: 48, fireImmune: true, hatesWater: true, flutters: true, noFallDamage: true, xp: 10 }),
   wither_skeleton: def({ type: 'wither_skeleton', eggColours: [0x141414, 0x474d4d], displayName: 'Wither Skeleton', category: 'monster', maxHealth: 20, width: 0.7, height: 2.4, eyeHeight: 2.1, speed: 0.25, attack: 4, fireImmune: true, undead: true, scale: 1.2, ridingOffset: -0.875 }),
   magma_cube: def({ type: 'magma_cube', eggColours: [0x340000, 0xfcfc00], displayName: 'Magma Cube', category: 'monster', maxHealth: 1, width: 0.52, height: 0.52, eyeHeight: 0.325, speed: 0.2, fireImmune: true, noFallDamage: true }),

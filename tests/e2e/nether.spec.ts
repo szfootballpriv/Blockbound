@@ -1,39 +1,9 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test } from '@playwright/test';
 import { collectErrors, createWorld, waitIdle } from './helpers';
+import { NETHER, S, blockAt, face, pack, put, state, toPlatform } from './hands';
 import { Touch } from './touch';
 
 /** Living in the Nether, on a computer and on a phone: netherite made by hand, water that boils, a bed that blows up, and a respawn anchor that works. */
-const NETHER = 'blockbound:the_nether';
-type Stack = { item: string; count: number; damage?: number; ench?: Record<string, number> };
-const S = (item: string, count = 1, more: Partial<Stack> = {}): Stack => ({ item: `blockbound:${item}`, count, ...more });
-
-const pack = (page: Page, slots: (Stack | null)[]) => page.evaluate((slots) => {
-  const g = window.__blockbound!.game!, p = me(); function me() { return [...g.dimensions!.players()].find((q) => q.id === g.playerId)!; }
-  p.inventory.slots.fill(null);
-  slots.forEach((s, i) => { p.inventory.slots[i] = s as never; });
-  p.sent.invDirty = true;
-}, slots);
-const state = (page: Page) => page.evaluate(() => {
-  const g = window.__blockbound!.game!, p = [...g.dimensions!.players()].find((q) => q.id === g.playerId)!;
-  return { dim: g.world.dimension.id, health: p.stats.health, dead: p.stats.dead, spawn: p.spawnPoint, slots: p.inventory.slots as (Stack | null)[], x: g.physics.x, y: g.physics.y, z: g.physics.z };
-});
-const blockAt = (page: Page, x: number, y: number, z: number) => page.evaluate(([x, y, z]) => { const b = window.__blockbound!; return b.registry.blockName(b.game!.world.getBlock(x, y, z)).slice(11); }, [x, y, z]);
-const put = (page: Page, x: number, y: number, z: number, name: string) => page.evaluate(([x, y, z, name]) => {
-  const b = window.__blockbound!, g = b.game!;
-  g.dimensions!.get(g.world.dimension.id)!.server.world.setBlock(x as number, y as number, z as number, b.registry.blockId(`blockbound:${name}`));
-}, [x, y, z, name] as const);
-/** Stand here and look there. */
-const face = async (page: Page, from: [number, number, number], x: number, y: number, z: number) => {
-  await page.evaluate(([from, x, y, z]) => {
-    const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server, [fx, fy, fz] = from as number[];
-    s.teleport(s.players.get(g.playerId)!, fx, fy, fz);
-    window.__blockbound!.input.takeLook();
-    const dx = (x as number) - fx, dy = (y as number) - fy - 1.62, dz = (z as number) - fz;
-    g.yaw = Math.atan2(-dx, -dz); g.pitch = Math.atan2(dy, Math.hypot(dx, dz));
-  }, [from, x, y, z] as const);
-  await page.waitForTimeout(400);
-};
-
 test('netherite, boiling water, a bed and a respawn anchor', async ({ page }) => {
   test.setTimeout(300_000);
   const mobile = test.info().project.name === 'mobile', errors = collectErrors(page), shot = (n: string) => page.screenshot({ path: test.info().outputPath(`${n}.png`) });
@@ -50,18 +20,7 @@ test('netherite, boiling water, a bed and a respawn anchor', async ({ page }) =>
   await createWorld(page, { name: 'Depths', seed: 'depths' });
   await waitIdle(page);
 
-  // To the Nether, onto a platform of its own.
-  await page.evaluate((id) => {
-    const g = window.__blockbound!.game!, p = g.server.players.get(g.playerId)!, there = g.dimensions!.get(id)!.server;
-    g.server.mobs.spawning = there.mobs.spawning = false;
-    g.dimensions!.travel(p, { to: id, x: 8, y: 100, z: 8, reach: 1, arrive: (s) => {
-      const w = s.world, name = window.__blockbound!.registry.blockId;
-      for (let x = 0; x < 17; x++) for (let z = 0; z < 17; z++) for (let y = 99; y < 106; y++) w.setBlock(x, y, z, y === 99 ? name('blockbound:obsidian') : 0);
-      return { x: 8.5, y: 100, z: 8.5 };
-    } });
-  }, NETHER);
-  await page.waitForFunction((id) => { const g = window.__blockbound!.game!; return g.world.dimension.id === id && !g.travelling; }, NETHER, { timeout: 90_000 });
-  await page.waitForTimeout(1500);
+  await toPlatform(page);
 
   // A smithing table: the pieces in with shift-clicks or taps, and an enchanted netherite sword out.
   await pack(page, [null, S('netherite_upgrade_smithing_template'), S('diamond_sword', 1, { damage: 50, ench: { sharpness: 5 } }), S('netherite_ingot', 2)]);

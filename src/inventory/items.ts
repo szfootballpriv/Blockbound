@@ -94,7 +94,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | null;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
@@ -361,7 +361,7 @@ ITEMS.get('blockbound:wither_skeleton_skull')!.rarity = 'rare';
 /** Vanilla FireChargeItem: lights what it is put to, and is used up. */
 add({ id: 'blockbound:fire_charge', displayName: 'Fire Charge', use: 'ignite' });
 add({ id: 'blockbound:ender_pearl', displayName: 'Ender Pearl', maxStack: 16, use: 'throw' });
-add({ id: 'blockbound:warped_fungus_on_a_stick', displayName: 'Warped Fungus on a Stick', maxStack: 1, maxDamage: 100 });
+add({ id: 'blockbound:warped_fungus_on_a_stick', displayName: 'Warped Fungus on a Stick', maxStack: 1, maxDamage: 100, use: 'lure' });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);

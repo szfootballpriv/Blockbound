@@ -170,6 +170,23 @@ export class ItemEntities {
     return r ? { x: r.x, y: r.y, z: r.z } : null;
   }
 
+  /** The nearest of a ghast's fireballs along a ray, to be hit back (a block wide; vanilla LargeFireball.isPickable). */
+  pickFireball(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, reach: number): { id: number; distance: number } | null {
+    let best: { id: number; distance: number } | null = null;
+    for (const r of this.items.values()) {
+      if (!r.thrown || r.bob !== 3) continue;
+      const cx = r.x - ox, cy = r.y - oy, cz = r.z - oz, along = cx * dx + cy * dy + cz * dz;
+      if (along < -0.5 || along - 0.5 > reach) continue;
+      const near = Math.max(0, along);
+      if (Math.max(Math.abs(cx - dx * near), Math.abs(cy - dy * near), Math.abs(cz - dz * near)) > 0.75) continue;
+      if (!best || near < best.distance) best = { id: r.id, distance: near };
+    }
+    return best;
+  }
+
+  /** Fireballs in flight, for their smoke. */
+  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob) yield r; }
+
   /** Start the pickup flight towards whoever collected it. */
   pickup(id: number, target: () => { x: number; y: number; z: number } | null): void {
     const r = this.items.get(id);
@@ -237,10 +254,11 @@ export class ItemEntities {
         if ((r.age + r.id) % 3 === 0) r.light = this.light(x, y, z);
         tmpP.set(x, y, z);
         if (camera) tmpQ.copy(camera.quaternion); else tmpQ.identity();
-        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5));
+        // A fireball (`bob` is its size) burns by its own light.
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (r.bob || 1)));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.light[1]);
+        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.bob ? 1 : r.light[1]);
         continue;
       }
       const time = r.age + a;

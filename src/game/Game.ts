@@ -76,7 +76,7 @@ const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
 
 /** Animals with voices, and their sound volume (vanilla getSoundVolume: cows are quieter). */
-const ANIMAL_SOUNDS: Record<MobType, number> = { villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
+const ANIMAL_SOUNDS: Record<MobType, number> = { ghast: 5, blaze: 1, wither_skeleton: 1, magma_cube: 1, zombified_piglin: 1, piglin: 1, piglin_brute: 1, hoglin: 1, zoglin: 1, strider: 1, enderman: 1, villager: 1, zombie_villager: 1, wandering_trader: 1, slime: 1, silverfish: 1, bogged: 1, witch: 1, pig: 1, cow: 0.4, sheep: 1, chicken: 1, zombie: 1, skeleton: 1, spider: 1, husk: 1, drowned: 1, stray: 1, cave_spider: 1, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, camel: 1, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, squid: 0.4, glow_squid: 0.4, dolphin: 1, turtle: 1, axolotl: 1, bee: 1, wolf: 1, rabbit: 1, fox: 1, cat: 1, ocelot: 1, parrot: 1, goat: 1, polar_bear: 1, armadillo: 1, panda: 1, frog: 1, tadpole: 1, bat: 0.1 };
 /**
  * Which voice a mob uses and at what pitch: variants share their family's
  * voice, set apart by pitch (vanilla's cave spider uses the spider's sounds
@@ -89,6 +89,10 @@ const VOICES: Record<MobType, { voice: Animal | Monster | null; pitch: number; s
   spider: { voice: 'spider', pitch: 1, step: 'spider' },
   husk: { voice: 'zombie', pitch: 0.8, step: 'zombie' }, drowned: { voice: 'drowned', pitch: 1, step: 'zombie' },
   stray: { voice: 'skeleton', pitch: 0.85, step: 'skeleton' }, cave_spider: { voice: 'spider', pitch: 1, step: 'spider' },
+  // The Nether's own have none either, until the sound rework; wither skeletons rattle like the others.
+  wither_skeleton: { voice: 'skeleton', pitch: 0.7, step: 'skeleton' }, ghast: { voice: null, pitch: 1, step: 'sheep' }, blaze: { voice: null, pitch: 1, step: 'sheep' }, magma_cube: { voice: null, pitch: 1, step: 'chicken' },
+  piglin: { voice: null, pitch: 1, step: 'pig' }, piglin_brute: { voice: null, pitch: 0.8, step: 'pig' }, zombified_piglin: { voice: null, pitch: 1, step: 'pig' }, hoglin: { voice: null, pitch: 0.8, step: 'cow' }, zoglin: { voice: null, pitch: 0.7, step: 'cow' },
+  strider: { voice: null, pitch: 1.1, step: 'sheep' }, enderman: { voice: null, pitch: 0.7, step: 'zombie' },
   // No voice yet: the wolf's bark, growl and whine come with the sound rework.
   wolf: { voice: null, pitch: 1.2, step: 'pig' },
   rabbit: { voice: null, pitch: 1.4, step: 'sheep' }, // nor has the rabbit
@@ -298,11 +302,18 @@ export class Game {
     renderer.scene.add(this.particles.mesh);
     this.others.onEffect = this.mobs.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour);
     // vanilla Slime.spawnParticles: eight bits for each size, in a ring under its edge.
-    this.mobs.onSplat = (x, y, z, size) => {
+    this.mobs.onSplat = (x, y, z, size, fire) => {
       for (let i = 0; i < size * 8; i++) {
         const f = Math.random() * Math.PI * 2, d = (Math.random() * 0.5 + 0.5) * size * 0.25;
-        this.particles.itemCrumbs('blockbound:slime_ball', x + Math.sin(f) * d, y + 0.05, z + Math.cos(f) * d, 1);
+        if (fire) this.particles.flame(x + Math.sin(f) * d, y + 0.05, z + Math.cos(f) * d); // vanilla MagmaCube.getParticleType
+        else this.particles.itemCrumbs('blockbound:slime_ball', x + Math.sin(f) * d, y + 0.05, z + Math.cos(f) * d, 1);
       }
+    };
+    this.mobs.onMote = (kind, x, y, z) => {
+      const r = () => Math.random() - 0.5;
+      if (kind === 'smoke') this.particles.smoke(x, y, z, 0, 0, 0, true);
+      else if (kind === 'flame') this.particles.flame(x, y, z, 0, 0.01, 0);
+      else this.particles.portal(x, y - 0.25, z, r() * 2, -Math.random(), r() * 2); // vanilla EnderMan.aiStep
     };
     this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
     // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
@@ -337,9 +348,11 @@ export class Game {
       haste: () => this.effects.level('haste'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
         const m = this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId), o = this.others.pick(ex, ey, ez, dx, dy, dz, reach);
-        return o && (!m || o.distance < m.distance) ? o : m;
+        const near = o && (!m || o.distance < m.distance) ? o : m, ball = this.items.pickFireball(ex, ey, ez, dx, dy, dz, reach);
+        return ball && (!near || ball.distance < near.distance) ? ball : near;
       },
       leading: () => this.mobs.tiedTo(this.playerId),
+      riding: () => this.mount !== null,
       knotAt: (x, y, z) => this.mobs.tiedTo(`knot:${x},${y},${z}`),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.
@@ -495,6 +508,7 @@ export class Game {
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
           this.particles.splash(msg.x, msg.y, msg.z, potionColour(msg.id as PotionId));
@@ -992,9 +1006,18 @@ export class Game {
     return IS_SHAPED[t.block] ? boundsOf(shapeAt(this.world, t.block, t.x, t.y, t.z, false)) : B.getBlock(t.block).selectionBox;
   }
 
+  /** Violet sparks where something came or went by ender magic (vanilla EnderMan entity event 46). */
+  private blinkMotes(x: number, y: number, z: number, height: number): void {
+    for (let i = 0; i < 48; i++) {
+      const g = () => (Math.random() - 0.5) * 0.4;
+      this.particles.portal(x + (Math.random() - 0.5) * 0.8, y + Math.random() * height, z + (Math.random() - 0.5) * 0.8, g(), g(), g());
+    }
+  }
+
   /** Sounds and particles of a mob event (vanilla volumes and pitches). */
   private mobEvent(id: number, ev: MobEvent): void {
     const at = this.mobs.positionOf(id);
+    if (ev === 'blink' && at) this.blinkMotes(at.x, at.y, at.z, MOBS[at.type].height);
     this.mobs.event(id, ev);
     if (!at) return;
     const type = at.type;
@@ -1388,6 +1411,7 @@ export class Game {
     this.ticks++;
     // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
+    for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
     this.books.tick((x, y, z) => {
       const near = (o: { x: number; y: number; z: number }) => (o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 < 9;
@@ -1530,7 +1554,9 @@ export class Game {
   /** The mount obeys: the front seat of a saddled one. */
   private get steering(): boolean {
     const l = this.mount && this.mobs.lookOf(this.mount.id);
-    return !!l && this.mount!.seat === 0 && !!l.extra?.saddle && !!MOBS[l.type].mount?.saddle;
+    if (!l || this.mount!.seat !== 0 || !l.extra?.saddle || !MOBS[l.type].mount?.saddle) return false;
+    // A strider goes where it likes unless warped fungus is held out before it (vanilla Strider.getControllingPassenger).
+    return l.type !== 'strider' || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === 'blockbound:warped_fungus_on_a_stick');
   }
 
   /** Send the mount its rider's keys, charging a jump while the key is held (vanilla LocalPlayer.aiStep). */
@@ -1551,7 +1577,7 @@ export class Game {
   mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
     if (!l) return null;
-    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
+    return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 
   /**
