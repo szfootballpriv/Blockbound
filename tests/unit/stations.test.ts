@@ -38,7 +38,7 @@ describe('recipes', () => {
     expect(craft(['iron_block', 'iron_block', 'iron_block', _, 'iron_ingot', _, 'iron_ingot', 'iron_ingot', 'iron_ingot'])).toBe('blockbound:anvil');
     expect(craft(['oak_planks', 'birch_planks', 'oak_planks', 'book', 'book', 'book', 'oak_planks', 'oak_planks', 'oak_planks'])).toBe('blockbound:bookshelf');
     expect(craft(['paper', 'paper', 'paper', 'leather', _, _, _, _, _])).toBe('blockbound:book');
-    expect(craft(['stick', 'stone', 'stick', 'oak_planks', _, 'oak_planks', _, _, _])).toBe('blockbound:grindstone');
+    expect(craft(['stick', 'stone_slab', 'stick', 'oak_planks', _, 'oak_planks', _, _, _])).toBe('blockbound:grindstone');
     expect(craft(['blaze_rod', _, _, _, _, _, _, _, _])).toBe('blockbound:blaze_powder');
     expect(craft([_, 'blaze_rod', _, 'cobblestone', 'cobblestone', 'cobblestone', _, _, _])).toBe('blockbound:brewing_stand');
   });

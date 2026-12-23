@@ -106,7 +106,8 @@ export const crossbowPull = (ticks: number, needed = CROSSBOW_LOAD_TICKS): numbe
  * (vanilla bow and crossbow item models). `ticks`: how long it has been
  * drawn, null when it is not; `needed`: how long a crossbow takes to load.
  */
-export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number, lodestone?: LodestoneAt): string | null {
+export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number, lodestone?: LodestoneAt, cast = false): string | null {
+  if (cast && item === 'blockbound:fishing_rod') return 'fishing_rod_cast';
   if (item !== null && getItem(item)?.use === 'spear') return `${item.slice(11)}_held`;
   const live = liveLook(item, lodestone);
   if (live) return live;
@@ -132,6 +133,8 @@ export class HeldItem {
   private armGeo: THREE.BufferGeometry;
   private light: [number, number] = [1, 0];
   private hands: Record<Hand, HandState>;
+  /** The hand whose fishing rod is out. */
+  cast: Hand | null = null;
   private swingTime = 0;
   private swinging = false;
   /** The hand the swing belongs to (vanilla swingingArm). */
@@ -170,6 +173,9 @@ export class HeldItem {
     };
     this.hands = { main: hand(), off: hand() };
   }
+
+  /** How far the arm has swung, 0 to 1. */
+  swingAt(a: number): number { const d = this.swing - this.prevSwing; return this.prevSwing + (d < 0 ? d + 1 : d) * a; }
 
   /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it; `shines`: enchanted. */
   setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false, lodestone?: LodestoneAt): void {
@@ -237,7 +243,7 @@ export class HeldItem {
     for (const hand of ['main', 'off'] as const) {
       const h = this.hands[hand];
       const drawn = (this.use?.kind === 'bow' || this.use?.kind === 'crossbow') && this.use.hand === hand;
-      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined, h.lodestone);
+      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined, h.lodestone, this.cast === hand);
       if (look !== h.look && h.shown) {
         h.look = look;
         h.mesh.geometry = look === null ? itemModel(h.shown).geometry : iconModel(look).geometry;

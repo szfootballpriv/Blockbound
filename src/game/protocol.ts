@@ -133,6 +133,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** An axe strips a log; shears carve a pumpkin; a compass is set by a lodestone. */
   /** Spears: a jab, one that hit, the lunge after it, and lowered long enough to be carried into someone. `count` 1: a wooden one. */
   | 'spearJab' | 'spearHit' | 'spearLunge' | 'spearReady'
+  | 'cast' | 'reel' | 'bobberSplash' | 'fishTrail' | 'fishBites' | 'fishRipple'
   | 'loom' | 'ghastling' | 'strip' | 'carve' | 'lodestone'
   /** Something is put on a shelf, taken off it, or changes places with what was there. */
   | 'shelfPut' | 'shelfTake' | 'shelfSwap'
@@ -155,7 +156,9 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
 export interface EntityState {
   id: number;
   /** A dropped item, a falling sand/gravel block (`stack` holds the block's item), an arrow, or an experience orb (`stack.count` is its worth). */
-  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown' | 'xp' | 'cloud';
+  kind: 'item' | 'fallingBlock' | 'arrow' | 'thrown' | 'xp' | 'cloud' | 'bobber';
+  /** Whose bobber it is (a player's id), and whether the rod is in their offhand. */
+  owner?: string; off?: true;
   x: number;
   y: number;
   z: number;
@@ -282,7 +285,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Which hand's fishing rod is out. */ cast?: 'main' | 'off'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {

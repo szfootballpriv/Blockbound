@@ -1040,7 +1040,7 @@ export class MobRenderer {
       // vanilla LivingEntity.tickEffects: a swirl one tick in four somewhere in its box.
       const fx = r.extra?.effectColour;
       if (fx !== undefined && !r.dying && Math.random() < 0.25) {
-        const d = MOBS[r.type], k = (r.flags & MOB_BABY ? 0.5 : 1);
+        const d = MOBS[r.type], k = (r.flags & MOB_BABY ? d.babyScale : 1);
         this.onEffect?.(r.x + (Math.random() * 2 - 1) * d.width * k * 0.5, r.y + Math.random() * d.height * k, r.z + (Math.random() * 2 - 1) * d.width * k * 0.5, fx);
       }
     }
@@ -1079,7 +1079,7 @@ export class MobRenderer {
       m.setPosition(x, y, z);
       const baby = (r.flags & MOB_BABY) !== 0;
       // Variants share their family's model at their own size (a cave spider is 0.7 of a spider).
-      const k = (baby ? (r.type === 'turtle' ? 0.24 : 0.5) : 1) * MOBS[r.type].scale * (r.type === 'salmon' || familyOf(r.type) === 'slime' ? sizeFactor(r.type, r.extra?.variant, 0) : 1);
+      const k = (baby ? (r.type === 'turtle' ? 0.24 : r.type === 'happy_ghast' ? MOBS.happy_ghast.babyScale : 0.5) : 1) * MOBS[r.type].scale * (r.type === 'salmon' || familyOf(r.type) === 'slime' ? sizeFactor(r.type, r.extra?.variant, 0) : 1);
       if (k !== 1) m.multiply(_scale.makeScale(k, k, k));
       if (familyOf(r.type) === 'slime') {
         // vanilla SlimeRenderer.scale: what it loses in width it gains in height; small ones wobble most.
@@ -1162,13 +1162,13 @@ export class MobRenderer {
     const ease = (p: number, q: number) => p + (q - p) * a;
     /** Where a rope is tied to a mob: its neck, in front of its middle (vanilla getLeashOffset). */
     const neck = (r: Replica): [number, number, number] => {
-      const d = MOBS[r.type], k = r.flags & MOB_BABY ? 0.5 : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.width * 0.4 * k;
+      const d = MOBS[r.type], k = r.flags & MOB_BABY ? d.babyScale : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.width * 0.4 * k;
       return [ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + (d.eyeHeight - (r.type === 'camel' ? KNEEL_DROP * ease(r.oSit, r.sit) : 0)) * k * 0.86, ease(r.pz, r.z) - Math.cos(yaw) * f];
     };
     for (const r of this.mobs.values()) {
       const x = r.extra;
       if (!x || r.dying) continue;
-      if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? 0.5 : 1) + 0.5, ease(r.pz, r.z));
+      if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? MOBS[r.type].babyScale : 1) + 0.5, ease(r.pz, r.z));
       if (!x.leash) continue;
       const [nx, ny, nz] = neck(r);
       let end: [number, number, number] | null = null;

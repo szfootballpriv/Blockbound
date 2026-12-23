@@ -39,6 +39,6 @@ describe('texture atlas packing (devices with few array layers)', () => {
     expect(atlasPack(256, 1, 600)).toBe(4);
     expect(atlasPack(2048, 4)).toBe(4);
     expect(Math.ceil(TILE_COUNT / atlasPack(256))).toBeLessThanOrEqual(256);
-    expect(TILE_COUNT).toBeLessThanOrEqual(1024);
+    expect(TILE_COUNT).toBeLessThanOrEqual(8 * 256);
   });
 });

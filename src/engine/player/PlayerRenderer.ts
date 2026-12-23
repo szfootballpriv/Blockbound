@@ -33,6 +33,7 @@ interface Held { id: string; mesh: THREE.Mesh; look: string | null }
 
 interface Replica {
   id: number;
+  playerId: string;
   name: string;
   px: number; py: number; pz: number;
   x: number; y: number; z: number;
@@ -133,7 +134,7 @@ export class PlayerRenderer {
     const mesh = this.mesh(look, make);
     const labels = new NameLabels();
     const r: Replica = {
-      id: s.id, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
+      id: s.id, playerId: s.playerId, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
       light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels,
@@ -208,6 +209,16 @@ export class PlayerRenderer {
       case 'respawn': r.deathTime = 0; r.flags &= ~PLAYER_DEAD; break;
       case 'crit': break;
     }
+  }
+
+  /** Where a fishing line leaves the hand of a player (vanilla FishingHookRenderer.getPlayerHandPos, third person). */
+  rodTip(playerId: string, off: boolean, a: number): { x: number; y: number; z: number } | null {
+    for (const r of this.players.values()) {
+      if (r.playerId !== playerId) continue;
+      const s = Math.sin(r.body), c = Math.cos(r.body), side = off ? -0.35 : 0.35;
+      return { x: r.px + (r.x - r.px) * a + c * side - s * 0.8, y: r.py + (r.y - r.py) * a + (r.flags & PLAYER_SNEAKING ? 0.98 : 1.17), z: r.pz + (r.z - r.pz) * a - s * side - c * 0.8 };
+    }
+    return null;
   }
 
   positionOf(id: number): { x: number; y: number; z: number; yaw: number; height: number; name: string } | null {
@@ -314,7 +325,7 @@ export class PlayerRenderer {
         if ((item?.food || item?.use === 'drink') && r.use >= 7 && r.use % 4 === 0) this.onEat?.(r.look[hand], r.x, r.y + (r.flags & PLAYER_SNEAKING ? 1.27 : 1.62), r.z, r.yaw, item.use === 'drink');
       }
       for (const h of ['main', 'off'] as const) {
-        const it = r.held[h], look = it ? drawnLook(it.id, hand === h ? r.use : null, this.loaded(r, h), r.look.load) : null;
+        const it = r.held[h], look = it ? drawnLook(it.id, hand === h ? r.use : null, this.loaded(r, h), r.look.load, undefined, r.look.cast === h) : null;
         if (it && it.look !== look) { it.look = look; it.mesh.geometry = (look === null ? itemModel(it.id) : iconModel(look)).geometry; }
       }
       if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 1, r.z);

@@ -15,6 +15,8 @@ import type { Account } from './accounts';
 import { ArenaHost } from './arenaHost';
 import { Turns, type Db, type Sql, type Value } from './db';
 import { RoomChunks } from './roomChunks';
+import { clean } from './filter';
+import type { SignSide } from '../src/world/blockData';
 import { refuse } from './util';
 import type { ChunkWorkers } from './workers';
 
@@ -35,6 +37,8 @@ interface Seat extends Member {
   /** Messages of the COUNTED kind dealt with, and how many of those it knows of. */
   acted: number; told: number;
   gone: boolean;
+  /** The lines of a sign they are rewriting, as they are and as they were shown them. */
+  pen?: { lines: string[]; shown: string[] };
   /** Counted into the time played up to here. */
   since: number;
 }
@@ -322,6 +326,8 @@ export class Room {
       const { guard } = this.levelOf(id);
       guard.actor = id;
       try {
+        // (Lines they left as they saw them stay what they were.)
+        if (m.t === 'signText' && s.pen) { const { lines, shown } = s.pen; m.lines = m.lines.map((l, i) => (l === shown[i] ? lines[i] : l)); s.pen = undefined; }
         this.dimensions.handle(id, m);
       } catch (e) {
         console.error(`A ${m.t} message failed:`, e);
@@ -349,7 +355,18 @@ export class Room {
       case 'entityRemove': for (const id of msg.ids) s.moves.forget(id); break;
       case 'playerRemove': s.moves.forget(msg.id); break;
     }
-    s.out.push(msg);
+    s.out.push(s.account.filter ? this.tamed(s, msg) : msg);
+  }
+
+  /** Signs with foul words starred out, for those who have the filter on (vanilla SignText.getMessages(filtered)). */
+  private tamed(s: Seat, msg: ServerMessage): ServerMessage {
+    if (msg.t === 'blockData' && msg.data.kind === 'sign') {
+      const side = (v: SignSide): SignSide => ({ ...v, lines: v.lines.map(clean) });
+      return { ...msg, data: { ...msg.data, front: side(msg.data.front), back: side(msg.data.back) } };
+    }
+    if (msg.t !== 'editSign') return msg;
+    s.pen = { lines: msg.lines, shown: msg.lines.map(clean) };
+    return { ...msg, lines: s.pen.shown };
   }
 
   private flush(): void {

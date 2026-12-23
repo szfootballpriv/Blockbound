@@ -33,6 +33,7 @@ import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../inter
 import { raycast } from '../interaction/raycast';
 import { SEA_LEVEL, WORLD_HEIGHT } from '../world/constants';
 import { Random } from '../world/gen/random';
+import { Fishing, type Bobber } from './fishing';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
 import type { Thrown } from './thrown';
@@ -161,6 +162,8 @@ export interface ServerPlayer {
   teleportId: number;
   /** Ticks since the last attack or item switch (vanilla attackStrengthTicker, tracked by the server too). */
   attackTicker: number;
+  /** What their fishing rod has out. */
+  bobber?: Bobber | null;
   /** Item held last tick (switching items restarts the attack strength). */
   lastHeld: string | null;
   /** Last state sent, to send only changes. */
@@ -247,6 +250,7 @@ export class GameServer {
   private rng: Random;
   /** The server's dice. */
   readonly rand = (): number => this.rng.next();
+  readonly fishing = new Fishing(this);
   /** Rules of a match, where there is one: what may be changed, and whether hits count yet. */
   rules: WorldRules | null = null;
   readonly playerSync = new PlayerSync(this);
@@ -565,6 +569,7 @@ export class GameServer {
     this.blockEntities.tick();
     this.uses.tick();
     this.entities.tick();
+    this.fishing.tick();
     this.mobs.tick();
     for (const e of this.weights()) this.switches.tread(e);
     this.portals.tick();
@@ -755,7 +760,7 @@ export class GameServer {
         return;
       case 'anvilName': if (p.menu instanceof AnvilMenu) { p.menu.rename(msg.name); p.sent.menuDirty = true; } return;
       case 'useItem':
-        if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
+        if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'stopUse':
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
@@ -1972,7 +1977,7 @@ export class GameServer {
     for (const p of this.players.values()) {
       const removed: number[] = [];
       for (const id of p.tracked) {
-        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id) ?? ents.orbs.get(id);
+        const e = ents.items.get(id) ?? ents.falling.get(id) ?? ents.arrows.get(id) ?? ents.thrown.get(id) ?? ents.orbs.get(id) ?? ents.bobbers.get(id);
         if (!e && this.mobs.mobs.has(id)) continue; // mobs are synced by syncMobs
         if (!e || (e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2 * 1.1) { p.tracked.delete(id); removed.push(id); }
       }
@@ -3309,7 +3314,7 @@ export class GameServer {
    * traced here from the server's own eye position; only the angles come
    * from the client, as in vanilla's use-item packet.
    */
-  useItem(p: ServerPlayer, yaw: number, pitch: number): boolean {
+  useItem(p: ServerPlayer, yaw: number, pitch: number, hand: Hand = 'main'): boolean {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
@@ -3321,6 +3326,7 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    if (stack && item?.use === 'fish') return this.fishing.use(p, hand, yaw, pitch);
     // (No swing of the arm: vanilla answers CONSUME.)
     if (stack?.loaded) { if (!p.using && !p.stats.dead && p.gameMode !== 'spectator') this.shootCrossbow(p, yaw, pitch); return false; }
     if (stack && item?.use === 'bottle') return this.fillBottle(p, yaw, pitch);

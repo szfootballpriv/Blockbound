@@ -1,6 +1,6 @@
 import * as B from '../../blocks';
 import { IS_SOLID } from '../../blocks';
-import type { Random } from '../random';
+import { hashInts, Random } from '../random';
 import { Over, type Site } from './features';
 
 /**
@@ -54,6 +54,20 @@ function bone(put: Put, r: Random): void {
 
 const KINDS = [ribs, ribs, skull, tusks, bone];
 
+/** At every other fossil lies a ghast that has dried up (vanilla NetherFossilPieces.placeDriedGhast), from a draw of its own so all else stays where it was. */
+function dryGhast(s: Site, x: number, y: number, z: number, reach: number): void {
+  const r = new Random(hashInts(x, y, z, 0xd21ed));
+  if (r.next() >= 0.5) return;
+  for (let i = 0; i < 12; i++) {
+    const gx = x + r.nextInt(reach * 2 + 1) - reach, gz = z + r.nextInt(reach * 2 + 1) - reach;
+    for (let gy = y + 2; gy > y - 4; gy--) {
+      if (s.get(gx, gy, gz) !== B.AIR || !IS_SOLID[s.get(gx, gy - 1, gz)]) continue;
+      s.put(gx, gy, gz, B.ghastBlock({ facing: (['north', 'south', 'east', 'west'] as const)[r.nextInt(4)], hydration: 0, wet: false }), Over.Air);
+      return;
+    }
+  }
+}
+
 /** Vanilla NetherFossilStructure: down from a chance height to the first ground with air on it. */
 export function placeFossil(s: Site, r: Random): boolean {
   const x = s.cx * 16 + 4 + r.nextInt(8), z = s.cz * 16 + 4 + r.nextInt(8);
@@ -80,5 +94,6 @@ export function placeFossil(s: Site, r: Random): boolean {
     const id = axis === UP ? 0 : axis === ALONG ? along : 3 - along;
     s.put(x + dx, y + h - sunk, z + dz, B.BONE_BLOCK[id], Over.Soft);
   }
+  dryGhast(s, x, y, z, mid);
   return true;
 }

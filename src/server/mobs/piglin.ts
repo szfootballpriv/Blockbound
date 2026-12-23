@@ -32,7 +32,7 @@ const NUGGET = 'blockbound:gold_nugget';
 /** vanilla #piglin_loved. */
 export function lovedByPiglins(item: string): boolean {
   const id = item.replace('blockbound:', '');
-  return id.startsWith('golden_') || /^(gold_block|gilded_blackstone|gold_ingot|glistering_melon_slice|raw_gold|gold_ore|nether_gold_ore)$/.test(id);
+  return id.startsWith('golden_') || /^(gold_block|gilded_blackstone|gold_ingot|glistering_melon_slice|raw_gold|gold_ore|nether_gold_ore|raw_gold_block|clock|bell)$/.test(id);
 }
 const FOOD: ReadonlySet<string> = new Set(['blockbound:porkchop', 'blockbound:cooked_porkchop']);
 const REPELLENTS: ReadonlySet<string> = new Set(['blockbound:soul_torch']);
@@ -53,14 +53,13 @@ const speedy = (item: string) => (r: () => number): ItemStack => ({ item, count:
 const bottle = (item: string) => (): ItemStack => ({ item, count: 1 });
 /**
  * What a piglin gives for an ingot (the newest gameplay/piglin_bartering
- * table). Spectral arrows (weight 40) and the dried ghast (10) are not in
- * the game and take their turns with them.
+ * table).
  */
 export const BARTER: readonly Offer[] = [
   [5, speedy(ENCHANTED_BOOK)], [8, speedy('blockbound:iron_boots')],
   [8, bottle(potionItem('fire_resistance'))], [8, bottle(potionItem('fire_resistance', 'splash'))], [10, bottle(potionItem('water'))],
-  [10, some('iron_nugget', 10, 36)], [10, some('ender_pearl', 2, 4)], [20, some('string', 3, 9)], [20, some('quartz', 5, 12)],
-  [40, some('obsidian')], [40, some('crying_obsidian', 1, 3)], [40, some('fire_charge')], [40, some('leather', 2, 4)], [40, some('soul_sand', 2, 8)],
+  [10, some('iron_nugget', 10, 36)], [10, some('dried_ghast')], [10, some('ender_pearl', 2, 4)], [20, some('string', 3, 9)], [20, some('quartz', 5, 12)],
+  [40, some('spectral_arrow', 6, 12)], [40, some('obsidian')], [40, some('crying_obsidian', 1, 3)], [40, some('fire_charge')], [40, some('leather', 2, 4)], [40, some('soul_sand', 2, 8)],
   [40, some('nether_brick', 2, 8)], [40, some('gravel', 8, 16)], [40, some('blackstone', 8, 16)],
 ];
 const TOTAL = BARTER.reduce((n, [w]) => n + w, 0);

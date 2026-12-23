@@ -7,9 +7,6 @@ import { Random } from '../world/gen/random';
 /**
  * What the chests of structures hold (vanilla loot tables of the same names,
  * 26.4). A pool is rolled so many times, each roll taking one line by weight.
- * Lines whose item this game does not have yet are left out: spectral arrows,
- * lodestones, chains, banner patterns, music discs, armor trims, diamond
- * spears and enchanted golden apples.
  */
 type Count = number | readonly [min: number, max: number];
 interface Line { item: string | null; w: number; n: Count; ench?: 'any' | EnchantId; left?: readonly [number, number] }
@@ -20,6 +17,7 @@ const L = (item: string, w = 1, n: Count = 1): Line => ({ item, w, n });
 const E = (item: string, w = 1, left?: readonly [number, number], ench: 'any' | EnchantId = 'any'): Line => ({ item, w, n: 1, ench, left });
 const none = (w: number): Line => ({ item: null, w, n: 0 });
 const template = (nothing: number): Pool => ({ rolls: 1, lines: [...(nothing ? [none(nothing)] : []), L('netherite_upgrade_smithing_template')] });
+const trim = (name: string, nothing: number): Pool => ({ rolls: 1, lines: [none(nothing), L(`${name}_armor_trim_smithing_template`)] });
 
 export const LOOT: Record<string, Pool[]> = {
   nether_bridge: [
@@ -27,14 +25,16 @@ export const LOOT: Record<string, Pool[]> = {
       L('diamond', 5, [1, 3]), L('iron_ingot', 5, [1, 5]), L('gold_ingot', 15, [1, 3]), L('golden_sword', 5), L('golden_chestplate', 5), L('flint_and_steel', 5), L('nether_wart', 5, [3, 7]),
       L('saddle', 10), L('golden_horse_armor', 8), L('copper_horse_armor', 5), L('iron_horse_armor', 5), L('diamond_horse_armor', 3), L('obsidian', 2, [2, 4]),
     ] },
+    trim('rib', 14),
   ],
   bastion_bridge: [
+    { rolls: 1, lines: [L('lodestone')] },
     { rolls: [1, 2], lines: [
-      E('crossbow', 1, [0.1, 0.5]), L('gilded_blackstone', 1, [8, 12]), L('crying_obsidian', 1, [3, 8]), L('gold_block'), L('gold_ingot', 1, [4, 9]), L('iron_ingot', 1, [4, 9]), L('golden_sword'),
+      E('crossbow', 1, [0.1, 0.5]), L('spectral_arrow', 1, [10, 28]), L('gilded_blackstone', 1, [8, 12]), L('crying_obsidian', 1, [3, 8]), L('gold_block'), L('gold_ingot', 1, [4, 9]), L('iron_ingot', 1, [4, 9]), L('golden_sword'),
       E('golden_chestplate'), E('golden_helmet'), E('golden_leggings'), E('golden_boots'), E('golden_axe'),
     ] },
     { rolls: [2, 4], lines: [L('string', 1, [1, 6]), L('leather', 1, [1, 3]), L('arrow', 1, [5, 17]), L('iron_nugget', 1, [2, 6]), L('gold_nugget', 1, [2, 6])] },
-    template(9),
+    trim('snout', 11), template(9),
   ],
   bastion_hoglin_stable: [
     { rolls: 1, lines: [
@@ -45,31 +45,31 @@ export const LOOT: Record<string, Pool[]> = {
       E('golden_axe'), L('crying_obsidian', 1, [1, 5]), L('glowstone', 1, [3, 6]), L('gilded_blackstone', 1, [2, 5]), L('soul_sand', 1, [2, 7]), L('crimson_nylium', 1, [2, 7]), L('gold_nugget', 1, [2, 8]), L('leather', 1, [1, 3]),
       L('arrow', 1, [5, 17]), L('string', 1, [3, 8]), L('porkchop', 1, [2, 5]), L('cooked_porkchop', 1, [2, 5]), L('crimson_fungus', 1, [2, 7]), L('crimson_roots', 1, [2, 7]),
     ] },
-    template(9),
+    trim('snout', 11), template(9),
   ],
   bastion_other: [
     { rolls: 1, lines: [
-      E('diamond_pickaxe', 6), L('diamond_shovel', 6), E('crossbow', 6, [0.1, 0.9]), L('ancient_debris', 12), L('netherite_scrap', 4), L('golden_carrot', 12, [6, 17]), L('golden_apple', 9), E('book', 10, undefined, 'soul_speed'),
+      E('diamond_pickaxe', 6), L('diamond_shovel', 6), E('crossbow', 6, [0.1, 0.9]), L('spectral_arrow', 10, [10, 22]), L('piglin_banner_pattern', 9), L('music_disc_pigstep', 5), L('ancient_debris', 12), L('netherite_scrap', 4), L('golden_carrot', 12, [6, 17]), L('golden_apple', 9), E('book', 10, undefined, 'soul_speed'),
     ] },
     { rolls: 2, lines: [
       E('iron_sword', 2, [0.1, 0.9]), L('iron_block', 2), E('golden_boots', 1, undefined, 'soul_speed'), E('golden_axe'), L('gold_block', 2), L('crossbow'), L('gold_ingot', 2, [1, 6]), L('iron_ingot', 2, [1, 6]),
       L('golden_sword'), L('golden_chestplate'), L('golden_helmet'), L('golden_leggings'), L('golden_boots'), L('crying_obsidian', 2, [1, 5]),
     ] },
     { rolls: [3, 4], lines: [
-      L('gilded_blackstone', 2, [1, 5]), L('magma_cream', 2, [2, 6]), L('bone_block', 1, [3, 6]), L('iron_nugget', 1, [2, 8]), L('obsidian', 1, [4, 6]), L('gold_nugget', 1, [2, 8]), L('string', 1, [4, 6]), L('arrow', 2, [5, 17]), L('cooked_porkchop'),
+      L('gilded_blackstone', 2, [1, 5]), L('magma_cream', 2, [2, 6]), L('bone_block', 1, [3, 6]), L('iron_nugget', 1, [2, 8]), L('obsidian', 1, [4, 6]), L('gold_nugget', 1, [2, 8]), L('string', 1, [4, 6]), L('arrow', 2, [5, 17]), L('cooked_porkchop'), L('iron_chain', 1, [2, 10]),
     ] },
-    template(9),
+    trim('snout', 11), template(9),
   ],
   bastion_treasure: [
     { rolls: 3, lines: [
       L('netherite_ingot', 15), L('ancient_debris', 10), L('netherite_scrap', 8), L('ancient_debris', 4, 2),
-      ...['sword', 'chestplate', 'helmet', 'leggings', 'boots'].map((k) => E(`diamond_${k}`, 6, [0.8, 1])),
-      L('diamond_sword', 6), L('diamond_chestplate', 5), L('diamond_helmet', 5), L('diamond_boots', 5), L('diamond_leggings', 5), L('diamond', 5, [2, 6]),
+      ...['sword', 'spear', 'chestplate', 'helmet', 'leggings', 'boots'].map((k) => E(`diamond_${k}`, 6, [0.8, 1])),
+      L('diamond_sword', 6), L('diamond_chestplate', 5), L('diamond_helmet', 5), L('diamond_boots', 5), L('diamond_leggings', 5), L('diamond', 5, [2, 6]), L('diamond_spear', 6), L('enchanted_golden_apple', 2),
     ] },
     { rolls: [3, 4], lines: [
-      L('gold_block', 1, [2, 5]), L('iron_block', 1, [2, 5]), L('gold_ingot', 1, [3, 9]), L('iron_ingot', 1, [3, 9]), L('crying_obsidian', 1, [3, 5]), L('quartz', 1, [8, 23]), L('gilded_blackstone', 1, [5, 15]), L('magma_cream', 1, [3, 8]),
+      L('gold_block', 1, [2, 5]), L('iron_block', 1, [2, 5]), L('gold_ingot', 1, [3, 9]), L('iron_ingot', 1, [3, 9]), L('crying_obsidian', 1, [3, 5]), L('quartz', 1, [8, 23]), L('gilded_blackstone', 1, [5, 15]), L('magma_cream', 1, [3, 8]), L('spectral_arrow', 1, [12, 25]),
     ] },
-    template(0),
+    trim('snout', 11), template(0),
   ],
 };
 

@@ -12,6 +12,7 @@ import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
 import { XpOrb, type OrbHost, type SavedOrb } from './xpOrbs';
 import { splitXp } from '../player/xp';
 import { Cloud, type CloudHost, type SavedCloud } from './clouds';
+import { Bobber } from './fishing';
 import { Thrown, tickThrown, type ThrownHost, type SavedThrown } from './thrown';
 
 /** Item entities: 0.25 x 0.25 blocks, like vanilla. */
@@ -178,6 +179,8 @@ export class EntityManager {
   /** Thrown eggs in flight. */
   readonly thrown = new Map<number, Thrown>();
   readonly orbs = new Map<number, XpOrb>();
+  /** What fishing rods have out. Never saved: it goes with whoever holds the rod. */
+  readonly bobbers = new Map<number, Bobber>();
   /** Hits on mobs and players, set by the server. */
   arrowHost: ArrowHost | null = null;
   thrownHost: ThrownHost | null = null;
@@ -225,13 +228,14 @@ export class EntityManager {
     this.spawnItem(bx + r(), by + r() - ITEM_HALF, bz + r(), stack);
   }
 
-  remove(e: ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud): void {
+  remove(e: ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud | Bobber): void {
     if (e.removed && e.kind !== 'arrow' && e.kind !== 'thrown') return;
     if (e.kind === 'arrow' && !this.arrows.has(e.id)) return;
     if (e.kind === 'thrown' && !this.thrown.has(e.id)) return;
     e.removed = true;
     if (e.kind === 'item') this.items.delete(e.id);
     else if (e.kind === 'xp') this.orbs.delete(e.id);
+    else if (e.kind === 'bobber') this.bobbers.delete(e.id);
     else if (e.kind === 'cloud') this.clouds.delete(e.id);
     else if (e.kind === 'arrow') this.arrows.delete(e.id);
     else if (e.kind === 'thrown') this.thrown.delete(e.id);
@@ -240,13 +244,20 @@ export class EntityManager {
   }
 
   /** Every entity (for tracking and syncing). */
-  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud> {
+  *all(): Generator<ItemEntity | FallingBlock | Arrow | Thrown | XpOrb | Cloud | Bobber> {
     yield* this.items.values();
     yield* this.falling.values();
     yield* this.arrows.values();
     yield* this.thrown.values();
     yield* this.orbs.values();
     yield* this.clouds.values();
+    yield* this.bobbers.values();
+  }
+
+  castBobber(owner: string, hand: 'main' | 'off', x: number, y: number, z: number, luck: number, lure: number): Bobber {
+    const b = new Bobber(this.nextId++, owner, hand, x, y, z, luck, lure);
+    this.bobbers.set(b.id, b);
+    return b;
   }
 
   /**
@@ -555,7 +566,7 @@ export class EntityManager {
   storeInChunk(chunk: Chunk, unload: boolean): void {
     const list: (SavedEntity | SavedFallingBlock | SavedMob | SavedArrow | SavedThrown | SavedOrb | SavedCloud)[] = [];
     for (const e of this.all()) {
-      if (e.removed || !this.inChunk(e, chunk)) continue;
+      if (e.kind === 'bobber' || e.removed || !this.inChunk(e, chunk)) continue;
       list.push(e.save());
       if (unload) this.remove(e);
     }

@@ -102,10 +102,11 @@ export function charge(server: GameServer, p: ServerPlayer): void {
   let any = false;
   for (const f of inLine(server, p)) {
     if (server.tickCount - (c.met.get(f.id) ?? -99) < CHARGE_AGAIN) continue;
-    c.met.set(f.id, server.tickCount);
     const theirs = isMob(f) ? (f.vx * look[0] + f.vz * look[2]) * 20 : 0, closing = Math.max(0, speed - theirs);
     const does = { hurt: t <= info.hurts && closing >= CHARGE_HURTS, push: t <= info.pushes && speed >= CHARGE_PUSHES, unseat: t <= info.unseats[0] && speed >= info.unseats[1] };
+    // (Met only once it does something: speed is a mean of some ticks here, and a bearer who has just set off is not at theirs yet.)
     if (!does.hurt && !does.push && !does.unseat) continue;
+    c.met.set(f.id, server.tickCount);
     if (stab(server, p, f, weapon, 1 + Math.floor(closing * info.multiplier) + bonusDamage(weapon, targetKind(f)), does)) {
       any = true;
       server.damageItemIn(p, u.slot, 1);

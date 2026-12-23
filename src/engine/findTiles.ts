@@ -128,6 +128,10 @@ export function paintFinds(make: Make): void {
   for (const m of SPEAR_MATERIALS) { make(`${m}_spear`, (t) => spear(t, m)); make(`${m}_spear_held`, (t) => spearHeld(t, m)); }
   make('fishing_rod', (t) => rod(t, false));
   make('fishing_rod_cast', (t) => rod(t, true));
+  make('note', (t) => {
+    clear(t);
+    for (const [x, y, w, h] of [[6, 1, 2, 11], [6, 1, 7, 3], [11, 1, 2, 9], [3, 10, 5, 4], [8, 8, 5, 4], [2, 11, 6, 2], [7, 9, 6, 2]]) for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) t.set(x + i, y + j, j === 0 ? [255, 255, 255] : i === 0 ? [236, 236, 236] : [206, 206, 206]);
+  });
   make('fishing_bobber', (t) => {
     clear(t);
     for (let y = 5; y <= 11; y++) for (let x = 5; x <= 10; x++) if (Math.hypot(x - 7.5, y - 8) < 3.4) t.set(x, y, scale(y < 8 ? [222, 46, 38] : [240, 240, 240], x < 7 ? 1.08 : x > 8 ? 0.78 : 1));

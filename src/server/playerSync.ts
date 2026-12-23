@@ -32,6 +32,7 @@ function lookOf(p: ServerPlayer): PlayerLook {
   for (const s of [inv.selectedStack(), inv.offhand]) if (s && getItem(s.item)?.loads && loadTicks(s) !== CROSSBOW_LOAD_TICKS) look.load = loadTicks(s);
   const shines = [inv.selectedStack(), inv.offhand, ...inv.armor].reduce((n, s, i) => (s && (isEnchanted(s) || getItem(s.item)?.glint) ? n | (1 << i) : n), 0);
   if (shines) look.glint = shines;
+  if (p.bobber && !p.bobber.removed) look.cast = p.bobber.hand;
   if (main || off) look.loaded = main && off ? 'both' : main ? 'main' : 'off';
   return look;
 }

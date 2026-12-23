@@ -320,6 +320,13 @@ export class Particles {
     return i;
   }
 
+  /** A note off a jukebox in any colour there is (vanilla NoteParticle). */
+  note(x: number, y: number, z: number): void {
+    const i = this.heart(x, y, z), k = Math.random(), hue = (o: number) => Math.max(0, Math.sin((k + o) * Math.PI * 2) * 0.65 + 0.35);
+    this.aTex.setXYZW(i, 0, 0, tileIndex('note'), 1);
+    this.aColor.setXYZ(i, hue(0), hue(1 / 3), hue(2 / 3));
+  }
+
   /** Displeasure (vanilla ANGRY_VILLAGER, a heart in all but its picture): a little thundercloud popping up. */
   angry(x: number, y: number, z: number): void {
     const i = this.heart(x, y + 0.5, z);
@@ -397,6 +404,12 @@ export class Particles {
   }
 
   /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
+  spray(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
+    this.drip(x, y, z, 0.62, 0.78, 1);
+    const i = this.count - 1;
+    if (i < 0) return;
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
+  }
   drip(x: number, y: number, z: number, red: number, green: number, blue: number): void {
     const i = this.sprite(DRIP, x, y, z, 0, 0, 0, SMOKE_BASE + 2, 1, 0.045, 60 + Math.floor(Math.random() * 40), 0, 0.98, true);
     this.vx[i] = this.vy[i] = this.vz[i] = 0; this.box[i] = 0.05;

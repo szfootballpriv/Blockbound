@@ -40,7 +40,7 @@ describe('the blocks of the Nether', () => {
   it('all have an item to hold or belong to one, and a texture on every side', () => {
     const first = id('netherrack');
     for (const b of BLOCKS.slice(first)) {
-      if (['soul_fire', 'nether_portal', 'nether_portal_z'].includes(b.name.slice(11))) { expect(b.item, b.name).toBeNull(); continue; }
+      if (['soul_fire', 'nether_portal', 'nether_portal_z', 'bubble_column_up', 'bubble_column_down'].includes(b.name.slice(11))) { expect(b.item, b.name).toBeNull(); continue; }
       expect(itemForBlock(b.id), b.name).toBeTruthy();
     }
     expect(B.BLOCK_COUNT).toBeLessThan(4096);

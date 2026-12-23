@@ -1548,6 +1548,7 @@ export class MobManager implements MobEnv {
     m.deathTime = 0;
     m.stopNavigation();
     this.ai.get(m.id)?.goals.stopAll();
+    const jockey = m.vehicle?.type === 'chicken';
     for (const r of [...m.passengers]) r.dismount();
     if (m.riders.length) this.host.unseat(m);
     m.dismount();
@@ -1558,7 +1559,7 @@ export class MobManager implements MobEnv {
     if (src.player) this.host.killed?.(src.player.id);
     /** What whoever struck the last blow holds: Looting counts for arrows too, and Fire Aspect cooks only what it struck itself. */
     const weapon = src.player ? this.host.heldBy(src.player.id) : src.mob?.equipment.mainhand;
-    const killedWith = { looting: enchantLevel(weapon, 'looting'), cooks: (src.cause === 'player' || src.cause === 'mob') && enchantLevel(weapon, 'fire_aspect') > 0 };
+    const killedWith = { jockey, fireball: src.cause === 'fireball', looting: enchantLevel(weapon, 'looting'), cooks: (src.cause === 'player' || src.cause === 'mob') && enchantLevel(weapon, 'fire_aspect') > 0 };
     if (src.mob?.type === 'axolotl' && isPrey(m.type)) src.mob.huntWait = HUNT_COOLDOWN;
     // vanilla AxolotlAi.onStopAttacking: a player who finishes off what an axolotl fights is healed for it.
     if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 20, 20, 20)) if (o.type === 'axolotl' && o.target === `mob:${m.id}`) { this.host.axolotlHelps(src.player.id); break; }
@@ -1668,7 +1669,7 @@ export class MobManager implements MobEnv {
   }
 
   /** Vanilla entity loot tables; meat comes out cooked when the mob died burning. */
-  loot(m: Mob, byPlayer: boolean, killer?: Mob, { looting = 0, cooks = false } = {}): ItemStack[] {
+  loot(m: Mob, byPlayer: boolean, killer?: Mob, { looting = 0, cooks = false, fireball = false, jockey = false } = {}): ItemStack[] {
     const r = () => this.rand();
     const upTo = (n: number) => Math.floor(r() * (n + 1));
     const between = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
@@ -1711,6 +1712,8 @@ export class MobManager implements MobEnv {
         add('blockbound:rotten_flesh', upTo(2));
         // vanilla zombie loot: a rare drop for a player kill, 2.5%: an iron ingot, a carrot or a potato.
         if (rare(0.025, 0.035, 0.01)) plain(['blockbound:iron_ingot', 'blockbound:carrot', m.fire > 0 || cooks ? 'blockbound:baked_potato' : 'blockbound:potato'][Math.floor(r() * 3)], 1);
+        // A baby on a chicken had the disc about its chicken.
+        if (byPlayer && m.type === 'zombie' && m.baby && jockey) plain('blockbound:music_disc_lava_chicken', 1);
         break;
       case 'drowned':
         // vanilla drowned loot: rotten flesh, and 11% a copper ingot for a player kill.
@@ -1733,7 +1736,7 @@ export class MobManager implements MobEnv {
         break;
       }
       // The newest entity loot tables of the Nether's mobs.
-      case 'ghast': add('blockbound:ghast_tear', upTo(1)); add('blockbound:gunpowder', upTo(2)); break;
+      case 'ghast': add('blockbound:ghast_tear', upTo(1)); add('blockbound:gunpowder', upTo(2)); if (fireball && byPlayer) plain('blockbound:music_disc_tears', 1); break;
       case 'blaze': if (byPlayer) add('blockbound:blaze_rod', upTo(1)); break;
       case 'wither_skeleton':
         add('blockbound:coal', between(-1, 1)); add('blockbound:bone', upTo(2));

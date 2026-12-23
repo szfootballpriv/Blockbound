@@ -1,3 +1,5 @@
+import { Bobbers } from '../engine/Bobbers';
+import { discOf } from '../inventory/discs';
 import { setLiveView, tickLive } from '../engine/liveLooks';
 import { liveIcons } from '../ui/icons';
 import { enchantLevel, loadTicks } from '../inventory/enchantments';
@@ -194,6 +196,7 @@ export class Game {
   portalView = 0;
   /** The player's status effects, counted down here. */
   readonly effects = new ActiveEffects();
+  private bobbers: Bobbers;
   private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c));
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
@@ -335,6 +338,14 @@ export class Game {
     renderer.scene.add(this.lightning.group);
     this.decor = new BlockDecor(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.decor.group);
+    this.bobbers = new Bobbers(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    renderer.scene.add(this.bobbers.group);
+    this.decor.onDisc = (x, y, z, item, played) => {
+      const k = `${x},${y},${z}`, disc = item ? discOf(item) : undefined;
+      if (!disc) { this.discs.delete(k); return; }
+      this.discs.set(k, { x, y, z, left: disc.seconds * 20 - played });
+      if (played < 40 && Math.hypot(x + 0.5 - this.physics.x, y + 0.5 - this.physics.y, z + 0.5 - this.physics.z) < 65) this.hooks.toast(`Now Playing: ${disc.title}`);
+    };
     this.decor.onBurn = (x, y, z, items) => {
       // vanilla CampfireBlockEntity.particleTick: slow smoke that rises for blocks, and wisps off the food.
       const r = Math.random, signal = B.isHay(this.world.getBlock(x, y - 1, z)), side = () => r() / 3 * (r() < 0.5 ? 1 : -1);
@@ -533,6 +544,7 @@ export class Game {
         break;
       case 'fx':
         this.fxSound(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
+        this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
@@ -583,11 +595,13 @@ export class Game {
         if (msg.entity.kind === 'arrow') this.arrows.add(msg.entity);
         else if (msg.entity.kind === 'xp') this.orbs.add(msg.entity);
         else if (msg.entity.kind === 'cloud') this.hazes.add(msg.entity);
+        else if (msg.entity.kind === 'bobber') this.bobbers.add(msg.entity);
         else this.items.add(msg.entity);
         break;
       case 'entityMoves':
         this.items.moves(msg.data);
         this.arrows.moves(msg.data);
+        this.bobbers.moves(msg.data);
         this.orbs.moves(msg.data);
         break;
       case 'entityRemove':
@@ -596,6 +610,7 @@ export class Game {
         this.arrows.remove(msg.ids);
         this.orbs.remove(msg.ids);
         this.hazes.remove(msg.ids);
+        this.bobbers.remove(msg.ids);
         break;
       case 'mobAdd':
         this.mobs.add(msg.mob);
@@ -749,7 +764,8 @@ export class Game {
     this.mobs.world = this.particles.world = world;
     this.ambient.watch(world);
     this.decor.watch(world);
-    for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.growFx]) r.clear();
+    this.discs.clear();
+    for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.bobbers, this.growFx]) r.clear();
     this.renderer.clearMobCracks();
     this.interaction.reset();
     this.envRefresh = 0;
@@ -921,6 +937,15 @@ export class Game {
   }
 
   /** Sounds for server effects (vanilla volumes and pitches). */
+  /** Spray and bubbles about a fishing line (vanilla FISHING, BUBBLE and SPLASH particles). */
+  private fishFx(kind: string, x: number, y: number, z: number): void {
+    const r = Math.random, drop = (n: number, wide: number, up: number) => { for (let i = 0; i < n; i++) this.particles.spray(x + (r() - 0.5) * wide, y + 0.05, z + (r() - 0.5) * wide, (r() - 0.5) * up * 0.5, r() * up, (r() - 0.5) * up * 0.5); };
+    if (kind === 'fishTrail') drop(3, 0.25, 0.08);
+    else if (kind === 'fishRipple') drop(2, 0.2, 0.05);
+    else if (kind === 'bobberSplash') drop(8, 0.35, 0.14);
+    else if (kind === 'fishBites') drop(22, 0.5, 0.24);
+  }
+
   private fxSound(kind: string, x: number, y: number, z: number, id?: string, power?: number): void {
     const at = { x, y, z };
     switch (kind) {
@@ -935,6 +960,10 @@ export class Game {
       // (Until these have sounds of their own.)
       case 'strip': this.sfx('dig.wood', { ...at, pitch: 1.3 }); break;
       case 'carve': this.sfx('sheep.shear', at); break;
+      // (Their own sounds come with the sound overhaul.)
+      case 'cast': case 'reel': this.sfx('attack.sweep', { ...at, volume: 0.25, pitch: kind === 'cast' ? 0.6 : 1.5 }); break;
+      case 'bobberSplash': this.sfx('splash', { ...at, volume: 0.15, pitch: 1.4 }); break;
+      case 'fishBites': this.sfx('splash', { ...at, volume: 0.35, pitch: 1.1 }); break;
       case 'loom': this.sfx('armor.equip_leather', { ...at, pitch: 0.9 }); break;
       case 'spearJab': this.sfx('attack.sweep', { ...at, volume: 0.6, pitch: power ? 1.15 : 1.35 }); break;
       case 'spearHit': this.sfx('attack.strong', { ...at, pitch: 0.9 }); break;
@@ -1112,7 +1141,7 @@ export class Game {
         const { yaw } = at;
         for (let i = 0; i < 7; i++) {
           const d = 0.4 + 0.1 * i, fx = -Math.sin(yaw), fz = -Math.cos(yaw);
-          this.particles.poof(at.x + fx * 0.95, at.y + MOBS[type].eyeHeight * (at.baby ? 0.5 : 1), at.z + fz * 0.95, fx * d * 0.35, 0, fz * d * 0.35);
+          this.particles.poof(at.x + fx * 0.95, at.y + MOBS[type].eyeHeight * (at.baby ? MOBS[type].babyScale : 1), at.z + fz * 0.95, fx * d * 0.35, 0, fz * d * 0.35);
         }
         break;
       }
@@ -1127,7 +1156,7 @@ export class Game {
       case 'love':
       case 'heart': {
         // vanilla Animal.handleEntityEvent(18): 7 hearts around the body; in love, one every half second.
-        const d = MOBS[type], k = at.baby ? 0.5 : 1;
+        const d = MOBS[type], k = at.baby ? d.babyScale : 1;
         for (let i = ev === 'heart' ? 1 : 7; i > 0; i--) {
           const g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.02;
           this.particles.heart(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + Math.random() * d.height * k + 0.5, at.z + (Math.random() * 2 - 1) * d.width * k, g(), g(), g());
@@ -1138,7 +1167,7 @@ export class Game {
       case 'angry':
         // vanilla Villager.addParticlesAroundSelf: five over its head and shoulders.
         for (let i = 0; i < 5; i++) {
-          const w = MOBS[type].width, x = at.x + (Math.random() * 2 - 1) * w, y = at.y + 1 + Math.random() * MOBS[type].height * (at.baby ? 0.5 : 1), z = at.z + (Math.random() * 2 - 1) * w;
+          const w = MOBS[type].width, x = at.x + (Math.random() * 2 - 1) * w, y = at.y + 1 + Math.random() * MOBS[type].height * (at.baby ? MOBS[type].babyScale : 1), z = at.z + (Math.random() * 2 - 1) * w;
           if (ev === 'happy') this.particles.happy(x, y, z); else this.particles.angry(x, y, z);
         }
         break;
@@ -1307,6 +1336,7 @@ export class Game {
     this.orbs.update(a);
     this.books.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.arrows.update(a);
+    this.bobbers.update(a, cam, (owner, off) => (owner === this.playerId ? this.ownRodTip(cam, off, a) : this.others.rodTip(owner, off, a)));
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering && !this.rises, yaw: this.yaw, pitch: this.pitch };
     this.mobs.lookedAt = this.interaction.entityTarget?.id ?? null;
@@ -1479,6 +1509,8 @@ export class Game {
     // would fill the view (they rise from below into sight, as in vanilla's first person).
     this.effects.tick();
     this.hazes.tick(this.physics.x, this.physics.z);
+    this.bobbers.tick();
+    this.hand.cast = this.bobbers.handOf(this.playerId);
     if (this.stats.effects.length && this.state === 'playing' && Math.random() < (this.effects.get('invisibility') ? 1 / 15 : 0.25)) {
       const c = effectColour(this.effects.all.map((e) => [e.id, e]));
       const p = this.physics;
@@ -1489,11 +1521,12 @@ export class Game {
       if (!at || left <= 0) { this.growFx.delete(id); continue; }
       this.growFx.set(id, left - 1);
       if (left % 4 !== 0) continue;
-      const d = MOBS[at.type], k = at.baby ? 0.5 : 1;
+      const d = MOBS[at.type], k = at.baby ? d.babyScale : 1;
       this.particles.happy(at.x + (Math.random() * 2 - 1) * d.width * k, at.y + 0.5 + Math.random() * d.height * k, at.z + (Math.random() * 2 - 1) * d.width * k);
     }
     this.lightning.tick();
     this.decor.tick(this.physics.x, this.physics.y + 1.6, this.physics.z);
+    this.tickDiscs();
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
     setLiveView({ x: this.physics.x, z: this.physics.z, yaw: this.yaw, dimension: this.world.dimension.id, spawn: this.compassAt, time: this.dayTime });
     tickLive();
@@ -1612,6 +1645,22 @@ export class Game {
     if (!l || this.mount!.seat !== 0 || !(l.type === 'happy_ghast' ? l.extra?.body : l.extra?.saddle && MOBS[l.type].mount?.saddle)) return false;
     // A strider goes where it likes unless warped fungus is held out before it (vanilla Strider.getControllingPassenger).
     return l.type !== 'strider' || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === 'blockbound:warped_fungus_on_a_stick');
+  }
+
+  /** Where the line leaves this player's own rod, in the first person (vanilla: a point on the near plane, moved by the swing). */
+  private ownRodTip(cam: THREE.PerspectiveCamera, off: boolean, a: number): { x: number; y: number; z: number } {
+    const swing = Math.sin(Math.sqrt(this.hand.swingAt(a)) * Math.PI), h = Math.tan(HAND_FOV * Math.PI / 360) * 0.685;
+    const v = new THREE.Vector3((off ? -1 : 1) * 0.525 * h * cam.aspect, 0.42 * h, -0.685).applyEuler(new THREE.Euler(-swing * 0.7, (off ? -1 : 1) * swing * 0.5, 0));
+    return v.multiplyScalar(cam.fov / HAND_FOV).applyMatrix4(cam.matrixWorld);
+  }
+
+  /** Jukeboxes that play, and for how many ticks yet. */
+  private discs = new Map<string, { x: number; y: number; z: number; left: number }>();
+  private tickDiscs(): void {
+    for (const [k, d] of this.discs) {
+      if (--d.left <= 0) { this.discs.delete(k); continue; }
+      if (d.left % 20 === 0) this.particles.note(d.x + 0.5, d.y + 1.2, d.z + 0.5);
+    }
   }
 
   /** On a happy ghast the jump key takes them up. */
@@ -1780,6 +1829,8 @@ export class Game {
     this.renderer.scene.remove(this.lightning.group);
     this.lightning.clear();
     this.renderer.scene.remove(this.decor.group);
+    this.renderer.scene.remove(this.bobbers.group);
+    this.bobbers.dispose();
     this.decor.dispose();
     this.particles.dispose();
     this.hand.dispose();
