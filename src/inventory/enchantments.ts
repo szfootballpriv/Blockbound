@@ -9,7 +9,7 @@ import { getItem, type ItemDef } from './items';
 export type EnchantId =
   | 'binding_curse' | 'vanishing_curse' | 'frost_walker' | 'sharpness' | 'smite' | 'bane_of_arthropods' | 'power' | 'piercing' | 'sweeping_edge'
   | 'multishot' | 'fire_aspect' | 'flame' | 'knockback' | 'punch' | 'protection' | 'blast_protection' | 'fire_protection' | 'projectile_protection'
-  | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider'
+  | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed'
   | 'thorns' | 'unbreaking' | 'infinity' | 'mending';
 /** The enchantments on an item, with their levels. */
 export type Enchants = Partial<Record<EnchantId, number>>;
@@ -33,6 +33,8 @@ export interface EnchantDef {
   /** Not offered by an enchanting table. */
   treasure?: boolean;
   curse?: boolean;
+  /** Not among what librarians sell or chests hold at random (vanilla: not in #tradeable). */
+  elsewhere?: boolean;
 }
 
 const kind = (...kinds: string[]) => (i: ItemDef) => !!i.tool && kinds.includes(i.tool.kind);
@@ -74,6 +76,8 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'respiration', name: 'Respiration', weight: 2, max: 3, min: [10, 10], maxCost: [40, 10], anvil: 4, on: worn('head') },
   { id: 'aqua_affinity', name: 'Aqua Affinity', weight: 2, max: 1, min: [1, 0], maxCost: [41, 0], anvil: 4, on: worn('head') },
   { id: 'depth_strider', name: 'Depth Strider', weight: 2, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots' },
+  // Only piglins have it to give (and chests of their bastions).
+  { id: 'soul_speed', name: 'Soul Speed', weight: 1, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 8, on: worn('feet'), treasure: true, elsewhere: true },
   { id: 'thorns', name: 'Thorns', weight: 1, max: 3, min: [10, 20], maxCost: [60, 20], anvil: 8, on: armor, primary: worn('chest') },
   { id: 'unbreaking', name: 'Unbreaking', weight: 5, max: 3, min: [5, 8], maxCost: [55, 8], anvil: 2, on: wears },
   { id: 'infinity', name: 'Infinity', weight: 1, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 8, on: bow, group: 'arrows' },
@@ -206,7 +210,7 @@ export const fireAspectTicks = (level: number): number => 80 * level;
 export const sweepRatio = (level: number): number => (level > 0 ? level / (level + 1) : 0);
 
 const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor']);
-const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown']);
+const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireball']);
 
 /**
  * How much of what armor lets through the enchantments on it keep out,

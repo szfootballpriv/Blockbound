@@ -16,7 +16,7 @@ const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
 /** Buttons and pressure plates that are down. */
 const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
 for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id)) RANDOM_TICKING[id] = 1;
@@ -72,6 +72,8 @@ export class WorldSim {
   /** Turtle eggs cracked (`hatched` 0) or hatched (how many) here. */
   onEgg: ((x: number, y: number, z: number, id: number, hatched: number) => void) | null = null;
   /** Frogspawn hatched here (it is gone already). */
+  /** A portal in a world of the living had its random tick: something may come through. */
+  onPortalTick: ((x: number, y: number, z: number) => void) | null = null;
   onHatch: ((x: number, y: number, z: number) => void) | null = null;
   /** A button or plate that is down has been so for its time. */
   onSwitch: ((x: number, y: number, z: number) => void) | null = null;
@@ -372,6 +374,7 @@ export class WorldSim {
       else if (growSapling(w, x, y, z, this.rng)) this.stats.treesGrown++;
       return;
     }
+    if (id === B.NETHER_PORTAL_X || id === B.NETHER_PORTAL_Z) { if (w.dimension.natural) this.onPortalTick?.(x, y, z); return; }
     const egg = B.EGG_STATE[id];
     if (egg) {
       // vanilla TurtleEggBlock.randomTick: on sand, before dawn or 1 time in 500, they crack further and then hatch.

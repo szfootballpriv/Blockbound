@@ -42,6 +42,7 @@ export function newMount(type: MobType, rand: Rand): MountData {
     case 'horse': return { ...base, health: randomHealth(rand), speed: randomSpeed(rand), jump: randomJump(rand) };
     case 'skeleton_horse': return { ...base, health: 15, speed: 0.2, jump: randomJump(rand) };
     case 'camel': return { ...base, health: 32, speed: 0.09, jump: 0.42 };
+    case 'strider': return { ...base, health: 20, speed: 0.175, jump: 0 };
     // vanilla Llama.setRandomStrength: 1-3, or up to 5 one time in 25.
     case 'llama': case 'trader_llama': return { ...base, health: randomHealth(rand), speed: 0.175, jump: 0.5, strength: 1 + int(rand, rand() < 0.04 ? 5 : 3) };
     default: return { ...base, health: randomHealth(rand), speed: 0.175, jump: 0.5 };
@@ -69,7 +70,7 @@ export const randomLlama = (rand: Rand): string => LLAMA_COLOURS[int(rand, LLAMA
 /** Give a foal what it has from its parents (vanilla Horse.getBreedOffspring and setOffspringAttributes). */
 export function inheritHorse(child: Mob, a: Mob, b: Mob, rand: Rand): void {
   const m = child.steed, p = a.steed, q = b.steed;
-  if (!m || !p || !q || child.type === 'camel') return;
+  if (!m || !p || !q || child.type === 'camel' || child.type === 'strider') return;
   if (child.type === 'llama' || child.type === 'trader_llama') {
     // vanilla Llama.getBreedOffspring: as strong as either parent at best, and now and then a little stronger.
     m.strength = Math.min(5, int(rand, Math.max(p.strength, q.strength)) + 1 + (rand() < 0.03 ? 1 : 0));
@@ -136,6 +137,7 @@ export function mountBusy(m: Mob): boolean {
  * grazes a while on grass when left alone, and rears up and down.
  */
 export function tickMount(m: Mob, env: MobEnv): void {
+  if (m.type === 'strider') return;
   if (Math.floor(env.rand() * 900) === 0 && m.health < m.maxHealth) { m.health = Math.min(m.maxHealth, m.health + 1); m.extraVersion++; }
   if (m.type === 'camel') return;
   if (m.type !== 'skeleton_horse' && !m.noAi) {

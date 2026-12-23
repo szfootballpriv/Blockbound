@@ -2,7 +2,7 @@ import type { ClientMessage } from '../game/protocol';
 import { enchantLevel } from '../inventory/enchantments';
 import { gravityOf } from '../mobs/effects';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, isInLava, isInWater, moveBox, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, moveBox, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
 import type { ServerPlayer } from './GameServer';
@@ -18,7 +18,7 @@ const BURST = 40, RATE = 21;
 const LATE_TICKS = 40;
 const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
 
-interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean }
+interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean; soul: boolean }
 
 interface State {
   /** The most horizontal and upward speed the next move can start with. */
@@ -100,16 +100,16 @@ export class MoveGuard {
   }
 
   private gait(p: ServerPlayer): Gait {
-    const e = p.stats.effects, level = e.get('jump_boost'), strider = Math.min(3, enchantLevel(p.inventory.armor[3], 'depth_strider'));
+    const e = p.stats.effects, level = e.get('jump_boost'), strider = Math.min(3, enchantLevel(p.inventory.armor[3], 'depth_strider')), soul = Math.min(3, enchantLevel(p.inventory.armor[3], 'soul_speed'));
     return {
-      speed: p.stats.speedFactor(), strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
+      speed: p.stats.speedFactor() * (soul && onSouls(this.world, p) ? soulFactor(soul) : 1), soul: soul > 0, strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
       grace: e.has('dolphins_grace'), feather: e.has('slow_falling'),
     };
   }
 
   /** The best of now and the last moments, for the client hears of an effect's end late. */
   private recentGait(p: ServerPlayer, s: State): Gait {
-    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather });
+    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather, soul: a.soul || b.soul });
     const g = this.gait(p), t = this.tick();
     if (t - s.gaitTick >= LATE_TICKS) { s.gaits = [s.gaits[1], g]; s.gaitTick = t; } else s.gaits[1] = best(s.gaits[1], g);
     return best(s.gaits[0], s.gaits[1]);
@@ -221,7 +221,7 @@ export class MoveGuard {
     if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
 
     const onGround = m.onGround && (landed || endOn);
-    s.vh = d * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m));
+    s.vh = d * drag * (flying || water || lava || g.soul ? 1 : groundSpeed(this.world, m));
     const kept = caught >= 0 || onGround ? 0 : dy; // (caught in a web, all motion is lost)
     if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
     else {

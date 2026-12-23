@@ -40,6 +40,10 @@ export interface PathMob {
   flies?: boolean;
   /** Swims through water in any direction; a 'fish' never leaves it (vanilla SwimNodeEvaluator, AmphibiousNodeEvaluator). */
   swimmer?: 'fish' | 'amphibious' | null;
+  /** Walks on lava as on ground (vanilla Strider: LAVA malus 0). */
+  lavaWalker?: boolean;
+  /** Fire and magma do not bother it (vanilla fireImmune: DAMAGE_FIRE and DANGER_FIRE malus 0). */
+  fireproof?: boolean;
 }
 
 /** Most a mob may drop to reach a node (vanilla getMaxFallDistance: 3). */
@@ -61,10 +65,7 @@ function collisionTop(id: number): number {
   return Number.isNaN(COLLISION[o]) ? 0 : COLLISION[o + 4];
 }
 
-function harmful(id: number): boolean {
-  if (id === MAGMA_BLOCK) return true;
-  return FLUID_KIND[id] === FLUID_LAVA || FIRE_AGE[id] >= 0 || id === CACTUS;
-}
+
 
 /** Cell footprint of a mob: 1 for up to a block wide, 2 for spiders (vanilla floor(width + 1)). */
 export function footprint(width: number): number {
@@ -89,6 +90,8 @@ class Evaluator {
   readonly bushProof: boolean;
   readonly flies: boolean;
   readonly swimmer: 'fish' | 'amphibious' | null;
+  readonly lavaWalker: boolean;
+  readonly fireproof: boolean;
   /** What is known of each cell so far: a search asks the same of a cell many times, and nothing changes meanwhile. */
   private readonly free = new Map<number, boolean>();
   private readonly floors = new Map<number, Floor>();
@@ -99,7 +102,17 @@ class Evaluator {
     this.bushProof = mob.bushProof === true;
     this.flies = mob.flies === true;
     this.swimmer = mob.swimmer ?? null;
+    this.lavaWalker = mob.lavaWalker === true;
+    this.fireproof = mob.fireproof === true;
   }
+
+  /** Something it had better not touch. */
+  harmful(id: number): boolean {
+    if (id === CACTUS) return true;
+    if (id === MAGMA_BLOCK || FIRE_AGE[id] >= 0) return !this.fireproof;
+    return FLUID_KIND[id] === FLUID_LAVA && !this.lavaWalker;
+  }
+  private lava(x: number, y: number, z: number): boolean { return FLUID_KIND[this.block(x, y, z)] === FLUID_LAVA; }
 
   /** A sweet berry bush in the body's cells (mobs go round them when they can). */
   inBush(x: number, y: number, z: number): boolean {
@@ -132,7 +145,9 @@ class Evaluator {
   private findFree(x: number, y: number, z: number): boolean {
     for (let dy = 0; dy < this.fh; dy++) for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
       const id = this.block(x + dx, y + dy, z + dz);
-      if (this.blocks(id) || harmful(id)) return false;
+      if (this.blocks(id) || this.harmful(id)) return false;
+      // On lava, never down in it.
+      if (this.lavaWalker && dy > 0 && FLUID_KIND[id] === FLUID_LAVA) return false;
     }
     return true;
   }
@@ -150,8 +165,9 @@ class Evaluator {
     for (let dz = 0; dz < this.fw; dz++) for (let dx = 0; dx < this.fw; dx++) {
       const feet = this.block(x + dx, y, z + dz);
       if (FLUID_KIND[feet] === FLUID_WATER) water = true;
+      if (this.lavaWalker && (FLUID_KIND[feet] === FLUID_LAVA || this.lava(x + dx, y - 1, z + dz))) { solid = true; continue; }
       const below = this.block(x + dx, y - 1, z + dz);
-      if (harmful(below)) return 'danger';
+      if (this.harmful(below)) return 'danger';
       // A door is no floor (vanilla: the top of a door panel is never a walkable node).
       if (collisionTop(below) >= 0.4 /* turtle eggs too */ && !DOOR_STATE[below] && !IS_TALL[below]) solid = true;
     }
@@ -162,7 +178,7 @@ class Evaluator {
   nearDanger(x: number, y: number, z: number): boolean {
     for (let dz = -1; dz <= this.fw; dz++) for (let dx = -1; dx <= this.fw; dx++) {
       if (dx >= 0 && dx < this.fw && dz >= 0 && dz < this.fw) continue;
-      if (harmful(this.block(x + dx, y, z + dz))) return true;
+      if (this.harmful(this.block(x + dx, y, z + dz))) return true;
     }
     return false;
   }

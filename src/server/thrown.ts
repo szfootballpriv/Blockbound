@@ -17,6 +17,7 @@ export interface SavedThrown {
   item: string;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
+  fireball?: 'big' | 'small';
 }
 
 export interface ThrownHost {
@@ -24,6 +25,8 @@ export interface ThrownHost {
   targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, owner?: number | string | null): Iterable<ArrowTarget>;
   /** It struck an entity (vanilla onHitEntity: a zero-damage hit that still knocks back). */
   hitEntity(t: Thrown, target: ArrowTarget): void;
+  /** It struck a block, on the side (nx, ny, nz). */
+  hitBlock?(t: Thrown, x: number, y: number, z: number, nx: number, ny: number, nz: number): void;
   /** It broke, against an entity or a block (vanilla onHit). */
   broke(t: Thrown): void;
 }
@@ -40,13 +43,17 @@ export class Thrown {
   /** The entity it broke on, if any. */
   struck: ArrowTarget | null = null;
   owner: number | string | null = null;
+  /** A ghast's fireball or a blaze's: it flies straight on, faster and faster, and burns (vanilla AbstractHurtingProjectile). */
+  fireball: 'big' | 'small' | null = null;
+  /** Where it was before its last tick of flight. */
+  lastX: number; lastY: number; lastZ: number;
   /** Position last sent to clients. */
   sentX = NaN; sentY = NaN; sentZ = NaN;
   /** Never changes in flight (kept for the shared entity sync). */
   stackChanged = false;
 
   constructor(readonly id: number, readonly item: string, x: number, y: number, z: number) {
-    this.x = x; this.y = y; this.z = z;
+    this.x = this.lastX = x; this.y = this.lastY = y; this.z = this.lastZ = z;
   }
 
   /** Launch like vanilla Projectile.shootFromRotation (speed 1.5, inaccuracy 1 for a player's throw). */
@@ -59,11 +66,11 @@ export class Thrown {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: 0 };
+    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.fireball === 'big' ? 3 : this.fireball ? 0.75 : 0 };
   }
 
   save(): SavedThrown {
-    return { kind: 'thrown', item: this.item, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz };
+    return { kind: 'thrown', item: this.item, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, ...(this.fireball ? { fireball: this.fireball } : {}) };
   }
 
   static load(id: number, s: SavedThrown): Thrown | null {
@@ -71,6 +78,7 @@ export class Thrown {
     const t = new Thrown(id, s.item, s.x, s.y, s.z);
     t.vx = s.vx; t.vy = s.vy; t.vz = s.vz;
     t.age = 100;
+    if (s.fireball === 'big' || s.fireball === 'small') t.fireball = s.fireball;
     return t;
   }
 }
@@ -78,6 +86,13 @@ export class Thrown {
 /** Vanilla ThrowableProjectile.tick. */
 export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
   t.age++;
+  t.lastX = t.x; t.lastY = t.y; t.lastZ = t.z;
+  if (t.fireball) {
+    // vanilla AbstractHurtingProjectile.applyInertia: pushed on by a tenth of a block a tick, slowed by a twentieth.
+    const v = Math.hypot(t.vx, t.vy, t.vz), wet = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
+    const k = v > 1e-9 ? (1 + 0.1 / v) * (wet ? 0.8 : 0.95) : 0;
+    t.vx *= k; t.vy *= k; t.vz *= k;
+  }
   const dx = t.vx, dy = t.vy, dz = t.vz;
   const block = clipBlocks(world, t.x, t.y, t.z, dx, dy, dz);
   const reach = block ? block.t : 1;
@@ -94,11 +109,18 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost): void {
     t.x += dx * k; t.y += dy * k; t.z += dz * k;
     t.struck = hit;
     if (hit) host.hitEntity(t, hit);
+    else if (block && host.hitBlock) {
+      // Which side it came in by: the one its last step crossed.
+      const px = t.x - dx * 1e-3, py = t.y - dy * 1e-3, pz = t.z - dz * 1e-3, c = [px - block.bx - 0.5, py - block.by - 0.5, pz - block.bz - 0.5], a = c.map(Math.abs), i = a[1] >= a[0] && a[1] >= a[2] ? 1 : a[0] >= a[2] ? 0 : 2;
+      const n = [0, 0, 0]; n[i] = Math.sign(c[i]);
+      host.hitBlock(t, block.bx, block.by, block.bz, n[0], n[1], n[2]);
+    }
     host.broke(t);
     t.removed = true;
     return;
   }
   t.x += dx; t.y += dy; t.z += dz;
+  if (t.fireball) { if (t.y < -64 || t.age > 600) t.removed = true; return; }
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
   const drag = inWater ? 0.8 : 0.99;
   t.vx *= drag; t.vy *= drag; t.vz *= drag;

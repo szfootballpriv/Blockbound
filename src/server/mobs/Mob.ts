@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
 import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
-import { COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
+import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING,
@@ -129,6 +129,12 @@ export interface SavedMob {
   /** Neutral mobs: ticks of anger left and at whom (vanilla AngerTime, AngryAt). */
   angerTime?: number;
   angryAt?: string;
+  offhand?: ItemStack;
+  admiring?: number;
+  pockets?: ItemStack[];
+  homesick?: number;
+  noGold?: number;
+  carried?: string;
   /** Ticks until a portal takes it again (vanilla PortalCooldown). */
   portalWait?: number;
 }
@@ -283,6 +289,33 @@ export class Mob implements MovingBody {
   squid: { tx: number; ty: number; tz: number; beat: number; rate: number; push: number } | null = null;
   /** Bees: what it carries, where it lives and what it is up to. */
   bee: BeeData | null = null;
+  /** What a charging boar's next blow deals (it varies), when that is not the usual. */
+  blow: number | null = null;
+  /** Piglins: what it holds up in its other hand, for how long it will look at it, how long it wants none, and what it has pocketed. */
+  offhand: ItemStack | null = null;
+  admiring = 0;
+  noGold = 0;
+  pockets: ItemStack[] = [];
+  /** Piglins and hoglins: ticks out of the Nether; ticks until it has an appetite, or feels like hunting, again. */
+  homesick = 0;
+  fedFor = 0;
+  huntIn = 0;
+  /** What it runs from, and for how long yet (a player's id or `mob:<id>`). */
+  fleeing: { from: string; ticks: number } | null = null;
+  /** Hoglins: ticks it stays calm after a scare. */
+  calm = 0;
+  /** Blazes: alight, about to shoot. */
+  blazing = false;
+  /** Striders: shivering out of the lava; led on by its rider's fungus; ticks into a spurt, of how many. */
+  cold = false;
+  lured = false;
+  spurt = 0;
+  spurtFor = 0;
+  /** Endermen: the block it carries (by name), when it last went for someone, and ticks it has looked into someone's eyes. */
+  carried: string | null = null;
+  targetSince = 0;
+  staredAt = false;
+  setOffhand(st: ItemStack | null): void { this.offhand = st; this.extraVersion++; }
   /** Glow squid: ticks it stays dark after a hit. */
   darkTicks = 0;
   /** Dolphins: ticks until their skin is dry. */
@@ -467,7 +500,7 @@ export class Mob implements MovingBody {
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return this.steed ? this.steed.health : (this.type === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   /** What messages call it. */
   get displayName(): string { return this.customName ?? this.def.displayName; }
@@ -478,6 +511,9 @@ export class Mob implements MovingBody {
   get angry(): boolean { return this.angerTime > 0; }
   /** Follow range attribute: how far it notices and paths to targets. */
   get followRange(): number { return this.def.followRange * this.followBonus; }
+  /** PathMob: striders walk on lava; what does not burn walks through fire. */
+  get lavaWalker(): boolean { return this.def.lavaWalker; }
+  get fireproof(): boolean { return this.def.fireImmune; }
   /** PathMob: foxes do not mind sweet berry bushes. */
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
@@ -491,7 +527,9 @@ export class Mob implements MovingBody {
    */
   get moveSpeed(): number {
     if (this.type === 'witch' && this.eating) return 0; // vanilla SPEED_MODIFIER_DRINKING takes away all it has
-    const base = this.steed ? this.steed.speed : this.type === 'slime' ? 0.2 + 0.1 * slimeSize(this.variant) : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' ? this.def.speed * 1.5 : this.def.speed;
+    const base = this.steed ? this.steed.speed * (this.cold ? 0.66 : 1) : this.def.family === 'slime' ? 0.2 + 0.1 * slimeSize(this.variant) : this.type === 'panda' && this.variant === 'lazy' ? 0.07 : this.baby && this.def.category === 'monster' && !this.def.young ? this.def.speed * (this.type === 'piglin' ? 1.2 : 1.5)
+      // vanilla: an angry zombified piglin is a little quicker, an enderman after someone much, and a shivering strider slower.
+      : this.def.speed + (this.type === 'zombified_piglin' && this.angerTime > 0 ? 0.05 : this.type === 'enderman' && this.target !== null ? 0.15 : 0);
     return this.effects.size ? base * speedMultiplier((id) => this.effects.get(id)) : base;
   }
   /** Turtles: where home is, on the way there, and ticks into digging a nest (0: not laying). */
@@ -506,7 +544,7 @@ export class Mob implements MovingBody {
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
   /** A player holds the reins: saddled, and someone in front (vanilla getControllingPassenger). */
-  get ridden(): boolean { return this.rideInput !== null && this.riders.length > 0 && this.steed?.saddle != null; }
+  get ridden(): boolean { return (this.type !== 'strider' || this.lured) && this.rideInput !== null && this.riders.length > 0 && this.steed?.saddle != null; }
   get alive(): boolean { return !this.dead && !this.removed; }
 
   /** The held item's id, if any. */
@@ -516,7 +554,7 @@ export class Mob implements MovingBody {
 
   /** Armor points: the mob's own plus what it wears (vanilla armor attribute with item modifiers). */
   get armor(): number {
-    let a = this.def.armor;
+    let a = this.def.armor + (this.type === 'magma_cube' ? 3 * slimeSize(this.variant) : 0);
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) a += getItem(st.item)?.armor?.defense ?? 0; }
     if (this.steed?.body) a += getItem(this.steed.body.item)?.horseArmor?.defense ?? 0;
     return Math.min(30, a);
@@ -546,7 +584,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.type === 'slime' ? slimeSize(this.variant) : this.def.attack;
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : this.blow ?? this.def.attack;
     return Math.max(0, base + weapon + fx);
   }
 
@@ -655,13 +693,13 @@ export class Mob implements MovingBody {
   get swimmer(): 'fish' | 'amphibious' | null { return this.def.swimmer; }
 
   get flags(): number {
-    return (this.fire > 0 ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
+    return (this.fire > 0 || this.blazing ? MOB_ON_FIRE : 0) | (this.sheared ? MOB_SHEARED : 0) | (this.aggressive ? MOB_AGGRESSIVE : 0) | (this.climbing ? MOB_CLIMBING : 0)
       | (this.baby ? MOB_BABY : 0) | (this.drawTicks >= 0 ? MOB_DRAWING : 0) | (this.effects.has('invisibility') ? MOB_INVISIBLE : 0)
-      | (this.conversionTime >= 0 || (this.trader?.cure ?? -1) >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
-      | (this.angry ? MOB_ANGRY : 0) | (this.interested ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
+      | (this.conversionTime >= 0 || this.homesick > 0 || (this.trader?.cure ?? -1) >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
+      | (this.angry || (this.type === 'enderman' && this.target !== null) ? MOB_ANGRY : 0) | (this.interested || this.staredAt || this.admiring > 0 ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
       | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
-      | (this.eating ? MOB_EATING : 0) | (this.scared ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0);
+      | (this.eating ? MOB_EATING : 0) | (this.scared || this.cold ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0);
   }
 
   /** Equipment, vehicle and effect swirl colour for clients. */
@@ -686,6 +724,8 @@ export class Mob implements MovingBody {
     if (this.steed?.saddle) { e.saddle = true; any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
     if (this.puff) { e.puff = this.puff; any = true; }
+    const inHand = this.offhand?.item ?? this.carried;
+    if (inHand) { e.offhand = inHand; any = true; }
     const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
     if (stage) { e.stage = stage; any = true; }
     if (this.leash) { e.leash = this.leash.holder; any = true; }
@@ -734,6 +774,11 @@ export class Mob implements MovingBody {
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.puff) s.puff = this.puff;
+    if (this.offhand) { s.offhand = { ...this.offhand }; s.admiring = this.admiring; }
+    if (this.pockets.length) s.pockets = this.pockets.map((st) => ({ ...st }));
+    if (this.homesick > 0) s.homesick = this.homesick;
+    if (this.noGold > 0) s.noGold = this.noGold;
+    if (this.carried) s.carried = this.carried;
     if (this.home) s.home = [this.home.x, this.home.y, this.home.z];
     if (this.def.dolphin) s.moisture = this.moisture;
     if (this.trader) s.trader = saveTrader(this.trader);
@@ -1217,6 +1262,14 @@ export class Mob implements MovingBody {
     const r = this.rideInput!, mount = this.steed!;
     this.yaw = this.headYaw = wrap(r.yaw);
     this.pitch = r.pitch * 0.5;
+    if (this.type === 'strider') {
+      // vanilla Strider.getRiddenInput and getRiddenSpeed, ItemBasedSteering: always onward after the fungus, in spurts when it is waved.
+      if (this.spurtFor > 0 && this.spurt++ > this.spurtFor) this.spurtFor = this.spurt = 0;
+      const boost = this.spurtFor > 0 ? 1 + 1.15 * Math.sin(this.spurt / this.spurtFor * Math.PI) : 1;
+      this.speed = mount.speed * (this.cold ? 0.35 : 0.55) * boost;
+      this.forward = 1; this.strafe = 0; this.jumping = false; this.leap = 0;
+      return;
+    }
     const dash = this.def.mount!.dash;
     // vanilla Camel.getRiddenSpeed: it gallops while its rider sprints, but not right after a dash.
     this.sprinting = !!dash && !!r.sprint && r.forward > 0 && this.dashWait === 0;
@@ -1272,10 +1325,14 @@ export class Mob implements MovingBody {
     this.inLava = !this.inWater && isInLava(world, this, h);
     if (this.jumpDelay > 0) this.jumpDelay--;
     if (this.ridden) this.steer(world);
+    if (this.def.lavaWalker) this.inLava = false;
     if (this.jumping) {
-      if (this.inWater || this.inLava) this.vy += 0.04;
+      const cube = this.type === 'magma_cube';
+      // vanilla MagmaCube.goDownInWater / jumpInLiquid: a leap out of lava, the higher the larger.
+      if (cube && this.inLava) this.vy = 0.22 + slimeSize(this.variant) * 0.05;
+      else if (this.inWater || this.inLava) this.vy += 0.04;
       else if (this.onGround && this.jumpDelay === 0) {
-        this.vy = (this.def.hops ? this.hopPower() : JUMP_POWER) + (this.effects.has('jump_boost') ? 0.1 * (this.effects.get('jump_boost')!.amplifier + 1) : 0);
+        this.vy = (this.def.hops ? this.hopPower() : cube ? JUMP_POWER + slimeSize(this.variant) * 0.1 : JUMP_POWER) + (this.effects.has('jump_boost') ? 0.1 * (this.effects.get('jump_boost')!.amplifier + 1) : 0);
         this.jumpDelay = 10;
         if (this.def.hops && this.forward > 0 && this.vx * this.vx + this.vz * this.vz < 0.01) {
           // vanilla Rabbit.jumpFromGround: a push forward from a standing start.
@@ -1291,6 +1348,11 @@ export class Mob implements MovingBody {
     const wasOnGround = this.onGround;
     if (this.def.drifts) {
       this.moveSelf(world); // vanilla Squid.travel: its own pulses are all that moves it
+      this.fallDistance = 0;
+    } else if (this.def.floats) {
+      this.moveSelf(world);
+      const k = this.inWater ? 0.8 : this.inLava ? 0.5 : 0.91;
+      this.vx *= k; this.vy *= k; this.vz *= k;
       this.fallDistance = 0;
     } else if (swimming) {
       // vanilla Drowned.travel: swimming under water, no gravity, drag 0.9.
@@ -1342,6 +1404,7 @@ export class Mob implements MovingBody {
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
       if (this.def.flutters && !this.onGround && !this.hovering && this.vy < 0) this.vy *= 0.6;
     }
+    if (this.def.lavaWalker) this.standOnLava(world);
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
     if (this.def.climbs) this.climbing = this.horizontalCollision;
@@ -1355,6 +1418,24 @@ export class Mob implements MovingBody {
     }
     if (dy < 0) this.fallDistance -= dy;
     return 0;
+  }
+
+  /**
+   * Lava holds it up at half its height, as if it were a slab (vanilla
+   * LiquidBlock.STABLE_SHAPE and Strider.floatStrider); from further down
+   * it rises.
+   */
+  private standOnLava(world: World): void {
+    const h = this.width / 2 - 1e-6, y = Math.floor(this.y + 1e-6);
+    const lava = (x: number, cy: number, z: number) => FLUID_KIND[world.getBlockOr(x, cy, z, 0)] === FLUID_LAVA;
+    for (let z = Math.floor(this.z - h); z <= Math.floor(this.z + h); z++) for (let x = Math.floor(this.x - h); x <= Math.floor(this.x + h); x++) {
+      if (!lava(x, y, z)) continue;
+      if (lava(x, y + 1, z)) { this.vy = this.vy * 0.5 + 0.05 + GRAVITY; this.fallDistance = 0; return; }
+      const top = y + 0.5;
+      if (this.y > top || this.vy > 0) continue;
+      if (this.y < top - 0.1) this.y = Math.min(top, this.y + 0.1); else this.y = top;
+      this.vy = 0; this.onGround = true; this.fallDistance = 0;
+    }
   }
 
   /** The block it was caught in last tick (a sweet berry bush), or -1 (vanilla stuckSpeedMultiplier). */

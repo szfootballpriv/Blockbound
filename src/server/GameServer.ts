@@ -52,6 +52,10 @@ import { ORB_HALF, ORB_SIZE } from './xpOrbs';
 import { addLevels, deathXp } from '../player/xp';
 import { BYPASSES_ARMOR, EAT_TICKS, PlayerStats, deathMessage, type SurvivalEnv } from './PlayerStats';
 import { MobManager } from './mobs/manager';
+import { GUARDED } from './mobs/piglin';
+import { spurt } from './mobs/nether';
+import { validFloor } from './mobs/spawner';
+import { portalAxis } from '../world/portalShape';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
@@ -178,6 +182,7 @@ export function createServerPlayer(init: {
   };
 }
 
+const LURE = 'blockbound:warped_fungus_on_a_stick', PEARL = 'blockbound:ender_pearl';
 const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
@@ -291,6 +296,13 @@ export class GameServer {
     };
     this.sim.onHatch = (x, y, z) => { this.mobs.hatch(x, y, z); };
     this.sim.onEgg = (x, y, z, id, hatched) => { this.breakFx(x, y, z, id); if (hatched) this.mobs.hatchTurtles(x, y, z, hatched); };
+    this.sim.onPortalTick = (x, y, z) => {
+      // vanilla NetherPortalBlock.randomTick: now and then a zombified piglin comes through on its own.
+      if (!this.mobs.spawning || this.rng.nextInt(2000) >= DIFFICULTIES.indexOf(this._difficulty)) return;
+      while (portalAxis(this.world.getBlock(x, y, z))) y--;
+      if (!validFloor(this.world.getBlock(x, y, z)) || ![...this.players.values()].some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < 128 * 128)) return;
+      this.mobs.spawnFinalized('zombified_piglin', x + 0.5, y + 1, z + 0.5, this.rng.next() * Math.PI * 2, 'structure').portalWait = 300;
+    };
     this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
@@ -341,6 +353,14 @@ export class GameServer {
         const dx = p.x - m.x, dz = p.z - m.z;
         t.shoot(dx, p.y + (p.height ?? 1.8) / 3 - t.y + Math.hypot(dx, dz) * 0.2, dz, 1.5, 10, () => this.rng.next());
       },
+      fireball: (m, x, y, z, dx, dy, dz, big) => {
+        const t = this.entities.spawnThrown('blockbound:fire_charge', x, y, z), d = Math.hypot(dx, dy, dz) || 1;
+        t.fireball = big ? 'big' : 'small';
+        t.owner = m.id;
+        t.vx = dx / d * 0.1; t.vy = dy / d * 0.1; t.vz = dz / d * 0.1;
+      },
+      hurl: (id, vx, vy, vz) => { const p = this.players.get(id); if (p) this.fling(p, vx, vy, vz); },
+      steadiness: (id) => { const p = this.players.get(id); return p ? p.inventory.armor.reduce((n, st) => n + (st ? getItem(st.item)?.armor?.steady ?? 0 : 0), 0) : 0; },
       throwPotion: (m, p, item) => {
         // vanilla Witch.performRangedAttack: a slow lob, higher the farther the target is.
         const t = this.entities.spawnThrown(item, m.x, m.eyeY - 0.1, m.z);
@@ -418,6 +438,12 @@ export class GameServer {
     this.entities.thrownHost = {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
+      hitBlock: (t, x, y, z, nx, ny, nz) => {
+        // vanilla SmallFireball.onHitBlock: it sets fire to the side it hits.
+        if (t.fireball !== 'small' || (typeof t.owner !== 'string' && !this.mobs.griefing)) return;
+        const fx = x + nx, fy = y + ny, fz = z + nz, f = this.world.getBlockOr(fx, fy, fz, 1) === AIR ? fireStateAt(this.world, fx, fy, fz, 0) : -1;
+        if (f >= 0) this.world.setBlock(fx, fy, fz, f);
+      },
       broke: (t) => this.thrownBroke(t),
     };
     this.portals = new Portals(this, opts.portals);
@@ -900,6 +926,8 @@ export class GameServer {
   private tickRider(p: ServerPlayer): void {
     const m = this.mounted(p);
     if (!m || !m.alive) { this.getOff(p); return; }
+    // vanilla Strider.getControllingPassenger: it goes where a warped fungus on a stick leads it.
+    if (m.type === 'strider' && m.riders[0] === p.id) m.lured = p.inventory.selectedStack()?.item === LURE || p.inventory.offhand?.item === LURE;
     this.sitOn(p, m);
     p.stats.fallDistance = 0;
     // vanilla #dismounts_underwater: all but the skeleton horse.
@@ -927,7 +955,7 @@ export class GameServer {
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
   private openMount(p: ServerPlayer, m: Mob | null): boolean {
-    if (!m || !m.steed || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
+    if (!m || !m.steed || m.type === 'strider' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
     this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
     return true;
   }
@@ -1654,7 +1682,8 @@ export class GameServer {
     const R = SPLASH_RANGE;
     for (const o of this.bodies(t.x - R, t.y - R / 2, t.z - R, t.x + R, t.y + R / 2, t.z + R)) {
       if (Math.hypot(o.x - t.x, o.y - t.y, o.z - t.z) >= R) continue;
-      if ('inventory' in o) o.stats.fire = 0; else o.fire = 0;
+      if ('inventory' in o) o.stats.fire = 0;
+      else { o.fire = 0; if (o.def.hatesWater) this.mobs.hurt(o, 1, { cause: 'magic' }); }
     }
   }
 
@@ -1969,6 +1998,7 @@ export class GameServer {
       attackable: p.gameMode !== 'creative' && !p.stats.dead, held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking), riding: p.riding ?? undefined,
+      gold: p.inventory.armor.some((st) => st?.item.startsWith('blockbound:golden_')),
       health: p.stats.health, hasEffect: (id) => p.stats.effects.has(id),
     };
   }
@@ -2009,7 +2039,7 @@ export class GameServer {
     if (p.stats.dead || p.sleeping || p.using) return false;
     this.playerSync.event(p, 'swing');
     const m = this.mobs.mobs.get(id);
-    if (!m) return attackPlayer(this, p, this.playerSync.byEntity(id));
+    if (!m) return this.batBack(p, id) || attackPlayer(this, p, this.playerSync.byEntity(id));
     if (!m.alive) return false;
     const h = m.width / 2;
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
@@ -2047,6 +2077,20 @@ export class GameServer {
     if (dealt > 2) this.fxAt('damageIndicator', m.x, m.y + m.height * 0.5, m.z, Math.floor(dealt * 0.5));
     afterHit(this, p, m, weapon, true);
     this.hitCosts(p, item);
+    return true;
+  }
+
+  /** A ghast's fireball struck by a player goes where they look, and is theirs now (vanilla AIM_DEFLECT). */
+  private batBack(p: ServerPlayer, id: number): boolean {
+    const t = this.entities.thrown.get(id);
+    if (t?.fireball !== 'big' || t.removed) return false;
+    const ey = p.y + eyeHeight(p.sneaking);
+    if (this.outOfReach(p, p.x, ey, p.z, id, { x: t.x, y: t.y - 0.5, z: t.z }, 0.5, 1)) return false;
+    const c = Math.cos(p.pitch);
+    t.owner = p.id; t.age = 0;
+    t.vx = -Math.sin(p.yaw) * c; t.vy = Math.sin(p.pitch); t.vz = -Math.cos(p.yaw) * c;
+    p.attackTicker = 0;
+    this.fxAt('attackStrong', p.x, ey, p.z);
     return true;
   }
 
@@ -2183,10 +2227,12 @@ export class GameServer {
       if (held?.item === 'blockbound:shears' && !p.sneaking && this.mobs.shearMount(m)) { this.damageHeldItem(p, 1); return true; }
       // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
       if (p.sneaking && (!m.isVehicle || m.def.mount!.seats > 1) && this.openMount(p, m)) return true;
-      const used = this.mobs.interactMount(m, p.id, held?.item ?? null);
+      const used = this.mobs.interactMount(m, p.id, held?.item ?? null, p.sneaking);
       if (used === 'used') useOne();
       return used === 'ride' ? this.getOn(p, m) : used !== false;
     }
+    // vanilla PiglinAi.mobInteract: an ingot for something in return.
+    if (held && this.mobs.offerGold(m, held.item)) { useOne(); return true; }
     if (m.def.tameable) {
       const used = this.mobs.interactPet(m, p.id, held?.item ?? null, held?.damage);
       if (used === 'used') useOne();
@@ -2366,7 +2412,7 @@ export class GameServer {
    */
   throwHeld(p: ServerPlayer, yaw: number, pitch: number): boolean {
     const stack = p.inventory.selectedStack();
-    if (!stack || p.stats.dead || p.gameMode === 'spectator') return false;
+    if (!stack || p.stats.dead || p.gameMode === 'spectator' || (p.cooldowns.get(stack.item) ?? 0) > this.tickCount) return false;
     const cp = Math.cos(pitch);
     const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
     t.owner = p.id;
@@ -2374,6 +2420,7 @@ export class GameServer {
     const bottle = stack.item === 'blockbound:experience_bottle', splash = bottle || getItem(stack.item)?.splash; // vanilla ExperienceBottleItem: the same, a little faster
     t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, bottle ? 0.7 : splash ? 0.5 : 1.5, 1, () => this.rng.next());
     this.fx('eggThrow', p.x, p.y + 1.5, p.z);
+    if (stack.item === PEARL) this.setCooldown(p, PEARL, 20);
     if (p.gameMode !== 'creative') {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
@@ -2388,6 +2435,7 @@ export class GameServer {
    */
   private thrownHit(t: Thrown, target: ArrowTarget): void {
     if (getItem(t.item)?.splash || t.item === 'blockbound:experience_bottle') return; // the burst does it all
+    if (t.fireball) { this.fireballHit(t, target); return; }
     const back = { x: -t.vx, z: -t.vz };
     if (t.item === 'blockbound:llama_spit') {
       // vanilla LlamaSpit.onHitEntity: one point of damage, and the target knows who spat.
@@ -2399,7 +2447,8 @@ export class GameServer {
     if (target.kind === 'mob') {
       const m = this.mobs.mobs.get(target.id as number);
       const thrower = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
-      if (m) this.mobs.hurt(m, 0, { cause: 'thrown', from: { x: m.x + back.x, z: m.z + back.z }, player: thrower ? { id: thrower.id, x: thrower.x, z: thrower.z } : undefined });
+      // vanilla Snowball.onHitEntity: a snowball hurts a blaze.
+      if (m) this.mobs.hurt(m, m.type === 'blaze' && t.item === 'blockbound:snowball' ? 3 : 0, { cause: 'thrown', from: { x: m.x + back.x, z: m.z + back.z }, player: thrower ? { id: thrower.id, x: thrower.x, z: thrower.z } : undefined });
       return;
     }
     const p = this.players.get(target.id as string);
@@ -2416,6 +2465,12 @@ export class GameServer {
    * chick hatches - 1 time in 32 of those, four.
    */
   private thrownBroke(t: Thrown): void {
+    if (t.fireball) {
+      // vanilla LargeFireball.onHit; whose it was last answers for it.
+      if (t.fireball === 'big') this.explode({ x: t.x, y: t.y, z: t.z, power: 1, fire: this.mobs.griefing, breaks: this.mobs.griefing, cause: 'explosion', by: this.thrower(t.owner) });
+      return;
+    }
+    if (t.item === PEARL) { this.pearlLands(t); return; }
     const potion = getItem(t.item)?.potion;
     if (potion) { this.splash(t, potion); return; }
     if (t.item === 'blockbound:experience_bottle') { // vanilla ThrownExperienceBottle.onHit
@@ -2432,6 +2487,44 @@ export class GameServer {
       const chick = this.mobs.spawn('chicken', t.x, t.y, t.z, yaw);
       chick.setGrowAge(BABY_START_AGE);
     }
+  }
+
+  /** A fireball struck someone: a ghast's for 6, a blaze's for 5 and five seconds of fire (vanilla LargeFireball and SmallFireball.onHitEntity). */
+  private fireballHit(t: Thrown, target: ArrowTarget): void {
+    const small = t.fireball === 'small', amount = small ? 5 : 6, by = this.thrower(t.owner);
+    if (target.kind === 'mob') {
+      const m = this.mobs.mobs.get(target.id as number);
+      if (!m) return;
+      const was = m.fire;
+      if (small && !m.def.fireImmune) setAlight(m, 100);
+      const player = by && 'inventory' in by ? by : undefined, mob = by && !('inventory' in by) ? by : undefined;
+      if (this.mobs.hurt(m, amount, { cause: 'fireball', mob, player: player && { id: player.id, x: player.x, z: player.z }, from: { x: m.x - t.vx, z: m.z - t.vz } }) <= 0) m.fire = was;
+      return;
+    }
+    const p = this.players.get(target.id as string);
+    if (!p || (typeof t.owner === 'string' && t.owner !== p.id && !this.pvp)) return;
+    const was = p.stats.fire;
+    p.stats.lastAttacker = by ? ('inventory' in by ? by.name : by.displayName) : '';
+    if (small) p.stats.ignite(100);
+    const { dealt, fresh } = this.strike(p, p.stats.scaleMobDamage(amount), 'fireball', t);
+    if (dealt <= 0) { p.stats.fire = was; return; }
+    if (by && !('inventory' in by)) this.mobs.noteFight(p.id, 'hurtBy', by);
+    if (fresh) this.knock(p, { strength: 0.4, x: -t.vx, z: -t.vz });
+  }
+
+  /** An ender pearl breaks, and whoever threw it is there (vanilla ThrownEnderpearl.onHit); it hurts like a fall. */
+  private pearlLands(t: Thrown): void {
+    this.fx('thrownBreak', t.x, t.y, t.z, t.item);
+    this.fx('blink', t.x, t.y, t.z);
+    const p = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
+    if (!p || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return;
+    this.fx('blink', p.x, p.y, p.z);
+    // Where it was a moment before it broke; a little aside or up when there is no room there.
+    const spots = [0, 0.3, 0.6, 1].flatMap((up) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => ({ x: t.lastX + dx, y: t.lastY + up, z: t.lastZ + dz })));
+    const to = spots.find((s) => fitsPose(this.world, s, false)) ?? spots[0];
+    this.teleport(p, to.x, to.y, to.z);
+    p.stats.lastAttacker = '';
+    if (p.gameMode !== 'creative') this.damage(p, 5, 'fall');
   }
 
   /** Pick up landed arrows the player may take (vanilla AbstractArrow.playerTouch). */
@@ -2613,6 +2706,8 @@ export class GameServer {
     const kind = getBlock(id).menu;
     if (!kind) return false;
     this.closeMenu(p, false);
+    // vanilla: piglins who see it take it ill when their chests are opened.
+    if (kind === 'chest' || kind === 'barrel') this.mobs.angerPiglins(this.mobPlayer(p), true);
     const valid = () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead;
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
@@ -2768,6 +2863,7 @@ export class GameServer {
     this.record?.(p, 'break');
     this.breakFx(x, y, z, id);
     if (hive && !silk) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
+    if (GUARDED.has(id)) this.mobs.angerPiglins(this.mobPlayer(p), false);
     if (B.INFESTED_HOST[id] !== undefined && p.gameMode === 'survival' && !silk) this.mobs.releaseSilverfish(x, y, z);
     if (p.gameMode === 'survival') {
       for (const s of lootFor(lootId, held, this.rand)) this.entities.popResource(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
@@ -3128,6 +3224,13 @@ export class GameServer {
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
+    if (stack?.item === LURE) {
+      // vanilla FoodOnAStickItem.use: wave it for a spurt.
+      const m = this.mounted(p);
+      if (!m || m.type !== 'strider' || !m.ridden || !spurt(m, this.rand)) return false;
+      this.damageHeldItem(p, 1);
+      return true;
+    }
     // (No swing of the arm: vanilla answers CONSUME.)
     if (stack?.loaded) { if (!p.using && !p.stats.dead && p.gameMode !== 'spectator') this.shootCrossbow(p, yaw, pitch); return false; }
     if (stack && item?.use === 'bottle') return this.fillBottle(p, yaw, pitch);

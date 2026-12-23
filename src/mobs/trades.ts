@@ -175,10 +175,12 @@ export const TRADER_STOCK: { pick: number; wares: Ware[] }[] = [
 ];
 
 const stack = ([item, count]: [string, number]): ItemStack => ({ item: `blockbound:${item}`, count });
+/** What librarians have (vanilla #tradeable). */
+const SOLD = ENCHANTMENTS.filter((e) => !e.elsewhere);
 /** The enchantments of a ware, and the emeralds they cost on top (vanilla enchant_with_levels and enchant_randomly with their additional cost). */
 function enchantWare(w: Ware, rand: () => number): { ench: Enchants; cost: number } {
   if (w.ench === 'book') {
-    const e = ENCHANTMENTS[Math.floor(rand() * ENCHANTMENTS.length)], level = 1 + Math.floor(rand() * e.max);
+    const e = SOLD[Math.floor(rand() * SOLD.length)], level = 1 + Math.floor(rand() * e.max);
     return { ench: { [e.id]: level }, cost: (2 + Math.floor(rand() * (5 + level * 10)) + 3 * level) * (e.treasure ? 2 : 1) - 1 };
   }
   const level = 5 + Math.floor(rand() * 15);

@@ -1476,6 +1476,7 @@ export class Game {
         sprint: playing && this.input.sprint && canSprint, yaw: this.yaw,
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
+        soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
         grace: this.stats.effects.includes('dolphins_grace'),
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world);

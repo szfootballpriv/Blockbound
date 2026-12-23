@@ -109,6 +109,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'milk'
   /** A sheep was dyed (vanilla item.dye.use); an egg was thrown, and broke (`id`: the item, for crumbs). */
   | 'dye' | 'eggThrow' | 'thrownBreak'
+  /** Someone or something is suddenly here, or gone from here. */
+  | 'blink'
   /** A zombie bangs on a wooden door, and breaks it down (vanilla entity.zombie.attack_wooden_door / break_wooden_door). */
   | 'doorBang' | 'doorBreak'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
@@ -131,6 +133,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
   | 'hotFloor' | 'badRespawn'
+  /** A ghast's or a blaze's fireball. */
+  | 'fireball'
   | 'sweetBerryBush'
   /** A snowball: no damage, only the push. */
   | 'thrown'
@@ -211,6 +215,8 @@ export interface MobExtra {
   saddle?: boolean;
   chest?: boolean;
   body?: string;
+  /** Piglins: what they hold up to look at; endermen: the block they carry. */
+  offhand?: string;
   /** Pufferfish: how blown up it is (1 or 2). */
   puff?: number;
   /** Turtles: carrying eggs (1) or digging a nest for them (2); axolotls: playing dead (1); bees: covered in pollen (1), without a sting (2). */
@@ -232,8 +238,10 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'tongue'
   /** A squid's arms close, and it lets out ink. */
   | 'pulse' | 'ink'
-  /** A llama spat. */
+  /** A llama spat, or a blaze. */
   | 'spit'
+  /** A ghast is about to shoot; an enderman is somewhere else all at once. */
+  | 'warn' | 'blink'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
   | 'converted'
   /** Taming: it took to the player (hearts) or did not (smoke) (vanilla entity events 7 and 6). */

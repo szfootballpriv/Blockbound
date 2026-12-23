@@ -38,7 +38,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn'): void;
   /** Leave experience at a spot. */
   dropXp(x: number, y: number, z: number, amount: number): void;
   /** Give a player a status effect. */
@@ -97,7 +97,7 @@ export interface MobEnv {
   /** Settle on its owner's shoulder, if it touches them and they will have it (vanilla setEntityOnShoulder). */
   sitOnShoulder(m: Mob): boolean;
   /** Dropped items within `r` blocks on each axis that can be picked up, of one kind if given. */
-  itemsNear(x: number, y: number, z: number, r: number, item?: string): Iterable<{ x: number; y: number; z: number }>;
+  itemsNear(x: number, y: number, z: number, r: number, item?: string): Iterable<{ x: number; y: number; z: number; stack: ItemStack }>;
   /** A fox picks a ripe berry bush: one berry for its empty mouth, the rest dropped (vanilla FoxEatBerriesGoal.pickSweetBerries). */
   foxPicksBerries(m: Mob, x: number, y: number, z: number): void;
   /** Is it raining anywhere; do bees keep to their hives now (night or rain)? */
@@ -128,6 +128,16 @@ export interface MobEnv {
   villagerChild(a: Mob, b: Mob): boolean;
   /** Throw a stack to someone. */
   throwTo(m: Mob, to: Mob, stack: ItemStack): void;
+  /** Throw a stack towards a point (vanilla BehaviorUtils.throwItem). */
+  throwAt(m: Mob, x: number, y: number, z: number, stack: ItemStack): void;
+  /** Wear or hold something when it is better than what it has; false when it is not. */
+  equip(m: Mob, stack: ItemStack): boolean;
+  /** Send a fireball from (x, y, z) along (dx, dy, dz): a ghast's that blows up, or a blaze's that burns. */
+  fireball(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number, big: boolean): void;
+  /** It is somewhere else all at once: show it where it was and where it is. */
+  blinked(m: Mob, from: { x: number; y: number; z: number }): void;
+  /** Could this block be here (vanilla canSurvive)? */
+  fits(block: number, x: number, y: number, z: number): boolean;
   /** Pollen falls on a cell: a crop or berry bush there grows by one stage. */
   growCrop(x: number, y: number, z: number): boolean;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
@@ -145,6 +155,8 @@ export interface MobPlayer {
   held: string | null;
   sneaking: boolean;
   sprinting?: boolean;
+  /** Wears a piece of gold (piglins). */
+  gold?: boolean;
   /** How much of the usual distance they are noticed from (sneaking, invisible). */
   visible?: number;
   /** Which way a player looks (for animals a quick turn scares). */

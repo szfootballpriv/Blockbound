@@ -11,11 +11,12 @@ export type HorseArmorMaterial = (typeof HORSE_ARMOR_MATERIALS)[number];
 export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' | 'skeleton'
   | 'husk' | 'drowned' | 'stray' | 'cave_spider' | 'wolf' | 'rabbit' | 'fox' | 'cat' | 'ocelot' | 'parrot' | 'goat' | 'polar_bear' | 'armadillo' | 'panda' | 'frog' | 'tadpole' | 'bat' | 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'llama' | 'trader_llama' | 'camel'
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
-  | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader';
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader'];
+  | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
+  | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman';
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman'];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama';
+export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
 export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
@@ -34,6 +35,8 @@ export interface MountDef {
   temper: number;
   /** Takes any rider from birth, as if tame (camels). */
   gentle?: boolean;
+  /** Not to be sat on without a saddle (striders); true or absent: it may. */
+  bare?: boolean;
   /** A charged jump is a dash forward, with a pause between dashes (camels). */
   dash?: boolean;
 }
@@ -116,6 +119,14 @@ export interface MobDef {
   flutters: boolean;
   /** Speed in the air for mobs that fly (vanilla flying_speed); 0: it cannot. */
   flySpeed: number;
+  /** Floats: only its own pushes move it, and it never lands (vanilla Ghast.travel). */
+  floats: boolean;
+  /** Water hurts it (vanilla isSensitiveToWater). */
+  hatesWater: boolean;
+  /** Stands and walks on lava (vanilla Strider.canStandOnFluid). */
+  lavaWalker: boolean;
+  /** Leaves this much experience (0: what is usual for its kind). */
+  xp: number;
   /** Hangs in the air wherever it is (vanilla setNoGravity: bees). */
   hovers: boolean;
   /** Not caught or hurt by sweet berry bushes (vanilla: foxes and bees). */
@@ -311,7 +322,7 @@ export const slimeSize = (variant: string | undefined): number => Math.max(1, Ma
 /** How large it is next to its kind's full size: salmon by size, pufferfish by how blown up they are (vanilla getDefaultDimensions). */
 export function sizeFactor(type: MobType, variant: string | undefined, puff: number | undefined): number {
   if (type === 'salmon') return variant === 'small' ? 0.5 : variant === 'large' ? 1.5 : 1;
-  if (type === 'slime') return slimeSize(variant);
+  if (type === 'slime' || type === 'magma_cube') return slimeSize(variant);
   return type === 'pufferfish' ? (puff === 2 ? 1 : puff === 1 ? 0.7 : 0.5) : 1;
 }
 
@@ -329,7 +340,7 @@ const FLOWERS: readonly string[] = ['dandelion', 'poppy', 'blue_orchid', 'allium
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, hovers: false, bushProof: false, ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     spawnOn: ['blockbound:grass_block'], ...d,
   };
@@ -497,12 +508,35 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'zombie_villager', eggColours: [0x563c33, 0x799c65], displayName: 'Zombie Villager', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2,
     followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7,
   }),
+  // The Nether's own (see server/mobs/nether.ts, piglin.ts, strider.ts), and endermen.
+  ghast: def({ type: 'ghast', eggColours: [0xf9f9f9, 0xbcbcbc], displayName: 'Ghast', category: 'monster', maxHealth: 10, width: 4, height: 4, eyeHeight: 2.6, speed: 0.1, followRange: 100, fireImmune: true, floats: true, noFallDamage: true }),
+  blaze: def({ type: 'blaze', eggColours: [0xf6b201, 0xfff87e], displayName: 'Blaze', category: 'monster', maxHealth: 20, width: 0.6, height: 1.8, speed: 0.23, attack: 6, followRange: 48, fireImmune: true, hatesWater: true, flutters: true, noFallDamage: true, xp: 10 }),
+  wither_skeleton: def({ type: 'wither_skeleton', eggColours: [0x141414, 0x474d4d], displayName: 'Wither Skeleton', category: 'monster', maxHealth: 20, width: 0.7, height: 2.4, eyeHeight: 2.1, speed: 0.25, attack: 4, fireImmune: true, undead: true, scale: 1.2, ridingOffset: -0.875 }),
+  magma_cube: def({ type: 'magma_cube', eggColours: [0x340000, 0xfcfc00], displayName: 'Magma Cube', category: 'monster', maxHealth: 1, width: 0.52, height: 0.52, eyeHeight: 0.325, speed: 0.2, fireImmune: true, noFallDamage: true }),
+  zombified_piglin: def({
+    type: 'zombified_piglin', eggColours: [0xea9393, 0x4c7129], displayName: 'Zombified Piglin', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.79, speed: 0.23, attack: 5, armor: 2,
+    followRange: 35, fireImmune: true, undead: true, ridingOffset: -0.7,
+  }),
+  piglin: def({ type: 'piglin', eggColours: [0x995f40, 0xf9f3a4], displayName: 'Piglin', category: 'monster', maxHealth: 16, width: 0.6, height: 1.95, eyeHeight: 1.79, speed: 0.35, attack: 5, ridingOffset: -0.7 }),
+  piglin_brute: def({ type: 'piglin_brute', eggColours: [0x592a10, 0xf9f3a4], displayName: 'Piglin Brute', category: 'monster', maxHealth: 50, width: 0.6, height: 1.95, eyeHeight: 1.79, speed: 0.35, attack: 7, followRange: 12, ridingOffset: -0.7, xp: 20 }),
+  hoglin: def({ type: 'hoglin', eggColours: [0xc66e55, 0x5f6464], displayName: 'Hoglin', category: 'monster', young: true, maxHealth: 40, width: 1.3964844, height: 1.4, speed: 0.3, attack: 6, steady: 0.6, food: ['blockbound:crimson_fungus'], seatHeight: 1.4 }),
+  zoglin: def({ type: 'zoglin', eggColours: [0xc66e55, 0xe6e6e6], displayName: 'Zoglin', category: 'monster', maxHealth: 40, width: 1.3964844, height: 1.4, speed: 0.3, attack: 6, steady: 0.6, fireImmune: true, undead: true }),
+  strider: def({
+    type: 'strider', eggColours: [0x9c3436, 0x4d494d], displayName: 'Strider', category: 'creature', maxHealth: 20, width: 0.9, height: 1.7, speed: 0.175, panicSpeed: 1.65, fireImmune: true, hatesWater: true, lavaWalker: true, noFallDamage: true,
+    food: ['blockbound:warped_fungus'], tempt: ['blockbound:warped_fungus', 'blockbound:warped_fungus_on_a_stick'], temptSpeed: 1.4, seatHeight: 1.7,
+    mount: { seats: 1, saddle: true, armor: null, chest: false, temper: 0, gentle: true, bare: false },
+  }),
+  enderman: def({ type: 'enderman', eggColours: [0x161616, 0x2d0f3a], displayName: 'Enderman', category: 'monster', maxHealth: 40, width: 0.6, height: 2.9, eyeHeight: 2.55, speed: 0.3, attack: 7, followRange: 64, hatesWater: true, stepHeight: 1 }),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = 'skeleton';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
 MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
 MOBS.trader_llama.family = 'llama';
+MOBS.wither_skeleton.family = 'skeleton';
+MOBS.slime.family = MOBS.magma_cube.family = 'slime';
+MOBS.piglin.family = MOBS.piglin_brute.family = MOBS.zombified_piglin.family = 'piglin';
+MOBS.hoglin.family = MOBS.zoglin.family = 'hoglin';
 
 /** A mob's family, or its own type for animals. */
 export function familyOf(type: MobType): MobFamily | MobType {
@@ -598,6 +632,9 @@ export interface MobInteractView {
   /** The player holds an animal on a lead and sneaks; the tag in their hand has a name on it. */
   tying?: boolean;
   tagged?: boolean;
+  /** It wears a saddle; it holds something already. */
+  saddled?: boolean;
+  busy?: boolean;
   /** Every seat on its back is taken. */
   full?: boolean;
 }
@@ -617,7 +654,7 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   if (view.leash === 'mine' || (view.tying && view.leashable && !view.baby)) return true;
   if (item === 'blockbound:shears' && (view.leash || view.holding)) return true;
   if (item === 'blockbound:lead' && view.leashable) return true;
-  if (MOBS[type].mount) {
+  if (MOBS[type].mount && type !== 'strider') {
     // Anything used on a grown one feeds, equips, angers or mounts it.
     const d = MOBS[type].mount!, tame = !!view.tame || !!d.gentle;
     if (view.full) return false;
@@ -626,6 +663,13 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
     if (item === `blockbound:${type}_spawn_egg`) return true;
     return !view.baby && (tame || d.temper > 0);
   }
+  if (type === 'strider') {
+    if (item && (MOBS.strider.food.includes(item) || item === 'blockbound:strider_spawn_egg')) return true;
+    if (item === 'blockbound:saddle' && !view.saddled && !view.baby) return true;
+    return !!view.saddled && !view.full && !view.sneaking && !view.baby;
+  }
+  // A grown piglin that is not busy with something already takes gold (vanilla PiglinAi.canAdmire).
+  if (type === 'piglin') return (item === 'blockbound:gold_ingot' && !view.baby && !view.busy);
   if (item === 'blockbound:cookie' && type === 'parrot') return true;
   if (MOBS[type].tameable) {
     if (view.tame) return !!view.ownedByMe || (!!item && MOBS[type].food.includes(item));

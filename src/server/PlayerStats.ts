@@ -16,7 +16,7 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
+  fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
 export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
@@ -470,6 +470,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'wither': return `${name} withered away`;
     case 'explosion': return attacker ? `${name} was blown up by ${attacker}` : `${name} blew up`;
     case 'hotFloor': return `${name} discovered the floor was lava`;
+    case 'fireball': return `${name} was fireballed by ${attacker || 'a Ghast'}`;
     case 'badRespawn': return `${name} was killed by [Intentional Game Design]`;
     default: return `${name} died`;
   }

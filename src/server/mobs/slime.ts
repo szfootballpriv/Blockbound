@@ -7,7 +7,8 @@ import { rotateTowards, yawTowards, type Mob } from './Mob';
 /**
  * Slimes (vanilla Slime): they only ever hop, pick a new way to go every few
  * seconds or turn towards a player, hurt whoever they touch unless they are
- * tiny, and fall apart into smaller ones when they die. How they move is in
+ * tiny, and fall apart into smaller ones when they die. Magma cubes do the
+ * same, but rest longer between higher hops and burn even when tiny. How they move is in
  * Mob.tickSlime; the goals here only choose where to.
  */
 export interface SlimeData {
@@ -58,7 +59,7 @@ class SlimeHopGoal extends Goal {
   readonly flags = JUMP | MOVE;
   canUse(): boolean { return this.m.vehicle === null; }
   tick(): void {
-    const s = this.m.slime!, n = 10 + Math.floor(this.env.rand() * 20);
+    const s = this.m.slime!, n = (10 + Math.floor(this.env.rand() * 20)) * (this.m.type === 'magma_cube' ? 4 : 1); // vanilla MagmaCube.getJumpDelay
     s.want = 1;
     s.pause = this.m.target && slimeSize(this.m.variant) > 1 ? Math.floor(n / 3) : n;
   }
@@ -69,7 +70,7 @@ class SlimeTargetGoal extends NearestPlayerTargetGoal {
   protected accepts(p: MobPlayer): boolean { return Math.abs(p.y - this.m.y) <= 4; }
 }
 
-setMobGoals('slime', (m, env, goals, targets) => {
+for (const t of ['slime', 'magma_cube'] as const) setMobGoals(t, (m, env, goals, targets) => {
   goals.add(1, new SlimeFloatGoal(m, env));
   goals.add(2, new SlimeAttackGoal(m, env));
   goals.add(3, new SlimeRandomDirectionGoal(m, env));
@@ -79,6 +80,6 @@ setMobGoals('slime', (m, env, goals, targets) => {
 
 /** vanilla Slime.playerTouch: all but the smallest hurt every player they touch. */
 export function touchPlayers(m: Mob, env: MobEnv): void {
-  if (slimeSize(m.variant) < 2) return;
+  if (slimeSize(m.variant) < 2 && m.type !== 'magma_cube') return;
   for (const p of env.players()) if (p.attackable && inMeleeRange(m, p) && env.canSee(m, p.x, p.eyeY, p.z)) env.attack(m, p);
 }

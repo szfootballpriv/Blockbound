@@ -1,5 +1,5 @@
 import type { World } from '../../world/World';
-import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_WATER, IS_OPAQUE, IS_SOLID } from '../../world/blocks';
+import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON } from '../../world/blocks';
 import { CHUNK_SIZE, SEA_LEVEL, WORLD_HEIGHT } from '../../world/constants';
 import { MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
@@ -45,7 +45,7 @@ export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => numb
 
 /** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has). Slimes come up only in their own chunks (see slimeSpawn). */
 const OTHERS: SpawnEntry[] = [['slime', 100], ['witch', 5, 1, 1]];
-const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ...OTHERS];
+const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ['enderman', 10, 1, 4], ...OTHERS];
 /**
  * Biomes with their own monsters (vanilla OverworldBiomes): husks in the
  * desert, strays on snowy plains, drowned in rivers (rarely frozen ones) and
@@ -54,16 +54,38 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
-  desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 100], ['husk', 80], ...OTHERS],
-  snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ...OTHERS],
-  swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
+  desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 100], ['husk', 80], ['enderman', 10, 1, 4], ...OTHERS],
+  snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['enderman', 10, 1, 4], ...OTHERS],
+  swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ['enderman', 10, 1, 4], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
   bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
   river: RIVER,
   frozen_river: [...COMMON, ['drowned', 1, 1]],
   ocean: OCEAN, deep_ocean: OCEAN, warm_ocean: OCEAN, lukewarm_ocean: OCEAN, deep_lukewarm_ocean: OCEAN,
   cold_ocean: OCEAN, deep_cold_ocean: OCEAN, frozen_ocean: OCEAN, deep_frozen_ocean: OCEAN,
+  // vanilla NetherBiomes.
+  nether_wastes: [['ghast', 50], ['zombified_piglin', 100], ['magma_cube', 2], ['enderman', 1], ['piglin', 15]],
+  soul_sand_valley: [['skeleton', 20, 5], ['ghast', 50], ['enderman', 1]],
+  basalt_deltas: [['ghast', 40, 1], ['magma_cube', 100, 2, 5]],
+  crimson_forest: [['zombified_piglin', 1, 2, 4], ['hoglin', 9, 3, 4], ['piglin', 5, 3, 4]],
+  warped_forest: [['enderman', 1]],
 };
+/**
+ * Biomes where some kinds keep their distance from each other (vanilla
+ * MobSpawnCost): what is there already weighs on every new one, the more the
+ * nearer, and past the budget none comes.
+ */
+const SPAWN_COSTS: Record<string, Partial<Record<MobType, readonly [charge: number, budget: number]>>> = {
+  soul_sand_valley: { skeleton: [0.7, 0.15], ghast: [0.7, 0.15], enderman: [0.7, 0.15], strider: [0.7, 0.15] },
+  warped_forest: { enderman: [1, 0.12] },
+};
+/** The block a strider would come up in, down the topmost cave of a column: lava (vanilla getTopNonCollidingPos under a ceiling), or null. */
+export function lavaUnderRoof(w: World, x: number, z: number): number | null {
+  let y = 126;
+  while (y > 1 && w.getBlockOr(x, y, z, BEDROCK) !== AIR) y--;
+  while (y > 1 && w.getBlockOr(x, y, z, BEDROCK) === AIR) y--;
+  return FLUID_KIND[w.getBlockOr(x, y, z, AIR)] === FLUID_LAVA ? y : null;
+}
 /** Monsters of a biome (by name without the namespace). */
 export function monstersOf(biome: string): SpawnEntry[] {
   return BIOME_MONSTERS[biome] ?? COMMON;
@@ -95,7 +117,7 @@ export function waterLife(category: MobCategory, biome: string): SpawnEntry[] | 
   return category === 'underground_water' ? GLOW : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
 }
 /** The most that spawn at once (vanilla getMaxSpawnClusterSize): 4, and a whole school of fish. */
-const clusterSize = (type: MobType): number => (type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
+const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
 
 export interface SpawnerHost {
   world: World;
@@ -117,6 +139,8 @@ export interface SpawnerHost {
   count(category: MobCategory): number;
   /** Bats see further around Halloween (vanilla: 20 October to 3 November). */
   halloween(): boolean;
+  /** Everything alive that spawned here (for how close together some kinds come). */
+  living(): Iterable<Mob>;
   spawn(type: MobType, x: number, y: number, z: number, yaw: number): Mob;
 }
 
@@ -219,9 +243,9 @@ export class NaturalSpawner {
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
         if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
-        if (!this.canSpawnAt(type, x, y, z)) continue;
+        if (!this.canSpawnAt(type, x, y, z) || !this.affords(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
-        if (m.variant && type !== 'salmon' && type !== 'slime') m.variant = coat ??= m.variant; // one coat for the whole group
+        if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
         spawned++;
@@ -233,16 +257,32 @@ export class NaturalSpawner {
 
   private pick(category: MobCategory, x: number, z: number): SpawnEntry | null {
     const biome = this.host.biomeAt(x, z);
-    const table: SpawnEntry[] | null = category === 'ambient' ? BATS : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    const table: SpawnEntry[] | null = category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;
     return table[table.length - 1];
   }
 
+  /** Room between its like, where they need it (vanilla SpawnState.canSpawn and PotentialCalculator). */
+  private affords(type: MobType, x: number, y: number, z: number): boolean {
+    const h = this.host, cost = SPAWN_COSTS[h.biomeAt(x, z) ?? '']?.[type];
+    if (!cost) return true;
+    let weight = 0;
+    for (const m of h.living()) {
+      const c = SPAWN_COSTS[h.biomeAt(m.x, m.z) ?? '']?.[m.type]?.[0];
+      if (!c) continue;
+      const d = Math.hypot(Math.floor(m.x) - x, Math.floor(m.y) - y, Math.floor(m.z) - z);
+      weight += d === 0 ? Infinity : c / d;
+    }
+    return weight * cost[0] <= cost[1];
+  }
+
   /** Dark enough for a monster (vanilla Monster.isDarkEnoughToSpawn). */
   private darkEnough(x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
+    // vanilla: each dimension has its own limits; the Nether's is a light of 7.
+    if (!w.dimension.hasSkyLight) return w.getBlockLight(x, y, z) <= 7;
     if (w.getSkyLight(x, y, z) > Math.floor(h.rand() * 32)) return false;
     const block = w.getBlockLight(x, y, z);
     if (block > 0) return false;
@@ -296,6 +336,12 @@ export class NaturalSpawner {
   canSpawnAt(type: MobType, x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
     const def = MOBS[type];
+    if (type === 'strider') { // vanilla Strider.checkStriderSpawnRules: in lava, with open air right above it
+      if (FLUID_KIND[w.getBlockOr(x, y, z, AIR)] !== FLUID_LAVA) return false;
+      let top = y + 1;
+      while (FLUID_KIND[w.getBlockOr(x, top, z, AIR)] === FLUID_LAVA) top++;
+      return w.getBlockOr(x, top, z, BEDROCK) === AIR;
+    }
     if (def.swims) return this.drownedSpawn(x, y, z);
     if (def.swimmer === 'fish') return this.swimmerSpawn(type, x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
@@ -313,6 +359,10 @@ export class NaturalSpawner {
       }
     }
     if (type === 'slime') return this.slimeSpawn(x, y, z);
+    // Those at home in the Nether care nothing for light (vanilla SpawnPlacements): ghasts are rare, and the piglins and hoglins shun wart blocks.
+    if (type === 'ghast') return Math.floor(h.rand() * 20) === 0;
+    if (type === 'magma_cube' || type === 'blaze') return true;
+    if (def.family === 'piglin' || type === 'hoglin') return below !== CRIMSON.wartBlock;
     if (def.category === 'monster') {
       if (!this.darkEnough(x, y, z)) return false;
       // vanilla Husk/Stray spawn rules: only under the open sky.

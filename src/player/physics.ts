@@ -1,5 +1,5 @@
 import { gravityOf } from '../mobs/effects';
-import { BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND } from '../world/blocks';
+import { BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
 /** Blocks the player can climb (vanilla #climbable: vines). */
@@ -114,6 +114,8 @@ export interface MoveInput {
   yaw: number;
   /** Depth Strider level of the boots, 0 to 3. */
   strider?: number;
+  /** Level of Soul Speed on the boots. */
+  soul?: number;
   /** Has dolphin's grace. */
   grace?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
@@ -373,6 +375,14 @@ export function groundSpeed(world: BlockSource, s: { x: number; y: number; z: nu
   return world.getBlockOr(x, Math.floor(s.y), z, 0) === SOUL_SAND || world.getBlockOr(x, Math.floor(s.y - 0.500001), z, 0) === SOUL_SAND ? 0.4 : 1;
 }
 
+/** Are the feet on soul sand or soul soil (vanilla #soul_speed_blocks)? */
+export function onSouls(world: BlockSource, s: { x: number; y: number; z: number }): boolean {
+  const id = world.getBlockOr(Math.floor(s.x), Math.floor(s.y - 0.500001), Math.floor(s.z), 0);
+  return id === SOUL_SAND || id === SOUL_SOIL;
+}
+/** How much faster Soul Speed makes a walk there (vanilla: 0.0405 and 0.0105 more a level on top of a speed of 0.1). */
+export const soulFactor = (level: number): number => (level > 0 ? 1.405 + 0.105 * (level - 1) : 1);
+
 /** Applies movement intent to velocity in the facing frame (vanilla moveRelative). */
 function moveRelative(s: PhysicsState, strafe: number, forward: number, accel: number, yaw: number): void {
   let d = strafe * strafe + forward * forward;
@@ -474,7 +484,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     }
   }
   const slip = s.onGround ? groundSlipperiness(world, s) : 1;
-  const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1);
+  const speed = WALK_SPEED * (s.sprinting ? SPRINT_MULTIPLIER : 1) * (input.speed ?? 1) * (input.soul && s.onGround && onSouls(world, s) ? soulFactor(input.soul) : 1);
   const accel = s.onGround ? speed * (0.21600002 / (slip * slip * slip)) : s.sprinting ? AIR_ACCEL_SPRINT : AIR_ACCEL;
   moveRelative(s, strafe, forward, accel, input.yaw);
   if (input.sneak && s.onGround && !s.flying) [s.vx, s.vz] = backOffFromEdge(s, world, s.vx, s.vz);
@@ -485,7 +495,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
   }
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
-  const slowed = groundSpeed(world, s);
+  const slowed = input.soul ? 1 : groundSpeed(world, s);
   s.vx *= slowed; s.vz *= slowed;
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
   s.vy = (s.vy - gravityOf(GRAVITY, !!input.slowFalling, s.vy)) * DRAG;

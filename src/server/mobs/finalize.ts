@@ -4,7 +4,7 @@ import type { ItemStack } from '../../inventory/Inventory';
 import { specialMultiplier } from '../../mobs/difficulty';
 import type { Difficulty } from '../../game/protocol';
 import { familyOf, type EquipSlot } from '../../mobs/defs';
-import type { Mob } from './Mob';
+import { BABY_START_AGE, type Mob } from './Mob';
 
 /**
  * What a monster gets when it first appears (vanilla Mob.finalizeSpawn and
@@ -14,7 +14,7 @@ import type { Mob } from './Mob';
  */
 
 /** Why a mob appeared (vanilla EntitySpawnReason, the ones this game has). */
-export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding';
+export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding' | 'structure';
 
 /** Armor tiers in vanilla order (Mob.getEquipmentForSlot): leather, gold, chainmail, iron, diamond. */
 export const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond'] as const;
@@ -114,6 +114,47 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
   const sm = specialMultiplier(effective);
   // Cave spiders get nothing (vanilla CaveSpider.finalizeSpawn skips the spider's).
   if (m.type === 'cave_spider') return;
+  // The Nether's armed folk (vanilla populateDefaultEquipmentSlots of each).
+  const hold = (item: string) => m.setEquip('mainhand', { item: `blockbound:${item}`, count: 1 });
+  switch (m.type) {
+    case 'wither_skeleton':
+      m.canPickUpLoot = r() < 0.55 * sm;
+      hold('stone_sword');
+      return;
+    case 'zombified_piglin':
+      m.canPickUpLoot = r() < 0.55 * sm;
+      if (reason !== 'jockey' && r() < 0.05) m.baby = true;
+      hold('golden_sword');
+      enchantGear(m, env, sm);
+      return;
+    case 'piglin':
+      m.canPickUpLoot = true;
+      if (reason !== 'structure' && r() < 0.2) { m.baby = true; return; }
+      hold(r() < 0.5 ? 'crossbow' : 'golden_sword');
+      for (const slot of ['head', 'chest', 'legs', 'feet'] as const) if (r() < 0.1) m.setEquip(slot, { item: `blockbound:golden_${PIECE[slot]}`, count: 1 });
+      enchantGear(m, env, sm);
+      m.huntIn = 600 + Math.floor(r() * 1801);
+      return;
+    case 'piglin_brute': hold('golden_axe'); m.persistent = true; return;
+    case 'zoglin': if (r() < 0.2) m.baby = true; return;
+    case 'strider': {
+      // vanilla Strider.finalizeSpawn: one in thirty has a rider with a fungus on a stick, one in ten of the rest a young one on its back.
+      if (m.baby || reason === 'jockey' || !m.steed) return;
+      if (Math.floor(r() * 30) === 0) {
+        const rider = env.spawnFinalized('zombified_piglin', m.x, m.y, m.z, m.yaw, 'jockey');
+        rider.setEquip('mainhand', { item: 'blockbound:warped_fungus_on_a_stick', count: 1 });
+        m.steed.saddle = { item: 'blockbound:saddle', count: 1 };
+        m.extraVersion++;
+        rider.mount(m);
+      } else if (Math.floor(r() * 10) === 0) {
+        const young = env.spawnFinalized('strider', m.x, m.y, m.z, m.yaw, 'jockey');
+        young.setGrowAge(BABY_START_AGE);
+        young.mount(m);
+      }
+      return;
+    }
+    default: break;
+  }
   switch (familyOf(m.type)) {
     case 'fox': foxMouth(m, r); break;
     case 'zombie': {
