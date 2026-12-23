@@ -1,3 +1,5 @@
+import { liveLook } from './liveLooks';
+import type { LodestoneAt } from '../inventory/Inventory';
 import * as THREE from 'three';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
 import { tileIndex } from './tiles';
@@ -84,11 +86,11 @@ interface HandState {
   /** The picture shown in place of the item's own: a bow or crossbow being drawn, or a loaded crossbow. */
   look: string | null;
   /** A crossbow with an arrow in it. */
-  shines: boolean; loaded: boolean;
+  shines: boolean; loaded: boolean; lodestone?: LodestoneAt;
 }
 
 /** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
-export type UseKind = 'eat' | 'bow' | 'crossbow' | 'block';
+export type UseKind = 'eat' | 'bow' | 'crossbow' | 'block' | 'spear';
 
 /** Which bow_pulling picture shows after drawing for so many ticks (vanilla bow model overrides). */
 export function bowStage(ticks: number): number {
@@ -104,7 +106,10 @@ export const crossbowPull = (ticks: number, needed = CROSSBOW_LOAD_TICKS): numbe
  * (vanilla bow and crossbow item models). `ticks`: how long it has been
  * drawn, null when it is not; `needed`: how long a crossbow takes to load.
  */
-export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number): string | null {
+export function drawnLook(item: string | null, ticks: number | null, loaded: boolean, needed?: number, lodestone?: LodestoneAt): string | null {
+  if (item !== null && getItem(item)?.use === 'spear') return `${item.slice(11)}_held`;
+  const live = liveLook(item, lodestone);
+  if (live) return live;
   if (item === 'blockbound:bow') return ticks === null ? null : `bow_pulling_${bowStage(ticks)}`;
   if (item === null || !getItem(item)?.loads) return null;
   if (loaded) return 'crossbow_arrow';
@@ -167,11 +172,12 @@ export class HeldItem {
   }
 
   /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it; `shines`: enchanted. */
-  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false): void {
+  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false, lodestone?: LodestoneAt): void {
     const h = this.hands[hand];
     // Shot: it kicks back and comes up again empty.
     if (h.loaded && !loaded && item === h.wanted && item === h.shown) h.height = h.prevHeight = Math.max(0.35, h.height - 0.45);
     h.wanted = item;
+    h.lodestone = lodestone;
     h.shines = shines;
     h.loaded = loaded;
   }
@@ -231,7 +237,7 @@ export class HeldItem {
     for (const hand of ['main', 'off'] as const) {
       const h = this.hands[hand];
       const drawn = (this.use?.kind === 'bow' || this.use?.kind === 'crossbow') && this.use.hand === hand;
-      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined);
+      const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined, h.lodestone);
       if (look !== h.look && h.shown) {
         h.look = look;
         h.mesh.geometry = look === null ? itemModel(h.shown).geometry : iconModel(look).geometry;
@@ -297,6 +303,7 @@ export class HeldItem {
     const item = h.shown;
     if (!item) { this.armPose(equip, swing); return; }
     const use = this.use?.hand === hand ? this.use : null;
+    if (getItem(item)?.use === 'spear') { this.spearPose(item, use, equip, swing, a); return; }
     if (use?.kind === 'eat') this.eatPose(use, a);
     else if (!use) {
       const g = Math.sqrt(swing);
@@ -325,6 +332,31 @@ export class HeldItem {
     this.tr(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16);
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
     this.mul(this.t.makeScale(d.s, d.s, d.s));
+  }
+
+  /**
+   * A spear lies along the look, its point ahead. A jab draws it back a
+   * little and drives it out; lowered to charge it comes up beside the eye,
+   * and sinks again, step by step, as the charge loses its worth.
+   */
+  private spearPose(item: string, use: { ticks: number } | null, equip: number, swing: number, a: number): void {
+    const c = getItem(item)!.tool!.charge!, back = swing < 0.25 ? Math.sin(swing / 0.25 * Math.PI) : 0, out = swing < 0.2 ? 0 : Math.sin(Math.min(1, (swing - 0.2) / 0.8) * Math.PI);
+    let low = 0, tired = 0, shake = 0;
+    if (use) {
+      const t = use.ticks + a, ease = (v: number) => { const k = Math.max(0, Math.min(1, v)); return k * k * (3 - 2 * k); };
+      low = ease(t / c.delay);
+      const s = t - c.delay;
+      tired = 0.3 * ease((s - c.unseats[0]) / 8) + 0.3 * ease((s - c.pushes) / 8) + 0.4 * ease((s - c.hurts) / 8);
+      shake = low >= 1 ? Math.sin(t * 1.9) * 0.0035 * (1 - tired) : 0;
+    }
+    this.tr(0.5 - 0.16 * low, -0.42 + equip * -0.6 + 0.13 * low - 0.16 * tired + shake, -0.62 + 0.22 * back - 0.85 * out - 0.1 * low);
+    this.rx(9 - 7 * low - 16 * tired - 6 * out);
+    this.ry(90 + 7 - 4 * low);
+    // Slimmer than the staircase of its pixels.
+    this.mul(this.t.makeScale(1, 0.62, 0.7));
+    this.rz(-45);
+    this.mul(this.t.makeScale(1.5, 1.5, 1.5));
+    this.tr(0.14, 0.14, 0);
   }
 
   /**

@@ -383,6 +383,7 @@ const ART: Record<EffectId, Art> = {
   slow_falling: { rows: FEATHER, pal: { K, W: '#ffffff', L: '#f6d8c4', D: '#c29a84' } },
   luck: { rows: CLOVER, pal: { K, L: '#a4f45c', M: '#4cb81e', D: '#2c7a10', d: '#8ae446', s: '#2c7a10' } },
   unluck: { rows: CLOVER, pal: { K, L: '#d8c078', M: '#a4823c', D: '#6a4e1c', d: '#c8a85c', s: '#6a4e1c' } },
+  glowing: { rows: FIGURE, pal: { W: '#fff6b0', q: '#ffd84a' } },
   dolphins_grace: { rows: DOLPHIN, pal: { K, M: '#8ca4b8', D: '#5c748a', L: '#c0d0dc', W: '#e8f0f4', E: '#101820' } },
 };
 

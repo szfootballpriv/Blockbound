@@ -6,7 +6,7 @@ import type { Pose } from '../mobs/model';
  * down); our models stand the other way up, a half turn about z away, which
  * turns pitch and yaw round and leaves roll alone.
  */
-export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim';
+export type ArmPose = 'empty' | 'item' | 'block' | 'bow' | 'crossbowLoad' | 'crossbowAim' | 'spear';
 export interface PlayerPose {
   /** Walk cycle position and swing amount (vanilla WalkAnimationState). */
   pos: number; amt: number;
@@ -16,6 +16,8 @@ export interface PlayerPose {
   time: number;
   /** How far through a swing (0-1), and whether the left arm makes it. */
   swing: number; swingLeft: boolean;
+  /** The swing is a thrust. */
+  stab?: boolean;
   crouching: boolean;
   right: ArmPose; left: ArmPose;
   /** How far back the string of a crossbow being loaded is, 0 to 1. */
@@ -36,6 +38,7 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
   // HumanoidModel.poseRightArm / poseLeftArm.
   for (const [arm, kind, i] of [[R, s.right, 1], [L, s.left, -1]] as const) {
     if (kind === 'item') arm.x = arm.x * 0.5 - Math.PI / 10;
+    else if (kind === 'spear') { arm.x = -0.9 + head.x; arm.y = head.y * 0.8 - 0.15 * i; }
     else if (kind === 'block') {
       arm.x = arm.x * 0.5 - 0.9424779 + clamp(head.x, -1.3962634, 0.43633232);
       arm.y = -30 * i * DEG + clamp(head.y, -Math.PI / 6, Math.PI / 6);
@@ -63,7 +66,12 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
     far.x = -1.5 + head.x;
   }
   // setupAttackAnimation: the body turns into the blow and the arm comes down across it.
-  if (s.swing > 0) {
+  if (s.swing > 0 && s.stab) {
+    // vanilla SwingAnimationType.STAB: drawn back, then straight out along the look.
+    const arm = s.swingLeft ? L : R, i = s.swingLeft ? -1 : 1, back = Math.sin(Math.min(1, s.swing / 0.3) * Math.PI) * (s.swing < 0.3 ? 1 : 0), out = s.swing < 0.3 ? 0 : Math.sin((s.swing - 0.3) / 0.7 * Math.PI);
+    bodyY = (0.25 * back - 0.35 * out) * i;
+    arm.x += 0.5 * back - (0.95 - head.x * 0.8) * out; arm.y += (head.y * 0.6 - 0.1 * i) * out; arm.pz -= 2.5 * out;
+  } else if (s.swing > 0) {
     const arm = s.swingLeft ? L : R;
     bodyY = Math.sin(Math.sqrt(s.swing) * Math.PI * 2) * 0.2 * (s.swingLeft ? -1 : 1);
     R.pz = Math.sin(bodyY) * 5; R.px = -Math.cos(bodyY) * 5;

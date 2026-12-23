@@ -208,7 +208,21 @@ export class BlockUses {
     return false;
   }
 
+  /** Compasses set by a lodestone that is gone have nothing to point at any more (vanilla LodestoneTracker.tick). */
+  private compasses(): void {
+    const w = this.s.world;
+    for (const p of this.s.players.values()) {
+      let lost = false;
+      for (const s of [...p.inventory.slots, p.inventory.offhand]) {
+        const at = s?.lodestone;
+        if (at?.dimension === w.dimension.id && w.isLoadedAt(at.x, at.z) && w.getBlock(at.x, at.y, at.z) !== B.LODESTONE) { s!.lodestone = { ...at, dimension: '' }; lost = true; }
+      }
+      if (lost) this.s.markInv(p);
+    }
+  }
+
   tick(): void {
+    if (this.s.tickCount % 20 === 7) this.compasses();
     for (const w of this.writing.values()) {
       const p = this.s.players.get(w.player);
       if (!p || p.stats.dead || !this.near(p, w.x, w.y, w.z) || !B.SIGN_STATE[this.s.world.getBlockOr(w.x, w.y, w.z, AIR)]) this.stop(w.player);

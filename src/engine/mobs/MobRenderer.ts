@@ -1,3 +1,4 @@
+import { markGlow } from '../glow';
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
 import {
@@ -342,7 +343,7 @@ const _hand = new THREE.Matrix4();
 const HALF_TURN_Z = new THREE.Matrix4().makeRotationZ(Math.PI);
 
 /** How each kind of item sits in a mob's right hand (vanilla thirdperson_righthand display transforms). */
-export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'crossbow' | 'shield' | 'shieldUp';
+export type HeldKind = 'block' | 'generated' | 'handheld' | 'bow' | 'crossbow' | 'shield' | 'shieldUp' | 'spear' | 'spearDown';
 type Display = { r: [number, number, number]; t: [number, number, number]; s: number };
 const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   block: { r: [75, 45, 0], t: [0, 2.5, 0], s: 0.375 },
@@ -352,6 +353,9 @@ const HELD_TRANSFORMS: Record<HeldKind, Display> = {
   crossbow: { r: [-90, 0, -60], t: [2, 0.1, -3], s: 0.9 },
   shield: { r: [0, 90, 0], t: [10, 6, -4], s: 1 },
   shieldUp: { r: [45, 155, 0], t: [-3.49, 11, -2], s: 1 },
+  // (Twice as big as it is drawn, with the fist a third of the way up; lowered, it lies along the look.)
+  spear: { r: [0, -90, 50], t: [0, 9, 1.2], s: 1.75 },
+  spearDown: { r: [0, -90, 0], t: [0, 7, -6.5], s: 1.75 },
 };
 /** And in the left hand (vanilla thirdperson_lefthand, where a model has one; mirrored when it is applied). */
 const LEFT_TRANSFORMS: Partial<Record<HeldKind, Display>> = {
@@ -366,6 +370,7 @@ const HANDHELD = new Set(['blockbound:stick', 'blockbound:bone', 'blockbound:bla
 
 export function heldKind(id: string): HeldKind {
   if (id === 'blockbound:bow') return 'bow';
+  if (getItem(id)?.use === 'spear') return 'spear';
   if (getItem(id)?.loads) return 'crossbow';
   if (getItem(id)?.use === 'block') return 'shield';
   if (itemModel(id).cube) return 'block';
@@ -729,10 +734,10 @@ export class MobRenderer {
     if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'villager' && fam !== 'wandering_trader') return;
     if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
       const id = equip[slot];
-      const m = id ? getItem(id)?.armor?.material ?? null : null;
+      const m = id ? getItem(id)?.armor?.material ?? null : null, trim = r.extra?.trims?.[slot];
       // A piglin's head is broader than most (vanilla's helmet for it is a hair larger, so the two do not flicker).
       const broad = fam === 'piglin' && slot === 'head';
-      this.wear(r, i, m ? `${slot}:${m}${broad ? ':broad' : ''}` : null, () => (broad ? roomy(armorModel(slot, m!)) : armorModel(slot, m!)));
+      this.wear(r, i, m ? `${slot}:${m}${trim ? `:${trim}` : ''}${broad ? ':broad' : ''}` : null, () => (broad ? roomy(armorModel(slot, m!, trim)) : armorModel(slot, m!, trim)));
     });
     const shine = r.extra?.glint ?? 0;
     r.armor.forEach((a, i) => { if (a && clothed) (a.material as THREE.ShaderMaterial).uniforms.uShine.value = shine >> (2 + i) & 1; });
@@ -1060,7 +1065,7 @@ export class MobRenderer {
       let pitch = r.ppitch + (r.pitch - r.ppitch) * a;
       if (this.mount?.steer && r.id === this.mount.id) { yaw = head = this.mount.yaw; pitch = this.mount.pitch * 0.5; }
       this.animate(r, a, head - yaw, pitch);
-      if (r.equipDirty) this.syncEquip(r);
+      if (r.equipDirty) { this.syncEquip(r); markGlow(r.mesh, !!r.extra?.glowing); }
       poseMatrices(r.pose, r.bones);
       if (r.held) this.placeHeld(r);
       if (r.off) this.placeOff(r);

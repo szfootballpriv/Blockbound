@@ -38,7 +38,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   creativeSetSlot: { slot: int(0, 100), stack }, creativeSetCursor: { stack },
   drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },
   anvilName: { name: (v) => typeof v === 'string' && v.length <= 200 },
-  stopUse: {}, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {},
+  stopUse: {}, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {}, stab: {},
   setDifficulty: { difficulty: (v) => (DIFFICULTIES as readonly unknown[]).includes(v) },
 };
 

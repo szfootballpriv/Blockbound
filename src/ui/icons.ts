@@ -1,3 +1,4 @@
+import { liveLook } from '../engine/liveLooks';
 import { paintTiles, TINT_A } from '../engine/TexturePainter';
 import { TILE_SIZE } from '../engine/tiles';
 import type { ItemStack } from '../inventory/Inventory';
@@ -160,6 +161,16 @@ export function tileDataUrl(name: string, scale = 4, shade = 1): string {
   return c.toDataURL();
 }
 
+/** Turn the needles and wheels of every compass and clock on the page (once a tick). */
+export function liveIcons(): void {
+  document.querySelectorAll<HTMLImageElement>('img[data-live]').forEach((img) => {
+    const [x, y, z, dimension] = img.dataset.live!.split('|'), look = liveLook(img.dataset.item!, dimension === undefined ? undefined : { x: +x, y: +y, z: +z, dimension });
+    if (!look || img.dataset.look === look) return;
+    img.dataset.look = look;
+    img.src = itemIcon(img.dataset.item!, look);
+  });
+}
+
 /**
  * Inner HTML for a slot holding `s`: the icon, the count and, for worn
  * tools, a durability bar (vanilla: 13 px wide, green to red).
@@ -173,8 +184,9 @@ export function stackHtml(s: ItemStack | null): string {
     const w = Math.round(f * 13);
     bar = `<span class="dura"><span style="width:${(w / 13) * 100}%;background:hsl(${Math.round(f * 120)},100%,50%)"></span></span>`;
   }
-  const icon = itemIcon(s.item, s.loaded ? 'crossbow_arrow' : null);
+  const at = s.lodestone, live = liveLook(s.item, at);
+  const icon = itemIcon(s.item, s.loaded ? 'crossbow_arrow' : live);
   // The shimmer of enchanted things: bands of light drifting over the picture, cut to its shape.
   const foil = glints(s) ? `<span class="foil" style="-webkit-mask-image:url(${icon});mask-image:url(${icon})"></span>` : '';
-  return `<img src="${icon}" data-item="${s.item}" alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
+  return `<img src="${icon}" data-item="${s.item}"${live ? ` data-live="${at ? `${at.x}|${at.y}|${at.z}|${at.dimension.replace(/[^\w:]/g, '')}` : ''}"` : ''} alt="">${foil}${bar}<span class="count">${s.count > 1 ? s.count : ''}</span>`;
 }

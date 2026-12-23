@@ -10,7 +10,7 @@ export type EnchantId =
   | 'binding_curse' | 'vanishing_curse' | 'frost_walker' | 'sharpness' | 'smite' | 'bane_of_arthropods' | 'power' | 'piercing' | 'sweeping_edge'
   | 'multishot' | 'fire_aspect' | 'flame' | 'knockback' | 'punch' | 'protection' | 'blast_protection' | 'fire_protection' | 'projectile_protection'
   | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed'
-  | 'thorns' | 'unbreaking' | 'infinity' | 'mending';
+  | 'thorns' | 'unbreaking' | 'infinity' | 'mending' | 'lunge' | 'lure' | 'luck_of_the_sea';
 /** The enchantments on an item, with their levels. */
 export type Enchants = Partial<Record<EnchantId, number>>;
 
@@ -42,26 +42,28 @@ const id = (...ids: string[]) => (i: ItemDef) => ids.includes(i.id.slice(11));
 const either = (...f: ((i: ItemDef) => boolean)[]) => (i: ItemDef) => f.some((g) => g(i));
 const armor = (i: ItemDef) => !!i.armor;
 const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot;
-const sword = kind('sword'), blade = kind('sword', 'axe');
+const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), rod = id('fishing_rod');
 const digger = kind('pickaxe', 'axe', 'shovel', 'hoe'), miner = kind('pickaxe', 'axe', 'shovel', 'hoe', 'shears');
 const bow = id('bow'), crossbow = id('crossbow');
-const wears = either(armor, blade, digger, miner, bow, crossbow, id('shield', 'flint_and_steel', 'brush'));
+const wears = either(armor, blade, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [
-  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: armor, treasure: true, curse: true },
-  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: wears, treasure: true, curse: true },
+  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, id('carved_pumpkin', 'wither_skeleton_skull')), treasure: true, curse: true },
+  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull')), treasure: true, curse: true },
   { id: 'frost_walker', name: 'Frost Walker', weight: 2, max: 2, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots', treasure: true },
-  { id: 'sharpness', name: 'Sharpness', weight: 10, max: 5, min: [1, 11], maxCost: [21, 11], anvil: 1, on: blade, primary: sword, group: 'damage' },
-  { id: 'smite', name: 'Smite', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: sword, group: 'damage' },
-  { id: 'bane_of_arthropods', name: 'Bane of Arthropods', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: sword, group: 'damage' },
+  // Thrusts whoever jabs with the spear forward (vanilla post_piercing_attack).
+  { id: 'lunge', name: 'Lunge', weight: 5, max: 3, min: [5, 8], maxCost: [25, 8], anvil: 2, on: spear },
+  { id: 'sharpness', name: 'Sharpness', weight: 10, max: 5, min: [1, 11], maxCost: [21, 11], anvil: 1, on: blade, primary: melee, group: 'damage' },
+  { id: 'smite', name: 'Smite', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: melee, group: 'damage' },
+  { id: 'bane_of_arthropods', name: 'Bane of Arthropods', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: melee, group: 'damage' },
   { id: 'power', name: 'Power', weight: 10, max: 5, min: [1, 10], maxCost: [16, 10], anvil: 1, on: bow },
   { id: 'piercing', name: 'Piercing', weight: 10, max: 4, min: [1, 10], maxCost: [50, 0], anvil: 1, on: crossbow, group: 'crossbow' },
   { id: 'sweeping_edge', name: 'Sweeping Edge', weight: 2, max: 3, min: [5, 9], maxCost: [20, 9], anvil: 4, on: sword },
   { id: 'multishot', name: 'Multishot', weight: 2, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 4, on: crossbow, group: 'crossbow' },
-  { id: 'fire_aspect', name: 'Fire Aspect', weight: 2, max: 2, min: [10, 20], maxCost: [60, 20], anvil: 4, on: sword },
+  { id: 'fire_aspect', name: 'Fire Aspect', weight: 2, max: 2, min: [10, 20], maxCost: [60, 20], anvil: 4, on: melee },
   { id: 'flame', name: 'Flame', weight: 2, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 4, on: bow },
-  { id: 'knockback', name: 'Knockback', weight: 5, max: 2, min: [5, 20], maxCost: [55, 20], anvil: 2, on: sword },
+  { id: 'knockback', name: 'Knockback', weight: 5, max: 2, min: [5, 20], maxCost: [55, 20], anvil: 2, on: melee },
   { id: 'punch', name: 'Punch', weight: 2, max: 2, min: [12, 20], maxCost: [37, 20], anvil: 4, on: bow },
   { id: 'protection', name: 'Protection', weight: 10, max: 4, min: [1, 11], maxCost: [12, 11], anvil: 1, on: armor, group: 'armor' },
   { id: 'blast_protection', name: 'Blast Protection', weight: 2, max: 4, min: [5, 8], maxCost: [13, 8], anvil: 4, on: armor, group: 'armor' },
@@ -69,10 +71,12 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'projectile_protection', name: 'Projectile Protection', weight: 5, max: 4, min: [3, 6], maxCost: [9, 6], anvil: 2, on: armor, group: 'armor' },
   { id: 'feather_falling', name: 'Feather Falling', weight: 5, max: 4, min: [5, 6], maxCost: [11, 6], anvil: 2, on: worn('feet') },
   { id: 'fortune', name: 'Fortune', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: digger, group: 'mining' },
-  { id: 'looting', name: 'Looting', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: sword },
+  { id: 'looting', name: 'Looting', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: melee },
   { id: 'silk_touch', name: 'Silk Touch', weight: 1, max: 1, min: [15, 0], maxCost: [65, 0], anvil: 8, on: digger, group: 'mining' },
+  { id: 'luck_of_the_sea', name: 'Luck of the Sea', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: rod },
   { id: 'efficiency', name: 'Efficiency', weight: 10, max: 5, min: [1, 10], maxCost: [51, 10], anvil: 1, on: miner },
   { id: 'quick_charge', name: 'Quick Charge', weight: 5, max: 3, min: [12, 20], maxCost: [50, 0], anvil: 2, on: crossbow },
+  { id: 'lure', name: 'Lure', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: rod },
   { id: 'respiration', name: 'Respiration', weight: 2, max: 3, min: [10, 10], maxCost: [40, 10], anvil: 4, on: worn('head') },
   { id: 'aqua_affinity', name: 'Aqua Affinity', weight: 2, max: 1, min: [1, 0], maxCost: [41, 0], anvil: 4, on: worn('head') },
   { id: 'depth_strider', name: 'Depth Strider', weight: 2, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots' },
@@ -138,7 +142,7 @@ export function enchantability(item: ItemDef | undefined): number {
   if (!item) return 0;
   if (item.tool?.tier) return TOOL_VALUE[item.tool.tier.name];
   if (item.armor) return ARMOR_VALUE[item.armor.material];
-  return bow(item) || crossbow(item) || item.id === 'blockbound:book' ? 1 : 0;
+  return bow(item) || crossbow(item) || rod(item) || item.id === 'blockbound:book' ? 1 : 0;
 }
 
 export interface Pick { id: EnchantId; level: number }

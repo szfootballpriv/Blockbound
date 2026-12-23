@@ -1,6 +1,9 @@
 import { enchantList, isEnchanted } from '../inventory/enchantments';
 import { LINGERING_SCALE, POTIONS, type PotionEffect, type PotionId } from '../inventory/potions';
 import { EFFECTS, clock, effectName } from '../mobs/effects';
+import { TRIM_MATERIALS, TRIM_PATTERNS, trimTemplate } from '../inventory/trims';
+import { BANNER_PATTERNS, bannerPattern } from '../inventory/bannerPatterns';
+import { discOf } from '../inventory/discs';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
@@ -18,10 +21,11 @@ export function nameClass(s: ItemStack): string {
 }
 
 /** Does it shimmer (vanilla ItemStack.hasFoil)? */
-export const glints = (s: ItemStack | null | undefined): boolean => !!s && (isEnchanted(s) || !!getItem(s.item)?.glint);
+export const glints = (s: ItemStack | null | undefined): boolean => !!s && (isEnchanted(s) || !!s.lodestone || !!getItem(s.item)?.glint);
 
-export const nameOf = (s: ItemStack): string => s.name ?? getItem(s.item)?.displayName ?? s.item;
+export const nameOf = (s: ItemStack): string => s.name ?? (s.lodestone ? 'Lodestone Compass' : undefined) ?? getItem(s.item)?.displayName ?? s.item;
 
+const colourName = (c: string): string => c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 export const nameHtml = (s: ItemStack): string => `<span class="${nameClass(s)}">${esc(nameOf(s))}</span>`;
 
 /** What a potion does, for how long, and what that means for whoever drinks it (vanilla PotionContents.addPotionTooltip). */
@@ -59,7 +63,14 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (def?.potion) lines.push(...potionLines(def.potion, !!def.lingers));
   // vanilla SmithingTemplateItem: what it is for.
   if (s.item === UPGRADE) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Diamond Equipment</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Netherite Ingot</span>');
-  if (s.loaded) lines.push('Projectile: Arrow'); // vanilla ChargedProjectiles.addToTooltip
+  const template = Object.keys(TRIM_PATTERNS).find((k) => trimTemplate(k) === s.item);
+  if (template) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Armor</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Ingots &amp; Crystals</span>');
+  const disc = discOf(s.item), sheet = BANNER_PATTERNS.find((b) => b.item === s.item);
+  if (disc) lines.push(`<span class="lore">BLOCKBOUND - ${esc(disc.title)}</span>`);
+  if (sheet) lines.push(`<span class="lore">${esc(sheet.name)}</span>`);
+  for (const [pattern, colour] of s.patterns ?? []) lines.push(`<span class="lore">${esc(colourName(colour))} ${esc(bannerPattern(pattern)?.name ?? '')}</span>`);
+  if (s.trim) { const m = TRIM_MATERIALS[s.trim.material], c = `#${m.colour.toString(16).padStart(6, '0')}`; lines.push('<span class="lore">Upgrade:</span>', ` <span style="color:${c}">${esc(TRIM_PATTERNS[s.trim.pattern].name)} Armor Trim</span>`, ` <span style="color:${c}">${esc(m.name)} Material</span>`); }
+  if (s.loaded) lines.push(`Projectile: ${/spectral/i.test(s.loaded) ? 'Spectral Arrow' : 'Arrow'}`); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def) lines.push(...attributeLines(def));
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);

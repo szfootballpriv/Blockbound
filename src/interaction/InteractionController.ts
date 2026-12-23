@@ -9,7 +9,7 @@ import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
 import type { InputState } from '../input/InputState';
 import type { World } from '../world/World';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
-import { attackStrengthDelay, getItem } from '../inventory/items';
+import { attackStrengthDelay, getItem, isAmmo } from '../inventory/items';
 import { compostChance } from '../server/composting';
 import { entityReach, itemActsOnMob, type MobInteractView, type MobType } from '../mobs/defs';
 
@@ -119,7 +119,7 @@ export class InteractionController {
   private selectedPlacesBlock(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
     const item = h ? getItem(h) : undefined;
-    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && (item.use !== 'lure' || !!this.ctx.riding?.())));
+    return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && item.use !== 'spear' && (item.use !== 'lure' || !!this.ctx.riding?.())));
   }
 
   /**
@@ -148,13 +148,13 @@ export class InteractionController {
     const s = this.stack(hand);
     if (!s || s.loaded || (s.item !== 'blockbound:bow' && !getItem(s.item)?.loads)) return false;
     const inv = this.ctx.inventory();
-    return this.ctx.mode() === 'creative' || inv.offhand?.item === 'blockbound:arrow' || inv.slots.some((s) => s?.item === 'blockbound:arrow');
+    return this.ctx.mode() === 'creative' || isAmmo(inv.offhand?.item) || inv.slots.some((s) => isAmmo(s?.item));
   }
 
-  /** A shield can be raised unless an axe has just knocked it aside. */
+  /** A shield can be raised (and a spear lowered) unless an axe has just knocked it aside. */
   canBlockHeld(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
-    return !!h && getItem(h)?.use === 'block' && !this.ctx.coolingDown?.(h);
+    return !!h && (getItem(h)?.use === 'block' || getItem(h)?.use === 'spear') && !this.ctx.coolingDown?.(h);
   }
 
   /** An egg, a snowball or a potion to throw: a tap throws it too, but hits whoever stands in front. */
@@ -167,12 +167,12 @@ export class InteractionController {
   }
 
   /** What the held "use" is doing: eating, drawing a bow, holding up a shield, or nothing. */
-  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | null {
+  get useKind(): 'eat' | 'drink' | 'bow' | 'crossbow' | 'block' | 'spear' | null {
     const h = this.usingItem;
     if (this.eating === null) return null;
     const use = h ? getItem(h)?.use : null;
     if (h && getItem(h)?.loads) return 'crossbow';
-    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : 'eat';
+    return h === 'blockbound:bow' ? 'bow' : use === 'drink' ? 'drink' : use === 'block' ? 'block' : use === 'spear' ? 'spear' : 'eat';
   }
 
   /**
@@ -267,6 +267,7 @@ export class InteractionController {
    */
   private attackPress(touch = false): void {
     if (this.eating !== null || (this.missTime > 0 && !touch)) return;
+    if (this.spearHeld) { this.jab(); return; }
     this.ctx.swing();
     const e = this.entityTarget;
     if (e) {
@@ -295,6 +296,16 @@ export class InteractionController {
       this.breaking = { x: t.x, y: t.y, z: t.z, progress: 0 };
       this.ctx.send({ t: 'startBreak', x: t.x, y: t.y, z: t.z });
     }
+  }
+
+  private get spearHeld(): boolean { const h = this.held(); return !!h && getItem(h)?.use === 'spear'; }
+  /** A spear jabs, whatever is in front of it, and breaks no blocks; before the arm has recovered nothing happens (vanilla piercingAttack). */
+  private jab(): void {
+    if (this.attackStrength(0) < 1) return;
+    if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }
+    this.ctx.swing();
+    this.ctx.send({ t: 'stab' });
+    this.attackStrengthTicker = 0;
   }
 
   /**
@@ -406,7 +417,8 @@ export class InteractionController {
       if (!input.use) { this.ctx.send({ t: 'stopUse' }); this.eating = null; }
       else this.eating++;
     }
-    if (attack && this.eating === null && this.missTime <= 0) {
+    if (attack && this.eating === null && this.spearHeld) this.jab();
+    else if (attack && this.eating === null && this.missTime <= 0) {
       const t = this.target;
       if (!t) {
         if (this.breaking) { this.ctx.send({ t: 'abortBreak' }); this.breaking = null; }

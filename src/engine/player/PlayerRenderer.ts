@@ -1,3 +1,4 @@
+import { markGlow } from '../glow';
 import * as THREE from 'three';
 import {
   PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
@@ -236,13 +237,13 @@ export class PlayerRenderer {
   /** Give a body the armor and items it carries. */
   private dress(r: Replica): void {
     ARMOR_SLOTS.forEach((slot, i) => {
-      const m = getItem(r.look.armor[i])?.armor?.material ?? null, key = m ? `${slot}:${m}` : null;
+      const m = getItem(r.look.armor[i])?.armor?.material ?? null, trim = r.look.trims?.[i] || undefined, key = m ? `${slot}:${m}${trim ? `:${trim}` : ''}` : null;
       if (key === r.armorKey[i]) return;
       r.armorKey[i] = key;
       const old = r.armor[i];
       if (old) { r.mesh.remove(old); (old.material as THREE.Material).dispose(); r.armor[i] = null; }
       if (!m) return;
-      const mesh = this.mesh(key!, () => armorModel(slot, m), r.material);
+      const mesh = this.mesh(key!, () => armorModel(slot, m, trim), r.material);
       r.armor[i] = mesh;
       r.mesh.add(mesh);
     });
@@ -259,6 +260,7 @@ export class PlayerRenderer {
       r.mesh.add(mesh);
       r.held[hand] = { id, mesh, look: null };
     }
+    markGlow(r.mesh, !!r.look.glowing);
   }
 
   private usingHand(r: Replica): Hand | null { return r.flags & PLAYER_USING ? (r.flags & PLAYER_USING_OFF ? 'off' : 'main') : null; }
@@ -270,7 +272,7 @@ export class PlayerRenderer {
     if (!id) return 'empty';
     if (this.usingHand(r) !== hand) return this.loaded(r, hand) && !r.swinging ? 'crossbowAim' : 'item';
     if (getItem(id)?.loads) return 'crossbowLoad';
-    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : 'item';
+    return id === 'blockbound:bow' ? 'bow' : getItem(id)?.use === 'block' ? 'block' : getItem(id)?.use === 'spear' ? 'spear' : 'item';
   }
 
   /** Once a client tick. */
@@ -333,7 +335,7 @@ export class PlayerRenderer {
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
         posePlayer(r.pose, {
           pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
-          time: r.age + a, swing, swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
+          time: r.age + a, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).
         r.material.visible = !r.look.invisible || dead;
@@ -356,6 +358,7 @@ export class PlayerRenderer {
     const h = r.held[hand]!, left = hand === 'off', arm = left ? 'armL' : 'armR';
     let kind: HeldKind = heldKind(h.id);
     if (kind === 'shield' && this.usingHand(r) === hand) kind = 'shieldUp';
+    if (kind === 'spear' && this.usingHand(r) === hand) kind = 'spearDown';
     const i = r.pose.model.index.get(arm)!;
     const at = HANDS[`${kind}:${hand}`] ??= heldMatrix(kind, r.pose.model.parts[i].pivot, new THREE.Matrix4(), left);
     h.mesh.matrix.multiplyMatrices(r.pose.world[i], at);

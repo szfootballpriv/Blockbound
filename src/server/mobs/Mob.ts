@@ -710,9 +710,11 @@ export class Mob implements MovingBody {
       const st = this.equipment[s];
       if (!st) continue;
       (e.equip ??= {})[s] = st.item; any = true;
+      if (st.trim) (e.trims ??= {})[s] = `${st.trim.pattern}:${st.trim.material}`;
       if (st.ench) e.glint = (e.glint ?? 0) | (s === 'mainhand' ? 1 : 4 << ARMOR_SLOTS.indexOf(s));
     }
     if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
+    if (this.effects.has('glowing')) { e.glowing = true; any = true; }
     const c = this.effects.size ? effectColour(this.effects) : null;
     if (c !== null) { e.effectColour = c; any = true; }
     if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }

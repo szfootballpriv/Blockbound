@@ -1,3 +1,4 @@
+import { liveLook } from '../engine/liveLooks';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
@@ -399,7 +400,7 @@ export class Hud {
     const [slots, selected, off] = JSON.parse(this.lastSnap) as [(ItemStack | null)[], number, ItemStack | null];
     for (const [h, el, s] of [['main', this.slots[selected], slots[selected]], ['off', this.offhand.firstElementChild, off]] as const) {
       const img = el?.querySelector('img');
-      if (img && s) img.src = itemIcon(s.item, look && h === hand ? look : s.loaded ? 'crossbow_arrow' : null);
+      if (img && s) img.src = itemIcon(s.item, look && h === hand ? look : s.loaded ? 'crossbow_arrow' : liveLook(s.item, s.lodestone));
     }
   }
   private drawn = '';

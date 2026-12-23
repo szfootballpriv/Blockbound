@@ -1,3 +1,4 @@
+import { GlowPass } from './glow';
 import * as THREE from 'three';
 import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
 import { tileIndex } from './tiles';
@@ -395,6 +396,7 @@ export class Renderer {
     this.sky.position.copy(this.camera.position);
     this.celestial.group.position.copy(this.camera.position);
     this.gl.render(this.scene, this.camera);
+    this.glow.render(this.gl, this.scene, this.camera);
     if (overlay) {
       this.gl.autoClear = false;
       overlay(this.gl);
@@ -407,7 +409,10 @@ export class Renderer {
     return { calls: i.render.calls, triangles: i.render.triangles, geometries: i.memory.geometries, textures: i.memory.textures };
   }
 
+  private glow = new GlowPass();
+
   dispose(): void {
+    this.glow.dispose();
     this.gl.dispose();
   }
 }

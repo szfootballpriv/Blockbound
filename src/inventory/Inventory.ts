@@ -1,4 +1,4 @@
-import { ARMOR_SLOTS, getItem } from './items';
+import { ARMOR_SLOTS, getItem, isAmmo } from './items';
 import { cleanPatterns, type BannerPatterns } from '../world/blockData';
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
@@ -33,7 +33,8 @@ export interface LodestoneAt { x: number; y: number; z: number; dimension: strin
 /** Fields that are a small thing of their own: alike when they say the same. */
 const PARTS = ['patterns', 'trim', 'lodestone'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
-export type Loaded = 'arrow' | 'free';
+export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral';
+const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral'];
 
 /** The longest name (vanilla AnvilMenu.MAX_NAME_LENGTH), and a name as it may be written: no control characters, no spaces round it. */
 export const MAX_NAME = 50;
@@ -103,7 +104,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const ench = cleanEnchants(s.ench);
   const prior = Number.isFinite(s.prior) ? Math.max(0, Math.min(2147483647, Math.floor(s.prior!))) : 0;
   const hive = s.hive && Array.isArray(s.hive.bees) && /:(bee_nest|beehive)$/.test(s.item) ? { honey: Math.max(0, Math.min(5, Math.floor(s.hive.honey) || 0)), bees: s.hive.bees.filter((o) => o?.bee?.mob === 'bee').slice(0, 3) } : undefined;
-  const loaded = def.loads && (s.loaded === 'arrow' || s.loaded === 'free') ? s.loaded : undefined;
+  const loaded = def.loads && LOADED.includes(s.loaded as Loaded) ? s.loaded : undefined;
   const patterns = s.patterns && /_banner$/.test(s.item) ? cleanPatterns(s.patterns) : [];
   const trim = def.armor && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
   const at = s.lodestone, lodestone = s.item === 'blockbound:compass' && at && [at.x, at.y, at.z].every(Number.isInteger) && typeof at.dimension === 'string' ? { x: at.x, y: at.y, z: at.z, dimension: at.dimension.slice(0, 60) } : undefined;
@@ -158,8 +159,8 @@ export class Inventory {
 
   /** The slot arrows are taken from: a hand first, then the lowest slot (vanilla Player.getProjectile); -1 without any. */
   ammoSlot(): number {
-    if (this.offhand?.item === 'blockbound:arrow') return OFFHAND_SLOT;
-    return this.slots.findIndex((s) => s?.item === 'blockbound:arrow');
+    if (isAmmo(this.offhand?.item)) return OFFHAND_SLOT;
+    return this.slots.findIndex((s) => isAmmo(s?.item));
   }
 
   select(i: number): void {

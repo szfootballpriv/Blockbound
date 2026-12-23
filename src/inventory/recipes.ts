@@ -1,3 +1,4 @@
+import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import type { ItemStack } from './Inventory';
@@ -252,8 +253,7 @@ for (const [whole, part] of [['gold_block', 'gold_ingot'], ['netherite_block', '
 shaped('respawn_anchor', ['OOO', 'GGG', 'OOO'], { O: 'crying_obsidian', G: 'glowstone' }, 'respawn_anchor');
 shaped('soul_torch', ['C', '/', 'S'], { C: '#coals', '/': 'stick', S: '#soul_fire_base' }, 'soul_torch', 4);
 shapeless('fire_charge', ['gunpowder', 'blaze_powder', '#coals'], 'fire_charge', 3);
-// (There is no fishing rod to hang it on: its sticks and string go in here.)
-shaped('warped_fungus_on_a_stick', ['  /', ' /~', '/ F'], { '/': 'stick', '~': 'string', F: 'warped_fungus' }, 'warped_fungus_on_a_stick');
+shaped('warped_fungus_on_a_stick', ['# ', ' X'], { '#': 'fishing_rod', X: 'warped_fungus' }, 'warped_fungus_on_a_stick');
 shapeless('netherite_ingot', [...Array(4).fill('netherite_scrap'), ...Array(4).fill('gold_ingot')], 'netherite_ingot');
 shaped('netherite_upgrade_smithing_template', ['#S#', '#C#', '###'], { '#': 'diamond', S: 'netherite_upgrade_smithing_template', C: 'netherrack' }, 'netherite_upgrade_smithing_template', 2);
 
@@ -264,6 +264,13 @@ shaped('iron_chain', ['N', 'I', 'N'], { N: 'iron_nugget', I: 'iron_ingot' }, 'ir
 shaped('campfire', [' S ', 'SCS', 'LLL'], { S: 'stick', C: '#coals', L: '#any_logs' }, 'campfire');
 shaped('soul_campfire', [' S ', 'S#S', 'LLL'], { S: 'stick', '#': '#soul_fire_base', L: '#any_logs' }, 'soul_campfire');
 shaped('lodestone', ['SSS', 'S#S', 'SSS'], { S: 'chiseled_stone_bricks', '#': 'iron_ingot' }, 'lodestone');
+shaped('compass', [' # ', '#X#', ' # '], { '#': 'iron_ingot', X: 'redstone' }, 'compass');
+shaped('clock', [' # ', '#X#', ' # '], { '#': 'gold_ingot', X: 'redstone' }, 'clock');
+shaped('fishing_rod', ['  #', ' #X', '# X'], { '#': 'stick', X: 'string' }, 'fishing_rod');
+shaped('spectral_arrow', [' # ', '#X#', ' # '], { '#': 'glowstone_dust', X: 'arrow' }, 'spectral_arrow', 2);
+for (const [tier, of] of [['wooden', '#planks'], ['stone', '#stone_tool_materials'], ['iron', 'iron_ingot'], ['golden', 'gold_ingot'], ['diamond', 'diamond']]) shaped(`${tier}_spear`, ['  X', ' # ', '#  '], { X: of, '#': 'stick' }, `${tier}_spear`);
+for (const [pattern, { copy }] of Object.entries(TRIM_PATTERNS)) { const t = trimTemplate(pattern).slice(11); shaped(t, ['#S#', '#C#', '###'], { '#': 'diamond', S: t, C: copy }, t, 2); }
+for (const [pattern, of] of [['flower', 'oxeye_daisy'], ['skull', 'wither_skeleton_skull'], ['bordure_indented', 'vine'], ['field_masoned', 'bricks']]) shapeless(`${pattern}_banner_pattern`, ['paper', of], `${pattern}_banner_pattern`);
 shaped('jukebox', ['###', '#X#', '###'], { '#': '#planks', X: 'diamond' }, 'jukebox');
 shaped('raw_gold_block', ['###', '###', '###'], { '#': 'raw_gold' }, 'raw_gold_block');
 shapeless('raw_gold', ['raw_gold_block'], 'raw_gold', 9);
@@ -272,7 +279,12 @@ shapeless('pumpkin_pie', ['pumpkin', 'sugar', 'egg'], 'pumpkin_pie');
 shapeless('pumpkin_seeds', ['pumpkin'], 'pumpkin_seeds', 4);
 shapeless('melon_seeds', ['melon_slice'], 'melon_seeds');
 shaped('dried_ghast', ['###', '#X#', '###'], { '#': 'ghast_tear', X: 'soul_sand' }, 'dried_ghast');
-for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black']) shaped(`${c}_banner`, ['###', '###', ' | '], { '#': `${c}_wool`, '|': 'stick' }, `${c}_banner`);
+const DYES = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'];
+for (const c of DYES) shaped(`${c}_banner`, ['###', '###', ' | '], { '#': `${c}_wool`, '|': 'stick' }, `${c}_banner`);
+for (const c of DYES) {
+  shaped(`${c}_harness`, ['LLL', 'G#G'], { L: 'leather', G: 'glass', '#': `${c}_wool` }, `${c}_harness`);
+  shapeless(`dye_${c}_harness`, [`${c}_dye`, '#harnesses'], `${c}_harness`);
+}
 
 export const SMELTING: SmeltingRecipe[] = [];
 function smelt(input: string, result: string, xp: number): void {

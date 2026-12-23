@@ -1,3 +1,5 @@
+import { setLiveView, tickLive } from '../engine/liveLooks';
+import { liveIcons } from '../ui/icons';
 import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import * as THREE from 'three';
 import { World } from '../world/World';
@@ -225,6 +227,8 @@ export class Game {
   private partialTick = 0;
   /** World clock as last told by the server, advanced every client tick. */
   dayTime = 0;
+  /** The world's beginning, where compasses point. */
+  private compassAt = { x: 0.5, z: 0.5 };
   gameTime = 0;
   /** Lightning bolts in the sky. */
   readonly lightning = new Lightning();
@@ -325,6 +329,7 @@ export class Game {
     this.mobs.onShake = (x, y, z, w) => {
       for (let i = Math.floor(Math.random() * 4); i > 0; i--) this.particles.effect(x + (Math.random() * 2 - 1) * w, y, z + (Math.random() * 2 - 1) * w, 0x5f8fe0);
     };
+    this.arrows.onSpark = (x, y, z) => this.particles.effect(x, y, z, 0xfff3a0, true);
     this.arrows.onEffect = (x, y, z, colour) => this.particles.effect(x, y, z, colour, true);
     renderer.scene.add(this.lightning.group);
     this.decor = new BlockDecor(renderer.uniforms, this.world, (x, y, z) => this.lightAt(x, y, z));
@@ -502,6 +507,7 @@ export class Game {
       case 'time':
         this.dayTime = msg.dayTime;
         this.gameTime = msg.gameTime;
+        if (msg.spawn) this.compassAt = { x: msg.spawn[0] + 0.5, z: msg.spawn[1] + 0.5 };
         break;
       case 'lightning':
         this.lightning.strike(msg.x, msg.y, msg.z, msg.seed);
@@ -928,6 +934,10 @@ export class Game {
       // (Until these have sounds of their own.)
       case 'strip': this.sfx('dig.wood', { ...at, pitch: 1.3 }); break;
       case 'carve': this.sfx('sheep.shear', at); break;
+      case 'spearJab': this.sfx('attack.sweep', { ...at, volume: 0.6, pitch: power ? 1.15 : 1.35 }); break;
+      case 'spearHit': this.sfx('attack.strong', { ...at, pitch: 0.9 }); break;
+      case 'spearLunge': this.sfx('attack.sweep', { ...at, pitch: 0.75 }); break;
+      case 'spearReady': this.sfx('armor.equip_iron', { ...at, volume: 0.35, pitch: 1.4 }); break;
       case 'lodestone': this.sfx('armor.equip_iron', { ...at, pitch: 1.2 }); break;
       case 'shelfPut': case 'shelfSwap': this.sfx('dig.wood', { ...at, volume: 0.6, pitch: 1.5 }); break;
       case 'shelfTake': this.sfx('dig.wood', { ...at, volume: 0.5, pitch: 1.7 }); break;
@@ -1020,7 +1030,7 @@ export class Game {
   }
 
   /** The picture of the bow or crossbow being drawn right now, or null. */
-  drawnLook(): string | null { return this.interaction.eating === null ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
+  drawnLook(): string | null { return this.interaction.eating === null || this.interaction.useKind === 'spear' ? null : drawnLook(this.interaction.usingItem, this.interaction.eating, false, this.useTicks()); }
 
   /** Everything cooling down, with how much is left. */
   cooling(): Map<string, number> {
@@ -1322,7 +1332,7 @@ export class Game {
     this.hand.unseen = !!this.effects.get('invisibility');
     this.hand.setView(this.yaw, this.pitch);
     // Drinking uses the eating pose (vanilla UseAnim.DRINK shares applyEatTransform).
-    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
+    this.hand.setUse(this.interaction.eating, this.useTicks(), ({ bow: 'bow', crossbow: 'crossbow', block: 'block', spear: 'spear', eat: 'eat', drink: 'eat' } as const)[this.interaction.useKind ?? 'eat'], this.interaction.usingHand);
     const eye = this.lightAt(px, py + this.eyeAt(a), pz);
     this.hand.setAttackStrength(this.interaction.attackStrength(1));
     this.hooks.onAttackStrength?.(this.state === 'playing' ? this.interaction.attackStrength(0) : 1, this.state === 'playing' && this.interaction.fullHitReady());
@@ -1432,8 +1442,8 @@ export class Game {
   /** Put what both hands hold into the first-person view. */
   private showHands(): void {
     const inv = this.inventory, main = inv.slots[inv.selected], off = inv.offhand;
-    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main));
-    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off));
+    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main), main?.lodestone);
+    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off), off?.lodestone);
   }
 
   selectSlot(slot: number): void {
@@ -1483,6 +1493,9 @@ export class Game {
     this.lightning.tick();
     this.decor.tick(this.physics.x, this.physics.y + 1.6, this.physics.z);
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
+    setLiveView({ x: this.physics.x, z: this.physics.z, yaw: this.yaw, dimension: this.world.dimension.id, spawn: this.compassAt, time: this.dayTime });
+    tickLive();
+    liveIcons();
     this.gameTime++;
     this.ambient.tick(this.physics.x, this.physics.y + 1, this.physics.z);
     this.hand.tick();
@@ -1523,7 +1536,8 @@ export class Game {
     const creative = this.mode !== 'survival';
     const playing = this.state === 'playing' && !this.held;
     // Eating slows you to a fifth and stops sprinting; sprinting needs more than 6 food (vanilla).
-    const using = this.interaction.eating !== null;
+    // (vanilla use_effects: a lowered spear slows nobody.)
+    const using = this.interaction.eating !== null && this.interaction.useKind !== 'spear';
     const slow = using ? 0.2 : 1;
     // (vanilla LocalPlayer.canStartSprinting: nor does anyone blind start to.)
     const canSprint = (creative || this.stats.food > 6) && !using && (p.sprinting || !this.effects.get('blindness'));

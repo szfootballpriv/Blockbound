@@ -131,6 +131,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Five more levels reached (`count`: the level). */
   | 'levelUp'
   /** An axe strips a log; shears carve a pumpkin; a compass is set by a lodestone. */
+  /** Spears: a jab, one that hit, the lunge after it, and lowered long enough to be carried into someone. `count` 1: a wooden one. */
+  | 'spearJab' | 'spearHit' | 'spearLunge' | 'spearReady'
   | 'strip' | 'carve' | 'lodestone'
   /** Something is put on a shelf, taken off it, or changes places with what was there. */
   | 'shelfPut' | 'shelfTake' | 'shelfSwap'
@@ -203,6 +205,10 @@ export interface MobExtra {
   equip?: Partial<Record<EquipSlot, string>>;
   /** Which of it shimmers with enchantments, by the bits of PlayerLook.glint. */
   glint?: number;
+  /** The trims on its armor, as "pattern:material". */
+  trims?: Partial<Record<EquipSlot, string>>;
+  /** Outlined, and seen through walls. */
+  glowing?: true;
   /** The mob it rides. */
   vehicle?: number;
   /** Swirl particle colour (0xRRGGBB) of its status effects. */
@@ -276,7 +282,7 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
 export const PLAYER_SNEAKING = 1, PLAYER_SPRINTING = 2, PLAYER_ON_FIRE = 4, PLAYER_ON_GROUND = 8, PLAYER_USING = 16, PLAYER_USING_OFF = 32, PLAYER_DEAD = 64;
 
 /** What another player wears and holds: item ids, empty where there is nothing. */
-export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
+export interface PlayerLook { main: string; off: string; armor: [string, string, string, string]; /** Their trims, as "pattern:material". */ trims?: string[]; /** Outlined, and seen through walls. */ glowing?: true; /** Swirl colour of their status effects. */ effectColour?: number; /** Only what they wear and hold can be seen. */ invisible?: true; /** Which hands hold a crossbow with an arrow in it. */ loaded?: 'main' | 'off' | 'both'; /** Ticks their crossbow takes to load, when Quick Charge makes it fewer. */ load?: number; /** What shimmers with enchantments: main hand 1, offhand 2, helmet 4 to boots 32. */ glint?: number }
 
 /** Another player as clients first learn of them. */
 export interface PlayerState {
@@ -340,6 +346,8 @@ export type ClientMessage =
   | { t: 'extinguish'; x: number; y: number; z: number }
   /** Attack the entity `id` (vanilla ServerboundInteractPacket ATTACK); the server checks reach. */
   | { t: 'attack'; id: number }
+  /** A jab with a spear along the look. */
+  | { t: 'stab' }
   /** Use the held item on the entity `id` (shears on a sheep). */
   | { t: 'interact'; id: number }
   /** The arm swung at nothing (vanilla ServerboundSwingPacket after a miss). */
@@ -409,7 +417,7 @@ export type ServerMessage =
   | { t: 'editSign'; x: number; y: number; z: number; front: boolean; lines: string[]; block: string }
   | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }
   /** World clock (sent on join and every second; clients advance it between). */
-  | { t: 'time'; dayTime: number; gameTime: number }
+  | { t: 'time'; dayTime: number; gameTime: number; /** On join: where compasses point, x and z. */ spawn?: [number, number] }
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */

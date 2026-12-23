@@ -1,5 +1,6 @@
 import type { ArmorMaterial, ArmorSlot } from '../../inventory/items';
 import type { Face, ModelDef, PartDef, RGB } from '../mobs/model';
+import { trimColour } from '../../inventory/trims';
 import type { Hair, Outfit, Shirt, SkinTone } from '../../net/wire';
 import { grain, hash3, mix, mul, noise3, shade } from '../mobs/animals';
 
@@ -212,8 +213,40 @@ function rimDistance(slot: ArmorSlot, part: string, face: Face, p: [number, numb
   return d;
 }
 
-/** One armor piece of one material, as a model with the player's skeleton (so the same pose fits it). */
-export function armorModel(slot: ArmorSlot, material: ArmorMaterial): ModelDef {
+/**
+ * How bright a trim is at this texel, 0 where there is none. Rib: hoops
+ * round the body, open down the middle, like a cage of ribs. Snout: a
+ * broad muzzle with its nostrils between two tusks, and studded bands.
+ */
+function trimAt(pattern: string, slot: ArmorSlot, part: string, face: Face, u: number, v: number, w: number, p: [number, number, number]): number {
+  const mid = Math.abs(u - (w - 1) / 2), flat = face === 'top' || face === 'bottom', front = face === 'front', side = face === 'left' || face === 'right';
+  if (pattern === 'rib') {
+    if (slot === 'head') return face === 'top' ? (mid < 1 ? 1 : mid > 2 && v % 3 === 1 ? 0.8 : 0) : front ? (v === 0 || (v === 1 && mid > 2) ? 1 : 0) : v === 1 || (v === 3 && !(face === 'back' && mid < 1)) ? 1 : v === 4 && side && u % 3 === 0 ? 0.75 : 0;
+    if (slot === 'chest') {
+      if (flat) return 0;
+      if (part !== 'body') return v === 0 || v === 2 ? 1 : 0;
+      if (front || face === 'back') return mid < 1 ? (v > 1 && v % 2 === 0 ? 0.7 : 0) : v === 2 || v === 5 || v === 8 ? 1 : (v === 3 || v === 6) && mid > 3 ? 0.75 : 0;
+      return v === 3 || v === 6 ? 1 : 0;
+    }
+    if (slot === 'legs') return flat ? 0 : part === 'body' ? (Math.floor(p[1]) === 13 ? 1 : 0) : v === 3 || v === 6 ? 1 : front && v === 4 && mid > 1 ? 0.75 : 0;
+    return flat ? 0 : v === 7 || (v === 9 && !front) ? 1 : front && v === 9 && mid < 1 ? 0.8 : 0;
+  }
+  if (slot === 'head') return face === 'top' ? (v === 7 || v === 0 ? 0.8 : 0) : front ? (v === 0 ? 1 : v === 1 ? (mid < 2 ? 0.75 : mid > 3 ? 1 : 0) : v >= 2 && mid < 1 ? 0.9 : 0) : v === 2 ? (u % 2 ? 1 : 0.75) : v === 5 && face === 'back' ? 1 : 0;
+  if (slot === 'chest') {
+    if (flat) return 0;
+    if (part !== 'body') return v === 0 ? 1 : v === 1 ? (u % 2 ? 0.75 : 0) : 0;
+    if (!front) return v === 4 ? (u % 2 ? 1 : 0.75) : 0;
+    if (v >= 4 && v <= 6 && mid < 2) return v === 5 && mid > 1 ? 0.45 : 1; // the muzzle and its nostrils
+    if (mid > 2 && mid < 3 && v >= 5 && v <= 7) return 0.8; // tusks
+    return v === 3 && mid > 2 ? 1 : v === 9 && mid > 1 ? 0.75 : 0;
+  }
+  if (slot === 'legs') return flat ? 0 : part === 'body' ? (Math.floor(p[1]) === 13 && u % 2 ? 1 : 0) : front ? (v === 3 && mid < 1 ? 0.75 : v === 4 ? 1 : v === 5 && mid > 1 ? 1 : 0) : v === 4 ? 0.8 : 0;
+  return flat ? 0 : front ? (v === 9 ? 1 : v === 10 && mid > 1 ? 0.8 : 0) : v === 7 ? 0.8 : 0;
+}
+
+/** One armor piece of one material, as a model with the player's skeleton (so the same pose fits it); `trim`: its pattern and what of, "rib:gold". */
+export function armorModel(slot: ArmorSlot, material: ArmorMaterial, trim?: string): ModelDef {
+  const [pattern, stuff] = trim ? trim.split(':') : [], colour = stuff ? trimColour(stuff, material) : 0, tint: RGB = [colour >> 16, colour >> 8 & 255, colour & 255];
   const piece = PIECE_PARTS[slot];
   const parts: PartDef[] = PARTS.map((pt) => ({
     ...pt,
@@ -226,6 +259,8 @@ export function armorModel(slot: ArmorSlot, material: ArmorMaterial): ModelDef {
     paint(part, _cube, face, u, v, w, h, p) {
       if (!covers(slot, part, face, p)) return null;
       const e = Math.min(rimDistance(slot, part, face, p), u, v, w - 1 - u, h - 1 - v);
+      const t = pattern ? trimAt(pattern, slot, part, face, u, v, w, p) : 0;
+      if (t) return shade(mul(mix(tint, [255, 255, 255], t === 1 ? 0.12 : 0), 0.6 + 0.4 * t), face, u, v, w, h, 0.05);
       const c = surface(material, pal, p, u, v, e, (u / w + v / h) / 2);
       return c && shade(c, face, u, v, w, h, 0.05);
     },

@@ -1,6 +1,8 @@
 import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
+import { DISCS } from './discs';
+import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
@@ -29,7 +31,7 @@ export const TIERS: Record<ToolTier['name'], ToolTier> = {
   netherite: { name: 'netherite', level: 4, uses: 2031, speed: 9 },
 };
 
-export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears';
+export type ToolKind = 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'sword' | 'shears' | 'spear';
 
 export interface ToolInfo {
   kind: ToolKind;
@@ -38,7 +40,18 @@ export interface ToolInfo {
   attackDamage: number;
   /** Attacks per second at full strength (vanilla attack_speed attribute with the item's modifier). */
   attackSpeed: number;
+  /** Spears: what charging with one does (vanilla kinetic_weapon). */
+  charge?: ChargeInfo;
 }
+
+/** Vanilla KineticWeapon: how long until a lowered spear counts, how much a block a second is worth, and for how long and from what speed it hurts, pushes and unseats. */
+export interface ChargeInfo { delay: number; multiplier: number; hurts: number; pushes: number; unseats: [ticks: number, speed: number] }
+/** Speeds, in blocks a second, a charge needs to hurt (against the target) and to push (its own). */
+export const CHARGE_HURTS = 4.6, CHARGE_PUSHES = 5.1;
+/** How near and how far a spear reaches (vanilla attack_range). */
+export const SPEAR_MIN = 2, SPEAR_REACH = 4.5, SPEAR_REACH_CREATIVE = 6.5, SPEAR_MARGIN = 0.125;
+/** Ticks before the same body can be run into again (vanilla contact_cooldown_ticks). */
+export const CHARGE_AGAIN = 10;
 
 export interface FoodInfo {
   /** Hunger points restored (half-shanks). */
@@ -77,7 +90,7 @@ export interface ArmorInfo {
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
-  | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck';
+  | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing';
 
 export interface ItemDef {
   id: string;
@@ -95,7 +108,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | null;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
@@ -186,6 +199,10 @@ add({ id: 'blockbound:bone', displayName: 'Bone' });
 // Bone meal (vanilla BoneMealItem): grows crops, saplings and grass.
 add({ id: 'blockbound:bone_meal', displayName: 'Bone Meal', use: 'fertilize' });
 add({ id: 'blockbound:arrow', displayName: 'Arrow' });
+/** Lights up whom it hits, so that they show through walls (vanilla SpectralArrow). */
+add({ id: 'blockbound:spectral_arrow', displayName: 'Spectral Arrow' });
+/** What bows and crossbows shoot. */
+export const isAmmo = (item: string | null | undefined): boolean => item === 'blockbound:arrow' || item === 'blockbound:spectral_arrow';
 
 // Stage 5: carrots and potatoes plant themselves on farmland and are eaten raw (vanilla Foods).
 add({ id: 'blockbound:carrot', displayName: 'Carrot', block: CARROTS[0], food: { nutrition: 3, saturationModifier: 0.6 } });
@@ -215,6 +232,8 @@ for (const t of ['Ponder', 'Sing', 'Seek', 'Feel', 'Admire', 'Call', 'Yearn', 'D
 for (const [id, name] of [['sugar', 'Sugar'], ['paper', 'Paper'], ['iron_nugget', 'Iron Nugget'], ['gold_nugget', 'Gold Nugget'], ['copper_nugget', 'Copper Nugget'], ['lead', 'Lead'], ['name_tag', 'Name Tag']]) add({ id: `blockbound:${id}`, displayName: name });
 add({ id: 'blockbound:golden_carrot', displayName: 'Golden Carrot', food: { nutrition: 6, saturationModifier: 1.2 } });
 add({ id: 'blockbound:golden_apple', displayName: 'Golden Apple', food: { nutrition: 4, saturationModifier: 1.2, alwaysEdible: true, effects: [{ id: 'regeneration', duration: 100, amplifier: 1, chance: 1 }, { id: 'absorption', duration: 2400, amplifier: 0, chance: 1 }] } });
+add({ id: 'blockbound:enchanted_golden_apple', displayName: 'Enchanted Golden Apple', icon: 'golden_apple', rarity: 'rare', glint: true, food: { nutrition: 4, saturationModifier: 1.2, alwaysEdible: true, effects: [
+  { id: 'regeneration', duration: 400, amplifier: 1, chance: 1 }, { id: 'resistance', duration: 6000, amplifier: 0, chance: 1 }, { id: 'fire_resistance', duration: 6000, amplifier: 0, chance: 1 }, { id: 'absorption', duration: 2400, amplifier: 3, chance: 1 }] } });
 add({ id: 'blockbound:saddle', displayName: 'Saddle', maxStack: 1 });
 const HORSE_ARMOR: Record<HorseArmorMaterial, [name: string, defense: number, toughness: number]> = { leather: ['Leather', 3, 0], copper: ['Copper', 4, 0], iron: ['Iron', 5, 0], golden: ['Golden', 7, 0], diamond: ['Diamond', 11, 2], netherite: ['Netherite', 19, 3] };
 for (const material of HORSE_ARMOR_MATERIALS) {
@@ -235,7 +254,7 @@ export const CROSSBOW_SPEED = 3.15;
 add({ id: 'blockbound:tripwire_hook', displayName: 'Tripwire Hook' });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
-const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
+const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear'>, Record<ToolTier['name'], number>> = {
   sword: { wooden: 4, stone: 5, iron: 6, golden: 4, diamond: 7, netherite: 8 },
   axe: { wooden: 7, stone: 9, iron: 9, golden: 7, diamond: 9, netherite: 10 },
   pickaxe: { wooden: 2, stone: 3, iron: 4, golden: 2, diamond: 5, netherite: 6 },
@@ -243,7 +262,7 @@ const DAMAGE: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], numbe
   hoe: { wooden: 1, stone: 1, iron: 1, golden: 1, diamond: 1, netherite: 1 },
 };
 // Vanilla attack speed per kind and tier (the player's base 4.0 plus the item's modifier).
-const SPEED: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number>> = {
+const SPEED: Record<Exclude<ToolKind, 'shears' | 'spear'>, Record<ToolTier['name'], number>> = {
   sword: { wooden: 1.6, stone: 1.6, iron: 1.6, golden: 1.6, diamond: 1.6, netherite: 1.6 },
   axe: { wooden: 0.8, stone: 0.8, iron: 0.9, golden: 1, diamond: 1, netherite: 1 },
   pickaxe: { wooden: 1.2, stone: 1.2, iron: 1.2, golden: 1.2, diamond: 1.2, netherite: 1.2 },
@@ -253,7 +272,7 @@ const SPEED: Record<Exclude<ToolKind, 'shears'>, Record<ToolTier['name'], number
 /** Attack speed of the player with nothing (or a non-weapon) in hand (vanilla Attributes.ATTACK_SPEED). */
 export const BASE_ATTACK_SPEED = 4;
 const TIER_NAMES: Record<ToolTier['name'], string> = { wooden: 'Wooden', stone: 'Stone', iron: 'Iron', golden: 'Golden', diamond: 'Diamond', netherite: 'Netherite' };
-const KIND_NAMES: Record<Exclude<ToolKind, 'shears'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
+const KIND_NAMES: Record<Exclude<ToolKind, 'shears' | 'spear'>, string> = { pickaxe: 'Pickaxe', axe: 'Axe', shovel: 'Shovel', hoe: 'Hoe', sword: 'Sword' };
 for (const tier of Object.values(TIERS)) {
   for (const kind of ['pickaxe', 'axe', 'shovel', 'hoe', 'sword'] as const) {
     add({
@@ -262,6 +281,18 @@ for (const tier of Object.values(TIERS)) {
       fuel: tier.name === 'wooden' ? 200 : 0, use: kind === 'hoe' ? 'till' : null, fireproof: tier.name === 'netherite',
     });
   }
+}
+// Spears (vanilla 1.21.11): damage with its base 1, ticks a jab takes, and the numbers of a charge.
+const SPEARS: Record<ToolTier['name'], [damage: number, ticks: number, delay: number, multiplier: number, hurts: number, pushes: number, unseats: [number, number]]> = {
+  wooden: [1, 13, 15, 0.7, 300, 200, [100, 14]], stone: [2, 15, 14, 0.82, 275, 180, [90, 13]], iron: [3, 19, 12, 0.95, 225, 135, [50, 11]],
+  golden: [1, 19, 14, 0.7, 275, 170, [70, 13]], diamond: [4, 21, 10, 1.075, 200, 130, [60, 10]], netherite: [5, 23, 8, 1.2, 175, 110, [50, 9]],
+};
+for (const tier of Object.values(TIERS)) {
+  const [attackDamage, ticks, delay, multiplier, hurts, pushes, unseats] = SPEARS[tier.name];
+  add({
+    id: `blockbound:${tier.name}_spear`, displayName: `${TIER_NAMES[tier.name]} Spear`, maxStack: 1, maxDamage: tier.uses, use: 'spear',
+    tool: { kind: 'spear', tier, attackDamage, attackSpeed: 20 / ticks, charge: { delay, multiplier, hurts, pushes, unseats } }, fuel: tier.name === 'wooden' ? 200 : 0, fireproof: tier.name === 'netherite',
+  });
 }
 // Armor (vanilla ArmorMaterials): points per slot, toughness, and durability = slot base x material multiplier.
 const ARMOR: Record<ArmorMaterial, { name: string; defense: [number, number, number, number]; toughness: number; durability: number }> = {
@@ -367,6 +398,15 @@ add({ id: 'blockbound:warped_fungus_on_a_stick', displayName: 'Warped Fungus on 
 // Stage 8.5: what grows pumpkins and melons.
 for (const plant of ['pumpkin', 'melon'] as const) add({ id: `blockbound:${plant}_seeds`, displayName: `${plant === 'melon' ? 'Melon' : 'Pumpkin'} Seeds`, block: (plant === 'melon' ? MELON_STEMS : PUMPKIN_STEMS).ages[0], icon: `${plant}_seeds` });
 
+// Stage 8.5: what points the way and tells the time, discs, templates, patterns, fishing, and things for a happy ghast.
+add({ id: 'blockbound:compass', displayName: 'Compass', icon: 'compass_16' });
+add({ id: 'blockbound:clock', displayName: 'Clock', icon: 'clock_0' });
+for (const d of DISCS) add({ id: d.item, displayName: 'Music Disc', maxStack: 1, rarity: d.item.endsWith('tears') ? 'uncommon' : 'rare' });
+for (const id of Object.keys(TRIM_PATTERNS)) add({ id: trimTemplate(id), displayName: `${TRIM_PATTERNS[id].name} Armor Trim`, rarity: 'uncommon' });
+for (const [id, name, rarity] of [['flower', 'Flower Charge', undefined], ['skull', 'Skull Charge', 'rare'], ['field_masoned', 'Field Masoned', undefined], ['bordure_indented', 'Bordure Indented', undefined], ['piglin', 'Snout', 'uncommon']] as const) add({ id: `blockbound:${id}_banner_pattern`, displayName: `${name} Banner Pattern`, maxStack: 1, rarity });
+add({ id: 'blockbound:fishing_rod', displayName: 'Fishing Rod', maxStack: 1, maxDamage: 64, use: 'fish', fuel: 300 });
+for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_harness`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Harness`, maxStack: 1 });
+
 /** Block shapes whose items show a flat sprite rather than a little cube. */
 const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
 
@@ -447,6 +487,7 @@ export const TAGS: Record<string, string[]> = {
   crimson_stems: ['crimson_stem', 'crimson_hyphae', 'stripped_crimson_stem', 'stripped_crimson_hyphae'].map((id) => `blockbound:${id}`),
   warped_stems: ['warped_stem', 'warped_hyphae', 'stripped_warped_stem', 'stripped_warped_hyphae'].map((id) => `blockbound:${id}`),
   /** Anything with the grain of a trunk (vanilla #logs); `logs` are those that burn. */
+  harnesses: [...ITEMS.keys()].filter((id) => id.endsWith('_harness')),
   any_logs: [...ITEMS.keys()].filter((id) => /_(log|stem|hyphae)$/.test(id) || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone'],

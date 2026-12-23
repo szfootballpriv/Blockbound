@@ -45,6 +45,14 @@ export const ARROW_MODEL: ModelDef = {
   },
 };
 
+/** A spectral arrow: the same one, with a head and feathers of glowing gold. */
+export const SPECTRAL_MODEL: ModelDef = { ...ARROW_MODEL, paint(part, cube, face, u, v, w, h, p) {
+  const c = ARROW_MODEL.paint(part, cube, face, u, v, w, h, p);
+  if (!c || cube === 0) return c;
+  const k = (c[0] + c[1] + c[2]) / 3 / (cube === 1 || cube === 2 ? 128 : 236);
+  return [Math.min(255, 120 + 150 * k), Math.min(255, 84 + 140 * k), 20 + 60 * k];
+} };
+
 interface ArrowReplica {
   id: number;
   px: number; py: number; pz: number;
@@ -57,6 +65,7 @@ interface ArrowReplica {
   age: number;
   /** Tipped arrows: their effect's swirl colour. */
   colour: number | null;
+  spectral: boolean;
   light: [number, number];
   mesh: THREE.Mesh;
   material: THREE.ShaderMaterial;
@@ -77,9 +86,10 @@ function lerpAngle(a: number, b: number, t: number): number {
 export class ArrowRenderer {
   readonly group = new THREE.Group();
   private arrows = new Map<number, ArrowReplica>();
-  private model: BuiltModel | null = null;
-  private base: THREE.ShaderMaterial | null = null;
+  private made: { model: BuiltModel; base: THREE.ShaderMaterial }[] = [];
 
+  /** A spectral arrow's sparkle. */
+  onSpark: ((x: number, y: number, z: number) => void) | null = null;
   /** A tipped arrow's swirl particle. */
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
 
@@ -93,15 +103,16 @@ export class ArrowRenderer {
     return this.arrows.has(id);
   }
 
-  private assets(): { model: BuiltModel; base: THREE.ShaderMaterial } {
-    if (!this.model || !this.base) {
-      this.model = buildModel(ARROW_MODEL);
+  private assets(spectral: boolean): { model: BuiltModel; base: THREE.ShaderMaterial } {
+    const i = spectral ? 1 : 0;
+    if (!this.made[i]) {
+      const model = buildModel(spectral ? SPECTRAL_MODEL : ARROW_MODEL);
       const bones = new Float32Array(MAX_BONES * 16);
       new THREE.Matrix4().toArray(bones, 0);
-      this.base = new THREE.ShaderMaterial({
+      const base = new THREE.ShaderMaterial({
         glslVersion: THREE.GLSL3,
         uniforms: {
-          uSkin: { value: this.model.texture },
+          uSkin: { value: model.texture },
           uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
           uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
           uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 },
@@ -109,8 +120,9 @@ export class ArrowRenderer {
         },
         vertexShader: MOB_VERT, fragmentShader: MOB_FRAG, side: THREE.DoubleSide,
       });
+      this.made[i] = { model, base };
     }
-    return { model: this.model, base: this.base };
+    return this.made[i];
   }
 
   add(s: EntityState): void {
@@ -124,7 +136,7 @@ export class ArrowRenderer {
       if (s.pitch !== undefined) old.pitch = s.pitch;
       return;
     }
-    const { model, base } = this.assets();
+    const { model, base } = this.assets(s.stack?.item === 'blockbound:spectral_arrow');
     const material = base.clone();
     for (const k of ['uSkin', 'uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma', 'uBones'] as const) material.uniforms[k] = base.uniforms[k];
     material.uniforms.uLight = { value: new THREE.Vector2(1, 0) };
@@ -133,7 +145,7 @@ export class ArrowRenderer {
     const yaw = s.yaw ?? 0, pitch = s.pitch ?? 0;
     const r: ArrowReplica = {
       id: s.id, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: yaw, yaw, ppitch: pitch, pitch,
-      inGround: !!s.inGround, shake: 0, age: 0, colour: s.colour ?? null, light: this.light(s.x, s.y, s.z), mesh, material,
+      inGround: !!s.inGround, shake: 0, age: 0, colour: s.colour ?? null, spectral: s.stack?.item === 'blockbound:spectral_arrow', light: this.light(s.x, s.y, s.z), mesh, material,
     };
     this.arrows.set(s.id, r);
     this.group.add(mesh);
@@ -174,6 +186,8 @@ export class ArrowRenderer {
       r.pyaw = r.yaw; r.ppitch = r.pitch;
       if (r.shake > 0) r.shake--;
       if (++r.age % 4 === 0) r.light = this.light(r.x, r.y, r.z);
+      // vanilla SpectralArrow.tick: sparkles behind it while it flies.
+      if (r.spectral && !r.inGround) this.onSpark?.(r.x, r.y, r.z);
       // vanilla Arrow.tick: two swirls a tick in flight, one every 5 ticks once stuck (0.5 x 0.5 box).
       if (r.colour !== null && this.onEffect) {
         const n = r.inGround ? (r.age % 5 === 0 ? 1 : 0) : 2;
@@ -203,8 +217,6 @@ export class ArrowRenderer {
 
   dispose(): void {
     this.clear();
-    this.model?.geometry.dispose();
-    this.model?.texture.dispose();
-    this.base?.dispose();
+    for (const { model, base } of this.made) { model?.geometry.dispose(); model?.texture.dispose(); base?.dispose(); }
   }
 }

@@ -87,6 +87,7 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   slow_falling: 0xf3cfb9,
   luck: 0x59c106,
   unluck: 0xc0a44d,
+  glowing: 0x94a061,
 };
 
 /** What each is called, and whether it does harm: those sit in a row of their own (vanilla MobEffectCategory). */
@@ -115,6 +116,7 @@ export const EFFECTS: Record<EffectId, { name: string; bad?: boolean }> = {
   luck: { name: 'Luck' },
   unluck: { name: 'Bad Luck', bad: true },
   dolphins_grace: { name: "Dolphin's Grace" },
+  glowing: { name: 'Glowing' },
 };
 
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

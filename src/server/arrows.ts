@@ -12,6 +12,9 @@ import type { EntityState } from '../game/protocol';
  * movement, sticks in blocks and despawns a minute after landing.
  */
 
+export const SPECTRAL = 'blockbound:spectral_arrow';
+/** Ticks a spectral arrow leaves its mark (vanilla SpectralArrow.duration). */
+export const SPECTRAL_TICKS = 200;
 export const ARROW_HALF = 0.25;
 /** Vanilla AbstractArrow: despawns 1200 ticks after sticking in the ground. */
 export const ARROW_GROUND_LIFE = 1200;
@@ -33,6 +36,7 @@ export interface SavedArrow {
   effect?: { id: EffectId; duration: number };
   /** From the enchantments of the weapon: Punch and Piercing levels, and ticks left alight. */
   punch?: number; pierce?: number; fire?: number;
+  spectral?: true;
 }
 
 /** Something an arrow can hit: a mob or a player. */
@@ -84,6 +88,9 @@ export class Arrow {
   /** Whom it has gone through already. */
   readonly pierced = new Set<number | string>();
   removed = false;
+  /** A spectral one: whom it hits glows for ten seconds. */
+  spectral = false;
+  get item(): string { return this.spectral ? SPECTRAL : 'blockbound:arrow'; }
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;
   ownerName = '';
@@ -125,7 +132,7 @@ export class Arrow {
   state(): EntityState {
     return {
       id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
-      stack: { item: 'blockbound:arrow', count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
+      stack: { item: this.item, count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
       ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : {}), ...(this.fire > 0 ? { burning: true } : {}),
     };
   }
@@ -134,7 +141,7 @@ export class Arrow {
     return {
       kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
-      ...(this.effect ? { effect: { ...this.effect } } : {}),
+      ...(this.effect ? { effect: { ...this.effect } } : {}), ...(this.spectral ? { spectral: true } : {}),
       ...(this.punch ? { punch: this.punch } : {}), ...(this.pierce ? { pierce: this.pierce } : {}), ...(this.fire > 0 ? { fire: this.fire } : {}),
     };
   }
@@ -149,6 +156,7 @@ export class Arrow {
     a.life = Math.max(0, s.life | 0);
     a.damage = Number.isFinite(s.damage) ? s.damage : 2;
     a.crit = !!s.crit;
+    a.spectral = s.spectral === true;
     a.pickup = s.pickup === 'allowed' || s.pickup === 'creativeOnly' ? s.pickup : 'disallowed';
     if (s.effect && EFFECT_IDS.includes(s.effect.id) && s.effect.duration > 0) a.effect = { id: s.effect.id, duration: Math.min(1e6, Math.floor(s.effect.duration)) };
     const level = (v: unknown, max: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v as number))) : 0);

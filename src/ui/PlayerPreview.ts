@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, getItem, type ArmorMaterial, type ArmorSlot } from '../inventory/items';
+import { ARMOR_SLOTS, getItem, type ArmorSlot } from '../inventory/items';
 import { buildModel, Pose, poseMatrices, type BuiltModel } from '../engine/mobs/model';
 import { MAX_BONES, MOB_FRAG, MOB_VERT } from '../engine/mobs/MobRenderer';
 import { PLAYER, armorModel, playerModel } from '../engine/player/playerModel';
@@ -54,7 +54,7 @@ export class PlayerPreview {
   private root = new THREE.Group();
   private player: { model: BuiltModel; pose: Pose; mesh: THREE.Mesh; bones: Float32Array } | null = null;
   private armor = new Map<string, THREE.Mesh>();
-  private worn: (ArmorMaterial | null)[] = [null, null, null, null];
+  private worn: (string | null)[] = [null, null, null, null];
   private raf = 0;
   private mouse = { x: 0, y: 0 };
   private start = performance.now();
@@ -114,7 +114,8 @@ export class PlayerPreview {
     if (!this.player) return;
     ARMOR_SLOTS.forEach((slot: ArmorSlot, i) => {
       const s = armor[i];
-      const m = s ? getItem(s.item)?.armor?.material ?? null : null;
+      const material = s ? getItem(s.item)?.armor?.material ?? null : null, trim = s?.trim ? `${s.trim.pattern}:${s.trim.material}` : undefined;
+      const m = material && (trim ? `${material}:${trim}` : material);
       if (m && m === this.worn[i]) (this.armor.get(`${slot}:${m}`)!.material as THREE.ShaderMaterial).uniforms.uShine.value = glints(s) ? 1 : 0;
       if (m === this.worn[i]) return;
       const old = this.worn[i] ? this.armor.get(`${slot}:${this.worn[i]}`) : undefined;
@@ -124,7 +125,7 @@ export class PlayerPreview {
       const key = `${slot}:${m}`;
       let mesh = this.armor.get(key);
       if (!mesh) {
-        const built = buildModel(armorModel(slot, m));
+        const built = buildModel(armorModel(slot, material!, trim));
         mesh = new THREE.Mesh(built.geometry, this.material(built.texture, this.player!.bones));
         mesh.frustumCulled = false;
         this.armor.set(key, mesh);
@@ -139,7 +140,7 @@ export class PlayerPreview {
   setHeld(main: ItemStack | null, off: ItemStack | null): void {
     if (!this.player || !this.itemMaterial) return;
     [main, off].forEach((s, i) => {
-      const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, !!s?.loaded);
+      const old = this.held[i], id = s?.item ?? null, look = drawnLook(id, null, !!s?.loaded, undefined, s?.lodestone);
       if ((old?.id ?? null) === id && (old?.look ?? null) === look && (old?.shines ?? false) === glints(s)) return;
       if (old) this.root.remove(old.mesh);
       this.held[i] = null;

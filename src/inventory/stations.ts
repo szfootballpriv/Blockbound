@@ -1,6 +1,7 @@
 import { ENCHANTED_BOOK, ENCHANTMENTS, cleanEnchants, compatible, enchantability, enchantment, minCost, selectEnchants, toEnchants, type EnchantId, type Enchants, type Pick } from './enchantments';
 import { copyStack, type ItemStack } from './Inventory';
 import { TAGS, getItem } from './items';
+import { TRIM_MATERIALS, TRIM_PATTERNS, trimTemplate } from './trims';
 import { Random, mix32 } from '../world/gen/random';
 
 /**
@@ -167,9 +168,21 @@ export function upgradeOf(item: string): string | null {
   return to && getItem(to) ? to : null;
 }
 /** Which of the three slots of a smithing table something goes in: template, thing to upgrade, material; -1 for none. */
-export const smithSlot = (item: string): number => (item === UPGRADE ? 0 : upgradeOf(item) ? 1 : item === UPGRADE_WITH ? 2 : -1);
+export const smithSlot = (item: string): number => (item === UPGRADE || trimPattern(item) ? 0 : upgradeOf(item) || trimmable(item) ? 1 : item === UPGRADE_WITH || trimMaterial(item) ? 2 : -1);
+/** Armor that takes a trim (vanilla #trimmable_armor: every piece people wear). */
+export const trimmable = (item: string): boolean => !!getItem(item)?.armor;
+const PATTERN_OF = new Map(Object.keys(TRIM_PATTERNS).map((p) => [trimTemplate(p), p]));
+export const trimPattern = (item: string): string | undefined => PATTERN_OF.get(item);
+const MATERIAL_OF = new Map(Object.entries(TRIM_MATERIALS).map(([id, m]) => [`blockbound:${m.item}`, id]));
+export const trimMaterial = (item: string): string | undefined => MATERIAL_OF.get(item);
 /** What a smithing table makes: the same thing in netherite, with its enchantments, name, wear and all (vanilla SmithingTransformRecipe). */
 export function smithResult(template: ItemStack | null, base: ItemStack | null, addition: ItemStack | null): ItemStack | null {
+  const pattern = template && trimPattern(template.item), material = addition && trimMaterial(addition.item);
+  if (base && pattern && material && trimmable(base.item)) {
+    // vanilla SmithingTrimRecipe: the same trim again makes nothing.
+    if (base.trim?.pattern === pattern && base.trim.material === material) return null;
+    return { ...copyStack(base, 1), trim: { pattern, material } };
+  }
   const to = base && upgradeOf(base.item);
   if (!to || template?.item !== UPGRADE || addition?.item !== UPGRADE_WITH) return null;
   return { ...copyStack(base, 1), item: to };

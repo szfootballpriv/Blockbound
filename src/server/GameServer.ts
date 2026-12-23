@@ -14,6 +14,8 @@ import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
 import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
+import { charge, jab, type Charge } from './spears';
+import { SPECTRAL, SPECTRAL_TICKS } from './arrows';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
@@ -104,7 +106,7 @@ export interface ServerPlayer {
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
-  using: { hand: Hand; slot: number; item: string; ticks: number } | null;
+  using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
   /** How many ticks behind they see others (online). */
@@ -539,7 +541,7 @@ export class GameServer {
     // Stacks saved with nowhere to go land at the player's feet.
     for (const s of p.inventory.overflow.splice(0)) this.throwItem(p, s, true);
     p.send({ t: 'weather', raining: this.sim.weather.raining, thundering: this.sim.weather.thundering });
-    this.sendTime(p);
+    this.sendTime(p, true);
     p.sent.invDirty = true;
     this.flush(p);
     if (p.stats.dead) p.send({ t: 'death', message: deathMessage(p.name, 'generic', 0), score: p.stats.xp.total });
@@ -596,8 +598,8 @@ export class GameServer {
     p.breaking = now;
   }
 
-  private sendTime(p: ServerPlayer): void {
-    p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game });
+  private sendTime(p: ServerPlayer, joins = false): void {
+    p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game, ...(joins ? { spawn: [Math.floor(this.spawn.x), Math.floor(this.spawn.z)] as [number, number] } : {}) });
   }
 
   /** Set the day clock (the /time set command; tests). */
@@ -769,6 +771,7 @@ export class GameServer {
       case 'leaveBed':
         if (p.sleeping) this.wake(p, false);
         return;
+      case 'stab': jab(this, p); break;
       case 'attack':
         this.attackEntity(p, msg.id);
         return;
@@ -1618,7 +1621,7 @@ export class GameServer {
     const slot = p.inventory.handSlot(hand), s = p.inventory.at(slot);
     const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; };
     if (s && (p.cooldowns.get(s.item) ?? 0) > this.tickCount) { p.send({ t: 'useFinished', done: false }); return; }
-    if (s && getItem(s.item)?.use === 'block') { start(); return; }
+    if (s && (getItem(s.item)?.use === 'block' || getItem(s.item)?.use === 'spear')) { start(); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
     if (s?.item === 'blockbound:bow') {
       if (p.gameMode !== 'creative' && p.inventory.ammoSlot() < 0) {
@@ -1738,6 +1741,7 @@ export class GameServer {
     const u = p.using!;
     const s = p.inventory.at(u.slot);
     if ((u.hand === 'main' && p.inventory.selected !== u.slot) || !s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    if (getItem(u.item)?.use === 'spear') { u.ticks = Math.min(u.ticks + 1, 72000); charge(this, p); return; }
     if (u.item === 'blockbound:bow' || getItem(u.item)?.use === 'block') { u.ticks = Math.min(u.ticks + 1, 72000); return; }
     if (getItem(u.item)?.loads) {
       u.ticks = Math.min(u.ticks + 1, 72000);
@@ -1805,13 +1809,15 @@ export class GameServer {
     const a = this.entities.spawnArrow(p.x, ey, p.z);
     a.owner = p.id;
     a.ownerName = p.name;
-    a.pickup = creative || endless ? 'creativeOnly' : 'allowed';
+    a.pickup = creative || (endless && inv.at(ammo)?.item !== SPECTRAL) ? 'creativeOnly' : 'allowed';
     a.crit = power >= 1;
+    a.spectral = inv.at(ammo)?.item === SPECTRAL;
     this.arrowFrom(a, bow);
     const cp = Math.cos(p.pitch);
     a.shoot(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, power * 3, 1, () => this.rng.next());
     if (!creative) {
-      if (!endless) inv.removeFromSlot(ammo, 1);
+      // vanilla Infinity saves plain arrows only.
+      if (!endless || a.spectral) inv.removeFromSlot(ammo, 1);
       this.damageItemIn(p, u.slot, 1);
       this.markInv(p);
     }
@@ -1830,7 +1836,8 @@ export class GameServer {
     if (!s || s.loaded || u.ticks < loadTicks(s)) return;
     const ammo = inv.ammoSlot();
     if (ammo < 0 && !creative) return;
-    s.loaded = creative ? 'free' : 'arrow';
+    const spectral = inv.at(ammo)?.item === SPECTRAL;
+    s.loaded = creative ? (spectral ? 'freeSpectral' : 'free') : spectral ? 'spectral' : 'arrow';
     if (!creative) inv.removeFromSlot(ammo, 1);
     this.markInv(p);
     this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, 2);
@@ -1842,7 +1849,7 @@ export class GameServer {
    * critical from a player's hands. It wears by one.
    */
   private shootCrossbow(p: ServerPlayer, yaw: number, pitch: number): void {
-    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded === 'free';
+    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded!.startsWith('free'), spectral = /spectral/i.test(s.loaded!);
     delete s.loaded;
     const ey = p.y + eyeHeight(p.sneaking) - 0.1;
     // Multishot: two more to either side, 10 degrees off across the line of sight (vanilla ProjectileWeaponItem.shoot); only the one that was loaded can be picked up.
@@ -1853,6 +1860,7 @@ export class GameServer {
       a.ownerName = p.name;
       a.pickup = free || side ? 'creativeOnly' : 'allowed';
       a.crit = true;
+      a.spectral = spectral;
       this.arrowFrom(a, s);
       const k = Math.cos(side * Math.PI / 18), r = Math.sin(side * Math.PI / 18);
       a.shoot(-sy * cp * k + cy * r, sp * k, -cy * cp * k - sy * r, CROSSBOW_SPEED, 1, this.rand);
@@ -2118,6 +2126,9 @@ export class GameServer {
     this.fxAt('attackStrong', p.x, ey, p.z);
     return true;
   }
+
+  /** What Strength and Weakness add to a player's blows. */
+  attackBonusOf(p: ServerPlayer): number { return attackBonus((id) => p.stats.effects.get(id)); }
 
   /** How hard a player's next hit lands, restarting their attack strength (vanilla Player.attack, first half). */
   blow(p: ServerPlayer, target: TargetKind): Blow {
@@ -2405,6 +2416,7 @@ export class GameServer {
       if (dealt > 0 && shooter) this.mobs.noteFight(shooter.id, 'hit', m);
       if (dealt <= 0) { m.fire = fire; return false; }
       if (a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
+      if (a.spectral && m.alive) m.addEffect('glowing', SPECTRAL_TICKS, 0);
       if (a.punch && m.alive) { const [px, pz] = shoved(a), k = 1 - m.steady; if (k > 0) { m.vx += px * k; m.vy += 0.1; m.vz += pz * k; } }
       afterHit(this, shooter ?? mobShooter, m, null, false);
       return true;
@@ -2425,6 +2437,7 @@ export class GameServer {
     const base = { strength: 0.4, x: back.x, z: back.z };
     if (a.punch) { const [x, z] = shoved(a); this.knock(p, ...(fresh ? [base] : []), { strength: 0, x, z, lift: 0.1 }); } else if (fresh) this.knock(p, base);
     if (a.effect) p.stats.addEffect(a.effect.id, a.effect.duration, 0);
+    if (a.spectral) p.stats.addEffect('glowing', SPECTRAL_TICKS, 0);
     if (a.fire > 0) setAlight(p, 100);
     afterHit(this, archer ?? (typeof a.owner === 'string' ? this.players.get(a.owner) : undefined), p, null, false);
     return true;
@@ -2560,7 +2573,7 @@ export class GameServer {
       if (a.x < p.x - h - 1 || a.x > p.x + h + 1 || a.z < p.z - h - 1 || a.z > p.z + h + 1 || a.y < p.y - 0.5 || a.y > p.y + ht + 0.5) continue;
       if (a.pickup === 'disallowed') continue;
       if (a.pickup === 'allowed' && p.gameMode !== 'creative') {
-        const st = { item: 'blockbound:arrow', count: 1 };
+        const st = { item: a.item, count: 1 };
         if (p.inventory.addStack(st) > 0) continue; // no room
         this.markInv(p);
       } else if (a.pickup === 'creativeOnly' && p.gameMode !== 'creative') continue;
@@ -3118,7 +3131,7 @@ export class GameServer {
     this.damageItemIn(p, p.inventory.selected, amount);
   }
 
-  private damageItemIn(p: ServerPlayer, slot: number, amount: number): void {
+  damageItemIn(p: ServerPlayer, slot: number, amount: number): void {
     const inv = p.inventory, s = inv.at(slot);
     const def = s ? getItem(s.item) : undefined;
     if (!s || !def || amount <= 0 || def.maxDamage <= 0 || p.gameMode === 'creative') return;
