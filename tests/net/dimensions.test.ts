@@ -94,9 +94,12 @@ describe('dimensions over the network', () => {
     expect(a.info.dimension).toBe(NETHER.id);
     await until(() => a.world.getBlock(9, Y, 9) === B.DIRT, 1000, 'the block they left there'); // changes since a chunk was packed follow it
     const at = { ...a.p };
+    // (On the way for as long as it takes the server to notice.)
+    const chunks = room.dimensions.main.chunks, around = chunks.around;
+    chunks.around = () => false;
     back(a);
     a.cut();
-    await until(() => !room.seats.has(a.info.playerId), 3000, 'the server to notice');
+    await until(() => !room.seats.has(a.info.playerId), 3000, 'the server to notice').finally(() => { chunks.around = around; });
     expect(room.dimensions.of(a.info.playerId)).toBeUndefined();
     a = await a.again(app.url);
     await a.join(server, { view: 3 });
