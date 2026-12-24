@@ -30,8 +30,8 @@ async function wallShot(page: Page, query: string): Promise<{ near: Buffer; far:
   await waitIdle(page);
   // Build only once spawn has settled: before that the spawn column may not be loaded yet.
   await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.physics.onGround), { timeout: 60_000 }).toBe(true);
-  // An autosave toast ("World saved") may pop up in one run and not the other.
-  await page.addStyleTag({ content: '.toast { display: none !important; }' });
+  // An autosave toast ("World saved") may pop up in one run and not the other, and so may the words "Click to play".
+  await page.addStyleTag({ content: '.toast, .click-to-play { display: none !important; }' });
   const info = await page.evaluate(() => {
     const app = window.__blockbound!;
     const g = app.game!;

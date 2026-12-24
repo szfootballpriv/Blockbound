@@ -36,6 +36,8 @@ describe('mounts over a long line (280 ms there and back)', () => {
     s.teleport(p, X + 2.5, Y + (boat ? 4 : 0), Z + 0.5);
     await until(() => a.mobs.has(m.id) && b.mobs.has(m.id), 15_000, 'the mount to be seen');
     await wait(700);
+    // (A ghast has been drifting about meanwhile and looks that way: it would have to turn round first.)
+    m.yaw = m.headYaw = 0;
     expect(s.getOn(p, m)).toBe(true);
     await until(() => a.link!.saddle?.shown(), 3000, 'the reins');
     return m;

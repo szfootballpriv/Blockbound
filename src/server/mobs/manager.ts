@@ -1306,7 +1306,7 @@ export class MobManager implements MobEnv {
     if (m.darkTicks > 0 && --m.darkTicks === 0) { m.variant = ''; m.extraVersion++; }
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
-    m.far = nearest2 > 64 * 64;
+    m.far = nearest2 > 64 * 64 && nearest2 < Infinity;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
       m.ambientTime = -m.def.ambientInterval;

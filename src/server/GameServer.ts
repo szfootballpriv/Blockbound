@@ -918,6 +918,8 @@ export class GameServer {
     if (p.using) this.stopUsing(p, false);
     p.breaking = null;
     m.eating = m.standing = false;
+    // One that floats waits for its rider: from afar their first word takes a while, and it would have drifted on until then.
+    if (m.type === 'happy_ghast' && m.riders.length === 0) m.vx = m.vy = m.vz = 0;
     m.riders.push(p.id);
     m.extraVersion++;
     if (m.riders.length === 1) this.mobs.takeReins(m);

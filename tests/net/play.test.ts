@@ -30,13 +30,18 @@ describe('two players over real connections', () => {
     expect(room.guard.total).toBe(0);
     // The two copies of the world and the server's own are the same.
     let same = 0;
+    const differs = (x: number, y: number, z: number) => a.world.getBlock(x, y, z) !== room.world.getBlock(x, y, z) || b.world.getBlock(x, y, z) !== a.world.getBlock(x, y, z), other: [number, number, number][] = [];
     for (const c of a.world.allChunks()) {
       const o = b.world.getChunk(c.cx, c.cz), t = room.world.getChunk(c.cx, c.cz);
       if (!o || !t) continue;
-      for (let y = 0; y < 200; y++) for (let i = 0; i < 256; i++) { const [x, z] = [c.cx * 16 + (i & 15), c.cz * 16 + (i >> 4)]; if (a.world.getBlock(x, y, z) !== room.world.getBlock(x, y, z) || b.world.getBlock(x, y, z) !== a.world.getBlock(x, y, z)) throw new Error(`differs at ${x} ${y} ${z}`); }
+      for (let y = 0; y < 200; y++) for (let i = 0; i < 256; i++) { const [x, z] = [c.cx * 16 + (i & 15), c.cz * 16 + (i >> 4)]; if (differs(x, y, z)) other.push([x, y, z]); }
       same++;
     }
     expect(same).toBeGreaterThan(20);
+    // (What changed this very moment - a sheep ate the grass there - is still on its way.)
+    if (other.length) await wait(500);
+    expect(other.filter((p) => differs(...p))).toEqual([]);
+    expect(other.length).toBeLessThan(5);
     a.close(); b.close();
   }, 40_000);
 });

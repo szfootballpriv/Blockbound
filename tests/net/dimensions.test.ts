@@ -65,11 +65,14 @@ describe('dimensions over the network', () => {
 
   it('shares the clock and the difficulty', async () => {
     expect(nether().server.sim.time).toBe(room.server.sim.time);
-    const t = room.server.sim.time.game;
+    const t = room.server.sim.time.game, steps = [room.server.tickCount, nether().server.tickCount];
     await wait(500);
-    // One clock, run once a tick.
-    expect(room.server.sim.time.game - t).toBeLessThan(14);
-    expect(room.server.sim.time.game - t).toBeGreaterThan(5);
+    // One clock, run once a tick, however many ticks a busy machine gets done in that time.
+    const n = room.server.tickCount - steps[0];
+    expect(n).toBeGreaterThan(2);
+    // (Where nobody is it rests.)
+    expect([0, n]).toContain(nether().server.tickCount - steps[1]);
+    expect(room.server.sim.time.game - t).toBe(n);
     nether().server.setDifficulty('hard');
     expect(room.server.difficulty).toBe('hard');
     await until(() => b.of('difficulty').at(-1)?.difficulty === 'hard', 1000, 'the other to hear of it');

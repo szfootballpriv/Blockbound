@@ -17,6 +17,11 @@ const SIZES = [
   { width: 2560, height: 1440 },
 ];
 
+// Only the page over the world is measured here: the world behind it may be coarse, or drawing it at 2560x1440 without a graphics card takes all the time there is.
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => { if (!localStorage.getItem('blockbound.settings')) localStorage.setItem('blockbound.settings', JSON.stringify({ renderScale: 0.5, renderDistance: 4 })); });
+});
+
 type Box = { x: number; y: number; width: number; height: number };
 
 async function boxes(page: Page, sel: string): Promise<Box[]> {
