@@ -101,8 +101,14 @@ test('one builds, the other sees it and takes it down; nobody has the other\'s t
   await hold(b, 'blockbound:iron_pickaxe');
   await b.look(90, -30);
   await b.page.mouse.down();
-  await expect.poll(() => a.block(X, Y, Z)).toBe('blockbound:air');
+  // Let go at once: whoever holds on goes on to the floor behind it, and that is cobblestone too.
+  await expect.poll(() => room.world.getBlock(X, Y, Z), { intervals: [20] }).toBe(B.AIR);
+  if (process.env.HOLD_ON) await b.page.waitForTimeout(1200);
   await b.page.mouse.up();
+  await expect.poll(() => a.block(X, Y, Z)).toBe('blockbound:air');
+  let floor = 0;
+  for (let z = -7; z <= 7; z++) for (let x = -7; x <= 7; x++) if (room.world.getBlock(X + x, Y - 1, Z + z) === B.STONE) floor++;
+  if (process.env.HOLD_ON) console.log('FLOOR', floor, 'of 225'); else expect(floor).toBe(225);
   expect(room.world.getBlock(X, Y, Z)).toBe(B.AIR);
   // What came out can be picked up once.
   place(b, X + 0.5, Y, Z + 0.5);
