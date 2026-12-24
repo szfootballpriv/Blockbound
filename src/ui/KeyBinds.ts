@@ -79,7 +79,8 @@ export function bindKeys(el: HTMLElement, keys: () => Keys, set: (k: Keys) => vo
       // A finger is no button of the mouse: touching something else gives up the choice.
       if (p.pointerType !== 'mouse') { if (choosing && !(p.target as HTMLElement).closest('[data-bind]')) take(null); return; }
       pressed = !!choosing;
-      if (choosing) { swallow(e); take(`Mouse${p.button}`); }
+      // Not prevented here: the browser would then tell nothing of the release, which is where a button at the side leaves the page.
+      if (choosing) { e.stopImmediatePropagation(); take(`Mouse${p.button}`); }
       return;
     }
     // The rest of the click that chose the button, which would otherwise press what is under the pointer.
