@@ -1094,3 +1094,13 @@ body:has(.screen:not(.hidden)) .titles, body:has(.inventory-screen:not(.hidden))
 .command-edit .chat-menu, .command-edit .chat-help { bottom: auto; top: calc(19 * var(--px)); z-index: 5; } .command-edit .chat-help { left: 0; } .command-edit .chat-menu { background: #000000ee; } .command-edit .chat-help { background: #000000ee; }
 .chat-field.away .chat-menu, .chat-field.away .chat-help { display: none; }
 .cmd-wait input { appearance: textfield; } .cmd-wait input::-webkit-inner-spin-button, .cmd-wait input::-webkit-outer-spin-button { appearance: none; margin: 0; }
+/* The pages of the creative inventory: at both sides of it, or above it where it is narrow. */
+.with-tabs { position: relative; }
+.creative-tabs { position: absolute; top: calc(3 * var(--px)); display: flex; flex-direction: column; z-index: 1; } .creative-tabs.left { right: calc(100% - 3 * var(--px)); align-items: flex-end; } .creative-tabs.right { left: calc(100% - 3 * var(--px)); align-items: flex-start; }
+.creative-tabs .recipe-tab { width: calc(24 * var(--px)); height: calc(24 * var(--px)); } .creative-tabs .recipe-tab.on { width: calc(27 * var(--px)); } .creative-tabs .recipe-tab img { left: calc(4 * var(--px)); top: calc(3 * var(--px)); }
+.creative-tabs.right .recipe-tab { border: var(--px) solid #000 !important; border-left: 0 !important; box-shadow: inset 0 var(--px) 0 #b5b5b5, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #555; } .creative-tabs.right .recipe-tab.on { box-shadow: inset 0 var(--px) 0 #fff, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #8b8b8b; }
+.inventory-panel[data-layout=creative] .palette { min-height: calc(5 * 18 * var(--px)); align-content: start; }
+@media (max-aspect-ratio: 1/1) {
+  .creative-tabs { position: static; flex-direction: row; align-items: stretch !important; }
+  .creative-tabs .recipe-tab, .creative-tabs .recipe-tab.on, .creative-tabs.right .recipe-tab { flex: 1; width: auto; margin: 0 0 0 calc(-1 * var(--px)); border: var(--px) solid #000 !important; } .creative-tabs .recipe-tab img { left: calc(50% - 8 * var(--px)); } .creative-tabs .recipe-tab:first-child { margin-left: 0; } .creative-tabs.right .recipe-tab { border-bottom: 0 !important; } .creative-tabs.left .recipe-tab { border-bottom: 0 !important; }
+}

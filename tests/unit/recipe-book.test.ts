@@ -31,7 +31,7 @@ describe('the recipe book', () => {
     for (const g of RECIPE_GROUPS) expect(RECIPE_TABS).toContain(g.tab);
     const tab = (n: string) => RECIPE_GROUPS.find((g) => g.recipes.includes(R(n)))!.tab;
     expect(['stone_bricks', 'iron_pickaxe', 'torch', 'oak_door', 'bread', 'shield', 'bow', 'melon_seeds', 'chest', 'oak_stairs', 'submarine', 'white_bed'].map(tab))
-      .toEqual(['building', 'equipment', 'misc', 'redstone', 'misc', 'misc', 'equipment', 'misc', 'misc', 'building', 'equipment', 'misc']);
+      .toEqual(['building', 'equipment', 'misc', 'redstone', 'misc', 'equipment', 'equipment', 'misc', 'misc', 'building', 'equipment', 'misc']);
     // The same thing out of every wood is one place in the book, every colour of a banner another.
     const group = (n: string) => RECIPE_GROUPS.find((g) => g.recipes.includes(R(n)))!.recipes.length;
     expect(group('oak_planks')).toBeGreaterThanOrEqual(8);

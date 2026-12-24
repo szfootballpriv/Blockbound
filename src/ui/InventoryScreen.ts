@@ -5,6 +5,7 @@ import { placeTip } from './tip';
 import type { InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { ARMOR_SLOTS, creativeItems, getItem } from '../inventory/items';
+import { CREATIVE_TABS, creativeRank, creativeTabs, type CreativeTab } from '../inventory/creativeTabs';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type GameMode, type MenuSnapshot } from '../game/protocol';
 import { itemIcon, stackHtml } from './icons';
 import { arrowIcon, flameIcon } from './hudIcons';
@@ -102,6 +103,8 @@ export class InventoryScreen {
 
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
+  /** The page of the creative inventory one is on; it stays when it is closed. */
+  private page: CreativeTab = 'all';
 
   constructor(parent: HTMLElement, private actions: InventoryActions) {
     this.root = document.createElement('div');
@@ -300,9 +303,9 @@ export class InventoryScreen {
     }
     const creative = L === 'creative';
     this.root.innerHTML = `
-      <div class="inventory-panel" data-layout="${L}">
+      ${creative ? `<div class="with-tabs">${this.creativeTabs()}` : ''}<div class="inventory-panel" data-layout="${L}">
         ${creative ? `
-          <div class="title">Creative Inventory</div>
+          <div class="title" data-page>Creative Inventory</div>
           <input class="inv-search" type="text" placeholder="Search..." aria-label="Search items">
           <div class="grid palette" data-palette></div>
           <div class="title" style="margin-top:calc(5*var(--px))">Hotbar</div>
@@ -314,7 +317,7 @@ export class InventoryScreen {
         ` : `${top}${playerGrids}`}
         <div class="inv-hint">${creative ? 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
-      </div>`;
+      </div>${creative ? '</div>' : ''}`;
     const size = this.gridSize;
     if (size) {
       // The recipe book stands to the left of the panel, or for a while in its place.
@@ -331,7 +334,8 @@ export class InventoryScreen {
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
     if (search) {
-      search.addEventListener('input', () => { this.search = search.value.toLowerCase(); this.renderPalette(); });
+      search.addEventListener('input', () => { this.search = search.value.toLowerCase(); if (this.search) this.page = 'all'; this.renderPalette(); });
+      for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.addEventListener('click', () => { this.page = b.dataset.creative as CreativeTab; this.search = search.value = ''; this.renderPalette(); });
       search.addEventListener('keydown', (e) => {
         e.stopPropagation(); // typing "e" must not close the screen
         if (e.key === 'Escape') { search.blur(); this.actions.close(); }
@@ -494,8 +498,12 @@ export class InventoryScreen {
     // Every enchantment has its book, at its highest level; a search finds the others too (vanilla's ingredients and search tabs).
     const books = ENCHANTMENTS.flatMap((e) => Array.from({ length: this.search ? e.max : 1 }, (_, i): ItemStack => ({ item: ENCHANTED_BOOK, count: 1, ench: { [e.id]: this.search ? i + 1 : e.max } })));
     const all: ItemStack[] = [...creativeItems().map((i) => ({ item: i.id, count: 1 })), ...books];
+    const page = this.page, on = this.listOf(page, all);
+    this.root.querySelector('[data-page]')!.textContent = page === 'all' ? 'Creative Inventory' : CREATIVE_TABS[page][0];
+    for (const b of this.root.querySelectorAll<HTMLElement>('[data-creative]')) b.classList.toggle('on', b.dataset.creative === page);
+    pal.scrollTop = 0;
     const words = (s: ItemStack) => [getItem(s.item)!.displayName, ...enchantList(s.ench).map((e) => e.name)].join(' ').toLowerCase();
-    for (const s of all) {
+    for (const s of on) {
       if (this.search && !words(s).includes(this.search)) continue;
       const el = document.createElement('div');
       el.className = 'inv-slot';
@@ -506,6 +514,18 @@ export class InventoryScreen {
       this.palette.set(el, s);
       pal.appendChild(el);
     }
+  }
+
+  /** What is on a page of the creative inventory, in its order. */
+  private listOf(page: CreativeTab, all: ItemStack[]): ItemStack[] {
+    if (page === 'all') return all;
+    const list = all.filter((s) => (s.item === ENCHANTED_BOOK ? page === 'ingredients' : creativeTabs(s.item).includes(page)));
+    return list.sort((a, b) => creativeRank(page, a.item) - creativeRank(page, b.item));
+  }
+  /** The tabs at both sides of the creative inventory. */
+  private creativeTabs(): string {
+    const tabs = Object.keys(CREATIVE_TABS) as CreativeTab[], half = tabs.length / 2;
+    return [tabs.slice(0, half), tabs.slice(half)].map((side, i) => `<div class="creative-tabs ${i ? 'right' : 'left'}">${side.map((t) => `<button class="recipe-tab" data-creative="${t}" title="${CREATIVE_TABS[t][0].replace('&', '&amp;')}" aria-label="${CREATIVE_TABS[t][0].replace('&', '&amp;')}">${stackHtml({ item: `blockbound:${CREATIVE_TABS[t][1]}`, count: 1 })}</button>`).join('')}</div>`).join('');
   }
 
   /** What a recipe wants in this slot of the grid. */

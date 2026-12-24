@@ -514,6 +514,7 @@ export const TAGS: Record<string, string[]> = {
   /** Anything with the grain of a trunk (vanilla #logs); `logs` are those that burn. */
   harnesses: [...ITEMS.keys()].filter((id) => id.endsWith('_harness')),
   any_logs: [...ITEMS.keys()].filter((id) => /_(log|stem|hyphae)$/.test(id) || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
+  tnt_sand: ['blockbound:sand', 'blockbound:red_sand'],
   soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],

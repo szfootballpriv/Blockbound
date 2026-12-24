@@ -185,6 +185,38 @@ shaped('iron_block', ['###', '###', '###'], { '#': 'iron_ingot' }, 'iron_block')
 shapeless('iron_ingot_from_iron_block', ['iron_block'], 'iron_ingot', 9);
 shaped('anvil', ['III', ' i ', 'iii'], { I: 'iron_block', i: 'iron_ingot' }, 'anvil');
 shaped('lectern', ['SSS', ' B ', ' S '], { S: '#wooden_slabs', B: 'bookshelf' }, 'lectern');
+
+// Redstone (vanilla, all of the newest version's).
+shaped('redstone_block', ['###', '###', '###'], { '#': 'redstone' }, 'redstone_block');
+shapeless('redstone_from_redstone_block', ['redstone_block'], 'redstone', 9);
+shaped('redstone_torch', ['X', '#'], { '#': 'stick', X: 'redstone' }, 'redstone_torch');
+shaped('lever', ['X', '#'], { '#': 'cobblestone', X: 'stick' }, 'lever');
+shaped('repeater', ['#X#', 'III'], { '#': 'redstone_torch', X: 'redstone', I: 'stone' }, 'repeater');
+shaped('comparator', [' # ', '#X#', 'III'], { '#': 'redstone_torch', X: 'quartz', I: 'stone' }, 'comparator');
+shaped('observer', ['###', 'RRQ', '###'], { '#': 'cobblestone', R: 'redstone', Q: 'quartz' }, 'observer');
+shaped('target', [' R ', 'RHR', ' R '], { H: 'hay_block', R: 'redstone' }, 'target');
+shaped('daylight_detector', ['GGG', 'QQQ', 'WWW'], { G: 'glass', Q: 'quartz', W: '#wooden_slabs' }, 'daylight_detector');
+shaped('redstone_lamp', [' R ', 'RGR', ' R '], { R: 'redstone', G: 'glowstone' }, 'redstone_lamp');
+shaped('note_block', ['###', '#X#', '###'], { '#': '#planks', X: 'redstone' }, 'note_block');
+shaped('tnt', ['X#X', '#X#', 'X#X'], { '#': '#tnt_sand', X: 'gunpowder' }, 'tnt');
+shaped('piston', ['TTT', '#X#', '#R#'], { T: '#planks', '#': 'cobblestone', X: 'iron_ingot', R: 'redstone' }, 'piston');
+shaped('sticky_piston', ['S', 'P'], { S: 'slime_ball', P: 'piston' }, 'sticky_piston');
+shaped('slime_block', ['###', '###', '###'], { '#': 'slime_ball' }, 'slime_block');
+shapeless('slime_ball', ['slime_block'], 'slime_ball', 9);
+shaped('honey_block', ['##', '##'], { '#': 'honey_bottle' }, 'honey_block');
+shapeless('honey_bottle', ['honey_block', 'glass_bottle', 'glass_bottle', 'glass_bottle', 'glass_bottle'], 'honey_bottle', 4);
+shaped('dispenser', ['###', '#X#', '#R#'], { '#': 'cobblestone', X: 'bow', R: 'redstone' }, 'dispenser');
+shaped('dropper', ['###', '# #', '#R#'], { '#': 'cobblestone', R: 'redstone' }, 'dropper');
+shaped('hopper', ['I I', 'ICI', ' I '], { I: 'iron_ingot', C: 'chest' }, 'hopper');
+shapeless('trapped_chest', ['chest', 'tripwire_hook'], 'trapped_chest');
+shaped('iron_door', ['##', '##', '##'], { '#': 'iron_ingot' }, 'iron_door', 3);
+shaped('iron_trapdoor', ['##', '##'], { '#': 'iron_ingot' }, 'iron_trapdoor');
+shaped('rail', ['X X', 'X#X', 'X X'], { '#': 'stick', X: 'iron_ingot' }, 'rail', 16);
+shaped('powered_rail', ['X X', 'X#X', 'XRX'], { '#': 'stick', X: 'gold_ingot', R: 'redstone' }, 'powered_rail', 6);
+shaped('detector_rail', ['X X', 'X#X', 'XRX'], { '#': 'stone_pressure_plate', X: 'iron_ingot', R: 'redstone' }, 'detector_rail', 6);
+shaped('activator_rail', ['XSX', 'X#X', 'XSX'], { '#': 'redstone_torch', S: 'stick', X: 'iron_ingot' }, 'activator_rail', 6);
+shaped('minecart', ['# #', '###'], { '#': 'iron_ingot' }, 'minecart');
+for (const cargo of ['chest', 'furnace', 'tnt', 'hopper']) shapeless(`${cargo}_minecart`, [cargo, 'minecart'], `${cargo}_minecart`);
 shaped('brewing_stand', [' B ', '###'], { B: 'blaze_rod', '#': '#stone_tool_materials' }, 'brewing_stand');
 shapeless('blaze_powder', ['blaze_rod'], 'blaze_powder', 2);
 shapeless('magma_cream', ['blaze_powder', 'slime_ball'], 'magma_cream');
