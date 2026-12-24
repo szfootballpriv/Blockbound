@@ -20,10 +20,14 @@ import { WILD_YOUNG, wildPlace, wildVariant } from './wild';
 
 /** Vanilla MobCategory caps (per 289 chunks, the area of a 17 x 17 square). */
 export const MONSTER_CAP = 70;
-export const CREATURE_CAP = 10;
+/** More than vanilla's 10: land that was explored long ago, or hunted empty, fills up again. */
+export const CREATURE_CAP = 60;
+/** Nobody starts out beside something that kills in a bite or two: no big wild animal is born closer than this to the world spawn. */
+export const START_PEACE = 40;
+export const risky = (type: MobType): boolean => !!MOBS[type].wild && type !== 'giraffe';
 export const AMBIENT_CAP = 15;
-/** Squid and dolphins, fish, and glow squid (vanilla WATER_CREATURE, WATER_AMBIENT and UNDERGROUND_WATER_CREATURE). */
-export const WATER_CAPS = [['water_creature', 5], ['water_ambient', 20], ['underground_water', 5]] as const;
+/** Squid, dolphins and sharks (twice vanilla's 5), fish, and glow squid (vanilla WATER_CREATURE, WATER_AMBIENT and UNDERGROUND_WATER_CREATURE). */
+export const WATER_CAPS = [['water_creature', 10], ['water_ambient', 20], ['underground_water', 5]] as const;
 const MAGIC_NUMBER = 289;
 /** Players are this close (blocks, chunk centre) for a chunk to spawn (vanilla 8 chunks). */
 const SPAWN_RANGE = 128;
@@ -254,6 +258,7 @@ export class NaturalSpawner {
         }
         // Monsters vanish beyond 128 blocks at once, so none spawn there (vanilla isValidPositionForMob).
         if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
+        if (risky(type) && (spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < START_PEACE * START_PEACE) continue;
         if (!this.canSpawnAt(type, x, y, z) || !this.affords(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
         if (m.def.wild) m.variant = wildVariant(type, inGroup, r);

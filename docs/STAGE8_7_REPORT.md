@@ -10,7 +10,7 @@ your real one, and the line between you and the United States is not in it.
 | On a tenth of a processor | Live before this update | Now |
 | --- | --- | --- |
 | Joining a server that already has a world | 76 s | 47 s the first time after the update, 11 to 13 s from then on |
-| Steps of the world a second, one player and about 80 mobs (20 is full speed) | 12 to 14 | 17 to 20 after about 20 seconds (to be measured once more) |
+| Steps of the world a second, one player (20 is full speed) | 12 to 14 with about 80 mobs | mostly 19 to 20 after the first 20 seconds, once 13, with about 100 mobs |
 
 - **Joining:** land around the spawn and around where players left is stored, so it is not made anew each time. While everybody is still on the way in, the world goes slower and the land comes sooner.
 - **Every step costs less:** animals and monsters that only stand about more than 48 blocks from everybody have their turn every fourth step; one that stands still in a world that has not changed is not worked out again; all messages of a step go out as one.
@@ -29,6 +29,8 @@ your real one, and the line between you and the United States is not in it.
 - Where a browser cannot record, the setting says Not Available.
 
 ## 4. Animals
+
+**There are about three times as many.** In 39 new worlds there were on average 22 animals around the start before, and 69 now. Land you have not changed gets them too, and where they run out, new ones come. No lion, hippo, bison or other wild animal that can kill is born within 40 blocks of a world's starting point: in the first try, one new player in about forty was killed in the first minute, and that is why. They can still wander in.
 
 **Fights.** Now and then an animal picks a fight with a rival. Lions, tigers, crocodiles and sharks do it often (every three to six minutes at the most) and from up to 16 blocks away, and they strike first. The others do it seldom (every seven to thirteen minutes) and only when a rival comes close.
 

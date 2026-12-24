@@ -261,7 +261,7 @@ The results are in [STAGE8_7_REPORT.md](STAGE8_7_REPORT.md).
 
 - Faster joining and cheaper steps on a small server; mounts and boats that answer at once.
 - Faster pictures; clips; Fullbright; mouse buttons as keys; fuller leaves; spears in PvP kits.
-- Animals fight their rivals, mend after a meal and leave meat of their own.
+- Three times the animals, which fight their rivals, mend after a meal and leave meat of their own.
 
 Then: the server to Frankfurt, and Lifesteal.
 

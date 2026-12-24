@@ -671,7 +671,8 @@ export class Game {
     }
     this.prev = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
     const dims = this.dimensions!;
-    if (this.meta.spawn) dims.main.server.spawn = { ...this.meta.spawn };
+    // (In a new world the column is known, and the height once its land is there.)
+    if (this.meta.spawn) dims.main.server.spawn = { ...this.meta.spawn }; else if (this.needsSpawn) dims.main.server.spawn = { x: this.physics.x, y: this.physics.y, z: this.physics.z };
     this.showWorld((dims.get(saved?.dimension ?? this.meta.dimension) ?? dims.main).server.world);
     this.serverPlayer = createServerPlayer({
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,

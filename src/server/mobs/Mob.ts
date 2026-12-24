@@ -239,6 +239,8 @@ export class Mob implements MovingBody {
   outOfReach = 0;
   /** Ticks without a player nearby (vanilla noActionTime), for despawning. */
   noActionTime = 0;
+  /** Is everybody more than 64 blocks away? */
+  far = false;
   /** Never despawns (animals, named or picked-up mobs). */
   persistent: boolean;
   /** vanilla NoAI: the mob stands still (not saved). */

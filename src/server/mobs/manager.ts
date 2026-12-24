@@ -75,7 +75,7 @@ import { NETHER } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
 import { NetherStructures } from '../../world/gen/nether/structures';
 import { collectCollisions } from '../../player/physics';
-import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, type SpawnEntry } from './spawner';
+import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, risky, START_PEACE, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
 export interface MobHost {
@@ -252,8 +252,8 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
 };
-/** Chance per attempt that a chunk gets another animal group (vanilla creature generation probability). */
-const CREATURE_PROBABILITY = 0.1;
+/** Chance per attempt that a chunk gets another animal group: three times as many groups as with vanilla's 0.1. */
+const CREATURE_PROBABILITY = 0.25;
 
 /** Vanilla Sheep.getRandomSheepColor: mostly white, sometimes black, grey, brown, rarely pink. */
 export function randomSheepColour(rand: () => number): SheepColour {
@@ -1306,6 +1306,7 @@ export class MobManager implements MobEnv {
     if (m.darkTicks > 0 && --m.darkTicks === 0) { m.variant = ''; m.extraVersion++; }
     if (m.carrotTicks > 0) m.carrotTicks = Math.max(0, m.carrotTicks - Math.floor(this.rand() * 3));
     m.noActionTime = nearest2 < 32 * 32 ? 0 : m.noActionTime + 1;
+    m.far = nearest2 > 64 * 64;
     // Ambient sounds (vanilla Mob.baseTick: chance grows each tick, then resets).
     if (Math.floor(this.rand() * 1000) < m.ambientTime++) {
       m.ambientTime = -m.def.ambientInterval;
@@ -2464,7 +2465,7 @@ export class MobManager implements MobEnv {
 
   /**
    * Animals that come with a newly generated chunk (vanilla
-   * NaturalSpawner.spawnMobsForChunkGeneration): while a roll of 10%
+   * NaturalSpawner.spawnMobsForChunkGeneration): while a roll of 25%
    * succeeds, a group of 4 of one biome animal spawns on grass in the chunk.
    * Seeded by the chunk, so a chunk regenerated from the seed gets the same
    * animals; the chunk is then kept in storage with them.
@@ -2484,8 +2485,10 @@ export class MobManager implements MobEnv {
     const rng = new Random((this.host.seed ^ Math.imul(chunk.cx, 341873128) ^ Math.imul(chunk.cz, 132897987) ^ 0x5eed) | 0);
     const r = () => rng.next();
     const biome = biomeById(chunk.getBiome(8, 8));
-    const table = BIOME_ANIMALS[biome.name.replace('blockbound:', '')];
-    if (!table) return 0;
+    let table = BIOME_ANIMALS[biome.name.replace('blockbound:', '')];
+    const start = this.host.worldSpawn();
+    if (table && Math.hypot(x0 + 8 - start.x, z0 + 8 - start.z) < START_PEACE + 12) table = table.filter(([t]) => !risky(t));
+    if (!table?.length) return 0;
     const total = table.reduce((a, [, w]) => a + w, 0);
     let spawned = 0;
     for (let groups = 0; r() < CREATURE_PROBABILITY && groups < 4; groups++) {
