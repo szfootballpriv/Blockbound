@@ -239,7 +239,7 @@ export class RoomChunks implements ChunkKeeper {
     const all = [...[...this.world.allChunks()].filter((c) => c.dirty), ...[...this.left.values()].filter((c) => c.dirty)];
     const chunks = all.map((c) => {
       const here = this.world.getChunk(c.cx, c.cz) === c;
-      if (here) c.pendingTicks = this.world.ticks.peekChunk(c.cx, c.cz);
+      if (here) c.pendingTicks = this.world.ticksOf(c.cx, c.cz);
       const key = chunkKey(c.cx, c.cz), e = encodeChunk(c, here ? this.land.get(key) : undefined);
       if (here) { c.pendingTicks = null; this.land.set(key, { ...e, ticks: undefined, entities: undefined, blockEntities: undefined }); }
       c.dirty = false;

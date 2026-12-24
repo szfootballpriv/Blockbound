@@ -14,7 +14,10 @@ export interface PendingTick {
   z: number;
   /** Ticks left until it fires (>= 1). */
   delay: number;
+  /** Of a redstone component: which of those due in one tick goes first, -3 to 0 (vanilla TickPriority); `LOOK_AGAIN_RANK` for one that waits for the world about it. The others have none. */
+  rank?: number;
 }
+export const LOOK_AGAIN_RANK = 1;
 
 const OFF = 2 ** 21;
 function posKey(x: number, y: number, z: number): number {
@@ -116,4 +119,94 @@ export class TickScheduler {
     this.due.clear();
     this.count = 0;
   }
+}
+
+/** A tick a redstone component asked for. */
+export interface SignalTick { readonly x: number; readonly y: number; readonly z: number; readonly tag: number; readonly at: number; readonly rank: number; readonly order: number; /** Another sort of component's, for the same place. */ next: SignalTick | null }
+
+/**
+ * The ticks of redstone components (vanilla LevelTicks for blocks; fluids and
+ * the rest keep to the scheduler above). Whose tick it is counts: `tag` is
+ * the sort of component (signals.ts, TICKER), so that what replaced one is
+ * not woken by what it left behind. Of those due together the ones of higher
+ * rank come first, and then the ones asked for first.
+ */
+export class SignalTicks {
+  time = 0;
+  private buckets = new Map<number, SignalTick[]>();
+  /** By place: those still to come, and those due in this very tick whose turn has not come yet. */
+  private waiting = new Map<number, SignalTick>();
+  private due = new Map<number, SignalTick>();
+  private count = 0;
+  private asked = 0;
+
+  get size(): number { return this.count; }
+
+  private static find(in_: Map<number, SignalTick>, k: number, tag: number): SignalTick | null {
+    let t = in_.get(k) ?? null;
+    while (t && t.tag !== tag) t = t.next;
+    return t;
+  }
+  private static drop(from: Map<number, SignalTick>, k: number, t: SignalTick): void {
+    let c = from.get(k);
+    if (c === t) { if (t.next) from.set(k, t.next); else from.delete(k); return; }
+    while (c) { if (c.next === t) { c.next = t.next; return; } c = c.next!; }
+  }
+
+  /** Ask for a tick in `delay` ticks. One that this component has asked for already stays as it is. */
+  schedule(x: number, y: number, z: number, tag: number, delay: number, rank = 0): void {
+    const k = posKey(x, y, z);
+    if (SignalTicks.find(this.waiting, k, tag)) return;
+    const at = this.time + Math.max(1, Math.floor(delay)), t: SignalTick = { x, y, z, tag, at, rank, order: this.asked++, next: this.waiting.get(k) ?? null };
+    this.waiting.set(k, t);
+    const b = this.buckets.get(at);
+    if (b) b.push(t); else this.buckets.set(at, [t]);
+    this.count++;
+  }
+  /** Has it one to come (vanilla hasScheduledTick)? */
+  has(x: number, y: number, z: number, tag: number): boolean { return SignalTicks.find(this.waiting, posKey(x, y, z), tag) !== null; }
+  /** Is its turn still to come in this very tick (vanilla willTickThisTick)? */
+  will(x: number, y: number, z: number, tag: number): boolean { return this.due.size > 0 && SignalTicks.find(this.due, posKey(x, y, z), tag) !== null; }
+
+  /** One tick on: let each that is due have its turn. */
+  advance(run: (t: SignalTick) => void): void {
+    this.time++;
+    const b = this.buckets.get(this.time);
+    if (!b) return;
+    this.buckets.delete(this.time);
+    b.sort((p, q) => p.rank - q.rank || p.order - q.order);
+    this.count -= b.length;
+    for (const t of b) {
+      const k = posKey(t.x, t.y, t.z);
+      SignalTicks.drop(this.waiting, k, t);
+      t.next = this.due.get(k) ?? null;
+      this.due.set(k, t);
+    }
+    try {
+      for (const t of b) { SignalTicks.drop(this.due, posKey(t.x, t.y, t.z), t); run(t); }
+    } finally { this.due.clear(); }
+  }
+
+  /** Those inside a chunk, the soonest first; `remove`: and forget them. */
+  ofChunk(cx: number, cz: number, remove: boolean, looksAgain: number): PendingTick[] {
+    const found: SignalTick[] = [];
+    for (const [at, b] of this.buckets) {
+      let n = 0;
+      for (const t of b) if (t.x >> 4 === cx && t.z >> 4 === cz) found.push(t); else if (remove) b[n++] = t;
+      if (!remove || n === b.length) continue;
+      b.length = n;
+      if (!n) this.buckets.delete(at);
+    }
+    if (remove) { for (const t of found) SignalTicks.drop(this.waiting, posKey(t.x, t.y, t.z), t); this.count -= found.length; }
+    return found.sort((p, q) => p.at - q.at || p.rank - q.rank || p.order - q.order).map((t) => ({ x: t.x, y: t.y, z: t.z, delay: t.at - this.time, rank: t.tag === looksAgain ? LOOK_AGAIN_RANK : t.rank }));
+  }
+
+  clear(): void { this.buckets.clear(); this.waiting.clear(); this.due.clear(); this.count = 0; }
+}
+
+/** Delay and rank of a tick in one number, as they are stored. What was stored before there were ranks reads as before. */
+export const packTick = (t: PendingTick): number => Math.min(t.delay, 0xffffff) | (t.rank === undefined ? 0 : (t.rank + 4) << 24);
+export function unpackTick(v: number): Pick<PendingTick, 'delay' | 'rank'> {
+  const delay = Math.max(1, v & 0xffffff), rank = v >> 24;
+  return rank > 0 ? { delay, rank: rank - 4 } : { delay };
 }

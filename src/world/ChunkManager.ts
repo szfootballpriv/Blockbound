@@ -136,7 +136,7 @@ export class ChunkManager implements ChunkKeeper {
       this.savedKeys.add(chunkStorageKey(this.worldId, c.cx, c.cz));
       c.dirty = false;
       // Loaded chunks keep their ticks in the scheduler: snapshot them for the save.
-      if (this.world.getChunk(c.cx, c.cz) === c) c.pendingTicks = this.world.ticks.peekChunk(c.cx, c.cz);
+      if (this.world.getChunk(c.cx, c.cz) === c) c.pendingTicks = this.world.ticksOf(c.cx, c.cz);
     }
     try {
       await this.storage.saveChunks(this.worldId, chunks);

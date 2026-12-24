@@ -13,15 +13,25 @@ export type ShapeState =
   | { kind: 'slab'; base: string; half: 'bottom' | 'top' | 'double' }
   | { kind: 'stairs'; base: string; facing: Horizontal; half: 'bottom' | 'top' }
   | { kind: 'wall'; base: string }
-  | { kind: 'gate'; base: string; facing: Horizontal; open: boolean }
-  | { kind: 'trapdoor'; base: string; facing: Horizontal; half: 'bottom' | 'top'; open: boolean }
+  /** `powered`: a signal reaches it (as for doors, blocks.ts). */
+  | { kind: 'gate'; base: string; facing: Horizontal; open: boolean; powered?: boolean }
+  | { kind: 'trapdoor'; base: string; facing: Horizontal; half: 'bottom' | 'top'; open: boolean; powered?: boolean }
   | { kind: 'button'; base: string; face: 'floor' | 'wall' | 'ceiling'; facing: Horizontal; pressed: boolean }
-  | { kind: 'plate'; base: string; pressed: boolean };
+  /** `power`: how much is on a weighted one that is down, 1 to 15 (1 when it is not said). */
+  | { kind: 'plate'; base: string; pressed: boolean; power?: number };
 
 /** Block id to its state, and back. */
 export const SHAPE_STATE: (ShapeState | undefined)[] = [];
 const byState = new Map<string, number>();
-const key = (s: ShapeState): string => Object.values(s).join('|');
+const key = (s: ShapeState): string => {
+  let k = '';
+  for (const f in s) if (f !== 'powered' && f !== 'power') k += `${s[f as keyof ShapeState]}|`;
+  if ('powered' in s && s.powered) k += 'P';
+  if (s.kind === 'plate' && s.pressed && (s.power ?? 1) > 1) k += s.power;
+  return k;
+};
+/** Say what state a block is (while it is being registered). */
+export function putShape(s: ShapeState, id: number): number { SHAPE_STATE[id] = s; byState.set(key(s), id); return id; }
 /** The block with this state (which has to be registered). */
 export function shapeBlock(s: ShapeState): number { return byState.get(key(s))!; }
 
@@ -60,7 +70,7 @@ export type NetherWood = (typeof NETHER_WOODS)[number];
 export interface Registrar {
   register(init: BlockInit): BlockDef;
   boxed(init: BlockInit, boxes: ModelBox[]): number;
-  door(kind: NetherWood, display: string): void;
+  door(kind: NetherWood | 'iron', display: string): void;
   fence(name: string, display: string, tile: string, over?: Partial<BlockInit>): number;
   torch: TorchCommon;
   wallTorchBox: Record<Horizontal, Box6>;
@@ -214,7 +224,7 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
   const id = (init: BlockInit) => register(init).id;
   const flammable = burns ? { igniteOdds: 5, burnOdds: 20 } : {};
   // --- Shapes cut from the building blocks ---------------------------------------------------
-  const put = (s: ShapeState, i: number): number => { SHAPE_STATE[i] = s; byState.set(key(s), i); return i; };
+  const put = putShape;
   const faces = (m: Material): Partial<FaceTextures> & { all: string } => ({ all: m.side, ...(m.top ? { top: m.top, bottom: m.bottom ?? m.top } : {}) });
   const tiles = (m: Material): string[] => [m.side, m.side, m.top ?? m.side, m.bottom ?? m.top ?? m.side, m.side, m.side];
 
@@ -263,15 +273,7 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
         selectionBox: cell(turnBox([0, 0, 6, 16, 16, 10], facing)), collisionBox: open ? null : cell(turnBox([0, 0, 6, 16, 24, 10], facing)),
       }, [...post, ...(open ? ajar : shut)].map((box) => ({ box: turnBox(box, facing), tiles: t }))));
     }
-    // Trapdoors (vanilla TrapDoorBlock): three pixels thick, low or high in the cell; open, they stand against the side they do not face.
-    for (const open of [false, true]) for (const half of ['bottom', 'top'] as const) for (const facing of FACINGS) {
-      const first = !open && half === 'bottom' && facing === 'south', name = `${wood}_trapdoor`;
-      const box: Box6 = open ? turnBox([0, 0, 0, 16, 16, 3], facing) : half === 'bottom' ? [0, 0, 0, 16, 3, 16] : [0, 13, 0, 16, 16, 16];
-      put({ kind: 'trapdoor', base: wood, facing, half, open }, boxed({
-        ...common, name: B(first ? name : `${name}_${half}_${facing}${open ? '_open' : ''}`), displayName: `${display} Trapdoor`, hardness: 3, creative: first, item: B(name), drops: B(name), facing,
-        textures: { all: name }, selectionBox: cell(box), collisionBox: cell(box),
-      }, [{ box, tiles: six(name) }]));
-    }
+    trapdoors({ boxed }, wood, `${display} Trapdoor`, common);
   }
 
   // Buttons and pressure plates (vanilla ButtonBlock, PressurePlateBlock): what they touch opens while they are down.
@@ -295,5 +297,18 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
         survive: 'plate', solid: false, collisionBox: null, selectionBox: cell(box), requiresTool: stone,
       }, [{ box, tiles: six(tile) }]));
     }
+  }
+}
+
+/** Trapdoors (vanilla TrapDoorBlock): three pixels thick, low or high in the cell; open, they stand against the side they do not face. */
+export function trapdoors({ boxed }: Pick<Registrar, 'boxed'>, base: string, displayName: string, common: Partial<BlockInit>): void {
+  const B = (n: string) => `blockbound:${n}`, name = `${base}_trapdoor`;
+  for (const open of [false, true]) for (const half of ['bottom', 'top'] as const) for (const facing of FACINGS) {
+    const first = !open && half === 'bottom' && facing === 'south';
+    const box: Box6 = open ? turnBox([0, 0, 0, 16, 16, 3], facing) : half === 'bottom' ? [0, 0, 0, 16, 3, 16] : [0, 13, 0, 16, 16, 16];
+    putShape({ kind: 'trapdoor', base, facing, half, open }, boxed({
+      hardness: 3, ...common, name: B(first ? name : `${name}_${half}_${facing}${open ? '_open' : ''}`), displayName, creative: first, item: B(name), drops: B(name), facing,
+      textures: { all: name }, selectionBox: cell(box), collisionBox: cell(box),
+    }, [{ box, tiles: six(name) }]));
   }
 }

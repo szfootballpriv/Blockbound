@@ -157,6 +157,7 @@ export class Match implements WorldRules {
       left = 0;
       for (const c of this.changed.values()) if (w.getBlock(c.x, c.y, c.z) !== c.was) { left++; this.server.setQuietly(c.x, c.y, c.z, c.was); }
       w.ticks.clear();
+      w.signals.clear();
     }
     this.changed.clear();
     for (const e of [...this.server.entities.all()]) this.server.entities.remove(e);

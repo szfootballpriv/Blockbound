@@ -2,6 +2,7 @@ import { Chunk } from '../world/Chunk';
 import { BLOCKS, blockByName, AIR } from '../world/blocks';
 import { BIOMES, PLAINS, biomeByName } from '../world/biomes';
 import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO } from '../world/constants';
+import { packTick, unpackTick } from '../world/ticks';
 
 /**
  * Chunk serialisation format.
@@ -100,7 +101,7 @@ function encodeLand(chunk: Chunk): EncodedChunk {
 function withLife(chunk: Chunk, enc: EncodedChunk): EncodedChunk {
   if (chunk.pendingTicks && chunk.pendingTicks.length > 0) {
     const t = new Int32Array(chunk.pendingTicks.length * 2);
-    chunk.pendingTicks.forEach((p, i) => { t[i * 2] = (p.y << 8) | ((p.z & 15) << 4) | (p.x & 15); t[i * 2 + 1] = p.delay; });
+    chunk.pendingTicks.forEach((p, i) => { t[i * 2] = (p.y << 8) | ((p.z & 15) << 4) | (p.x & 15); t[i * 2 + 1] = packTick(p); });
     enc.ticks = t;
   }
   if (chunk.entities && chunk.entities.length > 0) enc.entities = structuredCloneSafe(chunk.entities);
@@ -147,7 +148,7 @@ export function decodeChunk(e: EncodedChunk, hasSky = true): Chunk {
     chunk.pendingTicks = [];
     for (let i = 0; i < e.ticks.length; i += 2) {
       const p = e.ticks[i];
-      chunk.pendingTicks.push({ x: e.cx * 16 + (p & 15), y: p >> 8, z: e.cz * 16 + ((p >> 4) & 15), delay: Math.max(1, e.ticks[i + 1]) });
+      chunk.pendingTicks.push({ x: e.cx * 16 + (p & 15), y: p >> 8, z: e.cz * 16 + ((p >> 4) & 15), ...unpackTick(e.ticks[i + 1]) });
     }
   }
   return chunk;

@@ -6,7 +6,8 @@ import { AIR, BEDROCK } from './blocks';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
 import { OVERWORLD, type DimensionType } from './dimensions';
 import { FULL_SKY, LightEngine } from './light';
-import { TickScheduler } from './ticks';
+import { LOOK_AGAIN_RANK, SignalTicks, TickScheduler, type PendingTick } from './ticks';
+import { LOOK_AGAIN, TICKER } from './signals';
 
 export interface BlockChange {
   x: number;
@@ -45,6 +46,8 @@ export class World {
   readonly light: LightEngine;
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
+  /** Those of redstone components, which have an order among them. */
+  readonly signals = new SignalTicks();
 
   /** Nothing that moves gets farther from the middle than this (see ServerRules.border). */
   border = Infinity;
@@ -95,7 +98,12 @@ export class World {
     this.lastX = NaN;
     this.light.stitch(chunk);
     if (chunk.pendingTicks) {
-      for (const t of chunk.pendingTicks) this.ticks.schedule(t.x, t.y, t.z, t.delay);
+      for (const t of chunk.pendingTicks) {
+        const tag = TICKER[chunk.get(t.x & 15, t.y, t.z & 15)];
+        if (t.rank === LOOK_AGAIN_RANK) this.signals.schedule(t.x, t.y, t.z, LOOK_AGAIN, t.delay);
+        else if (tag) this.signals.schedule(t.x, t.y, t.z, tag, t.delay, t.rank);
+        else if (t.rank === undefined) this.ticks.schedule(t.x, t.y, t.z, t.delay);
+      }
       chunk.pendingTicks = null;
     }
     for (const l of this.chunkAddedListeners) l(chunk);
@@ -110,7 +118,7 @@ export class World {
     this.lastX = NaN;
     this.light.forget();
     // Pending ticks leave with the chunk and are saved with it.
-    const pending = this.ticks.takeChunk(cx, cz);
+    const pending = [...this.ticks.takeChunk(cx, cz), ...this.signals.ofChunk(cx, cz, true, LOOK_AGAIN)];
     if (pending.length > 0) {
       c.pendingTicks = pending;
       c.dirty = true;
@@ -119,6 +127,9 @@ export class World {
     for (const l of this.chunkRemovedListeners) l(c);
     return c;
   }
+
+  /** Every tick asked for in a chunk that is here, for saving it. */
+  ticksOf(cx: number, cz: number): PendingTick[] { return [...this.ticks.peekChunk(cx, cz), ...this.signals.ofChunk(cx, cz, false, LOOK_AGAIN)]; }
 
   // Each returns how to stop listening.
   onChunkAdded(l: ChunkListener): () => void { return listen(this.chunkAddedListeners, l); }
@@ -151,6 +162,13 @@ export class World {
 
   isLoadedAt(x: number, z: number): boolean {
     return this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)) !== undefined;
+  }
+
+  /** Is all of the world within `r` blocks (at most 16) of a column here? What is at the edge of it cannot be told how it stands. */
+  settled(x: number, z: number, r: number): boolean {
+    const x0 = Math.floor((x - r) / CHUNK_SIZE), x1 = Math.floor((x + r) / CHUNK_SIZE), z0 = Math.floor((z - r) / CHUNK_SIZE), z1 = Math.floor((z + r) / CHUNK_SIZE);
+    for (let cz = z0; cz <= z1; cz++) for (let cx = x0; cx <= x1; cx++) if (!this.chunkAt(cx, cz)) return false;
+    return true;
   }
 
   /** Sets a block and emits a change event. Returns false if not possible. */

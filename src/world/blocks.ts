@@ -16,20 +16,25 @@
  * DOM and three.js imports.
  */
 
-import { registerNether, type NetherWood } from './netherBlocks';
+import { registerNether, SHAPE_STATE as SHAPES, type NetherWood } from './netherBlocks';
 import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
+import { registerRedstone } from './redstoneBlocks';
+import { putShape } from './netherBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
-  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal' | 'wet_boxes';
+  | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal' | 'wet_boxes'
+  /** Redstone dust and tripwire lie the way their neighbours ask for; 'model' is a shape of its own (redstoneBlocks.ts); 'jelly' a clear cube with something in it. */
+  | 'wire' | 'string' | 'model' | 'jelly';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
 export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
   | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart'
-  | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles';
+  | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles'
+  | 'wire' | 'diode' | 'hook' | 'rail';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -109,7 +114,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -124,7 +129,12 @@ export interface BlockDef {
    * east, west, top, bottom, south, north), for logs lying on their side.
    */
   rotatedFaces: number;
+  /** Quarter turns counter-clockwise per face, for blocks that turn every way (`rotatedFaces` for all others). */
+  faceTurns: readonly number[] | null;
 }
+
+/** How many block states there is room for in the tables that are filled while blocks are registered. */
+export const ROOM = 8192;
 
 export type BlockInit = Partial<Omit<BlockDef, 'id' | 'textures'>> & {
   name: string;
@@ -193,6 +203,7 @@ function register(init: BlockInit): BlockDef {
     igniteOdds: init.igniteOdds ?? 0,
     burnOdds: init.burnOdds ?? 0,
     rotatedFaces: init.rotatedFaces ?? 0,
+    faceTurns: init.faceTurns ?? null,
   };
   BLOCKS.push(def);
   byName.set(def.name, def);
@@ -516,7 +527,7 @@ export const WOOD_KINDS: WoodKind[] = ['oak', 'birch', 'spruce', 'jungle', 'acac
  */
 export const SAPLINGS = {} as Record<WoodKind, [number, number]>;
 /** Wood kind index + 1 of a sapling id (0 = not a sapling), and its stage. */
-export const SAPLING_KIND = new Uint8Array(4096);
+export const SAPLING_KIND = new Uint8Array(ROOM);
 for (const kind of WOOD_KINDS) {
   const name = `blockbound:${kind}_sapling`;
   const common = {
@@ -538,11 +549,11 @@ export const NATURAL_LEAVES: Record<WoodKind, number> = {
   oak: OAK_LEAVES, birch: BIRCH_LEAVES, spruce: SPRUCE_LEAVES, jungle: JUNGLE_LEAVES, acacia: ACACIA_LEAVES, dark_oak: DARK_OAK_LEAVES,
 };
 /** Logs of every kind (vanilla tag minecraft:logs, as far as this game has them). */
-export const IS_LOG = new Uint8Array(4096);
+export const IS_LOG = new Uint8Array(ROOM);
 /** Natural (decaying) leaves of every kind, and their wood kind index + 1. */
-export const LEAF_KIND = new Uint8Array(4096);
+export const LEAF_KIND = new Uint8Array(ROOM);
 /** Natural or placed leaves: wood kind index + 1 (0 = not leaves). */
-export const ANY_LEAF_KIND = new Uint8Array(4096);
+export const ANY_LEAF_KIND = new Uint8Array(ROOM);
 for (const kind of WOOD_KINDS) {
   const base = BLOCKS[NATURAL_LEAVES[kind]];
   PERSISTENT_LEAVES[kind] = register({
@@ -592,7 +603,7 @@ for (let m = 0; m <= 7; m++) {
   }).id);
 }
 /** Moisture of a farmland id (-1 = not farmland). */
-export const FARMLAND_MOISTURE = new Int8Array(4096).fill(-1);
+export const FARMLAND_MOISTURE = new Int8Array(ROOM).fill(-1);
 FARMLAND.forEach((id, m) => { FARMLAND_MOISTURE[id] = m; });
 /** Wheat by age 0-7 (vanilla CropBlock): planted from seeds on farmland, ripe at 7. */
 export const WHEAT: number[] = [];
@@ -624,7 +635,7 @@ for (const c of ['black', 'gray', 'light_gray', 'brown', 'pink'] as const) {
   register({ name: `blockbound:${c}_wool`, displayName: `${COLOUR_NAMES[c]} Wool`, hardness: 0.8, tool: 'shears' });
 }
 /** Age of a wheat id (-1 = not wheat). */
-export const WHEAT_AGE = new Int8Array(4096).fill(-1);
+export const WHEAT_AGE = new Int8Array(ROOM).fill(-1);
 WHEAT.forEach((id, a) => { WHEAT_AGE[id] = a; });
 
 // --- Stage 5: more wool colours, carrots and potatoes, doors ---------------------
@@ -653,8 +664,8 @@ for (const [list, kind, display] of [[CARROTS, 'carrots', 'Carrots'], [POTATOES,
   }
 }
 /** Crops: kind (1 wheat, 2 carrots, 3 potatoes; 0 = not a crop) and age 0-7 of every crop block. */
-export const CROP_KIND = new Uint8Array(4096);
-export const CROP_AGE = new Int8Array(4096).fill(-1);
+export const CROP_KIND = new Uint8Array(ROOM);
+export const CROP_AGE = new Int8Array(ROOM).fill(-1);
 /** Crop block ids by kind, ages 0-7. */
 export const CROPS: Record<number, number[]> = { 1: WHEAT, 2: CARROTS, 3: POTATOES };
 for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CROP_KIND[id] = Number(kind); CROP_AGE[id] = age; });
@@ -665,11 +676,12 @@ for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CR
  * opposite one), the hinge side and open or closed. Both halves drop one
  * door. Players open and close them; on Hard, zombies break them.
  */
-export type DoorKind = WoodKind | NetherWood;
-export interface DoorState { kind: DoorKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean }
+export type DoorKind = WoodKind | NetherWood | 'iron';
+/** `powered`: a signal reaches it (vanilla POWERED). It keeps a hand from being overruled: only a signal that comes or goes moves the door. */
+export interface DoorState { kind: DoorKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean; powered?: boolean }
 export const DOOR_STATE: (DoorState | undefined)[] = [];
 const doorIds = new Map<string, number>();
-const doorKey = (s: DoorState) => `${s.kind}|${s.half}|${s.facing}|${s.hinge}|${s.open ? 1 : 0}`;
+const doorKey = (s: DoorState) => `${s.kind}|${s.half}|${s.facing}|${s.hinge}|${s.open ? 1 : 0}${s.powered ? 'P' : ''}`;
 /**
  * The thin box a door fills (vanilla DoorBlock shapes): 3/16 thick, against
  * the side it faces away from when closed; open, it swings to the hinge side.
@@ -698,7 +710,7 @@ function registerDoor(kind: DoorKind, display: string): void {
       const first = half === 'lower' && facing === 'north' && hinge === 'left' && !open;
       const id = register({
         name: first ? `blockbound:${kind}_door` : `blockbound:${kind}_door_${half}_${facing}_${hinge}${open ? '_open' : ''}`,
-        displayName: display, renderType: 'door', solid: true, opaque: false, ao: false, hardness: 3, tool: 'axe',
+        displayName: display, renderType: 'door', solid: true, opaque: false, ao: false, ...(kind === 'iron' ? { hardness: 5, tool: 'pickaxe', requiresTool: true } as const : { hardness: 3, tool: 'axe' } as const),
         survive: 'door', facing, drops: half === 'lower' ? `blockbound:${kind}_door` : null, item: `blockbound:${kind}_door`,
         creative: first, lightOpacity: 0, igniteOdds: 0, burnOdds: 0,
         textures: { all: `${kind}_door_${half === 'lower' ? 'bottom' : 'top'}` }, selectionBox: box, collisionBox: box,
@@ -735,31 +747,36 @@ export const isHay = (id: number): boolean => LOG_AXES.get(id)?.[0] === HAY_BLOC
  */
 export type ChestType = 'single' | 'left' | 'right';
 export type Horizontal = 'north' | 'south' | 'east' | 'west';
-export interface ChestState { facing: Horizontal; type: ChestType }
+/** `trapped`: gives a signal while someone looks inside. The two kinds do not make a double chest together. */
+export interface ChestState { facing: Horizontal; type: ChestType; trapped?: boolean }
 export const CHEST_STATE: (ChestState | undefined)[] = [];
 export const CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'east', east: 'south', south: 'west', west: 'north' };
 export const COUNTER_CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'west', west: 'south', south: 'east', east: 'north' };
 const chestIds = new Map<string, number>();
-for (const type of ['single', 'left', 'right'] as const) for (const facing of FACINGS) {
-  const first = type === 'single' && facing === 'south';
-  const a = 1 / 16, e = 15 / 16;
-  const box: Box6 = [a, 0, a, e, 14 / 16, e];
-  // A half reaches the edge of its cell on its partner's side.
-  if (type !== 'single') {
-    const side = (type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[facing];
-    if (side === 'east') box[3] = 1; else if (side === 'west') box[0] = 0; else if (side === 'south') box[5] = 1; else box[2] = 0;
+function registerChests(trapped: boolean): void {
+  const base = trapped ? 'trapped_chest' : 'chest';
+  for (const type of ['single', 'left', 'right'] as const) for (const facing of FACINGS) {
+    const first = type === 'single' && facing === 'south';
+    const a = 1 / 16, e = 15 / 16;
+    const box: Box6 = [a, 0, a, e, 14 / 16, e];
+    // A half reaches the edge of its cell on its partner's side.
+    if (type !== 'single') {
+      const side = (type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[facing];
+      if (side === 'east') box[3] = 1; else if (side === 'west') box[0] = 0; else if (side === 'south') box[5] = 1; else box[2] = 0;
+    }
+    const id = register({
+      name: first ? `blockbound:${base}` : `blockbound:${base}_${type}_${facing}`, displayName: trapped ? 'Trapped Chest' : 'Chest', renderType: 'chest', solid: true, opaque: false, ao: false,
+      hardness: 2.5, tool: 'axe', menu: 'chest', facing, creative: first, drops: `blockbound:${base}`, item: `blockbound:${base}`, lightOpacity: 0,
+      textures: { all: 'chest_side', top: 'chest_top', bottom: 'chest_top' }, selectionBox: box, collisionBox: box,
+    }).id;
+    CHEST_STATE[id] = trapped ? { facing, type, trapped } : { facing, type };
+    chestIds.set(`${type}|${facing}|${trapped}`, id);
   }
-  const id = register({
-    name: first ? 'blockbound:chest' : `blockbound:chest_${type}_${facing}`, displayName: 'Chest', renderType: 'chest', solid: true, opaque: false, ao: false,
-    hardness: 2.5, tool: 'axe', menu: 'chest', facing, creative: first, drops: 'blockbound:chest', item: 'blockbound:chest', lightOpacity: 0,
-    textures: { all: 'chest_side', top: 'chest_top', bottom: 'chest_top' }, selectionBox: box, collisionBox: box,
-  }).id;
-  CHEST_STATE[id] = { facing, type };
-  chestIds.set(`${type}|${facing}`, id);
 }
+registerChests(false);
 /** The chest block for a facing and half. */
-export function chestBlock(facing: Horizontal, type: ChestType): number {
-  return chestIds.get(`${type}|${facing}`)!;
+export function chestBlock(facing: Horizontal, type: ChestType, trapped = false): number {
+  return chestIds.get(`${type}|${facing}|${trapped}`)!;
 }
 /** The step from one half of a double chest to the other, or null for a single chest. */
 export function chestPartnerStep(s: ChestState): [number, number] | null {
@@ -784,7 +801,7 @@ for (let age = 0; age <= 3; age++) {
   }).id);
 }
 /** Age of a sweet berry bush id (-1 = not a bush). */
-export const BERRY_AGE = new Int8Array(4096).fill(-1);
+export const BERRY_AGE = new Int8Array(ROOM).fill(-1);
 SWEET_BERRY_BUSH.forEach((id, a) => { BERRY_AGE[id] = a; });
 
 // Flammability (vanilla FireBlock.bootStrap: encouragement, flammability).
@@ -945,7 +962,7 @@ export const HONEYCOMB_BLOCK = register({ name: 'blockbound:honeycomb_block', di
 
 /** Small flowers (vanilla #small_flowers), and all the flowers bees feed at and are fed (vanilla #flowers). */
 export const SMALL_FLOWERS = [DANDELION, POPPY, BLUE_ORCHID, ALLIUM, AZURE_BLUET, RED_TULIP, ORANGE_TULIP, WHITE_TULIP, PINK_TULIP, OXEYE_DAISY, CORNFLOWER, LILY_OF_THE_VALLEY];
-export const IS_FLOWER = new Uint8Array(4096);
+export const IS_FLOWER = new Uint8Array(ROOM);
 for (const id of [...SMALL_FLOWERS, LILAC, LILAC_UPPER, ROSE_BUSH, ROSE_BUSH_UPPER, PEONY, PEONY_UPPER]) IS_FLOWER[id] = 1;
 
 /**
@@ -1000,7 +1017,7 @@ export const furnaceKind = (id: number): FurnaceKind => FURNACE_KIND.get(id) ?? 
 export const SMOKER = blockIdByName('blockbound:smoker'), BLAST_FURNACE = blockIdByName('blockbound:blast_furnace');
 
 /** Barrels (vanilla BarrelBlock) hold what a chest does, and lie or stand the way they are put down. */
-export const IS_BARREL = new Uint8Array(4096);
+export const IS_BARREL = new Uint8Array(ROOM);
 {
   const ids: Record<string, number> = {};
   // East and west, top and bottom, south and north, each with the bits that turn the staves along the barrel.
@@ -1053,7 +1070,7 @@ function tub(y0: number, side: string, top: string, bottom: string, inner: strin
 
 /** Composters (vanilla ComposterBlock) by how full they are: 7 is full, 8 has bone meal ready. */
 export const COMPOSTERS: number[] = [];
-export const COMPOST_LEVEL = new Int8Array(4096).fill(-1);
+export const COMPOST_LEVEL = new Int8Array(ROOM).fill(-1);
 for (let level = 0; level <= 8; level++) {
   const boxes = tub(0, 'composter_side', 'composter_top', 'composter_bottom', 'composter_side', 'composter_bottom');
   if (level > 0) boxes.push({ box: [2, 2, 2, 14, Math.min(15, 1 + level * 2), 14], tiles: [null, null, level === 8 ? 'composter_ready' : 'composter_compost', null, null, null] });
@@ -1067,7 +1084,7 @@ export const COMPOSTER = COMPOSTERS[0];
 
 /** Cauldrons (vanilla CauldronBlock, LayeredCauldronBlock) by how much water is in them, 0 to 3. */
 export const CAULDRONS: number[] = [];
-export const CAULDRON_LEVEL = new Int8Array(4096).fill(-1);
+export const CAULDRON_LEVEL = new Int8Array(ROOM).fill(-1);
 for (let level = 0; level <= 3; level++) {
   const leg = 'cauldron_side', boxes = tub(3, 'cauldron_side', 'cauldron_top', 'cauldron_inner', 'cauldron_inner', 'cauldron_inner');
   for (const [x, z] of [[0, 0], [12, 0], [0, 12], [12, 12]]) {
@@ -1165,7 +1182,7 @@ export const ENCHANTING_TABLE = boxed({
 /** Anvils (vanilla AnvilBlock) by how worn they are, 0 to 2: they stand across the way of whoever puts them down, and they fall. */
 export const ANVILS: Record<SideFacing, number>[] = [];
 /** How worn an anvil block is, or -1 for anything else. */
-export const ANVIL_WEAR = new Int8Array(4096).fill(-1);
+export const ANVIL_WEAR = new Int8Array(ROOM).fill(-1);
 (['anvil', 'chipped_anvil', 'damaged_anvil'] as const).forEach((base, wear) => {
   const ids = {} as Record<SideFacing, number>, shape = (top: string): ModelBox[] => [
     { box: [2, 0, 2, 14, 4, 14], tiles: six('anvil') }, { box: [4, 4, 3, 12, 5, 13], tiles: six('anvil') }, { box: [6, 5, 4, 10, 10, 12], tiles: six('anvil') },
@@ -1192,13 +1209,13 @@ export const NETHER_WART: readonly number[] = [5, 8, 11, 14].map((high, age) => 
   name: `blockbound:nether_wart_${age}`, displayName: 'Nether Wart', renderType: 'crop', solid: false, opaque: false, hardness: 0, survive: 'wart',
   drops: null, item: 'blockbound:nether_wart', creative: false, textures: { all: `nether_wart_stage${age === 3 ? 2 : age ? 1 : 0}` }, selectionBox: [0, 0, 0, 1, high / 16, 1], collisionBox: null,
 }).id);
-export const WART_AGE = new Int8Array(4096).fill(-1);
+export const WART_AGE = new Int8Array(ROOM).fill(-1);
 NETHER_WART.forEach((id, age) => { WART_AGE[id] = age; });
 
 /** Brewing stands by the bottles on them, a bit for each place. */
 export const BREWING_STANDS: number[] = [BREWING_STAND];
 /** The bottles on a brewing stand block, or -1 for anything else. */
-export const STAND_BOTTLES = new Int8Array(4096).fill(-1);
+export const STAND_BOTTLES = new Int8Array(ROOM).fill(-1);
 for (let bits = 1; bits < 8; bits++) {
   const glass = six('brewing_stand_bottle');
   BREWING_STANDS[bits] = boxed({ name: `blockbound:brewing_stand_${bits}`, ...STAND, creative: false, item: 'blockbound:brewing_stand', drops: 'blockbound:brewing_stand' }, [
@@ -1247,7 +1264,7 @@ export const {
 } = registerBuilding({ ...REGISTRAR, turning, tables: TABLES, skulls: SKULLS.floor, isLog: IS_LOG });
 export { ALL_WOODS, TURN_OF, type AnyWood, type SignState, type BannerState, type CampfireState, type GhastState } from './buildingBlocks';
 /** Shelves by whether they are one. */
-export const IS_SHELF = new Uint8Array(4096);
+export const IS_SHELF = new Uint8Array(ROOM);
 for (const b of BLOCKS) if (/_shelf(_\w+)?$/.test(b.name)) IS_SHELF[b.id] = 1;
 
 // --- Stage 8.6: the deep ----------------------------------------------------------------------
@@ -1257,6 +1274,30 @@ export const {
 } = registerDeep(REGISTRAR);
 for (const [i, id] of LOG_AXES.get(INFESTED_DEEPSLATE)!.entries()) INFESTED_HOST[id] = LOG_AXES.get(DEEPSLATE)![i];
 HOST_INFESTED[DEEPSLATE] = INFESTED_DEEPSLATE;
+
+// --- Stage 9: what carries, makes and answers a redstone signal -------------------------------------
+/** A door, trapdoor or gate that a signal reaches: the same block, which knows that it does. */
+function poweredTwins(): void {
+  const twin = (id: number, name = `${BLOCKS[id].name}_powered`): number => {
+    const { id: _, ...same } = BLOCKS[id], i = register({ ...same, name, creative: false }).id;
+    void _;
+    BLOCK_BOXES[i] = BLOCK_BOXES[id];
+    return i;
+  };
+  const last = BLOCKS.length;
+  for (let id = 0; id < last; id++) {
+    const door = DOOR_STATE[id], s = SHAPES[id];
+    if (door) { const st = { ...door, powered: true }, i = twin(id); DOOR_STATE[i] = st; doorIds.set(doorKey(st), i); }
+    else if (s?.kind === 'gate' || s?.kind === 'trapdoor') putShape({ ...s, powered: true }, twin(id));
+    // Weighted plates say how much is on them: what was "down" is 1 of 15.
+    else if (s?.kind === 'plate' && s.pressed && s.base.endsWith('_weighted')) for (let power = 2; power < 16; power++) putShape({ ...s, power }, twin(id, `${BLOCKS[id].name}_${power}`));
+  }
+}
+registerDoor('iron', 'Iron Door');
+registerChests(true);
+export const { WIRE, REDSTONE_TORCH, REDSTONE_BLOCK, TNT, LIT_ORE, UNLIT_ORE, MOVING, SLIME_BLOCK, HONEY_BLOCK } = registerRedstone(REGISTRAR);
+poweredTwins();
+export { MODEL_QUADS, PART_BOXES, RS_STATE, rsBlock, type RsState, type RsOf, type RsKind, type Way, type RailShape, type RailKind, type CommandMode } from './redstoneBlocks';
 export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
 
 export const BLOCK_COUNT = BLOCKS.length;
