@@ -36,6 +36,7 @@ const strike = (s: S, m: Mob) => s.server.mobs.hurt(m, 1, { cause: 'player', pla
 describe('whose young they are', () => {
   it.each(WILD_TYPES)('%s: fed two have young of their own, half as big, and rest; it grows up; the family is known again after loading', (t) => {
     const s = setup(), a = s.add(t, 0.5), b = s.add(t, 3.5);
+    if (t === 'lion') a.variant = 'male';
     s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p');
     const child = s.server.mobs.breed(a, b)!;
     expect(child.baby).toBe(true);
@@ -56,6 +57,7 @@ describe('whose young they are', () => {
       let n = 0;
       for (let i = 0; i < 25; i++) {
         const a = s.add(t, 0.5), b = s.add(t, 3.5);
+        if (t === 'lion') a.variant = 'male';
         s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p'); s.server.mobs.breed(a, b);
         n = Math.max(n, [...s.server.mobs.mobs.values()].filter((m) => m.baby).length);
         for (const m of [...s.server.mobs.mobs.values()]) s.server.mobs.remove(m);
@@ -72,6 +74,22 @@ describe('whose young they are', () => {
     settle(group);
     for (const c of group.slice(3)) expect([c.mother, c.father]).toEqual([group[1].tag, group[0].tag]);
     expect(wildVariant('lion', 0, () => 0.9)).toBe('male');
+  });
+
+  it('lions: two with a mane, or two without, have no cubs however well they are fed; one of each has; and every pride has both', () => {
+    for (const [one, two, cubs] of [['male', 'male', false], ['female', 'female', false], ['male', 'female', true], ['female', 'male', true]] as const) {
+      const s = setup(), a = s.add('lion', 0.5), b = s.add('lion', 3.5);
+      a.variant = one; b.variant = two;
+      s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p');
+      expect([a.inLove > 0, b.inLove > 0]).toEqual([true, true]);
+      ticks(s, 300, () => [...s.server.mobs.mobs.values()].some((m) => m.baby));
+      const young = [...s.server.mobs.mobs.values()].filter((m) => m.baby);
+      expect(young.length > 0, `${one} and ${two}`).toBe(cubs);
+      // The mother is the one without a mane, whoever was fed first.
+      if (cubs) expect(young[0].mother).toBe((one === 'female' ? a : b).tag);
+    }
+    for (const roll of [0, 0.5, 0.99]) expect([wildVariant('lion', 0, () => roll), wildVariant('lion', 1, () => roll)]).toEqual(['male', 'female']);
+    expect([wildVariant('lion', 2, () => 0.1), wildVariant('lion', 2, () => 0.5)]).toEqual(['male', 'female']);
   });
 
   it('an orphan is taken in by another of the herd; a tiger cub that has lost its mother is nobody\'s', () => {

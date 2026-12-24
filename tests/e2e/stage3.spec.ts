@@ -261,7 +261,13 @@ test('attack cooldown: a swing at the air dips the sword and empties the crossha
   await expect(indicator).toBeHidden({ timeout: 3000 });
   await expect.poll(handHeight, { timeout: 3000 }).toBe(1);
   // What is on the screen: a crosshair, and a half full bar held still under it, both turning the sky behind them round (vanilla's inverting blend).
-  await page.evaluate(() => Object.defineProperty((window.__blockbound as unknown as { hud: object }).hud, 'attackBar', { get: () => 8 }));
+  // (The resolution, which gives way on a slow machine, is held: a pixel of it may be more than one of the screen.)
+  await page.evaluate(() => {
+    const app = window.__blockbound!;
+    app.settings.dynamicResolution = false;
+    app.renderer.setPaceScale(1);
+    Object.defineProperty((app as unknown as { hud: object }).hud, 'attackBar', { get: () => 8 });
+  });
   await page.waitForTimeout(500);
   const shot = await page.screenshot({ path: test.info().outputPath('sight.png') });
   const seen = await page.evaluate(async (b64) => {

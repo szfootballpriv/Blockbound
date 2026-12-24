@@ -153,8 +153,8 @@ test('weather: rain and snow render, the sky darkens, and snow settles in cold b
   const columns = Number(/precipitation columns: (\d+)/.exec(during.debug)![1]);
   expect(columns).toBeGreaterThan(50);
   await page.evaluate(() => window.__blockbound!.game!.server.sim.setWeather('clear'));
-  await page.waitForTimeout(5500);
-  expect(await page.evaluate(() => window.__blockbound!.renderer.uniforms.uDaylight.value)).toBe(1);
+  // (It clears by the game's clock, 5 s of it: a slow machine, whose long frames count for less, takes longer.)
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.renderer.uniforms.uDaylight.value), { timeout: 15_000 }).toBe(1);
   expect(errors).toEqual([]);
 });
 
