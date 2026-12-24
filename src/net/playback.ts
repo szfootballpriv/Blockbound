@@ -4,9 +4,21 @@ import { MOVE_TICKS } from './wire';
 type Sample = number[]; // tick, x, y, z, angles
 interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[] }
 /** A push shown before there is news of it; `path` from where they stood, which the news catches up with `late` ticks after it. */
-interface Nudge { path: number[][]; late: number; n: number; /** Falls to nothing when there was no push after all. */ weight: number; wrong: boolean }
-/** That long a push that never was takes to be undone (ticks). */
-const UNDO = 5;
+export interface Nudge {
+  path: number[][]; late: number; n: number;
+  /** Falls to nothing when there was no push after all: by `undo` a tick. */
+  weight: number; wrong: boolean; undo: number;
+  /** Where they would be without it, and how they went on their own when it struck. */
+  from: number[] | null; going: number[];
+  /** For each of LATER: how badly the news so far goes with its being so much later than reckoned; and with there being none. */
+  misfit: number[]; none: number;
+  /** How much of the push the news has (ticks). */
+  has: number;
+}
+/** That long a push that never was takes to be undone at least (ticks), and so far they go back in a tick at most. */
+const UNDO = 5, UNDO_STEP = 0.4;
+/** So much later than reckoned (ticks) news of a push can come; which it is shows in its first ticks, FIT of them. */
+const LATER = Array.from({ length: 21 }, (_, i) => i / 2 - 3), LATEST = LATER[LATER.length - 1], FIT = 4;
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
@@ -28,6 +40,23 @@ function along(path: number[][], n: number, i: number): number {
   if (n <= 0) return 0;
   const a = Math.min(Math.floor(n), path.length), b = Math.min(a + 1, path.length), from = a ? path[a - 1][i] : 0;
   return from + (path[b - 1][i] - from) * (n - Math.floor(n));
+}
+
+/** Where in the push is the news by now? `news`: where they are by it. */
+function reached(g: Nudge, news: Sample): number {
+  const off = (m: number) => { let d = 0; for (let j = 0; j < 3; j++) d += (news[j + 1] - g.from![j] - along(g.path, m, j)) ** 2; return d; };
+  let best = 0;
+  LATER.forEach((c, i) => {
+    const m = g.n - g.late - c;
+    if (m <= FIT) g.misfit[i] += off(m);
+    // (Where two go equally well with it: the nearer to what was reckoned.)
+    if (g.misfit[i] + 0.002 * c * c < g.misfit[best] + 0.002 * LATER[best] ** 2) best = i;
+  });
+  const last = g.n - g.late - LATEST;
+  if (last < 1) g.none += off(0);
+  // It should have come by now, and has not: there was no push after all.
+  if (last > 0 && last <= 1 && g.none < g.misfit[best]) g.wrong = true;
+  return g.wrong ? g.has : Math.max(g.has, Math.min(g.has + 2, g.n - g.late - LATER[best]));
 }
 
 /**
@@ -126,12 +155,15 @@ export class Playback {
    * the way they go now, less the same once the news has it too. What is
    * left in the end is the news alone.
    */
-  nudge(id: number, path: number[][], late: number): void {
+  nudge(id: number, path: number[][], late: number): Nudge | null {
     const t = this.tracks.get(id);
-    if (t && path.length) (t.nudges ??= []).push({ path, late: Math.max(1, late), n: 0, weight: 1, wrong: false });
+    if (!t || !path.length) return null;
+    const g: Nudge = { path, late: Math.max(1, late), n: 0, weight: 1, wrong: false, undo: 0, from: null, going: [0, 0, 0], misfit: LATER.map(() => 0), none: 0, has: 0 };
+    (t.nudges ??= []).push(g);
+    return g;
   }
-  /** The server would have none of it: the first that may still be one. */
-  unnudge(id: number): void { const g = this.tracks.get(id)?.nudges?.find((g) => !g.wrong); if (g) g.wrong = true; }
+  /** The server would have none of it. */
+  unnudge(g: Nudge | null): void { if (g) g.wrong = true; }
 
   /** How many ticks in the past others are shown. */
   get delay(): number { return DELAY + this.jitter; }
@@ -156,13 +188,20 @@ export class Playback {
         now = a.map((v, i) => (i < 4 ? v + (b[i] - v) * f : turn(v, b[i], f)));
       }
       if (t.nudges) {
-        now = now.slice();
-        t.nudges = t.nudges.filter((g) => {
+        const news = now;
+        now = news.slice();
+        const all = t.nudges;
+        t.nudges = all.filter((g, at) => {
           g.n++;
-          if (g.wrong) g.weight -= 1 / UNDO;
-          const m = g.n - g.late;
-          if (g.weight <= 0 || m >= g.path.length) return false;
-          for (let i = 0; i < 3; i++) now[i + 1] += (along(g.path, g.n, i) - along(g.path, m, i)) * g.weight;
+          if (g.wrong) g.weight -= g.undo ||= 1 / Math.max(UNDO, Math.hypot(along(g.path, g.n, 0), along(g.path, g.n, 2)) / UNDO_STEP);
+          if (g.from) g.from = g.from.map((v, i) => v + g.going[i]);
+          else { g.from = news.slice(1, 4); if (at) g.going = all[at - 1].going; else if (b) g.going = [1, 2, 3].map((i) => (b[i] - a[i]) / (b[0] - a[0])); }
+          const had = g.has;
+          g.has = reached(g, news);
+          // What the news has of this push is none of the next one's.
+          for (const later of all.slice(at + 1)) if (later.from) later.from = later.from.map((v, i) => v + along(g.path, g.has, i) - along(g.path, had, i));
+          if (g.weight <= 0 || g.has >= g.path.length) return false;
+          for (let i = 0; i < 3; i++) now[i + 1] += (along(g.path, g.n, i) - along(g.path, g.has, i)) * g.weight;
           return true;
         });
         if (!t.nudges.length) t.nudges = undefined;

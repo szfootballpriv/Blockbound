@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { foresee, thrown, type Striker, type Struck } from '../../src/net/blows';
-import { Playback } from '../../src/net/playback';
+import { foresee, thrown, type Blow, type Striker, type Struck } from '../../src/net/blows';
+import type { Connection } from '../../src/net/connection';
+import { Playback, type Nudge } from '../../src/net/playback';
+import { RemoteLink } from '../../src/net/RemoteLink';
 import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
 import * as B from '../../src/world/blocks';
 import { Chunk } from '../../src/world/Chunk';
@@ -57,23 +59,27 @@ describe('a blow foreseen', () => {
 });
 
 describe('a push shown before the news of it', () => {
-  /** Someone standing still is struck at tick 40; the news is played back `delay` later than it happens, as it would be on a far server. */
-  function watch(o: { news: boolean; late?: number; wrong?: number }) {
+  /**
+   * Someone is struck at tick 40, going `going` a tick by themselves; the news is played back later than it happens, as
+   * it would be on a far server. `off`: so much later than reckoned (ticks). `twice`: struck again so much later.
+   */
+  function watch(o: { news: boolean; off?: number; wrong?: number; going?: number; twice?: number }) {
     let now = 0;
-    const path = thrown(flat(), body(), [[0, 2.5, 0.4], [0, 1, 0.5]]), pb = new Playback(() => now), seen: number[] = [], RTT = 5;
+    const path = thrown(flat(), body(), [[0, 2.5, 0.4], [0, 1, 0.5]]), pb = new Playback(() => now), seen: number[] = [], RTT = 5, going = o.going ?? 0;
     pb.add(1, 'player', 0, [0, 64, 0, 0, 0]);
-    let at = [0, 64, 0], late = 0;
+    const thrownBy = (i: number, a: number) => (i <= 0 ? 0 : path[Math.min(i, path.length) - 1][a]);
+    const truth = (k: number, a: number) => [thrownBy(k - 40, a), o.twice ? thrownBy(k - 40 - o.twice, a) : 0].reduce((x, y) => x + y) + (a === 2 ? going * k : a === 1 ? 64 : 0);
+    let at = [0, 64, 0], push: Nudge | null = null;
     for (now = 0; now < 110; now++) {
       // The server learns of the blow half a round trip after it was struck, and is heard as much later.
-      const k = now - RTT, i = k - 40;
+      const k = now - RTT;
       if (k >= 0 && k % 2 === 0) {
         pb.heard(k);
-        const p = o.news && i >= 0 ? path[Math.min(i, path.length - 1)] : [0, 0, 0];
-        pb.sample(k, 'player', 1, p[0], 64 + p[1], p[2], [0, 0]);
+        pb.sample(k, 'player', 1, o.news ? truth(k, 0) : 0, o.news ? truth(k, 1) : 64, o.news ? truth(k, 2) : going * k, [0, 0]);
       }
       // (It takes effect there at tick 40: struck here at 40, less the way there, shown so much later.)
-      if (now === 40) { late = o.late ?? RTT + pb.delay; pb.nudge(1, path, late); }
-      if (now === o.wrong) pb.unnudge(1);
+      if (now === 40 || (o.twice && now === 40 + o.twice)) push = pb.nudge(1, path, RTT + pb.delay - (o.off ?? 0));
+      if (now === o.wrong) pb.unnudge(push);
       const m = pb.tick().player;
       if (m.length) at = m.slice(1, 4);
       seen.push(at[2]);
@@ -81,20 +87,38 @@ describe('a push shown before the news of it', () => {
     return { seen, far: path.at(-1)![2], steps: seen.slice(1).map((z, i) => z - seen[i]) };
   }
 
-  it('begins at once and passes into the news without a jerk or a way back', () => {
-    const { seen, far, steps } = watch({ news: true });
-    expect(seen[39]).toBe(0);
-    expect(seen[42]).toBeLessThan(-1); // three ticks after the blow
-    expect(seen.at(-1)).toBeCloseTo(far, 5);
-    // Hardly ever towards us again (news comes every other tick, and what lies between is a straight line).
-    expect(Math.max(...steps)).toBeLessThan(0.2);
-    expect(Math.min(...seen)).toBeGreaterThan(far - 0.3);
+  it('begins at once and passes into the news without a jerk or a way back, although it comes sooner or later than reckoned', () => {
+    for (const off of [0, 1, 1.5, 2, 3, 4, 5, -1, -2]) {
+      const { seen, far, steps } = watch({ news: true, off });
+      expect(seen[39]).toBe(0);
+      expect(seen[42], `${off} late`).toBeLessThan(-1); // three ticks after the blow
+      expect(seen.at(-1)).toBeCloseTo(far, 5);
+      // Never towards us again (news comes every other tick, and what lies between is a straight line: hence the little).
+      expect(Math.max(...steps), `${off} late`).toBeLessThan(0.1);
+      expect(Math.min(...seen), `${off} late`).toBeGreaterThan(far - 0.1);
+    }
   });
 
-  it('is off by little when the way is longer than reckoned', () => {
-    const { seen, far, steps } = watch({ news: true, late: 6 });
-    expect(seen.at(-1)).toBeCloseTo(far, 5);
-    expect(Math.max(...steps)).toBeLessThan(0.75);
+  it('does so for someone on the run, too, and for a second blow before there is news of the first', () => {
+    for (const going of [-0.28, 0.2]) for (const off of [0, 2, -1]) {
+      const { seen, steps } = watch({ news: true, going, off });
+      // (Shown so much later, they are as much behind; after that it is their own running again.)
+      expect(Math.max(...steps.slice(38)), `${going} a tick, ${off} late`).toBeLessThan(Math.max(0, going) + 0.12);
+      expect(seen.at(-1)! - seen.at(-2)!).toBeCloseTo(going, 2);
+    }
+    for (const off of [0, 1.5, -1]) {
+      const { seen, far, steps } = watch({ news: true, twice: 10, off });
+      expect(seen.at(-1)).toBeCloseTo(far * 2, 5);
+      expect(Math.max(...steps), `${off} late`).toBeLessThan(0.12);
+      expect(seen[52] - seen[49], `${off} late`).toBeLessThan(-0.8); // the second shows at once as well
+    }
+  });
+
+  it('goes back gently when no push ever comes and nothing is said about it', () => {
+    const { seen, steps } = watch({ news: false });
+    expect(seen[44]).toBeLessThan(-1);
+    expect(seen.at(-1)).toBe(0);
+    expect(Math.max(...steps)).toBeLessThan(0.45);
   });
 
   it('is taken back softly when the server would not have it', () => {
@@ -102,5 +126,67 @@ describe('a push shown before the news of it', () => {
     expect(seen[44]).toBeLessThan(-1);
     expect(seen[60]).toBe(0);
     expect(Math.max(...steps)).toBeLessThan(1);
+  });
+});
+
+describe('what the server makes of blows already shown', () => {
+  /** The link of a player at (0.5, 64, 3) to a server that says what it is told to; two others stand before them. */
+  function linked() {
+    const told: string[] = [], link = new RemoteLink({ ping: 250, play: () => undefined } as unknown as Connection), world = flat();
+    link.info = { server: { rules: { mode: 'survival' } } } as never;
+    const strike = (id: number): Blow | null => (id === 3 ? null : { mob: id === 2, crit: false, fx: [{ kind: 'attackStrong', x: 0.5, y: 65.6, z: 3 }], path: [[0, 0.4, -0.7], [0, 0.7, -1.1]] });
+    link.start({
+      world, pool: null as never, inventory: () => null as never, mode: () => 'survival', others: () => [], blow: strike,
+      receive: (m) => { told.push(m.t === 'fx' ? m.kind : m.t === 'mobEvent' || m.t === 'playerEvent' ? `${m.event} ${m.id}` : m.t); },
+      player: () => ({ x: 0.5, y: 64, z: 3, yaw: 0, pitch: 0, sneaking: false }),
+    });
+    for (const [id, kind] of [[1, 'player'], [2, 'mob'], [3, 'player']] as const) link.playback.add(id, kind, 0, [0.5, 64, 0.5, 0, 0, 0]);
+    let k = 0;
+    const says = (...m: unknown[]) => link.frame({ k: ++k, m: m as never }), took = () => told.splice(0);
+    const pushes = (id: number): boolean[] => ((link.playback as any).tracks.get(id).nudges ?? []).map((g: Nudge) => !g.wrong);
+    return { link, says, took, pushes };
+  }
+  const sound = { t: 'fx', kind: 'attackStrong', x: 0.5, y: 65.6, z: 3 }, nothing = { ...sound, kind: 'attackNoDamage' }, no = { t: 'actionRejected', action: 'attack', reason: 'too far' };
+
+  it('says nothing twice when it is as was shown', () => {
+    const { link, says, took } = linked();
+    link.send({ t: 'attack', id: 1 });
+    expect(took()).toEqual(['hurt 1', 'attackStrong']);
+    says({ t: 'playerEvent', id: 1, event: 'hurt' }, sound);
+    expect(took()).toEqual([]);
+    // Hurt again by someone else, with a sound from elsewhere: that is news.
+    says({ t: 'playerEvent', id: 1, event: 'hurt' }, { ...sound, x: 5 });
+    expect(took()).toEqual(['hurt 1', 'attackStrong']);
+  });
+
+  it('takes back only the push of the blow that came to nothing', () => {
+    const { link, says, took, pushes } = linked();
+    link.send({ t: 'attack', id: 1 });
+    link.send({ t: 'attack', id: 1 });
+    says({ t: 'playerEvent', id: 1, event: 'hurt' }, sound);
+    says(no);
+    expect(pushes(1)).toEqual([true, false]);
+    expect(link.wrongBlows).toBe(1);
+    // Immune for the moment, or a shield: heard as it is, and the push undone.
+    link.send({ t: 'attack', id: 2 });
+    took();
+    says(nothing);
+    expect(took()).toEqual(['attackNoDamage']);
+    expect(pushes(2)).toEqual([false]);
+  });
+
+  it('is not misled by a blow of which nothing was shown', () => {
+    const { link, says, took, pushes } = linked();
+    link.send({ t: 'attack', id: 3 }); // (behind a shield, as far as one can see)
+    link.send({ t: 'attack', id: 1 });
+    expect(took()).toEqual(['hurt 1', 'attackStrong']);
+    says(no);
+    expect(pushes(1)).toEqual([true]);
+    says({ t: 'playerEvent', id: 1, event: 'hurt' }, sound);
+    expect(took()).toEqual(['actionRejected']);
+    // The shield was down after all.
+    link.send({ t: 'attack', id: 3 });
+    says({ t: 'playerEvent', id: 3, event: 'hurt' });
+    expect(took()).toEqual(['hurt 3']);
   });
 });

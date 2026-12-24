@@ -46,9 +46,9 @@ test('the server list: search, mode, order and an honest empty result', async ()
   await b.press('[data-action=sort]'); await b.press('[data-action=sort]');
   await expect(b.page.locator('[data-action=sort]')).toHaveText('Sort: Name');
   await expect(names).toHaveText(['Apple Yard', 'Moon Ring', 'Zebra Plains']);
-  await b.press('[data-action=mode]'); await b.press('[data-action=mode]');
+  await b.choose('[data-action=mode]', 'Mode: Creative');
   await expect(names).toHaveText(['Apple Yard']);
-  await b.press('[data-action=mode]'); await b.press('[data-action=mode]');
+  await b.choose('[data-action=mode]', 'Mode: All');
   await b.page.fill('input[name=query]', 'zeb');
   await expect(names).toHaveText(['Zebra Plains']);
   await b.page.fill('input[name=query]', 'nothing like it');

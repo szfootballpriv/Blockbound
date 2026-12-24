@@ -161,7 +161,7 @@ test('an arena server: a match between two players, with its display, and no tra
   await a.press('[data-foot] [data-action=create]');
   await a.page.fill('input[name=name]', 'Pit');
   await a.press('[data-pick=visibility]');
-  await a.press('[data-rule=mode]'); await a.press('[data-rule=mode]');
+  await a.choose('[data-rule=mode]', 'Mode: PvP Practice');
   await a.press('[data-rule=kit]');
   await a.press('[data-key=rounds]'); // first to 5
   await a.press('[data-action=fight]');

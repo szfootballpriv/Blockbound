@@ -41,7 +41,7 @@ test('a server of one\'s own: made, played on, changed, stopped, started and del
   const name = a.page.getByTestId('server-name'), into = async (action: string) => { await a.press(`[data-screen=net-server] [data-action=${action}]`); };
   await a.press('[data-action=create]');
   await a.page.fill('input[name=name]', 'Sky');
-  await a.press('[data-rule=mode]');
+  await a.choose('[data-rule=mode]', 'Mode: Creative');
   await a.press('[data-screen=net-create] [data-action=create]');
   await expect(name).toHaveText('Sky');
   await into('join');
