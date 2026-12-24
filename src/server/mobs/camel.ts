@@ -4,6 +4,8 @@ import {
   setMobGoals, type MobEnv,
 } from './goals';
 import type { Mob } from './Mob';
+import { kneelTo, tickGait } from './stance';
+export { KNEEL_TICKS, kneelTo, RISE_TICKS, standAtOnce } from './stance';
 
 /**
  * Camels (vanilla Camel and CamelAi): they kneel for a rest now and then,
@@ -11,36 +13,12 @@ import type { Mob } from './Mob';
  * and dash (Mob.steer).
  */
 
-/** Ticks to kneel and to get back up (vanilla SITDOWN_DURATION_TICKS and STANDUP_DURATION_TICKS). */
-export const KNEEL_TICKS = 40;
-export const RISE_TICKS = 52;
 /** It keeps a pose at least this long (vanilla RandomSitting with minimalPoseTicks 20 seconds). */
 const MIN_POSE = 400;
 
-export function kneelTo(m: Mob, down: boolean): void {
-  if (m.sitting === down || (m.kneel > 0 && m.kneel < 1)) return;
-  m.sitting = down;
-  m.poseSince = m.age;
-  m.stopNavigation();
-}
-
-/** Pain, or a sudden pool of water, has it on its feet at once (vanilla standUpInstantly). */
-export function standAtOnce(m: Mob): void {
-  if (!m.sitting && m.kneel === 0) return;
-  m.sitting = false;
-  m.kneel = 0;
-  m.poseSince = m.age;
-}
-
 export function tickCamel(m: Mob, env: MobEnv): void {
   void env;
-  m.kneel = m.sitting ? Math.min(1, m.kneel + 1 / KNEEL_TICKS) : Math.max(0, m.kneel - 1 / RISE_TICKS);
-  if (m.sitting && m.inWater) standAtOnce(m);
-  if (m.dashWait > 0) {
-    m.dashWait--;
-    // Clients count along; they need only the start and the end.
-    if (m.dashWait === 0) m.extraVersion++;
-  }
+  if (!m.reins) tickGait(m);
 }
 
 /** Kneel for a while when nothing calls it (vanilla CamelAi.RandomSitting). */

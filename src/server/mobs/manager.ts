@@ -14,6 +14,7 @@ import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
+import { eachStep } from './reins';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
@@ -1337,7 +1338,8 @@ export class MobManager implements MobEnv {
       return;
     }
     const ox = m.x, oz = m.z;
-    const fell = m.travel(this.world);
+    let fell = 0;
+    eachStep(m, () => { fell = Math.max(fell, m.travel(this.world)); });
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
@@ -1429,7 +1431,7 @@ export class MobManager implements MobEnv {
 
   /** A boat's tick: it moves, and lava or the void is the end of it. */
   private tickCraft(m: Mob): void {
-    tickCraft(m, this.craftEnv);
+    eachStep(m, () => tickCraft(m, this.craftEnv));
     if (m.y < MIN_Y - 64) { m.craft!.gone = true; this.wreck(m); return; }
     if (m.inLava && m.age % 10 === 0) this.hurt(m, 4, { cause: 'lava' });
   }

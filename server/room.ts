@@ -339,6 +339,8 @@ export class Room {
       }
       guard.actor = null;
       if (COUNTED.has(m.t)) s.acted++;
+      // A block that breaks when its time has come: until then their page must not take its own word for wrong, and put it back.
+      if (m.t === 'breakBlock') { const l = s.p.late.at(-1); if (l && l.n === undefined) l.n = s.acted; }
       if (m.t === 'placeBlock') s.p.sent.invDirty = true; // the client has taken one off already, and may be wrong
     }
     this.soon();
@@ -378,13 +380,14 @@ export class Room {
     for (const [id, s] of this.seats) this.flushSeat(s, this.levelOf(id).chunks.take(id));
   }
   private flushSeat(s: Seat, changed: ReturnType<RoomChunks['take']>): void {
-    if (!s.out.length && !changed && s.told === s.acted) return;
+    const done = Math.max(s.told, Math.min(s.acted, ...(s.p?.late ?? []).map((l) => (l.n ?? Infinity) - 1)));
+    if (!s.out.length && !changed && s.told === done) return;
     // The world first: what follows may be about it.
     const m: (ServerMessage | NetMessage)[] = [];
     if (changed?.gone.length) m.push({ t: 'unload', d: changed.gone });
     if (changed?.blocks.length) m.push({ t: 'blocks', d: changed.blocks });
     for (const o of s.out) m.push(o);
-    if (s.told !== s.acted) m.push({ t: 'ack', n: s.told = s.acted });
+    if (s.told !== done) m.push({ t: 'ack', n: s.told = done });
     s.out = [];
     s.wire.text(JSON.stringify({ k: this.server.tickCount, m }));
   }

@@ -8,6 +8,8 @@ import {
   setMobGoals, type GoalSelector, type MobEnv,
 } from './goals';
 import type { Mob, MountData, SavedMount } from './Mob';
+import { rear, tickRear } from './stance';
+export { rear } from './stance';
 import { randomWalkTarget } from './pathfinding';
 
 /**
@@ -113,16 +115,6 @@ export function loadMount(type: MobType, s: SavedMount | undefined, rand: Rand, 
 
 // --- Behaviour ------------------------------------------------------------------
 
-/** Rear up on its hind legs for a second (vanilla standIfPossible); `slide`: it was told to jump and keeps going. */
-export function rear(m: Mob, slide = false): void {
-  if (m.baby || !m.alive || familyOf(m.type) !== 'horse') return;
-  if (slide) m.rearSlide = true;
-  if (m.standing) return;
-  m.eating = false;
-  m.standing = true;
-  m.rearTime = 1;
-}
-
 /** Throws a rider or a clumsy hand off (vanilla makeMad): it rears, angrily. */
 export function makeMad(m: Mob): void {
   if (!m.standing) rear(m);
@@ -146,13 +138,7 @@ export function tickMount(m: Mob, env: MobEnv): void {
       && env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y) - 1, Math.floor(m.z), AIR) === GRASS_BLOCK) { m.eating = true; m.grazeTime = 0; if (familyOf(m.type) === 'horse') env.sound(m, 'entity.horse.eat', 0.6); }
     if (m.eating && (++m.grazeTime > 50 || m.isVehicle)) { m.eating = false; m.grazeTime = 0; }
   }
-  if (m.standing) {
-    if (m.rearTime > 0 && ++m.rearTime > 20) { m.standing = false; m.rearTime = 0; }
-    m.rear = Math.min(1, m.rear + (1 - m.rear) * 0.4 + 0.05);
-  } else {
-    m.rearSlide = false;
-    m.rear = Math.max(0, m.rear + (0.8 * m.rear ** 3 - m.rear) * 0.6 - 0.05);
-  }
+  if (!m.reins) tickRear(m);
 }
 
 /** What each food does: health, seconds of growing up, and temper (vanilla AbstractHorse.handleEating). */

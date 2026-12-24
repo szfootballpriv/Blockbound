@@ -2,10 +2,12 @@ import { blockAnswers, itemWorks } from '../world/uses';
 import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
+import { MOBS } from '../mobs/defs';
 import * as B from '../world/blocks';
 import { AIR, getBlock } from '../world/blocks';
 import { Chunk } from '../world/Chunk';
 import { CHUNK_SIZE, chunkKey } from '../world/constants';
+import type { MobType } from '../mobs/defs';
 import type { World } from '../world/World';
 import type { WorkerPool } from '../world/WorkerPool';
 import { bedPartnerStep, partnerOf } from '../world/rules';
@@ -14,6 +16,7 @@ import { CHUNK_HEAD } from './chunkPacket';
 import type { Connection, FrameSink } from './connection';
 import { MoveDecoder } from './moves';
 import { Playback } from './playback';
+import { Saddle } from './saddle';
 import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
 
 /** What the link has to know of the game to show the player's own doings at once. */
@@ -60,6 +63,9 @@ export class RemoteLink implements FrameSink {
   private echoes = new Map<string, number>();
   /** In an arena only what was put there comes away. */
   private touched: Set<string> | null = null;
+  /** The mount one steers oneself, and what kind each mob is that could be one. */
+  saddle: Saddle | null = null;
+  private kinds = new Map<number, MobType>();
   chunksReceived = 0;
   wrongGuesses = 0;
 
@@ -138,14 +144,23 @@ export class RemoteLink implements FrameSink {
         this.guesses.clear();
         this.echoes.clear();
         this.playback.clear();
+        this.saddle = null;
+        this.kinds.clear();
         this.decoder = new MoveDecoder();
         break;
       case 'entityAdd': this.playback.add(m.entity.id, 'entity', k, [m.entity.x, m.entity.y, m.entity.z]); break;
-      case 'mobAdd': this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
+      case 'mobAdd': if (MOBS[m.mob.mob]?.mount) this.kinds.set(m.mob.id, m.mob.mob); this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
       case 'playerAdd': this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;
       case 'entityRemove': for (const id of m.ids) this.forget(id); break;
       case 'playerRemove': this.forget(m.id); break;
-      case 'mount': this.playback.direct = m.id; break;
+      case 'mount': {
+        this.playback.direct = m.id;
+        const kind = m.id !== null && m.seat === 0 ? this.kinds.get(m.id) : undefined;
+        // (Whoever sat behind and moves up has sent nothing that counts yet.)
+        this.saddle = kind ? new Saddle(m.id!, kind, () => this.game!.world) : null;
+        break;
+      }
+      case 'rode': if (this.saddle?.id === m.id) this.saddle.truth(m.n, m.s); return;
       case 'inventory':
         if (this.placedN > this.acked) { this.laterInventory = m; return; }
         receive(this.withSlot(m));
@@ -156,7 +171,7 @@ export class RemoteLink implements FrameSink {
     receive(m as ServerMessage);
   }
 
-  private forget(id: number): void { this.playback.remove(id); this.decoder.forget(id); }
+  private forget(id: number): void { this.kinds.delete(id); this.playback.remove(id); this.decoder.forget(id); }
 
   /** The slot just chosen stays chosen, whatever was on its way when it was. */
   private withSlot(m: Extract<ServerMessage, { t: 'inventory' }>): ServerMessage {
@@ -187,6 +202,7 @@ export class RemoteLink implements FrameSink {
   // --- To the server --------------------------------------------------------------------
 
   send(m: ClientMessage): void {
+    if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
     this.out.push(m);
     if (!COUNTED.has(m.t)) return;
     this.counted++;
@@ -252,6 +268,13 @@ export class RemoteLink implements FrameSink {
     if (!g) return;
     const m = this.playback.tick();
     if (m.entity.length) g.receive({ t: 'entityMoves', data: m.entity });
+    const ours = this.saddle?.shown();
+    if (ours) {
+      const id = this.saddle!.id, at = [id, ours.x, ours.y, ours.z, ours.yaw, ours.headYaw, ours.pitch];
+      let i = 0;
+      while (i < m.mob.length && m.mob[i] !== id) i += 7;
+      m.mob.splice(i, 7, ...at);
+    }
     if (m.mob.length) g.receive({ t: 'mobMoves', data: m.mob });
     if (m.player.length) g.receive({ t: 'playerMoves', data: m.player });
   }

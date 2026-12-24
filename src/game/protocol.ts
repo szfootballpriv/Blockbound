@@ -319,7 +319,7 @@ export type ClientMessage =
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean }
+  | { t: 'ride'; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
@@ -418,6 +418,8 @@ export type ServerMessage =
   | { t: 'dimension'; id: string; x: number; y: number; z: number }
   /** You now ride the mob `id` in seat `seat`, looking its way; or nothing (null; a teleport puts you beside it). */
   | { t: 'mount'; id: number | null; seat?: number; yaw?: number; pitch?: number }
+  /** Steering from afar: how the mount stood after the `n`th tick of our keys (see mobs/reins.ts); without `s` it goes where it likes. */
+  | { t: 'rode'; id: number; n: number; s?: number[] }
   /** Eating finished (or was cancelled when `done` is false). */
   | { t: 'useFinished'; done: boolean }
   | { t: 'toolBroke'; item: string }

@@ -24,7 +24,7 @@ test('all thirteen animals stand there with their health over their heads; it fa
   const HEALTH: Record<string, number> = { lion: 50, tiger: 54, leopard: 26, cheetah: 22, bear: 60, elephant: 100, giraffe: 30, gorilla: 60, hyena: 12, bison: 85, hippo: 70, crocodile: 65, shark: 60 };
   const ids = await page.evaluate(([at, types]) => {
     const s = window.__blockbound!.game!.server;
-    return types.map((t, i) => { const m = s.mobs.spawn(t as 'lion', at.x + (i % 6) * 5 - 12, at.y, at.z + 4 - Math.floor(i / 6) * 8, 2); m.noAi = true; m.persistent = true; return [t, m.id] as const; });
+    return types.map((t, i) => { const m = s.mobs.spawn(t as 'lion', at.x + (i % 7) * 5 - 15, at.y, at.z + 4 - Math.floor(i / 7) * 8, 2); m.noAi = true; m.persistent = true; return [t, m.id] as const; });
   }, [at, Object.keys(HEALTH)] as const);
   await look(page, 0, 0);
   const plates = () => page.evaluate(() => Object.fromEntries((window.__blockbound!.game!.mobs as any).plates.shown()));

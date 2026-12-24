@@ -9,10 +9,14 @@ interface Job {
   cancelled: () => boolean;
   resolve: (v: unknown) => void;
   reject: (e: unknown) => void;
+  /** It had to wait until a worker was free. */
+  waited?: boolean;
 }
 
 /** The fewest and the most jobs a worker has waiting. */
 const LEAST = 2, MOST = 12;
+/** A worker that stood idle this long (ms) while there was work has run dry. */
+const DRY = 8;
 
 /**
  * A small pool of chunk workers with a priority queue. Priorities are
@@ -90,10 +94,16 @@ export class WorkerPool {
     });
   }
 
+  /** The worker with the least to do, or -1 while all have as much as they may be given. */
+  private free(): number {
+    const least = Math.min(...this.busy);
+    return least < this.perWorker ? this.busy.indexOf(least) : -1;
+  }
+
   private pump(): void {
     if (this.queue.length === 0) return;
-    let free = this.busy.findIndex((b) => b < this.perWorker);
-    if (free < 0) return;
+    let free = this.free();
+    if (free < 0) { this.queue[this.queue.length - 1].waited = true; return; }
     // Drop cancelled jobs, sort the rest by current priority.
     this.queue = this.queue.filter((j) => {
       if (j.cancelled()) { j.resolve(null); return false; }
@@ -106,12 +116,14 @@ export class WorkerPool {
       this.inflight.set(job.id, job);
       this.busy[free]++;
       this.workers[free].postMessage({ id: job.id, ...job.payload }, job.transfer);
-      free = this.busy.findIndex((b) => b < this.perWorker);
+      free = this.free();
     }
   }
 
-  private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string }): void {
-    if (--this.busy[worker] === 0 && this.queue.length > 0) { this.ranDry = performance.now(); this.perWorker = Math.min(MOST, this.perWorker + 1); }
+  private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string; idle?: number }): void {
+    this.busy[worker]--;
+    // (Its results come one by one, however long they lay here: only the worker itself knows that it stood idle.)
+    if ((data.idle ?? 0) > DRY && this.inflight.get(data.id)?.waited) { this.ranDry = performance.now(); this.perWorker = Math.min(MOST, this.perWorker + 1); }
     else if (this.perWorker > LEAST && performance.now() - this.ranDry > 2000) { this.ranDry = performance.now(); this.perWorker--; }
     const job = this.inflight.get(data.id);
     this.inflight.delete(data.id);

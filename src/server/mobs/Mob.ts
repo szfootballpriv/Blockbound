@@ -1,4 +1,5 @@
 import { steerHappyGhast } from './ghastRide';
+import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
 import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
@@ -307,8 +308,10 @@ export class Mob implements MovingBody {
   /** A happy ghast someone stands on keeps still for so many more ticks. */
   still = 0;
   rideInput: RideInput | null = null;
+  /** Its rider plays from afar: what they asked for and it has not done yet (see reins.ts). */
+  reins: Reins | null = null;
   leap = 0;
-  private leaping = false;
+  leaping = false;
   /** How far it has reared up (0-1, vanilla standAnim), for how long yet, and ticks of grazing. */
   rear = 0;
   rearTime = 0;

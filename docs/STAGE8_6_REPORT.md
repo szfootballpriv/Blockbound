@@ -101,6 +101,8 @@ Controllers were new to the game, so they now work for everything: walking, figh
 
 - They open as they are. When a chunk is loaded it gets its depths added underneath; of the old land only the bedrock at y 0 to 4 becomes deepslate, as in Java's own upgrade. Buildings, chests, animals and what is growing stay.
 - Old superflat worlds stay at their old height; new ones lie on the bottom, as in Java.
+- **Tried out:** a world, changed settings and keys, an account and a server were made in the version before (`df40a21`) and opened in this one. The block that was placed, what was carried, the level, the settings, the login and the place on the server were all still there; the old world had its depths, and a tiger could live in it.
+- **Where things are kept:** single-player worlds and settings in the browser, for each address of the game by itself; accounts, friends and servers in the server's database. `/health` now says whether the server saves to a database or only to a file, and it warns when a host would delete that file.
 - **There is no way back:** chunks are saved in a new format that versions before this stage do not know. A world played in this version must stay with it.
 
 ## 5. Playing together
