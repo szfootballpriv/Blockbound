@@ -13,7 +13,7 @@ export const ELEPHANT_RIG: Rig = {
 };
 /** Wrinkled grey hide, sail ears, four joints to the trunk, and tusks: long on a bull. */
 export const elephantModel = (variant: string): ModelDef => {
-  const bull = variant === 'bull', reach = bull ? 9 : 5;
+  const bull = variant === 'bull', calf = variant === 'calf', reach = bull ? 9 : 5;
   const tusk = (x: number): CubeDef[] => [
     { from: [x - 1, 27, -33], size: [2, 7, 2] },
     { from: [x - 1, 26, -33 - reach], size: [2, 2, reach + 2] },
@@ -30,7 +30,7 @@ export const elephantModel = (variant: string): ModelDef => {
       { name: 'head', parent: 'neck', pivot: [0, 40, -20], cubes: [
         { from: [-8, 32, -33], size: [16, 17, 14] },
         { from: [-6, 48.5, -30], size: [12, 3, 10], skip: ['bottom'] },
-        ...tusk(5), ...tusk(-5),
+        ...(calf ? [] : [...tusk(5), ...tusk(-5)]),
       ] },
       { name: 'jaw', parent: 'head', pivot: [0, 32, -24], cubes: [{ from: [-3, 27, -31], size: [6, 6, 8] }] },
       { name: 'earR', parent: 'head', pivot: [8, 44, -25], rest: [0, 40, 0], cubes: [{ from: [7.5, 28, -25], size: [1, 20, 17] }] },

@@ -54,6 +54,43 @@ test('all eleven animals stand there with their health over their heads; it fall
   expect(errors).toEqual([]);
 });
 
+test('a family: two lions fed from the hand have cubs, the cubs keep to them, and whoever hits one has its mother to deal with; a grown cub has his mane', async ({ page }) => {
+  const errors = collectErrors(page);
+  await createWorld(page, { seed: 'family86' });
+  await waitIdle(page);
+  await ensurePointerLock(page);
+  const at = await lawn(page);
+  const [him, her] = await page.evaluate((at) => {
+    const g = window.__blockbound!.game!, s = g.server, p = s.players.get('local')!;
+    p.stats.addEffect('resistance', 1e6, 4);
+    p.inventory.setSlot(0, { item: 'blockbound:beef', count: 16 }); p.inventory.select(0); p.sent.invDirty = true;
+    return (['male', 'female'] as const).map((v, i) => { const m = s.mobs.spawn('lion', at.x - 1.2 + i * 3.4, at.y, at.z + 11, 0); m.variant = v; m.extraVersion++; m.huntWait = 1e6; m.calm = 1e4; m.persistent = true; m.noAi = true; return m.id; });
+  }, at);
+  const mob = (id: number) => page.evaluate((id) => { const m = window.__blockbound!.game!.server.mobs.mobs.get(id)!; return { love: m.inLove, target: m.target, baby: m.baby, x: m.x, y: m.y, z: m.z }; }, id);
+  for (const id of [him, her]) {
+    const m = await mob(id);
+    await page.evaluate(([x, y, z]) => { const s = window.__blockbound!.game!.server; s.teleport(s.players.get('local')!, x, y, z + 2.8); }, [m.x, m.y, m.z]);
+    await page.waitForTimeout(300); await look(page, 0, -12);
+    await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.interaction.entityTarget?.id ?? null)).toBe(id);
+    await page.mouse.click(640, 360, { button: 'right' });
+    await expect.poll(async () => (await mob(id)).love).toBeGreaterThan(0);
+  }
+  await page.evaluate((ids) => { for (const id of ids) window.__blockbound!.game!.server.mobs.mobs.get(id)!.noAi = false; }, [him, her]);
+  const cubs = () => page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.baby).map((m) => m.id));
+  await expect.poll(async () => (await cubs()).length).toBeGreaterThan(0);
+  const cub = (await cubs())[0];
+  await page.waitForTimeout(1200); await page.screenshot({ path: 'test-results/stage86-family.png' });
+  // The game draws a cub, without a mane; his father has one.
+  const parts = (id: number) => page.evaluate((id) => { const r = (window.__blockbound!.game!.mobs as any).mobs.get(id); return { mane: r.pose.model.parts.some((p: any) => p.name === 'mane'), skin: r.skin }; }, id);
+  expect(await parts(cub)).toEqual({ mane: false, skin: 'cub' }); expect((await parts(him)).mane).toBe(true);
+  // Hit it (server side: a cub is quick), and she comes.
+  await page.evaluate((id) => { const g = window.__blockbound!.game!, s = g.server, m = s.mobs.mobs.get(id)!, p = s.players.get('local')!; s.mobs.hurt(m, 1, { cause: 'player', player: { id: 'local', x: p.x, z: p.z } }); }, cub);
+  await expect.poll(async () => (await mob(her)).target).toBe('local');
+  await page.evaluate(([id]) => { const s = window.__blockbound!.game!.server; s.setDifficulty('peaceful'); const m = s.mobs.mobs.get(id)!; m.variant = 'male'; m.extraVersion++; m.setGrowAge(0); }, [cub]);
+  await expect.poll(async () => (await parts(cub)).mane).toBe(true);
+  expect(errors).toEqual([]);
+});
+
 for (const type of ['motor_boat', 'expedition_boat', 'submarine'] as const) {
   test(`${type}: get in, drive and steer with the keys, get out, and it is still there after leaving the world`, async ({ page }) => {
     const errors = collectErrors(page);

@@ -316,3 +316,13 @@ Lion 8 · Tiger 7 · Leopard 6 · Cheetah 10 · Bear 5 · Elephant 4 · Giraffe 
 
 Maximum speeds, not constant ones: walking and trotting slower; accelerate naturally; sprint in short bursts; cheetahs fastest but limited endurance;
 large animals powerful without moving unrealistically fast; keep all earlier dimensions, HP, damage and aggression rules.
+
+---
+
+## ADDITION — BABIES, BREEDING AND FAMILIES (verbatim)
+
+> Also for the animals theyres babies too and breeding and family systems and they protect their young.
+
+> Also the stronger the animal that you kill the more xp
+
+> Baby hp should be half and damage should be half

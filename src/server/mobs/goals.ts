@@ -348,10 +348,10 @@ export class BreedGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private partner: Mob | null = null;
   private loveTime = 0;
-  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  constructor(m: Mob, env: MobEnv, private speed: number, private reach = 8) { super(m, env); }
   private find(): Mob | null {
     let best: Mob | null = null, bestD = Infinity;
-    for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 8, 8, 8)) {
+    for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, this.reach, 8, this.reach)) {
       if (!this.env.canMate(this.m, o)) continue;
       const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
       if (d < bestD) { bestD = d; best = o; }
@@ -377,7 +377,7 @@ export class BreedGoal extends Goal {
     this.m.lookAt(p.x, p.eyeY, p.z, 10 * Math.PI / 180, 40 * Math.PI / 180);
     if (this.m.age % 10 === 0 || !this.m.navigating) this.m.navigateTo(this.env.world, p.x, p.y, p.z, this.speed);
     this.loveTime++;
-    if (this.loveTime >= 60 && (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2 < 9) this.env.breed(this.m, p);
+    if (this.loveTime >= 60 && (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2 < Math.max(9, (this.m.width + 1) ** 2)) this.env.breed(this.m, p);
   }
 }
 

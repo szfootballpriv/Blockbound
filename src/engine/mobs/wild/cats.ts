@@ -131,13 +131,15 @@ function pale(part: string, face: Face, p: P3, belly: number): number {
   return 0;
 }
 
-const lionCoat = (male: boolean): Coat => (part, face, p) => {
+const lionCoat = (male: boolean, cub = false): Coat => (part, face, p) => {
   const n = noise3(p[0], p[1], p[2], 3.5, 921);
   let c = mix(male ? rgb(0xc08a45) : rgb(0xcf9c57), male ? rgb(0xa87034) : rgb(0xb98443), n);
   if (part === 'body' && face === 'top') c = mix(c, rgb(0x8d5b2a), 0.35);
+  // Cubs are born spotted, faintly.
+  if (cub && (part === 'body' || part.startsWith('leg') || part === 'head') && noise3(p[0], p[1], p[2], 1.7, 922) > 0.68) c = mix(c, rgb(0x7d4f24), 0.45);
   return mix(c, rgb(0xe9cfa0), pale(part, face, p, 10) * 0.8 + (part === 'head' && p[1] < 18.6 && p[2] < -22 ? 0.55 : 0));
 };
-export const lionModel = (variant: string): ModelDef => feline(CATS.lion, lionCoat(variant === 'male'), variant === 'male' ? 'male' : null, rgb(0xe2a93a));
+export const lionModel = (variant: string): ModelDef => feline(CATS.lion, lionCoat(variant === 'male', variant === 'cub'), variant === 'male' ? 'male' : null, rgb(0xe2a93a));
 
 const BLACK = rgb(0x1a1310);
 const tigerCoat: Coat = (part, face, p) => {

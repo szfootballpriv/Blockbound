@@ -281,7 +281,7 @@ export class Renderer {
     const enclosed = env.enclosed;
     if (enclosed) { const h = rgb(enclosed.haze); for (let i = 0; i < 3; i++) sky[i] = fog[i] = h[i]; }
     const gloom = enclosed ? 0 : (env.cavern ?? 0);
-    if (gloom > 0) for (let i = 0; i < 3; i++) { const c = [0.035, 0.04, 0.055][i]; sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
+    if (gloom > 0) for (let i = 0; i < 3; i++) { const c = [0.014, 0.016, 0.022][i]; sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
     // The sky dome and chunk shaders write their result without an output
     // colour-space conversion, so their uniforms take sRGB values as they are.
     const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);

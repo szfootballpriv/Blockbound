@@ -294,6 +294,8 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
   if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
   if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
+  if (flags & MOB_BABY && (type === 'lion' || type === 'elephant')) return type === 'lion' ? 'cub' : 'calf'; // no mane, no tusks yet
+  if (flags & MOB_BABY && type === 'gorilla') return 'black';
   if (WILD_VARIANTS[type]) return WILD_VARIANTS[type]!.includes(extra?.variant ?? '') ? extra!.variant! : WILD_VARIANTS[type]![1];
   if (type === 'ocelot') return 'ocelot';
   if (type === 'panda') return extra?.variant ?? 'normal';
@@ -711,7 +713,12 @@ export class MobRenderer {
   private applyLook(r: Replica): void {
     if (!SKINNED.has(r.type)) return;
     const skin = skinOf(r.type, r.flags, r.extra);
-    if (skin !== r.skin) { r.skin = skin; r.material.uniforms.uSkin = this.assetsFor(r.type, skin)!.material.uniforms.uSkin; }
+    if (skin !== r.skin) {
+      const a = this.assetsFor(r.type, skin)!;
+      r.skin = skin; r.material.uniforms.uSkin = a.material.uniforms.uSkin;
+      // Grown up, a lion has a mane and an elephant tusks: another shape, not only another coat.
+      if (MOBS[r.type].wild && r.pose.model !== a.model) { r.mesh.geometry = a.model.geometry; r.pose = new Pose(a.model); }
+    }
     if (!MOBS[r.type].tameable) return;
     const t = WOOL_TINTS[r.extra?.collar ?? 0] ?? WOOL_TINTS[0];
     (r.material.uniforms.uTint.value as THREE.Color).setRGB(t[0] / 255, t[1] / 255, t[2] / 255);
@@ -1317,7 +1324,7 @@ export class MobRenderer {
       // Every one of the wildlife shows its health over its head; what it has lost is seen to go as it falls.
       if (d.wild && x.health !== undefined && !(r.flags & MOB_INVISIBLE) && !(r.dying && r.deathTime > 12)) {
         const k = r.flags & MOB_BABY ? d.babyScale : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.nose * 0.55 * k;
-        this.plates.show(r.id, r.dying ? 0 : x.health, x.maxHealth ?? d.maxHealth, ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + d.height * k * (r.flags & MOB_LYING ? 0.75 : 1) + 0.35 + d.nose * 0.06 * k + (x.name && r.id === this.lookedAt ? 0.35 : 0), ease(r.pz, r.z) - Math.cos(yaw) * f, d.height * k);
+        this.plates.show(r.id, r.dying ? 0 : x.health, x.maxHealth ?? d.maxHealth, ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + d.height * k * (r.flags & MOB_LYING ? 0.75 : 1) + 0.35 + d.nose * 0.06 * k + (x.name && r.id === this.lookedAt ? 0.35 : 0), ease(r.pz, r.z) - Math.cos(yaw) * f, d.height * k, (r.flags & MOB_BABY) !== 0);
       }
       if (r.dying) continue;
       if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? MOBS[r.type].babyScale : 1) + 0.5, ease(r.pz, r.z));

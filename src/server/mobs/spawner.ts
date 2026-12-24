@@ -6,6 +6,7 @@ import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
 import { isSlimeChunk } from './slime';
+import { settle } from './family';
 import { WILD_YOUNG, wildPlace, wildVariant } from './wild';
 
 /**
@@ -234,6 +235,7 @@ export class NaturalSpawner {
       let size = Math.ceil(r() * 4);
       let inGroup = 0;
       let coat: string | null = null;
+      const born: Mob[] = [];
       for (let i = 0; i < size; i++) {
         x += Math.floor(r() * 6) - Math.floor(r() * 6);
         z += Math.floor(r() * 6) - Math.floor(r() * 6);
@@ -258,6 +260,7 @@ export class NaturalSpawner {
         else if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
+        if (m.def.wild) { born.push(m); settle(born); }
         spawned++;
         if (spawned >= clusterSize(type)) return spawned; // vanilla max spawn cluster size
       }

@@ -51,6 +51,15 @@ test('wildlife, boats and the deep for two, over a reconnect and a restart', asy
   await expect.poll(() => bison.target).toBeNull();
   s.setDifficulty('normal'); s.mobs.remove(bison);
   for (const p of [a, b]) await expect.poll(async () => (await seen(p, bison.id)) === null).toBe(true);
+  // A calf: both see it as one, small, by its mother; Ole hits it, and she comes for him, not for Nia.
+  const cow = s.mobs.spawn('elephant', X + 0.5, Y, Z - 5, 0), calf = s.mobs.spawn('elephant', X + 3.5, Y, Z - 4, 0);
+  cow.persistent = calf.persistent = true; cow.variant = 'cow'; cow.extraVersion++; calf.setGrowAge(-24000); cow.tag = calf.mother = 'dora';
+  const young = (p: WebPlayer) => p.page.evaluate((id) => (window.__blockbound!.game!.mobs as any).positionOf(id)?.baby ?? null, calf.id);
+  for (const p of [a, b]) { await expect.poll(() => young(p)).toBe(true); await expect.poll(() => plate(p, calf.id)).toBe('50/50'); }
+  s.teleport(body(b), calf.x + 1, Y, calf.z + 2.4); await b.page.waitForTimeout(400);
+  await send(b, { t: 'attack', id: calf.id });
+  await expect.poll(() => cow.target).toBe(body(b).id);
+  s.mobs.remove(cow); s.mobs.remove(calf);
   // It answers for itself against a hunter as well; both see the same end of it.
   const lion = s.mobs.spawn('lion', X - 6, Y, Z - 6, 0), sheep = s.mobs.spawn('sheep', X + 3, Y, Z - 8, 0);
   lion.persistent = sheep.persistent = true; lion.variant = 'male'; lion.extraVersion++; lion.huntWait = 0; lion.calm = 0; s.teleport(body(a), X + 12.5, Y, Z + 13.5); s.teleport(body(b), X + 13.5, Y, Z + 12.5);

@@ -33,7 +33,8 @@ import './tamable'; // so do wolves
 import './rabbit';
 import './parrot';
 import './polarBear';
-import { dine, killed as wildKill, peaceful as isPeaceful, soothe, tickWild, wildPlace, wildThrow, wildVariant } from './wild';
+import { REARING_TICKS, bond, comeOfAge, court, litter, settle } from './family';
+import { cry, dine, killed as wildKill, peaceful as isPeaceful, soothe, tickWild, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -215,18 +216,18 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
 const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** The savanna's own: about a third of all groups there. */
-const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 2], ['hyena', 4, 3, 6], ['leopard', 2, 1, 1], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4]];
+const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4]];
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
-  plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 2]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 2]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
-  forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 2]],
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 2]],
+  plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
+  forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3]],
   snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3]], jagged_peaks: [['goat', 5, 1, 3]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
   desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 2], ['leopard', 6, 1, 1]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 2]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 2], ['leopard', 4, 1, 1]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4]], river: [['hippo', 1, 2, 4]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 2]],
+  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3]],
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4]], river: [['hippo', 1, 2, 4]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
@@ -1230,7 +1231,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
     if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
     if (m.type === 'polar_bear') this.tickAnger(m);
-    if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) tickWild(m, this); }
+    if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) { tickWild(m, this); if (this.spawning) court(m, this); } }
     if (m.fleeing && (--m.fleeing.ticks <= 0 || !this.player(m.fleeing.from))) m.fleeing = null;
     if (m.calm > 0) m.calm--;
     if (!m.noAi) switch (m.type) {
@@ -1590,6 +1591,8 @@ export class MobManager implements MobEnv {
       this.addEffect(m, 'regeneration', PLAY_DEAD_TICKS, 0);
     }
     m.health = Math.max(0, m.health - dealt);
+    // A cry from a young one brings those who stand by it, even if it was its last.
+    if (m.def.wild && m.baby && (src.player || src.mob)) cry(m, src.player ? src.player.id : `mob:${src.mob!.id}`, this);
     if (m.type === 'panda') { m.sitting = m.lying = false; m.rollTime = 0; }
     if (m.type === 'bat') m.sleeping = false;
     if (m.type === 'glow_squid') { if (!m.darkTicks) { m.variant = 'dark'; m.extraVersion++; } m.darkTicks = 100; } // vanilla setDarkTicks
@@ -1720,6 +1723,8 @@ export class MobManager implements MobEnv {
   xpReward(m: Mob): number {
     const few = () => 1 + Math.floor(this.rand() * 3);
     if (m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
+    // The stronger one of the wildlife is, the more it leaves: 4 for a hyena, 28 for an elephant.
+    if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.def.maxHealth / 6 + m.def.attack / 3);
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
     if (m.type === 'hoglin' && m.baby) return 0;
     let xp = m.def.family === 'slime' ? slimeSize(m.variant) : m.def.xp || (m.baby && m.def.family === 'zombie' ? 12 : 5);
@@ -1966,6 +1971,7 @@ export class MobManager implements MobEnv {
   /** vanilla Turtle.ageBoundaryReached: it sheds a scute when it is grown. */
   private grownUp(m: Mob): void {
     if (m.type === 'turtle') this.host.spawnItem(m.x, m.y, m.z, { item: 'blockbound:turtle_scute', count: 1 });
+    if (m.def.wild) comeOfAge(m, this);
   }
 
   /** Food brings a baby closer to growing up (vanilla AgeableMob.ageUp). */
@@ -2101,7 +2107,9 @@ export class MobManager implements MobEnv {
    */
   breed(a: Mob, b: Mob): Mob | null {
     if (!this.canMate(a, b)) return null;
-    this.host.dropXp(a.x, a.y, a.z, 1 + Math.floor(this.rand() * 7)); // vanilla finalizeSpawnChildFromBreeding
+    // (Wildlife that paired off by itself earns nobody anything, and rears its young for a good while.)
+    const alone = a.def.wild && a.loveCause === null && b.loveCause === null, rest = alone ? REARING_TICKS : BREED_COOLDOWN;
+    if (!alone) this.host.dropXp(a.x, a.y, a.z, 1 + Math.floor(this.rand() * 7)); // vanilla finalizeSpawnChildFromBreeding
     if (a.type === 'frog' || a.type === 'turtle') {
       // vanilla Frog.spawnChildFromBreeding: no young yet, one of them carries spawn.
       a.pregnant = true;
@@ -2113,8 +2121,9 @@ export class MobManager implements MobEnv {
       return null;
     }
     const child = this.offspring(a, b);
+    if (a.def.wild) for (let n = litter(a.type, () => this.rand()); n > 1; n--) this.offspring(a, b);
     if (a.type === 'fox') { clearFoxStates(a); clearFoxStates(b); }
-    a.setGrowAge(BREED_COOLDOWN); b.setGrowAge(BREED_COOLDOWN);
+    a.setGrowAge(rest); b.setGrowAge(rest);
     a.inLove = b.inLove = 0;
     a.loveCause = b.loveCause = null;
     this.event(a, 'love');
@@ -2127,6 +2136,7 @@ export class MobManager implements MobEnv {
     const child = this.spawn(a.type !== b.type ? 'mule' : a.type, a.x, a.y, a.z, a.yaw);
     child.setGrowAge(BABY_START_AGE);
     if (child.steed) inheritHorse(child, a, b, () => this.rand());
+    if (a.def.wild) { child.variant = wildVariant(a.type, 1, () => this.rand()); bond(child, a, b); }
     // vanilla Goat.getBreedOffspring: it takes after one parent, or screams anyway 1 time in 50.
     if (a.type === 'goat' && screaming(this.rand() < 0.5 ? a : b)) child.variant = 'screaming';
     if (a.type === 'panda') inheritGenes(child, a, b, () => this.rand());
@@ -2426,6 +2436,7 @@ export class MobManager implements MobEnv {
       for (const e of table) { if ((pick -= e[1]) < 0) { entry = e; break; } }
       const type = entry[0], size = groupSize(entry, r);
       const def = MOBS[type];
+      const born: Mob[] = [];
       let lx = Math.floor(r() * 16), lz = Math.floor(r() * 16);
       const sx = lx, sz = lz;
       for (let i = 0; i < size; i++) {
@@ -2442,6 +2453,7 @@ export class MobManager implements MobEnv {
             else if (m.variant && type !== 'goat' && type !== 'panda') m.variant = coat ??= m.variant;
             // vanilla AgeableMob.finalizeSpawn: after the first of a group, each has a 5% chance to be a baby.
             if (babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
+            if (def.wild) { born.push(m); settle(born); }
             if (type === 'fox') foxMouth(m, r);
             spawned++;
             break;
@@ -2578,6 +2590,8 @@ export class MobManager implements MobEnv {
       m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
       m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));
       m.winded = m.breath <= 0;
+      const mark = (v: unknown): string => (typeof v === 'string' && /^[a-z0-9]{1,16}$/.test(v) ? v : '');
+      m.tag = mark(s.tag); m.mother = mark(s.mother); m.father = mark(s.father);
       if (s.fleeing && typeof s.fleeing.from === 'string' && !s.fleeing.from.startsWith('mob:')) m.fleeing = { from: s.fleeing.from, ticks: Math.max(1, Math.min(400, Math.round(num(s.fleeing.ticks, 1)))) };
     }
     if (m.type === 'wolf' || m.type === 'polar_bear' || m.def.wild || m.type === 'bee' || m.def.family === 'piglin') {
@@ -2598,6 +2612,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'chicken') m.eggTime = Math.max(1, Math.round(num(s.eggTime, 6000)));
     if (m.isAnimal) {
       m.setGrowAge(Math.round(Math.max(BABY_START_AGE, Math.min(BREED_COOLDOWN, num(s.growAge, 0)))));
+      if (m.def.wild) m.health = Math.max(0.5, Math.min(m.maxHealth, num(s.health, m.maxHealth)));
       m.inLove = m.growAge === 0 ? Math.max(0, Math.min(LOVE_TICKS, Math.round(num(s.inLove, 0)))) : 0;
     }
     if (familyOf(m.type) === 'zombie') {

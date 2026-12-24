@@ -37,7 +37,7 @@ export class HealthPlates {
   /** Whose plate says what now (for the tests). */
   shown(): Map<number, string> { return new Map([...this.plates].map(([id, p]) => [id, p.drawn.split('|')[0]])); }
 
-  show(id: number, health: number, max: number, x: number, y: number, z: number, tall: number): void {
+  show(id: number, health: number, max: number, x: number, y: number, z: number, tall: number, young = false): void {
     const d = Math.hypot(x - this.eye.x, y - this.eye.y, z - this.eye.z);
     if (d > FAR) return;
     let p = this.plates.get(id);
@@ -46,7 +46,7 @@ export class HealthPlates {
     p.bar = health > p.bar ? health : Math.max(health, p.bar - Math.max(0.12, (p.bar - health) * 0.06));
     this.draw(p, health, max);
     // Larger on the great ones, and a little larger from afar so it stays legible.
-    const s = (0.26 + Math.min(0.16, tall * 0.03)) * (1 + Math.max(0, d - 6) * 0.06);
+    const s = (0.26 + Math.min(0.16, tall * 0.03)) * (young ? 0.62 : 1) * (1 + Math.max(0, d - 6) * 0.06);
     p.sprite.scale.set(s * W / H, s, 1);
     p.sprite.position.set(x, y + s * 0.5, z);
     p.sprite.material.opacity = Math.min(1, (FAR - d) / FADE);

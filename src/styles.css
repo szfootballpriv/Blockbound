@@ -494,6 +494,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .effect-icon { padding: calc(3 * var(--px)); box-sizing: border-box; }
 .effect-icon img { display: block; width: calc(18 * var(--px)); height: calc(18 * var(--px)); image-rendering: pixelated; }
 body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-area-inset-right)); top: 8px; }
+body.touch:has(.btn-chat:not(.hidden)) .effects-hud { right: calc(104px + env(safe-area-inset-right)); }
 .hud .fps { transform: translateY(calc(var(--effect-rows, 0) * 26 * var(--px))); }
 /* The list beside the inventory: 120x32 each, closing up when there are more than five; only pictures and times where there is no room. */
 .effects-list { position: fixed; margin-left: calc(2 * var(--px)); pointer-events: none; }

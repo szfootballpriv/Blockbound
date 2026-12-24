@@ -3,9 +3,10 @@ import { AIR, ANY_LEAF_KIND, BERRY_AGE, FLUID_KIND, FLUID_WATER, LEAF_KIND } fro
 import type { World } from '../../world/World';
 import { SPRINT, type Mob } from './Mob';
 import {
-  AvoidEntityGoal, BreedGoal, EatGrassGoal, FloatGoal, FollowParentGoal, Goal, JUMP, LOOK, LookAtPlayerGoal, MOVE, MoveToBlockGoal,
+  AvoidEntityGoal, BreedGoal, EatGrassGoal, FloatGoal, Goal, JUMP, LOOK, LookAtPlayerGoal, MOVE, MoveToBlockGoal,
   RandomLookAroundGoal, StrollGoal, TemptGoal, setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
+import { FAMILY_RANGE, childOf, guardianOf, isParent, isSocial, near as kinNear, tickFamily } from './family';
 import { FindLandGoal, FindWaterGoal, SwimStrollGoal } from './frog';
 import { LongJumpGoal } from './goat';
 import { HurtByTargetGoal, MeleeAttackGoal, NearestPlayerTargetGoal, inMeleeRange, targetOf } from './monsters';
@@ -61,7 +62,11 @@ const idle = (m: Mob): boolean => m.target === null && m.lastHurtBy === null && 
 function* kin(m: Mob, env: MobEnv, r: number, young = false): Generator<Mob> {
   for (const o of env.mobsNear(m.x, m.y, m.z, r, 8, r)) if (o !== m && o.alive && o.type === m.type && o.baby === young) yield o;
 }
-const youngBy = (m: Mob, env: MobEnv, r = 10): boolean => !kin(m, env, r, true).next().done;
+/** Is there a young one about that it would stand by: its own, anyone's in a herd, or one that belongs to nobody yet? */
+const minds = (m: Mob, o: Mob): boolean => isParent(m, o) || isSocial(m) || o.mother === '';
+const youngBy = (m: Mob, env: MobEnv, r = 10): boolean => { for (const o of kin(m, env, r, true)) if (minds(m, o)) return true; return false; };
+/** Its ground is wherever its young are. */
+const homeOf = (m: Mob, env: MobEnv): Mob | null => childOf(m, env);
 const packSize = (m: Mob, env: MobEnv, r = 16): number => { let n = 1; for (const o of kin(m, env, r)) n += o ? 1 : 0; return n; };
 
 /** Those of its kind about it that can see it: only they come to its help. */
@@ -78,6 +83,8 @@ const MIGHTY: ReadonlySet<string> = new Set(['lion', 'tiger', 'bear', 'elephant'
 /** Is it getting the worst of it against `foe`, so that it had better go? What stands its ground to the end never does. */
 export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
   const left = m.health / m.maxHealth, big = !!foe.mob && MIGHTY.has(foe.mob.type);
+  // For its young it fights on long after it would have run for itself.
+  if (m.guarding > 0) return left < 0.12 && !!PREY[m.type as WildType];
   switch (m.type) {
     case 'lion': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth && packSize(m, env) < 3);
     case 'tiger': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
@@ -126,9 +133,41 @@ export function soothe(m: Mob): void {
   m.huntWait = Math.max(m.huntWait, FED_TICKS[0]);
 }
 
+/** Up it gets, for a young one's sake: whoever `foe` is, it goes for them - or away with its young, where no player may be harmed. */
+function rise(m: Mob, foe: MobPlayer, env: MobEnv): void {
+  m.lying = m.eating = m.crouching = false;
+  if (!mayFight(env, foe)) { if (!m.fleeing) m.fleeing = { from: foe.id, ticks: 120 }; return; }
+  m.guarding = GUARD_TICKS;
+  if (m.target === foe.id) return;
+  m.target = foe.id;
+  m.calm = m.inLove = 0;
+  m.fleeing = null;
+  env.event(m, 'warn');
+}
+const GUARD_TICKS = 400;
+/** How far from its young it will chase anyone before it turns back to them. */
+const LEASH_RANGE = 18;
+/**
+ * A young one was hurt and cries: its parents come from wherever they hear
+ * it, and in a herd so do all the grown ones that see it.
+ */
+export function cry(m: Mob, foeId: string, env: MobEnv): void {
+  const foe = env.player(foeId);
+  if (!foe || foe.mob?.type === m.type) return;
+  m.fleeing = { from: foeId, ticks: 160 };
+  env.event(m, 'warn');
+  for (const o of kinNear(m, env, FAMILY_RANGE)) {
+    if (o.baby) { if (!o.fleeing && dist2(m, o) < 100) o.fleeing = { from: foeId, ticks: 120 }; continue; }
+    if (o.noAi) continue;
+    const parent = isParent(o, m);
+    if (parent ? dist2(m, o) < 256 || env.canSee(o, m.x, m.eyeY, m.z) : minds(o, m) && dist2(m, o) < 256 && env.canSee(o, m.x, m.eyeY, m.z)) rise(o, foe, env);
+  }
+}
+
 /** Does it run rather than fight when it is hurt? */
 function runs(m: Mob, env: MobEnv, by: MobPlayer | null): boolean {
   if (m.baby || (by && !mayFight(env, by))) return true;
+  if (m.guarding > 0 && by && !beaten(m, env, by)) return false;
   switch (m.type) {
     case 'giraffe': return !youngBy(m, env);
     case 'cheetah': return true;
@@ -245,11 +284,12 @@ class LashOutGoal extends Goal {
   readonly flags = LOOK;
   private last = -100;
   private foe: MobPlayer | null = null;
+  protected able(): boolean { return !this.m.baby; }
   constructor(m: Mob, env: MobEnv, private pause: number, private people = true) { super(m, env); }
   canUse(): boolean {
     const m = this.m;
     if (!this.people && !isMobId(m.lastHurtBy ?? '')) return false;
-    if (m.baby || !m.lastHurtBy || m.age - this.last < this.pause) return false;
+    if (!this.able() || !m.lastHurtBy || m.age - this.last < this.pause) return false;
     const p = this.env.player(m.lastHurtBy);
     this.foe = p && mayFight(this.env, p) && inMeleeRange(m, p) && this.env.canSee(m, p.x, p.eyeY, p.z) ? p : null;
     return this.foe !== null;
@@ -263,6 +303,12 @@ class LashOutGoal extends Goal {
     this.env.attack(m, p);
   }
   canContinue(): boolean { return false; }
+}
+
+/** The young strike back too, with half the strength of their elders, at whoever hurt them and is right there; then they run. */
+class NipGoal extends LashOutGoal {
+  constructor(m: Mob, env: MobEnv) { super(m, env, 30, m.type !== 'cheetah'); }
+  protected able(): boolean { return this.m.baby; }
 }
 
 /** Whoever hurts it (or, in a herd, one of them) has them all against it, unless it is one to run. */
@@ -303,18 +349,24 @@ class TerritoryGoal extends NearestPlayerTargetGoal {
 
 /**
  * An animal that is after it - or, for those that stand by each other, after
- * one of its kind near by - becomes its target in turn.
+ * one of its kind near by, and for all of them after their young - becomes
+ * its target in turn. (`self` false: only for its young's sake.)
  */
 class DefendGoal extends NearestMobTargetGoal {
-  constructor(m: Mob, env: MobEnv) {
+  constructor(m: Mob, env: MobEnv, self = true) {
     super(m, env, (o) => {
       if (o.type === m.type || !o.alive || o.target === null || !isMobId(o.target) || dist2(m, o) > 144) return false;
       const prey = env.player(o.target)?.mob;
-      return !!prey && (prey === m || (GUARDS.has(m.type) && prey.type === m.type));
+      return !!prey && ((self && prey === m) || (prey.type === m.type && prey !== m && (prey.baby ? minds(m, prey) : self && GUARDS.has(m.type))));
     }, { interval: 10, mustSee: true });
   }
   canUse(): boolean { return !this.m.baby && this.m.target === null && this.m.fleeing === null && super.canUse(); }
-  start(): void { super.start(); this.m.lying = this.m.eating = false; }
+  start(): void {
+    super.start();
+    this.m.lying = this.m.eating = false;
+    const t = this.env.player(this.m.target ?? '')?.mob, prey = t?.target ? this.env.player(t.target)?.mob : null;
+    if (prey?.baby && prey.type === this.m.type) { this.m.guarding = GUARD_TICKS; this.env.event(this.m, 'warn'); }
+  }
 }
 
 /** Is there water within a few steps of it? */
@@ -390,12 +442,17 @@ class WarnGoal extends Goal {
   private player: MobPlayer | null = null;
   private time = 0;
   constructor(m: Mob, env: MobEnv, private opts: { range: () => number; close: number; patience: number; bold?: () => boolean }) { super(m, env); }
+  private young: Mob | null = null;
+  /** How near they are to it, or to its young if that is nearer. */
+  private off(p: MobPlayer): number { return Math.min(dist2(this.m, p), this.young ? dist2(this.young, p) : Infinity); }
   private find(): MobPlayer | null {
     const m = this.m, r = this.opts.range();
+    if (r <= 0) return null;
+    this.young = homeOf(m, this.env);
     let best: MobPlayer | null = null, bestD = r * r;
     for (const p of this.env.players()) {
       if (!mayFight(this.env, p)) continue;
-      const d = dist2(m, p);
+      const d = this.off(p);
       if (d < bestD && d < (r * (p.visible ?? 1)) ** 2 && this.env.canSee(m, p.x, p.eyeY, p.z)) { best = p; bestD = d; }
     }
     return best;
@@ -410,7 +467,8 @@ class WarnGoal extends Goal {
     const m = this.m, p = this.player ? this.env.player(this.player.id) : null;
     if (!p || !mayFight(this.env, p) || m.target !== null || m.lastHurtBy !== null || m.calm > 0) return false;
     this.player = p;
-    return dist2(m, p) < (this.opts.range() + 4) ** 2;
+    if (this.young && !this.young.alive) this.young = null;
+    return this.off(p) < (this.opts.range() + 4) ** 2;
   }
   start(): void {
     this.time = 0;
@@ -425,9 +483,17 @@ class WarnGoal extends Goal {
     m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
     this.time++;
     if (this.time % 70 === 0) this.env.event(m, 'warn');
-    const near = dist2(m, p) < (this.opts.close + m.width / 2) ** 2;
-    if ((near && this.time >= 16) || (this.time >= this.opts.patience && (this.opts.bold?.() ?? true) && dist2(m, p) < this.opts.range() ** 2)) {
+    // It puts itself between them and its young.
+    const y = this.young;
+    if (y && this.time % 10 === 1) {
+      const dx = p.x - y.x, dz = p.z - y.z, l = Math.hypot(dx, dz) || 1, k = Math.min(l / 2, (m.width + y.width) / 2 + 0.6), x = y.x + dx / l * k, z = y.z + dz / l * k;
+      if ((x - m.x) ** 2 + (z - m.z) ** 2 > (m.width * 0.6) ** 2 && l > m.width) { m.standing = false; m.navigateTo(this.env.world, x, y.y, z, 1.6); } else { m.standing = true; m.stopNavigation(); }
+    }
+    const near = this.opts.close > 0 && (dist2(m, p) < (this.opts.close + m.width / 2) ** 2 || (!!y && dist2(y, p) < (1.2 + y.width / 2) ** 2));
+    // (It is she who stepped up to them: they get a moment to go.)
+    if ((near && this.time >= (y ? 45 : 16)) || (this.time >= this.opts.patience && (this.opts.bold?.() ?? true) && this.off(p) < this.opts.range() ** 2)) {
       m.target = p.id;
+      if (y) m.guarding = GUARD_TICKS;
       if (GUARDS.has(m.type)) for (const o of band(m, this.env, 10)) if (o.target === null && !o.eating && o.fleeing === null) o.target = p.id;
     } else if (this.time >= this.opts.patience) m.calm = 300;
   }
@@ -446,6 +512,13 @@ class FleeGoal extends Goal {
   canUse(): boolean {
     const m = this.m, t = this.threat();
     if (!t && m.fire <= 0) return false;
+    // A young one runs to its mother, and stays behind her.
+    const g = t && m.baby && m.fire <= 0 ? guardianOf(m, this.env) : null;
+    if (t && g && !g.fleeing) {
+      const dx = g.x - t.x, dz = g.z - t.z, l = Math.hypot(dx, dz) || 1, k = (g.width + m.width) / 2 + 0.8;
+      this.to = { x: g.x + dx / l * k, y: g.y, z: g.z + dz / l * k };
+      return (this.to.x - m.x) ** 2 + (this.to.z - m.z) ** 2 > 2.25;
+    }
     const far = t ? (x: number, y: number, z: number) => (x + 0.5 - t.x) ** 2 + (y - t.y) ** 2 + (z + 0.5 - t.z) ** 2 : () => 0;
     this.to = randomWalkTarget(this.env.world, m, () => this.env.rand(), 14, 6, far, m.type !== 'hippo') ?? randomWalkTarget(this.env.world, m, () => this.env.rand(), 5, 4, far, false);
     return this.to !== null;
@@ -482,10 +555,82 @@ class RestGoal extends Goal {
     for (const p of this.env.players()) if (dist2(m, p) < this.shy ** 2) return false;
     return true;
   }
-  canUse(): boolean { return this.env.rand() < this.chance() && this.free(); }
-  canContinue(): boolean { return --this.left > 0 && this.free(); }
+  /** The young lie down by their mother when she does, and get up with her. */
+  private withHer(): boolean { return this.m.baby && !!guardianOf(this.m, this.env)?.lying; }
+  canUse(): boolean { return (this.m.baby ? this.m.age % 20 === 0 && this.withHer() : this.env.rand() < this.chance()) && this.free(); }
+  canContinue(): boolean { return --this.left > 0 && this.free() && (!this.m.baby || this.m.age % 20 !== 0 || this.withHer()); }
   start(): void { this.left = 400 + Math.floor(this.env.rand() * 800); this.m.lying = true; this.m.stopNavigation(); }
   stop(): void { this.m.lying = false; }
+}
+
+/** The young keep at their mother's heel, and run to catch up when she is far ahead. */
+class AtHeelGoal extends Goal {
+  readonly flags = MOVE;
+  private to: Mob | null = null;
+  constructor(m: Mob, env: MobEnv) { super(m, env); }
+  private gap(o: Mob, more = 0): number { return ((o.width + this.m.width) / 2 + 1.8 + more) ** 2; }
+  canUse(): boolean {
+    const m = this.m;
+    if (!m.baby || m.leash || (m.age + m.id) % 5 !== 0) return false;
+    this.to = guardianOf(m, this.env);
+    return this.to !== null && dist2(m, this.to) > this.gap(this.to, 1.5);
+  }
+  canContinue(): boolean { const o = this.to!; return this.m.baby && o.alive && dist2(this.m, o) > this.gap(o) && dist2(this.m, o) < 1024; }
+  stop(): void { this.m.sprinting = false; this.m.stopNavigation(); }
+  tick(): void {
+    const m = this.m, o = this.to!, far = dist2(m, o) > 81;
+    m.lookAt(o.x, o.eyeY, o.z, 10 * DEG, 40 * DEG);
+    if (m.age % 10 !== 0 && m.navigating) return;
+    m.sprinting = far;
+    m.navigateTo(this.env.world, o.x, o.y, o.z, far ? 1.7 : 1.2);
+  }
+}
+
+/** A mother whose young have strayed goes to them. */
+class GatherGoal extends Goal {
+  readonly flags = MOVE;
+  private to: Mob | null = null;
+  canUse(): boolean {
+    const m = this.m;
+    if (!m.tag || m.baby || m.leash || m.lying || (m.age + m.id) % 40 !== 0 || !idle(m)) return false;
+    this.to = childOf(m, this.env, 32);
+    return this.to !== null && dist2(m, this.to) > 100;
+  }
+  canContinue(): boolean { return this.m.navigating && idle(this.m) && this.to!.alive && dist2(this.m, this.to!) > (this.m.width / 2 + 3) ** 2; }
+  start(): void { const o = this.to!; this.m.navigateTo(this.env.world, o.x, o.y, o.z, 1.2); }
+  stop(): void { this.m.stopNavigation(); }
+}
+
+/** The young play: one runs after another, leaps at it, and off they go again. */
+class PlayGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  private mate: Mob | null = null;
+  private left = 0;
+  private away = 0;
+  private free(): boolean { const m = this.m; return m.baby && idle(m) && !m.leash && !m.inWater && m.onGround && !m.lying && !m.tempted; }
+  canUse(): boolean {
+    const m = this.m;
+    if (!m.baby || this.env.rand() > 1 / 160 || !this.free()) return false;
+    this.mate = null;
+    for (const o of kin(m, this.env, 8, true)) if (idle(o)) { this.mate = o; break; }
+    return this.mate !== null;
+  }
+  start(): void { this.left = 100 + Math.floor(this.env.rand() * 120); this.away = 0; this.m.lying = false; }
+  canContinue(): boolean { return --this.left > 0 && this.mate!.alive && this.m.baby && idle(this.m) && dist2(this.m, this.mate!) < 144; }
+  stop(): void { this.m.sprinting = false; this.m.stopNavigation(); }
+  tick(): void {
+    const m = this.m, o = this.mate!;
+    if (this.away > 0) { this.away--; return; }
+    m.lookAt(o.x, o.eyeY, o.z, 30 * DEG, 30 * DEG);
+    if (dist2(m, o) < ((m.width + o.width) / 2 + 0.7) ** 2) {
+      // Caught: a hop, and away with it.
+      if (m.onGround) { m.vy = 0.3; m.onGround = false; this.env.event(m, 'hop'); }
+      const a = this.env.rand() * Math.PI * 2;
+      m.sprinting = true;
+      m.navigateTo(this.env.world, m.x + Math.cos(a) * 4, m.y, m.z + Math.sin(a) * 4, 1.5);
+      this.away = 25;
+    } else if (m.age % 5 === 0 || !m.navigating) { m.sprinting = true; m.navigateTo(this.env.world, o.x, o.y, o.z, 1.5); }
+  }
 }
 
 /** Keep with the others: back to the nearest of the herd when it has strayed. */
@@ -612,11 +757,14 @@ class AshoreGoal extends FindLandGoal {
 /** What all of them do. */
 function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector, revenge = true): void {
   if (m.def.swimmer !== 'amphibious') goals.add(0, new FloatGoal(m, env));
+  goals.add(2, new NipGoal(m, env));
   goals.add(3, new FleeGoal(m, env));
   goals.add(4, new DineGoal(m, env));
-  goals.add(5, new BreedGoal(m, env, 1));
+  goals.add(5, new BreedGoal(m, env, 1, 16));
   if (m.def.tempt.length) goals.add(6, new TemptGoal(m, env, m.def.temptSpeed, m.def.tempt));
-  goals.add(7, new FollowParentGoal(m, env, 1.25));
+  goals.add(7, new AtHeelGoal(m, env));
+  goals.add(8, new GatherGoal(m, env));
+  goals.add(8, new PlayGoal(m, env));
   goals.add(12, new LookAtPlayerGoal(m, env, 10));
   goals.add(13, new RandomLookAroundGoal(m, env));
   if (!revenge) return;
@@ -646,7 +794,7 @@ setMobGoals('tiger', (m, env, goals, targets) => {
   goals.add(2, new WildAttackGoal(m, env, 24, 200));
   goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 900 : 1 / 2400), 8));
   goals.add(10, new StrollGoal(m, env, 0.9, 100));
-  targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? 14 : 6)));
+  targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? 14 : youngBy(m, env) ? 9 : 6)));
   targets.add(3, new DefendGoal(m, env));
   targets.add(4, new HuntGoal(m, env));
 });
@@ -662,10 +810,11 @@ setMobGoals('leopard', (m, env, goals, targets) => {
   goals.add(1, new StalkGoal(m, env, 5, 20));
   goals.add(1, new PounceGoal(m, env, 1.8, 3.2, 0.5));
   goals.add(2, new WildAttackGoal(m, env, 18, 160));
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 7 : 0), close: 1.8, patience: 80 })); // for its cubs it stays
   // Shy: it slips away from people it has nothing against, and from whatever is stronger.
   goals.add(8, new AvoidEntityGoal(m, env, function* () {
     if (!idle(m) || (m.lying && onBranch(m, env)) || m.calm > 0) return;
-    if (!m.lying) yield* env.players();
+    if (!m.lying && !homeOf(m, env)) yield* env.players();
     for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && !o.baby && (o.type === 'lion' || o.type === 'tiger')) yield env.view(o);
   }, 9, 1, SPRINT));
   goals.add(9, new RestGoal(m, env, () => (onBranch(m, env) ? 1 / 30 : env.isDay() ? 1 / 900 : 0), 4));
@@ -681,9 +830,11 @@ setMobGoals('cheetah', (m, env, goals, targets) => {
   goals.add(1, new StalkGoal(m, env, 12, 32));
   // The dash: ten blocks a second, but only for five seconds.
   goals.add(2, new WildAttackGoal(m, env, 16, 140));
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 6 : 0), close: 0, patience: 80, bold: () => false })); // it only hisses, unless a cub is hurt
+  targets.add(3, new DefendGoal(m, env, false));
   goals.add(8, new AvoidEntityGoal(m, env, function* () {
     if (!idle(m) || m.tempted || m.calm > 0) return;
-    yield* env.players();
+    if (!homeOf(m, env)) yield* env.players();
     for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && (o.type === 'lion' || o.type === 'hyena' || o.type === 'tiger' || o.type === 'leopard')) yield env.view(o);
   }, 10, 1.1, SPRINT));
   goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 1200 : 1 / 300), 10));
@@ -721,6 +872,8 @@ setMobGoals('giraffe', (m, env, goals, targets) => {
   common(m, env, goals, targets);
   goals.add(1, new LashOutGoal(m, env, 30));
   goals.add(2, new WildAttackGoal(m, env, 34, 120)); // only a mother with a calf by her
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 5 : 0), close: 0, patience: 80, bold: () => false }));
+  targets.add(3, new DefendGoal(m, env, false));
   goals.add(8, new HerdGoal(m, env, 14));
   goals.add(9, new BrowseGoal(m, env, 4, 6.5));
   goals.add(10, new StrollGoal(m, env, 0.9, 130));
@@ -730,7 +883,7 @@ setMobGoals('gorilla', (m, env, goals, targets) => {
   common(m, env, goals, targets);
   goals.add(1, new WildAttackGoal(m, env, 26, 200));
   // The silverback stands up to people early; the others only when they are nearly touched.
-  goals.add(2, new WarnGoal(m, env, { range: () => (m.variant === 'silverback' ? 7 : 3), close: 2.2, patience: 100, bold: () => false }));
+  goals.add(2, new WarnGoal(m, env, { range: () => (m.variant === 'silverback' ? 7 : homeOf(m, env) ? 5 : 3), close: 2.2, patience: 100, bold: () => youngBy(m, env, 6) }));
   goals.add(8, new HerdGoal(m, env, 8));
   goals.add(9, new DisplayGoal(m, env, 1500, 50, () => m.variant === 'silverback'));
   goals.add(9, new RestGoal(m, env, () => 1 / 1200, 4));
@@ -791,6 +944,18 @@ export function tickWild(m: Mob, env: MobEnv): void {
     if (m.target !== null && !m.target.startsWith('mob:')) { m.target = null; m.aggressive = false; m.standing = m.crouching = false; }
     if (m.angryAt !== null && !m.angryAt.startsWith('mob:')) { m.angryAt = null; m.angerTime = 0; }
   }
+  tickFamily(m, env);
+  if (m.guarding > 0) {
+    m.guarding--;
+    if (m.target === null) m.guarding = Math.min(m.guarding, 40);
+    else if (m.age % 10 === 0) {
+      // Driven off is good enough: back to the young.
+      const t = env.player(m.target), y = homeOf(m, env);
+      if (t && y && dist2(y, t) > LEASH_RANGE ** 2) { m.target = m.lastHurtBy = m.angryAt = null; m.angerTime = 0; m.guarding = 0; m.calm = Math.max(m.calm, 100); m.aggressive = m.standing = false; }
+    }
+  }
+  // A young one that something is after makes for its mother before it is caught.
+  if (m.baby && !m.fleeing && (m.age + m.id) % 10 === 0) for (const o of env.mobsNear(m.x, m.y, m.z, 12, 6, 12)) if (o.alive && o.target === `mob:${m.id}`) { m.fleeing = { from: `mob:${o.id}`, ticks: 80 }; break; }
   if (m.jumpWait > 0) m.jumpWait--;
   if (m.eating && (++m.munchTime > MEAL_TICKS || m.target !== null)) { m.eating = false; m.munchTime = 0; }
   if (m.target !== null) {
@@ -837,8 +1002,8 @@ export function wildVariant(type: string, nth: number, rand: () => number): stri
   return '';
 }
 
-/** How likely each after the first of a group is young. */
-export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.2, elephant: 0.25, giraffe: 0.15, gorilla: 0.2, bison: 0.15, hippo: 0.15, bear: 0.6 };
+/** How likely each after the first of a group is young: of those that live alone, only a mother has company. */
+export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8 };
 
 const WARM = /savanna|jungle|swamp|desert/;
 /**

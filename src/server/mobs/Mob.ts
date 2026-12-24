@@ -118,6 +118,10 @@ export interface SavedMob {
   /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
   calm?: number;
   breath?: number;
+  /** Wildlife: its own mark, and those of its parents (see family.ts). */
+  tag?: string;
+  mother?: string;
+  father?: string;
   fleeing?: { from: string; ticks: number };
   /** Boats: how battered they are, and what lies in their hold. */
   craft?: SavedCraft;
@@ -336,6 +340,11 @@ export class Mob implements MovingBody {
   /** Wildlife: ticks of sprint left in it, spent until it has caught its breath, and the pace it is up to. */
   breath = 0;
   winded = false;
+  /** Wildlife: its own mark, those of its parents (see family.ts), and for how long yet it fights for its young. */
+  tag = '';
+  mother = '';
+  father = '';
+  guarding = 0;
   /** Health its clients were last told of. */
   shownHealth = -1;
   private pace = 0;
@@ -538,11 +547,15 @@ export class Mob implements MovingBody {
   setGrowAge(age: number): void {
     this.growAge = age;
     const baby = age < 0;
-    if (baby !== this.baby) this.baby = baby;
+    if (baby === this.baby) return;
+    // The young of the wildlife have half the health; what is left of it grows up with them.
+    const left = this.health / this.maxHealth;
+    this.baby = baby;
+    if (this.def.wild) { this.health = left * this.maxHealth; this.extraVersion++; }
   }
 
   /** Max health attribute (vanilla MAX_HEALTH with its modifiers): a tamed wolf has 40. */
-  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus; }
+  get maxHealth(): number { return this.steed ? this.steed.health : (this.def.family === 'slime' ? slimeSize(this.variant) ** 2 : this.type === 'panda' && this.variant === 'weak' ? 10 : this.owner !== null ? this.def.tameHealth : this.def.maxHealth) * this.healthBonus * (this.def.wild && this.baby ? 0.5 : 1); }
   /** Tamed by a player (vanilla TamableAnimal.isTame). */
   /** What messages call it. */
   get displayName(): string { return this.customName ?? this.def.displayName; }
@@ -626,7 +639,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : this.blow ?? this.def.attack;
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1);
     return Math.max(0, base + weapon + fx);
   }
 
@@ -778,7 +791,7 @@ export class Mob implements MovingBody {
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
-    if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
+    if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = Math.ceil(this.maxHealth); any = true; }
     return any ? e : undefined;
   }
 
@@ -825,6 +838,9 @@ export class Mob implements MovingBody {
       if (this.calm > 0) s.calm = this.calm;
       if (this.breath < this.def.stamina) s.breath = Math.round(this.breath);
       if (this.fleeing) s.fleeing = { ...this.fleeing };
+      if (this.tag) s.tag = this.tag;
+      if (this.mother) s.mother = this.mother;
+      if (this.father) s.father = this.father;
     }
     if (this.puff) s.puff = this.puff;
     if (this.offhand) { s.offhand = { ...this.offhand }; s.admiring = this.admiring; }
