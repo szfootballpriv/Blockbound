@@ -83,6 +83,13 @@ Controllers were new to the game, so they now work for everything: walking, figh
 
 Everything is decided by the server and shown to everybody.
 
+**Asked for along the way**
+
+- **Kit editor on PvP servers:** in the game menu, *Edit Kit...* lays out your own kit, by mouse, keys or touch, from the next round on. The owner and administrators also have *Change Items...* there: the match starts anew and everyone comes back by themselves. Both fighters still get the same things. Setting up a server's kit no longer changes your own kit for the bot.
+- **3, 2, 1, Fight!** came several times over each, because every message from the server started the animation again. Each now comes once.
+- **Players jumping a few blocks:** where a slow host missed some of its beats, others stood still and then leapt. They now go on smoothly after the pause.
+- **Chat** opens the moment its key goes down; on slow devices the first letters could be lost.
+
 (to follow when the last runs are through) <!--ONLINE-->
 
 ## 6. Test results

@@ -309,6 +309,8 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
     decides, never in its health or damage.
   - Every button on the setup screen cycles; right click goes back one. The
     bot always gets your kit. **Edit Kit** lays yours out for every round.
+    On a PvP server it is in the game menu, for everyone; its owner and
+    administrators change what is in the kit there too.
   - First to 1, 3, 5 or 10 rounds. Before each one the arena, both kits and
     both fighters are put back exactly as they were.
   - The arena cannot be dug, burned or left. What you place can be removed.
