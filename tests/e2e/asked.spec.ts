@@ -21,14 +21,14 @@ test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) =>
   await press(page, '[data-screen=create] [data-action=create]');
   await waitPlaying(page); await waitIdle(page);
   const first = await state(page);
-  expect(first.y).toBeCloseTo(4, 1);
-  expect(await page.evaluate(() => { const b = window.__blockbound!, w = b.game!.world; return [0, 1, 2, 3, 4].map((y) => b.registry.blockName(w.getBlock(20, y, -20)).slice(11)); })).toEqual(['bedrock', 'dirt', 'dirt', 'grass_block', 'air']);
+  expect(first.y).toBeCloseTo(-60, 1); // (on the bottom of the world, as in Java);
+  expect(await page.evaluate(() => { const b = window.__blockbound!, w = b.game!.world; return [-64, -63, -62, -61, -60].map((y) => b.registry.blockName(w.getBlock(20, y, -20)).slice(11)); })).toEqual(['bedrock', 'dirt', 'dirt', 'grass_block', 'air']);
 
   // Where one is, and where one has gone.
   const coords = page.locator('[data-testid=coords]');
-  await expect(coords).toHaveText(`X: ${Math.floor(first.x)}  Y: 4  Z: ${Math.floor(first.z)}`);
-  await page.evaluate(() => { const g = window.__blockbound!.game!; g.server.mobs.spawning = false; for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m); g.server.teleport(g.server.players.get(g.playerId)!, -12.5, 4, 30.5); }); // (a slime's shove makes the view sway, too)
-  await expect(coords).toHaveText('X: -13  Y: 4  Z: 30');
+  await expect(coords).toHaveText(`X: ${Math.floor(first.x)}  Y: -60  Z: ${Math.floor(first.z)}`);
+  await page.evaluate(() => { const g = window.__blockbound!.game!; g.server.mobs.spawning = false; for (const m of [...g.server.mobs.mobs.values()]) g.server.mobs.remove(m); g.server.teleport(g.server.players.get(g.playerId)!, -12.5, -60, 30.5); }); // (a slime's shove makes the view sway, too)
+  await expect(coords).toHaveText('X: -13  Y: -60  Z: 30');
   await shot('flat');
   // It does not lie over anything else on the screen.
   expect(await page.evaluate(() => {
