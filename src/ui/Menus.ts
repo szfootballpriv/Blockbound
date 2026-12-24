@@ -278,19 +278,19 @@ export class Menus {
   }
 
   /** The menu of a game on a server elsewhere, which goes on behind it. */
-  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void }): void {
+  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void; /** On arena servers. */ kit?(): void }): void {
     const back = () => this.pauseOnline(name, asks, act), el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(name)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
       <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
-      <button class="btn" data-action="server">Server...</button>
+      ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
       <button class="btn" data-action="leave">Disconnect</button>`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
-    for (const k of ['players', 'friends', 'server', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => act[k]());
+    for (const k of ['players', 'friends', 'server', 'leave', 'kit'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
   }
 
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */

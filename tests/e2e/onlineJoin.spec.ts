@@ -201,4 +201,44 @@ test('an arena server: a match between two players, with its display, and no tra
   await expect(m.page.locator('[data-respawn]')).toBeHidden(); // a round lost is not a death
 });
 
+test('the kit editor on an arena server: everyone lays out their own, and the owner says what is in it', async () => {
+  test.setTimeout(180_000);
+  const arena = [...app.hub.rooms.values()].map((r) => (r as any).arena).find(Boolean)!, own = () => a.page.evaluate(() => localStorage.getItem('blockbound.pvp'));
+  const where = async (p: WebPlayer, item: string) => (await p.me()).slots.findIndex((x: any) => x?.item === `blockbound:${item}`);
+  const bot = JSON.parse(await own() ?? '{}').setup;
+  // On the phone: the sword over to the last slot, by touch.
+  await m.press('[data-btn=pause]');
+  await m.press('[data-action=kit]');
+  await m.page.waitForSelector('[data-screen=pvp-kit]');
+  await expect(m.page.locator('[data-action=change]')).toHaveCount(0); // what is in it is not Pia's to say
+  await m.press('[data-slot="0"]');
+  await m.press('[data-slot="8"]');
+  await expect(m.page.locator('[data-slot="8"] img, [data-slot="8"] canvas').first()).toBeVisible();
+  await m.shot('kit-online-phone');
+  await m.press('[data-action=done]');
+  await m.press('[data-action=resume]');
+  // The next round begins with it.
+  const id = [...app.hub.rooms.values()].find((r) => (r as any).arena)!.server;
+  await expect.poll(() => arena.match.state.round, { timeout: 15_000 }).toBeGreaterThan(1);
+  await expect.poll(() => where(m, 'iron_sword'), { timeout: 15_000 }).toBe(8);
+  expect(await where(a, 'iron_sword')).toBe(0);
+  expect([...id.players.values()].length).toBe(2);
+
+  // The owner, on the desktop, changes what both of them get.
+  await a.page.evaluate(() => window.__blockbound!.pause());
+  await a.press('[data-action=kit]');
+  await a.shot('kit-online');
+  await a.press('[data-action=change]');
+  await expect(a.page.locator('[data-key=level]')).toHaveCount(0);
+  await a.shot('kit-online-items');
+  await a.press('[data-preset="0"]'); // Sword: diamond, no shield
+  await a.press('[data-action=kit]'); // and to the editor from here as well
+  await a.press('[data-action=done]');
+  await a.press('[data-action=fight]');
+  // Everyone comes back by themselves, with the new kit where each of them wants it.
+  await expect.poll(async () => { try { return [await where(a, 'diamond_sword'), await where(m, 'diamond_sword')]; } catch { return null; } }, { timeout: 60_000 }).toEqual([0, 8]);
+  // One's own fights against the bot are as they were.
+  expect(JSON.parse(await own() ?? '{}').setup).toEqual(bot);
+});
+
 test('nothing went wrong in either page', () => { expect(a.errors).toEqual([]); expect(m.errors).toEqual([]); });

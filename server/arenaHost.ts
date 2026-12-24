@@ -25,7 +25,11 @@ export class ArenaHost {
     server.mobs.spawning = false;
   }
 
-  layout(id: string, l: KitLayout): void { this.layouts.set(id, l); }
+  /** How somebody wants their kit laid out: from the next round on, also in the middle of a match. */
+  layout(id: string, l: KitLayout): void {
+    this.layouts.set(id, l);
+    if (this.fighting?.includes(id) && this.match) this.match.layouts[id] = l;
+  }
 
   joined(p: ServerPlayer): void {
     this.queue.push(p.id);

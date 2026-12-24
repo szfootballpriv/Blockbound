@@ -236,6 +236,11 @@ export class Room {
     }
   }
 
+  layKit(id: string, layout: unknown): void {
+    if (!this.arena) refuse('bad', 'This server has no kits.');
+    if (this.seats.get(id)?.p) this.arena!.layout(id, cleanLayout(layout));
+  }
+
   /** Is this the seat somebody has (and not one they had before)? */
   leave(id: string): void {
     const s = this.seats.get(id);

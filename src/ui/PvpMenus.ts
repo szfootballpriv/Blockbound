@@ -72,50 +72,52 @@ export class PvpMenus {
   setup: MatchSetup;
   layout: KitLayout;
 
-  constructor(private menus: Menus, private actions: { fight(setup: MatchSetup, layout: KitLayout): void; click(): void }) {
+  constructor(private menus: Menus, private actions: { fight(setup: MatchSetup, layout: KitLayout): void; /** The kit has been laid out anew. */ laidOut(layout: KitLayout): void; click(): void }) {
     ({ setup: this.setup, layout: this.layout } = loadPvp());
   }
 
   private save(): void { savePvp(this.setup, this.layout); }
 
   /** `server`: choosing for an arena on a server, where players fight each other. */
-  setupScreen(server?: { setup?: MatchSetup; done(s: MatchSetup): void }): void {
-    if (server?.setup) this.setup = cleanSetup(server.setup);
+  setupScreen(server?: { setup?: MatchSetup; done(s: MatchSetup): void; back?(): void }): void {
+    // What a server plays with is its own: the match set up here against the bot stays as it was.
+    let setup = server?.setup ? cleanSetup(server.setup) : this.setup;
+    const keep = () => { if (!server) { this.setup = setup; this.save(); } };
     const el = this.menus.show(`
       <h2>${server ? 'Arena &amp; Kit' : 'PvP Bot'}</h2>
       <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
       <div class="pvp-grid" data-testid="pvp-grid">${CHOICES.map((c, i) => `<button class="btn pvp-opt" data-choice="${i}" data-key="${c.key}"><span class="pic"></span><span class="lbl">${esc(c.label)}</span><span class="val"></span></button>`).join('')}</div>
-      <div class="hint mc-text pvp-hint">${server ? 'Both fighters get this kit.' : 'The bot always gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
+      <div class="hint mc-text pvp-hint">${server ? `Both fighters get this kit.${server.back ? ' The match going on starts anew with it.' : ''}` : 'The bot always gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
       <div class="btn-row pvp-row">
         <button class="btn" data-action="kit">Edit Kit...</button>
         <button class="btn go" data-action="fight">${server ? 'Done' : 'Fight!'}</button>
         <button class="btn" data-action="back">Back</button>
       </div>`, { dirt: true, id: 'pvp-setup' });
-    if (server) for (const s of ['[data-key=level]', '[data-action=kit]', '[data-action=back]']) el.querySelector(s)!.remove();
+    if (server) for (const s of ['[data-key=level]', ...(server.back ? [] : ['[data-action=back]'])]) el.querySelector(s)!.remove();
     const draw = () => {
       CHOICES.forEach((c, i) => {
-        const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`), v = this.setup[c.key], [item, off] = c.icon(v);
+        const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`), v = setup[c.key], [item, off] = c.icon(v);
         if (!b) return;
         b.querySelector('.val')!.textContent = c.text(v);
-        b.disabled = !!c.when && !c.when(this.setup);
+        b.disabled = !!c.when && !c.when(setup);
         const pic = b.querySelector<HTMLElement>('.pic')!;
         pic.className = `pic ${off ? 'off' : ''} ${c.key === 'level' ? `level ${v}` : c.key === 'minutes' ? 'clock' : c.key === 'rounds' ? 'cup' : ''}`;
         pic.innerHTML = item ? `<img src="${itemIcon(`blockbound:${item}`)}" alt="">` : c.key === 'level' ? '<i></i><i></i><i></i><i></i>' : c.key === 'rounds' ? `<b>${v}</b>` : '<i></i>';
       });
-      PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.classList.toggle('chosen', (Object.keys(p.gear) as (keyof typeof p.gear)[]).every((k) => this.setup[k] === p.gear[k])));
+      PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.classList.toggle('chosen', (Object.keys(p.gear) as (keyof typeof p.gear)[]).every((k) => setup[k] === p.gear[k])));
     };
     // What a choice gives, with everything on it, while the pointer is over it.
     const tip = tipFor(el);
     const about = (k: keyof MatchSetup): string => {
-      const p = kitPieces(this.setup);
-      if (k === 'armor') return kitArmor(this.setup).filter((x): x is ItemStack => !!x).map((x) => [nameHtml(x), ...enchantList(x.ench).map((e) => `<span class="lore">${esc(e.name)}</span>`)].join('\n')).join('\n\n');
+      const p = kitPieces(setup);
+      if (k === 'armor') return kitArmor(setup).filter((x): x is ItemStack => !!x).map((x) => [nameHtml(x), ...enchantList(x.ench).map((e) => `<span class="lore">${esc(e.name)}</span>`)].join('\n')).join('\n\n');
       const piece = k === 'ench' || k === 'knock' ? p.sword ?? p.axe ?? p.bow ?? p.crossbow : k === 'sword' || k === 'axe' || k === 'bow' || k === 'crossbow' || k === 'shield' || k === 'heals' || k === 'strengths' || k === 'speeds' || k === 'fires' || k === 'food' ? p[k] : undefined;
       return tooltipHtml(piece);
     };
     const cycle = (c: Choice<keyof MatchSetup>, by: number) => {
-      const n = c.values.length, i = c.values.indexOf(this.setup[c.key]);
-      this.setup = { ...this.setup, [c.key]: c.values[(i + by + n) % n] };
-      this.save();
+      const n = c.values.length, i = c.values.indexOf(setup[c.key]);
+      setup = { ...setup, [c.key]: c.values[(i + by + n) % n] };
+      keep();
       draw();
     };
     CHOICES.forEach((c, i) => {
@@ -128,16 +130,25 @@ export class PvpMenus {
       // Right click goes back one.
       b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (b.disabled) return; this.actions.click(); cycle(c, -1); });
     });
-    PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.addEventListener('click', () => { this.setup = { ...this.setup, ...p.gear }; this.save(); draw(); }));
-    if (server) { el.querySelector('[data-action=fight]')!.addEventListener('click', () => server.done(this.setup)); draw(); return; }
-    el.querySelector('[data-action=kit]')!.addEventListener('click', () => this.kitScreen());
-    el.querySelector('[data-action=fight]')!.addEventListener('click', () => { this.save(); this.actions.fight(this.setup, this.layout); });
+    PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.addEventListener('click', () => { setup = { ...setup, ...p.gear }; keep(); draw(); }));
+    el.querySelector('[data-action=kit]')!.addEventListener('click', () => this.kitScreen(server && { setup, done: () => this.setupScreen({ ...server, setup }) }));
+    if (server) {
+      el.querySelector('[data-action=fight]')!.addEventListener('click', () => server.done(setup));
+      if (server.back) el.querySelector('[data-action=back]')!.addEventListener('click', server.back);
+      draw();
+      return;
+    }
+    el.querySelector('[data-action=fight]')!.addEventListener('click', () => { this.save(); this.actions.fight(setup, this.layout); });
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.menus.mainMenu());
     draw();
   }
 
-  /** The kit in an inventory: take a thing and put it where it should be every round. */
-  kitScreen(): void {
+  /**
+   * The kit in an inventory: take a thing and put it where it should be every round.
+   * `server`: the kit of an arena on a server; `change` is there for whoever may say what is in it.
+   */
+  kitScreen(server?: { setup: MatchSetup; done(): void; /** Playing on it right now. */ live?: boolean; change?(): void }): void {
+    const setup = server ? cleanSetup(server.setup) : this.setup;
     const slot = (i: number, extra = '') => `<div class="inv-slot ${extra}" data-slot="${i}"></div>`, range = (a: number, b: number) => Array.from({ length: b - a }, (_, k) => slot(a + k)).join('');
     const el = this.menus.show(`
       <h2>Edit Kit</h2>
@@ -146,9 +157,9 @@ export class PvpMenus {
         <div class="grid">${range(HOTBAR_SIZE, INVENTORY_SIZE)}</div>
         <div class="grid">${range(0, HOTBAR_SIZE)}</div>
       </div>
-      <div class="hint mc-text pvp-hint">Click a thing, then the slot it belongs in. Or point at it and press ${hotbarKeys(this.menus.keys)}, or ${esc(keyName(keyOf(this.menus.keys, 'swapHands')))} for the other hand.<br>You start every round with your kit like this.</div>
-      <div class="btn-row"><button class="btn half" data-action="reset">Reset</button><button class="btn half" data-action="done">Done</button></div>`, { dirt: true, id: 'pvp-kit' });
-    const pieces = kitPieces(this.setup), armor = kitArmor(this.setup), name = el.querySelector<HTMLElement>('.kit-name')!;
+      <div class="hint mc-text pvp-hint">Click a thing, then the slot it belongs in. Or point at it and press ${hotbarKeys(this.menus.keys)}, or ${esc(keyName(keyOf(this.menus.keys, 'swapHands')))} for the other hand.<br>You start every round with your kit like this${server?.live ? ', from the next one on' : ''}.</div>
+      <div class="btn-row ${server?.change ? 'pvp-row' : ''}">${server?.change ? '<button class="btn half" data-action="change">Change Items...</button>' : ''}<button class="btn half" data-action="reset">Reset</button><button class="btn half" data-action="done">Done</button></div>`, { dirt: true, id: 'pvp-kit' });
+    const pieces = kitPieces(setup), armor = kitArmor(setup), name = el.querySelector<HTMLElement>('.kit-name')!;
     const ghost = document.createElement('div');
     ghost.className = 'cursor-stack hidden';
     el.appendChild(ghost);
@@ -158,7 +169,7 @@ export class PvpMenus {
     const at = (i: number): Piece | undefined => { const w = where(); return PIECES.find((p) => w[p] === i && pieces[p]) ?? PIECES.find((p) => w[p] === i); };
     const shown = (i: number) => { const p = at(i); return p && p !== held && pieces[p] ? pieces[p] : rest(i); };
     /** More of the same in the slots left over: these find their own place. */
-    const rest = (i: number) => { const l = laidOut(this.setup, this.layout); return l.extra.has(i) ? l.slots[i] : null; };
+    const rest = (i: number) => { const l = laidOut(setup, this.layout); return l.extra.has(i) ? l.slots[i] : null; };
     const draw = () => {
       for (const s of el.querySelectorAll<HTMLElement>('[data-slot]')) {
         const i = Number(s.dataset.slot);
@@ -175,6 +186,7 @@ export class PvpMenus {
       for (const o of PIECES) if (o !== p && w[o] === to) out[o] = from;
       this.layout = cleanLayout(out);
       this.save();
+      this.actions.laidOut(this.layout);
     };
     const tip = tipFor(el), lying = (i: number) => (i >= ARMOR_SLOT_BASE && i < OFFHAND_SLOT ? armor[i - ARMOR_SLOT_BASE] : i >= 0 ? shown(i) : null);
     const label = (i: number) => {
@@ -209,8 +221,9 @@ export class PvpMenus {
       draw();
     };
     window.addEventListener('keydown', key, true);
-    el.querySelector('[data-action=reset]')!.addEventListener('click', () => { held = null; this.layout = { ...DEFAULT_LAYOUT }; this.save(); draw(); });
-    el.querySelector('[data-action=done]')!.addEventListener('click', () => this.setupScreen());
+    el.querySelector('[data-action=reset]')!.addEventListener('click', () => { held = null; this.layout = { ...DEFAULT_LAYOUT }; this.save(); this.actions.laidOut(this.layout); draw(); });
+    el.querySelector('[data-action=done]')!.addEventListener('click', () => (server ? server.done() : this.setupScreen()));
+    el.querySelector('[data-action=change]')?.addEventListener('click', () => server!.change!());
     draw();
   }
 

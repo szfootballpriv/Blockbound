@@ -21,7 +21,7 @@ import { isTouchDevice, loadSettings, saveSettings, type Settings } from './sett
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { ARENA_NAMES } from '../pvp/arena';
-import type { KitLayout, MatchSetup } from '../pvp/kit';
+import { cleanSetup, type KitLayout, type MatchSetup } from '../pvp/kit';
 import type { MatchState } from '../pvp/match';
 import { MatchHud } from '../ui/MatchHud';
 import { PvpMenus } from '../ui/PvpMenus';
@@ -193,6 +193,7 @@ export class App {
     this.matchHud = new MatchHud(uiRoot);
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
+      laidOut: () => this.tellLayout(),
       click: () => this.ui.click(),
     });
     this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
@@ -588,6 +589,7 @@ export class App {
       const { invites, friends } = this.online.social;
       this.menus.pauseOnline(g.link.info.server.name, invites.length + friends.filter((f) => f.status === 'asks').length, {
         players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
+        ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
         leave: () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); },
       });
       return;
@@ -598,6 +600,38 @@ export class App {
       leave: () => void this.quitToTitle(),
     } : undefined);
     void g.save().catch((e) => { console.error('Save failed', e); this.hud.toast(`Could not save: ${storageTrouble(e)}`); });
+  }
+
+  /** The kit of the arena server one is on: everyone lays it out for themselves, and its owner and administrators say what is in it. */
+  private serverKit(): void {
+    const g = this.game, setup = this.online.rules?.arena;
+    if (!g?.link || !setup) return;
+    const back = () => this.pause(true), kit = () => this.serverKit();
+    this.pvpMenus.kitScreen({
+      setup, done: back, live: true,
+      change: this.online.role === 'member' ? undefined : () => this.pvpMenus.setupScreen({
+        setup, back: kit,
+        done: (arena) => {
+          if (JSON.stringify(arena) === JSON.stringify(cleanSetup(setup))) { kit(); return; }
+          // The arena starts anew with it, and everyone comes back by themselves.
+          this.menus.loading('Changing the kit...', 0);
+          this.online.ask('editServer', { id: g.link!.info.server.id, rules: { ...this.online.rules, arena } }, 40_000).catch((e) => {
+            if (this.game === g) this.menus.message('Could Not Change the Kit', e instanceof Error ? e.message : String(e), 'Back', back);
+          });
+        },
+      }),
+    });
+  }
+  private layoutTimer = 0;
+  /** The server gives the kit out: it hears how it is to be laid out, once the hand rests. */
+  private tellLayout(): void {
+    clearTimeout(this.layoutTimer);
+    if (!this.game?.link || !this.online.rules?.arena) return;
+    const link = this.game.link;
+    this.layoutTimer = window.setTimeout(() => {
+      if (this.game?.link !== link) return;
+      this.online.ask('kit', { layout: this.pvpMenus.layout }).catch((e) => this.hud.toast(e instanceof Error ? e.message : String(e)));
+    }, 250);
   }
 
   resume(): void {

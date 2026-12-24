@@ -43,3 +43,30 @@ it('PvP practice: two fight, the third watches; the winner stays; nothing of it 
   await until(() => b.mode === 'survival' && c.mode === 'survival', 4000);
   b.close(); c.close(); a.close();
 }, 45_000);
+
+it('everyone lays out the kit for themselves, in the middle of a match too: it counts from the next round', async () => {
+  const [a, b] = await Promise.all(['Red_2', 'Blue_2'].map((n) => NetPlayer.signUp(app.url, n)));
+  await expect(a.ask('kit', { layout: {} })).rejects.toThrow('not on a server');
+  const s = await a.ask('createServer', { name: 'Kit pit', visibility: 'public', rules: { mode: 'arena', arena: { rounds: 3, sword: 'iron', axe: 'stone', shield: true, food: 'steak' } } });
+  await a.join(s.id, { view: 2, layout: { sword: 3 } }); await b.join(s.id, { view: 2 });
+  const view = (n: NetPlayer) => n.notice('match').at(-1)?.view, at = (n: NetPlayer, item: string) => n.inventory.slots.findIndex((x) => x?.item === `blockbound:${item}`);
+  await until(() => view(a)?.phase === 'fight', 12_000, 'the countdown');
+  // Laid out before coming in, and as usual for who has never touched it.
+  expect([at(a, 'iron_sword'), at(b, 'iron_sword')]).toEqual([3, 0]);
+  await a.ask('kit', { layout: { sword: 7, axe: 12, food: 0, shield: 8 } });
+  await b.ask('kit', { layout: { sword: 99, axe: 'x', food: 4, nonsense: 1 } });
+  await wait(200);
+  expect(at(a, 'iron_sword')).toBe(3); // nothing moves in the middle of a round
+  app.body(b).stats.health = 0.5;
+  app.room(s.id).server.rules!.died(app.body(b), 'gone');
+  await until(() => view(a)?.round === 2 && view(a)!.phase === 'fight', 12_000, 'the next round');
+  expect(['iron_sword', 'stone_axe', 'cooked_beef', 'shield'].map((i) => at(a, i))).toEqual([7, 12, 0, 8]);
+  // What makes no sense is put where it usually is, and nothing is there twice or missing.
+  expect(['iron_sword', 'stone_axe', 'cooked_beef'].map((i) => at(b, i))).toEqual([0, 1, 4]);
+  for (const n of [a, b]) expect(app.body(n).inventory.slots.filter(Boolean).length + (app.body(n).inventory.offhand ? 1 : 0)).toBe(4);
+  await b.leave(); await a.leave();
+  const w = await a.ask('createServer', { name: 'A world', visibility: 'private', rules: { mode: 'creative' }, flat: true });
+  await a.join(w.id, { view: 2 });
+  await expect(a.ask('kit', { layout: {} })).rejects.toThrow('no kits');
+  a.close(); b.close();
+}, 45_000);

@@ -317,6 +317,12 @@ export class Hub {
       return { ...(a.id === s.account.id ? this.accounts.seen(a, true) : this.accounts.seen(a, friend)), friend, blocked: this.social.blocks(s.account.id, a.id), self: a.id === s.account.id };
     },
 
+    /** How the player wants the kit of an arena laid out. */
+    kit: (s, d) => {
+      if (!s.on) return refuse('bad', 'You are not on a server.');
+      s.on.room.layKit(s.account.id, d.layout);
+    },
+
     // Finding servers
     servers: (_s, d) => this.directory.list(d),
     myServers: (s) => this.directory.mine(s.account),
