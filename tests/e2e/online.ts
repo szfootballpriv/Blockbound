@@ -1,4 +1,4 @@
-import { chromium, devices, type Browser, type Page } from '@playwright/test';
+import { chromium, devices, expect, type Browser, type Page } from '@playwright/test';
 import { existsSync } from 'node:fs';
 import { testApp } from '../net/app';
 import { waitPlaying } from './helpers';
@@ -32,6 +32,19 @@ export class WebPlayer {
   }
 
   async press(selector: string): Promise<void> { if (this.phone) await this.page.tap(selector); else await this.page.click(selector); }
+
+  /** Press a button that goes through its choices until it shows the one meant. */
+  async choose(selector: string, text: string): Promise<void> {
+    const b = this.page.locator(selector), seen: string[] = [];
+    for (let i = 0; i < 12; i++) {
+      const now = (await b.textContent())!.trim();
+      if (now === text) return;
+      seen.push(now);
+      await this.press(selector);
+      await expect(b).not.toHaveText(now);
+    }
+    throw new Error(`${selector} never says "${text}", only ${seen.join(', ')}`);
+  }
 
   /** Make an account the way anyone would. */
   async signUp(): Promise<this> {

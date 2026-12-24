@@ -12,10 +12,11 @@ import type { World } from '../world/World';
 import type { WorkerPool } from '../world/WorkerPool';
 import { bedPartnerStep, partnerOf } from '../world/rules';
 import { blockedBy, planPlacement } from '../server/placement';
+import type { Blow } from './blows';
 import { CHUNK_HEAD } from './chunkPacket';
 import type { Connection, FrameSink } from './connection';
 import { MoveDecoder } from './moves';
-import { Playback } from './playback';
+import { Playback, type Nudge } from './playback';
 import { Saddle } from './saddle';
 import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
 
@@ -29,10 +30,15 @@ export interface LinkGame {
   mode(): GameMode;
   player(): { x: number; y: number; z: number; yaw: number; pitch: number; sneaking: boolean };
   others(): Iterable<{ x: number; y: number; z: number; halfWidth: number; height: number }>;
+  /** What striking them now would do; null when that is for the server to say. */
+  blow?(id: number): Blow | null;
+  nameOf?(id: number): string | undefined;
 }
 
 interface Guess { x: number; y: number; z: number; /** What the server last said is there. */ truth: number; n: number }
 const ECHO_MS = 3000;
+/** What a player's own blow sounds and looks like. */
+const OWN_BLOW: ReadonlySet<string> = new Set(['attackStrong', 'attackWeak', 'attackCrit', 'attackSweep', 'attackKnockback']);
 const at = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
@@ -66,8 +72,16 @@ export class RemoteLink implements FrameSink {
   /** The mount one steers oneself, and what kind each mob is that could be one. */
   saddle: Saddle | null = null;
   private kinds = new Map<number, MobType>();
+  /** Blows of ours; `open` until the server has said what came of them, `shown` with what was shown of them at once. */
+  private blows: { id: number; x: number; z: number; until: number; open: boolean; shown: boolean; crit: boolean; push: Nudge | null }[] = [];
+  /** May players hurt each other here, just now? */
+  pvp: () => boolean = () => true;
+  /** How far everyone plays from the server (ms, there and back), by name. */
+  pings = new Map<string, number>();
   chunksReceived = 0;
   wrongGuesses = 0;
+  /** Blows shown that the server refused. */
+  wrongBlows = 0;
 
   constructor(readonly conn: Connection) { conn.game = this; }
   info!: JoinInfo;
@@ -143,6 +157,7 @@ export class RemoteLink implements FrameSink {
         this.unpacking.clear();
         this.guesses.clear();
         this.echoes.clear();
+        this.blows = [];
         this.playback.clear();
         this.saddle = null;
         this.kinds.clear();
@@ -166,7 +181,17 @@ export class RemoteLink implements FrameSink {
         receive(this.withSlot(m));
         return;
       case 'blockBreakFx': if (this.echoed(`b${at(m.x, m.y, m.z)}`)) return; break;
-      case 'fx': if (m.kind === 'place' && this.echoed(`p${at(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z))}`)) return; break;
+      case 'mobEvent': case 'playerEvent': {
+        if (m.event === 'crit') { const b = this.pending().find((b) => b.id === m.id && b.crit); if (b) { b.crit = false; return; } }
+        if (m.event === 'hurt') { const b = this.pending().find((b) => b.id === m.id && b.open); if (b) { b.open = false; if (b.shown) return; } }
+        break;
+      }
+      case 'actionRejected': if (m.action === 'attack') this.missed(this.pending().find((b) => b.open)); break;
+      case 'fx':
+        // (What a blow sounds like comes from exactly where it was struck.)
+        if (OWN_BLOW.has(m.kind) && this.pending().some((b) => b.shown && Math.hypot(m.x - b.x, m.z - b.z) < (m.kind === 'attackSweep' ? 1.01 : 0.01))) return;
+        if (m.kind === 'attackNoDamage') this.missed(this.pending().find((b) => b.open && Math.hypot(m.x - b.x, m.z - b.z) < 0.01));
+        if (m.kind === 'place' && this.echoed(`p${at(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z))}`)) return; break;
     }
     receive(m as ServerMessage);
   }
@@ -199,11 +224,40 @@ export class RemoteLink implements FrameSink {
     return until > now;
   }
 
+  private pending(): typeof this.blows {
+    const now = performance.now();
+    while (this.blows.length && this.blows[0].until < now) this.blows.shift();
+    return this.blows;
+  }
+
+  /** Nothing came of a blow. */
+  private missed(b: (typeof this.blows)[number] | undefined): void {
+    if (!b) return;
+    b.open = false;
+    if (b.shown) { this.wrongBlows++; this.playback.unnudge(b.push); }
+  }
+
+  /** The flash, the sound and the push of a blow, at once: from here to the server and back it would be long over. */
+  private guessBlow(id: number): void {
+    const g = this.game!, p = g.player(), { ping } = this.conn, now = { id, x: p.x, z: p.z, until: performance.now() + ping + 700, open: true, shown: false, crit: false, push: null as Nudge | null };
+    this.pending().push(now);
+    const b = g.blow?.(id);
+    if (!b || (!b.mob && !this.pvp())) return;
+    now.shown = true;
+    now.crit = b.crit;
+    g.receive(b.mob ? { t: 'mobEvent', id, event: 'hurt' } : { t: 'playerEvent', id, event: 'hurt' });
+    if (b.crit) g.receive(b.mob ? { t: 'mobEvent', id, event: 'crit' } : { t: 'playerEvent', id, event: 'crit' });
+    for (const f of b.fx) g.receive({ t: 'fx', ...f });
+    // To the server and back, a tick or two on either side, and the while others are shown late; players first hear of it themselves.
+    now.push = this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delay / this.playback.pace + (b.mob ? 0.5 : 1.5));
+  }
+
   // --- To the server --------------------------------------------------------------------
 
   send(m: ClientMessage): void {
     if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
     this.out.push(m);
+    if (m.t === 'attack' && this.game) this.guessBlow(m.id);
     if (!COUNTED.has(m.t)) return;
     this.counted++;
     if (!this.game) return;

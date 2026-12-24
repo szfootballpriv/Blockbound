@@ -2,17 +2,61 @@ import { ANGLES, type MoveKind } from './moves';
 import { MOVE_TICKS } from './wire';
 
 type Sample = number[]; // tick, x, y, z, angles
-interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null }
+interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[] }
+/** A push shown before there is news of it; `path` from where they stood, which the news catches up with `late` ticks after it. */
+export interface Nudge {
+  path: number[][]; late: number; n: number;
+  /** Falls to nothing when there was no push after all: by `undo` a tick. */
+  weight: number; wrong: boolean; undo: number;
+  /** Where they would be without it, and how they went on their own when it struck. */
+  from: number[] | null; going: number[];
+  /** For each of LATER: how badly the news so far goes with its being so much later than reckoned; and with there being none. */
+  misfit: number[]; none: number;
+  /** How much of the push the news has (ticks). */
+  has: number;
+}
+/** That long a push that never was takes to be undone at least (ticks), and so far they go back in a tick at most. */
+const UNDO = 5, UNDO_STEP = 0.4;
+/** So much later than reckoned (ticks) news of a push can come; which it is shows in its first ticks, FIT of them. */
+const LATER = Array.from({ length: 21 }, (_, i) => i / 2 - 3), LATEST = LATER[LATER.length - 1], FIT = 4;
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
 const WINDOW = 20;
+/** How fast the host runs is told by this many of its last updates; longer gaps than this (ticks of ours to one of its) are a halt, not its pace. */
+const PACED_BY = 60, HALT = 5;
+/** So near to full speed it counts as that. */
+const FULL = 0.93;
 
 /** Between two angles, the short way round. */
 function turn(a: number, b: number, f: number): number {
   let d = (b - a) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
   return a + d * f;
+}
+
+/** One coordinate of a path after `n` ticks, which may lie between two. */
+function along(path: number[][], n: number, i: number): number {
+  if (n <= 0) return 0;
+  const a = Math.min(Math.floor(n), path.length), b = Math.min(a + 1, path.length), from = a ? path[a - 1][i] : 0;
+  return from + (path[b - 1][i] - from) * (n - Math.floor(n));
+}
+
+/** Where in the push is the news by now? `news`: where they are by it. */
+function reached(g: Nudge, news: Sample): number {
+  const off = (m: number) => { let d = 0; for (let j = 0; j < 3; j++) d += (news[j + 1] - g.from![j] - along(g.path, m, j)) ** 2; return d; };
+  let best = 0;
+  LATER.forEach((c, i) => {
+    const m = g.n - g.late - c;
+    if (m <= FIT) g.misfit[i] += off(m);
+    // (Where two go equally well with it: the nearer to what was reckoned.)
+    if (g.misfit[i] + 0.002 * c * c < g.misfit[best] + 0.002 * LATER[best] ** 2) best = i;
+  });
+  const last = g.n - g.late - LATEST;
+  if (last < 1) g.none += off(0);
+  // It should have come by now, and has not: there was no push after all.
+  if (last > 0 && last <= 1 && g.none < g.misfit[best]) g.wrong = true;
+  return g.wrong ? g.has : Math.max(g.has, Math.min(g.has + 2, g.n - g.late - LATER[best]));
 }
 
 /**
@@ -24,6 +68,10 @@ function turn(a: number, b: number, f: number): number {
  * A weak host now and then stands still and leaves out ticks for good. Its
  * clock is behind ever after, which must not be taken for lateness: so only
  * what came lately says how its clock stands to ours.
+ *
+ * A host that has too much to do gets fewer ticks done in a second than it
+ * should. What happens in one of them then takes longer, and is shown over
+ * that longer time: else everyone would run ahead, stand, and run again.
  */
 export class Playback {
   private tracks = new Map<number, Track>();
@@ -34,6 +82,12 @@ export class Playback {
   private best = { now: -Infinity, before: -Infinity, since: 0 };
   /** The tick being shown. */
   private at: number | null = null;
+  /** The host's ticks to one of ours (1 at full speed), and our clock going at that pace. */
+  pace = 1;
+  private time = 0;
+  private timeAt: number | null = null;
+  private gaps: [ours: number, its: number][] = [];
+  private last: { k: number; t: number } | null = null;
   /** What we ride is shown with as little delay as there can be. */
   direct: number | null = null;
 
@@ -41,7 +95,8 @@ export class Playback {
 
   /** A message of the server's tick `k` came in just now. */
   heard(k: number): void {
-    const t = this.clock(), o = k - t, b = this.best;
+    const t = this.clock(), o = k - this.advance(t), b = this.best;
+    this.measure(k, t);
     if (t - b.since > WINDOW) { b.before = t - b.since > WINDOW * 3 ? -Infinity : b.now; b.now = -Infinity; b.since = t; }
     b.now = Math.max(b.now, o);
     const best = Math.max(b.now, b.before);
@@ -55,6 +110,26 @@ export class Playback {
     } else if (o > this.offset) { this.jitter = Math.max(this.jitter, o - this.offset); this.offset = o; }
     else if (best < this.offset) { this.jitter = Math.max(0, this.jitter - (this.offset - best)); this.offset = best; }
     this.jitter = Math.min(MAX_JITTER, Math.max(this.jitter, this.offset - o));
+  }
+
+  private advance(t: number): number {
+    if (this.timeAt !== null) this.time += (t - this.timeAt) * this.pace; else this.time = t;
+    this.timeAt = t;
+    return this.time;
+  }
+
+  private measure(k: number, t: number): void {
+    const l = this.last;
+    if (l && k <= l.k) return;
+    this.last = { k, t };
+    if (!l || (t - l.t) / (k - l.k) > HALT) return;
+    this.gaps.push([t - l.t, k - l.k]);
+    if (this.gaps.length > PACED_BY) this.gaps.shift();
+    if (this.gaps.length < PACED_BY / 3) return;
+    let ours = 0, its = 0;
+    for (const [a, b] of this.gaps) { ours += a; its += b; }
+    const now = its >= ours * FULL ? 1 : its / ours;
+    this.pace += Math.max(-0.02, Math.min(0.02, now - this.pace));
   }
 
   /** Where something is that was not known before. */
@@ -74,6 +149,22 @@ export class Playback {
     if (t.samples.length > 40) t.samples.splice(0, t.samples.length - 40); // (a page in the background shows nothing)
   }
 
+  /**
+   * Someone has just been struck by us. News of where that throws them is
+   * still `late` ticks away, so it is shown from what we reckon ourselves:
+   * the way they go now, less the same once the news has it too. What is
+   * left in the end is the news alone.
+   */
+  nudge(id: number, path: number[][], late: number): Nudge | null {
+    const t = this.tracks.get(id);
+    if (!t || !path.length) return null;
+    const g: Nudge = { path, late: Math.max(1, late), n: 0, weight: 1, wrong: false, undo: 0, from: null, going: [0, 0, 0], misfit: LATER.map(() => 0), none: 0, has: 0 };
+    (t.nudges ??= []).push(g);
+    return g;
+  }
+  /** The server would have none of it. */
+  unnudge(g: Nudge | null): void { if (g) g.wrong = true; }
+
   /** How many ticks in the past others are shown. */
   get delay(): number { return DELAY + this.jitter; }
 
@@ -83,9 +174,9 @@ export class Playback {
     if (this.offset === null) return out;
     this.offset -= 0.002; // clocks drift apart
     this.jitter *= 0.99;
-    const goal = this.clock() + this.offset - this.delay;
+    const goal = this.advance(this.clock()) + this.offset - this.delay;
     if (this.at === null || Math.abs(goal - this.at) > 15) this.at = goal;
-    else this.at += 1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - 1) * 0.1));
+    else this.at += this.pace * (1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - this.pace) * 0.1)));
     for (const [id, t] of this.tracks) {
       const at = id === this.direct ? this.at + this.delay - DELAY + 1 : this.at, ss = t.samples;
       while (ss.length > 1 && ss[1][0] <= at) ss.shift();
@@ -95,6 +186,25 @@ export class Playback {
       if (b) {
         const f = (at - a[0]) / (b[0] - a[0]);
         now = a.map((v, i) => (i < 4 ? v + (b[i] - v) * f : turn(v, b[i], f)));
+      }
+      if (t.nudges) {
+        const news = now;
+        now = news.slice();
+        const all = t.nudges;
+        t.nudges = all.filter((g, at) => {
+          g.n++;
+          if (g.wrong) g.weight -= g.undo ||= 1 / Math.max(UNDO, Math.hypot(along(g.path, g.n, 0), along(g.path, g.n, 2)) / UNDO_STEP);
+          if (g.from) g.from = g.from.map((v, i) => v + g.going[i]);
+          else { g.from = news.slice(1, 4); if (at) g.going = all[at - 1].going; else if (b) g.going = [1, 2, 3].map((i) => (b[i] - a[i]) / (b[0] - a[0])); }
+          const had = g.has;
+          g.has = reached(g, news);
+          // What the news has of this push is none of the next one's.
+          for (const later of all.slice(at + 1)) if (later.from) later.from = later.from.map((v, i) => v + along(g.path, g.has, i) - along(g.path, had, i));
+          if (g.weight <= 0 || g.has >= g.path.length) return false;
+          for (let i = 0; i < 3; i++) now[i + 1] += (along(g.path, g.n, i) - along(g.path, g.has, i)) * g.weight;
+          return true;
+        });
+        if (!t.nudges.length) t.nudges = undefined;
       }
       const was = t.shown;
       if (was && now.every((v, i) => i === 0 || v === was[i])) continue;

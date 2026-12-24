@@ -8,6 +8,7 @@ import {
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from '../materials';
 import { ATLAS_GLSL, type ChunkUniforms } from '../materials';
 import type { LightProbe } from '../ItemEntities';
+import type { Struck } from '../../net/blows';
 import { buildModel, Pose, poseMatrices, type BuiltModel, type ModelDef } from './model';
 import { CHICKEN, COW, PIG, SHEEP, WOOL_TINTS } from './animals';
 import { SLIME, SLIME_JELLY } from './slime';
@@ -898,6 +899,14 @@ export class MobRenderer {
       this.armorAssets.set(key, a);
     }
     return a;
+  }
+
+  /** What a blow would meet; null for what cannot be hurt just now, or is for the server to say. */
+  struck(id: number): Omit<Struck, 'onGround'> | null {
+    const r = this.mobs.get(id);
+    if (!r || r.dying || r.hurtTime > 0 || r.sway || r.extra?.vehicle !== undefined) return null;
+    const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
+    return { mob: true, x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, steady: d.steady };
   }
 
   /**

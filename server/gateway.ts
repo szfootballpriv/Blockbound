@@ -119,6 +119,9 @@ export class Gateway {
           const s = await this.hub.open(e, ip, wire, (code, why) => ws.close(code, why), CLOSE_REPLACED);
           if (over) { this.hub.end(s); throw new Refusal('stopped', 'The connection was closed.'); }
           c.session = s;
+          // How far away they are matters from their first blow on.
+          c.at = performance.now();
+          ws.ping();
           clearTimeout(wait);
           return { token: e.token, me: this.hub.accounts.own(e.account), ...(e.recovery ? { recovery: e.recovery } : {}) };
         } finally { busy = false; }
