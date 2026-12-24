@@ -115,6 +115,10 @@ export interface SavedMob {
   mount?: SavedMount;
   /** Wildlife: ticks until it is hungry again. */
   huntWait?: number;
+  /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
+  calm?: number;
+  breath?: number;
+  fleeing?: { from: string; ticks: number };
   /** Boats: how battered they are, and what lies in their hold. */
   craft?: SavedCraft;
   leash?: SavedLeash;
@@ -178,6 +182,11 @@ export const LOVE_TICKS = 600;
 
 /** Vanilla Mob.DEFAULT_EQUIPMENT_DROP_CHANCE; 2 means "always, undamaged" (picked-up items). */
 export const DEFAULT_DROP_CHANCE = 0.085;
+
+/** Of the wildlife: as fast as it can (any speed is held to what its kind can do). */
+export const SPRINT = 99;
+/** The speed attribute that carries a walker `v` blocks a second over common ground: 20 v = s^2 * 0.98 / (1 - 0.6 * 0.91), as measured. */
+export const sprintSpeed = (v: number): number => Math.sqrt(v / 20 * 0.454);
 
 /**
  * A living mob on the server (vanilla Mob / LivingEntity): position and
@@ -324,6 +333,14 @@ export class Mob implements MovingBody {
   fleeing: { from: string; ticks: number } | null = null;
   /** Hoglins: ticks it stays calm after a scare. */
   calm = 0;
+  /** Wildlife: ticks of sprint left in it, spent until it has caught its breath, and the pace it is up to. */
+  breath = 0;
+  winded = false;
+  /** Health its clients were last told of. */
+  shownHealth = -1;
+  private pace = 0;
+  /** Ticks since it last saw what it is after. */
+  blind = 0;
   /** Blazes: alight, about to shoot. */
   blazing = false;
   /** Striders: shivering out of the lava; led on by its rider's fungus; ticks into a spurt, of how many. */
@@ -510,6 +527,7 @@ export class Mob implements MovingBody {
     // Clients learn of a new mob from its full state; moves are sent relative to that.
     this.sentX = x; this.sentY = y; this.sentZ = z;
     this.health = this.def.maxHealth;
+    this.breath = this.def.stamina;
     this.persistent = this.def.category === 'creature' || this.def.category === 'misc';
   }
 
@@ -724,7 +742,7 @@ export class Mob implements MovingBody {
       | (this.conversionTime >= 0 || this.homesick > 0 || (this.trader?.cure ?? -1) >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry || (this.type === 'enderman' && this.target !== null) ? MOB_ANGRY : 0) | (this.interested || this.staredAt || this.admiring > 0 ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
+      | (this.sprinting && !this.winded ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
       | (this.eating ? MOB_EATING : 0) | (this.scared || this.cold ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0) | (this.dancing ? MOB_DANCING : 0);
   }
 
@@ -760,7 +778,7 @@ export class Mob implements MovingBody {
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
     if (this.steed?.body) { e.body = this.steed.body.item; any = true; }
-    if (this.def.tameable || this.steed) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
+    if (this.def.tameable || this.steed || this.def.wild) { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     return any ? e : undefined;
   }
 
@@ -802,7 +820,12 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
-    if (this.def.wild && this.huntWait > 0) s.huntWait = this.huntWait;
+    if (this.def.wild) {
+      if (this.huntWait > 0) s.huntWait = this.huntWait;
+      if (this.calm > 0) s.calm = this.calm;
+      if (this.breath < this.def.stamina) s.breath = Math.round(this.breath);
+      if (this.fleeing) s.fleeing = { ...this.fleeing };
+    }
     if (this.puff) s.puff = this.puff;
     if (this.offhand) { s.offhand = { ...this.offhand }; s.admiring = this.admiring; }
     if (this.pockets.length) s.pockets = this.pockets.map((st) => ({ ...st }));
@@ -1064,6 +1087,7 @@ export class Mob implements MovingBody {
     }
     const m = this.move;
     this.strafe = 0;
+    if (this.def.wild && !m) this.gather(0);
     if (this.slime) { this.tickSlime(this.slime); return; }
     if (this.def.swimmer) this.rise = 0;
     if (this.def.swims && this.underWater && this.wantsToSwim) { this.tickSwimMove(); return; }
@@ -1074,7 +1098,7 @@ export class Mob implements MovingBody {
     if (this.def.swimmer && this.inWater) { this.tickSmoothSwim(); return; }
     if (!m) { this.forward = 0; return; }
     if (m.jumping) {
-      this.speed = m.speed * this.moveSpeed;
+      this.speed = this.def.wild ? this.gather(m.speed) : m.speed * this.moveSpeed;
       this.forward = this.speed;
       if (this.onGround || this.inWater) this.move = null;
       return;
@@ -1083,7 +1107,7 @@ export class Mob implements MovingBody {
     if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.move = null; return; }
     const heading = yawTowards(dx, dz);
     this.yaw = rotateTowards(this.yaw, heading, this.def.turn * DEG);
-    this.speed = m.speed * this.moveSpeed;
+    this.speed = this.def.wild ? this.gather(m.speed) : m.speed * this.moveSpeed;
     // A heavy animal slows down to turn, or it would go round and round.
     if (this.def.turn < 90) this.speed *= Math.max(0.1, Math.cos(wrap(heading - this.yaw))) ** 0.5;
     this.forward = this.speed;
@@ -1093,6 +1117,21 @@ export class Mob implements MovingBody {
       m.jumping = true;
     }
     if (this.path === null) this.move = null; // a one-off nudge, not a path
+  }
+
+  /**
+   * How fast one of the wildlife goes now, wanting `want` times its walking
+   * speed (SPRINT: all it can). It gathers speed, the heavier the slower,
+   * and a sprint lasts only as long as its breath: then it trots until it
+   * has got most of it back.
+   */
+  private gather(want: number): number {
+    const d = this.def, k = this.effects.size ? speedMultiplier((id) => this.effects.get(id)) : 1, top = sprintSpeed(d.sprint), trot = Math.max(d.speed * 1.1, top * 0.72);
+    const goal = Math.min(want * d.speed, this.winded ? trot : top);
+    if (this.pace > trot * 1.02) { this.breath--; if (this.breath <= 0) this.winded = true; } else if (this.breath < d.stamina) { this.breath += 0.4; if (this.breath > d.stamina * 0.6) this.winded = false; }
+    const up = top * (0.075 - d.steady * 0.045);
+    this.pace += Math.max(-top * 0.12, Math.min(up, goal - this.pace));
+    return this.pace * k;
   }
 
   /**
@@ -1165,7 +1204,7 @@ export class Mob implements MovingBody {
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
     // A hippo: three and a half blocks a second at speed 1.
-    if (this.def.wild) { this.speed = m.speed * 0.02; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
+    if (this.def.wild) { this.speed = Math.min(1.1, m.speed) * 0.02; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
   }
 
   /**

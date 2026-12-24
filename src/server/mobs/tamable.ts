@@ -25,7 +25,7 @@ export function ownerOf(m: Mob, env: MobEnv): MobPlayer | null {
 }
 
 /** Players and mobs, by id: is this one a mob? */
-const isMobId = (id: string) => id.startsWith('mob:');
+export const isMobId = (id: string) => id.startsWith('mob:');
 
 /**
  * vanilla Wolf.wantsToAttack: never its owner, never another pet of the same

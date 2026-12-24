@@ -133,6 +133,7 @@ export class HurtByTargetGoal extends Goal {
       if (o === m || o.type !== m.type || o.target !== null || o.owner !== m.owner || o === by?.mob) continue;
       if ((o.type === 'polar_bear' || o.def.wild) && o.baby) continue; // vanilla: cubs stay out of it
       if (o.type === 'panda' && o.variant !== 'aggressive') continue;
+      if (o.def.wild && !this.env.canSee(o, m.x, m.eyeY, m.z)) continue; // nor do those that see nothing of it
       o.target = m.lastHurtBy;
     }
   }

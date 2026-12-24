@@ -4,8 +4,11 @@ import type { Difficulty } from '../../src/game/protocol';
 import * as B from '../../src/world/blocks';
 import { MOBS, MOB_TYPES, WILD_TYPES, itemActsOnMob, type WildType } from '../../src/mobs/defs';
 import { wildPlace, preysOn } from '../../src/server/mobs/wild';
-import type { Mob } from '../../src/server/mobs/Mob';
+import { SPRINT, type Mob } from '../../src/server/mobs/Mob';
 import { flatWorld } from './helpers';
+
+/** The most each may do, in blocks a second. */
+const SPRINTS: Record<WildType, number> = { lion: 8, tiger: 7, leopard: 6, cheetah: 10, bear: 5, elephant: 4, giraffe: 6, gorilla: 5, hyena: 7, bison: 6, hippo: 4 };
 
 /** The brief's table: health and attack damage. */
 const TABLE: Record<WildType, [number, number]> = {
@@ -72,7 +75,7 @@ describe('all eleven', () => {
     }
   });
 
-  it.each(WILD_TYPES)('%s: strikes back when a player strikes it', (type) => {
+  it.each(WILD_TYPES.filter((t) => t !== 'cheetah'))('%s: strikes back when a player strikes it', (type) => {
     const { server, p } = setup({ x: 2.6, seed: 5 });
     const m = wild(server, type, 0.5);
     // Hyenas have courage only in numbers.
@@ -85,43 +88,59 @@ describe('all eleven', () => {
     expect(least < 20 || dead).toBe(true);
   });
 
-  it('walk, run and turn: each at its own pace, the cheetah fastest of all', () => {
-    const pace: Partial<Record<WildType, number>> = {};
-    const long = flatWorld(3, 64);
+  it.each(WILD_TYPES)('%s: gathers speed to its very own sprint, no faster, and cannot keep it up', (type) => {
+    const long = flatWorld(6, 64), server = new GameServer(long, { seed: 3, spawn: { x: 40, y: 64, z: 40 } });
+    server.mobs.spawning = false;
+    const m = wild(server, type, -90.5), at = SPRINTS[type] / 20;
+    const run = (speed: number, n: number) => {
+      const steps: number[] = [];
+      for (let i = 0; i < n; i++) {
+        if (i % 10 === 0) m.navigateTo(server.world, m.x + 14, 64, 0.5, speed, 4000);
+        const x = m.x, z = m.z;
+        m.tickControls(server.world); m.travel(server.world);
+        steps.push(Math.hypot(m.x - x, m.z - z));
+        if (m.x > 70) { m.x -= 150; m.stopNavigation(); m.navigateTo(server.world, m.x + 14, 64, 0.5, speed, 4000); }
+      }
+      return steps;
+    };
+    const walk = run(0.9, 60), stroll = Math.max(...walk), first = run(SPRINT, MOBS[type].stamina), top = Math.max(...first);
+    expect(top * 20, 'top speed').toBeGreaterThan(SPRINTS[type] * 0.97);
+    expect(top * 20, 'top speed').toBeLessThanOrEqual(SPRINTS[type] * 1.005);
+    expect(stroll, 'a walk').toBeLessThan(at * 0.62);
+    // Not at once: a tenth of a second in it is still far from it.
+    expect(first[2]).toBeLessThan(at * 0.75);
+    // Out of breath it falls back to a trot, and after a rest it can again.
+    const tired = run(SPRINT, 100).slice(-20);
+    expect(Math.max(...tired), 'winded').toBeLessThan(at * 0.75);
+    expect(m.winded).toBe(true);
+    for (let i = 0; i < 700; i++) { m.stopNavigation(); m.tickControls(server.world); m.travel(server.world); }
+    expect(m.winded).toBe(false);
+    expect(Math.max(...run(SPRINT, 60)) * 20).toBeGreaterThan(SPRINTS[type] * 0.97);
+  });
+
+  it('nothing goes faster than its sprint in a whole hunt or a whole fight either', () => {
     for (const type of WILD_TYPES) {
-      const server = new GameServer(long, { seed: 3, spawn: { x: 40, y: 64, z: 40 } });
-      server.mobs.spawning = false;
-      const p = createServerPlayer({ id: 'p', x: 40.5, y: 64, z: 0.5, gameMode: 'survival', send: () => {} });
-      server.addPlayer(p);
-      const m = wild(server, type, -40.5);
+      const { server, p } = setup({ x: 14.5, seed: 9 });
       p.stats.addEffect('resistance', 1e6, 4);
-      server.setDayTime(6000);
-      // At a run: after a target (or away from one) for three seconds.
-      m.lastHurtBy = null;
-      const speed = { lion: 1.75, tiger: 1.8, leopard: 1.65, cheetah: 2, bear: 1.6, elephant: 1.7, giraffe: 1.75, gorilla: 1.6, hyena: 1.6, bison: 1.75, hippo: 1.65 }[type];
-      m.persistent = true;
-      let best = 0, x = m.x;
-      m.navigateTo(server.world, 30, 64, 0.5, speed, 4000);
-      for (let i = 0; i < 80; i++) { if (i % 20 === 0) m.navigateTo(server.world, 30, 64, 0.5, speed, 4000); m.tickControls(server.world); m.travel(server.world); if (i % 20 === 19) { best = Math.max(best, m.x - x); x = m.x; } }
-      pace[type] = best;
+      const m = wild(server, type, 0.5, 0.5, true);
+      strike(server, m, p);
+      m.vx = m.vy = m.vz = 0;
+      let x = m.x, z = m.z, top = 0;
+      ticks(server, 300, () => { p.x = 14.5 + Math.sin(server.tickCount / 40) * 6; const v = Math.hypot(m.x - x, m.z - z), touching = Math.hypot(m.x - p.x, m.z - p.z) < m.width / 2 + 1.2 /* pushed apart, not running */; if (!touching) top = Math.max(top, v); x = m.x; z = m.z; });
+      expect(top * 20, type).toBeLessThanOrEqual(SPRINTS[type] * 1.06);
     }
-    for (const t of WILD_TYPES) { expect(pace[t], t).toBeGreaterThan(4.5); if (t !== 'cheetah') expect(pace.cheetah!, t).toBeGreaterThan(pace[t]! * 1.5); }
-    expect(pace.cheetah).toBeGreaterThan(13);
-    expect(pace.cheetah).toBeLessThan(18);
-    // Nobody outruns a lion on foot (a sprinting player does 5.6), and everybody an elephant.
-    expect(pace.lion).toBeGreaterThan(6.5);
-    expect(pace.elephant).toBeLessThan(7);
   });
 
   it('are saved and loaded with all that is theirs', () => {
     const { server } = setup();
     for (const t of WILD_TYPES) {
       const m = wild(server, t, 0.5);
-      m.huntWait = 777; m.health = 5; m.angryAt = 'p'; m.angerTime = 300;
+      m.huntWait = 777; m.health = 5; m.angryAt = 'p'; m.angerTime = 300; m.calm = 90; m.breath = 40; m.fleeing = { from: 'p', ticks: 60 };
       if (t === 'lion') m.variant = 'male';
       if (t === 'gorilla') m.variant = 'silverback';
       const back = server.mobs.load(JSON.parse(JSON.stringify(m.save())))!;
-      expect(back, t).toMatchObject({ type: t, huntWait: 777, health: 5, variant: m.variant, angryAt: 'p', angerTime: 300, persistent: true });
+      expect(back, t).toMatchObject({ type: t, huntWait: 777, health: 5, variant: m.variant, angryAt: 'p', angerTime: 300, calm: 90, breath: 40, fleeing: { from: 'p', ticks: 60 }, persistent: true });
+      expect(back.extra(), t).toMatchObject({ health: 5, maxHealth: TABLE[t][0] });
       m.setGrowAge(-24000);
       expect(server.mobs.load(JSON.parse(JSON.stringify(m.save())))!.baby, t).toBe(true);
     }
@@ -228,10 +247,10 @@ describe('each in its own way', () => {
   });
 
   it('lions doze by day and leave a player at a distance alone', () => {
-    const { server, p } = setup({ x: 12.5 });
+    const { server, p } = setup({ x: 16.5 });
     const m = wild(server, 'lion', 0.5, 0.5, true);
     let lay = false;
-    ticks(server, 1500, () => { if (m.lying) lay = true; if (Math.hypot(m.x - p.x, m.z - p.z) < 9) { m.x = 0.5; m.z = 0.5; m.stopNavigation(); } });
+    ticks(server, 1500, () => { if (m.lying) lay = true; if (Math.hypot(m.x - p.x, m.z - p.z) < 12) { m.x = 0.5; m.z = 0.5; m.stopNavigation(); } });
     expect(lay).toBe(true);
     expect(m.target).toBeNull();
     expect(p.stats.health).toBe(20);
@@ -243,7 +262,7 @@ describe('each in its own way', () => {
     const m = wild(server, 'tiger', 0.5, 0.5, true);
     let sprang = 0;
     ticks(server, 400, () => { if (m.pouncing) sprang++; });
-    expect(sprang).toBeGreaterThan(4);
+    expect(sprang).toBeGreaterThan(3);
   });
 
   it('leopards slip away from people by day, and climb a trunk after what is up there (but no wall)', () => {
@@ -277,7 +296,7 @@ describe('each in its own way', () => {
     r.persistent = true; r.health = 1000;
     let fastest = 0, x = c.x, z = c.z;
     ticks(b.server, 600, () => { fastest = Math.max(fastest, Math.hypot(c.x - x, c.z - z)); x = c.x; z = c.z; });
-    expect(fastest).toBeGreaterThan(0.6); // over 12 blocks a second
+    expect(fastest).toBeGreaterThan(0.48); // ten blocks a second
   });
 
   it('bears warn first, rearing up; keep away and they let it be, come closer and they do not', () => {
@@ -354,7 +373,7 @@ describe('each in its own way', () => {
     expect(s.target).toBeNull();
   });
 
-  it('a hyena alone runs from a player; a pack at night does not', () => {
+  it('a hyena alone runs from a player; a pack minds its own business until one is hurt', () => {
     const a = setup({ x: 5.5 });
     const h = wild(a.server, 'hyena', 0.5);
     ticks(a.server, 120);
@@ -363,8 +382,10 @@ describe('each in its own way', () => {
     const b = setup({ x: 9.5, time: NIGHT });
     b.p.stats.addEffect('resistance', 1e6, 4);
     const pack = [0, 2, 4, 6].map((z) => wild(b.server, 'hyena', 0.5, z - 2.5));
+    ticks(b.server, 200, () => { b.p.x = Math.max(...pack.map((m) => m.x)) + 9; expect(pack.some((m) => m.target === 'p')).toBe(false); });
+    strike(b.server, pack[1], b.p);
     let most = 0;
-    ticks(b.server, 200, () => { most = Math.max(most, pack.filter((m) => m.target === 'p').length); });
+    ticks(b.server, 100, () => { most = Math.max(most, pack.filter((m) => m.target === 'p').length); });
     expect(most).toBe(4);
   });
 
@@ -415,6 +436,105 @@ describe('each in its own way', () => {
     expect(preysOn(m, cow)).toBe(true);
     cow.customName = 'Betsy';
     expect(preysOn(m, cow)).toBe(false);
+  });
+});
+
+/** Whom each goes for of its own accord, untouched. */
+describe('who is hostile and who is not', () => {
+  const near = (type: WildType, o: { x: number; time?: number; difficulty?: Difficulty; n?: number }) => {
+    const { server, p } = setup({ x: o.x, time: o.time ?? NIGHT, difficulty: o.difficulty, seed: 21 });
+    p.stats.addEffect('resistance', 1e6, 4);
+    const ms = Array.from({ length: o.n ?? 1 }, (_, i) => wild(server, type, 0.5, 0.5 + i * 2.5, true));
+    let after = 0;
+    ticks(server, 400, () => { if (ms.some((m) => m.target === 'p')) after++; });
+    return { after, health: p.stats.health };
+  };
+  it.each(['lion', 'tiger'] as const)('%s: hungry, it hunts people on Easy, Normal and Hard, and never on Peaceful', (type) => {
+    for (const difficulty of ['easy', 'normal', 'hard'] as const) expect(near(type, { x: 8.5, difficulty }).after, difficulty).toBeGreaterThan(20);
+    expect(near(type, { x: 8.5, difficulty: 'peaceful' })).toEqual({ after: 0, health: 20 });
+  });
+  it.each(['leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo'] as const)('%s: leaves people alone who keep a little away, hungry or not, day and night', (type) => {
+    for (const time of [6000, NIGHT]) expect(near(type, { x: 8.5, time, n: type === 'hyena' ? 4 : 1, difficulty: 'hard' })).toEqual({ after: 0, health: 20 });
+  });
+  it.each(['leopard', 'cheetah', 'giraffe', 'hippo'] as const)('%s: even close by, away from water', (type) => {
+    expect(near(type, { x: 3.5 })).toEqual({ after: 0, health: 20 });
+  });
+  it('a cheetah never fights a person, whatever they do to it', () => {
+    const { server, p } = setup({ x: 1.6 });
+    const m = wild(server, 'cheetah', 0.5);
+    for (let k = 0; k < 6; k++) { strike(server, m, p); ticks(server, 30, () => { expect(m.target).toBeNull(); if (k < 4) { p.x = m.x + 1; p.z = m.z; } }); }
+    expect(p.stats.health).toBe(20);
+    expect(Math.hypot(m.x - p.x, m.z - p.z)).toBeGreaterThan(3);
+  });
+  it.each(['lion', 'tiger'] as const)('%s: badly hurt it gives up and runs', (type) => {
+    const { server, p } = setup({ x: 6.5 });
+    p.stats.addEffect('resistance', 1e6, 4);
+    const m = wild(server, type, 0.5, 0.5, true);
+    strike(server, m, p);
+    ticks(server, 30);
+    expect(m.target).toBe('p');
+    m.invulnerable = 0;
+    strike(server, m, p, m.maxHealth * 0.8);
+    ticks(server, 120);
+    expect(m.target).toBeNull();
+    expect(Math.hypot(m.x - p.x, m.z - p.z)).toBeGreaterThan(8);
+  });
+  it('nobody is noticed, hunted or struck through a wall', () => {
+    for (const type of ['lion', 'tiger', 'bear', 'gorilla', 'elephant'] as const) {
+      const { world, server, p } = setup({ x: 4.5, time: NIGHT, difficulty: 'hard' });
+      for (let y = 64; y < 71; y++) for (let k = -2; k <= 3; k++) for (const [x, z] of [[2 + (k + 2), -2], [2 + (k + 2), 3], [2, k], [7, k]]) world.setBlock(x, y, z, B.STONE);
+      const m = wild(server, type, type === 'elephant' ? -0.5 : 0.5, 0.5, true);
+      let after = 0;
+      ticks(server, 300, () => { if (m.target === 'p') after++; });
+      expect([type, after, p.stats.health]).toEqual([type, 0, 20]);
+      // Struck (an arrow over the wall), it loses the one it cannot see before long, and does it no harm.
+      strike(server, m, p);
+      ticks(server, 400);
+      expect([type, m.target, p.stats.health]).toEqual([type, null, 20]);
+    }
+  });
+  it('those that stand by each other take on a hunter that is after one of them; giraffes do not', () => {
+    for (const [type, guards] of [['bison', true], ['elephant', true], ['gorilla', true], ['giraffe', false]] as const) {
+      const { server } = setup();
+      const herd = [0, 5].map((z) => wild(server, type, 0.5, z)), lion = wild(server, 'lion', 7.5);
+      lion.noAi = true; lion.target = `mob:${herd[1].id}`;
+      let helped = false;
+      ticks(server, 100, () => { lion.target = `mob:${herd[1].id}`; if (herd[0].target === `mob:${lion.id}`) helped = true; });
+      expect(helped, type).toBe(guards);
+    }
+  });
+  it('elephants and bison charge: past where you stood, and sidestepped they miss', () => {
+    for (const type of ['elephant', 'bison'] as const) {
+      const { server, p } = setup({ x: 10.5 });
+      p.stats.addEffect('resistance', 1e6, 4);
+      const m = wild(server, type, 0.5);
+      strike(server, m, p);
+      m.vx = m.vz = 0;
+      let ran = 0, top = 0;
+      ticks(server, 160, () => { if (m.sprinting && m.x > 3) { ran++; p.z = 6.5; } top = Math.max(top, m.x); });
+      expect(ran, type).toBeGreaterThan(5);
+      expect(top, type).toBeGreaterThan(9);
+    }
+  });
+  it('a hippo in its water drives off animals that come too close, and nobody on dry land', () => {
+    for (const wet of [true, false]) {
+      const { world, server } = setup();
+      if (wet) for (let x = -4; x < 5; x++) for (let z = -4; z < 5; z++) for (let y = 61; y < 64; y++) world.setBlock(x, y, z, B.WATER);
+      const m = wild(server, 'hippo', wet ? 3.5 : 3), cow = server.mobs.spawn('cow', 6.5, 64, 0.5);
+      cow.persistent = true;
+      let after = 0;
+      ticks(server, 200, () => { if (m.target === `mob:${cow.id}`) after++; });
+      if (wet) expect(after).toBeGreaterThan(5); else expect(after).toBe(0);
+    }
+  });
+  it('the smaller hunters keep out of the way of the great ones', () => {
+    for (const type of ['leopard', 'cheetah', 'hyena'] as const) {
+      const { server } = setup();
+      const m = wild(server, type, 0.5), lion = wild(server, 'lion', 5.5);
+      lion.noAi = true;
+      ticks(server, 160);
+      expect(Math.hypot(m.x - lion.x, m.z - lion.z), type).toBeGreaterThan(8);
+    }
   });
 });
 

@@ -38,6 +38,7 @@ import { CRAFT_MODELS, CRAFT_WELLS } from './craft/models';
 import { newSway, poseCraft, tickSway, type Sway } from './craft/pose';
 import { CRAFTS, craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { STRIKE_TICKS, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
+import { HealthPlates } from './healthPlates';
 import { LeadRenderer, NameLabels } from './leads';
 import { beeModel, poseBee } from './bee';
 import { TURTLE, axolotlModel, poseAxolotl, poseTurtle } from './turtle';
@@ -65,7 +66,7 @@ const DEG = Math.PI / 180;
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3,
-  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 0.9, elephant: 1.7, giraffe: 1, gorilla: 0.8, hyena: 0.55, bison: 1.1, hippo: 1.2,
+  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
@@ -486,6 +487,7 @@ export class MobRenderer {
   /** Ropes and names, drawn over all mobs (see leads.ts). */
   private leads: LeadRenderer;
   private names: NameLabels;
+  readonly plates: HealthPlates;
   /** The mob under the crosshair shows its name. */
   lookedAt: number | null = null;
   /** Where a player holds the leads they carry: the local one's id, and a point by its hand each frame. */
@@ -519,7 +521,8 @@ export class MobRenderer {
   constructor(private uniforms: ChunkUniforms, private light: LightProbe, public world: BlockSource) {
     this.leads = new LeadRenderer(uniforms, light);
     this.names = new NameLabels();
-    this.group.add(this.leads.group, this.names.group);
+    this.plates = new HealthPlates();
+    this.group.add(this.leads.group, this.names.group, this.plates.group);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
     g.setIndex([0, 2, 1, 0, 3, 2]);
@@ -995,7 +998,9 @@ export class MobRenderer {
       // A boat is as long as it is: the ray against its hull, turned with it.
       const c = d.craft, sy = Math.sin(r.yaw), cy = Math.cos(r.yaw), rx = ox - r.x, rz = oz - r.z;
       const t = c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
-        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h);
+        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
+          // The neck and head of a long animal, out ahead of its box.
+          ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, 0) : null);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
         const leash = r.extra?.leash;
@@ -1298,6 +1303,7 @@ export class MobRenderer {
   private drawLeads(a: number): void {
     this.leads.begin();
     this.names.begin();
+    this.plates.begin(this.eye);
     const ease = (p: number, q: number) => p + (q - p) * a;
     /** Where a rope is tied to a mob: its neck, in front of its middle (vanilla getLeashOffset). */
     const neck = (r: Replica): [number, number, number] => {
@@ -1306,7 +1312,14 @@ export class MobRenderer {
     };
     for (const r of this.mobs.values()) {
       const x = r.extra;
-      if (!x || r.dying) continue;
+      if (!x) continue;
+      const d = MOBS[r.type];
+      // Every one of the wildlife shows its health over its head; what it has lost is seen to go as it falls.
+      if (d.wild && x.health !== undefined && !(r.flags & MOB_INVISIBLE) && !(r.dying && r.deathTime > 12)) {
+        const k = r.flags & MOB_BABY ? d.babyScale : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.nose * 0.55 * k;
+        this.plates.show(r.id, r.dying ? 0 : x.health, x.maxHealth ?? d.maxHealth, ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + d.height * k * (r.flags & MOB_LYING ? 0.75 : 1) + 0.35 + d.nose * 0.06 * k + (x.name && r.id === this.lookedAt ? 0.35 : 0), ease(r.pz, r.z) - Math.cos(yaw) * f, d.height * k);
+      }
+      if (r.dying) continue;
       if (x.name && r.id === this.lookedAt) this.names.show(x.name, ease(r.px, r.x), ease(r.py, r.y) + MOBS[r.type].height * (r.flags & MOB_BABY ? MOBS[r.type].babyScale : 1) + 0.5, ease(r.pz, r.z));
       if (!x.leash) continue;
       const [nx, ny, nz] = neck(r);
@@ -1323,6 +1336,7 @@ export class MobRenderer {
     }
     this.leads.end();
     this.names.end();
+    this.plates.end();
   }
 
   /**

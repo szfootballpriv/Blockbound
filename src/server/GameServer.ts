@@ -2146,6 +2146,9 @@ export class GameServer {
       return canSeeBox(w, ex, ey, ez, o.x, o.y, o.z, half, height);
     };
     if (hit(at)) return null;
+    // The neck and head of a long animal are as good to strike as its middle.
+    const m = this.mobs.mobs.get(id), ahead = m && m.def.nose * (m.baby ? m.def.babyScale : 1) - half;
+    if (m && ahead! > 0 && hit({ x: at.x - Math.sin(m.yaw) * ahead!, y: at.y, z: at.z - Math.cos(m.yaw) * ahead! })) return null;
     if (this.guard) for (const o of this.trails.past(id, this.tickCount, p.lag)) if (hit(o)) return null;
     return near ? 'not in sight' : 'too far';
   }
@@ -2474,9 +2477,12 @@ export class GameServer {
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
     const root = shooter?.rootVehicle;
     const mount = typeof owner === 'string' ? this.players.get(owner)?.riding : undefined;
-    for (const m of this.mobs.touching(x0, y0, z0, x1, y1, z1)) {
+    for (const m of this.mobs.touching(x0 - 2, y0, z0 - 2, x1 + 2, y1, z1 + 2)) {
       if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
+      // The head of a long animal sticks out of its box.
+      const head = m.width * 0.35, ahead = m.def.nose * (m.baby ? m.def.babyScale : 1) - head;
+      if (ahead > 0) yield { kind: 'mob', id: m.id, x: m.x - Math.sin(m.yaw) * ahead, y: m.y, z: m.z - Math.cos(m.yaw) * ahead, halfWidth: head, height: m.height };
     }
     const h = PLAYER_WIDTH / 2;
     for (const p of this.players.values()) {

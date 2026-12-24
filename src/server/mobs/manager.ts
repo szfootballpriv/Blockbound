@@ -1230,7 +1230,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
     if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
     if (m.type === 'polar_bear') this.tickAnger(m);
-    if (m.def.wild) { this.tickAnger(m); if (!m.noAi) tickWild(m, this); }
+    if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) tickWild(m, this); }
     if (m.fleeing && (--m.fleeing.ticks <= 0 || !this.player(m.fleeing.from))) m.fleeing = null;
     if (m.calm > 0) m.calm--;
     if (!m.noAi) switch (m.type) {
@@ -2575,6 +2575,10 @@ export class MobManager implements MobEnv {
       const kinds = WILD_VARIANTS[m.type];
       if (kinds) m.variant = kinds.includes(s.variant ?? '') ? s.variant! : kinds[1];
       m.huntWait = Math.max(0, Math.min(24000, Math.round(num(s.huntWait, 0))));
+      m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
+      m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));
+      m.winded = m.breath <= 0;
+      if (s.fleeing && typeof s.fleeing.from === 'string' && !s.fleeing.from.startsWith('mob:')) m.fleeing = { from: s.fleeing.from, ticks: Math.max(1, Math.min(400, Math.round(num(s.fleeing.ticks, 1)))) };
     }
     if (m.type === 'wolf' || m.type === 'polar_bear' || m.def.wild || m.type === 'bee' || m.def.family === 'piglin') {
       if (m.type === 'wolf') m.variant = (WOLF_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'pale';

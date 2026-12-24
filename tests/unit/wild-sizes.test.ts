@@ -1,0 +1,38 @@
+import * as THREE from 'three';
+import { describe, expect, it } from 'vitest';
+import { MAX_BONES, modelFor } from '../../src/engine/mobs/MobRenderer';
+import { Pose, buildModel, poseMatrices } from '../../src/engine/mobs/model';
+import { newMotion, poseWild } from '../../src/engine/mobs/wild/pose';
+import { MOBS, WILD_TYPES, WILD_VARIANTS, type WildType } from '../../src/mobs/defs';
+
+/** The bounds of every vertex as a grown one is drawn standing, in blocks. */
+function measure(type: WildType, skin: string): THREE.Box3 {
+  const b = buildModel(modelFor(type, skin)), pose = new Pose(b), bones = new Float32Array(MAX_BONES * 16);
+  poseWild(pose, type, newMotion(0), { a: 0, age: 10, id: 3, flags: 0, dying: false, headYaw: 0, pitch: 0, hurt: 0 });
+  poseMatrices(pose, bones);
+  const box = new THREE.Box3(), v = new THREE.Vector3(), m = new THREE.Matrix4(), at = b.geometry.attributes.position, of = b.geometry.attributes.bone;
+  for (let i = 0; i < at.count; i++) box.expandByPoint(v.fromBufferAttribute(at, i).applyMatrix4(m.fromArray(bones, of.getX(i) * 16)).multiplyScalar(MOBS[type].scale));
+  return box;
+}
+
+/** Height and length in blocks of each, nose to tail: which is larger than which, and by about how much. */
+const SIZES: Record<WildType, [height: number, length: number]> = {
+  lion: [1.65, 3.05], tiger: [1.55, 3.1], leopard: [1.3, 2.75], cheetah: [1.45, 2.4], bear: [1.7, 3.2], elephant: [3.8, 5],
+  giraffe: [5.4, 3.5], gorilla: [1.7, 1.95], hyena: [1.25, 1.95], bison: [2.1, 3.15], hippo: [1.65, 4.05],
+};
+
+describe('how big the wildlife is', () => {
+  for (const type of WILD_TYPES) for (const skin of WILD_VARIANTS[type] ?? ['']) it(`${type}${skin && ` (${skin})`}: its model, and the boxes it is hit and moved by`, () => {
+    const box = measure(type, skin), size = box.getSize(new THREE.Vector3()), d = MOBS[type], [h, l] = SIZES[type];
+    expect(Math.abs(size.y - h), `height ${size.y}`).toBeLessThan(0.12);
+    expect(Math.abs(size.z - l), `length ${size.z}`).toBeLessThan(0.25);
+    expect(box.min.y).toBeCloseTo(0, 1);
+    // The box reaches as high as the animal, give or take its ears; its nose is where the blows that hit it land.
+    expect(Math.abs(d.height - size.y)).toBeLessThan(0.2);
+    expect(Math.abs(d.nose + box.min.z)).toBeLessThan(0.35);
+    // The eyes are in the head.
+    expect(d.eyeHeight).toBeLessThan(d.height);
+    // It is never wider than what it walks as, but for an elephant's ears.
+    if (type !== 'elephant' && type !== 'gorilla') expect(size.x).toBeLessThanOrEqual(d.width + 0.05);
+  });
+});
