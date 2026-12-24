@@ -21,6 +21,8 @@ try {
     maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), maxView: num('MAX_VIEW', 10), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS !== '0', threads: num('THREADS', 0) || undefined,
   });
   console.log(`BLOCKBOUND server ready on port ${app.port}${existsSync(site) ? ` (http://localhost:${app.port})` : ', without the game page (run "npm run build" first to serve it too)'}`);
+  // Render's free disk is wiped with every start.
+  if (env.RENDER && !env.DATABASE_URL) console.error('WARNING: no DATABASE_URL is set. Accounts and worlds go into a file that this host deletes with every update. See docs/HOSTING.md.');
   let stopping = false;
   const stop = async (why: string) => {
     if (stopping) return;
