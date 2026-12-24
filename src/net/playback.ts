@@ -11,12 +11,23 @@ const UNDO = 5;
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
 const WINDOW = 20;
+/** How fast the host runs is told by this many of its last updates; longer gaps than this (ticks of ours to one of its) are a halt, not its pace. */
+const PACED_BY = 60, HALT = 5;
+/** So near to full speed it counts as that. */
+const FULL = 0.93;
 
 /** Between two angles, the short way round. */
 function turn(a: number, b: number, f: number): number {
   let d = (b - a) % (Math.PI * 2);
   if (d > Math.PI) d -= Math.PI * 2; else if (d < -Math.PI) d += Math.PI * 2;
   return a + d * f;
+}
+
+/** One coordinate of a path after `n` ticks, which may lie between two. */
+function along(path: number[][], n: number, i: number): number {
+  if (n <= 0) return 0;
+  const a = Math.min(Math.floor(n), path.length), b = Math.min(a + 1, path.length), from = a ? path[a - 1][i] : 0;
+  return from + (path[b - 1][i] - from) * (n - Math.floor(n));
 }
 
 /**
@@ -28,6 +39,10 @@ function turn(a: number, b: number, f: number): number {
  * A weak host now and then stands still and leaves out ticks for good. Its
  * clock is behind ever after, which must not be taken for lateness: so only
  * what came lately says how its clock stands to ours.
+ *
+ * A host that has too much to do gets fewer ticks done in a second than it
+ * should. What happens in one of them then takes longer, and is shown over
+ * that longer time: else everyone would run ahead, stand, and run again.
  */
 export class Playback {
   private tracks = new Map<number, Track>();
@@ -38,6 +53,12 @@ export class Playback {
   private best = { now: -Infinity, before: -Infinity, since: 0 };
   /** The tick being shown. */
   private at: number | null = null;
+  /** The host's ticks to one of ours (1 at full speed), and our clock going at that pace. */
+  pace = 1;
+  private time = 0;
+  private timeAt: number | null = null;
+  private gaps: [ours: number, its: number][] = [];
+  private last: { k: number; t: number } | null = null;
   /** What we ride is shown with as little delay as there can be. */
   direct: number | null = null;
 
@@ -45,7 +66,8 @@ export class Playback {
 
   /** A message of the server's tick `k` came in just now. */
   heard(k: number): void {
-    const t = this.clock(), o = k - t, b = this.best;
+    const t = this.clock(), o = k - this.advance(t), b = this.best;
+    this.measure(k, t);
     if (t - b.since > WINDOW) { b.before = t - b.since > WINDOW * 3 ? -Infinity : b.now; b.now = -Infinity; b.since = t; }
     b.now = Math.max(b.now, o);
     const best = Math.max(b.now, b.before);
@@ -59,6 +81,26 @@ export class Playback {
     } else if (o > this.offset) { this.jitter = Math.max(this.jitter, o - this.offset); this.offset = o; }
     else if (best < this.offset) { this.jitter = Math.max(0, this.jitter - (this.offset - best)); this.offset = best; }
     this.jitter = Math.min(MAX_JITTER, Math.max(this.jitter, this.offset - o));
+  }
+
+  private advance(t: number): number {
+    if (this.timeAt !== null) this.time += (t - this.timeAt) * this.pace; else this.time = t;
+    this.timeAt = t;
+    return this.time;
+  }
+
+  private measure(k: number, t: number): void {
+    const l = this.last;
+    if (l && k <= l.k) return;
+    this.last = { k, t };
+    if (!l || (t - l.t) / (k - l.k) > HALT) return;
+    this.gaps.push([t - l.t, k - l.k]);
+    if (this.gaps.length > PACED_BY) this.gaps.shift();
+    if (this.gaps.length < PACED_BY / 3) return;
+    let ours = 0, its = 0;
+    for (const [a, b] of this.gaps) { ours += a; its += b; }
+    const now = its >= ours * FULL ? 1 : its / ours;
+    this.pace += Math.max(-0.02, Math.min(0.02, now - this.pace));
   }
 
   /** Where something is that was not known before. */
@@ -86,7 +128,7 @@ export class Playback {
    */
   nudge(id: number, path: number[][], late: number): void {
     const t = this.tracks.get(id);
-    if (t && path.length) (t.nudges ??= []).push({ path, late: Math.max(1, Math.round(late)), n: 0, weight: 1, wrong: false });
+    if (t && path.length) (t.nudges ??= []).push({ path, late: Math.max(1, late), n: 0, weight: 1, wrong: false });
   }
   /** The server would have none of it: the first that may still be one. */
   unnudge(id: number): void { const g = this.tracks.get(id)?.nudges?.find((g) => !g.wrong); if (g) g.wrong = true; }
@@ -100,9 +142,9 @@ export class Playback {
     if (this.offset === null) return out;
     this.offset -= 0.002; // clocks drift apart
     this.jitter *= 0.99;
-    const goal = this.clock() + this.offset - this.delay;
+    const goal = this.advance(this.clock()) + this.offset - this.delay;
     if (this.at === null || Math.abs(goal - this.at) > 15) this.at = goal;
-    else this.at += 1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - 1) * 0.1));
+    else this.at += this.pace * (1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - this.pace) * 0.1)));
     for (const [id, t] of this.tracks) {
       const at = id === this.direct ? this.at + this.delay - DELAY + 1 : this.at, ss = t.samples;
       while (ss.length > 1 && ss[1][0] <= at) ss.shift();
@@ -118,9 +160,9 @@ export class Playback {
         t.nudges = t.nudges.filter((g) => {
           g.n++;
           if (g.wrong) g.weight -= 1 / UNDO;
-          const m = g.n - g.late, on = g.path[Math.min(g.n, g.path.length) - 1], heard = m > 0 ? g.path[Math.min(m, g.path.length) - 1] : null;
+          const m = g.n - g.late;
           if (g.weight <= 0 || m >= g.path.length) return false;
-          for (let i = 0; i < 3; i++) now[i + 1] += (on[i] - (heard ? heard[i] : 0)) * g.weight;
+          for (let i = 0; i < 3; i++) now[i + 1] += (along(g.path, g.n, i) - along(g.path, m, i)) * g.weight;
           return true;
         });
         if (!t.nudges.length) t.nudges = undefined;

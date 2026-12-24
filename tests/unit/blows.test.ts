@@ -4,14 +4,18 @@ import { Playback } from '../../src/net/playback';
 import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
 import * as B from '../../src/world/blocks';
 import { Chunk } from '../../src/world/Chunk';
+import { MIN_Y, SECTIONS_PER_CHUNK, sectionIndex } from '../../src/world/constants';
 import { World } from '../../src/world/World';
 
 /** What a player far from the server sees of their own blows before it has answered. */
 
 function flat(): World {
   const w = new World();
-  for (const cx of [-1, 0]) for (const cz of [-1, 0]) w.addChunk(new Chunk(cx, cz));
-  for (let x = -12; x < 12; x++) for (let z = -12; z < 12; z++) w.setBlock(x, 63, z, B.STONE);
+  for (const cx of [-1, 0]) for (const cz of [-1, 0]) {
+    const sections: (Uint16Array | null)[] = Array(SECTIONS_PER_CHUNK).fill(null), si = Math.floor((63 - MIN_Y) / 16), s = sections[si] = new Uint16Array(4096);
+    for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) s[sectionIndex(x, 15, z)] = B.STONE;
+    w.addChunk(new Chunk(cx, cz, sections));
+  }
   return w;
 }
 const body = (o: Partial<Struck> = {}): Struck => ({ mob: false, x: 0.5, y: 64, z: 0.5, halfWidth: 0.3, height: 1.8, onGround: true, steady: 0, ...o });
@@ -82,7 +86,8 @@ describe('a push shown before the news of it', () => {
     expect(seen[39]).toBe(0);
     expect(seen[42]).toBeLessThan(-1); // three ticks after the blow
     expect(seen.at(-1)).toBeCloseTo(far, 5);
-    expect(Math.max(...steps)).toBeLessThan(0.12); // hardly ever towards us again
+    // Hardly ever towards us again (news comes every other tick, and what lies between is a straight line).
+    expect(Math.max(...steps)).toBeLessThan(0.2);
     expect(Math.min(...seen)).toBeGreaterThan(far - 0.3);
   });
 

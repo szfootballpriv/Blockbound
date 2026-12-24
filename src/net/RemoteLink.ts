@@ -243,7 +243,7 @@ export class RemoteLink implements FrameSink {
     if (b.crit) g.receive(b.mob ? { t: 'mobEvent', id, event: 'crit' } : { t: 'playerEvent', id, event: 'crit' });
     for (const f of b.fx) g.receive({ t: 'fx', ...f });
     // To the server and back, a tick or two on either side, and the while others are shown late; players first hear of it themselves.
-    this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delay + (b.mob ? 0.5 : 1.5));
+    this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delay / this.playback.pace + (b.mob ? 0.5 : 1.5));
   }
 
   // --- To the server --------------------------------------------------------------------
