@@ -61,4 +61,32 @@ describe('occlusion (cave) culling', () => {
     r.cull(8, 40, 8);
     expect(r.isSectionVisible(8, 40, 8)).toBe(true);
   }, 20000); // builds and lights real chunks: about 4 s here, close to the 5 s default
+
+  it('water that flows where nobody sees it is drawn anew only once the way there opens', () => {
+    const w = stoneWorld(2, 100);
+    for (let y = 33; y <= 46; y++) for (let z = 1; z < 15; z++) for (let x = 1; x < 15; x++) w.setBlock(x, y, z, B.AIR);
+    const r = new ChunkRenderer(w, {} as WorkerPool, { opaque: new THREE.MeshBasicMaterial(), water: new THREE.MeshBasicMaterial() });
+    r.radius = 2;
+    r.setCenter(0, 0, true);
+    r.cull(8, 110, 8);
+    r.meshAllNow();
+    r.cull(8, 130, 8); r.cull(8, 110, 8);
+    expect(r.isSectionVisible(8, 40, 8)).toBe(false);
+    expect(r.pendingWork).toBe(0);
+    // In the cave: no work. On top of the land: work.
+    w.setBlock(8, 40, 8, B.WATER);
+    expect(r.pendingWork).toBe(0);
+    w.setBlock(8, 100, 8, B.WATER);
+    expect(r.pendingWork).toBeGreaterThan(0);
+    r.remeshNow((r as unknown as { constructor: { key(x: number, y: number, z: number): number } }).constructor.key(0, 10, 0));
+    // A block that is no water is never put off: it may open a way.
+    const before = r.pendingWork;
+    w.setBlock(8, 38, 8, B.STONE);
+    expect(r.pendingWork).toBeGreaterThan(before);
+    r.cull(8, 40, 8);
+    // From inside the cave its water is due.
+    const dirty = (r as unknown as { dirty: Set<number>; waiting: Set<number> });
+    expect(dirty.waiting.size).toBe(0);
+    expect(dirty.dirty.size).toBeGreaterThan(0);
+  }, 20000);
 });

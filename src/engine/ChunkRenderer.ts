@@ -41,6 +41,12 @@ export class ChunkRenderer {
   private sections = new Map<number, SectionMeshes>();
   private meshedColumns = new Set<number>();
   private dirty = new Set<number>();
+  /**
+   * Water that flowed on or light that changed where nobody can see it (caves
+   * under the land, mostly): drawn anew only when the way there opens. Neither
+   * changes what one can see through, so the walk of `cull` stays right.
+   */
+  private waiting = new Set<number>();
   /** To be remeshed on this thread before the next picture. */
   private urgent = new Set<number>();
   private eye = new THREE.Vector3();
@@ -94,6 +100,7 @@ export class ChunkRenderer {
     for (const f of this.deaf) f();
     for (const ck of [...this.meshedColumns]) this.removeColumn(Math.floor(ck / 0x400000) - 0x200000, (ck % 0x400000) - 0x200000);
     this.dirty.clear();
+    this.waiting.clear();
     this.urgent.clear();
     this.results.length = 0;
     this.visibility.clear();
@@ -110,8 +117,19 @@ export class ChunkRenderer {
       const [cx, sy, cz] = ChunkRenderer.unkey(k);
       if (!this.meshedColumns.has(chunkKey(cx, cz))) continue;
       const chunk = this.world.getChunk(cx, cz);
-      if (chunk && (chunk.sections[sy] || this.sections.has(k))) this.dirty.add(k);
+      if (chunk && (chunk.sections[sy] || this.sections.has(k))) this.soon(k);
     }
+  }
+
+  /** Draw a section anew, when it can be seen: with the next pictures, or once it can. */
+  private soon(k: number): void {
+    if (this.occlusionCulling && this.visibleSet.size > 0 && !this.visibleSet.has(k)) this.waiting.add(k);
+    else this.dirty.add(k);
+  }
+
+  /** Those that waited and can be seen now. */
+  private wake(all: boolean): void {
+    for (const k of this.waiting) if (all || this.visibleSet.has(k)) { this.waiting.delete(k); this.dirty.add(k); }
   }
 
   private static key(cx: number, sy: number, cz: number): number {
@@ -155,6 +173,7 @@ export class ChunkRenderer {
     for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
       const k = ChunkRenderer.key(cx, sy, cz);
       this.dirty.delete(k);
+      this.waiting.delete(k);
       this.urgent.delete(k);
       this.inflight.delete(k);
       this.versions.set(k, (this.versions.get(k) ?? 0) + 1); // invalidate in-flight work
@@ -200,23 +219,27 @@ export class ChunkRenderer {
     // The edited section (and neighbours sharing the edited border). Sections
     // whose light changed further away arrive through onLightChanged.
     const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= NEAR_EDIT;
-    const into = near && !(flows(ch.prev) && flows(ch.id)) ? this.urgent : this.dirty;
+    const flowed = flows(ch.prev) && flows(ch.id);
     const syMin = Math.max(0, ly === 0 ? sy - 1 : sy), syMax = Math.min(SECTIONS_PER_CHUNK - 1, ly === 15 ? sy + 1 : sy);
     for (const x of xs) for (const z of zs) {
       if (!this.meshedColumns.has(chunkKey(x, z))) continue;
-      for (let y = syMin; y <= syMax; y++) into.add(ChunkRenderer.key(x, y, z));
+      for (let y = syMin; y <= syMax; y++) {
+        const k = ChunkRenderer.key(x, y, z);
+        if (flowed) this.soon(k); else if (near) this.urgent.add(k); else this.dirty.add(k);
+      }
     }
   }
 
   /** Mesh every pending section synchronously (tests and tools). */
   meshAllNow(): void {
-    for (const k of [...this.urgent, ...this.dirty]) this.remeshNow(k);
+    for (const k of [...this.urgent, ...this.dirty, ...this.waiting]) this.remeshNow(k);
   }
 
   /** Synchronous remesh on the main thread. */
   remeshNow(k: number): void {
     const [cx, sy, cz] = ChunkRenderer.unkey(k);
     this.dirty.delete(k);
+    this.waiting.delete(k);
     this.urgent.delete(k);
     this.inflight.delete(k);
     const version = (this.versions.get(k) ?? 0) + 1;
@@ -255,6 +278,7 @@ export class ChunkRenderer {
         const again = this.sections.has(k);
         if (again && d > 2 && this.again.size >= mostAgain) continue;
         this.dirty.delete(k);
+        this.waiting.delete(k);
         const [cx, sy, cz] = ChunkRenderer.unkey(k);
         const chunk = this.world.getChunk(cx, cz);
         if (!chunk || !this.meshedColumns.has(chunkKey(cx, cz))) continue;
@@ -293,6 +317,7 @@ export class ChunkRenderer {
         this.culledSections = 0;
         for (const s of this.sections.values()) s.seen = true;
       }
+      this.wake(true);
       this.lastCullSection = NaN;
       return;
     }
@@ -334,6 +359,7 @@ export class ChunkRenderer {
       s.seen = v;
     }
     this.culledSections = culled;
+    this.wake(false);
   }
 
   private planes = new Float64Array(24);
@@ -470,6 +496,7 @@ export class ChunkRenderer {
     for (const k of [...this.sections.keys()]) this.disposeSection(k);
     this.meshedColumns.clear();
     this.dirty.clear();
+    this.waiting.clear();
     this.urgent.clear();
     this.inflight.clear();
     this.results.length = 0;
