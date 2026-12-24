@@ -145,7 +145,9 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Ink on a sign, wax on one, and one that is waxed already. */
   | 'signGlow' | 'signWax' | 'signWaxed'
   /** A redstone torch burns out; a note block plays (`count`: the note, 0 to 24); a dispenser puffs smoke (`count`: which way, 0 to 5: down, up, north, south, west, east). */
-  | 'fizz' | 'note' | 'dispensed';
+  | 'fizz' | 'note' | 'dispensed'
+  /** Drips of honey off someone who slides down it. */
+  | 'honeySlide';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */

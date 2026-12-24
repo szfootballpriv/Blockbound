@@ -253,7 +253,7 @@ export class InventoryScreen {
       const n = this.menu!.slots.length;
       top = `
         <div class="title">${esc(this.menu!.title ?? (n > 27 ? 'Large Chest' : 'Chest'))}</div>
-        <div class="grid chest-grid" data-menu-grid="0-${n - 1}" data-testid="chest"></div>`;
+        <div class="grid chest-grid${n < 27 ? ' box-grid' : ''}"${n < 27 ? ` style="--cols:${n === 9 ? 3 : n}"` : ''} data-menu-grid="0-${n - 1}" data-testid="chest"></div>`;
     } else if (L === 'furnace') {
       top = `
         <div class="title">${this.menu!.title ?? 'Furnace'}</div>

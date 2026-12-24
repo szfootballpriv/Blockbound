@@ -61,6 +61,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
       s.fxAt('note', x + 0.5, y + 1.2, z + 0.5, note);
     },
     prime: (x, y, z) => s.lightTnt(x, y, z),
+    dispense: (x, y, z, id) => s.dispensers.fire(x, y, z, id),
     wreck: (x, y, z) => s.wreck(x, y, z),
     quietly: (cells, f) => s.quietly(cells, f),
     holds: (x, y, z, id) => canSurvive(s.sim.reader, x, y, z, id),
@@ -95,6 +96,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   const be = s.blockEntities, menu = BLOCKS[id].menu;
   if (B.CHEST_STATE[id]) { const parts = s.chestParts(x, y, z); return parts ? fullness(parts.flatMap((c) => c.items)) : 0; }
   if (B.IS_BARREL[id]) return fullness(be.chestAt(x, y, z)!.items);
+  if (menu === 'dispenser' || menu === 'hopper') return fullness(be.chestAt(x, y, z)!.items);
   if (menu === 'furnace') return fullness(be.furnaceAt(x, y, z)?.items ?? []);
   if (B.STAND_BOTTLES[id] >= 0) return fullness(be.standAt(x, y, z)!.items);
   if (B.CAULDRON_LEVEL[id] >= 0) return B.CAULDRON_LEVEL[id];

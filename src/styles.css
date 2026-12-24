@@ -286,6 +286,8 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .grid { display: grid; grid-template-columns: repeat(9, calc(18 * var(--px))); gap: 0; }
 .grid + .grid { margin-top: calc(4 * var(--px)); }
 .chest-grid { margin-bottom: calc(5 * var(--px)); }
+/* A dispenser's nine and a hopper's five, in the middle. */
+.box-grid { grid-template-columns: repeat(var(--cols), calc(18 * var(--px))); justify-content: center; width: calc(162 * var(--px)); }
 .inv-slot {
   width: calc(18 * var(--px)); height: calc(18 * var(--px)); position: relative;
   background: #8b8b8b;

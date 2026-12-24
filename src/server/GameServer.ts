@@ -79,6 +79,8 @@ import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
 import { fertilizeNether } from './netherPlants';
+import { box, containerAt, Hoppers, type Container } from './containers';
+import { Dispensers } from './redstone/dispensers';
 
 /** Things a player did or that happened to them, for statistics. */
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
@@ -229,6 +231,8 @@ const SPAWN_GROUND = new Set([B.GRASS_BLOCK, B.SAND, B.RED_SAND, B.SNOW_BLOCK, B
  * teleport counter, and a dedicated multiplayer server reuses this class with
  * network transports instead of direct callbacks.
  */
+/** Can water or lava be poured where this block is? */
+const takesFluid = (id: number): boolean => id === AIR || IS_REPLACEABLE[id] === 1 || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0;
 /** Which way and how far Punch throws whoever an arrow hits (vanilla AbstractArrow.doKnockback). */
 function shoved(a: Arrow): [number, number] {
   const l = Math.hypot(a.vx, a.vz);
@@ -248,6 +252,8 @@ export class GameServer {
   readonly sim: WorldSim;
   /** Dust, switches, and all they work. */
   readonly redstone: Redstone;
+  readonly hoppers: Hoppers;
+  readonly dispensers: Dispensers;
   /** Signs, shelves, campfires, and what tools do to blocks. */
   readonly uses: BlockUses;
   readonly entities: EntityManager;
@@ -318,6 +324,8 @@ export class GameServer {
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.uses = new BlockUses(this);
+    this.hoppers = new Hoppers(this);
+    this.dispensers = new Dispensers(this);
     this.sim.onSwitch = (x, y, z) => this.redstone.resume(x, y, z);
     this.sim.onExplosive = (x, y, z) => this.lightTnt(x, y, z);
     this.sim.onNest = (x, y, z) => {
@@ -495,6 +503,7 @@ export class GameServer {
     this.portals = new Portals(this, opts.portals);
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.touched = (x, y, z) => this.redstone.outputChanged(x, y, z);
+    this.blockEntities.runHoppers = (all) => this.hoppers.run(all);
     this.blockEntities.hiveHost = {
       world, rand,
       beesStayHome: () => this.sim.weather.raining || !this.isDayNow(),
@@ -889,7 +898,9 @@ export class GameServer {
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     const falling = p.stats.fallDistance;
     const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking)) >= 0;
-    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught || (dy < 0 && dy > -0.2 && byHoney(this.world, p, PLAYER_WIDTH / 2, poseHeight(p.sneaking))), flying: p.flying }, this.softness(p));
+    const slides = dy < -0.04 && dy > -0.2 && !p.onGround && !p.flying && byHoney(this.world, p, PLAYER_WIDTH / 2, poseHeight(p.sneaking));
+    if (slides) this.smear(p);
+    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught || slides, flying: p.flying }, this.softness(p));
     // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
     if (p.onGround && falling > 0.5) {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
@@ -1634,8 +1645,7 @@ export class GameServer {
     const w = this.world, charge = B.ANCHOR_CHARGE[w.getBlock(x, y, z)], held = p.inventory.selectedStack()?.item;
     if (charge < 0 || p.stats.dead || p.gameMode === 'spectator') return false;
     if (charge < 4 && held === 'blockbound:glowstone') {
-      w.setBlock(x, y, z, B.RESPAWN_ANCHORS[charge + 1]);
-      this.fx('chargeAnchor', x + 0.5, y + 0.5, z + 0.5);
+      this.chargeAnchor(x, y, z);
       if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
       return true;
     }
@@ -1655,6 +1665,10 @@ export class GameServer {
     return true;
   }
 
+  chargeAnchor(x: number, y: number, z: number): void {
+    this.world.setBlock(x, y, z, B.RESPAWN_ANCHORS[B.ANCHOR_CHARGE[this.world.getBlock(x, y, z)] + 1]);
+    this.fx('chargeAnchor', x + 0.5, y + 0.5, z + 0.5);
+  }
   /** Where there is room to stand around an anchor (vanilla findStandUpPosition): beside it, below, above, then on it. */
   private besideAnchor(x: number, y: number, z: number): { x: number; y: number; z: number } | null {
     const w = this.world, free = (id: number) => !IS_SOLID[id] && !FLUID_KIND[id] && FIRE_AGE[id] < 0;
@@ -2847,6 +2861,7 @@ export class GameServer {
     const moved: Mob[] = [];
     const flagged: Mob[] = [];
     for (const m of mobs.mobs.values()) {
+      if (m.sliding) this.smear(m);
       if (Math.abs(m.x - m.sentX) + Math.abs(m.y - m.sentY) + Math.abs(m.z - m.sentZ) > 1e-4
         || Math.abs(m.yaw - m.sentYaw) + Math.abs(m.headYaw - m.sentHead) + Math.abs(m.pitch - m.sentPitch) > 1e-3) moved.push(m);
       if (m.flags !== m.sentFlags || m.extraVersion !== m.sentExtraVersion) flagged.push(m);
@@ -2998,6 +3013,15 @@ export class GameServer {
     return cells.map(([cx, cz]) => this.blockEntities.chestAt(cx, y, cz)!);
   }
 
+  /** What a hopper or a dropper reaches at a place: the block there, or something on wheels or afloat (vanilla HopperBlockEntity.getContainerAt). */
+  containerNear(x: number, y: number, z: number): Container | null {
+    const c = containerAt(this, x, y, z);
+    if (c) return c;
+    const all: Container[] = [];
+    for (const m of this.mobs.touching(x, y, z, x + 1, y + 1, z + 1)) { const hold = m.craft?.hold; if (hold) all.push(box([hold], () => { hold.version++; })); }
+    return all.length ? all[Math.floor(this.rand() * all.length)] : null;
+  }
+
   /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */
   private openBlockMenu(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const id = this.world.getBlock(x, y, z);
@@ -3012,6 +3036,9 @@ export class GameServer {
     } else if (kind === 'barrel') {
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.filled(c), 'Barrel'));
       this.lift(p, 'barrel', x + 0.5, y + 0.5, z + 0.5);
+    } else if (kind === 'dispenser' || kind === 'hopper') {
+      const c = this.blockEntities.chestAt(x, y, z)!, here = () => !c.removed && this.nearBlock(p, x, y, z) && !p.stats.dead;
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [c], here, (it) => this.blockEntities.filled(it), B.RS_STATE[id]!.kind === 'dropper' ? 'Dropper' : kind === 'hopper' ? 'Item Hopper' : 'Dispenser'));
     } else if (kind === 'stonecutter') {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
@@ -3200,27 +3227,31 @@ export class GameServer {
    * come out and are not pleased, unless there is smoke to lull them.
    */
   private takeHoney(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    const held = p.inventory.selectedStack(), st = B.HIVE_STATE[this.world.getBlock(x, y, z)]!;
+    const held = p.inventory.selectedStack();
     if (held?.item !== 'blockbound:shears' && held?.item !== 'blockbound:glass_bottle') return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-    if (held.item === 'blockbound:shears') {
-      this.entities.popResource(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
-      this.damageHeldItem(p, 1);
-      this.fx('shearHive', x + 0.5, y + 0.5, z + 0.5);
-    } else {
+    const shears = held.item === 'blockbound:shears';
+    if (shears) this.damageHeldItem(p, 1);
+    else {
       if (p.gameMode !== 'creative') p.inventory.removeFromSlot(p.inventory.selected, 1);
       if (!p.inventory.slots[p.inventory.selected]) p.inventory.slots[p.inventory.selected] = { item: 'blockbound:honey_bottle', count: 1 };
       else if (p.inventory.add('blockbound:honey_bottle', 1) > 0 && p.gameMode !== 'creative') this.throwItem(p, { item: 'blockbound:honey_bottle', count: 1 });
       this.markInv(p);
-      this.fx('fillBottle', x + 0.5, y + 0.5, z + 0.5);
     }
-    this.world.setBlock(x, y, z, B.hiveBlock({ ...st, honey: 0 }));
+    this.robHive(x, y, z, shears, p.id);
+    return true;
+  }
+  /** The honey is out of the hive here: as combs that fall out, or into a bottle. The bees blame `by`, if anyone. */
+  robHive(x: number, y: number, z: number, shears: boolean, by: string | null): void {
+    if (shears) this.entities.popResource(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
+    this.fx(shears ? 'shearHive' : 'fillBottle', x + 0.5, y + 0.5, z + 0.5);
+    this.world.setBlock(x, y, z, B.hiveBlock({ ...B.HIVE_STATE[this.world.getBlock(x, y, z)]!, honey: 0 }));
     const h = this.blockEntities.hiveAt(x, y, z)!;
     if (h.bees.length > 0 && !this.uses.smoky(x, y, z)) { // vanilla: with nobody home, or smoke below, nobody minds
-      this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, h.empty(this.blockEntities.hiveHost!), p.id);
+      const out = h.empty(this.blockEntities.hiveHost!);
+      if (by !== null) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, out, by);
       this.blockEntities.markDirty(h);
     }
-    return true;
   }
 
   /**
@@ -3389,6 +3420,11 @@ export class GameServer {
   }
 
   /** Wear the selected tool; it breaks when its durability runs out. */
+  /** Someone slides down a block of honey: now and then one hears it, and sees it drip (vanilla HoneyBlock.maybeDoSlideEffects). */
+  private smear(o: { x: number; y: number; z: number }): void {
+    if (this.rand() < 0.2) this.sound('block.honey_block.slide', o.x, o.y, o.z);
+    if (this.rand() < 0.2) this.fx('honeySlide', o.x, o.y, o.z);
+  }
   damageHeldItem(p: ServerPlayer, amount: number): void {
     this.damageItemIn(p, p.inventory.selected, amount);
   }
@@ -3459,18 +3495,26 @@ export class GameServer {
   private useComposter(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const w = this.world;
     if (B.COMPOST_LEVEL[w.getBlock(x, y, z)] < 0) return false;
-    if (emptyComposter(w, x, y, z)) {
+    if (this.composterEmptied(x, y, z)) {
       this.entities.popResource(x, y + 1, z, { item: 'blockbound:bone_meal', count: 1 });
-      this.sound('block.composter.empty', x + 0.5, y + 0.5, z + 0.5);
       return true;
     }
     const st = p.inventory.selectedStack();
     if (!st || !compostChance(st.item)) return false;
-    const { used, grew } = compost(w, x, y, z, st.item, () => this.rng.next());
-    if (!used) return true; // full, and settling
-    this.composted(x, y, z, grew);
-    if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+    if (this.compostHere(x, y, z, st.item)) this.spendOne(p); // (else full, and settling)
     return true;
+  }
+  /** Take the bone meal out of a composter that is ready. */
+  composterEmptied(x: number, y: number, z: number): boolean {
+    if (!emptyComposter(this.world, x, y, z)) return false;
+    this.sound('block.composter.empty', x + 0.5, y + 0.5, z + 0.5);
+    return true;
+  }
+  /** One of an item goes into a composter; false when it takes no more. */
+  compostHere(x: number, y: number, z: number, item: string): boolean {
+    const { used, grew } = compost(this.world, x, y, z, item, () => this.rng.next());
+    if (used) this.composted(x, y, z, grew);
+    return used;
   }
   /** Something went into a composter: a rustle, and green sparks when it rose. */
   private composted(x: number, y: number, z: number, grew: boolean): void {
@@ -3601,11 +3645,9 @@ export class GameServer {
     const creative = p.gameMode === 'creative';
     if (item.fluid === '') {
       const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach, true);
-      if (!hit || !FLUID_KIND[hit.block] || FLUID_LEVEL[hit.block] !== 0 || (B.remnant(hit.block) !== AIR && !CURRENT[hit.block]) || !w.isLoadedAt(hit.x, hit.z) || (this.rules && !this.rules.mayBreak(hit.x, hit.y, hit.z))) return false; // no water out of seagrass
-      const lava = FLUID_KIND[hit.block] === FLUID_LAVA;
-      w.setBlock(hit.x, hit.y, hit.z, AIR);
-      this.fx(lava ? 'fillLava' : 'fillWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
-      const filled = lava ? 'blockbound:lava_bucket' : 'blockbound:water_bucket';
+      if (!hit || (this.rules && !this.rules.mayBreak(hit.x, hit.y, hit.z))) return false;
+      const filled = this.scoop(hit.x, hit.y, hit.z);
+      if (!filled) return false;
       // vanilla ItemUtils.createFilledResult: creative keeps the empty bucket and gains a full one it lacks.
       if (creative) {
         if (p.inventory.findSlot(filled) < 0) p.inventory.add(filled, 1);
@@ -3621,18 +3663,37 @@ export class GameServer {
     }
     const hit = raycast(w, ex, ey, ez, dx, dy, dz, reach);
     if (!hit) return false;
-    const fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
-    const holds = (id: number) => id === AIR || IS_REPLACEABLE[id] === 1 || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0;
     let [tx, ty, tz] = [hit.x, hit.y, hit.z];
-    if (!holds(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
+    if (!takesFluid(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
     if (ty < w.minY || ty >= MAX_Y || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     if (item.fluid === 'water' && !item.holds && this.mayChange(hit.x, hit.y, hit.z) && !w.dimension.ultraWarm && this.uses.douse(hit.x, hit.y, hit.z)) {
       this.fx('emptyWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
       if (!creative) { p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 }; this.markInv(p); }
       return true;
     }
+    if (!this.pour(stack, tx, ty, tz, yaw)) { this.reject(p, 'useItem', 'occupied'); return false; }
+    if (!creative) {
+      p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };
+      this.markInv(p);
+    }
+    return true;
+  }
+
+  /** Take the source out of a cell: the bucket it fills, or null when there is none to take (vanilla BucketPickup). */
+  scoop(x: number, y: number, z: number): string | null {
+    const w = this.world, id = w.getBlock(x, y, z);
+    if (!FLUID_KIND[id] || FLUID_LEVEL[id] !== 0 || (B.remnant(id) !== AIR && !CURRENT[id]) || !w.isLoadedAt(x, z)) return null; // (no water out of seagrass)
+    const lava = FLUID_KIND[id] === FLUID_LAVA;
+    w.setBlock(x, y, z, AIR);
+    this.fx(lava ? 'fillLava' : 'fillWater', x + 0.5, y + 0.5, z + 0.5);
+    return lava ? 'blockbound:lava_bucket' : 'blockbound:water_bucket';
+  }
+
+  /** Pour a bucket out into a cell, with what swims in it (vanilla BucketItem.emptyContents); false when there is no room for it. */
+  pour(stack: ItemStack, tx: number, ty: number, tz: number, yaw: number): boolean {
+    const w = this.world, item = getItem(stack.item)!, fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
     const there = w.getBlock(tx, ty, tz);
-    if (!holds(there)) { this.reject(p, 'useItem', 'occupied'); return false; }
+    if (!takesFluid(there)) return false;
     // vanilla: water goes up in steam where the air burns.
     const boils = item.fluid === 'water' && w.dimension.ultraWarm;
     if (boils) this.fx('boil', tx + 0.5, ty + 0.5, tz + 0.5);
@@ -3650,10 +3711,6 @@ export class GameServer {
       if (m.type === 'axolotl') m.setGrowAge(bucketAge(stack.data));
       m.persistent = true; // vanilla FromBucket
       if (stack.name) m.customName = stack.name;
-    }
-    if (!creative) {
-      p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 };
-      this.markInv(p);
     }
     return true;
   }
@@ -3710,7 +3767,7 @@ export class GameServer {
   }
 
   /** The equip sound of a piece of armor, heard by everyone near the wearer. */
-  private equipFx(p: ServerPlayer, item: string): void {
+  equipFx(p: ServerPlayer, item: string): void {
     const material = getItem(item)?.armor?.material;
     if (material) this.fx('equip', p.x, p.y + 1, p.z, material);
   }
@@ -3739,10 +3796,20 @@ export class GameServer {
    * grow, whether or not it did, with green sparkles.
    */
   fertilize(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    const w = this.world;
-    const id = w.getBlock(x, y, z);
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-    const rng = this.rng;
+    return this.fertilizeAt(x, y, z) && this.spendOne(p);
+  }
+  /** One of what is in hand is used up. */
+  private spendOne(p: ServerPlayer): true {
+    if (p.gameMode !== 'creative') {
+      p.inventory.removeFromSlot(p.inventory.selected, 1);
+      this.markInv(p);
+    }
+    return true;
+  }
+  /** Bone meal on what grows at a place, whoever puts it there; false when it does nothing. */
+  fertilizeAt(x: number, y: number, z: number): boolean {
+    const w = this.world, rng = this.rng, id = w.getBlock(x, y, z);
     let wide = false;
     const age = B.CROP_AGE[id];
     if (age >= 0) {
@@ -3785,10 +3852,6 @@ export class GameServer {
       wide = grew === 'wide';
     }
     this.fxAt('bonemeal', x + 0.5, y + (wide ? 1 : 0.5), z + 0.5, wide ? 30 : 15, wide ? 'wide' : undefined);
-    if (p.gameMode !== 'creative') {
-      p.inventory.removeFromSlot(p.inventory.selected, 1);
-      this.markInv(p);
-    }
     return true;
   }
 
@@ -3806,10 +3869,12 @@ export class GameServer {
    * clicked spot; seagrass already there may grow tall.
    */
   private fertilizeWater(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean {
-    const w = this.world, rng = this.rng;
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
-    const cx = x + n[0], cy = y + n[1], cz = z + n[2];
-    if (!this.inReach(p, x, y, z) || cy <= w.minY || cy >= MAX_Y || w.getBlock(cx, cy, cz) !== B.WATER || !IS_OPAQUE[w.getBlock(x, y, z)]) return false;
+    return this.inReach(p, x, y, z) && IS_OPAQUE[this.world.getBlock(x, y, z)] === 1 && this.fertilizeWaterAt(x + n[0], y + n[1], z + n[2]) && this.spendOne(p);
+  }
+  fertilizeWaterAt(cx: number, cy: number, cz: number): boolean {
+    const w = this.world, rng = this.rng;
+    if (cy <= w.minY || cy >= MAX_Y || w.getBlock(cx, cy, cz) !== B.WATER) return false;
     outer: for (let i = 0; i < 128; i++) {
       let px = cx, py = cy, pz = cz;
       for (let j = 0; j < i / 16; j++) {
@@ -3823,10 +3888,6 @@ export class GameServer {
       else if (here === B.SEAGRASS && rng.nextInt(10) === 0) this.growSeagrass(px, py, pz);
     }
     this.fxAt('bonemeal', cx + 0.5, cy + 0.5, cz + 0.5, 30, 'wide');
-    if (p.gameMode !== 'creative') {
-      p.inventory.removeFromSlot(p.inventory.selected, 1);
-      this.markInv(p);
-    }
     return true;
   }
 

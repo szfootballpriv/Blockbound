@@ -507,6 +507,7 @@ export class Game {
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
+        else if (msg.kind === 'honeySlide') this.particles.crumbs(msg.x, msg.y, msg.z, B.HONEY_BLOCK, 5);
         else if (msg.kind === 'note') this.particles.note(msg.x, msg.y, msg.z, (msg.count ?? 0) / 24);
         else if (msg.kind === 'fizz') { for (let i = 0; i < 5; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y + (Math.random() - 0.5) * 0.6, msg.z + (Math.random() - 0.5) * 0.6); }
         else if (msg.kind === 'dispensed') {

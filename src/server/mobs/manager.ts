@@ -413,6 +413,8 @@ export class MobManager implements MobEnv {
     this.takeUp(m, got.slot, { ...st, count: got.count });
     return true;
   }
+  /** Put a chest on one that can carry it. */
+  loadUp(m: Mob): void { if (useOnMount(m, 'blockbound:chest') === 'used') this.sound(m, `entity.${familyOf(m.type) === 'llama' ? 'llama' : 'donkey'}.chest` as SoundName); }
   /** Something it found, in place of what it had there, which falls (vanilla Mob.equipItemIfPossible). */
   private takeUp(m: Mob, slot: EquipSlot, st: ItemStack): void {
     const cur = m.equipment[slot];

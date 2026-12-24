@@ -497,6 +497,8 @@ export class Mob implements MovingBody {
   private pathProgressTick = 0;
   /** Tamed animals: the owning player's id (vanilla TamableAnimal owner); null when wild. */
   owner: string | null = null;
+  /** On its way down a wall of honey. */
+  sliding = false;
   /** Told to sit by its owner (vanilla orderedToSit), and sitting now (vanilla isInSittingPose). */
   orderedToSit = false;
   sitting = false;
@@ -1542,7 +1544,8 @@ export class Mob implements MovingBody {
     }
     if (this.def.lavaWalker) this.standOnLava(world);
     if (this.inWater && carryInBubbles(world, this, this.width / 2, this.height)) this.fallDistance = 0;
-    if (!this.inWater && !this.def.floats && slideDown(world, this, this.width / 2, this.height)) this.fallDistance = 0;
+    this.sliding = !this.inWater && !this.def.floats && slideDown(world, this, this.width / 2, this.height);
+    if (this.sliding) this.fallDistance = 0;
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
     if (this.def.climbs) this.climbing = this.horizontalCollision && (!this.def.wild || treeBy(world, this)); // a leopard climbs trees only

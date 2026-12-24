@@ -36,6 +36,8 @@ export interface RedstoneHost {
   sunAngle(): number;
   /** A note block plays. */
   note(x: number, y: number, z: number, note: number): void;
+  /** A dispenser or a dropper has its turn. */
+  dispense(x: number, y: number, z: number, id: number): void;
   /** TNT here is set off; the block is gone already. */
   prime(x: number, y: number, z: number): void;
   /** A block breaks and leaves what it leaves without a tool; what belongs to it goes with it. */
@@ -519,6 +521,23 @@ export class Redstone implements SignalReader {
         this.put(x, y, z, rsBlock({ ...s, powered: on }), TELL);
       },
     };
+    // --- Dispensers, droppers, hoppers (vanilla DispenserBlock, HopperBlock)
+    parts[DISPENSER] = {
+      // Like a piston it also hears what powers the block above it, once something tells it to look.
+      tell: (x, y, z, id) => {
+        const s = rs<'dispenser' | 'dropper'>(id), on = this.powered(x, y, z) || this.powered(x, y + 1, z);
+        if (on === s.triggered) return;
+        if (on) this.schedule(x, y, z, id, 4);
+        this.put(x, y, z, rsBlock({ ...s, triggered: on }));
+      },
+      tick: (x, y, z, id) => this.host.dispense(x, y, z, id),
+    };
+    const open = (x: number, y: number, z: number, id: number) => {
+      const s = rs<'hopper'>(id), on = !this.powered(x, y, z);
+      if (on !== s.enabled) this.put(x, y, z, rsBlock({ ...s, enabled: on }));
+    };
+    parts[HOPPER] = { tell: open, placed: open };
+
     const blow = (x: number, y: number, z: number) => { if (this.powered(x, y, z)) this.prime(x, y, z); };
     parts[EXPLOSIVE] = { tell: blow, placed: blow };
     parts[DOOR] = {

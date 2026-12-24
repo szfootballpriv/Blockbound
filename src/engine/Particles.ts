@@ -165,6 +165,12 @@ export class Particles {
     }
   }
 
+  /** Bits of a block that come out of one spot (vanilla BlockParticleOption without a push). */
+  crumbs(x: number, y: number, z: number, blockId: number, n: number): void {
+    const look = this.blockLook(BLOCKS[blockId], x, z);
+    for (let i = 0; i < n; i++) this.spawn(x, y, z, 0, 0, 0, look.layer, look.r, look.g, look.b, 0.1 * (Math.random() * 0.5 + 0.5));
+  }
+
   /** One tick of mining: a small chip off the face being hit (vanilla ParticleEngine.crack). */
   blockHit(x: number, y: number, z: number, blockId: number, face: number): void {
     const def = BLOCKS[blockId];

@@ -168,33 +168,53 @@ export class Furnace {
 
 export const CHEST_SIZE = 27;
 
-export interface SavedChest { type: 'chest'; x: number; y: number; z: number; items: (ItemStack | null)[] }
+export interface SavedChest { type: 'chest'; x: number; y: number; z: number; items: (ItemStack | null)[]; /** Of a hopper: ticks until it moves the next thing. */ wait?: number }
 
-/** What one chest block holds (vanilla ChestBlockEntity); a double chest is two of these side by side. */
+/** What one chest block holds (vanilla ChestBlockEntity); a double chest is two of these side by side. Barrels, dispensers, droppers and hoppers are the same with room for more or less. */
 export class Chest {
   readonly type = 'chest' as const;
-  readonly items: (ItemStack | null)[] = new Array<ItemStack | null>(CHEST_SIZE).fill(null);
+  readonly items: (ItemStack | null)[];
   removed = false;
   /** Bumped on every change; everyone looking inside is sent it again. */
   version = 0;
 
-  constructor(readonly x: number, readonly y: number, readonly z: number) {}
+  constructor(readonly x: number, readonly y: number, readonly z: number, size = CHEST_SIZE) { this.items = new Array<ItemStack | null>(size).fill(null); }
 
   save(): SavedChest {
     return { type: 'chest', x: this.x, y: this.y, z: this.z, items: this.items.map((s) => (s ? copyStack(s) : null)) };
   }
 
-  static load(s: SavedChest): Chest {
-    const c = new Chest(s.x, s.y, s.z);
-    for (let i = 0; i < CHEST_SIZE; i++) {
+  static load(s: SavedChest, id = 0): Chest {
+    const c = holderOf(id) === HOPPER_BOX ? new Hopper(s.x, s.y, s.z) : new Chest(s.x, s.y, s.z, SIZES[holderOf(id)] || CHEST_SIZE);
+    for (let i = 0; i < c.items.length; i++) {
       const st = s.items?.[i];
       if (st && getItem(st.item) && st.count > 0) c.items[i] = sanitize(st);
     }
+    if (c instanceof Hopper) c.wait = Math.max(0, Math.min(HOPPER_WAIT, (s.wait ?? 0) | 0));
     return c;
   }
 }
 
-const holdsItems = (id: number) => !!CHEST_STATE[id] || IS_BARREL[id] === 1;
+/** Ticks between one thing a hopper moves and the next. */
+export const HOPPER_WAIT = 8;
+/** What a hopper holds, and how long it rests (vanilla HopperBlockEntity). */
+export class Hopper extends Chest {
+  wait = 0;
+  /** The tick it last had its turn: one that already had it this tick rests the longer. */
+  turn = 0;
+  constructor(x: number, y: number, z: number) { super(x, y, z, SIZES[HOPPER_BOX]); }
+  save(): SavedChest { return { ...super.save(), ...(this.wait > 0 ? { wait: this.wait } : {}) }; }
+}
+
+/** Kinds of blocks that hold stacks, and how many. One turning into another kind drops what it held. */
+const CHEST_BOX = 1, BARREL_BOX = 2, DISPENSER_BOX = 3, DROPPER_BOX = 4, HOPPER_BOX = 5, SIZES = [0, CHEST_SIZE, CHEST_SIZE, 9, 9, 5];
+const holderOf = (id: number): number => {
+  if (CHEST_STATE[id]) return CHEST_BOX;
+  if (IS_BARREL[id] === 1) return BARREL_BOX;
+  const k = RS_STATE[id]?.kind;
+  return k === 'dispenser' ? DISPENSER_BOX : k === 'dropper' ? DROPPER_BOX : k === 'hopper' ? HOPPER_BOX : 0;
+};
+const holdsItems = (id: number) => holderOf(id) !== 0;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /** What a sign, shelf, campfire, banner or jukebox keeps (world/blockData.ts); clients near it are shown it. */
@@ -210,6 +230,10 @@ const stackOf = (v: unknown): ItemStack | null => { const s = v as ItemStack | n
 export class BlockEntityManager {
   readonly furnaces = new Map<string, Furnace>();
   readonly chests = new Map<string, Chest>();
+  /** Those of them that are hoppers, in the order they move things. */
+  readonly hoppers = new Set<Hopper>();
+  /** One tick of every hopper (set by the server). */
+  runHoppers: ((all: Iterable<Hopper>) => void) | null = null;
   readonly hives = new Map<string, Hive>();
   readonly stands = new Map<string, BrewingStand>();
   readonly spawners = new Map<string, MobSpawner>();
@@ -232,7 +256,9 @@ export class BlockEntityManager {
       const was = getBlock(ch.prev).menu === 'furnace', now = getBlock(ch.id).menu === 'furnace';
       if (was && (!now || furnaceKind(ch.prev) !== furnaceKind(ch.id))) this.removeFurnace(ch.x, ch.y, ch.z, true);
       if (now) this.furnaceAt(ch.x, ch.y, ch.z, true);
-      if (IS_BARREL[ch.prev] && !IS_BARREL[ch.id]) this.removeChest(ch.x, ch.y, ch.z);
+      const held = holderOf(ch.prev), holds = holderOf(ch.id);
+      if (held > CHEST_BOX && held !== holds) this.removeChest(ch.x, ch.y, ch.z);
+      if (holds === HOPPER_BOX) this.chestAt(ch.x, ch.y, ch.z);
       if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
       if (ch.prev === SPAWNER && ch.id !== SPAWNER) { const s = this.spawners.get(key(ch.x, ch.y, ch.z)); if (s) { s.removed = true; this.spawners.delete(key(ch.x, ch.y, ch.z)); } }
       else if (ch.id === SPAWNER && ch.prev !== SPAWNER) this.spawners.set(key(ch.x, ch.y, ch.z), new MobSpawner(ch.x, ch.y, ch.z));
@@ -264,13 +290,15 @@ export class BlockEntityManager {
     return f;
   }
 
-  /** The contents of the chest or barrel at (x, y, z), or null when there is none there. */
+  /** The contents of the chest, barrel, dispenser, dropper or hopper at (x, y, z), or null when there is none there. */
   chestAt(x: number, y: number, z: number): Chest | null {
-    if (!holdsItems(this.world.getBlock(x, y, z))) return null;
+    const box = holderOf(this.world.getBlock(x, y, z));
+    if (!box) return null;
     let c = this.chests.get(key(x, y, z));
-    if (!c) this.chests.set(key(x, y, z), c = new Chest(x, y, z));
+    if (!c) this.keep(c = box === HOPPER_BOX ? new Hopper(x, y, z) : new Chest(x, y, z, SIZES[box]));
     return c;
   }
+  private keep(c: Chest): void { this.chests.set(key(c.x, c.y, c.z), c); if (c instanceof Hopper) this.hoppers.add(c); }
 
   /** The brewing stand at (x, y, z), or null. */
   standAt(x: number, y: number, z: number): BrewingStand | null {
@@ -328,6 +356,7 @@ export class BlockEntityManager {
     if (!c) return;
     c.removed = true;
     this.chests.delete(key(x, y, z));
+    if (c instanceof Hopper) this.hoppers.delete(c);
     for (const s of c.items) if (s) this.spill(x, y, z, s);
   }
 
@@ -365,6 +394,7 @@ export class BlockEntityManager {
       if (changed) this.markDirty(b);
       if (b.version !== b.told) { b.told = b.version; this.touched?.(b.x, b.y, b.z); }
     }
+    if (this.hoppers.size) this.runHoppers?.(this.hoppers);
     if (this.spawnerWorld) for (const s of this.spawners.values()) if (s.tick(this.spawnerWorld)) this.markDirty(s);
     this.ticks++;
     if (this.hiveHost) for (const h of this.hives.values()) {
@@ -393,10 +423,10 @@ export class BlockEntityManager {
       if (s.type === 'moving') { this.moveOn(s); continue; }
       if (s.type === 'chest') {
         if (!holdsItems(this.world.getBlock(s.x, s.y, s.z))) continue;
-        const c = Chest.load(s), { loot, seed } = s as { loot?: string; seed?: number };
+        const c = Chest.load(s, this.world.getBlock(s.x, s.y, s.z)), { loot, seed } = s as { loot?: string; seed?: number };
         // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
         if (loot && Object.hasOwn(LOOT, loot)) { fillChest(c.items, loot, seed ?? 0); chunk.dirty = chunk.modified = true; }
-        this.chests.set(key(s.x, s.y, s.z), c);
+        this.keep(c);
         continue;
       }
       if (s.type === 'data') {
@@ -438,7 +468,7 @@ export class BlockEntityManager {
     for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : this.furnaces).delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; if (f instanceof Hopper) this.hoppers.delete(f); (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     for (const [k, d] of this.kept) {
       if (Math.floor(d.x / CHUNK_SIZE) !== chunk.cx || Math.floor(d.z / CHUNK_SIZE) !== chunk.cz) continue;
