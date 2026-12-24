@@ -259,7 +259,8 @@ The brief is in [STAGE8_6_BRIEF.md](STAGE8_6_BRIEF.md), the results in [STAGE8_6
 
 Order may change; each item lists what already exists to build on.
 
-- **Combat additions:** tridents and tipped arrows. Melee, bows, crossbows,
+- **Combat additions:** maces, with a server setting for how many can ever be
+  crafted (asked for with Lifesteal), tridents and tipped arrows. Melee, bows, crossbows,
   shields and player armor are done.
 - **Texture pass (around Stage 12):** items and blocks another step closer to
   the newest Java version. Swords, tools, bows, crossbows, ingots, gems, coal,

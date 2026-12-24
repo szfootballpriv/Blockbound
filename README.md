@@ -315,6 +315,20 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
     both fighters are put back exactly as they were.
   - The arena cannot be dug, burned or left. What you place can be removed.
 
+- **Online servers** can also be:
+  - **Lifesteal**: kill a player and one of their hearts is yours. Everyone
+    starts with 10, the most is 20. Dying any other way costs nothing. At 0
+    you are banned until the owner lets you back in, with 10 again. (Owners
+    look on instead, and can set themselves back.)
+  - **Hardcore**: Hard, one life, then only watching.
+  - and in every mode but PvP Practice: a **border** (2000: nobody gets past
+    2000 blocks from the middle, at any height and in every dimension) and
+    **Combat Logging: Deadly** (for 15 seconds after a hit between players,
+    whoever leaves dies there).
+- **On the screen** (each can be hidden under Options): how long potion effects
+  last, the durability of your armor on the left, the combat timer on the right.
+  **Low Fire** makes the flames small when you burn.
+
 ## Project layout
 
 ```
