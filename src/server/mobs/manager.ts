@@ -1440,6 +1440,8 @@ export class MobManager implements MobEnv {
     }
     for (const [id, e] of m.effects) n.effects.set(id, { ...e });
     n.customName = m.customName;
+    n.sacred = m.sacred; n.glows = m.glows; n.uid = m.uid;
+    for (const t of m.tags) n.tags.add(t);
     if (familyOf(to) === 'zombie') {
       zombieAttributes(n, this.finalizeEnv, specialMultiplier(this.localDifficulty(n.x, n.y, n.z)));
       n.canBreakDoors = to !== 'drowned' && m.canBreakDoors;
@@ -1689,6 +1691,7 @@ export class MobManager implements MobEnv {
    * health lost.
    */
   hurt(m: Mob, amount: number, src: MobDamage): number {
+    if (m.sacred && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
     if (m.craft) return this.hurtCraft(m, amount, src);
     if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
@@ -1808,6 +1811,17 @@ export class MobManager implements MobEnv {
     m.vz = m.vz / 2 - nz;
     if (m.onGround) m.vy = Math.min(0.4, m.vy / 2 + strength);
   }
+
+  /** It is over with it, whatever it wears (vanilla Entity.kill); a boat or a cart is gone, and what was in it lies there. */
+  kill(m: Mob): void {
+    if (!m.alive) return;
+    if (m.lifeless) { for (const s of m.hold?.items.splice(0) ?? []) if (s) this.host.spawnItem(m.x, m.y, m.z, s); if (m.hold) m.hold.removed = true; this.remove(m); return; }
+    m.health = 0;
+    this.event(m, 'hurt');
+    this.die(m, { cause: 'generic' });
+  }
+  /** Does this kind stay where there are no monsters? */
+  staysOnPeaceful(type: MobType): boolean { return PEACEABLE.has(type); }
 
   private die(m: Mob, src: MobDamage): void {
     if (m.type === 'villager') {
@@ -2672,6 +2686,7 @@ export class MobManager implements MobEnv {
     if (m.def.craft || m.def.cart) {
       if (m.def.craft) m.craft = loadCraft(m.type as CraftType, s.craft, stack); else m.cart = loadCart(m.type as CartType, s.cart, stack);
       m.customName = cleanName(s.name) || null;
+      m.loadMarks(s);
       m.age = Math.max(0, Math.round(num(s.age, 0)));
       m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
       this.add(m);
@@ -2808,6 +2823,7 @@ export class MobManager implements MobEnv {
     m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
     for (const [id, e] of loadEffects(s.effects)) m.effects.set(id, e);
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
+    m.loadMarks(s);
     this.add(m);
     for (const ps of Array.isArray(s.passengers) ? s.passengers : []) {
       const r = this.load({ ...ps, x: m.x, y: m.y, z: m.z });

@@ -159,6 +159,12 @@ export interface SavedMob {
   carried?: string;
   /** Ticks until a portal takes it again (vanilla PortalCooldown). */
   portalWait?: number;
+  /** What commands made of it. */
+  noAi?: boolean;
+  invulnerable?: boolean;
+  glowing?: boolean;
+  tags?: string[];
+  uid?: string;
 }
 
 /** What makes one mount differ from the next, and what it wears and carries. */
@@ -245,8 +251,15 @@ export class Mob implements MovingBody {
   far = false;
   /** Never despawns (animals, named or picked-up mobs). */
   persistent: boolean;
-  /** vanilla NoAI: the mob stands still (not saved). */
+  /** vanilla NoAI: the mob stands still. */
   noAi = false;
+  /** Nothing hurts it but the void and commands (vanilla Invulnerable); it glows for good; and its tags. */
+  sacred = false;
+  glows = false;
+  readonly tags = new Set<string>();
+  /** What scores and lists know it by, once something asked (vanilla UUID). */
+  uid: string | null = null;
+  mark(rand: () => number): string { return this.uid ??= `~${[0, 1, 2].map(() => Math.floor(rand() * 0x100000).toString(36).padStart(4, '0')).join('')}`; }
   sheared = false;
   /** Sheep: wool colour (vanilla DyeColor, natural colours only). */
   colour: SheepColour = 'white';
@@ -809,7 +822,7 @@ export class Mob implements MovingBody {
       if (st.ench) e.glint = (e.glint ?? 0) | (s === 'mainhand' ? 1 : 4 << ARMOR_SLOTS.indexOf(s));
     }
     if (this.vehicle) { e.vehicle = this.vehicle.id; any = true; }
-    if (this.effects.has('glowing')) { e.glowing = true; any = true; }
+    if (this.glows || this.effects.has('glowing')) { e.glowing = true; any = true; }
     const c = this.effects.size ? effectColour(this.effects) : null;
     if (c !== null) { e.effectColour = c; any = true; }
     if (this.owner !== null) { e.owner = this.owner; e.collar = SHEEP_WOOL_COLOURS.indexOf(this.collar); any = true; }
@@ -917,11 +930,21 @@ export class Mob implements MovingBody {
     if (this.portalWait > 0) s.portalWait = this.portalWait;
     if (this.effects.size) s.effects = saveEffects(this.effects);
     if (this.passengers.length) s.passengers = this.passengers.filter((p) => p.alive).map((p) => p.save());
-    return s;
+    return Object.assign(s, this.saveMarks());
+  }
+  /** What commands have made of it, and called it. */
+  private saveMarks(): Partial<SavedMob> {
+    return { ...(this.noAi ? { noAi: true } : {}), ...(this.sacred ? { invulnerable: true } : {}), ...(this.glows ? { glowing: true } : {}), ...(this.tags.size ? { tags: [...this.tags] } : {}), ...(this.uid ? { uid: this.uid } : {}) };
+  }
+  loadMarks(s: SavedMob): void {
+    this.noAi = s.noAi === true; this.sacred = s.invulnerable === true; this.glows = s.glowing === true;
+    for (const t of Array.isArray(s.tags) ? s.tags : []) if (typeof t === 'string' && t && this.tags.size < 1024) this.tags.add(t);
+    if (typeof s.uid === 'string' && s.uid.startsWith('~')) this.uid = s.uid;
   }
 
   private saveBoat(): SavedMob {
     return {
+      ...this.saveMarks(),
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw, health: this.health, fire: 0, age: this.age, persistent: true,
       ...(this.craft ? { craft: saveCraft(this.craft) } : { cart: saveCart(this.cart!) }), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
     };

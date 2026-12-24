@@ -1,6 +1,8 @@
 import type { SoundName } from '../audio/names';
+import type { SoundCategory } from '../audio/SoundEngine';
 import type { BlockData } from '../world/blockData';
 import type { Outfit } from '../net/wire';
+import type { Rich } from '../commands/rich';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
@@ -16,7 +18,9 @@ import type { EquipSlot, MobType } from '../mobs/defs';
  * A player's game mode. Hardcore is not a mode but a world flag (survival
  * locked at Hard with one life); a hardcore player who dies spectates.
  */
-export type GameMode = 'survival' | 'creative' | 'spectator';
+export type GameMode = 'survival' | 'creative' | 'adventure' | 'spectator';
+/** In these one can be hurt, gets hungry and uses things up. */
+export const mortal = (m: GameMode): boolean => m === 'survival' || m === 'adventure';
 /** World difficulty (vanilla): hunger, starvation and, later, mob damage scale with it. */
 export type Difficulty = 'peaceful' | 'easy' | 'normal' | 'hard';
 export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal', 'hard'];
@@ -158,7 +162,9 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   /** A snowball: no damage, only the push. */
   | 'thrown'
   /** Hit by another player. */
-  | 'player';
+  | 'player'
+  /** The /kill command: past everything. */
+  | 'genericKill';
 
 export interface EntityState {
   id: number;
@@ -375,7 +381,10 @@ export type ClientMessage =
   /** The arm swung at nothing (vanilla ServerboundSwingPacket after a miss). */
   | { t: 'swing' }
   /** Change the world difficulty (operators only; refused when locked). */
-  | { t: 'setDifficulty'; difficulty: Difficulty };
+  | { t: 'setDifficulty'; difficulty: Difficulty }
+  /** A command, with its slash; and one being written: what could come next? */
+  | { t: 'command'; text: string }
+  | { t: 'suggest'; id: number; text: string };
 
 export type ServerMessage =
   | { t: 'inventory'; inventory: InventorySnapshot }
@@ -419,11 +428,11 @@ export type ServerMessage =
   | { t: 'mobData'; id: number; flags: number; extra?: MobExtra | null; colour?: number }
   | { t: 'mobEvent'; id: number; event: MobEvent }
   /** Something to be heard at a place (vanilla ClientboundSoundPacket). */
-  | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number }
+  | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number; /** Of another kind than such sounds are (`/playsound`). */ category?: SoundCategory }
   /** You died; `score` is the experience gathered in this life. */
   | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */
-  | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; tp: number }
+  | { t: 'teleport'; x: number; y: number; z: number; yaw?: number; pitch?: number; tp: number }
   /** On the way to another dimension, somewhere near this spot: nothing of the one before counts any more. A `teleport` says when and where the player is there. */
   | { t: 'dimension'; id: string; x: number; y: number; z: number }
   /** You now ride the mob `id` in seat `seat`, looking its way; or nothing (null; a teleport puts you beside it). */
@@ -457,4 +466,21 @@ export type ServerMessage =
   /** You got out of bed; `slept` when the night was skipped. */
   | { t: 'wake'; slept: boolean }
   /** A short status line for the player (vanilla overlay / system messages). */
-  | { t: 'message'; text: string };
+  | { t: 'message'; text: string }
+  /** A line for the chat: what a command answers, or something said. */
+  | { t: 'line'; text: Rich; tone?: 'bad' | 'quiet' }
+  /** What could come next in command number `id`, from its `from`th letter on: each with a tip, perhaps; what is expected there; where each of its pieces begins and ends, and what it is (commands/Commands.ts, colouring); and what is wrong with it, and where. */
+  | { t: 'suggestions'; id: number; from: number; list: string[][]; usage: string[]; parts: number[]; error?: string; at?: number }
+  /** The list at the side of the screen, or none. */
+  | { t: 'sidebar'; view: { title: Rich; rows: [string, number][] } | null }
+  /** Big words in the middle of the screen, smaller ones under them, or a line above the hotbar; how long they come, stay and go; or away with them. */
+  | { t: 'title'; part: 'title' | 'subtitle' | 'actionbar'; text: Rich }
+  | { t: 'title'; part: 'times'; times: [number, number, number] }
+  | { t: 'title'; part: 'clear' | 'reset' }
+  /** Silence: everything, or one sound, or all of one kind. */
+  | { t: 'stopSound'; name?: string; source?: string }
+  | { t: 'particle'; kind: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; speed: number; count: number; block?: string; colour?: string; scale?: number }
+  /** How much one may do here (0 to 4; see commands/Commands.ts), and whether there are command blocks. */
+  | { t: 'rank'; level: number; blocks: boolean }
+  /** A game rule clients go by. */
+  | { t: 'gamerule'; name: 'immediate_respawn' | 'reduced_debug_info'; value: boolean };

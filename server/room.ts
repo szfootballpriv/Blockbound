@@ -1,6 +1,7 @@
 import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
+import { mortal } from '../src/game/protocol';
 import { Inventory } from '../src/inventory/Inventory';
 import { cleanLayout, type MatchSetup } from '../src/pvp/kit';
 import type { PlayerData, WorldMeta } from '../src/save/WorldStorage';
@@ -360,7 +361,7 @@ export class Room {
   }
 
   /** Give a player a mode of their own; the server's own mode takes it back. */
-  setMode(id: string, mode: 'survival' | 'creative'): void {
+  setMode(id: string, mode: GameMode): void {
     if (this.arena) refuse('denied', 'Arena servers have no other modes.');
     if (mode === this.baseMode) this.set.delete(id); else this.set.set(id, mode);
     const p = this.seats.get(id)?.p;
@@ -401,7 +402,7 @@ export class Room {
     const other = this.seats.get(by.id)?.p;
     if (!this.rules.combatLog || this.arena || !other || other === p || p.stats.dead) return;
     for (const [a, b] of [[p, other], [other, p]]) {
-      if (a.gameMode !== 'survival' || a.stats.dead) continue;
+      if (!mortal(a.gameMode) || a.stats.dead) continue;
       if (!this.fights.has(a.id)) this.host.notice(a.id, { n: 'system', text: `You are in combat with ${b.name}. Leave within ${COMBAT_SECONDS} seconds and you die${this.rules.mode === 'lifesteal' ? ' and lose a heart' : ''}.`, kind: 'warn' });
       this.fights.set(a.id, { until: this.server.tickCount + COMBAT_SECONDS * 20, foe: b.name, id: b.id });
       this.host.notice(a.id, { n: 'combat', seconds: COMBAT_SECONDS, foe: b.name });

@@ -11,6 +11,7 @@ import { saveMoving, type SavedMoving } from '../world/moving';
 import { fillChest, LOOT } from './loot';
 import { dataKind, freshData, loadData, type BlockData } from '../world/blockData';
 import { MobSpawner, type SavedSpawner, type SpawnerWorld } from './mobSpawner';
+import { CommandCell, type SavedCommandCell } from './commands/cell';
 
 export const FURNACE_INPUT = 0, FURNACE_FUEL = 1, FURNACE_OUTPUT = 2;
 
@@ -216,10 +217,12 @@ const holderOf = (id: number): number => {
 };
 const holdsItems = (id: number) => holderOf(id) !== 0;
 const key = (x: number, y: number, z: number) => `${x},${y},${z}`;
+const commands = (id: number) => RS_STATE[id]?.kind === 'command';
 
 /** What a sign, shelf, campfire, banner or jukebox keeps (world/blockData.ts); clients near it are shown it. */
 export interface Kept { readonly type: 'data'; x: number; y: number; z: number; data: BlockData; /** Bumped on every change. */ version: number; /** The tick a disc went in; -1 when it has played to its end. */ since: number }
 export interface SavedKept { type: 'data'; x: number; y: number; z: number; data: BlockData }
+export type SavedBlockEntity = SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedCommandCell;
 const stackOf = (v: unknown): ItemStack | null => { const s = v as ItemStack | null; return s && typeof s.item === 'string' && getItem(s.item) && s.count >= 1 ? sanitize(s) : null; };
 
 /**
@@ -238,6 +241,8 @@ export class BlockEntityManager {
   readonly stands = new Map<string, BrewingStand>();
   readonly spawners = new Map<string, MobSpawner>();
   readonly kept = new Map<string, Kept>();
+  /** What command blocks are told to do. Only operators are ever shown it. */
+  readonly cells = new Map<string, CommandCell>();
   /** Where spawners bring their mobs (set by the server). */
   spawnerWorld: SpawnerWorld | null = null;
   /** A brew is done (set by the server). */
@@ -265,6 +270,8 @@ export class BlockEntityManager {
       const kind = dataKind(ch.id), had = this.kept.get(key(ch.x, ch.y, ch.z));
       if (had && had.data.kind !== kind) this.removeKept(had);
       if (kind && had?.data.kind !== kind) this.kept.set(key(ch.x, ch.y, ch.z), { type: 'data', x: ch.x, y: ch.y, z: ch.z, data: freshData(kind), version: 1, since: -1 });
+      // (One kind of command block that becomes another goes on with what it was told.)
+      if (commands(ch.prev) !== commands(ch.id)) { const c = this.cells.get(key(ch.x, ch.y, ch.z)); if (c) { c.removed = true; this.cells.delete(key(ch.x, ch.y, ch.z)); } else if (commands(ch.id)) this.commandAt(ch.x, ch.y, ch.z); }
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
@@ -299,6 +306,14 @@ export class BlockEntityManager {
     return c;
   }
   private keep(c: Chest): void { this.chests.set(key(c.x, c.y, c.z), c); if (c instanceof Hopper) this.hoppers.add(c); }
+
+  /** What the command block at (x, y, z) is told to do, or null. */
+  commandAt(x: number, y: number, z: number): CommandCell | null {
+    if (!commands(this.world.getBlockOr(x, y, z, 0))) return null;
+    let c = this.cells.get(key(x, y, z));
+    if (!c) this.cells.set(key(x, y, z), c = new CommandCell(x, y, z));
+    return c;
+  }
 
   /** The brewing stand at (x, y, z), or null. */
   standAt(x: number, y: number, z: number): BrewingStand | null {
@@ -415,43 +430,60 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedMoving)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedBlockEntity | SavedMoving)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
       if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
-      if (s.type === 'moving') { this.moveOn(s); continue; }
-      if (s.type === 'chest') {
-        if (!holdsItems(this.world.getBlock(s.x, s.y, s.z))) continue;
-        const c = Chest.load(s, this.world.getBlock(s.x, s.y, s.z)), { loot, seed } = s as { loot?: string; seed?: number };
-        // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
-        if (loot && Object.hasOwn(LOOT, loot)) { fillChest(c.items, loot, seed ?? 0); chunk.dirty = chunk.modified = true; }
-        this.keep(c);
-        continue;
-      }
-      if (s.type === 'data') {
-        const kind = dataKind(this.world.getBlock(s.x, s.y, s.z));
-        if (kind) this.kept.set(key(s.x, s.y, s.z), { type: 'data', x: s.x, y: s.y, z: s.z, data: loadData(kind, s.data, stackOf), version: 1, since: -1 });
-        continue;
-      }
-      if (s.type === 'spawner') {
-        if (this.world.getBlock(s.x, s.y, s.z) === SPAWNER) this.spawners.set(key(s.x, s.y, s.z), MobSpawner.load(s));
-        chunk.dirty = chunk.modified = true;
-        continue;
-      }
-      if (s.type === 'hive') {
-        if (HIVE_STATE[this.world.getBlock(s.x, s.y, s.z)]) this.hives.set(key(s.x, s.y, s.z), Hive.load(s));
-        continue;
-      }
-      if (s.type === 'brewer') {
-        if (STAND_BOTTLES[this.world.getBlock(s.x, s.y, s.z)] >= 0) this.stands.set(key(s.x, s.y, s.z), BrewingStand.load(s));
-        continue;
-      }
-      if (s.type !== 'furnace') continue;
-      const id = this.world.getBlock(s.x, s.y, s.z);
-      if (getBlock(id).menu !== 'furnace') continue;
-      this.furnaces.set(key(s.x, s.y, s.z), Furnace.load(s, furnaceKind(id)));
+      if (s.type === 'moving') this.moveOn(s); else if (this.take(s)) chunk.dirty = chunk.modified = true;
     }
+  }
+  /** Take what was saved to the block it belongs to, if that is there; true when it is another than it was saved as. */
+  private take(s: SavedBlockEntity): boolean {
+    const at = key(s.x, s.y, s.z), id = this.world.getBlock(s.x, s.y, s.z);
+    switch (s.type) {
+      case 'chest': {
+        if (!holdsItems(id)) return false;
+        const c = Chest.load(s, id), { loot, seed } = s as { loot?: string; seed?: number }, fresh = !!loot && Object.hasOwn(LOOT, loot);
+        // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
+        if (fresh) fillChest(c.items, loot, seed ?? 0);
+        this.keep(c);
+        return fresh;
+      }
+      case 'data': { const kind = dataKind(id); if (kind) this.kept.set(at, { type: 'data', x: s.x, y: s.y, z: s.z, data: loadData(kind, s.data, stackOf), version: 1, since: -1 }); return false; }
+      case 'spawner': if (id === SPAWNER) this.spawners.set(at, MobSpawner.load(s)); return true;
+      case 'hive': if (HIVE_STATE[id]) this.hives.set(at, Hive.load(s)); return false;
+      case 'brewer': if (STAND_BOTTLES[id] >= 0) this.stands.set(at, BrewingStand.load(s)); return false;
+      case 'command': if (commands(id)) this.cells.set(at, CommandCell.load(s)); return false;
+      case 'furnace': if (getBlock(id).menu === 'furnace') this.furnaces.set(at, Furnace.load(s, furnaceKind(id))); return false;
+      default: return false;
+    }
+  }
+
+  // --- For commands ---------------------------------------------------------------
+  /** What the block here holds, as it would be saved; null when it holds nothing. */
+  savedAt(x: number, y: number, z: number): SavedBlockEntity | null {
+    const at = key(x, y, z), k = this.kept.get(at);
+    if (k) return { type: 'data', x, y, z, data: structuredClone(k.data) };
+    return (this.furnaces.get(at) ?? this.chests.get(at) ?? this.hives.get(at) ?? this.stands.get(at) ?? this.spawners.get(at) ?? this.cells.get(at))?.save() ?? null;
+  }
+  /** What the block here holds is gone, and nobody gets it. The block has something new and empty in its place if it is still there. */
+  forget(x: number, y: number, z: number): void {
+    const at = key(x, y, z), id = this.world.getBlock(x, y, z), kind = dataKind(id);
+    for (const all of [this.furnaces, this.chests, this.hives, this.stands, this.spawners, this.cells] as Map<string, { removed: boolean }>[]) { const e = all.get(at); if (e) { e.removed = true; all.delete(at); if (e instanceof Hopper) this.hoppers.delete(e); } }
+    this.kept.delete(at);
+    this.furnaceAt(x, y, z, true);
+    if (holderOf(id) === HOPPER_BOX) this.chestAt(x, y, z);
+    if (id === SPAWNER) this.spawners.set(at, new MobSpawner(x, y, z));
+    if (kind) this.kept.set(at, { type: 'data', x, y, z, data: freshData(kind), version: 1, since: -1 });
+    this.markDirty({ x, z });
+  }
+  /** The block here holds what was saved somewhere, maybe at another place. */
+  putAt(x: number, y: number, z: number, saved: SavedBlockEntity): void {
+    this.forget(x, y, z);
+    this.take({ ...structuredClone(saved), x, y, z });
+    const k = this.kept.get(key(x, y, z));
+    if (k) this.changed(k); else this.filled({ x, y, z });
   }
 
   /** A block that was on its way goes on from where it was. */
@@ -464,11 +496,11 @@ export class BlockEntityManager {
 
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedMoving)[] = [];
-    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values()]) {
+    const list: (SavedBlockEntity | SavedMoving)[] = [];
+    for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values(), ...this.cells.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
-      if (unload) { f.removed = true; if (f instanceof Hopper) this.hoppers.delete(f); (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : this.furnaces).delete(key(f.x, f.y, f.z)); }
+      if (unload) { f.removed = true; if (f instanceof Hopper) this.hoppers.delete(f); (f.type === 'chest' ? this.chests : f.type === 'hive' ? this.hives : f.type === 'brewer' ? this.stands : f.type === 'spawner' ? this.spawners : f.type === 'command' ? this.cells : this.furnaces).delete(key(f.x, f.y, f.z)); }
     }
     for (const [k, d] of this.kept) {
       if (Math.floor(d.x / CHUNK_SIZE) !== chunk.cx || Math.floor(d.z / CHUNK_SIZE) !== chunk.cz) continue;

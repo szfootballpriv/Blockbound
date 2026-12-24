@@ -1,5 +1,6 @@
 import { blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
+import { mortal } from '../game/protocol';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { MOBS } from '../mobs/defs';
@@ -318,7 +319,7 @@ export class RemoteLink implements FrameSink {
   private guessPlace(m: Extract<ClientMessage, { t: 'placeBlock' }>): void {
     const g = this.game!, { world } = g, inv = g.inventory(), off = m.hand === 'off', stack = off ? inv.offhand : inv.slots[inv.selected], item = stack ? getItem(stack.item) : undefined, p = g.player();
     if (!(p.sneaking && (inv.slots[inv.selected] || inv.offhand)) && this.guessTurn(m, stack?.item ?? null)) return;
-    if (!stack || !item || item.block === null || item.use === 'ignite' || item.use === 'fertilize' || item.use === 'till' || item.use === 'spawn') return;
+    if (g.mode() === 'adventure' || !stack || !item || item.block === null || item.use === 'ignite' || item.use === 'fertilize' || item.use === 'till' || item.use === 'spawn') return;
     const clicked = world.getBlock(m.x, m.y, m.z), d = getBlock(clicked);
     // A click on these may do something else than build.
     if (itemWorks(clicked, stack.item) || (!p.sneaking && blockAnswers(clicked, stack.item, m.face))) return;
@@ -335,7 +336,7 @@ export class RemoteLink implements FrameSink {
     g.receive({ t: 'fx', kind: 'place', x: x + 0.5, y: y + 0.5, z: z + 0.5, id: pl.def.name });
     this.echoes.set(`p${at(x, y, z)}`, performance.now() + ECHO_MS);
     this.placedN = this.counted;
-    if (g.mode() !== 'survival') return;
+    if (!mortal(g.mode())) return;
     const left = stack.count > 1 ? { ...stack, count: stack.count - 1 } : null;
     g.receive({ t: 'inventory', inventory: off ? { ...inv, offhand: left } : { ...inv, slots: inv.slots.map((s, i) => (i === inv.selected ? left : s)) } });
   }

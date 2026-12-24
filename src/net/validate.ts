@@ -41,6 +41,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },
   anvilName: { name: (v) => typeof v === 'string' && v.length <= 200 },
   stopUse: {}, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {}, stab: {},
+  command: { text: (v) => typeof v === 'string' && v.length <= 256 }, suggest: { id: int(0, 2 ** 40), text: (v) => typeof v === 'string' && v.length <= 256 },
   setDifficulty: { difficulty: (v) => (DIFFICULTIES as readonly unknown[]).includes(v) },
 };
 

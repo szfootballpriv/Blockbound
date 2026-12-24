@@ -16,12 +16,12 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
+  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
-const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld']);
+const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld', 'genericKill']);
 
 /** What the player is touching this tick, probed by the server from the world. */
 export interface SurvivalEnv {
@@ -159,14 +159,15 @@ export class PlayerStats {
   }
 
   /** Give a status effect (see mergeEffect for one that is there already). */
-  addEffect(id: EffectId, duration: number, amplifier = 0): void {
-    if (this.dead || duration === 0) return;
+  addEffect(id: EffectId, duration: number, amplifier = 0): boolean {
+    if (this.dead || duration === 0) return false;
     const cur = this.effects.get(id), more = { duration, amplifier };
-    if (cur && !mergeEffect(cur, more)) return;
+    if (cur && !mergeEffect(cur, more)) return false;
     if (!cur) this.effects.set(id, more);
     this.effectsVersion++;
     // vanilla AbsorptionMobEffect.onEffectStarted: two hearts a level.
     if (id === 'absorption') this.absorption = Math.max(this.absorption, 4 * (amplifier + 1));
+    return true;
   }
 
   /** An effect ends, or all of them (milk). */
@@ -483,6 +484,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'hotFloor': return `${name} discovered the floor was lava`;
     case 'campfire': return `${name} went up in flames`;
     case 'fireball': return `${name} was fireballed by ${attacker || 'a Ghast'}`;
+    case 'genericKill': return `${name} was killed`;
     case 'badRespawn': return `${name} was killed by [Intentional Game Design]`;
     default: return `${name} died`;
   }

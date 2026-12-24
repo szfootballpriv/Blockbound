@@ -294,6 +294,13 @@ export class EntityManager {
     }
   }
 
+  /** One orb of just so much, lying still. */
+  spawnOrb(x: number, y: number, z: number, value: number): XpOrb {
+    const o = new XpOrb(this.nextId++, x, y, z, value);
+    this.orbs.set(o.id, o);
+    return o;
+  }
+
   /** Orbs alike and touching become one (vanilla ExperienceOrb.scanForMerges). */
   private mergeOrbs(o: XpOrb): void {
     for (const p of this.orbs.values()) {

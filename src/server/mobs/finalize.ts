@@ -14,7 +14,7 @@ import { BABY_START_AGE, type Mob } from './Mob';
  */
 
 /** Why a mob appeared (vanilla EntitySpawnReason, the ones this game has). */
-export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding' | 'structure' | 'spawner';
+export type SpawnReason = 'natural' | 'chunk' | 'egg' | 'reinforcement' | 'jockey' | 'breeding' | 'structure' | 'spawner' | 'command';
 
 /** Armor tiers in vanilla order (Mob.getEquipmentForSlot): leather, gold, chainmail, iron, diamond. */
 export const ARMOR_TIERS = ['leather', 'golden', 'chainmail', 'iron', 'diamond'] as const;

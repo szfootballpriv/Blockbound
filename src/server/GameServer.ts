@@ -32,7 +32,8 @@ import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
-import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
+import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/protocol';
+import type { GameRules } from '../game/gamerules';
 import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
@@ -84,12 +85,14 @@ import { fertilizeNether } from './netherPlants';
 import { box, containerAt, Hoppers, type Container } from './containers';
 import { stoke } from './mobs/cart';
 import { Dispensers } from './redstone/dispensers';
+import { Commands, type SavedCommands } from './commands/Commands';
 
 /** Things a player did or that happened to them, for statistics. */
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 
 /** Where someone comes back to life: a bed's head, or a respawn anchor. Without a dimension, the overworld (older saves). */
-export interface SpawnPoint { x: number; y: number; z: number; dimension?: string }
+/** `forced`: given by a command, so no bed or anchor has to be there. */
+export interface SpawnPoint { x: number; y: number; z: number; dimension?: string; forced?: boolean }
 
 export interface ServerPlayer {
   id: string;
@@ -108,6 +111,10 @@ export interface ServerPlayer {
   gameMode: GameMode;
   /** May use operator actions (difficulty). The singleplayer host is an operator. */
   op: boolean;
+  /** How much their commands may do: 0 what everyone may, 2 cheats, 3 what administrators may, 4 all (see commands/Commands.ts). */
+  rank: number;
+  /** Tags commands gave them. */
+  tags: Set<string>;
   inventory: Inventory;
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number; /** The same by the clock on the wall (ms). */ startAt?: number } | null;
@@ -188,14 +195,14 @@ export interface ServerPlayer {
 /** A new player record with default stats; the transport supplies `send`. */
 export function createServerPlayer(init: {
   id: string; name?: string; x: number; y: number; z: number; yaw?: number; pitch?: number; flying?: boolean;
-  gameMode: GameMode; op?: boolean; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
+  gameMode: GameMode; op?: boolean; rank?: number; tags?: string[]; inventory?: Inventory; stats?: PlayerStats; send: (msg: ServerMessage) => void;
   spawnPoint?: SpawnPoint | null; shoulders?: SavedMob[]; dimension?: string; portalWait?: number;
 }): ServerPlayer {
   const inventory = init.inventory ?? new Inventory(), stats = init.stats ?? new PlayerStats();
   stats.burning = (ticks) => burnTicks(ticks, inventory.armor);
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
-    onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op,
+    onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, breaking: null, late: [], menu: null, lid: null, using: null,
     lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
@@ -262,6 +269,8 @@ export class GameServer {
   readonly entities: EntityManager;
   readonly mobs: MobManager;
   readonly blockEntities: BlockEntityManager;
+  /** What its land was made from, and by which version of the makers; none for one that was not made by them. */
+  readonly land: { seed: number; version?: number };
   /** World spawn: new and respawning players appear here. */
   spawn: { x: number; y: number; z: number };
   /**
@@ -306,13 +315,18 @@ export class GameServer {
   /** The other dimensions of its world, where it has any. */
   dimensions: Dimensions | null = null;
   readonly portals: Portals;
+  /** Commands, game rules and scores: the same ones for all dimensions of a world. */
+  readonly commands: Commands;
+  get gamerules(): GameRules { return this.commands.rules; }
 
   constructor(readonly world: World, opts: {
     /** The server of the dimension that keeps the clock: this one is another dimension of the same world. */
     main?: GameServer;
     weather?: WeatherState; time?: TimeState; seed?: number; /** What its land was made from, when that is not `seed`. */ terrain?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[];
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[]; commands?: SavedCommands; /** How its land was made (what /locate needs to know). */ land?: number;
   } = {}) {
+    this.commands = opts.main?.commands ?? new Commands(this, opts.commands);
+    this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land };
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
@@ -618,6 +632,7 @@ export class GameServer {
 
   tick(): void {
     this.tickCount++;
+    if (this.commands.main === this) this.commands.tick();
     this.redstone.tick();
     this.sim.tick();
     this.redstone.pistons.run();
@@ -667,6 +682,14 @@ export class GameServer {
   private sendTime(p: ServerPlayer, joins = false): void {
     p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game, ...(joins ? { spawn: [Math.floor(this.spawn.x), Math.floor(this.spawn.z)] as [number, number] } : {}) });
   }
+
+  /** The world begins somewhere else from now on (the /setworldspawn command). */
+  setSpawn(x: number, y: number, z: number): void {
+    this.spawn = { x, y, z };
+    this.spawnMoved?.();
+    for (const s of this.family()) for (const p of s.players.values()) this.sendTime(p, true);
+  }
+  spawnMoved: (() => void) | null = null;
 
   /** Set the day clock (the /time set command; tests). */
   setDayTime(day: number): void {
@@ -730,6 +753,8 @@ export class GameServer {
       if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) return;
       p.unsettled = 0;
     }
+    if (msg.t === 'command') { this.commands.typed(this, p, msg.text); return; }
+    if (msg.t === 'suggest') { this.commands.suggest(this, p, msg.id, msg.text); return; }
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
@@ -1389,10 +1414,10 @@ export class GameServer {
   }
 
   /** Dead on the spot, by the hand of whoever they were running from. */
-  slay(p: ServerPlayer, foe: string): void {
+  slay(p: ServerPlayer, foe: string, cause: DamageCause = 'generic'): void {
     if (p.stats.dead) return;
-    p.foe = { name: foe, tick: this.tickCount };
-    p.stats.lastCause = 'generic';
+    p.foe = foe ? { name: foe, tick: this.tickCount } : null;
+    p.stats.lastCause = cause;
     p.stats.health = 0;
     p.stats.dead = true;
     this.die(p);
@@ -1464,7 +1489,7 @@ export class GameServer {
       p.stats.fallDistance = 0;
       // Mobs chasing them lose interest.
       for (const m of this.mobs.mobs.values()) if (m.target === p.id) m.target = null;
-    } else if (mode === 'survival') p.flying = false;
+    } else if (mortal(mode)) p.flying = false;
     p.sent.stats = null;
     p.send({ t: 'gameMode', mode });
   }
@@ -1500,12 +1525,15 @@ export class GameServer {
     // At the bed when it is still there (vanilla ServerPlayer.findRespawnPositionAndUseSpawnBlock).
     const bed = p.spawnPoint;
     if (bed) {
-      if (!this.world.isLoadedAt(bed.x, bed.z)) {
+      if (bed.forced) {
+        const free = (y: number) => { const at = this.world.getBlockOr(bed.x, y, bed.z, AIR); return !IS_SOLID[at] && !FLUID_KIND[at]; };
+        if (free(bed.y) && free(bed.y + 1)) return { x: bed.x + 0.5, y: bed.y + 0.1, z: bed.z + 0.5 };
+      } else if (!this.world.isLoadedAt(bed.x, bed.z)) {
         // Unloaded chunks do not change, and breaking a bed clears the points using it: it is still there.
         return { x: bed.x + 0.5, y: bed.y + 0.5625, z: bed.z + 0.5 };
       }
       const id = this.world.getBlock(bed.x, bed.y, bed.z), charge = this.world.dimension.natural ? 0 : B.ANCHOR_CHARGE[id];
-      const at = BLOCKS[id].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : charge > 0 ? this.besideAnchor(bed.x, bed.y, bed.z) : null;
+      const at = bed.forced ? null : BLOCKS[id].bedPart === 'head' ? this.standUpPosition(bed.x, bed.y, bed.z) : charge > 0 ? this.besideAnchor(bed.x, bed.y, bed.z) : null;
       if (at && charge > 0) { this.world.setBlock(bed.x, bed.y, bed.z, B.RESPAWN_ANCHORS[charge - 1]); this.sound('block.respawn_anchor.deplete', bed.x + 0.5, bed.y + 0.5, bed.z + 0.5); } // each time costs a charge
       if (at) return at;
       p.spawnPoint = null;
@@ -1551,6 +1579,9 @@ export class GameServer {
     this.world.setBlock(x, y, z, id);
     this.noDrop.delete(k);
   }
+
+  /** Many blocks at once: nothing falls off, flows or switches before the last of them is there. */
+  together(f: () => void): void { this.redstone.together(() => this.sim.together(f)); }
 
   /** Take away what belongs together (a bed, a door) at once: no half of it drops for want of the other. */
   clearQuietly(cells: [number, number, number][]): void {
@@ -1776,13 +1807,14 @@ export class GameServer {
     return null;
   }
 
-  teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number): void {
+  teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number, pitch?: number): void {
     this.leaveSeat(p);
     p.teleportId++;
     p.x = x; p.y = y; p.z = z;
     if (yaw !== undefined) p.yaw = yaw;
+    if (pitch !== undefined) p.pitch = pitch;
     p.stats.fallDistance = 0;
-    p.send({ t: 'teleport', x, y, z, yaw, tp: p.teleportId });
+    p.send({ t: 'teleport', x, y, z, yaw, ...(pitch !== undefined ? { pitch } : {}), tp: p.teleportId });
   }
 
   /**
@@ -3164,12 +3196,12 @@ export class GameServer {
       this.reject(p, 'breakBlock', 'out of reach');
       return false;
     }
-    if (!this.world.within(x, z) || (this.rules && !this.rules.mayBreak(x, y, z))) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
+    if (!this.world.within(x, z) || p.gameMode === 'adventure' || (this.rules && !this.rules.mayBreak(x, y, z))) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
     const held = p.inventory.selectedStack();
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
     if (p.gameMode === 'creative' && heldDef?.tool?.kind === 'sword') return false;
-    if (p.gameMode === 'survival') {
+    if (mortal(p.gameMode)) {
       if (def.hardness < 0) { this.reject(p, 'breakBlock', 'unbreakable'); return false; }
       // Best case (on the ground, dry) so latency and jumping never refuse a legitimate break.
       const needed = breakTicks(id, 'survival', true, false, held, { haste: levelOf(p, 'haste') });
@@ -3211,7 +3243,7 @@ export class GameServer {
     // A broken hive sets its bees on whoever broke it (vanilla BeehiveBlock.playerDestroy).
     const hive = B.HIVE_STATE[id] ? this.blockEntities.hiveAt(x, y, z) : null;
     // Silk Touch lifts the hive with everyone in it, none the wiser.
-    const silk = p.gameMode === 'survival' && enchantLevel(held, 'silk_touch') > 0;
+    const silk = mortal(p.gameMode) && enchantLevel(held, 'silk_touch') > 0;
     const carried = hive && silk ? { honey: B.HIVE_STATE[id]!.honey, bees: hive.bees.splice(0) } : null;
     const bees = hive?.empty(this.blockEntities.hiveHost!) ?? [];
     // In creative the head of a piston takes the rest along, and nothing is left of it (vanilla PistonHeadBlock.playerWillDestroy).
@@ -3219,10 +3251,10 @@ export class GameServer {
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
-    const eggs = p.gameMode === 'survival' ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
+    const eggs = mortal(p.gameMode) ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
     // Cut with shears, a tripwire does not give the alarm.
     if (KIND[id] === STRING && held?.item === 'blockbound:shears') this.redstone.disarm(x, y, z);
-    const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && p.gameMode === 'survival' && !silk && !this.world.dimension.ultraWarm && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
+    const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && mortal(p.gameMode) && !silk && !this.world.dimension.ultraWarm && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
@@ -3230,8 +3262,8 @@ export class GameServer {
     this.breakFx(x, y, z, id);
     if (hive && !silk) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, bees, p.id);
     if (GUARDED.has(id)) this.mobs.angerPiglins(this.mobPlayer(p), false);
-    if (B.INFESTED_HOST[id] !== undefined && p.gameMode === 'survival' && !silk) this.mobs.releaseSilverfish(x, y, z);
-    if (p.gameMode === 'survival') {
+    if (B.INFESTED_HOST[id] !== undefined && mortal(p.gameMode) && !silk) this.mobs.releaseSilverfish(x, y, z);
+    if (mortal(p.gameMode)) {
       for (const s of lootFor(lootId, held, this.rand)) this.entities.popResource(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
       this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, blockXp(lootId, held, this.rand));
       p.stats.addExhaustion(0.005);
@@ -3366,7 +3398,7 @@ export class GameServer {
     this.noDrop.clear();
     if (!ok) { w.setBlock(x, y + 1, z, AIR); return false; }
     this.fx('place', x + 0.5, y + 0.5, z + 0.5, BLOCKS[base].name);
-    if (p.gameMode === 'survival') {
+    if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     }
@@ -3438,7 +3470,7 @@ export class GameServer {
   }
 
   /** Tell nearby players a block was destroyed so they show its break particles. */
-  private breakFx(x: number, y: number, z: number, id: number): void {
+  breakFx(x: number, y: number, z: number, id: number): void {
     const name = getBlock(id).name;
     for (const o of this.players.values()) {
       const dx = o.x - x, dy = o.y - y, dz = o.z - z;
@@ -3512,9 +3544,10 @@ export class GameServer {
       return this.openBlockMenu(p, x, y, z);
     }
     if (!p.stats.dead && p.gameMode !== 'spectator' && this.inReach(p, x, y, z)) {
-      const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand)) ?? this.uses.work(p, x, y, z, face);
+      const done = (bypass ? null : this.uses.use(p, x, y, z, face, across, hand)) ?? (p.gameMode === 'adventure' ? null : this.uses.work(p, x, y, z, face));
       if (done !== null) return done;
     }
+    if (p.gameMode === 'adventure') { this.reject(p, 'placeBlock', 'adventure'); return false; }
     return this.placeBlock(p, x, y, z, face, height);
   }
 
@@ -3611,7 +3644,7 @@ export class GameServer {
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
-    if (p.gameMode === 'survival') {
+    if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     }
@@ -3650,6 +3683,8 @@ export class GameServer {
     const stack = p.inventory.selectedStack();
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
+    // (In Adventure mode nothing is built with: vanilla mayUseItemAt.)
+    if (p.gameMode === 'adventure' && (item?.use === 'bucket' || item?.use === 'cart')) return false;
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     if (stack && item?.use === 'craft') return this.launch(p, stack, yaw, pitch);
     if (stack && item?.use === 'cart') return this.setOnRails(p, stack, yaw, pitch);
@@ -3827,7 +3862,7 @@ export class GameServer {
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     w.setBlock(x, y, z, to);
     this.fx('till', x + 0.5, y + 1, z + 0.5);
-    if (p.gameMode === 'survival') this.damageHeldItem(p, 1);
+    if (mortal(p.gameMode)) this.damageHeldItem(p, 1);
     return true;
   }
 
@@ -3989,7 +4024,7 @@ export class GameServer {
     const strike = (x: number, y: number, z: number): void => { if (charge) this.sound('item.firecharge.use', x + 0.5, y + 0.5, z + 0.5, 1, 1 + (Math.random() - Math.random()) * 0.2); else this.fx('ignite', x + 0.5, y + 0.5, z + 0.5); };
     const spent = (): true => {
       // Flint and steel wears; a fire charge is gone (vanilla FireChargeItem.useOn).
-      if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
+      if (mortal(p.gameMode)) { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
       return true;
     };
     if (clicked === B.TNT && this.mayChange(x, y, z)) { strike(x, y, z); this.detonate(x, y, z, p.id); return spent(); }

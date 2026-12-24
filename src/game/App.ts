@@ -41,6 +41,7 @@ import { SkinMenus } from '../ui/SkinMenus';
 import { playerModel } from '../engine/player/playerModel';
 import { skinOfModel } from '../engine/player/skinModel';
 import type { Difficulty, GameMode, MenuSnapshot } from './protocol';
+import { mortal } from './protocol';
 import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
 import { NetError } from '../net/connection';
@@ -579,7 +580,7 @@ export class App {
         onFlyingChanged: (f) => this.touch.setFlying(f),
         onAttackStrength: (f, ready) => this.hud.setAttackStrength(f, ready),
         toast: (m) => this.hud.toast(m),
-        onStats: (st) => this.hud.setStats(st, (this.game?.mode ?? meta.gameMode) !== 'survival'),
+        onStats: (st) => this.hud.setStats(st, !mortal(this.game?.mode ?? meta.gameMode)),
         onGameMode: () => this.applyGameMode(),
         onHurt: () => this.hud.hurtFlash(),
         onMenu: (menu) => this.onMenu(menu),
@@ -626,10 +627,10 @@ export class App {
   private applyGameMode(): void {
     const g = this.game;
     if (!g) return;
-    const labels: Record<GameMode, string> = { survival: '', creative: 'Creative Mode', spectator: 'Spectator Mode' };
+    const labels: Record<GameMode, string> = { survival: '', creative: 'Creative Mode', adventure: 'Adventure Mode', spectator: 'Spectator Mode' };
     this.hud.setModeLabel(labels[g.mode]);
     this.hud.setSpectator(g.mode === 'spectator');
-    this.hud.setStats(g.stats, g.mode !== 'survival');
+    this.hud.setStats(g.stats, !mortal(g.mode));
     this.touch.setSpectator(g.mode === 'spectator');
   }
 
@@ -647,7 +648,7 @@ export class App {
         ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
         leave: () => {
           const go = () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); }, c = this.online.combat;
-          if (c && c.until > performance.now() && g.mode === 'survival') this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.resume()); else go();
+          if (c && c.until > performance.now() && mortal(g.mode)) this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.resume()); else go();
         },
       });
       return;

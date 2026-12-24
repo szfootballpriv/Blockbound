@@ -49,6 +49,7 @@ import type { InputState } from '../input/InputState';
 import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/WorldStorage';
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
+import { mortal } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
 import * as B from '../world/blocks';
@@ -855,7 +856,7 @@ export class Game {
       p.crouching = false;
       this.interaction.reset();
       this.hand.setUse(null);
-    } else if (mode === 'survival') p.flying = false;
+    } else if (mortal(mode)) p.flying = false;
     this.hooks.onFlyingChanged(p.flying);
     this.hooks.onGameMode?.(mode);
   }
@@ -1421,7 +1422,7 @@ export class Game {
       return;
     }
     const wasFlying = p.flying;
-    const creative = this.mode !== 'survival';
+    const creative = !mortal(this.mode);
     const playing = this.state === 'playing' && !this.held;
     // Eating slows you to a fifth, and no sprint starts meanwhile, but one there is goes on; sprinting needs more than 6 food (vanilla).
     // (vanilla use_effects: a lowered spear slows nobody.)

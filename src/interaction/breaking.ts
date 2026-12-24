@@ -71,6 +71,7 @@ export function canHarvest(blockId: number, held: ItemDef | null | undefined): b
 export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: Tool = null, boost: { aqua?: boolean; haste?: number } = {}): number {
   const def = getBlock(blockId);
   if (mode === 'creative') return 0;
+  if (mode === 'adventure') return Infinity;
   if (def.hardness < 0) return Infinity;
   if (def.hardness === 0) return 0;
   const held = toolDef(heldItem);

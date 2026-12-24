@@ -152,13 +152,22 @@ export class WorldSim {
     this.updates.push(ch.x, ch.y, ch.z);
     if (this.draining) return;
     this.draining = true;
+    this.drain();
+  }
+  private drain(): void {
     try {
       // Iterative (not recursive) so long chains (sugar cane, falling water) stay shallow.
-      for (let i = 0; i < this.updates.length && i < 3 * 65536; i += 3) this.neighbourUpdate(this.updates[i], this.updates[i + 1], this.updates[i + 2]);
+      for (let i = 0, most = 3 * 65536 + this.updates.length; i < this.updates.length && i < most; i += 3) this.neighbourUpdate(this.updates[i], this.updates[i + 1], this.updates[i + 2]);
     } finally {
       this.updates.length = 0;
       this.draining = false;
     }
+  }
+  /** Change many blocks at once: only when all of them are there do those beside them take notice. */
+  together(f: () => void): void {
+    if (this.draining) { f(); return; }
+    this.draining = true;
+    try { f(); } finally { this.drain(); }
   }
 
   /** React to a change at (x, y, z): its own cell and the six around it. */

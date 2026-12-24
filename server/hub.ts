@@ -417,7 +417,7 @@ export class Hub {
       if (this.sessions.get(who.id)?.on?.server.id === server.id) this.notice(who.id, { n: 'system', text: until ? 'An administrator has muted you here.' : 'You may speak here again.', kind: 'warn' });
     },
     mode: async (s, d) => {
-      const { server } = await this.administered(s, d.id), who = await this.accounts.byName(d.username), room = this.rooms.get(server.id), mode = oneOf(d.mode, ['survival', 'creative'] as const, 'survival');
+      const { server } = await this.administered(s, d.id), who = await this.accounts.byName(d.username), room = this.rooms.get(server.id), mode = oneOf(d.mode, ['survival', 'creative', 'adventure', 'spectator'] as const, 'survival');
       if (!room?.seats.has(who.id)) return refuse('missing', `${who.tag} is not on the server.`);
       room.setMode(who.id, mode);
       this.system(room, `${who.tag} is now in ${mode} mode (set by ${s.account.tag})`, 'info');

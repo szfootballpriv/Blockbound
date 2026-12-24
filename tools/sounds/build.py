@@ -120,7 +120,7 @@ def main():
     json.dump({'groups': groups, 'categories': cats, 'events': events, 'same': {n: [o, p, v] for n, (o, p, v) in recipe.ALIAS.items()}}, open(f'{bank}/index.json', 'w'), separators=(',', ':'))
     allnames = sorted([*events, *recipe.ALIAS])
     with open(f'{GAME}/src/audio/names.ts', 'w') as f:
-        f.write('// Written by tools/sounds/build.py; do not edit.\n/** Every sound of the game, by the name Java Edition gives it where it has it too. */\nexport type SoundName =\n  | ' + '\n  | '.join(f"'{n}'" for n in allnames) + ';\n')
+        f.write('// Written by tools/sounds/build.py; do not edit.\n/** Every sound of the game, by the name Java Edition gives it where it has it too. */\nexport const SOUND_NAMES = [\n  ' + '\n  '.join(f"'{n}'," for n in allnames) + '\n] as const;\nexport type SoundName = (typeof SOUND_NAMES)[number];\n')
     credits(used)
     print(f'{len(events)} events ({len(recipe.ALIAS)} more are others at another pitch), {sum(len(made[n][0]) for n in names)} sounds, {seconds:.0f} s;',
           ', '.join(f'{g} {len(data[g]) / 1e6:.2f} MB' for g in groups))
