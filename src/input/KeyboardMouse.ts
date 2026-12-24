@@ -4,7 +4,7 @@ import { keyMap, type BindId, type Keys } from './bindings';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
 /** Things done as a key goes down; the others last for as long as it is held. */
-const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', chat: 'chat', attack: 'attack', use: 'use', pick: 'pick' };
+const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', clip: 'clip', chat: 'chat', attack: 'attack', use: 'use', pick: 'pick' };
 
 /**
  * Keyboard + mouse controller with pointer lock. What each key and button
@@ -204,8 +204,8 @@ export class KeyboardMouse {
 
   private mouseUp(e: MouseEvent): void {
     const code = `Mouse${e.button}`;
-    // (The buttons at the side would leave the page.)
-    if (this.enabled && e.button > 2 && this.map.has(code)) e.preventDefault();
+    // The buttons at the side would leave the page, and the game with it: not while playing, whether they do something here or not.
+    if (this.enabled && e.button > 2) e.preventDefault();
     this.up(code);
   }
 

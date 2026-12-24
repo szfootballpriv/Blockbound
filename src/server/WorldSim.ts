@@ -2,6 +2,7 @@ import type { World, BlockChange } from '../world/World';
 import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
 import { biomeById, isColdAt } from '../world/biomes';
+import { RANDOM_TICKING } from '../world/restless';
 import { canSurvive, vineFamily } from '../world/rules';
 import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
@@ -12,8 +13,6 @@ import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear 
 import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
-/** Blocks that take random ticks (vanilla isRandomlyTicking). */
-const RANDOM_TICKING = new Uint8Array(B.BLOCK_COUNT);
 export const stemsOf = (plant: 'pumpkin' | 'melon') => (plant === 'melon' ? B.MELON_STEMS : B.PUMPKIN_STEMS);
 const FACINGS = ['north', 'east', 'south', 'west'] as const, STEP = { north: [0, -1], east: [1, 0], south: [0, 1], west: [-1, 0] } as const;
 /** What a fruit may lie on (vanilla #supports_stem_fruit, which is #supports_vegetation). */
@@ -322,7 +321,7 @@ export class WorldSim {
       if (this.weather.thundering && this.weather.raining && this.rng.nextInt(100000) === 0) this.lightningIn(c.cx, c.cz);
       for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
         const s = c.sections[sy];
-        if (!s) continue;
+        if (!s || !c.restless[sy]) continue;
         for (let k = 0; k < RANDOM_TICK_SPEED; k++) {
           const i = this.rng.nextInt(4096);
           const id = s[i];

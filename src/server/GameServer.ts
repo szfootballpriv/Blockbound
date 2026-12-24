@@ -1,4 +1,5 @@
 import type { SoundName } from '../audio/names';
+import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
 import { OVERWORLD } from '../world/dimensions';
 import type { Dimensions } from './Dimensions';
 import type { SavedMob } from './mobs/Mob';
@@ -39,10 +40,8 @@ import { Fishing, type Bobber } from './fishing';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
 import type { Thrown } from './thrown';
-import { BABY_START_AGE } from './mobs/Mob';
+import { BABY_START_AGE, Mob } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
-import { rear } from './mobs/horse';
-import { kneelTo } from './mobs/camel';
 import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
@@ -63,7 +62,6 @@ import { spurt } from './mobs/nether';
 import { validFloor } from './mobs/spawner';
 import { CURRENT } from '../world/bubbles';
 import { isPortal, portalAxis } from '../world/portalShape';
-import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
@@ -105,7 +103,7 @@ export interface ServerPlayer {
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number } | null;
   /** Blocks it said it broke before their time had come: they break when it has. */
-  late: { x: number; y: number; z: number; startTick: number; at: number }[];
+  late: { x: number; y: number; z: number; startTick: number; at: number; /** Which of their counted messages it was: not confirmed before it is done (see server/room.ts). */ n?: number }[];
   /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
   tickX: number;
   tickZ: number;
@@ -597,7 +595,9 @@ export class GameServer {
     this.entities.tick();
     this.fishing.tick();
     this.mobs.tick();
-    for (const e of this.weights()) this.switches.tread(e);
+    // Whoever has not moved treads on nothing new; now and then all are looked at, for what was put under them.
+    const all = this.tickCount % 10 === 0;
+    for (const e of this.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.switches.tread(e);
     this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
@@ -921,6 +921,8 @@ export class GameServer {
     p.stats.fallDistance = 0;
     this.sitOn(p, m);
     p.send({ t: 'mount', id: m.id, seat: m.riders.length - 1, yaw: p.yaw, pitch: p.pitch });
+    // (Who plays from afar takes the reins at once.)
+    if (m.riders.length === 1 && wouldLead(m)) p.send({ t: 'rode', id: m.id, n: 0, s: rideState(m) });
     return true;
   }
 
@@ -932,7 +934,7 @@ export class GameServer {
     if (m) {
       const i = m.riders.indexOf(p.id);
       if (i >= 0) m.riders.splice(i, 1);
-      if (i === 0) { m.rideInput = null; m.leap = 0; }
+      if (i === 0) { m.rideInput = null; m.reins = null; m.leap = 0; }
       m.extraVersion++;
       // Whoever sat behind moves up.
       m.riders.forEach((id, seat) => this.players.get(id)?.send({ t: 'mount', id: m.id, seat }));
@@ -1021,6 +1023,8 @@ export class GameServer {
     // vanilla Strider.getControllingPassenger: it goes where a warped fungus on a stick leads it.
     if (m.type === 'strider' && m.riders[0] === p.id) m.lured = p.inventory.selectedStack()?.item === LURE || p.inventory.offhand?.item === LURE;
     this.sitOn(p, m);
+    // Who steers from afar works it out ahead of us, from this.
+    if (m.reins && m.riders[0] === p.id && this.tickCount % 2 === 0) p.send({ t: 'rode', id: m.id, n: m.reins.n, ...(led(m) ? { s: rideState(m) } : {}) });
     p.stats.fallDistance = 0;
     // vanilla #dismounts_underwater: all but the skeleton horse. (And a submarine is made for it.)
     if (!m.def.undead && !m.def.craft?.dives && this.survivalEnv(p).eyesInWater) this.getOff(p);
@@ -1035,15 +1039,8 @@ export class GameServer {
     if (msg.sneak) { this.getOff(p); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
-    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down };
-    if (m.craft) return;
-    if (m.type === 'camel' && m.sitting && m.ridden && msg.forward > 0) kneelTo(m, false);
-    // vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more.
-    if (msg.leap !== undefined && Number.isFinite(msg.leap) && m.ridden) {
-      const c = Math.max(0, Math.min(100, msg.leap));
-      m.leap = c >= 90 ? 1 : 0.4 + 0.4 * c / 90;
-      if (m.onGround && !m.def.mount!.dash) rear(m, true);
-    }
+    const input = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down, ...(msg.leap !== undefined ? { leap: msg.leap } : {}) };
+    if (msg.n !== undefined) addInput(m, { ...input, n: msg.n }); else takeInput(m, input);
   }
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */

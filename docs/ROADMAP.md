@@ -250,7 +250,7 @@ What Stage 8 left out, then every sound anew. The brief is in [STAGE8_5_BRIEF.md
 
 The brief is in [STAGE8_6_BRIEF.md](STAGE8_6_BRIEF.md), the results in [STAGE8_6_REPORT.md](STAGE8_6_REPORT.md).
 
-- Eleven wild animals with tempers, sprints, hunting, families and health plates.
+- Thirteen wild animals with tempers, sprints, hunting, families and health plates.
 - Motor boat, iron expedition boat, submarine.
 - The Overworld from y −64, deepslate, tuff, the newest ore heights, giant caves and lakes.
 - Controllers.
@@ -295,4 +295,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 7.5 | Multiplayer server, accounts, player-made servers, server browser, friends, parties, invitations, chat, online practice arenas, movement checks, hosting set-up |
 | Stage 8 | The Nether: dimensions, portals, five biomes, structures, mobs, bartering, netherite, explosions, anchors; player skins; netherite and splash potions in PvP |
 | Stage 8.5 | The Nether's missing blocks, items and creatures; key binds; all sounds replaced by licensed recordings, music, Nether ambience, volume settings; superflat worlds, coordinates, Sneak and Sprint held or switched on |
-| Stage 8.6 | Eleven wild animals with families; three boats; the world down to y −64 with giant caves; controllers |
+| Stage 8.6 | Thirteen wild animals with families; three boats; the world down to y −64 with giant caves; controllers |

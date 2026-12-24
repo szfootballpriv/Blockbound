@@ -62,6 +62,8 @@ export class RoomChunks implements ChunkKeeper {
   /** Stored chunks that cannot be read. They stay missing: making them anew would write over what was built there. */
   private broken = new Set<number>();
   loads = 0;
+  /** Land as it was last stored, until a block of it changes: animals about on it are no reason to go over all of it again. */
+  private land = new Map<number, EncodedChunk>();
   private closed = false;
 
   constructor(
@@ -71,6 +73,7 @@ export class RoomChunks implements ChunkKeeper {
   ) {
     world.onBlockChanged(({ x, y, z, id }) => {
       const key = chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)), p = this.packets.get(key);
+      this.land.delete(key);
       if (p) { p.later.push(x, y, z, id); if (p.frame && p.later.length > LATER_MAX) this.packets.delete(key); }
       for (const v of this.viewers.values()) if (v.sent.has(key)) v.blocks.push(x, y, z, id);
     });
@@ -102,6 +105,26 @@ export class RoomChunks implements ChunkKeeper {
     const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (!this.world.hasChunk(cx + dx, cz + dz)) return false;
     return true;
+  }
+  /** Has a player been sent all there is to see from where they are? */
+  whole(id: string): boolean { const v = this.viewers.get(id); return !!v && v.from >= v.wants.length; }
+  /**
+   * Store the land around a spot as it is, touched or not, at most so many
+   * chunks of it now: making it anew costs eight times as much as reading it,
+   * and somebody will stand there waiting for it. Gives back whether all of it
+   * that is loaded is stored, or will be with the next save.
+   */
+  keep(x: number, z: number, r: number, most = Infinity): boolean {
+    const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE), a = ring(r);
+    let whole = true;
+    for (let i = 0; i < a.length; i += 2) {
+      const c = this.world.getChunk(cx + a[i], cz + a[i + 1]);
+      if (!c) { whole = false; continue; }
+      if (c.dirty || this.saved.has(chunkKey(c.cx, c.cz))) continue;
+      if (most-- <= 0) return false;
+      c.dirty = c.modified = true;
+    }
+    return whole;
   }
   sentTo(id: string): number { return this.viewers.get(id)?.sent.size ?? 0; }
   has(id: string, x: number, z: number): boolean { return !!this.viewers.get(id)?.sent.has(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))); }
@@ -175,7 +198,7 @@ export class RoomChunks implements ChunkKeeper {
       this.loading.delete(key);
       if (this.closed || this.world.hasChunk(cx, cz) || !this.near(cx, cz)) return;
       const c = new Chunk(cx, cz, r.sections, r.biomes, r.light, this.world.dimension.hasSkyLight);
-      if (r.extra) { Object.assign(c, r.extra); c.modified = true; }
+      if (r.extra) { Object.assign(c, r.extra); c.modified = true; if (r.deepened) c.dirty = true; }
       else settle(c, r.fluidTicks as ArrayLike<number> | undefined, r.left);
       this.packets.set(key, { frame: r.packet, later: [], asked: true });
       this.loads++;
@@ -206,6 +229,7 @@ export class RoomChunks implements ChunkKeeper {
       const key = chunkKey(c.cx, c.cz);
       this.world.removeChunk(c.cx, c.cz);
       this.packets.delete(key);
+      this.land.delete(key);
       if (c.dirty || this.writing.has(key)) this.left.set(key, c);
     }
   }
@@ -216,8 +240,8 @@ export class RoomChunks implements ChunkKeeper {
     const chunks = all.map((c) => {
       const here = this.world.getChunk(c.cx, c.cz) === c;
       if (here) c.pendingTicks = this.world.ticks.peekChunk(c.cx, c.cz);
-      const e = encodeChunk(c);
-      if (here) c.pendingTicks = null;
+      const key = chunkKey(c.cx, c.cz), e = encodeChunk(c, here ? this.land.get(key) : undefined);
+      if (here) { c.pendingTicks = null; this.land.set(key, { ...e, ticks: undefined, entities: undefined, blockEntities: undefined }); }
       c.dirty = false;
       this.writing.add(chunkKey(c.cx, c.cz));
       return e;

@@ -34,7 +34,7 @@ export async function startApp(o: AppOptions): Promise<App> {
   const http = createServer((req, res) => {
     const path = (req.url ?? '').split('?')[0];
     const json = (v: unknown) => { res.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' }).end(JSON.stringify(v)); };
-    if (path === '/health') return json({ ok: true, game: 'blockbound', online: hub.sessions.size });
+    if (path === '/health') return json({ ok: true, game: 'blockbound', online: hub.sessions.size, saves: db.kind === 'postgres' ? 'database' : 'file' });
     if (path === '/stats' && o.stats) return json(measurements());
     if (!site) { res.writeHead(200, { 'Content-Type': 'text/plain' }).end('The BLOCKBOUND multiplayer server is running.'); return; }
     site(req, res).catch((e) => { console.error('Serving a page failed:', e); if (!res.headersSent) res.writeHead(500); res.end(); });

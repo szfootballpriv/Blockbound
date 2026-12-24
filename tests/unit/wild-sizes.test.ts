@@ -18,7 +18,7 @@ function measure(type: WildType, skin: string): THREE.Box3 {
 /** Height and length in blocks of each, nose to tail: which is larger than which, and by about how much. */
 const SIZES: Record<WildType, [height: number, length: number]> = {
   lion: [1.65, 3.05], tiger: [1.55, 3.1], leopard: [1.3, 2.75], cheetah: [1.45, 2.4], bear: [1.7, 3.2], elephant: [3.8, 5],
-  giraffe: [5.4, 3.5], gorilla: [1.7, 1.95], hyena: [1.25, 1.95], bison: [2.1, 3.15], hippo: [1.65, 4.05],
+  giraffe: [5.4, 3.5], gorilla: [1.7, 1.95], hyena: [1.25, 1.95], bison: [2.1, 3.15], hippo: [1.65, 4.05], crocodile: [0.7, 4.95], shark: [1.75, 5.05],
 };
 
 describe('how big the wildlife is', () => {
@@ -28,11 +28,11 @@ describe('how big the wildlife is', () => {
     expect(Math.abs(size.z - l), `length ${size.z}`).toBeLessThan(0.25);
     expect(box.min.y).toBeCloseTo(0, 1);
     // The box reaches as high as the animal, give or take its ears; its nose is where the blows that hit it land.
-    expect(Math.abs(d.height - size.y)).toBeLessThan(0.2);
+    if (type !== 'shark') expect(Math.abs(d.height - size.y)).toBeLessThan(0.2); // its back fin sticks out of it, and out of the water
     expect(Math.abs(d.nose + box.min.z)).toBeLessThan(0.35);
     // The eyes are in the head.
     expect(d.eyeHeight).toBeLessThan(d.height);
-    // It is never wider than what it walks as, but for an elephant's ears.
-    if (type !== 'elephant' && type !== 'gorilla') expect(size.x).toBeLessThanOrEqual(d.width + 0.05);
+    // It is never wider than what it walks as, but for an elephant's ears and a shark's fins.
+    if (type !== 'elephant' && type !== 'gorilla' && type !== 'shark') expect(size.x).toBeLessThanOrEqual(d.width + 0.05);
   });
 });

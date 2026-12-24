@@ -1,4 +1,5 @@
 import { steerHappyGhast } from './ghastRide';
+import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
 import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
@@ -115,6 +116,9 @@ export interface SavedMob {
   mount?: SavedMount;
   /** Wildlife: ticks until it is hungry again. */
   huntWait?: number;
+  /** What a meal still gives back, and ticks until it may pick a fight with a rival. */
+  healing?: number;
+  rivalWait?: number;
   /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
   calm?: number;
   breath?: number;
@@ -224,6 +228,14 @@ export class Mob implements MovingBody {
   air = 300;
   fallDistance = 0;
   age = 0;
+  /** The age at which a wild animal can strike again. */
+  blowAt = 0;
+  /** Blows it has landed since its last special attack, how many it takes to the next, and whether this one is it: twice the damage. */
+  landed = 0;
+  untilSpecial = 0;
+  special = false;
+  /** For how long whoever it is after has been where it cannot follow. */
+  outOfReach = 0;
   /** Ticks without a player nearby (vanilla noActionTime), for despawning. */
   noActionTime = 0;
   /** Never despawns (animals, named or picked-up mobs). */
@@ -299,8 +311,10 @@ export class Mob implements MovingBody {
   /** A happy ghast someone stands on keeps still for so many more ticks. */
   still = 0;
   rideInput: RideInput | null = null;
+  /** Its rider plays from afar: what they asked for and it has not done yet (see reins.ts). */
+  reins: Reins | null = null;
   leap = 0;
-  private leaping = false;
+  leaping = false;
   /** How far it has reared up (0-1, vanilla standAnim), for how long yet, and ticks of grazing. */
   rear = 0;
   rearTime = 0;
@@ -595,6 +609,13 @@ export class Mob implements MovingBody {
   /** Axolotls: ticks left of playing dead, and until it hunts again. */
   playDead = 0;
   huntWait = 0;
+  /** Health a meal still gives it back, bit by bit (see eats). */
+  healing = 0;
+  /** Wildlife: ticks until it may pick a fight with a rival again, and left of its roar over one it drove off. */
+  rivalWait = 0;
+  roar = 0;
+  /** It ate: `share` of its full health comes back over the next while. */
+  eats(share: number): void { if (this.health < this.maxHealth) this.healing = Math.max(this.healing, Math.ceil(this.maxHealth * share)); }
   setPlayDead(ticks: number): void { if ((ticks > 0) !== (this.playDead > 0)) this.extraVersion++; this.playDead = ticks; }
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
@@ -639,7 +660,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1);
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1) * (this.special ? 2 : 1);
     return Math.max(0, base + weapon + fx);
   }
 
@@ -833,8 +854,10 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.healing > 0) s.healing = this.healing;
     if (this.def.wild) {
       if (this.huntWait > 0) s.huntWait = this.huntWait;
+      s.rivalWait = this.rivalWait;
       if (this.calm > 0) s.calm = this.calm;
       if (this.breath < this.def.stamina) s.breath = Math.round(this.breath);
       if (this.fleeing) s.fleeing = { ...this.fleeing };
@@ -1219,8 +1242,7 @@ export class Mob implements MovingBody {
     this.speed = k * (axolotl ? 0.1 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
-    // A hippo: three and a half blocks a second at speed 1.
-    if (this.def.wild) { this.speed = Math.min(1.1, m.speed) * 0.02; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
+    if (this.def.wild) { this.speed = (this.sprinting ? this.def.swim[1] : Math.min(1.1, m.speed) * this.def.swim[0]) / 200; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
   }
 
   /**
@@ -1472,7 +1494,7 @@ export class Mob implements MovingBody {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
       const turtle = this.type === 'turtle';
-      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin ? 0.01 : this.speed);
+      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin && !this.def.wild ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       // vanilla Turtle.travel: it sinks a little, but for the last of the way home.
@@ -1551,6 +1573,28 @@ export class Mob implements MovingBody {
   stuck = -1;
   /** Where it was at its last tick (vanilla xOld / zOld). */
   tickX = NaN;
+  /**
+   * Standing still in a world that stands still, nothing comes out different
+   * from the tick before: what its body touches (`calmAt`) and where it goes
+   * (`stillAt`) were worked out when the world was at this many changes, each
+   * with the place and size it had then.
+   */
+  private calmAt = -1; private calmY = NaN; private calmHeight = 0;
+  private stillAt = -1;
+  private restX = NaN; private restY = NaN; private restZ = NaN; private restVy = 0;
+  /** Are the results of the last tick's look at its surroundings still good? */
+  sameAround(world: World): boolean { return this.calmAt === world.changes && this.x === this.tickX && this.y === this.calmY && this.z === this.tickZ && this.height === this.calmHeight && !this.inLava && this.fire <= 0 && !this.vehicle; }
+  /** Its surroundings were just looked at and do nothing to it. */
+  calmHere(world: World): void { this.calmAt = world.changes; this.calmY = this.y; this.calmHeight = this.height; }
+  /** One tick of moving, unless it would only stand where it stands. */
+  moveOn(world: World): number {
+    const idle = this.onGround && this.vx === 0 && this.vz === 0 && this.forward === 0 && this.strafe === 0 && this.rise === 0 && !this.jumping && !this.ridden && !this.hovering && this.effects.size === 0 && this.stuck < 0;
+    if (idle && this.stillAt === world.changes && this.vy === this.restVy && this.x === this.restX && this.y === this.restY && this.z === this.restZ) { this.jumpDelay = 0; return 0; }
+    const x = this.x, y = this.y, z = this.z, vy = this.vy, fell = this.travel(world);
+    this.stillAt = idle && fell === 0 && x === this.x && y === this.y && z === this.z && vy === this.vy && this.vx === 0 && this.vz === 0 && this.onGround && !this.inWater && !this.inLava && !this.def.lavaWalker ? world.changes : -1;
+    this.restX = this.x; this.restY = this.y; this.restZ = this.z; this.restVy = this.vy;
+    return fell;
+  }
   tickZ = NaN;
 
   /**

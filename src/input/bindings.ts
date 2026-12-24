@@ -30,6 +30,7 @@ export const BINDS = [
   { id: 'swapHands', name: 'Swap Item With Offhand', group: 'Inventory', key: 'KeyF' },
   { id: 'chat', name: 'Open Chat', group: 'Multiplayer', key: 'KeyT', also: 'Enter' },
   { id: 'players', name: 'List Players', group: 'Multiplayer', key: 'Tab' },
+  { id: 'clip', name: 'Save Clip', group: 'Miscellaneous', key: 'KeyK' },
   { id: 'fullscreen', name: 'Toggle Fullscreen', group: 'Miscellaneous', key: 'F11' },
   { id: 'debug', name: 'Debug Info', group: 'Miscellaneous', key: 'F3' },
 ] as const satisfies readonly { id: string; name: string; group: string; key: string; also?: string }[];

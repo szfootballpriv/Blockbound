@@ -29,11 +29,14 @@ export interface ReadyChunk {
   /** From storage: what else was in it. */
   extra?: Pick<Chunk, 'pendingTicks' | 'entities' | 'blockEntities' | 'hasSavedEntities'>;
   packet: Uint8Array;
+  /** It was stored without its depths, and has them now: worth storing, so that they are made only this once. */
+  deepened?: boolean;
 }
 
 /** A frame for players: they get it as it is, whoever they are. */
 function frame(e: EncodedChunk): Uint8Array {
-  const z = deflateRawSync(packEncoded(e), { level: 6 }), out = new Uint8Array(CHUNK_HEAD + z.length), head = new DataView(out.buffer);
+  // Half the work of level 6, and 4% more to send.
+  const z = deflateRawSync(packEncoded(e), { level: 4 }), out = new Uint8Array(CHUNK_HEAD + z.length), head = new DataView(out.buffer);
   out[0] = FRAME_CHUNK;
   head.setInt32(1, e.cx, true);
   head.setInt32(5, e.cz, true);
@@ -60,17 +63,18 @@ export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; 
       return { cx: t.cx, cz: t.cz, sections: g.sections, biomes: g.biomes, light, fluidTicks: g.fluidTicks, left: g.left, packet };
     }
     case 'load': {
+      let deepened = false;
       let e = unpackEncoded(inflateRawSync(t.blob)), c = decodeChunk(e, dimensionType(t.terrain.dimension).hasSkyLight);
       if (c.shallow) {
         // From before Stage 8.6: its depths go under it, and players get it whole.
         const under = generatorOf(t.terrain).under?.(e.cx, e.cz);
-        if (under) c = deepen(c, under);
+        if (under) { c = deepen(c, under); deepened = true; }
         e = encodeChunk(c);
         delete e.entities; delete e.blockEntities; delete e.ticks;
       }
       return {
         cx: e.cx, cz: e.cz, sections: c.sections, biomes: c.biomes, light: { light: c.light, fill: c.lightFill },
-        extra: { pendingTicks: c.pendingTicks, entities: c.entities, blockEntities: c.blockEntities, hasSavedEntities: c.hasSavedEntities }, packet: frame(e),
+        extra: { pendingTicks: c.pendingTicks, entities: c.entities, blockEntities: c.blockEntities, hasSavedEntities: c.hasSavedEntities }, packet: frame(e), deepened,
       };
     }
     case 'spawn': return generatorOf(t.terrain).findSpawnColumn();

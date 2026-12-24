@@ -109,7 +109,8 @@ All by environment variable; none is needed on your own computer.
 | `COMPRESS` | 1 | `0`: a fifth more traffic, a little less work |
 | `STATS` | off | `1`: anyone can read measurements at `/stats`. Not for the internet |
 
-`/health` answers whether the server is up.
+`/health` answers whether the server is up, and where it saves: `database` (PostgreSQL) or `file` (SQLite). On a host whose disk
+does not last, such as a free Render service, it must say `database`, or accounts and worlds are gone with every update.
 
 ## Keeping it
 

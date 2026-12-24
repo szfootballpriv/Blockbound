@@ -4,6 +4,7 @@
  * spawn rules follow the current Java Edition attributes; models, textures
  * and sounds are this game's own.
  */
+import { cookedWildMeat, rawWildMeat } from '../inventory/wildMeat';
 import { CRAFTS, CRAFT_TYPES, type CraftDef, type CraftType } from './crafts';
 /** What horse armor is made of (vanilla horse armor items). */
 export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond', 'netherite'] as const;
@@ -16,7 +17,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | WildType | CraftType;
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
-export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo'] as const;
+export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
 export type WildType = (typeof WILD_TYPES)[number];
 /** Those of them that come in two looks. */
 export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black'], elephant: ['bull', 'cow'] };
@@ -177,6 +178,10 @@ export interface MobDef {
   wild: boolean;
   /** Of the wildlife: the most it does at a sprint in blocks a second, for how many ticks, and how far its nose is ahead of its middle. */
   sprint: number; stamina: number; nose: number;
+  /** Of the wildlife that swims: how fast, in blocks a second, at its ease and after something. */
+  swim: readonly [number, number];
+  /** Ticks from one blow of a wild animal to its next. */
+  attackEvery: number;
   /** Most it turns in a tick while walking, in degrees: heavy animals wheel round, others spin at once. */
   turn: number;
   /** Blocks it may spawn on, by name (vanilla spawn rule tags); animals default to grass blocks. */
@@ -186,8 +191,8 @@ export interface MobDef {
 /** vanilla ItemTags.MEAT. */
 export const MEAT: readonly string[] = ['beef', 'chicken', 'cooked_beef', 'cooked_chicken', 'cooked_mutton', 'cooked_porkchop', 'cooked_rabbit', 'mutton', 'porkchop', 'rabbit', 'rotten_flesh']
   .map((n) => `blockbound:${n}`);
-/** vanilla ItemTags.WOLF_FOOD: meat, fish and rabbit stew. */
-export const WOLF_FOOD: readonly string[] = [...MEAT, ...['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'tropical_fish', 'pufferfish', 'rabbit_stew'].map((n) => `blockbound:${n}`)];
+/** vanilla ItemTags.WOLF_FOOD: meat, fish and rabbit stew; and the meat of the wildlife. */
+export const WOLF_FOOD: readonly string[] = [...MEAT, ...['cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'tropical_fish', 'pufferfish', 'rabbit_stew'].map((n) => `blockbound:${n}`), ...rawWildMeat(), ...cookedWildMeat()];
 
 /** Wolf coats (vanilla WolfVariants), each from its biome; pale everywhere else. */
 export const WOLF_VARIANTS = ['pale', 'woods', 'ashen', 'black', 'chestnut', 'rusty', 'spotted', 'striped', 'snowy'] as const;
@@ -365,7 +370,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
-    craft: null, wild: false, sprint: 0, stamina: 0, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
+    craft: null, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
 
@@ -381,6 +386,7 @@ function craft(type: CraftType, displayName: string): MobDef {
 const bb = (n: string) => `blockbound:${n}`;
 /** What the hunters among the wildlife eat, and the ground wildlife is at home on. */
 const RED_MEAT = ['beef', 'porkchop', 'mutton', 'chicken', 'rabbit'].map(bb);
+const meatFor = (type: string): string[] => [...RED_MEAT, ...rawWildMeat(type)];
 const GRASSY = ['grass_block', 'dirt'].map(bb);
 const LEAVES = ['jungle_leaves', 'acacia_leaves', 'oak_leaves'].map(bb);
 export const MOBS: Record<MobType, MobDef> = {
@@ -574,19 +580,22 @@ export const MOBS: Record<MobType, MobDef> = {
   /*
    * Wildlife. Health and attack are this game's own numbers, in health
    * points like everything here (2 to a heart); an attack is what it takes
-   * from a player on Normal, before armor.
+   * from a player on Normal, before armor. Between one blow and the next
+   * the big cats wait least, the heavy ones longest (attackEvery, in ticks).
    */
-  lion: def({ type: 'lion', eggColours: [0xc9964f, 0x6b3a1c], displayName: 'Lion', category: 'creature', maxHealth: 50, attack: 14, width: 1.2, height: 1.5, eyeHeight: 1.25, speed: 0.25, followRange: 24, steady: 0.2, food: RED_MEAT, tempt: [], ambientInterval: 240, wild: true, sprint: 8, stamina: 120, nose: 1.6, turn: 30, safeFall: 5, spawnOn: GRASSY }),
-  tiger: def({ type: 'tiger', eggColours: [0xd9762a, 0x1d1511], displayName: 'Tiger', category: 'creature', maxHealth: 54, attack: 17, width: 1.25, height: 1.45, eyeHeight: 1.12, speed: 0.25, followRange: 24, steady: 0.2, food: RED_MEAT, ambientInterval: 300, wild: true, sprint: 7, stamina: 110, nose: 1.6, turn: 30, safeFall: 6, spawnOn: GRASSY }),
-  leopard: def({ type: 'leopard', eggColours: [0xd9a855, 0x2a1d12], displayName: 'Leopard', category: 'creature', maxHealth: 26, attack: 10, width: 0.95, height: 1.2, eyeHeight: 1.0, speed: 0.27, followRange: 20, food: RED_MEAT, ambientInterval: 320, wild: true, sprint: 6, stamina: 120, nose: 1.28, turn: 40, climbs: true, safeFall: 9, spawnOn: [...GRASSY, ...LEAVES] }),
-  cheetah: def({ type: 'cheetah', eggColours: [0xe3bd77, 0x17120d], displayName: 'Cheetah', category: 'creature', maxHealth: 22, attack: 9, width: 0.9, height: 1.35, eyeHeight: 1.15, speed: 0.3, followRange: 32, food: RED_MEAT, ambientInterval: 240, wild: true, sprint: 10, stamina: 100, nose: 1.16, turn: 40, safeFall: 4, spawnOn: GRASSY }),
-  bear: def({ type: 'bear', eggColours: [0x5a3a22, 0x2e1c10], displayName: 'Bear', category: 'creature', maxHealth: 60, attack: 20, scale: 1.2, width: 1.6, height: 1.75, eyeHeight: 1.5, speed: 0.25, followRange: 20, steady: 0.5, food: ['salmon', 'cod', 'sweet_berries', 'apple', 'honeycomb'].map(bb), tempt: [], ambientInterval: 280, wild: true, sprint: 5, stamina: 160, nose: 2.0, turn: 20, bushProof: true, spawnOn: [...GRASSY, 'blockbound:podzol', 'blockbound:coarse_dirt', 'blockbound:snow_block'] }),
-  elephant: def({ type: 'elephant', eggColours: [0x7c7873, 0xe9e2cf], displayName: 'Elephant', category: 'creature', maxHealth: 100, attack: 30, scale: 1.2, width: 2.9, height: 3.9, eyeHeight: 3.3, speed: 0.22, followRange: 24, steady: 0.9, food: ['melon_slice', 'apple', 'wheat', 'bamboo', 'hay_block'].map(bb), tempt: ['melon_slice', 'apple', 'hay_block'].map(bb), temptSpeed: 1.1, ambientInterval: 360, wild: true, sprint: 4, stamina: 160, nose: 3.05, turn: 8, stepHeight: 1.1, safeFall: 3, spawnOn: GRASSY }),
-  giraffe: def({ type: 'giraffe', eggColours: [0xe5c489, 0x8a4f22], displayName: 'Giraffe', category: 'creature', maxHealth: 30, attack: 16, scale: 1.12, width: 1.6, height: 5.5, eyeHeight: 5.1, speed: 0.24, followRange: 32, steady: 0.3, food: ['apple', 'wheat', 'acacia_leaves'].map(bb), tempt: ['apple', 'acacia_leaves'].map(bb), temptSpeed: 1.1, ambientInterval: 500, wild: true, sprint: 6, stamina: 240, nose: 2.35, turn: 12, stepHeight: 1.1, safeFall: 4, spawnOn: GRASSY }),
-  gorilla: def({ type: 'gorilla', eggColours: [0x2a2a2d, 0x8d8f94], displayName: 'Gorilla', category: 'creature', maxHealth: 60, attack: 25, width: 1.3, height: 1.75, eyeHeight: 1.45, speed: 0.24, followRange: 20, steady: 0.5, food: ['bamboo', 'melon_slice', 'apple', 'sweet_berries'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 300, wild: true, sprint: 5, stamina: 120, nose: 1.3, turn: 25, safeFall: 6, spawnOn: GRASSY }),
-  hyena: def({ type: 'hyena', eggColours: [0xa38a63, 0x3a2c1f], displayName: 'Hyena', category: 'creature', maxHealth: 12, attack: 3, scale: 0.9, width: 0.8, height: 1.2, eyeHeight: 1.0, speed: 0.27, followRange: 24, food: [...RED_MEAT, 'blockbound:rotten_flesh', 'blockbound:bone'], ambientInterval: 160, wild: true, sprint: 7, stamina: 300, nose: 1.18, turn: 40, spawnOn: GRASSY }),
-  bison: def({ type: 'bison', eggColours: [0x4a3220, 0x211710], displayName: 'Bison', category: 'creature', maxHealth: 85, attack: 10, width: 1.7, height: 2.1, eyeHeight: 1.45, speed: 0.23, followRange: 20, steady: 0.7, food: ['wheat', 'hay_block'].map(bb), tempt: ['blockbound:wheat'], temptSpeed: 1.1, ambientInterval: 260, wild: true, sprint: 6, stamina: 240, nose: 1.87, turn: 14, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:snow_block'] }),
-  hippo: def({ type: 'hippo', eggColours: [0x7a6468, 0xc08f8b], displayName: 'Hippo', category: 'creature', maxHealth: 70, attack: 21, scale: 1.1, width: 1.95, height: 1.7, eyeHeight: 1.45, speed: 0.22, followRange: 18, steady: 0.7, swimmer: 'amphibious', food: ['melon_slice', 'seagrass', 'wheat'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 260, wild: true, sprint: 4, stamina: 120, nose: 2.45, turn: 10, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
+  lion: def({ type: 'lion', eggColours: [0xc9964f, 0x6b3a1c], displayName: 'Lion', category: 'creature', maxHealth: 50, attack: 14, attackEvery: 18, width: 1.2, height: 1.5, eyeHeight: 1.25, speed: 0.25, followRange: 24, steady: 0.2, food: meatFor('lion'), tempt: [], ambientInterval: 240, wild: true, sprint: 8, stamina: 120, nose: 1.6, turn: 30, safeFall: 5, spawnOn: GRASSY }),
+  tiger: def({ type: 'tiger', eggColours: [0xd9762a, 0x1d1511], displayName: 'Tiger', category: 'creature', maxHealth: 54, attack: 17, attackEvery: 18, width: 1.25, height: 1.45, eyeHeight: 1.12, speed: 0.25, followRange: 24, steady: 0.2, food: meatFor('tiger'), ambientInterval: 300, wild: true, sprint: 7, stamina: 110, nose: 1.6, turn: 30, safeFall: 6, spawnOn: GRASSY }),
+  leopard: def({ type: 'leopard', eggColours: [0xd9a855, 0x2a1d12], displayName: 'Leopard', category: 'creature', maxHealth: 26, attack: 10, attackEvery: 16, width: 0.95, height: 1.2, eyeHeight: 1.0, speed: 0.27, followRange: 20, food: meatFor('leopard'), ambientInterval: 320, wild: true, sprint: 6, stamina: 120, nose: 1.28, turn: 40, climbs: true, safeFall: 9, spawnOn: [...GRASSY, ...LEAVES] }),
+  cheetah: def({ type: 'cheetah', eggColours: [0xe3bd77, 0x17120d], displayName: 'Cheetah', category: 'creature', maxHealth: 22, attack: 9, attackEvery: 14, width: 0.9, height: 1.35, eyeHeight: 1.15, speed: 0.3, followRange: 32, food: meatFor('cheetah'), ambientInterval: 240, wild: true, sprint: 10, stamina: 100, nose: 1.16, turn: 40, safeFall: 4, spawnOn: GRASSY }),
+  bear: def({ type: 'bear', eggColours: [0x5a3a22, 0x2e1c10], displayName: 'Bear', category: 'creature', maxHealth: 60, attack: 20, attackEvery: 36, scale: 1.2, width: 1.6, height: 1.75, eyeHeight: 1.5, speed: 0.25, followRange: 20, steady: 0.5, food: [...['salmon', 'cod', 'sweet_berries', 'apple', 'honeycomb'].map(bb), ...meatFor('bear')], tempt: [], ambientInterval: 280, wild: true, sprint: 5, stamina: 160, nose: 2.0, turn: 20, bushProof: true, spawnOn: [...GRASSY, 'blockbound:podzol', 'blockbound:coarse_dirt', 'blockbound:snow_block'] }),
+  elephant: def({ type: 'elephant', eggColours: [0x7c7873, 0xe9e2cf], displayName: 'Elephant', category: 'creature', maxHealth: 100, attack: 30, attackEvery: 50, scale: 1.2, width: 2.9, height: 3.9, eyeHeight: 3.3, speed: 0.22, followRange: 24, steady: 0.9, food: ['melon_slice', 'apple', 'wheat', 'bamboo', 'hay_block'].map(bb), tempt: ['melon_slice', 'apple', 'hay_block'].map(bb), temptSpeed: 1.1, ambientInterval: 360, wild: true, sprint: 4, stamina: 160, nose: 3.05, turn: 8, stepHeight: 1.1, safeFall: 3, spawnOn: GRASSY }),
+  giraffe: def({ type: 'giraffe', eggColours: [0xe5c489, 0x8a4f22], displayName: 'Giraffe', category: 'creature', maxHealth: 30, attack: 16, attackEvery: 32, scale: 1.12, width: 1.6, height: 5.5, eyeHeight: 5.1, speed: 0.24, followRange: 32, steady: 0.3, food: ['apple', 'wheat', 'acacia_leaves'].map(bb), tempt: ['apple', 'acacia_leaves'].map(bb), temptSpeed: 1.1, ambientInterval: 500, wild: true, sprint: 6, stamina: 240, nose: 2.35, turn: 12, stepHeight: 1.1, safeFall: 4, spawnOn: GRASSY }),
+  gorilla: def({ type: 'gorilla', eggColours: [0x2a2a2d, 0x8d8f94], displayName: 'Gorilla', category: 'creature', maxHealth: 60, attack: 25, attackEvery: 26, width: 1.3, height: 1.75, eyeHeight: 1.45, speed: 0.24, followRange: 20, steady: 0.5, food: ['bamboo', 'melon_slice', 'apple', 'sweet_berries'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 300, wild: true, sprint: 5, stamina: 120, nose: 1.3, turn: 25, safeFall: 6, spawnOn: GRASSY }),
+  hyena: def({ type: 'hyena', eggColours: [0xa38a63, 0x3a2c1f], displayName: 'Hyena', category: 'creature', maxHealth: 12, attack: 3, attackEvery: 22, scale: 0.9, width: 0.8, height: 1.2, eyeHeight: 1.0, speed: 0.27, followRange: 24, food: [...meatFor('hyena'), 'blockbound:rotten_flesh', 'blockbound:bone'], ambientInterval: 160, wild: true, sprint: 7, stamina: 300, nose: 1.18, turn: 40, spawnOn: GRASSY }),
+  bison: def({ type: 'bison', eggColours: [0x4a3220, 0x211710], displayName: 'Bison', category: 'creature', maxHealth: 85, attack: 10, attackEvery: 38, width: 1.7, height: 2.1, eyeHeight: 1.45, speed: 0.23, followRange: 20, steady: 0.7, food: ['wheat', 'hay_block'].map(bb), tempt: ['blockbound:wheat'], temptSpeed: 1.1, ambientInterval: 260, wild: true, sprint: 6, stamina: 240, nose: 1.87, turn: 14, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:snow_block'] }),
+  hippo: def({ type: 'hippo', eggColours: [0x7a6468, 0xc08f8b], displayName: 'Hippo', category: 'creature', maxHealth: 70, attack: 21, attackEvery: 32, scale: 1.1, width: 1.95, height: 1.7, eyeHeight: 1.45, speed: 0.22, followRange: 18, steady: 0.7, swimmer: 'amphibious', food: ['melon_slice', 'seagrass', 'wheat'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 260, wild: true, sprint: 4, stamina: 120, nose: 2.45, turn: 10, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
+  crocodile: def({ type: 'crocodile', eggColours: [0x5c6238, 0x2c2f1c], displayName: 'Crocodile', category: 'creature', maxHealth: 65, attack: 18, attackEvery: 28, scale: 0.85, width: 1.4, height: 0.75, eyeHeight: 0.6, speed: 0.2, followRange: 18, steady: 0.6, swimmer: 'amphibious', swim: [3.2, 5.5], food: [...meatFor('crocodile'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 500, wild: true, sprint: 5, stamina: 80, nose: 2.18, turn: 14, stepHeight: 1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
+  shark: def({ type: 'shark', eggColours: [0x5d6b78, 0xe8ecee], displayName: 'Shark', category: 'water_creature', young: true, maxHealth: 60, attack: 20, attackEvery: 24, scale: 1.05, width: 1.4, height: 1.2, eyeHeight: 0.7, speed: 0.2, followRange: 24, steady: 0.6, swimmer: 'fish', swim: [3.4, 8], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:tropical_fish', ...meatFor('shark')], ambientInterval: 600, wild: true, sprint: 8, stamina: 160, nose: 2.43, turn: 10 }),
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = 'zombie';

@@ -47,3 +47,20 @@ describe('dynamic resolution', () => {
     expect(Math.min(...r.scales)).toBe(PACE_STEPS.at(-1)); expect(p.scale).toBe(0.5);
   });
 });
+
+describe('what it remembers and tells', () => {
+  it('begins where it had got to, and still finds its way back up', () => {
+    const p = new Pace(); play(p, 5, { card: 32 });
+    const q = new Pace(); q.take(p.kept);
+    expect(q.scale).toBe(0.64);
+    expect(play(q, 3, { card: 32 }).fps).toBeGreaterThan(58);
+    play(q, 60, { card: 8 }); expect(q.scale).toBe(1);
+    for (const junk of [null, '', 'x', '9,40', '2', '2,5', '-1,40', 'NaN,NaN']) { const r = new Pace(); r.take(junk); expect(r.scale).toBe(1); }
+  });
+  it('says so when the browser gives 30 pictures a second and no more', () => {
+    const p = new Pace(); play(p, 6, { card: 5, hz: 30 }); expect(p.capped).toBe(true);
+    play(p, 3, { card: 5 }); expect(p.capped).toBe(false);
+    const slow = new Pace(); play(slow, 12, { card: 200 }); expect(slow.capped).toBe(false);
+    const steady = new Pace(); play(steady, 12, { card: 0, fixed: 45 }); expect(steady.capped).toBe(false);
+  });
+});

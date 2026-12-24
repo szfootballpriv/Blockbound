@@ -18,6 +18,13 @@ export type WorkerRequest =
   | { id: number; type: 'unpack'; packed: Uint8Array; hasSky: boolean }
   | { id: number; type: 'mesh'; input: MeshInput };
 
+/** When the last job was done, and how long this worker then stood idle before the present one. */
+let done = 0, idle = 0;
+function answer(m: { id: number; ok: boolean; result?: unknown; error?: string }, transfer: ArrayBuffer[] = []): void {
+  (self as DedicatedWorkerGlobalScope).postMessage({ ...m, idle }, transfer);
+  done = performance.now();
+}
+
 let world: { seed: number; generator: number } | null = null;
 /** By dimension, each made when it is first asked for. */
 const generators = new Map<string, ChunkGenerator>();
@@ -39,17 +46,18 @@ function sendChunk(id: number, r: GeneratedChunk, hasSky: boolean): void {
   for (const l of r.light.light) if (l) transfer.push(l.buffer as ArrayBuffer);
   transfer.push(r.biomes.buffer as ArrayBuffer);
   if (r.fluidTicks) transfer.push(r.fluidTicks.buffer as ArrayBuffer);
-  (self as DedicatedWorkerGlobalScope).postMessage({ id, ok: true, result: r }, transfer);
+  answer({ id, ok: true, result: r }, transfer);
 }
 
 self.onmessage = (e: MessageEvent<WorkerRequest>) => {
   const msg = e.data;
+  idle = performance.now() - done;
   try {
     switch (msg.type) {
       case 'init':
         world = { seed: msg.seed, generator: msg.generator };
         generators.clear();
-        (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: true });
+        answer({ id: msg.id, ok: true });
         break;
       case 'generate': {
         sendChunk(msg.id, generatorOf(msg.dimension).generate(msg.cx, msg.cz), dimensionType(msg.dimension).hasSkyLight);
@@ -57,7 +65,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       }
       case 'under': {
         const r = generatorOf(msg.dimension).under?.(msg.cx, msg.cz) ?? null;
-        (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: true, result: r }, r ? r.sections.flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])) : []);
+        answer({ id: msg.id, ok: true, result: r }, r ? r.sections.flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])) : []);
         break;
       }
       case 'unpack': {
@@ -67,11 +75,11 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
       }
       case 'mesh': {
         const r = meshSection(msg.input);
-        (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: true, result: r }, [...meshBuffers(r.opaque), ...meshBuffers(r.water)]);
+        answer({ id: msg.id, ok: true, result: r }, [...meshBuffers(r.opaque), ...meshBuffers(r.water)]);
         break;
       }
     }
   } catch (err) {
-    (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: false, error: String(err) });
+    answer({ id: msg.id, ok: false, error: String(err) });
   }
 };

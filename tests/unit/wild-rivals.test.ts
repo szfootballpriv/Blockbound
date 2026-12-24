@@ -1,0 +1,227 @@
+import { describe, expect, it } from 'vitest';
+import { GameServer, createServerPlayer } from '../../src/server/GameServer';
+import { getItem } from '../../src/inventory/items';
+import { SMELTING } from '../../src/inventory/recipes';
+import { MEAT_ANIMALS, WILD_MEAT } from '../../src/inventory/wildMeat';
+import { TILE_NAMES } from '../../src/engine/tiles';
+import { MOBS, WOLF_FOOD, type MobType } from '../../src/mobs/defs';
+import { dine, rivals } from '../../src/server/mobs/wild';
+import type { Mob } from '../../src/server/mobs/Mob';
+import * as B from '../../src/world/blocks';
+import { flatWorld } from './helpers';
+
+function setup(o: { seed?: number; x?: number; peaceful?: boolean } = {}) {
+  const world = flatWorld(3, 64);
+  const server = new GameServer(world, { seed: o.seed ?? 5, spawn: { x: 40, y: 64, z: 40 } });
+  server.mobs.spawning = false;
+  if (o.peaceful) server.setDifficulty('peaceful');
+  server.setDayTime(6000);
+  const p = createServerPlayer({ id: 'p', x: o.x ?? 34.5, y: 64, z: 0.5, gameMode: 'creative', send: () => {} });
+  server.addPlayer(p);
+  return { world, server, p };
+}
+const ticks = (s: GameServer, n: number, each?: () => boolean | void) => { for (let i = 0; i < n; i++) { s.tick(); if (each?.()) return i; } return n; };
+/** Not hungry, and ready for a fight only when asked for. */
+function wild(s: GameServer, type: MobType, x: number, z = 0.5, ready = false): Mob {
+  const m = s.mobs.spawn(type, x, 64, z, 0);
+  m.huntWait = 1e6; m.jumpWait = 1e6; m.rivalWait = ready ? 0 : 1e6;
+  if (MOBS[type].wild) m.variant = type === 'lion' ? 'female' : m.variant;
+  return m;
+}
+const items = (s: GameServer, id: string) => [...s.entities.items.values()].filter((e) => e.stack.item === `blockbound:${id}`).reduce((n, e) => n + e.stack.count, 0);
+
+describe('rivals', () => {
+  it('a tiger goes for a leopard first, and lets it run once it has had enough', () => {
+    let fled = 0, fights = 0, struck = 0;
+    for (let seed = 1; seed <= 6; seed++) {
+      const { server } = setup({ seed });
+      const tiger = wild(server, 'tiger', 0.5, 0.5, true), leopard = wild(server, 'leopard', 9.5);
+      leopard.noAi = false;
+      let first: string | null = null;
+      ticks(server, 1200, () => {
+        if (!first && tiger.target === `mob:${leopard.id}`) first = 'tiger';
+        if (!first && leopard.target === `mob:${tiger.id}`) first = 'leopard';
+        return first !== null && tiger.target === null && leopard.target === null && tiger.roar === 0;
+      });
+      if (process.env.SAY) console.log(seed, first, tiger.health, tiger.age, leopard.health, leopard.alive, Math.hypot(tiger.x - leopard.x, tiger.z - leopard.z));
+      if (first) fights++;
+      expect(first ?? 'tiger').toBe('tiger');
+      expect(tiger.alive).toBe(true);
+      if (leopard.health < leopard.maxHealth) struck++;
+      if (leopard.alive && leopard.health < leopard.maxHealth) fled++;
+      expect(tiger.rivalWait).toBeGreaterThan(first ? 1000 : -1);
+    }
+    expect(fights).toBeGreaterThanOrEqual(4);
+    expect(struck).toBeGreaterThanOrEqual(3);
+    expect(fled).toBeGreaterThanOrEqual(2);
+  });
+
+  it('two bears that are not kin find out who is the stronger, and both live; the winner roars', () => {
+    for (const seed of [3, 4, 5]) {
+      const { server } = setup({ seed });
+      const a = wild(server, 'bear', 0.5, 0.5, true), b = wild(server, 'bear', 6.5);
+      let fought = false, roared = false;
+      ticks(server, 1500, () => { fought ||= a.target === `mob:${b.id}`; roared ||= a.roar > 0 || b.roar > 0; return roared && a.target === null && b.target === null; });
+      expect(fought).toBe(true);
+      ticks(server, 300);
+      expect(roared).toBe(true);
+      expect([a.alive, b.alive]).toEqual([true, true]);
+      expect(Math.min(a.health / a.maxHealth, b.health / b.maxHealth)).toBeLessThan(0.55);
+      expect([a.target, b.target]).toEqual([null, null]);
+    }
+  });
+
+  it('elephant bulls fight without the herd, which does not run from its own either', () => {
+    const { server } = setup({ seed: 8 });
+    const a = wild(server, 'elephant', 0.5, 0.5, true), b = wild(server, 'elephant', 8.5), cow = wild(server, 'elephant', 4.5, 7.5);
+    a.variant = b.variant = 'bull'; cow.variant = 'cow';
+    let fought = false, cowIn = false;
+    ticks(server, 1500, () => { fought ||= a.target === `mob:${b.id}`; cowIn ||= cow.target !== null || cow.fleeing !== null; });
+    expect(fought).toBe(true);
+    expect(cowIn).toBe(false);
+    expect([a.alive, b.alive]).toEqual([true, true]);
+  });
+
+  it('nobody picks a fight with a pet, one with a name, a young one or its own kin; hyenas take on a lion only as a pack', () => {
+    const { server } = setup();
+    const lion = wild(server, 'lion', 0.5), h = wild(server, 'hyena', 5.5), env = server.mobs;
+    expect(rivals(lion, h, env)).toBe(true);
+    expect(rivals(h, lion, env)).toBe(false);
+    for (let i = 0; i < 4; i++) wild(server, 'hyena', 5.5, 2.5 + i);
+    expect(rivals(h, lion, env)).toBe(true);
+    h.customName = 'Rex'; expect(rivals(lion, h, env)).toBe(false);
+    h.customName = ''; h.setGrowAge(-1000); expect(rivals(lion, h, env)).toBe(false);
+    h.setGrowAge(0); h.health = 3; expect(rivals(lion, h, env)).toBe(false);
+    const a = wild(server, 'bear', 20.5), b = wild(server, 'bear', 23.5);
+    expect(rivals(a, b, env)).toBe(true);
+    a.tag = 'mum'; b.mother = 'mum';
+    expect([rivals(a, b, env), rivals(b, a, env)]).toEqual([false, false]);
+    expect(rivals(wild(server, 'giraffe', 30.5), lion, env)).toBe(false);
+  });
+
+  it('happens on Peaceful too, but only where there is somebody to see it', () => {
+    const near = setup({ seed: 3, peaceful: true });
+    const a = wild(near.server, 'bear', 0.5, 0.5, true); wild(near.server, 'bear', 6.5);
+    expect(ticks(near.server, 1200, () => a.target !== null)).toBeLessThan(1200);
+    const far = setup({ seed: 3 });
+    far.p.z = far.p.x = 80;
+    const c = wild(far.server, 'bear', 0.5, 0.5, true); wild(far.server, 'bear', 6.5);
+    expect(ticks(far.server, 600, () => c.target !== null)).toBe(600);
+  });
+});
+
+describe('meals', () => {
+  it('mend wounds bit by bit, but not in the middle of a fight', () => {
+    const { server } = setup();
+    const m = wild(server, 'tiger', 0.5);
+    m.health = 20;
+    dine(m, server.mobs);
+    expect(m.health).toBe(20);
+    ticks(server, 200);
+    expect(m.health).toBeGreaterThanOrEqual(29);
+    expect(m.health).toBeLessThanOrEqual(31);
+    ticks(server, 1200);
+    expect(m.health).toBe(Math.min(54, 20 + Math.ceil(54 * 0.6)));
+    expect(m.healing).toBe(0);
+  });
+
+  it('farm animals too: fed by hand or grazing', () => {
+    const { server } = setup();
+    const cow = server.mobs.spawn('cow', 0.5, 64, 0.5, 0);
+    cow.health = 3;
+    expect(server.mobs.feed(cow, 'p')).toBe(true);
+    ticks(server, 200);
+    expect(cow.health).toBe(3 + Math.ceil(cow.maxHealth * 0.4));
+    // In love already: only its wounds let it take more.
+    expect(server.mobs.feed(cow, 'p')).toBe(true);
+    ticks(server, 200);
+    expect(cow.health).toBe(10);
+    expect(server.mobs.feed(cow, 'p')).toBe(false);
+  });
+
+  it('are remembered when the world is saved', () => {
+    const { server } = setup();
+    const m = wild(server, 'lion', 0.5);
+    m.health = 12; m.rivalWait = 4321; dine(m, server.mobs);
+    const n = server.mobs.load(JSON.parse(JSON.stringify(m.save())))!;
+    expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([30, 4321, true]);
+    const old = JSON.parse(JSON.stringify(m.save())); delete old.rivalWait; delete old.healing; delete old.canPickUpLoot;
+    const o = server.mobs.load(old)!;
+    expect(o.rivalWait).toBeGreaterThan(3000);
+    expect([o.healing, o.canPickUpLoot]).toEqual([0, true]);
+  });
+});
+
+describe('meat', () => {
+  it('each of the great animals has its own, raw and cooked, with a picture and a way over the fire', () => {
+    for (const a of MEAT_ANIMALS) {
+      const raw = getItem(`blockbound:${a}_meat`)!, cooked = getItem(`blockbound:cooked_${a}_meat`)!;
+      expect(raw.food!.effects).toEqual(getItem('blockbound:chicken')!.food!.effects);
+      expect(cooked.food!.effects).toBeUndefined();
+      expect(cooked.food!.nutrition).toBeGreaterThan(raw.food!.nutrition);
+      expect(TILE_NAMES).toContain(`${a}_meat`); expect(TILE_NAMES).toContain(`cooked_${a}_meat`);
+      expect(SMELTING.some((s) => s.input === `blockbound:${a}_meat` && s.result === `blockbound:cooked_${a}_meat`)).toBe(true);
+      expect(WOLF_FOOD).toContain(`blockbound:${a}_meat`);
+    }
+  });
+
+  it('is left behind by them, cooked when they burn', () => {
+    const { server } = setup();
+    for (const a of MEAT_ANIMALS) {
+      const m = wild(server, a, 0.5);
+      const of = (id: string) => server.mobs.loot(m, true).filter((s) => s.item === `blockbound:${id}`).reduce((n, s) => n + s.count, 0);
+      for (let i = 0; i < 20; i++) { const n = of(`${a}_meat`); expect(n, a).toBeGreaterThanOrEqual(WILD_MEAT[a].drops[0]); expect(n, a).toBeLessThanOrEqual(WILD_MEAT[a].drops[1]); }
+      m.fire = 100;
+      expect(of(`${a}_meat`)).toBe(0);
+      expect(of(`cooked_${a}_meat`)).toBeGreaterThan(0);
+      server.mobs.remove(m);
+    }
+  });
+
+  it('hungry or hurt hunters come and eat it, but never their own kind; fed ones leave it', () => {
+    for (const type of ['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'crocodile'] as const) {
+      const { server } = setup();
+      const m = wild(server, type, 0.5);
+      m.health = m.maxHealth * 0.5;
+      const own = (MEAT_ANIMALS as string[]).includes(type) ? `${type}_meat` : null;
+      server.entities.spawnItem(5.5, 64.2, 0.5, { item: 'blockbound:elephant_meat', count: 1 });
+      if (own) server.entities.spawnItem(-4.5, 64.2, 0.5, { item: `blockbound:${own}`, count: 1 });
+      ticks(server, 400);
+      expect(items(server, 'elephant_meat'), type).toBe(0);
+      if (own) expect(items(server, own), type).toBe(1);
+      expect(m.health, type).toBeGreaterThan(m.maxHealth * 0.5);
+    }
+    const { server } = setup();
+    const lion = wild(server, 'lion', 0.5);
+    server.entities.spawnItem(3.5, 64.2, 0.5, { item: 'blockbound:beef', count: 1 });
+    ticks(server, 400);
+    expect(lion.alive).toBe(true);
+    expect(items(server, 'beef')).toBe(1);
+  });
+
+  it('a hunter eats of its kill and leaves the rest', () => {
+    const { server } = setup();
+    const lion = wild(server, 'lion', 0.5), cow = server.mobs.spawn('cow', 2.5, 64, 0.5, 0);
+    let dropped = 0, n = 0;
+    for (let i = 0; i < 30; i++) {
+      const c = i ? server.mobs.spawn('cow', 2.5, 64, 0.5, 0) : cow;
+      lion.eating = false;
+      server.mobs.hurt(c, 1000, { cause: 'mob', mob: lion });
+      n++;
+    }
+    dropped = items(server, 'beef');
+    // One to three a cow, less the piece it had.
+    expect(dropped).toBeGreaterThan(n * 0.5);
+    expect(dropped).toBeLessThan(n * 1.6);
+  });
+
+  it('a shark takes what is thrown into the water', () => {
+    const { world, server } = setup({ x: 40 });
+    for (let x = -10; x <= 10; x++) for (let z = -10; z <= 10; z++) for (let y = 58; y < 64; y++) world.setBlock(x, y, z, B.WATER);
+    const s = server.mobs.spawn('shark', 0.5, 60, 0.5, 0);
+    s.huntWait = 0; s.rivalWait = 1e6;
+    server.entities.spawnItem(5.5, 62.5, 0.5, { item: 'blockbound:beef', count: 1 });
+    ticks(server, 900, () => items(server, 'beef') === 0);
+    expect(items(server, 'beef')).toBe(0);
+  });
+});

@@ -1,4 +1,5 @@
 import type { WorldMeta } from '../save/WorldStorage';
+import { CLIP_LENGTHS, clipName } from '../clips/lengths';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { SETTING_LIMITS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
 import { isFlat } from '../world/constants';
@@ -72,6 +73,9 @@ export interface MenuActions {
   deleteWorld(meta: WorldMeta): Promise<void>;
   listWorlds(): Promise<WorldMeta[]>;
   resume(): void;
+  /** Can this browser record, and save what it has. */
+  canClip(): boolean;
+  saveClip(): void;
   saveAndQuit(): void;
   settingsChanged(s: Settings, key: keyof Settings): void;
   /** Play a sound by name, for the Sound Test screen. */
@@ -286,7 +290,9 @@ export class Menus {
       <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
       ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
+      ${this.clipButton()}
       <button class="btn" data-action="leave">Disconnect</button>`, { dim: true, id: 'pause' });
+    el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
@@ -311,6 +317,7 @@ export class Menus {
     el.querySelector('[data-action=stay]')!.addEventListener('click', back);
     die.addEventListener('click', () => { clearInterval(clock); leave(); });
   }
+  private clipButton(): string { const s = this.settings().clips; return s && this.actions.canClip() ? `<button class="btn" data-action="clip">Save Clip (Last ${clipName(s)})</button>` : ''; }
 
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
   pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void }): void {
@@ -320,11 +327,13 @@ export class Menus {
       <button class="btn" data-action="resume">Back to Game</button>
       <button class="btn" data-action="options">Options...</button>
       <button class="btn" data-action="controls">Controls...</button>
+      ${this.clipButton()}
       ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart Match</button><button class="btn half" data-action="setup">Change Setup</button></div>
       <button class="btn" data-action="leave">Leave Match</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));
+    el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     if (match) for (const k of ['restart', 'setup', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => match[k]());
     else el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
   }
@@ -339,6 +348,7 @@ export class Menus {
         <p>Press ${esc(k('jump'))} twice to fly in creative, ${esc(k('sneak'))} or ${esc(k('flyDown'))} to go down again.</p>
         <p>Hold ${esc(k('sprint'))} to sprint, or press ${esc(k('forward'))} twice.</p>
         <p>Hold ${esc(k('use'))} to eat, draw a bow, load a crossbow or raise a shield.</p>
+        <p>With Clips switched on in Options, ${esc(k('clip'))} saves the last stretch of the game as a video.</p>
         <p>The wheel goes along the hotbar. Ctrl+${esc(k('drop'))} drops the whole stack.</p>
         <p>In the inventory, point at a slot and press ${hotbarKeys(this.keys)}, ${esc(k('swapHands'))} or ${esc(k('drop'))} to move or drop what is in it.</p>`, touch = `
         <h3>Touch (hold the phone sideways)</h3>
@@ -393,6 +403,7 @@ export class Menus {
     slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
+    toggle('fullbright', (v) => `Fullbright: ${onOff(v)}`, (v) => !v);
     slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
     toggle('dynamicResolution', (v) => `Dynamic Resolution: ${onOff(v)}`, (v) => !v);
     slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
@@ -411,6 +422,8 @@ export class Menus {
     toggle('showCombat', (v) => `Combat Timer: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
     toggle('lowFire', (v) => `Low Fire: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
+    toggle('clips', (v) => (this.actions.canClip() ? `Clips: ${v ? `Last ${clipName(v)}` : 'OFF'}` : 'Clips: Not Available'), (v) => CLIP_LENGTHS[(CLIP_LENGTHS.indexOf(v as 0) + 1) % CLIP_LENGTHS.length]);
+    grid.querySelector<HTMLButtonElement>('[data-setting=clips]')!.disabled = !this.actions.canClip();
     toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     const diff = inGame ? this.actions.difficulty() : null;

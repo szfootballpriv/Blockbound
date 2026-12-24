@@ -17,4 +17,4 @@ RUN mkdir /data && chown node /data
 USER node
 VOLUME /data
 EXPOSE 8080
-CMD ["node", "--max-old-space-size=300", "dist-server/main.js"]
+CMD ["node", "--max-old-space-size=300", "--single-threaded-gc", "dist-server/main.js"]

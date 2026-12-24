@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import { Chunk } from '../../src/world/Chunk';
 import { World } from '../../src/world/World';
 import * as B from '../../src/world/blocks';
-import { decodePos, meshSection } from '../../src/engine/mesher';
+import { PAD, PAD_VOLUME, decodePos, meshSection, padIndex } from '../../src/engine/mesher';
 import { flatWorld } from './helpers';
-import { TILE_NAMES, FACE_TILES } from '../../src/engine/tiles';
-import { paintTiles } from '../../src/engine/TexturePainter';
+import { TILE_NAMES, TILE_SIZE, FACE_TILES, LAYER_ANIM } from '../../src/engine/tiles';
+import { buildTileArray, paintTiles } from '../../src/engine/TexturePainter';
 
 function emptyWorld(): World {
   const w = new World();
@@ -163,5 +163,37 @@ describe('textures', () => {
       if (b.renderType === 'none') continue;
       for (let f = 0; f < 6; f++) expect(FACE_TILES[b.id * 6 + f]).toBeLessThan(TILE_NAMES.length);
     }
+  });
+});
+
+describe('faces without holes', () => {
+  it('no whole block has a hole in its picture, so those may be drawn without looking for one', () => {
+    const tiles = buildTileArray(), size = TILE_SIZE * TILE_SIZE * 4, holes: string[] = [];
+    for (const b of B.BLOCKS) if (B.IS_OPAQUE[b.id] && b.renderType !== 'none') for (let f = 0; f < 6; f++) {
+      const t = FACE_TILES[b.id * 6 + f], frames = (LAYER_ANIM[t] & 63) || 1;
+      for (let i = t * size + 3; i < (t + frames) * size; i += 4) if (tiles[i] < 77) { holes.push(b.name); break; }
+    }
+    expect(holes).toEqual([]);
+  });
+
+  it('come first in the mesh, with nothing lost', () => {
+    const blocks = new Uint16Array(PAD_VOLUME), light = new Uint8Array(PAD_VOLUME).fill(0xf0), id = (n: string) => B.BLOCKS.find((b) => b.name === `blockbound:${n}`)!.id;
+    blocks[padIndex(2, 2, 2)] = id('poppy'); blocks[padIndex(4, 2, 2)] = id('stone'); blocks[padIndex(6, 2, 2)] = id('oak_leaves'); blocks[padIndex(8, 2, 2)] = id('stone');
+    const m = meshSection({ blocks, light, biomes: new Uint8Array(PAD * PAD), sectionY: 4, fancyLeaves: true, smoothLighting: true }).opaque!;
+    expect(m.solid).toBe(2 * 6 * 6);
+    expect(m.index.length).toBeGreaterThan(m.solid + 36);
+    const stone = new Set([4, 8]);
+    for (let i = 0; i < m.index.length; i++) {
+      const x = decodePos(m.position[m.index[i] * 3]) / 16;
+      expect([...stone].some((s) => x >= s && x <= s + 1), `index ${i}`).toBe(i < m.solid);
+    }
+  });
+
+  it('fast leaves are drawn without holes, as part of what hides things; fancy ones show the leaves behind', () => {
+    const w = emptyWorld();
+    for (const [x, y, z] of [[4, 20, 4], [5, 20, 4]]) w.setBlock(x, y, z, B.OAK_LEAVES);
+    const fast = mesh(w, 0, 1, 0, false).opaque!, fancy = mesh(w, 0, 1, 0, true).opaque!;
+    expect([fast.solid, fast.index.length]).toEqual([10 * 6, 10 * 6]);
+    expect([fancy.solid, fancy.index.length]).toEqual([0, 12 * 6]);
   });
 });

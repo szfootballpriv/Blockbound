@@ -7,7 +7,7 @@ import { BLOCKS } from '../world/blocks';
  * top of the game's own messages (game/protocol.ts). Text frames are JSON of
  * the shapes below; binary frames start with one of the FRAME_* bytes.
  */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
 

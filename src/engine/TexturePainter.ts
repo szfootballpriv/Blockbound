@@ -1,4 +1,5 @@
 import { Random } from '../world/gen/random';
+import { paintWildMeat } from './wildMeat';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
 import { paintNether } from './netherTiles';
@@ -142,7 +143,8 @@ function planks(t: Tile, r: Random, base: RGB): void {
 
 function leaves(t: Tile, r: Random, holes: number): void {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    if (r.next() < holes) { t.set(x, y, [0, 0, 0], 0); continue; }
+    // (Holes keep a dark green behind them: that is what fills them with fast graphics.)
+    if (r.next() < holes) { t.set(x, y, [44, 44, 44], 0); continue; }
     const v = 70 + r.next() * 120;
     t.set(x, y, [v, v, v], TINT_A);
   }
@@ -403,6 +405,10 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintSaplings(make, r);
   paintFarming(make, r);
   paintMobDrops(make, r);
+  paintWildMeat((name, pixels) => make(name, (t) => {
+    t.data.fill(0);
+    pixels.forEach((c, i) => { if (c) t.set(i % S, Math.floor(i / S), c); });
+  }));
   paintCombatParticles(make, r);
   paintStage5(make, r);
   paintStage5H(make, r);
@@ -800,13 +806,13 @@ function paintStage3(make: Make, r: Random): void {
   });
 }
 
-/** Pack all tiles into one RGBA buffer laid out as texture-array layers. */
 let painted: Map<string, Uint8ClampedArray> | null = null;
 /** Every tile's pixels (rows from the top), painted once and kept: for icons, and models made of blocks. */
 export const tilePixels = (): Map<string, Uint8ClampedArray> => (painted ??= paintTiles());
 
+/** Pack all tiles into one RGBA buffer laid out as texture-array layers. */
 export function buildTileArray(): Uint8Array {
-  const tiles = paintTiles();
+  const tiles = tilePixels();
   const layer = S * S * 4;
   const data = new Uint8Array(layer * TILE_NAMES.length);
   TILE_NAMES.forEach((name, i) => {

@@ -35,6 +35,8 @@ describe.concurrent.each([['SQLite', join(dir, 'world.db')], ...(pg ? [['Postgre
   it('keeps accounts, servers, members, worlds and what players carry through a restart, and a crash', async () => {
     const tag = Math.random().toString(36).slice(2, 7);
     let s = await start(database);
+    // It says itself where it saves: what a host whose disk does not last must be asked.
+    expect(await (await fetch(`http://127.0.0.1:${s.port}/health`)).json()).toMatchObject({ ok: true, saves: _kind === 'PostgreSQL' ? 'database' : 'file' });
     const a = await NetPlayer.signUp(s.url, `Ada_${tag}`), b = await NetPlayer.signUp(s.url, `Bea_${tag}`);
     const info = await a.ask<ServerInfo>('createServer', { name: `Lasting ${tag}`, password: 'open please', rules: { mode: 'creative', difficulty: 'peaceful' }, seed: 'lasting' });
     await a.join(info.id, { view: 3 });

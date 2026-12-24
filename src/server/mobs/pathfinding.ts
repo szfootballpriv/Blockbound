@@ -1,4 +1,4 @@
-import { BERRY_AGE, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
+import { BERRY_AGE, BLOCK_COUNT, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
 import { IS_TALL } from '../../world/shapes';
 import type { BlockSource } from '../../player/physics';
 
@@ -59,6 +59,10 @@ function hasCollision(id: number): boolean {
   return !Number.isNaN(COLLISION[id * 6]);
 }
 
+/** What harms whoever touches it: 1 everybody, 2 all but the fireproof, 3 (lava) all but those who walk on it. */
+const HARM = new Uint8Array(BLOCK_COUNT);
+for (let id = 0; id < BLOCK_COUNT; id++) HARM[id] = id === CACTUS ? 1 : id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || CAMPFIRE_STATE[id]?.lit ? 2 : FLUID_KIND[id] === FLUID_LAVA ? 3 : 0;
+
 /** Top of a block's collision box (0 when it has none). */
 function collisionTop(id: number): number {
   const o = id * 6;
@@ -108,9 +112,8 @@ class Evaluator {
 
   /** Something it had better not touch. */
   harmful(id: number): boolean {
-    if (id === CACTUS) return true;
-    if (id === MAGMA_BLOCK || FIRE_AGE[id] >= 0 || CAMPFIRE_STATE[id]?.lit) return !this.fireproof;
-    return FLUID_KIND[id] === FLUID_LAVA && !this.lavaWalker;
+    const h = HARM[id];
+    return h !== 0 && (h === 1 || (h === 2 ? !this.fireproof : !this.lavaWalker));
   }
   private lava(x: number, y: number, z: number): boolean { return FLUID_KIND[this.block(x, y, z)] === FLUID_LAVA; }
 

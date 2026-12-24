@@ -38,11 +38,17 @@ test('bartering, a fireball sent back, a pearl, a strider, and all still there a
   // A piglin takes one ingot, looks it over, and throws something back.
   await pack(page, [S('gold_ingot', 3), S('ender_pearl', 2), S('warped_fungus_on_a_stick'), null, null, null, null, null, S('diamond_sword')]);
   await page.evaluate(() => { const g = window.__blockbound!.game!, p = [...g.dimensions!.players()].find((q) => q.id === g.playerId)!; p.inventory.armor[0] = { item: 'blockbound:golden_helmet', count: 1 }; p.sent.invDirty = true; });
+  // A fence round the platform while it is there: beyond is rock, and whoever stands behind a piglin at the edge stands in it.
+  const fence = (block: string) => page.evaluate((block) => {
+    const a = window.__blockbound!, g = a.game!, w = g.dimensions!.get(g.world.dimension.id)!.server.world, id = block ? a.registry.blockId(`blockbound:${block}`) : 0;
+    for (let i = 0; i < 17; i++) for (const [x, z] of [[i, 0], [i, 16], [0, i], [16, i]]) for (const y of [100, 101]) w.setBlock(x, y, z, id);
+  }, block);
+  await fence('obsidian');
   const pig = await spawn(page, 'piglin', 8.5, 100, 6.2, { hold: 'golden_sword', keep: true });
   await slot(0);
   const m0 = (await mob(page, pig))!;
   await face(page, [m0.x, 100, m0.z + 2], m0.x, 101.3, m0.z);
-  await expect(async () => { const m = (await mob(page, pig))!; if (!m.off) { await face(page, [m.x, 100, m.z + 2], m.x, 101.3, m.z); await click('right'); } expect((await mob(page, pig))!.off).toBe('blockbound:gold_ingot'); }).toPass({ timeout: 30_000 });
+  await expect(async () => { const m = (await mob(page, pig))!; if (!m.off) { await face(page, [m.x, 100, m.z > 8.5 ? m.z - 2 : m.z + 2], m.x, 101.3, m.z); await click('right'); } expect((await mob(page, pig))!.off).toBe('blockbound:gold_ingot'); }).toPass({ timeout: 30_000 });
   await shot('barter');
   expect((await state(page)).slots[0]!.count).toBe(2);
   await expect.poll(async () => (await mob(page, pig))!.off, { timeout: 20_000 }).toBeNull();
@@ -51,6 +57,7 @@ test('bartering, a fireball sent back, a pearl, a strider, and all still there a
 
   // A ghast's fireball, hit back at it.
   await page.evaluate((id) => { const g = window.__blockbound!.game!, s = g.dimensions!.get(g.world.dimension.id)!.server; s.mobs.remove(s.mobs.mobs.get(id)!); s.entities.items.clear(); }, pig);
+  await fence('');
   const ghast = await spawn(page, 'ghast', 8.5, 101, -9, { still: true });
   await slot(8);
   await face(page, [8.5, 100, 13.5], 8.5, 102.4, -9);

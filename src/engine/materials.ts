@@ -211,7 +211,9 @@ void main() {
   float alpha = c.a;
   if (vTint.a > 0.5) c.rgb *= vTint.rgb * (0.95 + vWave * 0.06);
 #else
+#ifndef SOLID
   if (c.a < 0.3) discard;
+#endif
   // Alpha below 0.9 marks pixels that receive the biome tint.
   if (c.a < 0.9) c.rgb *= vTint.rgb;
   float alpha = 1.0;
@@ -261,9 +263,23 @@ void main() {
   outColor = vec4(mix(col, uFogColor, fog), alpha);
 }`;
 
-export function createChunkMaterials(uniforms: ChunkUniforms): { opaque: THREE.ShaderMaterial; water: THREE.ShaderMaterial } {
+export interface ChunkMaterials {
+  /** Whole cubes. No `discard` in it: with one, a graphics card has to work out every pixel before it knows what hides what (Apple's above all). */
+  solid: THREE.ShaderMaterial;
+  /** Everything with holes: leaves, plants, doors. */
+  opaque: THREE.ShaderMaterial;
+  water: THREE.ShaderMaterial;
+}
+export function createChunkMaterials(uniforms: ChunkUniforms): ChunkMaterials {
   // uFade is per material (set per mesh in onBeforeRender, see ChunkRenderer);
   // all other uniforms are shared objects, so Renderer updates reach both.
+  const solid = new THREE.ShaderMaterial({
+    glslVersion: THREE.GLSL3,
+    uniforms: { ...uniforms, uFade: { value: 1 } },
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    defines: { SOLID: 1 },
+  });
   const opaque = new THREE.ShaderMaterial({
     glslVersion: THREE.GLSL3,
     uniforms: { ...uniforms, uFade: { value: 1 } },
@@ -283,5 +299,5 @@ export function createChunkMaterials(uniforms: ChunkUniforms): { opaque: THREE.S
     // stacked ice/water layers into blocky artifacts.)
     side: THREE.FrontSide,
   });
-  return { opaque, water };
+  return { solid, opaque, water };
 }

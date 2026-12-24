@@ -1,4 +1,5 @@
 import type { MusicFrequency } from '../audio/MusicPlayer';
+import { CLIP_LENGTHS } from '../clips/lengths';
 import { readKeys, type Keys } from '../input/bindings';
 
 /**
@@ -19,6 +20,7 @@ export interface Settings {
   damageTilt: number; // 0 (off) to 1: how far the view tilts when hurt (vanilla damageTiltStrength)
   fovEffects: boolean;
   brightness: number; // 0 (moody) .. 1 (bright)
+  fullbright: boolean; // no darkness anywhere: caves and nights look like day
   showFps: boolean;
   renderScale: number; // 0.5 .. 1
   dynamicResolution: boolean; // fewer pixels while the graphics card cannot keep up (engine/Pace.ts)
@@ -47,6 +49,7 @@ export interface Settings {
   showArmor: boolean; // what is left of the armor worn, on the left
   showCombat: boolean; // the clock after a fight with a player, where a server has one
   lowFire: boolean; // flames that stay at the bottom of the view
+  clips: number; // seconds of the game that can be saved as film, 0 = nothing is recorded (clips/ClipRecorder.ts)
   keys: Keys; // the keys the player has changed
 }
 
@@ -64,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   damageTilt: 1,
   fovEffects: true,
   brightness: 0.5,
+  fullbright: false,
   showFps: false,
   renderScale: 1,
   dynamicResolution: true,
@@ -91,6 +95,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showArmor: true,
   showCombat: true,
   lowFire: false,
+  clips: 0,
   keys: {},
 };
 
@@ -138,6 +143,7 @@ export function loadSettings(): Settings {
     }
   } catch { /* use defaults */ }
   s.keys = readKeys(s.keys);
+  if (!(CLIP_LENGTHS as readonly number[]).includes(s.clips)) s.clips = 0;
   if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;
@@ -150,6 +156,11 @@ export function loadSettings(): Settings {
 export function saveSettings(s: Settings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full / disabled */ }
 }
+
+/** How far dynamic resolution had to go on this device (Pace.kept): nobody's choice, so not among the settings. */
+const PACE = 'blockbound.pace';
+export function keptPace(): string | null { try { return localStorage.getItem(PACE); } catch { return null; } }
+export function keepPace(kept: string): void { try { localStorage.setItem(PACE, kept); } catch { /* as above */ } }
 
 /** Vanilla mouse sensitivity curve: degrees per pixel of mouse movement. */
 export function degreesPerPixel(sensitivity: number): number {

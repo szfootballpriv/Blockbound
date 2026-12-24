@@ -1,3 +1,5 @@
+import { ClipRecorder, handOver } from '../clips/ClipRecorder';
+import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
 import type { ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
@@ -17,7 +19,7 @@ import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/Soun
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
 import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
-import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
+import { keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { ARENA_NAMES } from '../pvp/arena';
@@ -42,6 +44,8 @@ import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
 import { NetError } from '../net/connection';
 import { LIMITS, type ArenaView } from '../net/wire';
+import { Sight } from '../engine/Sight';
+import { attackBarIcon } from '../ui/hudIcons';
 import { SignEditor } from '../ui/SignEditor';
 import { Chat } from '../ui/Chat';
 import { faces, OnlineMenus } from '../ui/OnlineMenus';
@@ -74,6 +78,7 @@ export class App {
   readonly menus: Menus;
   readonly pvpMenus: PvpMenus;
   readonly matchHud: MatchHud;
+  readonly clips: ClipRecorder;
   /** The match being played, when the open world is an arena. */
   session: PvpSession | null = null;
   /** The multiplayer server, its screens and the chat. */
@@ -129,6 +134,7 @@ export class App {
   /** Dynamic resolution: watches how fast pictures come. */
   private pace = new Pace();
   private worked = 0;
+  private toldCapped = false;
   /** How far apart pictures are and what the game itself does for each, evened out (F3). */
   private every = 16.7;
   private ownWork = 5;
@@ -142,7 +148,17 @@ export class App {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly storage: WorldStorage) {
     this.renderer = new Renderer(canvas);
     this.renderer.setRenderScale(this.settings.renderScale);
+    if (this.settings.dynamicResolution) { this.pace.take(keptPace()); this.renderer.setPaceScale(this.pace.scale); }
+    this.renderer.sight = new Sight({ empty: attackBarIcon('empty'), fill: attackBarIcon('fill'), ready: attackBarIcon('ready') });
     this.pool = new WorkerPool();
+    // A page from before an update asks for files that are gone: get the new one, once.
+    this.pool.onLost = () => {
+      try {
+        if (Date.now() - Number(sessionStorage.getItem('blockbound.reloaded') ?? 0) < 60_000) return;
+        sessionStorage.setItem('blockbound.reloaded', String(Date.now()));
+      } catch { return; }
+      location.reload();
+    };
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
     this.kbm.onChat = () => { if (!this.game?.link || this.game.state !== 'playing') return false; this.openChat(); return this.chat.open; };
     this.pad = new Gamepad(uiRoot, this.input, () => this.settings);
@@ -187,11 +203,15 @@ export class App {
       resume: () => this.resume(),
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
+      canClip: () => ClipRecorder.possible,
+      saveClip: () => void this.saveClip(),
       playSound: (name) => { this.sound.unlock(); this.sound.play(name, { patience: 3000 }); },
       previewSound: (of) => this.preview(of),
       sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
+    this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root], () => this.sound.output);
+    this.setClips();
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
       laidOut: () => this.tellLayout(),
@@ -294,6 +314,27 @@ export class App {
       scale = Math.max(1, Math.min(4, Math.floor(fit * 2) / 2));
     }
     document.documentElement.style.setProperty('--ui-scale', String(scale));
+    this.renderer.setGuiScale(scale);
+  }
+
+  private setClips(): void {
+    this.clips.trouble = null;
+    this.clips.set(ClipRecorder.possible ? this.settings.clips : 0);
+  }
+
+  private saving = false;
+  /** What has just happened, as a film. */
+  async saveClip(): Promise<void> {
+    if (!this.settings.clips) { this.hud.toast(`Switch on Clips in Options first, then ${keyName(keyOf(this.settings.keys, 'clip'))} saves one.`, 5000); return; }
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      const c = await this.clips.clip();
+      if (!c) { this.hud.toast(this.clips.trouble ?? 'Nothing is recorded yet.'); return; }
+      const d = new Date(), two = (n: number) => String(n).padStart(2, '0'), long = Math.round(Math.min(c.seconds, this.settings.clips));
+      await handOver(c.file, `Blockbound ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.mp4`, this.touchMode);
+      this.hud.toast(`Clip saved: ${long >= this.settings.clips ? `the last ${clipName(this.settings.clips).toLowerCase()}` : `${long} seconds`}.`);
+    } catch (e) { console.error('Saving a clip failed:', e); this.hud.toast('The clip could not be saved.'); } finally { this.saving = false; }
   }
 
   private setHelpers(s: Settings): void { this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
@@ -301,8 +342,9 @@ export class App {
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
-    if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); this.renderer.setPaceScale(1); }
+    if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); keepPace(this.pace.kept); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
+    if (key === 'clips') this.setClips();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor' || key === 'showCombat') this.setHelpers(s);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
@@ -863,7 +905,8 @@ export class App {
     const g = this.game, began = performance.now();
     this.pad.update(dt, { playing: g?.state === 'playing', craft: g ? this.craft : null });
     if (this.settings.dynamicResolution && g?.state === 'playing' && !document.hidden) {
-      if (this.pace.frame(interval, this.worked)) this.renderer.setPaceScale(this.pace.scale);
+      if (this.pace.frame(interval, this.worked - this.renderer.drawn)) { this.renderer.setPaceScale(this.pace.scale); keepPace(this.pace.kept); }
+      if (this.pace.capped && !this.toldCapped) { this.toldCapped = true; this.hud.toast('Your browser allows only 30 pictures a second. Turn off Low Power Mode, or plug in, for more.', 9000); }
     }
     this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : 'nether');
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
@@ -887,7 +930,11 @@ export class App {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
     }
+    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open;
+    this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
+    if (g.state === 'playing' || (g.link && g.state !== 'dead')) this.clips.frame();
+    if (this.input.consume('clip')) void this.saveClip();
     if (this.session) {
       const v = this.session.view();
       this.matchHud.update(v, now);

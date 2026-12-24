@@ -50,6 +50,8 @@ export class World {
   border = Infinity;
   /** Does this block lie within the border? */
   within(x: number, z: number): boolean { return x >= -this.border && x < this.border && z >= -this.border && z < this.border; }
+  /** Goes up with every block that changes and every chunk that comes or goes: what stood still before it does so still when this has not moved. */
+  changes = 0;
 
   /** The lowest blocks there are here. */
   readonly minY: number;
@@ -69,6 +71,16 @@ export class World {
     return this.chunks.has(chunkKey(cx, cz));
   }
 
+  /** The chunk asked for last: whoever asks for a block mostly asks for its neighbour next, and looking a chunk up is most of the work. */
+  private lastX = NaN;
+  private lastZ = NaN;
+  private last: Chunk | undefined;
+  private chunkAt(cx: number, cz: number): Chunk | undefined {
+    if (cx === this.lastX && cz === this.lastZ) return this.last;
+    this.lastX = cx; this.lastZ = cz;
+    return this.last = this.chunks.get(chunkKey(cx, cz));
+  }
+
   get chunkCount(): number {
     return this.chunks.size;
   }
@@ -79,6 +91,8 @@ export class World {
 
   addChunk(chunk: Chunk): void {
     this.chunks.set(chunkKey(chunk.cx, chunk.cz), chunk);
+    this.changes++;
+    this.lastX = NaN;
     this.light.stitch(chunk);
     if (chunk.pendingTicks) {
       for (const t of chunk.pendingTicks) this.ticks.schedule(t.x, t.y, t.z, t.delay);
@@ -92,6 +106,8 @@ export class World {
     const c = this.chunks.get(key);
     if (!c) return undefined;
     this.chunks.delete(key);
+    this.changes++;
+    this.lastX = NaN;
     this.light.forget();
     // Pending ticks leave with the chunk and are saved with it.
     const pending = this.ticks.takeChunk(cx, cz);
@@ -118,7 +134,7 @@ export class World {
   /** Block id at world coordinates. Unloaded chunks read as air. */
   getBlock(x: number, y: number, z: number): number {
     if (y < this.minY || y >= MAX_Y) return AIR;
-    const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+    const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return AIR;
     const s = c.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x & 15, y & 15, z & 15)] : AIR;
@@ -127,24 +143,25 @@ export class World {
   /** Like getBlock but unloaded chunks read as `fallback` (e.g. solid for physics). */
   getBlockOr(x: number, y: number, z: number, fallback: number): number {
     if (y < this.minY || y >= MAX_Y) return y < this.minY ? BEDROCK : AIR;
-    const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+    const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return fallback;
     const s = c.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x & 15, y & 15, z & 15)] : AIR;
   }
 
   isLoadedAt(x: number, z: number): boolean {
-    return this.chunks.has(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+    return this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)) !== undefined;
   }
 
   /** Sets a block and emits a change event. Returns false if not possible. */
   setBlock(x: number, y: number, z: number, id: number): boolean {
     if (y < this.minY || y >= MAX_Y) return false;
-    const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+    const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return false;
     const heightBefore = c.heightmap[columnIndex(x & 15, z & 15)];
     const prev = c.set(x & 15, y, z & 15, id);
     if (prev === id) return true;
+    this.changes++;
     c.dirty = true;
     c.modified = true;
     const heightAfter = c.heightmap[columnIndex(x & 15, z & 15)];
@@ -166,7 +183,7 @@ export class World {
 
   /** y of the highest opaque block + 1 in the column, or NO_HEIGHT if unloaded. */
   getHeight(x: number, z: number): number {
-    const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
+    const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     return c ? c.heightmap[columnIndex(x & 15, z & 15)] : NO_HEIGHT;
   }
 

@@ -70,3 +70,23 @@ it('everyone lays out the kit for themselves, in the middle of a match too: it c
   await expect(a.ask('kit', { layout: {} })).rejects.toThrow('no kits');
   a.close(); b.close();
 }, 45_000);
+
+it('an arena can be played with spears: both get one where they want it, and it hits from beyond a sword\'s reach', async () => {
+  const [a, b] = await Promise.all(['Red_3', 'Blue_3'].map((n) => NetPlayer.signUp(app.url, n)));
+  const s = await a.ask('createServer', { name: 'Spear pit', visibility: 'public', rules: { mode: 'arena', arena: { rounds: 1, sword: 'none', spear: 'netherite', shield: false } } });
+  await a.join(s.id, { view: 2 }); await b.join(s.id, { view: 2, layout: { spear: 4 } });
+  const view = (n: NetPlayer) => n.notice('match').at(-1)?.view, at = (n: NetPlayer) => n.inventory.slots.findIndex((x) => x?.item === 'blockbound:netherite_spear');
+  await until(() => view(a)?.phase === 'fight', 12_000, 'the countdown');
+  expect([at(a), at(b)]).toEqual([0, 4]);
+  const pa = app.body(a), pb = app.body(b);
+  pb.stats.absorption = 0; pb.inventory.armor.fill(null as never);
+  app.room(s.id).server.teleport(pb, pa.x, pa.y, pa.z + 3.9);
+  a.yaw = Math.PI; a.pitch = 0;
+  a.now({ t: 'selectSlot', slot: 0 });
+  await wait(1400); // the arm recovers
+  expect(pb.stats.health).toBe(20);
+  a.now({ t: 'stab' });
+  await until(() => pb.stats.health < 20, 2000, 'the jab');
+  expect(pb.stats.health).toBeCloseTo(15, 1); // a netherite spear jabs for 5, the hand's own 1 among them
+  await b.leave(); await a.leave(); a.close(); b.close();
+}, 45_000);

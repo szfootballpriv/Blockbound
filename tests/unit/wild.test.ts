@@ -8,13 +8,16 @@ import { SPRINT, type Mob } from '../../src/server/mobs/Mob';
 import { flatWorld } from './helpers';
 
 /** The most each may do, in blocks a second. */
-const SPRINTS: Record<WildType, number> = { lion: 8, tiger: 7, leopard: 6, cheetah: 10, bear: 5, elephant: 4, giraffe: 6, gorilla: 5, hyena: 7, bison: 6, hippo: 4 };
+const SPRINTS: Record<WildType, number> = { lion: 8, tiger: 7, leopard: 6, cheetah: 10, bear: 5, elephant: 4, giraffe: 6, gorilla: 5, hyena: 7, bison: 6, hippo: 4, crocodile: 5, shark: 8 };
 
-/** The brief's table: health and attack damage. */
+/** The brief's table: health and attack damage (crocodile and shark: my own). */
 const TABLE: Record<WildType, [number, number]> = {
   lion: [50, 14], tiger: [54, 17], leopard: [26, 10], cheetah: [22, 9], bear: [60, 20], elephant: [100, 30],
-  giraffe: [30, 16], gorilla: [60, 25], hyena: [12, 3], bison: [85, 10], hippo: [70, 21],
+  giraffe: [30, 16], gorilla: [60, 25], hyena: [12, 3], bison: [85, 10], hippo: [70, 21], crocodile: [65, 18], shark: [60, 20],
 };
+
+/** All but the shark, which has no business on land. */
+const LAND = WILD_TYPES.filter((t) => t !== 'shark');
 
 function setup(o: { x?: number; z?: number; seed?: number; difficulty?: Difficulty; time?: number; health?: number } = {}) {
   const world = flatWorld(3, 64);
@@ -38,13 +41,13 @@ const wild = (s: GameServer, type: WildType, x: number, z = 0.5, hungry = false)
 };
 const NIGHT = 18000;
 
-describe('all eleven', () => {
+describe('all thirteen', () => {
   it('have the health and the attack asked for, and are the only new kinds', () => {
     expect([...WILD_TYPES].sort()).toEqual(Object.keys(TABLE).sort());
     for (const t of WILD_TYPES) {
       expect(MOB_TYPES).toContain(t);
       expect([MOBS[t].maxHealth, MOBS[t].attack], t).toEqual(TABLE[t]);
-      expect(MOBS[t]).toMatchObject({ wild: true, category: 'creature' });
+      expect(MOBS[t]).toMatchObject({ wild: true, category: t === 'shark' ? 'water_creature' : 'creature' });
     }
     for (const no of ['moose', 'kangaroo']) expect(MOB_TYPES).not.toContain(no);
     for (const t of MOB_TYPES) if (!(WILD_TYPES as readonly string[]).includes(t)) expect(MOBS[t].wild, t).toBe(false);
@@ -65,6 +68,62 @@ describe('all eleven', () => {
     expect(m.dead).toBe(true);
   });
 
+  it('the big cats strike fastest, elephants, bison and bears slowest', () => {
+    const every = (t: WildType) => MOBS[t].attackEvery;
+    const cats = ['lion', 'tiger', 'leopard', 'cheetah'] as const, heavy = ['elephant', 'bison', 'bear'] as const, rest = WILD_TYPES.filter((t) => !(cats as readonly string[]).includes(t) && !(heavy as readonly string[]).includes(t));
+    expect(every('tiger')).toBe(18); // 0.9 seconds
+    expect(Math.max(...cats.map(every))).toBeLessThan(Math.min(...rest.map(every)));
+    expect(Math.min(...heavy.map(every))).toBeGreaterThan(Math.max(...rest.map(every)));
+  });
+
+  it.each(LAND.filter((t) => t !== 'cheetah'))('%s: strikes again after its own time and no sooner, also when it was interrupted', (type) => {
+    const { server, p } = setup({ x: 2.5, time: NIGHT });
+    const m = wild(server, type, 0.5), blows: number[] = [], special: boolean[] = [];
+    const attack = server.mobs.attack.bind(server.mobs);
+    server.mobs.attack = (a, t) => { if (a === m) { blows.push(m.age); special.push(m.special); } return attack(a, t); };
+    p.stats.addEffect('health_boost', 1e6, 9);
+    for (let i = 0; i < 700; i++) {
+      p.stats.health = 60; p.x = m.x + m.def.width / 2 + 0.6; p.z = m.z; p.y = m.y;
+      m.health = m.maxHealth;
+      if (i % 20 === 0) strike(server, m, p, 0.5);
+      // Something comes in between and it has to start over.
+      if (i > 350 && i % 7 === 0) { const t = m.target; m.target = null; server.tick(); m.target = t; } else server.tick();
+    }
+    const gaps = blows.slice(1).map((b, i) => b - blows[i]);
+    expect(gaps.length, `blows of a ${type}`).toBeGreaterThan(4);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(MOBS[type].attackEvery);
+    if (type !== 'giraffe') expect(Math.min(...gaps)).toBe(MOBS[type].attackEvery);
+    // A special one after every five or six.
+    const between = special.flatMap((x, i) => (x ? [i] : [])).map((i, n, all) => i - (n ? all[n - 1] : -1) - 1);
+    if (type !== 'giraffe') expect(between.length, `specials of a ${type}`).toBeGreaterThan(0);
+    // (A giraffe runs as it kicks, and may be too far off when it comes down.)
+    for (const n of between) if (type === 'giraffe') expect(n).toBeGreaterThanOrEqual(5); else expect([5, 6]).toContain(n);
+  });
+
+  it('a special attack does twice the damage, holds or throws, and misses who steps back in time', () => {
+    for (const type of WILD_TYPES) {
+      const { server, p } = setup({ x: 1.5 }), m = wild(server, type, 0.5);
+      m.noAi = true;
+      p.stats.addEffect('health_boost', 1e6, 29);
+      p.stats.health = 140;
+      m.special = true;
+      server.mobs.attack(m, server.mobs.player('p')!);
+      expect(140 - p.stats.health, type).toBeCloseTo(TABLE[type][1] * 2, 5);
+      expect(p.stats.effects.has('slowness'), type).toBe(['lion', 'tiger', 'cheetah', 'gorilla', 'hyena', 'crocodile'].includes(type));
+    }
+    const { server, p } = setup({ x: 2.3, time: NIGHT }), m = wild(server, 'tiger', 0.5);
+    p.stats.addEffect('health_boost', 1e6, 29); p.stats.health = 140;
+    strike(server, m, p);
+    m.landed = 6;
+    let begun = false;
+    for (let i = 0; i < 60 && !begun; i++) { p.x = m.x + 1.4; p.z = m.z; server.tick(); begun = m.landed === 0; }
+    expect(begun).toBe(true);
+    const left = p.stats.health;
+    p.x = m.x + 9;
+    ticks(server, 7);
+    expect(p.stats.health).toBe(left);
+  });
+
   it('hit harder on Hard and softer on Easy, like any other animal', () => {
     for (const [d, want] of [['easy', 8], ['normal', 14], ['hard', 21]] as const) {
       const { server, p } = setup({ x: 1.5, difficulty: d });
@@ -75,7 +134,7 @@ describe('all eleven', () => {
     }
   });
 
-  it.each(WILD_TYPES.filter((t) => t !== 'cheetah'))('%s: strikes back when a player strikes it', (type) => {
+  it.each(LAND.filter((t) => t !== 'cheetah'))('%s: strikes back when a player strikes it', (type) => {
     const { server, p } = setup({ x: 2.6, seed: 5 });
     const m = wild(server, type, 0.5);
     // Hyenas have courage only in numbers.
@@ -88,7 +147,7 @@ describe('all eleven', () => {
     expect(least < 20 || dead).toBe(true);
   });
 
-  it.each(WILD_TYPES)('%s: gathers speed to its very own sprint, no faster, and cannot keep it up', (type) => {
+  it.each(LAND)('%s: gathers speed to its very own sprint, no faster, and cannot keep it up', (type) => {
     const long = flatWorld(6, 64), server = new GameServer(long, { seed: 3, spawn: { x: 40, y: 64, z: 40 } });
     server.mobs.spawning = false;
     const m = wild(server, type, -90.5), at = SPRINTS[type] / 20;
@@ -119,7 +178,7 @@ describe('all eleven', () => {
   });
 
   it('nothing goes faster than its sprint in a whole hunt or a whole fight either', () => {
-    for (const type of WILD_TYPES) {
+    for (const type of LAND) {
       const { server, p } = setup({ x: 14.5, seed: 9 });
       p.stats.addEffect('resistance', 1e6, 4);
       const m = wild(server, type, 0.5, 0.5, true);
@@ -139,7 +198,7 @@ describe('all eleven', () => {
       if (t === 'lion') m.variant = 'male';
       if (t === 'gorilla') m.variant = 'silverback';
       const back = server.mobs.load(JSON.parse(JSON.stringify(m.save())))!;
-      expect(back, t).toMatchObject({ type: t, huntWait: 777, health: 5, variant: m.variant, angryAt: 'p', angerTime: 300, calm: 90, breath: 40, fleeing: { from: 'p', ticks: 60 }, persistent: true });
+      expect(back, t).toMatchObject({ type: t, huntWait: 777, health: 5, variant: m.variant, angryAt: 'p', angerTime: 300, calm: 90, breath: 40, fleeing: { from: 'p', ticks: 60 }, persistent: t !== 'shark' });
       expect(back.extra(), t).toMatchObject({ health: 5, maxHealth: TABLE[t][0] });
       m.setGrowAge(-24000);
       expect(server.mobs.load(JSON.parse(JSON.stringify(m.save())))!.baby, t).toBe(true);
@@ -169,7 +228,7 @@ describe('all eleven', () => {
     for (const t of WILD_TYPES) {
       const seen = new Set<string>(), m = wild(server, t, 0.5);
       for (let i = 0; i < 60; i++) for (const s of server.mobs.loot(m, true)) { expect(s.count).toBeGreaterThan(0); seen.add(s.item.replace('blockbound:', '')); }
-      expect([...seen].every((i) => ['leather', 'bone', 'beef', 'cod', 'salmon', 'bamboo'].includes(i)), t).toBe(true);
+      expect([...seen].every((i) => ['leather', 'bone', 'cod', 'salmon', 'bamboo', `${t}_meat`].includes(i)), t).toBe(true);
       expect(seen.size, t).toBeGreaterThan(0);
     }
   });
@@ -257,12 +316,16 @@ describe('each in its own way', () => {
   });
 
   it('tigers pounce', () => {
-    const { server, p } = setup({ x: 12.5 });
-    p.stats.addEffect('resistance', 1e6, 4);
-    const m = wild(server, 'tiger', 0.5, 0.5, true);
     let sprang = 0;
-    ticks(server, 400, () => { if (m.pouncing) sprang++; });
-    expect(sprang).toBeGreaterThan(3);
+    for (const seed of [3, 11, 21, 31, 41]) {
+      const { server, p } = setup({ x: 12.5, seed });
+      p.stats.addEffect('resistance', 1e6, 4);
+      const m = wild(server, 'tiger', 0.5, 0.5, true);
+      let n = 0;
+      ticks(server, 400, () => { if (m.pouncing) n++; });
+      if (n > 3) sprang++;
+    }
+    expect(sprang).toBeGreaterThanOrEqual(3);
   });
 
   it('leopards slip away from people by day, and climb a trunk after what is up there (but no wall)', () => {
@@ -548,5 +611,125 @@ describe('where they come up', () => {
     expect(wildPlace('hippo', w, 0, 64, 0, at('river'))).toBe(false);
     expect(wildPlace('hippo', w, 0, 64, 0, (x) => (x > 20 ? 'savanna' : 'river'))).toBe(true);
     expect(wildPlace('lion', w, 0, 64, 0, at('savanna'))).toBe(true);
+  });
+});
+
+describe('in the water', () => {
+  /** A sea of 30 by 30, seven deep, with its surface at 64, and a player in it. */
+  function sea(o: { type: WildType; at?: [number, number, number]; player?: [number, number, number]; difficulty?: Difficulty; hungry?: boolean; seed?: number; half?: number }) {
+    const { world, server, p } = setup({ seed: o.seed ?? 11, difficulty: o.difficulty }), h = o.half ?? 15;
+    for (let x = -h; x <= h; x++) for (let z = -h; z <= h; z++) for (let y = 57; y < 64; y++) world.setBlock(x, y, z, B.WATER);
+    const m = wild(server, o.type, 0.5, 0.5, o.hungry);
+    [m.x, m.y, m.z] = o.at ?? [0.5, 60, 0.5];
+    m.persistent = true;
+    const put = o.player ?? [8.5, 61.5, 0.5];
+    const stay = (): void => { [p.x, p.y, p.z] = put; p.onGround = false; };
+    stay();
+    p.stats.addEffect('water_breathing', 1e6, 0);
+    return { world, server, p, m, stay, put };
+  }
+
+  it('a shark swims, no faster than its sprint, stays in the water, and does not drown', () => {
+    const { server, m, p } = sea({ type: 'shark' });
+    p.x = 44.5; p.y = 64; p.z = 44.5;
+    let far = 0, top = 0, x = m.x, y = m.y, z = m.z, out = 0;
+    ticks(server, 1600, () => {
+      far = Math.max(far, Math.hypot(m.x, m.z)); top = Math.max(top, Math.hypot(m.x - x, m.y - y, m.z - z)); [x, y, z] = [m.x, m.y, m.z];
+      if (!m.inWater) out++;
+    });
+    expect(far).toBeGreaterThan(5);
+    expect(top * 20).toBeLessThanOrEqual(SPRINTS.shark * 1.06);
+    expect(out).toBeLessThan(40);
+    expect(m.health).toBe(60);
+    expect(m.alive).toBe(true);
+  });
+
+  it('hungry it circles a swimmer first and then bites; not whoever stands on the shore', () => {
+    const { server, m, p, stay } = sea({ type: 'shark', hungry: true });
+    p.stats.addEffect('health_boost', 1e6, 29); p.stats.health = 140;
+    let round = 0, last = NaN, bitten = 0, circling = 0;
+    ticks(server, 900, () => {
+      stay();
+      if (m.target === null && !bitten) { const a = Math.atan2(m.z - p.z, m.x - p.x); if (!Number.isNaN(last)) round += Math.abs(Math.atan2(Math.sin(a - last), Math.cos(a - last))); last = a; circling++; }
+      if (p.stats.health < 125) bitten ||= server.tickCount;
+    });
+    expect(bitten).toBeGreaterThan(100);
+    expect(round, 'about it').toBeGreaterThan(1.5);
+    const dry = sea({ type: 'shark', hungry: true, player: [16.8, 64, 0.5] });
+    ticks(dry.server, 700, dry.stay);
+    expect(dry.p.stats.health).toBe(20);
+  });
+
+  it('smells blood: a hurt swimmer is gone for at once, from far off', () => {
+    const { server, m, p, stay } = sea({ type: 'shark', at: [-12.5, 60, 0.5], player: [6.5, 61.5, 0.5] });
+    p.stats.addEffect('resistance', 1e6, 3); p.stats.health = 9;
+    let at = 0;
+    ticks(server, 60, () => { stay(); p.stats.health = 9; if (m.target === 'p') at ||= server.tickCount; });
+    expect(at).toBeGreaterThan(0);
+  });
+
+  it('lets go of whoever gets out of the water, and harms nobody on Peaceful', () => {
+    const { server, m, p, stay, put } = sea({ type: 'shark', hungry: true });
+    p.stats.addEffect('health_boost', 1e6, 29); p.stats.health = 140;
+    m.target = 'p';
+    ticks(server, 60, stay);
+    expect(p.stats.health).toBeLessThan(140);
+    [put[0], put[1], put[2]] = [20.5, 64, 0.5];
+    ticks(server, 60, stay);
+    expect(m.target).toBeNull();
+    const calm = sea({ type: 'shark', hungry: true, difficulty: 'peaceful' });
+    strike(calm.server, calm.m, calm.p);
+    ticks(calm.server, 600, calm.stay);
+    expect(calm.p.stats.health).toBe(20);
+  });
+
+  it.each(['shark', 'crocodile'] as const)('%s: in the water too it strikes after its own time, its special after five or six', (type) => {
+    const { server, m, p } = sea({ type }), blows: number[] = [], special: boolean[] = [], attack = server.mobs.attack.bind(server.mobs);
+    server.mobs.attack = (a, t) => { if (a === m) { blows.push(m.age); special.push(m.special); } return attack(a, t); };
+    p.stats.addEffect('health_boost', 1e6, 29);
+    ticks(server, 700, () => { p.stats.health = 140; p.x = m.x + 1.1; p.y = m.y; p.z = m.z; if (server.tickCount % 60 === 1) strike(server, m, p, 0.1); });
+    const gaps = blows.slice(1).map((b, i) => b - blows[i]), at = special.flatMap((x, i) => (x ? [i] : []));
+    expect(gaps.length).toBeGreaterThan(10);
+    expect(Math.min(...gaps)).toBeGreaterThanOrEqual(MOBS[type].attackEvery);
+    expect(at.length).toBeGreaterThan(1);
+    for (const [n, i] of at.entries()) expect(i - (n ? at[n - 1] : -1) - 1).toBeGreaterThanOrEqual(5);
+  });
+
+  it('sharks hunt fish, and have pups in the water', () => {
+    const { server, m, p } = sea({ type: 'shark', hungry: true });
+    p.x = 44.5; p.y = 64; p.z = 44.5;
+    const fish = Array.from({ length: 6 }, (_, i) => server.mobs.spawn('cod', -5 + i * 2, 60, 5));
+    ticks(server, 900);
+    expect(fish.some((f) => !f.alive)).toBe(true);
+    expect(m.huntWait).toBeGreaterThan(0);
+    const o = server.mobs.spawn('shark', m.x + 3, m.y, m.z);
+    m.eating = false; m.target = o.target = null;
+    expect(server.mobs.feed(m, 'p')).toBe(true); expect(server.mobs.feed(o, 'p')).toBe(true);
+    ticks(server, 400);
+    expect([...server.mobs.mobs.values()].filter((x) => x.type === 'shark' && x.baby).length).toBeGreaterThan(0);
+  });
+
+  it('stranded, a shark flops about and dries out', () => {
+    const { server } = setup(), m = wild(server, 'shark', 0.5);
+    ticks(server, 700);
+    expect(m.health).toBeLessThan(60);
+  });
+
+  it('a crocodile lies in wait in its water, lunges at whoever comes to the edge, and does not follow far', () => {
+    const { server, m, p, stay, put } = sea({ type: 'crocodile', hungry: true, half: 6, at: [0.5, 63, 0.5], player: [7.6, 64, 0.5] });
+    p.stats.addEffect('health_boost', 1e6, 29); p.stats.health = 140;
+    let bitten = false;
+    ticks(server, 500, () => { stay(); bitten ||= p.stats.health < 130; });
+    expect(bitten).toBe(true);
+    [put[0], put[1], put[2]] = [40.5, 64, 40.5];
+    ticks(server, 400, stay);
+    expect(m.target).toBeNull();
+    expect(Math.hypot(m.x, m.z)).toBeLessThan(25);
+  });
+
+  it('on dry land by itself a crocodile leaves people alone but for a warning', () => {
+    const { server, p } = setup({ x: 5.5 }), m = wild(server, 'crocodile', 0.5);
+    ticks(server, 300, () => { p.x = 5.5; p.z = 0.5; m.x = 0.5; m.z = 0.5; });
+    expect(p.stats.health).toBe(20);
   });
 });

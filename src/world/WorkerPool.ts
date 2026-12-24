@@ -9,10 +9,14 @@ interface Job {
   cancelled: () => boolean;
   resolve: (v: unknown) => void;
   reject: (e: unknown) => void;
+  /** It had to wait until a worker was free. */
+  waited?: boolean;
 }
 
 /** The fewest and the most jobs a worker has waiting. */
 const LEAST = 2, MOST = 12;
+/** A worker that stood idle this long (ms) while there was work has run dry. */
+const DRY = 8;
 
 /**
  * A small pool of chunk workers with a priority queue. Priorities are
@@ -33,21 +37,35 @@ export class WorkerPool {
   private perWorker = LEAST;
   private ranDry = 0;
   readonly size: number;
+  /** A worker that cannot start: its file is gone, as for a page from before an update of the game. */
+  private lost: Error | null = null;
+  private heard: boolean[] = [];
+  onLost: (() => void) | null = null;
 
   constructor(size = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 4) - 1))) {
     this.size = size;
     for (let i = 0; i < size; i++) {
       const w = new Worker(new URL('./chunk.worker.ts', import.meta.url), { type: 'module' });
       w.onmessage = (e) => this.onResult(i, e.data);
-      w.onerror = (e) => console.error('Chunk worker error', e.message);
+      w.onerror = (e) => { console.error('Chunk worker error', e.message); if (!this.heard[i]) this.loseAll(); };
       this.workers.push(w);
       this.busy.push(0);
     }
   }
 
+  /** Nothing will ever come of what is asked of these workers: say so instead of waiting for good. */
+  private loseAll(): void {
+    if (this.lost) return;
+    this.lost = new Error('A part of the game could not be loaded. Reload the page and try again.');
+    for (const j of [...this.inflight.values(), ...this.queue]) j.reject(this.lost);
+    this.inflight.clear(); this.queue.length = 0;
+    this.onLost?.();
+  }
+
   /** Configure every worker for a world: its dimensions share the seed and the generator version. */
   async init(seed: number, generator: number): Promise<void> {
     this.clearQueue();
+    if (this.lost) throw this.lost;
     await Promise.all(this.workers.map((w, i) => new Promise<void>((resolve, reject) => {
       const id = this.nextId++;
       this.inflight.set(id, { id, payload: {}, transfer: [], priority: () => 0, cancelled: () => false, resolve: () => resolve(), reject });
@@ -84,16 +102,23 @@ export class WorkerPool {
   }
 
   private enqueue(payload: Record<string, unknown>, transfer: Transferable[], priority: () => number, cancelled: () => boolean): Promise<unknown> {
+    if (this.lost) return Promise.reject(this.lost);
     return new Promise((resolve, reject) => {
       this.queue.push({ id: this.nextId++, payload, transfer, priority, cancelled, resolve, reject });
       this.pump();
     });
   }
 
+  /** The worker with the least to do, or -1 while all have as much as they may be given. */
+  private free(): number {
+    const least = Math.min(...this.busy);
+    return least < this.perWorker ? this.busy.indexOf(least) : -1;
+  }
+
   private pump(): void {
     if (this.queue.length === 0) return;
-    let free = this.busy.findIndex((b) => b < this.perWorker);
-    if (free < 0) return;
+    let free = this.free();
+    if (free < 0) { this.queue[this.queue.length - 1].waited = true; return; }
     // Drop cancelled jobs, sort the rest by current priority.
     this.queue = this.queue.filter((j) => {
       if (j.cancelled()) { j.resolve(null); return false; }
@@ -106,12 +131,15 @@ export class WorkerPool {
       this.inflight.set(job.id, job);
       this.busy[free]++;
       this.workers[free].postMessage({ id: job.id, ...job.payload }, job.transfer);
-      free = this.busy.findIndex((b) => b < this.perWorker);
+      free = this.free();
     }
   }
 
-  private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string }): void {
-    if (--this.busy[worker] === 0 && this.queue.length > 0) { this.ranDry = performance.now(); this.perWorker = Math.min(MOST, this.perWorker + 1); }
+  private onResult(worker: number, data: { id: number; ok: boolean; result?: unknown; error?: string; idle?: number }): void {
+    this.heard[worker] = true;
+    this.busy[worker]--;
+    // (Its results come one by one, however long they lay here: only the worker itself knows that it stood idle.)
+    if ((data.idle ?? 0) > DRY && this.inflight.get(data.id)?.waited) { this.ranDry = performance.now(); this.perWorker = Math.min(MOST, this.perWorker + 1); }
     else if (this.perWorker > LEAST && performance.now() - this.ranDry > 2000) { this.ranDry = performance.now(); this.perWorker--; }
     const job = this.inflight.get(data.id);
     this.inflight.delete(data.id);

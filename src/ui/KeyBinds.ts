@@ -15,7 +15,7 @@ export const KEY_BINDS_HTML = `
     <button class="btn half" data-action="done">Done</button>
   </div>`;
 
-const TIP = 'Click a key to change it.';
+const TIP = 'Click a key to change it: any key or mouse button will do, those at the side too.';
 
 /**
  * Vanilla's Key Binds screen: every action with its key. Click one, then press
@@ -79,7 +79,8 @@ export function bindKeys(el: HTMLElement, keys: () => Keys, set: (k: Keys) => vo
       // A finger is no button of the mouse: touching something else gives up the choice.
       if (p.pointerType !== 'mouse') { if (choosing && !(p.target as HTMLElement).closest('[data-bind]')) take(null); return; }
       pressed = !!choosing;
-      if (choosing) { swallow(e); take(`Mouse${p.button}`); }
+      // Not prevented here: the browser would then tell nothing of the release, which is where a button at the side leaves the page.
+      if (choosing) { e.stopImmediatePropagation(); take(`Mouse${p.button}`); }
       return;
     }
     // The rest of the click that chose the button, which would otherwise press what is under the pointer.

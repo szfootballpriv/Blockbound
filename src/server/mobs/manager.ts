@@ -14,9 +14,10 @@ import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
+import { eachStep } from './reins';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
-import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
+import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -34,7 +35,8 @@ import './rabbit';
 import './parrot';
 import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle } from './family';
-import { cry, dine, killed as wildKill, peaceful as isPeaceful, soothe, tickWild, wildPlace, wildThrow, wildVariant } from './wild';
+import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, rivalPause, scavenges, soothe, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -216,7 +218,25 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
 const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** The savanna's own: about a third of all groups there. */
-const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4]];
+/** Farther than this (squared) from everybody, a mob that only stands about has its turn every so many ticks: that is where most of them are. */
+const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
+/** Those whose time apart is only standing and strolling. (Others have habits that run by the clock: they fish, sneeze, chew, dry out.) */
+const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'zombie', 'husk', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
+/** Is it standing about with nothing going on, so that nobody could tell? Then what only counts time goes on, and nothing else does. */
+function dozes(m: Mob): boolean {
+  if (!DOZERS.has(m.type) || !m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
+    || m.effects.size > 0 || m.vx * m.vx + m.vz * m.vz > 1e-6 || m.leash || m.riders.length > 0 || m.passengers.length > 0 || m.tempted || m.eatTime > 0 || m.eating || m.conversionTime >= 0
+    || m.healing > 0 || m.leaveIn > 0 || m.air < 300) return false;
+  m.noActionTime++;
+  if (m.growAge < -DOZE_EVERY) m.growAge++; else if (m.growAge > DOZE_EVERY) m.growAge--;
+  if (m.eggTime > DOZE_EVERY) m.eggTime--;
+  if (m.huntWait > 0) m.huntWait--;
+  if (m.rivalWait > 0) m.rivalWait--;
+  if (m.calm > 0) m.calm--;
+  return true;
+}
+
+const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3]];
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
@@ -226,8 +246,8 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4]], river: [['hippo', 1, 2, 4]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
+  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3], ['crocodile', 5, 1, 3]],
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
@@ -636,6 +656,12 @@ export class MobManager implements MobEnv {
       if (v && p.mob) { p.mob.vx += v[0]; p.mob.vy += v[1]; p.mob.vz += v[2]; } else if (v) this.host.hurl(p.id, ...v);
     }
     if (hit && m.def.wild) {
+      if (!m.special) m.landed++;
+      else {
+        const hold = SPECIAL_HOLD[m.type as WildType];
+        if (p.mob) this.event(p.mob, 'crit');
+        if (hold && p.mob) this.addEffect(p.mob, 'slowness', hold); else if (hold) this.effect(p.id, 'slowness', hold);
+      }
       const v = wildThrow(m, p.x, p.z, p.mob ? p.mob.steady : this.host.steadiness(p.id));
       if (v && p.mob) { p.mob.vx += v[0]; p.mob.vy = Math.max(p.mob.vy, v[1]); p.mob.vz += v[2]; } else if (v) this.host.hurl(p.id, ...v);
     }
@@ -908,8 +934,8 @@ export class MobManager implements MobEnv {
         return;
       }
       if (m.def.wild) {
-        // Bears and hyenas eat what they find.
-        if (m.baby || m.eating || m.target !== null || !m.def.food.includes(e.stack.item)) continue;
+        // Hunters eat what they find.
+        if (m.baby || m.eating || m.target !== null || !m.def.food.includes(e.stack.item) || !wantsFood(m)) continue;
         this.host.itemTaken(e, m, 1);
         dine(m, this, false);
         return;
@@ -1021,7 +1047,8 @@ export class MobManager implements MobEnv {
     if (m.def.wild) {
       m.variant = wildVariant(type, this.rand() < 0.35 ? 0 : 1, () => this.rand());
       m.huntWait = Math.floor(this.rand() * 6000);
-      if (type === 'hyena' || type === 'bear') m.canPickUpLoot = true;
+      m.rivalWait = rivalPause(m, () => this.rand());
+      m.canPickUpLoot = scavenges(type);
     }
     if (type === 'ocelot') m.persistent = false;
     if (type === 'salmon') m.variant = randomSalmon(() => this.rand());
@@ -1106,6 +1133,7 @@ export class MobManager implements MobEnv {
       if (near > 128 * 128 && players.length > 0) continue;
       if (m.gripped) continue;
       if (m.awaits) { if (m.riders.length < m.awaits.riders.length && this.time < m.awaits.until && m.awaits.riders.some((id) => this.host.arriving(id))) continue; m.awaits = null; }
+      if (near > DOZE_FROM && players.length > 0 && (this.time + m.id) % DOZE_EVERY !== 0 && dozes(m)) continue;
       this.tickMob(m, near);
       ticked.push(m);
       if (m.passengers.length) this.tickRiders(m, near);
@@ -1219,6 +1247,8 @@ export class MobManager implements MobEnv {
     if (m.effects.size) { this.tickEffects(m); if (m.dead) return; }
     if (m.isAnimal) this.tickAnimal(m);
     if (m.huntWait > 0) m.huntWait--;
+    if (m.rivalWait > 0) m.rivalWait--;
+    if (m.healing > 0 && (m.age + m.id) % 20 === 0) this.mend(m);
     if (m.playDead > 0) m.setPlayDead(m.playDead - 1);
     if (m.type === 'wolf') this.tickWolf(m);
     if (m.type === 'fox') this.tickFox(m);
@@ -1331,7 +1361,8 @@ export class MobManager implements MobEnv {
       return;
     }
     const ox = m.x, oz = m.z;
-    const fell = m.travel(this.world);
+    let fell = 0;
+    eachStep(m, () => { fell = Math.max(fell, m.moveOn(this.world)); });
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
@@ -1423,7 +1454,7 @@ export class MobManager implements MobEnv {
 
   /** A boat's tick: it moves, and lava or the void is the end of it. */
   private tickCraft(m: Mob): void {
-    tickCraft(m, this.craftEnv);
+    eachStep(m, () => tickCraft(m, this.craftEnv));
     if (m.y < MIN_Y - 64) { m.craft!.gone = true; this.wreck(m); return; }
     if (m.inLava && m.age % 10 === 0) this.hurt(m, 4, { cause: 'lava' });
   }
@@ -1469,6 +1500,7 @@ export class MobManager implements MobEnv {
   /** Fire, lava, water, air, suffocation, cactus, the void and sunlight (vanilla Entity/LivingEntity.baseTick). */
   private tickSurroundings(m: Mob): void {
     const w = this.world;
+    if (m.sameAround(w) && !(m.def.sunBurns && this.host.isDay())) return;
     // vanilla baseTick updateInWaterStateAndDoFluidPushing: before the AI, so goals see where it is now.
     if (!m.vehicle) m.inWater = isInWater(w, m, m.width / 2);
     if (m.y < MIN_Y - 64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
@@ -1537,10 +1569,13 @@ export class MobManager implements MobEnv {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
-    if (m.inWall(w)) this.hurt(m, 1, { cause: 'inWall' });
+    const wall = m.inWall(w);
+    if (wall) this.hurt(m, 1, { cause: 'inWall' });
     if (cactus) this.hurt(m, 1, { cause: 'cactus' });
     if (campfire && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, campfire, { cause: 'campfire' });
     if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
+    // Dry, breathing and unharmed where it stands: so it stays until it moves or something about it changes.
+    else if (!wall && !cactus && !campfire && !inFire && !thorns && !m.inWater && !m.vehicle && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
   }
 
   /**
@@ -1701,13 +1736,20 @@ export class MobManager implements MobEnv {
     /** What whoever struck the last blow holds: Looting counts for arrows too, and Fire Aspect cooks only what it struck itself. */
     const weapon = src.player ? this.host.heldBy(src.player.id) : src.mob?.equipment.mainhand;
     const killedWith = { jockey, fireball: src.cause === 'fireball', looting: enchantLevel(weapon, 'looting'), cooks: (src.cause === 'player' || src.cause === 'mob') && enchantLevel(weapon, 'fire_aspect') > 0 };
-    if (src.mob?.def.wild) wildKill(src.mob, m, this);
+    const eaten = src.mob?.def.wild ? wildKill(src.mob, m, this) : 0;
+    if (src.mob?.isAnimal && !src.mob.def.wild && m.def.category !== 'monster') src.mob.eats(0.5);
     if (src.mob?.type === 'axolotl' && isPrey(m.type)) src.mob.huntWait = HUNT_COOLDOWN;
     // vanilla AxolotlAi.onStopAttacking: a player who finishes off what an axolotl fights is healed for it.
     if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 20, 20, 20)) if (o.type === 'axolotl' && o.target === `mob:${m.id}`) { this.host.axolotlHelps(src.player.id); break; }
-    // (A wild hunter eats the meat of what it killed itself.)
     // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
-    if (!(m.isAnimal && m.baby)) for (const s of this.loot(m, byPlayer, src.mob, killedWith)) if (!(src.mob?.def.wild && !byPlayer && getItem(s.item)?.food)) this.host.spawnItem(m.x, m.y, m.z, s);
+    if (!(m.isAnimal && m.baby)) {
+      // A wild hunter eats of the meat of what it killed, and its pride with it, a piece each; what they leave is there for others.
+      let bites = byPlayer ? 0 : eaten;
+      for (const s of this.loot(m, byPlayer, src.mob, killedWith)) {
+        if (getItem(s.item)?.food) { const n = Math.min(bites, s.count); bites -= n; s.count -= n; }
+        if (s.count > 0) this.host.spawnItem(m.x, m.y, m.z, s);
+      }
+    }
     for (const s of this.equipmentDrops(m, byPlayer, killedWith)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of piglinHoard(m)) this.host.spawnItem(m.x, m.y, m.z, s);
@@ -1807,6 +1849,15 @@ export class MobManager implements MobEnv {
     }
   }
 
+  /** What it ate does it good: a point a second, while nothing is hurting it. */
+  private mend(m: Mob): void {
+    if (m.health >= m.maxHealth) { m.healing = 0; return; }
+    if (m.target !== null || (m.lastHurtBy !== null && m.age - m.lastHurtByTime < 60)) return;
+    m.health = Math.min(m.maxHealth, m.health + 1);
+    m.healing--;
+    if (m.def.tameable || m.steed) m.extraVersion++;
+  }
+
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
     if (!m.alive || m.craft || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
@@ -1820,6 +1871,8 @@ export class MobManager implements MobEnv {
     const between = (lo: number, hi: number) => lo + Math.floor(r() * (hi - lo + 1));
     const cook = (raw: string) => (m.fire > 0 || cooks ? `blockbound:cooked_${raw}` : `blockbound:${raw}`);
     const out: ItemStack[] = [];
+    /** The great animals' own meat. */
+    const meat = () => { const w = WILD_MEAT[m.type as MeatAnimal]; add(cook(`${m.type}_meat`), between(w.drops[0], w.drops[1])); };
     // Looting adds up to its level to most things (vanilla enchanted_count_increase), `plain` ones aside.
     const plain = (item: string, count: number) => { if (count > 0) out.push({ item, count }); };
     const add = (item: string, count: number) => plain(item, count + (looting ? Math.round(r() * looting) : 0));
@@ -1845,15 +1898,17 @@ export class MobManager implements MobEnv {
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
       case 'polar_bear': add(cook(r() < 0.75 ? 'cod' : 'salmon'), upTo(2)); break;
       // Wildlife: hides and meat, by size; bones of the hunters.
-      case 'lion': case 'tiger': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); break;
+      case 'lion': case 'tiger': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); meat(); break;
       case 'leopard': case 'cheetah': add('blockbound:leather', upTo(1)); add('blockbound:bone', upTo(1)); break;
       case 'hyena': add('blockbound:bone', upTo(1)); break;
-      case 'bear': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(1)); break;
-      case 'elephant': add('blockbound:leather', between(4, 8)); add('blockbound:bone', between(2, 4)); break;
-      case 'giraffe': add('blockbound:leather', between(1, 3)); add('blockbound:bone', upTo(2)); break;
+      case 'bear': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(1)); meat(); break;
+      case 'elephant': add('blockbound:leather', between(4, 8)); add('blockbound:bone', between(2, 4)); meat(); break;
+      case 'giraffe': add('blockbound:leather', between(1, 3)); add('blockbound:bone', upTo(2)); meat(); break;
       case 'gorilla': add('blockbound:bone', upTo(2)); if (r() < 0.5) add('blockbound:bamboo', between(1, 2)); break;
-      case 'bison': add('blockbound:leather', between(1, 3)); add(cook('beef'), between(2, 5)); break;
-      case 'hippo': add('blockbound:leather', between(2, 4)); add('blockbound:bone', upTo(2)); break;
+      case 'bison': add('blockbound:leather', between(1, 3)); meat(); break;
+      case 'crocodile': add('blockbound:leather', between(2, 3)); add('blockbound:bone', upTo(2)); meat(); break;
+      case 'shark': meat(); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(1)); break;
+      case 'hippo': add('blockbound:leather', between(2, 4)); add('blockbound:bone', upTo(2)); meat(); break;
       case 'parrot': add('blockbound:feather', between(1, 2)); break;
       // vanilla fish loot: the fish itself, and bone meal 1 time in 20.
       case 'cod': case 'salmon': plain(cook(m.type), 1); if (r() < 0.05) plain('blockbound:bone_meal', 1); break;
@@ -1953,6 +2008,8 @@ export class MobManager implements MobEnv {
       soothe(m);
     }
     if (!m.isAnimal || !m.alive || m.roll !== 'idle') return false; // vanilla: a curled-up armadillo takes nothing
+    const hurt = m.health < m.maxHealth && m.healing <= 0;
+    m.eats(0.4);
     if (m.growAge === 0 && m.inLove <= 0) {
       m.inLove = LOVE_TICKS;
       m.loveCause = playerId;
@@ -1965,7 +2022,9 @@ export class MobManager implements MobEnv {
       this.event(m, 'fed');
       return true;
     }
-    return false;
+    // Not in the mood, but with wounds to mend.
+    if (hurt) this.event(m, 'fed');
+    return hurt;
   }
 
   /** vanilla Turtle.ageBoundaryReached: it sheds a scute when it is grown. */
@@ -2587,6 +2646,7 @@ export class MobManager implements MobEnv {
       const kinds = WILD_VARIANTS[m.type];
       if (kinds) m.variant = kinds.includes(s.variant ?? '') ? s.variant! : kinds[1];
       m.huntWait = Math.max(0, Math.min(24000, Math.round(num(s.huntWait, 0))));
+      m.rivalWait = Math.max(0, Math.min(16000, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
       m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
       m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));
       m.winded = m.breath <= 0;
@@ -2633,7 +2693,8 @@ export class MobManager implements MobEnv {
     // Skeletons saved before mobs had equipment carried their bow implicitly.
     if (familyOf(m.type) === 'skeleton' && !s.equipment && m.type !== 'wither_skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
     else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
-    m.canPickUpLoot = s.canPickUpLoot === true;
+    m.canPickUpLoot = s.canPickUpLoot === true || scavenges(m.type);
+    m.healing = Math.max(0, Math.min(m.maxHealth, Math.round(num(s.healing, 0))));
     m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
     for (const [id, e] of loadEffects(s.effects)) m.effects.set(id, e);
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);
