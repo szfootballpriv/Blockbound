@@ -29,6 +29,19 @@ describe('chunk codec', () => {
     expect(enc.runs.byteLength).toBeLessThan(40_000);
   });
 
+  it('writes long runs in pieces, and air between sections as part of them', () => {
+    const c = new Chunk(2, 2);
+    // Twenty sections of one block, with a hole of whole sections: longer than one run may be.
+    for (let y = -64; y < 256; y++) if (y < 0 || y >= 64) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) c.set(x, y, z, B.STONE);
+    const enc = encodeChunk(c), dec = decodeChunk(structuredClone(enc));
+    expect([...enc.runs]).toEqual([0, 64 * 256, 1, 64 * 256, 0, 192 * 256]);
+    expect(hashSections(dec.sections)).toBe(hashSections(c.sections));
+    for (let y = 0; y < 64; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) c.set(x, y, z, B.STONE);
+    const whole = encodeChunk(c);
+    expect([...whole.runs]).toEqual([0, 65535, 0, 320 * 256 - 65535]);
+    expect(hashSections(decodeChunk(whole).sections)).toBe(hashSections(c.sections));
+  });
+
   it('maps unknown block ids to air instead of failing', () => {
     const c = new Chunk(0, 0);
     c.set(0, 0, 0, B.STONE);

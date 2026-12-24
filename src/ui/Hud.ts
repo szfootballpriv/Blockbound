@@ -6,7 +6,7 @@ import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
-import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, attackBarIcon, xpBarIcon } from './hudIcons';
+import { absorptionIcon, armorIcon, bubbleIcon, foodIcon, heartIcon, mountHeartIcon, xpBarIcon } from './hudIcons';
 
 const LONG_PRESS_MS = 450;
 
@@ -90,12 +90,9 @@ export class Hud {
     this.root.appendChild(this.effects.root);
     this.root.style.setProperty('--xp', `url(${xpBarIcon(false)})`);
     this.root.style.setProperty('--xp-fill', `url(${xpBarIcon(true)})`);
-    // The crosshair turns the colours behind it round, so it must blend with the world itself: straight on the page, just above the canvas.
+    // The crosshair turns the colours behind it round, so it is painted with the world (engine/Sight.ts); here is only what it shows.
     this.sight.className = 'sight';
     this.sight.innerHTML = '<div class="crosshair"></div><div class="attack-indicator hidden" data-testid="attack-indicator"><i></i><b></b></div>';
-    this.sight.style.setProperty('--bar', `url(${attackBarIcon('empty')})`);
-    this.sight.style.setProperty('--bar-fill', `url(${attackBarIcon('fill')})`);
-    this.sight.style.setProperty('--bar-ready', `url(${attackBarIcon('ready')})`);
     parent.before(this.sight);
     const hotbar = this.root.querySelector<HTMLDivElement>('.hotbar')!;
     for (let i = 0; i < 9; i++) {
@@ -165,6 +162,10 @@ export class Hud {
     el.classList.toggle('ready', fill === 17);
     (el.firstElementChild as HTMLElement).style.width = `calc(${Math.max(0, Math.min(16, fill))} * var(--px))`;
   }
+  /** What the attack bar shows (see SightLook). */
+  get attackBar(): number { return this.barFill; }
+  /** Is there a crosshair at all: not without a HUD, nor for spectators. */
+  get sighted(): boolean { const c = this.root.classList; return !c.contains('hidden') && !c.contains('spectator'); }
   private barFill = -1;
   private readonly sight = document.createElement('div');
 

@@ -143,6 +143,11 @@ export function saveSettings(s: Settings): void {
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage full / disabled */ }
 }
 
+/** How far dynamic resolution had to go on this device (Pace.kept): nobody's choice, so not among the settings. */
+const PACE = 'blockbound.pace';
+export function keptPace(): string | null { try { return localStorage.getItem(PACE); } catch { return null; } }
+export function keepPace(kept: string): void { try { localStorage.setItem(PACE, kept); } catch { /* as above */ } }
+
 /** Vanilla mouse sensitivity curve: degrees per pixel of mouse movement. */
 export function degreesPerPixel(sensitivity: number): number {
   const f = sensitivity * 0.6 + 0.2;

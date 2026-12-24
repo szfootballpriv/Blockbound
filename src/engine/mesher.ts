@@ -18,7 +18,8 @@ import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
  * from the light engine), so faces on section borders are culled correctly
  * and smooth lighting is seamless.
  *
- * Output is two meshes: `opaque` (cubes, cutouts, plants, lava) and `water`
+ * Output is two meshes: `opaque` (cubes, cutouts, plants, lava; the triangles of
+ * whole cubes, which have no holes, come first, see MeshData.solid) and `water`
  * (the translucent pass: water and ice), plus a visibility mask used for
  * cave culling (see `facesConnect`): which pairs of section faces are
  * connected through non-opaque blocks.
@@ -60,6 +61,8 @@ export interface MeshData {
   tint: Uint8Array;
   light: Uint8Array;
   index: Uint16Array | Uint32Array;
+  /** The first so many indices are faces without holes: drawn by a shader that throws no pixel away, which graphics cards can do much faster. */
+  solid: number;
   vertexCount: number;
 }
 
@@ -144,8 +147,11 @@ class Builder {
   tint: Uint8Array;
   light: Uint8Array;
   index: Uint32Array;
+  /** The faces of whole cubes, kept apart to go first. */
+  solid: Uint32Array;
   vc = 0;
   ic = 0;
+  sc = 0;
   private cap: number;
   constructor(quads: number) {
     this.cap = quads;
@@ -154,8 +160,9 @@ class Builder {
     this.tint = new Uint8Array(quads * 16);
     this.light = new Uint8Array(quads * 16);
     this.index = new Uint32Array(quads * 12);
+    this.solid = new Uint32Array(quads * 6);
   }
-  reset(): void { this.vc = 0; this.ic = 0; }
+  reset(): void { this.vc = 0; this.ic = 0; this.sc = 0; }
   /** Make room for `n` more quads. */
   reserve(n: number): void {
     if ((this.vc >> 2) + n <= this.cap) return;
@@ -167,7 +174,7 @@ class Builder {
       return b;
     };
     this.position = grow(this.position, 12); this.tex = grow(this.tex, 16); this.tint = grow(this.tint, 16);
-    this.light = grow(this.light, 16); this.index = grow(this.index, 12);
+    this.light = grow(this.light, 16); this.index = grow(this.index, 12); this.solid = grow(this.solid, 6);
     this.cap = cap;
   }
   vertex(px: number, py: number, pz: number, u: number, v: number, layer: number, tr: number, tg: number, tb: number, ta: number, shade: number, sky: number, blk: number): void {
@@ -180,13 +187,13 @@ class Builder {
     this.tint[i * 4] = tr; this.tint[i * 4 + 1] = tg; this.tint[i * 4 + 2] = tb; this.tint[i * 4 + 3] = ta;
     this.light[i * 4] = shade; this.light[i * 4 + 1] = sky; this.light[i * 4 + 2] = blk; this.light[i * 4 + 3] = 255;
   }
-  quad(flip: boolean): void {
+  quad(flip: boolean, solid = false): void {
     const b = this.vc - 4;
-    const ix = this.index;
-    let c = this.ic;
+    const ix = solid ? this.solid : this.index;
+    let c = solid ? this.sc : this.ic;
     if (flip) { ix[c++] = b + 1; ix[c++] = b + 2; ix[c++] = b + 3; ix[c++] = b + 1; ix[c++] = b + 3; ix[c++] = b; }
     else { ix[c++] = b; ix[c++] = b + 1; ix[c++] = b + 2; ix[c++] = b; ix[c++] = b + 2; ix[c++] = b + 3; }
-    this.ic = c;
+    if (solid) this.sc = c; else this.ic = c;
   }
   /** Also draw the last quad from behind (same vertices, reversed winding). */
   backFace(): void {
@@ -199,13 +206,15 @@ class Builder {
   finish(): MeshData | null {
     if (this.vc === 0) return null;
     const n = this.vc;
-    const index = n > 65535 ? this.index.slice(0, this.ic) : Uint16Array.from(this.index.subarray(0, this.ic));
+    const index = new (n > 65535 ? Uint32Array : Uint16Array)(this.sc + this.ic);
+    index.set(this.solid.subarray(0, this.sc)); index.set(this.index.subarray(0, this.ic), this.sc);
     return {
       position: this.position.slice(0, n * 3),
       tex: this.tex.slice(0, n * 4),
       tint: this.tint.slice(0, n * 4),
       light: this.light.slice(0, n * 4),
       index,
+      solid: this.sc,
       vertexCount: n,
     };
   }
@@ -328,7 +337,7 @@ export function meshSection(input: MeshInput): MeshResult {
           }
           const b0 = cornerShade[0] * (cornerSky[0] + cornerBlk[0] + 1), b1 = cornerShade[1] * (cornerSky[1] + cornerBlk[1] + 1);
           const b2 = cornerShade[2] * (cornerSky[2] + cornerBlk[2] + 1), b3 = cornerShade[3] * (cornerSky[3] + cornerBlk[3] + 1);
-          b.quad(b0 + b2 < b1 + b3);
+          b.quad(b0 + b2 < b1 + b3, IS_OPAQUE[id] === 1);
         }
       }
     }

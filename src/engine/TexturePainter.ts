@@ -800,13 +800,13 @@ function paintStage3(make: Make, r: Random): void {
   });
 }
 
-/** Pack all tiles into one RGBA buffer laid out as texture-array layers. */
 let painted: Map<string, Uint8ClampedArray> | null = null;
 /** Every tile's pixels (rows from the top), painted once and kept: for icons, and models made of blocks. */
 export const tilePixels = (): Map<string, Uint8ClampedArray> => (painted ??= paintTiles());
 
+/** Pack all tiles into one RGBA buffer laid out as texture-array layers. */
 export function buildTileArray(): Uint8Array {
-  const tiles = paintTiles();
+  const tiles = tilePixels();
   const layer = S * S * 4;
   const data = new Uint8Array(layer * TILE_NAMES.length);
   TILE_NAMES.forEach((name, i) => {

@@ -1,6 +1,7 @@
 import { GlowPass } from './glow';
 import * as THREE from 'three';
-import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
+import { Sight } from './Sight';
+import { ATLAS_GLSL, createAtlasTexture, createChunkMaterials, type ChunkMaterials, type ChunkUniforms, FOIL_TIME, packGamma } from './materials';
 import { tileIndex } from './tiles';
 import { BEHIND_ALL, Celestial, SKY_ORDER } from './Celestial';
 import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunriseColor, timeOfDay } from '../world/daytime';
@@ -60,7 +61,7 @@ export class Renderer {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly uniforms: ChunkUniforms;
-  readonly materials: { opaque: THREE.ShaderMaterial; water: THREE.ShaderMaterial };
+  readonly materials: ChunkMaterials;
   private sky: THREE.Mesh;
   readonly celestial = new Celestial();
   private sunDir = new THREE.Vector3(0, 1, 0);
@@ -210,6 +211,7 @@ export class Renderer {
     this.gl.setSize(w, h, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.placeSight();
   }
 
   setFov(fov: number): void {
@@ -218,6 +220,12 @@ export class Renderer {
       this.camera.updateProjectionMatrix();
     }
   }
+
+  /** The crosshair, once there is one (see Sight). */
+  sight: Sight | null = null;
+  private gui = 2;
+  setGuiScale(scale: number): void { this.gui = scale; this.placeSight(); }
+  placeSight(): void { const { width, height } = this.canvas; this.sight?.resize(width, height, this.gui * height / Math.max(1, window.innerHeight)); }
 
   private queasy = false;
   /** vanilla GameRenderer's nausea: the picture is squeezed along an axis that keeps turning. */
@@ -405,6 +413,7 @@ export class Renderer {
 
   /** Draw the world, then `overlay` (the first-person hand) on top. */
   render(time: number, overlay?: (gl: THREE.WebGLRenderer) => void): void {
+    const began = performance.now();
     this.gl.info.reset();
     this.uniforms.uTime.value = time;
     FOIL_TIME.value = time % 1000;
@@ -417,7 +426,11 @@ export class Renderer {
       overlay(this.gl);
       this.gl.autoClear = true;
     }
+    this.sight?.render(this.gl);
+    this.drawn = performance.now() - began;
   }
+  /** How long the last picture took to hand to the graphics card, in ms: long also where the card is still busy with the one before. */
+  drawn = 0;
 
   /** What draws the pictures, as the browser tells it. */
   get card(): string {
@@ -441,6 +454,7 @@ export class Renderer {
 
   dispose(): void {
     this.glow.dispose();
+    this.sight?.dispose();
     this.gl.dispose();
   }
 }

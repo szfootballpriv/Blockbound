@@ -56,19 +56,28 @@ export function encodeChunk(chunk: Chunk): EncodedChunk {
     return p;
   };
   const runs: number[] = [];
+  // Runs of one block, the longest 65,535. Every 30 seconds all land that changed goes through here at once: kept to the bare minimum.
   let cur = -1, len = 0;
+  const run = () => {
+    if (cur < 0) return;
+    const p = pal(cur);
+    for (; len > 0xffff; len -= 0xffff) runs.push(p, 0xffff);
+    if (len > 0) runs.push(p, len);
+  };
   for (let si = 0; si < sectionCount; si++) {
     const s = chunk.sections[si];
+    if (!s) {
+      if (cur !== AIR) { run(); cur = AIR; len = 0; }
+      len += SECTION_VOLUME;
+      continue;
+    }
     for (let i = 0; i < SECTION_VOLUME; i++) {
-      const p = pal(s ? s[i] : AIR);
-      if (p === cur && len < 0xffff) len++;
-      else {
-        if (len > 0) runs.push(cur, len);
-        cur = p; len = 1;
-      }
+      const id = s[i];
+      if (id === cur) len++;
+      else { run(); cur = id; len = 1; }
     }
   }
-  if (len > 0) runs.push(cur, len);
+  run();
 
   const biomePalette: string[] = [];
   const biomeMap = new Map<number, number>();

@@ -17,7 +17,7 @@ import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/Soun
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
 import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
-import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
+import { keepPace, keptPace, isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { ARENA_NAMES } from '../pvp/arena';
@@ -42,6 +42,8 @@ import { Online } from '../net/Online';
 import type { RemoteLink } from '../net/RemoteLink';
 import { NetError } from '../net/connection';
 import { LIMITS, type ArenaView } from '../net/wire';
+import { Sight } from '../engine/Sight';
+import { attackBarIcon } from '../ui/hudIcons';
 import { SignEditor } from '../ui/SignEditor';
 import { Chat } from '../ui/Chat';
 import { faces, OnlineMenus } from '../ui/OnlineMenus';
@@ -129,6 +131,7 @@ export class App {
   /** Dynamic resolution: watches how fast pictures come. */
   private pace = new Pace();
   private worked = 0;
+  private toldCapped = false;
   /** How far apart pictures are and what the game itself does for each, evened out (F3). */
   private every = 16.7;
   private ownWork = 5;
@@ -142,6 +145,8 @@ export class App {
   constructor(canvas: HTMLCanvasElement, uiRoot: HTMLElement, readonly storage: WorldStorage) {
     this.renderer = new Renderer(canvas);
     this.renderer.setRenderScale(this.settings.renderScale);
+    if (this.settings.dynamicResolution) { this.pace.take(keptPace()); this.renderer.setPaceScale(this.pace.scale); }
+    this.renderer.sight = new Sight({ empty: attackBarIcon('empty'), fill: attackBarIcon('fill'), ready: attackBarIcon('ready') });
     this.pool = new WorkerPool();
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
     this.kbm.onChat = () => { if (!this.game?.link || this.game.state !== 'playing') return false; this.openChat(); return this.chat.open; };
@@ -293,12 +298,13 @@ export class App {
       scale = Math.max(1, Math.min(4, Math.floor(fit * 2) / 2));
     }
     document.documentElement.style.setProperty('--ui-scale', String(scale));
+    this.renderer.setGuiScale(scale);
   }
 
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
-    if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); this.renderer.setPaceScale(1); }
+    if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); keepPace(this.pace.kept); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
@@ -849,7 +855,8 @@ export class App {
     const g = this.game, began = performance.now();
     this.pad.update(dt, { playing: g?.state === 'playing', craft: g ? this.craft : null });
     if (this.settings.dynamicResolution && g?.state === 'playing' && !document.hidden) {
-      if (this.pace.frame(interval, this.worked)) this.renderer.setPaceScale(this.pace.scale);
+      if (this.pace.frame(interval, this.worked - this.renderer.drawn)) { this.renderer.setPaceScale(this.pace.scale); keepPace(this.pace.kept); }
+      if (this.pace.capped && !this.toldCapped) { this.toldCapped = true; this.hud.toast('Your browser allows only 30 pictures a second. Turn off Low Power Mode, or plug in, for more.', 9000); }
     }
     this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : 'nether');
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
@@ -873,6 +880,8 @@ export class App {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
     }
+    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open;
+    this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
     if (this.session) {
       const v = this.session.view();

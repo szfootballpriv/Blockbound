@@ -105,6 +105,14 @@ describe('world simulation: random ticks', () => {
     expect(sim.stats.randomTicks).toBeGreaterThan(0);
   });
 
+  it('only sections that hold something that changes by itself are asked, also when it comes later', () => {
+    const w = flatWorld(1), c = w.getChunk(0, 0)!, at = (80 >> 4) + 4;
+    w.setBlock(3, 80, 3, B.STONE);
+    expect(c.restless[at]).toBe(0);
+    w.setBlock(4, 80, 4, B.ICE);
+    expect(c.restless[at]).toBe(1);
+  });
+
   it('grass under an opaque block turns to dirt', () => {
     const { w, sim } = setup();
     for (let x = 0; x < 16; x++) for (let z = 0; z < 16; z++) w.setBlock(x, 64, z, B.STONE);

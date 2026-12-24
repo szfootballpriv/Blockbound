@@ -207,24 +207,12 @@ body:has(.screen:not(.hidden)) .crosshair { display: none; }
 
 /* ---------- HUD ---------- */
 .hud { position: fixed; inset: 0; pointer-events: none !important; z-index: 2; }
-/* Crosshair and attack bar, blended over the world like vanilla's inverting crosshair (exclusion is the same sum: s + d - 2sd). */
-.sight { position: fixed; left: 50%; top: 50%; width: 0; height: 0; mix-blend-mode: exclusion; pointer-events: none; }
+/* Crosshair and attack bar: their place and state only. They are painted with the world (engine/Sight.ts): the page blending over the canvas costs far too much. */
+.sight { position: fixed; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; pointer-events: none; }
 body:has(.hud.hidden) .sight, body:has(.hud.spectator) .sight { display: none; }
-.crosshair {
-  position: absolute; left: calc(-5 * var(--px)); top: calc(-5 * var(--px));
-  width: calc(9 * var(--px)); height: calc(9 * var(--px));
-  background: linear-gradient(#fff, #fff) center / var(--px) 100% no-repeat, linear-gradient(#fff, #fff) center / 100% var(--px) no-repeat;
-}
-/* Attack strength: a sword on its side, 16x4 GUI pixels, 9 below the centre (vanilla crosshair attack indicator). */
-.attack-indicator {
-  position: absolute; left: calc(-8 * var(--px)); top: calc(9 * var(--px));
-  width: calc(16 * var(--px)); height: calc(4 * var(--px));
-  background: var(--bar) 0 0 / 100% 100% no-repeat; image-rendering: pixelated;
-}
-.attack-indicator > i { position: absolute; left: 0; top: 0; height: 100%; width: 0; background: var(--bar-fill) 0 0 / calc(16 * var(--px)) 100% no-repeat; image-rendering: pixelated; }
-.attack-indicator > b { display: none; position: absolute; left: calc(7 * var(--px)); top: calc(4 * var(--px)); width: calc(3 * var(--px)); height: calc(3 * var(--px)); background: var(--bar-ready) 0 0 / 100% 100% no-repeat; image-rendering: pixelated; }
-.attack-indicator.ready { background: none; }
-.attack-indicator.ready > b { display: block; }
+.crosshair { position: absolute; left: calc(-5 * var(--px)); top: calc(-5 * var(--px)); width: calc(9 * var(--px)); height: calc(9 * var(--px)); }
+.attack-indicator { position: absolute; left: calc(-8 * var(--px)); top: calc(9 * var(--px)); width: calc(16 * var(--px)); height: calc(4 * var(--px)); }
+.attack-indicator > i { position: absolute; left: 0; top: 0; height: 100%; width: 0; }
 body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 
 .hotbar {
@@ -614,17 +602,27 @@ body.touch:has(.btn-chat:not(.hidden)) .effects-hud { right: calc(104px + env(sa
 .boon { color: #5555ff; }
 .applied { color: #aa00aa; }
 .own { color: #00aa00; }
-/* The shimmer of enchanted things: bands of violet light drifting across the picture, cut to its shape. */
+/*
+ * The shimmer of enchanted things: bands of violet light drifting across the
+ * picture, cut to its shape. Two sheets that slide (a moving background would be
+ * painted anew for every picture), and lightened against the item alone: against
+ * what is behind it, the browser would have to put the whole page together again.
+ */
+.slot, .inv-slot, .cursor-stack, .offer .good { isolation: isolate; }
 .foil {
-  position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0.8;
+  position: absolute; pointer-events: none; mix-blend-mode: screen; opacity: 0.8; overflow: hidden;
   mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat;
-  background:
-    repeating-linear-gradient(115deg, rgba(128, 64, 204, 0) 0 18%, rgba(150, 84, 232, 0.85) 24%, rgba(128, 64, 204, 0) 31% 50%),
-    repeating-linear-gradient(62deg, rgba(128, 64, 204, 0.22) 0 26%, rgba(176, 116, 255, 0.6) 33%, rgba(128, 64, 204, 0.22) 40% 60%);
-  background-size: 220% 220%, 260% 260%;
-  animation: foil 9s linear infinite;
 }
-@keyframes foil { from { background-position: 0% 0%, 0% 100%; } to { background-position: 220% 0%, 260% 100%; } }
+.foil::before, .foil::after { content: ''; position: absolute; left: 0; background-size: 50% 100%; animation: foil linear infinite; }
+.foil::before {
+  bottom: 0; width: 520%; height: 260%; animation-duration: 5.6s;
+  background-image: repeating-linear-gradient(62deg, rgba(128, 64, 204, 0.22) 0 26%, rgba(176, 116, 255, 0.6) 33%, rgba(128, 64, 204, 0.22) 40% 60%);
+}
+.foil::after {
+  top: 0; width: 440%; height: 220%; animation-duration: 7.5s;
+  background-image: repeating-linear-gradient(115deg, rgba(128, 64, 204, 0) 0 18%, rgba(150, 84, 232, 0.85) 24%, rgba(128, 64, 204, 0) 31% 50%);
+}
+@keyframes foil { to { transform: translateX(-50%); } }
 .slot .foil { left: 10%; top: 10%; width: 80%; height: 80%; }
 .inv-slot .foil { inset: calc(1px + var(--px)); }
 .cursor-stack .foil { inset: 0; }

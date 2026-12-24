@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { paintTiles } from './TexturePainter';
+import { tilePixels } from './TexturePainter';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
 import { BLOCKS, BLOCK_BOXES, type BlockDef } from '../world/blocks';
@@ -24,7 +24,6 @@ export interface ItemModel {
   ground?: THREE.BufferGeometry;
 }
 
-let tilePixels: Map<string, Uint8ClampedArray> | null = null;
 const cache = new Map<string, ItemModel>();
 
 function tintColor(kind: BlockDef['tint']): [number, number, number] {
@@ -176,8 +175,7 @@ function cubeModel(def: BlockDef, high = 16): THREE.BufferGeometry {
  * face wherever an opaque pixel borders a transparent one.
  */
 function spriteModel(tile: string, tint: [number, number, number]): THREE.BufferGeometry {
-  tilePixels ??= paintTiles();
-  const px = tilePixels.get(tile);
+  const px = tilePixels().get(tile);
   const layer = tileIndex(tile);
   const S = TILE_SIZE;
   const b = new Builder();

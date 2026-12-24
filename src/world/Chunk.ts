@@ -6,6 +6,7 @@ import type { Left } from './gen/nether/structures/draw';
 import { AIR, IS_OPAQUE } from './blocks';
 import { computeChunkLight, type ChunkLight } from './light';
 import type { PendingTick } from './ticks';
+import { RANDOM_TICKING } from './restless';
 
 /** Entities and block entities travel with chunks as plain JSON-safe data (see server/). */
 export interface SavedEntityData { kind: string; [k: string]: unknown }
@@ -46,6 +47,8 @@ export class Chunk {
   blockEntities: SavedBlockEntityData[] | null = null;
   /** Those who live in a structure here; they come with the chunk when it is new. */
   born: Left['mobs'] | null = null;
+  /** Per section: has there been a block in it that takes random ticks (0 or 1)? The others need none. */
+  readonly restless = new Uint8Array(SECTIONS_PER_CHUNK);
   /** Read from a save made before the world went below y 0: what is under it is still to be put there (see world/deepen.ts). */
   shallow = false;
   /** Changed since last save. */
@@ -107,6 +110,7 @@ export class Chunk {
     const prev = s[idx];
     if (prev === id) return prev;
     s[idx] = id;
+    if (RANDOM_TICKING[id]) this.restless[si] = 1;
     if (prev === AIR) this.sectionCounts[si]++;
     else if (id === AIR) this.sectionCounts[si]--;
     if (this.sectionCounts[si] === 0) this.sections[si] = null;
@@ -138,8 +142,9 @@ export class Chunk {
   recount(): void {
     for (let si = 0; si < SECTIONS_PER_CHUNK; si++) {
       const s = this.sections[si];
-      let n = 0;
-      if (s) for (let i = 0; i < SECTION_VOLUME; i++) if (s[i] !== AIR) n++;
+      let n = 0, restless = 0;
+      if (s) for (let i = 0; i < SECTION_VOLUME; i++) if (s[i] !== AIR) { n++; restless |= RANDOM_TICKING[s[i]]; }
+      this.restless[si] = restless;
       this.sectionCounts[si] = n;
       if (n === 0) this.sections[si] = null;
     }
