@@ -946,6 +946,6 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
 .sign-edit .btn { margin-top: calc(8 * var(--px)); }
 
 /* ---------- The pointer a controller moves ---------- */
-.pad-cursor { position: fixed; left: 0; top: 0; z-index: 9999; width: calc(9 * var(--px, 2px)); height: calc(9 * var(--px, 2px)); margin: calc(-4.5 * var(--px, 2px)); pointer-events: none; border: calc(1 * var(--px, 2px)) solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
+.pad-cursor { pointer-events: none !important; position: fixed; left: 0; top: 0; z-index: 9999; width: calc(9 * var(--px, 2px)); height: calc(9 * var(--px, 2px)); margin: calc(-4.5 * var(--px, 2px)); pointer-events: none; border: calc(1 * var(--px, 2px)) solid #fff; border-radius: 50%; box-shadow: 0 0 0 1px #000, inset 0 0 0 1px #000; }
 .pad-cursor.hidden { display: none; }
 .pad-over { outline: 2px solid #fff; outline-offset: -1px; }
