@@ -2,7 +2,11 @@ import { ANGLES, type MoveKind } from './moves';
 import { MOVE_TICKS } from './wire';
 
 type Sample = number[]; // tick, x, y, z, angles
-interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null }
+interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[] }
+/** A push shown before there is news of it; `path` from where they stood, which the news catches up with `late` ticks after it. */
+interface Nudge { path: number[][]; late: number; n: number; /** Falls to nothing when there was no push after all. */ weight: number; wrong: boolean }
+/** That long a push that never was takes to be undone (ticks). */
+const UNDO = 5;
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
@@ -74,6 +78,19 @@ export class Playback {
     if (t.samples.length > 40) t.samples.splice(0, t.samples.length - 40); // (a page in the background shows nothing)
   }
 
+  /**
+   * Someone has just been struck by us. News of where that throws them is
+   * still `late` ticks away, so it is shown from what we reckon ourselves:
+   * the way they go now, less the same once the news has it too. What is
+   * left in the end is the news alone.
+   */
+  nudge(id: number, path: number[][], late: number): void {
+    const t = this.tracks.get(id);
+    if (t && path.length) (t.nudges ??= []).push({ path, late: Math.max(1, Math.round(late)), n: 0, weight: 1, wrong: false });
+  }
+  /** The server would have none of it: the first that may still be one. */
+  unnudge(id: number): void { const g = this.tracks.get(id)?.nudges?.find((g) => !g.wrong); if (g) g.wrong = true; }
+
   /** How many ticks in the past others are shown. */
   get delay(): number { return DELAY + this.jitter; }
 
@@ -95,6 +112,18 @@ export class Playback {
       if (b) {
         const f = (at - a[0]) / (b[0] - a[0]);
         now = a.map((v, i) => (i < 4 ? v + (b[i] - v) * f : turn(v, b[i], f)));
+      }
+      if (t.nudges) {
+        now = now.slice();
+        t.nudges = t.nudges.filter((g) => {
+          g.n++;
+          if (g.wrong) g.weight -= 1 / UNDO;
+          const m = g.n - g.late, on = g.path[Math.min(g.n, g.path.length) - 1], heard = m > 0 ? g.path[Math.min(m, g.path.length) - 1] : null;
+          if (g.weight <= 0 || m >= g.path.length) return false;
+          for (let i = 0; i < 3; i++) now[i + 1] += (on[i] - (heard ? heard[i] : 0)) * g.weight;
+          return true;
+        });
+        if (!t.nudges.length) t.nudges = undefined;
       }
       const was = t.shown;
       if (was && now.every((v, i) => i === 0 || v === was[i])) continue;

@@ -1,7 +1,7 @@
 import { markGlow } from '../glow';
 import * as THREE from 'three';
 import {
-  PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
+  PLAYER_DEAD, PLAYER_ON_FIRE, PLAYER_ON_GROUND, PLAYER_SNEAKING, PLAYER_USING, PLAYER_USING_OFF,
   type PlayerEvent, type PlayerLook, type PlayerState,
 } from '../../game/protocol';
 import { ARMOR_SLOTS, getItem } from '../../inventory/items';
@@ -19,6 +19,7 @@ import { wornModel, playerModel, type PlayerSkin } from './playerModel';
 import { posePlayer, type ArmPose } from './pose';
 import { skinModel } from './skinModel';
 import type { OwnSkin } from '../../net/wire';
+import type { Struck } from '../../net/blows';
 import type { Skin } from '../../skin/skin';
 
 /** vanilla PlayerRenderer.scale. */
@@ -26,6 +27,7 @@ const SCALE = 0.9375;
 const SWING_TICKS = 6;
 /** A body lies this long before it goes up in smoke (vanilla deathTime 20). */
 const DEATH_TICKS = 20;
+const SHIELD = 'blockbound:shield';
 const NAME_RANGE = 64, NAME_RANGE_SNEAKING = 32;
 
 /** An item in a fist. */
@@ -239,6 +241,15 @@ export class PlayerRenderer {
     return r ? { x: r.x, y: r.y, z: r.z, yaw: r.yaw, height: this.heightOf(r), name: r.name } : null;
   }
 
+  /** What a blow would meet; null for whoever cannot be hurt just now, or may be holding up a shield. */
+  struck(id: number): Struck | null {
+    const r = this.players.get(id);
+    if (!r || r.flags & PLAYER_DEAD || r.hurtTime > 0) return null;
+    if ((r.flags & PLAYER_USING && r.look.main === SHIELD) || (r.flags & PLAYER_USING_OFF && r.look.off === SHIELD)) return null;
+    const steady = r.look.armor.reduce((n, a) => n + (getItem(a)?.armor?.steady ?? 0), 0);
+    return { mob: false, x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r), onGround: (r.flags & PLAYER_ON_GROUND) !== 0, steady };
+  }
+
   private heightOf(r: Replica): number { return poseHeight((r.flags & PLAYER_SNEAKING) !== 0); }
 
   /** The first living player along a ray within `reach`. */
@@ -252,6 +263,8 @@ export class PlayerRenderer {
     }
     return best;
   }
+
+  nameOf(id: number): string | undefined { return this.players.get(id)?.name; }
 
   /** Living bodies that push the local player (vanilla LivingEntity.pushEntities). */
   *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {

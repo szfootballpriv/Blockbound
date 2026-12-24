@@ -202,6 +202,7 @@ export class Online {
     this.match = null;
     // (A server that sleeps has to load its world first.)
     try { link.info = await this.ask<JoinInfo>('join', { id, ...opts }, 40_000); } catch (e) { link.close(); throw e; }
+    link.pvp = () => (this.match ? this.match.phase === 'fight' : !!this.rules?.pvp);
     this.link = link;
     this.role = link.info.server.role ?? 'member';
     this.rules = link.info.server.rules;
@@ -232,7 +233,7 @@ export class Online {
       case 'system': this.add({ id: --this.stray, kind: n.kind ?? 'info', text: n.text, at: Date.now() }); break;
       case 'social': this.social = n.state; this.onChange(); break;
       case 'invite': this.onInvite(n.invite); break;
-      case 'who': this.who = n.players; this.onChange(); break;
+      case 'who': this.who = n.players; this.link?.pings.clear(); for (const p of n.players) this.link?.pings.set(p.tag, p.ping); this.onChange(); break;
       case 'role': this.role = n.role; this.onChange(); break;
       case 'rules': this.rules = n.rules; if (this.link) this.link.info.server.rules = n.rules; this.onRules(n.rules); this.onChange(); break;
       case 'match': this.match = n.view; this.onMatch(n.view); break;

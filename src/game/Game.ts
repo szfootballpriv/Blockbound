@@ -20,7 +20,8 @@ import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
-import { among, backOf, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
+import { foresee, stands, type Blow } from '../net/blows';
+import { among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
@@ -697,7 +698,20 @@ export class Game {
       get world() { return game.world; },
       pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode, others: () => this.others.bodies(),
       player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching }),
+      blow: (id) => this.blow(id), nameOf: (id) => this.others.nameOf(id),
     });
+  }
+
+  /** What a blow at someone will do, for whoever plays far from the server to see it at once. */
+  private blow(id: number): Blow | null {
+    const player = this.others.struck(id), mob = player ? null : this.mobs.struck(id), at = player ?? (mob && { ...mob, onGround: stands(this.world, mob.x, mob.y, mob.z, mob.halfWidth) });
+    if (!at || this.mode === 'spectator') return null;
+    const p = this.physics, held = this.inventory.slots[this.inventory.selected];
+    return foresee(this.world, {
+      x: p.x, y: p.y, z: p.z, yaw: this.yaw, height: poseHeight(p.crouching), eye: eyeHeight(p.crouching), onGround: p.onGround, sprinting: p.sprinting,
+      falling: p.vy < 0 && !p.flying && !this.mount && !isClimbing(this.world, p) && !isInWater(this.world, p) && !this.stats.effects.includes('blindness'),
+      strength: this.interaction.attackStrength(0.5), knockback: enchantLevel(held, 'knockback'), weapon: held?.item,
+    }, at);
   }
 
   /** Load the dimension the player is in around them, and only what is held of the others. */
