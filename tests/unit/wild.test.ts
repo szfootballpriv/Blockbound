@@ -217,8 +217,9 @@ describe('all thirteen', () => {
       expect(m.inLove).toBeGreaterThan(0);
       expect(m.calm).toBeGreaterThan(0);
       const o = wild(server, t, 2.5); server.mobs.feed(o, 'p');
-      // (Of lions it takes a male and a female.)
-      if (t === 'lion') { m.variant = 'male'; o.variant = 'female'; }
+      // (Where one can tell them apart it takes a male and a female.)
+      const pair = ({ lion: ['male', 'female'], elephant: ['bull', 'cow'], gorilla: ['silverback', 'black'] } as Partial<Record<WildType, [string, string]>>)[t];
+      if (pair) [m.variant, o.variant] = pair;
       expect(server.mobs.breed(m, o)?.baby, t).toBe(true);
       for (const x of [...server.mobs.mobs.values()]) server.mobs.remove(x);
     }
