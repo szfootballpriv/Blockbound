@@ -81,6 +81,8 @@ export function rsBlock(s: RsState): number { return byState.get(key(s))!; }
 
 /** How blocks with a shape of their own are drawn (render type 'model'); what 'wire' and 'string' look like depends on their neighbours. */
 export const MODEL_QUADS: (Quad[] | undefined)[] = [];
+/** The heads of pistons with a short arm, as they are while they are still close to their piston. */
+export const SHORT_QUADS: (Quad[] | undefined)[] = [];
 /** Blocks whose body or outline is more than one box: in block units. */
 export const PART_BOXES: ({ body: Box6[]; aim: Box6[] } | undefined)[] = [];
 
@@ -327,6 +329,7 @@ export function registerRedstone({ register, boxed, torch, wallTorchBox, idOf, d
       textures: { all: 'piston_side', top: 'piston_top' }, selectionBox: parts[0], collisionBox: parts[0],
     }, quadsOf(PISTON_HEAD(sticky), way));
     PART_BOXES[id] = { body: parts, aim: parts };
+    SHORT_QUADS[id] = quadsOf(PISTON_HEAD(sticky, true), way);
   }
   /** What is in the cell of a block on its way (vanilla moving_piston): it keeps the place; what moves is kept beside the world (server/redstone/pistons.ts). */
   const MOVING = put({ kind: 'moving' }, { name: B('moving_piston'), displayName: 'Moving Block', renderType: 'none', solid: false, opaque: false, selectable: false, hardness: -1, resistance: 0, creative: false, item: null, drops: null, textures: { all: 'piston_side' } });

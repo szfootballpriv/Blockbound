@@ -171,6 +171,8 @@ export class MovingBlocks {
     this.all.delete(k);
     if (s?.delete(m) && !s.size) this.byChunk.delete(c);
   }
+  /** A tick further, where no server says when they are there: it sets the block then. */
+  step(): void { for (const m of this.all.values()) { m.was = m.now; m.now = Math.min(1, m.now + 0.5); } }
   /** Something else is in its cell now. */
   overwritten(x: number, y: number, z: number): void {
     const m = this.all.get(at(x, y, z));

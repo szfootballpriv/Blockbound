@@ -2,7 +2,7 @@ import type { ClientMessage } from '../game/protocol';
 import { enchantLevel } from '../inventory/enchantments';
 import { gravityOf } from '../mobs/effects';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, jumpFactor, moveBox, onto, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
 import { SLIME_BLOCK } from '../world/blocks';
@@ -225,6 +225,8 @@ export class MoveGuard {
         up = s.ground ? Math.max(vv, JUMP_VELOCITY * jumpFactor(this.world, feet) + 0.1 * g.leap) : vv;
         if (s.ground && dy > 0) vh += 0.2; // a sprinting jump
         if (climbing) up = Math.max(up, 0.2, JUMP_VELOCITY + 0.1 * g.leap);
+        // Honey holds on to whoever goes down along it.
+        if (dy < 0 && dy > up && dy < -0.12 && [feet, m].some((at) => byHoney(this.world, at, PLAYER_WIDTH / 2, height))) up = dy;
       }
       let far = vh + accel + extra;
       if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }

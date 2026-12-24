@@ -6,6 +6,7 @@ import { MOBS } from '../mobs/defs';
 import * as B from '../world/blocks';
 import { AIR, getBlock } from '../world/blocks';
 import { Chunk } from '../world/Chunk';
+import { unpackMoving } from '../world/moving';
 import { CHUNK_SIZE, chunkKey } from '../world/constants';
 import type { MobType } from '../mobs/defs';
 import type { World } from '../world/World';
@@ -151,6 +152,12 @@ export class RemoteLink implements FrameSink {
       case 'unload':
         for (let i = 0; i < m.d.length; i += 2) { this.unpacking.delete(chunkKey(m.d[i], m.d[i + 1])); world.removeChunk(m.d[i], m.d[i + 1]); }
         return;
+      case 'moving': {
+        // (Only what the world has a place for: a chunk may still be on its way.)
+        const group = world.moving.newGroup();
+        for (let i = 0; i < m.d.length; i += 5) { const e = unpackMoving(m.d, i, group); if (e && world.getBlock(e.x, e.y, e.z) === B.MOVING) world.moving.add(e); }
+        return;
+      }
       case 'ack': this.settle(m.n); return;
       case 'dimension':
         // All that was said of the world so far was said of another.

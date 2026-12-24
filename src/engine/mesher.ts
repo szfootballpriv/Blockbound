@@ -3,7 +3,7 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, MODEL_QUADS, RS_STATE,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
@@ -54,6 +54,10 @@ export interface MeshInput {
   sectionY: number;
   fancyLeaves: boolean;
   smoothLighting: boolean;
+  /** What really stands around, where `blocks` holds only what is to be drawn: it shades the corners, and hides nothing. */
+  around?: Uint16Array;
+  /** Draw the head of a piston with the short arm it has while it is still near its piston. */
+  shortArm?: boolean;
 }
 
 export interface MeshData {
@@ -261,7 +265,7 @@ export function meshSection(input: MeshInput): MeshResult {
   waterBuilder ??= new Builder(1024);
   const ob = opaqueBuilder, wb = waterBuilder;
   ob.reset(); wb.reset();
-  const { blocks, light, biomes, fancyLeaves, smoothLighting } = input;
+  const { blocks, light, biomes, fancyLeaves, smoothLighting, around: near = blocks } = input;
 
   for (let y = 0; y < SECTION_SIZE; y++) {
     for (let z = 0; z < SECTION_SIZE; z++) {
@@ -316,13 +320,13 @@ export function meshSection(input: MeshInput): MeshResult {
             const lf = light[fi];
             if (smoothLighting) {
               const s1 = fi + ao[c * 3], s2 = fi + ao[c * 3 + 1], cc = fi + ao[c * 3 + 2];
-              const o1 = IS_AO[blocks[s1]], o2 = IS_AO[blocks[s2]], oc = IS_AO[blocks[cc]];
+              const o1 = IS_AO[near[s1]], o2 = IS_AO[near[s2]], oc = IS_AO[near[cc]];
               const occ = o1 && o2 ? 3 : o1 + o2 + oc;
               // Smooth light: average of the non-opaque cells around the vertex.
               let sky = lf >> 4, blk = lf & 15, cnt = 1;
-              if (!IS_OPAQUE[blocks[s1]]) { sky += light[s1] >> 4; blk += light[s1] & 15; cnt++; }
-              if (!IS_OPAQUE[blocks[s2]]) { sky += light[s2] >> 4; blk += light[s2] & 15; cnt++; }
-              if (!(o1 && o2) && !IS_OPAQUE[blocks[cc]]) { sky += light[cc] >> 4; blk += light[cc] & 15; cnt++; }
+              if (!IS_OPAQUE[near[s1]]) { sky += light[s1] >> 4; blk += light[s1] & 15; cnt++; }
+              if (!IS_OPAQUE[near[s2]]) { sky += light[s2] >> 4; blk += light[s2] & 15; cnt++; }
+              if (!(o1 && o2) && !IS_OPAQUE[near[cc]]) { sky += light[cc] >> 4; blk += light[cc] & 15; cnt++; }
               cornerSky[c] = Math.round((sky / cnt) * 17);
               cornerBlk[c] = Math.round((blk / cnt) * 17);
               cornerShade[c] = Math.round(fs * AO_CURVE[occ] * 255);
@@ -965,7 +969,7 @@ function emitString(b: Builder, _id: number, x: number, y: number, z: number, i:
 /** A block with a shape of its own (models.ts), already turned and cut into quads. */
 function emitModel(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
   const { blocks, light } = input, [sky, blk] = cellLight(light, i);
-  for (const q of MODEL_QUADS[id]!) {
+  for (const q of (input.shortArm && SHORT_QUADS[id]) || MODEL_QUADS[id]!) {
     let s = sky, l = blk;
     if (q.cull >= 0) {
       const fi = i + FRONT_OFFSET[q.cull];

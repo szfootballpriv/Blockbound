@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { World, type BlockChange } from '../world/World';
 import type { Chunk } from '../world/Chunk';
-import { AIR, FLUID_KIND } from '../world/blocks';
+import { AIR, FLUID_KIND, MOVING } from '../world/blocks';
 import { SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_ZERO, chunkKey, sectionBottom } from '../world/constants';
 import type { WorkerPool } from '../world/WorkerPool';
 import { FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
@@ -24,6 +24,8 @@ export interface MeshOptions {
 
 /** Edits this near the eye (squared, in blocks) are on screen in the same frame. */
 const NEAR_EDIT = 9 * 9;
+/** And what pistons move, which would be seen twice or not at all until then. */
+const NEAR_MOVE = 24 * 24;
 /** What flows on by itself can wait a frame or two for the workers. */
 const flows = (id: number): boolean => id === AIR || FLUID_KIND[id] !== 0;
 
@@ -218,7 +220,7 @@ export class ChunkRenderer {
     const sy = (ch.y >> 4) + SECTION_ZERO;
     // The edited section (and neighbours sharing the edited border). Sections
     // whose light changed further away arrive through onLightChanged.
-    const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= NEAR_EDIT;
+    const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= (ch.id === MOVING || ch.prev === MOVING ? NEAR_MOVE : NEAR_EDIT);
     const flowed = flows(ch.prev) && flows(ch.id);
     const syMin = Math.max(0, ly === 0 ? sy - 1 : sy), syMax = Math.min(SECTIONS_PER_CHUNK - 1, ly === 15 ? sy + 1 : sy);
     for (const x of xs) for (const z of zs) {
@@ -391,6 +393,12 @@ export class ChunkRenderer {
     const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16) + SECTION_ZERO, Math.floor(z / 16));
     const s = this.sections.get(k);
     return !!s?.seen;
+  }
+
+  /** Does the mesh of this place show the world as it is now? */
+  upToDate(x: number, y: number, z: number): boolean {
+    const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16) + SECTION_ZERO, Math.floor(z / 16));
+    return !this.urgent.has(k) && !this.dirty.has(k) && !this.waiting.has(k) && !this.inflight.has(k) && !this.results.some((r) => r.key === k);
   }
 
   get pendingWork(): number {

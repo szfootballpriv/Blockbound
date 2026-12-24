@@ -13,6 +13,9 @@ import { Dimensions, otherServers, type Realm } from '../server/Dimensions';
 import type { WorkerPool } from '../world/WorkerPool';
 import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
+import { MovingView } from '../engine/MovingView';
+import { heading, shoveOf, type Moving } from '../world/moving';
+import { shoveBody, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
 import { WorldBorder } from '../engine/WorldBorder';
@@ -103,6 +106,7 @@ export class Game {
   /** On the way to another dimension: ticks so far, and whether the server has put us there. */
   private trip: { ticks: number; there: boolean } | null = null;
   readonly chunkRenderer: ChunkRenderer;
+  private moving: MovingView;
   readonly physics: PhysicsState;
   readonly interaction: InteractionController;
   readonly playerId: string;
@@ -245,6 +249,9 @@ export class Game {
     this.dimensions = main && new Dimensions(realm(main), otherServers(main, meta.seed, meta.dimensions).map(realm));
     this.chunkRenderer = new ChunkRenderer(this.world, pool, renderer.materials);
     renderer.scene.add(this.chunkRenderer.group);
+    this.moving = new MovingView(renderer.materials, this.chunkRenderer);
+    if (link) this.world.moving.left = this.cutShort;
+    renderer.scene.add(this.moving.group);
     renderer.scene.add(this.precipitation.mesh);
     renderer.scene.add(this.clouds.group);
     renderer.scene.add(this.edge.group);
@@ -741,6 +748,8 @@ export class Game {
     this.world = world;
     this.chunkRenderer.setWorld(world);
     this.books.setWorld(world);
+    this.moving.clear();
+    if (this.link) world.moving.left = this.cutShort;
     this.mobs.world = this.particles.world = world;
     this.ambient.watch(world);
     this.decor.watch(world);
@@ -1173,6 +1182,7 @@ export class Game {
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
     this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);
+    this.moving.update(this.world, a, cam.position, this.chunkRenderer.options);
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
       this.lastAutosave = performance.now();
@@ -1332,7 +1342,8 @@ export class Game {
     this.mobs.tick(this.physics);
     this.others.tick();
     if (this.mount) this.rideTick();
-    if (this.link) this.link.tick(); else this.dimensions!.tick();
+    if (this.link) { this.link.tick(); this.world.moving.step(); } else this.dimensions!.tick();
+    if (this.world.moving.size) this.pushedAlong();
     this.onTick?.();
     this.particles.tick();
     // The player's own effect swirls (vanilla LivingEntity.tickEffects, one tick in four, in a 0.6 x 1.8 box).
@@ -1675,6 +1686,23 @@ export class Game {
     try { await this.saving; } finally { this.saving = null; }
   }
 
+  /** Blocks that went a step in this tick push the player, slime throws them. */
+  private pushedAlong(): void {
+    for (const m of this.world.moving) if (m.now > m.was) this.pushedBy(m, m.was, m.now - m.was);
+  }
+  /** From afar the rest of a push may come together with its end. */
+  private cutShort = (m: Moving): void => { for (let p = m.now; p < 1; p += 0.5) this.pushedBy(m, p, 0.5); };
+  private shoved: Shoved = { tick: -1, by: [0, 0, 0] };
+  private pushedBy(m: Moving, from: number, step: number): void {
+    const p = this.physics, h = PLAYER_WIDTH / 2, ht = poseHeight(p.crouching);
+    if (this.mode === 'spectator' || this.mount || this.sleeping || this.trip || this.state === 'dead' || Math.abs(p.x - m.x - 0.5) > 3 || Math.abs(p.z - m.z - 0.5) > 3 || Math.abs(p.y - m.y) > 4) return;
+    const all = shoveOf(m, from, step, { minX: p.x - h, minY: p.y, minZ: p.z - h, maxX: p.x + h, maxY: p.y + ht, maxZ: p.z + h }, p.onGround);
+    if (!all) return;
+    if (this.shoved.tick !== this.ticks) this.shoved = { tick: this.ticks, by: [0, 0, 0] };
+    this.world.moving.skip = heading(m);
+    try { for (const s of all) shoveBody(this.world, p, h, ht, s, this.shoved); } finally { this.world.moving.skip = -1; }
+  }
+
   private *bodies() { yield* this.mobs.bodies(); yield* this.others.bodies(); }
 
   /** The backs of happy ghasts under this player's feet are ground to stand on; one that comes up under them lifts them. */
@@ -1722,6 +1750,8 @@ export class Game {
   private release(): void {
     this.pool.clearQueue();
     this.renderer.scene.remove(this.chunkRenderer.group);
+    this.moving.clear();
+    this.renderer.scene.remove(this.moving.group);
     this.chunkRenderer.dispose();
     this.renderer.scene.remove(this.precipitation.mesh);
     this.precipitation.dispose();

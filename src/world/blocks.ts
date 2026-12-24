@@ -1307,7 +1307,7 @@ registerDoor('iron', 'Iron Door');
 registerChests(true);
 export const { WIRE, REDSTONE_TORCH, REDSTONE_BLOCK, TNT, LIT_ORE, UNLIT_ORE, MOVING, SLIME_BLOCK, HONEY_BLOCK } = registerRedstone(REGISTRAR);
 poweredTwins();
-export { MODEL_QUADS, PART_BOXES, RS_STATE, rsBlock, type RsState, type RsOf, type RsKind, type Way, type RailShape, type RailKind, type CommandMode } from './redstoneBlocks';
+export { MODEL_QUADS, SHORT_QUADS, PART_BOXES, RS_STATE, rsBlock, type RsState, type RsOf, type RsKind, type Way, type RailShape, type RailKind, type CommandMode } from './redstoneBlocks';
 export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
 
 export const BLOCK_COUNT = BLOCKS.length;
