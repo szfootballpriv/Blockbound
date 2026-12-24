@@ -1,6 +1,6 @@
 import * as B from './blocks';
 import { BLOCKS, BLOCK_COUNT, RS_STATE, SHAPE_STATE, DOOR_STATE, type Horizontal, type Way } from './blocks';
-import { fullCube, sturdyTop } from './rules';
+import { fullCube, rigidTop } from './rules';
 
 /**
  * How a redstone signal passes from block to block (vanilla SignalGetter and
@@ -45,7 +45,7 @@ const ALL_SIDES = 0b111111;
   for (const b of BLOCKS) {
     const id = b.id, name = b.name.slice(11), s = RS_STATE[id], shape = SHAPE_STATE[id];
     CONDUCTS[id] = id === B.SOUL_SAND || (fullCube(id) && !NEVER.test(name)) ? 1 : 0;
-    CARRIES[id] = id === B.SOUL_SAND || s?.kind === 'hopper' || (sturdyTop(id) && !/_leaves/.test(name)) ? 1 : 0;
+    CARRIES[id] = rigidTop(id) ? 1 : 0;
     const give = (power: number, but = -1) => { for (let d = 0; d < 6; d++) WEAK[id * 6 + d] = d === but ? 0 : power; };
     const into = (d: number, power: number) => { STRONG[id * 6 + d] = power; };
     const ticks = () => { const k = b.item ?? name; let t = tickers.get(k); if (!t) tickers.set(k, t = tickers.size + 1); TICKER[id] = t; };
@@ -146,6 +146,12 @@ export function wireShape(w: SignalReader, x: number, y: number, z: number, dot:
 }
 const SIDE_BIT = [0, 0, 8, 4, 2, 1];
 
+/** The colour of dust with so much power in it (vanilla RedStoneWireBlock.COLORS). */
+export function dustColour(power: number): number {
+  const f = power / 15, c = (v: number) => Math.round(Math.max(0, Math.min(1, v)) * 255);
+  return (c(f * 0.6 + (f > 0 ? 0.4 : 0.3)) << 16) | (c(f * f * 0.7 - 0.5) << 8) | c(f * f * 0.6 - 0.7);
+}
+
 /** What the wire at a place gives to whoever it is `d` of. */
 export function wireSignal(w: SignalReader, x: number, y: number, z: number, id: number, d: number): number {
   const power = POWER_IN[id];
@@ -202,12 +208,14 @@ export function sideSignal(w: SignalReader, x: number, y: number, z: number, d: 
 
 /** Is one of these the other, but for the signal in it? Nothing that rests on it, flows past it or grows by it need care. */
 export const SAME = new Uint16Array(BLOCK_COUNT);
+/** What of a component's state comes and goes with the signal, or is set by hand. */
+const PASSING: ReadonlySet<string> = new Set(['power', 'powered', 'pressed', 'lit', 'delay', 'locked', 'subtract', 'inverted', 'attached', 'disarmed', 'note', 'triggered', 'enabled', 'dot']);
 {
   const seen = new Map<string, number>();
   for (const b of BLOCKS) {
     const k = KIND[b.id], s = RS_STATE[b.id], shape = SHAPE_STATE[b.id], door = DOOR_STATE[b.id];
-    if (!k || k === PISTON || k === HEAD || k === MOVING || k === RAIL && s?.kind === 'rail' && s.rail === 'rail') continue;
-    const key = shape?.kind === 'gate' || shape?.kind === 'trapdoor' ? `${b.item}|${shape.facing}|${shape.open}|${'half' in shape ? shape.half : ''}` : door ? `${b.item}|${door.half}|${door.facing}|${door.hinge}` : `${b.item ?? b.name}`;
+    if (!k || k === PISTON || k === HEAD || k === MOVING) continue;
+    const key = `${b.item ?? b.name}|${JSON.stringify(s ?? shape ?? door ?? '', (f, v) => (PASSING.has(f) || (door && f === 'open') ? undefined : v))}`;
     let n = seen.get(key);
     if (!n) seen.set(key, n = seen.size + 1);
     SAME[b.id] = n;

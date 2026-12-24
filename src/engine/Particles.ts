@@ -320,9 +320,18 @@ export class Particles {
     return i;
   }
 
-  /** A note off a jukebox in any colour there is (vanilla NoteParticle). */
-  note(x: number, y: number, z: number): void {
-    const i = this.heart(x, y, z), k = Math.random(), hue = (o: number) => Math.max(0, Math.sin((k + o) * Math.PI * 2) * 0.65 + 0.35);
+  /** A speck of redstone in the air (vanilla DustParticle): it hangs, thins out and glows as much as the place does. */
+  dust(x: number, y: number, z: number, colour = 0xff0000, scale = 1): void {
+    const r = Math.random, k = r() * 0.4 + 0.6, tone = (v: number) => ((v & 255) / 255) * (r() * 0.2 + 0.8) * k;
+    const i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, 1, 0.1 * (r() * 0.5 + 0.5) * 2 * 0.75 * scale, Math.max(1, Math.floor(8 / (r() * 0.8 + 0.2) * scale)), 0, 0.96, false);
+    this.aColor.setXYZ(i, tone(colour >> 16), tone(colour >> 8), tone(colour));
+    this.vx[i] *= 0.1; this.vy[i] = (this.vy[i] - 0.1) * 0.1; this.vz[i] *= 0.1;
+    this.box[i] = 0.1;
+  }
+
+  /** A note off a jukebox in any colour there is (vanilla NoteParticle); off a note block in the colour of its note (`k`, 0 to 1). */
+  note(x: number, y: number, z: number, k = Math.random()): void {
+    const i = this.heart(x, y, z), hue = (o: number) => Math.max(0, Math.sin((k + o) * Math.PI * 2) * 0.65 + 0.35);
     this.aTex.setXYZW(i, 0, 0, tileIndex('note'), 1);
     this.aColor.setXYZ(i, hue(0), hue(1 / 3), hue(2 / 3));
   }

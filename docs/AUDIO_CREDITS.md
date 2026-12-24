@@ -28,14 +28,16 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | InspectorJ | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/InspectorJ/sounds/429591/) | 1: mobs_mc_animal_eat_generic |
 | InspectorJ | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/InspectorJ/sounds/416967/) | 3: default_ice_footstep.1, default_ice_footstep.2, default_ice_footstep.3 |
 | Michel Baradari | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://opengameart.org/content/lava-splash) | 1: default_place_node_lava |
-| Oculus VR, LLC ("Oculus Audio Pack 01") | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [source](https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/) | 160: ANMLDog_DogAttention_OS_01, ANMLDog_DogBark_OS_01, ANMLDog_DogBark_OS_02, ANMLFarm_PigSqueal_OS_01, ANMLFarm_PigSqueal_OS_02, ANMLHors_HorseNeigh_OS_01 … |
+| Oculus VR, LLC ("Oculus Audio Pack 01") | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [source](https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/) | 166: ANMLDog_DogAttention_OS_01, ANMLDog_DogBark_OS_01, ANMLDog_DogBark_OS_02, ANMLFarm_PigSqueal_OS_01, ANMLFarm_PigSqueal_OS_02, ANMLHors_HorseNeigh_OS_01 … |
 | qubodup | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://opengameart.org/content/slime-monster) | 3: mobs_mc_squid_death.1, mobs_mc_squid_hurt.1, mobs_mc_squid_hurt.2 |
 | SmartWentCody | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/SmartWentCody/sounds/179015/) | 1: mcl_tools_shears_cut |
 | sofar, from sounds by Sevin7, Percy Duke, kingsamas, bulbastre and Yoyodaman234 | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/Percy%20Duke/sounds/23448/) | 2: default_chest_close, default_chest_open |
 | tbsounddesigns | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/tbsounddesigns/sounds/416853/) | 6: mobs_mc_bear_growl.1, mobs_mc_bear_growl.2, mobs_mc_bear_growl.3, mobs_mc_bear_random.1, mobs_mc_bear_random.2, mobs_mc_bear_random.3 |
 | TenPlus1 | [MIT](https://opensource.org/licenses/MIT) | [source](https://github.com/VoxeLibre/VoxeLibre) | 2: mobs_mc_llama, mobs_pig |
+| VoxeLibre contributors | [MIT](https://opensource.org/licenses/MIT) | [source](https://github.com/VoxeLibre/VoxeLibre) | 6: slimenodes_dug.1, slimenodes_place.1, slimenodes_step.1, slimenodes_step.2, slimenodes_step.3, slimenodes_step.4 |
 | yadronoff | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/yadronoff/sounds/320397/) | 1: default_dig_metal |
 | YleArkisto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/YleArkisto/sounds/249441/) | 4: mobs_mc_bear_attack.1, mobs_mc_bear_attack.2, mobs_mc_bear_death.1, mobs_mc_bear_hurt.1 |
+| YleArkisto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/YleArkisto/sounds/253159/) | 1: carts_cart_moving.1 |
 | AGFX | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/AGFX/sounds/43380/) | 1: mobs_mc_chicken_child |
 | Almitory | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/digging-underground) | 1: dig_underground_1 |
 | Alshred | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Alshred/sounds/403773/) | 4: mobs_mc_rabbit_random.1, mobs_mc_rabbit_random.2, mobs_mc_rabbit_random.3, mobs_mc_rabbit_random.4 |
@@ -100,10 +102,12 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | kyles | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/kyles/sounds/450830/) | 4: mobs_mc_squid_flop.1, mobs_mc_squid_flop.2, mobs_mc_squid_flop.3, mobs_mc_squid_flop.4 |
 | lolamadeus | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/lolamadeus/sounds/179341/) | 5: default_gravel_dig.1, default_gravel_dig.2, default_gravel_dug.1, default_gravel_dug.2, default_gravel_dug.3 |
 | Luckius | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/various-paper-sound-effects) | 6: paper_crushed_-_1, paper_crushed_-_2, paper_ripped_-_1, paper_sound_-_1, paper_sound_-_2, paper_sound_-_3 |
+| Mattc90 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Mattc90/sounds/264285/) | 1: mesecons_noteblock_bass_drum |
 | mhtaylor67 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/mhtaylor67/sounds/126041/) | 1: doors_fencegate_open |
 | mikeask | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/some-animal-noise) | 1: some animal noise |
 | mitchanary | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/mitchanary/sounds/506148/) | 1: mcl_armor_equip_iron |
 | Musheran | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/foghorn-kinda-gross) | 1: foghorn_kinda_gross |
+| Ned Bouhalassa | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Ned%20Bouhalassa/sounds/8320/) | 1: tnt_ignite |
 | Nocturnal_Vanguard | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/evil-screech-1) | 1: evil_screech_1 |
 | PagDev | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fireplace-sound-loop) | 1: fire |
 | Paul Wortmann | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fresh-meat) | 1: fresh_meat_006 |

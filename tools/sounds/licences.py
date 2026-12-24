@@ -57,6 +57,8 @@ RULES = [
     (r'/mcl_armor_(un)?equip_diamond', 'juryduty', CC0, FS + 'juryduty/sounds/180231/'),
     (r'/mcl_armor_(un)?equip_iron', 'mitchanary', CC0, FS + 'mitchanary/sounds/506148/'),
     (r'/mcl_armor_(un)?equip_(leather|chainmail)', 'artisticdude', CC0, OGA + 'rpg-sound-pack'),
+    (r'/slimenodes_', 'VoxeLibre contributors', MIT, 'https://github.com/VoxeLibre/VoxeLibre'),
+    (r'/mesecons_noteblock_bass_drum', 'Mattc90', CC0, FS + 'Mattc90/sounds/264285/'),
     (r'/mcl_potions_', 'VoxeLibre contributors', CC0, 'https://github.com/VoxeLibre/VoxeLibre'),
     (r'/mcl_throwing_snowball_impact_soft', 'YleArkisto', BY3, FS + 'YleArkisto/sounds/258144/'),
     (r'/mcl_throwing_snowball_impact_hard', 'Julien Matthey', CC0, FS + 'Julien%20Matthey/sounds/167080/'),

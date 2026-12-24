@@ -1,11 +1,11 @@
 import { clothCanvas } from '../engine/cloth';
 import { liveLook } from '../engine/liveLooks';
 import { tilePixels, TINT_A } from '../engine/TexturePainter';
-import { TILE_SIZE } from '../engine/tiles';
+import { FACE_ROT, FACE_UP, TILE_SIZE } from '../engine/tiles';
 import type { ItemStack } from '../inventory/Inventory';
 import { glints } from './itemText';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
-import { BLOCKS, BLOCK_BOXES } from '../world/blocks';
+import { BLOCKS, BLOCK_BOXES, CHEST_STATE } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, PLAINS } from '../world/biomes';
 
 /**
@@ -88,7 +88,7 @@ export function itemIcon(itemId: string, look: string | null = null): string {
       part('chest_top', 1, 1, 1, 14, 14);
       ctx.setTransform(k, 15 / 16, 0, k, 3.9, 14.3);
       part('chest_side', 0.8, 1, 2, 14, 14);
-      part('chest_lock', 1, 7, 5, 2, 4);
+      part(CHEST_STATE[def.id]!.trapped ? 'chest_lock_trapped' : 'chest_lock', 1, 7, 5, 2, 4);
       ctx.setTransform(k, -15 / 16, 0, k, 30.1, 30.3);
       part('chest_side', 0.62, 1, 2, 14, 14);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -135,7 +135,17 @@ export function itemIcon(itemId: string, look: string | null = null): string {
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else {
       const k = 30 / 16;
+      if (def.renderType === 'jelly') {
+        // The core seen through the jelly.
+        const [a, b] = def.textures.top === 'slime_block' ? [3, 10] : [1, 14], tile = def.textures.bottom, on = (shade: number) => ctx.drawImage(tileCanvas(tile, 0xffffff, shade), a, a, b, b, a, a, b, b);
+        ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17 + k * a); on(1);
+        ctx.setTransform(k, 15 / 16, 0, k, 2 + k * a, 17 - 15 / 16 * a); on(0.8);
+        ctx.setTransform(k, -15 / 16, 0, k, 32 - k * a, 32 - 15 / 16 * a); on(0.62);
+      }
       ctx.setTransform(k, -15 / 16, k, 15 / 16, 2, 17);
+      // (Its picture turned with it: the arrow on an observer.)
+      const turn = FACE_ROT[def.id * 6 + FACE_UP];
+      if (turn) { ctx.translate(8, 8); ctx.rotate(-turn * Math.PI / 2); ctx.translate(-8, -8); }
       ctx.drawImage(tileCanvas(def.textures.top, tint, 1), 0, 0);
       ctx.setTransform(k, 15 / 16, 0, k, 2, 17);
       ctx.drawImage(tileCanvas(def.textures.south, tint, 0.8), 0, 0);

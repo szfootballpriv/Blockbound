@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType } from '../world/blocks';
+import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, COLOUR_NAMES, DYE_COLOURS, NATURAL_LEAVES, PERSISTENT_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
@@ -262,7 +262,10 @@ export const CROSSBOW_LOAD_TICKS = 25;
 /** How fast it sends an arrow, in blocks a tick (vanilla CrossbowItem.ARROW_POWER; a full bow: 3). */
 export const CROSSBOW_SPEED = 3.15;
 // The crossbow's trigger. (Redstone is not in the game, so it cannot be hung on a wall yet.)
-add({ id: 'blockbound:tripwire_hook', displayName: 'Tripwire Hook' });
+add({ id: 'blockbound:tripwire_hook', displayName: 'Tripwire Hook', block: rsBlock({ kind: 'hook', facing: 'north', attached: false, powered: false }) });
+// Dust is strewn, and string is stretched out.
+ITEMS.get('blockbound:redstone')!.block = WIRE[0];
+ITEMS.get('blockbound:string')!.block = rsBlock({ kind: 'string', attached: false, disarmed: false, powered: false });
 
 // Tools: vanilla attack damage per kind and tier (sword, axe, pickaxe, shovel, hoe).
 const DAMAGE: Record<Exclude<ToolKind, 'shears' | 'spear'>, Record<ToolTier['name'], number>> = {
@@ -422,7 +425,7 @@ add({ id: 'blockbound:fishing_rod', displayName: 'Fishing Rod', maxStack: 1, max
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_harness`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Harness`, maxStack: 1 });
 
 /** Block shapes whose items show a flat sprite rather than a little cube. */
-const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg']);
+const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg', 'model', 'wire', 'string']);
 
 /**
  * The texture tile an item shows as a flat sprite (in slots, in the hand,
@@ -452,6 +455,8 @@ for (const w of ALL_WOODS) for (const id of [`${w}_sign`, `${w}_hanging_sign`]) 
 for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_campfire']) drawn(id, `${id}_item`);
 for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
+for (const id of ['lever', 'repeater', 'comparator', 'hopper']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
+ITEMS.get('blockbound:iron_door')!.icon = 'iron_door';
 ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
 ITEMS.get('blockbound:brewing_stand')!.icon = 'brewing_stand';
 ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';

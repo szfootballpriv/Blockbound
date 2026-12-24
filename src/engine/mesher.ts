@@ -3,8 +3,9 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, MODEL_QUADS, RS_STATE,
 } from '../world/blocks';
+import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
 import type { CrossedPlanes } from '../world/buildingBlocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
@@ -90,8 +91,8 @@ const CORNERS = [
   [[1, 0, 0], [0, 0, 0], [0, 1, 0], [1, 1, 0]],
 ];
 const UVS = [[0, 0], [1, 0], [1, 1], [0, 1]];
-/** The same corners with the texture turned a quarter. */
-const UVS_ROT = [[0, 1], [0, 0], [1, 0], [1, 1]];
+/** The same corners with the texture turned by 0 to 3 quarters. */
+const UVS_TURNED = [0, 1, 2, 3].map((q) => UVS.map((_, c) => UVS[(c - q) & 3]));
 const FACE_SHADE = [0.6, 0.6, 1.0, 0.5, 0.8, 0.8];
 const AO_CURVE = [1.0, 0.78, 0.62, 0.5];
 /** Bit index for each unordered pair of distinct faces (15 pairs). */
@@ -291,6 +292,10 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_CHEST: ob.reserve(12); emitChest(ob, id, x, y, z, i, input); continue;
           case RT_STAIRS: ob.reserve(18); emitStairs(ob, id, x, y, z, i, input); continue;
           case RT_WALL: ob.reserve(30); emitWall(ob, id, x, y, z, i, input); continue;
+          case RT_WIRE: ob.reserve(9); emitWire(ob, id, x, y, z, i, input); continue;
+          case RT_STRING: ob.reserve(4); emitString(ob, id, x, y, z, i, input); continue;
+          case RT_MODEL: ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
+          case RT_JELLY: ob.reserve(6); wb.reserve(6); emitJelly(ob, wb, id, x, y, z, i, input); continue;
           case RT_PORTAL: wb.reserve(2); emitPortal(wb, id, x, y, z, i, input); continue;
           // What stands in water: the water, and then the thing.
           case RT_WET_BOXES: emitLiquid(wb, WATER, x, y, z, i, input); ob.reserve(BLOCK_BOXES[id]!.length * 6); emitBoxes(ob, id, x, y, z, i, input); continue;
@@ -329,7 +334,7 @@ export function meshSection(input: MeshInput): MeshResult {
           }
           if (id === MAGMA_BLOCK) cornerBlk.fill(255); // it glows by itself (vanilla emissiveRendering)
           const corners = CORNERS[f];
-          const uvs = FACE_ROT[id * 6 + f] ? UVS_ROT : UVS;
+          const uvs = UVS_TURNED[FACE_ROT[id * 6 + f]];
           for (let c = 0; c < 4; c++) {
             const k = corners[c];
             b.vertex((x + k[0]) * 16, (y + k[1]) * 16, (z + k[2]) * 16, uvs[c][0] * 16, uvs[c][1] * 16, layer,
@@ -868,7 +873,7 @@ function emitBed(b: Builder, id: number, x: number, y: number, z: number, i: num
   }
 }
 
-const CHEST_TILES = { side: tileIndex('chest_side'), half: tileIndex('chest_side_half'), top: tileIndex('chest_top'), topHalf: tileIndex('chest_top_half'), lock: tileIndex('chest_lock') };
+const CHEST_TILES = { side: tileIndex('chest_side'), half: tileIndex('chest_side_half'), top: tileIndex('chest_top'), topHalf: tileIndex('chest_top_half'), lock: tileIndex('chest_lock'), trapped: tileIndex('chest_lock_trapped') };
 
 /**
  * A chest (vanilla ChestModel): 14 pixels high and a pixel in from the edges
@@ -910,13 +915,83 @@ function emitChest(b: Builder, id: number, x: number, y: number, z: number, i: n
   face(2, m, lid, (px, _py, pz) => [right(px), 16 - pz]);
   if (!IS_OPAQUE[blocks[i + FRONT_OFFSET[3]]]) face(3, m, lid, (px, _py, pz) => [right(px), pz]);
   // The lock, a pixel out of the front (half of it on each half of a double chest).
-  const lk = type === 'single' ? [7, 7, 0, 9, 11, 1] : type === 'left' ? [15, 7, 0, 16, 11, 1] : [0, 7, 0, 1, 11, 1];
+  const lock = st.trapped ? T.trapped : T.lock, lk = type === 'single' ? [7, 7, 0, 9, 11, 1] : type === 'left' ? [15, 7, 0, 16, 11, 1] : [0, 7, 0, 1, 11, 1];
   const at = (px: number) => (type === 'left' ? px - 8 : type === 'right' ? px + 8 : px);
-  face(5, lk, T.lock, (px, py) => [16 - at(px), py]);
-  if (type !== 'left') face(0, lk, T.lock, (_px, py, pz) => [10 - pz, py]);
-  if (type !== 'right') face(1, lk, T.lock, (_px, py, pz) => [6 + pz, py]);
-  face(2, lk, T.lock, (px, _py, pz) => [at(px), 11 - pz]);
-  face(3, lk, T.lock, (px, _py, pz) => [at(px), 7 + pz]);
+  face(5, lk, lock, (px, py) => [16 - at(px), py]);
+  if (type !== 'left') face(0, lk, lock, (_px, py, pz) => [10 - pz, py]);
+  if (type !== 'right') face(1, lk, lock, (_px, py, pz) => [6 + pz, py]);
+  face(2, lk, lock, (px, _py, pz) => [at(px), 11 - pz]);
+  face(3, lk, lock, (px, _py, pz) => [at(px), 7 + pz]);
+}
+
+// --- Redstone ----------------------------------------------------------------
+
+const DUST = { dot: tileIndex('redstone_dust_dot'), lines: [tileIndex('redstone_dust_line0'), tileIndex('redstone_dust_line1')] }, THREAD = tileIndex('tripwire');
+/** The padded section, as the rules of redstone ask for its blocks. */
+const around: SignalReader & { blocks: Uint16Array } = { blocks: new Uint16Array(0), getBlock(x, y, z) { return this.blocks[padIndex(x, y, z)] ?? AIR; } };
+
+/** Dust on the ground: lines to the sides it is joined to and up the blocks it climbs, a heap where they meet (vanilla redstone_dust_side, _dot and _up). */
+function emitWire(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  around.blocks = input.blocks;
+  const shape = wireShape(around, x, y, z, (RS_STATE[id] as { dot: boolean }).dot), on = shape & 15, c = dustColour(POWER_IN[id]);
+  const [sky, blk] = cellLight(input.light, i), X = x * 16, Y = y * 16, Z = z * 16, r = c >> 16, g = (c >> 8) & 255, u = c & 255;
+  const put = (layer: number, p: number[], uv: number[]) => {
+    for (let k = 0; k < 4; k++) b.vertex(X + p[k * 3], Y + p[k * 3 + 1], Z + p[k * 3 + 2], uv[k * 2], uv[k * 2 + 1], layer, r, g, u, 0, 255, sky, blk);
+    b.quad(false);
+    b.backFace();
+  };
+  const flat = (layer: number, x0: number, z0: number, x1: number, z1: number, along: boolean) => put(layer, [x0, 0.25, z1, x1, 0.25, z1, x1, 0.25, z0, x0, 0.25, z0],
+    along ? [z1, x0, z1, x1, z0, x1, z0, x0] : [x0, 16 - z1, x1, 16 - z1, x1, 16 - z0, x0, 16 - z0]);
+  const [NS, EW] = DUST.lines;
+  if (on & 3) flat(EW, on & 2 ? 0 : 8, 0, on & 1 ? 16 : 8, 16, true);
+  if (on & 12) flat(NS, 0, on & 8 ? 0 : 8, 16, on & 4 ? 16 : 8, false);
+  if (on !== 3 && on !== 12) flat(DUST.dot, 0, 0, 16, 16, false);
+  if (shape & 16) put(NS, [15.75, 0, 0, 15.75, 0, 16, 15.75, 16, 16, 15.75, 16, 0], [0, 0, 16, 0, 16, 16, 0, 16]);
+  if (shape & 32) put(NS, [0.25, 0, 16, 0.25, 0, 0, 0.25, 16, 0, 0.25, 16, 16], [0, 0, 16, 0, 16, 16, 0, 16]);
+  if (shape & 64) put(NS, [16, 0, 15.75, 0, 0, 15.75, 0, 16, 15.75, 16, 16, 15.75], [0, 0, 16, 0, 16, 16, 0, 16]);
+  if (shape & 128) put(NS, [0, 0, 0.25, 16, 0, 0.25, 16, 16, 0.25, 0, 16, 0.25], [0, 0, 16, 0, 16, 16, 0, 16]);
+}
+
+/** A string across the ground, to the strings and hooks beside it. */
+function emitString(b: Builder, _id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input, [sky, blk] = cellLight(light, i);
+  const joins = (f: number, facing: string) => { const n = blocks[i + FRONT_OFFSET[f]]; return KIND[n] === STRING || (KIND[n] === HOOK && (RS_STATE[n] as { facing: string }).facing === facing); };
+  const e = joins(0, 'west'), w = joins(1, 'east'), s = joins(4, 'north'), n = joins(5, 'south');
+  const line = (x0: number, z0: number, x1: number, z1: number) => { boxFace(b, 2, x, y, z, [x0, 0, z0, x1, 1.5, z1], THREAD, 255, sky, blk); b.backFace(); };
+  if (e || w) line(w || !(n || s) ? 0 : 7.75, 7.75, e || !(n || s) ? 16 : 8.25, 8.25);
+  if (n || s || !(e || w)) line(7.75, n || !(e || w) ? 0 : 7.75, 8.25, s || !(e || w) ? 16 : 8.25);
+}
+
+/** A block with a shape of its own (models.ts), already turned and cut into quads. */
+function emitModel(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input, [sky, blk] = cellLight(light, i);
+  for (const q of MODEL_QUADS[id]!) {
+    let s = sky, l = blk;
+    if (q.cull >= 0) {
+      const fi = i + FRONT_OFFSET[q.cull];
+      if (IS_OPAQUE[blocks[fi]]) continue;
+      [s, l] = cellLight(light, fi);
+      s = Math.max(s, sky); l = Math.max(l, blk);
+    }
+    const [nx, ny, nz] = q.n, layer = tileIndex(q.tile), shade = q.glow ? 255 : Math.round(255 * (0.6 * nx * nx + (ny > 0 ? 1 : 0.5) * ny * ny + 0.8 * nz * nz));
+    for (let k = 0; k < 4; k++) b.vertex(x * 16 + q.p[k * 3], y * 16 + q.p[k * 3 + 1], z * 16 + q.p[k * 3 + 2], q.uv[k * 2], q.uv[k * 2 + 1], layer, 255, 255, 255, LAYER_ANIM[layer], shade, s, q.glow ? 255 : l);
+    b.quad(false);
+    if (q.both) b.backFace();
+  }
+}
+
+/** Slime and honey: a cube one sees into, with a core (vanilla slime_block, honey_block). */
+function emitJelly(ob: Builder, wb: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input, [sky, blk] = cellLight(light, i), slime = (RS_STATE[id] as { kind: string }).kind === 'slime';
+  const core = slime ? [3, 3, 3, 13, 13, 13] : [1, 1, 1, 15, 15, 15], cell = [0, 0, 0, 16, 16, 16];
+  // (Honey's core shows its underside everywhere.)
+  for (let f = 0; f < 6; f++) boxFace(slime ? ob : wb, f, x, y, z, core, FACE_TILES[id * 6 + 3], 255, sky, blk);
+  for (let f = 0; f < 6; f++) {
+    const fi = i + FRONT_OFFSET[f];
+    if (IS_OPAQUE[blocks[fi]] || blocks[fi] === id) continue;
+    const [s, l] = cellLight(light, fi);
+    boxFace(wb, f, x, y, z, cell, FACE_TILES[id * 6 + f], 255, s, l);
+  }
 }
 
 // --- Fluids ------------------------------------------------------------------

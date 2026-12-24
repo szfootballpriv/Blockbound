@@ -1,4 +1,4 @@
-import { blockAnswers, itemWorks } from '../world/uses';
+import { blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import type { ClientMessage, GameMode, ServerMessage } from '../game/protocol';
 import type { InventorySnapshot } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -191,6 +191,7 @@ export class RemoteLink implements FrameSink {
         // (What a blow sounds like comes from exactly where it was struck.)
         if (OWN_BLOW.has(m.kind) && this.pending().some((b) => b.shown && Math.hypot(m.x - b.x, m.z - b.z) < (m.kind === 'attackSweep' ? 1.01 : 0.01))) return;
         if (m.kind === 'attackNoDamage') this.missed(this.pending().find((b) => b.open && Math.hypot(m.x - b.x, m.z - b.z) < 0.01));
+        if (/^(door|click)O/.test(m.kind) && this.echoed(`d${at(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z))}`)) return;
         if (m.kind === 'place' && this.echoed(`p${at(Math.floor(m.x), Math.floor(m.y), Math.floor(m.z))}`)) return; break;
     }
     receive(m as ServerMessage);
@@ -292,13 +293,29 @@ export class RemoteLink implements FrameSink {
     this.echoes.set(`b${at(x, y, z)}`, performance.now() + ECHO_MS);
   }
 
+  /** A click that opens a door or throws a lever is seen and heard at once; what comes of it further on is the server's. */
+  private guessTurn(m: Extract<ClientMessage, { t: 'placeBlock' }>, held: string | null): boolean {
+    const { world, receive, mode } = this.game!, id = world.getBlock(m.x, m.y, m.z);
+    if (mode() === 'spectator' || (B.RS_STATE[id]?.kind === 'note' && m.face === 2 && /_(skull|head)$/.test(held ?? ''))) return false;
+    const t = turnedByHand(world, m.x, m.y, m.z);
+    if (!t) return false;
+    if (this.touched) return true; // (An arena says itself what may be moved in it.)
+    for (const [x, y, z, next] of t.cells) this.guess(x, y, z, next);
+    if (t.fx) {
+      receive({ t: 'fx', kind: t.fx, x: m.x + 0.5, y: m.y + 0.5, z: m.z + 0.5, id: t.name });
+      this.echoes.set(`d${at(m.x, m.y, m.z)}`, performance.now() + ECHO_MS);
+    }
+    return true;
+  }
+
   private guessPlace(m: Extract<ClientMessage, { t: 'placeBlock' }>): void {
     const g = this.game!, { world } = g, inv = g.inventory(), off = m.hand === 'off', stack = off ? inv.offhand : inv.slots[inv.selected], item = stack ? getItem(stack.item) : undefined, p = g.player();
+    if (!(p.sneaking && (inv.slots[inv.selected] || inv.offhand)) && this.guessTurn(m, stack?.item ?? null)) return;
     if (!stack || !item || item.block === null || item.use === 'ignite' || item.use === 'fertilize' || item.use === 'till' || item.use === 'spawn') return;
     const clicked = world.getBlock(m.x, m.y, m.z), d = getBlock(clicked);
     // A click on these may do something else than build.
     if (itemWorks(clicked, stack.item) || (!p.sneaking && blockAnswers(clicked, stack.item, m.face))) return;
-    if (!p.sneaking && (d.menu || d.bedPart || B.DOOR_STATE[clicked] || /^(gate|trapdoor|button)$/.test(B.SHAPE_STATE[clicked]?.kind ?? '') || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0 || B.ANCHOR_CHARGE[clicked] >= 0)) return;
+    if (!p.sneaking && (d.menu || d.bedPart || B.IS_FENCE[clicked] || B.HIVE_STATE[clicked] || B.BERRY_AGE[clicked] > 1 || B.COMPOST_LEVEL[clicked] >= 0 || B.CAULDRON_LEVEL[clicked] >= 0 || B.ANCHOR_CHARGE[clicked] >= 0)) return;
     const pl = planPlacement(world, p, item.block, m.x, m.y, m.z, m.face, () => true, undefined, m.height);
     if (!pl || typeof pl === 'string' || 'door' in pl || B.EGG_STATE[pl.def.id] || blockedBy(pl, p)) return;
     for (const o of g.others()) if (blockedBy(pl, { x: o.x, y: o.y, z: o.z, sneaking: false }) && o.height > 1.4) return;

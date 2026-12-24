@@ -57,6 +57,11 @@ export function sturdyTop(id: number): boolean {
   return COLLISION[o] <= 0 && COLLISION[o + 2] <= 0 && COLLISION[o + 3] >= 1 && COLLISION[o + 4] >= 1 && COLLISION[o + 5] >= 1;
 }
 
+const LEAFY = new Uint8Array(B.BLOCK_COUNT);
+for (const b of BLOCKS) if (b.name.endsWith('_leaves')) LEAFY[b.id] = 1;
+/** Holds up what needs firm ground all along its edge: dust, repeaters, rails (vanilla canSupportRigidBlock). A hopper's rim will do. */
+export const rigidTop = (id: number): boolean => (sturdyTop(id) && !LEAFY[id]) || id === B.SOUL_SAND || B.RS_STATE[id]?.kind === 'hopper';
+
 /** Does the block's underside hold something up (vanilla isFaceSturdy DOWN)? */
 export function sturdyBottom(id: number): boolean {
   const s = B.SHAPE_STATE[id];
@@ -146,7 +151,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     }
     case 'soul_fire': return SOUL_GROUND[w.getBlock(x, y - 1, z)] === 1;
     case 'attached': {
-      const s = B.SHAPE_STATE[id] as { face: 'floor' | 'wall' | 'ceiling'; facing: B.Horizontal };
+      const s = (B.SHAPE_STATE[id] ?? B.RS_STATE[id]) as { face: 'floor' | 'wall' | 'ceiling'; facing: B.Horizontal };
       if (s.face === 'floor') return sturdyTop(w.getBlock(x, y - 1, z));
       if (s.face === 'ceiling') return sturdyBottom(w.getBlock(x, y + 1, z));
       const [dx, dz] = B.FACING_STEP[s.facing];
@@ -154,7 +159,18 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     }
     case 'plate': {
       const below = w.getBlock(x, y - 1, z);
-      return sturdyTop(below) || IS_TALL[below] === 1;
+      return sturdyTop(below) || rigidTop(below) || IS_TALL[below] === 1;
+    }
+    case 'wire': case 'diode': return rigidTop(w.getBlock(x, y - 1, z));
+    case 'rail': {
+      if (!rigidTop(w.getBlock(x, y - 1, z))) return false;
+      // One that goes up leans on the block there.
+      const up = /^ascending_(\w+)$/.exec((B.RS_STATE[id] as B.RsOf<'rail'>).shape), step = up && B.FACING_STEP[up[1] as B.Horizontal];
+      return !step || rigidTop(w.getBlock(x + step[0], y, z + step[1]));
+    }
+    case 'hook': {
+      const [dx, dz] = B.FACING_STEP[(B.RS_STATE[id] as B.RsOf<'hook'>).facing];
+      return fullCube(w.getBlock(x - dx, y, z - dz));
     }
     case 'sign': {
       const s = B.SIGN_STATE[id] ?? B.BANNER_STATE[id]!;

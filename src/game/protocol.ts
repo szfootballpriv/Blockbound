@@ -143,7 +143,9 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Food goes over a campfire; one is put out. */
   | 'campfireAdd' | 'campfireOut'
   /** Ink on a sign, wax on one, and one that is waxed already. */
-  | 'signGlow' | 'signWax' | 'signWaxed';
+  | 'signGlow' | 'signWax' | 'signWaxed'
+  /** A redstone torch burns out; a note block plays (`count`: the note, 0 to 24); a dispenser puffs smoke (`count`: which way, 0 to 5: down, up, north, south, west, east). */
+  | 'fizz' | 'note' | 'dispensed';
 
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
@@ -182,6 +184,8 @@ export interface EntityState {
   /** Clouds of lingering potions: how wide they are now, and the ticks before they spread out. */
   radius?: number;
   waits?: number;
+  /** TNT that is lit (a falling block): ticks left when this was sent. */
+  fuse?: number;
 }
 
 /** A mob as clients first learn of it (vanilla ClientboundAddEntityPacket plus its data). */

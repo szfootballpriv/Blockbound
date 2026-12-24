@@ -137,6 +137,15 @@ export const TILE_NAMES = [
   'deepslate', 'deepslate_top', 'cobbled_deepslate', 'polished_deepslate', 'deepslate_bricks', 'cracked_deepslate_bricks', 'deepslate_tiles', 'cracked_deepslate_tiles', 'chiseled_deepslate',
   'tuff', 'polished_tuff', 'tuff_bricks', 'chiseled_tuff', 'chiseled_tuff_bricks', 'calcite', 'raw_iron_block', 'raw_copper_block',
   ...DEEP_ORES.map((o) => `deepslate_${o}_ore` as const),
+  // Stage 9: redstone, machines, rails and command blocks.
+  'redstone_dust_dot', 'redstone_dust_line0', 'redstone_dust_line1', 'redstone_torch', 'redstone_torch_off', 'redstone_glow', 'lever', 'smooth_stone', 'repeater', 'repeater_on', 'comparator', 'comparator_on', 'redstone_block',
+  'observer_side', 'observer_top', 'observer_front', 'observer_back', 'observer_back_on', 'target_top', 'target_side', 'daylight_detector_side', 'daylight_detector_top', 'daylight_detector_inverted_top',
+  'redstone_lamp', 'redstone_lamp_on', 'note_block', 'tnt_side', 'tnt_top', 'tnt_bottom', 'piston_side', 'piston_bottom', 'piston_top', 'piston_top_sticky', 'piston_inner', 'piston_arm',
+  'slime_block', 'honey_block_top', 'honey_block_side', 'honey_block_bottom', 'dispenser_front', 'dropper_front', 'dispenser_front_vertical', 'dropper_front_vertical', 'hopper_outside', 'hopper_inside', 'hopper_top',
+  'iron_door_top', 'iron_door_bottom', 'iron_door', 'iron_trapdoor', 'chest_lock_trapped', 'tripwire_hook_metal', 'tripwire',
+  'rail', 'rail_corner', 'powered_rail', 'powered_rail_on', 'detector_rail', 'detector_rail_on', 'activator_rail', 'activator_rail_on',
+  ...(['command_block', 'repeating_command_block', 'chain_command_block'] as const).flatMap((b) => (['front', 'back', 'side', 'conditional'] as const).flatMap((s) => frames(`${b}_${s}`, 4))),
+  'lever_item', 'repeater_item', 'comparator_item', 'hopper_item', 'minecart', 'chest_minecart', 'furnace_minecart', 'tnt_minecart', 'hopper_minecart', 'command_block_minecart',
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -163,6 +172,7 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'soul_campfire_fire_0', frames: 8, ticksPerFrame: 2 },
   { base: 'nether_portal_0', frames: 32, ticksPerFrame: 1 },
   { base: 'respawn_anchor_top_0', frames: 16, ticksPerFrame: 2 },
+  ...['command_block', 'repeating_command_block', 'chain_command_block'].flatMap((b) => ['front', 'back', 'side', 'conditional'].map((s) => ({ base: `${b}_${s}_0`, frames: 4, ticksPerFrame: 4 }))),
 ];
 
 export type TileName = (typeof TILE_NAMES)[number];
@@ -193,6 +203,6 @@ for (const b of BLOCKS) {
   const faces = [t.east, t.west, t.top, t.bottom, t.south, t.north];
   for (let f = 0; f < 6; f++) FACE_TILES[b.id * 6 + f] = tileIndex(faces[f]);
 }
-/** 1 where a block face's texture is turned a quarter (logs on their side). */
+/** How many quarters a block face's texture is turned (logs on their side, and what faces one of six ways). */
 export const FACE_ROT = new Uint8Array(BLOCK_COUNT * 6);
-for (const b of BLOCKS) for (let f = 0; f < 6; f++) if (b.rotatedFaces & (1 << f)) FACE_ROT[b.id * 6 + f] = 1;
+for (const b of BLOCKS) for (let f = 0; f < 6; f++) FACE_ROT[b.id * 6 + f] = b.faceTurns ? b.faceTurns[f] : (b.rotatedFaces >> f) & 1;

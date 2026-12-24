@@ -3,6 +3,7 @@ import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
 import { biomeById, isColdAt } from '../world/biomes';
 import { RANDOM_TICKING } from '../world/restless';
+import { SAME } from '../world/signals';
 import { canSurvive, vineFamily } from '../world/rules';
 import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
@@ -24,7 +25,7 @@ for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TI
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
 /** Buttons and pressure plates that are down. */
 const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
-for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id)) RANDOM_TICKING[id] = 1;
+for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id) || B.UNLIT_ORE[id]) RANDOM_TICKING[id] = 1;
 
 /**
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
@@ -86,7 +87,9 @@ export class WorldSim {
   /** A portal in a world of the living had its random tick: something may come through. */
   onPortalTick: ((x: number, y: number, z: number) => void) | null = null;
   onHatch: ((x: number, y: number, z: number) => void) | null = null;
-  /** A button or plate that is down has been so for its time. */
+  /** Fire got to TNT here: it is gone already. */
+  onExplosive: ((x: number, y: number, z: number) => void) | null = null;
+  /** A button or plate that is down, in a world from before there was redstone. */
   onSwitch: ((x: number, y: number, z: number) => void) | null = null;
   /** A nest that grew with its tree gets its bees. */
   onNest: ((x: number, y: number, z: number) => void) | null = null;
@@ -121,6 +124,7 @@ export class WorldSim {
       get still() { return sim.still; },
       remove: (x, y, z) => this.removeWithoutLoot(x, y, z),
       set: (x, y, z, id) => { this.world.setBlock(x, y, z, id); },
+      explosive: (x, y, z) => this.onExplosive?.(x, y, z),
     };
   }
 
@@ -143,6 +147,8 @@ export class WorldSim {
         if (!this.world.ticks.isScheduled(near[i], near[i + 1], near[i + 2])) this.world.ticks.schedule(near[i], near[i + 1], near[i + 2], decayDelay(this.rng));
       }
     }
+    // The same thing with another signal in it: nothing stands or falls with that.
+    if (SAME[ch.id] !== 0 && SAME[ch.id] === SAME[ch.prev]) return;
     this.updates.push(ch.x, ch.y, ch.z);
     if (this.draining) return;
     this.draining = true;
@@ -458,7 +464,9 @@ export class WorldSim {
     // vanilla NyliumBlock.randomTick: covered up it turns back to netherrack.
     if (id === B.CRIMSON.nylium || id === B.WARPED.nylium) { if (LIGHT_OPACITY[w.getBlockOr(x, y + 1, z, B.AIR)] >= 15) w.setBlock(x, y, z, B.NETHERRACK); return; }
     // A switch left down by a save that was cut short.
-    if (isSwitch(id)) { if (!w.ticks.isScheduled(x, y, z)) this.onSwitch?.(x, y, z); return; }
+    if (isSwitch(id)) { this.onSwitch?.(x, y, z); return; }
+    // vanilla RedStoneOreBlock.randomTick: it glows for a while after it was touched.
+    if (B.UNLIT_ORE[id]) { w.setBlock(x, y, z, B.UNLIT_ORE[id]); return; }
     // vanilla NetherWartBlock.randomTick: one time in ten, whatever the light.
     if (B.WART_AGE[id] >= 0) { if (this.rng.nextInt(10) === 0) w.setBlock(x, y, z, B.NETHER_WART[B.WART_AGE[id] + 1]); return; }
     const age = B.CROP_AGE[id];

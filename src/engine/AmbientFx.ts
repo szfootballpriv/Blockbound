@@ -7,6 +7,8 @@ import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
 import { CURRENT } from '../world/bubbles';
 import type { World } from '../world/World';
+import { RS_STATE, type RsState } from '../world/blocks';
+import { EAST, NORTH, POWER_IN, SOUTH, WEST, dustColour, wireShape, wayOf, DX, DY, DZ } from '../world/signals';
 
 /**
  * Client-side ambient block effects (vanilla ClientLevel.animateTick): every
@@ -19,7 +21,9 @@ const FURNACE_STEP: Record<string, [number, number]> = { north: [0, -1], south: 
 /** Per block id: 0 nothing, 1 fire, 2 lava, 3 lit furnace, 4 torch, 5 a hive full of honey, 6 an enchanting table, 7 a brewing stand, 8 a portal, 9 crying obsidian, 10 a respawn anchor with a charge, 11 a campfire, 12 a bubble column, 13 running water, 14 a dried ghast. */
 const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
-  if (CURRENT[b.id]) KIND[b.id] = 12;
+  const rs = RS_STATE[b.id];
+  if (rs) KIND[b.id] = rs.kind === 'wire' && rs.power ? 15 : rs.kind === 'torch' && rs.lit ? 16 : (rs.kind === 'repeater' || rs.kind === 'lever') && rs.powered ? 17 : rs.kind === 'ore' ? 18 : 0;
+  else if (CURRENT[b.id]) KIND[b.id] = 12;
   else if (GHAST_STATE[b.id]) KIND[b.id] = 14;
   else if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
   else if (FLUID_KIND[b.id] === FLUID_LAVA) KIND[b.id] = 2;
@@ -65,6 +69,40 @@ export class AmbientFx {
     }
   }
 
+  /** Specks of redstone about what carries a signal. */
+  private red(id: number, x: number, y: number, z: number): void {
+    const w = this.world, p = this.particles, rnd = Math.random, s = RS_STATE[id] as RsState, near = () => (rnd() - 0.5) * 0.2;
+    if (s.kind === 'wire') {
+      // vanilla RedStoneWireBlock.animateTick: along each arm, or close about the middle where there is none.
+      const shape = wireShape(w, x, y, z, s.dot), colour = dustColour(POWER_IN[id]);
+      [EAST, WEST, SOUTH, NORTH].forEach((d, i) => {
+        const on = shape >> i & 1, up = shape >> (i + 4) & 1;
+        const along = (a: number, b: number, from: number, to: number) => {
+          if (rnd() >= 0.2 * (to - from)) return;
+          const t = from + (to - from) * rnd();
+          p.dust(x + 0.5 + 0.4375 * DX[a] + t * DX[b], y + 0.5 + 0.4375 * DY[a] + t * DY[b], z + 0.5 + 0.4375 * DZ[a] + t * DZ[b], colour);
+        };
+        if (up) along(d, 1, -0.5, 0.5);
+        along(0, d, 0, on ? 0.5 : 0.3);
+      });
+    } else if (s.kind === 'torch') {
+      const [sx, sz] = s.attach ? FURNACE_STEP[s.attach] : [0, 0], up = s.attach ? 0.22 : 0;
+      p.dust(x + 0.5 + near() + sx * 0.27, y + 0.7 + near() + up, z + 0.5 + near() + sz * 0.27);
+    } else if (s.kind === 'repeater') {
+      // Over the torch that stands still or over the one that is moved.
+      const d = wayOf(s.facing), f = (rnd() < 0.5 ? -5 : s.delay * 2 - 1) / 16;
+      p.dust(x + 0.5 + near() + f * DX[d], y + 0.4 + near(), z + 0.5 + near() + f * DZ[d]);
+    } else if (s.kind === 'lever') {
+      if (rnd() >= 0.25) return;
+      const d = wayOf(s.facing), o = s.face === 'floor' ? 1 : s.face === 'ceiling' ? 0 : d;
+      p.dust(x + 0.5 - 0.1 * DX[d] - 0.2 * DX[o], y + 0.5 - 0.2 * DY[o], z + 0.5 - 0.1 * DZ[d] - 0.2 * DZ[o], 0xff0000, 0.5);
+    } else for (let d = 0; d < 6; d++) {
+      // vanilla RedStoneOreBlock.spawnParticles: a speck off every open face.
+      if (IS_OPAQUE[w.getBlock(x + DX[d], y + DY[d], z + DZ[d])]) continue;
+      p.dust(DX[d] ? x + 0.5 + 0.5625 * DX[d] : x + rnd(), DY[d] ? y + 0.5 + 0.5625 * DY[d] : y + rnd(), DZ[d] ? z + 0.5 + 0.5625 * DZ[d] : z + rnd());
+    }
+  }
+
   tick(px: number, py: number, pz: number): void {
     const bx = Math.floor(px), by = Math.floor(py), bz = Math.floor(pz);
     const r = (n: number) => Math.floor(Math.random() * n);
@@ -82,6 +120,7 @@ export class AmbientFx {
       if (air && rnd() <= air.chance && p.liveCount < MOST_IN_AIR) p.mote(air.particle, x + rnd(), y + rnd(), z + rnd());
     }
     if (k === 0) return;
+    if (k >= 15) { this.red(id, x, y, z); return; }
     const w = this.world;
     if (k === 1) {
       // Vanilla FireBlock.animateTick.

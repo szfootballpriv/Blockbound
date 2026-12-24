@@ -300,7 +300,7 @@ class DoorGoal extends Goal {
     if (m.path) for (const n of [m.path[m.pathIndex - 1], m.path[m.pathIndex]]) {
       if (!n || Math.abs(n.x + 0.5 - m.x) > 2 || Math.abs(n.z + 0.5 - m.z) > 2) continue;
       const d = DOOR_STATE[w.getBlockOr(n.x, n.y, n.z, 0)];
-      if (!d || d.half !== 'lower') continue;
+      if (!d || d.half !== 'lower' || d.kind === 'iron') continue;
       if (!d.open) this.env.toggleDoor(n.x, n.y, n.z);
       if (!this.opened.some((p) => p.x === n.x && p.y === n.y && p.z === n.z)) this.opened.push({ x: n.x, y: n.y, z: n.z });
     }

@@ -6,7 +6,7 @@ type Family =
   | 'stone' | 'gravel' | 'grass' | 'sand' | 'snow' | 'wool' | 'wood' | 'ladder' | 'bamboo' | 'shelf' | 'hanging_sign' | 'crop' | 'hard_crop' | 'sweet_berry_bush' | 'vine' | 'wet_grass'
   | 'roots' | 'nether_sprouts' | 'fungus' | 'weeping_vines' | 'cobweb' | 'frogspawn' | 'ice' | 'shroomlight' | 'metal' | 'iron' | 'anvil' | 'spawner' | 'lantern' | 'chain'
   | 'netherrack' | 'nylium' | 'nether_ore' | 'nether_gold_ore' | 'nether_bricks' | 'soul_sand' | 'soul_soil' | 'basalt' | 'bone_block' | 'wart_block' | 'stem' | 'nether_wood' | 'nether_wood_hanging_sign'
-  | 'deepslate' | 'deepslate_bricks' | 'tuff' | 'calcite' | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling';
+  | 'deepslate' | 'deepslate_bricks' | 'tuff' | 'calcite' | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling' | 'slime_block' | 'honey_block';
 
 export interface BlockSounds { break: SoundName; place: SoundName; hit: SoundName; step: SoundName; fall: SoundName; /** vanilla SoundType's own volume and pitch. */ volume: number; pitch: number }
 
@@ -19,6 +19,9 @@ const RULES: readonly (readonly [RegExp, Family])[] = [
   [/^nether_wart_block|^warped_wart_block/, 'wart_block'], [/^nether_wart/, 'nether_wart'], [/^nether_sprouts/, 'nether_sprouts'], [/^(weeping|twisting)_vines/, 'weeping_vines'], [/^shroomlight/, 'shroomlight'],
   [/^netherrack/, 'netherrack'], [/^nether_quartz_ore/, 'nether_ore'], [/^nether_gold_ore/, 'nether_gold_ore'], [/nether_brick/, 'nether_bricks'], [/^soul_sand/, 'soul_sand'], [/^soul_soil/, 'soul_soil'],
   [/basalt/, 'basalt'], [/^bone_block/, 'bone_block'], [/^ancient_debris/, 'ancient_debris'], [/^netherite_block/, 'netherite_block'], [/^lodestone/, 'lodestone'], [/^gilded_blackstone/, 'gilded_blackstone'], [/^dried_ghast/, 'dried_ghast'],
+  // Redstone, by what vanilla says each is made of.
+  [/^slime_block/, 'slime_block'], [/^honey_block/, 'honey_block'], [/^redstone_lamp/, 'glass'], [/^(tnt|target)/, 'grass'], [/^(note_block|daylight_detector|tripwire_hook)/, 'wood'],
+  [/^redstone_(wire|ore)|^(lever|repeater|comparator|observer|tripwire|(sticky_|moving_)?piston|dispenser|dropper)/, 'stone'], [/rail(_|$)|command_block/, 'metal'],
   // Things that hang, burn and close.
   [/^(soul_)?lantern/, 'lantern'], [/chain/, 'chain'], [/anvil/, 'anvil'], [/^spawner/, 'spawner'], [/^cobweb/, 'cobweb'], [/^ladder/, 'ladder'], [/^frogspawn/, 'frogspawn'], [/^lily_pad/, 'lily_pad'], [/^honeycomb/, 'coral_block'],
   // The deep: worked deepslate rings a little brighter than the raw stone.

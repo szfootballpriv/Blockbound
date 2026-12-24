@@ -122,7 +122,7 @@ export class TickScheduler {
 }
 
 /** A tick a redstone component asked for. */
-export interface SignalTick { readonly x: number; readonly y: number; readonly z: number; readonly tag: number; readonly at: number; readonly rank: number; readonly order: number; /** Another sort of component's, for the same place. */ next: SignalTick | null }
+export interface SignalTick { readonly x: number; readonly y: number; readonly z: number; readonly tag: number; at: number; readonly rank: number; readonly order: number; /** Another sort of component's, for the same place. */ next: SignalTick | null }
 
 /**
  * The ticks of redstone components (vanilla LevelTicks for blocks; fluids and
@@ -168,13 +168,18 @@ export class SignalTicks {
   /** Is its turn still to come in this very tick (vanilla willTickThisTick)? */
   will(x: number, y: number, z: number, tag: number): boolean { return this.due.size > 0 && SignalTicks.find(this.due, posKey(x, y, z), tag) !== null; }
 
-  /** One tick on: let each that is due have its turn. */
-  advance(run: (t: SignalTick) => void): void {
+  /** One tick on: let each that is due have its turn. Those over `limit` wait for the next (vanilla: 65,536 a tick). */
+  advance(run: (t: SignalTick) => void, limit = 65536): void {
     this.time++;
     const b = this.buckets.get(this.time);
     if (!b) return;
     this.buckets.delete(this.time);
     b.sort((p, q) => p.rank - q.rank || p.order - q.order);
+    if (b.length > limit) {
+      const rest = b.splice(limit), next = this.buckets.get(this.time + 1);
+      for (const t of rest) t.at = this.time + 1;
+      if (next) next.push(...rest); else this.buckets.set(this.time + 1, rest);
+    }
     this.count -= b.length;
     for (const t of b) {
       const k = posKey(t.x, t.y, t.z);

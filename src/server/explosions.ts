@@ -9,6 +9,7 @@ import { lootFor } from '../interaction/breaking';
 import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
 import { clipBlocks } from './arrows';
 import { wornBy, type Fighter } from './enchantHits';
+import { TNT_FUSE } from './entities';
 import { fireStateAt } from './fire';
 import type { GameServer } from './GameServer';
 import type { Mob } from './mobs/Mob';
@@ -26,6 +27,8 @@ export interface Blast {
   fire?: boolean;
   /** Takes blocks with it (not when mobs may not grief). */
   breaks?: boolean;
+  /** All that it breaks is left to pick up (TNT), not one piece in as many as it is strong. */
+  spares?: boolean;
   cause: DamageCause;
   /** The mob or player behind it, for revenge, loot and what is written of the dead. */
   by?: Fighter;
@@ -93,7 +96,7 @@ export function explode(s: GameServer, b: Blast): void {
 }
 
 function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]): void {
-  const w = s.world, piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
+  const w = s.world, by = b.by, piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
   for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(s.rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
   for (const [x, y, z] of cells) {
     const id = w.getBlock(x, y, z);
@@ -106,10 +109,12 @@ function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]):
     if (BLOCKS[id].survive === 'bed') { const [dx, dz] = bedPartnerStep(id); if (w.getBlock(x + dx, y, z + dz) === partnerOf(id)) whole.push([x + dx, y, z + dz]); }
     s.clearQuietly(whole);
     if (FIRE_AGE[id] >= 0) continue;
+    // vanilla TntBlock.wasExploded: it goes off too, half a second to a second and a half later.
+    if (id === B.TNT) { s.lightTnt(x, y, z, by && 'inventory' in by ? by.id : null, Math.floor(s.rand() * (TNT_FUSE / 4)) + TNT_FUSE / 8); continue; }
     for (const st of lootFor(loot, null, s.rand, true)) {
       // vanilla ExplosionDecay: of each item, one in as many as the blast is strong is left.
       let n = 0;
-      for (let i = 0; i < st.count; i++) if (s.rand() <= 1 / b.power) n++;
+      if (b.spares) n = st.count; else for (let i = 0; i < st.count; i++) if (s.rand() <= 1 / b.power) n++;
       if (!n) continue;
       const pile = piles.find((q) => q.stack.count + n <= 16 && sameItem(q.stack, st));
       if (pile) pile.stack.count += n; else piles.push({ stack: { ...st, count: n }, x, y, z });

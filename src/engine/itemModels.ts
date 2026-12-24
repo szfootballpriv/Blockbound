@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { tilePixels } from './TexturePainter';
-import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
+import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_ROT, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
-import { BLOCKS, BLOCK_BOXES, type BlockDef } from '../world/blocks';
+import { BLOCKS, BLOCK_BOXES, CHEST_STATE, type BlockDef } from '../world/blocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from './materials';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
@@ -74,7 +74,7 @@ class Builder {
 }
 
 /** A chest: the box a pixel in from the edges, 14 pixels high, with its lock on the front (vanilla ChestModel). */
-function chestModel(): THREE.BufferGeometry {
+function chestModel(lock = 'chest_lock'): THREE.BufferGeometry {
   const b = new Builder(), white = [1, 1, 1];
   /** A box in pixels from the cell's corner; `uv` gives a face's picture as [u0, v0, u1, v1] in pixels from the top left. */
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, layers: [top: string, side: string], uv: { top: number[]; side: number[]; end: number[] }) => {
@@ -89,7 +89,7 @@ function chestModel(): THREE.BufferGeometry {
     b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], q(uv.end), L, white);
   };
   box(1, 0, 1, 15, 14, 15, ['chest_top', 'chest_side'], { top: [1, 1, 15, 15], side: [1, 2, 15, 16], end: [1, 2, 15, 16] });
-  box(7, 7, 15, 9, 11, 16, ['chest_lock', 'chest_lock'], { top: [7, 5, 9, 6], side: [7, 5, 9, 9], end: [6, 5, 7, 9] });
+  box(7, 7, 15, 9, 11, 16, [lock, lock], { top: [7, 5, 9, 6], side: [7, 5, 9, 9], end: [6, 5, 7, 9] });
   return b.build();
 }
 
@@ -158,15 +158,15 @@ function cubeModel(def: BlockDef, high = 16): THREE.BufferGeometry {
   const b = new Builder();
   const t = tintColor(def.tint);
   const L = (face: number) => FACE_TILES[def.id * 6 + face];
-  const h = 0.5;
+  const h = 0.5, turned = (face: number, at: number[][]) => { const q = FACE_ROT[def.id * 6 + face]; return q ? at.map((_, c) => at[(c - q) & 3]) : at; };
   // UVs are in image space: (0,0) is the top-left texel.
   const full = [[0, 1], [1, 1], [1, 0], [0, 0]], v0 = 1 - high / 16, uv = [[0, 1], [1, 1], [1, v0], [0, v0]], T = high / 16 - h;
-  b.quad([-h, T, h], [h, T, h], [h, T, -h], [-h, T, -h], [0, 1, 0], full, L(FACE_UP), t);
-  b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], full, L(FACE_DOWN), t);
-  b.quad([-h, -h, h], [h, -h, h], [h, T, h], [-h, T, h], [0, 0, 1], uv, L(FACE_SOUTH), t);
-  b.quad([h, -h, -h], [-h, -h, -h], [-h, T, -h], [h, T, -h], [0, 0, -1], uv, L(FACE_NORTH), t);
-  b.quad([h, -h, h], [h, -h, -h], [h, T, -h], [h, T, h], [1, 0, 0], uv, L(FACE_EAST), t);
-  b.quad([-h, -h, -h], [-h, -h, h], [-h, T, h], [-h, T, -h], [-1, 0, 0], uv, L(FACE_WEST), t);
+  b.quad([-h, T, h], [h, T, h], [h, T, -h], [-h, T, -h], [0, 1, 0], turned(FACE_UP, full), L(FACE_UP), t);
+  b.quad([-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h], [0, -1, 0], turned(FACE_DOWN, full), L(FACE_DOWN), t);
+  b.quad([-h, -h, h], [h, -h, h], [h, T, h], [-h, T, h], [0, 0, 1], turned(FACE_SOUTH, uv), L(FACE_SOUTH), t);
+  b.quad([h, -h, -h], [-h, -h, -h], [-h, T, -h], [h, T, -h], [0, 0, -1], turned(FACE_NORTH, uv), L(FACE_NORTH), t);
+  b.quad([h, -h, h], [h, -h, -h], [h, T, -h], [h, T, h], [1, 0, 0], turned(FACE_EAST, uv), L(FACE_EAST), t);
+  b.quad([-h, -h, -h], [-h, -h, h], [-h, T, h], [-h, T, -h], [-1, 0, 0], turned(FACE_WEST, uv), L(FACE_WEST), t);
   return b.build();
 }
 
@@ -257,7 +257,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel() : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+      model = { geometry: def.renderType === 'chest' ? chestModel(CHEST_STATE[def.id]!.trapped ? 'chest_lock_trapped' : 'chest_lock') : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
     }
   } else if (item?.use === 'block') {
     const geometry = shieldModel();
@@ -290,8 +290,8 @@ void main() {
   mat4 model = modelMatrix;
 #endif
 #ifdef INSTANCED_LIGHT
-  // (An enchanted one's sky light is two higher.)
-  vShine = step(1.5, iLight.x);
+  // (An enchanted one's sky light is two higher, that of lit TNT as it flashes four.)
+  vShine = floor(iLight.x * 0.5);
   vLight = vec2(iLight.x - 2.0 * vShine, iLight.y);
 #endif
   vec4 mv = viewMatrix * model * vec4(position, 1.0);
@@ -348,7 +348,8 @@ void main() {
   vec3 lightCol = max(vec3(b.x), vec3(b.y) * vec3(1.0, 0.93, 0.82));
   vec3 col = c.rgb * vShade * mix(vec3(0.06), vec3(1.0), lightCol) + uFlash;
 #ifdef INSTANCED_LIGHT
-  if (vShine > 0.5) col += foil(vUv.xy, col);
+  if (vShine > 1.5) col = mix(col, mix(vec3(0.06), vec3(1.0), lightCol), 0.75);
+  else if (vShine > 0.5) col += foil(vUv.xy, col);
 #else
   if (uShine > 0.5) col += foil(vUv.xy, col);
 #endif

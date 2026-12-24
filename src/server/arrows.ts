@@ -55,7 +55,8 @@ export interface ArrowHost {
   /** Apply the hit; false when the target shrugged it off (hurt immunity), so the arrow bounces. */
   hit(a: Arrow, t: ArrowTarget, damage: number): boolean;
   /** The arrow struck a block (sound). */
-  landed(a: Arrow): void;
+  /** `x, y, z`: exactly where it struck. */
+  landed(a: Arrow, x: number, y: number, z: number): void;
   /** Is it raining on this spot? */
   rainingAt?(x: number, y: number, z: number): boolean;
   rand(): number;
@@ -267,6 +268,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
   if (block) {
     // Stick: stop just short of the surface along the flight (vanilla onHitBlock).
     a.x += dx * block.t; a.y += dy * block.t; a.z += dz * block.t;
+    const hx = a.x, hy = a.y, hz = a.z;
     const l = Math.hypot(dx, dy, dz);
     a.x -= dx / l * 0.05; a.y -= dy / l * 0.05; a.z -= dz / l * 0.05;
     a.face();
@@ -276,7 +278,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
     a.shake = 7;
     a.crit = false;
     a.stackChanged = true;
-    host.landed(a);
+    host.landed(a, hx, hy, hz);
     return;
   }
   a.x += dx; a.y += dy; a.z += dz;

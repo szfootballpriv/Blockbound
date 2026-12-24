@@ -95,6 +95,7 @@ const between = (rand: Rand, lo: number, hi: number) => lo + Math.floor(rand() *
  * takes a tool.
  */
 export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = false): ItemStack[] {
+  blockId = B.UNLIT_ORE[blockId] ?? blockId; // (Glowing or not, it is the same ore.)
   const def = getBlock(blockId);
   const held = toolDef(heldItem), { silk_touch: silk, fortune = 0 } = toolEnch(heldItem);
   if (!blast && !canHarvest(blockId, held)) return [];
@@ -183,7 +184,7 @@ const ORE_XP: Record<number, [number, number]> = {
   [B.NETHER_QUARTZ_ORE]: [2, 5], [B.NETHER_GOLD_ORE]: [0, 1], [B.SPAWNER]: [15, 43],
 };
 export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
-  const xp = ORE_XP[blockId];
+  const xp = ORE_XP[B.UNLIT_ORE[blockId] ?? blockId];
   return xp && !toolEnch(heldItem).silk_touch && canHarvest(blockId, toolDef(heldItem)) ? between(rand, xp[0], xp[1]) : 0;
 }
 

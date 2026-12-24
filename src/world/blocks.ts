@@ -784,6 +784,16 @@ export function chestPartnerStep(s: ChestState): [number, number] | null {
   return FACING_STEP[(s.type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[s.facing]];
 }
 
+/** Where the chest at a place has its things: itself, and the other half when it has one; the right half, whose rows come first, first. */
+export function chestCells(w: { getBlock(x: number, y: number, z: number): number }, x: number, y: number, z: number): [number, number][] {
+  const st = CHEST_STATE[w.getBlock(x, y, z)]!, step = chestPartnerStep(st), cells: [number, number][] = [[x, z]];
+  if (!step) return cells;
+  const other = CHEST_STATE[w.getBlock(x + step[0], y, z + step[1])];
+  if (other && !!other.trapped === !!st.trapped && other.facing === st.facing && other.type !== 'single' && other.type !== st.type) cells.push([x + step[0], z + step[1]]);
+  if (st.type === 'left') cells.reverse();
+  return cells;
+}
+
 /**
  * Sweet berry bushes by age 0-3 (vanilla SweetBerryBushBlock): planted from
  * berries on dirt-like soil or farmland, grown by random ticks and bone meal,
@@ -1331,7 +1341,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1372,7 +1382,7 @@ RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 

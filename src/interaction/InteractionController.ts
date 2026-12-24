@@ -1,8 +1,8 @@
-import { blockAnswers, itemWorks } from '../world/uses';
+import { blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
 import { IS_SHELF, STRIPPED } from '../world/blocks';
 import { enchantLevel } from '../inventory/enchantments';
-import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, SHAPE_STATE, getBlock, isWater } from '../world/blocks';
+import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -62,7 +62,6 @@ const HELD_FRAMES = 3;
  * re-validates everything it receives.
  */
 /** Gates, trapdoors and buttons do something of their own when used. */
-const opens = (id: number): boolean => { const k = SHAPE_STATE[id]?.kind; return k === 'gate' || k === 'trapdoor' || k === 'button'; };
 
 export class InteractionController {
   target: RayHit | null = null;
@@ -207,7 +206,11 @@ export class InteractionController {
     // A respawn anchor takes glowstone until it is full; with any charge in it, it is there to be used.
     const charge = ANCHOR_CHARGE[at.block];
     if (charge >= 0) return ((held === 'blockbound:glowstone' && charge < 4) || (charge > 0 && !(hand === 'main' && charge < 4 && this.held('off') === 'blockbound:glowstone'))) && !passes;
-    if (def.menu === null && def.renderType !== 'bed' && def.renderType !== 'door' && !opens(this.target.block)) return false;
+    if (def.menu === null && def.renderType !== 'bed') {
+      // (A head goes on top of a note block, instead of tuning it.)
+      if (RS_STATE[at.block]?.kind === 'note' && at.face === 2 && /_(skull|head)$/.test(held ?? '')) return false;
+      if (!turnedByHand(this.ctx.world, at.x, at.y, at.z)) return false;
+    }
     return !passes;
   }
 

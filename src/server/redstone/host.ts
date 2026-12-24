@@ -1,0 +1,97 @@
+import * as B from '../../world/blocks';
+import { BLOCKS, SHAPE_STATE, type Way } from '../../world/blocks';
+import { BUTTON, KIND, wayOf } from '../../world/signals';
+import { skyDarken, timeOfDay } from '../../world/daytime';
+import { discOf } from '../../inventory/discs';
+import { getItem } from '../../inventory/items';
+import type { ItemStack } from '../../inventory/Inventory';
+import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
+import type { SoundName } from '../../audio/names';
+import type { GameServer } from '../GameServer';
+import type { ChestMenu } from '../menus';
+import type { RedstoneHost, Weight } from './engine';
+
+/** How full something is (vanilla getRedstoneSignalFromContainer): 0 when empty, else 1 to 15. */
+export function fullness(items: readonly (ItemStack | null)[]): number {
+  let sum = 0, any = false;
+  for (const s of items) if (s) { any = true; sum += s.count / Math.min(64, getItem(s.item)?.maxStack ?? 64); }
+  return any ? Math.floor(sum / items.length * 14) + 1 : 0;
+}
+
+/** What a comparator reads from each disc (vanilla's jukebox songs). */
+const DISC_OUTPUT: Record<string, number> = { music_disc_pigstep: 13, music_disc_tears: 10, music_disc_lava_chicken: 9 };
+
+/** vanilla: what a note block plays by what it stands on. */
+export type Instrument = { sound: SoundName; tuned: boolean };
+const PLAYS: Record<string, string> = {};
+for (const b of BLOCKS) {
+  const n = b.name.slice(11);
+  PLAYS[b.id] = n === 'gold_block' ? 'bell' : n === 'clay' ? 'flute' : n === 'packed_ice' ? 'chime' : /_wool$|^wool/.test(n) ? 'guitar' : /^bone_block/.test(n) ? 'xylophone' : n === 'iron_block' ? 'iron_xylophone' : n === 'soul_sand' ? 'cow_bell'
+    : n === 'pumpkin' ? 'didgeridoo' : n === 'emerald_block' ? 'bit' : /^hay_block/.test(n) ? 'banjo' : n === 'glowstone' ? 'pling' : /^copper_block|cut_copper/.test(n) ? 'trumpet'
+      : /^(sand|red_sand|gravel)$|concrete_powder$/.test(n) ? 'snare' : /glass|^sea_lantern|^beacon/.test(n) ? 'hat'
+        : b.solid && b.tool === 'pickaxe' && !/^(iron|gold|diamond|lapis|redstone|netherite|raw)_|anvil|hopper|cauldron|rail|chain|lantern|bars|piston|spawner|brewing|shulker|hanging/.test(n) ? 'basedrum'
+          : n === 'bedrock' || n === 'obsidian' ? 'basedrum' : b.tool === 'axe' && !/pumpkin|melon|mushroom|jack_o|cocoa|vine|_bed$/.test(n) ? 'bass' : 'harp';
+}
+/** A head on a note block has a voice of its own. */
+const VOICES: readonly [RegExp, SoundName][] = [[/^wither_skeleton/, 'entity.wither_skeleton.ambient'], [/^skeleton/, 'entity.skeleton.ambient'], [/^zombie/, 'entity.zombie.ambient'], [/^piglin/, 'entity.piglin.ambient']];
+
+/** The game's side of redstone: what it hears, sees and sets off. */
+export function redstoneHost(s: GameServer): RedstoneHost {
+  const w = s.world;
+  return {
+    rand: s.rand,
+    weights: () => weightsOf(s),
+    sound: (name, x, y, z, volume, pitch) => s.sound(name, x, y, z, volume, pitch),
+    fx: (kind, x, y, z, block) => { if (kind === 'fizz') { s.fxAt('fizz', x, y, z); s.sound('block.redstone_torch.burnout', x, y, z, 0.5, 2.6 + (s.rand() - s.rand()) * 0.8); } else s.fx(kind, x, y, z, block); },
+    output: (x, y, z, id, side) => reading(s, x, y, z, id, side),
+    gives: (x, y, z, id) => {
+      if (B.CHEST_STATE[id]) { let n = 0; for (const p of s.players.values()) if (p.gameMode !== 'spectator' && p.menu?.kind === 'chest' && (p.menu as ChestMenu).shows(x, y, z)) n++; return Math.min(15, n); }
+      const k = s.blockEntities.keptAt(x, y, z);
+      return k?.data.kind === 'jukebox' && k.data.disc && k.since >= 0 ? 15 : 0;
+    },
+    time: () => s.sim.time.game,
+    skyDarken: () => Math.floor(skyDarken(timeOfDay(s.sim.time.day), s.sim.weather.raining ? 1 : 0, s.sim.weather.thundering ? 1 : 0)),
+    sunAngle: () => timeOfDay(s.sim.time.day) * Math.PI * 2,
+    note: (x, y, z, note) => {
+      const above = BLOCKS[w.getBlock(x, y + 1, z)].name.slice(11), voice = /(_skull|_head)/.test(above) ? VOICES.find(([rx]) => rx.test(above)) : undefined;
+      if (voice) { s.sound(voice[1], x + 0.5, y + 0.5, z + 0.5, 3); return; }
+      const plays = PLAYS[w.getBlockOr(x, y - 1, z, 0)], drum = plays === 'basedrum' || plays === 'snare' || plays === 'hat';
+      s.sound(`block.note_block.${plays}` as SoundName, x + 0.5, y + 0.5, z + 0.5, 3, drum ? 1 : 2 ** ((note - 12) / 12));
+      s.fxAt('note', x + 0.5, y + 1.2, z + 0.5, note);
+    },
+    prime: (x, y, z) => s.lightTnt(x, y, z),
+  };
+}
+
+/** Whoever and whatever has weight (bats and spectators do not count: vanilla isIgnoringBlockTriggers). */
+function* weightsOf(s: GameServer): Iterable<Weight> {
+  for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH, height: poseHeight(p.sneaking), sneaking: p.sneaking };
+  for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat') yield m.def.craft ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true } : m;
+  const e = s.entities;
+  for (const i of e.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, height: 0.25, thing: true };
+  for (const o of e.orbs.values()) yield { x: o.x, y: o.y, z: o.z, width: 0.5, height: 0.5, thing: true };
+  for (const f of e.falling.values()) yield { x: f.x, y: f.y, z: f.z, width: 0.98, height: 0.98, thing: true };
+  for (const a of e.arrows.values()) yield { x: a.x, y: a.y, z: a.z, width: 0.5, height: 0.5, thing: true, arrow: true };
+  for (const t of e.thrown.values()) yield { x: t.x, y: t.y, z: t.z, width: 0.25, height: 0.25, thing: true };
+}
+
+/** What a comparator reads from a block (vanilla getAnalogOutputSignal). */
+export function reading(s: GameServer, x: number, y: number, z: number, id: number, side: number): number {
+  const be = s.blockEntities, menu = BLOCKS[id].menu;
+  if (B.CHEST_STATE[id]) { const parts = s.chestParts(x, y, z); return parts ? fullness(parts.flatMap((c) => c.items)) : 0; }
+  if (B.IS_BARREL[id]) return fullness(be.chestAt(x, y, z)!.items);
+  if (menu === 'furnace') return fullness(be.furnaceAt(x, y, z)?.items ?? []);
+  if (B.STAND_BOTTLES[id] >= 0) return fullness(be.standAt(x, y, z)!.items);
+  if (B.CAULDRON_LEVEL[id] >= 0) return B.CAULDRON_LEVEL[id];
+  if (B.COMPOST_LEVEL[id] >= 0) return B.COMPOST_LEVEL[id];
+  if (B.HIVE_STATE[id]) return B.HIVE_STATE[id]!.honey;
+  if (B.ANCHOR_CHARGE[id] >= 0) return Math.floor(15 * B.ANCHOR_CHARGE[id] / 4);
+  const k = be.keptAt(x, y, z)?.data;
+  if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;
+  // (Of a shelf only from behind: which of its places are taken.)
+  if (k?.kind === 'shelf') return side !== (wayOf(BLOCKS[id].facing as Way) ^ 1) ? 0 : k.items.reduce((n, it, i) => n | (it ? 1 << i : 0), 0);
+  return 0;
+}
+
+/** Can someone who opens doors by hand open the one here? */
+export const byHand = (id: number): boolean => B.DOOR_STATE[id] ? B.DOOR_STATE[id]!.kind !== 'iron' : KIND[id] === BUTTON || (SHAPE_STATE[id] as { base?: string } | undefined)?.base !== 'iron';

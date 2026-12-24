@@ -1,4 +1,4 @@
-import { BLOCK_COUNT, BLOCKS, CLOCKWISE, COUNTER_CLOCKWISE, FACING_STEP, IS_FENCE, IS_OPAQUE, SHAPE_STATE, getBlock, type Box6, type Horizontal } from './blocks';
+import { BLOCK_COUNT, BLOCKS, CLOCKWISE, COUNTER_CLOCKWISE, FACING_STEP, IS_FENCE, IS_OPAQUE, PART_BOXES, SHAPE_STATE, getBlock, type Box6, type Horizontal } from './blocks';
 
 /**
  * Blocks that take their shape from what stands beside them: fences, walls,
@@ -21,7 +21,7 @@ for (const b of BLOCKS) {
   const c = b.collisionBox, s = SHAPE_STATE[b.id];
   GROUP[b.id] = IS_FENCE[b.id] ? (b.name === 'blockbound:nether_brick_fence' ? 2 : 1) : b.renderType === 'wall' ? 3 : 0;
   const shutGate = s?.kind === 'gate' && !s.open;
-  IS_SHAPED[b.id] = GROUP[b.id] || b.renderType === 'stairs' || s?.kind === 'gate' ? 1 : 0;
+  IS_SHAPED[b.id] = GROUP[b.id] || b.renderType === 'stairs' || s?.kind === 'gate' || PART_BOXES[b.id] ? 1 : 0;
   IS_TALL[b.id] = GROUP[b.id] || shutGate ? 1 : 0;
   FULL_SIDES[b.id] = b.solid && b.renderType !== 'stairs' && c && c[0] <= 0 && c[1] <= 0 && c[2] <= 0 && c[3] >= 1 && c[4] >= 1 && c[5] >= 1 && !b.name.endsWith('_leaves') && !/pumpkin|melon/.test(b.name) ? 1 : 0;
 }
@@ -138,7 +138,8 @@ const GATE_BODY: Box6[][] = [];
 const GATE_LOW: Box6[][] = [];
 /** The boxes of a shaped block in block units: what stops a body, or what is aimed at. Not to be changed. */
 export function shapeBoxes(id: number, at: Beside, body: boolean): Box6[] {
-  const g = GROUP[id];
+  const g = GROUP[id], parts = PART_BOXES[id];
+  if (parts) return body ? parts.body : parts.aim;
   if (g === 3) return wallBoxes(wallShape(id, at), body);
   if (g) return (body ? FENCE_BODY : FENCE_OUTLINE)[joinMask(id, at)];
   if (SHAPE_STATE[id]?.kind === 'stairs') return stairsOf(id, stairShape(id, at));

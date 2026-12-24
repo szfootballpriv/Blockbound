@@ -36,6 +36,8 @@ export interface SavedFallingBlock {
   time: number;
   /** How far it has come down (what an anvil does depends on it). */
   fallen?: number;
+  /** TNT that is lit: ticks left. */
+  fuse?: number;
 }
 
 export interface SavedEntity {
@@ -133,6 +135,8 @@ export function isFree(id: number): boolean {
   return id === AIR || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0 || IS_REPLACEABLE[id] === 1;
 }
 
+/** Ticks from lighting TNT to the bang (vanilla 80). */
+export const TNT_FUSE = 80;
 /** A falling block is 0.98 wide (vanilla FallingBlockEntity). */
 const FALL_HALF = 0.49, FALL_SIZE = 0.98;
 
@@ -156,6 +160,10 @@ export class FallingBlock {
   removed = false;
   stackChanged = false;
   sentX = NaN; sentY = NaN; sentZ = NaN;
+  /** Lit TNT (vanilla PrimedTnt) goes the way of a falling block, but never becomes one again: ticks until it goes off, or -1. */
+  fuse = -1;
+  /** The player who lit it, by id. */
+  litBy: string | null = null;
   constructor(readonly id: number, public block: number, x: number, y: number, z: number) {
     this.x = x; this.y = y; this.z = z;
   }
@@ -165,11 +173,11 @@ export class FallingBlock {
   }
 
   save(): SavedFallingBlock {
-    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time, ...(this.fallen ? { fallen: this.fallen } : {}) };
+    return { kind: 'fallingBlock', block: BLOCKS[this.block].name, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, time: this.time, ...(this.fallen ? { fallen: this.fallen } : {}), ...(this.fuse >= 0 ? { fuse: this.fuse } : {}) };
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'fallingBlock', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: 0 };
+    return { id: this.id, kind: 'fallingBlock', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: 0, ...(this.fuse >= 0 ? { fuse: this.fuse } : {}) };
   }
 }
 
@@ -179,6 +187,8 @@ export interface FallHost {
   crush(e: FallingBlock, damage: number): void;
   /** It came to rest: as a block, or in pieces. */
   landed(e: FallingBlock, x: number, y: number, z: number, broke: boolean): void;
+  /** TNT goes off. */
+  boom(e: FallingBlock): void;
 }
 
 export class EntityManager {
@@ -331,6 +341,14 @@ export class EntityManager {
     return e;
   }
 
+  /** Light the TNT that was at a cell (vanilla PrimedTnt): it hops a little, and has `fuse` ticks to go. */
+  lightTnt(x: number, y: number, z: number, block: number, fuse = TNT_FUSE, by: string | null = null): FallingBlock {
+    const e = this.spawnFalling(block, x + 0.5, y, z + 0.5), a = this.rand() * Math.PI * 2;
+    e.fuse = fuse; e.litBy = by;
+    e.vx = -Math.sin(a) * 0.02; e.vy = 0.2; e.vz = -Math.cos(a) * 0.02;
+    return e;
+  }
+
   /** There are portals in this world. */
   portals = false;
   /** Where on its next step something in flight goes into a portal that takes it: nothing behind that is its concern. */
@@ -391,6 +409,13 @@ export class EntityManager {
     moveBody(e, FALL_HALF, FALL_SIZE, this.world, e.vx, e.vy, e.vz);
     if (e.webbed) e.fallen = 0; else if (e.y < y0) e.fallen += y0 - e.y;
     e.vx *= 0.98; e.vy *= 0.98; e.vz *= 0.98;
+    if (e.fuse >= 0) {
+      if (e.onGround) { e.vx *= 0.7; e.vy *= -0.5; e.vz *= 0.7; }
+      if (FLUID_KIND[this.world.getBlock(Math.floor(e.x), Math.floor(e.y + 0.4), Math.floor(e.z))]) { const [fx, fz] = fluidFlow(this.world, Math.floor(e.x), Math.floor(e.y + 0.4), Math.floor(e.z)); e.vx += fx * 0.014; e.vz += fz * 0.014; }
+      if (--e.fuse <= 0) { this.remove(e); this.fallHost?.boom(e); }
+      else if (e.y < MIN_Y - 64) this.remove(e);
+      return;
+    }
     if (e.onGround) { this.land(e); return; }
     if (e.time > 600 || e.y < MIN_Y - 64) {
       if (e.y >= MIN_Y - 64) this.dropAsItem(e);
@@ -547,10 +572,11 @@ export class EntityManager {
     }
     if (s.kind === 'fallingBlock') {
       const block = blockByName(s.block);
-      if (block && GRAVITY[block.id] && [s.x, s.y, s.z].every(Number.isFinite)) {
+      if (block && (GRAVITY[block.id] || s.fuse !== undefined) && [s.x, s.y, s.z].every(Number.isFinite)) {
         const e = this.spawnFalling(block.id, s.x, s.y, s.z);
         e.vx = s.vx || 0; e.vy = s.vy || 0; e.vz = s.vz || 0;
         e.time = Math.max(0, s.time | 0);
+        if (s.fuse !== undefined) e.fuse = Math.max(1, s.fuse | 0);
         e.fallen = Number.isFinite(s.fallen) ? Math.max(0, Math.min(400, s.fallen!)) : 0;
         return e;
       }

@@ -24,7 +24,9 @@ import type { Outfit } from '../net/wire';
 import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BlockUses } from './BlockUses';
-import { Switches, type Weight } from './switches';
+import { Redstone } from './redstone/engine';
+import { byHand, redstoneHost } from './redstone/host';
+import { KIND, STRING } from '../world/signals';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
@@ -46,7 +48,7 @@ import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
 import { explode, type Blast } from './explosions';
-import { BlockEntityManager } from './blockEntities';
+import { BlockEntityManager, type Chest } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
 import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
@@ -243,7 +245,8 @@ export class GameServer {
   tickCount = 0;
   /** Fluids, neighbour updates, random ticks and weather. */
   readonly sim: WorldSim;
-  readonly switches: Switches;
+  /** Dust, switches, and all they work. */
+  readonly redstone: Redstone;
   /** Signs, shelves, campfires, and what tools do to blocks. */
   readonly uses: BlockUses;
   readonly entities: EntityManager;
@@ -304,6 +307,8 @@ export class GameServer {
     this.hardcore = !!opts.hardcore;
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';
     this.difficultyLocked = this.hardcore || !!opts.difficultyLocked;
+    // (Before the simulation: what a signal does comes first, and then what falls off a wall.)
+    this.redstone = new Redstone(world, redstoneHost(this));
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time, opts.main?.sim.time);
     this.sim.onLightning = (x, y, z) => {
       // vanilla ServerLevel.tickThunder: sometimes a bolt burns nothing and leaves a skeleton horse standing there.
@@ -312,9 +317,8 @@ export class GameServer {
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.uses = new BlockUses(this);
-    this.switches = new Switches(world, (kind, x, y, z, id) => this.fx(kind, x, y, z, id));
-    this.sim.onSwitch = (x, y, z) => this.switches.due(x, y, z, this.weights());
-    world.onBlockChanged((ch) => { if (B.SHAPE_STATE[ch.prev] && !B.SHAPE_STATE[ch.id]) this.switches.gone(ch.x, ch.y, ch.z, ch.prev); });
+    this.sim.onSwitch = (x, y, z) => this.redstone.resume(x, y, z);
+    this.sim.onExplosive = (x, y, z) => this.lightTnt(x, y, z);
     this.sim.onNest = (x, y, z) => {
       const h = this.blockEntities.hiveAt(x, y, z);
       // vanilla BeehiveDecorator: two or three bees, some way into their stay.
@@ -351,6 +355,8 @@ export class GameServer {
     this.entities.fallHost = {
       crush: (e, dmg) => crush(this, e, dmg),
       landed: (_e, x, y, z, broke) => this.fxAt(broke ? 'anvilBreak' : 'anvilLand', x + 0.5, y + 0.5, z + 0.5),
+      // vanilla PrimedTnt.explode; what it breaks is all there to be picked up.
+      boom: (e) => this.explode({ x: e.x, y: e.y + 0.0625 * 0.98, z: e.z, power: 4, spares: true, cause: 'explosion', by: this.thrower(e.litBy) }),
     };
     const seed = opts.seed ?? 1;
     this.mobs = new MobManager({
@@ -444,8 +450,10 @@ export class GameServer {
       rand,
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
-      landed: (a) => {
+      landed: (a, ...at) => {
         this.arrowStruck(a);
+        this.redstone.struck(a.groundX, a.groundY, a.groundZ, at, true);
+        if (a.fire > 0 && a.groundBlock === B.TNT && this.mayChange(a.groundX, a.groundY, a.groundZ)) this.detonate(a.groundX, a.groundY, a.groundZ, typeof a.owner === 'string' ? a.owner : null);
         // vanilla CampfireBlock.onProjectileHit: an arrow on fire lights one that is out.
         if (a.fire > 0) this.uses.kindle(a.groundX, a.groundY, a.groundZ);
       },
@@ -474,6 +482,8 @@ export class GameServer {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hitEntity: (t, target) => this.thrownHit(t, target),
       hitBlock: (t, x, y, z, nx, ny, nz) => {
+        this.redstone.struck(x, y, z, [t.x, t.y, t.z], false);
+        if (t.fireball === 'small' && this.world.getBlock(x, y, z) === B.TNT && (typeof t.owner === 'string' || this.mobs.griefing)) { this.detonate(x, y, z, typeof t.owner === 'string' ? t.owner : null); return; }
         // vanilla SmallFireball.onHitBlock: it sets fire to the side it hits.
         if (t.fireball !== 'small' || (typeof t.owner !== 'string' && !this.mobs.griefing)) return;
         const fx = x + nx, fy = y + ny, fz = z + nz, f = this.world.getBlockOr(fx, fy, fz, 1) === AIR ? fireStateAt(this.world, fx, fy, fz, 0) : -1;
@@ -483,6 +493,7 @@ export class GameServer {
     };
     this.portals = new Portals(this, opts.portals);
     this.blockEntities = new BlockEntityManager(world);
+    this.blockEntities.touched = (x, y, z) => this.redstone.outputChanged(x, y, z);
     this.blockEntities.hiveHost = {
       world, rand,
       beesStayHome: () => this.sim.weather.raining || !this.isDayNow(),
@@ -591,6 +602,7 @@ export class GameServer {
 
   tick(): void {
     this.tickCount++;
+    this.redstone.tick();
     this.sim.tick();
     this.blockEntities.tick();
     this.uses.tick();
@@ -600,7 +612,7 @@ export class GameServer {
     this.mobs.tick();
     // Whoever has not moved treads on nothing new; now and then all are looked at, for what was put under them.
     const all = this.tickCount % 10 === 0;
-    for (const e of this.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.switches.tread(e);
+    for (const e of this.redstone.host.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.redstone.tread(e);
     this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
@@ -716,6 +728,7 @@ export class GameServer {
         if (p.using?.hand === 'main' && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
         return;
       case 'startBreak':
+        if (this.inReach(p, msg.x, msg.y, msg.z, true)) { this.redstone.glow(msg.x, msg.y, msg.z); this.redstone.tap(msg.x, msg.y, msg.z); }
         p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount, startAt: performance.now() };
         return;
       case 'extinguish':
@@ -2904,7 +2917,9 @@ export class GameServer {
   closeMenu(p: ServerPlayer, notify: boolean): void {
     if (!p.menu) return;
     p.menu.close();
+    const was = p.menu instanceof ChestMenu ? p.menu.places().filter((c) => B.CHEST_STATE[this.world.getBlockOr(c.x, c.y, c.z, AIR)]?.trapped) : [];
     p.menu = null;
+    for (const c of was) this.redstone.gaveOther(c.x, c.y, c.z);
     this.dropLid(p);
     p.sent.menuDirty = false;
     this.returnCursor(p);
@@ -2941,22 +2956,21 @@ export class GameServer {
    * not while a full block or a sitting cat keeps either lid shut.
    */
   private openChest(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    const id = this.world.getBlock(x, y, z), st = B.CHEST_STATE[id]!, step = B.chestPartnerStep(st);
-    const cells: [number, number][] = [[x, z]];
-    if (step) {
-      const other = B.CHEST_STATE[this.world.getBlock(x + step[0], y, z + step[1])];
-      if (other && other.facing === st.facing && other.type !== 'single' && other.type !== st.type) cells.push([x + step[0], z + step[1]]);
-    }
-    for (const [cx, cz] of cells) {
-      const above = this.world.getBlock(cx, y + 1, cz);
-      if (IS_SOLID[above] && IS_OPAQUE[above]) return false;
-      if (this.mobs.catOn(cx, y + 1, cz)) return false;
-    }
-    if (st.type === 'left') cells.reverse(); // the right half is the upper rows
-    const parts = cells.map(([cx, cz]) => this.blockEntities.chestAt(cx, y, cz)!);
-    this.openMenu(p, new ChestMenu(this.menuOwner(p), parts, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead, (c) => this.blockEntities.markDirty(c)));
-    this.lift(p, 'chest', cells.reduce((n, c) => n + c[0], 0) / cells.length + 0.5, y + 0.5, cells.reduce((n, c) => n + c[1], 0) / cells.length + 0.5);
+    const id = this.world.getBlock(x, y, z), parts = this.chestParts(x, y, z);
+    if (!parts) return false;
+    this.openMenu(p, new ChestMenu(this.menuOwner(p), parts, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead, (c) => this.blockEntities.filled(c)));
+    if (B.CHEST_STATE[id]!.trapped) for (const c of parts) this.redstone.gaveOther(c.x, y, c.z);
+    this.lift(p, 'chest', parts.reduce((n, c) => n + c.x, 0) / parts.length + 0.5, y + 0.5, parts.reduce((n, c) => n + c.z, 0) / parts.length + 0.5);
     return true;
+  }
+  /** What is in the chest here and in its other half, the right half (the upper rows) first; null while something holds its lid down. */
+  chestParts(x: number, y: number, z: number, anyway = false): Chest[] | null {
+    const cells = B.chestCells(this.world, x, y, z);
+    if (!anyway) for (const [cx, cz] of cells) {
+      const above = this.world.getBlock(cx, y + 1, cz);
+      if ((IS_SOLID[above] && IS_OPAQUE[above]) || this.mobs.catOn(cx, y + 1, cz)) return null;
+    }
+    return cells.map(([cx, cz]) => this.blockEntities.chestAt(cx, y, cz)!);
   }
 
   /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */
@@ -2971,7 +2985,7 @@ export class GameServer {
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
     } else if (kind === 'barrel') {
-      this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.markDirty(c), 'Barrel'));
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.filled(c), 'Barrel'));
       this.lift(p, 'barrel', x + 0.5, y + 0.5, z + 0.5);
     } else if (kind === 'stonecutter') {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
@@ -3125,6 +3139,8 @@ export class GameServer {
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
     const eggs = p.gameMode === 'survival' ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
+    // Cut with shears, a tripwire does not give the alarm.
+    if (KIND[id] === STRING && held?.item === 'blockbound:shears') this.redstone.disarm(x, y, z);
     const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && p.gameMode === 'survival' && !silk && !this.world.dimension.ultraWarm && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
     this.noDrop.clear();
     if (!ok) return false;
@@ -3208,13 +3224,18 @@ export class GameServer {
     const st = B.DOOR_STATE[this.world.getBlock(x, y, z)];
     if (!st) return false;
     const lower = B.DOOR_STATE[this.world.getBlock(x, st.half === 'lower' ? y : y - 1, z)];
-    return !!lower && this.switches.swing(x, y, z, !lower.open);
+    return !!lower && byHand(this.world.getBlock(x, y, z)) && this.redstone.swing(x, y, z, !lower.open);
   }
-  /** Whoever and whatever can press a plate. */
-  private *weights(): Iterable<Weight> {
-    for (const p of this.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH };
-    for (const m of this.mobs.mobs.values()) if (m.alive) yield m;
-    for (const i of this.entities.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, thing: true };
+  /** Set the TNT here off, by hand or by fire. */
+  detonate(x: number, y: number, z: number, by: string | null): void {
+    if (this.world.getBlock(x, y, z) !== B.TNT) return;
+    this.world.setBlock(x, y, z, AIR);
+    this.lightTnt(x, y, z, by);
+  }
+  /** Light the TNT that stood at a cell (it is gone already); `fuse`: shorter for one that a blast caught. */
+  lightTnt(x: number, y: number, z: number, by: string | null = null, fuse?: number): void {
+    this.entities.lightTnt(x, y, z, B.TNT, fuse, by);
+    this.sound('entity.tnt.primed', x + 0.5, y, z + 0.5);
   }
 
   /**
@@ -3374,13 +3395,19 @@ export class GameServer {
     if (B.IS_FENCE[this.world.getBlock(x, y, z)] && !bypass && this.inReach(p, x, y, z) && this.useFence(p, x, y, z)) return true;
     if (B.DOOR_STATE[this.world.getBlock(x, y, z)] && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-      return this.toggleDoor(x, y, z);
+      if (byHand(this.world.getBlock(x, y, z))) return this.toggleDoor(x, y, z);
     }
     const shape = B.SHAPE_STATE[this.world.getBlock(x, y, z)]?.kind;
     if ((shape === 'gate' || shape === 'trapdoor' || shape === 'button') && !bypass) {
       if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
-      return this.switches.use(x, y, z, lookOf(p.yaw));
+      if (byHand(this.world.getBlock(x, y, z))) return this.redstone.use(x, y, z, lookOf(p.yaw));
     }
+    if (KIND[this.world.getBlock(x, y, z)] && !bypass && p.gameMode !== 'spectator' && !p.stats.dead && this.inReach(p, x, y, z) && this.mayChange(x, y, z)) {
+      // (A head goes on top of a note block, instead of tuning it.)
+      const head = face === 2 && B.RS_STATE[this.world.getBlock(x, y, z)]?.kind === 'note' && /_(skull|head)$/.test(p.inventory.selectedStack()?.item ?? '');
+      if (!head && this.redstone.use(x, y, z, lookOf(p.yaw))) return true;
+    }
+    if (B.LIT_ORE[this.world.getBlock(x, y, z)] && this.inReach(p, x, y, z)) this.redstone.glow(x, y, z);
     if (B.HIVE_STATE[this.world.getBlock(x, y, z)]?.honey === B.MAX_HONEY && !bypass && this.takeHoney(p, x, y, z)) return true;
     // Picking sweet berries (vanilla SweetBerryBushBlock.useItemOn / useWithoutItem): bone meal grows a bush that is not ripe yet instead.
     const berryAge = B.BERRY_AGE[this.world.getBlock(x, y, z)];
@@ -3834,6 +3861,7 @@ export class GameServer {
       if (p.gameMode === 'survival') { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
       return true;
     };
+    if (clicked === B.TNT && this.mayChange(x, y, z)) { strike(x, y, z); this.detonate(x, y, z, p.id); return spent(); }
     if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];

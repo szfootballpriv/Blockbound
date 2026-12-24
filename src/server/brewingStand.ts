@@ -21,6 +21,8 @@ export class BrewingStand {
   ingredient = '';
   removed = false;
   version = 0;
+  /** The version comparators were last told of. */
+  told = 0;
 
   constructor(readonly x: number, readonly y: number, readonly z: number) {}
 

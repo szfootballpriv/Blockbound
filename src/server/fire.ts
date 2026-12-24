@@ -31,6 +31,8 @@ export interface FireContext {
   still?: boolean;
   /** Remove a block that burned away: no loot. */
   remove(x: number, y: number, z: number): void;
+  /** TNT that was here is lit. */
+  explosive?(x: number, y: number, z: number): void;
   /** Set a block, as burning does (no loot from what it replaces). */
   set(x: number, y: number, z: number, id: number): void;
 }
@@ -121,7 +123,10 @@ function burnOut(ctx: FireContext, x: number, y: number, z: number, chance: numb
   const w = ctx.world, r = ctx.rng;
   if (y < w.minY || y >= MAX_Y || !w.isLoadedAt(x, z)) return;
   const burn = BURN_ODDS[w.getBlock(x, y, z)];
+  const what = w.getBlock(x, y, z);
   if (r.nextInt(chance) >= burn) return;
+  // (Whether it burns up or catches fire, TNT goes off: vanilla TntBlock.prime.)
+  if (what === B.TNT) { ctx.remove(x, y, z); ctx.explosive?.(x, y, z); return; }
   if (r.nextInt(age + 10) < 5 && !ctx.rainingAt(x, y, z)) {
     // The block becomes fire (removed first so the new fire's survival sees the cell empty).
     ctx.remove(x, y, z);

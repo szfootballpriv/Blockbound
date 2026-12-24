@@ -432,7 +432,7 @@ export class BreakDoorGoal extends Goal {
   }
   private closedDoor(x: number, y: number, z: number): boolean {
     const st = DOOR_STATE[this.env.world.getBlock(x, y, z)];
-    return !!st && !st.open;
+    return !!st && !st.open && st.kind !== 'iron';
   }
   canContinue(): boolean {
     const d = this.door;

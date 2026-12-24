@@ -1,7 +1,7 @@
 import { sectionBottom } from '../../world/constants';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
-import { BLOCKS } from '../../world/blocks';
+import { BLOCKS, BLOCK_COUNT } from '../../world/blocks';
 import { jobAt } from '../../mobs/trades';
 
 /**
@@ -11,7 +11,7 @@ import { jobAt } from '../../mobs/trades';
  */
 export interface Place { x: number; y: number; z: number }
 
-const WATCHED = new Uint8Array(4096);
+const WATCHED = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) if (b.bedPart === 'head' || jobAt(b.id)) WATCHED[b.id] = 1;
 /** Chunks looked through for one question. */
 const SCANS = 4;

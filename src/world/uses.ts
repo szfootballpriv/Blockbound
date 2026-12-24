@@ -1,4 +1,5 @@
-import { CAMPFIRE_STATE, FACING_OF, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, SIGN_STATE, STRIPPED, getBlock } from './blocks';
+import { CAMPFIRE_STATE, DOOR_STATE, FACING_OF, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe } from '../inventory/recipes';
 
@@ -38,3 +39,30 @@ export function itemWorks(id: number, held: string | null): boolean {
 }
 /** The variant of a turning block that faces a way. */
 export const facingBlock = (id: number, facing: string): number => FACING_OF[id]?.[facing] ?? id;
+
+/** What a click with a hand turns a block into: a door or lever over, a repeater slower. The cells that change and what one hears; null: a hand does nothing to it. */
+export interface Turned { cells: [x: number, y: number, z: number, id: number][]; fx?: 'doorOpen' | 'doorClose' | 'clickOn' | 'clickOff'; name: string }
+export function turnedByHand(w: SignalReader, x: number, y: number, z: number): Turned | null {
+  const id = w.getBlock(x, y, z), door = DOOR_STATE[id], shape = SHAPE_STATE[id], s = RS_STATE[id], name = getBlock(id).name;
+  const one = (next: number, on?: boolean): Turned => ({ cells: [[x, y, z, next]], name, ...(on === undefined ? {} : { fx: on ? 'clickOn' : 'clickOff' }) });
+  if (door) {
+    if (door.kind === 'iron') return null;
+    const ly = door.half === 'lower' ? y : y - 1, lower = DOOR_STATE[w.getBlock(x, ly, z)], upper = DOOR_STATE[w.getBlock(x, ly + 1, z)];
+    if (!lower || !upper) return null;
+    const open = !lower.open;
+    return { cells: [[x, ly, z, doorBlock({ ...lower, open })], [x, ly + 1, z, doorBlock({ ...upper, open })]], fx: open ? 'doorOpen' : 'doorClose', name };
+  }
+  if (shape?.kind === 'gate' || shape?.kind === 'trapdoor') return shape.base === 'iron' ? null : { cells: [[x, y, z, shapeBlock({ ...shape, open: !shape.open })]], fx: shape.open ? 'doorClose' : 'doorOpen', name };
+  if (shape?.kind === 'button') return shape.pressed ? { cells: [], name } : one(shapeBlock({ ...shape, pressed: true }), true);
+  switch (s?.kind) {
+    case 'lever': return one(rsBlock({ ...s, powered: !s.powered }), !s.powered);
+    case 'repeater': return one(rsBlock({ ...s, delay: s.delay % 4 + 1 }));
+    case 'comparator': return one(rsBlock({ ...s, subtract: !s.subtract }));
+    case 'note': return one(rsBlock({ ...s, note: (s.note + 1) % 25 }));
+    // (How much light it makes of it now is for the server to say.)
+    case 'daylight': return { cells: [], name };
+    // Joined to nothing it can be a cross or a dot, whichever one likes.
+    case 'wire': return wireShape(w, x, y, z, true) === 0 ? one(rsBlock({ ...s, dot: !s.dot })) : null;
+  }
+  return null;
+}

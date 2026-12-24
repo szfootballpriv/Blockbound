@@ -49,6 +49,7 @@ import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, Mo
 import type { Settings } from './settings';
 import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
 import * as B from '../world/blocks';
+import { DX, DY, DZ } from '../world/signals';
 import { IS_SHAPED, boundsOf, shapeAt } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
 import { createGenerator } from '../world/gen/TerrainGenerator';
@@ -499,6 +500,16 @@ export class Game {
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
+        else if (msg.kind === 'note') this.particles.note(msg.x, msg.y, msg.z, (msg.count ?? 0) / 24);
+        else if (msg.kind === 'fizz') { for (let i = 0; i < 5; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y + (Math.random() - 0.5) * 0.6, msg.z + (Math.random() - 0.5) * 0.6); }
+        else if (msg.kind === 'dispensed') {
+          // vanilla level event 2000: smoke out of the mouth of a dispenser.
+          const d = msg.count ?? 0, r = Math.random, g = () => (r() + r() + r() - 1.5) * 0.09;
+          for (let i = 0; i < 10; i++) {
+            const pow = r() * 0.2 + 0.01, at = (s: number) => s * 0.6 + s * 0.01 + (r() - 0.5) * (s ? 0 : 0.5);
+            this.particles.smoke(msg.x + at(DX[d]), msg.y + at(DY[d]), msg.z + at(DZ[d]), DX[d] * pow + g(), DY[d] * pow + g(), DZ[d] * pow + g());
+          }
+        }
         else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
@@ -1310,6 +1321,7 @@ export class Game {
     this.ticks++;
     // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
+    for (const b of this.items.burning()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla PrimedTnt.tick
     for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
     this.books.tick((x, y, z) => {

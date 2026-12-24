@@ -64,6 +64,7 @@ export class BlockUses {
         d.disc = null;
         this.s.blockEntities.changed(kept);
         this.s.entities.popResource(x, y + 1, z, disc);
+        this.s.redstone.gaveOther(x, y, z);
         return true;
       }
       const disc = held && discOf(held.item);
@@ -73,6 +74,7 @@ export class BlockUses {
       this.s.markInv(p);
       this.s.blockEntities.changed(kept);
       kept.since = this.s.tickCount;
+      this.s.redstone.gaveOther(x, y, z);
       return true;
     }
     return null;
@@ -230,7 +232,7 @@ export class BlockUses {
     for (const k of this.s.blockEntities.kept.values()) {
       const d = k.data;
       if (d.kind === 'jukebox') {
-        if (d.disc && this.s.tickCount - k.since >= (discOf(d.disc.item)?.seconds ?? 0) * 20 && k.since >= 0) k.since = -1;
+        if (d.disc && this.s.tickCount - k.since >= (discOf(d.disc.item)?.seconds ?? 0) * 20 && k.since >= 0) { k.since = -1; this.s.redstone.gaveOther(k.x, k.y, k.z); }
         continue;
       }
       if (d.kind !== 'campfire' || !d.items.some(Boolean)) continue;

@@ -41,6 +41,8 @@ export class Furnace {
   removed = false;
   /** Bumped on every change; menus resend when it moves. */
   version = 0;
+  /** The version comparators were last told of. */
+  told = 0;
   /** Things smelted whose experience nobody has had yet: experience a piece, to how many (vanilla recipesUsed). */
   readonly smelted = new Map<number, number>();
 
@@ -246,7 +248,7 @@ export class BlockEntityManager {
         const step = chestPartnerStep(chest);
         if (step) {
           const [x, z] = [ch.x + step[0], ch.z + step[1]], other = CHEST_STATE[world.getBlock(x, ch.y, z)];
-          if (other && other.facing === chest.facing && other.type !== 'single' && other.type !== chest.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, 'single'));
+          if (other && !!other.trapped === !!chest.trapped && other.facing === chest.facing && other.type !== 'single' && other.type !== chest.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, 'single', chest.trapped));
         }
       }
     });
@@ -294,7 +296,9 @@ export class BlockEntityManager {
     return k!;
   }
   /** Something about it is different now: save it, and let clients know. */
-  changed(k: Kept): void { k.version++; this.markDirty(k); }
+  changed(k: Kept): void { k.version++; this.markDirty(k); this.touched?.(k.x, k.y, k.z); }
+  /** Something was put into a chest, a barrel or a machine here, or taken out. */
+  filled(c: { x: number; y: number; z: number }): void { this.markDirty(c); this.touched?.(c.x, c.y, c.z); }
   private removeKept(k: Kept): void {
     this.kept.delete(key(k.x, k.y, k.z));
     const d = k.data;
@@ -349,6 +353,7 @@ export class BlockEntityManager {
         if (twin) this.world.setBlock(f.x, f.y, f.z, twin.id);
       }
       if (changed) this.markDirty(f);
+      if (f.version !== f.told) { f.told = f.version; this.touched?.(f.x, f.y, f.z); }
     }
     for (const b of this.stands.values()) {
       const { changed, brewed } = b.tick((s) => this.spill(b.x, b.y, b.z, s));
@@ -357,6 +362,7 @@ export class BlockEntityManager {
       if (STAND_BOTTLES[id] >= 0 && STAND_BOTTLES[id] !== b.bottles) { this.world.setBlock(b.x, b.y, b.z, BREWING_STANDS[b.bottles]); this.markDirty(b); }
       if (brewed) this.brewed(b.x, b.y, b.z);
       if (changed) this.markDirty(b);
+      if (b.version !== b.told) { b.told = b.version; this.touched?.(b.x, b.y, b.z); }
     }
     if (this.spawnerWorld) for (const s of this.spawners.values()) if (s.tick(this.spawnerWorld)) this.markDirty(s);
     this.ticks++;
@@ -368,6 +374,9 @@ export class BlockEntityManager {
       if (fire ? h.empty(this.hiveHost).length > 0 : h.tick(this.hiveHost)) this.markDirty(h);
     }
   }
+
+  /** What something holds is another than it was: a comparator may read it. */
+  touched: ((x: number, y: number, z: number) => void) | null = null;
 
   markDirty(f: { x: number; z: number }): void {
     const c = this.world.getChunk(Math.floor(f.x / CHUNK_SIZE), Math.floor(f.z / CHUNK_SIZE));

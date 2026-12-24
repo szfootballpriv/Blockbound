@@ -51,6 +51,11 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
   else if (cut && halfOf(existing)) def = BLOCKS[B.shapeBlock({ ...cut, half: 'double' })];
   else if (!existingDef.replaceable) return 'occupied';
+  if (B.RS_STATE[def.id]) {
+    const id = wired(world, p, def.id, tx, ty, tz, face);
+    if (id < 0) return 'needs support';
+    def = BLOCKS[id];
+  }
   if (!joined && B.SHAPE_STATE[def.id]) def = shaped(def, p, face, height) ?? def;
   // A skull looks at whoever puts it down, or away from its wall (vanilla SkullBlock and WallSkullBlock).
   if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULL_TURNS[turnTo(p.yaw)] : B.SKULLS.wall[FACE_SIDE[face]!]];
@@ -74,8 +79,8 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     def = BLOCKS[v];
   }
   // Torches: on the clicked side of a wall, or standing on the floor (vanilla StandingAndWallBlockItem).
-  if (def.survive === 'torch') {
-    const t = torchFor(world, tx, ty, tz, face, p.yaw, def.id === B.SOUL_TORCH);
+  if (def.survive === 'torch' && !B.RS_STATE[def.id]) {
+    const t = torchFor(world, tx, ty, tz, face, p.yaw, def.id === B.SOUL_TORCH ? { floor: B.SOUL_TORCH, wall: B.SOUL_WALL_TORCHES } : undefined);
     if (t < 0) return 'needs support';
     def = BLOCKS[t];
   }
@@ -128,10 +133,10 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   let joins: [number, number, number] | null = null;
   if (def.menu === 'chest') {
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-    const st = chestPlacement(world, tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking);
-    def = BLOCKS[B.chestBlock(st.facing, st.type)];
+    const trapped = !!B.CHEST_STATE[def.id]!.trapped, st = chestPlacement(world, tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking, trapped);
+    def = BLOCKS[B.chestBlock(st.facing, st.type, trapped)];
     const step = B.chestPartnerStep(st);
-    if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left')];
+    if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left', trapped)];
   }
   if (def.survive === 'seagrass') {
     // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
@@ -210,6 +215,43 @@ function shaped(def: B.BlockDef, p: Placer, face: number, height: number): B.Blo
   }
 }
 
+/** The six ways, the one someone looks most first (vanilla getNearestLookingDirections). */
+export function looking(p: { yaw: number; pitch: number }): B.Way[] {
+  const c = Math.cos(p.pitch), x = -Math.sin(p.yaw) * c, y = Math.sin(p.pitch), z = -Math.cos(p.yaw) * c;
+  return (['east', 'west', 'up', 'down', 'south', 'north'] as const).map((a, i) => ({ a, d: [x, -x, y, -y, z, -z][i] })).sort((a, b) => b.d - a.d).map((e) => e.a);
+}
+const TURNED: Record<B.Way, B.Way> = { ...OPPOSITE, up: 'down', down: 'up' };
+
+/** Which way round the blocks of redstone go in (each one's vanilla getStateForPlacement), or -1 where one finds no hold. */
+function wired(world: World, p: Placer, id: number, x: number, y: number, z: number, face: number): number {
+  const s = B.RS_STATE[id]!, look = lookOf(p.yaw), ways = looking(p), at = (n: B.RsState): number => B.rsBlock(n);
+  switch (s.kind) {
+    case 'torch': return torchFor(world, x, y, z, face, p.yaw, { floor: B.REDSTONE_TORCH.floor[1], wall: { north: B.REDSTONE_TORCH.wall.north[1], south: B.REDSTONE_TORCH.wall.south[1], west: B.REDSTONE_TORCH.wall.west[1], east: B.REDSTONE_TORCH.wall.east[1] } });
+    // The signal goes in where one stands, and out ahead.
+    case 'repeater': return at({ ...s, facing: OPPOSITE[look] });
+    case 'comparator': return at({ ...s, facing: OPPOSITE[look] });
+    // It watches what is ahead; everything else that has a front turns it to whoever puts it down.
+    case 'observer': return at({ ...s, facing: ways[0] });
+    case 'piston': return at({ ...s, facing: TURNED[ways[0]] });
+    case 'dispenser': case 'dropper': return at({ ...s, facing: TURNED[ways[0]] });
+    case 'command': return at({ ...s, facing: TURNED[ways[0]] });
+    case 'hopper': return at({ ...s, facing: (['west', 'east', 'down', 'down', 'north', 'south'] as const)[face] });
+    case 'rail': return at({ ...s, shape: look === 'east' || look === 'west' ? 'east_west' : 'north_south' });
+    case 'lever': case 'hook': {
+      // What was clicked first, and then whichever side one looks at that holds it.
+      const clicked = (['west', 'east', 'down', 'up', 'north', 'south'] as const)[face], order = [clicked, ...ways.filter((w) => w !== clicked)];
+      for (const w of order) {
+        const level = w !== 'up' && w !== 'down';
+        if (s.kind === 'hook' && !level) continue;
+        const n = s.kind === 'hook' ? at({ ...s, facing: OPPOSITE[w as B.Horizontal] }) : at({ ...s, face: level ? 'wall' : w === 'down' ? 'floor' : 'ceiling', facing: level ? OPPOSITE[w] : look });
+        if (canSurvive(world, x, y, z, n)) return n;
+      }
+      return -1;
+    }
+    default: return id;
+  }
+}
+
 /** Would it stand in someone? */
 export function blockedBy(pl: Placement, o: { x: number; y: number; z: number; sneaking: boolean }): boolean {
   const { bedHead, boxes } = pl;
@@ -230,11 +272,11 @@ export function placementTarget(world: World, x: number, y: number, z: number, f
  * ChestBlock.getStateForPlacement). Sneaking keeps it single, except when
  * clicking the side of another chest, which it then joins.
  */
-export function chestPlacement(world: World, x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean): B.ChestState {
+export function chestPlacement(world: World, x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean, trapped = false): B.ChestState {
   /** The way a single chest on that side faces, or null. */
   const single = (side: B.Horizontal) => {
     const [dx, dz] = B.FACING_STEP[side], st = B.CHEST_STATE[world.getBlock(x + dx, y, z + dz)];
-    return st?.type === 'single' ? st.facing : null;
+    return st?.type === 'single' && !!st.trapped === trapped ? st.facing : null;
   };
   if (sneaking) {
     const towards = (['west', 'east', null, null, 'north', 'south'] as const)[face];
@@ -252,8 +294,8 @@ export function chestPlacement(world: World, x: number, y: number, z: number, fa
  * the clicked wall, else standing, else against another wall, preferring the
  * one the player faces (vanilla getNearestLookingDirections). -1: nowhere.
  */
-export function torchFor(world: World, x: number, y: number, z: number, face: number, yaw: number, soul = false): number {
-  const FLOOR = soul ? B.SOUL_TORCH : B.TORCH, WALL = soul ? B.SOUL_WALL_TORCHES : B.WALL_TORCHES;
+export function torchFor(world: World, x: number, y: number, z: number, face: number, yaw: number, of: { floor: number; wall: Record<B.Horizontal, number> } = { floor: B.TORCH, wall: B.WALL_TORCHES }): number {
+  const FLOOR = of.floor, WALL = of.wall;
   const lx = -Math.sin(yaw), lz = -Math.cos(yaw);
   const byLook = (['east', 'west', 'south', 'north'] as const)
     .map((a) => ({ a, d: ATTACH_STEP[a][0] * lx + ATTACH_STEP[a][1] * lz }))

@@ -40,7 +40,7 @@ describe('the blocks of the Nether', () => {
   it('all have an item to hold or belong to one, and a texture on every side', () => {
     const first = id('netherrack');
     for (const b of BLOCKS.slice(first)) {
-      if (['soul_fire', 'nether_portal', 'nether_portal_z', 'bubble_column_up', 'bubble_column_down'].includes(b.name.slice(11))) { expect(b.item, b.name).toBeNull(); continue; }
+      if (['soul_fire', 'nether_portal', 'nether_portal_z', 'bubble_column_up', 'bubble_column_down', 'moving_piston'].includes(b.name.slice(11))) { expect(b.item, b.name).toBeNull(); continue; }
       expect(itemForBlock(b.id), b.name).toBeTruthy();
     }
     expect(B.BLOCK_COUNT).toBeLessThan(4096);
@@ -230,8 +230,8 @@ describe('buttons and pressure plates', () => {
     const { p, at, world, run, server } = setup();
     world.setBlock(3, 64, 0, id('polished_blackstone_pressure_plate')); world.setBlock(4, 64, 0, id('crimson_trapdoor'));
     p.x = 3.5; run(1);
-    expect(at(3, 64, 0)).toBe('polished_blackstone_pressure_plate_pressed'); expect(at(4, 64, 0)).toBe('crimson_trapdoor_bottom_south_open');
-    run(50); expect(at(4, 64, 0)).toBe('crimson_trapdoor_bottom_south_open');
+    expect(at(3, 64, 0)).toBe('polished_blackstone_pressure_plate_pressed'); expect(at(4, 64, 0)).toBe('crimson_trapdoor_bottom_south_open_powered');
+    run(50); expect(at(4, 64, 0)).toBe('crimson_trapdoor_bottom_south_open_powered');
     p.x = 0.5; run(21);
     expect(at(3, 64, 0)).toBe('polished_blackstone_pressure_plate'); expect(at(4, 64, 0)).toBe('crimson_trapdoor');
     world.setBlock(3, 64, 3, id('warped_pressure_plate')); world.setBlock(3, 64, 6, id('polished_blackstone_pressure_plate'));

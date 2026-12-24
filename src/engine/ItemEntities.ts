@@ -16,6 +16,8 @@ interface Replica {
   falling: boolean;
   /** A thrown egg: a flat sprite always facing the camera (vanilla ThrownItemRenderer). */
   thrown: boolean;
+  /** TNT that is lit: ticks it had left when the client learned about it; -1 for anything else. */
+  fuse: number;
   /** Server positions at the previous and the latest tick (rendered interpolated). */
   px: number; py: number; pz: number;
   x: number; y: number; z: number;
@@ -102,7 +104,7 @@ export class ItemEntities {
       return;
     }
     const r: Replica = {
-      id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', thrown: s.kind === 'thrown', px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
+      id: s.id, stack: s.stack, bob: s.bob, falling: s.kind === 'fallingBlock', thrown: s.kind === 'thrown', fuse: s.fuse ?? -1, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, age: 0,
       model: itemModel(s.stack.item), copies: [], pickup: null, light: [1, 0], shines: glints(s.stack),
     };
     r.light = this.light(s.x, s.y + 0.125, s.z);
@@ -184,6 +186,9 @@ export class ItemEntities {
     return best;
   }
 
+  /** Lit TNT, for its smoke. */
+  *burning(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.fuse >= 0) yield r; }
+
   /** Fireballs in flight, for their smoke. */
   *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob) yield r; }
 
@@ -241,10 +246,13 @@ export class ItemEntities {
         r.light = this.light(x, y + 0.5, z);
         tmpP.set(x, y + 0.5, z);
         tmpQ.identity();
-        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(1));
+        // vanilla TntRenderer: lit TNT flashes white every five ticks, and swells in its last half second.
+        const left = r.fuse - r.age, lit = r.fuse >= 0;
+        const swell = lit && left - a + 1 < 10 ? Math.max(0, Math.min(1, 1 - (left - a + 1) / 10)) ** 4 * 0.3 : 0;
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(1 + swell));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
-        pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.light[1]);
+        pool.light.setXY(i, r.light[0] + (lit && Math.floor(Math.max(0, left) / 5) % 2 === 0 ? 4 : 0), r.light[1]);
         continue;
       }
       if (r.thrown) {

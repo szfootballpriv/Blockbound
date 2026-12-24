@@ -129,7 +129,7 @@ class Evaluator {
   /** The cell blocks a body: collision, except doors that are open (or that this mob opens). */
   blocks(id: number): boolean {
     const door = DOOR_STATE[id];
-    if (door) return !door.open && !this.doors;
+    if (door) return !door.open && (!this.doors || door.kind === 'iron');
     return hasCollision(id);
   }
 

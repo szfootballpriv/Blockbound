@@ -42,7 +42,9 @@ describe('wooden doors', () => {
   it('register every state: 2 halves x 4 facings x 2 hinges x open/closed per wood, all with textures', () => {
     for (const k of B.WOOD_KINDS) {
       const ids = B.DOOR_STATE.map((s, id) => (s?.kind === k ? id : -1)).filter((id) => id >= 0);
-      expect(ids.length).toBe(32);
+      // (Each of the 32 once more for when a signal holds it.)
+      expect(ids.filter((id) => !door(id)!.powered).length).toBe(32);
+      expect(ids.length).toBe(64);
       for (const id of ids) expect(B.doorBlock(door(id)!)).toBe(id);
       expect(TILE_NAMES).toContain(`${k}_door_bottom`);
       expect(TILE_NAMES).toContain(`${k}_door_top`);

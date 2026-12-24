@@ -486,6 +486,10 @@ export class ChestMenu<C extends Holds = Chest> extends Menu {
   }
 
   get slots(): (ItemStack | null)[] { return this.parts.flatMap((c) => c.items); }
+  /** Is it (or half of it) what stands at this place? */
+  shows(x: number, y: number, z: number): boolean { return this.parts.some((c) => { const b = c as unknown as { x?: number; y?: number; z?: number }; return b.x === x && b.y === y && b.z === z; }); }
+  /** Where what it shows stands. */
+  places(): { x: number; y: number; z: number }[] { return this.parts as unknown as { x: number; y: number; z: number }[]; }
   private part(i: number): C { return this.parts[Math.floor(i / this.parts[0].items.length)]; }
   protected write(i: number, s: ItemStack | null): void { this.part(i).items[i % this.parts[0].items.length] = s; }
   protected slotKind(): SlotKind { return 'normal'; }
