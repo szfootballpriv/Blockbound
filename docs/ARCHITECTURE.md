@@ -1348,6 +1348,25 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Controllers** (`input/Gamepad.ts`): the Gamepad API's standard layout, read once a frame. In play it writes the same
   `InputState` as keys and touch; in menus it moves a pointer that sends ordinary pointer events.
 
+### 8u. Update 8.7: online cost, clips, animal fights
+
+- **A step on a small server** (`server/mobs/manager.ts`, `Mob.moveOn`, `World.changes`). A mob that stands still is not
+  worked out again while the world has not changed. Plain land animals and monsters (`DOZERS`) farther than 48 blocks from
+  every player have their turn every fourth tick; anything with habits that run by a clock is not on that list.
+  `server/room.ts` lets small messages wait for the tick's movement message and sends them in one write (`cork`).
+- **Joining** (`server/roomChunks.ts` `keep`, `whole`). Land around the spawn and the places players left is stored, as
+  reading costs an eighth of making. While everybody in a room is still arriving, only some of its ticks are run.
+- **Steering from afar**: mounts and boats are moved by the page with the server's own rules and compared with the
+  server's answer afterwards.
+- **Rivals** (`wild.ts`: `RIVALS`, `duel`, `RivalGoal`, `RoarGoal`). `Mob.rivalWait` counts down to the next fight and is
+  saved. The end of a fight is in `tickWild`: whoever flees with less than half its health, or gets away, is let go.
+- **Mending** (`Mob.healing`, `MobManager.mend`): `eats(share)` sets how much a meal may give back; one point a second,
+  not while it has a target or was hurt in the last three seconds.
+- **Meat** (`inventory/wildMeat.ts`, `engine/wildMeat.ts`): one table for names, food values and drops; items, recipes,
+  loot and animals' diets are made from it.
+- **Clips** (`src/clips/`): the canvas goes through WebCodecs into a ring of encoded pictures (`ring.ts`), the sound
+  through an audio worklet; saving writes an MP4 from what is there (`mp4.ts`), nothing is encoded twice.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the

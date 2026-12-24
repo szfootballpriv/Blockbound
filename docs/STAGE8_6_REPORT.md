@@ -7,6 +7,12 @@ what is on the screen; they say nothing about the frame rate on your own devices
 and controller input were simulated through the browser's own interfaces. I cannot hear: the animals' and boats' sounds were chosen and
 measured, not listened to.
 
+**After it went live** some browsers, Safari above all, stopped at "Loading world". The host tells browsers to keep files for a year, and that
+held for "this file is missing" too: whoever opened the page in the seconds in which an update was still arriving had one file remembered
+as missing. It was put right the same day: files are checked anew each time, they have a new folder so that nothing remembered counts, the
+page loads itself again once when a part is missing, and the one-minute limit on loading only runs while nothing arrives. You confirmed
+that it works.
+
 ## 1. The thirteen animals
 
 Health and damage are the numbers you gave (for the crocodile and the shark: my own, as you asked); the young have half of both. Sizes were mine to choose. Sprints are your numbers and the
