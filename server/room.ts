@@ -37,6 +37,8 @@ interface Seat extends Member {
   /** Messages of the COUNTED kind dealt with, and how many of those it knows of. */
   acted: number; told: number;
   gone: boolean;
+  /** Their page has the land and they are in it, not still on the way in. */
+  here: boolean;
   /** The lines of a sign they are rewriting, as they are and as they were shown them. */
   pen?: { lines: string[]; shown: string[] };
   /** Counted into the time played up to here. */
@@ -60,6 +62,12 @@ export interface RoomHost {
 }
 
 export const TICK_MS = 50;
+/** While everybody is still on the way in, the world goes this many times slower, and the land they wait for comes the sooner. */
+const ARRIVING = 10;
+/** Around the place a world begins, and where a player left, land is stored to this distance. */
+const KEEP_SPAWN = 4, KEEP_LEFT = 5;
+/** While somebody plays, no more than this much of it with one save. */
+const KEEP_AT_ONCE = 6;
 const SAVE_TICKS = 30 * 20;
 /** More than this waiting to be sent, and new terrain holds back; and with this much the connection is as good as dead. */
 const BUSY_BYTES = 96 * 1024;
@@ -97,6 +105,8 @@ export class Room {
   private away = new Map<string, SavedPlayer>();
   private saves = new Turns();
   private sinceSave = 0;
+  private arriving = 0;
+  private spawnKept = false;
   private flushing = false;
   private errors = 0;
   closed = false;
@@ -190,7 +200,7 @@ export class Room {
     const id = m.account.id;
     if (this.closed) return refuse('stopped', 'This server is just closing. Try again.');
     this.leave(id);
-    const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), acted: 0, told: 0, gone: false, since: Date.now() };
+    const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), acted: 0, told: 0, gone: false, here: false, since: Date.now() };
     this.seats.set(id, seat);
     this.emptySince = 0;
     try {
@@ -202,9 +212,11 @@ export class Room {
       const at = saved ?? { ...this.server.spawn, yaw: 0, pitch: 0 };
       const level = (saved && this.levels.find((l) => l.server.world.dimension.id === saved.dimension)) || this.levels[0];
       level.chunks.add(id, at.x, at.z, this.viewOf(m.view), { chunk: (b) => seat.wire.bytes(b), ready: () => seat.wire.waiting() < BUSY_BYTES });
-      const give = Date.now() + 60_000;
+      // Given up only when nothing comes any more: a small machine may take long.
+      let give = Date.now() + 60_000, loads = level.chunks.loads;
       while (!level.chunks.around(at.x, at.z, 1)) {
         if (seat.gone || this.closed) return refuse('stopped', 'You left before the world was ready.');
+        if (level.chunks.loads !== loads) { loads = level.chunks.loads; give = Date.now() + 60_000; }
         if (Date.now() > give) return refuse('busy', 'The world took too long to load. Try again.');
         await new Promise((go) => setTimeout(go, 20));
       }
@@ -255,6 +267,7 @@ export class Room {
       const level = this.levelOf(id);
       level.server.closeMenu(s.p, false);
       const data = this.playerData(s.p);
+      if (this.persistent) level.chunks.keep(s.p.x, s.p.z, Math.min(this.viewOf(s.view), KEEP_LEFT));
       this.dimensions.leave(id);
       level.guard.forget(id);
       if (this.persistent) { this.away.set(id, data); this.sinceSave = Math.max(this.sinceSave, SAVE_TICKS - 40); }
@@ -327,6 +340,7 @@ export class Room {
   handle(id: string, msgs: ClientMessage[]): void {
     const s = this.seats.get(id);
     if (!s?.p) return;
+    s.here = true;
     for (const m of msgs) {
       const { guard } = this.levelOf(id);
       guard.actor = id;
@@ -396,8 +410,9 @@ export class Room {
     if (this.closed || !this.seats.size) return;
     const from = performance.now();
     try {
-      let playing = false;
-      for (const s of this.seats.values()) if (s.p) { playing = true; break; }
+      let playing = false, here = false;
+      for (const [id, s] of this.seats) if (s.p) { playing = true; s.here ||= this.levelOf(id).chunks.whole(id); here ||= s.here; }
+      if (playing && !here && ++this.arriving % ARRIVING) playing = false;
       if (playing) {
         this.dimensions.tick();
         this.arena?.tick();
@@ -430,6 +445,7 @@ export class Room {
     if (!this.persistent) return Promise.resolve();
     return this.saves.run(async () => {
       const from = performance.now(), now = Date.now();
+      if (!this.spawnKept && this.groundKnown) this.spawnKept = this.levels[0].chunks.keep(this.server.spawn.x, this.server.spawn.z, KEEP_SPAWN, this.online ? KEEP_AT_ONCE : Infinity);
       this.dimensions.prepareSave();
       const parts = this.levels.map((l) => ({ dimension: l.server.world.dimension.id, ...l.chunks.collect() })), away = new Map(this.away);
       const totals: Account[] = [], players: [string, string][] = [...away].map(([id, d]) => [id, JSON.stringify(d)]);

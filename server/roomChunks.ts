@@ -103,6 +103,26 @@ export class RoomChunks implements ChunkKeeper {
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (!this.world.hasChunk(cx + dx, cz + dz)) return false;
     return true;
   }
+  /** Has a player been sent all there is to see from where they are? */
+  whole(id: string): boolean { const v = this.viewers.get(id); return !!v && v.from >= v.wants.length; }
+  /**
+   * Store the land around a spot as it is, touched or not, at most so many
+   * chunks of it now: making it anew costs eight times as much as reading it,
+   * and somebody will stand there waiting for it. Gives back whether all of it
+   * that is loaded is stored, or will be with the next save.
+   */
+  keep(x: number, z: number, r: number, most = Infinity): boolean {
+    const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE), a = ring(r);
+    let whole = true;
+    for (let i = 0; i < a.length; i += 2) {
+      const c = this.world.getChunk(cx + a[i], cz + a[i + 1]);
+      if (!c) { whole = false; continue; }
+      if (c.dirty || this.saved.has(chunkKey(c.cx, c.cz))) continue;
+      if (most-- <= 0) return false;
+      c.dirty = c.modified = true;
+    }
+    return whole;
+  }
   sentTo(id: string): number { return this.viewers.get(id)?.sent.size ?? 0; }
   has(id: string, x: number, z: number): boolean { return !!this.viewers.get(id)?.sent.has(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE))); }
 
@@ -175,7 +195,7 @@ export class RoomChunks implements ChunkKeeper {
       this.loading.delete(key);
       if (this.closed || this.world.hasChunk(cx, cz) || !this.near(cx, cz)) return;
       const c = new Chunk(cx, cz, r.sections, r.biomes, r.light, this.world.dimension.hasSkyLight);
-      if (r.extra) { Object.assign(c, r.extra); c.modified = true; }
+      if (r.extra) { Object.assign(c, r.extra); c.modified = true; if (r.deepened) c.dirty = true; }
       else settle(c, r.fluidTicks as ArrayLike<number> | undefined, r.left);
       this.packets.set(key, { frame: r.packet, later: [], asked: true });
       this.loads++;
