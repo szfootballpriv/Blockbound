@@ -17,6 +17,20 @@
   <div id="ui-root"></div>
   <div class="rotate-hint" id="rotate-hint"><div>&#8635;<br>Rotate your device to landscape to play BLOCKBOUND</div></div>
   <noscript>BLOCKBOUND needs JavaScript and WebGL 2 to run.</noscript>
+  <script>
+    // In the seconds in which the site is being updated a file of the game can be missing: the page comes back for it by itself.
+    addEventListener('error', function (e) {
+      var t = e.target, tries = 5, n = tries;
+      if (!t || (t.tagName !== 'SCRIPT' && t.rel !== 'stylesheet')) return;
+      try { n = Number(sessionStorage.getItem('blockbound.missing') || 0); sessionStorage.setItem('blockbound.missing', n + 1); } catch (_) { /* It could not be counted: do not go round for ever. */ }
+      var p = document.createElement('p');
+      p.id = 'missing';
+      p.style.cssText = 'position:fixed;inset:0;margin:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;background:#111;color:#fff;font:18px monospace';
+      p.textContent = n < tries ? 'The game is being updated. One moment...' : 'A part of the game could not be loaded. Check your connection and reload the page.';
+      document.body.appendChild(p);
+      if (n < tries) setTimeout(function () { location.reload(); }, 3000);
+    }, true);
+  </script>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>

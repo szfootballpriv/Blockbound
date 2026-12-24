@@ -23,6 +23,8 @@ async function main(): Promise<void> {
   const storage = await WorldStorage.open();
   const app = new App(document.getElementById('game-canvas') as HTMLCanvasElement, document.getElementById('ui-root')!, storage);
   window.__blockbound = app;
+  // (Every file was there: see index.html.)
+  try { sessionStorage.removeItem('blockbound.missing'); } catch { /* no storage, no count */ }
 }
 
 main().catch((e) => {

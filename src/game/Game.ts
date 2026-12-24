@@ -54,6 +54,7 @@ import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { hasSound, type SoundEngine } from '../audio/SoundEngine';
 import { GameSounds } from './GameSounds';
+import { GAME_VERSION } from '../version';
 
 export type GameState = 'loading' | 'playing' | 'paused' | 'inventory' | 'dead' | 'sleeping' | 'closed';
 
@@ -1740,7 +1741,7 @@ export class Game {
     const t = this.interaction.target;
     const sel = this.inventory.slots[this.inventory.selected];
     return [
-      `BLOCKBOUND 0.8.6 (Stage 8.6)  ${this.world.dimension.id}`,
+      `${GAME_VERSION}  ${this.world.dimension.id}`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
       `Block: ${bx} ${by} ${bz}  Chunk: ${bx & 15} ${by & 15} ${bz & 15} in ${Math.floor(bx / 16)} ${by >> 4} ${Math.floor(bz / 16)}`,
