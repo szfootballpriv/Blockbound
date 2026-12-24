@@ -27,6 +27,7 @@ import { BlockUses } from './BlockUses';
 import { Redstone } from './redstone/engine';
 import { byHand, redstoneHost } from './redstone/host';
 import { DX, DY, DZ, FACES, HEAD, KIND, PISTON, STRING } from '../world/signals';
+import { alongTrack, climbs, IS_RAIL, railOf } from '../world/rails';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
@@ -67,6 +68,7 @@ import { validFloor } from './mobs/spawner';
 import { CURRENT } from '../world/bubbles';
 import { isPortal, portalAxis } from '../world/portalShape';
 import type { MobPlayer } from './mobs/goals';
+import type { CartType } from '../mobs/carts';
 import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
@@ -80,6 +82,7 @@ import { FLOWER_FOREST, PLAINS } from '../world/biomes';
 import { fertilizeBamboo, growSapling } from './plants';
 import { fertilizeNether } from './netherPlants';
 import { box, containerAt, Hoppers, type Container } from './containers';
+import { stoke } from './mobs/cart';
 import { Dispensers } from './redstone/dispensers';
 
 /** Things a player did or that happened to them, for statistics. */
@@ -416,6 +419,9 @@ export class GameServer {
       },
       sound: (name, x, y, z, volume, pitch) => this.sound(name, x, y, z, volume, pitch),
       moon: () => MOON_BRIGHTNESS[moonPhase(this.sim.time.day)],
+      blast: (x, y, z, power) => this.explode({ x, y, z, power, spares: true, railsHold: true, cause: 'explosion' }),
+      gather: (m) => { const h = m.hold!, me = box([h], () => { h.version++; }); if (!this.hoppers.pull(me, m.x, m.y, m.z, false)) this.hoppers.sweep(me, m); },
+      runCart: () => {},
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
@@ -995,6 +1001,7 @@ export class GameServer {
    */
   private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
     if (m.craft) return this.besideCraft(m);
+    if (m.cart) return this.besideCart(m);
     if (m.type === 'happy_ghast') { const y = m.y + m.height; if (fitsPose(this.world, { x: m.x, y, z: m.z }, false)) return { x: m.x, y, z: m.z }; } // vanilla: on its back
     const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
     const by = Math.floor(m.y);
@@ -1011,6 +1018,19 @@ export class GameServer {
     }
     void p;
     return { x: m.x, y: m.y, z: m.z };
+  }
+
+  /** Where one gets out of a cart: beside it, across the track first (vanilla AbstractMinecart.getDismountLocationForPassenger); on top of it where there is no room. */
+  private besideCart(m: Mob): { x: number; y: number; z: number } {
+    const w = this.world, bx = Math.floor(m.x), by = Math.floor(m.y), bz = Math.floor(m.z), across = Math.abs(Math.sin(m.yaw)) < 0.7 ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
+    for (const dy of [0, 1, -1]) for (const far of [1, 0]) for (const [dx, dz] of far ? across : [...across.slice(0, 2).flatMap(([a, b]) => across.slice(2).map(([c, d]) => [a + c, b + d]))]) {
+      const x = bx + dx, y = by + dy, z = bz + dz, id = w.getBlockOr(x, y - 1, z, B.BEDROCK), top = Number.isNaN(B.COLLISION[id * 6]) ? 0 : B.COLLISION[id * 6 + 4], own = B.COLLISION[w.getBlockOr(x, y, z, B.BEDROCK) * 6 + 4];
+      const foot = !Number.isNaN(own) && own <= 0.5 ? y + own : top > 0 ? y - 1 + top : null;
+      if (foot === null || Math.abs(foot - m.y) > 1.2) continue;
+      const to = { x: x + 0.5, y: foot, z: z + 0.5 };
+      if (fitsPose(w, to, false)) return to;
+    }
+    return { x: m.x, y: m.y + m.height, z: m.z };
   }
 
   /**
@@ -1075,15 +1095,15 @@ export class GameServer {
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
     const input = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down, ...(msg.leap !== undefined ? { leap: msg.leap } : {}) };
-    if (msg.n !== undefined) addInput(m, { ...input, n: msg.n }); else takeInput(m, input);
+    if (msg.n !== undefined && !m.cart) addInput(m, { ...input, n: msg.n }); else takeInput(m, input);
   }
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
   private openMount(p: ServerPlayer, m: Mob | null): boolean {
-    if (m?.craft) {
-      const hold = m.craft.hold;
+    if (m?.lifeless) {
+      const hold = m.hold;
       if (!hold || !m.alive) return false;
-      this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, 'Cargo Hold'));
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, m.customName ?? (m.craft ? 'Cargo Hold' : m.def.displayName)));
       return true;
     }
     if (!m || !m.steed || m.type === 'strider' || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
@@ -1140,7 +1160,7 @@ export class GameServer {
     const craft = p.riding !== null ? this.mounted(p)?.def.craft : undefined;
     if (craft?.dives) eyesInWater = false;
     return {
-      eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft, touchingCactus,
+      eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft && p.riding === null, touchingCactus,
       inThornyBush: thorns && moved,
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
       campfire: enchantLevel(p.inventory.armor[3], 'frost_walker') ? 0 : campfire,
@@ -2278,7 +2298,7 @@ export class GameServer {
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const no = this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
     if (no) { this.reject(p, 'attack', no); return false; }
-    if (m.craft) {
+    if (m.lifeless) {
       const b = this.blow(p, targetKind(m));
       this.mobs.hurt(m, b.damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
       this.hitCosts(p, b.item);
@@ -2468,6 +2488,11 @@ export class GameServer {
     };
     // A boat: sneaking, look into its hold; otherwise sit down in it.
     if (m.craft) return p.sneaking ? this.openMount(p, m) : this.getOn(p, m);
+    if (m.cart) {
+      if (m.hold) return this.openMount(p, m);
+      if (m.type === 'furnace_minecart') { const coal = held?.item === 'blockbound:coal' || held?.item === 'blockbound:charcoal'; if (stoke(m, p, coal)) useOne(); return coal || m.cart.fuel > 0; }
+      return !p.sneaking && m.type === 'minecart' && this.getOn(p, m);
+    }
     if (m.steed && held?.item !== `blockbound:${m.type}_spawn_egg`) {
       if (held?.item === 'blockbound:shears' && !p.sneaking && this.mobs.shearMount(m)) { this.damageHeldItem(p, 1); return true; }
       // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
@@ -2629,6 +2654,8 @@ export class GameServer {
         player: shooter ? { id: shooter.id, x: shooter.x, z: shooter.z } : undefined,
         mob: mobShooter?.alive ? mobShooter : undefined,
       });
+      if (m.type === 'tnt_minecart' && a.fire > 0) this.mobs.ignite(m, a.vx * a.vx + a.vy * a.vy + a.vz * a.vz);
+      if (m.lifeless) m.fire = 0;
       if (dealt > 0) this.arrowStruck(a);
       if (dealt > 0 && shooter) this.mobs.noteFight(shooter.id, 'hit', m);
       if (dealt <= 0) { m.fire = fire; return false; }
@@ -3018,7 +3045,7 @@ export class GameServer {
     const c = containerAt(this, x, y, z);
     if (c) return c;
     const all: Container[] = [];
-    for (const m of this.mobs.touching(x, y, z, x + 1, y + 1, z + 1)) { const hold = m.craft?.hold; if (hold) all.push(box([hold], () => { hold.version++; })); }
+    for (const m of this.mobs.touching(x, y, z, x + 1, y + 1, z + 1)) { const hold = m.hold; if (hold) all.push(box([hold], () => { hold.version++; })); }
     return all.length ? all[Math.floor(this.rand() * all.length)] : null;
   }
 
@@ -3625,6 +3652,7 @@ export class GameServer {
     if (stack && item?.armor) return this.equipHeld(p);
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
     if (stack && item?.use === 'craft') return this.launch(p, stack, yaw, pitch);
+    if (stack && item?.use === 'cart') return this.setOnRails(p, stack, yaw, pitch);
     if (stack?.item === LURE) {
       // vanilla FoodOnAStickItem.use: wave it for a spurt.
       const m = this.mounted(p);
@@ -3743,6 +3771,21 @@ export class GameServer {
     }
     p.send({ t: 'message', text: `There is no room for the ${getItem(stack.item)!.displayName} here` });
     return false;
+  }
+
+  /** Set a minecart on the rail one looks at (vanilla MinecartItem.useOn). */
+  private setOnRails(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
+    const w = this.world, cp = Math.cos(pitch), hit = raycast(w, p.x, p.y + eyeHeight(p.sneaking), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 0.5);
+    if (!hit || !IS_RAIL[w.getBlock(hit.x, hit.y, hit.z)] || this.rules || p.gameMode === 'spectator') return false;
+    this.addCart(getItem(stack.item)!.cart!, hit.x + 0.5, hit.y + 0.0625 + (climbs(railOf(w.getBlock(hit.x, hit.y, hit.z))!.shape) ? 0.5 : 0), hit.z + 0.5, stack);
+    if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+    return true;
+  }
+  /** A new cart, lying along the track there. */
+  addCart(type: CartType, x: number, y: number, z: number, stack?: ItemStack): Mob {
+    const a = alongTrack(this.world, x, y, z, 0.3), b = alongTrack(this.world, x, y, z, -0.3), m = this.mobs.spawn(type, x, y, z, a && b ? Math.atan2(b.x - a.x, b.z - a.z) : 0);
+    if (stack?.name) m.customName = stack.name;
+    return m;
   }
 
   /**

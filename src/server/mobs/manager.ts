@@ -15,10 +15,13 @@ import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { eachStep } from './reins';
+import { fullness } from '../../inventory/fullness';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
+import { blowUp, cartDrops, couple, lightCart, loadCart, newCart, nudge, tickCart, type CartEnv } from './cart';
+import type { CartType } from '../../mobs/carts';
 import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
-import { isInWater, onto, softness } from '../../player/physics';
+import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
@@ -136,6 +139,12 @@ export interface MobHost {
   moon(): number;
   /** Something to be heard at a place. */
   sound?(name: SoundName, x: number, y: number, z: number, volume?: number, pitch?: number): void;
+  /** A cart full of TNT goes off, and the rails under it hold. */
+  blast(x: number, y: number, z: number, power: number): void;
+  /** A cart with a hopper takes something in. */
+  gather(m: Mob): void;
+  /** A cart with a command block runs its command. */
+  runCart(m: Mob): void;
   /** A puff of smoke the size of a mob. */
   puff(m: Mob): void;
   playerEffect(id: string, effect: EffectId, ticks: number): void;
@@ -1060,6 +1069,7 @@ export class MobManager implements MobEnv {
     if (type === 'bee') m.bee = newBee(() => this.rand());
     if (m.def.family === 'slime') { m.variant = '1'; m.health = m.maxHealth; m.slime = { dir: yaw, want: 0, wait: Math.floor(this.rand() * 10), pause: 10 }; }
     if (m.def.craft) m.craft = newCraft(type as CraftType);
+    else if (m.def.cart) m.cart = newCart(type as CartType);
     else if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
@@ -1089,7 +1099,7 @@ export class MobManager implements MobEnv {
 
   private add(m: Mob): void {
     this.mobs.set(m.id, m);
-    if (m.craft) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
+    if (m.lifeless) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
     const goals = new GoalSelector(), targets = new GoalSelector();
     registerGoals(m, this, goals, targets);
     addTurtleGoals(m, this, goals, targets);
@@ -1163,7 +1173,7 @@ export class MobManager implements MobEnv {
   private push(list: Mob[], players: MobPlayer[]): void {
     const grid = new Map<number, Mob[]>();
     const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
-    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && m.type !== 'bat'; // vanilla Bat.isPushable
+    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && !m.cart && m.type !== 'bat'; // vanilla Bat.isPushable
     for (const m of list) {
       if (!pushable(m)) continue;
       const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
@@ -1236,7 +1246,9 @@ export class MobManager implements MobEnv {
     m.age++;
     if (m.hurtTime > 0) m.hurtTime--;
     if (m.invulnerable > 0) m.invulnerable--;
+    if (m.boardWait > 0) m.boardWait--;
     if (m.craft) { this.tickCraft(m); return; }
+    if (m.cart) { this.tickCart(m); return; }
     if (m.dead) {
       // vanilla tickDeath: fall over for 20 ticks, then vanish in a puff.
       if (++m.deathTime >= DEATH_TICKS) { if (m.def.family === 'slime') this.split(m); this.remove(m); }
@@ -1359,7 +1371,7 @@ export class MobManager implements MobEnv {
     if (m.vehicle) {
       // vanilla Mob.rideTick: sit on the vehicle, body turned with it.
       m.positionOnVehicle();
-      m.yaw = m.vehicle.yaw;
+      if (!m.vehicle.cart) m.yaw = m.vehicle.yaw;
       m.turnBody(0, 0);
       return;
     }
@@ -1472,11 +1484,81 @@ export class MobManager implements MobEnv {
     },
   }))(this);
 
+  /** A cart's tick: along the rails, or off them, and into whatever is in its way. */
+  private tickCart(m: Mob): void {
+    const c = m.cart!, w = this.world;
+    m.inWater = isInWater(w, m, m.width / 2);
+    m.inLava = isInLava(w, m, m.width / 2);
+    const fell = tickCart(m, this.cartEnv, c.hold ? fullness(c.hold.items) : 0);
+    if (m.removed) return;
+    if (m.y < MIN_Y - 64) { c.gone = true; this.wreck(m); return; }
+    if (fell >= 4) {
+      const dmg = Math.floor(fell - 3 + 1e-6);
+      if (m.riders.length) this.host.ridersFell(m, dmg);
+      for (const r of [...m.passengers]) if (!r.def.noFallDamage) this.hurt(r, dmg, { cause: 'fall' });
+    }
+    const harm = this.harmAt(m);
+    if (harm) { this.hurt(m, harm === 'lava' ? 4 : 1, { cause: harm }); if (m.removed) return; }
+    this.jostle(m);
+  }
+  /** Lava, fire and cactus wear a cart down. */
+  private harmAt(m: Mob): 'lava' | 'inFire' | 'cactus' | null {
+    if (m.inLava) return 'lava';
+    const h = m.width / 2 - 1e-4, w = this.world;
+    for (let y = Math.floor(m.y + 1e-4); y <= Math.floor(m.y + m.height - 1e-4); y++) for (let z = Math.floor(m.z - h); z <= Math.floor(m.z + h); z++) for (let x = Math.floor(m.x - h); x <= Math.floor(m.x + h); x++) {
+      const id = w.getBlockOr(x, y, z, AIR);
+      if (id === CACTUS) return 'cactus';
+      if (FIRE_AGE[id] >= 0) return 'inFire';
+    }
+    return null;
+  }
+  /**
+   * What touches a cart gives it a push and gets one; an empty one that goes
+   * fast enough picks up whoever stands in its way (vanilla
+   * pushAndPickupEntities, and LivingEntity.pushEntities from their side).
+   */
+  private jostle(m: Mob): void {
+    const h = m.width / 2 + 0.2, near = [...this.touching(m.x - h, m.y, m.z - h, m.x + h, m.y + m.height, m.z + h)], fast = m.vx * m.vx + m.vz * m.vz >= 0.01;
+    const inside = (o: Mob) => Math.abs(o.x - m.x) < (o.width + m.width) / 2 && Math.abs(o.z - m.z) < (o.width + m.width) / 2;
+    for (const o of near) {
+      if (o === m || o.vehicle || o.noAi || o.type === 'bat' || o.craft) continue;
+      if (o.cart) { if (o.id > m.id && inside(o)) { couple(m, o); couple(o, m); } continue; }
+      if (fast && m.type === 'minecart' && !m.isVehicle && !o.isVehicle && o.def.category !== 'misc' && o.width <= 1.4 && o.boardWait <= 0) { o.mount(m); continue; }
+      if (!inside(o)) continue;
+      const [x, z] = nudge(m, o);
+      if (!o.isVehicle) { o.vx += x; o.vz += z; }
+    }
+    for (const p of this.host.players()) {
+      const r = (p.halfWidth ?? 0.3) + m.width / 2;
+      if (p.halfWidth === undefined || p.riding !== undefined || Math.abs(p.x - m.x) >= r || Math.abs(p.z - m.z) >= r || p.y >= m.y + m.height || p.y + (p.height ?? 1.8) <= m.y) continue;
+      nudge(m, p);
+    }
+  }
+  private readonly cartEnv: CartEnv = ((self: MobManager): CartEnv => ({
+    get world() { return self.world; },
+    rand: () => self.rand(),
+    sound: (m, name, volume, pitch) => self.sound(m, name, volume, pitch),
+    shake: (m) => self.event(m, 'hurt'),
+    blow: (m, power) => self.blowCart(m, power),
+    eject: (m) => { self.host.unseat(m); for (const r of [...m.passengers]) r.dismount(); },
+    command: (m) => self.host.runCart(m),
+    gather: (m) => self.host.gather(m),
+  }))(this);
+  /** Its TNT goes off: rails near it stay as they are. */
+  private blowCart(m: Mob, power: number): void {
+    if (m.removed) return;
+    const { x, y, z } = m;
+    this.remove(m);
+    this.host.blast(x, y, z, power);
+  }
+  /** A flaming arrow hit it: what TNT is in it goes off at once. */
+  ignite(m: Mob, speed2: number): void { if (m.type === 'tnt_minecart' && !m.removed) blowUp(m, this.cartEnv, speed2); }
+
   /** It falls apart: whoever sat in it is put beside it, and what is left lies where it was. */
   wreck(m: Mob): void {
     if (m.removed) return;
-    const left = craftDrops(m);
-    if (m.craft!.hold) m.craft!.hold.removed = true;
+    const left = m.craft ? craftDrops(m) : cartDrops(m);
+    if (m.hold) m.hold.removed = true;
     this.sound(m, 'entity.vehicle.break');
     this.host.puff(m);
     this.remove(m);
@@ -1497,6 +1579,24 @@ export class MobManager implements MobEnv {
     m.hurtTime = 10;
     this.event(m, 'hurt');
     if (c.hull > craftOf(m.type)!.hull) this.wreck(m);
+    return amount;
+  }
+
+  /** A blow to a cart (vanilla VehicleEntity.hurtServer, MinecartTNT.destroy): four hearts and a bit break it. */
+  private hurtCart(m: Mob, amount: number, src: MobDamage): number {
+    if (!m.alive || amount <= 0 || src.cause === 'magic' || src.cause === 'drown') return 0;
+    const c = m.cart!;
+    if (src.player && src.cause === 'player' && this.host.creative?.(src.player.id)) { c.gone = true; this.wreck(m); return amount; }
+    c.hull += amount * 10;
+    m.hurtTime = 10;
+    this.event(m, 'hurt');
+    if (c.hull <= 40) return amount;
+    if (m.type === 'tnt_minecart' && (src.cause === 'explosion' || src.cause === 'fireball' || src.cause === 'lava' || src.cause === 'inFire' || m.vx * m.vx + m.vz * m.vz >= 0.01)) {
+      c.hull = 0;
+      lightCart(m, this.cartEnv, Math.floor(this.rand() * 20) + Math.floor(this.rand() * 20) + 1);
+      return amount;
+    }
+    this.wreck(m);
     return amount;
   }
 
@@ -1590,6 +1690,7 @@ export class MobManager implements MobEnv {
    */
   hurt(m: Mob, amount: number, src: MobDamage): number {
     if (m.craft) return this.hurtCraft(m, amount, src);
+    if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
     // vanilla Ghast.hurt: its own fireball, sent back to it by a player.
@@ -1864,7 +1965,7 @@ export class MobManager implements MobEnv {
 
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
-    if (!m.alive || m.craft || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
+    if (!m.alive || m.lifeless || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
     return m.addEffect(id, duration, amplifier);
   }
 
@@ -2568,13 +2669,14 @@ export class MobManager implements MobEnv {
       const st = v as ItemStack | null, def = st && typeof st === 'object' ? getItem(st.item) : undefined;
       return st && def && st.count > 0 ? sanitize(st) : null;
     };
-    if (m.def.craft) {
-      m.craft = loadCraft(m.type as CraftType, s.craft, stack);
+    if (m.def.craft || m.def.cart) {
+      if (m.def.craft) m.craft = loadCraft(m.type as CraftType, s.craft, stack); else m.cart = loadCart(m.type as CartType, s.cart, stack);
       m.customName = cleanName(s.name) || null;
       m.age = Math.max(0, Math.round(num(s.age, 0)));
       m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
       this.add(m);
-      if (Array.isArray(s.riders)) this.host.reseat(m, s.riders.filter((r): r is string => typeof r === 'string').slice(0, m.def.craft.seats.length));
+      if (Array.isArray(s.riders)) this.host.reseat(m, s.riders.filter((r): r is string => typeof r === 'string').slice(0, m.def.mount?.seats ?? 0));
+      if (m.type === 'minecart') for (const ps of Array.isArray(s.passengers) ? s.passengers.slice(0, 1) : []) this.load({ ...ps, x: m.x, y: m.y, z: m.z })?.mount(m);
       return m;
     }
     if (m.def.mount) {

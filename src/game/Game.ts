@@ -1376,6 +1376,7 @@ export class Game {
       this.ear.soaring(this.rises ? Math.hypot(c.x - this.lastEar.x, c.y - this.lastEar.y, c.z - this.lastEar.z) : 0);
       this.lastEar.copy(c);
       this.ear.engines(this.mobs.crewed(), this.mount?.id ?? null, c);
+      this.ear.carts(this.mobs.rolling(), this.mount?.id ?? null, c, this.env.submerged === 'water');
       this.ear.buzz((type, most) => this.mobs.nearest(type, most, c.x, c.y, c.z, 16));
     }
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;

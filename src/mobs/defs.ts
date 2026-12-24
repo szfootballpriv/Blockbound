@@ -5,6 +5,7 @@
  * and sounds are this game's own.
  */
 import { cookedWildMeat, rawWildMeat } from '../inventory/wildMeat';
+import { CARTS, CART_HEIGHT, CART_SEAT, CART_TYPES, CART_WIDTH, type CartDef, type CartType } from './carts';
 import { CRAFTS, CRAFT_TYPES, type CraftDef, type CraftType } from './crafts';
 /** What horse armor is made of (vanilla horse armor items). */
 export const HORSE_ARMOR_MATERIALS = ['leather', 'copper', 'iron', 'golden', 'diamond', 'netherite'] as const;
@@ -15,7 +16,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
-  | WildType | CraftType;
+  | WildType | CraftType | CartType;
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
 export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
 export type WildType = (typeof WILD_TYPES)[number];
@@ -24,8 +25,8 @@ export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion:
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', ...WILD_TYPES];
-/** Everything that is kept and sent as a mob: the living, and the craft. */
-export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES];
+/** Everything that is kept and sent as a mob: the living, the craft and the carts. */
+export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
@@ -174,6 +175,8 @@ export interface MobDef {
   tameHealth: number;
   /** A boat or a submarine: no animal at all, but it moves, is ridden and is kept like one. */
   craft: CraftDef | null;
+  /** A minecart: like a craft, but it goes on rails. */
+  cart: CartDef | null;
   /** One of the wildlife: does players no harm at all on Peaceful. */
   wild: boolean;
   /** Of the wildlife: the most it does at a sprint in blocks a second, for how many ticks, and how far its nose is ahead of its middle. */
@@ -370,7 +373,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
-    craft: null, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
+    craft: null, cart: null, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
 
@@ -380,6 +383,14 @@ function craft(type: CraftType, displayName: string): MobDef {
   return def({
     type, displayName, category: 'misc', maxHealth: 1, width: (c.length + c.beam) / 2, height: c.height, eyeHeight: c.height, speed: 0, steady: 1, noFallDamage: true, bushProof: true, webProof: true, craft: c, leashable: false,
     mount: { seats: c.seats.length, saddle: false, armor: null, chest: false, temper: 0, gentle: true },
+  });
+}
+
+/** A minecart among the mobs. Only the empty one can be sat in. */
+function cart(type: CartType, displayName: string): MobDef {
+  return def({
+    type, displayName, category: 'misc', maxHealth: 1, width: CART_WIDTH, height: CART_HEIGHT, eyeHeight: CART_HEIGHT, speed: 0, steady: 1, noFallDamage: true, bushProof: true, webProof: true, cart: CARTS[type], leashable: false, seatHeight: CART_SEAT,
+    ...(type === 'minecart' ? { mount: { seats: 1, saddle: false, armor: null, chest: false, temper: 0, gentle: true } } : {}),
   });
 }
 
@@ -597,6 +608,8 @@ export const MOBS: Record<MobType, MobDef> = {
   crocodile: def({ type: 'crocodile', eggColours: [0x5c6238, 0x2c2f1c], displayName: 'Crocodile', category: 'creature', maxHealth: 65, attack: 18, attackEvery: 28, scale: 0.85, width: 1.4, height: 0.75, eyeHeight: 0.6, speed: 0.2, followRange: 18, steady: 0.6, swimmer: 'amphibious', swim: [3.2, 5.5], food: [...meatFor('crocodile'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 500, wild: true, sprint: 5, stamina: 80, nose: 2.18, turn: 14, stepHeight: 1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
   shark: def({ type: 'shark', eggColours: [0x5d6b78, 0xe8ecee], displayName: 'Shark', category: 'water_creature', young: true, maxHealth: 60, attack: 20, attackEvery: 24, scale: 1.05, width: 1.4, height: 1.2, eyeHeight: 0.7, speed: 0.2, followRange: 24, steady: 0.6, swimmer: 'fish', swim: [3.4, 8], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:tropical_fish', ...meatFor('shark')], ambientInterval: 600, wild: true, sprint: 8, stamina: 160, nose: 2.43, turn: 10 }),
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
+  minecart: cart('minecart', 'Minecart'), chest_minecart: cart('chest_minecart', 'Minecart with Chest'), furnace_minecart: cart('furnace_minecart', 'Minecart with Furnace'),
+  tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'),
 };
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = 'skeleton';

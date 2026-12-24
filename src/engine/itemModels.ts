@@ -246,6 +246,16 @@ export function iconModel(tile: string): ItemModel {
   return model;
 }
 
+/** A block as it stands in the world, a block wide about its middle. */
+export function blockModel(id: number): ItemModel {
+  const key = `block:${id}`, hit = cache.get(key);
+  if (hit) return hit;
+  const def = BLOCKS[id];
+  const model = { geometry: def.renderType === 'chest' ? chestModel(CHEST_STATE[def.id]!.trapped ? 'chest_lock_trapped' : 'chest_lock') : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+  cache.set(key, model);
+  return model;
+}
+
 export function itemModel(itemId: string): ItemModel {
   const hit = cache.get(itemId);
   if (hit) return hit;
@@ -257,7 +267,7 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = { geometry: def.renderType === 'chest' ? chestModel(CHEST_STATE[def.id]!.trapped ? 'chest_lock_trapped' : 'chest_lock') : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+      model = blockModel(def.id);
     }
   } else if (item?.use === 'block') {
     const geometry = shieldModel();

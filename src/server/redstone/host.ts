@@ -3,21 +3,15 @@ import { BLOCKS, SHAPE_STATE, type Way } from '../../world/blocks';
 import { BUTTON, KIND, wayOf } from '../../world/signals';
 import { skyDarken, timeOfDay } from '../../world/daytime';
 import { discOf } from '../../inventory/discs';
-import { getItem } from '../../inventory/items';
-import type { ItemStack } from '../../inventory/Inventory';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import type { SoundName } from '../../audio/names';
 import type { GameServer } from '../GameServer';
 import type { ChestMenu } from '../menus';
 import type { Pushed, RedstoneHost, Weight } from './engine';
 import { canSurvive } from '../../world/rules';
-
-/** How full something is (vanilla getRedstoneSignalFromContainer): 0 when empty, else 1 to 15. */
-export function fullness(items: readonly (ItemStack | null)[]): number {
-  let sum = 0, any = false;
-  for (const s of items) if (s) { any = true; sum += s.count / Math.min(64, getItem(s.item)?.maxStack ?? 64); }
-  return any ? Math.floor(sum / items.length * 14) + 1 : 0;
-}
+import { fullness } from '../../inventory/fullness';
+import { IS_RAIL, railOf } from '../../world/rails';
+import type { Mob } from '../mobs/Mob';
 
 /** What a comparator reads from each disc (vanilla's jukebox songs). */
 const DISC_OUTPUT: Record<string, number> = { music_disc_pigstep: 13, music_disc_tears: 10, music_disc_lava_chicken: 9 };
@@ -73,7 +67,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
 /** Whoever and whatever has weight (bats and spectators do not count: vanilla isIgnoringBlockTriggers). */
 function* weightsOf(s: GameServer): Iterable<Weight> {
   for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && !p.unsettled) yield { x: p.x, y: p.y, z: p.z, width: PLAYER_WIDTH, height: poseHeight(p.sneaking), sneaking: p.sneaking };
-  for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat') yield m.def.craft ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true } : m;
+  for (const m of s.mobs.mobs.values()) if (m.alive && m.type !== 'bat') yield m.lifeless ? { x: m.x, y: m.y, z: m.z, width: m.width, height: m.height, thing: true, ...(m.cart ? { cart: m } : {}) } : m;
   const e = s.entities;
   for (const i of e.items.values()) yield { x: i.x, y: i.y, z: i.z, width: 0.25, height: 0.25, thing: true };
   for (const o of e.orbs.values()) yield { x: o.x, y: o.y, z: o.z, width: 0.5, height: 0.5, thing: true };
@@ -103,6 +97,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   if (B.COMPOST_LEVEL[id] >= 0) return B.COMPOST_LEVEL[id];
   if (B.HIVE_STATE[id]) return B.HIVE_STATE[id]!.honey;
   if (B.ANCHOR_CHARGE[id] >= 0) return Math.floor(15 * B.ANCHOR_CHARGE[id] / 4);
+  if (IS_RAIL[id]) { const c = railOf(id)!.powered ? s.redstone.cartOn(x, y, z) as Mob | null : null; return !c ? 0 : c.hold ? fullness(c.hold.items) : c.cart!.out; }
   const k = be.keptAt(x, y, z)?.data;
   if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;
   // (Of a shelf only from behind: which of its places are taken.)

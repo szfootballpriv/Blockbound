@@ -1,3 +1,4 @@
+import { IS_RAIL } from '../world/rails';
 import * as B from '../world/blocks';
 import { AIR, BLOCKS, FIRE_AGE, FLUID_KIND, IS_OPAQUE, IS_SOLID } from '../world/blocks';
 import { MAX_Y } from '../world/constants';
@@ -29,6 +30,8 @@ export interface Blast {
   breaks?: boolean;
   /** All that it breaks is left to pick up (TNT), not one piece in as many as it is strong. */
   spares?: boolean;
+  /** Rails and what they lie on hold (a cart's TNT: vanilla MinecartTNT.shouldBlockExplode). */
+  railsHold?: boolean;
   cause: DamageCause;
   /** The mob or player behind it, for revenge, loot and what is written of the dead. */
   by?: Fighter;
@@ -45,7 +48,8 @@ const RAYS: readonly [number, number, number][] = (() => {
 })();
 
 /** The cells a blast breaks. */
-export function blastedCells(s: GameServer, b: { x: number; y: number; z: number; power: number }): [number, number, number][] {
+export function blastedCells(s: GameServer, b: { x: number; y: number; z: number; power: number; railsHold?: boolean }): [number, number, number][] {
+  const rail = (x: number, y: number, z: number) => !!b.railsHold && (IS_RAIL[s.world.getBlock(x, y, z)] === 1 || IS_RAIL[s.world.getBlock(x, y + 1, z)] === 1);
   const w = s.world, cells = new Map<number, [number, number, number]>();
   // Every cell is looked at many times over: each keeps what it takes out of a ray.
   const R = Math.ceil(b.power * 1.3 / 0.225 * 0.3) + 2, N = 2 * R + 1, ox = Math.floor(b.x) - R, oy = Math.floor(b.y) - R, oz = Math.floor(b.z) - R;
@@ -57,7 +61,7 @@ export function blastedCells(s: GameServer, b: { x: number; y: number; z: number
       if (cy < w.minY || cy >= MAX_Y || !w.isLoadedAt(cx, cz)) break;
       const i = ((cy - oy) * N + (cz - oz)) * N + cx - ox;
       let c = cost[i];
-      if (c < 0) { const id = w.getBlock(cx, cy, cz); c = cost[i] = id === AIR ? 0 : (B.RESISTANCE[id] + 0.3) * 0.3; }
+      if (c < 0) { const id = w.getBlock(cx, cy, cz); c = cost[i] = id === AIR || rail(cx, cy, cz) ? 0 : (B.RESISTANCE[id] + 0.3) * 0.3; }
       h -= c;
       if (h > 0 && c > 0 && !cells.has(i)) cells.set(i, [cx, cy, cz]);
       x += dx; y += dy; z += dz;

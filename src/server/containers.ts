@@ -208,6 +208,13 @@ export class Hoppers {
     return false;
   }
 
+  /** One that rolls picks up what it touches, a little beyond its sides (vanilla MinecartHopper.suckInItems). */
+  sweep(me: Container, m: { x: number; y: number; z: number; width: number; height: number }): boolean {
+    const h = m.width / 2 + 0.25 + 0.125;
+    for (const e of [...this.s.entities.items.values()]) if (Math.abs(e.x - m.x) < h && Math.abs(e.z - m.z) < h && e.y < m.y + m.height && e.y + 0.25 > m.y && this.swallow(me, e)) return true;
+    return false;
+  }
+
   /** A stack lying about goes in, or as much of it as there is room for. */
   swallow(me: Container, e: ItemEntity): boolean {
     if (e.removed || e.stack.count <= 0) return false;

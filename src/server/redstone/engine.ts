@@ -12,9 +12,10 @@ import type { SoundName } from '../../audio/names';
 import type { Moving } from '../../world/moving';
 import { Dust } from './dust';
 import { Pistons } from './pistons';
+import { railPart } from './rails';
 
 /** Anything that can be on a plate or in a wire. `thing`: lies or flies about, and is not alive. */
-export interface Weight { x: number; y: number; z: number; width: number; height: number; thing?: boolean; arrow?: boolean; sneaking?: boolean }
+export interface Weight { x: number; y: number; z: number; width: number; height: number; thing?: boolean; arrow?: boolean; sneaking?: boolean; /** A minecart. */ cart?: unknown }
 
 /** Something that blocks on their way push. */
 export interface Pushed { readonly at: { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean }; readonly half: number; readonly height: number; /** It was moved, or thrown off. */ moved?(): void }
@@ -117,6 +118,7 @@ export class Redstone implements SignalReader {
   readonly parts: (Part | undefined)[] = [];
   readonly dust: Dust;
   readonly pistons: Pistons;
+  private rails!: ReturnType<typeof railPart>;
   /** Counters for tests and measuring. */
   stats = { told: 0, ticks: 0, most: 0 };
 
@@ -548,7 +550,7 @@ export class Redstone implements SignalReader {
     parts[FLAP] = { tell: (x, y, z) => this.answer(x, y, z, false), placed: (x, y, z) => this.answer(x, y, z, true) };
     parts[TRAPPED] = {};
     parts[JUKEBOX] = {};
-    parts[RAIL] = {};
+    parts[RAIL] = this.rails = railPart(this);
   }
 
   /** The strongest signal from either side of a repeater or comparator (`diodes`: only from others of them). */
@@ -692,6 +694,9 @@ export class Redstone implements SignalReader {
   }
   private any(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, ok: (e: Weight) => boolean = () => true): Weight | null { for (const e of this.within(x0, y0, z0, x1, y1, z1)) if (ok(e)) return e; return null; }
 
+  /** The cart on a detector rail, if one is there (vanilla DetectorRailBlock.getSearchBB). */
+  cartOn(x: number, y: number, z: number): unknown { return this.any(x + 0.2, y, z + 0.2, x + 0.8, y + 0.8, z + 0.8, (e) => !!e.cart)?.cart ?? null; }
+
   /** How hard a plate is pressed right now. */
   private pressure(x: number, y: number, z: number, base: string): number {
     const s = TOUCH.side, box = [x + s, y, z + s, x + 1 - s, y + TOUCH.high, z + 1 - s] as const, full = FULL_WEIGHT[base];
@@ -743,6 +748,7 @@ export class Redstone implements SignalReader {
       const id = w.getBlockOr(x, y, z, 0), k = KIND[id];
       if (k === PLATE) { if (!POWER_IN[id]) { this.columns = null; this.checkPlate(x, y, z, id); } }
       else if (k === STRING) { if (!rs<'string'>(id).powered) { this.columns = null; this.checkString(x, y, z, id); } }
+      else if (k === RAIL) { if (e.cart && !rs<'rail'>(id).powered && rs<'rail'>(id).rail === 'detector_rail') { this.columns = null; this.rails.detect(x, y, z); } }
       else if (k === BUTTON && e.arrow && wooden(switchOf(id).base) && !switchOf(id).pressed) { this.columns = null; this.checkButton(x, y, z, id); }
     }
   }

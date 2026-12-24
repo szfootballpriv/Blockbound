@@ -170,6 +170,23 @@ export class GameSounds {
     this.snd?.setLoop('engine', `entity.${best.type as CraftType}.engine`, loud * (0.55 + 0.45 * this.revs), 0.5, 0.72 + 0.55 * Math.round(this.revs * 40) / 40);
   }
 
+  private rolls = 0;
+  private aboard = 0;
+  /** Carts on the rails: the nearest that rolls, the louder the faster (vanilla MinecartSoundInstance), and what one hears who sits in one. */
+  carts(all: Iterable<{ id: number; x: number; y: number; z: number; px: number; py: number; pz: number; extra: { riders?: string[] } | null }>, mine: number | null, at: { x: number; y: number; z: number }, wet: boolean): void {
+    let loud = 0, own = 0;
+    for (const c of all) {
+      const pace = Math.hypot(c.x - c.px, c.z - c.pz);
+      if (pace < 0.01) continue;
+      if (c.id === mine) { own = Math.min(1, pace / 0.4); continue; }
+      const far = Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z);
+      loud = Math.max(loud, Math.min(0.5, pace) * 1.4 * Math.max(0, 1 - far / 16));
+    }
+    this.rolls += (loud - this.rolls) * 0.25; this.aboard += (own - this.aboard) * 0.2;
+    this.snd?.setLoop('cart', this.rolls > 0.01 ? 'entity.minecart.riding' : null, Math.round(this.rolls * 50) / 50, 0.3, 0.8 + 0.2 * Math.round(Math.min(1, this.rolls * 2) * 20) / 20);
+    this.snd?.setLoop('aboard', this.aboard > 0.02 ? (wet ? 'entity.minecart.inside.underwater' : 'entity.minecart.inside') : null, Math.round(this.aboard * 37) / 50, 0.3, 0.75 + 0.25 * Math.round(this.aboard * 20) / 20);
+  }
+
   /** Those that buzz: the nearest few bees, again and again. */
   buzz(near: (type: MobType, most: number) => HeardMob[]): void {
     if (++this.hum % 26 !== 0) return;

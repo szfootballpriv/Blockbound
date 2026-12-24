@@ -13,6 +13,7 @@ import {
 import { attackBonus, effectColour, gravityOf, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
+import { saveCart, type CartState, type SavedCart } from './cart';
 import { saveCraft, type CraftState, type SavedCraft } from './craft';
 import { ARMOR_SLOTS, getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
@@ -130,6 +131,7 @@ export interface SavedMob {
   fleeing?: { from: string; ticks: number };
   /** Boats: how battered they are, and what lies in their hold. */
   craft?: SavedCraft;
+  cart?: SavedCart;
   leash?: SavedLeash;
   /** Villagers and traders: work, wares, pockets, bed and opinions; and when a visitor goes. */
   trader?: SavedTrader;
@@ -309,6 +311,13 @@ export class Mob implements MovingBody {
   steed: MountData | null = null;
   /** What makes a boat of it; null for the living. */
   craft: CraftState | null = null;
+  cart: CartState | null = null;
+  /** Ticks until a cart may pick it up again (vanilla boardingCooldown). */
+  boardWait = 0;
+  /** A boat or a cart: moved, struck and kept, but nothing lives in it. */
+  get lifeless(): boolean { return !!this.craft || !!this.cart; }
+  /** What lies in a boat's hold or a cart. */
+  get hold(): CraftState['hold'] { return this.craft?.hold ?? this.cart?.hold ?? null; }
   readonly riders: string[] = [];
   /** The steering player's keys and view, and a jump waiting to happen (0-1; vanilla playerJumpPendingScale). */
   /** A happy ghast someone stands on keeps still for so many more ticks. */
@@ -692,7 +701,7 @@ export class Mob implements MovingBody {
 
   /** Give an effect (see mergeEffect for one that is there already). */
   addEffect(id: EffectId, duration: number, amplifier = 0): boolean {
-    if (this.craft) return false;
+    if (this.lifeless) return false;
     const cur = this.effects.get(id), more = { duration, amplifier };
     if (cur && !mergeEffect(cur, more)) return false;
     if (!cur) this.effects.set(id, more);
@@ -735,6 +744,7 @@ export class Mob implements MovingBody {
     const v = this.vehicle;
     if (!v) return;
     this.vehicle = null;
+    this.boardWait = 60;
     const i = v.passengers.indexOf(this);
     if (i >= 0) v.passengers.splice(i, 1);
     this.y = v.y + Math.max(0, Math.min(v.height, this.y - v.y));
@@ -809,6 +819,7 @@ export class Mob implements MovingBody {
     if (crack > 0) { e.armorCrack = crack; any = true; }
     if (this.riders.length) { e.riders = [...this.riders]; any = true; }
     if (this.steed?.saddle) { e.saddle = true; any = true; }
+    if (this.cart && (this.cart.fuel > 0 || this.cart.fuse >= 0)) { e.lit = Math.max(0, this.cart.fuse); any = true; }
     if (this.steed?.chest) { e.chest = true; any = true; }
     if (this.puff) { e.puff = this.puff; any = true; }
     const inHand = this.offhand?.item ?? this.carried;
@@ -833,7 +844,7 @@ export class Mob implements MovingBody {
   }
 
   save(): SavedMob {
-    if (this.craft) return this.saveBoat();
+    if (this.lifeless) return this.saveBoat();
     const s: SavedMob = {
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw,
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
@@ -912,7 +923,7 @@ export class Mob implements MovingBody {
   private saveBoat(): SavedMob {
     return {
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw, health: this.health, fire: 0, age: this.age, persistent: true,
-      craft: saveCraft(this.craft!), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
+      ...(this.craft ? { craft: saveCraft(this.craft) } : { cart: saveCart(this.cart!) }), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
     };
   }
 
@@ -931,7 +942,7 @@ export class Mob implements MovingBody {
    */
   private get steered(): Mob | null {
     const v = this.vehicle;
-    return v && v.controller === this && !v.noAi ? v : null;
+    return v && !v.cart && v.controller === this && !v.noAi ? v : null;
   }
 
   /** MoveControl.setWantedPosition. */

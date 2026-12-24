@@ -253,6 +253,8 @@ export interface MobExtra {
   name?: string;
   /** Camels: ticks until the next dash. */
   dashWait?: number;
+  /** Minecarts: the furnace burns, or the fuse (this many ticks were left of it). */
+  lit?: number;
 }
 
 /** One-off things a mob does that clients show (vanilla entity events). */

@@ -1,3 +1,4 @@
+import { IS_RAIL } from '../world/rails';
 import { blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
 import { IS_SHELF, STRIPPED } from '../world/blocks';
@@ -382,6 +383,8 @@ export class InteractionController {
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
     // Buckets are used along it too; the server traces the ray (fluid sources included).
     if (use === 'throw' || use === 'bucket' || use === 'fish' || use === 'craft') return useItem(true);
+    // A minecart goes onto a rail only.
+    if (use === 'cart' && this.lastRay) { const [ex, ey, ez, dx, dy, dz] = this.lastRay, w = raycast(this.ctx.world, ex, ey, ez, dx, dy, dz, reachFor(this.ctx.mode())); return !!w && IS_RAIL[w.block] === 1 && useItem(true); }
     // An empty bottle is filled at any water it is dipped in.
     if (use === 'bottle' && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;

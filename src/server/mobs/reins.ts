@@ -21,7 +21,7 @@ export const newReins = (): Reins => ({ queue: [], n: 0, steps: 2, silent: 0 });
 /** One tick of the rider's keys taken in hand (vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more). */
 export function takeInput(m: Mob, r: ReinInput): void {
   m.rideInput = r;
-  if (m.craft) return;
+  if (m.lifeless) return;
   if (m.type === 'camel' && m.sitting && m.ridden && r.forward > 0) kneelTo(m, false);
   if (r.leap !== undefined && Number.isFinite(r.leap) && m.ridden) {
     const c = Math.max(0, Math.min(100, r.leap));

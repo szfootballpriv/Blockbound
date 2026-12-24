@@ -6,7 +6,8 @@ import { MOB_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import { MAX_Y } from '../../world/constants';
 import { AIR, ANCHOR_CHARGE, CAMPFIRE_STATE, FLUID_KIND, FLUID_WATER, HIVE_STATE, IS_OPAQUE, IS_SOLID, RS_STATE, TNT } from '../../world/blocks';
-import { DX, DY, DZ, wayOf } from '../../world/signals';
+import { climbs, IS_RAIL, railOf } from '../../world/rails';
+import { DOWN, DX, DY, DZ, wayOf } from '../../world/signals';
 import type { Chest } from '../blockEntities';
 import { box, insert } from '../containers';
 import { fireStateAt } from '../fire';
@@ -268,6 +269,18 @@ const launch: Behaviour = {
   },
 };
 
+/** A minecart, onto the rails before it or a block below them (vanilla MinecartDispenseItemBehavior). */
+const setOff: Behaviour = {
+  elseDrops: true,
+  act: (s, at, st) => {
+    const w = s.world, here = w.getBlock(at.tx, at.ty, at.tz), below = w.getBlock(at.tx, at.ty - 1, at.tz), r = railOf(here) ?? (here === AIR ? railOf(below) : null);
+    if (!r) return false;
+    const up = climbs(r.shape), lift = IS_RAIL[here] ? (up ? 0.6 : 0.1) : up && at.d !== DOWN ? -0.4 : -0.9;
+    s.addCart(getItem(st.item)!.cart!, at.x + 0.5 + DX[at.d] * 1.125, at.y + DY[at.d] + lift, at.z + 0.5 + DZ[at.d] * 1.125, st);
+    return less(st);
+  },
+};
+
 const OWN: Record<string, Behaviour> = {
   arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,
@@ -280,6 +293,7 @@ function behaviour(st: ItemStack): Behaviour | null {
   if (item.armor || item.horseArmor || /_(harness|carpet)$/.test(st.item)) return dress;
   if (item.use === 'bucket') return pour;
   if (item.use === 'craft') return launch;
+  if (item.use === 'cart') return setOff;
   if (item.use === 'spawn' && (MOB_TYPES as readonly string[]).includes(item.spawns ?? '')) return hatch;
   return null;
 }
