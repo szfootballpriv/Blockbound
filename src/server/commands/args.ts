@@ -1,4 +1,4 @@
-import { CommandError, Reader, bare } from '../../commands/reader';
+import { CommandError, Reader, bare, written } from '../../commands/reader';
 import { readValue, richOf, type Fill, type Rich, type Value } from '../../commands/rich';
 import type { Arg, Hint, Proposal, Proposals } from '../../commands/tree';
 import type { SoundName } from '../../audio/names';
@@ -78,8 +78,8 @@ export function entities(o: { single?: boolean; players?: boolean } = {}): A<Who
 }
 /** Names of players who need not be here. */
 export const profile = (names: (s: Source) => Iterable<string>): A<Who | string> => ({
-  read: (r, source) => { if (r.peek() === '@') return entities({ players: true }).read(r, source); const at = r.at, s = r.unquoted(); if (!s) { r.at = at; throw r.error('Expected player name'); } return s; },
-  suggest: (h) => (h.rest[0] === '@' ? proposeSelector(h, true) : { at: 0, list: names(h.source) }),
+  read: (r, source) => { if (r.peek() === '@') return entities({ players: true }).read(r, source); const at = r.at, s = r.string(); if (!s) { r.at = at; throw r.error('Expected player name'); } return s; },
+  suggest: (h) => (h.rest[0] === '@' ? proposeSelector(h, true) : { at: 0, list: [...names(h.source)].map(written) }),
 });
 /** Names that have scores: those a selector finds, any word, or `*` for all there are. */
 export interface Holders { all(s: Source, wild?: () => string[]): { key: string; rich: Rich }[] }

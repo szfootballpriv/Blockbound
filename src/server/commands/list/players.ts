@@ -1,5 +1,5 @@
 import { CommandError } from '../../../commands/reader';
-import { lay, say, type Rich } from '../../../commands/rich';
+import { lay, plain, say, type Rich } from '../../../commands/rich';
 import type { DamageCause, GameMode } from '../../../game/protocol';
 import { ENCHANTMENTS, compatible, enchantName, enchantment, type EnchantId, type Enchants } from '../../../inventory/enchantments';
 import { ARMOR_SLOT_BASE, OFFHAND_SLOT, copyStack, maxStack, type ItemStack } from '../../../inventory/Inventory';
@@ -25,6 +25,7 @@ function setMode(c: C, targets: Being[], mode: GameMode): number {
     const p = b.player!;
     if (p.gameMode === mode) continue;
     b.server.setGameMode(p, mode);
+    c.source.commands.onMode?.(p, mode);
     n++;
     if (b.same(c.source.being)) ok(c, say(`Set own game mode to ${MODE_NAMES[mode]}`));
     else { if (c.source.commands.rules.get('send_command_feedback')) p.send({ t: 'line', text: say(`Your game mode has been updated to ${MODE_NAMES[mode]}`) }); ok(c, lay`Set ${b.rich}'s game mode to ${MODE_NAMES[mode]}`); }
@@ -296,8 +297,9 @@ function damage(c: C): number {
 function tell(c: C): number {
   const t = c.get<A.Who>('targets').all(c.source), text = c.get<(s: C['source']) => Rich>('message')(c.source), s = c.source, name: Rich = s.being?.rich ?? say(s.name), quiet = { c: '#AAAAAA', i: 1 as const }, grey = (r: Rich) => r.map((o) => ({ ...o, ...quiet }));
   for (const b of t) {
-    const no = s.being?.player && s.commands.house?.mayWrite(s.being.player.id, b.player!.id);
+    const by = s.being?.player, no = by && by !== b.player && s.commands.house?.mayWrite(by.id, b.player!.id);
     if (no) fail(no);
+    if (by && by !== b.player) s.commands.house?.hears(b.player!.id, by.id, plain(text));
     b.player!.send({ t: 'line', text: grey(lay`${name} whispers to you: ${s.being?.player ? s.commands.tame(text, b.player!) : text}`) });
     s.out?.(grey(lay`You whisper to ${b.rich}: ${text}`), 'ok');
   }

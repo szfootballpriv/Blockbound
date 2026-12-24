@@ -52,7 +52,7 @@ const PREVIEW: Record<SoundCategory, [SoundName, number, number?]> = {
   effects: ['block.wood.break', 1, 0.8], ambient: ['ambient.cave', 0.8], weather: ['weather.rain', 0.7], player: ['entity.player.attack.strong', 1], hostile: ['entity.zombie.ambient', 1], friendly: ['entity.cow.ambient', 0.8], ui: ['ui.button.click', 0.6],
 };
 
-interface Voice { name: string; score: number; src: AudioBufferSourceNode; gain: GainNode; at: number; world: boolean }
+interface Voice { cat: SoundCategory; name: string; score: number; src: AudioBufferSourceNode; gain: GainNode; at: number; world: boolean }
 interface Clip { buffer: AudioBuffer; lead: number; bytes: number; used: number }
 interface Loop { name: SoundName; volume: number; pitch: number; gain: GainNode | null; src: AudioBufferSourceNode | null }
 
@@ -385,7 +385,7 @@ export class SoundEngine {
       tail = p;
     }
     tail.connect(this.buses.get(cat)!);
-    const voice: Voice = { name: of, score, src, gain, at: ctx.currentTime, world: cat !== 'ui' };
+    const voice: Voice = { cat, name: of, score, src, gain, at: ctx.currentTime, world: cat !== 'ui' };
     this.voices.add(voice);
     this.stats.started++;
     this.stats.peak = Math.max(this.stats.peak, this.voices.size);
@@ -449,6 +449,11 @@ export class SoundEngine {
   }
 
   /** Silence the world (leaving it, or going through a portal): its loops fade, and what still sounds with them. */
+  /** Silence: all of the world's sounds, or one, or those of one kind (the `/stopsound` command). */
+  hush(name?: string, category?: SoundCategory): void {
+    for (const v of [...this.voices]) if (v.world && (!name || v.name === name || v.name === INDEX.same[name as SoundName]?.[0]) && (!category || v.cat === category)) this.stop(v);
+  }
+
   stopWorld(fade = 0.6): void {
     this.era++;
     for (const key of [...this.loops.keys()]) this.setLoop(key, null, 0, fade);

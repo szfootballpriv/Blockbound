@@ -1,4 +1,5 @@
 import { DIFFICULTIES } from '../game/protocol';
+import { COMMAND_NAMES, HOUSE, LEVELS, REACHES, type Reach } from '../commands/names';
 import type { Online } from '../net/Online';
 import { HAIRS, LIMITS, SERVER_MODES, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type OwnSkin, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
 import { hairColour, shirtColour, skinColour } from '../engine/player/playerModel';
@@ -396,23 +397,44 @@ export class OnlineMenus {
   }
 
   /** The choices of a server's rules, shared by making and changing one. */
-  private rulesForm(el: HTMLElement, r: ServerRules, kind: 'new' | 'world' | 'arena', drawMore: () => void): void {
+  private rulesForm(el: HTMLElement, r: ServerRules, kind: 'new' | 'world' | 'arena', drawMore: () => void, own = true): void {
     const box = el.querySelector<HTMLElement>('[data-rules]')!, onOff = (b: boolean) => (b ? 'ON' : 'OFF');
+    let listing = false;
     const draw = () => {
       const world = r.mode !== 'arena';
+      if (listing) { commands(); return; }
       box.innerHTML = `${kind === 'arena' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty"${r.mode === 'hardcore' ? ' disabled' : ''}>Difficulty: ${DIFFICULTY_NAMES[r.mode === 'hardcore' ? 'hard' : r.difficulty]}</button>
-        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
+        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${own ? `<div class="net-pair"><button class="btn" data-rule="commands">Commands...</button><button class="btn" data-rule="commandBlocks">Command Blocks: ${onOff(r.commandBlocks !== false)}</button></div>` : ''}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
       const press = (k: string, f: () => void) => box.querySelector(`[data-rule=${k}]`)?.addEventListener('click', () => { f(); draw(); drawMore(); });
       press('mode', () => { r.mode = next(kind === 'new' ? SERVER_MODES : SERVER_MODES.filter((m) => m !== 'arena'), r.mode); });
       press('difficulty', () => { r.difficulty = next(DIFFICULTIES, r.difficulty); });
       press('pvp', () => { r.pvp = !r.pvp; });
       press('keepInventory', () => { r.keepInventory = !r.keepInventory; });
       press('combatLog', () => { r.combatLog = !r.combatLog; });
+      press('commandBlocks', () => { r.commandBlocks = r.commandBlocks === false; });
+      press('commands', () => { listing = true; });
       const far = box.querySelector<HTMLInputElement>('[name=border]');
       if (far) { far.inputMode = 'numeric'; far.addEventListener('input', () => { far.value = far.value.replace(/\D/g, ''); r.border = Number(far.value) || 0; }); }
     };
+    // Who may use which command: as it comes (for each its own), or as the owner sets it.
+    const usual = (c: string): Reach => { const l = LEVELS[c] ?? 2; return l === 0 ? 'everyone' : 'admins'; }, WHO: Record<Reach, string> = { everyone: 'Everyone', admins: 'Admins', owner: 'Owner' };
+    const commands = () => {
+      box.innerHTML = `<p class="mc-text net-text grey">Who may use each command. Command blocks can use what admins may.</p><div class="net-commands" data-testid="command-reach">${COMMAND_NAMES.map((c) => { const set = r.commands?.[c]; return `<button class="btn${set ? ' changed' : ''}" data-command="${c}"><span>/${c}</span><b>${WHO[set ?? usual(c)]}</b></button>`; }).join('')}</div><div class="net-pair"><button class="btn" data-rule="usual">Reset All</button><button class="btn" data-rule="listed">Done</button></div>`;
+      const list = box.querySelector<HTMLElement>('.net-commands')!;
+      list.scrollTop = this.commandsAt;
+      list.addEventListener('scroll', () => { this.commandsAt = list.scrollTop; });
+      for (const b of list.querySelectorAll<HTMLElement>('[data-command]')) b.addEventListener('click', () => {
+        const c = b.dataset.command!, to = next(REACHES.filter((x) => x !== 'everyone' || !HOUSE.has(c)), r.commands?.[c] ?? usual(c)), { [c]: _, ...rest } = r.commands ?? {};
+        r.commands = to === usual(c) ? rest : { ...rest, [c]: to };
+        commands();
+        box.querySelector<HTMLElement>(`[data-command="${c}"]`)?.focus();
+      });
+      box.querySelector('[data-rule=usual]')!.addEventListener('click', () => { r.commands = {}; commands(); });
+      box.querySelector('[data-rule=listed]')!.addEventListener('click', () => { listing = false; draw(); drawMore(); });
+    };
     draw();
   }
+  private commandsAt = 0;
 
   /** What was typed into the form when another screen came between. */
   private draft: Record<string, string> = {};
@@ -479,7 +501,7 @@ export class OnlineMenus {
       }
       el.querySelector('[data-rule=kit]')?.addEventListener('click', () => this.act.arenaSetup(r.arena, (a) => this.edit({ ...s, rules: { ...r, arena: a } }, back)));
     };
-    this.rulesForm(el, r, r.mode === 'arena' ? 'arena' : 'world', draw);
+    this.rulesForm(el, r, r.mode === 'arena' ? 'arena' : 'world', draw, own);
     if (own) {
       pick('visibility').addEventListener('click', () => { visibility = visibility === 'public' ? 'private' : 'public'; draw(); });
       pick('capacity').addEventListener('click', () => { capacity = next([2, 4, 6, 8, 10, 15, 20], capacity); draw(); });

@@ -299,9 +299,11 @@ export class GameServer {
   /** Where everyone was lately, for players on slow connections (only kept when they are elsewhere). */
   readonly trails = new Trails();
   /** Players can hurt each other (vanilla server property pvp). */
-  pvp = true;
+  get pvp(): boolean { return this.gamerules.get('pvp'); }
+  set pvp(on: boolean) { this.gamerules.set('pvp', on); }
   /** The dead keep what they carry, experience included (vanilla game rule keepInventory). */
-  keepInventory = false;
+  get keepInventory(): boolean { return this.gamerules.get('keep_inventory'); }
+  set keepInventory(on: boolean) { this.gamerules.set('keep_inventory', on); }
   /** Whoever keeps count of what players do, and tells others who died. */
   record: ((p: ServerPlayer, what: Deed, message?: string) => void) | null = null;
 
@@ -572,6 +574,7 @@ export class GameServer {
     }
   }
 
+  onDifficulty: ((d: Difficulty) => void) | null = null;
   get difficulty(): Difficulty {
     return this._difficulty;
   }
@@ -580,6 +583,7 @@ export class GameServer {
   setDifficulty(d: Difficulty): boolean {
     if (this.difficultyLocked && d !== this._difficulty) return false;
     for (const s of this.family()) s.applyDifficulty(d);
+    this.onDifficulty?.(d);
     return true;
   }
   private applyDifficulty(d: Difficulty): void {

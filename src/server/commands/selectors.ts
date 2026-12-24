@@ -1,5 +1,5 @@
 import type { Hint, Proposal, Proposals } from '../../commands/tree';
-import { CommandError, type Reader } from '../../commands/reader';
+import { CommandError, written, type Reader } from '../../commands/reader';
 import { BODY_TYPES } from '../../mobs/defs';
 import type { GameMode } from '../../game/protocol';
 import { Being, THING_TYPES, beingsOf } from './beings';
@@ -171,7 +171,7 @@ export function some(sel: Selector, s: Source, players: boolean): Being[] {
 
 /** What may follow in a selector that is being written. */
 export function proposeSelector(h: Hint<Source>, players: boolean, more: Iterable<Proposal> = []): Proposals {
-  const { rest, source } = h, names = [...source.commands.servers()].flatMap((s) => [...s.players.values()].map((p) => p.name)), open = rest.indexOf('[');
+  const { rest, source } = h, names = [...source.commands.servers()].flatMap((s) => [...s.players.values()].map((p) => written(p.name))), open = rest.indexOf('[');
   if (rest[0] !== '@' || source.level < 2) return { at: 0, list: [...names, ...more, ...(source.level >= 2 && rest === '' ? kinds(players) : [])] };
   if (open < 0) return rest.length === 2 && Object.hasOwn(KINDS, rest[1]) ? { at: 2, list: ['['] } : { at: 0, list: kinds(players) };
   // The last option there is: what is behind its last comma, outside of any braces.

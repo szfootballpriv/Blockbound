@@ -1,4 +1,5 @@
 import type { ClientMessage, Difficulty, GameMode, ServerMessage } from '../game/protocol';
+import type { Reach } from '../commands/names';
 import type { MatchSetup } from '../pvp/kit';
 import { BLOCKS } from '../world/blocks';
 
@@ -99,6 +100,10 @@ export interface ServerRules {
   border?: number;
   /** Whoever leaves within COMBAT_SECONDS of a fight with a player dies there. */
   combatLog?: boolean;
+  /** Who may use a command, where the owner wants it another way than it comes. */
+  commands?: Partial<Record<string, Reach>>;
+  /** Off: command blocks do nothing here, and nobody may place or change one. */
+  commandBlocks?: boolean;
   /** Arena servers: the arena and the kit. */
   arena?: MatchSetup;
 }

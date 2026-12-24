@@ -1,7 +1,8 @@
-import { LIMITS, type JoinInfo, type Notice, type Role, type ServerRules } from '../src/net/wire';
+import type { House } from '../src/server/commands/Commands';
+import { LIMITS, type JoinInfo, type MemberInfo, type Notice, type Role, type ServerRules } from '../src/net/wire';
 import { Accounts, type Account, type Entry } from './accounts';
 import type { Db } from './db';
-import { Directory, readCode, type Place, type ServerRecord } from './directory';
+import { Directory, readCode, readRules, type Place, type ServerRecord } from './directory';
 import { clean } from './filter';
 import { Lease } from './lease';
 import { Room, TICK_MS, type RoomHost, type Wire } from './room';
@@ -185,11 +186,13 @@ export class Hub {
           notice: (id, n) => this.notice(id, n),
           system: (text, kind) => { const room = this.rooms.get(s.id); if (room) this.system(room, text, kind); },
           ours: (q) => this.lease.check(q),
+          ruled: (change) => { const room = this.rooms.get(s.id); if (room) void this.ruled(room, change).catch((e) => console.error('A rule could not be kept:', e)); },
           outOfHearts: (id, name) => void this.outOfHearts(s.id, id, name).catch((e) => console.error('Shutting somebody out failed:', e)),
           failed: () => { const room = this.rooms.get(s.id); if (room) this.drop(room, 'error', 'The server ran into a problem and closed. What was built has been kept. Try joining again.'); },
         };
         const room = await Room.open(s.id, s.rules, await this.directory.meta(s), s.rules.mode === 'arena' ? s.rules.arena! : null, this.db, this.workers, host);
         this.rooms.set(s.id, room);
+        room.server.commands.house = this.house(room);
         this.run();
         return room;
       })();
@@ -259,6 +262,56 @@ export class Hub {
     if (role !== 'owner' && (role !== 'admin' || ownerOnly)) refuse('denied', ownerOnly ? 'Only the owner of the server can do that.' : 'You are not an administrator of this server.');
     return { server, role: role as 'owner' | 'admin' };
   }
+  private changed(room: Room, was: ServerRecord, now: ServerRecord): void {
+    room.applyRules(now.rules);
+    room.server.commands.house!.capacity = now.capacity;
+    for (const o of this.on(room)) { o.on!.server = now; this.notice(o.account.id, { n: 'rules', rules: now.rules }); }
+    for (const line of changes(was.rules, now.rules)) this.system(room, line, 'info');
+  }
+  /** A command has changed what is one of the server's settings, too. */
+  private async ruled(room: Room, change: Partial<ServerRules>): Promise<void> {
+    const was = await this.directory.byId(room.id), now = await this.directory.edit(was, { rules: { ...was.rules, ...change } });
+    if (!room.closed) this.changed(room, was, now);
+  }
+  /** What commands may do about who is on a server; everything goes the way it goes from its screens, with the same checks. */
+  private house(room: Room): House {
+    let all: MemberInfo[] = [], at = 0;
+    const look = async () => { at = Date.now(); all = await this.directory.members(await this.directory.byId(room.id)); return all; }, seat = (id: string) => this.sessions.get(id);
+    void look().catch(() => undefined);
+    return {
+      capacity: LIMITS.capacity.usual,
+      known: () => { if (Date.now() - at > 5000) void look().catch(() => undefined); return all.filter((m) => m.role !== 'invited').map((m) => ({ name: m.tag, banned: m.role === 'banned' })); },
+      bans: async () => (await look()).filter((m) => m.role === 'banned').map((m) => ({ name: m.tag, reason: m.reason ?? '', until: m.until })),
+      act: async (what, name, by, more) => {
+        const s = by === null ? undefined : seat(by);
+        if (!s) return refuse('denied', 'Only a player can do that.');
+        const same = (o: { username: string; tag: string }) => o.tag === name || o.username.toLowerCase() === name.toLowerCase();
+        const who = this.on(room).map((o) => o.account).find(same) ?? (await look()).find(same), username = who?.username ?? name, tag = who?.tag ?? name, d = { id: room.id, username, reason: more };
+        switch (what) {
+          case 'kick': await this.ops.kick(s, d); return `Kicked ${tag}: ${more || 'Kicked by an operator'}`;
+          case 'ban': await this.ops.ban(s, d); await look(); return `Banned ${tag}: ${more || 'Banned by an operator.'}`;
+          case 'pardon': await this.ops.unban(s, d); await look(); return `Unbanned ${tag}`;
+          case 'op': await this.ops.role(s, { ...d, role: 'admin' }); await look(); return `Made ${tag} a server operator`;
+          case 'deop': await this.ops.role(s, { ...d, role: 'member' }); await look(); return `Made ${tag} no longer a server operator`;
+        }
+      },
+      mayWrite: (from, to) => {
+        const s = seat(from);
+        if (!s) return null;
+        if ((s.on?.place.muted ?? 0) > Date.now()) return 'You are muted on this server.';
+        if (to !== null && this.social.blocks(to, from)) return `${seat(to)?.account.tag ?? 'That player'} cannot be reached right now.`;
+        return s.chat.take() ? null : 'You are writing too fast.';
+      },
+      hears: (to, from, text) => {
+        if (this.social.blocks(to, from)) return false;
+        const o = seat(to);
+        if (o) { o.heard.push({ from, text, at: Date.now() }); if (o.heard.length > 60) o.heard.shift(); }
+        return true;
+      },
+      tame: (text, to) => (seat(to)?.account.filter ? clean(text) : text),
+    };
+  }
+
   /** Someone an administrator may act on: not the owner, and admins only by the owner. */
   private async below(s: Session, d: Data): Promise<{ server: ServerRecord; who: Account; place: Place }> {
     const { server, role } = await this.administered(s, d.id), who = await this.accounts.byName(d.username), place = await this.directory.place(server, who.id);
@@ -271,6 +324,7 @@ export class Hub {
     if (t?.on?.server.id !== server.id) return;
     t.on.place = await this.directory.place(server, who.id);
     this.notice(who.id, { n: 'role', role: roleOf(t.on.place) });
+    t.on.room.promote(who.id, RANKS[roleOf(t.on.place)]);
     this.who(t.on.room);
   }
   /** The last heart is gone: banned, until the owner says otherwise. */
@@ -354,14 +408,12 @@ export class Hub {
       const { server, role } = await this.administered(s, d.id);
       // Administrators see to the game; what the server is called and who gets in is the owner's.
       if (role !== 'owner' && ['name', 'visibility', 'password', 'capacity'].some((k) => d[k] !== undefined)) refuse('denied', 'Only the owner of the server can change that.');
+      const asked = isPlain(d.rules) ? d.rules : {};
+      if (role !== 'owner' && ((asked.commands !== undefined && JSON.stringify(readRules(asked, server.rules).commands) !== JSON.stringify(server.rules.commands)) || (asked.commandBlocks !== undefined && (asked.commandBlocks !== false) !== (server.rules.commandBlocks !== false)))) refuse('denied', 'Only the owner of the server can change who may use commands.');
       const now = await this.directory.edit(server, d), room = this.rooms.get(server.id);
       if (room && !room.closed) {
         if (now.rules.mode === 'arena' && JSON.stringify(now.rules.arena) !== JSON.stringify(server.rules.arena)) await this.drop(room, 'restart', 'The arena is being changed. Join again.', true);
-        else {
-          room.applyRules(now.rules);
-          for (const o of this.on(room)) { o.on!.server = now; this.notice(o.account.id, { n: 'rules', rules: now.rules }); }
-          for (const line of changes(server.rules, now.rules)) this.system(room, line, 'info');
-        }
+        else this.changed(room, server, now);
       }
       return this.directory.info(now, await this.directory.place(now, s.account.id));
     },
@@ -506,9 +558,10 @@ export class Hub {
     const room = await this.room(server);
     if (s.joining !== mine || this.sessions.get(s.account.id) !== s) return refuse('stopped', 'You left before the world was ready.');
     if (full()) refuse('full', 'This server is full.');
-    const j = await room.join({ account: s.account, wire: s.wire, view: this.viewFor(d.view), layout: d.layout, ping: () => s.ping });
+    const j = await room.join({ account: s.account, wire: s.wire, view: this.viewFor(d.view), rank: RANKS[roleOf(place)], layout: d.layout, ping: () => s.ping });
     if (s.joining !== mine || this.sessions.get(s.account.id) !== s) { room.leave(s.account.id); return refuse('stopped', 'You left before the world was ready.'); }
     s.on = { server, room, place };
+    room.server.commands.house!.capacity = server.capacity;
     s.account.totals.joins++;
     place.visited = Date.now();
     await this.directory.visited(server, s.account);
@@ -570,11 +623,15 @@ export class Hub {
 
 const roleOf = (p: Place): Role => (p.role === 'owner' || p.role === 'admin' ? p.role : 'member');
 
+/** What a role may do with commands (see Source.level). */
+const RANKS: Record<Role, number> = { member: 0, admin: 3, owner: 4 };
+
 function changes(a: ServerRules, b: ServerRules): string[] {
   const out: string[] = [], on = (v: boolean) => (v ? 'on' : 'off');
   if (a.mode !== b.mode) out.push(`The game mode is now ${b.mode}`);
   if (a.difficulty !== b.difficulty) out.push(`The difficulty is now ${b.difficulty}`);
   if (a.pvp !== b.pvp) out.push(`Player combat is now ${on(b.pvp)}`);
   if (a.keepInventory !== b.keepInventory) out.push(`Keeping items on death is now ${on(b.keepInventory)}`);
+  if ((a.commandBlocks !== false) !== (b.commandBlocks !== false)) out.push(`Command blocks are now ${on(b.commandBlocks !== false)}`);
   return out;
 }

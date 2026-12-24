@@ -66,7 +66,10 @@ export interface MenuActions {
   skins(): void;
   options(back: () => void): void;
   playWorld(meta: WorldMeta): void;
-  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean): void;
+  createWorld(name: string, seed: string, mode: GameMode, difficulty: Difficulty, hardcore: boolean, flat: boolean, cheats: boolean): void;
+  /** May commands be used in the open world? Null where that is not for this menu to say. */
+  cheats(): boolean | null;
+  setCheats(on: boolean): void;
   /** The open world's difficulty, or null on the title screen. */
   difficulty(): { value: Difficulty; locked: boolean; hardcore?: boolean } | null;
   setDifficulty(d: Difficulty): void;
@@ -232,6 +235,7 @@ export class Menus {
       <button class="btn" data-action="mode">Game Mode: Survival</button>
       <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(4*var(--px))"></div>
       <button class="btn" data-action="difficulty">Difficulty: Normal</button>
+      <button class="btn" data-action="cheats">Allow Commands: OFF</button>
       <button class="btn" data-action="worldType" style="margin-bottom:calc(6*var(--px))">World Type: Default</button>
       <div class="btn-row">
         <button class="btn half" data-action="create">Create New World</button>
@@ -240,7 +244,7 @@ export class Menus {
     const modeBtn = el.querySelector<HTMLButtonElement>('[data-action=mode]')!;
     const hint = el.querySelector<HTMLDivElement>('[data-mode-hint]')!;
     const diffBtn = el.querySelector<HTMLButtonElement>('[data-action=difficulty]')!;
-    const updateMode = () => {
+    let updateMode = () => {
       modeBtn.textContent = `Game Mode: ${{ survival: 'Survival', hardcore: 'Hardcore', creative: 'Creative' }[mode]}`;
       hint.textContent = {
         survival: 'Gather blocks by breaking them. Hardness and tool rules apply.',
@@ -254,12 +258,18 @@ export class Menus {
     updateMode();
     modeBtn.addEventListener('click', () => { mode = modes[(modes.indexOf(mode) + 1) % modes.length]; updateMode(); });
     diffBtn.addEventListener('click', () => { difficulty = nextDifficulty(difficulty); updateMode(); });
+    // (Vanilla: on in Creative and off otherwise, until it is chosen; never on in Hardcore.)
+    let cheats: boolean | null = null;
+    const cheatBtn = el.querySelector<HTMLButtonElement>('[data-action=cheats]')!, may = () => mode !== 'hardcore' && (cheats ?? mode === 'creative');
+    updateMode = ((was) => () => { was(); cheatBtn.disabled = mode === 'hardcore'; cheatBtn.textContent = `Allow Commands: ${may() ? 'ON' : 'OFF'}`; })(updateMode);
+    updateMode();
+    cheatBtn.addEventListener('click', () => { cheats = !may(); updateMode(); });
     let flat = false;
     const typeBtn = el.querySelector<HTMLButtonElement>('[data-action=worldType]')!;
     typeBtn.addEventListener('click', () => { flat = !flat; typeBtn.textContent = `World Type: ${flat ? 'Superflat' : 'Default'}`; });
     const name = el.querySelector<HTMLInputElement>('#world-name')!;
     const seed = el.querySelector<HTMLInputElement>('#world-seed')!;
-    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat);
+    const submit = () => this.actions.createWorld(name.value.trim() || 'New World', seed.value, mode === 'creative' ? 'creative' : 'survival', mode === 'hardcore' ? 'hard' : difficulty, mode === 'hardcore', flat, may());
     el.querySelector('[data-action=create]')!.addEventListener('click', submit);
     el.querySelector('[data-action=cancel]')!.addEventListener('click', () => void this.worldList());
     for (const input of [name, seed]) input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') submit(); });
@@ -439,6 +449,16 @@ export class Menus {
       label();
       b.disabled = diff.locked;
       b.addEventListener('click', () => { value = nextDifficulty(value); this.actions.setDifficulty(value); label(); });
+      grid.appendChild(b);
+    }
+    let cheats = inGame ? this.actions.cheats() : null;
+    if (cheats !== null) {
+      const b = document.createElement('button'), label = () => { b.textContent = `Allow Commands: ${onOff(!!cheats)}`; };
+      b.className = 'btn';
+      b.dataset.action = 'cheats';
+      b.disabled = !!diff?.hardcore;
+      label();
+      b.addEventListener('click', () => { cheats = !cheats; this.actions.setCheats(cheats); label(); });
       grid.appendChild(b);
     }
     link('mouseTouch', 'Mouse & Touch...', () => this.mouseTouchOptions(() => this.options(back, inGame), inGame));

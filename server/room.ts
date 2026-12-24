@@ -31,7 +31,7 @@ export interface Wire {
   cork?(on: boolean): void;
 }
 
-export interface Member { account: Account; wire: Wire; view: number; layout?: unknown; /** Round trip in ms. */ ping(): number }
+export interface Member { account: Account; wire: Wire; view: number; /** What they may do here (see Source.level). */ rank?: number; layout?: unknown; /** Round trip in ms. */ ping(): number }
 
 /** For a body nobody is behind. */
 const NOBODY: Wire = { text: () => undefined, bytes: () => undefined, waiting: () => 0 };
@@ -65,6 +65,8 @@ export interface RoomHost {
   system(text: string, kind: 'join' | 'leave' | 'death' | 'info' | 'warn'): void;
   /** Throws unless this process still has the say over the worlds in the database. */
   ours(q: Sql): Promise<void>;
+  /** A command has changed one of the server's own rules. */
+  ruled?(change: Partial<Pick<ServerRules, 'pvp' | 'keepInventory' | 'difficulty'>>): void;
   /** Somebody has no hearts left. */
   outOfHearts(account: string, name: string): void;
   /** The room cannot go on. */
@@ -134,6 +136,7 @@ export class Room {
     this.world = new World(dimensionType(meta.dimension), seaLevelOf(meta.generator));
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
+      commands: meta.commands, land: meta.generator ?? 1,
     });
     this.levels = [this.server, ...otherServers(this.server, meta.seed, meta.dimensions)].map((server) => this.level(server, saved));
     this.dimensions = new Dimensions(this.levels[0], this.levels.slice(1));
@@ -152,6 +155,12 @@ export class Room {
       server.onSlain = (p, foe) => this.slain(p, foe);
       server.onLastLife = (p) => this.lookOn(p.id);
     }
+    const { commands } = this.server;
+    commands.match = !!setup;
+    commands.onMode = (p, mode) => this.given(p, mode);
+    commands.rules.heard.push((name, on) => { if (!this.ruling && (name === 'pvp' || name === 'keep_inventory')) this.host.ruled?.(name === 'pvp' ? { pvp: !!on } : { keepInventory: !!on }); });
+    this.server.onDifficulty = (difficulty) => { if (!this.ruling) this.host.ruled?.({ difficulty }); };
+    this.server.spawnMoved = () => { this.meta.spawn = { ...this.server.spawn }; this.groundKnown = true; this.spawnKept = false; };
     if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
     this.applyRules(rules);
   }
@@ -252,15 +261,16 @@ export class Room {
       if (this.hearts.get(id) === 0 && set !== 'spectator') this.hearts.delete(id);
       if (this.rules.mode === 'lifesteal') stats.hearts = this.hearts.get(id) ?? HEARTS;
       if (saved) { inventory.load(saved.inventory); stats.load(saved.stats); }
-      const mode: GameMode = set ?? this.baseMode;
+      const { mode: first } = this.server.commands, begins = !saved && first && first !== this.baseMode && !this.arena ? first : undefined, mode: GameMode = set ?? begins ?? this.baseMode;
       const p = createServerPlayer({
-        id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, inventory, stats,
+        id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, rank: m.rank ?? 0, tags: saved?.tags, inventory, stats,
         send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
       });
       p.outfit = m.account.outfit;
-      if (set) this.set.set(id, set); else this.set.delete(id);
+      if (set ?? begins) this.set.set(id, (set ?? begins)!); else this.set.delete(id);
       seat.p = p;
       this.dimensions.join(p);
+      this.server.commands.greet(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
       if (this.bound(id) > 0) this.host.notice(id, { n: 'combat', seconds: this.bound(id), foe: this.fights.get(id)!.foe });
@@ -317,7 +327,7 @@ export class Room {
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
       x: p.x, y: p.y, z: p.z, dimension: p.dimension, ...(p.portal.wait ? { portalWait: p.portal.wait } : {}), yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
-      spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
+      spawnPoint: p.spawnPoint, shoulders: p.shoulders, ...(p.tags.size ? { tags: [...p.tags] } : {}), set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
     };
   }
 
@@ -336,16 +346,25 @@ export class Room {
   private fights = new Map<string, { until: number; foe: string; id: string }>();
   private get baseMode(): GameMode { return this.rules.mode === 'creative' ? 'creative' : 'survival'; }
 
+  /** The rules are being set, not changed by a command. */
+  private ruling = false;
   applyRules(r: ServerRules): void {
+    this.ruling = true;
+    try { this.setRules(r); } finally { this.ruling = false; }
+  }
+  private setRules(r: ServerRules): void {
     const other = r.mode !== this.rules.mode;
     this.rules = r;
     for (const { server } of this.levels) {
       server.world.border = r.border ?? Infinity;
       server.world.changes++; // whoever stands still beyond it is not to stay there
       server.hardcore = r.mode === 'hardcore';
-      server.pvp = r.pvp || r.mode === 'arena';
-      server.keepInventory = r.keepInventory;
     }
+    const { commands } = this.server;
+    this.server.pvp = r.pvp || r.mode === 'arena';
+    this.server.keepInventory = r.keepInventory;
+    commands.reach = r.commands ?? {};
+    commands.allowBlocks(r.commandBlocks !== false && r.mode !== 'arena');
     if (this.arena) return;
     for (const l of this.levels) l.server.difficultyLocked = false;
     this.server.setDifficulty(r.difficulty);
@@ -363,12 +382,17 @@ export class Room {
   /** Give a player a mode of their own; the server's own mode takes it back. */
   setMode(id: string, mode: GameMode): void {
     if (this.arena) refuse('denied', 'Arena servers have no other modes.');
-    if (mode === this.baseMode) this.set.delete(id); else this.set.set(id, mode);
     const p = this.seats.get(id)?.p;
-    if (p && p.stats.hearts <= 0) { this.hearts.set(id, HEARTS); this.setHearts(p, HEARTS); }
+    if (p) this.given(p, mode);
     if (p) this.levelOf(id).server.setGameMode(p, mode);
     else refuse('missing', 'That player is not here.');
   }
+  private given(p: ServerPlayer, mode: GameMode): void {
+    if (mode === this.baseMode) this.set.delete(p.id); else this.set.set(p.id, mode);
+    if (p.stats.hearts <= 0) { this.hearts.set(p.id, HEARTS); this.setHearts(p, HEARTS); }
+  }
+  /** Somebody may do more or less here than before. */
+  promote(id: string, rank: number): void { const p = this.seats.get(id)?.p; if (p) this.server.commands.promote(p, rank); }
   // --- Hearts, and fights nobody walks out of ----------------------------------------
 
   /** The hearts everyone has on this world as a lifesteal server, kept through other modes. */
@@ -569,7 +593,7 @@ export class Room {
       const { sim } = this.server;
       Object.assign(this.meta, {
         weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited), dimensions: this.dimensions.state(),
-        difficulty: this.server.difficulty, lastPlayed: now,
+        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(),
       });
       const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
       this.saveTimes.add(performance.now() - from);

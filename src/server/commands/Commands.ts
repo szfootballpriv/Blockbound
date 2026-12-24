@@ -1,4 +1,5 @@
 import { SOUND_NAMES, type SoundName } from '../../audio/names';
+import { HOUSE, LEVELS, type Reach } from '../../commands/names';
 import { CommandError } from '../../commands/reader';
 import { plain, type Fill, type Rich } from '../../commands/rich';
 import { parse, run, suggest, type Node, type Parsed } from '../../commands/tree';
@@ -11,22 +12,18 @@ import { find, readSelector } from './selectors';
 import { change, type Source } from './source';
 import { Reader } from '../../commands/reader';
 
-/** Who may use a command, as an owner sets it; 'usual' ones are not listed. */
-export type Reach = 'everyone' | 'admins' | 'owner';
-export const REACHES: readonly Reach[] = ['everyone', 'admins', 'owner'];
-
 /** What only whoever runs the place players come and go at can do (online servers). */
 export interface House {
-  /** Names of members and guests that are not here now, too. */
-  known(): string[];
-  banned(): { name: string; reason: string; until?: number }[];
+  /** Those who have been here, too; as far as is known this moment. */
+  known(): { name: string; banned: boolean }[];
+  bans(): Promise<{ name: string; reason: string; until?: number }[]>;
   /** Does something to a player, by name, in the name of `by`; says what it did, or throws a CommandError. Some take a moment. */
   act(what: 'kick' | 'ban' | 'pardon' | 'op' | 'deop', name: string, by: string | null, more?: string): Promise<string>;
   capacity: number;
   /** Why someone may not write here, or not to somebody; null when they may. */
   mayWrite(from: string, to: string | null): string | null;
-  /** Does one player hear what another writes? */
-  hears(to: string, from: string): boolean;
+  /** Does one player hear what another writes? If so, they have heard it now. */
+  hears(to: string, from: string, text: string): boolean;
   /** Text as it may be shown to a player who does not want foul words. */
   tame(text: string, to: string): string;
 }
@@ -44,6 +41,10 @@ export class Commands {
   /** May command blocks be placed, edited and run at all? */
   blocks = true;
   house: House | null = null;
+  /** In a match, only what everyone may do, and what is about who is there. */
+  match = false;
+  /** A command has put a player into a mode. */
+  onMode: ((p: ServerPlayer, mode: GameMode) => void) | null = null;
   /** The mode players begin in, when it was changed. */
   mode: GameMode | null;
   /** Searches that take longer than a tick may. */
@@ -55,9 +56,12 @@ export class Commands {
     this.rules = new GameRules(saved?.rules);
     this.scores = new Scoreboard(saved?.scores);
     this.mode = saved?.mode ?? null;
+    this.cheats = saved?.cheats ?? null;
   }
+  /** `cheats`: may whoever plays alone use commands? (As the world says; kept with it.) */
+  cheats: boolean | null = null;
   save(): SavedCommands | undefined {
-    const out: SavedCommands = {}, rules = this.rules.save(), scores = this.scores.save();
+    const out: SavedCommands = this.cheats === null ? {} : { cheats: this.cheats }, rules = this.rules.save(), scores = this.scores.save();
     if (rules) out.rules = rules;
     if (scores) out.scores = scores;
     if (this.mode) out.mode = this.mode;
@@ -75,7 +79,10 @@ export class Commands {
     const usual = LEVELS[name] ?? 2, r = Object.hasOwn(this.reach, name) ? this.reach[name] : undefined;
     return r === 'everyone' ? 0 : r === 'admins' ? Math.max(2, Math.min(3, usual)) : r === 'owner' ? 4 : usual;
   }
-  allows(s: Source, name: string): boolean { return s.level >= this.needed(name) && (this.house !== null || !HOUSE.has(name)); }
+  allows(s: Source, name: string): boolean {
+    const house = HOUSE.has(name);
+    return s.level >= (house ? Math.max(3, this.needed(name)) : this.needed(name)) && (this.house !== null || !house) && (!this.match || house || LEVELS[name] === 0);
+  }
   source(server: GameServer, p: ServerPlayer): Source {
     return { commands: this, server, being: new Being(server, p), name: p.name, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, eyes: false, level: p.rank, out: (text, tone) => p.send({ t: 'line', text, ...(tone === 'bad' ? { tone } : {}) }), quiet: false, back: [] };
   }
@@ -122,7 +129,7 @@ export class Commands {
   say(text: Rich, from: ServerPlayer | null = null): void {
     const no = from && this.house?.mayWrite(from.id, null);
     if (no) throw new CommandError(no);
-    for (const p of this.everyone()) if (!from || p === from || !this.house || this.house.hears(p.id, from.id)) p.send({ t: 'line', text: from ? this.tame(text, p) : text });
+    for (const p of this.everyone()) if (!from || p === from || !this.house || this.house.hears(p.id, from.id, plain(text))) p.send({ t: 'line', text: from ? this.tame(text, p) : text });
     this.heard?.(plain(text));
   }
   /** What one player writes, as another gets to see it. */
@@ -201,4 +208,4 @@ let root: Node<Source> | null = null;
 export const ROOT = (): Node<Source> => (root ??= allCommands());
 
 // (These use what is above: they come last.)
-import { HOUSE, LEVELS, allCommands } from './all';
+import { allCommands } from './all';

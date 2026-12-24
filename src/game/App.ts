@@ -14,7 +14,7 @@ import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
 import { SleepScreen } from '../ui/SleepScreen';
 import { Menus } from '../ui/Menus';
-import { Game } from './Game';
+import { Game, type Words } from './Game';
 import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/SoundEngine';
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
@@ -26,6 +26,7 @@ import { ARENA_NAMES } from '../pvp/arena';
 import { cleanSetup, type KitLayout, type MatchSetup } from '../pvp/kit';
 import { drillSetup, type Drill } from '../pvp/training';
 import type { MatchState } from '../pvp/match';
+import { Titles } from '../ui/Titles';
 import { MatchHud } from '../ui/MatchHud';
 import { PvpMenus } from '../ui/PvpMenus';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
@@ -87,6 +88,7 @@ export class App {
   readonly online = new Online();
   readonly onlineMenus: OnlineMenus;
   readonly chat: Chat;
+  readonly titles: Titles;
   readonly signEditor: SignEditor;
   /** The player's skins, their way to and from the server, and the screens for them. */
   readonly wardrobe = new Wardrobe();
@@ -162,7 +164,7 @@ export class App {
       location.reload();
     };
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
-    this.kbm.onChat = () => { if (!this.game?.link || this.game.state !== 'playing') return false; this.openChat(); return this.chat.open; };
+    this.kbm.onChat = (command) => { if (this.game?.state !== 'playing') return false; this.openChat(undefined, command ? '/' : ''); return this.chat.open; };
     this.pad = new Gamepad(uiRoot, this.input, () => this.settings);
     this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot), (slot) => {
       const g = this.game;
@@ -200,7 +202,9 @@ export class App {
       skins: () => this.openSkins(() => this.menus.mainMenu()),
       options: (back) => this.menus.options(back, !!this.game),
       playWorld: (meta) => this.once(() => this.startWorld(meta)),
-      createWorld: (name, seed, mode, difficulty, hardcore, flat) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat)),
+      createWorld: (name, seed, mode, difficulty, hardcore, flat, cheats) => this.once(() => this.createWorld(name, seed, mode, difficulty, hardcore, flat, cheats)),
+      cheats: () => (this.game && !this.session && !this.game.link ? this.game.cheats : null),
+      setCheats: (on) => { if (this.game) this.game.cheats = on; },
       difficulty: () => (this.game && !this.session && !(this.game.link && (this.online.role === 'member' || this.online.rules?.mode === 'arena')) ? { value: this.game.difficulty, locked: this.game.difficultyLocked, hardcore: !!this.game.meta.hardcore } : null),
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
@@ -224,7 +228,13 @@ export class App {
       click: () => this.ui.click(),
     });
     this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
-    this.chat = new Chat(uiRoot, this.online, { close: () => this.chatClosed() });
+    this.titles = new Titles(uiRoot);
+    this.chat = new Chat(uiRoot, this.online, {
+      close: () => this.chatClosed(),
+      command: (text) => this.game?.send({ t: 'command', text }),
+      advise: (id, text) => this.game?.send({ t: 'suggest', id, text }),
+      alone: (text) => this.chat.addRich([{ s: `<${this.game?.playerName ?? 'Player'}> ${text}` }]),
+    });
     this.onlineMenus = new OnlineMenus(this.menus, this.online, {
       play: (id, password) => this.once(() => this.joinServer(id, password)),
       arenaSetup: (setup, done) => this.pvpMenus.setupScreen({ setup, done }),
@@ -367,14 +377,14 @@ export class App {
     this.prevSettings = { ...s };
   }
 
-  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false): Promise<void> {
+  private async createWorld(name: string, seedInput: string, mode: GameMode, difficulty: Difficulty = 'normal', hardcore = false, flat = false, cheats = mode === 'creative'): Promise<void> {
     const seed = seedFromString(seedInput);
     const now = Date.now();
     const meta: WorldMeta = {
       id: newWorldId(), name, seedText: seedInput.trim() || String(seed), seed, gameMode: mode,
       dimension: 'blockbound:overworld', created: now, lastPlayed: now, playTime: 0, spawn: null, version: SAVE_VERSION, generator: CURRENT_GENERATOR + (flat ? FLAT : 0),
       // Hardcore (vanilla): survival, Hard and locked.
-      difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}),
+      difficulty: hardcore ? 'hard' : difficulty, ...(hardcore ? { hardcore: true, difficultyLocked: true } : {}), commands: { cheats },
     };
     await this.storage.saveWorld(meta);
     await this.startWorld(meta);
@@ -540,13 +550,13 @@ export class App {
     this.matchHud.setVisible(!!this.online.match);
   }
 
-  private openChat(to?: string): void {
+  private openChat(to?: string, text = ''): void {
     const g = this.game;
-    if (!g?.link || (g.state !== 'playing' && g.state !== 'paused')) return;
+    if (!g || this.session || (g.state !== 'playing' && g.state !== 'paused')) return;
     g.setState('inventory'); // the player stands still, and the world goes on
     this.kbm.unlock();
     this.touch.reset();
-    this.chat.show(to);
+    this.chat.show(to, text);
   }
   private chatClosed(): void {
     const g = this.game;
@@ -582,6 +592,7 @@ export class App {
         toast: (m) => this.hud.toast(m),
         onStats: (st) => this.hud.setStats(st, !mortal(this.game?.mode ?? meta.gameMode)),
         onGameMode: () => this.applyGameMode(),
+        onWords: (m) => this.onWords(m),
         onHurt: () => this.hud.hurtFlash(),
         onMenu: (menu) => this.onMenu(menu),
         onDeath: (message, score) => this.onDeath(message, score),
@@ -599,6 +610,8 @@ export class App {
       ready?.(game);
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
+      // (The chat of a server is opened by `enterServer`, with what was said before.)
+      if (!link && !this.session) { this.chat.setVisible(true, true); this.touch.setChat(true); }
       if (link) game.setBorder(this.online.rules?.border);
       this.hud.setHardcore(this.oneLife(game));
       this.hud.setCombat(link ? this.online.combat : null);
@@ -621,6 +634,14 @@ export class App {
       if (link) { if (this.online.connected) { this.online.leave(); this.menus.message('Could Not Join', String(e instanceof Error ? e.message : e), 'Back to Servers', () => void this.onlineMenus.open()); } return; }
       this.menus.message('Failed to load world', String(e instanceof Error ? e.message : e), 'Back to title', () => this.menus.mainMenu());
     }
+  }
+
+  /** The game says something in the chat or over the world. */
+  private onWords(m: Words): void {
+    if (m.t === 'line') this.chat.addRich(m.text, m.tone);
+    else if (m.t === 'suggestions') this.chat.advise(m);
+    else if (m.t === 'sidebar') this.titles.setSidebar(m.view);
+    else this.titles.take(m, performance.now());
   }
 
   /** HUD and touch controls for the player's game mode (spectators see only the world). */
@@ -753,6 +774,8 @@ export class App {
     g.setState('dead');
     // Between rounds there is nothing to choose: the next one begins by itself.
     if (this.session || (g.link && this.online.rules?.mode === 'arena')) { this.touch.reset(); return; }
+    // (The rule immediate_respawn: there is no screen for it.)
+    if (g.told.immediate_respawn) { this.touch.reset(); g.respawn(); return; }
     this.kbm.unlock();
     this.touch.reset();
     this.touch.enabled = false;
@@ -855,6 +878,7 @@ export class App {
     this.menus.loading(g.link ? 'Leaving the server...' : this.session ? 'Leaving the arena...' : 'Saving world...', 1);
     this.chat.setVisible(false);
     this.touch.setChat(false);
+    this.titles.clear();
     this.session = null;
     this.ui.noFight();
     this.resultAt = 0;
@@ -924,6 +948,7 @@ export class App {
       if (this.input.consume('pause')) this.pause();
       else if (this.input.consume('inventory')) this.openInventory();
       else if (this.input.consume('chat')) this.openChat();
+      else if (this.input.consume('command')) this.openChat(undefined, '/');
     } else if (this.signEditor.open) {
       if (this.input.consume('pause')) this.signEditor.finish();
       else if (g && Math.hypot(g.physics.x - this.signEditor.where!.x - 0.5, g.physics.z - this.signEditor.where!.z - 0.5) > 8) this.signEditor.finish();
@@ -956,6 +981,7 @@ export class App {
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.setPortal(g.portalView);
     this.hud.update(now);
+    this.titles.frame(now);
     if (this.game) { this.hud.setEffects(this.game.effects.all, this.inventoryScreen.listsEffects); this.inventoryScreen.setEffects(this.game.effects.all); }
     this.hud.setMount(this.game?.mountHud() ?? null);
     const boat = g.craftHud();
@@ -972,7 +998,7 @@ export class App {
       this.touch.setUseItem(held && g.state === 'playing' ? itemIcon(held.item, held.loaded ? 'crossbow_arrow' : null) : null);
     }
     // Not in a match: there is nowhere to go back to.
-    this.hud.setCoords(this.settings.showCoords && !this.showDebug && g.world.dimension.id !== ARENA.id ? g.physics : null);
+    this.hud.setCoords(this.settings.showCoords && !g.told.reduced_debug_info && !this.showDebug && g.world.dimension.id !== ARENA.id ? g.physics : null);
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.25;

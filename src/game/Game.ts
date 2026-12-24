@@ -59,6 +59,8 @@ import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/bio
 import { createGenerator } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
 import { hasSound, type SoundEngine } from '../audio/SoundEngine';
+import { SOURCES } from '../audio/categories';
+import { showSparks } from '../engine/sparks';
 import { GameSounds } from './GameSounds';
 import { GAME_VERSION } from '../version';
 
@@ -88,7 +90,10 @@ export interface GameHooks {
   onTravel?(to: DimensionType | null): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
+  /** Something for the chat, the writing in it, or the big words and the list of scores over the world. */
+  onWords?(msg: Words): void;
 }
+export type Words = Extract<ServerMessage, { t: 'line' | 'suggestions' | 'sidebar' | 'title' }>;
 
 const DEG = Math.PI / 180;
 const AUTOSAVE_MS = 30_000;
@@ -141,6 +146,11 @@ export class Game {
   /** World difficulty as last told by the server. */
   difficulty: Difficulty = 'normal';
   difficultyLocked = false;
+  /** What one may do here: 0 plays, 2 and up uses commands, 4 owns the place; and whether there are command blocks. */
+  rank = 0;
+  commandBlocks = false;
+  /** Game rules this page goes by. */
+  readonly told = { immediate_respawn: false, reduced_debug_info: false };
   /** This player's game mode: the world's, or spectator after dying in Hardcore. */
   mode: GameMode;
   readonly hand: HeldItem;
@@ -241,6 +251,7 @@ export class Game {
     const main = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
       inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
+      commands: meta.commands, land: meta.generator ?? 1,
     });
     const realm = (server: GameServer): Realm => {
       const chunks = new ChunkManager(server.world, pool, storage, chunkStorageId(meta.id, server.world.dimension.id, meta.dimension), savedKeys);
@@ -424,6 +435,7 @@ export class Game {
         const p = this.physics;
         Object.assign(p, { x: msg.x, y: msg.y, z: msg.z, vx: 0, vy: 0, vz: 0, onGround: false });
         if (msg.yaw !== undefined) this.yaw = msg.yaw;
+        if (msg.pitch !== undefined) this.pitch = msg.pitch;
         this.prev = { x: msg.x, y: msg.y, z: msg.z };
         this.teleportId = msg.tp;
         if (this.trip) this.trip.there = true;
@@ -553,7 +565,12 @@ export class Game {
         }
         break;
       case 'blockData': this.decor.set(msg.x, msg.y, msg.z, msg.data, msg.played); break;
-      case 'sound': if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch }); break;
+      case 'sound': if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch, category: msg.category }); break;
+      case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
+      case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
+      case 'particle': showSparks(this.particles, msg); break;
+      case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
+      case 'gamerule': this.told[msg.name] = msg.value; break;
       case 'editSign': this.hooks.onEditSign(msg); break;
       case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {
@@ -703,8 +720,24 @@ export class Game {
       id: this.playerId, x: this.physics.x, y: this.physics.y, z: this.physics.z, yaw: this.yaw, pitch: this.pitch,
       flying: this.physics.flying, gameMode: this.mode, op: !!this.storage, inventory: inv, stats, send: (m) => this.receive(m),
       spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: this.world.dimension.id, portalWait: saved?.portalWait,
+      rank: this.cheats ? 4 : 0, tags: saved?.tags,
     });
+    const { server } = dims.main;
+    server.spawnMoved = () => { this.meta.spawn = { ...server.spawn }; };
     dims.join(this.serverPlayer);
+    server.commands.greet(this.serverPlayer);
+  }
+
+  /** What the player is called here. */
+  get playerName(): string { return this.serverPlayer?.name ?? 'Player'; }
+  /** May commands be used in this world of one's own? As it was made; without a word on it, in Creative (vanilla). */
+  get cheats(): boolean { return !!this.storage && !this.link && (this.meta.commands?.cheats ?? this.meta.gameMode === 'creative'); }
+  set cheats(on: boolean) {
+    if (!this.storage || this.link) return;
+    const { commands } = this.dimensions!.main.server;
+    commands.cheats = on;
+    this.meta.commands = { ...this.meta.commands, cheats: on };
+    if (this.serverPlayer) commands.promote(this.serverPlayer, on ? 4 : 0);
   }
 
   /** The server elsewhere has put the player into its world already. */
@@ -1153,7 +1186,7 @@ export class Game {
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
     }
     this.link?.flush(); // a click does not wait for the next tick
-    const t = this.interaction.target;
+    const t = this.mode === 'adventure' ? null : this.interaction.target; // (nothing to be broken there: vanilla shows no frame)
     const stalk = !!t && !!B.BAMBOO_STATE[t.block];
     this.renderer.setOutline(t ? this.outlineBox(t) : null, t ? t.x + (stalk ? B.bambooShiftX(t.x, t.z) : 0) : 0, t?.y, t ? t.z + (stalk ? B.bambooShiftZ(t.x, t.z) : 0) : 0);
     const b = this.interaction.breaking;
@@ -1663,6 +1696,8 @@ export class Game {
       const dims = this.dimensions!, main = dims.main.server;
       dims.prepareSave();
       for (const c of this.streams.values()) await c.saveAll();
+      this.meta.commands = main.commands.save();
+      this.meta.gameMode = main.commands.mode ?? this.meta.gameMode; // (/defaultgamemode)
       if (this.serverPlayer) {
         // On the way they are still where they left from.
         const at = dims.travelling(this.playerId) || this.trip ? this.serverPlayer : this.physics;
@@ -1672,6 +1707,7 @@ export class Game {
           stats: this.serverPlayer.stats.save(),
           spawnPoint: this.serverPlayer.spawnPoint, shoulders: this.serverPlayer.shoulders,
           gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
+          tags: this.serverPlayer.tags.size ? [...this.serverPlayer.tags] : undefined,
         });
       }
       this.meta.weather = { ...main.sim.weather };
@@ -1798,8 +1834,8 @@ export class Game {
     const st = this.chunkRenderer.stats();
     const mem = (performance as unknown as { memory?: { usedJSHeapSize: number; totalJSHeapSize: number } }).memory;
     const t = this.interaction.target;
-    const sel = this.inventory.slots[this.inventory.selected];
-    return [
+    const sel = this.inventory.slots[this.inventory.selected], secret = this.told.reduced_debug_info;
+    const lines = [
       `${GAME_VERSION}  ${this.world.dimension.id}`,
       `${fps} fps  draw calls: ${ri.calls}  triangles: ${(ri.triangles / 1000).toFixed(1)}k`,
       `XYZ: ${p.x.toFixed(3)} / ${p.y.toFixed(3)} / ${p.z.toFixed(3)}`,
@@ -1819,5 +1855,6 @@ export class Game {
       `Holding: ${sel ? `${getItem(sel.item)?.displayName} x${sel.count}` : 'nothing'}`,
       this.link ? 'Seed: known to the server' : `Seed: ${this.meta.seed}`,
     ];
+    return secret ? lines.filter((l) => !/^(XYZ|Block|Facing|Biome|Target|Seed):/.test(l)) : lines;
   }
 }

@@ -1,4 +1,4 @@
-import type { PlayOptions, SoundEngine } from '../audio/SoundEngine';
+import type { PlayOptions, SoundCategory, SoundEngine } from '../audio/SoundEngine';
 import { Soundscape } from '../audio/Soundscape';
 import { blockSounds } from '../audio/blocks';
 import { fxSounds } from '../audio/effects';
@@ -54,6 +54,7 @@ export class GameSounds {
   }
 
   play(name: SoundName, o?: PlayOptions): void { this.snd?.play(name, o); }
+  silence(name?: string, category?: SoundCategory): void { this.snd?.hush(name, category); }
 
   // ---- What the server tells of ----
 

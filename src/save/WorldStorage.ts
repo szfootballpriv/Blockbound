@@ -1,4 +1,5 @@
 import type { DimensionState } from '../server/Dimensions';
+import type { SavedCommands } from '../server/commands/Commands';
 import type { SpawnPoint } from '../server/GameServer';
 import type { SavedMob } from '../server/mobs/Mob';
 import type { TimeState, WeatherState } from '../server/WorldSim';
@@ -42,6 +43,8 @@ export interface WorldMeta {
   difficultyLocked?: boolean;
   /** Hardcore world (vanilla): survival locked at Hard, and a death leaves the player spectating. */
   hardcore?: boolean;
+  /** Game rules, scores, and whether commands may be used by whoever plays alone (missing: only in Creative worlds). */
+  commands?: SavedCommands;
 }
 
 export interface PlayerData {
@@ -60,6 +63,8 @@ export interface PlayerData {
   portalWait?: number;
   /** Respawn point: the head of the bed last slept in (null or missing: world spawn). */
   spawnPoint?: SpawnPoint | null;
+  /** Given by `/tag`. */
+  tags?: string[];
   /** Parrots on the player's shoulders. */
   shoulders?: SavedMob[];
   /** The player's own game mode when it differs from the world's (spectator after a hardcore death). */

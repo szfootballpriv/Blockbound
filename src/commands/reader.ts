@@ -69,6 +69,9 @@ export class Reader {
 /** A name without the namespaces everything here is in. */
 export const bare = (s: string): string => s.replace(/^(minecraft|blockbound):/, '');
 
+/** A name as it is written in a command: in quotes when it has more in it than plain letters. */
+export const written = (s: string): string => (/^[0-9A-Za-z_\-.+]+$/.test(s) ? s : `"${s.replace(/["\\]/g, '\\$&')}"`);
+
 /** An error as Java shows it: what is wrong, and the last ten letters before it. */
 export function errorLines(e: CommandError): string[] {
   if (e.input === undefined || e.at === undefined || e.at < 0) return [e.message];

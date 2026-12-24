@@ -4,7 +4,7 @@ import { keyMap, type BindId, type Keys } from './bindings';
 import { degreesPerPixel, type Settings } from '../game/settings';
 
 /** Things done as a key goes down; the others last for as long as it is held. */
-const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', clip: 'clip', chat: 'chat', attack: 'attack', use: 'use', pick: 'pick' };
+const PRESSES: Partial<Record<BindId, PressAction>> = { inventory: 'inventory', swapHands: 'swapHands', debug: 'debug', clip: 'clip', chat: 'chat', command: 'command', attack: 'attack', use: 'use', pick: 'pick' };
 
 /**
  * Keyboard + mouse controller with pointer lock. What each key and button
@@ -21,7 +21,7 @@ export class KeyboardMouse {
   private handlers: [EventTarget, string, EventListener, AddEventListenerOptions?][] = [];
 
   /** Opens the chat at once, if this is the time for it: waiting for the next picture would lose what is typed until then. */
-  onChat: (() => boolean) | null = null;
+  onChat: ((command: boolean) => boolean) | null = null;
 
   constructor(private canvas: HTMLCanvasElement, private input: InputState, private settings: () => Settings, private onPointerLockLost: () => void) {
     this.on(window, 'keydown', (e) => this.keyDown(e as KeyboardEvent));
@@ -119,9 +119,11 @@ export class KeyboardMouse {
     if (!this.enabled) return;
     if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
     const code = e.code, acts = this.map.get(code) ?? [], ctrl = e.ctrlKey || e.metaKey;
-    if (!e.repeat && acts.includes('chat') && this.onChat?.()) { e.preventDefault(); return; }
+    // (A slash is a slash wherever it is on the keyboard, unless that key does something else.)
+    const slash = acts.includes('command') || (e.key === '/' && !acts.length);
+    if (!e.repeat && (slash || acts.includes('chat')) && this.onChat?.(slash)) { e.preventDefault(); return; }
     // A key of the game does nothing else: not Ctrl+S or Ctrl+D while sprinting, no scrolling, no other focus.
-    if (code === 'Escape' || code === 'Space' || code === 'Tab' || acts.some((a) => a !== 'chat') || (acts.length && this.locked)) e.preventDefault(); // (or the chat key would be the first letter of the line)
+    if (code === 'Escape' || code === 'Space' || code === 'Tab' || acts.some((a) => a !== 'chat' && a !== 'command') || (acts.length && this.locked)) e.preventDefault(); // (or the chat key would be the first letter of the line)
     if (code === 'Escape') { if (!e.repeat) this.input.press('pause'); return; }
     if (!e.repeat || acts.includes('drop')) this.down(code, acts, ctrl, e.timeStamp, e.repeat);
   }
