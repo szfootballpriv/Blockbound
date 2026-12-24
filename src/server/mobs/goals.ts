@@ -432,8 +432,9 @@ export class StrollGoal extends Goal {
   private target: { x: number; y: number; z: number } | null = null;
   constructor(m: Mob, env: MobEnv, private speed: number, private interval = 120) { super(m, env); }
   canUse(): boolean {
-    // Mobs far from every player stay put (vanilla: noActionTime >= 100 stops random strolling).
-    if (this.m.noActionTime >= 100 && this.m.def.category === 'monster') return false;
+    // Mobs far from every player stay put (vanilla: noActionTime >= 100, counted from 32 blocks away, stops random strolling).
+    // Animals do so only where nobody can make them out.
+    if (this.m.noActionTime >= 100 && (this.m.def.category === 'monster' || this.m.far)) return false;
     if (Math.floor(this.env.rand() * this.interval) !== 0) return false;
     const monster = this.m.def.category === 'monster';
     // Animals prefer grass; monsters prefer the dark (vanilla getWalkTargetValue).

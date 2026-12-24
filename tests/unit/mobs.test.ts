@@ -329,9 +329,9 @@ describe('mob spawning and saving', () => {
       counts.push(total);
       void run;
     }
-    // 169 plains chunks at ~0.11 groups of 4 each.
-    expect(counts[0]).toBeGreaterThan(20);
-    expect(counts[0]).toBeLessThan(160);
+    // 169 plains chunks at ~0.33 groups of 4 each.
+    expect(counts[0]).toBeGreaterThan(130);
+    expect(counts[0]).toBeLessThan(330);
     expect(counts[1]).toBe(counts[0]);
   });
 

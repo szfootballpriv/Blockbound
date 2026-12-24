@@ -169,7 +169,7 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
 - **Update 8.7, Smoother Online Play, Clips and Animal Fights:** quicker joining and
   less lag on small servers, mounts and boats that answer at once, faster pictures,
   clips of the last 16 seconds to 5 minutes, Fullbright, mouse buttons as keys, spears
-  in PvP kits; wild animals fight their rivals, mend after a meal and leave meat of
+  in PvP kits; three times the animals, and wild ones fight their rivals, mend after a meal and leave meat of
   their own. Results in [docs/STAGE8_7_REPORT.md](docs/STAGE8_7_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or

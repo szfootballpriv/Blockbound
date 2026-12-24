@@ -172,7 +172,6 @@ describe('a troop of gorillas', () => {
       const back = server.mobs.load(JSON.parse(JSON.stringify(boss.save())))!;
       expect([back.outcast, leads(back)]).toEqual([true, false]);
     }
-    if (process.env.SAY) console.log('challenger won', won, 'lost', lost);
     expect(won).toBeGreaterThanOrEqual(2);
     expect(lost).toBeGreaterThanOrEqual(2);
   }, 40_000);

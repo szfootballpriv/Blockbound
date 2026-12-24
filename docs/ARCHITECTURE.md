@@ -829,11 +829,12 @@ current Java Edition. Models, skins and sounds are this game's own.
     Hard ×1.5. Damage is reduced by armor.
   - Spider eyes poison you. Raw chicken and rotten flesh can give Hunger.
 - **Spawning (`server/mobs/spawner.ts`, `manager.chunkGenerated`):**
-  - Animals: groups are placed when a chunk is generated (chance 0.1 per
-    group, biome tables). Later, every 400 ticks, animals spawn on lit
-    grass (light above 8).
+  - Animals: groups are placed when a chunk is generated (chance 0.25 for
+    each further group, biome tables; vanilla: 0.1). Later, every 400 ticks,
+    animals spawn on lit grass (light above 8). Big wild animals (`risky`)
+    are never born within 40 blocks of the world spawn.
   - Monsters follow `NaturalSpawner`:
-    - The cap is 70 (10 for creatures), scaled by the number of chunks
+    - The cap is 70 (60 for creatures; vanilla: 10), scaled by the number of chunks
       within 128 blocks of a player divided by 289.
     - Each tick, 3 groups wander from a random point in each chunk, with
       at most 4 mobs per chunk.
@@ -1353,6 +1354,7 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **A step on a small server** (`server/mobs/manager.ts`, `Mob.moveOn`, `World.changes`). A mob that stands still is not
   worked out again while the world has not changed. Plain land animals and monsters (`DOZERS`) farther than 48 blocks from
   every player have their turn every fourth tick; anything with habits that run by a clock is not on that list.
+  Animals more than 64 blocks from everybody (`Mob.far`) do not set out on strolls (vanilla: from 32 blocks on).
   `server/room.ts` lets small messages wait for the tick's movement message and sends them in one write (`cork`).
 - **Joining** (`server/roomChunks.ts` `keep`, `whole`). Land around the spawn and the places players left is stored, as
   reading costs an eighth of making. While everybody in a room is still arriving, only some of its ticks are run.
