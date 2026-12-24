@@ -14,3 +14,14 @@ In the player's own words:
 6. **Potion effects** show how long they last.
 7. **Armor durability** on the left of the screen, can be shown or hidden.
 8. **Low fire** option: flames on the screen much lower.
+
+## What was decided where the wish left it open
+
+- **Modes:** `lifesteal` and `hardcore` join survival, creative and PvP practice as modes of a server (`ServerRules.mode`). Lifesteal always has player combat on.
+- **Hearts** belong to the player's data on that world: 10 to begin with, 1 to 20. Killing counts by hand, by arrow and whatever else a player throws, and when somebody dies of anything within 5 seconds of a player's hit (Java's kill credit), so nobody jumps off a cliff to save a heart. At 20 the killer gains nothing, the dead still lose one. Changing the server to another mode keeps the hearts for when it is changed back, and everybody has ten meanwhile.
+- **No hearts left:** banned without an end, by "Out of hearts". Whoever is let back in by the owner begins with ten. The owner cannot be shut out of their own server: they watch as a spectator, until they put themselves back to survival.
+- **Hardcore server:** Hard, locked; one life, then a spectator there. The owner can bring somebody back with the mode button in the list of players.
+- **Border:** measured from the middle of the map (0, 0), as the coordinates on the screen show it: with 2000, x and z stay within -2000 and 2000 in every dimension and at every height. A shimmering wall near it. The server has the last word: riding, boats, portals, spectators and pushes end inside as well, and nothing is built or broken beyond it.
+- **Combat logging:** any hit between two players puts both in combat for 15 seconds, begun anew with every hit. Leaving by the menu asks first, then kills on the spot: things drop there, and it counts as a kill by the other. A lost connection (or a closed page) leaves the body standing until the time is up; back before that, nothing is lost, else it dies. Kicks, bans and restarts of the server never count.
+- **Mace limit** comes together with maces.
+- **On the screen:** combat timer, potion timers and armor durability are shown unless hidden in Options; low fire is off unless chosen.
