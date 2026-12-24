@@ -2,6 +2,7 @@ import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
+import { MEAT_ANIMALS, WILD_MEAT } from './wildMeat';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
@@ -193,6 +194,11 @@ add({ id: 'blockbound:mutton', displayName: 'Raw Mutton', food: { nutrition: 2, 
 add({ id: 'blockbound:cooked_mutton', displayName: 'Cooked Mutton', food: { nutrition: 6, saturationModifier: 0.8 } });
 add({ id: 'blockbound:chicken', displayName: 'Raw Chicken', food: { nutrition: 2, saturationModifier: 0.3, effects: [{ id: 'hunger', duration: 600, amplifier: 0, chance: 0.3 }] } });
 add({ id: 'blockbound:cooked_chicken', displayName: 'Cooked Chicken', food: { nutrition: 6, saturationModifier: 0.6 } });
+for (const a of MEAT_ANIMALS) {
+  const m = WILD_MEAT[a];
+  add({ id: `blockbound:${a}_meat`, displayName: `Raw ${m.name}`, food: { nutrition: m.raw, saturationModifier: 0.3, effects: [{ id: 'hunger', duration: 600, amplifier: 0, chance: 0.3 }] } });
+  add({ id: `blockbound:cooked_${a}_meat`, displayName: `Cooked ${m.name}`, food: { nutrition: m.cooked, saturationModifier: m.fill } });
+}
 add({ id: 'blockbound:rotten_flesh', displayName: 'Rotten Flesh', food: { nutrition: 4, saturationModifier: 0.1, effects: [{ id: 'hunger', duration: 600, amplifier: 0, chance: 0.8 }] } });
 add({ id: 'blockbound:spider_eye', displayName: 'Spider Eye', food: { nutrition: 2, saturationModifier: 0.8, effects: [{ id: 'poison', duration: 100, amplifier: 0, chance: 1 }] } });
 add({ id: 'blockbound:leather', displayName: 'Leather' });

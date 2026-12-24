@@ -542,6 +542,7 @@ export class EatGrassGoal extends Goal {
   tick(): void {
     this.time = Math.max(0, this.time - 1);
     if (this.time !== 4) return;
+    this.m.eats(0.25);
     const x = Math.floor(this.m.x), y = Math.floor(this.m.y), z = Math.floor(this.m.z);
     const w = this.env.world;
     if (w.getBlockOr(x, y, z, AIR) === SHORT_GRASS) {

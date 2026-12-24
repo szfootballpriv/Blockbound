@@ -1,4 +1,5 @@
 import { Random } from '../world/gen/random';
+import { paintWildMeat } from './wildMeat';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
 import { armorPixel } from './armorShapes';
 import { paintNether } from './netherTiles';
@@ -404,6 +405,10 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintSaplings(make, r);
   paintFarming(make, r);
   paintMobDrops(make, r);
+  paintWildMeat((name, pixels) => make(name, (t) => {
+    t.data.fill(0);
+    pixels.forEach((c, i) => { if (c) t.set(i % S, Math.floor(i / S), c); });
+  }));
   paintCombatParticles(make, r);
   paintStage5(make, r);
   paintStage5H(make, r);

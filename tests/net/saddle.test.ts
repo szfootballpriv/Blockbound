@@ -66,7 +66,8 @@ describe('mounts over a long line (280 ms there and back)', () => {
     expect(worst(slips.slice(40))).toBeLessThan(0.05);
     // Keys let go: it comes to rest in the same place for all.
     let rest = await drive(m, 30, () => ({}));
-    for (let i = 0; i < 8 && Math.hypot(m.vx, m.vy, m.vz) > 0.003; i++) rest = await drive(m, 15, () => ({}));
+    for (let i = 0; i < 8 && Math.hypot(m.vx, m.onGround ? 0 : m.vy, m.vz) > 0.003; i++) // (the ground takes a fall's speed off again each tick)
+      rest = await drive(m, 15, () => ({}));
     rest = await drive(m, 10, () => ({}));
     expect(Math.hypot(rest.path.at(-1)!.x - m.x, rest.path.at(-1)!.y - m.y, rest.path.at(-1)!.z - m.z)).toBeLessThan(0.1);
     expect(Math.hypot(b.mobs.get(m.id)!.x - m.x, b.mobs.get(m.id)!.z - m.z)).toBeLessThan(0.3);

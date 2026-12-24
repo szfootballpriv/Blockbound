@@ -129,6 +129,7 @@ export class HurtByTargetGoal extends Goal {
     this.unseen = 0;
     if (!this.alertOthers) return;
     const m = this.m, r = m.followRange, by = this.env.player(m.lastHurtBy!);
+    if (m.def.wild && by?.mob?.type === m.type) return; // two of a kind settle it between them
     for (const o of this.env.mobsNear(m.x, m.y, m.z, r, 10, r)) {
       if (o === m || o.type !== m.type || o.target !== null || o.owner !== m.owner || o === by?.mob) continue;
       if ((o.type === 'polar_bear' || o.def.wild) && o.baby) continue; // vanilla: cubs stay out of it

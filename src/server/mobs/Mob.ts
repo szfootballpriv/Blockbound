@@ -116,6 +116,9 @@ export interface SavedMob {
   mount?: SavedMount;
   /** Wildlife: ticks until it is hungry again. */
   huntWait?: number;
+  /** What a meal still gives back, and ticks until it may pick a fight with a rival. */
+  healing?: number;
+  rivalWait?: number;
   /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
   calm?: number;
   breath?: number;
@@ -606,6 +609,13 @@ export class Mob implements MovingBody {
   /** Axolotls: ticks left of playing dead, and until it hunts again. */
   playDead = 0;
   huntWait = 0;
+  /** Health a meal still gives it back, bit by bit (see eats). */
+  healing = 0;
+  /** Wildlife: ticks until it may pick a fight with a rival again, and left of its roar over one it drove off. */
+  rivalWait = 0;
+  roar = 0;
+  /** It ate: `share` of its full health comes back over the next while. */
+  eats(share: number): void { if (this.health < this.maxHealth) this.healing = Math.max(this.healing, Math.ceil(this.maxHealth * share)); }
   setPlayDead(ticks: number): void { if ((ticks > 0) !== (this.playDead > 0)) this.extraVersion++; this.playDead = ticks; }
   /** Anyone on its back. */
   get isVehicle(): boolean { return this.riders.length > 0 || this.passengers.length > 0; }
@@ -844,8 +854,10 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.healing > 0) s.healing = this.healing;
     if (this.def.wild) {
       if (this.huntWait > 0) s.huntWait = this.huntWait;
+      s.rivalWait = this.rivalWait;
       if (this.calm > 0) s.calm = this.calm;
       if (this.breath < this.def.stamina) s.breath = Math.round(this.breath);
       if (this.fleeing) s.fleeing = { ...this.fleeing };

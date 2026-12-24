@@ -3,6 +3,7 @@ import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
+import { MEAT_ANIMALS } from '../inventory/wildMeat';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
 
 /**
@@ -54,6 +55,7 @@ export const TILE_NAMES = [
   'torch', 'bed_head_top', 'bed_foot_top', 'bed_head_side', 'bed_foot_side', 'bed_head_end', 'bed_foot_end', 'bed_bottom', 'white_bed',
   // Mob drops.
   'porkchop', 'cooked_porkchop', 'beef', 'cooked_beef', 'mutton', 'cooked_mutton', 'chicken', 'cooked_chicken',
+  ...MEAT_ANIMALS.flatMap((a) => [`${a}_meat`, `cooked_${a}_meat`]),
   'rotten_flesh', 'spider_eye', 'leather', 'feather', 'egg', 'string', 'bone', 'bone_meal', 'milk_bucket',
   'arrow', 'bow', 'bow_pulling_0', 'bow_pulling_1', 'bow_pulling_2',
   'black_wool', 'gray_wool', 'light_gray_wool', 'brown_wool', 'pink_wool',

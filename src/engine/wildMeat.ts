@@ -1,0 +1,105 @@
+import { Random } from '../world/gen/random';
+import { MEAT_ANIMALS, type MeatAnimal } from '../inventory/wildMeat';
+
+type RGB = [number, number, number];
+
+/**
+ * The meat of the wildlife, a cut for each: a lion's chop on the bone, a
+ * tiger's striped fillet, a bear's roast under its fat, a slab of elephant
+ * with the hide on, a slice of a giraffe's neck, bison ribs, a hippo's ham,
+ * the tail of a crocodile and a shark steak.
+ *
+ * One letter a pixel: `o` outline, `l` `m` `d` meat (light, middle, dark),
+ * `f` `F` fat, `s` `S` hide, `b` `B` bone.
+ */
+const CUTS: Record<MeatAnimal, readonly string[]> = {
+  lion: [
+    '................', '.............bb.', '............bbBb', '...........bbB..',
+    '.....oooo.bbB...', '...oofffFobB....', '..offllmmFo.....', '.offllmmmdFo....',
+    '.oflmmfmmdFo....', '.oflmmmfmdFo....', '.oflmfmmmdFo....', '.oFmmmfmddFo....',
+    '..oFmmmddFo.....', '...oFFFFFo......', '....ooooo.......', '................',
+  ],
+  tiger: [
+    '................', '..........oooo..', '........oolllmo.', '.......ollmmfdo.',
+    '.....oollmfmmdo.', '....ollmfmmfddo.', '...ollmfmmfmdo..', '..ollmfmmfmdo...',
+    '..olmfmmfmdo....', '.olmfmmfmddo....', '.olfmmfmddo.....', '.olmmfmddo......',
+    '.odmfmddo.......', '..oddddo........', '...oooo.........', '................',
+  ],
+  bear: [
+    '................', '................', '.....oooooo.....', '...ooffffffoo...',
+    '..offfFfffFffo..', '.offFllfllFlFfo.', '.oFllmmmmmmmlFo.', 'ollmmdmmmmdmmmdo',
+    'olmmmmmdmmmmmmdo', 'olmdmmmmmmdmmddo', 'oommmmdmmmmmmdoo', '.odmmmmmmdmmddo.',
+    '..oddmmmmmdddo..', '...oooddddooo...', '......oooo......', '................',
+  ],
+  elephant: [
+    '................', '..ooooooooooo...', '.osssssssssSSo..', 'osSssSsssSssSSo.',
+    'osfffffffffffSSo', 'osflllmmmllmmfSo', 'oSfllmmfmmmmmfSo', 'osflmmmmmmfmmfSo',
+    'osfmmfmmmmmmdfSo', 'oSfmmmmmfmmddfSo', 'osfmmmmmmmmddfo.', '.osfmmfmmmddfo..',
+    '.oSsffddddffo...', '..ooSSffffoo....', '....oooooo......', '................',
+  ],
+  giraffe: [
+    '................', '......ooooo.....', '....oosSSssoo...', '...oSSfffffsSo..',
+    '..osSfllmmmfSSo.', '..osfllmmmmmfso.', '.oSSflmbbBmmfsSo', '.oSsfmmbBBmmdfSo',
+    '.ossflmBbbmmdfso', '.osSfmmmmmmddfSo', '..oSfmmmmmddfSo.', '..osSfmmdddfsso.',
+    '...osSffffffSo..', '....oosSSssoo...', '......ooooo.....', '................',
+  ],
+  bison: [
+    '................', '..bb...bb...bb..', '..bB...bB...bB..', '..bBo.obBoo.bBo.',
+    '.ofBffffBfffFBo.', '.offlfffllffffFo', '.oflmmmmlmmmmfFo', 'olmmmdmmmmdmmmdo',
+    'olmmmmmfmmmmmmdo', 'olmfmmmmmmfmmddo', 'olmmmmdmmmmmmddo', '.odmmmmmmmdmddo.',
+    '.oddmmfmmmmdddo.', '..ooddddddddoo..', '....oooooooo....', '................',
+  ],
+  hippo: [
+    '................', '.....oooooo.....', '...oosssssSoo...', '..osffffffffSo..',
+    '.osffFllmmFffSo.', '.osfllmmmmmmfFSo', 'osffllmbbmmmmfSo', 'osflmmbBBbmmmfSo',
+    'osfmmmmBbmmmdfSo', 'osfmmmmmmmmddfSo', 'oSffmmmmmmddfFSo', '.oSffmmmddddfSo.',
+    '.ooSfffddffffo..', '...ooSSffffoo...', '.....oooooo.....', '................',
+  ],
+  crocodile: [
+    '................', '................', '...S.S.S........', '..oSsSsSsSo.....',
+    '.osSssSssSsSo...', '.oSsfsssfssSsSo.', '.osfffffffffsSSo', '.offllllllllfsSo',
+    '.ofllmmmmmmllfso', '.ofllmmfmmmmmffo', '.oflmmmmmmfmmdfo', '..offmmmmmmmdfo.',
+    '...offfmmdddfo..', '....oooffffoo...', '.......oooo.....', '................',
+  ],
+  shark: [
+    '................', '......oooo......', '....oosssSoo....', '...osssssSSSo...',
+    '..osslfffflSSo..', '..oslfllllmfSo..', '.osslllffllmfSo.', '.oslllfbbfmmfSo.',
+    '.oslllfbBfmmmSo.', '.oflllmffmmmdfo.', '.offllmmmmmddfo.', '.offflmmmmddffo.',
+    '..offfmmoddfffo.', '..offfmo.offfo..', '...oooo...ooo...', '................',
+  ],
+};
+/** Light, middle and dark of the meat, fat and its shade, hide and its shade; then the meat as it comes off the fire. */
+const COLOURS: Record<MeatAnimal, { raw: readonly RGB[]; cooked: readonly RGB[] }> = {
+  lion: { raw: [[228, 94, 84], [198, 60, 56], [148, 36, 40], [250, 224, 198], [226, 182, 150]], cooked: [[188, 118, 64], [154, 88, 46], [108, 58, 30]] },
+  tiger: { raw: [[212, 60, 46], [174, 36, 34], [118, 20, 26], [246, 192, 142], [226, 160, 110]], cooked: [[176, 98, 50], [140, 70, 36], [94, 44, 24]] },
+  bear: { raw: [[180, 54, 60], [142, 32, 42], [98, 18, 30], [248, 238, 222], [222, 202, 182]], cooked: [[146, 84, 50], [112, 58, 34], [76, 38, 24]] },
+  elephant: { raw: [[216, 106, 106], [186, 74, 80], [138, 48, 58], [246, 224, 214], [222, 190, 182], [146, 142, 138], [106, 102, 100]], cooked: [[170, 112, 78], [138, 86, 58], [98, 58, 40]] },
+  giraffe: { raw: [[232, 112, 92], [206, 78, 66], [156, 48, 46], [250, 226, 206], [228, 188, 162], [240, 212, 158], [158, 92, 44]], cooked: [[196, 126, 70], [162, 96, 50], [116, 64, 34]] },
+  bison: { raw: [[178, 46, 42], [140, 26, 28], [94, 14, 20], [244, 224, 190], [214, 184, 148]], cooked: [[140, 76, 42], [106, 52, 28], [70, 34, 20]] },
+  hippo: { raw: [[238, 128, 136], [214, 94, 108], [166, 60, 80], [250, 226, 224], [226, 190, 192], [160, 126, 134], [116, 86, 96]], cooked: [[190, 122, 88], [156, 92, 64], [112, 62, 44]] },
+  crocodile: { raw: [[250, 208, 194], [238, 178, 164], [208, 136, 128], [252, 236, 222], [230, 204, 186], [114, 130, 66], [72, 86, 42]], cooked: [[236, 196, 136], [214, 164, 102], [172, 120, 68]] },
+  shark: { raw: [[248, 200, 192], [234, 164, 158], [202, 122, 124], [252, 242, 236], [228, 208, 204], [122, 142, 158], [82, 100, 118]], cooked: [[238, 206, 158], [218, 176, 124], [178, 132, 88]] },
+};
+const BROWNED: readonly RGB[] = [[230, 184, 116], [194, 142, 82]], BONE: readonly RGB[] = [[244, 238, 220], [204, 194, 168]];
+const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k].map((v) => Math.max(0, Math.min(255, Math.round(v)))) as RGB;
+const mix = (a: RGB, b: RGB, k: number): RGB => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+
+/** Each cut, raw and cooked: `put` gets its name and the colour of every pixel, null where there is nothing. */
+export function paintWildMeat(put: (name: string, pixels: (RGB | null)[]) => void): void {
+  const r = new Random(0x3ea7);
+  for (const a of MEAT_ANIMALS) for (const cooked of [false, true]) {
+    const { raw, cooked: done } = COLOURS[a], meat = cooked ? done : raw;
+    const hide = (i: number): RGB => (cooked ? scale(mix(raw[i], [96, 60, 34], 0.45), 0.85) : raw[i]);
+    const look: Record<string, RGB> = {
+      o: scale(meat[2], 0.5), l: meat[0], m: meat[1], d: meat[2], f: cooked ? BROWNED[0] : raw[3], F: cooked ? BROWNED[1] : raw[4],
+      ...(raw[5] ? { s: hide(5), S: hide(6) } : {}), b: BONE[0], B: BONE[1],
+    };
+    put(cooked ? `cooked_${a}_meat` : `${a}_meat`, CUTS[a].flatMap((row, y) => [...row].map((c, x) => {
+      if (c === '.') return null;
+      const rim = c === 'o' || c === 'b' || c === 'B';
+      // Off the grill it has the bars on it.
+      const bar = cooked && 'lmf'.includes(c) && (x + y) % 5 === 0;
+      return scale(look[c], (bar ? 0.62 : 1) * (rim ? 1 : 0.96 + r.next() * 0.08));
+    })));
+  }
+}

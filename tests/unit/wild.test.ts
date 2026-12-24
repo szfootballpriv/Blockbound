@@ -228,7 +228,7 @@ describe('all thirteen', () => {
     for (const t of WILD_TYPES) {
       const seen = new Set<string>(), m = wild(server, t, 0.5);
       for (let i = 0; i < 60; i++) for (const s of server.mobs.loot(m, true)) { expect(s.count).toBeGreaterThan(0); seen.add(s.item.replace('blockbound:', '')); }
-      expect([...seen].every((i) => ['leather', 'bone', 'beef', 'cod', 'salmon', 'bamboo'].includes(i)), t).toBe(true);
+      expect([...seen].every((i) => ['leather', 'bone', 'cod', 'salmon', 'bamboo', `${t}_meat`].includes(i)), t).toBe(true);
       expect(seen.size, t).toBeGreaterThan(0);
     }
   });

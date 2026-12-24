@@ -2,6 +2,7 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import type { ItemStack } from './Inventory';
+import { MEAT_ANIMALS } from './wildMeat';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
 /** An ingredient is an item id or a tag (`#planks`). */
@@ -321,6 +322,7 @@ smelt('beef', 'cooked_beef', 0.35);
 smelt('mutton', 'cooked_mutton', 0.35);
 smelt('chicken', 'cooked_chicken', 0.35);
 smelt('rabbit', 'cooked_rabbit', 0.35);
+for (const a of MEAT_ANIMALS) smelt(`${a}_meat`, `cooked_${a}_meat`, 0.35);
 smelt('cod', 'cooked_cod', 0.35);
 smelt('salmon', 'cooked_salmon', 0.35);
 smelt('clay', 'terracotta', 0.35);
