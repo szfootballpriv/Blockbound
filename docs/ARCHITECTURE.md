@@ -1321,6 +1321,27 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Loot** (`server/loot.ts`) is rolled when a chest is first loaded; **spawners** (`server/mobSpawner.ts`) are block
   entities that tick on the server.
 
+### 8t. Stage 8.6: wildlife, boats, the deep and controllers
+
+- **Wildlife** (`server/mobs/wild.ts`, `mobs/defs.ts` from `lion` on). Eleven kinds with goals of their own. A speed of
+  `SPRINT` means "as fast as it can"; `Mob.gather` turns that into acceleration by weight, spends breath (`stamina`
+  ticks) and drops to a trot when it is gone. Hostility depends on `env.difficulty()`; on Peaceful no goal, and in the
+  end not `MobManager.attack` either, lets one harm a player. Targets need sight; they are lost after 100 ticks without.
+- **Families** (`server/mobs/family.ts`). Mob numbers change from session to session, so families go by marks saved with
+  each animal: `tag`, `mother`, `father`. Groups that come up together are bound by `settle`, litters by
+  `MobManager.breed`; orphans of social kinds are adopted. Fed and at peace, pairs also breed by themselves (`court`),
+  up to a limit of their kind nearby and with two days' rest between litters. `cry` (called when a young one is hurt)
+  brings its parents, and in herds all who see it; `guarding` keeps them at it longer than they would fight for
+  themselves, and lets go once the foe is 18 blocks from the young. The young have half the health and damage.
+- **Health plates** (`engine/mobs/healthPlates.ts`): sprites over every wild animal within 28 blocks, from the health in
+  the mob's `extra`.
+- **Boats** (`mobs/crafts.ts`, `server/mobs/craft.ts`, `engine/mobs/craft`): mobs with `def.craft`; the server moves them
+  from the helm's `ride` messages, others see them like any mob. A row of boxes along the hull does the collisions.
+- **The deep**: `MIN_Y` is −64. Chunks saved before generator 4 get their lower part made when they are loaded
+  (`world/deepen.ts`); nothing above y 0 is touched. The Nether keeps its floor at 0.
+- **Controllers** (`input/Gamepad.ts`): the Gamepad API's standard layout, read once a frame. In play it writes the same
+  `InputState` as keys and touch; in menus it moves a pointer that sends ordinary pointer events.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the
@@ -1551,7 +1572,7 @@ the server: ticks by population, path finding, saving).
   third-person view, so you never see yourself lying in one.
 - There are no redstone torches.
 - The Overworld's only structures are ruined portals: no villages or mineshafts, and no cave biomes (Deep Dark,
-  lush caves) yet; the generator reserves stages for them.
+  lush caves) yet; the generator reserves stages for them. The world ends at y 255, not 319.
 - Translucent quads are sorted per section, not per face, so overlapping
   water and ice seen from below can blend in the wrong order.
 - iPhone Safari has no element fullscreen and no orientation lock, so

@@ -162,6 +162,10 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   mob, five Nether atmospheres, music, and a volume slider for each kind. Also key binds,
   superflat worlds, coordinates, and Sneak and Sprint held or switched on. Results are in
   [Part 1](docs/STAGE8_5_PART1_REPORT.md) and [Part 2](docs/STAGE8_5_PART2_REPORT.md).
+- **Stage 8.6, Wildlife Expansion & Deep Caves:** eleven wild animals, each with its own
+  temper, family and young, and its health over its head; a motor boat, an iron expedition boat
+  and a submarine; the Overworld down to y -64 with deepslate and giant caves; and controllers
+  for play, menus and boats. Results are in [docs/STAGE8_6_REPORT.md](docs/STAGE8_6_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image
@@ -259,6 +263,30 @@ world or an online server is created.
 
 Touch controls switch on automatically on touch devices. You can force them on
 or off under Options → Mouse & Touch → Touch Controls.
+
+### Controller
+
+Any controller the browser knows as a standard one (Xbox, PlayStation and the like). Plug it in and press a button.
+
+| Action | Button |
+| --- | --- |
+| Move / look | Left stick / right stick (speed under Options > Mouse & Touch) |
+| Jump, fly up / sneak | A / B; right stick pressed switches Sneak on and off, left stick pressed sprints |
+| Attack, break / use, place | Right trigger / left trigger |
+| Hotbar / inventory / swap hands | Bumpers / Y / X |
+| Drop / pick block / player list / chat | Direction pad down / left / up / right |
+| Pause | Start |
+| Menus | Left stick moves a pointer, direction pad jumps from button to button, A presses, X is a right click, Y a shift-click, B goes back, right stick scrolls |
+
+### Boats
+
+Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B on a controller) to get out.
+
+| Action | Keys | Touch | Controller |
+| --- | --- | --- | --- |
+| Ahead, astern, steer | W S A D | D-pad | Left stick |
+| Submarine up / down | Space / C | △ / ▽ | A / X |
+| Cargo | E | ⋯ | Y |
 
 ## Game modes
 
