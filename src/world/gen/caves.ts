@@ -109,6 +109,9 @@ export class Caves {
   private aquifers = new Map<number, Aquifer>();
   private shafts = new Map<number, Shaft[]>();
   private lands = new Map<number, number>();
+  /** The cells around the place last asked for: the next is mostly beside it. */
+  private near: Aquifer[] = [];
+  private nearAt = [NaN, NaN, NaN];
 
   constructor(
     readonly seed: number,
@@ -210,13 +213,12 @@ export class Caves {
   /** How much rock there is at a height: what is under nought is open. `depth` counts from the top of the land. */
   density(c: CaveColumn, y: number, depth: number): number {
     const t = (y - MIN_Y) / LY, i = Math.min(LEVELS - 2, Math.floor(t)), f = t - i, l = c.levels, o = i * FIELDS, q = o + FIELDS;
-    const at = (k: number) => l[o + k] + (l[q + k] - l[o + k]) * f;
     const sloped = depth * 0.156;
     let d: number;
-    if (sloped < 1.5625) d = Math.min(sloped, 5 * at(F_MOUTH));
+    if (sloped < 1.5625) d = Math.min(sloped, 5 * (l[o + F_MOUTH] + (l[q + F_MOUTH] - l[o + F_MOUTH]) * f));
     else {
-      d = Math.min(at(F_CHEESE) + clamp(1.5 - 0.64 * sloped, 0, 0.5), at(F_TUNNEL));
-      const p = at(F_PILLAR);
+      d = Math.min(l[o + F_CHEESE] + (l[q + F_CHEESE] - l[o + F_CHEESE]) * f + clamp(1.5 - 0.64 * sloped, 0, 0.5), l[o + F_TUNNEL] + (l[q + F_TUNNEL] - l[o + F_TUNNEL]) * f);
+      const p = l[o + F_PILLAR] + (l[q + F_PILLAR] - l[o + F_PILLAR]) * f;
       if (p > 0 && p > d) d = p;
     }
     for (const s of c.shafts) {
@@ -234,7 +236,8 @@ export class Caves {
     if (y < -48) d = 0.1171875 + (d - 0.1171875) * clamp((y - MIN_Y - 2) / 14, 0, 1);
     if (this.old && y > -1 - OLD_LID) d += (y + 1 + OLD_LID) * 0.09;
     d *= 0.32; // Java squeezes the density before what follows
-    if (at(F_NOODLE) >= 0 && y >= -60 && sloped > 0.6 && !(this.old && y > -4)) d = Math.min(d, at(F_NOODLE_WIDTH) + 1.5 * Math.max(Math.abs(at(F_NOODLE_A)), Math.abs(at(F_NOODLE_B))));
+    const at = (k: number) => l[o + k] + (l[q + k] - l[o + k]) * f;
+    if (l[o + F_NOODLE] + (l[q + F_NOODLE] - l[o + F_NOODLE]) * f >= 0 && y >= -60 && sloped > 0.6 && !(this.old && y > -4)) d = Math.min(d, at(F_NOODLE_WIDTH) + 1.5 * Math.max(Math.abs(at(F_NOODLE_A)), Math.abs(at(F_NOODLE_B))));
     return d;
   }
 
@@ -243,8 +246,14 @@ export class Caves {
     if (y < LAVA_SEA) return LAVA;
     const ax = Math.floor((x - 5) / AX), ay = Math.floor((y + 1) / AY), az = Math.floor((z - 5) / AX);
     let d1 = 1e9, d2 = 1e9, d3 = 1e9, a1!: Aquifer, a2!: Aquifer, a3!: Aquifer;
-    for (let i = 0; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = 0; k <= 1; k++) {
-      const a = this.aquifer(ax + i, ay + j, az + k), e = (a.x - x) ** 2 + (a.y - y) ** 2 + (a.z - z) ** 2;
+    const near = this.near, b = this.nearAt;
+    if (b[0] !== ax || b[1] !== ay || b[2] !== az) {
+      let n = 0;
+      for (let i = 0; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = 0; k <= 1; k++) near[n++] = this.aquifer(ax + i, ay + j, az + k);
+      b[0] = ax; b[1] = ay; b[2] = az;
+    }
+    for (let n = 0; n < 12; n++) {
+      const a = near[n], e = (a.x - x) ** 2 + (a.y - y) ** 2 + (a.z - z) ** 2;
       if (e <= d1) { d3 = d2; a3 = a2; d2 = d1; a2 = a1; d1 = e; a1 = a; } else if (e <= d2) { d3 = d2; a3 = a2; d2 = e; a2 = a; } else if (e <= d3) { d3 = e; a3 = a; }
     }
     const what = y < a1.level ? (a1.lava ? LAVA : WATER) : AIR, s12 = 1 - (d2 - d1) / 25;
@@ -312,13 +321,18 @@ export class Caves {
     if (a.level <= -10 && a.level !== NO_FLUID && Math.abs(this.n.lava.at(Math.floor(x / 64), Math.floor(y / 40), Math.floor(z / 64))) > 0.3) a.lava = true;
   }
 
-  /** Java's OreVeinifier: 0 for nothing, else 1 to 6: copper ore, raw copper, granite; iron ore, raw iron, tuff. */
-  vein(c: CaveColumn, y: number, roll: number): number {
+  /** How much of a great vein's rock this is, or 0: above nought copper's, under it iron's. (Nearly everywhere none.) */
+  veined(c: CaveColumn, y: number): number {
     if (y < -60 || y > 50) return 0;
-    const t = (y - MIN_Y) / LY, i = Math.floor(t), v = c.levels[i * FIELDS + F_VEIN] + (c.levels[(i + 1) * FIELDS + F_VEIN] - c.levels[i * FIELDS + F_VEIN]) * (t - i), copper = v > 0, e = Math.abs(v);
+    const t = (y - MIN_Y) / LY, i = Math.floor(t), v = c.levels[i * FIELDS + F_VEIN] + (c.levels[(i + 1) * FIELDS + F_VEIN] - c.levels[i * FIELDS + F_VEIN]) * (t - i), e = Math.abs(v);
     if (e < 0.4) return 0;
-    const lo = copper ? 0 : -60, hi = copper ? 50 : -8, m = Math.min(hi - y, y - lo);
-    if (m < 0 || e + slope(m, 0, 20, -0.2, 0) < 0.4) return 0;
+    const m = v > 0 ? Math.min(50 - y, y) : Math.min(-8 - y, y + 60);
+    return m < 0 || e + slope(m, 0, 20, -0.2, 0) < 0.4 ? 0 : v;
+  }
+
+  /** Java's OreVeinifier: 0 for nothing, else 1 to 6: copper ore, raw copper, granite; iron ore, raw iron, tuff. */
+  vein(c: CaveColumn, y: number, v: number, roll: number): number {
+    const copper = v > 0, e = Math.abs(v);
     const r1 = (roll & 1023) / 1024, r2 = ((roll >>> 10) & 1023) / 1024, r3 = ((roll >>> 20) & 1023) / 1024;
     if (r1 > 0.7 || Math.max(Math.abs(this.n.veinA.at(c.x * 4, y * 4, c.z * 4)), Math.abs(this.n.veinB.at(c.x * 4, y * 4, c.z * 4))) >= 0.08) return 0;
     const ore = r2 < slope(e, 0.4, 0.6, 0.1, 0.3) && this.n.gap.at(c.x, y, c.z) > -0.3;

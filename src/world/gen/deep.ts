@@ -83,7 +83,7 @@ export class Deep {
         if (what < 0 && also?.(y)) what = floor === null ? y < LAVA_TOP ? B.LAVA : this.caves.content(wx, y, wz, -1) : s < SEA_LEVEL && y <= SEA_LEVEL ? B.WATER : -1;
         if (what >= 0) { c.set(x, y, z, what); continue; }
         if (y <= 50 && ROCK[cur]) {
-          const v = this.caves.vein(col, y, hash4(this.seed ^ 0x7e19, wx, y, wz));
+          const near = this.caves.veined(col, y), v = near ? this.caves.vein(col, y, near, hash4(this.seed ^ 0x7e19, wx, y, wz)) : 0;
           if (v) c.set(x, y, z, v === 1 && y < 8 && cur === B.DEEPSLATE ? B.DEEP_ORE.copper : VEIN[v]);
         }
       }
@@ -118,12 +118,13 @@ export class Deep {
     const air = (x: number, y: number, z: number) => c.getWorld(x, y, z) === B.AIR;
     const bare = (x: number, y: number, z: number) => air(x + 1, y, z) || air(x - 1, y, z) || air(x, y + 1, z) || air(x, y - 1, z) || air(x, y, z + 1) || air(x, y, z - 1);
     const x0 = c.cx * 16, z0 = c.cz * 16, top = this.old ? -1 : this.rockTop(c);
+    const clip = { x: x0, z: z0, highest: Math.min(MAX_Y - 1, top) };
     const target = {
       feature: DEEP_ORE_FEATURES[0],
       setWorld: (x: number, y: number, z: number, id: number, ok: (prev: number) => boolean) => {
-        if (y > top || y <= MIN_Y) return;
-        const cur = c.getWorld(x, y, z), f = target.feature;
-        if (cur < 0 || !ok(cur)) return;
+        if (y > top || y <= MIN_Y || (x - x0) & ~15 || (z - z0) & ~15) return;
+        const cur = c.get(x - x0, y, z - z0), f = target.feature;
+        if (!ok(cur)) return;
         // Java's discard_chance_on_air_exposure: some ores are seldom seen in the walls of caves.
         if (f.hidden && (f.hidden >= 1 || hashF(this.seed ^ 0xe905, x, y, z) < f.hidden) && bare(x, y, z)) return;
         c.set(x - x0, y, z - z0, cur === B.DEEPSLATE || cur === B.TUFF ? f.deep ?? id : id);
@@ -139,7 +140,7 @@ export class Deep {
           const h = hash4(this.seed ^ Math.imul(fi + 101, 0x3c6ef372), scx, scz, i), g = hash4(h, scx, scz, i);
           const x = scx * 16 + (h & 15), z = scz * 16 + ((h >>> 4) & 15), y = f.height((g & 0xffff) / 65536, (g >>> 16) / 65536);
           if (y <= MIN_Y || y - reach > top || x < x0 - reach || x > x0 + 15 + reach || z < z0 - reach || z > z0 + 15 + reach) continue;
-          placeBlob(target, f, x, y, z, hash4(this.seed, x, y, z ^ (fi + 101)), MIN_Y + 1, x0, z0, 15);
+          placeBlob(target, f, x, y, z, hash4(this.seed, x, y, z ^ (fi + 101)), MIN_Y + 1, clip);
         }
       }
     });

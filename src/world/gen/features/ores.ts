@@ -2,6 +2,7 @@ import * as B from '../../blocks';
 import type { BiomeDef } from '../../biomes';
 import type { DeepOre } from '../../deepBlocks';
 import { mix32 } from '../random';
+import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../constants';
 
 /**
  * Ore veins and underground stone blobs, using the vanilla "ore feature" shape:
@@ -121,13 +122,19 @@ export interface BlobTarget {
   setWorld(x: number, y: number, z: number, id: number, replace: (prev: number) => boolean): void;
 }
 
-/** Place one vein/blob centred near (x, y, z). Deterministic for a given salt. Only what is within `across` of (x00, z00) is looked at. */
-export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: number, z: number, salt: number, lowest = 1, x00 = -1e9, z00 = -1e9, across = 2e9): void {
+/** Which blocks of a chunk the vein being placed has been to: its balls lie one into another, and once is enough (vanilla keeps a BitSet). */
+const been = new Uint32Array(CHUNK_SIZE * CHUNK_SIZE * (MAX_Y - MIN_Y));
+let vein = 0;
+
+/** Place one vein/blob centred near (x, y, z). Deterministic for a given salt. With `clip` only what is in the chunk that begins there is looked at, up to `highest`. */
+export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: number, z: number, salt: number, lowest = 1, clip: { x: number; z: number; highest: number } | null = null): void {
   let s = salt >>> 0;
   const rand = () => { s = mix32(s + 0x9e3779b9); return s / 4294967296; };
   const replace = (p: number) => f.replace[p] === 1;
   if (f.size <= 1) { target.setWorld(x, y, z, f.block, replace); return; }
   const n = f.size;
+  const x00 = clip ? clip.x : -1e9, z00 = clip ? clip.z : -1e9, across = clip ? 15 : 2e9, highest = clip ? clip.highest : 1e9;
+  if (clip && ++vein > 0xfffffff0) { been.fill(0); vein = 1; }
   const angle = rand() * Math.PI;
   const spread = n / 8;
   const x0 = x + 0.5 + Math.sin(angle) * spread, x1 = x + 0.5 - Math.sin(angle) * spread;
@@ -139,17 +146,24 @@ export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: numb
     const radius = ((Math.sin(Math.PI * t) + 1) * rand() * n / 16 + 1) / 2;
     const r2 = radius * radius;
     const minX = Math.max(x00, Math.floor(cx - radius)), maxX = Math.min(x00 + across, Math.floor(cx + radius));
-    const minY = Math.floor(cy - radius), maxY = Math.floor(cy + radius);
+    const minY = Math.max(lowest, Math.floor(cy - radius)), maxY = Math.min(highest, Math.floor(cy + radius));
     const minZ = Math.max(z00, Math.floor(cz - radius)), maxZ = Math.min(z00 + across, Math.floor(cz + radius));
+    if (minX > maxX || minZ > maxZ || minY > maxY) continue;
     for (let bx = minX; bx <= maxX; bx++) {
       const dx = bx + 0.5 - cx;
       if (dx * dx >= r2) continue;
-      for (let by = Math.max(lowest, minY); by <= maxY; by++) {
+      for (let by = minY; by <= maxY; by++) {
         const dy = by + 0.5 - cy, d = dx * dx + dy * dy;
         if (d >= r2) continue;
         for (let bz = minZ; bz <= maxZ; bz++) {
           const dz = bz + 0.5 - cz;
-          if (d + dz * dz < r2) target.setWorld(bx, by, bz, f.block, replace);
+          if (d + dz * dz >= r2) continue;
+          if (clip) {
+            const at = ((by - MIN_Y) << 8) | ((bz - z00) << 4) | (bx - x00);
+            if (been[at] === vein) continue;
+            been[at] = vein;
+          }
+          target.setWorld(bx, by, bz, f.block, replace);
         }
       }
     }
