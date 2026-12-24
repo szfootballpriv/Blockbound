@@ -8,6 +8,8 @@ import type { ServerPlayer } from '../server/GameServer';
 import { ARENAS, ARENA_NAMES, STARTS, startOf } from './arena';
 import { DEFAULT_LAYOUT, teamSizes, type BotLevel, type KitLayout, type MatchSetup } from './kit';
 import { Match, type MatchState } from './match';
+import { Training, drillSetup, type Drill, type DrillScore } from './training';
+import { ShieldDummy } from '../bot/ShieldDummy';
 
 export const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
 
@@ -15,10 +17,10 @@ export const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'No
 const HOURS = { colosseum: 3500, glade: 6000, ruins: 9800 };
 
 /** An arena as a world to open: made on the spot and never saved. */
-export function arenaMeta(setup: MatchSetup): WorldMeta {
+export function arenaMeta(setup: MatchSetup, drill?: Drill): WorldMeta {
   const s = STARTS[0];
   return {
-    id: 'pvp-arena', name: `PvP Bot (${setup.teams === '1v1' ? '' : `${setup.teams}, `}${LEVEL_NAMES[setup.level]}) - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
+    id: 'pvp-arena', name: `${drill ? 'Shield Training' : `PvP Bot (${setup.teams === '1v1' ? '' : `${setup.teams}, `}${LEVEL_NAMES[setup.level]})`} - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
     dimension: 'blockbound:arena', created: 0, lastPlayed: 0, playTime: 0, spawn: { x: s.x, y: s.y, z: s.z }, version: 1, generator: CURRENT_GENERATOR,
     difficulty: 'normal', difficultyLocked: true, time: { day: HOURS[setup.arena], game: 0 },
   };
@@ -27,7 +29,7 @@ export function arenaMeta(setup: MatchSetup): WorldMeta {
 /** How one fighter stands, for the bars at the top of the screen (the score is the side's). */
 export interface Side { name: string; health: number; absorption: number; score: number }
 /** `mates` and `foes`: whoever else fights on either side. */
-export interface MatchView { you: Side; bot: Side; mates?: Side[]; foes?: Side[]; /** You have fallen, and the others fight on. */ out?: boolean; state: MatchState; rounds: number }
+export interface MatchView { you: Side; bot: Side; mates?: Side[]; foes?: Side[]; /** You have fallen, and the others fight on. */ out?: boolean; state: MatchState; rounds: number; /** Training: no rounds, but how it is going. */ drill?: DrillScore }
 
 /** What bots of either side are called: theirs by the level alone where there is one, yours by a name of their own. */
 const foeName = (level: BotLevel, i: number, of: number): string => `${LEVEL_NAMES[level]} Bot${of > 1 ? ` ${i + 1}` : ''}`;
@@ -40,29 +42,32 @@ const mateName = (i: number, of: number): string => `Teammate${of > 1 ? ` ${i + 
  */
 export class PvpSession {
   readonly match: Match;
+  readonly setup: MatchSetup;
   /** The first of the other side, and what plays it. */
   readonly bot: BotClient;
-  readonly brain: Brain;
+  readonly brain: Brain | undefined;
   readonly mates: BotClient[];
   readonly foes: BotClient[];
   readonly brains: Brain[] = [];
   /** The match moved on (count, start, a round won, the end). */
   onChange: ((s: MatchState) => void) | null = null;
 
-  constructor(readonly game: Game, readonly setup: MatchSetup, layout: KitLayout) {
+  /** `drill`: training with a shield in place of a match. */
+  constructor(readonly game: Game, setup: MatchSetup, layout: KitLayout, readonly drill?: Drill) {
+    this.setup = setup = drill ? drillSetup(drill) : setup;
     const server = game.server, you = game.playerId, [yours, theirs] = teamSizes(setup.teams);
     const make = (id: string, name: string, side: number, i: number): BotClient => {
-      const brain = new Brain({ world: server.world }, SKILLS[setup.level]), bot = new BotClient(server, id, name, brain, startOf(side, i), side === 1);
-      this.brains.push(brain);
+      const brain = drill ? null : new Brain({ world: server.world }, SKILLS[setup.level]), bot = new BotClient(server, id, name, brain ?? new ShieldDummy(drill!, server.world), startOf(side, i), side === 1);
+      if (brain) this.brains.push(brain);
       bot.bars = (p) => this.left(p);
       return bot;
     };
-    this.foes = Array.from({ length: theirs }, (_, i) => make(i ? `pvp-bot-${i + 1}` : 'pvp-bot', foeName(setup.level, i, theirs), 1, i));
+    this.foes = Array.from({ length: theirs }, (_, i) => make(i ? `pvp-bot-${i + 1}` : 'pvp-bot', drill ? 'Shield Bot' : foeName(setup.level, i, theirs), 1, i));
     this.mates = Array.from({ length: yours - 1 }, (_, i) => make(`pvp-mate-${i + 1}`, mateName(i, yours - 1), 0, i + 1));
     [this.bot, this.brain] = [this.foes[0], this.brains[0]];
     const sides = [[you, ...this.mates.map((b) => b.player.id)], this.foes.map((b) => b.player.id)] as const;
     [this.mates, this.foes].forEach((bots, side) => { for (const b of bots) { b.mates = new Set(sides[side].filter((id) => id !== b.player.id)); b.partners = bots.filter((o) => o !== b); } });
-    this.match = new Match(server, setup, { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) }, sides);
+    this.match = new (drill ? Training : Match)(server, setup, { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) }, sides);
     this.match.watchers = new Set([you]);
     this.match.onChange = (s) => this.onChange?.(s);
     // Whose side somebody is on is written in the colour of their name.
@@ -97,6 +102,7 @@ export class PvpSession {
       you: side(this.you, 'You', 0), bot: side(this.bot.player, this.bot.player.name, 1), state, rounds: this.setup.rounds,
       mates: this.mates.map((b) => side(b.player, b.player.name, 0)), foes: this.foes.slice(1).map((b) => side(b.player, b.player.name, 1)),
       out: state.phase === 'fight' && this.match.isOut(this.you.id),
+      ...(this.match instanceof Training ? { drill: this.match.drill } : {}),
     };
   }
 

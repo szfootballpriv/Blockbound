@@ -1,6 +1,7 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
 import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
+import { DRILL_MODES, DRILL_SPEEDS, cleanDrill, type Drill } from '../pvp/training';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { itemIcon, stackHtml } from './icons';
@@ -16,13 +17,13 @@ const KEY = 'blockbound.pvp';
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
 
 /** The last match set up here, and how the kit is laid out: remembered by the browser. */
-export function loadPvp(): { setup: MatchSetup; layout: KitLayout } {
-  let o: { setup?: unknown; layout?: unknown } = {};
+export function loadPvp(): { setup: MatchSetup; layout: KitLayout; drill: Drill } {
+  let o: { setup?: unknown; layout?: unknown; drill?: unknown } = {};
   try { o = JSON.parse(localStorage.getItem(KEY) ?? '{}') ?? {}; } catch { /* start from the defaults */ }
-  return { setup: cleanSetup(o.setup), layout: cleanLayout(o.layout) };
+  return { setup: cleanSetup(o.setup), layout: cleanLayout(o.layout), drill: cleanDrill(o.drill) };
 }
-function savePvp(setup: MatchSetup, layout: KitLayout): void {
-  try { localStorage.setItem(KEY, JSON.stringify({ setup, layout })); } catch { /* storage full or refused: just not remembered */ }
+function savePvp(setup: MatchSetup, layout: KitLayout, drill: Drill): void {
+  try { localStorage.setItem(KEY, JSON.stringify({ setup, layout, drill })); } catch { /* storage full or refused: just not remembered */ }
 }
 
 type Choice<K extends keyof MatchSetup> = {
@@ -73,12 +74,14 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
 export class PvpMenus {
   setup: MatchSetup;
   layout: KitLayout;
+  /** Shield training as it was last set up. */
+  drill: Drill;
 
-  constructor(private menus: Menus, private actions: { fight(setup: MatchSetup, layout: KitLayout): void; /** The kit has been laid out anew. */ laidOut(layout: KitLayout): void; click(): void }) {
-    ({ setup: this.setup, layout: this.layout } = loadPvp());
+  constructor(private menus: Menus, private actions: { fight(setup: MatchSetup, layout: KitLayout): void; train(drill: Drill, layout: KitLayout): void; /** The kit has been laid out anew. */ laidOut(layout: KitLayout): void; click(): void }) {
+    ({ setup: this.setup, layout: this.layout, drill: this.drill } = loadPvp());
   }
 
-  private save(): void { savePvp(this.setup, this.layout); }
+  private save(): void { savePvp(this.setup, this.layout, this.drill); }
 
   /** `server`: choosing for an arena on a server, where players fight each other. */
   setupScreen(server?: { setup?: MatchSetup; done(s: MatchSetup): void; back?(): void }): void {
@@ -87,7 +90,7 @@ export class PvpMenus {
     const keep = () => { if (!server) { this.setup = setup; this.save(); } };
     const el = this.menus.show(`
       <h2>${server ? 'Arena &amp; Kit' : 'PvP Bot'}</h2>
-      <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
+      <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>${!server && p.name === 'Everything' ? '<button class="btn train" data-action="train">Shield Training</button>' : ''}`).join('')}</div>
       <div class="pvp-grid" data-testid="pvp-grid">${CHOICES.map((c, i) => `<button class="btn pvp-opt" data-choice="${i}" data-key="${c.key}"><span class="pic"></span><span class="lbl">${esc(c.label)}</span><span class="val"></span></button>`).join('')}</div>
       <div class="hint mc-text pvp-hint">${server ? `Both fighters get this kit.${server.back ? ' The match going on starts anew with it.' : ''}` : 'Every bot gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
       <div class="btn-row pvp-row">
@@ -141,7 +144,48 @@ export class PvpMenus {
       return;
     }
     el.querySelector('[data-action=fight]')!.addEventListener('click', () => { this.save(); this.actions.fight(setup, this.layout); });
+    el.querySelector('[data-action=train]')!.addEventListener('click', () => this.trainScreen());
     el.querySelector('[data-action=back]')!.addEventListener('click', () => this.menus.mainMenu());
+    draw();
+  }
+
+  /** Training against a shield: which way it is held, how quickly it goes up and down, and where. */
+  trainScreen(): void {
+    const rows: { key: keyof Drill; label: string; values: readonly string[]; text(v: string): string; item(v: string): string }[] = [
+      { key: 'mode', label: 'Training', values: DRILL_MODES, text: (v) => (v === 'always' ? 'Always Shielding' : 'Shield Timing'), item: () => 'shield' },
+      { key: 'speed', label: 'Shield Speed', values: DRILL_SPEEDS, text: cap, item: () => 'clock' },
+      { key: 'arena', label: 'Arena', values: ARENAS, text: (v) => ARENA_NAMES[v as Drill['arena']], item: (v) => ({ colosseum: 'stone_bricks', glade: 'grass_block', ruins: 'sandstone' })[v]! },
+    ];
+    const el = this.menus.show(`
+      <h2>Shield Training</h2>
+      <div class="pvp-grid train-grid" data-testid="train-grid">${rows.map((r) => `<button class="btn pvp-opt" data-key="${r.key}"><span class="pic"></span><span class="lbl">${r.label}</span><span class="val"></span></button>`).join('')}</div>
+      <div class="mc-text train-about" data-testid="train-about"></div>
+      <div class="hint mc-text pvp-hint">You both wear plain diamond armor, with a diamond sword, a diamond axe and a shield.<br>The bot never hits you. There are no rounds: if it falls, it is back at once.</div>
+      <div class="btn-row pvp-row"><button class="btn go" data-action="start">Start Training</button><button class="btn" data-action="back">Back</button></div>`, { dirt: true, id: 'pvp-train' });
+    const draw = () => {
+      for (const r of rows) {
+        const b = el.querySelector<HTMLButtonElement>(`[data-key=${r.key}]`)!, v = this.drill[r.key], item = r.item(v);
+        b.querySelector('.val')!.textContent = r.text(v);
+        b.disabled = r.key === 'speed' && this.drill.mode === 'always';
+        const pic = b.querySelector<HTMLElement>('.pic')!;
+        pic.className = `pic ${item === 'clock' ? 'clock' : ''}`;
+        pic.innerHTML = item === 'clock' ? '<i></i>' : `<img src="${itemIcon(`blockbound:${item}`)}" alt="">`;
+      }
+      el.querySelector('.train-about')!.textContent = this.drill.mode === 'always' ? 'The bot holds its shield up all the time. Knock it aside with your axe!' : 'The bot raises and lowers its shield. Hit it with your axe while it is up!';
+    };
+    const cycle = (r: (typeof rows)[number], by: number) => {
+      const n = r.values.length;
+      this.drill = cleanDrill({ ...this.drill, [r.key]: r.values[(r.values.indexOf(this.drill[r.key]) + by + n) % n] });
+      this.save();
+      draw();
+    };
+    for (const r of rows) {
+      const b = el.querySelector<HTMLButtonElement>(`[data-key=${r.key}]`)!;
+      b.addEventListener('click', (e) => cycle(r, e.shiftKey ? -1 : 1));
+      b.addEventListener('contextmenu', (e) => { e.preventDefault(); if (b.disabled) return; this.actions.click(); cycle(r, -1); });
+    }
+    el.querySelector('[data-action=start]')!.addEventListener('click', () => { this.save(); this.actions.train(this.drill, this.layout); });
+    el.querySelector('[data-action=back]')!.addEventListener('click', () => this.setupScreen());
     draw();
   }
 
