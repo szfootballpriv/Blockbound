@@ -37,6 +37,8 @@ export interface WorldRules {
   mayPlace(x: number, y: number, z: number): boolean;
   /** Everyone stands still and keeps their hands to themselves (the count before a round). */
   frozen: boolean;
+  /** Two on the same side: neither can hurt the other (vanilla teams without friendly fire). By id. */
+  allied?(a: string, b: string): boolean;
   /** A player hurt another. */
   struck?(by: ServerPlayer, dealt: number): void;
 }
@@ -74,6 +76,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   const h = PLAYER_WIDTH / 2, height = poseHeight(t.sneaking);
   const no = server.outOfReach(p, ex, ey, ez, t.entityId, t, h, height);
   if (no) { server.reject(p, 'attack', no); return false; }
+  if (server.rules?.allied?.(p.id, t.id)) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
   const { item, weapon, strong, sprintHit, crit, sweep, damage, push } = server.blow(p, targetKind(t));
   t.stats.lastAttacker = p.name;
   const { dealt, fresh } = server.strike(t, damage, 'player', p, item?.tool?.kind === 'axe' ? AXE_DISABLE_TICKS : 0);

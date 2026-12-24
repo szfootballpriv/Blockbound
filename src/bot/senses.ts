@@ -47,7 +47,7 @@ export interface Belief {
 /** Half the width of what a person sees at the usual field of view. */
 const VIEW = Math.cos(52 * Math.PI / 180);
 /** Footsteps carry this far (vanilla sounds: 16 blocks, faint at the end of it). */
-const HEARING = 12;
+export const HEARING = 12;
 const KEEP = 24;
 
 /**

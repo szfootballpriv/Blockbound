@@ -30,7 +30,7 @@ function* inLine(server: GameServer, p: ServerPlayer): Generator<Fighter> {
     out.push({ f, t: from.t });
   };
   for (const m of server.mobs.touching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) meet(m, m.width / 2, m.height);
-  if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator') meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking));
+  if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator' && !server.rules?.allied?.(p.id, o.id)) meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking));
   yield* out.sort((a, b) => a.t - b.t).map((o) => o.f);
 }
 

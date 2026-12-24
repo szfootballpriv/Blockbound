@@ -138,6 +138,9 @@ export class PlayerRenderer {
     return mesh;
   }
 
+  /** The colour somebody's name is written in: that of their side. */
+  nameColour: ((playerId: string) => string) | null = null;
+
   add(s: PlayerState): void {
     this.remove(s.id);
     const skin: PlayerSkin = s.skin ?? 'player', make = () => playerModel(skin, s.outfit), look = `skin:${skin}:${s.outfit ? Object.values(s.outfit).join() : ''}`;
@@ -377,7 +380,7 @@ export class PlayerRenderer {
         r.material.uniforms.uHurt.value = r.hurtTime > 0 || dead ? 1 : 0;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z);
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z, this.nameColour?.(r.playerId));
       }
       r.labels.end();
     }

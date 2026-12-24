@@ -1,10 +1,11 @@
 import type { GameServer, ServerPlayer } from '../server/GameServer';
 import type { WorldRules } from '../server/pvp';
-import { FLOOR, RADIUS, STARTS, inside } from './arena';
+import { FLOOR, RADIUS, STARTS, inside, startOf } from './arena';
 import { giveKit, type KitLayout, type MatchSetup } from './kit';
 
 /**
- * A match in an arena: rounds between two players, first to so many. It is
+ * A match in an arena: rounds between two players, or two sides of up to
+ * three, first to so many. A side is out once all of it has fallen. It is
  * the server's rule book while it lasts (what may be changed, when hits
  * count, what death means) and puts everything back before every round:
  * the arena block by block, both kits, health, hunger and effects.
@@ -14,11 +15,11 @@ export type Phase = 'countdown' | 'fight' | 'over' | 'done';
 export interface MatchState {
   phase: Phase;
   round: number;
-  /** Rounds won, by player id. */
+  /** Rounds won, by player id: of a side, by its first. */
   score: Record<string, number>;
   /** Ticks left of the countdown, or of the round where it has a limit. */
   ticks: number | null;
-  /** Who won the round just over (null: a draw), and the match. */
+  /** Who won the round just over (null: a draw), and the match: of a side, its first. */
   winner: string | null;
   /** What ended the round. */
   message: string;
@@ -28,6 +29,10 @@ export const COUNTDOWN_TICKS = 60;
 /** The winner may enjoy it this long before the next round. */
 export const OVER_TICKS = 60;
 
+/** Whoever fell early watches the rest from up here. */
+const WATCH_UP = 9;
+/** So long after falling. */
+const WATCH_AFTER = 30;
 const DROPPED = 40; // fallen this far under the floor: only a bug could do it, but nobody stays there
 
 export class Match implements WorldRules {
@@ -42,11 +47,20 @@ export class Match implements WorldRules {
   /** Damage each player has dealt this match, for the result screen. */
   tally: Record<string, { hits: number; damage: number }> = {};
 
-  constructor(private server: GameServer, readonly setup: MatchSetup, public layouts: Record<string, KitLayout>, public fighters: readonly [string, string]) {
+  /** Who gets to watch from the air once they are out, by player id. */
+  watchers: ReadonlySet<string> = new Set();
+  private watchIn = new Map<string, number>();
+
+  /** Both sides, by player id. */
+  sides: readonly [readonly string[], readonly string[]];
+
+  /** `sides`: two players, or two sides of them. */
+  constructor(private server: GameServer, readonly setup: MatchSetup, public layouts: Record<string, KitLayout>, sides: readonly [string | readonly string[], string | readonly string[]]) {
+    this.sides = [[sides[0]].flat(), [sides[1]].flat()];
     server.rules = this;
     server.sim.still = true;
     server.mobs.spawning = false;
-    for (const f of fighters) { this.state.score[f] = 0; this.tally[f] = { hits: 0, damage: 0 }; }
+    this.blank();
     server.world.onBlockChanged((c) => {
       if (server.rules !== this) return;
       const k = `${c.x},${c.y},${c.z}`;
@@ -74,6 +88,7 @@ export class Match implements WorldRules {
   mayPlace(x: number, y: number, z: number): boolean { return this.state.phase === 'fight' && inside(x, y, z); }
   died(p: ServerPlayer, message: string): void {
     this.fallen.push(p.id);
+    if (this.watchers.has(p.id)) this.watchIn.set(p.id, WATCH_AFTER);
     if (this.state.phase === 'fight') this.state.message = message;
   }
   struck(by: ServerPlayer, dealt: number): void {
@@ -83,38 +98,50 @@ export class Match implements WorldRules {
 
   // --- The course of a match ----------------------------------------------------
 
-  private get pair(): ServerPlayer[] { return this.fighters.map((id) => this.server.players.get(id)).filter((p): p is ServerPlayer => !!p); }
-  other(id: string): string { return this.fighters[0] === id ? this.fighters[1] : this.fighters[0]; }
+  /** Everyone in it, side by side. */
+  get fighters(): string[] { return this.sides.flat(); }
+  private here(ids: readonly string[]): ServerPlayer[] { return ids.map((id) => this.server.players.get(id)).filter((p): p is ServerPlayer => !!p); }
+  /** The first of the other side. */
+  other(id: string): string { return this.sides[this.sides[0].includes(id) ? 1 : 0][0]; }
+  allied(a: string, b: string): boolean { return this.sides.some((s) => s.includes(a) && s.includes(b)); }
+  /** Fallen in this round, while the others go on? */
+  isOut(id: string): boolean { return this.fallen.includes(id); }
+  private blank(): void {
+    this.state.score = Object.fromEntries(this.sides.map((s) => [s[0], 0]));
+    this.tally = Object.fromEntries(this.fighters.map((f) => [f, { hits: 0, damage: 0 }]));
+  }
 
   /** Begin, or begin again with the score at nothing. */
   start(): void {
     this.state.round = 0;
-    for (const f of this.fighters) { this.state.score[f] = 0; this.tally[f] = { hits: 0, damage: 0 }; }
+    this.blank();
     this.nextRound();
   }
 
   /** Other fighters take their turn in the same arena. */
   between(fighters: readonly [string, string], layouts: Record<string, KitLayout>): void {
-    this.fighters = fighters;
+    this.sides = [[fighters[0]], [fighters[1]]];
     this.layouts = layouts;
-    this.state.score = {};
-    this.tally = {};
     this.start();
   }
 
   /** Put everything back, and both fighters at their ends. */
   private nextRound(): void {
     // First what lies in an open crafting grid, which goes back to its owner: nobody keeps things from the last round.
-    for (const p of this.pair) this.server.closeMenu(p, false);
+    for (const p of this.here(this.fighters)) this.server.closeMenu(p, false);
     this.restore();
     this.fallen = [];
+    this.watchIn.clear();
     this.state.round++;
     // Swap ends every round.
-    this.pair.forEach((p) => {
-      const i = (this.fighters.indexOf(p.id) + this.state.round + 1) % 2, at = STARTS[i];
-      giveKit(p.inventory, this.setup, this.layouts[p.id]);
+    this.sides.forEach((side, k) => side.forEach((id, i) => {
+      const p = this.server.players.get(id), at = startOf((k + this.state.round + 1) % 2, i);
+      if (!p) return;
+      // (Whoever fell early has been watching.)
+      if (p.gameMode === 'spectator') this.server.setGameMode(p, 'survival');
+      giveKit(p.inventory, this.setup, this.layouts[id]);
       this.server.renew(p, at.x, at.y, at.z, at.yaw);
-    });
+    }));
     this.timer = COUNTDOWN_TICKS;
     this.set({ phase: 'countdown', ticks: this.timer, winner: null, message: '' });
     this.server.hold(true);
@@ -144,22 +171,31 @@ export class Match implements WorldRules {
       return;
     }
     if (s.phase === 'fight') {
-      for (const p of this.pair) if (p.y < FLOOR - DROPPED || Math.hypot(p.x, p.z) > RADIUS + 3) this.server.teleport(p, STARTS[0].x, STARTS[0].y, STARTS[0].z);
-      if (this.fallen.length) {
-        const up = this.fighters.filter((f) => !this.fallen.includes(f));
-        this.endRound(up.length === 1 ? up[0] : null);
-      } else if (this.setup.minutes) {
+      for (const p of this.here(this.fighters)) if (p.y < FLOOR - DROPPED || Math.hypot(p.x, p.z) > RADIUS + 3) this.server.teleport(p, STARTS[0].x, STARTS[0].y + (p.gameMode === 'spectator' ? WATCH_UP : 0), STARTS[0].z);
+      const up = this.sides.filter((side) => side.some((id) => !this.fallen.includes(id)));
+      if (up.length < 2) { this.endRound(up.length ? up[0][0] : null); return; }
+      for (const [id, left] of this.watchIn) if (left > 0) this.watchIn.set(id, left - 1); else { this.watchIn.delete(id); this.watch(id); }
+      if (this.setup.minutes) {
         s.ticks = --this.timer;
         if (this.timer <= 0) {
-          // Time: whoever has more health left takes it.
-          const [a, b] = this.pair, left = (p: ServerPlayer) => p.stats.health + p.stats.absorption;
+          // Time: whichever side has more health left takes it.
+          const [a, b] = this.sides.map((side) => this.here(side).reduce((n, p) => n + (p.stats.dead || this.fallen.includes(p.id) ? 0 : p.stats.health + p.stats.absorption), 0));
           s.message = 'Time is up';
-          this.endRound(!a || !b || Math.abs(left(a) - left(b)) < 0.01 ? null : left(a) > left(b) ? a.id : b.id);
+          this.endRound(Math.abs(a - b) < 0.01 ? null : this.sides[a > b ? 0 : 1][0]);
         } else if (this.timer % 20 === 0) this.onChange?.(s);
       }
       return;
     }
     if (s.phase === 'over' && --this.timer <= 0) this.nextRound();
+  }
+
+  /** Out, but the others of the side fight on: up into the air, to look on. */
+  private watch(id: string): void {
+    const p = this.server.players.get(id);
+    if (!p) return;
+    p.inventory.load({ slots: [], selected: 0, cursor: null });
+    this.server.renew(p, p.x, Math.max(p.y, FLOOR) + 4, p.z, p.yaw);
+    this.server.setGameMode(p, 'spectator');
   }
 
   private endRound(winner: string | null): void {

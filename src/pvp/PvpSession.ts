@@ -5,8 +5,8 @@ import type { Game } from '../game/Game';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import type { WorldMeta } from '../save/WorldStorage';
 import type { ServerPlayer } from '../server/GameServer';
-import { ARENAS, ARENA_NAMES, STARTS } from './arena';
-import { DEFAULT_LAYOUT, type BotLevel, type KitLayout, type MatchSetup } from './kit';
+import { ARENAS, ARENA_NAMES, STARTS, startOf } from './arena';
+import { DEFAULT_LAYOUT, teamSizes, type BotLevel, type KitLayout, type MatchSetup } from './kit';
 import { Match, type MatchState } from './match';
 
 export const LEVEL_NAMES: Record<BotLevel, string> = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
@@ -18,49 +18,91 @@ const HOURS = { colosseum: 3500, glade: 6000, ruins: 9800 };
 export function arenaMeta(setup: MatchSetup): WorldMeta {
   const s = STARTS[0];
   return {
-    id: 'pvp-arena', name: `PvP Bot (${LEVEL_NAMES[setup.level]}) - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
+    id: 'pvp-arena', name: `PvP Bot (${setup.teams === '1v1' ? '' : `${setup.teams}, `}${LEVEL_NAMES[setup.level]}) - ${ARENA_NAMES[setup.arena]}`, seedText: '', seed: ARENAS.indexOf(setup.arena), gameMode: 'survival',
     dimension: 'blockbound:arena', created: 0, lastPlayed: 0, playTime: 0, spawn: { x: s.x, y: s.y, z: s.z }, version: 1, generator: CURRENT_GENERATOR,
     difficulty: 'normal', difficultyLocked: true, time: { day: HOURS[setup.arena], game: 0 },
   };
 }
 
-/** How one side stands, for the bars at the top of the screen. */
+/** How one fighter stands, for the bars at the top of the screen (the score is the side's). */
 export interface Side { name: string; health: number; absorption: number; score: number }
-export interface MatchView { you: Side; bot: Side; state: MatchState; rounds: number }
+/** `mates` and `foes`: whoever else fights on either side. */
+export interface MatchView { you: Side; bot: Side; mates?: Side[]; foes?: Side[]; /** You have fallen, and the others fight on. */ out?: boolean; state: MatchState; rounds: number }
+
+/** What bots of either side are called: theirs by the level alone where there is one, yours by a name of their own. */
+const foeName = (level: BotLevel, i: number, of: number): string => `${LEVEL_NAMES[level]} Bot${of > 1 ? ` ${i + 1}` : ''}`;
+const mateName = (i: number, of: number): string => `Teammate${of > 1 ? ` ${i + 1}` : ''}`;
 
 /**
- * A match in the running game: the player at the keyboard against the bot.
- * It ticks with the game's own server, right after it.
+ * A match in the running game: the player at the keyboard, alone or with
+ * bots beside them, against the bot or several. It ticks with the game's
+ * own server, right after it.
  */
 export class PvpSession {
   readonly match: Match;
+  /** The first of the other side, and what plays it. */
   readonly bot: BotClient;
   readonly brain: Brain;
+  readonly mates: BotClient[];
+  readonly foes: BotClient[];
+  readonly brains: Brain[] = [];
   /** The match moved on (count, start, a round won, the end). */
   onChange: ((s: MatchState) => void) | null = null;
 
   constructor(readonly game: Game, readonly setup: MatchSetup, layout: KitLayout) {
-    const server = game.server, you = game.playerId;
-    this.brain = new Brain({ world: server.world }, SKILLS[setup.level]);
-    this.bot = new BotClient(server, 'pvp-bot', `${LEVEL_NAMES[setup.level]} Bot`, this.brain, STARTS[1]);
-    this.match = new Match(server, setup, { [you]: layout, 'pvp-bot': DEFAULT_LAYOUT }, [you, 'pvp-bot']);
+    const server = game.server, you = game.playerId, [yours, theirs] = teamSizes(setup.teams);
+    const make = (id: string, name: string, side: number, i: number): BotClient => {
+      const brain = new Brain({ world: server.world }, SKILLS[setup.level]), bot = new BotClient(server, id, name, brain, startOf(side, i), side === 1);
+      this.brains.push(brain);
+      bot.bars = (p) => this.left(p);
+      return bot;
+    };
+    this.foes = Array.from({ length: theirs }, (_, i) => make(i ? `pvp-bot-${i + 1}` : 'pvp-bot', foeName(setup.level, i, theirs), 1, i));
+    this.mates = Array.from({ length: yours - 1 }, (_, i) => make(`pvp-mate-${i + 1}`, mateName(i, yours - 1), 0, i + 1));
+    [this.bot, this.brain] = [this.foes[0], this.brains[0]];
+    const sides = [[you, ...this.mates.map((b) => b.player.id)], this.foes.map((b) => b.player.id)] as const;
+    [this.mates, this.foes].forEach((bots, side) => { for (const b of bots) { b.mates = new Set(sides[side].filter((id) => id !== b.player.id)); b.partners = bots.filter((o) => o !== b); } });
+    this.match = new Match(server, setup, { [you]: layout, ...Object.fromEntries(this.bots.map((b) => [b.player.id, DEFAULT_LAYOUT])) }, sides);
+    this.match.watchers = new Set([you]);
     this.match.onChange = (s) => this.onChange?.(s);
+    // Whose side somebody is on is written in the colour of their name.
+    if (yours + theirs > 2) game.others.nameColour = (id) => (sides[0].includes(id) ? '#8fdcff' : '#ff9a8a');
     game.onTick = () => this.tick();
   }
+
+  get bots(): BotClient[] { return [...this.foes, ...this.mates]; }
 
   start(): void { this.match.start(); }
 
   private get you(): ServerPlayer { return this.game.server.players.get(this.game.playerId)!; }
+  /** Health and absorption left, as everyone's bars show it. */
+  private left(id: string): number { const s = this.standing(id); return s.health + s.absorption; }
+  private standing(id: string): { health: number; absorption: number } {
+    const p = this.game.server.players.get(id);
+    return !p || p.stats.dead || this.match.isOut(id) ? { health: 0, absorption: 0 } : { health: p.stats.health, absorption: p.stats.absorption };
+  }
 
+  private turn = 0;
   private tick(): void {
     this.match.tick();
-    const s = this.you.stats;
-    this.bot.rivalHealth = s.health + s.absorption;
-    this.bot.tick();
+    // Whoever acts first within a tick has a slight edge: take turns.
+    const all = this.bots, n = all.length;
+    for (let i = 0; i < n; i++) all[(i + this.turn) % n].tick();
+    this.turn++;
   }
 
   view(): MatchView {
-    const side = (p: ServerPlayer, name: string): Side => ({ name, health: p.stats.dead ? 0 : p.stats.health, absorption: p.stats.dead ? 0 : p.stats.absorption, score: this.match.state.score[p.id] ?? 0 });
-    return { you: side(this.you, 'You'), bot: side(this.bot.player, this.bot.player.name), state: this.match.state, rounds: this.setup.rounds };
+    const { sides, state } = this.match, side = (p: ServerPlayer, name: string, k: 0 | 1): Side => ({ name, ...this.standing(p.id), score: state.score[sides[k][0]] ?? 0 });
+    return {
+      you: side(this.you, 'You', 0), bot: side(this.bot.player, this.bot.player.name, 1), state, rounds: this.setup.rounds,
+      mates: this.mates.map((b) => side(b.player, b.player.name, 0)), foes: this.foes.slice(1).map((b) => side(b.player, b.player.name, 1)),
+      out: state.phase === 'fight' && this.match.isOut(this.you.id),
+    };
+  }
+
+  /** What each side has done in the whole match. */
+  tally(): { you: { hits: number; damage: number }; bot: { hits: number; damage: number } } {
+    const sum = (ids: readonly string[]) => ids.reduce((n, id) => { const t = this.match.tally[id]; return { hits: n.hits + t.hits, damage: n.damage + t.damage }; }, { hits: 0, damage: 0 });
+    return { you: sum(this.match.sides[0]), bot: sum(this.match.sides[1]) };
   }
 }

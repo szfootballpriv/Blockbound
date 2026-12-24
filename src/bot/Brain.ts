@@ -1,5 +1,5 @@
 import { enchantLevel, loadTicks } from '../inventory/enchantments';
-import type { PlayerEvent } from '../game/protocol';
+import { PLAYER_DEAD, type PlayerEvent } from '../game/protocol';
 import { CROSSBOW_SPEED, SPEAR_REACH, attackStrengthDelay, getItem, type EffectId } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
 import { BUFF_POTIONS, HEAL_POTION } from '../pvp/kit';
@@ -64,7 +64,10 @@ export function bowAim(d: number, dy: number, speed = 3, gravity = 0.05): { pitc
 export class Brain implements Player {
   doing: Doing = 'wait';
   habits = noHabits();
-  readonly senses: Senses;
+  /** What it knows of the one it is fighting; of each of several it keeps its own picture. */
+  senses: Senses;
+  private minds = new Map<number, Senses>();
+  private nextPick = 0;
   readonly nav: Navigator;
   /** Where it is looking, and the drift of an unsteady hand. */
   private drift = { yaw: 0, pitch: 0, toYaw: 0, toPitch: 0, until: 0 };
@@ -118,21 +121,24 @@ export class Brain implements Player {
   private noBagUntil = 0;
 
   constructor(private me0: { world: BotClient['server']['world'] }, readonly skill: Skill, private rand: () => number = Math.random) {
-    this.senses = new Senses(me0.world, skill.reaction, skill.foresight, rand);
+    this.senses = this.eyes();
     this.nav = new Navigator(me0.world);
     this.patience = skill.patience;
   }
 
+  private eyes(): Senses { return new Senses(this.me0.world, this.skill.reaction, this.skill.foresight, this.rand); }
   private get world() { return this.me0.world; }
   private chance(p: number): boolean { return this.rand() < p; }
 
-  noticed(_id: number, event: PlayerEvent): void { this.pending.push(event); }
-  private pending: PlayerEvent[] = [];
+  noticed(id: number, event: PlayerEvent): void { this.pending.push({ id, event }); }
+  private pending: { id: number; event: PlayerEvent }[] = [];
   private hurtNow = 0;
   hurt(amount: number): void { this.hurtNow += amount; }
 
   renewed(): void {
+    for (const m of this.minds.values()) m.reset();
     this.senses.reset();
+    this.nextPick = 0;
     this.nav.reset();
     this.pending = [];
     this.trick = this.poured = this.searchAt = this.aside = this.potion = this.bag = this.cocoon = this.washing = null;
@@ -180,12 +186,9 @@ export class Brain implements Player {
 
   play(me: BotClient): void {
     const now = me.ticks, s = this.skill, input = me.input;
-    for (const e of this.pending) this.senses.noticed(now, e);
-    this.pending = [];
     if (this.hurtNow > 0) { this.hurtAt = now; this.hurtTimes.push(now); this.hurtNow = 0; }
     while (this.hurtTimes.length && this.hurtTimes[0] < now - 60) this.hurtTimes.shift();
-    const rival: Rival | undefined = me.rivals.values().next().value;
-    this.senses.look(me, rival);
+    this.look(me);
     const b = this.senses.belief(now);
     input.forward = input.strafe = 0;
     input.jump = input.sneak = input.attack = false;
@@ -216,6 +219,60 @@ export class Brain implements Player {
     // Low and quiet behind cover: no steps to be heard, no name to be seen over the wall.
     if (input.sneak !== this.low) { this.low = input.sneak; if (this.low) this.habits.sneaks++; }
     input.use = use;
+  }
+
+  /** Eyes and ears on everyone of the other side, then: whom to fight. */
+  private look(me: BotClient): void {
+    const now = me.ticks, foes = me.foes();
+    for (const r of foes) if (!this.minds.has(r.id)) this.minds.set(r.id, this.minds.size ? this.eyes() : this.senses);
+    for (const { id, event } of this.pending) if (me.isFoe(id)) this.minds.get(id)?.noticed(now, event);
+    this.pending = [];
+    // (Making something of each look also counts how long shields and bows have been up.)
+    for (const r of foes) { const m = this.minds.get(r.id)!; m.look(me, r); if (foes.length > 1) m.belief(now); }
+    if (!foes.length) this.senses.look(me, undefined);
+    const r = foes.length > 1 ? this.choose(me, foes) : foes[0];
+    if (!r) return;
+    if (r.id !== me.fighting) {
+      const mind = this.minds.get(r.id)!;
+      if (mind !== this.senses) {
+        // Someone else: what was meant for the last one is off.
+        this.senses = mind;
+        if (!this.trick?.self) this.trick = null;
+        if (this.potion?.how === 'rival') this.potion = null;
+        this.searchAt = null;
+        this.linedUp = this.volley = this.throws = 0;
+        this.guardUntil = this.aimSince = this.critUntil = -1;
+        this.lanceFrom = -1;
+        this.nextThought = now;
+      }
+      me.fighting = r.id;
+    }
+    if (me.bars) me.rivalHealth = me.bars(r.playerId);
+  }
+
+  /**
+   * One of several: who is near and in view, not whom a partner has taken
+   * on, and for good players whoever is nearly beaten. Running away, only
+   * the nearest counts. It goes by what it has seen, like everything else.
+   */
+  private choose(me: BotClient, foes: Rival[]): Rival | undefined {
+    const now = me.ticks, cur = foes.find((r) => r.id === me.fighting), up = (r: Rival) => !(r.flags & PLAYER_DEAD);
+    if (cur && up(cur) && (now < this.nextPick || this.trick || this.potion?.how === 'rival')) return cur;
+    this.nextPick = now + 10;
+    const p = me.physics, fleeing = this.doing === 'retreat' || this.doing === 'eat';
+    let best: Rival | undefined, least = Infinity;
+    for (const r of foes) {
+      if (!up(r)) continue;
+      const b = this.minds.get(r.id)!.belief(now), d = b && b.stale < 100 ? Math.hypot(b.x - p.x, b.z - p.z) + (b.inView ? 0 : 3 + b.stale * 0.15) : 40;
+      let w = d;
+      if (!fleeing) {
+        w += 3.5 * me.partners.filter((o) => !o.dead && o.fighting === r.id).length;
+        if (this.skill.think <= 6 && me.bars) w -= Math.max(0, 1 - me.bars(r.playerId) / 20) * 4;
+      }
+      if (r === cur) w -= 2;
+      if (w < least) { least = w; best = r; }
+    }
+    return best ?? cur ?? foes[0];
   }
 
   /** Something is flying at it: get out of its line, if this level thinks of it. */
@@ -462,7 +519,9 @@ export class Brain implements Player {
 
     // --- The hit --------------------------------------------------------------------
     const e = it.entityTarget;
-    const lined = !!e && e.distance <= reach;
+    // (A partner in between: round them.)
+    const between = !!e && !me.isFoe(e.id);
+    const lined = !!e && !between && e.distance <= reach;
     this.linedUp = lined ? this.linedUp + 1 : 0;
     // Spamming clicks is a habit too, a bad one.
     const ready = strength >= Math.min(this.patience, 0.999) || (guarded && axe);
@@ -506,7 +565,7 @@ export class Brain implements Player {
     // With fire, lava or a web right behind the rival, every step and every hit goes that way.
     else if (this.pressing) fwd = 1;
     else if (near < 3.4 && !comboing && threatened && left > arrive + 3 && this.spacing(now)) { fwd = -1; }
-    const side = this.strafing && gap < 7 ? this.side * (gap < 4 ? 0.9 : 0.45) : (b.drawing || b.armed) && s.dodge > 0.3 ? this.side * 0.9 : 0;
+    const side = between ? this.side : this.strafing && gap < 7 ? this.side * (gap < 4 ? 0.9 : 0.45) : (b.drawing || b.armed) && s.dodge > 0.3 ? this.side * 0.9 : 0;
     // Left of the way to the rival.
     const lx = uz, lz = -ux;
     let dx = ux * fwd + lx * side, dz = uz * fwd + lz * side;
@@ -861,7 +920,7 @@ export class Brain implements Player {
     if (b?.inView && b.onGround && gap > 3 && gap < 5.6 && Math.abs(b.y - me.physics.y) < 1.5) {
       const away = ((b.x - me.physics.x) * b.vx + (b.z - me.physics.z) * b.vz) / Math.max(gap, 0.1);
       const pick = (me.rivalHealth ?? 20) > 6 && this.has(me, POISON) ? POISON : (away > 0.12 || all <= s.healAt) && this.has(me, SLOWNESS) ? SLOWNESS : away < 0.05 && this.has(me, WEAKNESS) ? WEAKNESS : null;
-      if (pick) return start(pick, 'rival', 18);
+      if (pick && !me.mateNear(b.x, b.z, 4.2)) return start(pick, 'rival', 18);
     }
     // Get the next ones ready while there is time.
     if (quiet && gap > 12) for (const item of [HEAL_POTION, ...BUFF.map(([i]) => i), POISON, SLOWNESS, WEAKNESS]) if (!this.has(me, item) && this.chance(s.potions) && fetch(item)) return true;
@@ -953,7 +1012,7 @@ export class Brain implements Player {
   /** Is now a good time for something nasty at the rival's feet? */
   private plan(me: BotClient, b: Belief, gap: number, fleeing: boolean): void {
     const now = me.ticks;
-    if (this.trick || now < this.nextTrick || !b.inView || !b.onGround || gap < 1.6 || gap > 3.9 || me.interaction.eating !== null || Math.abs(b.y - me.physics.y) > 0.6) return;
+    if (this.trick || now < this.nextTrick || !b.inView || !b.onGround || gap < 1.6 || gap > 3.9 || me.interaction.eating !== null || Math.abs(b.y - me.physics.y) > 0.6 || me.mateNear(b.x, b.z, 2.6)) return;
     const at = this.world.getBlock(Math.floor(b.x), Math.floor(b.y + 0.01), Math.floor(b.z));
     const webbed = at === COBWEB;
     const have = (Object.keys(TRICK_ITEM) as Trick[]).filter((k) => k !== 'water' && this.has(me, TRICK_ITEM[k]));

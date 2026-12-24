@@ -1,5 +1,5 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, type KitLayout, type MatchSetup, type Piece } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
@@ -40,6 +40,7 @@ const choice = <K extends keyof MatchSetup>(c: Choice<K>): Choice<keyof MatchSet
 
 const CHOICES: Choice<keyof MatchSetup>[] = [
   choice<'level'>({ key: 'level', label: 'Difficulty', values: BOT_LEVELS, text: (v) => LEVEL_NAMES[v], icon: () => [''] }),
+  choice<'teams'>({ key: 'teams', label: 'Teams', values: TEAMS, text: (v) => (v === '1v1' ? '1v1' : `${v} ${teamSizes(v)[0] > 1 ? '(with bots)' : '(you alone)'}`), icon: () => [''] }),
   choice<'arena'>({ key: 'arena', label: 'Arena', values: ARENAS, text: (v) => ARENA_NAMES[v], icon: (v) => [{ colosseum: 'stone_bricks', glade: 'grass_block', ruins: 'sandstone' }[v]] }),
   choice<'rounds'>({ key: 'rounds', label: 'Rounds', values: ROUNDS, text: (v) => `First to ${v}`, icon: () => [''] }),
   choice<'armor'>({ key: 'armor', label: 'Armor', values: ARMORS, text: (v) => ({ none: 'None', turtle: 'Turtle Shell', leather: 'Leather', golden: 'Gold', chainmail: 'Chainmail', iron: 'Iron', diamond: 'Diamond', netherite: 'Netherite' })[v], icon: (v) => [v === 'none' ? 'iron_chestplate' : v === 'turtle' ? 'turtle_helmet' : `${v}_chestplate`, v === 'none'] }),
@@ -88,13 +89,13 @@ export class PvpMenus {
       <h2>${server ? 'Arena &amp; Kit' : 'PvP Bot'}</h2>
       <div class="pvp-presets" data-testid="pvp-presets"><span class="mc-text">Kits:</span>${PRESETS.map((p, i) => `<button class="btn" data-preset="${i}">${esc(p.name)}</button>`).join('')}</div>
       <div class="pvp-grid" data-testid="pvp-grid">${CHOICES.map((c, i) => `<button class="btn pvp-opt" data-choice="${i}" data-key="${c.key}"><span class="pic"></span><span class="lbl">${esc(c.label)}</span><span class="val"></span></button>`).join('')}</div>
-      <div class="hint mc-text pvp-hint">${server ? `Both fighters get this kit.${server.back ? ' The match going on starts anew with it.' : ''}` : 'The bot always gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
+      <div class="hint mc-text pvp-hint">${server ? `Both fighters get this kit.${server.back ? ' The match going on starts anew with it.' : ''}` : 'Every bot gets the same kit as you.'} Health comes back by itself while you are well fed.</div>
       <div class="btn-row pvp-row">
         <button class="btn" data-action="kit">Edit Kit...</button>
         <button class="btn go" data-action="fight">${server ? 'Done' : 'Fight!'}</button>
         <button class="btn" data-action="back">Back</button>
       </div>`, { dirt: true, id: 'pvp-setup' });
-    if (server) for (const s of ['[data-key=level]', ...(server.back ? [] : ['[data-action=back]'])]) el.querySelector(s)!.remove();
+    if (server) for (const s of ['[data-key=level]', '[data-key=teams]', ...(server.back ? [] : ['[data-action=back]'])]) el.querySelector(s)!.remove();
     const draw = () => {
       CHOICES.forEach((c, i) => {
         const b = el.querySelector<HTMLButtonElement>(`[data-choice="${i}"]`), v = setup[c.key], [item, off] = c.icon(v);
@@ -102,8 +103,8 @@ export class PvpMenus {
         b.querySelector('.val')!.textContent = c.text(v);
         b.disabled = !!c.when && !c.when(setup);
         const pic = b.querySelector<HTMLElement>('.pic')!;
-        pic.className = `pic ${off ? 'off' : ''} ${c.key === 'level' ? `level ${v}` : c.key === 'minutes' ? 'clock' : c.key === 'rounds' ? 'cup' : ''}`;
-        pic.innerHTML = item ? `<img src="${itemIcon(`blockbound:${item}`)}" alt="">` : c.key === 'level' ? '<i></i><i></i><i></i><i></i>' : c.key === 'rounds' ? `<b>${v}</b>` : '<i></i>';
+        pic.className = `pic ${off ? 'off' : ''} ${c.key === 'level' ? `level ${v}` : c.key === 'minutes' ? 'clock' : c.key === 'rounds' ? 'cup' : c.key === 'teams' ? 'heads' : ''}`;
+        pic.innerHTML = item ? `<img src="${itemIcon(`blockbound:${item}`)}" alt="">` : c.key === 'level' ? '<i></i><i></i><i></i><i></i>' : c.key === 'rounds' ? `<b>${v}</b>` : c.key === 'teams' ? teamSizes(v as Teams).map((n) => `<span>${'<i></i>'.repeat(n)}</span>`).join('') : '<i></i>';
       });
       PRESETS.forEach((p, i) => el.querySelector(`[data-preset="${i}"]`)!.classList.toggle('chosen', (Object.keys(p.gear) as (keyof typeof p.gear)[]).every((k) => setup[k] === p.gear[k])));
     };
@@ -233,9 +234,9 @@ export class PvpMenus {
     const row = (label: string, a: string, b: string) => `<tr><td>${a}</td><th>${label}</th><td>${b}</td></tr>`;
     const el = this.menus.show(`
       <h1 class="pvp-result ${won ? 'won' : 'lost'}" data-testid="pvp-result">${won ? 'Victory!' : 'Defeat'}</h1>
-      <div class="mc-text pvp-against">${won ? 'You beat' : 'You lost to'} the ${esc(v.bot.name)} in the ${esc(arena)}</div>
+      <div class="mc-text pvp-against">${won ? 'You beat' : 'You lost to'} ${v.foes?.length ? `${v.foes.length + 1} ${esc(v.bot.name.replace(/ \d+$/, 's'))}` : `the ${esc(v.bot.name)}`} in the ${esc(arena)}</div>
       <div class="pvp-score mc-text" data-testid="pvp-final">${v.you.score} - ${v.bot.score}</div>
-      <table class="pvp-table mc-text"><tr><td>You</td><th></th><td>Bot</td></tr>
+      <table class="pvp-table mc-text"><tr><td>${v.mates?.length ? 'Your team' : 'You'}</td><th></th><td>${v.foes?.length ? 'Bots' : 'Bot'}</td></tr>
         ${row('Hits landed', String(tally.you.hits), String(tally.bot.hits))}
         ${row('Hearts of damage', hearts(tally.you.damage), hearts(tally.bot.damage))}</table>
       <button class="btn" data-action="rematch">Rematch</button>

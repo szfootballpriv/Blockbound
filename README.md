@@ -232,6 +232,7 @@ Every key and mouse button below can be changed under Options > Key Binds.
 | Pick block | Middle click |
 | Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed). Options > Mouse & Touch makes the wheel slower, faster or turns it off |
 | Inventory | E (armor slots and 2×2 crafting grid; shift-click moves stacks and puts armor on, right click splits, clicking outside the window throws) |
+| Recipe book | The green book beside a crafting grid: what you can make is on plain slots, what you cannot on red ones. Click lays a recipe out, Shift+click as many as there are, right click shows other ways to make it |
 | Chat (online) | T or Enter; Tab lists the players |
 | Pause | Esc (in bed: gets you up) |
 | Fullscreen | F11, or Options |
@@ -316,8 +317,12 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
     bot always gets your kit. **Edit Kit** lays yours out for every round.
     On a PvP server it is in the game menu, for everyone; its owner and
     administrators change what is in the kit there too.
-  - First to 1, 3, 5 or 10 rounds. Before each one the arena, both kits and
-    both fighters are put back exactly as they were.
+  - **Teams:** 1v1, 1v2, 1v3, 2v1, 2v2, 2v3, 3v1, 3v2 or 3v3. You are always on
+    the left side; the others on it are bots of the same level with blue names.
+    Nobody can hurt their own side. A side is out when all of it has fallen;
+    if you fall first, you watch the rest from the air.
+  - First to 1, 3, 5 or 10 rounds. Before each one the arena, all kits and
+    all fighters are put back exactly as they were.
   - The arena cannot be dug, burned or left. What you place can be removed.
 
 - **Online servers** can also be:

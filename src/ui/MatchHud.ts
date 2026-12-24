@@ -15,6 +15,7 @@ export class MatchHud {
   private last = '';
   private fightUntil = 0;
   private phase = '';
+  private teams: { root: HTMLElement; rows: { row: HTMLElement; name: HTMLElement; num: HTMLElement; fill: HTMLElement; gold: HTMLElement }[] }[];
 
   constructor(parent: HTMLElement) {
     this.root = document.createElement('div');
@@ -23,6 +24,7 @@ export class MatchHud {
     const side = (k: string) => `<div class="side ${k}" data-testid="match-${k}">
         <div class="who"><span class="name"></span><span class="num"></span></div>
         <div class="health"><i class="lag"></i><i class="fill"></i><i class="gold"></i></div>
+        <div class="team"></div>
         <div class="pips"></div>
       </div>`;
     this.root.innerHTML = `<div class="top">${side('you')}<div class="mid"><div class="score" data-testid="match-score"></div><div class="clock"></div></div>${side('bot')}</div>
@@ -30,6 +32,7 @@ export class MatchHud {
     parent.appendChild(this.root);
     const q = (s: string) => this.root.querySelector<HTMLElement>(s)!;
     this.sides = ['you', 'bot'].map((k) => ({ fill: q(`.${k} .fill`), lag: q(`.${k} .lag`), gold: q(`.${k} .gold`), num: q(`.${k} .num`), name: q(`.${k} .name`), pips: q(`.${k} .pips`), shown: 20 }));
+    this.teams = ['you', 'bot'].map((k) => ({ root: q(`.${k} .team`), rows: [] }));
     this.score = q('.score');
     this.clock = q('.clock');
     this.big = q('.big');
@@ -49,6 +52,8 @@ export class MatchHud {
     if (s.phase !== this.phase) { if (this.phase === 'countdown' && s.phase === 'fight') this.fightUntil = now + 900; this.phase = s.phase; }
     this.side(0, v.you, v.rounds);
     this.side(1, v.bot, v.rounds);
+    this.team(0, v.mates ?? []);
+    this.team(1, v.foes ?? []);
     this.text(this.score, `${v.you.score} - ${v.bot.score}`);
     const left = s.phase === 'fight' && s.ticks !== null ? Math.ceil(s.ticks / 20) : null;
     this.text(this.clock, left === null ? `Round ${s.round}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
@@ -57,10 +62,11 @@ export class MatchHud {
     let big = '', sub = '', kind = '';
     if (s.phase === 'countdown') { big = String(Math.ceil((s.ticks ?? COUNTDOWN_TICKS) / 20)); sub = `Round ${s.round} - first to ${v.rounds}`; kind = 'count'; if (watching) sub = `${v.you.name} against ${v.bot.name}`; }
     else if (s.phase === 'fight' && now < this.fightUntil) { big = 'Fight!'; kind = 'go'; }
+    else if (v.out) { sub = 'You are out. Your team fights on!'; kind = 'out'; }
     else if (s.phase === 'over' || s.phase === 'done') {
       const won = s.winner === you || watching;
       big = s.winner === null ? 'Draw!' : watching ? `${s.winner === you ? v.you.name : v.bot.name} wins!` : s.phase === 'done' ? (won ? 'Victory!' : 'Defeat') : won ? 'Round won!' : 'Round lost';
-      sub = s.winner === null && !s.message.startsWith('Time') ? 'Both fell. This round is played again.' : s.message;
+      sub = s.winner === null && !s.message.startsWith('Time') ? v.mates?.length || v.foes?.length ? 'Everyone fell. This round is played again.' : 'Both fell. This round is played again.' : s.message;
       kind = s.winner === null ? 'draw' : won ? 'won' : 'lost';
     }
     const key = `${kind}|${big}|${sub}`;
@@ -77,6 +83,24 @@ export class MatchHud {
   }
 
   private text(el: HTMLElement, t: string): void { if (el.textContent !== t) el.textContent = t; }
+
+  /** The others of a side: a small bar each. */
+  private team(i: number, others: Side[]): void {
+    const t = this.teams[i];
+    if (t.rows.length !== others.length) {
+      t.root.innerHTML = '<div class="one"><span class="name"></span><div class="bar"><i class="fill"></i><i class="gold"></i></div><span class="num"></span></div>'.repeat(others.length);
+      t.rows = [...t.root.children].map((row) => { const q = (s: string) => row.querySelector<HTMLElement>(s)!; return { row: row as HTMLElement, name: q('.name'), num: q('.num'), fill: q('.fill'), gold: q('.gold') }; });
+    }
+    others.forEach((o, k) => {
+      const e = t.rows[k];
+      this.text(e.name, o.name);
+      this.text(e.num, o.health > 0 ? String(Math.ceil(o.health + o.absorption - 0.001)) : 'Out');
+      e.fill.style.width = `${Math.min(100, o.health * 5).toFixed(1)}%`;
+      e.fill.classList.toggle('low', o.health <= 6);
+      e.gold.style.width = `${Math.min(100, o.absorption * 5).toFixed(1)}%`;
+      e.row.classList.toggle('gone', o.health <= 0);
+    });
+  }
 
   private side(i: number, s: Side, rounds: number): void {
     const e = this.sides[i], pc = (n: number) => `${Math.max(0, Math.min(100, n * 5)).toFixed(1)}%`;

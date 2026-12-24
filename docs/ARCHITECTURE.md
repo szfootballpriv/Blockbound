@@ -1201,6 +1201,14 @@ the arena can be put back exactly, repeating until nothing differs. The world
 has its own dimension (`blockbound:arena`), no storage, and a simulation that
 stands still but for fluids and fire (`sim.still`).
 
+**Sides.** `Match.sides` holds up to three ids on each side; a score or a winner
+is named by the first of a side. `WorldRules.allied` keeps partners from hurting
+one another: `strike` and `attackPlayer` refuse, arrows and spears pass by them
+(vanilla `canHarmPlayer`). Splash potions do reach everyone near, as in Java. A
+round ends when all of a side is in `fallen`. Those in `watchers` (the person
+playing) become spectators 30 ticks after falling and players again with the
+next round. `PvpSession` makes the bots; the arenas on servers stay one against one.
+
 **The bot is a client.** `BotClient` is a real `ServerPlayer` with its own
 `PlayerPhysics` and `InteractionController`, and sends the messages a browser
 would. The server cannot tell the difference and refuses the same things.
@@ -1213,6 +1221,9 @@ would. The server cannot tell the difference and refuses the same things.
   speed, clicks.
 - `nav.ts` finds ways round things with the mobs' `findPath`, at most 300
   nodes a search.
+- Against several, `Brain` keeps one `Senses` for each and `choose` looks for
+  the best target twice a second: near and in view, not one a partner has called
+  out (`BotClient.fighting`), and at the higher levels whoever is nearly beaten.
 - `SKILLS` holds everything that differs between levels. Nothing in it touches
   health, damage, reach, speed or cooldowns.
 
@@ -1463,6 +1474,11 @@ IndexedDB database `blockbound`, version 1:
     - Hunger icons shake when saturation runs out.
     - Air bubbles appear underwater.
     - There is a fire overlay and a red hurt flash.
+  - `RecipeBook` (vanilla RecipeBookComponent): beside the 2×2 grid and the
+    crafting table. `inventory/recipeBook.ts` groups the recipes, counts what is
+    carried and works out which can be made; a click sends `placeRecipe`, and the
+    server (`menus.ts`) lays it out from the player's own things or answers with
+    what is missing, which shows as faint pictures.
   - `InventoryScreen`: the survival inventory with its 2×2 crafting grid,
     the 3×3 crafting table, the furnace (live flame and arrow gauges), or the
     creative palette with search. On touch, a long press acts as a right
@@ -1562,6 +1578,7 @@ IndexedDB database `blockbound`, version 1:
 | `tests/unit/pvp-gear.test.ts` | Crossbows and snowballs in kits and in the bot's hands, sidestepping, footwork, keeping low, fairness |
 | `tests/unit/wheel.test.ts` | Hotbar steps from clicking wheels and gliding mice, and the setting |
 | `tests/e2e/crossbow.spec.ts`, `crossbow.mobile.spec.ts` | Real Chromium: crafting, loading, tooltip, reload, shooting, a shield, snowballs, the scroll wheel setting; hold and tap on a phone |
+| `tests/unit/pvp-teams.test.ts`, `tests/e2e/pvpTeams.spec.ts` | Two sides: no harm among partners, rounds that go on until a side is out, watching, bots sharing the work, the screens |
 | `tests/e2e/pvp.spec.ts`, `pvp.mobile.spec.ts` | Setup, kit editor, rounds, results, rematch, pause, shield and a real fight, with mouse and touch |
 
 `tools/*.tool.ts` are analysis scripts, not tests (`npx vitest run -c

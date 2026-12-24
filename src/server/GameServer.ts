@@ -1140,6 +1140,11 @@ export class GameServer {
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
     if (p.gameMode === 'spectator' || p.unsettled || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
     if (this.rules && !this.rules.hurts(p)) return none;
+    // vanilla Player.canHarmPlayer: nothing a team-mate does by hand or shoots.
+    if (from && this.rules?.allied) {
+      const by = from as { id?: unknown; inventory?: unknown; owner?: unknown }, who = by.inventory && typeof by.id === 'string' ? by.id : typeof by.owner === 'string' ? by.owner : null;
+      if (who !== null && who !== p.id && this.rules.allied(who, p.id)) return none;
+    }
     const blocked = !!from && !pierces && SHIELDED.has(cause) && shieldFaces(p, from);
     if (cause === 'fallingAnvil' && p.inventory.armor[0]) { this.wearPiece(p, 0, Math.floor(Math.max(1, amount))); amount *= 0.75; } // vanilla #damages_helmet
     if (blocked) this.shieldTakes(p, amount, disables, p.stats.invulnerable <= 10);
@@ -2539,7 +2544,8 @@ export class GameServer {
     }
     const h = PLAYER_WIDTH / 2;
     for (const p of this.players.values()) {
-      if (p.stats.dead || p.gameMode === 'spectator') continue;
+      // vanilla AbstractArrow.canHitEntity: past those of one's own side.
+      if (p.stats.dead || p.gameMode === 'spectator' || (typeof owner === 'string' && owner !== p.id && this.rules?.allied?.(owner, p.id))) continue;
       const ht = poseHeight(p.sneaking);
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };

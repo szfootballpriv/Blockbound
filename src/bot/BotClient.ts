@@ -13,6 +13,7 @@ import { createServerPlayer, type GameServer, type ServerPlayer } from '../serve
 /** Another player as this client was last told. */
 export interface Rival {
   id: number;
+  playerId: string;
   name: string;
   x: number; y: number; z: number;
   yaw: number; pitch: number;
@@ -62,12 +63,20 @@ export class BotClient {
   dead = false;
   /** The rival's health as the match's bars show it to both sides (health and absorption). */
   rivalHealth: number | null = null;
+  /** The same of anybody, by player id. */
+  bars: ((playerId: string) => number) | null = null;
+  /** Who is on its side, by player id, and the bots among them: they call out whom they are fighting. */
+  mates: ReadonlySet<string> = new Set();
+  partners: readonly BotClient[] = [];
+  /** Whom it is fighting (entity id), as it calls out to its side. */
+  fighting: number | null = null;
 
-  constructor(readonly server: GameServer, id: string, name: string, private brain: Player, at: { x: number; y: number; z: number; yaw?: number }) {
+  /** `rival`: in the clothes of the other side. */
+  constructor(readonly server: GameServer, id: string, name: string, private brain: Player, at: { x: number; y: number; z: number; yaw?: number }, rival = true) {
     this.physics = createPhysicsState(at.x, at.y, at.z);
     this.yaw = at.yaw ?? 0;
     this.player = createServerPlayer({ id, name, x: at.x, y: at.y, z: at.z, yaw: at.yaw, gameMode: 'survival', send: (m) => this.receive(m) });
-    this.player.skin = 'rival';
+    if (rival) this.player.skin = 'rival';
     this.interaction = new InteractionController({
       world: server.world,
       send: (m) => server.handle(id, m),
@@ -100,6 +109,16 @@ export class BotClient {
   clickBag(slot: number): void { this.server.handle(this.player.id, { t: 'inventoryClick', slot, button: 0, shift: false }); }
   closeBag(): void { this.server.handle(this.player.id, { t: 'closeInventory' }); }
 
+  /** The other side, as far as this client knows of it. */
+  foes(): Rival[] { return [...this.rivals.values()].filter((r) => !this.mates.has(r.playerId)); }
+  isFoe(id: number): boolean { const r = this.rivals.get(id); return !!r && !this.mates.has(r.playerId); }
+  /** Is one of its own side within `r` of a place? */
+  mateNear(x: number, z: number, r: number): boolean {
+    if (!this.mates.size) return false;
+    for (const m of this.rivals.values()) if (this.mates.has(m.playerId) && !(m.flags & PLAYER_DEAD) && Math.hypot(m.x - x, m.z - z) < r) return true;
+    return false;
+  }
+
   /** Ticks until an item can be used again. */
   coolingDown(item: string): number { return Math.max(0, (this.cooldowns.get(item) ?? 0) - this.ticks); }
 
@@ -128,10 +147,10 @@ export class BotClient {
       case 'useFinished': this.interaction.useFinished(); break;
       case 'cooldown': if (msg.ticks > 0) this.cooldowns.set(msg.item, this.ticks + msg.ticks); else this.cooldowns.delete(msg.item); break;
       case 'hurt': this.brain.hurt?.(msg.amount); break;
-      case 'death': this.dead = true; this.interaction.reset(); this.input.releaseAll(); break;
+      case 'death': this.dead = true; this.fighting = null; this.interaction.reset(); this.input.releaseAll(); break;
       case 'renewed': this.dead = false; this.missiles.clear(); this.interaction.reset(); this.input.releaseAll(); this.pitch = 0; this.brain.renewed?.(); break;
       case 'hold': this.held = msg.on; if (msg.on) { this.interaction.reset(); this.input.releaseAll(); } break;
-      case 'playerAdd': { const { id, name, x, y, z, yaw, pitch, flags, look } = msg.player; this.rivals.set(id, { id, name, x, y, z, yaw, pitch, flags, look }); break; }
+      case 'playerAdd': { const { id, playerId, name, x, y, z, yaw, pitch, flags, look } = msg.player; this.rivals.set(id, { id, playerId, name, x, y, z, yaw, pitch, flags, look }); break; }
       case 'playerRemove': this.rivals.delete(msg.id); break;
       case 'playerMoves':
         for (let i = 0; i + 5 < msg.data.length; i += 6) {

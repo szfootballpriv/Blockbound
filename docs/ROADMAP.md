@@ -276,7 +276,7 @@ Order may change; each item lists what already exists to build on.
   the newest Java version. Swords, tools, bows, crossbows, ingots, gems, coal,
   raw metals, armor and a few small items were redrawn in Stage 6.5; food, dyes and
   blocks are still to be gone over.
-- **PvP extras:** several saved kits, more than one bot at a time.
+- **PvP extras:** several saved kits, and teams on PvP servers (against bots they are there).
 - **Block behaviour:** redstone basics, waterlogging.
   Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.

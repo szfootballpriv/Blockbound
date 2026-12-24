@@ -406,8 +406,7 @@ export class App {
     this.touch.enabled = false;
     this.touch.setVisible(false);
     this.matchHud.setVisible(false);
-    const t = m.match.tally;
-    this.pvpMenus.resultScreen(m.view(), { you: t[g.playerId], bot: t[m.bot.player.id] }, ARENA_NAMES[m.setup.arena], {
+    this.pvpMenus.resultScreen(m.view(), m.tally(), ARENA_NAMES[m.setup.arena], {
       rematch: () => this.rematch(),
       setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
       leave: () => void this.quitToTitle(),

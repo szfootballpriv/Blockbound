@@ -7,6 +7,10 @@ import { ARENAS, type ArenaId } from './arena';
 /** What a PvP match is played with and for. The bot always gets the player's own kit. */
 export const BOT_LEVELS = ['easy', 'normal', 'hard', 'expert'] as const;
 export type BotLevel = (typeof BOT_LEVELS)[number];
+/** How many fight on each side: you, with bots of your own beside you, against theirs. */
+export const TEAMS = ['1v1', '1v2', '1v3', '2v1', '2v2', '2v3', '3v1', '3v2', '3v3'] as const;
+export type Teams = (typeof TEAMS)[number];
+export const teamSizes = (t: Teams): [yours: number, theirs: number] => [Number(t[0]), Number(t[2])];
 export const ARMORS = ['none', 'turtle', 'leather', 'golden', 'chainmail', 'iron', 'diamond', 'netherite'] as const;
 export const TIERS = ['none', 'wooden', 'golden', 'stone', 'iron', 'diamond', 'netherite'] as const;
 export const FOODS = ['none', 'steak', 'gaps'] as const;
@@ -31,6 +35,7 @@ export const TIME_LIMITS = [0, 2, 5, 10] as const;
 
 export interface MatchSetup {
   level: BotLevel;
+  teams: Teams;
   arena: ArenaId;
   armor: (typeof ARMORS)[number];
   sword: (typeof TIERS)[number];
@@ -63,12 +68,12 @@ export interface MatchSetup {
 }
 
 export const DEFAULT_SETUP: MatchSetup = {
-  level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', spear: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
+  level: 'normal', teams: '1v1', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', spear: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
   water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', knock: 0, heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0, rounds: 3, minutes: 0,
 };
 
 /** Ready-made kits: what they change of a setup (the opponent, the arena and the rounds stay as chosen). */
-type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes' | 'knock'>;
+type Gear = Omit<MatchSetup, 'level' | 'teams' | 'arena' | 'rounds' | 'minutes' | 'knock'>;
 export const PRESETS: { name: string; gear: Gear }[] = [
   { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', spear: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
   { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', spear: 'none', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
@@ -86,7 +91,7 @@ export const PRESETS: { name: string; gear: Gear }[] = [
 export function cleanSetup(o: unknown): MatchSetup {
   const s = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
   const allowed: { [K in keyof MatchSetup]: readonly MatchSetup[K][] } = {
-    level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, spear: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
+    level: BOT_LEVELS, teams: TEAMS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, spear: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
     water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, knock: KNOCK_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, strengths: STRENGTH_AMOUNTS, speeds: LONG_AMOUNTS, fires: LONG_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
   };
   const out = { ...DEFAULT_SETUP } as Record<string, unknown>;

@@ -138,6 +138,7 @@ export class NameLabels {
   private sprite: THREE.Sprite;
   private canvas = document.createElement('canvas');
   private text = '';
+  private colour = '#fff';
   private on = false;
 
   constructor() {
@@ -153,17 +154,17 @@ export class NameLabels {
 
   begin(): void { this.on = false; }
 
-  show(name: string, x: number, y: number, z: number): void {
+  show(name: string, x: number, y: number, z: number, colour = '#fff'): void {
     this.on = true;
-    if (name !== this.text) {
-      this.text = name;
+    if (name !== this.text || colour !== this.colour) {
+      this.text = name; this.colour = colour;
       const px = 32, c = this.canvas, font = `${px}px 'Minecraftish', 'Monocraft', ui-monospace, 'DejaVu Sans Mono', monospace`;
       let g = c.getContext('2d')!;
       g.font = font;
       c.width = Math.ceil(g.measureText(name).width) + 16; c.height = px + 12;
       g = c.getContext('2d')!;
       g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(0, 0, c.width, c.height);
-      g.font = font; g.textBaseline = 'middle'; g.fillStyle = '#fff'; g.fillText(name, 8, c.height / 2 + 1);
+      g.font = font; g.textBaseline = 'middle'; g.fillStyle = colour; g.fillText(name, 8, c.height / 2 + 1);
       const m = this.sprite.material;
       m.map!.dispose();
       m.map!.needsUpdate = true;
