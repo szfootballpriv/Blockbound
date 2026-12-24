@@ -1,5 +1,6 @@
-/assets/*
-  Cache-Control: public, max-age=31536000, immutable
+# Always asked for again (the answer is short where nothing changed): these lines also go with a "not found",
+# and one that came while an update was going out must not stay in anybody's browser.
 /*
+  Cache-Control: public, max-age=0, must-revalidate
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer

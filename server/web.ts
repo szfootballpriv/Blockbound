@@ -27,8 +27,8 @@ export function pages(root: string): (req: IncomingMessage, res: ServerResponse)
     const type = TYPES[extname(file)] ?? 'application/octet-stream', tag = `"${info.size.toString(36)}-${Math.floor(info.mtimeMs).toString(36)}"`;
     const head: Record<string, string | number> = {
       'Content-Type': type, ETag: tag, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer',
-      // Files in assets/ have a new name whenever they change.
-      'Cache-Control': path.startsWith('/assets/') ? 'public, max-age=31536000, immutable' : 'no-cache',
+      // Files in files/ have a new name whenever they change.
+      'Cache-Control': path.startsWith('/files/') ? 'public, max-age=31536000, immutable' : 'no-cache',
     };
     if (req.headers['if-none-match'] === tag) { res.writeHead(304, head).end(); return; }
     const takes = String(req.headers['accept-encoding'] ?? ''), way = /\bbr\b/.test(takes) ? 'br' : /\bgzip\b/.test(takes) ? 'gzip' : null;
