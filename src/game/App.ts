@@ -533,7 +533,7 @@ export class App {
     if (this.game?.link !== link) return;
     this.chat.setVisible(true);
     this.touch.setChat(true);
-    for (const l of this.online.lines) this.chat.add(l);
+    this.chat.fill(this.online.lines);
     this.matchHud.setVisible(!!this.online.match);
   }
 
@@ -645,7 +645,7 @@ export class App {
         ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
         leave: () => {
           const go = () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); }, c = this.online.combat;
-          if (c && c.until > performance.now() && g.mode === 'survival') this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.pause()); else go();
+          if (c && c.until > performance.now() && g.mode === 'survival') this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.resume()); else go();
         },
       });
       return;

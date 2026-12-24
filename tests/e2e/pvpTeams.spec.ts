@@ -33,7 +33,7 @@ test('two against three: the sides, their bars, watching on, the next round, the
   const errors = collectErrors(page);
   await openSetup(page);
   await choose(page, 'teams', /^2v3/);
-  await choose(page, 'rounds', /First to 1/);
+  await choose(page, 'rounds', /First to 1(?!\d)/);
   await openSetup(page); // (remembered)
   await expect(val(page, 'teams')).toHaveText(/^2v3/);
   await page.screenshot({ path: test.info().outputPath('setup.png') });
@@ -74,7 +74,7 @@ test('two against two, really fought', async ({ page }) => {
   await page.locator('[data-preset="0"]').click();
   await choose(page, 'teams', /^2v2/);
   await choose(page, 'level', /Normal/);
-  await choose(page, 'rounds', /First to 1/);
+  await choose(page, 'rounds', /First to 1(?!\d)/);
   await page.locator('[data-action=fight]').click();
   await waitPhase(page, 'fight');
   await page.waitForTimeout(2500);

@@ -604,7 +604,7 @@ body.touch:has(.btn-chat:not(.hidden)) .effects-hud { right: calc(104px + env(sa
 .pumpkin-view { position: absolute; inset: 0; pointer-events: none; background-size: 100% 100%; }
 /* Burning: flickering flames rising from the bottom of the view. */
 .fire-overlay { position: absolute; left: 0; right: 0; bottom: 0; height: 38vh; pointer-events: none; overflow: hidden; }
-.fire-overlay.low { height: 11vh; opacity: .7; }
+.fire-overlay.low { height: 17vh; }
 .fire-overlay i {
   position: absolute; bottom: -10%; width: 60%; height: 120%;
   background:
@@ -929,6 +929,7 @@ body:has(.screen:not(.hidden)) .match-hud { display: none; }
 .net-form > div { width: min(calc(172 * var(--px)), 46vw); }
 .net-form .field, .net-form .btn { width: 100%; margin: calc(1.5 * var(--px)) 0; }
 .net .field { margin-top: calc(2 * var(--px)); margin-bottom: calc(2 * var(--px)); }
+.net-form .net-text { width: 100%; text-align: left; }
 .net-form .field input { height: calc(16 * var(--px)); }
 .net-form .field label { margin-bottom: calc(1 * var(--px)); }
 .net-form .btn { height: calc(16 * var(--px)); font-size: calc(7 * var(--px)); }

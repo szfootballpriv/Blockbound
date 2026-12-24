@@ -64,6 +64,12 @@ export class Chat {
     if (!v) { if (this.open) this.shut(); this.showList(false); this.log.innerHTML = ''; this.scope = 'server'; }
   }
 
+  /** All that was written so far, and nothing twice: some of it came while the world was loading. */
+  fill(lines: readonly ChatLine[]): void {
+    this.log.innerHTML = '';
+    for (const l of lines) this.add(l);
+  }
+
   add(l: ChatLine): void {
     const el = document.createElement('div');
     el.className = `line ${l.kind}`;

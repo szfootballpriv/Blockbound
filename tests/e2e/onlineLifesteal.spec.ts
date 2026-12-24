@@ -4,6 +4,8 @@ import { onlineApp, WebPlayer, type OnlineApp } from './online';
 
 /** Lifesteal, combat logging, the border and what helps on the screen, for two: a desktop and a phone. */
 const expect = slowExpect.configure({ timeout: 10_000 });
+/** (The first click in a page only takes hold of the mouse.) */
+const lock = async (p: WebPlayer) => { await p.page.bringToFront(); await p.page.mouse.move(480, 300); await p.page.waitForTimeout(60); if (await p.page.evaluate(() => !document.pointerLockElement)) { await p.page.mouse.click(480, 300); await expect.poll(() => p.page.evaluate(() => !!document.pointerLockElement)).toBe(true); } };
 let app: OnlineApp, a: WebPlayer, m: WebPlayer;
 test.beforeAll(async () => { test.setTimeout(120_000); app = await onlineApp(); [a, m] = await Promise.all([WebPlayer.open(app.web, 'Ravi'), WebPlayer.open(app.web, 'Suki', true)]); });
 test.afterAll(async () => { await Promise.all([a?.close(), m?.close()]); await app?.stop(); });
@@ -24,6 +26,8 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await expect(a.page.locator('[data-rule=combatLog]')).toContainText('Deadly');
   await a.page.fill('input[name=border]', '2000');
   await a.press('[data-pick=land]');
+  // (The note stays within its column.)
+  expect(await a.page.getByTestId('mode-note').evaluate((e) => e.getBoundingClientRect().right <= e.parentElement!.getBoundingClientRect().right + 1 && e.scrollWidth <= e.clientWidth + 1)).toBe(true);
   await a.shot('lifesteal-create');
   await a.press('[data-action=create]');
   await a.page.waitForSelector('[data-screen=net-server]');
@@ -34,7 +38,9 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await Promise.all([a.playing(), m.playing()]);
   const room = app.room(info.id), { server } = room, body = (p: WebPlayer) => [...room.dimensions.players()].find((x) => x.name === p.name)!;
   server.mobs.spawning = false;
-  const pa = body(a), pm = body(m), face = async () => { server.teleport(pm, pa.x, pa.y, pa.z + 2); await a.look(180, 0); await a.page.waitForTimeout(1000); };
+  // What was said while the world was loading is there once.
+  for (const p of [a, m]) for (const name of ['Ravi', 'Suki']) expect(((await p.page.getByTestId('chat-log').textContent())!.match(new RegExp(`${name} joined`, 'g')) ?? []).length).toBeLessThanOrEqual(1);
+  const pa = body(a), pm = body(m), face = async () => { await lock(a); server.teleport(pm, pa.x, pa.y, pa.z + 2); await a.look(180, 0); await a.page.waitForTimeout(1000); };
 
   // Armor on the left, and how long the potions last under their pictures.
   const wear = ['helmet', 'chestplate', 'leggings', 'boots'].map((k, i) => ({ item: `blockbound:diamond_${k}`, count: 1, damage: [30, 300, 480, 5][i] }));
@@ -57,7 +63,8 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await expect(m.page.locator('[data-screen=combat]')).toContainText('lose a heart');
   await m.shot('lifesteal-warning');
   await m.press('[data-action=stay]');
-  await m.press('[data-action=resume]');
+  await expect.poll(async () => (await m.me()).state).toBe('playing');
+  await expect(m.page.locator('[data-screen=combat]')).toHaveCount(0);
   // The timer can be hidden.
   await a.page.evaluate(() => { const g = window.__blockbound as any; g.settings.showCombat = false; g.onSettingsChanged(g.settings, 'showCombat'); });
   await expect(a.page.getByTestId('combat-timer')).toBeHidden();
