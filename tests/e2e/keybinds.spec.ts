@@ -26,7 +26,7 @@ test('key binds: chosen, used, kept and reset', async ({ page }) => {
   await expect(bind('swapHands')).toHaveText('[ Middle Button ]'); await expect(bind('pick')).toHaveText('[ Middle Button ]'); await expect(bind('drop')).toHaveText('Q');
   await expect(page.locator('[data-tip]')).toContainText('Pick Block, Swap Item With Offhand');
   await bind('pick').click(); await press('Escape'); await expect(bind('pick')).toHaveText('Not Bound');
-  await expect(page.locator('[data-tip]')).toHaveText('Click a key to change it.');
+  await expect(page.locator('[data-tip]')).toHaveText('Click a key to change it: any key or mouse button will do, those at the side too.');
   await bind('attack').click(); await press('KeyR'); await bind('use').click(); await bind('use').click({ button: 'left' });
   await expect(bind('use')).toHaveText('Left Button');
   await bind('hotbar3').click(); await press('KeyG'); await bind('jump').click(); await press('KeyI');
@@ -70,5 +70,33 @@ test('key binds: chosen, used, kept and reset', async ({ page }) => {
   await page.click('[data-screen=key-binds] [data-action=reset]');
   await expect(bind('forward')).toHaveText('W'); await expect(bind('use')).toHaveText('Right Button');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('blockbound.settings')!).keys)).toEqual({});
+  expect(errors).toEqual([]);
+});
+
+test('the buttons at the side of a mouse can be bound, do their work, and never leave the game', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = collectErrors(page);
+  await page.goto('about:blank'); // somewhere "back" would lead to
+  await createWorld(page, { name: 'Side', mode: 'survival' });
+  await waitIdle(page);
+  await toPlatform(page);
+  const cdp = await page.context().newCDPSession(page);
+  const side = async (button: 'back' | 'forward', x = 640, y = 360) => { for (const type of ['mousePressed', 'mouseReleased'] as const) { await cdp.send('Input.dispatchMouseEvent', { type, button, x, y, clickCount: 1 }); await page.waitForTimeout(80); } };
+  const bind = (id: string) => page.locator(`[data-bind=${id}]`);
+  await page.keyboard.press('Escape'); await page.click('[data-screen=pause] [data-action=controls]'); await page.click('[data-screen=controls] [data-action=keys]');
+  await bind('hotbar5').click(); await side('back'); await expect(bind('hotbar5')).toHaveText('Button 4');
+  await bind('hotbar7').click(); await side('forward'); await expect(bind('hotbar7')).toHaveText('Button 5');
+  // The next click is an ordinary one again.
+  await page.click('[data-screen=key-binds] [data-action=done]'); await page.click('[data-screen=controls] [data-action=back]'); await page.click('[data-action=resume]');
+  await waitPlaying(page); await ensurePointerLock(page);
+  const chosen = () => page.evaluate(() => window.__blockbound!.game!.inventory.selected);
+  await side('back'); await expect.poll(chosen).toBe(4);
+  await side('forward'); await expect.poll(chosen).toBe(6);
+  // With nothing on them they do nothing, and the game stays.
+  await page.evaluate(() => { const a = window.__blockbound!; a.settings.keys = {}; });
+  const url = page.url();
+  await side('back'); await page.waitForTimeout(800);
+  expect(page.url()).toBe(url);
+  expect(await page.evaluate(() => window.__blockbound!.game!.state)).toBe('playing');
   expect(errors).toEqual([]);
 });

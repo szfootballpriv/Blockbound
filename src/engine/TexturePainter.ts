@@ -142,7 +142,8 @@ function planks(t: Tile, r: Random, base: RGB): void {
 
 function leaves(t: Tile, r: Random, holes: number): void {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    if (r.next() < holes) { t.set(x, y, [0, 0, 0], 0); continue; }
+    // (Holes keep a dark green behind them: that is what fills them with fast graphics.)
+    if (r.next() < holes) { t.set(x, y, [44, 44, 44], 0); continue; }
     const v = 70 + r.next() * 120;
     t.set(x, y, [v, v, v], TINT_A);
   }

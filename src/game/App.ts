@@ -1,3 +1,5 @@
+import { ClipRecorder, handOver } from '../clips/ClipRecorder';
+import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
 import type { ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
@@ -76,6 +78,7 @@ export class App {
   readonly menus: Menus;
   readonly pvpMenus: PvpMenus;
   readonly matchHud: MatchHud;
+  readonly clips: ClipRecorder;
   /** The match being played, when the open world is an arena. */
   session: PvpSession | null = null;
   /** The multiplayer server, its screens and the chat. */
@@ -192,11 +195,15 @@ export class App {
       resume: () => this.resume(),
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
+      canClip: () => ClipRecorder.possible,
+      saveClip: () => void this.saveClip(),
       playSound: (name) => { this.sound.unlock(); this.sound.play(name, { patience: 3000 }); },
       previewSound: (of) => this.preview(of),
       sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
     }, () => this.settings);
     this.matchHud = new MatchHud(uiRoot);
+    this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root], () => this.sound.output);
+    this.setClips();
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
       laidOut: () => this.tellLayout(),
@@ -301,11 +308,32 @@ export class App {
     this.renderer.setGuiScale(scale);
   }
 
+  private setClips(): void {
+    this.clips.trouble = null;
+    this.clips.set(ClipRecorder.possible ? this.settings.clips : 0);
+  }
+
+  private saving = false;
+  /** What has just happened, as a film. */
+  async saveClip(): Promise<void> {
+    if (!this.settings.clips) { this.hud.toast(`Switch on Clips in Options first, then ${keyName(keyOf(this.settings.keys, 'clip'))} saves one.`, 5000); return; }
+    if (this.saving) return;
+    this.saving = true;
+    try {
+      const c = await this.clips.clip();
+      if (!c) { this.hud.toast(this.clips.trouble ?? 'Nothing is recorded yet.'); return; }
+      const d = new Date(), two = (n: number) => String(n).padStart(2, '0'), long = Math.round(Math.min(c.seconds, this.settings.clips));
+      await handOver(c.file, `Blockbound ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.mp4`, this.touchMode);
+      this.hud.toast(`Clip saved: ${long >= this.settings.clips ? `the last ${clipName(this.settings.clips).toLowerCase()}` : `${long} seconds`}.`);
+    } catch (e) { console.error('Saving a clip failed:', e); this.hud.toast('The clip could not be saved.'); } finally { this.saving = false; }
+  }
+
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); keepPace(this.pace.kept); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
+    if (key === 'clips') this.setClips();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
@@ -883,6 +911,8 @@ export class App {
     this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
+    if (g.state === 'playing' || (g.link && g.state !== 'dead')) this.clips.frame();
+    if (this.input.consume('clip')) void this.saveClip();
     if (this.session) {
       const v = this.session.view();
       this.matchHud.update(v, now);

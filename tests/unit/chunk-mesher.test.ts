@@ -188,4 +188,12 @@ describe('faces without holes', () => {
       expect([...stone].some((s) => x >= s && x <= s + 1), `index ${i}`).toBe(i < m.solid);
     }
   });
+
+  it('fast leaves are drawn without holes, as part of what hides things; fancy ones show the leaves behind', () => {
+    const w = emptyWorld();
+    for (const [x, y, z] of [[4, 20, 4], [5, 20, 4]]) w.setBlock(x, y, z, B.OAK_LEAVES);
+    const fast = mesh(w, 0, 1, 0, false).opaque!, fancy = mesh(w, 0, 1, 0, true).opaque!;
+    expect([fast.solid, fast.index.length]).toEqual([10 * 6, 10 * 6]);
+    expect([fancy.solid, fancy.index.length]).toEqual([0, 12 * 6]);
+  });
 });

@@ -1,4 +1,5 @@
 import type { MusicFrequency } from '../audio/MusicPlayer';
+import { CLIP_LENGTHS } from '../clips/lengths';
 import { readKeys, type Keys } from '../input/bindings';
 
 /**
@@ -43,6 +44,7 @@ export interface Settings {
   toggleSneak: boolean; // a press starts it and another ends it; else while held (vanilla toggleCrouch). On by default on phones and tablets
   toggleSprint: boolean;
   showCoords: boolean;
+  clips: number; // seconds of the game that can be saved as film, 0 = nothing is recorded (clips/ClipRecorder.ts)
   keys: Keys; // the keys the player has changed
 }
 
@@ -83,6 +85,7 @@ export const DEFAULT_SETTINGS: Settings = {
   toggleSneak: false,
   toggleSprint: false,
   showCoords: true,
+  clips: 0,
   keys: {},
 };
 
@@ -130,6 +133,7 @@ export function loadSettings(): Settings {
     }
   } catch { /* use defaults */ }
   s.keys = readKeys(s.keys);
+  if (!(CLIP_LENGTHS as readonly number[]).includes(s.clips)) s.clips = 0;
   if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;

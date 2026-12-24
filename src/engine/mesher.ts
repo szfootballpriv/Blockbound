@@ -337,7 +337,8 @@ export function meshSection(input: MeshInput): MeshResult {
           }
           const b0 = cornerShade[0] * (cornerSky[0] + cornerBlk[0] + 1), b1 = cornerShade[1] * (cornerSky[1] + cornerBlk[1] + 1);
           const b2 = cornerShade[2] * (cornerSky[2] + cornerBlk[2] + 1), b3 = cornerShade[3] * (cornerSky[3] + cornerBlk[3] + 1);
-          b.quad(b0 + b2 < b1 + b3, IS_OPAQUE[id] === 1);
+          // (Fast leaves have their holes filled: they hide what is behind them, vanilla's fast leaves too.)
+          b.quad(b0 + b2 < b1 + b3, IS_OPAQUE[id] === 1 || (!fancyLeaves && IS_LEAVES[id] === 1));
         }
       }
     }

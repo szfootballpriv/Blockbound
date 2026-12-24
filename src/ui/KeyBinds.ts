@@ -15,7 +15,7 @@ export const KEY_BINDS_HTML = `
     <button class="btn half" data-action="done">Done</button>
   </div>`;
 
-const TIP = 'Click a key to change it.';
+const TIP = 'Click a key to change it: any key or mouse button will do, those at the side too.';
 
 /**
  * Vanilla's Key Binds screen: every action with its key. Click one, then press
