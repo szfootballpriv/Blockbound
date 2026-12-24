@@ -5,6 +5,8 @@ type Sample = number[]; // tick, x, y, z, angles
 interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null }
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
+/** The quickest message is looked for among those of the last one to two of these (ticks). */
+const WINDOW = 20;
 
 /** Between two angles, the short way round. */
 function turn(a: number, b: number, f: number): number {
@@ -18,12 +20,18 @@ function turn(a: number, b: number, f: number): number {
  * and then, and not evenly: they are shown a moment in the past, between
  * two places that are known. The moment is as short as the connection
  * allows: it grows when messages come late, and shrinks again.
+ *
+ * A weak host now and then stands still and leaves out ticks for good. Its
+ * clock is behind ever after, which must not be taken for lateness: so only
+ * what came lately says how its clock stands to ours.
  */
 export class Playback {
   private tracks = new Map<number, Track>();
   /** The server's tick, less our clock (in ticks), going by the quickest messages. */
   private offset: number | null = null;
   private jitter = 0;
+  /** The quickest message of this stretch of time and of the one before, the same way. */
+  private best = { now: -Infinity, before: -Infinity, since: 0 };
   /** The tick being shown. */
   private at: number | null = null;
   /** What we ride is shown with as little delay as there can be. */
@@ -33,8 +41,19 @@ export class Playback {
 
   /** A message of the server's tick `k` came in just now. */
   heard(k: number): void {
-    const o = k - this.clock();
-    if (this.offset === null || o > this.offset || this.offset - o > 200) this.offset = o;
+    const t = this.clock(), o = k - t, b = this.best;
+    if (t - b.since > WINDOW) { b.before = t - b.since > WINDOW * 3 ? -Infinity : b.now; b.now = -Infinity; b.since = t; }
+    b.now = Math.max(b.now, o);
+    const best = Math.max(b.now, b.before);
+    if (this.offset === null) this.offset = o;
+    else if (this.at !== null && this.at > k && o < this.offset) {
+      // Shown further than there is news of. Either the host stood still and goes on from here,
+      // or the line did: then what was held up comes at once, and says so (below).
+      this.at = k - MOVE_TICKS;
+      this.offset = b.now = o;
+      b.before = -Infinity;
+    } else if (o > this.offset) { this.jitter = Math.max(this.jitter, o - this.offset); this.offset = o; }
+    else if (best < this.offset) { this.jitter = Math.max(0, this.jitter - (this.offset - best)); this.offset = best; }
     this.jitter = Math.min(MAX_JITTER, Math.max(this.jitter, this.offset - o));
   }
 

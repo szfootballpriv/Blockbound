@@ -74,6 +74,26 @@ describe('movement on its way', () => {
     expect(pb.delay).toBeLessThan(6);
   });
 
+  it.each([[5, 100], [12, 200], [20, 400]])('goes on smoothly after a weak host has left out %i ticks, every %i', (lose, every) => {
+    let now = 0, t = 0, late = 0, x = 0, seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const pb = new Playback(() => now / 50), arrivals: { at: number; k: number }[] = [], steps: number[] = [];
+    for (let k = 0; t < 60_000; k++, t += 50) {
+      if (k && k % every === 0) t += lose * 50;
+      if (k % 2 === 0) { late = Math.max(late, t + 60 + rnd() * 30); arrivals.push({ at: late, k }); }
+    }
+    pb.add(1, 'player', 0, [0, 0, 0, 0, 0]);
+    for (; now < 60_000; now += 50) {
+      while (arrivals.length && arrivals[0].at <= now) { const { k } = arrivals.shift()!; pb.heard(k); pb.sample(k, 'player', 1, k * 0.28, 0, 0, [0, 0]); }
+      const m = pb.tick().player, was = x;
+      if (m.length) x = m[1];
+      if (now > 3000) steps.push(x - was);
+    }
+    expect(Math.min(...steps)).toBeGreaterThanOrEqual(0);
+    expect(steps.filter((s) => s < 0.02).length / steps.length).toBeLessThan(0.08); // it was 4 in 10, for the rest of the game
+    expect(steps.filter((s) => s > 0.4).length).toBeLessThan(8);
+    expect(pb.delay).toBeLessThan(9);
+  });
+
   it('something that stood still sets off when it did, not from long before', () => {
     let now = 0;
     const pb = new Playback(() => now / 50);
