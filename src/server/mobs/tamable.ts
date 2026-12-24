@@ -194,7 +194,7 @@ function keepTarget(m: Mob, env: MobEnv): boolean {
  */
 export class NearestMobTargetGoal extends Goal {
   readonly flags = TARGET;
-  private found: Mob | null = null;
+  protected found: Mob | null = null;
   constructor(m: Mob, env: MobEnv, private accept: (o: Mob) => boolean, private opts: { interval?: number; mustSee?: boolean; wildOnly?: boolean } = {}) {
     super(m, env);
   }

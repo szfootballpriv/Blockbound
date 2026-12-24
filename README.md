@@ -166,6 +166,11 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   temper, family and young, and its health over its head; a motor boat, an iron expedition boat
   and a submarine; the Overworld down to y -64 with deepslate and giant caves; and controllers
   for play, menus and boats. Results are in [docs/STAGE8_6_REPORT.md](docs/STAGE8_6_REPORT.md).
+- **Update 8.7, Smoother Online Play, Clips and Animal Fights:** quicker joining and
+  less lag on small servers, mounts and boats that answer at once, faster pictures,
+  clips of the last 16 seconds to 5 minutes, Fullbright, mouse buttons as keys, spears
+  in PvP kits; wild animals fight their rivals, mend after a meal and leave meat of
+  their own. Results in [docs/STAGE8_7_REPORT.md](docs/STAGE8_7_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image

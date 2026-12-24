@@ -119,6 +119,7 @@ export interface SavedMob {
   /** What a meal still gives back, and ticks until it may pick a fight with a rival. */
   healing?: number;
   rivalWait?: number;
+  outcast?: boolean;
   /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
   calm?: number;
   breath?: number;
@@ -614,6 +615,8 @@ export class Mob implements MovingBody {
   /** Wildlife: ticks until it may pick a fight with a rival again, and left of its roar over one it drove off. */
   rivalWait = 0;
   roar = 0;
+  /** Gorillas: a silverback that was beaten, and lives apart from the troop until he wins one. */
+  outcast = false;
   /** It ate: `share` of its full health comes back over the next while. */
   eats(share: number): void { if (this.health < this.maxHealth) this.healing = Math.max(this.healing, Math.ceil(this.maxHealth * share)); }
   setPlayDead(ticks: number): void { if ((ticks > 0) !== (this.playDead > 0)) this.extraVersion++; this.playDead = ticks; }
@@ -858,6 +861,7 @@ export class Mob implements MovingBody {
     if (this.def.wild) {
       if (this.huntWait > 0) s.huntWait = this.huntWait;
       s.rivalWait = this.rivalWait;
+      if (this.outcast) s.outcast = true;
       if (this.calm > 0) s.calm = this.calm;
       if (this.breath < this.def.stamina) s.breath = Math.round(this.breath);
       if (this.fleeing) s.fleeing = { ...this.fleeing };

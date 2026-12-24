@@ -34,7 +34,7 @@ import './tamable'; // so do wolves
 import './rabbit';
 import './parrot';
 import './polarBear';
-import { REARING_TICKS, bond, comeOfAge, court, litter, settle } from './family';
+import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
 import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, rivalPause, scavenges, soothe, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
@@ -1045,7 +1045,7 @@ export class MobManager implements MobEnv {
     if (type === 'turtle') m.home = { x: Math.floor(x), y: Math.floor(y), z: Math.floor(z) };
     if (type === 'axolotl') { m.variant = AXOLOTL_VARIANTS[Math.floor(this.rand() * 4)]; m.air = AXOLOTL_AIR; }
     if (m.def.wild) {
-      m.variant = wildVariant(type, this.rand() < 0.35 ? 0 : 1, () => this.rand());
+      m.variant = wildVariant(type, this.rand() < 0.35 ? 0 : 2, () => this.rand());
       m.huntWait = Math.floor(this.rand() * 6000);
       m.rivalWait = rivalPause(m, () => this.rand());
       m.canPickUpLoot = scavenges(type);
@@ -1722,6 +1722,7 @@ export class MobManager implements MobEnv {
     }
     m.dead = true;
     m.deathTime = 0;
+    if (m.type === 'gorilla') succeed(m, this);
     m.stopNavigation();
     this.ai.get(m.id)?.goals.stopAll();
     const jockey = m.vehicle?.type === 'chicken';
@@ -2195,7 +2196,7 @@ export class MobManager implements MobEnv {
     const child = this.spawn(a.type !== b.type ? 'mule' : a.type, a.x, a.y, a.z, a.yaw);
     child.setGrowAge(BABY_START_AGE);
     if (child.steed) inheritHorse(child, a, b, () => this.rand());
-    if (a.def.wild) { child.variant = wildVariant(a.type, 1, () => this.rand()); bond(child, a, b); }
+    if (a.def.wild) { child.variant = wildVariant(a.type, 2, () => this.rand()); bond(child, a, b); }
     // vanilla Goat.getBreedOffspring: it takes after one parent, or screams anyway 1 time in 50.
     if (a.type === 'goat' && screaming(this.rand() < 0.5 ? a : b)) child.variant = 'screaming';
     if (a.type === 'panda') inheritGenes(child, a, b, () => this.rand());
@@ -2646,7 +2647,8 @@ export class MobManager implements MobEnv {
       const kinds = WILD_VARIANTS[m.type];
       if (kinds) m.variant = kinds.includes(s.variant ?? '') ? s.variant! : kinds[1];
       m.huntWait = Math.max(0, Math.min(24000, Math.round(num(s.huntWait, 0))));
-      m.rivalWait = Math.max(0, Math.min(16000, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
+      m.rivalWait = Math.max(0, Math.min(24000, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
+      m.outcast = s.outcast === true && m.variant === 'silverback' && m.type === 'gorilla';
       m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
       m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));
       m.winded = m.breath <= 0;

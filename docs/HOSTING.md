@@ -106,7 +106,7 @@ All by environment variable; none is needed on your own computer.
 | `CONNECTIONS_PER_IP` | 20 | From one address |
 | `SIGNUPS_PER_HOUR` | 6 | New accounts from one address |
 | `THREADS` | cores less one, 3 at most | Threads that make terrain |
-| `COMPRESS` | 1 | `0`: a fifth more traffic, a little less work |
+| `COMPRESS` | 0 | `1`: a fifth less traffic, more work for the processor. Terrain is always sent packed |
 | `STATS` | off | `1`: anyone can read measurements at `/stats`. Not for the internet |
 
 `/health` answers whether the server is up, and where it saves: `database` (PostgreSQL) or `file` (SQLite). On a host whose disk

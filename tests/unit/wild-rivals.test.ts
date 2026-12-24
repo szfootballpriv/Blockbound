@@ -6,6 +6,7 @@ import { MEAT_ANIMALS, WILD_MEAT } from '../../src/inventory/wildMeat';
 import { TILE_NAMES } from '../../src/engine/tiles';
 import { MOBS, WOLF_FOOD, type MobType } from '../../src/mobs/defs';
 import { dine, rivals } from '../../src/server/mobs/wild';
+import { leads } from '../../src/server/mobs/family';
 import type { Mob } from '../../src/server/mobs/Mob';
 import * as B from '../../src/world/blocks';
 import { flatWorld } from './helpers';
@@ -28,6 +29,10 @@ function wild(s: GameServer, type: MobType, x: number, z = 0.5, ready = false): 
   if (MOBS[type].wild) m.variant = type === 'lion' ? 'female' : m.variant;
   return m;
 }
+/** It keeps wanting that fight, however often it leaves it at a roar. */
+const keen = (m: Mob): void => { if (m.rivalWait > 0 && m.target === null && m.roar === 0) m.rivalWait = 0; };
+/** They do not lose each other while one of them makes up its mind. */
+const together = (a: Mob, b: Mob): void => { if (Math.hypot(a.x - b.x, a.z - b.z) > 7 && a.target === null && b.target === null) { a.x = a.z = b.z = 0.5; b.x = 6.5; a.stopNavigation(); b.stopNavigation(); } };
 const items = (s: GameServer, id: string) => [...s.entities.items.values()].filter((e) => e.stack.item === `blockbound:${id}`).reduce((n, e) => n + e.stack.count, 0);
 
 describe('rivals', () => {
@@ -43,7 +48,6 @@ describe('rivals', () => {
         if (!first && leopard.target === `mob:${tiger.id}`) first = 'leopard';
         return first !== null && tiger.target === null && leopard.target === null && tiger.roar === 0;
       });
-      if (process.env.SAY) console.log(seed, first, tiger.health, tiger.age, leopard.health, leopard.alive, Math.hypot(tiger.x - leopard.x, tiger.z - leopard.z));
       if (first) fights++;
       expect(first ?? 'tiger').toBe('tiger');
       expect(tiger.alive).toBe(true);
@@ -61,7 +65,7 @@ describe('rivals', () => {
       const { server } = setup({ seed });
       const a = wild(server, 'bear', 0.5, 0.5, true), b = wild(server, 'bear', 6.5);
       let fought = false, roared = false;
-      ticks(server, 1500, () => { fought ||= a.target === `mob:${b.id}`; roared ||= a.roar > 0 || b.roar > 0; return roared && a.target === null && b.target === null; });
+      ticks(server, 3000, () => { fought ||= a.target === `mob:${b.id}`; if (!fought) { keen(a); together(a, b); } else roared ||= a.roar > 0 || b.roar > 0; return fought && roared && a.target === null && b.target === null; });
       expect(fought).toBe(true);
       ticks(server, 300);
       expect(roared).toBe(true);
@@ -76,7 +80,7 @@ describe('rivals', () => {
     const a = wild(server, 'elephant', 0.5, 0.5, true), b = wild(server, 'elephant', 8.5), cow = wild(server, 'elephant', 4.5, 7.5);
     a.variant = b.variant = 'bull'; cow.variant = 'cow';
     let fought = false, cowIn = false;
-    ticks(server, 1500, () => { fought ||= a.target === `mob:${b.id}`; cowIn ||= cow.target !== null || cow.fleeing !== null; });
+    ticks(server, 3000, () => { fought ||= a.target === `mob:${b.id}`; if (!fought) keen(a); cowIn ||= cow.target !== null || cow.fleeing !== null; });
     expect(fought).toBe(true);
     expect(cowIn).toBe(false);
     expect([a.alive, b.alive]).toEqual([true, true]);
@@ -102,11 +106,87 @@ describe('rivals', () => {
   it('happens on Peaceful too, but only where there is somebody to see it', () => {
     const near = setup({ seed: 3, peaceful: true });
     const a = wild(near.server, 'bear', 0.5, 0.5, true); wild(near.server, 'bear', 6.5);
-    expect(ticks(near.server, 1200, () => a.target !== null)).toBeLessThan(1200);
+    expect(ticks(near.server, 3000, () => { keen(a); return a.target !== null; })).toBeLessThan(3000);
     const far = setup({ seed: 3 });
     far.p.z = far.p.x = 80;
     const c = wild(far.server, 'bear', 0.5, 0.5, true); wild(far.server, 'bear', 6.5);
     expect(ticks(far.server, 600, () => c.target !== null)).toBe(600);
+  });
+
+  it('two bears that meet mostly only roar at each other; a tiger always goes for a leopard', () => {
+    const share = (one: MobType, two: MobType, n: number): number => {
+      const { server } = setup({ seed: 11 });
+      let fought = 0;
+      for (let i = 0; i < n; i++) {
+        const a = wild(server, one, 0.5, 0.5, true), b = wild(server, two, 6.5);
+        a.noAi = false;
+        ticks(server, 1200, () => { together(a, b); return a.target !== null || a.roar > 0; });
+        expect(a.target !== null || a.roar > 0).toBe(true);
+        if (a.target) fought++; else expect(a.rivalWait).toBeGreaterThan(1500);
+        server.mobs.remove(a); server.mobs.remove(b);
+      }
+      return fought / n;
+    };
+    const bears = share('bear', 'bear', 60);
+    expect(bears).toBeGreaterThan(0.15);
+    expect(bears).toBeLessThan(0.52);
+    expect(share('tiger', 'leopard', 15)).toBe(1);
+  }, 30_000);
+});
+
+describe('a troop of gorillas', () => {
+  const troop = (server: GameServer) => {
+    const g = (variant: string, x: number, z: number) => { const m = wild(server, 'gorilla', x, z); m.variant = variant; m.calm = 0; return m; };
+    return { boss: g('silverback', 0.5, 0.5), young: g('blackback', 6.5, 0.5), mothers: [g('black', 3.5, 3.5), g('black', 2.5, -3.5)] };
+  };
+  const away = (a: Mob, b: Mob) => Math.hypot(a.x - b.x, a.z - b.z);
+
+  it('keeps to its silverback, wherever he goes', () => {
+    const { server } = setup({ seed: 2 });
+    const { boss, young, mothers } = troop(server);
+    boss.x = 24.5; boss.noAi = true;
+    ticks(server, 1500);
+    for (const m of [young, ...mothers]) expect(away(m, boss)).toBeLessThan(16);
+  });
+
+  it('a young male challenges him now and then: whoever wins leads, and a beaten silverback lives apart', () => {
+    let won = 0, lost = 0;
+    for (let seed = 1; seed <= 14; seed++) {
+      const { server } = setup({ seed, x: 20 });
+      const { boss, young, mothers } = troop(server);
+      expect(rivals(young, boss, server.mobs)).toBe(true);
+      expect(rivals(boss, young, server.mobs)).toBe(false);
+      expect(rivals(mothers[0], boss, server.mobs)).toBe(false);
+      let fought = false;
+      const n = ticks(server, 4000, () => { fought ||= young.target === `mob:${boss.id}`; if (!fought) { keen(young); together(boss, young); } return fought && young.target === null && boss.target === null; });
+      expect(n, `seed ${seed}`).toBeLessThan(4000);
+      expect(mothers.every((m) => m.target === null && m.health === m.maxHealth)).toBe(true);
+      expect([boss.alive, young.alive]).toEqual([true, true]);
+      expect([boss, young, ...mothers].filter(leads)).toHaveLength(1);
+      if (!leads(young)) { lost++; expect(leads(boss)).toBe(true); expect(young.variant).toBe('blackback'); continue; }
+      won++;
+      expect([young.variant, boss.variant, boss.outcast]).toEqual(['silverback', 'silverback', true]);
+      expect(boss.rivalWait).toBeGreaterThan(20000);
+      ticks(server, 1200);
+      expect(away(boss, young)).toBeGreaterThan(9);
+      const back = server.mobs.load(JSON.parse(JSON.stringify(boss.save())))!;
+      expect([back.outcast, leads(back)]).toEqual([true, false]);
+    }
+    if (process.env.SAY) console.log('challenger won', won, 'lost', lost);
+    expect(won).toBeGreaterThanOrEqual(2);
+    expect(lost).toBeGreaterThanOrEqual(2);
+  }, 40_000);
+
+  it('gets another leader when he dies: the young male near by; and one that was driven out finds a troop without', () => {
+    const { server } = setup();
+    const { boss, young } = troop(server);
+    server.mobs.hurt(boss, 1000, { cause: 'fall' });
+    expect(boss.alive).toBe(false);
+    expect(leads(young)).toBe(true);
+    const b = setup(), t = troop(b.server);
+    b.server.mobs.remove(t.young); t.boss.outcast = true;
+    ticks(b.server, 400);
+    expect(leads(t.boss)).toBe(true);
   });
 });
 
