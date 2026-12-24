@@ -309,6 +309,59 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
   background: rgba(16, 0, 16, 0.94); border: var(--px) solid #2b0f63; color: #fff;
   font-size: calc(7 * var(--px)); padding: calc(2 * var(--px)) calc(4 * var(--px));
 }
+/* The recipe book (vanilla: 147 x 166 pixels, its tabs sticking out on the left). */
+.with-book { display: flex; align-items: flex-start; justify-content: center; gap: calc(2 * var(--px)); }
+.with-book.open { padding-left: calc(28 * var(--px)); }
+.with-book.narrow.open .inventory-panel { display: none; }
+.recipe-toggle { width: calc(20 * var(--px)); height: calc(18 * var(--px)); padding: 0; border: var(--px) solid #000; background: #8b8b8b; box-shadow: inset var(--px) var(--px) 0 #c6c6c6, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #555; cursor: pointer; flex: none; position: relative; }
+.recipe-toggle:hover, .recipe-toggle.pad-over { background: #9aa3c4; }
+.recipe-toggle img { position: absolute; left: 50%; top: 50%; width: calc(16 * var(--px)); height: calc(16 * var(--px)); transform: translate(-50%, -50%); image-rendering: pixelated; pointer-events: none; }
+.craft-col .recipe-toggle { margin: calc(3 * var(--px)) 0 0 0; display: block; }
+.craft-area:has(> [data-book-button]) { margin-left: 0; }
+.craft-area > [data-book-button] { width: calc(20 * var(--px)); margin: 0 calc(-4 * var(--px)) 0 0; }
+.recipe-book { position: relative; width: calc(147 * var(--px)); height: calc(166 * var(--px)); flex: none; }
+.recipe-page { position: absolute; inset: 0; box-sizing: border-box; background: #c6c6c6; border: var(--px) solid #000; box-shadow: inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #fff, inset calc(-2 * var(--px)) calc(-2 * var(--px)) 0 #555; }
+.recipe-book button { padding: 0; border: 0; cursor: pointer; image-rendering: pixelated; }
+.recipe-book img { image-rendering: pixelated; pointer-events: none; display: block; }
+.recipe-tabs { position: absolute; right: calc(100% - 3 * var(--px)); top: calc(3 * var(--px)); display: flex; flex-direction: column; align-items: flex-end; z-index: 1; }
+.recipe-tab { position: relative; width: calc(28 * var(--px)); height: calc(27 * var(--px)); background: #8b8b8b; border: var(--px) solid #000 !important; border-right: 0 !important; box-shadow: inset var(--px) var(--px) 0 #b5b5b5, inset 0 calc(-1 * var(--px)) 0 #555; margin-top: calc(-1 * var(--px)); }
+.recipe-tab.on { width: calc(31 * var(--px)); background: #c6c6c6; box-shadow: inset var(--px) var(--px) 0 #fff, inset 0 calc(-1 * var(--px)) 0 #8b8b8b; }
+.recipe-tab:hover:not(.on), .recipe-tab.pad-over:not(.on) { background: #a0a0a0; }
+.recipe-tab img { position: absolute; left: calc(5 * var(--px)); top: calc(5 * var(--px)); width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
+.recipe-tab img:first-child:not(:last-child) { left: calc(1 * var(--px)); }
+.recipe-tab img:last-child:not(:first-child) { left: calc(11 * var(--px)); }
+.recipe-top { position: absolute; left: calc(10 * var(--px)); right: calc(10 * var(--px)); top: calc(11 * var(--px)); height: calc(16 * var(--px)); display: flex; align-items: center; gap: calc(3 * var(--px)); }
+.recipe-top .lens { width: calc(10 * var(--px)); height: calc(10 * var(--px)); }
+.recipe-search { flex: 1; width: 0; min-width: 0; height: calc(14 * var(--px)); box-sizing: border-box; background: #000; color: #fff; border: var(--px) solid #a0a0a0; font-family: var(--font); font-size: calc(7 * var(--px)); padding: 0 calc(3 * var(--px)); outline: none; user-select: text; -webkit-user-select: text; }
+.recipe-search:focus { border-color: #fff; }
+.recipe-filter { width: calc(26 * var(--px)); height: calc(16 * var(--px)); background: #8b8b8b; box-shadow: inset 0 0 0 var(--px) #000, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #b5b5b5; display: flex; align-items: center; justify-content: center; }
+.recipe-filter.on { background: #5f7f4e; box-shadow: inset 0 0 0 var(--px) #000, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #86ad70; }
+.recipe-filter:hover, .recipe-filter.pad-over { filter: brightness(1.15); }
+.recipe-filter img { width: calc(11 * var(--px)); height: calc(10 * var(--px)); }
+.recipe-list { position: absolute; left: calc(10 * var(--px)); top: calc(31 * var(--px)); display: grid; grid-template-columns: repeat(5, calc(25 * var(--px))); grid-auto-rows: calc(25 * var(--px)); }
+.recipe { position: relative; width: calc(24 * var(--px)); height: calc(24 * var(--px)); background: #8b8b8b; box-shadow: inset 0 0 0 var(--px) #373737, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #b9b9b9, inset calc(-2 * var(--px)) calc(-2 * var(--px)) 0 #5c5c5c; }
+.recipe.cannot { background: #a04b4b; box-shadow: inset 0 0 0 var(--px) #3d1010, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #cb7c7c, inset calc(-2 * var(--px)) calc(-2 * var(--px)) 0 #6d2626; }
+/* Several recipes in one place: a second slot looks out from behind the first. */
+.recipe.many::before { content: ''; position: absolute; left: 0; top: 0; right: calc(3 * var(--px)); bottom: calc(3 * var(--px)); background: #9b9b9b; box-shadow: inset 0 0 0 var(--px) #373737, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #c4c4c4; }
+.recipe.many.cannot::before { background: #b05757; box-shadow: inset 0 0 0 var(--px) #3d1010, inset calc(2 * var(--px)) calc(2 * var(--px)) 0 #d18686; }
+.recipe.many > img { left: calc(3 * var(--px)); top: calc(3 * var(--px)); }
+.recipe:hover, .recipe.pad-over { filter: brightness(1.18); }
+.recipe > img { position: absolute; left: calc(4 * var(--px)); top: calc(4 * var(--px)); width: calc(16 * var(--px)); height: calc(16 * var(--px)); }
+.recipe.small i { position: absolute; left: calc((3 + var(--x) * 6) * var(--px)); top: calc((3 + var(--y) * 6) * var(--px)); width: calc(6 * var(--px)); height: calc(6 * var(--px)); }
+.recipe.small i img { width: 100%; height: 100%; image-rendering: auto; }
+.recipe-none { position: absolute; left: 0; right: 0; top: calc(70 * var(--px)); margin: 0; text-align: center; font-size: calc(7 * var(--px)); color: #404040; }
+.recipe-foot { position: absolute; left: 0; right: 0; bottom: calc(9 * var(--px)); height: calc(17 * var(--px)); display: flex; align-items: center; justify-content: center; gap: calc(6 * var(--px)); font-size: calc(7 * var(--px)); color: #404040; }
+.recipe-foot span { min-width: calc(32 * var(--px)); text-align: center; }
+.recipe-foot [data-turn] { width: calc(16 * var(--px)); height: calc(17 * var(--px)); background: none; display: flex; align-items: center; justify-content: center; }
+.recipe-foot [data-turn] img { width: calc(8 * var(--px)); height: calc(13 * var(--px)); }
+.recipe-foot [data-turn]:hover, .recipe-foot [data-turn].pad-over { filter: brightness(1.4) drop-shadow(0 0 var(--px) #fff); }
+.recipe-foot .gone { visibility: hidden; }
+.recipe-foot .recipe-toggle { position: absolute; left: calc(10 * var(--px)); width: calc(20 * var(--px)); height: calc(18 * var(--px)); }
+.recipe-choice { position: absolute; z-index: 2; left: 50%; top: calc(31 * var(--px)); transform: translateX(-50%); display: grid; grid-template-columns: repeat(var(--cols), calc(25 * var(--px))); grid-auto-rows: calc(25 * var(--px)); padding: calc(5 * var(--px)) calc(4 * var(--px)) calc(4 * var(--px)) calc(5 * var(--px)); background: #c6c6c6; border: var(--px) solid #000; box-shadow: inset var(--px) var(--px) 0 #fff, inset calc(-1 * var(--px)) calc(-1 * var(--px)) 0 #555, 0 calc(2 * var(--px)) calc(6 * var(--px)) rgba(0, 0, 0, .5); }
+.tooltip .more { color: #a8a8a8; }
+/* What a recipe still wants, faint on red, where it belongs. */
+.inv-slot.ghost { background: #a56a6a; }
+.inv-slot.ghost img { opacity: .55; }
 .inv-close { margin-top: calc(6 * var(--px)); }
 .inv-hint { font-size: calc(6 * var(--px)); color: #606060; margin-top: calc(4 * var(--px)); width: 0; min-width: 100%; }
 .trash { background: #8b8b8b; }

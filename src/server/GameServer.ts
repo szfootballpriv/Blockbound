@@ -51,6 +51,7 @@ import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
 import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
 import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
+import { recipeById } from '../inventory/recipeBook';
 import { compost, compostChance, emptyComposter } from './composting';
 import { crush } from './anvils';
 import { ORB_HALF, ORB_SIZE } from './xpOrbs';
@@ -754,6 +755,11 @@ export class GameServer {
       case 'menuButton':
         if (p.menu && Number.isInteger(msg.index)) { p.menu.choose(msg.index); p.sent.menuDirty = true; this.markInv(p); }
         return;
+      case 'placeRecipe': {
+        const r = recipeById.get(msg.id);
+        if (r && p.menu instanceof CraftingMenu) { p.menu.placeRecipe(r, msg.most); p.sent.menuDirty = true; this.markInv(p); }
+        return;
+      }
       case 'closeInventory':
         this.closeMenu(p, false);
         this.returnCursor(p);

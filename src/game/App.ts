@@ -182,6 +182,9 @@ export class App {
       creativeKey: (item, to) => this.game?.send({ t: 'creativeSetSlot', slot: to, stack: { ...item, count: getItem(item.item)?.maxStack ?? 64 } }),
       creativeTrash: () => this.game?.send({ t: 'creativeSetCursor', stack: null }),
       button: (index) => this.game?.send({ t: 'menuButton', index }),
+      placeRecipe: (id, most) => this.game?.send({ t: 'placeRecipe', id, most }),
+      bookPrefs: () => ({ open: this.settings.recipeBook, makeable: this.settings.recipesMakeable }),
+      setBookPrefs: (p) => { this.settings.recipeBook = p.open ?? this.settings.recipeBook; this.settings.recipesMakeable = p.makeable ?? this.settings.recipesMakeable; saveSettings(this.settings); },
       rename: (name) => this.game?.send({ t: 'anvilName', name }),
       close: () => this.closeInventory(),
     });
@@ -239,7 +242,7 @@ export class App {
     this.setHelpers(this.settings);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
-      const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn');
+      const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn, .recipe-book button, .recipe-toggle');
       if (b && !b.disabled && !b.dataset.sound) this.ui.click();
     }, true);
     if (!storage.persistent) this.menus.saveNotice = 'This browser blocks saving here: worlds last until the page is closed.';

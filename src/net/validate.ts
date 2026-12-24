@@ -35,6 +35,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
   inventoryKey: { slot: int(0, 2000), to: (v) => v === 'one' || v === 'all' || v === 40 || int(0, 8)(v) },
   menuButton: { index: int(0, 1000) },
+  placeRecipe: { id: (v) => typeof v === 'string' && v.length <= 100, most: bool },
   closeInventory: {}, openInventory: {},
   creativeSetSlot: { slot: int(0, 100), stack }, creativeSetCursor: { stack },
   drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },

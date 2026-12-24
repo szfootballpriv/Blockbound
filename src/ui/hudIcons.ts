@@ -260,3 +260,63 @@ export function xpBarIcon(full: boolean): string {
   return full ? sprite('xp-full', rows, { K: '#0d1a02', k: '#1d3508', n: '#4d8a12', a: '#d8ff8a', b: '#80ff20', c: '#56b80f' })
     : sprite('xp-empty', rows, { K: '#000000', k: '#0b0d08', n: '#15180f', a: '#1c2114', b: '#2b3220', c: '#3a4229' });
 }
+
+const BOOK = [
+  '................',
+  '..KKKKKKKKKKKK..',
+  '.KGLLLLLLLLLLGK.',
+  '.KGLGGGGGGGGLGK.',
+  '.KGLGGYYYYGGLGK.',
+  '.KGLGYGGGGYGLGK.',
+  '.KGLGGGGGGYGLGK.',
+  '.KGLGGGGYYGGLGK.',
+  '.KGLGGGGYGGGLGK.',
+  '.KGLGGGGGGGGLGK.',
+  '.KGLGGGGYGGGLGK.',
+  '.KGLLLLLLLLLLGK.',
+  '.KDPPPPPPPPPPPK.',
+  '.KDWWWWWWWWWWWK.',
+  '..KKKKKKKKKKKK..',
+  '................',
+];
+/** The green book that opens the recipe book. */
+export function bookIcon(): string {
+  return sprite('recipe-book', BOOK, { K: '#16240f', G: '#4c8a2c', L: '#6fb544', D: '#356020', Y: '#f4e27a', P: '#d9d2b8', W: '#f6f1df' });
+}
+
+/** A grid with a hand's worth in it: all recipes, or (green) only those that can be made. */
+export function funnelIcon(on: boolean): string {
+  return sprite(`recipe-filter-${on}`, [
+    'KKKKKKKKKKK',
+    'KFFFFFFFFFK',
+    '.KFFFFFFSK.',
+    '..KFFFFSK..',
+    '...KFFSK...',
+    '....KFSK...',
+    '....KFSK...',
+    '....KFSK...',
+    '....KSSK...',
+    '....KKKK...',
+  ], on ? { K: '#1d3a12', F: '#7fd84f', S: '#4b9a2c' } : { K: '#2b2b2b', F: '#e0e0e0', S: '#9a9a9a' });
+}
+
+export function lensIcon(): string {
+  return sprite('recipe-lens', [
+    '..KKKK....',
+    '.KWWWWK...',
+    'KWCCCCWK..',
+    'KWCCCCWK..',
+    'KWCCCCWK..',
+    'KWCCCCWK..',
+    '.KWWWWK...',
+    '..KKKKBK..',
+    '......KBK.',
+    '.......KK.',
+  ], { K: '#2b2b2b', W: '#ffffff', C: '#b9dbe6', B: '#7a5a34' });
+}
+
+/** To the next page of the recipe book, or back. */
+export function pageArrow(next: boolean): string {
+  const rows = ['KK......', 'KFK.....', 'KFFK....', 'KFFFK...', 'KFFFFK..', 'KFFFFFK.', 'KFFFFFFK', 'KFFFFFK.', 'KFFFFK..', 'KFFFK...', 'KFFK....', 'KFK.....', 'KK......'];
+  return sprite(`recipe-page-${next}`, next ? rows : rows.map((r) => [...r].reverse().join('')), { K: '#2b2b2b', F: '#f0f0f0' });
+}

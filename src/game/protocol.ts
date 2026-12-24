@@ -334,6 +334,8 @@ export type ClientMessage =
   | { t: 'inventoryKey'; slot: number; to: number | 'one' | 'all' }
   /** Choose a line in the open menu: a cut at the stonecutter, a trade (vanilla ContainerButtonClick and SelectTrade). */
   | { t: 'menuButton'; index: number }
+  /** The recipe book: lay this recipe out in the grid, once more or as often as it goes. */
+  | { t: 'placeRecipe'; id: string; most: boolean }
   /** Close the inventory or the open menu. */
   | { t: 'closeInventory' }
   /** Open the player's own inventory (with its 2x2 crafting grid). */

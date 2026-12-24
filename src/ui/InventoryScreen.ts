@@ -19,10 +19,15 @@ import { LEVEL_NAMES } from '../mobs/trades';
 import { EffectsList } from './effectsView';
 import type { ActiveEffect } from '../game/activeEffects';
 import { BookPreview } from './BookPreview';
+import { RecipeBook, type Ghost } from './RecipeBook';
 import type { BindId } from '../input/bindings';
 import { loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
+  /** The recipe book: a recipe to lay out in the grid, and whether it is open and shows only what can be made. */
+  placeRecipe(id: string, most: boolean): void;
+  bookPrefs(): { open: boolean; makeable: boolean };
+  setBookPrefs(p: { open?: boolean; makeable?: boolean }): void;
   click(slot: number, button: 0 | 1, shift: boolean): void;
   creativeTake(stack: ItemStack, button: 0 | 1, shift: boolean): void;
   /** A key over a slot (see the inventoryKey message). */
@@ -81,6 +86,20 @@ export class InventoryScreen {
   get listsEffects(): boolean { return this.isOpen && (this.layout === 'inventory' || this.layout === 'creative'); }
   setEffects(list: readonly ActiveEffect[]): void { if (this.listsEffects) this.effects.update(list); }
 
+  /** The recipe book beside a crafting grid, and what of a recipe is still to be put there. */
+  private readonly recipes = new RecipeBook({
+    prefs: () => this.actions.bookPrefs(),
+    setPrefs: (p) => this.actions.setBookPrefs(p),
+    place: (r, most) => this.actions.placeRecipe(r.id, most),
+    tip: (html, touch) => this.showTip(html, touch),
+    toggled: () => { this.showTip(''); this.render(); },
+    ghost: (g) => { this.ghost = g; if (this.isOpen) this.renderSlots(); },
+    close: () => this.actions.close(),
+  });
+  private ghost: Ghost | null = null;
+  /** The grid's size where there is a recipe book: 2, 3, or 0. */
+  private get gridSize(): 0 | 2 | 3 { return this.layout === 'inventory' ? 2 : this.layout === 'crafting' ? 3 : 0; }
+
   /** Layout currently built ('creative', or the menu kind). */
   private layout = '';
 
@@ -104,6 +123,7 @@ export class InventoryScreen {
     this.root.addEventListener('pointermove', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('pointerdown', (e) => track(e.clientX, e.clientY));
     this.root.addEventListener('contextmenu', (e) => e.preventDefault());
+    window.addEventListener('resize', () => { if (this.isOpen && this.gridSize && this.actions.bookPrefs().open && this.narrow() !== this.wasNarrow) this.render(); });
     // A click on the dim background outside the panel throws the carried stack (vanilla slot -999).
     this.root.addEventListener('mousedown', (e) => {
       if (e.target !== this.root) return;
@@ -149,6 +169,8 @@ export class InventoryScreen {
     this.preview?.unmount();
     this.mountPreview?.unmount();
     this.book?.unmount();
+    this.recipes.stop();
+    this.ghost = null;
     this.root.classList.add('hidden');
     this.cursorEl.classList.add('hidden');
     this.tooltip.classList.add('hidden');
@@ -167,6 +189,13 @@ export class InventoryScreen {
     else this.renderSlots();
   }
 
+  /** Is there room only for the recipe book or for the grid (vanilla: under 379 pixels)? */
+  private narrow(): boolean {
+    const px = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--ui-scale')) || 1;
+    return window.innerWidth / px < 372;
+  }
+  private wasNarrow = false;
+
   private layoutKey(): string {
     const k = this.menu?.kind ?? 'inventory';
     if (k === 'chest') return `chest${this.menu!.slots.length}`;
@@ -176,6 +205,7 @@ export class InventoryScreen {
   }
 
   private render(): void {
+    if (this.layout !== this.layoutKey()) { this.recipes.stop(); this.ghost = null; }
     this.layout = this.layoutKey();
     const L = this.layout;
     const playerGrids = `
@@ -197,12 +227,14 @@ export class InventoryScreen {
               <img class="arrow" src="${arrowIcon(false, true)}" alt="">
               <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
             </div>
+            <div data-book-button></div>
           </div>
         </div>`;
     } else if (L === 'crafting') {
       top = `
         <div class="title">Crafting</div>
         <div class="craft-area" data-testid="crafting-3x3">
+          <div data-book-button></div>
           <div class="craft-grid g3" data-menu-grid="1-9"></div>
           <img class="arrow" src="${arrowIcon(false)}" alt="">
           <div class="inv-slot result" data-menu-slot="0" data-testid="craft-result"></div>
@@ -283,6 +315,18 @@ export class InventoryScreen {
         <div class="inv-hint">${creative ? 'Click an item to pick it up, then a hotbar or armor slot to place it. Shift-click sends it to the hotbar.' : 'Left-click: take/place stack. Right-click (or hold on touch): split/place one. Shift-click: move. Click outside to drop.'}</div>
         <button class="btn inv-close" data-close>Done</button>
       </div>`;
+    const size = this.gridSize;
+    if (size) {
+      // The recipe book stands to the left of the panel, or for a while in its place.
+      const row = document.createElement('div'), open = this.recipes.open;
+      this.wasNarrow = this.narrow();
+      row.className = `with-book${open ? ' open' : ''}${this.wasNarrow ? ' narrow' : ''}`;
+      this.root.appendChild(row);
+      if (open) row.appendChild(this.recipes.root);
+      row.appendChild(this.root.querySelector('.inventory-panel')!);
+      this.recipes.mount(size, this.wasNarrow);
+      (open && this.wasNarrow ? this.recipes.root.querySelector('.recipe-foot')! : this.root.querySelector('[data-book-button]')!).appendChild(this.recipes.button);
+    }
     if (creative || L === 'inventory') this.root.appendChild(this.effects.root);
     this.root.querySelector('[data-close]')!.addEventListener('click', () => this.actions.close());
     const search = this.root.querySelector<HTMLInputElement>('.inv-search');
@@ -316,7 +360,7 @@ export class InventoryScreen {
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
       const i = Number(el.dataset.menuSlot);
       el.dataset.slot = String(MENU_SLOT_BASE + i);
-      this.bindSlot(el, (b, shift) => this.actions.click(MENU_SLOT_BASE + i, b, shift), () => tooltipHtml(this.menu?.slots[i]));
+      this.bindSlot(el, (b, shift) => { this.recipes.forget(); this.actions.click(MENU_SLOT_BASE + i, b, shift); }, () => tooltipHtml(this.menu?.slots[i] ?? this.ghostStack(i)));
     }
     const armorCol = this.root.querySelector<HTMLElement>('.armor-col');
     if (armorCol) {
@@ -349,7 +393,7 @@ export class InventoryScreen {
       const to = a === 'drop' ? (ctrl ? 'all' : 'one') : a === 'swapHands' ? OFFHAND_SLOT : a.startsWith('hotbar') ? Number(a.slice(6)) - 1 : null;
       if (to === null) continue;
       const listed = this.palette.get(el);
-      if (listed) { if (typeof to === 'number' && to < HOTBAR_SIZE) this.actions.creativeKey(listed, to); } else if (el.dataset.slot) this.actions.key(Number(el.dataset.slot), to);
+      if (listed) { if (typeof to === 'number' && to < HOTBAR_SIZE) this.actions.creativeKey(listed, to); } else if (el.dataset.slot) { if (el.dataset.menuSlot) this.recipes.forget(); this.actions.key(Number(el.dataset.slot), to); }
     }
     return true;
   }
@@ -464,6 +508,9 @@ export class InventoryScreen {
     }
   }
 
+  /** What a recipe wants in this slot of the grid. */
+  private ghostStack(i: number): ItemStack | null { const item = this.ghost?.get(i); return item ? { item, count: 1 } : null; }
+
   private renderSlots(): void {
     const snap = this.snap;
     if (!snap) return;
@@ -517,9 +564,12 @@ export class InventoryScreen {
     const m = this.menu;
     for (const el of this.root.querySelectorAll<HTMLElement>('[data-menu-slot]')) {
       const i = Number(el.dataset.menuSlot);
+      const faint = m?.slots[i] ? null : this.ghostStack(i);
       el.classList.toggle('empty', !m?.slots[i]);
-      el.innerHTML = stackHtml(m?.slots[i] ?? null);
+      el.classList.toggle('ghost', !!faint);
+      el.innerHTML = stackHtml(m?.slots[i] ?? faint);
     }
+    if (this.gridSize && m) this.recipes.update(snap, m.slots.slice(1));
     if (m?.kind === 'stonecutter') {
       this.choices(this.root.querySelector('[data-cuts]'), (m.cuts ?? []).map((id) => `<img src="${itemIcon(id)}" alt="">`), 'cut', m.picked, (i) => tooltipHtml({ item: m.cuts![i], count: 1 }));
     }

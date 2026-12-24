@@ -50,6 +50,8 @@ export interface Settings {
   showCombat: boolean; // the clock after a fight with a player, where a server has one
   lowFire: boolean; // flames that stay at the bottom of the view
   clips: number; // seconds of the game that can be saved as film, 0 = nothing is recorded (clips/ClipRecorder.ts)
+  recipeBook: boolean; // the recipe book is open beside the crafting grid
+  recipesMakeable: boolean; // and shows only what can be made
   keys: Keys; // the keys the player has changed
 }
 
@@ -68,6 +70,8 @@ export const DEFAULT_SETTINGS: Settings = {
   fovEffects: true,
   brightness: 0.5,
   fullbright: false,
+  recipeBook: false,
+  recipesMakeable: false,
   showFps: false,
   renderScale: 1,
   dynamicResolution: true,

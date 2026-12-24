@@ -1,7 +1,8 @@
 import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem, wornOn } from '../inventory/items';
-import { STONECUTTING, craftingResult, cutCount, fuelTicks } from '../inventory/recipes';
+import { type CraftingRecipe, STONECUTTING, craftingResult, cutCount, findCraftingRecipe, fuelTicks } from '../inventory/recipes';
+import { choose, layOut, plain, stockOf } from '../inventory/recipeBook';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type MenuKind, type MenuSnapshot } from '../game/protocol';
 import { priceOf, soldOut, type Offer } from '../mobs/trades';
 import type { Mob } from './mobs/Mob';
@@ -378,6 +379,41 @@ export class CraftingMenu extends Menu {
     }
     this.updateResult();
     this.owner.onCrafted?.(taken);
+  }
+
+  /**
+   * The recipe book: lay a recipe's things out in the grid (vanilla
+   * ServerPlaceRecipe). What lay there goes back first. The same recipe once
+   * more adds one of each, `most` as many as there are; when something is
+   * missing the grid stays empty.
+   */
+  placeRecipe(r: CraftingRecipe, most: boolean): void {
+    const at = layOut(r, this.size);
+    if (!at) return;
+    const inv = this.inv, before = inv.slots.map((s) => (s ? copyStack(s) : null)), off = inv.offhand ? copyStack(inv.offhand) : null;
+    const again = findCraftingRecipe(this.gridStacks(), this.size) === r ? Math.min(...this.gridStacks().map((s) => s?.count ?? 64)) : 0;
+    for (const s of this.gridStacks()) {
+      if (!s || inv.addStack(copyStack(s)) === 0) continue;
+      before.forEach((b, i) => { inv.slots[i] = b; }); inv.offhand = off; // no room for it: all stays as it was
+      return;
+    }
+    this.slots.fill(null);
+    const ings = at.map(([, ing]) => ing), stock = stockOf(inv.slots);
+    let picked = choose(ings, stock), n = picked ? 1 : 0;
+    for (const want = most ? 64 : again + 1; picked && n < want; n++) {
+      const more = choose(ings, stock, n + 1);
+      if (!more || more.some((id) => maxStack(id) <= n)) break;
+      picked = more;
+    }
+    if (picked) at.forEach(([i], k) => {
+      let left = n;
+      for (let j = 0; j < inv.slots.length && left > 0; j++) {
+        const s = inv.slots[j];
+        if (s && s.item === picked[k] && plain(s)) left -= inv.removeFromSlot(j, left);
+      }
+      this.slots[1 + i] = { item: picked[k], count: n - left };
+    });
+    this.updateResult();
   }
 
   close(): void {
