@@ -44,7 +44,7 @@ import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/World
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
 import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import type { Settings } from './settings';
-import { CHUNK_SIZE, WORLD_HEIGHT, seaLevelOf } from '../world/constants';
+import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
 import * as B from '../world/blocks';
 import { IS_SHAPED, boundsOf, shapeAt } from '../world/shapes';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById, isColdAt } from '../world/biomes';
@@ -658,7 +658,7 @@ export class Game {
     } else {
       const spawn = this.meta.spawn ?? (() => {
         const c = createGenerator(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1).findSpawnColumn();
-        return { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 };
+        return { x: c.x + 0.5, y: MAX_Y, z: c.z + 0.5 };
       })();
       this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
       this.needsSpawn = !this.meta.spawn;

@@ -1,7 +1,7 @@
 import * as B from '../blocks';
 import { FLUID_KIND } from '../blocks';
 import * as BIO from '../biomes';
-import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME } from '../constants';
+import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO } from '../constants';
 import { canSurvive } from '../rules';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 import { placeBlob, type BlobFeature } from './features/ores';
@@ -224,7 +224,7 @@ export class NetherGenerator implements ChunkGenerator {
     for (let at = 256 * 30; at < VOLUME - 256; at++) if ((out[at] === B.CRIMSON.nylium || out[at] === B.WARPED.nylium) && B.IS_OPAQUE[out[at + 256]]) out[at] = B.NETHERRACK;
 
     const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
-    for (let s = 0; s < NETHER_TOP >> 4; s++) sections[s] = out.slice(s * SECTION_VOLUME, (s + 1) * SECTION_VOLUME);
+    for (let s = 0; s < NETHER_TOP >> 4; s++) sections[s + SECTION_ZERO] = out.slice(s * SECTION_VOLUME, (s + 1) * SECTION_VOLUME);
     // Lava that can still run on does so once somebody is near.
     const open = (at: number, d: number) => out[at + d] === B.AIR;
     const ticks = lava.filter((at) => FLUID_KIND[out[at]] && (open(at, -256) || (at & 15) === 0 || (at & 15) === 15 || (at & 240) === 0 || (at & 240) === 240 || open(at, 1) || open(at, -1) || open(at, 16) || open(at, -16)));

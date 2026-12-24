@@ -9,7 +9,7 @@ import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
 import { dimensionType } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
-import { CHUNK_SIZE, WORLD_HEIGHT, chunkKey, seaLevelOf } from '../src/world/constants';
+import { CHUNK_SIZE, MAX_Y, chunkKey, seaLevelOf } from '../src/world/constants';
 import { World } from '../src/world/World';
 import type { Account } from './accounts';
 import { ArenaHost } from './arenaHost';
@@ -165,7 +165,7 @@ export class Room {
     }
     if (!meta.spawn) {
       const c = await workers.spawn({ dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 });
-      return new Room(id, rules, { ...meta, spawn: { x: c.x + 0.5, y: WORLD_HEIGHT, z: c.z + 0.5 } }, saved, db, workers, host, setup).unsettled();
+      return new Room(id, rules, { ...meta, spawn: { x: c.x + 0.5, y: MAX_Y, z: c.z + 0.5 } }, saved, db, workers, host, setup).unsettled();
     }
     return new Room(id, rules, meta, saved, db, workers, host, setup);
   }

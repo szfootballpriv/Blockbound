@@ -1,3 +1,4 @@
+import { sectionBottom } from '../../world/constants';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
 import { BLOCKS } from '../../world/blocks';
@@ -33,7 +34,7 @@ export class Places {
     const out: Place[] = [];
     c.sections.forEach((s, si) => {
       if (!s) return;
-      for (let i = 0; i < s.length; i++) if (WATCHED[s[i]]) out.push({ x: c.cx * 16 + (i & 15), y: si * 16 + (i >> 8), z: c.cz * 16 + ((i >> 4) & 15) });
+      for (let i = 0; i < s.length; i++) if (WATCHED[s[i]]) out.push({ x: c.cx * 16 + (i & 15), y: sectionBottom(si) + (i >> 8), z: c.cz * 16 + ((i >> 4) & 15) });
     });
     return out;
   }

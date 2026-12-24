@@ -3,6 +3,7 @@ import { Chunk, settle } from './Chunk';
 import type { ChunkKeeper } from '../server/Dimensions';
 import { CHUNK_SIZE, chunkKey } from './constants';
 import type { WorkerPool } from './WorkerPool';
+import { deepen } from './deepen';
 import { WorldStorage, chunkStorageKey } from '../save/WorldStorage';
 
 /**
@@ -101,6 +102,10 @@ export class ChunkManager implements ChunkKeeper {
     };
     if (this.storage && this.savedKeys.has(chunkStorageKey(this.worldId, cx, cz))) {
       this.storage.loadChunk(this.worldId, cx, cz, this.world.dimension.hasSkyLight).then((c) => {
+        if (c?.shallow && this.world.minY < 0) {
+          // From before the world went below y 0. Should its depths fail to come, it is asked for again: never made anew.
+          return this.pool.under(this.world.dimension.id, cx, cz, prio).then((u) => { if (u) this.loadedFromDisk++; finish(u && deepen(c, u)); }, (e) => { console.error('Failed to make what is under chunk', cx, cz, e); finish(null); });
+        }
         if (c) { this.loadedFromDisk++; finish(c); }
         else this.generate(cx, cz, prio, cancelled, finish);
       }).catch((e) => {

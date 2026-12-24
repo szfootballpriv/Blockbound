@@ -1,7 +1,7 @@
 import { Chunk } from '../world/Chunk';
 import { BLOCKS, blockByName, AIR } from '../world/blocks';
 import { BIOMES, PLAINS, biomeByName } from '../world/biomes';
-import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME } from '../world/constants';
+import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO } from '../world/constants';
 
 /**
  * Chunk serialisation format.
@@ -17,8 +17,13 @@ import { COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME } from '../world/consta
  *
  * Version 3 (Stage 3) adds the chunk's entities (dropped items) and block
  * entities (furnaces) as JSON-safe objects. Versions 1 and 2 are still read.
+ *
+ * Version 4 (Stage 8.6) begins at y -64, where the others begin at y 0. Those
+ * are read as `shallow` chunks, which get what lies under them from the
+ * generator (world/deepen.ts).
  */
-export const CHUNK_FORMAT_VERSION = 3;
+export const CHUNK_FORMAT_VERSION = 4;
+const READABLE = [1, 2, 3, CHUNK_FORMAT_VERSION];
 
 export interface EncodedChunk {
   v: number;
@@ -91,11 +96,12 @@ function structuredCloneSafe<T>(v: T): T {
 }
 
 export function decodeChunk(e: EncodedChunk, hasSky = true): Chunk {
-  if (e.v !== 1 && e.v !== 2 && e.v !== CHUNK_FORMAT_VERSION) throw new Error(`Unsupported chunk format ${e.v}`);
+  if (!READABLE.includes(e.v)) throw new Error(`Unsupported chunk format ${e.v}`);
   const ids = e.palette.map((n) => blockByName(n)?.id ?? AIR); // unknown blocks become air
   const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
-  let pos = 0;
-  const total = e.sectionCount * SECTION_VOLUME;
+  const shallow = e.v < 4;
+  let pos = shallow ? SECTION_ZERO * SECTION_VOLUME : 0;
+  const total = pos + e.sectionCount * SECTION_VOLUME;
   for (let r = 0; r < e.runs.length && pos < total; r += 2) {
     const id = ids[e.runs[r]];
     const end = Math.min(total, pos + e.runs[r + 1]);
@@ -116,6 +122,7 @@ export function decodeChunk(e: EncodedChunk, hasSky = true): Chunk {
   }
   const chunk = new Chunk(e.cx, e.cz, sections, biomes, undefined, hasSky);
   chunk.modified = true;
+  chunk.shallow = shallow;
   if (Array.isArray(e.entities)) { chunk.entities = e.entities; chunk.hasSavedEntities = e.entities.length > 0; }
   if (Array.isArray(e.blockEntities)) chunk.blockEntities = e.blockEntities;
   if (e.ticks && e.ticks.length > 0) {

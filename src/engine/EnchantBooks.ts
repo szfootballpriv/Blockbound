@@ -1,3 +1,4 @@
+import { sectionBottom } from '../world/constants';
 import * as THREE from 'three';
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
@@ -110,7 +111,7 @@ export class EnchantBooks {
     for (const [k, b] of this.books) this.drop(k, b);
     const scan = (c: Chunk) => c.sections.forEach((s, si) => {
       if (!s || !s.includes(ENCHANTING_TABLE)) return;
-      for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) if (c.get(x, si * 16 + y, z) === ENCHANTING_TABLE) this.add(c.cx * 16 + x, si * 16 + y, c.cz * 16 + z);
+      for (let y = 0; y < 16; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) if (c.get(x, sectionBottom(si) + y, z) === ENCHANTING_TABLE) this.add(c.cx * 16 + x, sectionBottom(si) + y, c.cz * 16 + z);
     });
     this.deaf = [world.onChunkAdded(scan), world.onChunkRemoved((c) => { for (const [k, b] of this.books) if (b.x >> 4 === c.cx && b.z >> 4 === c.cz) this.drop(k, b); }),
     world.onBlockChanged(({ x, y, z, prev, id }) => {

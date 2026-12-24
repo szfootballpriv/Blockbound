@@ -189,7 +189,7 @@ export class RoomChunks implements ChunkKeeper {
   private async fetch(cx: number, cz: number, key: number) {
     if (this.saved.has(key)) {
       const blob = await this.read(cx, cz);
-      if (blob) return this.workers.chunk({ op: 'load', dimension: this.terrain.dimension, blob }).catch((e) => { this.broken.add(key); throw e; });
+      if (blob) return this.workers.chunk({ op: 'load', terrain: this.terrain, blob }).catch((e) => { this.broken.add(key); throw e; });
     }
     return this.workers.chunk({ op: 'generate', terrain: this.terrain, cx, cz });
   }

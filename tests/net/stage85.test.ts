@@ -82,9 +82,9 @@ describe('a superflat world', () => {
     await c.join(s.id, { view: 3 }); await d.join(s.id, { view: 3 });
     for (const n of [c, d]) {
       const x = Math.floor(n.p.x), z = Math.floor(n.p.z);
-      await until(() => n.world.getBlock(x, 3, z) === B.GRASS_BLOCK, 8000, 'the grass');
-      expect([0, 1, 2, 3, 4].map((y) => n.world.getBlock(x, y, z))).toEqual([B.BEDROCK, B.DIRT, B.DIRT, B.GRASS_BLOCK, B.AIR]);
-      expect(app.body(n).y).toBeCloseTo(4, 1);
+      await until(() => n.world.getBlock(x, -61, z) === B.GRASS_BLOCK, 8000, 'the grass');
+      expect([-64, -63, -62, -61, -60].map((y) => n.world.getBlock(x, y, z))).toEqual([B.BEDROCK, B.DIRT, B.DIRT, B.GRASS_BLOCK, B.AIR]);
+      expect(app.body(n).y).toBeCloseTo(-60, 1);
     }
     const mine = await c.ask('worlds');
     expect(mine).toMatchObject([{ flat: true }]);

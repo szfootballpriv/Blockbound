@@ -66,7 +66,7 @@ export interface Registrar {
   wallTorchBox: Record<Horizontal, Box6>;
   logAxes: Map<number, [number, number, number]>;
   boxes: (ModelBox[] | undefined)[];
-  idOf(name: string): number;
+  idOf(name: string): number; defOf(id: number): BlockDef;
 }
 
 export function registerNether({ register, boxed, door, fence, torch, wallTorchBox, logAxes, boxes: BLOCK_BOXES }: Registrar) {

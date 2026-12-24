@@ -1,5 +1,6 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
+import { DEEP_ORES } from '../world/deepBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
@@ -130,6 +131,10 @@ export const TILE_NAMES = [
   'bubble', 'soul',
   // What ruined portals stand on.
   'mossy_stone_bricks', 'cracked_stone_bricks',
+  // Stage 8.6: the deep.
+  'deepslate', 'deepslate_top', 'cobbled_deepslate', 'polished_deepslate', 'deepslate_bricks', 'cracked_deepslate_bricks', 'deepslate_tiles', 'cracked_deepslate_tiles', 'chiseled_deepslate',
+  'tuff', 'polished_tuff', 'tuff_bricks', 'chiseled_tuff', 'chiseled_tuff_bricks', 'calcite', 'raw_iron_block', 'raw_copper_block',
+  ...DEEP_ORES.map((o) => `deepslate_${o}_ore` as const),
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

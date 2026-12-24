@@ -1,12 +1,14 @@
 import * as B from '../../blocks';
 import type { BiomeDef } from '../../biomes';
+import type { DeepOre } from '../../deepBlocks';
 import { mix32 } from '../random';
 
 /**
  * Ore veins and underground stone blobs, using the vanilla "ore feature" shape:
  * a short random line segment swept by spheres whose radius peaks in the middle.
  *
- * Heights are adapted to this world (y 0-255, sea level 62, bedrock 0-4),
+ * ORE_FEATURES are those of worlds made before Stage 8.6, which end at y 0.
+ * Their heights are adapted to that (y 0-255, sea level 62, bedrock 0-4),
  * following the pre-1.18 Java distributions plus the 1.18 mountain bonus for
  * coal, iron and emerald:
  *
@@ -35,6 +37,10 @@ export interface BlobFeature {
   biomes: (b: BiomeDef) => boolean;
   /** Block ids this feature may replace. */
   replace: Uint8Array;
+  /** What it is in deepslate and tuff, if something else. */
+  deep?: number;
+  /** The chance that a block of it which would show in a cave's wall is left out. */
+  hidden?: number;
 }
 
 const replaceSet = (...ids: number[]) => {
@@ -71,12 +77,52 @@ export const ORE_FEATURES: BlobFeature[] = [
   { name: 'infested', block: B.INFESTED_STONE, size: 9, count: 14, extraChance: 0, height: uniform(5, 63), biomes: mountains, replace: STONE_ONLY },
 ];
 
+/**
+ * Since Stage 8.6 (generator version 4, and below y 0 in older worlds): veins
+ * as in the newest Java Edition, for a world from -64 up. Heights are Java's
+ * own; what of them is above 255 is not there.
+ */
+const BASE = replaceSet(B.STONE, B.GRANITE, B.DIORITE, B.ANDESITE, B.DEEPSLATE, B.TUFF), STONE_OR_SLATE = replaceSet(B.STONE, B.DEEPSLATE);
+const deepOre = (ore: DeepOre, name: string, size: number, count: number, extraChance: number, height: BlobFeature['height'], hidden = 0, biomes: BlobFeature['biomes'] = anywhere): BlobFeature => ({
+  name, block: B.blockIdByName(`blockbound:${ore}_ore`), deep: B.DEEP_ORE[ore], size, count, extraChance, height, biomes, hidden, replace: BASE,
+});
+const blob = (name: string, block: number, size: number, count: number, extraChance: number, height: BlobFeature['height'], replace = BASE): BlobFeature => ({ name, block, size, count, extraChance, height, biomes: anywhere, replace });
+export const DEEP_ORE_FEATURES: BlobFeature[] = [
+  blob('dirt', B.DIRT, 33, 7, 0, uniform(0, 160)),
+  blob('gravel', B.GRAVEL, 33, 14, 0, uniform(-64, 255)),
+  blob('granite_upper', B.GRANITE, 64, 0, 1 / 6, uniform(64, 128)), blob('granite_lower', B.GRANITE, 64, 2, 0, uniform(0, 60)),
+  blob('diorite_upper', B.DIORITE, 64, 0, 1 / 6, uniform(64, 128)), blob('diorite_lower', B.DIORITE, 64, 2, 0, uniform(0, 60)),
+  blob('andesite_upper', B.ANDESITE, 64, 0, 1 / 6, uniform(64, 128)), blob('andesite_lower', B.ANDESITE, 64, 2, 0, uniform(0, 60)),
+  blob('tuff', B.TUFF, 64, 2, 0, uniform(-64, 0)),
+  deepOre('coal', 'coal_upper', 17, 30, 0, uniform(136, 319)),
+  deepOre('coal', 'coal_lower', 17, 20, 0, triangle(0, 192), 0.5),
+  deepOre('iron', 'iron_upper', 9, 90, 0, triangle(80, 384)),
+  deepOre('iron', 'iron_middle', 9, 10, 0, triangle(-24, 56)),
+  deepOre('iron', 'iron_small', 4, 10, 0, uniform(-64, 72)),
+  deepOre('gold', 'gold', 9, 4, 0, triangle(-64, 32), 0.5),
+  deepOre('gold', 'gold_lower', 9, 0, 0.5, uniform(-64, -48), 0.5),
+  deepOre('gold', 'gold_extra', 9, 50, 0, uniform(32, 256), 0, badlands),
+  deepOre('redstone', 'redstone', 8, 4, 0, uniform(-64, 15)),
+  deepOre('redstone', 'redstone_lower', 8, 8, 0, triangle(-96, -32)),
+  deepOre('diamond', 'diamond', 4, 7, 0, triangle(-144, 16), 0.5),
+  deepOre('diamond', 'diamond_medium', 8, 2, 0, uniform(-64, -4), 0.5),
+  deepOre('diamond', 'diamond_large', 12, 0, 1 / 9, triangle(-144, 16), 0.7),
+  deepOre('diamond', 'diamond_buried', 8, 4, 0, triangle(-144, 16), 1),
+  deepOre('lapis', 'lapis', 7, 2, 0, triangle(-32, 32)),
+  deepOre('lapis', 'lapis_buried', 7, 4, 0, uniform(-64, 64), 1),
+  deepOre('copper', 'copper', 10, 16, 0, triangle(-16, 112)),
+  deepOre('emerald', 'emerald', 3, 100, 0, triangle(-16, 480), 0, mountains),
+  { name: 'infested', block: B.INFESTED_STONE, deep: B.INFESTED_DEEPSLATE, size: 9, count: 14, extraChance: 0, height: uniform(-64, 63), biomes: mountains, replace: STONE_OR_SLATE },
+];
+/** How far from its middle a vein of some size can come. */
+export const blobReach = (size: number): number => (size <= 1 ? 0 : Math.ceil(size / 8 + (size / 8 + 1) / 2) + 1);
+
 export interface BlobTarget {
   setWorld(x: number, y: number, z: number, id: number, replace: (prev: number) => boolean): void;
 }
 
-/** Place one vein/blob centred near (x, y, z). Deterministic for a given salt. */
-export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: number, z: number, salt: number): void {
+/** Place one vein/blob centred near (x, y, z). Deterministic for a given salt. Only what is within `across` of (x00, z00) is looked at. */
+export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: number, z: number, salt: number, lowest = 1, x00 = -1e9, z00 = -1e9, across = 2e9): void {
   let s = salt >>> 0;
   const rand = () => { s = mix32(s + 0x9e3779b9); return s / 4294967296; };
   const replace = (p: number) => f.replace[p] === 1;
@@ -92,16 +138,18 @@ export function placeBlob(target: BlobTarget, f: BlobFeature, x: number, y: numb
     const cx = x0 + (x1 - x0) * t, cy = y0 + (y1 - y0) * t, cz = z0 + (z1 - z0) * t;
     const radius = ((Math.sin(Math.PI * t) + 1) * rand() * n / 16 + 1) / 2;
     const r2 = radius * radius;
-    const minX = Math.floor(cx - radius), maxX = Math.floor(cx + radius);
+    const minX = Math.max(x00, Math.floor(cx - radius)), maxX = Math.min(x00 + across, Math.floor(cx + radius));
     const minY = Math.floor(cy - radius), maxY = Math.floor(cy + radius);
-    const minZ = Math.floor(cz - radius), maxZ = Math.floor(cz + radius);
+    const minZ = Math.max(z00, Math.floor(cz - radius)), maxZ = Math.min(z00 + across, Math.floor(cz + radius));
     for (let bx = minX; bx <= maxX; bx++) {
       const dx = bx + 0.5 - cx;
-      for (let by = Math.max(1, minY); by <= maxY; by++) {
-        const dy = by + 0.5 - cy;
+      if (dx * dx >= r2) continue;
+      for (let by = Math.max(lowest, minY); by <= maxY; by++) {
+        const dy = by + 0.5 - cy, d = dx * dx + dy * dy;
+        if (d >= r2) continue;
         for (let bz = minZ; bz <= maxZ; bz++) {
           const dz = bz + 0.5 - cz;
-          if (dx * dx + dy * dy + dz * dz < r2) target.setWorld(bx, by, bz, f.block, replace);
+          if (d + dz * dz < r2) target.setWorld(bx, by, bz, f.block, replace);
         }
       }
     }

@@ -60,6 +60,11 @@ export class WorkerPool {
     return this.enqueue({ type: 'generate', dimension, cx, cz }, [], priority, cancelled) as Promise<GeneratedChunk | null>;
   }
 
+  /** What goes below y 0 under a chunk stored before Stage 8.6; null in dimensions that have nothing there. */
+  under(dimension: string, cx: number, cz: number, priority: () => number): Promise<GeneratedChunk | null> {
+    return this.enqueue({ type: 'under', dimension, cx, cz }, [], priority, () => false) as Promise<GeneratedChunk | null>;
+  }
+
   /** A chunk as it came from a server elsewhere, with its light worked out. */
   unpack(packed: Uint8Array, hasSky: boolean, priority: () => number): Promise<GeneratedChunk | null> {
     return this.enqueue({ type: 'unpack', packed, hasSky }, [packed.buffer as ArrayBuffer], priority, () => false) as Promise<GeneratedChunk | null>;

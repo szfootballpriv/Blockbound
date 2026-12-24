@@ -1,6 +1,6 @@
 import type { World } from '../../world/World';
 import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
+import { CHUNK_SIZE, MAX_Y } from '../../world/constants';
 import { PEACEABLE, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
@@ -216,11 +216,11 @@ export class NaturalSpawner {
     const x0 = cx * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
     const z0 = cz * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
     let top = w.getHeight(x0, z0);
-    if (top < 0) return 0;
+    if (top < w.minY) return 0;
     // vanilla WORLD_SURFACE counts water: attempts reach up through a lake or sea.
-    while (top < WORLD_HEIGHT - 2 && FLUID_KIND[w.getBlockOr(x0, top, z0, AIR)] !== 0) top++;
-    const y = Math.floor(r() * (Math.min(WORLD_HEIGHT - 2, top + 1) + 1));
-    if (y < 1) return 0;
+    while (top < MAX_Y - 2 && FLUID_KIND[w.getBlockOr(x0, top, z0, AIR)] !== 0) top++;
+    const y = w.minY + Math.floor(r() * (Math.min(MAX_Y - 2, top + 1) - w.minY + 1));
+    if (y <= w.minY) return 0;
     const start = w.getBlockOr(x0, y, z0, BEDROCK);
     if (IS_SOLID[start] && IS_OPAQUE[start]) return 0; // vanilla isRedstoneConductor
     const spawn = h.worldSpawn();

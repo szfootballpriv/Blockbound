@@ -3,9 +3,13 @@
  * dimension_type). Plain data: what makes the terrain of each is in
  * world/gen/TerrainGenerator.ts, what runs them in server/Dimensions.ts.
  */
+import { MIN_Y } from './constants';
+
 export interface DimensionType {
   readonly id: string;
   readonly name: string;
+  /** The lowest blocks there are; under them nothing can be placed, dug or fallen into. */
+  readonly minY: number;
   /** The sky lights it, and weather falls from it. */
   readonly hasSkyLight: boolean;
   /** Bedrock above as well as below: columns do not end at open sky. */
@@ -23,12 +27,12 @@ export interface DimensionType {
 }
 
 export const OVERWORLD: DimensionType = {
-  id: 'blockbound:overworld', name: 'Overworld', hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
+  id: 'blockbound:overworld', name: 'Overworld', minY: MIN_Y, hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
 };
 export const NETHER: DimensionType = {
-  id: 'blockbound:the_nether', name: 'The Nether', hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15,
+  id: 'blockbound:the_nether', name: 'The Nether', minY: 0, hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15,
 };
-export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena' };
+export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena', minY: 0 };
 
 export const DIMENSION_TYPES: Readonly<Record<string, DimensionType>> = Object.fromEntries([OVERWORLD, NETHER, ARENA].map((d) => [d.id, d]));
 

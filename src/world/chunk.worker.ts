@@ -13,12 +13,21 @@ import { unpackChunk } from '../net/chunkPacket';
 export type WorkerRequest =
   | { id: number; type: 'init'; seed: number; generator: number }
   | { id: number; type: 'generate'; dimension: string; cx: number; cz: number }
+  /** What goes below y 0 under a chunk stored before Stage 8.6. */
+  | { id: number; type: 'under'; dimension: string; cx: number; cz: number }
   | { id: number; type: 'unpack'; packed: Uint8Array; hasSky: boolean }
   | { id: number; type: 'mesh'; input: MeshInput };
 
 let world: { seed: number; generator: number } | null = null;
 /** By dimension, each made when it is first asked for. */
 const generators = new Map<string, ChunkGenerator>();
+
+function generatorOf(dimension: string): ChunkGenerator {
+  if (!world) throw new Error('Worker not initialised');
+  let g = generators.get(dimension);
+  if (!g) generators.set(dimension, g = createGenerator(dimension, world.seed, world.generator));
+  return g;
+}
 
 function meshBuffers(m: MeshData | null): ArrayBuffer[] {
   return m ? [m.position.buffer, m.tex.buffer, m.tint.buffer, m.light.buffer, m.index.buffer] as ArrayBuffer[] : [];
@@ -43,10 +52,12 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
         (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: true });
         break;
       case 'generate': {
-        if (!world) throw new Error('Worker not initialised');
-        let g = generators.get(msg.dimension);
-        if (!g) generators.set(msg.dimension, g = createGenerator(msg.dimension, world.seed, world.generator));
-        sendChunk(msg.id, g.generate(msg.cx, msg.cz), dimensionType(msg.dimension).hasSkyLight);
+        sendChunk(msg.id, generatorOf(msg.dimension).generate(msg.cx, msg.cz), dimensionType(msg.dimension).hasSkyLight);
+        break;
+      }
+      case 'under': {
+        const r = generatorOf(msg.dimension).under?.(msg.cx, msg.cz) ?? null;
+        (self as DedicatedWorkerGlobalScope).postMessage({ id: msg.id, ok: true, result: r }, r ? r.sections.flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])) : []);
         break;
       }
       case 'unpack': {

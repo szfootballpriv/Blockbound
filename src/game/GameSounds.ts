@@ -8,7 +8,7 @@ import { MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOBS, familyOf, slimeSize, type Mo
 import { biomeById, isColdAt } from '../world/biomes';
 import * as B from '../world/blocks';
 import { CURRENT } from '../world/bubbles';
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../world/constants';
+import { CHUNK_SIZE, MAX_Y } from '../world/constants';
 import type { PhysicsState } from '../player/physics';
 import type { World } from '../world/World';
 import type { DamageCause, FxKind, MobEvent } from './protocol';
@@ -276,13 +276,13 @@ export class GameSounds {
     if (!this.scape) return;
     const w = this.world(), bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z), c = w.getChunk(Math.floor(bx / CHUNK_SIZE), Math.floor(bz / CHUNK_SIZE));
     if (!c) return;
-    const biome = biomeById(c.getBiome(bx & 15, bz & 15)), nether = !w.dimension.natural, inside = (v: number) => v >= 0 && v < WORLD_HEIGHT;
+    const biome = biomeById(c.getBiome(bx & 15, bz & 15)), nether = !w.dimension.natural, inside = (v: number) => v >= w.minY && v < MAX_Y;
     this.foresee(w, bx, by, bz);
     if (nether) this.survey(w, bx, by, bz); else { this.masonry = null; this.around = [0, 0]; }
     this.scape.tick({
       x, y, z, biome: biome.name.replace('blockbound:', ''), nether, underwater, masonry: this.masonry,
       rain: biome.precipitation === 'rain' && !isColdAt(biome, by) ? rain : 0,
-      sky: w.getSkyLight(bx, Math.min(WORLD_HEIGHT - 1, Math.max(0, by)), bz) / 15,
+      sky: w.getSkyLight(bx, Math.min(MAX_Y - 1, Math.max(w.minY, by)), bz) / 15,
       light: (lx, ly, lz) => (inside(ly) ? { sky: w.getSkyLight(lx, ly, lz), block: w.getBlockLight(lx, ly, lz) } : { sky: 15, block: 15 }),
       solid: (lx, ly, lz) => inside(ly) && B.IS_SOLID[w.getBlockOr(lx, ly, lz, B.AIR)] === 1,
     });
@@ -293,7 +293,7 @@ export class GameSounds {
     const seen = [0, 0], r = () => Math.floor(Math.random() * 21) - 10;
     for (let i = 0; i < 24; i++) {
       const by = y + r();
-      if (by < 0 || by >= WORLD_HEIGHT) continue;
+      if (by < w.minY || by >= MAX_Y) continue;
       const m = MASONRY[w.getBlockOr(x + r(), by, z + r(), B.AIR)];
       if (m) seen[m - 1]++;
     }

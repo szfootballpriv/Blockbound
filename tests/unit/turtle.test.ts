@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import { GameServer, createServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
@@ -246,7 +247,7 @@ describe('the sea floor', () => {
     let grass = 0, tall = 0, bad = 0;
     for (let cx = -4; cx < 4; cx++) for (let cz = -4; cz < 4; cz++) {
       const secs = g.generate(cx * 7, cz * 7).sections;
-      const at = (i: number, y: number) => secs[y >> 4]?.[((y & 15) << 8) | i] ?? 0;
+      const at = (i: number, y: number) => secs[(y >> 4) + SECTION_ZERO]?.[((y & 15) << 8) | i] ?? 0;
       for (let y = 20; y < 70; y++) for (let i = 0; i < 256; i++) {
         const id = at(i, y);
         if (id === B.SEAGRASS) { grass++; if (!B.IS_OPAQUE[at(i, y - 1)]) bad++; }

@@ -495,7 +495,7 @@ export const TAGS: Record<string, string[]> = {
   harnesses: [...ITEMS.keys()].filter((id) => id.endsWith('_harness')),
   any_logs: [...ITEMS.keys()].filter((id) => /_(log|stem|hyphae)$/.test(id) || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
-  stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone'],
+  stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],
   wool: [...ITEMS.keys()].filter((id) => id.endsWith('_wool')),
   carpets: [...ITEMS.keys()].filter((id) => id.endsWith('_carpet')),

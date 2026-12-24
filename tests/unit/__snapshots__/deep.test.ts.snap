@@ -1,0 +1,9 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the ground down to y -64 > is pinned: a change to it needs a new version 1`] = `
+[
+  "681b42f0",
+  "b380ea53",
+  "50f4544d",
+]
+`;

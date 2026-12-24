@@ -1,7 +1,7 @@
 import type { World } from '../world/World';
 import * as B from '../world/blocks';
 import { IS_OPAQUE, IS_SOLID } from '../world/blocks';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y } from '../world/constants';
 import { vineFamily } from '../world/rules';
 import { hugeFungus, Site, twisting, vegetation } from '../world/gen/nether/features';
 import type { Random } from '../world/gen/random';
@@ -30,7 +30,7 @@ export function fertilizeNether(w: World, x: number, y: number, z: number, r: Ra
       return 'here';
     }
     if (id === f.nylium) {
-      if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.AIR) return null;
+      if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== B.AIR) return null;
       const s = site(w, x, z);
       vegetation(s, r, x, y + 1, z, wood, 3, 1);
       if (wood === 'warped') {
@@ -57,12 +57,12 @@ export function fertilizeNether(w: World, x: number, y: number, z: number, r: Ra
   if (vine) {
     const step = vine === B.TWISTING_VINES ? 1 : -1;
     let at = y;
-    while (at > 0 && at < WORLD_HEIGHT - 1 && vineFamily(w.getBlock(x, at + step, z)) === vine) at += step;
+    while (at > w.minY && at < MAX_Y - 1 && vineFamily(w.getBlock(x, at + step, z)) === vine) at += step;
     if (w.getBlock(x, at + step, z) !== B.AIR) return null;
     // Vanilla NetherVines.getBlocksToGrowWhenBonemealed: one, and each further one a little less likely.
     let more = 1;
     for (let odds = 0.826; r.next() < odds; odds *= 0.826) more++;
-    for (; more > 0 && at + step > 0 && at + step < WORLD_HEIGHT && w.getBlock(x, at + step, z) === B.AIR; more--) { at += step; w.setBlock(x, at, z, vine.tip); }
+    for (; more > 0 && at + step > w.minY && at + step < MAX_Y && w.getBlock(x, at + step, z) === B.AIR; more--) { at += step; w.setBlock(x, at, z, vine.tip); }
     return 'here';
   }
   return null;

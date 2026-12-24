@@ -94,7 +94,7 @@ export function meetsPortal(w: Reader, x: number, y: number, z: number, dx: numb
   return Infinity;
 }
 
-type Editor = Reader & { setBlock(x: number, y: number, z: number, id: number): boolean; getHeight(x: number, z: number): number };
+type Editor = Reader & { setBlock(x: number, y: number, z: number, id: number): boolean; getHeight(x: number, z: number): number; readonly minY: number };
 const free = (id: number): boolean => (id === AIR || IS_REPLACEABLE[id] === 1) && FLUID_KIND[id] === 0;
 
 /**
@@ -118,10 +118,10 @@ export function buildPortal(w: Editor, x: number, y: number, z: number, axis: Ax
   for (let oz = -16; oz <= 16; oz++) for (let ox = -16; ox <= 16; ox++) {
     const px = x + ox, pz = z + oz;
     // (What does not shade, as leaves, may stand above the height known.)
-    for (let py = Math.min(top, w.getHeight(px, pz) + 40); py > 0; py--) {
+    for (let py = Math.min(top, w.getHeight(px, pz) + 40); py > w.minY; py--) {
       if (!free(w.getBlock(px, py, pz))) continue;
       const roof = py;
-      while (py > 1 && free(w.getBlock(px, py - 1, pz))) py--;
+      while (py > w.minY + 1 && free(w.getBlock(px, py - 1, pz))) py--;
       if (py + 4 > top) continue;
       const room = roof - py;
       if (room > 0 && room < 3) continue;

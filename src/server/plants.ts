@@ -1,6 +1,6 @@
 import type { World } from '../world/World';
 import * as B from '../world/blocks';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y } from '../world/constants';
 import { canSurvive } from '../world/rules';
 import { growTree, nestSpot, type TreeKind, type TreeWriter } from '../world/gen/features/trees';
 
@@ -114,7 +114,7 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
   if (!choice) return false;
   const [tx, tz] = corner ?? [x, z];
   const foot = corner ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]];
-  if (y + choice.height + 2 >= WORLD_HEIGHT || y < 1) return false;
+  if (y + choice.height + 2 >= MAX_Y || y <= w.minY) return false;
   // Room for the trunk and soil under it.
   for (const [dx, dz] of foot) {
     const below = w.getBlock(tx + dx, y - 1, tz + dz);
@@ -124,13 +124,13 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
   const saplings = foot.map(([dx, dz]) => w.getBlock(tx + dx, y, tz + dz));
   for (const [dx, dz] of foot) w.setBlock(tx + dx, y, tz + dz, B.AIR);
   const writer: TreeWriter = {
-    log: (bx, by, bz, id) => { if (by >= 0 && by < WORLD_HEIGHT && w.isLoadedAt(bx, bz) && treeCanReplace(w.getBlock(bx, by, bz))) w.setBlock(bx, by, bz, id); },
+    log: (bx, by, bz, id) => { if (by >= w.minY && by < MAX_Y && w.isLoadedAt(bx, bz) && treeCanReplace(w.getBlock(bx, by, bz))) w.setBlock(bx, by, bz, id); },
     leaf: (bx, by, bz, id) => {
-      if (by < 0 || by >= WORLD_HEIGHT || !w.isLoadedAt(bx, bz)) return;
+      if (by < w.minY || by >= MAX_Y || !w.isLoadedAt(bx, bz)) return;
       const here = w.getBlock(bx, by, bz);
       if (here === B.AIR || here === B.SNOW || (B.IS_REPLACEABLE[here] === 1 && B.FLUID_KIND[here] === 0 && !B.ANY_LEAF_KIND[here])) w.setBlock(bx, by, bz, id);
     },
-    vine: (bx, by, bz, id) => { if (by >= 0 && by < WORLD_HEIGHT && w.isLoadedAt(bx, bz) && w.getBlock(bx, by, bz) === B.AIR) w.setBlock(bx, by, bz, id); },
+    vine: (bx, by, bz, id) => { if (by >= w.minY && by < MAX_Y && w.isLoadedAt(bx, bz) && w.getBlock(bx, by, bz) === B.AIR) w.setBlock(bx, by, bz, id); },
     ground: (bx, by, bz) => { const g = w.getBlock(bx, by, bz); if (g === B.GRASS_BLOCK || g === B.PODZOL) w.setBlock(bx, by, bz, B.DIRT); },
   };
   // vanilla AbstractTreeGrower: an oak or birch with a flower within two blocks may grow with a bee nest.
@@ -170,7 +170,7 @@ function bambooCount(w: World, x: number, y: number, z: number, dir: 1 | -1): nu
  * it is now. A shoot turns into a stalk with leaves above it.
  */
 export function growBamboo(w: World, x: number, y: number, z: number, height: number, r: Rand): boolean {
-  if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.AIR) return false;
+  if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== B.AIR) return false;
   const here = w.getBlock(x, y, z);
   if (here === B.BAMBOO_SAPLING) {
     w.setBlock(x, y, z, B.bamboo(false));
@@ -216,7 +216,7 @@ export function fertilizeBamboo(w: World, x: number, y: number, z: number, r: Ra
 }
 
 export function growColumn(w: World, x: number, y: number, z: number, id: number, r: Rand): boolean {
-  if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.AIR) return false;
+  if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== B.AIR) return false;
   let height = 1;
   while (height < 3 && w.getBlock(x, y - height, z) === id) height++;
   if (height >= 3 || r.nextInt(16) !== 0) return false;

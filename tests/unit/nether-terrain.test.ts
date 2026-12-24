@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import { NetherGenerator } from '../../src/world/gen/NetherGenerator';
 import * as B from '../../src/world/blocks';
@@ -10,7 +11,7 @@ const gen = new NetherGenerator(SEED);
 const chunks = new Map<string, GeneratedChunk>();
 for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) chunks.set(`${X0 + x},${Z0 + z}`, gen.generate(X0 + x, Z0 + z));
 const block = (x: number, y: number, z: number): number => {
-  const c = chunks.get(`${x >> 4},${z >> 4}`), s = c?.sections[y >> 4];
+  const c = chunks.get(`${x >> 4},${z >> 4}`), s = c?.sections[(y >> 4) + SECTION_ZERO];
   return s ? s[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] : 0;
 };
 const x0 = X0 * 16, z0 = Z0 * 16, W = N * 16;
@@ -30,7 +31,7 @@ describe('the terrain of the Nether', () => {
       a.sections.forEach((s, i) => expect(s === null || s.every((v, k) => v === b.sections[i]![k])).toBe(true));
     }
     const c = new NetherGenerator(SEED + 1).generate(X0, Z0);
-    expect(c.sections[4]).not.toEqual(chunks.get(`${X0},${Z0}`)!.sections[4]);
+    expect(c.sections[4 + SECTION_ZERO]).not.toEqual(chunks.get(`${X0},${Z0}`)!.sections[4 + SECTION_ZERO]);
   });
 
   it('lies between bedrock below and bedrock above, with nothing over it', () => {
@@ -40,7 +41,7 @@ describe('the terrain of the Nether', () => {
       expect(block(x, 5, z)).not.toBe(B.BEDROCK);
       expect(block(x, 122, z)).not.toBe(B.BEDROCK);
     }
-    for (const c of chunks.values()) expect(c.sections.slice(8).every((s) => s === null)).toBe(true);
+    for (const c of chunks.values()) expect([...c.sections.slice(0, SECTION_ZERO), ...c.sections.slice(8 + SECTION_ZERO)].every((s) => s === null)).toBe(true);
   });
 
   it('has a sea of lava and great caverns over it', () => {

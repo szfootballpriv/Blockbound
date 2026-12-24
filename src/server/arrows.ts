@@ -1,3 +1,4 @@
+import { MIN_Y } from '../world/constants';
 import type { EffectId } from '../inventory/items';
 import { EFFECT_COLOURS, EFFECT_IDS } from '../mobs/effects';
 import type { World } from '../world/World';
@@ -292,5 +293,5 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
   dx *= drag; dy *= drag; dz *= drag;
   dy -= 0.05;
   a.vx = dx; a.vy = dy; a.vz = dz;
-  if (a.y < -64) a.removed = true;
+  if (a.y < MIN_Y - 64) a.removed = true;
 }

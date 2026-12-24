@@ -91,7 +91,7 @@ describe('through a portal', () => {
       s.run(30);
       expect(s.main.entities.arrows.size + s.other.entities.arrows.size).toBe(1); expect(s.other.entities.arrows.size).toBe(1);
     }
-  });
+  }, 20_000); // eight worlds each
   it('a fast arrow that has not reached it, or hits something before it, stays on this side', () => {
     const s = open();
     s.over.setBlock(1, 65, 2, B.STONE);

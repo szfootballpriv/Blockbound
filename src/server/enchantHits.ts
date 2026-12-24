@@ -57,7 +57,7 @@ export function afterHit(server: GameServer, by: Fighter | undefined, victim: Fi
  */
 export function frostWalk(server: GameServer, p: ServerPlayer, level: number): void {
   const w = server.world, r = 2 + level, cx = Math.floor(p.x), cz = Math.floor(p.z), y = Math.floor(p.y) - 1;
-  if (y < 0) return;
+  if (y < w.minY) return;
   for (let z = cz - r; z <= cz + r; z++) for (let x = cx - r; x <= cx + r; x++) {
     if ((x + 0.5 - p.x) ** 2 + (z + 0.5 - p.z) ** 2 >= r * r || !w.isLoadedAt(x, z)) continue;
     const id = w.getBlock(x, y, z);

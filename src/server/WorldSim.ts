@@ -6,7 +6,7 @@ import { canSurvive, vineFamily } from '../world/rules';
 import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
-import { SECTIONS_PER_CHUNK, WORLD_HEIGHT, sectionIndex } from '../world/constants';
+import { MAX_Y, NO_HEIGHT, SECTIONS_PER_CHUNK, sectionBottom, sectionIndex } from '../world/constants';
 import { GRAVITY, isFree } from './entities';
 import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
 import { skyDarken, timeOfDay } from '../world/daytime';
@@ -162,12 +162,12 @@ export class WorldSim {
     this.stats.neighbourUpdates++;
     for (const [dx, dy, dz] of NEIGHBOURS) {
       const nx = x + dx, ny = y + dy, nz = z + dz;
-      if (ny < 0 || ny >= WORLD_HEIGHT) continue;
+      if (ny < w.minY || ny >= MAX_Y) continue;
       const id = w.getBlock(nx, ny, nz);
       const kind = FLUID_KIND[id];
       // Sand and gravel with nothing under them fall 2 ticks later (vanilla FallingBlock.onPlace / updateShape).
       if (GRAVITY[id]) {
-        if (ny > 0 && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, 2);
+        if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, 2);
         continue;
       }
       if (kind) {
@@ -175,7 +175,7 @@ export class WorldSim {
         w.ticks.schedule(nx, ny, nz, tickDelay(kind, w.dimension.ultraWarm));
       }
       // vanilla SoulSandBlock and MagmaBlock: a second after they lie under still water, it bubbles.
-      if (columnOver(id) && !kind && (dy === -1 || (dx | dy | dz) === 0) && ny + 1 < WORLD_HEIGHT && FLUID_KIND[w.getBlock(nx, ny + 1, nz)] === FLUID_WATER) w.ticks.schedule(nx, ny, nz, 20);
+      if (columnOver(id) && !kind && (dy === -1 || (dx | dy | dz) === 0) && ny + 1 < MAX_Y && FLUID_KIND[w.getBlock(nx, ny + 1, nz)] === FLUID_WATER) w.ticks.schedule(nx, ny, nz, 20);
       // vanilla AttachedStemBlock.updateShape: its fruit gone, it stands up again.
       const stem = B.STEM_STATE[id];
       if (stem?.to && w.getBlockOr(nx + STEP[stem.to][0], ny, nz + STEP[stem.to][1], B.AIR) !== (stem.plant === 'melon' ? B.MELON : B.PUMPKIN)) { w.setBlock(nx, ny, nz, stemsOf(stem.plant).ages[7]); continue; }
@@ -236,7 +236,7 @@ export class WorldSim {
         if (CURRENT[id]) raiseColumn(this.world, x, y + 1, z);
         tickFluid(this.world, x, y, z);
       } else if (GRAVITY[id]) {
-        if (y > 0 && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);
+        if (y > this.world.minY && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);
       } else if (B.LEAF_KIND[id]) {
         if (!leavesConnected(this.world, x, y, z)) {
           this.stats.leavesDecayed++;
@@ -328,7 +328,7 @@ export class WorldSim {
           const id = s[i];
           if (!RANDOM_TICKING[id]) continue;
           this.stats.randomTicks++;
-          this.randomTick(c.cx * 16 + (i & 15), sy * 16 + (i >> 8), c.cz * 16 + ((i >> 4) & 15), id);
+          this.randomTick(c.cx * 16 + (i & 15), sectionBottom(sy) + (i >> 8), c.cz * 16 + ((i >> 4) & 15), id);
         }
       }
     }
@@ -453,7 +453,7 @@ export class WorldSim {
     const kin = vineFamily(id);
     if (kin) {
       const ny = y + (kin === B.WEEPING_VINES ? -1 : 1);
-      if (id === kin.tip && ny >= 0 && ny < WORLD_HEIGHT && this.rng.nextInt(10) === 0 && w.getBlock(x, ny, z) === B.AIR) w.setBlock(x, ny, z, this.rng.nextInt(13) === 0 ? kin.still : kin.tip);
+      if (id === kin.tip && ny >= w.minY && ny < MAX_Y && this.rng.nextInt(10) === 0 && w.getBlock(x, ny, z) === B.AIR) w.setBlock(x, ny, z, this.rng.nextInt(13) === 0 ? kin.still : kin.tip);
       return;
     }
     // vanilla NyliumBlock.randomTick: covered up it turns back to netherrack.
@@ -491,16 +491,16 @@ export class WorldSim {
     const lx = this.rng.nextInt(16), lz = this.rng.nextInt(16);
     const x = cx * 16 + lx, z = cz * 16 + lz;
     // Top motion-blocking block: the highest non-air block (fluids and leaves count).
-    let y = -1;
-    for (let sy = c.topSection(); sy >= 0 && y < 0; sy--) {
+    let y = NO_HEIGHT;
+    for (let sy = c.topSection(); sy >= 0 && y === NO_HEIGHT; sy--) {
       const s = c.sections[sy];
       if (!s) continue;
       for (let ly = 15; ly >= 0; ly--) {
         const id = s[sectionIndex(lx, ly, lz)];
-        if (id !== B.AIR && id !== B.SNOW) { y = sy * 16 + ly; break; }
+        if (id !== B.AIR && id !== B.SNOW) { y = sectionBottom(sy) + ly; break; }
       }
     }
-    if (y < 0 || y >= WORLD_HEIGHT - 1) return;
+    if (y === NO_HEIGHT || y >= MAX_Y - 1) return;
     const biome = biomeById(c.getBiome(lx, lz));
     if (!isColdAt(biome, y)) return;
     const top = this.world.getBlock(x, y, z);
@@ -524,7 +524,7 @@ export class WorldSim {
   private lightningIn(cx: number, cz: number): void {
     const x = cx * 16 + this.rng.nextInt(16), z = cz * 16 + this.rng.nextInt(16);
     const y = this.world.getHeight(x, z);
-    if (y <= 0 || y >= WORLD_HEIGHT) return;
+    if (y <= this.world.minY || y >= MAX_Y) return;
     if (!this.isRainingAt(x, y, z)) return;
     this.onLightning?.(x, y, z);
   }

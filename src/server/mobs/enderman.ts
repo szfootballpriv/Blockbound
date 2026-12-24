@@ -28,8 +28,8 @@ export function blinkTo(m: Mob, env: MobEnv, x: number, y: number, z: number): b
   const w = env.world, bx = Math.floor(x), bz = Math.floor(z);
   if (!w.isLoadedAt(x, z)) return false;
   let by = Math.floor(y);
-  while (by > 0 && !IS_SOLID[w.getBlockOr(bx, by, bz, AIR)]) by--;
-  if (by <= 0 || Number.isNaN(COLLISION[w.getBlockOr(bx, by, bz, AIR) * 6])) return false;
+  while (by > w.minY && !IS_SOLID[w.getBlockOr(bx, by, bz, AIR)]) by--;
+  if (by <= w.minY || Number.isNaN(COLLISION[w.getBlockOr(bx, by, bz, AIR) * 6])) return false;
   const feet = by + COLLISION[w.getBlockOr(bx, by, bz, AIR) * 6 + 4], h = m.width / 2;
   for (let cy = Math.floor(feet); cy <= Math.floor(feet + m.height); cy++) for (let cz = Math.floor(z - h); cz <= Math.floor(z + h); cz++) for (let cx = Math.floor(x - h); cx <= Math.floor(x + h); cx++) {
     const id = w.getBlockOr(cx, cy, cz, AIR);

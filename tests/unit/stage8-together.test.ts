@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import type { ClientMessage, ServerMessage } from '../../src/game/protocol';
@@ -171,9 +172,9 @@ describe('coming, going and saving', () => {
       expect(a.sections.map((s) => s?.length ?? 0)).toEqual(b.sections.map((s) => s?.length ?? 0));
       expect(a.sections.every((s, i) => !s || s.every((v, k) => v === b.sections[i]![k]))).toBe(true);
       let solid = 0, open = 0;
-      for (let y = 40; y < 100; y++) for (let i = 0; i < 256; i++) { if (a.sections[y >> 4]?.[(y & 15) << 8 | i]) solid++; else open++; }
+      for (let y = 40; y < 100; y++) for (let i = 0; i < 256; i++) { if (a.sections[(y >> 4) + SECTION_ZERO]?.[(y & 15) << 8 | i]) solid++; else open++; }
       expect(solid + open).toBe(60 * 256);
-      expect(a.sections[0]![0]).toBe(B.BEDROCK);
+      expect(a.sections[SECTION_ZERO]![0]).toBe(B.BEDROCK);
       const p = gen.structures.region(Math.floor(cx / 27), Math.floor(cz / 27));
       expect(p.parts.every((q) => holds(p.box, q.box.x0, q.box.y0, q.box.z0))).toBe(true);
     }

@@ -1,4 +1,4 @@
-import { WORLD_HEIGHT } from '../constants';
+import { MAX_Y } from '../constants';
 import { FractalNoise } from './noise';
 import { Random } from './random';
 
@@ -20,7 +20,7 @@ import { Random } from './random';
  *   6 width     tunnel width modulation
  */
 export const LX = 4, LY = 8;
-export const LAT_H = WORLD_HEIGHT / LY + 1; // 33 levels (y = 0, 8, ..., 256)
+export const LAT_H = MAX_Y / LY + 1; // 33 levels (y = 0, 8, ..., 256)
 export const FIELDS = 7;
 export const F_TERRAIN = 0, F_CHEESE = 1, F_SPAG_A = 2, F_SPAG_B = 3, F_NOODLE_A = 4, F_NOODLE_B = 5, F_WIDTH = 6;
 

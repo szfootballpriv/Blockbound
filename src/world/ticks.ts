@@ -6,6 +6,8 @@
  * Ticks belong to the chunk they are in: when a chunk is unloaded its pending
  * ticks are taken out (and saved with it), and they are re-added on load.
  */
+import { MIN_Y } from './constants';
+
 export interface PendingTick {
   x: number;
   y: number;
@@ -16,7 +18,7 @@ export interface PendingTick {
 
 const OFF = 2 ** 21;
 function posKey(x: number, y: number, z: number): number {
-  return ((x + OFF) * 2 ** 22 + (z + OFF)) * 256 + y;
+  return ((x + OFF) * 2 ** 22 + (z + OFF)) * 512 + (y - MIN_Y);
 }
 
 export class TickScheduler {

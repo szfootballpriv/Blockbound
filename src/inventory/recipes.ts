@@ -161,6 +161,9 @@ for (const s of ['granite', 'diorite', 'andesite']) shaped(`polished_${s}`, ['##
 shaped('glowstone', ['##', '##'], { '#': 'glowstone_dust' }, 'glowstone');
 /** What a stonecutter cuts a block into (vanilla stonecutting recipes, for the stone there is): one for one, but two slabs. */
 const BLACKSTONE_CUTS = ['polished_blackstone_slab', 'polished_blackstone_stairs', 'polished_blackstone_wall', 'chiseled_polished_blackstone', 'polished_blackstone_bricks', 'polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'];
+/** Each of these is cut from the one before it, too. */
+const DEEP_CUTS = [['cobbled_deepslate', 'cobbled_deepslate'], ['polished_deepslate', 'polished_deepslate'], ['deepslate_bricks', 'deepslate_brick'], ['deepslate_tiles', 'deepslate_tile']] as const;
+const TUFF_CUTS = ['polished_tuff_slab', 'polished_tuff_stairs', 'polished_tuff_wall', 'tuff_bricks', 'tuff_brick_slab', 'tuff_brick_stairs', 'tuff_brick_wall', 'chiseled_tuff_bricks'];
 export const cutCount = (item: string): number => (item.endsWith('_slab') ? 2 : 1);
 export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.entries({
   stone: ['stone_slab', 'stone_stairs', 'stone_bricks', 'stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'], stone_bricks: ['stone_brick_slab', 'stone_brick_stairs', 'stone_brick_wall', 'chiseled_stone_bricks'],
@@ -170,6 +173,8 @@ export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.
   blackstone: ['blackstone_slab', 'blackstone_stairs', 'blackstone_wall', 'polished_blackstone', ...BLACKSTONE_CUTS], polished_blackstone: BLACKSTONE_CUTS,
   polished_blackstone_bricks: ['polished_blackstone_brick_slab', 'polished_blackstone_brick_stairs', 'polished_blackstone_brick_wall'], basalt: ['polished_basalt'],
   quartz_block: ['quartz_slab', 'quartz_stairs', 'quartz_bricks', 'chiseled_quartz_block', 'quartz_pillar'], smooth_quartz: ['smooth_quartz_slab', 'smooth_quartz_stairs'],
+  ...Object.fromEntries(DEEP_CUTS.map(([from], i) => [from, DEEP_CUTS.slice(i).flatMap(([b, base], k) => [...(k ? [b] : []), `${base}_slab`, `${base}_stairs`, `${base}_wall`]).concat(i < 2 ? ['chiseled_deepslate'] : [])])),
+  tuff: ['tuff_slab', 'tuff_stairs', 'tuff_wall', 'chiseled_tuff', ...TUFF_CUTS], polished_tuff: TUFF_CUTS, tuff_bricks: TUFF_CUTS.slice(4),
 }).map(([k, v]) => [ns(k), v.map(ns)]));
 // Stage 7: books, enchanting, anvils and what brewing needs.
 shapeless('book', ['paper', 'paper', 'paper', 'leather'], 'book');
@@ -235,13 +240,16 @@ shapeless('polished_blackstone_button', ['polished_blackstone'], 'polished_black
 shaped('polished_blackstone_pressure_plate', ['##'], { '#': 'polished_blackstone' }, 'polished_blackstone_pressure_plate');
 for (const [base, block, wall] of [['nether_brick', 'nether_bricks', 1], ['red_nether_brick', 'red_nether_bricks', 1], ['blackstone', 'blackstone', 1], ['polished_blackstone', 'polished_blackstone', 1],
   ...STONE_FAMILIES, ...OVERWORLD.map((w) => [w, `${w}_planks`, 0] as const),
+  ...DEEP_CUTS.map(([block, base]) => [base, block, 1] as const), ['tuff', 'tuff', 1], ['polished_tuff', 'polished_tuff', 1], ['tuff_brick', 'tuff_bricks', 1],
   ['polished_blackstone_brick', 'polished_blackstone_bricks', 1], ['quartz', 'quartz_block', 0], ['smooth_quartz', 'smooth_quartz', 0], ['crimson', 'crimson_planks', 0], ['warped', 'warped_planks', 0]] as const) {
   shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
   shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': block }, `${base}_stairs`, 4);
   if (wall) shaped(`${base}_wall`, ['###', '###'], { '#': block }, `${base}_wall`, 6);
 }
-for (const [from, to] of [['blackstone', 'polished_blackstone'], ['polished_blackstone', 'polished_blackstone_bricks'], ['basalt', 'polished_basalt'], ['quartz_block', 'quartz_bricks']]) shaped(to, ['##', '##'], { '#': from }, to, 4);
-for (const [slab, to] of [['polished_blackstone_slab', 'chiseled_polished_blackstone'], ['nether_brick_slab', 'chiseled_nether_bricks'], ['quartz_slab', 'chiseled_quartz_block']]) shaped(to, ['#', '#'], { '#': slab }, to);
+for (const [from, to] of [['blackstone', 'polished_blackstone'], ['polished_blackstone', 'polished_blackstone_bricks'], ['basalt', 'polished_basalt'], ['quartz_block', 'quartz_bricks'],
+  ['cobbled_deepslate', 'polished_deepslate'], ['polished_deepslate', 'deepslate_bricks'], ['deepslate_bricks', 'deepslate_tiles'], ['tuff', 'polished_tuff'], ['polished_tuff', 'tuff_bricks']]) shaped(to, ['##', '##'], { '#': from }, to, 4);
+for (const [slab, to] of [['polished_blackstone_slab', 'chiseled_polished_blackstone'], ['nether_brick_slab', 'chiseled_nether_bricks'], ['quartz_slab', 'chiseled_quartz_block'],
+  ['cobbled_deepslate_slab', 'chiseled_deepslate'], ['tuff_slab', 'chiseled_tuff'], ['tuff_brick_slab', 'chiseled_tuff_bricks']]) shaped(to, ['#', '#'], { '#': slab }, to);
 shaped('nether_bricks', ['NN', 'NN'], { N: 'nether_brick' }, 'nether_bricks');
 shaped('red_nether_bricks', ['NW', 'WN'], { N: 'nether_brick', W: 'nether_wart' }, 'red_nether_bricks');
 shaped('nether_brick_fence', ['#-#', '#-#'], { '#': 'nether_bricks', '-': 'nether_brick' }, 'nether_brick_fence', 6);
@@ -277,6 +285,10 @@ for (const [pattern, of] of [['flower', 'oxeye_daisy'], ['skull', 'wither_skelet
 shaped('jukebox', ['###', '#X#', '###'], { '#': '#planks', X: 'diamond' }, 'jukebox');
 shaped('raw_gold_block', ['###', '###', '###'], { '#': 'raw_gold' }, 'raw_gold_block');
 shapeless('raw_gold', ['raw_gold_block'], 'raw_gold', 9);
+for (const m of ['iron', 'copper']) {
+  shaped(`raw_${m}_block`, ['###', '###', '###'], { '#': `raw_${m}` }, `raw_${m}_block`);
+  shapeless(`raw_${m}`, [`raw_${m}_block`], `raw_${m}`, 9);
+}
 shaped('jack_o_lantern', ['A', 'B'], { A: 'carved_pumpkin', B: 'torch' }, 'jack_o_lantern');
 shapeless('pumpkin_pie', ['pumpkin', 'sugar', 'egg'], 'pumpkin_pie');
 shapeless('pumpkin_seeds', ['pumpkin'], 'pumpkin_seeds', 4);
@@ -320,6 +332,14 @@ smelt('quartz_block', 'smooth_quartz', 0.1);
 smelt('nether_quartz_ore', 'quartz', 0.2);
 smelt('nether_gold_ore', 'gold_ingot', 1);
 smelt('ancient_debris', 'netherite_scrap', 2);
+// Stage 8.6: the deep. (An ore taken whole with Silk Touch melts too, vanilla.)
+smelt('cobbled_deepslate', 'deepslate', 0.1);
+smelt('deepslate_bricks', 'cracked_deepslate_bricks', 0.1);
+smelt('deepslate_tiles', 'cracked_deepslate_tiles', 0.1);
+for (const [ore, item, xp] of [['coal', 'coal', 0.1], ['iron', 'iron_ingot', 0.7], ['copper', 'copper_ingot', 0.7], ['gold', 'gold_ingot', 1], ['redstone', 'redstone', 0.7], ['lapis', 'lapis_lazuli', 0.2], ['diamond', 'diamond', 1], ['emerald', 'emerald', 1]] as const) {
+  smelt(`${ore}_ore`, item, xp);
+  smelt(`deepslate_${ore}_ore`, item, xp);
+}
 // Iron and golden gear melts down to a nugget (vanilla *_nugget_from_smelting).
 for (const [prefix, nugget, more] of [['iron', 'iron_nugget', 'chainmail'], ['golden', 'gold_nugget', null], ['copper', 'copper_nugget', null]] as const) {
   if (prefix !== 'copper') for (const t of ['pickaxe', 'shovel', 'axe', 'sword', 'hoe', 'helmet', 'chestplate', 'leggings', 'boots']) smelt(`${prefix}_${t}`, nugget, 0.1);

@@ -1,6 +1,6 @@
 import * as B from '../world/blocks';
 import { AIR, BLOCKS, FIRE_AGE, FLUID_KIND, IS_OPAQUE, IS_SOLID } from '../world/blocks';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y } from '../world/constants';
 import { bedPartnerStep, partnerOf } from '../world/rules';
 import type { DamageCause } from '../game/protocol';
 import { sameItem, type ItemStack } from '../inventory/Inventory';
@@ -51,7 +51,7 @@ export function blastedCells(s: GameServer, b: { x: number; y: number; z: number
     let x = b.x, y = b.y, z = b.z;
     for (let h = b.power * (0.7 + s.rand() * 0.6); h > 0; h -= 0.22500001) {
       const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
-      if (cy < 0 || cy >= WORLD_HEIGHT || !w.isLoadedAt(cx, cz)) break;
+      if (cy < w.minY || cy >= MAX_Y || !w.isLoadedAt(cx, cz)) break;
       const i = ((cy - oy) * N + (cz - oz)) * N + cx - ox;
       let c = cost[i];
       if (c < 0) { const id = w.getBlock(cx, cy, cz); c = cost[i] = id === AIR ? 0 : (B.RESISTANCE[id] + 0.3) * 0.3; }
@@ -84,7 +84,7 @@ export function explode(s: GameServer, b: Blast): void {
   s.told({ t: 'explosion', x: b.x, y: b.y, z: b.z, power: b.power, ...(b.breaks !== false && cells.length ? { broke: true } : {}) }, b.x, b.z, 128);
   if (b.breaks !== false) breakCells(s, b, cells);
   if (b.fire) for (const [x, y, z] of cells) {
-    if (Math.floor(s.rand() * 3) || w.getBlock(x, y, z) !== AIR || y < 1) continue;
+    if (Math.floor(s.rand() * 3) || w.getBlock(x, y, z) !== AIR || y <= w.minY) continue;
     const below = w.getBlock(x, y - 1, z);
     if (!IS_SOLID[below] || !IS_OPAQUE[below]) continue;
     const f = fireStateAt(w, x, y, z, 0);

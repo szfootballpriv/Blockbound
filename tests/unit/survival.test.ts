@@ -356,10 +356,13 @@ describe('health, hunger and death', () => {
     expect(deathMessage('Alex', 'fall', 10)).toBe('Alex fell from a high place');
   });
 
-  it('dying in the void hurts even creative players; the drops are lost below y=-64', () => {
+  it('dying in the void hurts even creative players; the drops are lost below y=-128, 64 under the lowest block', () => {
     const { server, p, messages } = setup();
     p.inventory.setSlot(0, S('diamond', 3));
-    p.y = -70;
+    p.y = -100;
+    ticks(server, 60);
+    expect(p.stats.dead).toBe(false);
+    p.y = -134;
     ticks(server, 60);
     expect(p.stats.dead).toBe(true);
     const death = messages.find((m) => m.t === 'death');

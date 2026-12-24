@@ -4,6 +4,7 @@ import { armorPixel } from './armorShapes';
 import { paintNether } from './netherTiles';
 import { paintFinds } from './findTiles';
 import { paintCraft } from './craftTiles';
+import { paintDeep } from './deepTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
 import { paintBees } from './beeTiles';
@@ -413,6 +414,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintMagic(make);
   paintNether(make);
   paintCraft(make);
+  paintDeep(make);
   paintFinds(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);

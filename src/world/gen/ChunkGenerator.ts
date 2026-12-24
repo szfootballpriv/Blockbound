@@ -27,6 +27,8 @@ export interface ChunkGenerator {
   /** Generator algorithm version (saved per world so old worlds stay seamless). */
   readonly version: number;
   generate(cx: number, cz: number): GeneratedChunk;
+  /** For worlds that ended at y 0 when they were made: what goes below, for chunks that were stored then (world/deepen.ts). */
+  under?(cx: number, cz: number): GeneratedChunk;
   /** Approximate spawn column (x, z) near the origin. */
   findSpawnColumn(): { x: number; z: number };
 }

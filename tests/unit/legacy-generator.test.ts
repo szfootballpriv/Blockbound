@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { LegacyOverworldGenerator, createGenerator, OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
+import { oldLand } from './helpers';
 import { BLOCKS } from '../../src/world/blocks';
 import { BIOMES, WINDSWEPT_HILLS } from '../../src/world/biomes';
 
@@ -31,7 +32,7 @@ describe('generator versions', () => {
       const g = new LegacyOverworldGenerator(Number(seed));
       for (const [cx, cz, h] of list) {
         const r = g.generate(cx, cz);
-        expect(fingerprint(r.sections, r.biomes), `seed ${seed} chunk ${cx},${cz}`).toBe(h);
+        expect(fingerprint(oldLand(r.sections), r.biomes), `seed ${seed} chunk ${cx},${cz}`).toBe(h);
       }
     }
   });

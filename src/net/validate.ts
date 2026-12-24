@@ -1,6 +1,6 @@
 import { DIFFICULTIES, SLOT_OUTSIDE, type ClientMessage } from '../game/protocol';
 import { getItem } from '../inventory/items';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y, MIN_Y } from '../world/constants';
 
 /**
  * What came in over the network, as a message of the game: only the fields
@@ -15,7 +15,7 @@ const bool: Check = (v) => typeof v === 'boolean';
 const maybe = (c: Check): Check => (v) => v === undefined || c(v);
 const hand = maybe((v) => v === 'main' || v === 'off');
 const turn = num(-1e5, 1e5), along = num(-FAR, FAR), up = num(-4096, 4096);
-const cell = { x: int(-FAR, FAR), y: int(0, WORLD_HEIGHT - 1), z: int(-FAR, FAR) };
+const cell = { x: int(-FAR, FAR), y: int(MIN_Y, MAX_Y - 1), z: int(-FAR, FAR) };
 const entity = { id: int(0, Number.MAX_SAFE_INTEGER) };
 const unit = num(-1, 1);
 

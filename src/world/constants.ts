@@ -1,12 +1,22 @@
 /**
  * Global world dimensions. Everything that needs to know the shape of the
- * world imports from here so a future change (e.g. extending to -64..320 like
- * modern Java Edition) is a single edit plus a save-format version bump.
+ * world imports from here. Until Stage 8.6 it began at y 0; what was saved then
+ * is still read (save/chunkCodec.ts) and gets its depths when it is opened
+ * (world/deepen.ts).
  */
 export const CHUNK_SIZE = 16; // blocks along X and Z in a chunk column
 export const SECTION_SIZE = 16; // blocks along Y in a chunk section (cube)
-export const WORLD_HEIGHT = 256; // y in [0, WORLD_HEIGHT)
+/** Every column is stored from MIN_Y up to MAX_Y (not included). Which part of it a dimension uses is its own affair (DimensionType.minY). */
+export const MIN_Y = -64;
+export const MAX_Y = 256;
+export const WORLD_HEIGHT = MAX_Y - MIN_Y;
 export const SECTIONS_PER_CHUNK = WORLD_HEIGHT / SECTION_SIZE;
+/** The section at y 0 is this far up the list of a chunk's sections: `sections[(y >> 4) + SECTION_ZERO]`. */
+export const SECTION_ZERO = -MIN_Y / SECTION_SIZE;
+/** The lowest y of the `si`th section of a chunk. */
+export const sectionBottom = (si: number): number => (si - SECTION_ZERO) * SECTION_SIZE;
+/** What World.getHeight says of a column that is not loaded: far below everything. */
+export const NO_HEIGHT = -1024;
 export const SECTION_VOLUME = CHUNK_SIZE * CHUNK_SIZE * SECTION_SIZE;
 export const COLUMN_AREA = CHUNK_SIZE * CHUNK_SIZE;
 /** Highest y that ocean water fills to (inclusive). */
@@ -20,10 +30,12 @@ export const MAX_LIGHT = 15;
  */
 export const FLAT = 100;
 export const isFlat = (generator: number | undefined): boolean => (generator ?? 1) >= FLAT;
-/** The topmost layer of such a world, its grass: bedrock, dirt, dirt, grass. */
+/** The lowest layer of such a world. Those from before Stage 8.6 (generator version 4) stand at y 0. */
+export const flatBase = (generator: number): number => (generator % FLAT >= 4 ? MIN_Y : 0);
+/** The topmost layer, its grass, counted from the lowest: bedrock, dirt, dirt, grass. */
 export const FLAT_TOP = 3;
 /** Where the sea would be: in a flat world at its very bottom, so that what looks for land above the sea finds it (vanilla FlatLevelSource.getSeaLevel). */
-export const seaLevelOf = (generator: number | undefined): number => (isFlat(generator) ? 1 : SEA_LEVEL);
+export const seaLevelOf = (generator: number | undefined): number => (isFlat(generator) ? flatBase(generator!) + 1 : SEA_LEVEL);
 
 /** Index of a block inside a section: x fastest, then z, then y. */
 export function sectionIndex(x: number, y: number, z: number): number {

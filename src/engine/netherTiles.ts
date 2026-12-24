@@ -4,12 +4,12 @@ import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePai
 /** Stage 8 textures: the ground, stone, forests, ores and lights of the Nether. */
 
 const S = 16;
-type Field = (x: number, y: number) => number;
-const each = (t: Tile, f: (x: number, y: number) => RGB | null): void => {
+export type Field = (x: number, y: number) => number;
+export const each = (t: Tile, f: (x: number, y: number) => RGB | null): void => {
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) { const c = f(x, y); if (c) t.set(x, y, c); }
 };
 /** Smooth noise that repeats every tile, `cx` by `cy` cells: -1 to 1. */
-function smooth(r: Random, cx: number, cy: number): Field {
+export function smooth(r: Random, cx: number, cy: number): Field {
   const g = Array.from({ length: cx * cy }, () => r.next() * 2 - 1);
   const ease = (t: number) => t * t * (3 - 2 * t);
   return (x, y) => {
@@ -19,15 +19,15 @@ function smooth(r: Random, cx: number, cy: number): Field {
   };
 }
 /** Few clear tones out of a field, as pixel art has them. */
-const pick = (tones: RGB[], v: number): RGB => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(v * tones.length)))];
-const grain = (r: Random, k = 0.05) => 1 - k + r.next() * k * 2;
-const wrap = (v: number) => ((v % S) + S) % S;
+export const pick = (tones: RGB[], v: number): RGB => tones[Math.max(0, Math.min(tones.length - 1, Math.floor(v * tones.length)))];
+export const grain = (r: Random, k = 0.05) => 1 - k + r.next() * k * 2;
+export const wrap = (v: number) => ((v % S) + S) % S;
 function art(t: Tile, r: Random, rows: string[], colours: Record<string, RGB>, k = 0.02): void {
   clear(t);
   rows.forEach((row, y) => [...row].forEach((c, x) => { if (colours[c]) t.set(x, y, scale(colours[c], grain(r, k))); }));
 }
 /** The faces of stones round scattered middles, repeating: how near the next one is, and which one it is. */
-function cells(points: [number, number][]) {
+export function cells(points: [number, number][]) {
   return (x: number, y: number) => {
     let a = 99, b = 99, who = 0;
     points.forEach(([px, py], i) => {
@@ -61,7 +61,7 @@ function ore(t: Tile, r: Random, shards: [number, number, string[]][], tones: Re
 }
 
 /** Courses of bricks: height 4, length 8, every other course half a brick on. */
-function brickwork(t: Tile, r: Random, tones: RGB[], joint: RGB, second?: RGB[]): void {
+export function brickwork(t: Tile, r: Random, tones: RGB[], joint: RGB, second?: RGB[]): void {
   each(t, (x, y) => {
     const row = y >> 2, off = row & 1 ? 4 : 0, bx = (x + off) & 7, by = y & 3, n = ((x + off) >> 3) & 1;
     if (by === 3 || bx === 7) return scale(joint, grain(r, 0.08));
@@ -70,10 +70,10 @@ function brickwork(t: Tile, r: Random, tones: RGB[], joint: RGB, second?: RGB[])
     return scale(pick(use, lit + (r.next() - 0.5) * 0.35 + (bx === 0 ? 0.08 : 0)), grain(r, 0.03));
   });
 }
-const cracks = (t: Tile, dark: RGB, light: RGB, lines: [number, number][][]): void => {
+export const cracks = (t: Tile, dark: RGB, light: RGB, lines: [number, number][][]): void => {
   for (const line of lines) for (const [x, y] of line) { t.set(x, y, dark); if (y < 15 && !line.some(([a, b]) => a === x && b === y + 1)) t.set(x, y + 1, light); }
 };
-const CRACKS: [number, number][][] = [
+export const CRACKS: [number, number][][] = [
   [[1, 1], [2, 1], [3, 2], [3, 3], [4, 4], [5, 5], [5, 6]], [[10, 0], [10, 1], [11, 2], [12, 2], [13, 3], [13, 4]],
   [[9, 8], [8, 9], [8, 10], [7, 11], [6, 12], [6, 13]], [[14, 9], [13, 10], [12, 10], [12, 11], [11, 12], [11, 13], [12, 14]], [[1, 9], [2, 10], [2, 11]],
 ];
@@ -95,7 +95,7 @@ function blackstone(t: Tile, r: Random, top: boolean): void {
   });
 }
 /** A smooth face with a lit rim above and to the left, a dark one below and to the right. */
-function dressed(t: Tile, r: Random, tones: RGB[], rim = true): void {
+export function dressed(t: Tile, r: Random, tones: RGB[], rim = true): void {
   const n = smooth(r, 4, 4);
   each(t, (x, y) => {
     if (rim && (y === 15 || x === 15)) return scale(tones[0], grain(r));

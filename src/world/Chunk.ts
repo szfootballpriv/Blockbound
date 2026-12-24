@@ -1,5 +1,5 @@
 import {
-  CHUNK_SIZE, COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_VOLUME, WORLD_HEIGHT,
+  CHUNK_SIZE, COLUMN_AREA, MAX_Y, MIN_Y, SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_VOLUME, SECTION_ZERO,
   columnIndex, sectionIndex,
 } from './constants';
 import type { Left } from './gen/nether/structures/draw';
@@ -12,7 +12,8 @@ export interface SavedEntityData { kind: string; [k: string]: unknown }
 export interface SavedBlockEntityData { type: string; x: number; y: number; z: number; [k: string]: unknown }
 
 /**
- * A chunk column: 16 x WORLD_HEIGHT x 16 blocks split into 16^3 sections.
+ * A chunk column: 16 x 16 blocks from MIN_Y to MAX_Y, split into 16^3 sections,
+ * the lowest first.
  * Sections that are entirely air are stored as `null` to save memory.
  *
  * Block values are numeric runtime ids (Uint16 leaves room for block states).
@@ -24,10 +25,10 @@ export class Chunk {
   /** Number of non-air blocks in each section (for fast empty checks). */
   readonly sectionCounts: Uint16Array;
   /**
-   * Per column: y of the highest opaque block + 1 (0 when the column has none).
+   * Per column: y of the highest opaque block + 1 (MIN_Y when the column has none).
    * Used for sky light and spawn finding.
    */
-  readonly heightmap: Uint16Array;
+  readonly heightmap: Int16Array;
   readonly biomes: Uint8Array;
   /** Packed light per section (sky << 4 | block); null = uniform `lightFill[si]`. See world/light.ts. */
   readonly light: (Uint8Array | null)[];
@@ -45,6 +46,8 @@ export class Chunk {
   blockEntities: SavedBlockEntityData[] | null = null;
   /** Those who live in a structure here; they come with the chunk when it is new. */
   born: Left['mobs'] | null = null;
+  /** Read from a save made before the world went below y 0: what is under it is still to be put there (see world/deepen.ts). */
+  shallow = false;
   /** Changed since last save. */
   dirty = false;
   /** Has ever been changed from generated state (therefore lives in storage). */
@@ -60,7 +63,7 @@ export class Chunk {
     this.cz = cz;
     this.sections = sections ?? new Array(SECTIONS_PER_CHUNK).fill(null);
     this.sectionCounts = new Uint16Array(SECTIONS_PER_CHUNK);
-    this.heightmap = new Uint16Array(COLUMN_AREA);
+    this.heightmap = new Int16Array(COLUMN_AREA);
     this.biomes = biomes ?? new Uint8Array(COLUMN_AREA);
     this.recount();
     this.recomputeHeightmap();
@@ -77,23 +80,23 @@ export class Chunk {
 
   /** Packed light byte (sky << 4 | block) at local coordinates. */
   getLight(x: number, y: number, z: number): number {
-    if (y >= WORLD_HEIGHT) return this.hasSky ? 0xf0 : 0;
-    if (y < 0) return 0;
-    const a = this.light[y >> 4];
-    return a ? a[sectionIndex(x, y & 15, z)] : this.lightFill[y >> 4];
+    if (y >= MAX_Y) return this.hasSky ? 0xf0 : 0;
+    if (y < MIN_Y) return 0;
+    const si = (y >> 4) + SECTION_ZERO, a = this.light[si];
+    return a ? a[sectionIndex(x, y & 15, z)] : this.lightFill[si];
   }
 
-  /** Local coordinates: x,z in [0,16), y in [0,WORLD_HEIGHT). */
+  /** Local coordinates: x,z in [0,16), y in [MIN_Y,MAX_Y). */
   get(x: number, y: number, z: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return AIR;
-    const s = this.sections[y >> 4];
+    if (y < MIN_Y || y >= MAX_Y) return AIR;
+    const s = this.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x, y & 15, z)] : AIR;
   }
 
   /** Returns the previous block id. */
   set(x: number, y: number, z: number, id: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return AIR;
-    const si = y >> 4;
+    if (y < MIN_Y || y >= MAX_Y) return AIR;
+    const si = (y >> 4) + SECTION_ZERO;
     let s = this.sections[si];
     if (!s) {
       if (id === AIR) return AIR;
@@ -127,7 +130,7 @@ export class Chunk {
     } else if (y + 1 === h) {
       // Removed the top opaque block: scan down for the next one.
       let ny = y - 1;
-      while (ny >= 0 && !IS_OPAQUE[this.get(x, ny, z)]) ny--;
+      while (ny >= MIN_Y && !IS_OPAQUE[this.get(x, ny, z)]) ny--;
       this.heightmap[ci] = ny + 1;
     }
   }
@@ -145,10 +148,10 @@ export class Chunk {
   recomputeHeightmap(): void {
     for (let z = 0; z < CHUNK_SIZE; z++) {
       for (let x = 0; x < CHUNK_SIZE; x++) {
-        let y = WORLD_HEIGHT - 1;
+        let y = MAX_Y - 1;
         // Skip empty sections quickly.
-        while (y >= 0) {
-          const s = this.sections[y >> 4];
+        while (y >= MIN_Y) {
+          const s = this.sections[(y >> 4) + SECTION_ZERO];
           if (!s) { y = (y & ~15) - 1; continue; }
           if (IS_OPAQUE[s[sectionIndex(x, y & 15, z)]]) break;
           y--;

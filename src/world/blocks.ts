@@ -17,6 +17,7 @@
  */
 
 import { registerNether, type NetherWood } from './netherBlocks';
+import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
 
 export type RenderType =
@@ -1230,7 +1231,7 @@ BREWING_STANDS.forEach((id, bits) => { STAND_BOTTLES[id] = bits; });
 export const LECTERN = blockIdByName('blockbound:lectern');
 
 // --- Stage 8: the Nether -------------------------------------------------------------
-const REGISTRAR = { register, boxed, door: registerDoor, fence: registerFence, torch: TORCH_COMMON, wallTorchBox: WALL_TORCH_BOX, logAxes: LOG_AXES, boxes: BLOCK_BOXES, idOf: blockIdByName };
+const REGISTRAR = { register, boxed, door: registerDoor, fence: registerFence, torch: TORCH_COMMON, wallTorchBox: WALL_TORCH_BOX, logAxes: LOG_AXES, boxes: BLOCK_BOXES, idOf: blockIdByName, defOf: (id: number) => BLOCKS[id] };
 export const {
   NETHERRACK, NETHER_BRICKS, RED_NETHER_BRICKS, BLACKSTONE, GILDED_BLACKSTONE, POLISHED_BLACKSTONE, POLISHED_BLACKSTONE_BRICKS, CRACKED_POLISHED_BLACKSTONE_BRICKS, CHISELED_POLISHED_BLACKSTONE,
   BASALT, POLISHED_BASALT, SMOOTH_BASALT, BONE_BLOCK, SOUL_SOIL, MAGMA_BLOCK, CRYING_OBSIDIAN, NETHER_QUARTZ_ORE, NETHER_GOLD_ORE, ANCIENT_DEBRIS, NETHERITE_BLOCK, GOLD_BLOCK,
@@ -1248,6 +1249,14 @@ export { ALL_WOODS, TURN_OF, type AnyWood, type SignState, type BannerState, typ
 /** Shelves by whether they are one. */
 export const IS_SHELF = new Uint8Array(4096);
 for (const b of BLOCKS) if (/_shelf(_\w+)?$/.test(b.name)) IS_SHELF[b.id] = 1;
+
+// --- Stage 8.6: the deep ----------------------------------------------------------------------
+export const {
+  DEEPSLATE, INFESTED_DEEPSLATE, COBBLED_DEEPSLATE, POLISHED_DEEPSLATE, DEEPSLATE_BRICKS, CRACKED_DEEPSLATE_BRICKS, DEEPSLATE_TILES, CRACKED_DEEPSLATE_TILES, CHISELED_DEEPSLATE,
+  TUFF, POLISHED_TUFF, TUFF_BRICKS, CHISELED_TUFF, CHISELED_TUFF_BRICKS, CALCITE, RAW_IRON_BLOCK, RAW_COPPER_BLOCK, DEEP_ORE, IN_DEEPSLATE,
+} = registerDeep(REGISTRAR);
+for (const [i, id] of LOG_AXES.get(INFESTED_DEEPSLATE)!.entries()) INFESTED_HOST[id] = LOG_AXES.get(DEEPSLATE)![i];
+HOST_INFESTED[DEEPSLATE] = INFESTED_DEEPSLATE;
 export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
 
 export const BLOCK_COUNT = BLOCKS.length;

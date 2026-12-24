@@ -1,3 +1,4 @@
+import { MIN_Y } from '../world/constants';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
 import { rayBox } from '../interaction/raycast';
@@ -124,10 +125,10 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
   }
   if (through) { t.x += dx * gate; t.y += dy * gate; t.z += dz * gate; return; }
   t.x += dx; t.y += dy; t.z += dz;
-  if (t.fireball) { if (t.y < -64 || t.age > 600) t.removed = true; return; }
+  if (t.fireball) { if (t.y < MIN_Y - 64 || t.age > 600) t.removed = true; return; }
   const inWater = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
   const drag = inWater ? 0.8 : 0.99;
   t.vx *= drag; t.vy *= drag; t.vz *= drag;
   t.vy -= t.item === 'blockbound:llama_spit' ? 0.06 : t.item === 'blockbound:experience_bottle' ? 0.07 : getItem(t.item)?.splash ? 0.05 : 0.03; // vanilla getDefaultGravity of each
-  if (t.y < -64) t.removed = true;
+  if (t.y < MIN_Y - 64) t.removed = true;
 }

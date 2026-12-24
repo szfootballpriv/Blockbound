@@ -32,7 +32,7 @@ import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
 import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y, MIN_Y } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { stemsOf } from './WorldSim';
 import { Fishing, type Bobber } from './fishing';
@@ -865,7 +865,7 @@ export class GameServer {
     // Turtle eggs break underfoot: one time in 3 when landed on, one in 100 for each tick of walking over them unless sneaking.
     if (p.onGround && !p.flying) {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
-      if (by >= 0 && B.EGG_STATE[this.world.getBlock(bx, by, bz)]) {
+      if (B.EGG_STATE[this.world.getBlock(bx, by, bz)]) {
         if (falling > 0) this.trampleEgg(bx, by, bz, 3);
         if (!p.sneaking && (dx !== 0 || dz !== 0)) this.trampleEgg(bx, by, bz, 100);
       }
@@ -1063,7 +1063,7 @@ export class GameServer {
       turtleShell: p.inventory.armor[0]?.item === 'blockbound:turtle_helmet',
       // vanilla decreaseAirSupply: with Respiration l, only one breath in l + 1 is used.
       spareAir: eyesInWater && this.rand() >= 1 / (enchantLevel(p.inventory.armor[0], 'respiration') + 1),
-      belowWorld: p.y < -64,
+      belowWorld: p.y < MIN_Y - 64,
     };
   }
 
@@ -1632,9 +1632,9 @@ export class GameServer {
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
         const px = x + dx, pz = z + dz;
-        let y = WORLD_HEIGHT - 1;
+        let y = MAX_Y - 1;
         // Skip air and plants (grass, flowers, snow layers); stop at fluids and solid blocks.
-        while (y > 0) {
+        while (y > w.minY) {
           const id = w.getBlock(px, y, pz);
           if (IS_SOLID[id] || FLUID_KIND[id]) break;
           y--;
@@ -3096,7 +3096,7 @@ export class GameServer {
   private placeDoor(p: ServerPlayer, x: number, y: number, z: number, base: number, existing: number): boolean {
     const w = this.world;
     const kind = B.DOOR_STATE[base]!.kind;
-    if (y + 1 >= WORLD_HEIGHT || !getBlock(w.getBlock(x, y + 1, z)).replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    if (y + 1 >= MAX_Y || !getBlock(w.getBlock(x, y + 1, z)).replaceable) { this.reject(p, 'placeBlock', 'occupied'); return false; }
     if (!sturdyTop(w.getBlock(x, y - 1, z))) { this.reject(p, 'placeBlock', 'needs support'); return false; }
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
     const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'east' : 'west') : (lz > 0 ? 'south' : 'north');
@@ -3441,7 +3441,7 @@ export class GameServer {
     const holds = (id: number) => id === AIR || IS_REPLACEABLE[id] === 1 || FIRE_AGE[id] >= 0 || FLUID_KIND[id] !== 0;
     let [tx, ty, tz] = [hit.x, hit.y, hit.z];
     if (!holds(w.getBlock(tx, ty, tz))) { tx += hit.nx; ty += hit.ny; tz += hit.nz; }
-    if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
+    if (ty < w.minY || ty >= MAX_Y || !w.isLoadedAt(tx, tz) || !this.mayPlace(tx, ty, tz)) return false;
     if (item.fluid === 'water' && !item.holds && this.mayChange(hit.x, hit.y, hit.z) && !w.dimension.ultraWarm && this.uses.douse(hit.x, hit.y, hit.z)) {
       this.fx('emptyWater', hit.x + 0.5, hit.y + 0.5, hit.z + 0.5);
       if (!creative) { p.inventory.slots[p.inventory.selected] = { item: 'blockbound:bucket', count: 1 }; this.markInv(p); }
@@ -3509,7 +3509,7 @@ export class GameServer {
     const w = this.world;
     const id = w.getBlock(x, y, z);
     const to = id === B.GRASS_BLOCK || id === B.DIRT ? B.FARMLAND[0] : id === B.COARSE_DIRT ? B.DIRT : -1;
-    if (to < 0 || face === 3 /* bottom */ || y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+    if (to < 0 || face === 3 /* bottom */ || y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== AIR) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'placeBlock', 'out of reach'); return false; }
     w.setBlock(x, y, z, to);
     this.fx('till', x + 0.5, y + 1, z + 0.5);
@@ -3554,7 +3554,7 @@ export class GameServer {
       if (!fertilizeBamboo(w, x, y, z, rng)) return false;
     } else if (id === B.SHORT_GRASS || id === B.FERN) {
       // vanilla TallGrassBlock.performBonemeal: the double-tall version, when there is room above.
-      if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+      if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== AIR) return false;
       const [lower, upper] = id === B.FERN ? [B.LARGE_FERN, B.LARGE_FERN_UPPER] : [B.TALL_GRASS, B.TALL_GRASS_UPPER];
       w.setBlock(x, y, z, lower);
       w.setBlock(x, y + 1, z, upper);
@@ -3562,7 +3562,7 @@ export class GameServer {
       // vanilla SeagrassBlock.performBonemeal: taller, where there is water for it.
       if (!this.growSeagrass(x, y, z)) return false;
     } else if (id === B.GRASS_BLOCK) {
-      if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== AIR) return false;
+      if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== AIR) return false;
       this.spreadGrass(x, y, z);
       wide = true;
     } else {
@@ -3580,7 +3580,7 @@ export class GameServer {
 
   private growSeagrass(x: number, y: number, z: number): boolean {
     const w = this.world;
-    if (y + 1 >= WORLD_HEIGHT || w.getBlock(x, y + 1, z) !== B.WATER) return false;
+    if (y + 1 >= MAX_Y || w.getBlock(x, y + 1, z) !== B.WATER) return false;
     w.setBlock(x, y, z, B.TALL_SEAGRASS);
     w.setBlock(x, y + 1, z, B.TALL_SEAGRASS_UPPER);
     return true;
@@ -3595,14 +3595,14 @@ export class GameServer {
     const w = this.world, rng = this.rng;
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const cx = x + n[0], cy = y + n[1], cz = z + n[2];
-    if (!this.inReach(p, x, y, z) || cy < 1 || cy >= WORLD_HEIGHT || w.getBlock(cx, cy, cz) !== B.WATER || !IS_OPAQUE[w.getBlock(x, y, z)]) return false;
+    if (!this.inReach(p, x, y, z) || cy <= w.minY || cy >= MAX_Y || w.getBlock(cx, cy, cz) !== B.WATER || !IS_OPAQUE[w.getBlock(x, y, z)]) return false;
     outer: for (let i = 0; i < 128; i++) {
       let px = cx, py = cy, pz = cz;
       for (let j = 0; j < i / 16; j++) {
         px += rng.nextInt(3) - 1;
         py += Math.trunc(((rng.nextInt(3) - 1) * rng.nextInt(3)) / 2);
         pz += rng.nextInt(3) - 1;
-        if (py < 1 || py >= WORLD_HEIGHT || !w.isLoadedAt(px, pz) || IS_OPAQUE[w.getBlock(px, py, pz)]) continue outer;
+        if (py <= w.minY || py >= MAX_Y || !w.isLoadedAt(px, pz) || IS_OPAQUE[w.getBlock(px, py, pz)]) continue outer;
       }
       const here = w.getBlock(px, py, pz);
       if (here === B.WATER && canSurvive(w, px, py, pz, B.SEAGRASS)) w.setBlock(px, py, pz, B.SEAGRASS);
@@ -3647,11 +3647,11 @@ export class GameServer {
         px += rng.nextInt(3) - 1;
         py += Math.floor(((rng.nextInt(3) - 1) * rng.nextInt(3)) / 2);
         pz += rng.nextInt(3) - 1;
-        if (py < 1 || py >= WORLD_HEIGHT || !w.isLoadedAt(px, pz)) continue outer;
+        if (py <= w.minY || py >= MAX_Y || !w.isLoadedAt(px, pz)) continue outer;
         if (w.getBlock(px, py - 1, pz) !== B.GRASS_BLOCK || getBlock(w.getBlock(px, py, pz)).solid) continue outer;
       }
       const here = w.getBlock(px, py, pz);
-      if (here === B.SHORT_GRASS && rng.nextInt(10) === 0 && py + 1 < WORLD_HEIGHT && w.getBlock(px, py + 1, pz) === AIR) {
+      if (here === B.SHORT_GRASS && rng.nextInt(10) === 0 && py + 1 < MAX_Y && w.getBlock(px, py + 1, pz) === AIR) {
         w.setBlock(px, py, pz, B.TALL_GRASS);
         w.setBlock(px, py + 1, pz, B.TALL_GRASS_UPPER);
         continue;
@@ -3677,7 +3677,7 @@ export class GameServer {
     if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
-    if (ty < 0 || ty >= WORLD_HEIGHT || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
+    if (ty < this.world.minY || ty >= MAX_Y || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
     const fire = fireStateAt(this.world, tx, ty, tz, 0), portal = this.portals.light(tx, ty, tz);
     if (fire < 0 && !portal) { this.reject(p, 'placeBlock', 'cannot burn here'); return false; }
     if (!portal) this.world.setBlock(tx, ty, tz, fire);

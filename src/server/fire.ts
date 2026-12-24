@@ -4,7 +4,7 @@ import { BURN_ODDS, FIRE_AGE, FIRE_AGES, IGNITE_ODDS, IS_SOLID, LAVA_LEVELS } fr
 import { canSurvive, hasFlammableNeighbour, sturdyTop } from '../world/rules';
 import { biomeById } from '../world/biomes';
 import type { Random } from '../world/gen/random';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y } from '../world/constants';
 
 /**
  * Fire spread and burning, following vanilla FireBlock and LavaFluid:
@@ -102,7 +102,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 4; dy++) {
     if (dx === 0 && dy === 0 && dz === 0) continue;
     const tx = x + dx, ty = y + dy, tz = z + dz;
-    if (ty < 0 || ty >= WORLD_HEIGHT || !w.isLoadedAt(tx, tz)) continue;
+    if (ty < w.minY || ty >= MAX_Y || !w.isLoadedAt(tx, tz)) continue;
     const div = dy > 1 ? 100 + (dy - 1) * 100 : 100;
     const odds = igniteOddsAt(w, tx, ty, tz);
     if (odds <= 0) continue;
@@ -119,7 +119,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
 /** Vanilla FireBlock.checkBurnOut: a flammable neighbour burns away, sometimes catching fire. */
 function burnOut(ctx: FireContext, x: number, y: number, z: number, chance: number, age: number): void {
   const w = ctx.world, r = ctx.rng;
-  if (y < 0 || y >= WORLD_HEIGHT || !w.isLoadedAt(x, z)) return;
+  if (y < w.minY || y >= MAX_Y || !w.isLoadedAt(x, z)) return;
   const burn = BURN_ODDS[w.getBlock(x, y, z)];
   if (r.nextInt(chance) >= burn) return;
   if (r.nextInt(age + 10) < 5 && !ctx.rainingAt(x, y, z)) {
@@ -144,7 +144,7 @@ export function lavaRandomTick(ctx: FireContext, x: number, y: number, z: number
     let px = x, py = y, pz = z;
     for (let j = 0; j < n; j++) {
       px += r.nextInt(3) - 1; py += 1; pz += r.nextInt(3) - 1;
-      if (py >= WORLD_HEIGHT || !w.isLoadedAt(px, pz)) return;
+      if (py >= MAX_Y || !w.isLoadedAt(px, pz)) return;
       const id = w.getBlock(px, py, pz);
       if (id === B.AIR) {
         if (hasFlammableNeighbour(w, px, py, pz)) {
@@ -157,7 +157,7 @@ export function lavaRandomTick(ctx: FireContext, x: number, y: number, z: number
   } else {
     for (let k = 0; k < 3; k++) {
       const px = x + r.nextInt(3) - 1, pz = z + r.nextInt(3) - 1;
-      if (!w.isLoadedAt(px, pz) || y + 1 >= WORLD_HEIGHT) return;
+      if (!w.isLoadedAt(px, pz) || y + 1 >= MAX_Y) return;
       if (w.getBlock(px, y + 1, pz) === B.AIR && IGNITE_ODDS[w.getBlock(px, y, pz)] > 0) {
         const s = fireStateAt(w, px, y + 1, pz, 0);
         if (s >= 0) ctx.set(px, y + 1, pz, s);

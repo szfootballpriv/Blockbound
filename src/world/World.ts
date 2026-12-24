@@ -1,6 +1,6 @@
 import { Chunk } from './Chunk';
 import {
-  CHUNK_SIZE, SEA_LEVEL, SECTION_SIZE, WORLD_HEIGHT, chunkKey, columnIndex, sectionIndex,
+  CHUNK_SIZE, MAX_Y, NO_HEIGHT, SEA_LEVEL, SECTION_SIZE, SECTION_ZERO, chunkKey, columnIndex, sectionIndex,
 } from './constants';
 import { AIR, BEDROCK } from './blocks';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
@@ -46,8 +46,12 @@ export class World {
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
 
+  /** The lowest blocks there are here. */
+  readonly minY: number;
+
   /** `seaLevel`: where the sea is, for what lives in it or above it. */
   constructor(readonly dimension: DimensionType = OVERWORLD, readonly seaLevel = SEA_LEVEL) {
+    this.minY = dimension.minY;
     this.light = new LightEngine(this, dimension.hasSkyLight);
     this.light.onSectionsChanged = (keys) => { for (const l of this.lightListeners) l(keys); };
   }
@@ -108,19 +112,19 @@ export class World {
 
   /** Block id at world coordinates. Unloaded chunks read as air. */
   getBlock(x: number, y: number, z: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return AIR;
+    if (y < this.minY || y >= MAX_Y) return AIR;
     const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
     if (!c) return AIR;
-    const s = c.sections[y >> 4];
+    const s = c.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x & 15, y & 15, z & 15)] : AIR;
   }
 
   /** Like getBlock but unloaded chunks read as `fallback` (e.g. solid for physics). */
   getBlockOr(x: number, y: number, z: number, fallback: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return y < 0 ? BEDROCK : AIR;
+    if (y < this.minY || y >= MAX_Y) return y < this.minY ? BEDROCK : AIR;
     const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
     if (!c) return fallback;
-    const s = c.sections[y >> 4];
+    const s = c.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x & 15, y & 15, z & 15)] : AIR;
   }
 
@@ -130,7 +134,7 @@ export class World {
 
   /** Sets a block and emits a change event. Returns false if not possible. */
   setBlock(x: number, y: number, z: number, id: number): boolean {
-    if (y < 0 || y >= WORLD_HEIGHT) return false;
+    if (y < this.minY || y >= MAX_Y) return false;
     const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
     if (!c) return false;
     const heightBefore = c.heightmap[columnIndex(x & 15, z & 15)];
@@ -155,14 +159,14 @@ export class World {
     return this.light.getPacked(x, y, z) & 15;
   }
 
-  /** y of the highest opaque block + 1 in the column, or -1 if unloaded. */
+  /** y of the highest opaque block + 1 in the column, or NO_HEIGHT if unloaded. */
   getHeight(x: number, z: number): number {
     const c = this.chunks.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
-    return c ? c.heightmap[columnIndex(x & 15, z & 15)] : -1;
+    return c ? c.heightmap[columnIndex(x & 15, z & 15)] : NO_HEIGHT;
   }
 
   /**
-   * Copies a section plus a one-block border from neighbours into the padded
+   * Copies a section (`sy`: its y / 16, below zero for what lies there) plus a one-block border from neighbours into the padded
    * layout the mesher expects: block ids, packed light and biomes. Requires the
    * 8 neighbouring chunks to be loaded for seamless borders (missing
    * neighbours read as air in darkness).
@@ -183,22 +187,22 @@ export class World {
         const pz0 = dz === -1 ? 0 : dz === 0 ? 1 : 17;
         for (let py = 0; py < PAD; py++) {
           const y = baseY + py - 1;
-          if (y < 0) {
+          if (y < this.minY) {
             for (let pz = pz0; pz <= pz0 + (dz === 0 ? z1 - z0 : 0); pz++) {
               for (let px = px0; px <= px0 + (dx === 0 ? x1 - x0 : 0); px++) blocks[(py * PAD + pz) * PAD + px] = BEDROCK;
             }
             continue;
           }
-          if (y >= WORLD_HEIGHT) {
+          if (y >= MAX_Y) {
             if (!this.dimension.hasSkyLight) continue;
             for (let pz = pz0; pz <= pz0 + (dz === 0 ? z1 - z0 : 0); pz++) {
               for (let px = px0; px <= px0 + (dx === 0 ? x1 - x0 : 0); px++) light[(py * PAD + pz) * PAD + px] = FULL_SKY;
             }
             continue;
           }
-          const s = c.sections[y >> 4];
-          const l = c.light[y >> 4];
-          const fill = c.lightFill[y >> 4];
+          const at = (y >> 4) + SECTION_ZERO, s = c.sections[at];
+          const l = c.light[at];
+          const fill = c.lightFill[at];
           const ly = (y & 15) << 8;
           for (let lz = z0; lz <= (dz === 0 ? z1 : z0); lz++) {
             const pz = pz0 + (lz - z0);

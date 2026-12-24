@@ -1,6 +1,6 @@
 import * as B from '../world/blocks';
 import { AIR, BLOCKS, FLUID_KIND, FLUID_LEVEL, FLUID_WATER, LILY_PAD, furnaceFacing, getBlock } from '../world/blocks';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y } from '../world/constants';
 import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
@@ -44,7 +44,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const open = halfOf(clicked), upperClick = height > 0.5, side = face !== 2 && face !== 3;
   const fills = open === 'bottom' ? face === 2 || (side && upperClick) : open === 'top' ? face === 3 || (side && !upperClick) : false;
   const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : placementTarget(world, x, y, z, face);
-  if (ty < 0 || ty >= WORLD_HEIGHT || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
+  if (ty < world.minY || ty >= MAX_Y || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
   const existing = world.getBlock(tx, ty, tz);
   const existingDef = getBlock(existing);
   const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
@@ -145,7 +145,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const sup = def.supportedBy?.includes(getBlock(below).name);
     const above = getBlock(world.getBlock(tx, ty + 1, tz));
     if (!sup) return 'needs support';
-    if (ty + 1 >= WORLD_HEIGHT || !above.replaceable || above.fluid) return 'occupied';
+    if (ty + 1 >= MAX_Y || !above.replaceable || above.fluid) return 'occupied';
     upper = partnerOf(def.id);
   }
   const boxes = !def.solid || !def.collisionBox ? [] : IS_SHAPED[def.id] ? shapeBoxes(def.id, (dx, dy, dz) => world.getBlockOr(tx + dx, ty + dy, tz + dz, AIR), true) : [def.collisionBox];

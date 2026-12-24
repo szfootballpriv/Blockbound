@@ -92,8 +92,8 @@ class FloatAboutGoal extends Goal {
     let x = m.x + r(), y = m.y + r(), z = m.z + r();
     const off = Math.hypot(x - home.x, y - home.y, z - home.z);
     if (off > far) { x = m.x + (home.x - m.x) * 0.3; y = m.y + (home.y - m.y) * 0.3; z = m.z + (home.z - m.z) * 0.3; }
-    const ground = w.isLoadedAt(x, z) && !w.dimension.hasCeiling ? w.getHeight(Math.floor(x), Math.floor(z)) : 0;
-    mind.to = { x, y: Math.max(ground + 1, Math.min(w.dimension.hasCeiling ? 118 : 250, ground ? Math.min(y, ground + 16) : y)), z, stop: 0 };
+    const ground = w.isLoadedAt(x, z) && !w.dimension.hasCeiling ? w.getHeight(Math.floor(x), Math.floor(z)) : null;
+    mind.to = { x, y: Math.max((ground ?? 0) + 1, Math.min(w.dimension.hasCeiling ? 118 : 250, ground === null ? y : Math.min(y, ground + 16))), z, stop: 0 };
   }
 }
 

@@ -12,7 +12,7 @@ import { BAMBOO_STATE, FLUID_KIND, bambooShiftX, bambooShiftZ } from '../../worl
 import { IS_SHAPED, shapeAt } from '../../world/shapes';
 import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
-import { CHUNK_SIZE, WORLD_HEIGHT } from '../../world/constants';
+import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { PEACEABLE, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
@@ -314,7 +314,7 @@ export class MobManager implements MobEnv {
       players: () => [...host.players()],
       ground: (x, z) => {
         const w = this.world, y = w.getHeight(x, z);
-        if (y <= 0) return null;
+        if (y <= w.minY) return null;
         const o = w.getBlockOr(x, y - 1, z, AIR) * 6;
         return COLLISION[o + 4] === 1 ? y : null;
       },
@@ -1394,7 +1394,7 @@ export class MobManager implements MobEnv {
     const w = this.world;
     // vanilla baseTick updateInWaterStateAndDoFluidPushing: before the AI, so goals see where it is now.
     if (!m.vehicle) m.inWater = isInWater(w, m, m.width / 2);
-    if (m.y < -64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
+    if (m.y < MIN_Y - 64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
     // Cells the body overlaps: fire and cactus.
     const h = m.width / 2, e = 1e-7;
     let inFire = 0, cactus = false, thorns = false, campfire = 0;
@@ -1562,7 +1562,7 @@ export class MobManager implements MobEnv {
       const x = Math.floor(m.x) + between(7, 40) * between(-1, 1);
       const y = Math.floor(m.y) + between(7, 40) * between(-1, 1);
       const z = Math.floor(m.z) + between(7, 40) * between(-1, 1);
-      if (y < 1 || y >= WORLD_HEIGHT - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
+      if (y <= this.world.minY || y >= MAX_Y - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
       // vanilla: another of its own kind, where that kind may spawn (a drowned in water).
       if (!this.spawner.canSpawnAt(m.type, x, y, z)) continue;
       if (players.some((p) => (p.x - x - 0.5) ** 2 + (p.y - y) ** 2 + (p.z - z - 0.5) ** 2 < 49)) continue;
@@ -2365,8 +2365,8 @@ export class MobManager implements MobEnv {
   private groundFor(type: MobType, x: number, z: number, height: number): number | null {
     const w = this.world;
     if (type === 'strider') return lavaUnderRoof(w, x, z);
-    const top = Math.min(WORLD_HEIGHT - 2, w.getHeight(x, z) + 1);
-    for (let y = top; y > Math.max(0, top - 24); y--) {
+    const top = Math.min(MAX_Y - 2, w.getHeight(x, z) + 1);
+    for (let y = top; y > Math.max(w.minY, top - 24); y--) {
       const floor = w.getBlockOr(x, y - 1, z, AIR);
       if (type === 'turtle' && y >= w.seaLevel + 4) continue; // vanilla checkTurtleSpawnRules
       if (!spawnsOn(type, floor) || !biomeAllows(type, floor, this.biomeAt(x, z))) continue;

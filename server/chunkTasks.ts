@@ -4,6 +4,7 @@ import { FRAME_CHUNK } from '../src/net/wire';
 import { decodeChunk, encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
 import { Chunk } from '../src/world/Chunk';
 import { createGenerator, type ChunkGenerator, type GeneratedChunk } from '../src/world/gen/TerrainGenerator';
+import { deepen } from '../src/world/deepen';
 import { dimensionType } from '../src/world/dimensions';
 import { computeChunkLight, type ChunkLight } from '../src/world/light';
 
@@ -14,7 +15,7 @@ import { computeChunkLight, type ChunkLight } from '../src/world/light';
 export interface Terrain { dimension: string; seed: number; generator: number }
 export type ChunkTask =
   | { op: 'generate'; terrain: Terrain; cx: number; cz: number }
-  | { op: 'load'; dimension: string; blob: Uint8Array }
+  | { op: 'load'; terrain: Terrain; blob: Uint8Array }
   /** Where a new world begins. */
   | { op: 'spawn'; terrain: Terrain }
   /** Ready to send, or to store (`whole`). */
@@ -59,7 +60,14 @@ export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; 
       return { cx: t.cx, cz: t.cz, sections: g.sections, biomes: g.biomes, light, fluidTicks: g.fluidTicks, left: g.left, packet };
     }
     case 'load': {
-      const e = unpackEncoded(inflateRawSync(t.blob)), c = decodeChunk(e, dimensionType(t.dimension).hasSkyLight);
+      let e = unpackEncoded(inflateRawSync(t.blob)), c = decodeChunk(e, dimensionType(t.terrain.dimension).hasSkyLight);
+      if (c.shallow) {
+        // From before Stage 8.6: its depths go under it, and players get it whole.
+        const under = generatorOf(t.terrain).under?.(e.cx, e.cz);
+        if (under) c = deepen(c, under);
+        e = encodeChunk(c);
+        delete e.entities; delete e.blockEntities; delete e.ticks;
+      }
       return {
         cx: e.cx, cz: e.cz, sections: c.sections, biomes: c.biomes, light: { light: c.light, fill: c.lightFill },
         extra: { pendingTicks: c.pendingTicks, entities: c.entities, blockEntities: c.blockEntities, hasSavedEntities: c.hasSavedEntities }, packet: frame(e),

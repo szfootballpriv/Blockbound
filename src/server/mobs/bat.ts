@@ -33,7 +33,7 @@ export function tickBat(m: Mob, env: MobEnv): void {
     return;
   }
   const cell = (t: { x: number; y: number; z: number }) => (t.x + 0.5 - m.x) ** 2 + (t.y + 0.5 - m.y) ** 2 + (t.z + 0.5 - m.z) ** 2;
-  if (m.flitTo && (env.world.getBlockOr(m.flitTo.x, m.flitTo.y, m.flitTo.z, 1) !== AIR || m.flitTo.y <= 0)) m.flitTo = null;
+  if (m.flitTo && (env.world.getBlockOr(m.flitTo.x, m.flitTo.y, m.flitTo.z, 1) !== AIR || m.flitTo.y <= env.world.minY)) m.flitTo = null;
   if (!m.flitTo || r(30) === 0 || cell(m.flitTo) < 4) {
     m.flitTo = { x: Math.floor(m.x + r(7) - r(7)), y: Math.floor(m.y + r(6) - 2), z: Math.floor(m.z + r(7) - r(7)) };
   }

@@ -1,3 +1,4 @@
+import { MIN_Y, SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import { Chunk } from '../../src/world/Chunk';
 import { World } from '../../src/world/World';
@@ -19,17 +20,21 @@ const quads = (m: ReturnType<typeof mesh>) => (m.opaque ? m.opaque.vertexCount /
 describe('chunk storage', () => {
   it('stores blocks, frees empty sections and tracks the heightmap', () => {
     const c = new Chunk(0, 0);
-    expect(c.sections[4]).toBeNull();
+    expect(c.sections[4 + SECTION_ZERO]).toBeNull();
     c.set(3, 70, 5, B.STONE);
     expect(c.get(3, 70, 5)).toBe(B.STONE);
     expect(c.getHeight(3, 5)).toBe(71);
     c.set(3, 72, 5, B.GLASS); // not opaque: heightmap unchanged
     expect(c.getHeight(3, 5)).toBe(71);
     c.set(3, 70, 5, B.AIR);
-    expect(c.getHeight(3, 5)).toBe(0);
+    expect(c.getHeight(3, 5)).toBe(MIN_Y);
     c.set(3, 72, 5, B.AIR);
-    expect(c.sections[4]).toBeNull();
-    expect(c.get(0, -1, 0)).toBe(B.AIR);
+    expect(c.sections[4 + SECTION_ZERO]).toBeNull();
+    c.set(3, MIN_Y, 5, B.BEDROCK);
+    expect(c.get(3, -64, 5)).toBe(B.BEDROCK);
+    expect(c.sections[0]![5 << 4 | 3]).toBe(B.BEDROCK);
+    expect(c.getHeight(3, 5)).toBe(MIN_Y + 1);
+    expect(c.get(0, MIN_Y - 1, 0)).toBe(B.AIR);
     expect(c.get(0, 256, 0)).toBe(B.AIR);
   });
 

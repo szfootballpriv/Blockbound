@@ -4,7 +4,7 @@ import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER } from '../../src/worl
 import { WorldSim } from '../../src/server/WorldSim';
 import { decodeChunk, encodeChunk } from '../../src/save/chunkCodec';
 import type { World } from '../../src/world/World';
-import { flatWorld } from './helpers';
+import { flatWorld, shallowSave } from './helpers';
 
 /** Flat world (grass at y=63, so fluids sit at y=64) with a simulation and no players (no random ticks). */
 function setup(): { w: World; sim: WorldSim } {
@@ -212,9 +212,7 @@ describe('scheduled ticks persist', () => {
 
   it('decodes chunks saved before ticks were stored (format 1)', () => {
     const { w } = setup();
-    const e = encodeChunk(w.getChunk(0, 0)!);
-    const v1 = { ...e, v: 1 as const, ticks: undefined };
-    const c = decodeChunk(v1 as typeof e);
+    const c = decodeChunk(shallowSave(encodeChunk(w.getChunk(0, 0)!), 1));
     expect(c.pendingTicks).toBeNull();
     expect(c.get(0, 63, 0)).toBe(B.GRASS_BLOCK);
   });

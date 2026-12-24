@@ -64,7 +64,8 @@ describe.each([['SQLite', join(dir, 'w.db')], ...(pg ? [['PostgreSQL', pg]] : []
     hell().blockEntities.spawners.get(cage.join())!.mob = 'blaze';
     await wait(200);
     hell().mobs.spawn('piglin_brute', door.x + 0.5, 101, door.z + 0.5).persistent = true;
-    const left = structuredClone(items()), folk = () => { const o: Record<string, number> = {}; for (const m of hell().mobs.mobs.values()) if (m.persistent && m.type !== 'blaze') o[m.type] = (o[m.type] ?? 0) + 1; return o; };
+    // (Not the blaze's own, nor an enderman: one that came by and picked up a block stays for good too.)
+    const left = structuredClone(items()), folk = () => { const o: Record<string, number> = {}; for (const m of hell().mobs.mobs.values()) if (m.persistent && m.type !== 'blaze' && m.type !== 'enderman') o[m.type] = (o[m.type] ?? 0) + 1; return o; };
     const people = folk(), cells = [...hell().blockEntities.spawners.keys()].sort();
     const old = [a, b];
     await app.stop();

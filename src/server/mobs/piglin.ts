@@ -1,4 +1,4 @@
-import { GILDED_BLACKSTONE, GOLD_BLOCK, GOLD_ORE, NETHER_GOLD_ORE, SOUL_FIRE, BLOCKS } from '../../world/blocks';
+import { DEEP_ORE, GILDED_BLACKSTONE, GOLD_BLOCK, GOLD_ORE, NETHER_GOLD_ORE, SOUL_FIRE, BLOCKS } from '../../world/blocks';
 import { getItem } from '../../inventory/items';
 import { ENCHANTED_BOOK } from '../../inventory/enchantments';
 import { potionItem } from '../../inventory/potions';
@@ -32,7 +32,7 @@ const NUGGET = 'blockbound:gold_nugget';
 /** vanilla #piglin_loved. */
 export function lovedByPiglins(item: string): boolean {
   const id = item.replace('blockbound:', '');
-  return id.startsWith('golden_') || /^(gold_block|gilded_blackstone|gold_ingot|glistering_melon_slice|raw_gold|gold_ore|nether_gold_ore|raw_gold_block|clock|bell)$/.test(id);
+  return id.startsWith('golden_') || /^(gold_block|gilded_blackstone|gold_ingot|glistering_melon_slice|raw_gold|(deepslate_|nether_)?gold_ore|raw_gold_block|clock|bell)$/.test(id);
 }
 const FOOD: ReadonlySet<string> = new Set(['blockbound:porkchop', 'blockbound:cooked_porkchop']);
 const PREFERRED: ReadonlySet<string> = new Set(['blockbound:crossbow', 'blockbound:golden_spear']);
@@ -40,7 +40,7 @@ const REPELLENTS: ReadonlySet<string> = new Set(['blockbound:soul_torch']);
 /** vanilla #piglin_repellents. */
 const REPELS: ReadonlySet<number> = new Set([SOUL_FIRE, ...BLOCKS.filter((b) => /soul_(wall_)?torch/.test(b.name)).map((b) => b.id)]);
 /** vanilla #guarded_by_piglins: blocks whose breaking angers them. */
-export const GUARDED: ReadonlySet<number> = new Set([GOLD_BLOCK, GILDED_BLACKSTONE, GOLD_ORE, NETHER_GOLD_ORE, ...BLOCKS.filter((b) => /^blockbound:(chest|trapped_chest|barrel)(_|$)/.test(b.name)).map((b) => b.id)]);
+export const GUARDED: ReadonlySet<number> = new Set([GOLD_BLOCK, GILDED_BLACKSTONE, GOLD_ORE, DEEP_ORE.gold, NETHER_GOLD_ORE, ...BLOCKS.filter((b) => /^blockbound:(chest|trapped_chest|barrel)(_|$)/.test(b.name)).map((b) => b.id)]);
 
 const isPiglin = (o: Mob) => o.type === 'piglin' || o.type === 'piglin_brute';
 /** Has it nothing against this player (vanilla PiglinAi.isWearingSafeArmor)? */

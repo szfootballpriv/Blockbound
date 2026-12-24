@@ -1,23 +1,24 @@
 import { World } from '../../src/world/World';
 import { Chunk } from '../../src/world/Chunk';
 import * as B from '../../src/world/blocks';
+import type { EncodedChunk } from '../../src/save/chunkCodec';
+import { SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO } from '../../src/world/constants';
 import type { DimensionType } from '../../src/world/dimensions';
 import { OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
 
 /** A world of flat chunks: bedrock at 0, stone 1..groundY-2, dirt, grass at groundY-1. */
 export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType): World {
   const w = new World(dimension);
-  for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) {
-    const c = new Chunk(cx, cz);
-    for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
-      c.set(x, 0, z, B.BEDROCK);
-      for (let y = 1; y < groundY - 2; y++) c.set(x, y, z, B.STONE);
-      c.set(x, groundY - 2, z, B.DIRT);
-      c.set(x, groundY - 1, z, B.GRASS_BLOCK);
+  // (The same column everywhere, so whole layers at a time: tests make hundreds of these.)
+  const layers = () => {
+    const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
+    for (let y = 0; y < groundY; y++) {
+      const si = (y >> 4) + SECTION_ZERO, s = sections[si] ??= new Uint16Array(SECTION_VOLUME), o = (y & 15) << 8;
+      s.fill(y === 0 ? B.BEDROCK : y < groundY - 2 ? B.STONE : y < groundY - 1 ? B.DIRT : B.GRASS_BLOCK, o, o + 256);
     }
-    c.relight();
-    w.addChunk(c);
-  }
+    return sections;
+  };
+  for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) w.addChunk(new Chunk(cx, cz, layers()));
   return w;
 }
 
@@ -41,4 +42,23 @@ export function hashSections(sections: (Uint16Array | null)[]): number {
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s[i], 16777619);
   }
   return h >>> 0;
+}
+
+/** The chunk as a save from before Stage 8.6 holds it: format `v`, its first section at y 0. */
+export function shallowSave(e: EncodedChunk, v: 1 | 2 | 3 = 3): EncodedChunk {
+  let skip = SECTION_ZERO * SECTION_VOLUME;
+  const runs: number[] = [];
+  for (let i = 0; i < e.runs.length; i += 2) {
+    const n = Math.min(skip, e.runs[i + 1]);
+    skip -= n;
+    if (e.runs[i + 1] > n) runs.push(e.runs[i], e.runs[i + 1] - n);
+  }
+  return { ...e, v, runs: Uint16Array.from(runs), sectionCount: e.sectionCount - SECTION_ZERO, ...(v === 1 ? { ticks: undefined } : {}) };
+}
+
+/** The land of an older world from y 0 up, with its floor as it was: of all that, only the bedrock at 0 to 4 has since become deepslate. */
+export function oldLand(sections: (Uint16Array | null)[]): (Uint16Array | null)[] {
+  const up = sections.slice(SECTION_ZERO), floor = up[0] = up[0]!.slice();
+  for (let i = 0; i < 5 << 8; i++) if (floor[i] === B.DEEPSLATE) floor[i] = B.BEDROCK;
+  return up;
 }

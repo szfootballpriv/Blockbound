@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import { getItem } from '../../src/inventory/items';
@@ -14,7 +15,7 @@ const SEED = 777, over = new OverworldGenerator(SEED, 3), hell = new NetherGener
 const look = (g: Gen) => {
   const made = new Map<string, GeneratedChunk>();
   const chunk = (cx: number, cz: number) => { const k = `${cx},${cz}`; let c = made.get(k); if (!c) made.set(k, c = g.generate(cx, cz)); return c; };
-  return { chunk, get: (x: number, y: number, z: number) => chunk(x >> 4, z >> 4).sections[y >> 4]?.[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] ?? B.AIR };
+  return { chunk, get: (x: number, y: number, z: number) => chunk(x >> 4, z >> 4).sections[(y >> 4) + SECTION_ZERO]?.[(y & 15) << 8 | (z & 15) << 4 | (x & 15)] ?? B.AIR };
 };
 const all = (r: Ruins, n = 6): Ruin[] => { const out: Ruin[] = []; for (let z = -n; z < n; z++) for (let x = -n; x < n; x++) { const p = r.region(x, z); if (p) out.push(p); } return out; };
 /** Everything in the box of a ruin. */
@@ -59,13 +60,13 @@ describe('ruined portals', () => {
     const one = a.generate(cx, cz); b.generate(cx + 1, cz + 1); b.generate(cx, cz + 1); expect(b.generate(cx, cz).sections).toEqual(one.sections);
   });
   it('come only in new worlds: those from before keep their land', () => {
-    expect(CURRENT_GENERATOR).toBe(3);
+    expect(CURRENT_GENERATOR).toBeGreaterThanOrEqual(3);
     for (const d of ['blockbound:overworld', 'blockbound:the_nether']) { const old = createGenerator(d, SEED, 2) as unknown as Gen; expect(old.ruins).toBeNull(); expect((createGenerator(d, SEED) as unknown as Gen).ruins).not.toBeNull(); }
     const p = all(over.ruins!, 2)[0], old = new OverworldGenerator(SEED, 2).generate(p.x >> 4, p.z >> 4); let odd = 0;
     for (const s of old.sections) if (s) for (const id of s) if (id === B.OBSIDIAN || id === B.NETHERRACK || id === B.MAGMA_BLOCK) odd++;
     expect(odd).toBe(0); expect(old.left).toBeUndefined();
     // Away from any ruin and from water, the land is the same.
-    let same = 0; for (let cx = 0; cx < 12; cx++) if (!over.ruins!.near(cx, 5).length) { const x = over.generate(cx, 5), y = new OverworldGenerator(SEED, 2).generate(cx, 5); let diff = 0; x.sections.forEach((s, i) => { if (s) for (let k = 0; k < s.length; k++) if (s[k] !== y.sections[i]![k] && s[k] !== B.MAGMA_BLOCK && !CURRENT[s[k]]) diff++; }); expect(diff).toBe(0); same++; }
+    let same = 0; for (let cx = 0; cx < 12; cx++) if (!over.ruins!.near(cx, 5).length) { const x = new OverworldGenerator(SEED, 3).generate(cx, 5), y = new OverworldGenerator(SEED, 2).generate(cx, 5); let diff = 0; x.sections.forEach((s, i) => { if (s) for (let k = 0; k < s.length; k++) if (s[k] !== y.sections[i]![k] && s[k] !== B.MAGMA_BLOCK && !CURRENT[s[k]]) diff++; }); expect(diff).toBe(0); same++; }
     expect(same).toBeGreaterThan(0);
   });
   it('hold what a portal needs', () => {
@@ -83,7 +84,7 @@ describe('magma under water', () => {
       if (over.surfaceAt(cx * 16 + 8, cz * 16 + 8) > 50 || over.ruins!.near(cx, cz).length) continue;
       const c = v.chunk(cx, cz);
       for (let y = 5; y < 62; y++) for (let z = 1; z < 15; z++) for (let x = 1; x < 15; x++) {
-        const at = (dx: number, dy: number, dz: number) => c.sections[(y + dy) >> 4]?.[((y + dy) & 15) << 8 | (z + dz) << 4 | (x + dx)] ?? B.AIR;
+        const at = (dx: number, dy: number, dz: number) => c.sections[((y + dy) >> 4) + SECTION_ZERO]?.[((y + dy) & 15) << 8 | (z + dz) << 4 | (x + dx)] ?? B.AIR;
         if (at(0, 0, 0) !== B.MAGMA_BLOCK) continue;
         magma++;
         for (const [dx, dy, dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1], [0, -1, 0]]) expect(B.FLUID_KIND[at(dx, dy, dz)] === 0 && at(dx, dy, dz) !== B.AIR).toBe(true);

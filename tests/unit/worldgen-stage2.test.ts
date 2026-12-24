@@ -3,11 +3,13 @@ import { OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
 import type { GeneratedChunk } from '../../src/world/gen/ChunkGenerator';
 import * as B from '../../src/world/blocks';
 import { biomeById, biomeByName } from '../../src/world/biomes';
-import { SEA_LEVEL } from '../../src/world/constants';
-import { hashSections } from './helpers';
+import { MIN_Y, SEA_LEVEL, SECTION_ZERO } from '../../src/world/constants';
+import { hashSections, oldLand } from './helpers';
 
 const SEED = 12345;
-const gen = new OverworldGenerator(SEED);
+/** Worlds of version 2, from long before the land went below y 0: they keep all of this (the ground of newer ones: deep.test.ts). */
+const OLD = 2;
+const gen = new OverworldGenerator(SEED, OLD);
 const cache = new Map<string, GeneratedChunk>();
 function chunk(cx: number, cz: number): GeneratedChunk {
   const k = `${cx},${cz}`;
@@ -16,13 +18,13 @@ function chunk(cx: number, cz: number): GeneratedChunk {
   return c;
 }
 function block(c: GeneratedChunk, x: number, y: number, z: number): number {
-  if (y < 0 || y > 255) return -1;
-  return c.sections[y >> 4]?.[((y & 15) << 8) | (z << 4) | x] ?? B.AIR;
+  if (y < MIN_Y || y > 255) return -1;
+  return c.sections[(y >> 4) + SECTION_ZERO]?.[((y & 15) << 8) | (z << 4) | x] ?? B.AIR;
 }
 function countIn(c: GeneratedChunk, ids: Set<number>, filter?: (y: number) => boolean): number {
   let n = 0;
   for (let sy = 0; sy < 16; sy++) {
-    const s = c.sections[sy];
+    const s = c.sections[sy + SECTION_ZERO];
     if (!s) continue;
     for (let i = 0; i < 4096; i++) if (ids.has(s[i]) && (!filter || filter(sy * 16 + (i >> 8)))) n++;
   }
@@ -117,7 +119,7 @@ describe('stage 2 generation: underground', () => {
   const oreY = (id: number) => {
     const ys: number[] = [];
     for (const c of all) for (let sy = 0; sy < 16; sy++) {
-      const s = c.sections[sy];
+      const s = c.sections[sy + SECTION_ZERO];
       if (s) for (let i = 0; i < 4096; i++) if (s[i] === id) ys.push(sy * 16 + (i >> 8));
     }
     return ys;
@@ -163,7 +165,7 @@ describe('stage 2 generation: underground', () => {
   it('carves caves of several kinds without flooding them', () => {
     let air = 0, deepAir = 0;
     for (const c of all) for (let sy = 0; sy < 4; sy++) {
-      const s = c.sections[sy];
+      const s = c.sections[sy + SECTION_ZERO];
       if (!s) continue;
       for (let i = 0; i < 4096; i++) if (s[i] === B.AIR) { air++; if (sy * 16 + (i >> 8) < 20) deepAir++; }
     }
@@ -171,8 +173,8 @@ describe('stage 2 generation: underground', () => {
     expect(frac).toBeGreaterThan(0.02);
     expect(frac).toBeLessThan(0.15);
     expect(deepAir).toBeGreaterThan(0); // caves at different elevations
-    // Bedrock floor stays intact.
-    for (const c of all) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) expect(block(c, x, 0, z)).toBe(B.BEDROCK);
+    // The floor stays intact, and so does the one they had at y 0 (now of deepslate).
+    for (const c of all) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) { expect(block(c, x, MIN_Y, z)).toBe(B.BEDROCK); expect(block(c, x, 0, z)).toBe(B.DEEPSLATE); }
   });
 
   it('never leaves still water or lava hanging next to air (unless it is a ticked spring)', () => {
@@ -182,7 +184,7 @@ describe('stage 2 generation: underground', () => {
       const c = chunk(cx, cz);
       const ticked = new Set(c.fluidTicks ?? []);
       springs += ticked.size;
-      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = 1; y < 200; y++) {
+      for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) for (let y = MIN_Y + 1; y < 200; y++) {
         const id = block(c, x, y, z);
         if (!B.FLUID_KIND[id] || ticked.has((y << 8) | (z << 4) | x)) continue;
         const wx = cx * 16 + x, wz = cz * 16 + z;
@@ -233,7 +235,7 @@ describe('stage 2 generation: water and borders', () => {
   });
 
   it('is deterministic: fixed fingerprints for the current generator', () => {
-    const g2 = new OverworldGenerator(SEED);
+    const g2 = new OverworldGenerator(SEED, OLD);
     for (const [cx, cz] of [[0, 0], [-7, 3], [12, -9]]) {
       expect(hashSections(g2.generate(cx, cz).sections)).toBe(hashSections(chunk(cx, cz).sections));
     }
@@ -242,10 +244,10 @@ describe('stage 2 generation: water and borders', () => {
     // their version. Plants that only stand on it, column by column, leave no
     // seam and may simply be added (Stage 5: seagrass), and so may infested
     // stone, which nobody can tell from the stone it replaces.
-    expect(hashSections(chunk(0, 0).sections).toString(16)).toMatchSnapshot();
-    expect(hashSections(chunk(-7, 3).sections).toString(16)).toMatchSnapshot();
+    expect(hashSections(oldLand(chunk(0, 0).sections)).toString(16)).toMatchSnapshot();
+    expect(hashSections(oldLand(chunk(-7, 3).sections)).toString(16)).toMatchSnapshot();
     // With its silverfish taken out, the mountain chunk is the one there was before them.
     const plain = chunk(-7, 3).sections.map((s) => (s ? s.map((id) => (id === B.INFESTED_STONE ? B.STONE : id)) : s));
-    expect(hashSections(plain).toString(16)).toBe('f02359a6');
+    expect(hashSections(oldLand(plain)).toString(16)).toBe('f02359a6');
   });
 });

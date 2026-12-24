@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import * as BIO from '../../src/world/biomes';
@@ -167,7 +168,7 @@ describe('chunks with a structure in them', () => {
       let same = 0, all = 0;
       for (const [k, s] of bare.sheets) {
         const [x, z] = k.split(',').map(Number), g = gen.generate(x, z);
-        for (let y = m.box.y0; y <= m.box.y1; y++) for (let i = 0; i < 256; i++) { const id = s.out[y << 8 | i]; if (id === B.NETHER_BRICKS || id === B.POLISHED_BLACKSTONE_BRICKS) { all++; if (g.sections[y >> 4]?.[(y & 15) << 8 | i] === id) same++; } }
+        for (let y = m.box.y0; y <= m.box.y1; y++) for (let i = 0; i < 256; i++) { const id = s.out[y << 8 | i]; if (id === B.NETHER_BRICKS || id === B.POLISHED_BLACKSTONE_BRICKS) { all++; if (g.sections[(y >> 4) + SECTION_ZERO]?.[(y & 15) << 8 | i] === id) same++; } }
       }
       expect(all).toBeGreaterThan(300);
       expect(same).toBe(all);

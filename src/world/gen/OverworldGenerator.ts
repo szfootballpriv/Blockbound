@@ -1,10 +1,13 @@
 import {
-  CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_VOLUME, WORLD_HEIGHT, columnIndex, sectionIndex,
+  CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_ZERO, MAX_Y, columnIndex,
 } from '../constants';
 import * as B from '../blocks';
 import * as BIO from '../biomes';
 import { FractalNoise, smoothstep } from './noise';
 import { Random, mix32 } from './random';
+import { ProtoChunk, hash4, hashF } from './proto';
+import { Deep } from './deep';
+import { putUnder } from '../deepen';
 import { Climate, newColumnClimate, type ColumnClimate } from './climate';
 import {
   F_CHEESE, F_NOODLE_A, F_NOODLE_B, F_SPAG_A, F_SPAG_B, F_TERRAIN, F_WIDTH, FIELDS, LAT_H, NoiseLattice, columnLevels, levelValue,
@@ -17,7 +20,9 @@ import type { StructureChest } from './nether/structures/draw';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 
 /**
- * Stage 2 overworld generator (version 2; version 3 adds the steps marked 3).
+ * Stage 2 overworld generator (version 2; version 3 adds the steps marked 3;
+ * version 4 has the underground of deep.ts in place of steps 4, 5, 7 and 11,
+ * and the versions before get theirs from it below y 0).
  *
  * Pipeline per chunk column:
  *   1. climate       2D climate noise -> terrain height, 3D amplitude, biome (climate.ts)
@@ -66,12 +71,6 @@ function isWetHeight(h: number): boolean {
   return Math.floor(h) < SEA_LEVEL;
 }
 
-function hash4(a: number, b: number, c: number, d: number): number {
-  let h = mix32(a ^ 0x9e3779b9);
-  h = mix32(h ^ Math.imul(b | 0, 0x85ebca6b));
-  h = mix32(h ^ Math.imul(c | 0, 0xc2b2ae35));
-  return mix32(h ^ Math.imul(d | 0, 0x27d4eb2f));
-}
 /**
  * Seagrass per biome: the share of the floor it covers and how much of it is
  * tall (vanilla SEAGRASS_* placements: 32 to 80 tries a chunk, 30-80% tall;
@@ -88,48 +87,6 @@ function ruinLand(biome: number): RuinLand {
   const name = BIO.biomeById(biome).name.slice('blockbound:'.length);
   return /ocean/.test(name) ? 'ocean' : name === 'desert' ? 'desert' : /jungle/.test(name) ? 'jungle' : name === 'swamp' ? 'swamp'
     : /badlands|windswept|plateau|peaks|slopes|stony|meadow/.test(name) ? 'mountain' : 'plain';
-}
-
-function hashF(a: number, b: number, c: number, d: number): number {
-  return hash4(a, b, c, d) / 4294967296;
-}
-
-/** Mutable chunk being generated. */
-class ProtoChunk {
-  readonly sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
-  readonly biomes = new Uint8Array(COLUMN_AREA);
-  readonly fluidTicks: number[] = [];
-  constructor(readonly cx: number, readonly cz: number) {}
-
-  get(x: number, y: number, z: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return B.AIR;
-    const s = this.sections[y >> 4];
-    return s ? s[sectionIndex(x, y & 15, z)] : B.AIR;
-  }
-
-  set(x: number, y: number, z: number, id: number): void {
-    if (y < 0 || y >= WORLD_HEIGHT) return;
-    let s = this.sections[y >> 4];
-    if (!s) {
-      if (id === B.AIR) return;
-      s = this.sections[y >> 4] = new Uint16Array(SECTION_VOLUME);
-    }
-    s[sectionIndex(x, y & 15, z)] = id;
-  }
-
-  /** Get using world coordinates; outside the chunk returns -1. */
-  getWorld(wx: number, y: number, wz: number): number {
-    const lx = wx - this.cx * CHUNK_SIZE, lz = wz - this.cz * CHUNK_SIZE;
-    if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) return -1;
-    return this.get(lx, y, lz);
-  }
-
-  /** Set using world coordinates, ignoring positions outside this chunk. */
-  setWorld(wx: number, y: number, wz: number, id: number, replace: (prev: number) => boolean): void {
-    const lx = wx - this.cx * CHUNK_SIZE, lz = wz - this.cz * CHUNK_SIZE;
-    if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE || y < 0 || y >= WORLD_HEIGHT) return;
-    if (replace(this.get(lx, y, lz))) this.set(lx, y, lz, id);
-  }
 }
 
 // Replacement rules for tree placement.
@@ -155,6 +112,10 @@ interface LakeSpec {
 }
 
 export class OverworldGenerator implements ChunkGenerator {
+  /** The caves and all else underground since version 4, and what is below y 0 in versions before. */
+  readonly deep: Deep;
+  /** The new underground, all the way up? */
+  private readonly whole: boolean;
   readonly id = 'blockbound:overworld';
   readonly climate: Climate;
   readonly lattice: NoiseLattice;
@@ -181,6 +142,9 @@ export class OverworldGenerator implements ChunkGenerator {
       cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
     });
     this.climate = new Climate(seed);
+    this.whole = version >= 4;
+    this.deep = new Deep(seed, { surface: (x, z) => this.surfaceAt(x, z), biome: (x, z) => this.climateAt(x, z).biome }, !this.whole);
+    if (!this.whole) this.under = (cx, cz) => this.deep.under(cx, cz);
     this.lattice = new NoiseLattice(seed);
     const rng = new Random(seed ^ 0x0f7e2a);
     this.surfaceNoise = new FractalNoise(rng.nextUint(), 3, 0.5);
@@ -192,6 +156,9 @@ export class OverworldGenerator implements ChunkGenerator {
     this.flowerNoise = new FractalNoise(rng.nextUint(), 2, 0.5);
     this.badlandsBands = this.makeBands(rng);
   }
+
+  /** Worlds from before version 4 end at y 0: what goes below (see world/deepen.ts). */
+  readonly under?: (cx: number, cz: number) => GeneratedChunk;
 
   // ---------------------------------------------------------------------------
   // Pure column queries (shared by generation and cross-chunk features)
@@ -241,7 +208,7 @@ export class OverworldGenerator implements ChunkGenerator {
 
   private scanSurface(c: ColumnClimate, levels: Float64Array): number {
     if (c.amp === 0) return Math.floor(c.height);
-    const top = Math.min(WORLD_HEIGHT - 2, Math.ceil(c.height + c.amp * 1.7) + 1);
+    const top = Math.min(MAX_Y - 2, Math.ceil(c.height + c.amp * 1.7) + 1);
     const bottom = Math.max(1, Math.floor(c.height - c.amp * 1.7) - 1);
     for (let y = top; y >= bottom; y--) if (this.density(c, levels, y) > 0) return y;
     return bottom;
@@ -296,6 +263,7 @@ export class OverworldGenerator implements ChunkGenerator {
   /** Pure single-block query: is (x, y, z) open (carved) after the cave stage? */
   isCarvedAt(x: number, y: number, z: number): boolean {
     const s = this.surfaceAt(x, z);
+    if (this.whole) return this.openAt(x, y, z, s) >= 0;
     if (y > s || y < CAVE_MIN_Y) return false;
     columnLevels(this.lattice, x, z, this.levels);
     const c = this.climateAt(x, z);
@@ -304,8 +272,32 @@ export class OverworldGenerator implements ChunkGenerator {
     return this.carved(y, s, this.levels, this.ravineAt(x, z));
   }
 
+  /** Version 4: what the caves leave of a block, -1 for rock. */
+  private openAt(x: number, y: number, z: number, s: number): number {
+    if (y > s) return -1;
+    const floor = this.seaFloor(x, z), what = this.deep.openAt(x, y, z, s, floor);
+    if (what >= 0 || !this.gorge(y, s, this.ravineAt(x, z))) return what;
+    return floor === null ? this.deep.caves.content(x, y, z, -1) : s < SEA_LEVEL && y <= SEA_LEVEL ? B.WATER : -1;
+  }
+  /** Version 4: the lowest floor of a sea or river on this column or within two of it, or null. */
+  private seaFloor(x: number, z: number): number | null {
+    let low: number | null = null;
+    for (let dz = -BORDER; dz <= BORDER; dz++) for (let dx = -BORDER; dx <= BORDER; dx++) {
+      const h = this.climateAt(x + dx, z + dz).height;
+      if (isWetHeight(h) && (low === null || h < low)) low = Math.floor(h);
+    }
+    return low;
+  }
+  /** Is this block in a ravine that is open to the sky? */
+  private gorge(y: number, s: number, rav: { floor: number; strength: number; dist: number } | null): boolean {
+    if (!rav || y < rav.floor || y > s) return false;
+    const t = (y - (rav.floor + s) / 2) / ((s - rav.floor) / 2 + 1);
+    return rav.dist < 0.03 * rav.strength * Math.sqrt(Math.max(0, 1 - t * t * t * t));
+  }
+
   /** What of a column is rock, once caves are cut into it. */
   private groundColumn(x: number, z: number): (y: number) => boolean {
+    if (this.whole) { const s = this.surfaceAt(x, z); return (y) => y <= s && this.openAt(x, y, z, s) < 0; }
     const s = this.surfaceAt(x, z), levels = new Float64Array(LAT_H * FIELDS), rav = this.ravineAt(x, z), dry = !isWetHeight(this.climateAt(x, z).height), kept = dry && this.nearWet(x, z);
     columnLevels(this.lattice, x, z, levels);
     return (y) => y <= s && ((kept && y <= SEA_LEVEL + 1) || !this.carved(y, s, levels, rav));
@@ -340,7 +332,7 @@ export class OverworldGenerator implements ChunkGenerator {
       surf[dz * P + dx] = this.surfaceAt(ox + dx - BORDER, oz + dz - BORDER);
     }
     const finalTop = new Int32Array(COLUMN_AREA); // top terrain block after hoodoos (pre-carve)
-    const levels = new Float64Array(LAT_H * FIELDS);
+    const levels = new Float64Array(LAT_H * FIELDS), floors: (number | null)[] = [], top = (x: number, z: number) => surf[(z + BORDER) * P + x + BORDER];
 
     for (let z = 0; z < CHUNK_SIZE; z++) {
       for (let x = 0; x < CHUNK_SIZE; x++) {
@@ -365,6 +357,12 @@ export class OverworldGenerator implements ChunkGenerator {
             if (wet[pi + dz * P + dx]) { nearWetCol = true; break; }
           }
         }
+        if (this.whole) {
+          let low: number | null = null;
+          for (let dz = -BORDER; dz <= BORDER; dz++) for (let dx = -BORDER; dx <= BORDER; dx++) { const i = pi + dz * P + dx; if (wet[i] && (low === null || cols[i].height < low)) low = Math.floor(cols[i].height); }
+          floors.push(low);
+          continue;
+        }
         const rav = this.ravineAt(wx, wz);
         for (let y = CAVE_MIN_Y; y <= s; y++) {
           if (!this.carved(y, s, levels, rav)) continue;
@@ -375,16 +373,27 @@ export class OverworldGenerator implements ChunkGenerator {
           else chunk.set(x, y, z, y <= LAVA_LEVEL ? B.LAVA : B.AIR);
         }
         // A plant or snow can't float over a carved opening.
-        if (s + 1 < WORLD_HEIGHT && chunk.get(x, s, z) === B.AIR) chunk.set(x, s + 1, z, chunk.get(x, s + 1, z) === B.WATER ? B.WATER : B.AIR);
+        if (s + 1 < MAX_Y && chunk.get(x, s, z) === B.AIR) chunk.set(x, s + 1, z, chunk.get(x, s + 1, z) === B.WATER ? B.WATER : B.AIR);
+      }
+    }
+
+    if (this.whole) {
+      this.deep.carve(chunk, top, (x, z) => floors[z << 4 | x], (x, z) => { const rav = this.ravineAt(ox + x, oz + z); return rav && ((y) => this.gorge(y, top(x, z), rav)); });
+      for (let z = 0; z < CHUNK_SIZE; z++) for (let x = 0; x < CHUNK_SIZE; x++) {
+        const s = top(x, z);
+        if (s + 1 < MAX_Y && (chunk.get(x, s, z) === B.AIR || B.FLUID_KIND[chunk.get(x, s, z)])) chunk.set(x, s + 1, z, chunk.get(x, s + 1, z) === B.WATER ? B.WATER : B.AIR);
       }
     }
 
     // 5. Stone blobs and ores.
-    this.placeOres(chunk, cols);
+    if (this.whole) this.deep.ores(chunk); else this.placeOres(chunk, cols);
     // 6. Lakes.
     this.placeLakes(chunk);
-    // 7. Springs.
-    this.placeSprings(chunk, surf, wet);
+    // 7. Springs, and water in caves that has somewhere to go.
+    if (this.whole) {
+      this.deep.springs(chunk, top, (x, z) => wet[(z + BORDER) * P + x + BORDER] > 0);
+      this.deep.flows(chunk, (x, z) => Math.min(top(x, z), SEA_LEVEL), (x, y, z) => this.openAt(x, y, z, this.surfaceAt(x, z)));
+    } else this.placeSprings(chunk, surf, wet);
     // 7b. Ruined portals.
     const chests: StructureChest[] = [];
     this.ruins?.draw({
@@ -398,9 +407,15 @@ export class OverworldGenerator implements ChunkGenerator {
     // 10. Ice and snow.
     this.freeze(chunk, cols);
     // 11. Magma under water.
-    if (this.version >= 3) this.placeMagma(chunk, surf);
+    if (this.whole) this.deep.magma(chunk);
+    else {
+      if (this.version >= 3) this.placeMagma(chunk, surf);
+      const under = this.deep.under(cx, cz);
+      putUnder(chunk.sections, under.sections);
+      for (const t of under.fluidTicks!) chunk.fluidTicks.push(t);
+    }
 
-    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(chunk.fluidTicks), ...(chests.length ? { left: { blockEntities: chests, mobs: [] } } : {}) };
+    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(new Set(chunk.fluidTicks)), ...(chests.length ? { left: { blockEntities: chests, mobs: [] } } : {}) };
   }
 
   private makeBands(rng: Random): Uint16Array {
@@ -427,16 +442,18 @@ export class OverworldGenerator implements ChunkGenerator {
 
   /** Fill terrain, sea and surface materials for one column. Returns the top terrain y. */
   private fillColumn(chunk: ProtoChunk, x: number, z: number, wx: number, wz: number, c: ColumnClimate, levels: Float64Array, s: number, slope: number): number {
+    if (this.whole) this.deep.fill(chunk, x, z, 4);
     // Bedrock floor: solid at 0, thinning out by y = 4.
-    chunk.set(x, 0, z, B.BEDROCK);
-    for (let y = 1; y <= 4; y++) chunk.set(x, y, z, hashF(this.seed, wx, y, wz) < (5 - y) / 5 ? B.BEDROCK : B.STONE);
+    else chunk.set(x, 0, z, B.BEDROCK);
+    if (!this.whole) for (let y = 1; y <= 4; y++) chunk.set(x, y, z, hashF(this.seed, wx, y, wz) < (5 - y) / 5 ? B.BEDROCK : B.STONE);
     // Stone body (3D band only where amp > 0).
     const bandLo = c.amp > 0 ? Math.max(5, Math.floor(c.height - c.amp * 1.7) - 1) : s + 1;
     for (let y = 5; y < Math.min(bandLo, s + 1); y++) chunk.set(x, y, z, B.STONE);
     if (c.amp > 0) {
-      const bandHi = Math.min(WORLD_HEIGHT - 2, Math.ceil(c.height + c.amp * 1.7) + 1);
+      const bandHi = Math.min(MAX_Y - 2, Math.ceil(c.height + c.amp * 1.7) + 1);
       for (let y = bandLo; y <= bandHi; y++) if (this.density(c, levels, y) > 0) chunk.set(x, y, z, B.STONE);
     }
+    if (this.whole) for (let y = 5; y < 8; y++) if (hashF(this.seed ^ 0xdee9, wx, y, wz) < 1 - y / 8) chunk.set(x, y, z, B.DEEPSLATE);
     let top = s;
     const biome = c.biome;
     const n = this.surfaceNoise.sample2(wx / 24, wz / 24);
@@ -566,7 +583,7 @@ export class OverworldGenerator implements ChunkGenerator {
       const h = hash4(this.seed ^ (fi * 0x3c6ef372), scx, scz, i);
       const x = scx * 16 + (h & 15), z = scz * 16 + ((h >>> 4) & 15);
       const y = f.height(((h >>> 8) & 0xffff) / 65536, ((h >>> 24) & 0xff) / 256);
-      if (y < 1 || y >= WORLD_HEIGHT - 1) continue;
+      if (y < 1 || y >= MAX_Y - 1) continue;
       placeBlob(chunk, f, x, y, z, hash4(this.seed, x, y, z ^ fi));
     }
   }
@@ -614,6 +631,7 @@ export class OverworldGenerator implements ChunkGenerator {
       if (s < y || s > y + 3) return null;
       columnLevels(this.lattice, xx, zz, levels);
       const rav = this.ravineAt(xx, zz);
+      if (this.whole) { for (let yy = y - 5; yy <= s; yy++) if (this.openAt(xx, yy, zz, s) >= 0) return null; continue; }
       for (let yy = y - 5; yy <= s; yy++) if (this.carved(yy, s, levels, rav)) return null;
     }
     return { x, y, z, blobs, minX, maxX, minZ, maxZ };
@@ -660,7 +678,7 @@ export class OverworldGenerator implements ChunkGenerator {
       const x = 1 + (h % 14), z = 1 + ((h >>> 4) % 14);
       const pi = (z + BORDER) * P + x + BORDER;
       if (wet[pi]) return;
-      const maxY = Math.min(surf[pi] + maxYOff, WORLD_HEIGHT - 2);
+      const maxY = Math.min(surf[pi] + maxYOff, MAX_Y - 2);
       if (maxY <= minY) return;
       const y = minY + ((h >>> 8) % (maxY - minY));
       if (!STONELIKE[chunk.get(x, y, z)] || !STONELIKE[chunk.get(x, y + 1, z)] || !STONELIKE[chunk.get(x, y - 1, z)]) return;
@@ -757,7 +775,7 @@ export class OverworldGenerator implements ChunkGenerator {
       const choice = this.chooseTree(c.biome, hashF(this.seed, x, z, 0x7ee7), this.surfaceAt(x, z));
       if (!choice) continue;
       const s = this.surfaceAt(x, z);
-      if (s < SEA_LEVEL || s + choice.height + 6 >= WORLD_HEIGHT) continue;
+      if (s < SEA_LEVEL || s + choice.height + 6 >= MAX_Y) continue;
       const wide = choice.kind === 'mega_jungle' || choice.kind === 'dark_oak';
       const foot = wide ? [[0, 0], [1, 0], [0, 1], [1, 1]] : [[0, 0]];
       let ok = true;
@@ -847,7 +865,7 @@ export class OverworldGenerator implements ChunkGenerator {
         const wx = ox + x, wz = oz + z;
         const c = cols[(z + BORDER) * P + x + BORDER];
         const y = tops[columnIndex(x, z)];
-        if (y + 3 >= WORLD_HEIGHT || y < 1) continue;
+        if (y + 3 >= MAX_Y || y < 1) continue;
         const ground = chunk.get(x, y, z);
         const above = chunk.get(x, y + 1, z);
         const r = hashF(this.seed, wx, wz, 0x9ea5);
@@ -856,7 +874,7 @@ export class OverworldGenerator implements ChunkGenerator {
           // Lily pads float on shallow swamp water.
           if (c.biome === BIO.SWAMP && r < 0.1) {
             let sy = y + 1;
-            while (sy < WORLD_HEIGHT - 1 && chunk.get(x, sy + 1, z) === B.WATER) sy++;
+            while (sy < MAX_Y - 1 && chunk.get(x, sy + 1, z) === B.WATER) sy++;
             if (sy - y <= 3 && chunk.get(x, sy + 1, z) === B.AIR) chunk.set(x, sy + 1, z, B.LILY_PAD);
           }
           const grass = SEAGRASS[BIO.biomeById(c.biome).name.slice('blockbound:'.length)];
@@ -899,7 +917,7 @@ export class OverworldGenerator implements ChunkGenerator {
           const x = sx + (k & 7) - ((k >>> 3) & 7), z = sz + ((k >>> 6) & 7) - ((k >>> 9) & 7);
           if (x < 0 || x > 15 || z < 0 || z > 15) continue;
           const y = tops[columnIndex(x, z)] + ((k >>> 12) & 3) - ((k >>> 14) & 3);
-          if (y < 1 || y + 1 >= WORLD_HEIGHT) continue;
+          if (y < 1 || y + 1 >= MAX_Y) continue;
           if (chunk.get(x, y, z) === B.GRASS_BLOCK && chunk.get(x, y + 1, z) === B.AIR) chunk.set(x, y + 1, z, B.SWEET_BERRY_BUSH[3]);
         }
       }
@@ -915,7 +933,7 @@ export class OverworldGenerator implements ChunkGenerator {
           const x = sx + (k & 7) - ((k >>> 3) & 7), z = sz + ((k >>> 6) & 7) - ((k >>> 9) & 7);
           if (x < 0 || x > 15 || z < 0 || z > 15) continue;
           const y = tops[columnIndex(x, z)] + ((k >>> 12) & 3) - ((k >>> 14) & 3);
-          if (y < 1 || y + 1 >= WORLD_HEIGHT || chunk.get(x, y, z) !== B.GRASS_BLOCK) continue;
+          if (y < 1 || y + 1 >= MAX_Y || chunk.get(x, y, z) !== B.GRASS_BLOCK) continue;
           const over = chunk.get(x, y + 1, z);
           if (over === B.AIR || (B.IS_REPLACEABLE[over] === 1 && B.FLUID_KIND[over] === 0 && B.BLOCKS[over].survive !== 'double_lower')) chunk.set(x, y + 1, z, B.MELON);
         }
@@ -925,11 +943,12 @@ export class OverworldGenerator implements ChunkGenerator {
     {
       const h = hash4(this.seed, chunk.cx, chunk.cz, 0xba3b);
       const x = h & 15, z = (h >>> 4) & 15, y = tops[columnIndex(x, z)];
-      if ((h >>> 8) % 4 === 0 && cols[(z + BORDER) * P + x + BORDER].biome === BIO.JUNGLE && y > 0 && y + 18 < WORLD_HEIGHT && chunk.get(x, y, z) === B.GRASS_BLOCK) {
+      if ((h >>> 8) % 4 === 0 && cols[(z + BORDER) * P + x + BORDER].biome === BIO.JUNGLE && y > 0 && y + 18 < MAX_Y && chunk.get(x, y, z) === B.GRASS_BLOCK) {
         if (chunk.get(x, y + 1, z) === B.AIR) this.placeBamboo(chunk, x, y + 1, z, 5 + ((h >>> 12) % 12));
       }
     }
     // Mushrooms on dark cave floors.
+    if (this.whole) { this.deep.mushrooms(chunk, (x, z) => tops[columnIndex(x, z)]); return; }
     for (let i = 0; i < 6; i++) {
       const h = hash4(this.seed, chunk.cx, chunk.cz, 0x3a00 + i);
       const x = h & 15, z = (h >>> 4) & 15;
@@ -945,7 +964,7 @@ export class OverworldGenerator implements ChunkGenerator {
   /** A grown cane (vanilla BambooFeature): thick stalks with large, large and small leaves at the top. */
   private placeBamboo(chunk: ProtoChunk, x: number, y: number, z: number, height: number): void {
     let n = 0;
-    while (n < height && y + n + 1 < WORLD_HEIGHT && chunk.get(x, y + n, z) === B.AIR) n++;
+    while (n < height && y + n + 1 < MAX_Y && chunk.get(x, y + n, z) === B.AIR) n++;
     // vanilla needs 3 blocks of cane for the leafy top.
     for (let k = 0; k < n; k++) {
       const top = n - 1 - k;
@@ -1086,14 +1105,14 @@ export class OverworldGenerator implements ChunkGenerator {
         const biome = BIO.biomeById(cols[(z + BORDER) * P + x + BORDER].biome);
         if (biome.temperature >= 0.6) continue;
         // Top non-air block in the column.
-        let y = WORLD_HEIGHT - 2;
+        let y = MAX_Y - 2;
         const topSection = (() => { for (let s = SECTIONS_PER_CHUNK - 1; s >= 0; s--) if (chunk.sections[s]) return s; return 0; })();
-        y = Math.min(y, topSection * 16 + 15);
+        y = Math.min(y, (topSection - SECTION_ZERO) * 16 + 15);
         while (y > 0 && chunk.get(x, y, z) === B.AIR) y--;
         if (!BIO.isColdAt(biome, y)) continue;
         const id = chunk.get(x, y, z);
         if (id === B.WATER) { chunk.set(x, y, z, B.ICE); continue; }
-        if (y + 1 >= WORLD_HEIGHT) continue;
+        if (y + 1 >= MAX_Y) continue;
         if (B.IS_OPAQUE[id] || IS_LEAVES[id]) chunk.set(x, y + 1, z, B.SNOW);
       }
     }

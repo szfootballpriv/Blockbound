@@ -1,4 +1,4 @@
-import { SECTIONS_PER_CHUNK, SECTION_VOLUME, WORLD_HEIGHT } from './constants';
+import { MAX_Y, MIN_Y, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO, WORLD_HEIGHT } from './constants';
 import { LIGHT_EMISSION, LIGHT_OPACITY } from './blocks';
 
 /**
@@ -20,7 +20,7 @@ import { LIGHT_EMISSION, LIGHT_OPACITY } from './blocks';
  */
 
 export const FULL_SKY = 0xf0;
-const VOL = SECTIONS_PER_CHUNK * SECTION_VOLUME; // 65536, index (y<<8)|(z<<4)|x
+const VOL = SECTIONS_PER_CHUNK * SECTION_VOLUME; // index (y<<8)|(z<<4)|x, y counted from the bottom of the column
 
 export interface ChunkLight {
   light: (Uint8Array | null)[];
@@ -207,19 +207,19 @@ export class LightEngine {
   forget(): void { this.lastChunk = undefined; }
 
   private opacityAt(c: LightChunk, x: number, y: number, z: number): number {
-    const s = c.sections[y >> 4];
+    const s = c.sections[(y >> 4) + SECTION_ZERO];
     return s ? LIGHT_OPACITY[s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)]] : 0;
   }
 
   private get(c: LightChunk, x: number, y: number, z: number, sky: boolean): number {
-    const si = y >> 4;
+    const si = (y >> 4) + SECTION_ZERO;
     const a = c.light[si];
     const v = a ? a[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : c.lightFill[si];
     return sky ? v >> 4 : v & 15;
   }
 
   private set(c: LightChunk, x: number, y: number, z: number, sky: boolean, l: number): void {
-    const si = y >> 4;
+    const si = (y >> 4) + SECTION_ZERO;
     let a = c.light[si];
     if (!a) {
       a = new Uint8Array(SECTION_VOLUME).fill(c.lightFill[si]);
@@ -236,16 +236,16 @@ export class LightEngine {
     // The mesher samples a one-block border, so border cells also affect neighbours.
     if (lx === 0) ch.add(sectionKey(cx - 1, sy, cz)); else if (lx === 15) ch.add(sectionKey(cx + 1, sy, cz));
     if (lz === 0) ch.add(sectionKey(cx, sy, cz - 1)); else if (lz === 15) ch.add(sectionKey(cx, sy, cz + 1));
-    if (ly === 0 && sy > 0) ch.add(sectionKey(cx, sy - 1, cz)); else if (ly === 15 && sy < 15) ch.add(sectionKey(cx, sy + 1, cz));
+    if (ly === 0 && sy > 0) ch.add(sectionKey(cx, sy - 1, cz)); else if (ly === 15 && sy < SECTIONS_PER_CHUNK - 1) ch.add(sectionKey(cx, sy + 1, cz));
   }
 
   /** Read the packed light byte at world coordinates (full sky above the world, 0 when unloaded). */
   getPacked(x: number, y: number, z: number): number {
-    if (y >= WORLD_HEIGHT) return this.hasSky ? FULL_SKY : 0;
-    if (y < 0) return 0;
+    if (y >= MAX_Y) return this.hasSky ? FULL_SKY : 0;
+    if (y < MIN_Y) return 0;
     const c = this.chunkAt(x, z);
     if (!c) return 0;
-    const si = y >> 4;
+    const si = (y >> 4) + SECTION_ZERO;
     const a = c.light[si];
     return a ? a[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : c.lightFill[si];
   }
@@ -260,8 +260,8 @@ export class LightEngine {
         const n = this.world.getChunk(chunk.cx + DX[d], chunk.cz + DZ[d]);
         if (!n) continue;
         const topA = topSection(chunk), topB = topSection(n);
-        const maxY = Math.min(WORLD_HEIGHT, (Math.max(topA, topB) + 1) * 16);
-        for (let y = 0; y < maxY; y++) {
+        const maxY = Math.min(MAX_Y, MIN_Y + (Math.max(topA, topB) + 1) * 16);
+        for (let y = MIN_Y; y < maxY; y++) {
           for (let t = 0; t < 16; t++) {
             // a: cell in `chunk` on side d; b: the facing cell in the neighbour.
             let ax: number, az: number, bx: number, bz: number;
@@ -305,11 +305,11 @@ export class LightEngine {
       }
       for (let d = 0; d < 6; d++) {
         const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny >= WORLD_HEIGHT) {
+        if (ny >= MAX_Y) {
           if (sky) this.inc.push(nx, ny, nz, 15); // virtual sky cell above the world
           continue;
         }
-        if (ny < 0) continue;
+        if (ny < MIN_Y) continue;
         const nc = this.chunkAt(nx, nz);
         if (!nc) continue;
         const l = this.get(nc, nx, ny, nz, sky);
@@ -334,7 +334,7 @@ export class LightEngine {
       const h = q.head++;
       const x = q.x[h], y = q.y[h], z = q.z[h];
       let l: number;
-      if (y >= WORLD_HEIGHT) l = 15;
+      if (y >= MAX_Y) l = 15;
       else {
         const c = this.chunkAt(x, z);
         if (!c) continue;
@@ -343,7 +343,7 @@ export class LightEngine {
       if (l <= 1) continue;
       for (let d = 0; d < 6; d++) {
         const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny < 0 || ny >= WORLD_HEIGHT) continue;
+        if (ny < MIN_Y || ny >= MAX_Y) continue;
         const nc = this.chunkAt(nx, nz);
         if (!nc) continue;
         const o = this.opacityAt(nc, nx, ny, nz);
@@ -366,7 +366,7 @@ export class LightEngine {
       const x = q.x[h], y = q.y[h], z = q.z[h], l = q.l[h];
       for (let d = 0; d < 6; d++) {
         const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny < 0 || ny >= WORLD_HEIGHT) continue;
+        if (ny < MIN_Y || ny >= MAX_Y) continue;
         const nc = this.chunkAt(nx, nz);
         if (!nc) continue;
         const nl = this.get(nc, nx, ny, nz, sky);
@@ -388,7 +388,7 @@ export class LightEngine {
 }
 
 function blockAt(c: LightChunk, x: number, y: number, z: number): number {
-  const s = c.sections[y >> 4];
+  const s = c.sections[(y >> 4) + SECTION_ZERO];
   return s ? s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)] : 0;
 }
 
@@ -399,7 +399,7 @@ function topSection(c: LightChunk): number {
   return -1;
 }
 
-/** Same packing as ChunkRenderer keys: chunkKey * 16 + sy. */
+/** Same packing as ChunkRenderer keys: chunkKey * 32 + the place of the section in its chunk's list. */
 export function sectionKey(cx: number, sy: number, cz: number): number {
-  return ((cx + 0x200000) * 0x400000 + (cz + 0x200000)) * 16 + sy;
+  return ((cx + 0x200000) * 0x400000 + (cz + 0x200000)) * 32 + sy;
 }

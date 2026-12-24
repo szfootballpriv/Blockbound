@@ -1,4 +1,4 @@
-import { WORLD_HEIGHT } from '../../world/constants';
+import { MAX_Y } from '../../world/constants';
 import { potionItem } from '../../inventory/potions';
 import { traderOffers } from '../../mobs/trades';
 import { AvoidEntityGoal, FloatGoal, Goal, LookAtPlayerGoal, MOVE, PanicGoal, RandomLookAroundGoal, StrollGoal, setMobGoals, type MobEnv } from './goals';
@@ -112,7 +112,7 @@ export class TraderSpawner {
   arrive(p: { x: number; y: number; z: number }): boolean {
     for (let i = 0; i < 10; i++) {
       const x = Math.floor(p.x) + Math.floor(this.w.rand() * 96) - 48, z = Math.floor(p.z) + Math.floor(this.w.rand() * 96) - 48, y = this.w.ground(x, z);
-      if (y === null || y <= 0 || y >= WORLD_HEIGHT - 3 || !this.w.room(x, y, z)) continue;
+      if (y === null || y >= MAX_Y - 3 || !this.w.room(x, y, z)) continue;
       return this.w.bring(x + 0.5, y, z + 0.5, { x: Math.floor(p.x), y: Math.floor(p.y), z: Math.floor(p.z) });
     }
     return false;

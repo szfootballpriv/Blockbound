@@ -1,3 +1,4 @@
+import { MIN_Y } from '../world/constants';
 import { carryInBubbles } from '../world/bubbles';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_LAVA, SLIPPERINESS } from '../world/blocks';
@@ -107,6 +108,6 @@ export class XpOrb {
       if (this.onGround && falling < 0) this.vy = falling < -0.06 ? -falling * 0.4 : 0;
     }
     if (FLUID_KIND[feet]) carryInBubbles(world, this, ORB_HALF, ORB_SIZE);
-    return ++this.age < ORB_LIFETIME && this.y >= -64;
+    return ++this.age < ORB_LIFETIME && this.y >= MIN_Y - 64;
   }
 }

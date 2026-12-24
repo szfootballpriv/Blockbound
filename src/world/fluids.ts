@@ -1,6 +1,6 @@
 import * as B from './blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, IS_SOLID, fluidBlock } from './blocks';
-import { WORLD_HEIGHT } from './constants';
+import { MAX_Y, MIN_Y } from './constants';
 
 /**
  * Water and lava flow, following Java Edition's FlowingFluid rules:
@@ -25,7 +25,11 @@ export interface FluidWorld {
   isLoadedAt(x: number, z: number): boolean;
   /** Where it is as hot as in the Nether, lava runs three times as fast and twice as far (vanilla ultraWarm). */
   readonly dimension?: { readonly ultraWarm: boolean };
+  /** The lowest blocks there are (without it: the lowest anywhere). */
+  readonly minY?: number;
 }
+
+const floorOf = (w: FluidWorld): number => w.minY ?? MIN_Y;
 
 export const WATER_TICK_DELAY = 5;
 export const LAVA_TICK_DELAY = 30;
@@ -78,7 +82,7 @@ export function newFluidState(w: FluidWorld, x: number, y: number, z: number, ki
     const below = w.getBlock(x, y - 1, z);
     if (IS_SOLID[below] || isSourceOf(below, kind)) return fluidBlock(kind, 0);
   }
-  if (y + 1 < WORLD_HEIGHT && FLUID_KIND[w.getBlock(x, y + 1, z)] === kind) return fluidBlock(kind, 8);
+  if (y + 1 < MAX_Y && FLUID_KIND[w.getBlock(x, y + 1, z)] === kind) return fluidBlock(kind, 8);
   const amount = best - dropOff(w, kind);
   return amount > 0 ? fluidBlock(kind, 8 - amount) : B.AIR;
 }
@@ -117,7 +121,7 @@ export function tickFluid(w: FluidWorld, x: number, y: number, z: number): void 
 }
 
 function spread(w: FluidWorld, x: number, y: number, z: number, id: number, kind: number): void {
-  if (y > 0) {
+  if (y > floorOf(w)) {
     const below = w.getBlock(x, y - 1, z);
     // Down first. Over its own kind that is done already: then a source spreads out to the sides as well, so one poured
     // in mid-air comes down as five columns (vanilla FlowingFluid.spread, WaterFluid.canBeReplacedWith).
@@ -139,7 +143,7 @@ function countSourceNeighbours(w: FluidWorld, x: number, y: number, z: number, k
 
 /** Fluid at (x, y, z) could drain downward into this position. */
 function isHole(w: FluidWorld, x: number, y: number, z: number, kind: number): boolean {
-  if (y < 0) return false;
+  if (y < floorOf(w)) return false;
   const id = w.getBlock(x, y, z);
   return FLUID_KIND[id] === kind || WASHABLE[id] === 1;
 }

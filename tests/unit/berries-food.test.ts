@@ -1,3 +1,4 @@
+import { SECTION_ZERO } from '../../src/world/constants';
 import { describe, expect, it } from 'vitest';
 import { GameServer, createServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
@@ -221,7 +222,7 @@ describe('sweet berry patches', () => {
     const { OverworldGenerator } = await import('../../src/world/gen/OverworldGenerator');
     const g = new OverworldGenerator(1);
     const r = g.generate(-8, -15);
-    const get = (x: number, y: number, z: number) => r.sections[y >> 4]?.[((y & 15) << 8) | (z << 4) | x] ?? B.AIR;
+    const get = (x: number, y: number, z: number) => r.sections[(y >> 4) + SECTION_ZERO]?.[((y & 15) << 8) | (z << 4) | x] ?? B.AIR;
     let n = 0;
     for (let y = 1; y < 255; y++) for (let z = 0; z < 16; z++) for (let x = 0; x < 16; x++) {
       const id = get(x, y, z);

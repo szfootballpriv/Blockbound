@@ -7,7 +7,7 @@ import { getItem } from '../inventory/items';
 import type { EntityState } from '../game/protocol';
 import { carryInBubbles } from '../world/bubbles';
 import { meetsPortal } from '../world/portalShape';
-import { CHUNK_SIZE } from '../world/constants';
+import { CHUNK_SIZE, MIN_Y } from '../world/constants';
 import type { MobManager } from './mobs/manager';
 import type { Mob, SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
@@ -392,8 +392,8 @@ export class EntityManager {
     if (e.webbed) e.fallen = 0; else if (e.y < y0) e.fallen += y0 - e.y;
     e.vx *= 0.98; e.vy *= 0.98; e.vz *= 0.98;
     if (e.onGround) { this.land(e); return; }
-    if (e.time > 600 || e.y < -64) {
-      if (e.y >= -64) this.dropAsItem(e);
+    if (e.time > 600 || e.y < MIN_Y - 64) {
+      if (e.y >= MIN_Y - 64) this.dropAsItem(e);
       this.remove(e);
     }
   }
@@ -476,7 +476,7 @@ export class EntityManager {
     if (inFluid && !inLava) carryInBubbles(w, e, ITEM_HALF, ITEM_SIZE);
     e.age++;
     // Despawn after 5 minutes, or once fallen out of the world (vanilla discards below the void).
-    if (e.age >= ITEM_LIFETIME || e.y < -64) { this.remove(e); return; }
+    if (e.age >= ITEM_LIFETIME || e.y < MIN_Y - 64) { this.remove(e); return; }
     // vanilla ItemEntity.tick: every other tick on entering another block, else every two seconds.
     const moved = Math.floor(e.x) !== Math.floor(e.sentX) || Math.floor(e.y) !== Math.floor(e.sentY) || Math.floor(e.z) !== Math.floor(e.sentZ);
     if (e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);

@@ -1,5 +1,5 @@
 import { FIRE_AGE, OBSIDIAN } from '../world/blocks';
-import { WORLD_HEIGHT } from '../world/constants';
+import { MAX_Y, sectionBottom } from '../world/constants';
 import { NETHER, OVERWORLD } from '../world/dimensions';
 import {
   buildPortal, cellsOf, framedOpening, inPortal, isPortal, portalAxis, portalBlock, portalDistance, throughPortal, touchedPortal, unlitOpening, PORTAL_MAX, type Axis, type Portal,
@@ -72,7 +72,7 @@ export class Portals {
         if (!cells) continue;
         for (const axis of ['x', 'z'] as const) {
           const id = portalBlock(axis);
-          for (let i = cells.indexOf(id); i >= 0; i = cells.indexOf(id, i + 1)) this.at(c.cx * 16 + (i & 15), si * 16 + (i >> 8), c.cz * 16 + ((i >> 4) & 15));
+          for (let i = cells.indexOf(id); i >= 0; i = cells.indexOf(id, i + 1)) this.at(c.cx * 16 + (i & 15), sectionBottom(si) + (i >> 8), c.cz * 16 + ((i >> 4) & 15));
         }
       }
     });
@@ -149,7 +149,7 @@ export class Portals {
       this.known.delete(keyOf(p)); // it was only on the list
     }
     // Nothing that is loaded there: beside the portal that turned out not to be.
-    return this.add(buildPortal(w, at.x, at.y, at.z, axis, w.dimension.hasCeiling ? 127 : WORLD_HEIGHT - 1));
+    return this.add(buildPortal(w, at.x, at.y, at.z, axis, w.dimension.hasCeiling ? 127 : MAX_Y - 1));
   }
 
   /** The other side of here, and what has to be loaded there to come out. */

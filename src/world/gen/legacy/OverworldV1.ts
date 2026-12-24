@@ -1,5 +1,5 @@
 import {
-  CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_VOLUME, WORLD_HEIGHT,
+  CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO, MAX_Y, MIN_Y,
   columnIndex, sectionIndex,
 } from '../../constants';
 import * as B from '../../blocks';
@@ -7,6 +7,8 @@ import * as BIO from '../../biomes';
 import { FractalNoise, lerp, smoothstep } from '../noise';
 import { hashFloat, hashInts, Random } from '../random';
 import type { ChunkGenerator, GeneratedChunk } from '../ChunkGenerator';
+import { Deep } from '../deep';
+import { putUnder } from '../../deepen';
 
 /**
  * The Stage 1 overworld generator, kept unchanged so worlds created before
@@ -38,17 +40,17 @@ class ProtoChunk {
   constructor(readonly cx: number, readonly cz: number) {}
 
   get(x: number, y: number, z: number): number {
-    if (y < 0 || y >= WORLD_HEIGHT) return B.AIR;
-    const s = this.sections[y >> 4];
+    if (y < MIN_Y || y >= MAX_Y) return B.AIR;
+    const s = this.sections[(y >> 4) + SECTION_ZERO];
     return s ? s[sectionIndex(x, y & 15, z)] : B.AIR;
   }
 
   set(x: number, y: number, z: number, id: number): void {
-    if (y < 0 || y >= WORLD_HEIGHT) return;
-    let s = this.sections[y >> 4];
+    if (y < MIN_Y || y >= MAX_Y) return;
+    let s = this.sections[(y >> 4) + SECTION_ZERO];
     if (!s) {
       if (id === B.AIR) return;
-      s = this.sections[y >> 4] = new Uint16Array(SECTION_VOLUME);
+      s = this.sections[(y >> 4) + SECTION_ZERO] = new Uint16Array(SECTION_VOLUME);
     }
     s[sectionIndex(x, y & 15, z)] = id;
   }
@@ -87,7 +89,12 @@ export class LegacyOverworldGenerator implements ChunkGenerator {
   private humidity: FractalNoise;
   private surfaceNoise: FractalNoise;
 
+  /** What lies below y 0 since Stage 8.6 (see world/deepen.ts); all above is as it ever was. */
+  private readonly deep: Deep;
+  readonly under = (cx: number, cz: number): GeneratedChunk => this.deep.under(cx, cz);
+
   constructor(readonly seed: number) {
+    this.deep = new Deep(seed, { surface: (x, z) => this.sampleColumn(x, z).height, biome: (x, z) => this.sampleColumn(x, z).biome }, true);
     const rng = new Random(seed);
     this.continental = new FractalNoise(rng.nextUint(), 5, 0.5);
     this.erosion = new FractalNoise(rng.nextUint(), 4, 0.5);
@@ -114,7 +121,7 @@ export class LegacyOverworldGenerator implements ChunkGenerator {
     const mountain = smoothstep(0.0, -0.55, eros) * smoothstep(-0.05, 0.25, cont);
     height += mountain * (ridge * ridge * 100 + ridge * 12);
 
-    const h = Math.max(4, Math.min(WORLD_HEIGHT - 40, Math.floor(height)));
+    const h = Math.max(4, Math.min(MAX_Y - 40, Math.floor(height)));
     const temp = this.temperature.sample2(x / 2200, z / 2200) * 1.8;
     const hum = this.humidity.sample2(x / 1900, z / 1900) * 1.8;
     return { height: h, biome: this.pickBiome(h, cont, mountain, temp, hum), mountain };
@@ -132,6 +139,13 @@ export class LegacyOverworldGenerator implements ChunkGenerator {
   }
 
   generate(cx: number, cz: number): GeneratedChunk {
+    const land = this.land(cx, cz), under = this.under(cx, cz);
+    putUnder(land.sections, under.sections);
+    land.fluidTicks = under.fluidTicks;
+    return land;
+  }
+
+  private land(cx: number, cz: number): GeneratedChunk {
     const chunk = new ProtoChunk(cx, cz);
     const ox = cx * CHUNK_SIZE;
     const oz = cz * CHUNK_SIZE;
@@ -247,7 +261,7 @@ export class LegacyOverworldGenerator implements ChunkGenerator {
       else if (s.biome === BIO.FOREST && (r >>> 8) % 5 === 0) kind = 'birch';
       const hr = (r >>> 12) & 0xff;
       const height = kind === 'oak' ? 4 + (hr % 3) : kind === 'birch' ? 5 + (hr % 3) : 6 + (hr % 4);
-      if (s.height + height + 3 >= WORLD_HEIGHT) continue;
+      if (s.height + height + 3 >= MAX_Y) continue;
       out.push({ x, y: s.height + 1, z, kind, height, salt: r });
     }
     return out;
@@ -307,7 +321,7 @@ export class LegacyOverworldGenerator implements ChunkGenerator {
       for (let x = 0; x < CHUNK_SIZE; x++) {
         const pi = (z + 1) * P + (x + 1);
         const h = heights[pi];
-        if (h < SEA_LEVEL || h + 1 >= WORLD_HEIGHT) continue;
+        if (h < SEA_LEVEL || h + 1 >= MAX_Y) continue;
         const ground = chunk.get(x, h, z);
         if (chunk.get(x, h + 1, z) !== B.AIR) continue;
         const wx = chunk.cx * CHUNK_SIZE + x, wz = chunk.cz * CHUNK_SIZE + z;

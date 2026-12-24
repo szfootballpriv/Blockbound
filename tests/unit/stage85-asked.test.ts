@@ -5,7 +5,7 @@ import { InputState } from '../../src/input/InputState';
 import * as B from '../../src/world/blocks';
 import { Chunk } from '../../src/world/Chunk';
 import { World } from '../../src/world/World';
-import { FLAT, FLAT_TOP, SEA_LEVEL, isFlat, seaLevelOf } from '../../src/world/constants';
+import { FLAT, FLAT_TOP, MIN_Y, SEA_LEVEL, isFlat, seaLevelOf } from '../../src/world/constants';
 import { NETHER, OVERWORLD } from '../../src/world/dimensions';
 import { CURRENT_GENERATOR, createGenerator } from '../../src/world/gen/TerrainGenerator';
 import { hashSections } from './helpers';
@@ -17,7 +17,7 @@ function superflat(radius = 3) {
   const g = createGenerator(OVERWORLD.id, 5, SUPER), world = new World(OVERWORLD, seaLevelOf(SUPER));
   for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) { const r = g.generate(cx, cz), c = new Chunk(cx, cz, r.sections, r.biomes); c.relight(); world.addChunk(c); }
   const server = new GameServer(world, { seed: 5 });
-  const p = createServerPlayer({ id: 'p', x: 0.5, y: 4, z: 0.5, gameMode: 'survival', send: () => undefined });
+  const p = createServerPlayer({ id: 'p', x: 0.5, y: MIN_Y + 4, z: 0.5, gameMode: 'survival', send: () => undefined });
   p.onGround = true; server.addPlayer(p);
   return { world, server, p, send: (m: ClientMessage) => server.handle('p', m) };
 }
@@ -28,7 +28,7 @@ describe('a superflat world', () => {
       const c = createGenerator(OVERWORLD.id, seed, SUPER).generate(cx, cz), w = new World();
       w.addChunk(new Chunk(cx, cz, c.sections, c.biomes));
       const at = (y: number) => w.getBlock(cx * 16 + 5, y, cz * 16 + 9);
-      expect([0, 1, 2, 3, 4, 63].map(at)).toEqual([B.BEDROCK, B.DIRT, B.DIRT, B.GRASS_BLOCK, B.AIR, B.AIR]);
+      expect([0, 1, 2, 3, 4, 63].map((y) => at(MIN_Y + y))).toEqual([B.BEDROCK, B.DIRT, B.DIRT, B.GRASS_BLOCK, B.AIR, B.AIR]);
       expect(new Set(c.biomes).size).toBe(1);
     }
   });
@@ -42,14 +42,14 @@ describe('a superflat world', () => {
 
   it('puts a new player on the grass', () => {
     const { server } = superflat();
-    expect(server.findSpawnPoint(0, 0).y).toBe(FLAT_TOP + 1);
+    expect(server.findSpawnPoint(0, 0).y).toBe(MIN_Y + FLAT_TOP + 1);
   });
 
   it('has monsters by night, on top of it', () => {
     const { server } = superflat(6), seen = new Set<string>();
     server.sim.time.day = 18000;
     const monsters = () => ['zombie', 'skeleton', 'creeper', 'spider', 'enderman', 'witch', 'zombie_villager'].filter((t) => seen.has(t)).length;
-    for (let i = 0; i < 1500 && monsters() < 2; i++) { server.tick(); for (const m of server.mobs.mobs.values()) { seen.add(m.type); expect(m.y).toBeGreaterThan(FLAT_TOP); } }
+    for (let i = 0; i < 1500 && monsters() < 2; i++) { server.tick(); for (const m of server.mobs.mobs.values()) { seen.add(m.type); expect(m.y).toBeGreaterThan(MIN_Y + FLAT_TOP); } }
     expect(monsters()).toBeGreaterThan(1);
   }, 20_000);
 });

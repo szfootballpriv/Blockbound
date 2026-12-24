@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { World, type BlockChange } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { AIR, FLUID_KIND } from '../world/blocks';
-import { SECTIONS_PER_CHUNK, SECTION_SIZE, chunkKey } from '../world/constants';
+import { SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_ZERO, chunkKey, sectionBottom } from '../world/constants';
 import type { WorkerPool } from '../world/WorkerPool';
 import { FULL_VIS, facesConnect, meshSection, type MeshData, type MeshResult } from './mesher';
 
@@ -115,12 +115,12 @@ export class ChunkRenderer {
   }
 
   private static key(cx: number, sy: number, cz: number): number {
-    return chunkKey(cx, cz) * 16 + sy;
+    return chunkKey(cx, cz) * 32 + sy;
   }
 
   private static unkey(k: number): [number, number, number] {
-    const sy = k % 16;
-    const ck = (k - sy) / 16;
+    const sy = k % 32;
+    const ck = (k - sy) / 32;
     const cz = (ck % 0x400000) - 0x200000;
     const cx = Math.floor(ck / 0x400000) - 0x200000;
     return [cx, sy, cz];
@@ -196,7 +196,7 @@ export class ChunkRenderer {
     const xs = [cx], zs = [cz];
     if (lx === 0) xs.push(cx - 1); else if (lx === 15) xs.push(cx + 1);
     if (lz === 0) zs.push(cz - 1); else if (lz === 15) zs.push(cz + 1);
-    const sy = ch.y >> 4;
+    const sy = (ch.y >> 4) + SECTION_ZERO;
     // The edited section (and neighbours sharing the edited border). Sections
     // whose light changed further away arrive through onLightChanged.
     const e = this.eye, near = (ch.x + 0.5 - e.x) ** 2 + (ch.y + 0.5 - e.y) ** 2 + (ch.z + 0.5 - e.z) ** 2 <= NEAR_EDIT;
@@ -224,8 +224,8 @@ export class ChunkRenderer {
     const chunk = this.world.getChunk(cx, cz);
     if (!chunk) return;
     if (!chunk.sections[sy]) { this.disposeSection(k); return; }
-    const p = this.world.extractPadded(cx, sy, cz);
-    const result = meshSection({ ...p, sectionY: sy, ...this.options });
+    const p = this.world.extractPadded(cx, sy - SECTION_ZERO, cz);
+    const result = meshSection({ ...p, sectionY: sy - SECTION_ZERO, ...this.options });
     this.applyResult(k, result);
   }
 
@@ -261,10 +261,10 @@ export class ChunkRenderer {
         if (!chunk.sections[sy]) { this.disposeSection(k); continue; }
         const version = (this.versions.get(k) ?? 0) + 1;
         this.versions.set(k, version);
-        const p = this.world.extractPadded(cx, sy, cz);
+        const p = this.world.extractPadded(cx, sy - SECTION_ZERO, cz);
         this.inflight.add(k);
         if (again) this.again.add(k);
-        this.pool.mesh({ ...p, sectionY: sy, ...this.options }, () => dist(k), () => this.versions.get(k) !== version)
+        this.pool.mesh({ ...p, sectionY: sy - SECTION_ZERO, ...this.options }, () => dist(k), () => this.versions.get(k) !== version)
           .then((r) => { if (r) this.results.push({ key: k, version, result: r }); })
           .catch((e) => console.error('Meshing failed', e))
           .finally(() => { this.again.delete(k); if (this.versions.get(k) === version) this.inflight.delete(k); });
@@ -286,7 +286,7 @@ export class ChunkRenderer {
    */
   cull(camX: number, camY: number, camZ: number): void {
     this.eye.set(camX, camY, camZ);
-    const cx = Math.floor(camX / 16), cz = Math.floor(camZ / 16), sy = Math.floor(camY / 16);
+    const cx = Math.floor(camX / 16), cz = Math.floor(camZ / 16), sy = Math.floor(camY / 16) + SECTION_ZERO;
     if (!this.occlusionCulling || sy < 0 || sy >= SECTIONS_PER_CHUNK) {
       if (this.visibleSet.size > 0 || this.culledSections > 0) {
         this.visibleSet.clear();
@@ -361,7 +361,7 @@ export class ChunkRenderer {
 
   /** Is the section containing block (x, y, z) drawn when one looks its way? */
   isSectionVisible(x: number, y: number, z: number): boolean {
-    const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16), Math.floor(z / 16));
+    const k = ChunkRenderer.key(Math.floor(x / 16), Math.floor(y / 16) + SECTION_ZERO, Math.floor(z / 16));
     const s = this.sections.get(k);
     return !!s?.seen;
   }
@@ -380,7 +380,7 @@ export class ChunkRenderer {
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(8, 8, 8), SECTION_SPHERE_RADIUS);
     g.boundingBox = new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(16, 16, 16));
     const m = new THREE.Mesh(g, material);
-    m.position.set(cx * 16, sy * SECTION_SIZE, cz * 16);
+    m.position.set(cx * 16, sectionBottom(sy), cz * 16);
     m.matrixAutoUpdate = false;
     m.updateMatrix();
     m.matrixWorld.copy(m.matrix);
@@ -397,7 +397,7 @@ export class ChunkRenderer {
     if (was === r.visibility) this.cullDirty = looked;
     if (r.visibility !== FULL_VIS) this.visibility.set(k, r.visibility);
     if (!r.opaque && !r.water) return;
-    const s: SectionMeshes = { x: cx * 16, y: sy * 16, z: cz * 16, seen: !this.occlusionCulling || this.visibleSet.size === 0 || this.visibleSet.has(k), opaque: null, water: null, bytes: 0, triangles: 0 };
+    const s: SectionMeshes = { x: cx * 16, y: sectionBottom(sy), z: cz * 16, seen: !this.occlusionCulling || this.visibleSet.size === 0 || this.visibleSet.has(k), opaque: null, water: null, bytes: 0, triangles: 0 };
     // First appearance after the column loaded: fade in (edits and relights do not).
     const bornAt = this.shown.has(k) || this.fadeMs <= 0 ? 0 : performance.now();
     this.shown.add(k);

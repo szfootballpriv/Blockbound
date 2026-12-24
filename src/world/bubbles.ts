@@ -1,5 +1,5 @@
 import { BLOCK_COUNT, BUBBLES_DOWN, BUBBLES_UP, MAGMA_BLOCK, SOUL_SAND, WATER } from './blocks';
-import { WORLD_HEIGHT } from './constants';
+import { MAX_Y } from './constants';
 
 /** Which way a bubble column carries: 1 up, -1 down, 0 for everything else. */
 export const CURRENT = new Int8Array(BLOCK_COUNT);
@@ -14,7 +14,7 @@ type Editor = { getBlock(x: number, y: number, z: number): number; setBlock(x: n
 export function raiseColumn(w: Editor, x: number, y: number, z: number): void {
   const id = columnOver(w.getBlock(x, y - 1, z));
   if (!id) return;
-  for (; y < WORLD_HEIGHT; y++) {
+  for (; y < MAX_Y; y++) {
     const here = w.getBlock(x, y, z);
     if (here !== WATER && !(CURRENT[here] && here !== id)) return;
     w.setBlock(x, y, z, id);
