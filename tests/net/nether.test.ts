@@ -59,7 +59,9 @@ describe('the Nether for two', () => {
     await until(() => [a, b].every((n) => n.got.some((m) => m.t === 'explosion')), 3000, 'the blast');
     await wait(500);
     expect(b.world.getBlock(4, Y + 1, 0)).not.toBe(wool);
-    for (let y = Y - 1; y < Y + 5; y++) for (let z = -6; z <= 6; z++) for (let x = -12; x <= 12; x++) { const id = hell().world.getBlock(x, y, z); expect([a.world.getBlock(x, y, z), b.world.getBlock(x, y, z)], `${x},${y},${z}`).toEqual([id, id]); }
+    // (Lava the blast let loose may be on its way to them yet.)
+    const differ = () => { for (let y = Y - 1; y < Y + 5; y++) for (let z = -6; z <= 6; z++) for (let x = -12; x <= 12; x++) { const id = hell().world.getBlock(x, y, z); if (a.world.getBlock(x, y, z) !== id || b.world.getBlock(x, y, z) !== id) return `${x},${y},${z}`; } return ''; };
+    await until(() => !differ(), 3000, 'the worlds to agree');
     expect(app.body(a).spawnPoint).toBeNull();
   });
   it('an anchor brings back only who set it; the other wakes where the world begins', async () => {
