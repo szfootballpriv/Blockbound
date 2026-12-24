@@ -36,7 +36,12 @@ export class MatchHud {
     this.sub = q('.sub');
   }
 
-  setVisible(v: boolean): void { this.root.classList.toggle('hidden', !v); if (v) { this.last = this.phase = ''; this.fightUntil = 0; } }
+  /** Shown anew it starts afresh. Online this is asked for with every word from the server, four times a second: then nothing changes. */
+  setVisible(v: boolean): void {
+    if (v !== this.root.classList.contains('hidden')) return;
+    this.root.classList.toggle('hidden', !v);
+    if (v) { this.last = this.phase = ''; this.fightUntil = 0; }
+  }
 
   /** `you`: the player's id; `watching`: neither fighter is. */
   update(v: MatchView, now: number, you = 'local', watching = false): void {

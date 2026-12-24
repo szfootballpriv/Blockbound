@@ -169,6 +169,8 @@ test('an arena server: a match between two players, with its display, and no tra
   await a.press('[data-screen=net-create] [data-action=create]');
   await a.press('[data-screen=net-server] [data-action=join]');
   await a.playing();
+  // Every time something pops up in the middle of the screen.
+  await a.page.evaluate(() => { const w = window as any; w.pops = []; document.addEventListener('animationstart', (e) => { if (e.animationName === 'pvp-pop') w.pops.push((e.target as HTMLElement).textContent); }); });
   await m.press('[data-tab=servers]');
   await m.press('[data-server]');
   await m.press('[data-foot] [data-action=join]');
@@ -179,6 +181,10 @@ test('an arena server: a match between two players, with its display, and no tra
   expect((await a.me()).slots.filter(Boolean).length).toBeGreaterThan(1); // the kit
   const room = [...app.hub.rooms.values()].find((r) => r.meta?.name === 'Pit' || (r as any).arena)!, body = (p: WebPlayer) => [...room.server.players.values()].find((x) => x.name === p.name)!;
   await expect.poll(() => (room as any).arena.match?.state.phase, { timeout: 12_000 }).toBe('fight');
+  // Three, two, one, fight: each of them once.
+  await expect(a.page.getByTestId('match-call')).toContainText('Fight!');
+  await a.page.waitForTimeout(700);
+  expect(await a.page.evaluate(() => (window as any).pops)).toEqual(['3', '2', '1', 'Fight!']);
   await a.page.bringToFront();
   await a.page.mouse.move(480, 300);
   await a.page.mouse.click(480, 300);

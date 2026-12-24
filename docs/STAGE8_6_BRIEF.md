@@ -326,3 +326,5 @@ large animals powerful without moving unrealistically fast; keep all earlier dim
 > Also the stronger the animal that you kill the more xp
 
 > Baby hp should be half and damage should be half
+
+> By. The way on PvP online server the 3 2 1 go is bugged it spams 3 then spams 2
