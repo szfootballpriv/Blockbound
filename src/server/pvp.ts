@@ -41,6 +41,8 @@ export interface WorldRules {
   allied?(a: string, b: string): boolean;
   /** A player hurt another. */
   struck?(by: ServerPlayer, dealt: number): void;
+  /** A player hit another, with an axe or not, and a shield took it or not. */
+  swung?(by: ServerPlayer, at: ServerPlayer, axe: boolean, blocked: boolean): void;
 }
 
 /** Vertical motion the server gives a player standing on the ground (one tick of gravity and drag). */
@@ -79,7 +81,8 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   if (server.rules?.allied?.(p.id, t.id)) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
   const { item, weapon, strong, sprintHit, crit, sweep, damage, push } = server.blow(p, targetKind(t));
   t.stats.lastAttacker = p.name;
-  const { dealt, fresh } = server.strike(t, damage, 'player', p, item?.tool?.kind === 'axe' ? AXE_DISABLE_TICKS : 0);
+  const axe = item?.tool?.kind === 'axe', { dealt, fresh, blocked } = server.strike(t, damage, 'player', p, axe ? AXE_DISABLE_TICKS : 0);
+  server.rules?.swung?.(p, t, axe, blocked);
   // Immune for now, or a shield took it: neither costs the attacker their sprint.
   if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
   server.fought(t, p);

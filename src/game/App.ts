@@ -24,6 +24,7 @@ import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
 import { ARENA_NAMES } from '../pvp/arena';
 import { cleanSetup, type KitLayout, type MatchSetup } from '../pvp/kit';
+import { drillSetup, type Drill } from '../pvp/training';
 import type { MatchState } from '../pvp/match';
 import { MatchHud } from '../ui/MatchHud';
 import { PvpMenus } from '../ui/PvpMenus';
@@ -217,6 +218,7 @@ export class App {
     this.setClips();
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
+      train: (drill, layout) => this.once(() => this.startMatch(drillSetup(drill), layout, drill)),
       laidOut: () => this.tellLayout(),
       click: () => this.ui.click(),
     });
@@ -378,9 +380,9 @@ export class App {
   }
 
   /** A match against the bot, in an arena of its own: nothing of it is saved and no world is touched. */
-  async startMatch(setup: MatchSetup, layout: KitLayout): Promise<void> {
-    await this.startWorld(arenaMeta(setup), (game) => {
-      this.session = new PvpSession(game, setup, layout);
+  async startMatch(setup: MatchSetup, layout: KitLayout, drill?: Drill): Promise<void> {
+    await this.startWorld(arenaMeta(setup, drill), (game) => {
+      this.session = new PvpSession(game, setup, layout, drill);
       this.session.onChange = (s) => this.onMatch(s);
       this.matchHud.setVisible(true);
       this.session.start();
@@ -650,9 +652,11 @@ export class App {
       });
       return;
     }
+    const training = !!this.session?.drill;
     this.menus.pause(g.meta.name, this.session ? {
       restart: () => this.rematch(),
-      setup: () => void this.quitToTitle(false).then(() => this.pvpMenus.setupScreen()),
+      setup: () => void this.quitToTitle(false).then(() => (training ? this.pvpMenus.trainScreen() : this.pvpMenus.setupScreen())),
+      ...(training ? { what: 'Training' } : {}),
       leave: () => void this.quitToTitle(),
     } : undefined);
     void g.save().catch((e) => { console.error('Save failed', e); this.hud.toast(`Could not save: ${storageTrouble(e)}`); });

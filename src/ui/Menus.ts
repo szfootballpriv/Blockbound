@@ -320,7 +320,7 @@ export class Menus {
   private clipButton(): string { const s = this.settings().clips; return s && this.actions.canClip() ? `<button class="btn" data-action="clip">Save Clip (Last ${clipName(s)})</button>` : ''; }
 
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
-  pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void }): void {
+  pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void; /** What it is called, where not a match. */ what?: string }): void {
     const el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
@@ -328,8 +328,8 @@ export class Menus {
       <button class="btn" data-action="options">Options...</button>
       <button class="btn" data-action="controls">Controls...</button>
       ${this.clipButton()}
-      ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart Match</button><button class="btn half" data-action="setup">Change Setup</button></div>
-      <button class="btn" data-action="leave">Leave Match</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
+      ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart ${match.what ?? 'Match'}</button><button class="btn half" data-action="setup">Change Setup</button></div>
+      <button class="btn" data-action="leave">Leave ${match.what ?? 'Match'}</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));

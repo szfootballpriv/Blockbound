@@ -10,6 +10,11 @@ export class MatchHud {
   private sides: { fill: HTMLElement; lag: HTMLElement; gold: HTMLElement; num: HTMLElement; name: HTMLElement; pips: HTMLElement; shown: number }[];
   private score: HTMLElement;
   private clock: HTMLElement;
+  private more: HTMLElement;
+  /** Training: the words said last, until when they are shown, and since when it has been going on. */
+  private words = 0;
+  private wordUntil = 0;
+  private since = 0;
   private big: HTMLElement;
   private sub: HTMLElement;
   private last = '';
@@ -27,7 +32,7 @@ export class MatchHud {
         <div class="team"></div>
         <div class="pips"></div>
       </div>`;
-    this.root.innerHTML = `<div class="top">${side('you')}<div class="mid"><div class="score" data-testid="match-score"></div><div class="clock"></div></div>${side('bot')}</div>
+    this.root.innerHTML = `<div class="top">${side('you')}<div class="mid"><div class="score" data-testid="match-score"></div><div class="clock"></div><div class="more" data-testid="match-more"></div></div>${side('bot')}</div>
       <div class="call" data-testid="match-call"><div class="big"></div><div class="sub"></div></div>`;
     parent.appendChild(this.root);
     const q = (s: string) => this.root.querySelector<HTMLElement>(s)!;
@@ -35,6 +40,7 @@ export class MatchHud {
     this.teams = ['you', 'bot'].map((k) => ({ root: q(`.${k} .team`), rows: [] }));
     this.score = q('.score');
     this.clock = q('.clock');
+    this.more = q('.more');
     this.big = q('.big');
     this.sub = q('.sub');
   }
@@ -43,7 +49,7 @@ export class MatchHud {
   setVisible(v: boolean): void {
     if (v !== this.root.classList.contains('hidden')) return;
     this.root.classList.toggle('hidden', !v);
-    if (v) { this.last = this.phase = ''; this.fightUntil = 0; }
+    if (v) { this.last = this.phase = ''; this.fightUntil = this.wordUntil = this.words = this.since = 0; this.text(this.more, ''); }
   }
 
   /** `you`: the player's id; `watching`: neither fighter is. */
@@ -54,6 +60,7 @@ export class MatchHud {
     this.side(1, v.bot, v.rounds);
     this.team(0, v.mates ?? []);
     this.team(1, v.foes ?? []);
+    if (v.drill) { this.training(v.drill, now); return; }
     this.text(this.score, `${v.you.score} - ${v.bot.score}`);
     const left = s.phase === 'fight' && s.ticks !== null ? Math.ceil(s.ticks / 20) : null;
     this.text(this.clock, left === null ? `Round ${s.round}` : `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`);
@@ -69,7 +76,24 @@ export class MatchHud {
       sub = s.winner === null && !s.message.startsWith('Time') ? v.mates?.length || v.foes?.length ? 'Everyone fell. This round is played again.' : 'Both fell. This round is played again.' : s.message;
       kind = s.winner === null ? 'draw' : won ? 'won' : 'lost';
     }
-    const key = `${kind}|${big}|${sub}`;
+    this.shout(kind, big, sub);
+  }
+
+  /** Training: how often the shield was knocked aside, and a word on each try. */
+  private training(d: NonNullable<MatchView['drill']>, now: number): void {
+    this.text(this.score, String(d.disabled));
+    this.text(this.clock, 'Shields disabled');
+    this.text(this.more, `In a row ${d.streak}   Best ${d.best}   Kills ${d.kills}`);
+    if (this.words !== d.words) { this.words = d.words; this.wordUntil = now + 1300; }
+    if (!this.since) this.since = now;
+    if (now < this.wordUntil && d.words) this.shout(d.good ? 'word good' : 'word bad', '', d.word, d.words);
+    else if (now - this.since < 4000 && !d.words) this.shout('word', 'Shield Training', 'Hit the raised shield with your axe');
+    else this.shout('', '', '');
+  }
+
+  /** `n`: the same words once more are news too when it has moved on. */
+  private shout(kind: string, big: string, sub: string, n = 0): void {
+    const key = `${kind}|${big}|${sub}|${n}`;
     if (key === this.last) return;
     this.last = key;
     const call = this.big.parentElement!;

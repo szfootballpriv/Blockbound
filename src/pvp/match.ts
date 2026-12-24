@@ -41,7 +41,7 @@ export class Match implements WorldRules {
   state: MatchState = { phase: 'countdown', round: 0, score: {}, ticks: COUNTDOWN_TICKS, winner: null, message: '' };
   onChange: ((s: MatchState) => void) | null = null;
   /** Blocks changed since the round began, and what they were. */
-  private changed = new Map<string, { x: number; y: number; z: number; was: number }>();
+  protected changed = new Map<string, { x: number; y: number; z: number; was: number }>();
   private fallen: string[] = [];
   private timer = 0;
   /** Damage each player has dealt this match, for the result screen. */
@@ -55,7 +55,7 @@ export class Match implements WorldRules {
   sides: readonly [readonly string[], readonly string[]];
 
   /** `sides`: two players, or two sides of them. */
-  constructor(private server: GameServer, readonly setup: MatchSetup, public layouts: Record<string, KitLayout>, sides: readonly [string | readonly string[], string | readonly string[]]) {
+  constructor(protected server: GameServer, readonly setup: MatchSetup, public layouts: Record<string, KitLayout>, sides: readonly [string | readonly string[], string | readonly string[]]) {
     this.sides = [[sides[0]].flat(), [sides[1]].flat()];
     server.rules = this;
     server.sim.still = true;
@@ -100,13 +100,13 @@ export class Match implements WorldRules {
 
   /** Everyone in it, side by side. */
   get fighters(): string[] { return this.sides.flat(); }
-  private here(ids: readonly string[]): ServerPlayer[] { return ids.map((id) => this.server.players.get(id)).filter((p): p is ServerPlayer => !!p); }
+  protected here(ids: readonly string[]): ServerPlayer[] { return ids.map((id) => this.server.players.get(id)).filter((p): p is ServerPlayer => !!p); }
   /** The first of the other side. */
   other(id: string): string { return this.sides[this.sides[0].includes(id) ? 1 : 0][0]; }
   allied(a: string, b: string): boolean { return this.sides.some((s) => s.includes(a) && s.includes(b)); }
   /** Fallen in this round, while the others go on? */
   isOut(id: string): boolean { return this.fallen.includes(id); }
-  private blank(): void {
+  protected blank(): void {
     this.state.score = Object.fromEntries(this.sides.map((s) => [s[0], 0]));
     this.tally = Object.fromEntries(this.fighters.map((f) => [f, { hits: 0, damage: 0 }]));
   }
@@ -171,7 +171,7 @@ export class Match implements WorldRules {
       return;
     }
     if (s.phase === 'fight') {
-      for (const p of this.here(this.fighters)) if (p.y < FLOOR - DROPPED || Math.hypot(p.x, p.z) > RADIUS + 3) this.server.teleport(p, STARTS[0].x, STARTS[0].y + (p.gameMode === 'spectator' ? WATCH_UP : 0), STARTS[0].z);
+      this.keepIn();
       const up = this.sides.filter((side) => side.some((id) => !this.fallen.includes(id)));
       if (up.length < 2) { this.endRound(up.length ? up[0][0] : null); return; }
       for (const [id, left] of this.watchIn) if (left > 0) this.watchIn.set(id, left - 1); else { this.watchIn.delete(id); this.watch(id); }
@@ -187,6 +187,11 @@ export class Match implements WorldRules {
       return;
     }
     if (s.phase === 'over' && --this.timer <= 0) this.nextRound();
+  }
+
+  /** Nobody stays outside the arena, however they got there. */
+  protected keepIn(): void {
+    for (const p of this.here(this.fighters)) if (p.y < FLOOR - DROPPED || Math.hypot(p.x, p.z) > RADIUS + 3) this.server.teleport(p, STARTS[0].x, STARTS[0].y + (p.gameMode === 'spectator' ? WATCH_UP : 0), STARTS[0].z);
   }
 
   /** Out, but the others of the side fight on: up into the air, to look on. */
@@ -205,7 +210,7 @@ export class Match implements WorldRules {
     this.set({ phase: winner && s.score[winner] >= this.setup.rounds ? 'done' : 'over', winner, ticks: null });
   }
 
-  private set(change: Partial<MatchState>): void {
+  protected set(change: Partial<MatchState>): void {
     Object.assign(this.state, change);
     this.onChange?.(this.state);
   }
