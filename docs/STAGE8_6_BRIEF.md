@@ -260,3 +260,59 @@ When finished, provide:
 Do not begin another stage until Stage 8.6 is fully implemented, tested and reported.
 
 The game must remain BLOCKBOUND. Preserve the existing project and all previous stages.
+
+
+---
+
+# WITHDRAWN by the user afterwards ("YOU choose the sizes appropriate and what looks best cause now it looks bad"): EXACT WILDLIFE DIMENSIONS, width x height x length in blocks
+
+Lion 1.5 x 1.5 x 3 · Tiger 1.7 x 1.7 x 3 · Leopard 1.5 x 1.4 x 2.5 · Cheetah 1.5 x 1.4 x 2.5 · Bear 2 x 2 x 3 · Elephant 4 x 6 x 5 ·
+Giraffe 2 x 8 x 3 · Gorilla 2 x 1.8 x 2 · Hyena 1.5 x 1 x 2 · Bison 3 x 3 x 4 · Hippo 3 x 3 x 4
+
+1. The actual in-game model dimensions, not visual estimates. 2. Keep the specified proportions. 3. Collision boxes and hitboxes correspond to them.
+4. Large animals (elephants, giraffes) fit into the world and interact correctly with terrain. 5. Account for them in pathfinding, spawning, movement, combat and multiplayer sync.
+6. Never scale an animal down to fit through a space. 7. Verify every animal's dimensions by automated tests or measurable model bounds. Do not change these measurements.
+
+---
+
+# ADDITION (sent later): HEALTH ABOVE THE HEAD
+
+"these animals hp need to show up above their head"
+
+---
+
+# ADDITION (sent later): WILDLIFE HOSTILITY & AGGRESSION AI
+
+Implement individual aggression rules for all 11 wildlife animals. Do not make every animal hostile.
+
+1. Lion — Hostile: can hunt and attack players and suitable animals. May stalk and chase targets. Defends itself when attacked. Can flee when seriously outmatched.
+2. Tiger — Hostile: can hunt and attack players and suitable animals. Stalks targets and launches attacks. Defends itself when attacked. Can retreat when seriously threatened.
+3. Leopard — Neutral: does not attack players automatically. Attacks suitable prey animals. Defends itself when attacked. Can flee from stronger threats.
+4. Cheetah — Passive towards players. Primarily flees when threatened. Hunts suitable prey animals. Avoids unnecessary fights.
+5. Bear — Neutral: does not automatically hunt players. Becomes hostile when attacked or threatened. Can defend itself aggressively. May attack nearby threats when protecting itself.
+6. Elephant — Neutral: does not automatically attack players. Becomes hostile when attacked or seriously threatened. Can charge threats. Protects nearby members of its group where appropriate.
+7. Giraffe — Passive towards players. Generally avoids combat. Flees when threatened. Can defend itself when directly attacked.
+8. Gorilla — Neutral: does not automatically attack players. Becomes aggressive when attacked or threatened. Can defend itself and nearby group members. May use intimidating behaviour before attacking.
+9. Hyena — Neutral towards players initially. Can hunt suitable prey. May become aggressive when threatened or attacked. Can flee from stronger enemies.
+10. Bison — Neutral towards players. Becomes aggressive when attacked or threatened. Can charge threats. May defend nearby herd members.
+11. Hippo — Neutral on land when undisturbed. Highly territorial around water. Can attack players or animals that approach its territory too closely. Becomes aggressive when threatened or attacked.
+
+GLOBAL AI RULES
+- Peaceful difficulty: NONE of these animals may attack players under any circumstances.
+- Easy, Normal and Hard must have appropriate wildlife aggression.
+- Hostile animals must have proper target selection and pathfinding.
+- Animals must not attack randomly without a valid reason.
+- Animals should distinguish between players, prey, predators and other wildlife.
+- Animals must have appropriate fleeing, chasing, defending and territorial behaviours.
+- Group-protection behaviour should only apply to suitable species.
+- Wildlife must not attack through walls or detect players through solid terrain.
+- Aggression must synchronise correctly in multiplayer.
+- All behaviour must be saved and restored correctly where necessary.
+- Do not give every animal identical AI. Each species must feel distinct.
+
+# ADDITION: FINAL WILDLIFE MOVEMENT SPEEDS (maximum sprint, blocks per second)
+
+Lion 8 · Tiger 7 · Leopard 6 · Cheetah 10 · Bear 5 · Elephant 4 · Giraffe 6 · Gorilla 5 · Hyena 7 · Bison 6 · Hippo 4
+
+Maximum speeds, not constant ones: walking and trotting slower; accelerate naturally; sprint in short bursts; cheetahs fastest but limited endurance;
+large animals powerful without moving unrealistically fast; keep all earlier dimensions, HP, damage and aggression rules.

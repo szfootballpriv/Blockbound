@@ -26,6 +26,7 @@ export interface Settings {
   guiScale: number; // 0 = auto, 1..4
   touchControls: 'auto' | 'on' | 'off';
   touchSensitivity: number; // 0..1
+  gamepadSensitivity: number; // 0..1
   touchButtonSize: number; // 0.6..1.6, scale of the touch buttons
   volume: number; // master volume 0..1
   muted: boolean;
@@ -66,6 +67,7 @@ export const DEFAULT_SETTINGS: Settings = {
   guiScale: 0,
   touchControls: 'auto',
   touchSensitivity: 0.5,
+  gamepadSensitivity: 0.5,
   touchButtonSize: 1,
   volume: 1,
   muted: false,
@@ -94,6 +96,7 @@ export const SETTING_LIMITS = {
   renderScale: [0.5, 1],
   guiScale: [0, 4],
   touchSensitivity: [0, 1],
+  gamepadSensitivity: [0, 1],
   touchButtonSize: [0.6, 1.6],
   volume: [0, 1],
   musicVolume: [0, 1],

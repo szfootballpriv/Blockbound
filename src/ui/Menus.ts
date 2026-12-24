@@ -326,12 +326,19 @@ export class Menus {
         <p>Left: direction pad, sneak in its middle. Tap forwards twice to sprint.</p>
         <p>Right: drag to look, tap to use, place or attack, hold to break or eat.</p>
         <p>Jump button: tap twice to fly in creative. Item button: hold to raise a shield, draw a bow, load a crossbow or eat.</p>
-        <p>Hotbar: tap to select, hold to drop. The slot beside it swaps hands.</p>`;
+        <p>Hotbar: tap to select, hold to drop. The slot beside it swaps hands.</p>`, pad = `
+        <h3>Controller</h3>
+        <p>Left stick: walk (press it to sprint). Right stick: look (press it to sneak). A: jump, twice to fly in creative. B: sneak, or fly down.</p>
+        <p>Right trigger: attack and break. Left trigger: use and place. Bumpers: go along the hotbar. X: swap hands. Y: inventory. Down on the pad: drop.</p>
+        <p>In menus: the left stick or the pad moves the pointer, A clicks, X right-clicks, Y moves a stack across, B goes back, the right stick scrolls.</p>
+        <h3>Boats</h3>
+        <p>Drive and steer as you walk: forwards and back are the engine, left and right the helm. Sneak gets out. The inventory key opens the Expedition Boat's hold.</p>
+        <p>Submarine: ${esc(k('jump'))} rises and ${esc(k('flyDown'))} dives; on a controller A and X, on a touch screen the two round buttons.</p>`;
     const el = this.show(`
       <h2>Controls</h2>
       <div class="btn-row"><button class="btn half" data-action="keys">Key Binds...</button><button class="btn half" data-action="mouse">Mouse &amp; Touch...</button></div>
       <div class="mc-text controls-help">
-        ${isTouchDevice() ? touch + keyboard : keyboard + touch}
+        ${isTouchDevice() ? touch + pad + keyboard : keyboard + pad + touch}
       </div>
       <button class="btn" data-action="back">Done</button>`, { dirt: !inGame, dim: inGame, id: 'controls' });
     el.querySelector('[data-action=back]')!.addEventListener('click', back);
@@ -480,6 +487,7 @@ export class Menus {
     toggle('invertY', (v) => `Invert Mouse: ${v ? 'ON' : 'OFF'}`, (v) => !v);
     toggle('touchControls', (v) => `Touch Controls: ${v === 'auto' ? 'Auto' : v === 'on' ? 'ON' : 'OFF'}`, (v) => (v === 'auto' ? 'on' : v === 'on' ? 'off' : 'auto'));
     slider('touchSensitivity', (v) => `Touch Sensitivity: ${Math.round(v * 200)}%`, 0.01);
+    slider('gamepadSensitivity', (v) => `Controller Sensitivity: ${Math.round(v * 200)}%`, 0.01);
     slider('touchButtonSize', (v) => `Button Size: ${Math.round(v * 100)}%`, 0.05);
     el.querySelector('[data-action=done]')!.addEventListener('click', back);
   }

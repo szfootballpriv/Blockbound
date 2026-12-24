@@ -27,6 +27,8 @@ export interface Environment {
   flash: number;
   /** How much Night Vision lights up and how far Blindness has closed in, 0..1. */
   nightVision: number;
+  /** How deep in the dark of a cave the eyes are, 0 to 1: no daylight hangs in its air. */
+  cavern?: number;
   /** Under water behind the glass of a submarine. */
   porthole?: boolean;
   blindness: number;
@@ -278,6 +280,8 @@ export class Renderer {
     }
     const enclosed = env.enclosed;
     if (enclosed) { const h = rgb(enclosed.haze); for (let i = 0; i < 3; i++) sky[i] = fog[i] = h[i]; }
+    const gloom = enclosed ? 0 : (env.cavern ?? 0);
+    if (gloom > 0) for (let i = 0; i < 3; i++) { const c = [0.035, 0.04, 0.055][i]; sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
     // The sky dome and chunk shaders write their result without an output
     // colour-space conversion, so their uniforms take sRGB values as they are.
     const skyC = this.tmpSky.setRGB(sky[0], sky[1], sky[2], THREE.LinearSRGBColorSpace);
@@ -337,7 +341,7 @@ export class Renderer {
     u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
     u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
-    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1 && !enclosed;
+    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1 && !enclosed && gloom < 0.7;
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */

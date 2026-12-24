@@ -189,6 +189,7 @@ export class Game {
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
   private clouds = new Clouds();
+  private cavern = 0;
   private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
   private partialTick = 0;
@@ -1191,6 +1192,10 @@ export class Game {
 
     env.nightVision = Math.max(this.effects.nightVision(this.partialTick), env.porthole ? 0.45 : 0);
     env.blindness = this.spectating ? 0 : this.effects.blindness(this.partialTick);
+
+    const dark = !this.world.dimension.hasSkyLight || this.spectating || eye.y > this.world.seaLevel - 6 || this.lightAt(eye.x, eye.y, eye.z)[0] > 0 ? 0 : 1;
+    this.cavern += Math.sign(dark - this.cavern) * Math.min(Math.abs(dark - this.cavern), dt * 0.8);
+    env.cavern = this.cavern;
 
     // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
     if (--this.envRefresh <= 0) {

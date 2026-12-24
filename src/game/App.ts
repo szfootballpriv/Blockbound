@@ -6,6 +6,7 @@ import { WorldStorage, newWorldId, SAVE_VERSION, type WorldMeta } from '../save/
 import { InputState } from '../input/InputState';
 import { KeyboardMouse } from '../input/KeyboardMouse';
 import { TouchControls } from '../input/TouchControls';
+import { Gamepad } from '../input/Gamepad';
 import { Hud } from '../ui/Hud';
 import { InventoryScreen } from '../ui/InventoryScreen';
 import { DeathScreen } from '../ui/DeathScreen';
@@ -143,6 +144,7 @@ export class App {
     this.renderer.setRenderScale(this.settings.renderScale);
     this.pool = new WorkerPool();
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
+    this.pad = new Gamepad(uiRoot, this.input, () => this.settings);
     this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot), (slot) => {
       const g = this.game;
       if (!g || g.state !== 'playing') return;
@@ -783,11 +785,17 @@ export class App {
   }
 
   /** Since when one sits in a boat (0: one does not). */
+  private readonly pad: Gamepad;
   private boarded = 0;
+  private craft: 'boat' | 'submarine' | null = null;
   /** How a boat is steered, in the words of whatever one plays with. */
   private boatHelp(b: { type: CraftType; helm: boolean }): string {
     const k = (id: BindId) => keyName(keyOf(this.settings.keys, id)), hold = CRAFTS[b.type].hold > 0;
     if (this.touchMode) return b.helm ? `Arrows: drive and steer. ${b.type === 'submarine' ? '\u25B3 up, \u25BD down. ' : ''}\u2715: get out.${hold ? ' \u22EF: cargo.' : ''}` : `\u2715: get out.${hold ? ' \u22EF: cargo.' : ''}`;
+    if (this.pad.active) {
+      const n = (b: 'a' | 'b' | 'x' | 'y') => this.pad.name(b), out = `${n('b')}: get out.${hold ? ` ${n('y')}: cargo.` : ''}`;
+      return b.helm ? `Left stick: drive and steer. ${b.type === 'submarine' ? `${n('a')}: up. ${n('x')}: down. ` : ''}${out}` : out;
+    }
     const out = `${k('sneak')}: get out.${hold ? ` ${k('inventory')}: cargo.` : ''}`;
     if (!b.helm) return out;
     return `${k('forward')}/${k('back')}: ahead and astern. ${k('left')}/${k('right')}: steer. ${b.type === 'submarine' ? `${k('jump')}: up. ${k('flyDown')}: down. ` : ''}${out}`;
@@ -804,6 +812,7 @@ export class App {
       this.fpsTime = now;
     }
     const g = this.game, began = performance.now();
+    this.pad.update(dt, { playing: g?.state === 'playing', craft: g ? this.craft : null });
     if (this.settings.dynamicResolution && g?.state === 'playing' && !document.hidden) {
       if (this.pace.frame(interval, this.worked)) this.renderer.setPaceScale(this.pace.scale);
     }
@@ -849,7 +858,8 @@ export class App {
     const boat = g.craftHud();
     if (!boat) this.boarded = 0; else if (!this.boarded) this.boarded = now;
     this.hud.setCraft(boat && { ...boat, name: getItem(craftItem(boat.type))!.displayName }, boat && now - this.boarded < 12000 ? this.boatHelp(boat) : '');
-    this.touch.setCraft(boat ? (boat.type === 'submarine' && boat.helm ? 'submarine' : 'boat') : null);
+    this.craft = boat ? (boat.type === 'submarine' && boat.helm ? 'submarine' : 'boat') : null;
+    this.touch.setCraft(this.craft);
     this.hud.setCooldowns(g.cooling());
     this.hud.setDrawn(g.interaction.usingHand, g.drawnLook());
     this.hud.setTouch(this.touchMode);
@@ -866,7 +876,7 @@ export class App {
       this.hud.setDebug(this.showDebug ? [...g.debugLines(this.fps), `Frame: every ${this.every.toFixed(1)} ms, the game's own work ${this.ownWork.toFixed(1)} ms  Picture ${this.renderer.picture}`, `Graphics card: ${this.renderer.card}`] : null);
       this.hud.setFps(this.settings.showFps && !this.showDebug ? `${this.fps} fps` : null);
     }
-    this.hud.setClickToPlay(!this.touchMode && g.state === 'playing' && !this.kbm.locked);
+    this.hud.setClickToPlay(!this.touchMode && !this.pad.active && g.state === 'playing' && !this.kbm.locked);
     this.worked = performance.now() - began;
     this.every += (interval - this.every) * 0.05;
     this.ownWork += (this.worked - this.ownWork) * 0.05;
