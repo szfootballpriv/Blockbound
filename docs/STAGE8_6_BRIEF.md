@@ -328,3 +328,6 @@ large animals powerful without moving unrealistically fast; keep all earlier dim
 > Baby hp should be half and damage should be half
 
 > By. The way on PvP online server the 3 2 1 go is bugged it spams 3 then spams 2
+
+> Put everything once your done with this stage
+(In answer to whether the two online fixes should go to the live game: all of Stage 8.6 goes to `main` when it is done.)
