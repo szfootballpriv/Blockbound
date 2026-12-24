@@ -86,7 +86,28 @@ your real one, and the line between you and the United States is not in it.
 
 ## 6. Tests
 
-The full run is under way; its results come here.
+| What | Result |
+| --- | --- |
+| Rules and network tests | 1765: 1762 passed in the full run, 3 failed |
+| Browser tests, desktop | 141: 135 passed in the full run, 6 failed |
+| Browser tests, phone size | 29 of 29 passed |
+| Network tests on PostgreSQL, the kind of database your real server uses | all passed, on the last version |
+
+**All nine that failed pass now.** For each I looked for the cause before touching the test, and none was a fault in the game:
+
+- *Two container screen tests* ran out of time: a computer without a graphics card draws the world slowly at 2560x1440, and I had other heavy work running beside them. They now draw the world behind the screens coarsely, and take 6 minutes instead of more than 10.
+- *Crosshair* and *texture pictures:* the crosshair is painted in another way since the FPS work, and the test still looked for the old one; it now looks at the picture itself. The texture test had the words "Click to play" in one picture and not in the other.
+- *Lion family:* it took any young animal of the world for the cub, and there are three times as many animals now. The picture of the failed run shows that the cub was not born yet.
+- *Rain:* it waited a fixed time for the sky to clear; on a busy computer the game's clock runs behind.
+- *World generation speed, the Nether's clock, happy ghast:* two measured time while the computer was busy, and one ghast had turned away before it was mounted.
+
+After that run I changed one thing in the game: only a lion and a lioness have cubs (your message). On that last version I ran again every rules and network test (1768), the 7 animal tests and all 37 online browser tests, and at the end every one of them passed. Four did not at first:
+
+- *Feeding two animals until they have young* took two lions at random, both of the same sex, and your new rule rightly gave them no cubs.
+- *Two network tests* never reached the test database, because I had given them the wrong port.
+- *Two players and a bear in a cave:* the bear lost health, most likely to falling gravel, which the picture of that run shows in the ceiling. To find out I dug the same cave in 60 other worlds: gravel or lava came in and hurt the bear in 2 of them, and in none when the cave was dug out of solid stone, as the test does now.
+
+The other browser tests were not repeated on that last version. Saving the world while you play caused no stutter that could be measured.
 
 ## 7. Not done
 
