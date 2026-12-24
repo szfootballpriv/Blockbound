@@ -168,7 +168,7 @@ const strike: Behaviour = {
       if (fire < 0 && !portal) return false;
       if (!portal) w.setBlock(tx, ty, tz, fire);
       else s.sound('block.portal.light', tx + 0.5, ty + 0.5, tz + 0.5, 0.8);
-    } else if (id === TNT) s.detonate(tx, ty, tz, null);
+    } else if (id === TNT) { if (!s.detonate(tx, ty, tz, null)) return false; }
     else if (CAMPFIRE_STATE[id]?.lit !== false || !s.uses.kindle(tx, ty, tz)) return false;
     hiss();
     return worn(st, 1);
@@ -176,7 +176,7 @@ const strike: Behaviour = {
 };
 
 const feedPlants: Behaviour = { act: (s, { tx, ty, tz }, st) => (s.fertilizeAt(tx, ty, tz) || (IS_OPAQUE[s.world.getBlock(tx, ty - 1, tz)] === 1 && s.fertilizeWaterAt(tx, ty, tz)) ? less(st) : false) };
-const tnt: Behaviour = { act: (s, at, st) => { s.lightTnt(at.tx, at.ty, at.tz); return less(st); } };
+const tnt: Behaviour = { act: (s, at, st) => { if (!s.gamerules.get('tnt_explodes')) return false; s.lightTnt(at.tx, at.ty, at.tz); return less(st); } };
 
 const cut: Behaviour = {
   act: (s, at, st) => {

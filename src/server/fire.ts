@@ -29,6 +29,8 @@ export interface FireContext {
   difficulty: number;
   /** Fire neither spreads nor burns anything away: it dies down as on bare stone. */
   still?: boolean;
+  /** Is somebody near enough for it to spread and burn here (vanilla canSpreadFireAround)? */
+  spreads?(x: number, y: number, z: number): boolean;
   /** Remove a block that burned away: no loot. */
   remove(x: number, y: number, z: number): void;
   /** TNT that was here is lit. */
@@ -78,6 +80,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   const age = FIRE_AGE[id];
   if (age < 0) return false;
   if (!canSurvive(w, x, y, z, id)) { ctx.remove(x, y, z); return false; }
+  if (ctx.spreads && !ctx.spreads(x, y, z)) return true; // (too far from everyone: vanilla leaves it as it is)
   if (id === B.SOUL_FIRE) return false; // it burns as it is for as long as its ground is there
   if (ctx.raining && isNearRain(ctx, x, y, z) && r.next() < 0.2 + age * 0.03) { ctx.remove(x, y, z); return false; }
   // vanilla #infiniburn: netherrack and magma feed a fire for ever.
@@ -143,7 +146,7 @@ for (const id of LAVA_LEVELS) IS_LAVA[id] = 1;
 /** Vanilla LavaFluid.randomTick: set fire to flammable blocks near lava. */
 export function lavaRandomTick(ctx: FireContext, x: number, y: number, z: number): void {
   const w = ctx.world, r = ctx.rng;
-  if (!IS_LAVA[w.getBlock(x, y, z)]) return;
+  if (!IS_LAVA[w.getBlock(x, y, z)] || (ctx.spreads && !ctx.spreads(x, y, z))) return;
   const n = r.nextInt(3);
   if (n > 0) {
     let px = x, py = y, pz = z;

@@ -1,3 +1,4 @@
+import { GameRules } from '../../game/gamerules';
 import type { SoundName } from '../../audio/names';
 import { tickHappyGhast, useOnHappyGhast } from './happyGhast';
 import { bonusDamage, enchantLevel, protection, wearAfter } from '../../inventory/enchantments';
@@ -305,9 +306,16 @@ export class MobManager implements MobEnv {
   private ai = new Map<number, { goals: GoalSelector; targets: GoalSelector }>();
   /** Things clients should show this tick (sounds, animations). */
   readonly events: { id: number; event: MobEvent }[] = [];
-  griefing = true;
-  /** Natural spawning on (vanilla doMobSpawning). */
-  spawning = true;
+  /** The world's game rules. */
+  rules = new GameRules();
+  private mayGrief = true;
+  /** Do they change blocks and pick things up? */
+  get griefing(): boolean { return this.mayGrief && this.rules.get('mob_griefing'); }
+  set griefing(on: boolean) { this.mayGrief = on; }
+  /** Natural spawning on (vanilla doMobSpawning); false: not in this world, whatever its rules say. */
+  private maySpawn = true;
+  get spawning(): boolean { return this.maySpawn && this.rules.get('spawn_mobs'); }
+  set spawning(on: boolean) { this.maySpawn = on; }
   readonly spawner: NaturalSpawner;
   /** Where fortresses stand, in a dimension that has them. */
   private readonly structures: NetherStructures | null;
@@ -321,6 +329,7 @@ export class MobManager implements MobEnv {
       rand: () => host.rand(),
       players: () => host.players(),
       difficulty: () => host.difficulty(),
+      monsters: () => this.rules.get('spawn_monsters'),
       skyDarken: () => host.skyDarken(),
       thundering: () => host.thundering(),
       worldSpawn: () => host.worldSpawn(),
@@ -1151,7 +1160,7 @@ export class MobManager implements MobEnv {
       if (m.passengers.length) this.tickRiders(m, near);
     }
     this.push(ticked, players);
-    if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) { this.traders.tick(); this.phantoms.tick(); } }
+    if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) { if (this.rules.get('spawn_wandering_traders')) this.traders.tick(); if (this.rules.get('spawn_phantoms')) this.phantoms.tick(); } }
   }
 
   private tickRiders(v: Mob, near: number): void {
@@ -1198,6 +1207,7 @@ export class MobManager implements MobEnv {
       for (const a of cell) {
         const h = a.width / 2;
         let crowd = 0;
+        const most = this.rules.get('max_entity_cramming');
         for (let gx = cx - 1; gx <= cx + 1; gx++) for (let gz = cz - 1; gz <= cz + 1; gz++) {
           const other = grid.get(key(gx, gz));
           if (!other) continue;
@@ -1209,7 +1219,7 @@ export class MobManager implements MobEnv {
             if (b.id > a.id) shove(a, b, a);
           }
         }
-        if (crowd >= MAX_CRAMMING && Math.floor(this.rand() * 4) === 0) this.hurt(a, 6, { cause: 'cramming' });
+        if (most > 0 && crowd >= most && Math.floor(this.rand() * 4) === 0) this.hurt(a, 6, { cause: 'cramming' });
       }
     }
     for (const p of players) {
@@ -1392,7 +1402,7 @@ export class MobManager implements MobEnv {
     }
     m.turnBody(m.x - ox, m.z - oz);
     if (m.slime && !m.noAi) touchPlayers(m, this);
-    if (m.canPickUpLoot && m.alive) this.pickUpLoot(m);
+    if (m.canPickUpLoot && m.alive && this.rules.get('mob_griefing')) this.pickUpLoot(m);
     if (m.eatTime > 0) m.eatTime--;
     if (m.type === 'chicken' && !m.baby && !m.chickenJockey && --m.eggTime <= 0) {
       // vanilla Chicken.aiStep: an egg every 5-10 minutes.
@@ -1542,6 +1552,7 @@ export class MobManager implements MobEnv {
     sound: (m, name, volume, pitch) => self.sound(m, name, volume, pitch),
     shake: (m) => self.event(m, 'hurt'),
     blow: (m, power) => self.blowCart(m, power),
+    damp: () => !self.rules.get('tnt_explodes'),
     eject: (m) => { self.host.unseat(m); for (const r of [...m.passengers]) r.dismount(); },
     command: (m) => self.host.runCart(m),
     gather: (m) => self.host.gather(m),
@@ -1551,7 +1562,7 @@ export class MobManager implements MobEnv {
     if (m.removed) return;
     const { x, y, z } = m;
     this.remove(m);
-    this.host.blast(x, y, z, power);
+    if (this.rules.get('tnt_explodes')) this.host.blast(x, y, z, power);
   }
   /** A flaming arrow hit it: what TNT is in it goes off at once. */
   ignite(m: Mob, speed2: number): void { if (m.type === 'tnt_minecart' && !m.removed) blowUp(m, this.cartEnv, speed2); }
@@ -1559,7 +1570,7 @@ export class MobManager implements MobEnv {
   /** It falls apart: whoever sat in it is put beside it, and what is left lies where it was. */
   wreck(m: Mob): void {
     if (m.removed) return;
-    const left = m.craft ? craftDrops(m) : cartDrops(m);
+    const left = !this.rules.get('entity_drops') ? [] : m.craft ? craftDrops(m) : cartDrops(m);
     if (m.hold) m.hold.removed = true;
     this.sound(m, 'entity.vehicle.break');
     this.host.puff(m);
@@ -1593,7 +1604,7 @@ export class MobManager implements MobEnv {
     m.hurtTime = 10;
     this.event(m, 'hurt');
     if (c.hull <= 40) return amount;
-    if (m.type === 'tnt_minecart' && (src.cause === 'explosion' || src.cause === 'fireball' || src.cause === 'lava' || src.cause === 'inFire' || m.vx * m.vx + m.vz * m.vz >= 0.01)) {
+    if (m.type === 'tnt_minecart' && this.rules.get('tnt_explodes') && (src.cause === 'explosion' || src.cause === 'fireball' || src.cause === 'lava' || src.cause === 'inFire' || m.vx * m.vx + m.vz * m.vz >= 0.01)) {
       c.hull = 0;
       lightCart(m, this.cartEnv, Math.floor(this.rand() * 20) + Math.floor(this.rand() * 20) + 1);
       return amount;
@@ -1861,7 +1872,8 @@ export class MobManager implements MobEnv {
     // vanilla AxolotlAi.onStopAttacking: a player who finishes off what an axolotl fights is healed for it.
     if (src.player) for (const o of this.mobsNear(m.x, m.y, m.z, 20, 20, 20)) if (o.type === 'axolotl' && o.target === `mob:${m.id}`) { this.host.axolotlHelps(src.player.id); break; }
     // Baby animals drop nothing (vanilla: their loot tables give nothing to a baby).
-    if (!(m.isAnimal && m.baby)) {
+    const leaves = this.rules.get('mob_drops');
+    if (leaves && !(m.isAnimal && m.baby)) {
       // A wild hunter eats of the meat of what it killed, and its pride with it, a piece each; what they leave is there for others.
       let bites = byPlayer ? 0 : eaten;
       for (const s of this.loot(m, byPlayer, src.mob, killedWith)) {
@@ -1873,7 +1885,7 @@ export class MobManager implements MobEnv {
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of piglinHoard(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     if (m.carried) { const block = BLOCKS[blockIdByName(m.carried)]; this.host.spawnItem(m.x, m.y, m.z, { item: block.item ?? block.name, count: 1 }); m.carried = null; }
-    if (byPlayer) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
+    if (byPlayer && leaves) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
   }
 
   /**
@@ -2511,11 +2523,25 @@ export class MobManager implements MobEnv {
    * still, a wet wolf shakes itself dry.
    */
   private tickAnger(m: Mob): void {
+    // The rule universal_anger: whoever is nearest will do.
+    if (m.angerTime > 0 && m.angryAt && !m.angryAt.startsWith('mob:') && this.rules.get('universal_anger') && (m.age + m.id) % 20 === 0) this.raging(m);
     const t = m.target ? this.player(m.target) : null;
     if (m.target && (!t || !t.attackable)) m.target = null;
     if (!t && m.angryAt?.startsWith('mob:')) { m.angerTime = 0; m.angryAt = null; }
     else if (t && t.id !== m.angryAt) { m.angryAt = t.id; m.angerTime = 400 + Math.floor(this.rand() * 381); }
     if (m.angerTime > 0 && (!t || t.mob) && --m.angerTime === 0) { m.angryAt = null; m.target = null; m.lastHurtBy = null; }
+  }
+  rage(): boolean { return this.rules.get('universal_anger'); }
+  /** Angry at everybody: it goes for the nearest player it sees. */
+  raging(m: Mob): void {
+    let best = m.followRange ** 2, to: MobPlayer | null = null;
+    for (const p of this.host.players()) { const d = (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2; if (d < best && p.attackable && p.id !== m.owner && this.canSee(m, p.x, p.eyeY, p.z)) { best = d; to = p; } }
+    if (to && to.id !== m.target) m.target = m.angryAt = to.id;
+  }
+  /** Whoever they were angry at is dead: that is enough for them (vanilla NeutralMob.playerDied). */
+  playerDied(id: string): void {
+    if (!this.rules.get('forgive_dead_players')) return;
+    for (const m of this.mobs.values()) if (m.angryAt === id) { m.angryAt = null; m.angerTime = 0; if (m.target === id) m.target = null; if (m.lastHurtBy === id) m.lastHurtBy = null; }
   }
   private tickWolf(m: Mob): void {
     this.tickAnger(m);

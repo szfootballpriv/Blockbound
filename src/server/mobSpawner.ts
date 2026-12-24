@@ -2,6 +2,8 @@ import { PEACEABLE, MOBS, MOB_TYPES, type MobType } from '../mobs/defs';
 
 /** What a spawner needs to know of the world and do in it. */
 export interface SpawnerWorld {
+  /** Do spawners work (the rule spawner_blocks_work)? */
+  works?(): boolean;
   rand(): number;
   peaceful(): boolean;
   /** Is a living player (not a spectator) this near? */
@@ -38,7 +40,7 @@ export class MobSpawner {
   /** One tick; true when something came of it that must be saved. */
   tick(w: SpawnerWorld): boolean {
     const { mob } = this;
-    if (!mob || !w.playerWithin(this.x + 0.5, this.y + 0.5, this.z + 0.5, PLAYER)) return false;
+    if (!mob || !(w.works?.() ?? true) || !w.playerWithin(this.x + 0.5, this.y + 0.5, this.z + 0.5, PLAYER)) return false;
     if (this.delay > 0) { this.delay--; return false; }
     let any = false;
     for (let i = 0; i < COUNT; i++) {

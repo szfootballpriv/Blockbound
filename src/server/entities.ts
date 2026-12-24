@@ -454,7 +454,10 @@ export class EntityManager {
     else this.dropAsItem(e);
   }
 
+  /** Do boats, carts and falling blocks leave anything (the rule entity_drops)? */
+  leaves: () => boolean = () => true;
   private dropAsItem(e: FallingBlock): void {
+    if (!this.leaves()) return;
     this.spawnItem(e.x, e.y, e.z, { item: e.item, count: 1 });
   }
 

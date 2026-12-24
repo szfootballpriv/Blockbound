@@ -85,6 +85,9 @@ export function exposure(s: GameServer, b: { x: number; y: number; z: number }, 
 /** What is left of the push of a blast through Blast Protection (vanilla explosion_knockback_resistance, 15% a level). */
 const steadied = (f: Fighter): number => Math.max(0, 1 - 0.15 * wornBy(f).reduce((n, i) => n + enchantLevel(i, 'blast_protection'), 0));
 
+/** Is all that a blast breaks left lying there? By whose doing it is, three rules say. */
+const sparesAll = (s: GameServer, b: Blast): boolean => !s.gamerules.get(b.spares ? 'tnt_explosion_drop_decay' : b.cause === 'badRespawn' ? 'block_explosion_drop_decay' : 'mob_explosion_drop_decay');
+
 export function explode(s: GameServer, b: Blast): void {
   const w = s.world, cells = b.breaks === false && !b.fire ? [] : blastedCells(s, b);
   hurtAround(s, b);
@@ -111,7 +114,7 @@ export function wholeOf(s: GameServer, x: number, y: number, z: number, id: numb
 }
 
 function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]): void {
-  const w = s.world, by = b.by, piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
+  const w = s.world, by = b.by, all = sparesAll(s, b), piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
   for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(s.rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
   for (const [x, y, z] of cells) {
     const id = w.getBlock(x, y, z);
@@ -120,17 +123,17 @@ function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]):
     s.clearQuietly(whole);
     if (FIRE_AGE[id] >= 0) continue;
     // vanilla TntBlock.wasExploded: it goes off too, half a second to a second and a half later.
-    if (id === B.TNT) { s.lightTnt(x, y, z, by && 'inventory' in by ? by.id : null, Math.floor(s.rand() * (TNT_FUSE / 4)) + TNT_FUSE / 8); continue; }
+    if (id === B.TNT) { if (s.gamerules.get('tnt_explodes')) s.lightTnt(x, y, z, by && 'inventory' in by ? by.id : null, Math.floor(s.rand() * (TNT_FUSE / 4)) + TNT_FUSE / 8); continue; }
     for (const st of lootFor(loot, null, s.rand, true)) {
       // vanilla ExplosionDecay: of each item, one in as many as the blast is strong is left.
       let n = 0;
-      if (b.spares) n = st.count; else for (let i = 0; i < st.count; i++) if (s.rand() <= 1 / b.power) n++;
+      if (all) n = st.count; else for (let i = 0; i < st.count; i++) if (s.rand() <= 1 / b.power) n++;
       if (!n) continue;
       const pile = piles.find((q) => q.stack.count + n <= 16 && sameItem(q.stack, st));
       if (pile) pile.stack.count += n; else piles.push({ stack: { ...st, count: n }, x, y, z });
     }
   }
-  for (const q of piles) s.entities.popResource(q.x, q.y, q.z, q.stack);
+  for (const q of piles) s.dropBlock(q.x, q.y, q.z, q.stack);
 }
 
 function hurtAround(s: GameServer, b: Blast): void {

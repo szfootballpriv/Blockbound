@@ -187,6 +187,7 @@ export function tickPiglin(m: Mob, env: MobEnv): void {
   if (m.fedFor > 0) m.fedFor--;
   if (m.huntIn > 0) m.huntIn--;
   if (m.offhand && --m.admiring <= 0) putAway(m, env, true);
+  if (m.angerTime > 0 && m.angryAt && (m.age + m.id) % 20 === 0 && env.rage?.()) env.raging!(m);
   if (m.angerTime > 0 && --m.angerTime === 0) { m.angryAt = null; m.target = null; }
 }
 

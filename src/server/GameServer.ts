@@ -74,7 +74,7 @@ import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
-import { EFFECTS, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
+import { EFFECTS, FIRE_CAUSES, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
@@ -336,6 +336,7 @@ export class GameServer {
     // (Before the simulation: what a signal does comes first, and then what falls off a wall.)
     this.redstone = new Redstone(world, redstoneHost(this));
     this.sim = new WorldSim(world, () => [...this.players.values()], opts.weather, opts.seed, opts.time, opts.main?.sim.time);
+    this.sim.rules = this.gamerules;
     this.sim.onLightning = (x, y, z) => {
       // vanilla ServerLevel.tickThunder: sometimes a bolt burns nothing and leaves a skeleton horse standing there.
       if (this.mobs.spawning && this.rng.next() < this.localDifficultyAt(x, z) * 0.01) { this.mobs.setTrap(x + 0.5, y, z + 0.5); this.flash(x + 0.5, y, z + 0.5); }
@@ -364,7 +365,7 @@ export class GameServer {
       if (!validFloor(this.world.getBlock(x, y, z)) || ![...this.players.values()].some((p) => (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < 128 * 128)) return;
       this.mobs.spawnFinalized('zombified_piglin', x + 0.5, y + 1, z + 0.5, this.rng.next() * Math.PI * 2, 'structure').portalWait = 300;
     };
-    this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.entities.popResource(x, y, z, st); };
+    this.sim.onDecay = (x, y, z, id) => { for (const st of lootFor(id, null, () => this.rng.next())) this.dropBlock(x, y, z, st); };
     this.sim.onWeatherChanged = (w) => {
       for (const p of this.players.values()) p.send({ t: 'weather', raining: w.raining, thundering: w.thundering });
     };
@@ -384,8 +385,10 @@ export class GameServer {
       crush: (e, dmg) => crush(this, e, dmg),
       landed: (_e, x, y, z, broke) => this.fxAt(broke ? 'anvilBreak' : 'anvilLand', x + 0.5, y + 0.5, z + 0.5),
       // vanilla PrimedTnt.explode; what it breaks is all there to be picked up.
-      boom: (e) => this.explode({ x: e.x, y: e.y + 0.0625 * 0.98, z: e.z, power: 4, spares: true, cause: 'explosion', by: this.thrower(e.litBy) }),
+      boom: (e) => { if (this.gamerules.get('tnt_explodes')) this.explode({ x: e.x, y: e.y + 0.0625 * 0.98, z: e.z, power: 4, spares: true, cause: 'explosion', by: this.thrower(e.litBy) }); },
     };
+    this.entities.leaves = () => this.gamerules.get('entity_drops');
+    this.heedRules();
     const seed = opts.seed ?? 1;
     this.mobs = new MobManager({
       world, rand, seed, terrain: opts.terrain ?? seed,
@@ -397,7 +400,7 @@ export class GameServer {
       difficulty: () => this._difficulty,
       thundering: () => this.sim.weather.thundering,
       dropXp: (x, y, z, n) => this.entities.dropXp(x, y, z, n),
-      killed: (id) => { const p = this.players.get(id); if (p) this.record?.(p, 'mobKill'); },
+      killed: (id) => { const p = this.players.get(id); if (p) { this.commands.scores.count(p, 'totalKillCount'); this.record?.(p, 'mobKill'); } },
       fullMoon: () => moonPhase(this.sim.time.day) === 0,
       shoulder: (m) => this.takeOnShoulder(m),
       unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
@@ -522,6 +525,7 @@ export class GameServer {
       },
       broke: (t) => this.thrownBroke(t),
     };
+    this.mobs.rules = this.gamerules;
     this.portals = new Portals(this, opts.portals);
     this.blockEntities = new BlockEntityManager(world);
     this.blockEntities.touched = (x, y, z) => this.redstone.outputChanged(x, y, z);
@@ -535,6 +539,7 @@ export class GameServer {
     this.blockEntities.spawnerWorld = {
       rand, peaceful: () => this._difficulty === 'peaceful',
       playerWithin: (x, y, z, r) => { for (const p of this.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && (p.x - x) ** 2 + (p.y - y) ** 2 + (p.z - z) ** 2 < r * r) return true; return false; },
+      works: () => this.gamerules.get('spawner_blocks_work'),
       fits: (type, x, y, z) => this.mobs.roomFor(type, x, y, z) && this.mobs.spawner.fromSpawner(type, Math.floor(x), Math.floor(y), Math.floor(z)),
       nearby: (type, x, y, z, r) => { let n = 0; for (const m of this.mobs.mobs.values()) { const h = m.width / 2; if (m.type === type && !m.removed && m.x + h > x - r && m.x - h < x + 1 + r && m.z + h > z - r && m.z - h < z + 1 + r && m.y + m.height > y - r && m.y < y + 1 + r) n++; } return n; },
       hatch: (type, x, y, z) => this.mobEvent(this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'), 'poof'),
@@ -562,7 +567,18 @@ export class GameServer {
       // (Water takes them without a sound: vanilla FlowingFluid.beforeDestroyingBlock only drops them.)
       if (ch.id === AIR) this.breakFx(ch.x, ch.y, ch.z, ch.prev);
       if (def.survive === 'double_upper') return; // the lower half carries the loot
-      for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand, true)) this.entities.popResource(ch.x, ch.y, ch.z, s);
+      for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand, true)) this.dropBlock(ch.x, ch.y, ch.z, s);
+    });
+  }
+
+  /** Rules that something else has to be told of. */
+  private heedRules(): void {
+    const r = this.gamerules, wells = () => { this.world.noWells = !r.get('water_source_conversion'); this.world.lavaWells = r.get('lava_source_conversion'); };
+    wells();
+    r.heard.push((name, value) => {
+      if (name === 'water_source_conversion' || name === 'lava_source_conversion') wells();
+      else if (name === 'advance_time') for (const p of this.players.values()) this.sendTime(p);
+      else if (name === 'immediate_respawn' || name === 'reduced_debug_info') for (const p of this.players.values()) p.send({ t: 'gamerule', name, value: !!value });
     });
   }
 
@@ -684,7 +700,7 @@ export class GameServer {
   }
 
   private sendTime(p: ServerPlayer, joins = false): void {
-    p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game, ...(joins ? { spawn: [Math.floor(this.spawn.x), Math.floor(this.spawn.z)] as [number, number] } : {}) });
+    p.send({ t: 'time', dayTime: this.sim.time.day, gameTime: this.sim.time.game, ...(this.gamerules.get('advance_time') ? {} : { held: true as const }), ...(joins ? { spawn: [Math.floor(this.spawn.x), Math.floor(this.spawn.z)] as [number, number] } : {}) });
   }
 
   /** The world begins somewhere else from now on (the /setworldspawn command). */
@@ -1218,6 +1234,7 @@ export class GameServer {
     // Spectators cannot be hurt by anything (vanilla Player.isInvulnerableTo).
     if (p.gameMode === 'spectator' || p.unsettled || amount < 0 || (amount === 0 && cause !== 'thrown') || p.stats.immuneTo(cause, creative)) return none;
     if (this.rules && !this.rules.hurts(p)) return none;
+    if ((cause === 'fall' && !this.gamerules.get('fall_damage')) || (cause === 'drown' && !this.gamerules.get('drowning_damage')) || (FIRE_CAUSES.has(cause) && !this.gamerules.get('fire_damage'))) return none;
     // vanilla Player.canHarmPlayer: nothing a team-mate does by hand or shoots.
     if (from && this.rules?.allied) {
       const by = from as { id?: unknown; inventory?: unknown; owner?: unknown }, who = by.inventory && typeof by.id === 'string' ? by.id : typeof by.owner === 'string' ? by.owner : null;
@@ -1373,6 +1390,7 @@ export class GameServer {
         if (m && Math.hypot(m.x - p.x, m.y - p.y, m.z - p.z) < 16) this.getOn(p, m);
       }
       if (this.portals.tread(p)) return;
+      st.mends = this.gamerules.get('natural_health_regeneration');
       st.tick(this.survivalEnv(p), p.gameMode === 'creative', (a, c) => { this.damage(p, a, c); });
     } else if (st.dead) st.deathTime++;
     if (p.using) this.tickUsing(p);
@@ -1429,6 +1447,9 @@ export class GameServer {
 
   private die(p: ServerPlayer): void {
     p.stats.rest = 0;
+    this.gamerules.get('ender_pearls_vanish_on_death') && [...this.family()].forEach((s) => { for (const t of [...s.entities.thrown.values()]) if (t.owner === p.id && t.item === PEARL) s.entities.remove(t); });
+    this.commands.scores.count(p, 'deathCount');
+    this.mobs.playerDied(p.id);
     if (p.sleeping) this.wake(p, false);
     this.leaveSeat(p);
     this.closeMenu(p, false);
@@ -1463,13 +1484,14 @@ export class GameServer {
     const message = deathMessage(p.name, st.lastCause, st.lastFall, st.lastAttacker, foe);
     p.send({ t: 'death', message, score: st.xp.total });
     this.playerSync.event(p, 'death');
+    // (Online the room tells everyone, in every dimension; in a match its own display does.)
+    if (!this.record && !this.rules && this.gamerules.get('show_death_messages')) for (const s of this.family()) for (const o of s.players.values()) o.send({ t: 'line', text: [{ s: message }] });
     this.rules?.died(p, message);
     if (foe) this.onSlain?.(p, foe);
-    if (this.record) {
-      this.record(p, 'death', message);
-      const by = foe && st.lastAttacker !== p.name ? [...this.players.values()].find((o) => o.name === foe && o !== p) : undefined;
-      if (by) this.record(by, 'playerKill');
-    }
+    const by = foe && st.lastAttacker !== p.name ? [...this.players.values()].find((o) => o.name === foe && o !== p) : undefined;
+    if (by) { this.commands.scores.count(by, 'playerKillCount'); this.commands.scores.count(by, 'totalKillCount'); }
+    this.record?.(p, 'death', message);
+    if (by) this.record?.(by, 'playerKill');
   }
 
   /**
@@ -1549,7 +1571,17 @@ export class GameServer {
   /** Where the world begins, on its ground if that is loaded. */
   private beginAnew(): { x: number; y: number; z: number } {
     const s = this.dimensions?.main.server ?? this, { spawn } = s;
-    return s.world.isLoadedAt(spawn.x, spawn.z) ? s.findSpawnPoint(Math.floor(spawn.x), Math.floor(spawn.z)) : spawn;
+    return s.world.isLoadedAt(spawn.x, spawn.z) ? s.spawnSpot() : spawn;
+  }
+  /** Somewhere around the world's spawn point, as far as the rule respawn_radius lets it be (vanilla PlayerSpawnFinder). */
+  spawnSpot(): { x: number; y: number; z: number } {
+    const x = Math.floor(this.spawn.x), z = Math.floor(this.spawn.z), r = Math.min(this.gamerules.get('respawn_radius'), 64);
+    for (let i = 0; r > 0 && i < 24; i++) {
+      const px = x - r + this.rng.nextInt(2 * r + 1), pz = z - r + this.rng.nextInt(2 * r + 1), at = this.world.isLoadedAt(px, pz) && this.world.within(px, pz) ? this.surfaceAt(px, pz) : null;
+      // (Not on a hill or down a hole beside it.)
+      if (at && Math.abs(at.y - this.spawn.y) <= Math.max(8, r)) return at;
+    }
+    return this.findSpawnPoint(x, z);
   }
 
   // --- Matches ------------------------------------------------------------------------
@@ -1600,6 +1632,8 @@ export class GameServer {
     for (const k of keys) this.noDrop.add(k);
     try { f(); } finally { for (const k of keys) this.noDrop.delete(k); }
   }
+  /** Something a block leaves (the rule block_drops). */
+  dropBlock(x: number, y: number, z: number, s: ItemStack): void { if (this.gamerules.get('block_drops')) this.entities.popResource(x, y, z, s); }
   /** A block breaks by itself, and drops what it drops without a tool. */
   wreck(x: number, y: number, z: number): void {
     const id = this.world.getBlock(x, y, z);
@@ -1608,7 +1642,7 @@ export class GameServer {
     this.clearQuietly(whole);
     if (FLUID_KIND[id] || FIRE_AGE[id] >= 0) return;
     this.breakFx(x, y, z, id);
-    for (const st of id === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(loot, null, this.rand, true)) this.entities.popResource(x, y, z, st);
+    for (const st of id === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(loot, null, this.rand, true)) this.dropBlock(x, y, z, st);
   }
   /** Blocks have set off on their way: whoever has a copy of the world is told. (Single player shares the world itself.) */
   setOff(all: readonly Moving[]): void {
@@ -1757,22 +1791,22 @@ export class GameServer {
   private announceSleepers(): void {
     const awake = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
     if (awake.length < 2) return;
-    const n = awake.filter((o) => o.sleeping).length;
-    for (const o of this.players.values()) o.send({ t: 'message', text: `${n}/${awake.length} players sleeping` });
+    const n = awake.filter((o) => o.sleeping).length, part = this.gamerules.get('players_sleeping_percentage');
+    if (part > 100) return; // (then nobody can skip the night)
+    for (const o of this.players.values()) o.send({ t: 'message', text: `${n}/${Math.max(1, Math.ceil(awake.length * part / 100))} players sleeping` });
   }
 
   /**
-   * When every living player has slept 100 ticks, skip to the next morning,
-   * clear the weather and wake everyone (vanilla ServerLevel.tick with
-   * playersSleepingPercentage 100).
+   * When enough of the living (all, unless players_sleeping_percentage says
+   * otherwise) have slept 100 ticks, skip to the next morning, clear the
+   * weather and wake everyone (vanilla ServerLevel.tick).
    */
   private checkSleep(): void {
     // Spectators do not need to sleep (vanilla SleepStatus counts only non-spectators).
     const living = [...this.players.values()].filter((o) => !o.stats.dead && o.gameMode !== 'spectator');
-    if (living.length === 0 || !living.every((o) => o.sleeping && o.sleepTimer >= 100)) return;
-    const next = this.sim.time.day + 24000;
-    this.setDayTime(next - (next % 24000));
-    this.sim.resetWeatherCycle();
+    if (living.length === 0 || living.filter((o) => o.sleeping && o.sleepTimer >= 100).length < Math.max(1, Math.ceil(living.length * this.gamerules.get('players_sleeping_percentage') / 100))) return;
+    if (this.gamerules.get('advance_time')) { const next = this.sim.time.day + 24000; this.setDayTime(next - (next % 24000)); }
+    if (this.gamerules.get('advance_weather')) this.sim.resetWeatherCycle();
     for (const o of living) this.wake(o, true);
   }
 
@@ -1840,23 +1874,29 @@ export class GameServer {
     this.teleport(p, x, y, z);
   }
 
+  /** Dry, open ground to stand on in this column, if that is what is on top of it. */
+  private surfaceAt(px: number, pz: number): { x: number; y: number; z: number } | null {
+    const w = this.world;
+    let y = MAX_Y - 1;
+    // Skip air and plants (grass, flowers, snow layers); stop at fluids and solid blocks.
+    while (y > w.minY) {
+      const id = w.getBlock(px, y, pz);
+      if (IS_SOLID[id] || FLUID_KIND[id]) break;
+      y--;
+    }
+    if (!SPAWN_GROUND.has(w.getBlock(px, y, pz))) return null;
+    const a = w.getBlock(px, y + 1, pz), b = w.getBlock(px, y + 2, pz);
+    return !IS_SOLID[a] && !FLUID_KIND[a] && !IS_SOLID[b] && !FLUID_KIND[b] ? { x: px + 0.5, y: y + 1, z: pz + 0.5 } : null;
+  }
+
   /** Find a dry, open surface near (x, z) to stand on (needs the area loaded). */
   findSpawnPoint(x: number, z: number): { x: number; y: number; z: number } {
     const w = this.world;
     for (let r = 0; r <= 8; r++) {
       for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) {
         if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const px = x + dx, pz = z + dz;
-        let y = MAX_Y - 1;
-        // Skip air and plants (grass, flowers, snow layers); stop at fluids and solid blocks.
-        while (y > w.minY) {
-          const id = w.getBlock(px, y, pz);
-          if (IS_SOLID[id] || FLUID_KIND[id]) break;
-          y--;
-        }
-        if (!SPAWN_GROUND.has(w.getBlock(px, y, pz))) continue;
-        const a = w.getBlock(px, y + 1, pz), b2 = w.getBlock(px, y + 2, pz);
-        if (!IS_SOLID[a] && !FLUID_KIND[a] && !IS_SOLID[b2] && !FLUID_KIND[b2]) return { x: px + 0.5, y: y + 1, z: pz + 0.5 };
+        const at = this.surfaceAt(x + dx, z + dz);
+        if (at) return at;
       }
     }
     const h = Math.max(w.getHeight(x, z), w.seaLevel + 1);
@@ -3268,8 +3308,8 @@ export class GameServer {
     if (GUARDED.has(id)) this.mobs.angerPiglins(this.mobPlayer(p), false);
     if (B.INFESTED_HOST[id] !== undefined && mortal(p.gameMode) && !silk) this.mobs.releaseSilverfish(x, y, z);
     if (mortal(p.gameMode)) {
-      for (const s of lootFor(lootId, held, this.rand)) this.entities.popResource(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
-      this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, blockXp(lootId, held, this.rand));
+      for (const s of lootFor(lootId, held, this.rand)) this.dropBlock(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
+      if (this.gamerules.get('block_drops')) this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, blockXp(lootId, held, this.rand));
       p.stats.addExhaustion(0.005);
       if (held && heldDef) this.damageHeldItem(p, durabilityCost(id, heldDef));
     }
@@ -3306,7 +3346,7 @@ export class GameServer {
   }
   /** The honey is out of the hive here: as combs that fall out, or into a bottle. The bees blame `by`, if anyone. */
   robHive(x: number, y: number, z: number, shears: boolean, by: string | null): void {
-    if (shears) this.entities.popResource(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
+    if (shears) this.dropBlock(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
     this.fx(shears ? 'shearHive' : 'fillBottle', x + 0.5, y + 0.5, z + 0.5);
     this.world.setBlock(x, y, z, B.hiveBlock({ ...B.HIVE_STATE[this.world.getBlock(x, y, z)]!, honey: 0 }));
     const h = this.blockEntities.hiveAt(x, y, z)!;
@@ -3323,7 +3363,7 @@ export class GameServer {
    */
   pickBerries(x: number, y: number, z: number): boolean {
     const n = this.harvestBerries(x, y, z);
-    if (n > 0) this.entities.popResource(x, y, z, { item: 'blockbound:sweet_berries', count: n });
+    if (n > 0) this.dropBlock(x, y, z, { item: 'blockbound:sweet_berries', count: n });
     return n > 0;
   }
 
@@ -3348,10 +3388,11 @@ export class GameServer {
     return !!lower && byHand(this.world.getBlock(x, y, z)) && this.redstone.swing(x, y, z, !lower.open);
   }
   /** Set the TNT here off, by hand or by fire. */
-  detonate(x: number, y: number, z: number, by: string | null): void {
-    if (this.world.getBlock(x, y, z) !== B.TNT) return;
+  detonate(x: number, y: number, z: number, by: string | null): boolean {
+    if (this.world.getBlock(x, y, z) !== B.TNT || !this.gamerules.get('tnt_explodes')) return false;
     this.world.setBlock(x, y, z, AIR);
     this.lightTnt(x, y, z, by);
+    return true;
   }
   /** Light the TNT that stood at a cell (it is gone already); `fuse`: shorter for one that a blast caught. */
   lightTnt(x: number, y: number, z: number, by: string | null = null, fuse?: number): void {
@@ -3443,7 +3484,7 @@ export class GameServer {
 
   /** Punch out a fire (vanilla: clicking the block it burns on). */
   extinguish(p: ServerPlayer, x: number, y: number, z: number): boolean {
-    if (p.stats.dead || FIRE_AGE[this.world.getBlock(x, y, z)] < 0) return false;
+    if (p.stats.dead || p.gameMode === 'adventure' || FIRE_AGE[this.world.getBlock(x, y, z)] < 0) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'extinguish', 'out of reach'); return false; }
     this.world.setBlock(x, y, z, AIR);
     this.fx('extinguish', x + 0.5, y + 0.5, z + 0.5);
@@ -4031,7 +4072,10 @@ export class GameServer {
       if (mortal(p.gameMode)) { if (p.inventory.selectedStack()?.item === 'blockbound:fire_charge') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } else this.damageHeldItem(p, 1); }
       return true;
     };
-    if (clicked === B.TNT && this.mayChange(x, y, z)) { strike(x, y, z); this.detonate(x, y, z, p.id); return spent(); }
+    if (clicked === B.TNT && this.mayChange(x, y, z)) {
+      if (!this.gamerules.get('tnt_explodes')) { p.send({ t: 'message', text: 'TNT explosions are disabled' }); this.reject(p, 'placeBlock', 'disabled'); return false; }
+      strike(x, y, z); this.detonate(x, y, z, p.id); return spent();
+    }
     if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];

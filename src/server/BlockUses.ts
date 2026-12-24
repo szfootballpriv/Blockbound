@@ -94,7 +94,7 @@ export class BlockUses {
       // vanilla PumpkinBlock.useItemOn: the face goes on the side that was cut, or towards whoever cut it from above.
       const side = (['east', 'west', null, null, 'south', 'north'] as const)[face] ?? OPPOSITE[lookOf(p.yaw)];
       w.setBlock(x, y, z, B.CARVED_PUMPKINS[side]);
-      this.s.entities.popResource(x, y, z, { item: 'blockbound:pumpkin_seeds', count: 4 });
+      this.s.dropBlock(x, y, z, { item: 'blockbound:pumpkin_seeds', count: 4 });
       this.s.damageHeldItem(p, 1);
       this.s.fx('carve', ...mid);
       return true;

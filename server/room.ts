@@ -146,7 +146,7 @@ export class Room {
     if (meta.spawn) this.server.spawn = { ...meta.spawn };
     for (const l of this.levels) l.server.record = (p, what, message) => {
       const t = this.seats.get(p.id)?.account.totals;
-      if (what === 'death') this.host.system(message!, 'death');
+      if (what === 'death' && this.server.gamerules.get('show_death_messages')) this.host.system(message!, 'death');
       if (!t) return;
       if (what === 'death') t.deaths++; else if (what === 'playerKill') t.playerKills++; else if (what === 'mobKill') t.mobKills++; else if (what === 'break') t.blocksBroken++; else t.blocksPlaced++;
     };
@@ -249,8 +249,7 @@ export class Room {
       }
       if (seat.gone || this.closed) return refuse('stopped', 'You left before the world was ready.');
       if (!saved) {
-        const { x, z } = this.server.spawn, off = () => (this.groundKnown && this.persistent ? Math.floor(Math.random() * 9) - 4 : 0);
-        const s = this.persistent ? this.server.findSpawnPoint(Math.floor(x) + off(), Math.floor(z) + off()) : this.server.spawn;
+        const { x, z } = this.server.spawn, s = !this.persistent ? this.server.spawn : this.groundKnown ? this.server.spawnSpot() : this.server.findSpawnPoint(Math.floor(x), Math.floor(z));
         if (!this.groundKnown) { this.meta.spawn = { ...s }; this.server.spawn = { ...s }; this.groundKnown = true; }
         Object.assign(at, s);
       }

@@ -134,6 +134,8 @@ export interface SpawnerHost {
   rand(): number;
   players(): Iterable<MobPlayer>;
   difficulty(): Difficulty;
+  /** Do monsters spawn at all (the rule spawn_monsters)? */
+  monsters?(): boolean;
   /** Vanilla skyDarken (0-11). */
   skyDarken(): number;
   thundering(): boolean;
@@ -191,7 +193,7 @@ export class NaturalSpawner {
     const players = [...h.players()];
     if (players.length === 0) return;
     // vanilla: the Nether has some that live on Peaceful too.
-    const peaceful = h.difficulty() === 'peaceful', monsters = !peaceful || !h.world.dimension.hasSkyLight;
+    const peaceful = h.difficulty() === 'peaceful', monsters = (!peaceful || !h.world.dimension.hasSkyLight) && (h.monsters?.() ?? true);
     const animals = this.ticks % 400 === 0;
     // Chunks close enough to a player to spawn in.
     const chunks: [number, number][] = [];

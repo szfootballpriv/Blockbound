@@ -215,6 +215,7 @@ export class Game {
   private partialTick = 0;
   /** World clock as last told by the server, advanced every client tick. */
   dayTime = 0;
+  private timeHeld = false;
   /** The world's beginning, where compasses point. */
   private compassAt = { x: 0.5, z: 0.5 };
   gameTime = 0;
@@ -493,6 +494,7 @@ export class Game {
         break;
       case 'time':
         this.dayTime = msg.dayTime;
+        this.timeHeld = !!msg.held;
         this.gameTime = msg.gameTime;
         if (msg.spawn) this.compassAt = { x: msg.spawn[0] + 0.5, z: msg.spawn[1] + 0.5 };
         break;
@@ -1413,7 +1415,7 @@ export class Game {
       this.ear.carts(this.mobs.rolling(), this.mount?.id ?? null, c, this.env.submerged === 'water');
       this.ear.buzz((type, most) => this.mobs.nearest(type, most, c.x, c.y, c.z, 16));
     }
-    if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
+    if (!this.timeHeld && (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still)) this.dayTime++;
     setLiveView({ x: this.physics.x, z: this.physics.z, yaw: this.yaw, dimension: this.world.dimension.id, spawn: this.compassAt, time: this.dayTime });
     tickLive();
     liveIcons();

@@ -27,6 +27,9 @@ export interface FluidWorld {
   readonly dimension?: { readonly ultraWarm: boolean };
   /** The lowest blocks there are (without it: the lowest anywhere). */
   readonly minY?: number;
+  /** Water between sources stays what it is, and lava becomes one, where the game rules have it so. */
+  readonly noWells?: boolean;
+  readonly lavaWells?: boolean;
 }
 
 const floorOf = (w: FluidWorld): number => w.minY ?? MIN_Y;
@@ -78,7 +81,7 @@ export function newFluidState(w: FluidWorld, x: number, y: number, z: number, ki
     if (FLUID_LEVEL[n] === 0) sources++;
     best = Math.max(best, amountOf(n));
   }
-  if (kind === FLUID_WATER && sources >= 2) {
+  if (sources >= 2 && (kind === FLUID_WATER ? !w.noWells : w.lavaWells)) {
     const below = w.getBlock(x, y - 1, z);
     if (IS_SOLID[below] || isSourceOf(below, kind)) return fluidBlock(kind, 0);
   }

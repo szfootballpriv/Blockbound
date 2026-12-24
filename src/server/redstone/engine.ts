@@ -41,6 +41,8 @@ export interface RedstoneHost {
   dispense(x: number, y: number, z: number, id: number): void;
   /** TNT here is set off; the block is gone already. */
   prime(x: number, y: number, z: number): void;
+  /** Does TNT not go off here (the rule tnt_explodes)? */
+  damp?(): boolean;
   /** A block breaks and leaves what it leaves without a tool; what belongs to it goes with it. */
   wreck(x: number, y: number, z: number): void;
   /** Take blocks away that leave nothing, while `f` runs. */
@@ -815,7 +817,7 @@ export class Redstone implements SignalReader {
   tap(x: number, y: number, z: number): void { const s = RS_STATE[this.world.getBlockOr(x, y, z, 0)]; if (s?.kind === 'note') this.play(x, y, z, s.note); }
   /** Set TNT off. */
   prime(x: number, y: number, z: number): void {
-    if (this.world.getBlock(x, y, z) !== B.TNT) return;
+    if (this.world.getBlock(x, y, z) !== B.TNT || this.host.damp?.()) return;
     this.put(x, y, z, B.AIR, TELL);
     this.host.prime(x, y, z);
   }

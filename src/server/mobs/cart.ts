@@ -72,6 +72,8 @@ export interface CartEnv {
   /** It rattles. */
   shake(m: Mob): void;
   sound(m: Mob, name: 'entity.tnt.primed', volume?: number, pitch?: number): void;
+  /** TNT does not go off here (the rule tnt_explodes). */
+  damp?(): boolean;
   /** It goes up in the air: `power` as strong as a blast is. */
   blow(m: Mob, power: number): void;
   /** Out with whoever sits in it. */
@@ -231,9 +233,9 @@ function activate(m: Mob, env: CartEnv, on: boolean): void {
 }
 
 /** Light the fuse of one with TNT. */
-export function lightCart(m: Mob, env: Pick<CartEnv, 'sound'>, fuse = FUSE): void {
+export function lightCart(m: Mob, env: Pick<CartEnv, 'sound' | 'damp'>, fuse = FUSE): void {
   const c = m.cart!;
-  if (c.fuse >= 0) return;
+  if (c.fuse >= 0 || env.damp?.()) return;
   c.fuse = fuse;
   m.extraVersion++;
   if (fuse === FUSE) env.sound(m, 'entity.tnt.primed');

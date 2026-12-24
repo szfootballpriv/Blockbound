@@ -51,6 +51,9 @@ export class World {
   readonly signals = new SignalTicks();
   /** What pistons have on its way just now. */
   readonly moving = new MovingBlocks();
+  /** Water between two sources does not become one; lava does (two game rules). */
+  noWells = false;
+  lavaWells = false;
 
   /** Nothing that moves gets farther from the middle than this (see ServerRules.border). */
   border = Infinity;

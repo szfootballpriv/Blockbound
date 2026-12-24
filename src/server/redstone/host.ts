@@ -55,6 +55,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
       s.fxAt('note', x + 0.5, y + 1.2, z + 0.5, note);
     },
     prime: (x, y, z) => s.lightTnt(x, y, z),
+    damp: () => !s.gamerules.get('tnt_explodes'),
     dispense: (x, y, z, id) => s.dispensers.fire(x, y, z, id),
     wreck: (x, y, z) => s.wreck(x, y, z),
     quietly: (cells, f) => s.quietly(cells, f),

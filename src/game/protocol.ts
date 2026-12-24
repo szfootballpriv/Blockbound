@@ -454,7 +454,7 @@ export type ServerMessage =
   | { t: 'editSign'; x: number; y: number; z: number; front: boolean; lines: string[]; block: string }
   | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }
   /** World clock (sent on join and every second; clients advance it between). */
-  | { t: 'time'; dayTime: number; gameTime: number; /** On join: where compasses point, x and z. */ spawn?: [number, number] }
+  | { t: 'time'; dayTime: number; gameTime: number; /** It stands still (the rule advance_time). */ held?: true; /** On join: where compasses point, x and z. */ spawn?: [number, number] }
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */

@@ -155,7 +155,7 @@ export class Portals {
   /** The other side of here, and what has to be loaded there to come out. */
   private way(b: { x: number; y: number; z: number }): { to: Realm; at: { x: number; y: number; z: number }; load: { x: number; z: number; r: number } } | null {
     const to = this.s.dimensions?.get(this.s.world.dimension.id === NETHER.id ? OVERWORLD.id : NETHER.id);
-    if (!to) return null;
+    if (!to || (to.server.world.dimension.id === NETHER.id && !this.s.gamerules.get('allow_entering_nether_using_portals'))) return null;
     const at = this.beyond(to.server, b), p = to.server.portals.near(at.x, at.y, at.z);
     return { to, at, load: p ? { x: p.x, z: p.z, r: 1 } : { x: at.x, z: at.z, r: 2 } };
   }
@@ -172,7 +172,7 @@ export class Portals {
       return false;
     }
     if (g.wait > 0) { g.wait = PLAYER_WAIT; return false; }
-    if (++g.time < (p.gameMode === 'creative' ? 1 : PORTAL_TICKS)) return false;
+    if (++g.time < Math.max(1, this.s.gamerules.get(p.gameMode === 'creative' ? 'players_nether_portal_creative_delay' : 'players_nether_portal_default_delay'))) return false;
     g.time = 0;
     const from = this.at(t.x, t.y, t.z), way = this.way(p);
     if (!from || !way) return false;

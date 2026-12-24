@@ -117,6 +117,8 @@ export class PlayerStats {
   lastAttacker = '';
   /** Ticks counted for Peaceful's natural healing and food regain. */
   private peacefulTicks = 0;
+  /** Does health come back by itself (the rule natural_health_regeneration)? */
+  mends = true;
 
   constructor(public difficulty: Difficulty = 'normal') {}
 
@@ -309,7 +311,7 @@ export class PlayerStats {
     if (env.inThornyBush) damage(1, 'sweetBerryBush');
     if (env.belowWorld) damage(4, 'outOfWorld');
     if (this.dead || creative) return;
-    if (this.difficulty === 'peaceful') {
+    if (this.difficulty === 'peaceful' && this.mends) {
       // Vanilla Player.aiStep on Peaceful: heal 1 every second, regain food every half second.
       this.peacefulTicks++;
       if (this.peacefulTicks % 20 === 0) this.heal(1);
@@ -343,7 +345,7 @@ export class PlayerStats {
       if (this.saturation > 0) this.saturation = Math.max(this.saturation - 1, 0);
       else if (!peaceful) this.food = Math.max(this.food - 1, 0);
     }
-    if (this.saturation > 0 && this.hurtable && this.food >= 20) {
+    if (this.mends && this.saturation > 0 && this.hurtable && this.food >= 20) {
       // Fast regeneration while saturated.
       if (++this.foodTimer >= 10) {
         const f = Math.min(this.saturation, 6);
@@ -351,7 +353,7 @@ export class PlayerStats {
         this.exhaustion = Math.min(40, this.exhaustion + f);
         this.foodTimer = 0;
       }
-    } else if (this.food >= 18 && this.hurtable) {
+    } else if (this.mends && this.food >= 18 && this.hurtable) {
       if (++this.foodTimer >= 80) {
         this.heal(1);
         this.exhaustion = Math.min(40, this.exhaustion + 6);

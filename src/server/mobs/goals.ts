@@ -39,6 +39,9 @@ export interface MobEnv {
   inWater(p: MobPlayer): boolean;
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
+  /** Are the angry ones angry at everybody (the rule universal_anger)? */
+  rage?(): boolean;
+  raging?(m: Mob): void;
   /** Something a client should show: a sound, an animation. */
   event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient' | 'special'): void;
   /** A sound of its own, from where it is. */

@@ -1,3 +1,4 @@
+import { GameRules } from '../game/gamerules';
 import type { World, BlockChange } from '../world/World';
 import * as B from '../world/blocks';
 import { FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, LIGHT_OPACITY } from '../world/blocks';
@@ -31,8 +32,8 @@ for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id) || B.UNLIT_ORE[id]) 
  * Ticks until a cut-off leaf decays: vanilla decays it on its next random
  * tick, which comes after 4096/3 ticks on average (an exponential wait).
  */
-function decayDelay(r: Random): number {
-  return Math.min(4000, 1 + Math.floor(-Math.log(1 - r.next()) * (4096 / RANDOM_TICK_SPEED)));
+function decayDelay(r: Random, often: number): number {
+  return Math.min(4000, 1 + Math.floor(-Math.log(1 - r.next()) * (4096 / Math.max(0.1, often))));
 }
 
 /** Persisted weather state (vanilla level data: rain and thunder timers). */
@@ -55,8 +56,6 @@ export function defaultWeather(): WeatherState {
 
 /** Ticks from one stage of a dried ghast to the next (vanilla HYDRATION_TICK_DELAY). */
 export const HYDRATION_TICKS = 5000;
-/** Java Edition "randomTickSpeed" default. */
-export const RANDOM_TICK_SPEED = 3;
 /** Chunks within this distance (in chunks) of a player are simulated. */
 export const SIM_DISTANCE = 8;
 
@@ -103,6 +102,8 @@ export class WorldSim {
   difficultyId = 2;
   /** Nothing happens by itself: no weather, no passing of the day, no growth, and fire stays where it was lit (arenas). */
   still = false;
+  /** The world's game rules. */
+  rules = new GameRules();
   /**
    * Remove a block without loot (burnt blocks leave nothing). The server
    * replaces this so its drop-on-removal hook skips the cell.
@@ -110,7 +111,7 @@ export class WorldSim {
   removeWithoutLoot: (x: number, y: number, z: number) => void = (x, y, z) => { this.world.setBlock(x, y, z, B.AIR); };
   private fire: FireContext;
 
-  constructor(private world: World, private players: () => { x: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState, /** The clock of the dimension that keeps it, in another. */ private clock?: TimeState) {
+  constructor(private world: World, private players: () => { x: number; y?: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState, /** The clock of the dimension that keeps it, in another. */ private clock?: TimeState) {
     this.weather = weather ?? defaultWeather();
     this.time = clock ?? { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
     this.rng = new Random(seed ^ 0x51a7e);
@@ -122,6 +123,10 @@ export class WorldSim {
       get raining() { return sim.weather.raining; },
       get difficulty() { return sim.difficultyId; },
       get still() { return sim.still; },
+      spreads: (x, y, z) => {
+        const r = this.rules.get('fire_spread_radius_around_player');
+        return r < 0 || this.players().some((p) => (p.x - x - 0.5) ** 2 + ((p.y ?? y) - y - 0.5) ** 2 + (p.z - z - 0.5) ** 2 < r * r);
+      },
       remove: (x, y, z) => this.removeWithoutLoot(x, y, z),
       set: (x, y, z, id) => { this.world.setBlock(x, y, z, id); },
       explosive: (x, y, z) => this.onExplosive?.(x, y, z),
@@ -144,7 +149,7 @@ export class WorldSim {
     if ((B.IS_LOG[ch.prev] || B.ANY_LEAF_KIND[ch.prev]) && !B.IS_LOG[ch.id] && !B.ANY_LEAF_KIND[ch.id]) {
       const near = leavesNear(this.world, ch.x, ch.y, ch.z);
       for (let i = 0; i < near.length; i += 3) {
-        if (!this.world.ticks.isScheduled(near[i], near[i + 1], near[i + 2])) this.world.ticks.schedule(near[i], near[i + 1], near[i + 2], decayDelay(this.rng));
+        if (!this.world.ticks.isScheduled(near[i], near[i + 1], near[i + 2])) this.world.ticks.schedule(near[i], near[i + 1], near[i + 2], decayDelay(this.rng, this.rules.get('random_tick_speed')));
       }
     }
     // The same thing with another signal in it: nothing stands or falls with that.
@@ -252,7 +257,8 @@ export class WorldSim {
       } else if (GRAVITY[id]) {
         if (y > this.world.minY && isFree(this.world.getBlock(x, y - 1, z))) this.onFall?.(x, y, z);
       } else if (B.LEAF_KIND[id]) {
-        if (!leavesConnected(this.world, x, y, z)) {
+        if (this.rules.get('random_tick_speed') === 0) this.world.ticks.schedule(x, y, z, 400);
+        else if (!leavesConnected(this.world, x, y, z)) {
           this.stats.leavesDecayed++;
           this.onDecay?.(x, y, z, id);
           this.world.setBlock(x, y, z, B.AIR);
@@ -278,8 +284,8 @@ export class WorldSim {
     }
     if (!this.clock) this.time.game++;
     if (this.still) return;
-    if (!this.clock) this.time.day++;
-    if (this.world.dimension.hasSkyLight) this.tickWeather();
+    if (!this.clock && this.rules.get('advance_time')) this.time.day++;
+    if (this.world.dimension.hasSkyLight && this.rules.get('advance_weather')) this.tickWeather();
     this.randomTicks();
   }
 
@@ -323,7 +329,7 @@ export class WorldSim {
   private randomTicks(): void {
     const ps = this.players();
     if (ps.length === 0) return;
-    const r2 = SIM_DISTANCE * SIM_DISTANCE;
+    const r2 = SIM_DISTANCE * SIM_DISTANCE, often = Math.min(4096, this.rules.get('random_tick_speed')); // (4096: every block there is, once)
     for (const c of this.world.allChunks()) {
       let near = false;
       for (const p of ps) {
@@ -337,7 +343,7 @@ export class WorldSim {
       for (let sy = 0; sy < SECTIONS_PER_CHUNK; sy++) {
         const s = c.sections[sy];
         if (!s || !c.restless[sy]) continue;
-        for (let k = 0; k < RANDOM_TICK_SPEED; k++) {
+        for (let k = 0; k < often; k++) {
           const i = this.rng.nextInt(4096);
           const id = s[i];
           if (!RANDOM_TICKING[id]) continue;
@@ -533,7 +539,7 @@ export class WorldSim {
     const above = this.world.getBlock(x, y + 1, z);
     if (above !== B.AIR || this.world.getBlockLight(x, y + 1, z) >= 10) return;
     if (!IS_OPAQUE[top] && !B.getBlock(top).name.endsWith('_leaves')) return;
-    if (canSurvive(this.reader, x, y + 1, z, B.SNOW)) { this.world.setBlock(x, y + 1, z, B.SNOW); this.stats.snowPlaced++; }
+    if (this.rules.get('max_snow_accumulation_height') > 0 && canSurvive(this.reader, x, y + 1, z, B.SNOW)) { this.world.setBlock(x, y + 1, z, B.SNOW); this.stats.snowPlaced++; }
   }
 
   /** Pick a strike point in the chunk: the top of a random column, if rain falls there. */
