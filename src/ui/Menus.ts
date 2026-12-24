@@ -15,7 +15,7 @@ const SPLASHES = [
   'Also try mining!', 'Touch friendly!', 'Saved in your browser!', 'Infinite-ish!', 'Built with WebGL2!',
 ];
 
-export const GAME_VERSION = '0.8.5';
+export const GAME_VERSION = '0.8.6';
 
 export const DIFFICULTY_NAMES: Record<Difficulty, string> = { peaceful: 'Peaceful', easy: 'Easy', normal: 'Normal', hard: 'Hard' };
 const nextDifficulty = (d: Difficulty): Difficulty => DIFFICULTIES[(DIFFICULTIES.indexOf(d) + 1) % DIFFICULTIES.length];
@@ -138,7 +138,7 @@ export class Menus {
       <button class="btn" data-action="pvp">PvP Bot</button>
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="skins">Skins...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
-      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 8.5)</div>
+      <div class="version">BLOCKBOUND ${GAME_VERSION} (Stage 8.6)</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
     el.querySelector('[data-action=singleplayer]')!.addEventListener('click', () => this.actions.singleplayer());
     el.querySelector('[data-action=multiplayer]')!.addEventListener('click', () => this.actions.multiplayer());
