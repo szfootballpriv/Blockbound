@@ -61,7 +61,12 @@ interface Replica {
   labels: NameLabels;
   /** The skin it wears, if one of its own. */
   own?: string;
+  /** What it rides. */
+  seated?: Seated | null;
 }
+
+/** On an animal, or in a boat that faces `yaw`, perhaps with the hands at its wheel. */
+export interface Seated { boat: boolean; yaw: number; helm: boolean }
 
 const _m = new THREE.Matrix4();
 const HANDS: Record<string, THREE.Matrix4> = {};
@@ -82,6 +87,8 @@ export class PlayerRenderer {
   /** A stroke through water, or a fall into it (`into`), at a speed. */
   onSwim: ((x: number, y: number, z: number, vx: number, vy: number, vz: number, into: boolean) => void) | null = null;
   inWater: (x: number, y: number, z: number) => boolean = () => false;
+  /** What a player rides, by their id. */
+  seats: ((playerId: string) => Seated | null) | null = null;
   onPoof: ((x: number, y: number, z: number, width: number, height: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
   /** Crumbs from the mouth of someone eating: every fourth tick once started (vanilla shouldTriggerItemUseEffects). */
@@ -309,15 +316,18 @@ export class PlayerRenderer {
         const off = Math.abs(wrap(r.yaw - to));
         if (off > 95 * Math.PI / 180) to += Math.PI; // walking backwards
       }
-      if (r.swinging) to = r.yaw;
-      r.body += wrap(to - r.body) * 0.3;
+      const seat = this.seats?.(r.playerId) ?? null;
+      r.seated = seat;
+      if (seat?.boat) to = seat.yaw;
+      else if (r.swinging) to = r.yaw;
+      r.body += wrap(to - r.body) * (seat?.boat ? 1 : 0.3);
       const lag = wrap(r.yaw - r.body), max = 50 * Math.PI / 180;
-      if (Math.abs(lag) > max) r.body += lag - Math.sign(lag) * max;
+      if (Math.abs(lag) > max && !seat?.boat) r.body += lag - Math.sign(lag) * max;
       const dist = dead ? 0 : Math.hypot(dx, dz);
       r.walkSpeedOld = r.walkSpeed;
       r.walkSpeed += (Math.min(dist * 4, 1) - r.walkSpeed) * 0.4;
       r.walkPos += r.walkSpeed;
-      const wet = !dead && this.inWater(r.x, r.y, r.z);
+      const wet = !dead && !seat?.boat && this.inWater(r.x, r.y, r.z);
       if (wet !== r.wet) { r.wet = wet; if (wet && r.age > 2 && dy < 0) this.onSwim?.(r.x, r.y, r.z, dx, dy, dz, true); }
       if (wet) {
         r.moveDist += Math.hypot(dx, dy, dz) * 0.6;
@@ -353,7 +363,7 @@ export class PlayerRenderer {
         const x = ease(r.px, r.x), y = ease(r.py, r.y), z = ease(r.pz, r.z), body = turn(r.pbody, r.body), sneaking = (r.flags & PLAYER_SNEAKING) !== 0;
         const swing = r.swinging ? Math.max(0, (r.swing + a) / SWING_TICKS) : 0;
         posePlayer(r.pose, {
-          pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), headYaw: wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
+          pos: r.walkPos - r.walkSpeed * (1 - a), amt: dead || r.seated ? 0 : Math.min(1, ease(r.walkSpeedOld, r.walkSpeed)), seated: !dead && !!r.seated, helm: !!r.seated?.helm, headYaw: r.seated?.boat ? Math.max(-1.5, Math.min(1.5, wrap(turn(r.pyaw, r.yaw) - body))) : wrap(turn(r.pyaw, r.yaw) - body), pitch: ease(r.ppitch, r.pitch),
           time: r.age + a, swing, stab: getItem(r.look[r.swingOff ? 'off' : 'main'])?.use === 'spear', swingLeft: r.swingOff, crouching: sneaking, right: this.armPose(r, 'main'), left: this.armPose(r, 'off'), pull: crossbowPull(r.use + a, r.look.load),
         });
         // Out of sight, all but what they wear and hold (vanilla LivingEntityRenderer.getRenderType).

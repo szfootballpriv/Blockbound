@@ -4,6 +4,7 @@ import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
+import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
 import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
@@ -108,7 +109,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | null;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
@@ -116,6 +117,8 @@ export interface ItemDef {
   /** A splash potion that leaves a cloud. */
   lingers?: boolean;
   splash?: boolean;
+  /** Boats: which one it puts down. */
+  craft?: CraftType;
   /** Spawn eggs: the mob they hatch. */
   spawns?: string;
   /** Armor pieces: where they are worn and how much they protect. */
@@ -449,6 +452,8 @@ ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
 for (const kind of [...WOOD_KINDS, ...NETHER_WOODS]) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
+// The three watercraft of Stage 8.6.
+for (const t of CRAFT_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
 for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).

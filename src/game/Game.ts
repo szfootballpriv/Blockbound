@@ -23,7 +23,8 @@ import { among, backOf, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, pos
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
-import { MobRenderer } from '../engine/mobs/MobRenderer';
+import { MobRenderer, type Replica } from '../engine/mobs/MobRenderer';
+import { CRAFTS, craftOf, type CraftType } from '../mobs/crafts';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
 import { MOBS } from '../mobs/defs';
 import { effectColour } from '../mobs/effects';
@@ -251,9 +252,12 @@ export class Game {
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
     this.mobs.onMove = (m, what, force) => this.ear.moves(m, what, force);
+    this.mobs.onSail = (m, at) => this.sailed(m, at);
+    this.mobs.onGone = (id) => this.ear.forget(id);
     this.mobs.onTurn = (m, was, puffWas) => this.ear.turns(m, was, puffWas);
     this.others = new PlayerRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
     renderer.scene.add(this.others.group);
+    this.others.seats = (id) => this.mobs.seatedOn(id);
     // Someone else's footsteps, on whatever they walk on, their strokes and splashes.
     this.others.onStep = (x, y, z) => { this.ear.footstep(x, y, z); };
     this.others.inWater = (x, y, z) => B.FLUID_KIND[this.world.getBlockOr(Math.floor(x), Math.floor(y + 0.4), Math.floor(z), B.AIR)] === B.FLUID_WATER;
@@ -1013,7 +1017,7 @@ export class Game {
       // Every queued jump press counts, timed when it happened (not per frame).
       for (let at = this.input.consumeTime('jump'); at !== null; at = this.input.consumeTime('jump')) {
         this.jumpQueued = true;
-        if (this.mode !== 'creative') continue;
+        if (this.mode !== 'creative' || this.mount) continue;
         if (at - this.lastJumpPress < 350) {
           this.physics.flying = !this.physics.flying;
           // Both presses within one frame: still on the ground, so jump off it (vanilla LocalPlayer.aiStep).
@@ -1044,6 +1048,7 @@ export class Game {
     // Camera (interpolated between physics ticks).
     const a = simulating ? this.acc / TICK_SECONDS : 1;
     this.partialTick = simulating ? a : 0;
+    this.swingWith(a);
     const px = this.prev.x + (this.physics.x - this.prev.x) * a;
     const py = this.prev.y + (this.physics.y - this.prev.y) * a;
     const pz = this.prev.z + (this.physics.z - this.prev.z) * a;
@@ -1181,8 +1186,10 @@ export class Game {
       if (eye.y - ey < (full ? 1 : fluidSurface(id))) submerged = kind === B.FLUID_WATER ? 'water' : 'lava';
     }
     env.submerged = submerged;
+    // Behind the submarine's glass one sees far and clearly, and its lamps light what lies ahead.
+    env.porthole = submerged === 'water' && this.aboard?.type === 'submarine';
 
-    env.nightVision = this.effects.nightVision(this.partialTick);
+    env.nightVision = Math.max(this.effects.nightVision(this.partialTick), env.porthole ? 0.45 : 0);
     env.blindness = this.spectating ? 0 : this.effects.blindness(this.partialTick);
 
     // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
@@ -1312,6 +1319,7 @@ export class Game {
       this.ear.air(c.x, c.y, c.z, this.env.submerged === 'water', this.weather.rain);
       this.ear.soaring(this.rises ? Math.hypot(c.x - this.lastEar.x, c.y - this.lastEar.y, c.z - this.lastEar.z) : 0);
       this.lastEar.copy(c);
+      this.ear.engines(this.mobs.crewed(), this.mount?.id ?? null, c);
       this.ear.buzz((type, most) => this.mobs.nearest(type, most, c.x, c.y, c.z, 16));
     }
     if (this.link ? this.link.info.server.rules.mode !== 'arena' : !this.server.sim.still) this.dayTime++;
@@ -1346,7 +1354,7 @@ export class Game {
       p.vx = p.vy = p.vz = 0;
       p.crouching = p.sprinting = false;
       p.onGround = true;
-      p.inWater = isInWater(this.world, p);
+      p.inWater = !this.aboard && isInWater(this.world, p);
       this.jumpQueued = false;
       this.prevEyeH = this.eyeH;
       this.eyeH += (eyeHeight(false) - this.eyeH) * 0.5;
@@ -1429,6 +1437,7 @@ export class Game {
   /** The mount obeys: the front seat of a saddled one. */
   private get steering(): boolean {
     const l = this.mount && this.mobs.lookOf(this.mount.id);
+    if (l && craftOf(l.type)) return false; // a boat has a helm: it does not turn with the look
     if (!l || this.mount!.seat !== 0 || !(l.type === 'happy_ghast' ? l.extra?.body : l.extra?.saddle && MOBS[l.type].mount?.saddle)) return false;
     // A strider goes where it likes unless warped fungus is held out before it (vanilla Strider.getControllingPassenger).
     return l.type !== 'strider' || [this.inventory.slots[this.inventory.selected], this.inventory.offhand].some((s) => s?.item === 'blockbound:warped_fungus_on_a_stick');
@@ -1474,13 +1483,77 @@ export class Game {
       else if (this.wasLeaping) { this.leapTicks++; this.leapScale = this.leapTicks < 10 ? this.leapTicks * 0.1 : 0.8 + 2 / (this.leapTicks - 9) * 0.1; }
     } else this.leapScale = 0;
     this.wasLeaping = jump;
-    this.send({ t: 'ride', ...(this.rises && jump ? { jump } : {}), forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, sprint: on && this.input.sprint && (this.mode === 'creative' || this.stats.food > 6), yaw: this.yaw, pitch: this.pitch, leap });
+    const sub = this.aboard?.type === 'submarine';
+    this.send({ t: 'ride', ...((this.rises || sub) && jump ? { jump } : {}), ...(sub && on && this.input.descend ? { down: true } : {}), forward: on ? this.input.forward : 0, strafe: on ? this.input.strafe : 0, sneak: on && this.input.sneak, sprint: on && this.input.sprint && (this.mode === 'creative' || this.stats.food > 6), yaw: this.yaw, pitch: this.pitch, leap });
+  }
+
+  /** The boat one sits in. */
+  private get aboard(): { type: CraftType; at: NonNullable<ReturnType<MobRenderer['positionOf']>> } | null {
+    const at = this.mount && this.mobs.positionOf(this.mount.id);
+    return at && craftOf(at.type) ? { type: at.type as CraftType, at } : null;
+  }
+
+  /** What its instruments show. */
+  craftHud(): { type: CraftType; helm: boolean; speed: number; heading: number; depth: number | null; below: number | null } | null {
+    const b = !this.spectating && this.mount ? this.aboard : null;
+    if (!b) return null;
+    let depth: number | null = null, below: number | null = null;
+    if (b.type === 'submarine') {
+      const { x, y, z } = b.at, bx = Math.floor(x), bz = Math.floor(z), wet = (yy: number) => B.FLUID_KIND[this.world.getBlockOr(bx, yy, bz, B.AIR)] === B.FLUID_WATER;
+      const top = Math.floor(y + 0.05);
+      let n = 0;
+      while (n < 320 && wet(top + n)) n++;
+      depth = n ? Math.max(0, top + n - 0.11 - y - CRAFTS.submarine.draft) : 0;
+      n = 0;
+      while (n < 64 && !B.IS_SOLID[this.world.getBlockOr(bx, top - 1 - n, bz, B.AIR)]) n++;
+      below = n + y - top;
+    }
+    return { type: b.type, helm: this.mount!.seat === 0, speed: this.pace * 20, heading: b.at.yaw, depth, below };
+  }
+  /** Speed of the boat one sits in, smoothed (blocks a tick), and which way it lay the last frame. */
+  private pace = 0;
+  private lay: { id: number; yaw: number } | null = null;
+
+  /** The view turns along with the boat. */
+  private swingWith(a: number): void {
+    const b = this.mount && this.aboard ? this.mobs.layOf(this.mount.id, a) : null;
+    if (b === null) { this.lay = null; return; }
+    if (this.lay?.id === this.mount!.id) { const d = b - this.lay.yaw; this.yaw += Math.atan2(Math.sin(d), Math.cos(d)); }
+    this.lay = { id: this.mount!.id, yaw: b };
+  }
+
+  /** What a boat stirs up in a tick: bow wave, wake, and the bubbles of what goes under. */
+  private sailed(m: Readonly<Replica>, at: { ahead: number; rise: number; spin: number; dived: boolean }): void {
+    const d = CRAFTS[m.type as CraftType], crew = !!m.extra?.riders?.length, r = Math.random, mine = m.id === this.mount?.id;
+    const pace = Math.abs(at.ahead), part = Math.min(1, pace / d.top), sin = Math.sin(m.yaw), cos = Math.cos(m.yaw);
+    if (mine) this.pace += (Math.hypot(at.ahead, at.rise) - this.pace) * 0.35;
+    this.ear.sails(m, { crew, part, mine, dived: at.dived });
+    if (!m.wet || Math.hypot(m.x - this.physics.x, m.z - this.physics.z) > 48) return;
+    /** A point of it: to the right, up, ahead. */
+    const p = (side: number, up: number, on: number): [number, number, number] => [m.x + cos * side - sin * on, m.y + up, m.z - sin * side - cos * on];
+    if (m.under) {
+      for (let i = 0; i < part * 3 + Math.abs(at.rise) * 8 + (crew ? 0.3 : 0); i++) if (r() < 0.8) this.particles.bubble(...p((r() - 0.5) * 0.7, 0.8 + r() * 0.5, -d.length / 2 - r() * 0.3));
+      if (at.dived) for (let i = 0; i < 40; i++) this.particles.bubble(...p((r() - 0.5) * d.beam, d.height * r(), (r() - 0.5) * d.length));
+      return;
+    }
+    if (part < 0.12) return;
+    const line = d.draft, way = Math.sign(at.ahead);
+    // Off the bow to both sides, and boiling behind the propeller.
+    for (const side of [-1, 1]) for (let i = 0; i < part * (d.length > 4 ? 5 : 3); i++) {
+      const f = r(), v = 0.05 + part * 0.14 * r();
+      this.particles.spray(...p(side * d.beam * (0.25 + 0.27 * f), line + 0.05, way * d.length * (0.48 - 0.3 * f)), cos * side * v - sin * at.ahead * 0.7, 0.06 + part * 0.13 * r(), -sin * side * v - cos * at.ahead * 0.7);
+    }
+    for (let i = 0; i < part * 6; i++) {
+      const s = (r() - 0.5) * d.beam * 0.7;
+      this.particles.spray(...p(s, line, -way * d.length / 2), sin * at.ahead * 0.3 * r(), 0.04 + part * 0.14 * r(), cos * at.ahead * 0.3 * r());
+      if (r() < 0.6) this.particles.bubble(...p(s, line - 0.25, -way * d.length / 2));
+    }
   }
 
   /** The mount's health, and its jump charge while it can be steered, for the HUD. */
   mountHud(): { health: number; maxHealth: number; jump: number | null; resting: boolean } | null {
     const l = this.mount && !this.spectating ? this.mobs.lookOf(this.mount.id) : null;
-    if (!l) return null;
+    if (!l || craftOf(l.type)) return null;
     return { health: l.extra?.health ?? MOBS[l.type].maxHealth, maxHealth: l.extra?.maxHealth ?? MOBS[l.type].maxHealth, jump: this.steering && l.type !== 'strider' && l.type !== 'happy_ghast' ? Math.min(1, this.leapScale) : null, resting: !!l.extra?.dashWait };
   }
 

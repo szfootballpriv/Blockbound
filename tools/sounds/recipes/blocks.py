@@ -38,6 +38,16 @@ mat('snow', ['oc:FEETHmn_ShoeSnowRun_OS_0* r=.9 lp=7500', 'oc:FEETHmn_ShoeSnowWa
 mat('wool', ['kr:cloth[1-4] r=.95 lp=3500 d=.26', 'oc:CLOTHMvmt_ClothingMovement_OS_0* g=-7 d=.24 lp=5000', 'og:dog-o-sfx/thump g=-6 r=1.3 rj=.1'],
     ['kr:cloth[1-4] r=1.15 lp=3000 d=.2', 'og:dog-o-sfx/thump g=-8 r=1.6 rj=.12 d=.12'], d=0.3)
 
+# Deeper stone: heavier and duller than stone. Tuff is soft and grainy, calcite rings a little.
+mat('deepslate', ['mt:default_dig_cracky.* r=.74 sh=3000,-7 k=0', 'og:breaking-rock/* g=-7 r=.95 lp=4500 d=.3', 'bf:bfh1_rock_falling_0[1-4] g=-9 r=.8 lp=4500 d=.28 at=.012'],
+    ['oc:FEETHmn_ShoeConcreteWalk_OS_0* r=.88 d=.2 hp=100 lp=5000', 'rp:stones_0* #* g=-9 r=.85 hp=900 lp=4500 d=.1'], d=0.36, sd=0.22)
+mat('deepslate_bricks', ['mt:default_dig_cracky.* r=.84 sh=3500,-6 k=0', 'og:10-impactshield-blocks/impact.[268] g=-9 r=1.1 lp=4000 d=.2', 'bf:bfh1_rock_falling_0[1-4] g=-9 r=1 lp=5500 d=.26 at=.012'],
+    ['oc:FEETHmn_ShoeConcreteWalk_OS_0* r=.98 d=.17 hp=110 lp=6000', 'rp:stones_0* #* g=-12 hp=900 lp=5000 d=.08'], d=0.32, sd=0.2)
+mat('tuff', ['mt:default_dig_cracky.* r=.95 sh=3000,-10 k=0', 'mt:default_gravel_dig.* g=-6 sh=3500,-10 r=1.05'],
+    ['oc:FEETHmn_ShoeConcreteWalk_OS_0* r=1 d=.17 hp=120 lp=5000', 'mt:default_gravel_dig.* g=-12 lp=5000 r=1.3 d=.12'], d=0.32, sd=0.2)
+mat('calcite', ['bf:bfh1_rock_falling_0[1-4] g=-8 r=1.35 lp=7000 d=.24 at=.012', 'mt:default_dig_cracky.* r=1.25 sh=5000,-6 k=0', 'r2:sfx100v2_glass_0[1246] g=-13 r=.8 lp=5000 d=.2'],
+    ['oc:FEETHmn_ShoeConcreteWalk_OS_0* r=1.3 d=.14 hp=140', 'r2:sfx100v2_glass_0[1246] g=-16 r=.85 lp=4500 d=.1'], d=0.28, sd=0.17)
+
 # ---- Wood ----
 mat('wood', ['mt:default_dig_choppy.* r=1.05', 'mw:wood_hit_0[1346] g=-6 lp=5500 d=.2', 'mw:wood_cracking_0* g=-13 lp=6000 at=.02'],
     ['oc:FEETHmn_ShoeWoodWalk_OS_0* r=1.25 hp=110', 'r2:sfx100v2_footstep_wood_0* g=-5 r=1.2 d=.16', 'mw:wood_hit_0[1346] g=-9 r=1.2 hp=900 lp=6000 d=.07'], steps=6, d=0.3)

@@ -15,7 +15,7 @@ import { Game } from './Game';
 import { SOUND_CATEGORIES, SoundEngine, type SoundCategory } from '../audio/SoundEngine';
 import { UiSounds } from '../audio/UiSounds';
 import { MusicPlayer } from '../audio/MusicPlayer';
-import { keyOf, readLayout } from '../input/bindings';
+import { keyName, keyOf, readLayout, type BindId } from '../input/bindings';
 import { isTouchDevice, loadSettings, saveSettings, type Settings } from './settings';
 import { seedFromString } from '../world/gen/random';
 import { PvpSession, arenaMeta } from '../pvp/PvpSession';
@@ -26,6 +26,7 @@ import { MatchHud } from '../ui/MatchHud';
 import { PvpMenus } from '../ui/PvpMenus';
 import { CURRENT_GENERATOR } from '../world/gen/TerrainGenerator';
 import { getItem } from '../inventory/items';
+import { CRAFTS, craftItem, type CraftType } from '../mobs/crafts';
 import { itemIcon } from '../ui/icons';
 import { canFullscreen, isFullscreen, setFullscreen } from '../ui/fullscreen';
 import { ARENA, type DimensionType } from '../world/dimensions';
@@ -781,6 +782,17 @@ export class App {
     else if (showMenu) this.menus.mainMenu();
   }
 
+  /** Since when one sits in a boat (0: one does not). */
+  private boarded = 0;
+  /** How a boat is steered, in the words of whatever one plays with. */
+  private boatHelp(b: { type: CraftType; helm: boolean }): string {
+    const k = (id: BindId) => keyName(keyOf(this.settings.keys, id)), hold = CRAFTS[b.type].hold > 0;
+    if (this.touchMode) return b.helm ? `Arrows: drive and steer. ${b.type === 'submarine' ? '\u25B3 up, \u25BD down. ' : ''}\u2715: get out.${hold ? ' \u22EF: cargo.' : ''}` : `\u2715: get out.${hold ? ' \u22EF: cargo.' : ''}`;
+    const out = `${k('sneak')}: get out.${hold ? ` ${k('inventory')}: cargo.` : ''}`;
+    if (!b.helm) return out;
+    return `${k('forward')}/${k('back')}: ahead and astern. ${k('left')}/${k('right')}: steer. ${b.type === 'submarine' ? `${k('jump')}: up. ${k('flyDown')}: down. ` : ''}${out}`;
+  }
+
   private loop(now: number): void {
     requestAnimationFrame((t) => this.loop(t));
     const interval = now - this.lastFrame, dt = Math.min(0.25, interval / 1000);
@@ -834,6 +846,10 @@ export class App {
     this.hud.update(now);
     if (this.game) { this.hud.setEffects(this.game.effects.all, this.inventoryScreen.listsEffects); this.inventoryScreen.setEffects(this.game.effects.all); }
     this.hud.setMount(this.game?.mountHud() ?? null);
+    const boat = g.craftHud();
+    if (!boat) this.boarded = 0; else if (!this.boarded) this.boarded = now;
+    this.hud.setCraft(boat && { ...boat, name: getItem(craftItem(boat.type))!.displayName }, boat && now - this.boarded < 12000 ? this.boatHelp(boat) : '');
+    this.touch.setCraft(boat ? (boat.type === 'submarine' && boat.helm ? 'submarine' : 'boat') : null);
     this.hud.setCooldowns(g.cooling());
     this.hud.setDrawn(g.interaction.usingHand, g.drawnLook());
     this.hud.setTouch(this.touchMode);

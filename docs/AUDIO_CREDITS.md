@@ -35,7 +35,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | tbsounddesigns | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/tbsounddesigns/sounds/416853/) | 6: mobs_mc_bear_growl.1, mobs_mc_bear_growl.2, mobs_mc_bear_growl.3, mobs_mc_bear_random.1, mobs_mc_bear_random.2, mobs_mc_bear_random.3 |
 | TenPlus1 | [MIT](https://opensource.org/licenses/MIT) | [source](https://github.com/VoxeLibre/VoxeLibre) | 2: mobs_mc_llama, mobs_pig |
 | yadronoff | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/yadronoff/sounds/320397/) | 1: default_dig_metal |
-| YleArkisto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/YleArkisto/sounds/249441/) | 2: mobs_mc_bear_death.1, mobs_mc_bear_hurt.1 |
+| YleArkisto | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/YleArkisto/sounds/249441/) | 4: mobs_mc_bear_attack.1, mobs_mc_bear_attack.2, mobs_mc_bear_death.1, mobs_mc_bear_hurt.1 |
 | AGFX | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/AGFX/sounds/43380/) | 1: mobs_mc_chicken_child |
 | Almitory | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/digging-underground) | 1: dig_underground_1 |
 | Alshred | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Alshred/sounds/403773/) | 4: mobs_mc_rabbit_random.1, mobs_mc_rabbit_random.2, mobs_mc_rabbit_random.3, mobs_mc_rabbit_random.4 |
@@ -45,17 +45,19 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/scrapes) | 7: scrape-1, scrape-2, scrape-3, scrape-4, scrape-5, scrape-6 … |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/thwack-sounds) | 4: thwack-02, thwack-05, thwack-06, thwack-07 |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/undead-moans) | 4: undead-1, undead-2, undead-3, undead-4 |
+| AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/witch-cackle) | 1: witch_cackle-1_0 |
+| AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/yak-imitation) | 1: yak |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/bat-screeches) | 3: bat_01, bat_02, bat_03 |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/bear-growls) | 2: bear_01, bear_02 |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/camel-groan) | 2: camel_01, camel_02 |
-| AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/gorilla-sounds) | 1: gorilla_roar |
+| AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/gorilla-sounds) | 6: gorilla_grunt, gorilla_roar, gorilla_snarl_01, gorilla_snarl_02, gorilla_snarl_03, gorilla_snarl_04 |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/sheep-baa) | 1: sheep_baa |
 | AntumDeluge | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/tree-creaking) | 1: tree_creak_0 |
 | ArcadeParty | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/zombie-skeleton-monster-voice-effects) | 12: zombieDeath1, zombieDeath2, zombieDeath3, zombieDeath4, zombieYell1, zombieYell2 … |
 | Bird_man | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Bird_man/packs/16972/) | 1: mobs_mc_cow_hurt |
 | BMacZero | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/bubble-sound-effects) | 4: bubbles-loop2-amp, bubbles-single1, bubbles-single2, bubbles-single3 |
 | BMacZero | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/clock-wind-sounds) | 4: multiwind1, singlewind1, singlewind2, singlewind3 |
-| BMacZero | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/metal-impact-sounds) | 6: bing1, clink1_0, clink2, clink3, thud2, thud3 |
+| BMacZero | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/metal-impact-sounds) | 7: bing1, bong1, clink1_0, clink2, clink3, thud2 … |
 | bonebrah | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/dog-growl) | 1: dog-growl |
 | CaveboyTup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/small-dino-raspy-calls) | 1: small_dino_raspy_calls |
 | CaveboyTup | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/t-rex-calls) | 1: t-rex_calls |
@@ -65,6 +67,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Cribbler | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Cribbler/sounds/381859/) | 1: mobs_mc_skeleton_hurt |
 | DarkReaven and Herowl | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/VoxeLibre/VoxeLibre) | 5: vl_witch_death, vl_witch_hit.1, vl_witch_hit.2, vl_witch_laugh.2, vl_witch_laugh |
 | Darsycho | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Darsycho/sounds/505185/) | 3: mobs_mc_spider_hurt.1, mobs_mc_spider_hurt.2, mobs_mc_spider_hurt.3 |
+| Darsycho | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/monster-snarls) | 5: monster-snarl-5, monster-snarl-attack, monster-snarls-2_0, monster-snarls_0, monsters-snarls-3_0 |
 | Darsycho | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/zombie-moans) | 1: darsycho__zombie-moans_0 |
 | dav0r | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/dav0r/sounds/176760/) | 1: mcl_throwing_egg_impact |
 | Delta12 Studio | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/rpg-sound-effect-pack) | 1: grass_1 |
@@ -98,7 +101,9 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | lolamadeus | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/lolamadeus/sounds/179341/) | 5: default_gravel_dig.1, default_gravel_dig.2, default_gravel_dug.1, default_gravel_dug.2, default_gravel_dug.3 |
 | Luckius | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/various-paper-sound-effects) | 6: paper_crushed_-_1, paper_crushed_-_2, paper_ripped_-_1, paper_sound_-_1, paper_sound_-_2, paper_sound_-_3 |
 | mhtaylor67 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/mhtaylor67/sounds/126041/) | 1: doors_fencegate_open |
+| mikeask | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/some-animal-noise) | 1: some animal noise |
 | mitchanary | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/mitchanary/sounds/506148/) | 1: mcl_armor_equip_iron |
+| Musheran | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/foghorn-kinda-gross) | 1: foghorn_kinda_gross |
 | Nocturnal_Vanguard | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/evil-screech-1) | 1: evil_screech_1 |
 | PagDev | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fireplace-sound-loop) | 1: fire |
 | Paul Wortmann | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fresh-meat) | 1: fresh_meat_006 |
@@ -106,7 +111,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | PilzAdam and Wuzzy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/VoxeLibre/VoxeLibre) | 1: mobs_mc_chicken_lay_egg |
 | RandomationPictures | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/RandomationPictures/sounds/138481/) | 2: green_slime_attack, green_slime_damage |
 | Rango Mango | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/solo-seagull-sound-effects) | 5: Seagull Ambient 3, Seagull Ambient 4, Seagull Ambient 5, Seagull Ambient 6, Seagull Big Ambient |
-| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creature-sfx) | 35: mobs_mc_enderman_teleport_src, mobs_mc_zombiepig_death.1, mobs_mc_zombiepig_death.2, mobs_mc_zombiepig_hurt.1, mobs_mc_zombiepig_hurt.2, mobs_mc_zombiepig_hurt.3 … |
+| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creature-sfx) | 37: mobs_mc_enderman_teleport_src, mobs_mc_zombiepig_death.1, mobs_mc_zombiepig_death.2, mobs_mc_zombiepig_hurt.1, mobs_mc_zombiepig_hurt.2, mobs_mc_zombiepig_hurt.3 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | 54: hammer_01, hammer_03, hammer_04, keys_01, keys_02, keys_03 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-sfx) | 6: splash_01, splash_02, wooded_box_open, wooden_01, wooden_02, wooden_03 |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/25-cc0-mud-sfx) | 15: mud_01, mud_02, mud_03, mud_04, mud_05, mud_06 … |
@@ -131,6 +136,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/catching-fire) | 1: flame_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/breaking-rock) | 1: rock_break_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/hammer-on-anvil) | 1: forger_0 |
+| themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/iron-door) | 1: iron_door_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/moving-boulder) | 1: boulder_drop_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/sow-seeds) | 1: sow_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/stonecutter-sfx) | 1: stonecutter_0 |

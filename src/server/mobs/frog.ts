@@ -89,7 +89,7 @@ export class FindWaterGoal extends SeekGoal {
   protected find() { return nearest(this.m, 8, (x, y, z) => this.env.world.getBlockOr(x, y, z, AIR) === WATER); }
 }
 /** In the water it makes for land after a while (vanilla TryFindLand). */
-class FindLandGoal extends SeekGoal {
+export class FindLandGoal extends SeekGoal {
   protected wanted(): boolean { return this.m.inWater; }
   protected find() { return nearest(this.m, 8, (x, y, z) => dry(this.env.world, x, y, z)); }
 }

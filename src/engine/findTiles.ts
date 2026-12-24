@@ -7,6 +7,25 @@ import { TONES, WOOD, arrowAt, type ToolMaterial } from './weaponTiles';
 /** Stage 8.5 textures: compasses and clocks, spears, discs, templates, banner patterns, fishing rods, harnesses. */
 
 const S = 16;
+
+/** The three watercraft as things to carry, seen from the side with the bow to the right. */
+function boats(make: Make): void {
+  const K: Record<string, RGB> = {
+    o: [28, 34, 42], w: [240, 240, 234], W: [204, 208, 206], r: [212, 58, 48], R: [158, 36, 32], n: [38, 54, 78], g: [168, 214, 226], G: [214, 240, 246], k: [48, 52, 58], K: [78, 84, 92],
+    s: [150, 160, 168], S: [110, 120, 130], b: [98, 118, 130], B: [72, 90, 100], a: [220, 142, 46], m: [128, 50, 42], M: [96, 36, 32], y: [238, 180, 50], Y: [196, 138, 28], t: [46, 116, 130], T: [32, 84, 96], p: [196, 148, 64], P: [240, 200, 110], l: [255, 246, 190], d: [120, 84, 50],
+  };
+  const r = new Random(8600);
+  make('motor_boat', (t) => art(t, r, [
+    '................', '................', '................', '................',
+    '.........sG.....', '..oo.....sGg....', '.okko.ddd.sGgo..', '.orro.dd..osswo.', 'okkkowwwwwwwwwwo', 'oKkkorrrrrrrrro.', '.okoRRRRRRRRRo..', '.oooonnnnnnno...', '..po.oooooooo...', '.pop............', '..o.............', '................',
+  ], K));
+  make('expedition_boat', (t) => art(t, r, [
+    '....r...........', '....s.kk........', '....s.aa........', '...bbbbbbbbl....', '...aaaaaaaaa....', '...s..s.gGgs....', '...s..s.gGgs...o', '...s.dssgggs..os', 'osssssBBBBBBsssS', 'obbbbbbbbbbbbbS.', 'oaaaaaaaaaaaaaS.', '.oBBBBBBBBBBBo..', '.ommmmmmmmmmmo..', '.poMMMMMMMMMo...', '.p.ooooooooo....', '................',
+  ], K));
+  make('submarine', (t) => art(t, r, [
+    '......kk........', '......s.........', '......s.oso.....', '...oooooosoo....', '.t.oyyyyyyyyo...', '.toyyossosgGgo..', '.toyyogGogggGgo.', 'P.oyyogggggggGgo', 'PkoyysssssssssoS', 'pkoYyyyyyyyyyyo.', 'p.otttttttttttol', '.toYYsTTTTsYYool', '.toYYsTTTTsYo...', '.T.oYYYYYYYo.ss.', '....ooooooo.....', '................',
+  ], K));
+}
 export const NEEDLES = 32;
 export const SPEAR_MATERIALS: readonly ToolMaterial[] = ['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'];
 
@@ -126,6 +145,7 @@ export function paintFinds(make: Make): void {
     for (const [x, y, k] of [[10, 5, 1], [11, 5, 1.1], [12, 5, 1.15], [13, 4, 1.15], [13, 3, 1.05], [13, 2, 1], [12, 3, 1.2], [12, 4, 1.1], [11, 4, 1.1], [13, 5, 0.8], [13, 6, 0.7], [10, 6, 0.8]] as const) t.set(x, y, scale([236, 206, 84], k));
   });
   for (const m of SPEAR_MATERIALS) { make(`${m}_spear`, (t) => spear(t, m)); make(`${m}_spear_held`, (t) => spearHeld(t, m)); }
+  boats(make);
   make('fishing_rod', (t) => rod(t, false));
   make('fishing_rod_cast', (t) => rod(t, true));
   make('note', (t) => {

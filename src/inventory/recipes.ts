@@ -269,6 +269,10 @@ shapeless('netherite_ingot', [...Array(4).fill('netherite_scrap'), ...Array(4).f
 shaped('netherite_upgrade_smithing_template', ['#S#', '#C#', '###'], { '#': 'diamond', S: 'netherite_upgrade_smithing_template', C: 'netherrack' }, 'netherite_upgrade_smithing_template', 2);
 
 // Stage 8.5: lanterns, chains, campfires, lodestones, pumpkins, banners and their like.
+// The three watercraft (this game's own): an engine is a furnace with redstone behind it.
+shaped('motor_boat', ['  F', 'IRI', 'III'], { F: 'furnace', R: 'redstone', I: 'iron_ingot' }, 'motor_boat');
+shaped('expedition_boat', ['LCL', 'IFI', 'BBB'], { L: 'lantern', C: 'chest', I: 'iron_ingot', F: 'furnace', B: 'iron_block' }, 'expedition_boat');
+shaped('submarine', ['GGG', 'IRI', 'BFB'], { G: 'glass', I: 'iron_ingot', R: 'redstone', B: 'iron_block', F: 'furnace' }, 'submarine');
 shaped('lantern', ['XXX', 'X#X', 'XXX'], { X: 'iron_nugget', '#': 'torch' }, 'lantern');
 shaped('soul_lantern', ['XXX', 'X#X', 'XXX'], { X: 'iron_nugget', '#': 'soul_torch' }, 'soul_lantern');
 shaped('iron_chain', ['N', 'I', 'N'], { N: 'iron_nugget', I: 'iron_ingot' }, 'iron_chain');

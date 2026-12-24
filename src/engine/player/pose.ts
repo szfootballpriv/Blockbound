@@ -19,6 +19,8 @@ export interface PlayerPose {
   /** The swing is a thrust. */
   stab?: boolean;
   crouching: boolean;
+  /** It rides something; `helm`: it holds a wheel. */
+  seated?: boolean; helm?: boolean;
   right: ArmPose; left: ArmPose;
   /** How far back the string of a crossbow being loaded is, 0 to 1. */
   pull?: number;
@@ -34,7 +36,10 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
   const walk = Math.cos(s.pos * 0.6662), back = Math.cos(s.pos * 0.6662 + Math.PI);
   /** Arms and legs: rotations, and where the arms' pivots are. */
   const R = { x: back * s.amt, y: 0, z: 0, px: -5, pz: 0 }, L = { x: walk * s.amt, y: 0, z: 0, px: 5, pz: 0 };
-  const legR = walk * 1.4 * s.amt, legL = back * 1.4 * s.amt;
+  let legR = walk * 1.4 * s.amt, legL = back * 1.4 * s.amt, legOut = 0.005;
+  // vanilla: a passenger's legs stretch ahead, and its arms rest.
+  if (s.seated) { R.x -= Math.PI / 5; L.x -= Math.PI / 5; legR = legL = -1.4137167; legOut = Math.PI / 10; }
+  if (s.helm) { if (s.right === 'empty' || s.right === 'item') { R.x = -1.15; R.y = -0.28; } if (s.left === 'empty' || s.left === 'item') { L.x = -1.15; L.y = 0.28; } }
   // HumanoidModel.poseRightArm / poseLeftArm.
   for (const [arm, kind, i] of [[R, s.right, 1], [L, s.left, -1]] as const) {
     if (kind === 'item') arm.x = arm.x * 0.5 - Math.PI / 10;
@@ -100,6 +105,6 @@ export function posePlayer(pose: Pose, s: PlayerPose): void {
   put('body', bodyX, bodyY, 0, 0, bodyDrop);
   put('armR', R.x, R.y, R.z, R.px + 5, armDrop, R.pz);
   put('armL', L.x, L.y, L.z, L.px - 5, armDrop, L.pz);
-  put('legR', legR, 0.005, 0.005, 0, 0, legZ);
-  put('legL', legL, -0.005, -0.005, 0, 0, legZ);
+  put('legR', legR, legOut, s.seated ? 0.07853982 : 0.005, 0, 0, legZ);
+  put('legL', legL, -legOut, s.seated ? -0.07853982 : -0.005, 0, 0, legZ);
 }

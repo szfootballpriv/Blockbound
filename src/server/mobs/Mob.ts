@@ -12,12 +12,13 @@ import {
 import { attackBonus, effectColour, gravityOf, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
 import type { ItemStack } from '../../inventory/Inventory';
+import { saveCraft, type CraftState, type SavedCraft } from './craft';
 import { ARMOR_SLOTS, getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
 import { saveTrader, type SavedTrader, type TraderData } from './villager';
 import type { SlimeData } from './slime';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
-import { findPath, nodeCentre, type PathNode } from './pathfinding';
+import { findPath, nodeCentre, treeBy, type PathNode } from './pathfinding';
 
 const DEG = Math.PI / 180;
 const GRAVITY = 0.08;
@@ -112,6 +113,10 @@ export interface SavedMob {
   jumpWait?: number;
   /** Mounts: temper, own attributes, gear and load, and the players on its back when saved. */
   mount?: SavedMount;
+  /** Wildlife: ticks until it is hungry again. */
+  huntWait?: number;
+  /** Boats: how battered they are, and what lies in their hold. */
+  craft?: SavedCraft;
   leash?: SavedLeash;
   /** Villagers and traders: work, wares, pockets, bed and opinions; and when a visitor goes. */
   trader?: SavedTrader;
@@ -162,7 +167,7 @@ export interface MountData {
 export type SavedMount = Omit<MountData, 'version'>;
 
 /** What the player steering a mount wants of it. */
-export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number; sprint?: boolean; /** The jump key is down (happy ghasts rise). */ jump?: boolean }
+export interface RideInput { forward: number; strafe: number; yaw: number; pitch: number; sprint?: boolean; /** The jump key is down (happy ghasts rise). */ jump?: boolean; /** The key that takes a submarine down is. */ down?: boolean }
 
 /** A newborn animal's age: 20 minutes to grow up (vanilla AgeableMob.BABY_START_AGE). */
 export const BABY_START_AGE = -24000;
@@ -274,6 +279,8 @@ export class Mob implements MovingBody {
   awaits: { riders: string[]; until: number } | null = null;
   /** Mounts only (null for everything else), and the players riding, by id: the first one steers. */
   steed: MountData | null = null;
+  /** What makes a boat of it; null for the living. */
+  craft: CraftState | null = null;
   readonly riders: string[] = [];
   /** The steering player's keys and view, and a jump waiting to happen (0-1; vanilla playerJumpPendingScale). */
   /** A happy ghast someone stands on keeps still for so many more ticks. */
@@ -626,6 +633,7 @@ export class Mob implements MovingBody {
 
   /** Give an effect (see mergeEffect for one that is there already). */
   addEffect(id: EffectId, duration: number, amplifier = 0): boolean {
+    if (this.craft) return false;
     const cur = this.effects.get(id), more = { duration, amplifier };
     if (cur && !mergeEffect(cur, more)) return false;
     if (!cur) this.effects.set(id, more);
@@ -766,6 +774,7 @@ export class Mob implements MovingBody {
   }
 
   save(): SavedMob {
+    if (this.craft) return this.saveBoat();
     const s: SavedMob = {
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw,
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
@@ -793,6 +802,7 @@ export class Mob implements MovingBody {
       if (this.sitting) s.sitting = true;
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
+    if (this.def.wild && this.huntWait > 0) s.huntWait = this.huntWait;
     if (this.puff) s.puff = this.puff;
     if (this.offhand) { s.offhand = { ...this.offhand }; s.admiring = this.admiring; }
     if (this.pockets.length) s.pockets = this.pockets.map((st) => ({ ...st }));
@@ -827,6 +837,13 @@ export class Mob implements MovingBody {
     if (this.effects.size) s.effects = saveEffects(this.effects);
     if (this.passengers.length) s.passengers = this.passengers.filter((p) => p.alive).map((p) => p.save());
     return s;
+  }
+
+  private saveBoat(): SavedMob {
+    return {
+      kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw, health: this.health, fire: 0, age: this.age, persistent: true,
+      craft: saveCraft(this.craft!), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
+    };
   }
 
   /** Does this mob's box touch the box given? */
@@ -974,7 +991,15 @@ export class Mob implements MovingBody {
       if (Math.abs(this.x - cx) < maxDist && Math.abs(this.z - cz) < maxDist && Math.abs(this.y - cy) < 1) {
         this.pathIndex++;
         this.pathProgressTick = this.age;
-      } else break;
+        continue;
+      }
+      // At a run it may shoot past a step between two ticks: on to the next once it is behind it (vanilla shouldTargetNextNodeInDirection).
+      const next = path[this.pathIndex + 1];
+      if (this.def.wild && next && Math.abs(this.y - cy) < 1 && Math.abs(this.x - cx) < 1.5 && Math.abs(this.z - cz) < 1.5) {
+        const [nx, , nz] = nodeCentre(next, w);
+        if ((cx - this.x) * (nx - cx) + (cz - this.z) * (nz - cz) < 0) { this.pathIndex++; this.pathProgressTick = this.age; continue; }
+      }
+      break;
     }
     if (this.def.swimmer === 'fish' && this.inWater) {
       // vanilla WaterBoundPathNavigation.followThePath: cut straight to the farthest of the next six steps in a clear line.
@@ -1056,8 +1081,11 @@ export class Mob implements MovingBody {
     }
     const dx = m.x - this.x, dz = m.z - this.z, dy = m.y - this.y;
     if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.move = null; return; }
-    this.yaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    const heading = yawTowards(dx, dz);
+    this.yaw = rotateTowards(this.yaw, heading, this.def.turn * DEG);
     this.speed = m.speed * this.moveSpeed;
+    // A heavy animal slows down to turn, or it would go round and round.
+    if (this.def.turn < 90) this.speed *= Math.max(0.1, Math.cos(wrap(heading - this.yaw))) ** 0.5;
     this.forward = this.speed;
     // Jump up onto the next block (vanilla: more than a step higher and close by).
     if (!this.def.hops && dy > this.def.stepHeight && dx * dx + dz * dz < Math.max(1, this.width)) {
@@ -1136,6 +1164,8 @@ export class Mob implements MovingBody {
     this.speed = k * (axolotl ? 0.1 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
+    // A hippo: three and a half blocks a second at speed 1.
+    if (this.def.wild) { this.speed = m.speed * 0.02; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
   }
 
   /**
@@ -1431,7 +1461,7 @@ export class Mob implements MovingBody {
     if (this.inWater && carryInBubbles(world, this, this.width / 2, this.height)) this.fallDistance = 0;
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
-    if (this.def.climbs) this.climbing = this.horizontalCollision;
+    if (this.def.climbs) this.climbing = this.horizontalCollision && (!this.def.wild || treeBy(world, this)); // a leopard climbs trees only
     // Falling (vanilla Entity.checkFallDamage).
     const dy = this.y - oldY;
     if (this.inWater || this.effects.has('slow_falling')) this.fallDistance = 0;

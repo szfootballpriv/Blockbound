@@ -4,6 +4,7 @@ import { blockSounds } from '../audio/blocks';
 import { fxSounds } from '../audio/effects';
 import { mobCategory, mobSays, mobSound, mobStep, mobSwim, mobTurns, type Speaker } from '../audio/voices';
 import type { SoundName } from '../audio/names';
+import { CRAFTS, type CraftType } from '../mobs/crafts';
 import { MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOBS, familyOf, slimeSize, type MobType } from '../mobs/defs';
 import { biomeById, isColdAt } from '../world/biomes';
 import * as B from '../world/blocks';
@@ -134,6 +135,39 @@ export class GameSounds {
   turns(m: HeardMob, was: number, puffWas = 0): void {
     const s = mobTurns(m.type, was, m.flags, puffWas, m.extra?.puff ?? 0);
     if (s) this.of(m, s, 1, 1, 0.1, 0.5);
+  }
+
+  // ---- Boats ----
+
+  /** Which of them have someone aboard, by id. */
+  private readonly manned = new Map<number, boolean>();
+  /** What a boat is heard to do in a tick: the engine starts or stops, a hatch falls shut, the sea closes over it. */
+  sails(m: HeardMob & { id: number }, s: { crew: boolean; part: number; mine: boolean; dived: boolean }): void {
+    const was = this.manned.get(m.id), sub = m.type === 'submarine', say = (name: SoundName, volume: number) => this.play(name, { x: m.x, y: m.y + 0.6, z: m.z, volume });
+    if (was !== undefined && was !== s.crew) {
+      if (sub) say('entity.submarine.hatch', 0.8);
+      else say(`entity.${m.type as 'motor_boat' | 'expedition_boat'}.${s.crew ? 'start' : 'stop'}`, 0.8);
+    }
+    this.manned.set(m.id, s.crew);
+    if (s.dived) { say('entity.submarine.dive', 0.8); this.ping = 100; }
+    if (sub && s.mine && m.wet && this.ping-- <= 0) { this.ping = 280; say('entity.submarine.ping', 0.25); }
+  }
+  private ping = 60;
+  forget(id: number): void { this.manned.delete(id); }
+  /** How fast each engine turns, smoothed (0 to 1). */
+  private revs = 0;
+  private engineOf = -1;
+
+  /** The nearest engine that runs, one's own before any other. */
+  engines(crewed: Iterable<{ id: number; type: MobType; x: number; y: number; z: number; px: number; pz: number; under: boolean }>, mine: number | null, at: { x: number; y: number; z: number }): void {
+    let best = null, near = 40;
+    for (const c of crewed) { const r = c.id === mine ? -1 : Math.hypot(c.x - at.x, c.y - at.y, c.z - at.z); if (r < near) { near = r; best = c; } }
+    if (!best) { this.snd?.setLoop('engine', null, 0, 0.6); this.engineOf = -1; return; }
+    if (this.engineOf !== best.id) { this.engineOf = best.id; this.revs = 0; }
+    const top = CRAFTS[best.type as CraftType].top;
+    this.revs += (Math.min(1, Math.hypot(best.x - best.px, best.z - best.pz) / top) - this.revs) * 0.12;
+    const loud = near < 0 ? 0.5 : Math.max(0, 1 - near / 40) ** 1.6 * 0.6;
+    this.snd?.setLoop('engine', `entity.${best.type as CraftType}.engine`, loud * (0.55 + 0.45 * this.revs), 0.5, 0.72 + 0.55 * Math.round(this.revs * 40) / 40);
   }
 
   /** Those that buzz: the nearest few bees, again and again. */

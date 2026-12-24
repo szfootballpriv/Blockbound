@@ -441,15 +441,16 @@ export class FurnaceMenu extends Menu {
 }
 
 /** A chest, or both halves of a double one: its right half's rows come first (vanilla ChestMenu, DoubleBlockCombiner). */
-export class ChestMenu extends Menu {
+export interface Holds { items: (ItemStack | null)[]; version: number; removed: boolean }
+export class ChestMenu<C extends Holds = Chest> extends Menu {
   readonly kind = 'chest' as const;
 
-  constructor(owner: MenuOwner, private readonly parts: Chest[], private valid: () => boolean, private onChange: (c: Chest) => void, private title?: string) {
+  constructor(owner: MenuOwner, private readonly parts: C[], private valid: () => boolean, private onChange: (c: C) => void, private title?: string) {
     super(owner);
   }
 
   get slots(): (ItemStack | null)[] { return this.parts.flatMap((c) => c.items); }
-  private part(i: number): Chest { return this.parts[Math.floor(i / this.parts[0].items.length)]; }
+  private part(i: number): C { return this.parts[Math.floor(i / this.parts[0].items.length)]; }
   protected write(i: number, s: ItemStack | null): void { this.part(i).items[i % this.parts[0].items.length] = s; }
   protected slotKind(): SlotKind { return 'normal'; }
   protected mayPlace(): boolean { return true; }

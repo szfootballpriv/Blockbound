@@ -124,7 +124,7 @@ export const TILE_NAMES = [
   ...([0, 1, 2, 3] as const).flatMap((h) => [`dried_ghast_${h}_side`, `dried_ghast_${h}_top`, `dried_ghast_${h}_front`, `dried_ghast_${h}_tentacles`] as const),
   // Stage 8.5: what points and tells the time, spears, fishing, discs, templates, harnesses.
   ...frames('compass', 32), ...frames('clock', 32), 'spectral_arrow', ...(['wooden', 'stone', 'iron', 'golden', 'diamond', 'netherite'] as const).flatMap((m) => [`${m}_spear`, `${m}_spear_held`] as const),
-  'fishing_rod', 'fishing_rod_cast', 'fishing_bobber', 'note', 'music_disc_pigstep', 'music_disc_tears', 'music_disc_lava_chicken',
+  'motor_boat', 'expedition_boat', 'submarine', 'fishing_rod', 'fishing_rod_cast', 'fishing_bobber', 'note', 'music_disc_pigstep', 'music_disc_tears', 'music_disc_lava_chicken',
   'flower_banner_pattern', 'skull_banner_pattern', 'piglin_banner_pattern', 'field_masoned_banner_pattern', 'bordure_indented_banner_pattern', 'rib_armor_trim_smithing_template', 'snout_armor_trim_smithing_template',
   ...DYE_COLOURS.map((c) => `${c}_harness` as const),
   // Particles: a bubble, and a soul let out of the sand.

@@ -1,4 +1,4 @@
-import { BERRY_AGE, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK } from '../../world/blocks';
+import { BERRY_AGE, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
 import { IS_TALL } from '../../world/shapes';
 import type { BlockSource } from '../../player/physics';
 
@@ -385,4 +385,14 @@ export function randomWalkTarget(
     if (val > bestValue) { bestValue = val; best = { x, y, z }; }
   }
   return best;
+}
+
+/** Is there a trunk or a crown against its sides (what a leopard can climb)? */
+export function treeBy(w: BlockSource, m: { x: number; y: number; z: number; width: number }): boolean {
+  const r = m.width / 2 + 0.25, y = Math.floor(m.y + 0.3);
+  for (let z = Math.floor(m.z - r); z <= Math.floor(m.z + r); z++) for (let x = Math.floor(m.x - r); x <= Math.floor(m.x + r); x++) {
+    const id = w.getBlockOr(x, y, z, AIR);
+    if (IS_LOG[id] || ANY_LEAF_KIND[id]) return true;
+  }
+  return false;
 }

@@ -378,7 +378,7 @@ export class InteractionController {
     if (use === 'lure' && this.ctx.riding?.()) return useItem(false);
     // Eggs are thrown along the look direction (vanilla EggItem.use), whatever is targeted.
     // Buckets are used along it too; the server traces the ray (fluid sources included).
-    if (use === 'throw' || use === 'bucket' || use === 'fish') return useItem(true);
+    if (use === 'throw' || use === 'bucket' || use === 'fish' || use === 'craft') return useItem(true);
     // An empty bottle is filled at any water it is dipped in.
     if (use === 'bottle' && this.lastRay) {
       const [ex, ey, ez, dx, dy, dz] = this.lastRay;

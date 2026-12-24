@@ -65,6 +65,8 @@ import { CURRENT } from '../world/bubbles';
 import { isPortal, portalAxis } from '../world/portalShape';
 import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
+import { CRAFTS } from '../mobs/crafts';
+import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { EFFECTS, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
@@ -358,6 +360,7 @@ export class GameServer {
       shoulder: (m) => this.takeOnShoulder(m),
       unseat: (m) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.getOff(p); } },
       reseat: (m, riders) => { for (const id of riders) { const p = this.players.get(id); if (p) this.getOn(p, m); } },
+      creative: (id) => this.players.get(id)?.gameMode === 'creative',
       arriving: (id) => { const p = this.players.get(id); return p ? p.unsettled > 0 || p.remount !== null : !!this.dimensions?.travelling(id); },
       ridersFell: (m, dmg) => { for (const id of [...m.riders]) { const p = this.players.get(id); if (p) this.damage(p, dmg, 'fall'); } },
       worldSpawn: () => this.spawn,
@@ -946,6 +949,7 @@ export class GameServer {
    * two down; failing that, where the mount itself stands.
    */
   private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
+    if (m.craft) return this.besideCraft(m);
     if (m.type === 'happy_ghast') { const y = m.y + m.height; if (fitsPose(this.world, { x: m.x, y, z: m.z }, false)) return { x: m.x, y, z: m.z }; } // vanilla: on its back
     const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
     const by = Math.floor(m.y);
@@ -964,6 +968,37 @@ export class GameServer {
     return { x: m.x, y: m.y, z: m.z };
   }
 
+  /**
+   * Where one gets out of a boat: on dry ground within a stride of its hull,
+   * the nearest to the seat there is; else on top of it, where the hatch is;
+   * else in the water next to it.
+   */
+  private besideCraft(m: Mob): { x: number; y: number; z: number } {
+    const w = this.world, d = m.def.craft!, out = d.beam / 2 + PLAYER_WIDTH / 2 + 0.05;
+    const at = (side: number, back: number) => ({ x: m.x + Math.cos(m.yaw) * side + Math.sin(m.yaw) * back, z: m.z - Math.sin(m.yaw) * side + Math.cos(m.yaw) * back });
+    const spots: [number, number][] = [];
+    for (const more of [0, 0.7]) {
+      for (const back of [0, -0.3, 0.3]) for (const side of [out + more, -out - more]) spots.push([side, back * d.length]);
+      spots.push([0, -d.length / 2 - 0.4 - more], [0, d.length / 2 + 0.4 + more]);
+    }
+    for (const [side, back] of spots) {
+      const { x, z } = at(side, back), bx = Math.floor(x), bz = Math.floor(z);
+      for (let y = Math.floor(m.y + d.deck) + 1; y >= Math.floor(m.y) - 1; y--) {
+        const id = w.getBlockOr(bx, y, bz, B.BEDROCK);
+        if (FLUID_KIND[id] || FLUID_KIND[w.getBlockOr(bx, y + 1, bz, AIR)]) break; // that would be overboard
+        const o = id * 6;
+        if (Number.isNaN(B.COLLISION[o])) continue;
+        const to = { x, y: y + B.COLLISION[o + 4], z };
+        if (fitsPose(w, to, false)) return to;
+        break;
+      }
+    }
+    const top = { x: m.x, y: m.y + d.deck, z: m.z };
+    if (fitsPose(w, top, false)) return top;
+    for (const [side, back] of spots) { const to = { ...at(side, back), y: m.y + 0.2 }; if (fitsPose(w, to, false)) return to; }
+    return { x: m.x, y: m.y, z: m.z };
+  }
+
   /** Put a rider where their seat is (a player sits 0.6 lower than their feet: vanilla Player vehicle attachment). */
   private sitOn(p: ServerPlayer, m: Mob): void {
     const s = m.seatAt(Math.max(0, m.riders.indexOf(p.id)));
@@ -979,8 +1014,8 @@ export class GameServer {
     if (m.type === 'strider' && m.riders[0] === p.id) m.lured = p.inventory.selectedStack()?.item === LURE || p.inventory.offhand?.item === LURE;
     this.sitOn(p, m);
     p.stats.fallDistance = 0;
-    // vanilla #dismounts_underwater: all but the skeleton horse.
-    if (!m.def.undead && this.survivalEnv(p).eyesInWater) this.getOff(p);
+    // vanilla #dismounts_underwater: all but the skeleton horse. (And a submarine is made for it.)
+    if (!m.def.undead && !m.def.craft?.dives && this.survivalEnv(p).eyesInWater) this.getOff(p);
   }
 
   /** The rider's keys and view for this tick (vanilla ServerboundPlayerInput and MoveVehicle). */
@@ -992,7 +1027,8 @@ export class GameServer {
     if (msg.sneak) { this.getOff(p); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
-    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump };
+    m.rideInput = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down };
+    if (m.craft) return;
     if (m.type === 'camel' && m.sitting && m.ridden && msg.forward > 0) kneelTo(m, false);
     // vanilla onPlayerJump: from 40% of its strength for a tap to all of it at 90 or more.
     if (msg.leap !== undefined && Number.isFinite(msg.leap) && m.ridden) {
@@ -1004,6 +1040,12 @@ export class GameServer {
 
   /** Look at a mount's gear and load (vanilla openCustomInventoryScreen): only a tame one, ridden by nobody else. */
   private openMount(p: ServerPlayer, m: Mob | null): boolean {
+    if (m?.craft) {
+      const hold = m.craft.hold;
+      if (!hold || !m.alive) return false;
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [hold], () => m.alive && (p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE), () => {}, 'Cargo Hold'));
+      return true;
+    }
     if (!m || !m.steed || m.type === 'strider' || m.type === 'happy_ghast' || !m.alive || !m.broken || m.baby || (m.isVehicle && !m.riders.includes(p.id))) return false;
     this.openMenu(p, new MountMenu(this.menuOwner(p), m, () => p.riding === m.id || (m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 <= MENU_RANGE * MENU_RANGE));
     return true;
@@ -1054,8 +1096,11 @@ export class GameServer {
     // vanilla SweetBerryBushBlock.entityInside: a bush past its first stage hurts whoever moved in it this tick.
     const moved = Math.abs(p.x - p.tickX) >= 0.003 || Math.abs(p.z - p.tickZ) >= 0.003;
     p.tickX = p.x; p.tickZ = p.z;
+    // Dry in a boat, and in a submarine there is air.
+    const craft = p.riding !== null ? this.mounted(p)?.def.craft : undefined;
+    if (craft?.dives) eyesInWater = false;
     return {
-      eyesInWater, inWater: isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain, inWall, touchingCactus,
+      eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft, touchingCactus,
       inThornyBush: thorns && moved,
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
       campfire: enchantLevel(p.inventory.armor[3], 'frost_walker') ? 0 : campfire,
@@ -2116,6 +2161,12 @@ export class GameServer {
     const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
     const no = this.outOfReach(p, ex, ey, ez, id, m, m.width / 2, m.height);
     if (no) { this.reject(p, 'attack', no); return false; }
+    if (m.craft) {
+      const b = this.blow(p, targetKind(m));
+      this.mobs.hurt(m, b.damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
+      this.hitCosts(p, b.item);
+      return true;
+    }
     const { item, weapon, strong, sprintHit, crit, sweep, damage, plain, strength, push } = this.blow(p, targetKind(m));
     const dealt = this.mobs.hurt(m, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } });
     const look: [number, number] = [Math.sin(p.yaw), Math.cos(p.yaw)];
@@ -2298,6 +2349,8 @@ export class GameServer {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     };
+    // A boat: sneaking, look into its hold; otherwise sit down in it.
+    if (m.craft) return p.sneaking ? this.openMount(p, m) : this.getOn(p, m);
     if (m.steed && held?.item !== `blockbound:${m.type}_spawn_egg`) {
       if (held?.item === 'blockbound:shears' && !p.sneaking && this.mobs.shearMount(m)) { this.damageHeldItem(p, 1); return true; }
       // vanilla mobInteract: sneaking, look into its bags; otherwise feed it, dress it or climb on.
@@ -3397,6 +3450,7 @@ export class GameServer {
     const item = stack ? getItem(stack.item) : undefined;
     if (stack && item?.armor) return this.equipHeld(p);
     if (stack && item?.use === 'throw') return this.throwHeld(p, yaw, pitch);
+    if (stack && item?.use === 'craft') return this.launch(p, stack, yaw, pitch);
     if (stack?.item === LURE) {
       // vanilla FoodOnAStickItem.use: wave it for a spurt.
       const m = this.mounted(p);
@@ -3472,6 +3526,36 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
+  }
+
+  /**
+   * Put a boat down where the player looks, on water or on land (vanilla
+   * BoatItem.use): lying the way they face, or the nearest way there is room
+   * for the whole hull. A submarine may be let down under water.
+   */
+  private launch(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
+    const type = getItem(stack.item)!.craft!, d = CRAFTS[type], w = this.world, cp = Math.cos(pitch);
+    const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z;
+    const hit = raycast(w, ex, ey, ez, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 1, true);
+    if (!hit || this.rules || p.riding !== null) return false;
+    const x = hit.x + hit.at[0] + hit.nx * d.beam / 2, z = hit.z + hit.at[2] + hit.nz * d.beam / 2;
+    if (!w.isLoadedAt(x, z)) return false;
+    const level = waterLevel(w, x, hit.y, z), top = hit.y + hit.at[1] + 1e-3;
+    const y = level === null ? top : d.dives && level - top > d.draft ? top : level - d.draft;
+    // Its own length ahead of where they look first, so that it does not lie across their feet.
+    for (const ahead of [d.length * 0.3, 0, d.length * 0.55]) for (const turn of [0, 0.4, -0.4, 0.8, -0.8, 1.57, 1.2, -1.2]) {
+      const at = { x: x - Math.sin(yaw) * ahead, z: z - Math.cos(yaw) * ahead }, facing = yaw + turn;
+      if (!w.isLoadedAt(at.x, at.z) || !hullFits(w, d, at.x, y, at.z, facing)) continue;
+      const half = (d.length + d.beam) / 4;
+      if ([...this.mobs.touching(at.x - half, y, at.z - half, at.x + half, y + d.height, at.z + half)].some((m) => m.craft)) continue;
+      const m = this.mobs.spawn(type, at.x, y, at.z, facing);
+      if (stack.name) m.customName = stack.name;
+      this.sound('entity.vehicle.place', m.x, m.y, m.z);
+      if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+      return true;
+    }
+    p.send({ t: 'message', text: `There is no room for the ${getItem(stack.item)!.displayName} here` });
+    return false;
   }
 
   /**

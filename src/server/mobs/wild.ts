@@ -1,0 +1,722 @@
+import type { WildType } from '../../mobs/defs';
+import { AIR, ANY_LEAF_KIND, BERRY_AGE, FLUID_KIND, FLUID_WATER, LEAF_KIND } from '../../world/blocks';
+import type { World } from '../../world/World';
+import type { Mob } from './Mob';
+import {
+  AvoidEntityGoal, BreedGoal, EatGrassGoal, FloatGoal, FollowParentGoal, Goal, JUMP, LOOK, LookAtPlayerGoal, MOVE, MoveToBlockGoal,
+  RandomLookAroundGoal, StrollGoal, TemptGoal, setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
+} from './goals';
+import { FindLandGoal, FindWaterGoal, SwimStrollGoal } from './frog';
+import { LongJumpGoal } from './goat';
+import { HurtByTargetGoal, MeleeAttackGoal, NearestPlayerTargetGoal, inMeleeRange, targetOf } from './monsters';
+import { randomWalkTarget, treeBy } from './pathfinding';
+import { AngryAtPlayerGoal, NearestMobTargetGoal } from './tamable';
+
+/**
+ * The wildlife of Stage 8.6: eleven wild animals, none of them in Java
+ * Edition, each with habits of its own.
+ *
+ * - Lions live in prides, doze by day and hunt together by night.
+ * - Tigers are loners that stalk through the jungle and pounce; they swim.
+ * - Leopards are shy, leap onto trees to rest and climb after what fled there.
+ * - Cheetahs run down small game by day, faster than anything else on legs,
+ *   but only for a few seconds; people scare them.
+ * - Bears rear up and growl before they fight, fish and pick berries.
+ * - Elephants keep in herds, trumpet at whoever comes near a calf, and
+ *   charge through leaves.
+ * - Giraffes browse the treetops, flee, and kick what catches up.
+ * - Gorillas live in troops round a silverback that beats his chest.
+ * - Hyenas are cowards alone and bold in a pack, and eat what others leave.
+ * - Bison graze in herds that stampede or charge as one.
+ * - Hippos lie in the water by day, defend it, and graze ashore at night.
+ *
+ * On Peaceful none of them ever turns on a player: whatever would have made
+ * it fight makes it run away or do nothing (see mayFight and tickWild; the
+ * manager refuses the blow itself as well).
+ */
+
+const DEG = Math.PI / 180;
+
+/** Ticks until a hunter is hungry again after a kill or a meal: half a day to a day. */
+export const FED_TICKS = [12000, 12000] as const;
+const SNACK_TICKS = 2400;
+/** Ticks it stands over a meal. */
+const MEAL_TICKS = 80;
+
+export const peaceful = (env: Pick<MobEnv, 'difficulty'>): boolean => env.difficulty() === 'peaceful';
+/** Whom wildlife may turn on: other animals always, players never on Peaceful. */
+const mayFight = (env: MobEnv, p: MobPlayer): boolean => p.attackable && (!!p.mob || !peaceful(env));
+const dist2 = (m: Mob, p: { x: number; y: number; z: number }): number => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2;
+const hungry = (m: Mob): boolean => m.huntWait <= 0;
+const idle = (m: Mob): boolean => m.target === null && m.lastHurtBy === null && !m.fleeing && !m.eating;
+
+/** Those of its kind about it. */
+function* kin(m: Mob, env: MobEnv, r: number, young = false): Generator<Mob> {
+  for (const o of env.mobsNear(m.x, m.y, m.z, r, 8, r)) if (o !== m && o.alive && o.type === m.type && o.baby === young) yield o;
+}
+const youngBy = (m: Mob, env: MobEnv, r = 10): boolean => !kin(m, env, r, true).next().done;
+const packSize = (m: Mob, env: MobEnv, r = 16): number => { let n = 1; for (const o of kin(m, env, r)) n += o ? 1 : 0; return n; };
+
+/** What each hunter goes after. */
+const PREY: Partial<Record<WildType, ReadonlySet<string>>> = {
+  lion: new Set(['cow', 'pig', 'sheep', 'goat', 'horse', 'donkey', 'llama', 'giraffe', 'bison']),
+  tiger: new Set(['cow', 'pig', 'sheep', 'goat', 'panda', 'horse']),
+  leopard: new Set(['pig', 'sheep', 'goat', 'chicken', 'rabbit', 'fox', 'armadillo']),
+  cheetah: new Set(['sheep', 'goat', 'chicken', 'rabbit']),
+  bear: new Set(['salmon', 'cod', 'rabbit']),
+  hyena: new Set(['chicken', 'rabbit', 'sheep', 'pig']),
+};
+/** Wild prey only: pets, animals on a lead and those with a name are let be, and so is anything too big for one alone. */
+export function preysOn(m: Mob, o: Mob): boolean {
+  if (!PREY[m.type as WildType]?.has(o.type) || o.owner !== null || o.leash || o.customName || o.isVehicle) return false;
+  return (o.type !== 'giraffe' && o.type !== 'bison') || o.baby || o.health < o.maxHealth * 0.5;
+}
+
+/** A meal: it stands and eats, and is not hungry for a long while. */
+export function dine(m: Mob, env: Pick<MobEnv, 'rand'>, full = true): void {
+  m.huntWait = full ? FED_TICKS[0] + Math.floor(env.rand() * FED_TICKS[1]) : Math.max(m.huntWait, SNACK_TICKS);
+  m.eating = true;
+  m.munchTime = 0;
+  m.lying = false;
+  m.health = Math.min(m.maxHealth, m.health + (full ? 8 : 3));
+}
+
+/** It brought something down: it eats, and its pride or pack with it. */
+export function killed(m: Mob, prey: Mob, env: MobEnv): void {
+  if (!preysOn(m, prey)) return;
+  dine(m, env);
+  if (m.type === 'lion' || m.type === 'hyena') for (const o of kin(m, env, 16)) if (hungry(o)) { o.target = null; dine(o, env); }
+}
+
+/** Food from someone's hand (or off the ground): its temper cools. */
+export function soothe(m: Mob): void {
+  m.calm = 1200;
+  m.standing = m.crouching = false;
+  m.huntWait = Math.max(m.huntWait, FED_TICKS[0]);
+}
+
+/** Does it run rather than fight when it is hurt? */
+function runs(m: Mob, env: MobEnv, by: MobPlayer | null): boolean {
+  if (m.baby || (by && !mayFight(env, by))) return true;
+  switch (m.type) {
+    case 'giraffe': return !youngBy(m, env);
+    case 'cheetah': return true;
+    case 'leopard': return m.health < m.maxHealth * 0.35;
+    case 'hyena': return packSize(m, env) < 3;
+    default: return false;
+  }
+}
+
+// --- Fighting and hunting ----------------------------------------------------------------
+
+/**
+ * Run at the target and strike. `pause`: ticks between blows (the heavier,
+ * the slower); `wind`: ticks it keeps a chase up without landing one.
+ */
+class WildAttackGoal extends MeleeAttackGoal {
+  private ran = 0;
+  constructor(m: Mob, env: MobEnv, speed: number, protected pause = 20, private wind = 400) { super(m, env, speed, true); }
+  canUse(): boolean { return !this.m.baby && !this.m.crouching && super.canUse(); }
+  start(): void { this.m.lying = this.m.eating = false; this.ran = 0; super.start(); }
+  stop(): void { this.m.sprinting = this.m.standing = false; super.stop(); }
+  tick(): void {
+    const m = this.m, t = targetOf(m, this.env);
+    super.tick();
+    if (!t) return;
+    m.sprinting = m.navigating;
+    if (++this.ran <= this.wind || inMeleeRange(m, t)) return;
+    // Out of breath: it lets it go.
+    m.target = null;
+    m.lastHurtBy = null;
+    m.angerTime = 0; m.angryAt = null;
+    m.calm = Math.max(m.calm, 200);
+    m.huntWait = Math.max(m.huntWait, 600);
+  }
+  protected hit(p: MobPlayer): void { super.hit(p); this.cooldown = this.pause; this.ran = 0; }
+}
+
+/** Bears rear up as the blow comes, like polar bears. */
+class MaulGoal extends WildAttackGoal {
+  protected strike(p: MobPlayer, sees: boolean, d2: number): void {
+    const m = this.m;
+    if (this.cooldown <= 0 && this.inReach(p) && sees) { this.hit(p); m.standing = false; return; }
+    m.standing = d2 < (m.width + 2) ** 2 && this.cooldown <= 10;
+  }
+}
+
+/** Creep up on the target, low, until it is close enough to rush. */
+class StalkGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private time = 0;
+  private done: string | null = null;
+  constructor(m: Mob, env: MobEnv, private near: number, private far: number) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m, t = targetOf(m, this.env);
+    if (!t) { this.done = null; return false; }
+    if (t.id === this.done || m.baby || m.lastHurtBy !== null || m.inWater) return false;
+    const d = dist2(m, t);
+    return d > this.near ** 2 && d < this.far ** 2;
+  }
+  canContinue(): boolean {
+    const t = targetOf(this.m, this.env);
+    return !!t && t.id !== this.done && this.time < 260 && this.m.lastHurtBy === null && dist2(this.m, t) > this.near ** 2;
+  }
+  start(): void { this.time = 0; this.m.crouching = true; this.m.lying = this.m.sprinting = false; }
+  stop(): void { this.m.crouching = false; this.done = this.m.target; this.m.stopNavigation(); }
+  tick(): void {
+    const t = targetOf(this.m, this.env)!;
+    this.m.lookAt(t.x, t.eyeY, t.z, 30 * DEG, 30 * DEG);
+    if (this.time++ % 10 === 0) this.m.navigateTo(this.env.world, t.x, t.y, t.z, 0.75);
+  }
+}
+
+/** Spring at a target a few steps away. */
+class PounceGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  private wait = 0;
+  private air = 0;
+  constructor(m: Mob, env: MobEnv, private min: number, private max: number, private up = 0.42) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m, t = targetOf(m, this.env);
+    if (this.wait > 0) { this.wait--; return false; }
+    if (!t || !m.onGround || m.inWater || m.crouching || m.baby) return false;
+    const d = Math.sqrt(dist2(m, t));
+    return d >= this.min && d <= this.max && Math.abs(t.y - m.y) < 2.5 && this.env.rand() < 0.25 && this.env.canSee(m, t.x, t.eyeY, t.z);
+  }
+  start(): void {
+    const m = this.m, t = targetOf(m, this.env)!, dx = t.x - m.x, dz = t.z - m.z, d = Math.hypot(dx, dz) || 1;
+    // About seven times its speed is how far a leap carries it.
+    const v = Math.max(0.2, d - 0.6) / 7.2;
+    m.stopNavigation();
+    m.vx = dx / d * v; m.vz = dz / d * v; m.vy = this.up + Math.max(0, t.y - m.y) * 0.08;
+    m.yaw = m.headYaw = Math.atan2(-dx, -dz);
+    m.onGround = false;
+    m.pouncing = true;
+    this.air = 0;
+    this.env.event(m, 'hop');
+  }
+  canContinue(): boolean { return !this.m.onGround && this.air++ < 40; }
+  stop(): void { this.m.pouncing = false; this.wait = 50; }
+}
+
+/** After a target up a tree a leopard goes straight for the trunk, and up. */
+class ClimbAfterGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  canUse(): boolean {
+    const m = this.m, t = targetOf(m, this.env);
+    return !!t && t.y > m.y + 1.5 && t.y < m.y + 12 && Math.hypot(t.x - m.x, t.z - m.z) < 3.5 && (m.climbing || treeBy(this.env.world, m));
+  }
+  tick(): void { const t = targetOf(this.m, this.env)!; this.m.moveTo(t.x, t.y, t.z, 1.2); }
+  stop(): void { this.m.stopNavigation(); }
+}
+
+/** One kick or swipe at whoever hurt it and is still within reach, before it runs. */
+class LashOutGoal extends Goal {
+  readonly flags = LOOK;
+  private last = -100;
+  private foe: MobPlayer | null = null;
+  constructor(m: Mob, env: MobEnv, private pause: number) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m;
+    if (m.baby || !m.lastHurtBy || m.age - this.last < this.pause) return false;
+    const p = this.env.player(m.lastHurtBy);
+    this.foe = p && mayFight(this.env, p) && inMeleeRange(m, p) && this.env.canSee(m, p.x, p.eyeY, p.z) ? p : null;
+    return this.foe !== null;
+  }
+  start(): void {
+    const m = this.m, p = this.foe!;
+    this.last = m.age;
+    m.lookAt(p.x, p.eyeY, p.z, Math.PI, Math.PI);
+    m.swingTime = 6;
+    this.env.event(m, 'attack');
+    this.env.attack(m, p);
+  }
+  canContinue(): boolean { return false; }
+}
+
+/** Whoever hurts it (or, in a herd, one of them) has them all against it, unless it is one to run. */
+class WildHurtByGoal extends HurtByTargetGoal {
+  canUse(): boolean {
+    const m = this.m, by = m.lastHurtBy ? this.env.player(m.lastHurtBy) : null;
+    return !!by && mayFight(this.env, by) && !runs(m, this.env, by) && super.canUse();
+  }
+}
+
+/** Hungry, it picks something out; a pride or a pack goes for it together. */
+class HuntGoal extends NearestMobTargetGoal {
+  constructor(m: Mob, env: MobEnv, private when: () => boolean = () => true, interval = 60) {
+    super(m, env, (o) => preysOn(m, o), { interval, mustSee: true });
+  }
+  canUse(): boolean { return !this.m.baby && hungry(this.m) && this.m.fleeing === null && this.when() && super.canUse(); }
+  start(): void {
+    super.start();
+    if (this.m.type === 'lion' || this.m.type === 'hyena') for (const o of kin(this.m, this.env, 16)) if (o.target === null && hungry(o)) o.target = this.m.target;
+  }
+}
+
+/** Players who come nearer than it stands for: how near depends on its mood, and is nothing at all on Peaceful. */
+class TerritoryGoal extends NearestPlayerTargetGoal {
+  constructor(m: Mob, env: MobEnv, private reach: () => number) { super(m, env); }
+  protected get range(): number { return this.reach(); }
+  canUse(): boolean {
+    const m = this.m;
+    return !peaceful(this.env) && !m.baby && m.calm <= 0 && m.inLove <= 0 && m.target === null && this.reach() > 0 && super.canUse();
+  }
+  start(): void {
+    super.start();
+    this.m.lying = false;
+    if (this.m.type === 'lion' || this.m.type === 'hyena') for (const o of kin(this.m, this.env, 12)) if (o.target === null) o.target = this.m.target;
+  }
+  canContinue(): boolean { return !peaceful(this.env) && super.canContinue(); }
+}
+
+/**
+ * A warning first: it faces a player who came close, rears, trumpets, yawns
+ * or beats its chest, and goes for them if they come closer still or do not
+ * back off in time.
+ */
+class WarnGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private player: MobPlayer | null = null;
+  private time = 0;
+  constructor(m: Mob, env: MobEnv, private opts: { range: () => number; close: number; patience: number; bold?: () => boolean }) { super(m, env); }
+  private find(): MobPlayer | null {
+    const m = this.m, r = this.opts.range();
+    let best: MobPlayer | null = null, bestD = r * r;
+    for (const p of this.env.players()) {
+      if (!mayFight(this.env, p)) continue;
+      const d = dist2(m, p);
+      if (d < bestD && d < (r * (p.visible ?? 1)) ** 2 && this.env.canSee(m, p.x, p.eyeY, p.z)) { best = p; bestD = d; }
+    }
+    return best;
+  }
+  canUse(): boolean {
+    const m = this.m;
+    if (peaceful(this.env) || m.baby || m.calm > 0 || m.inLove > 0 || m.sleeping || !idle(m) || m.age % 5 !== 0) return false;
+    this.player = this.find();
+    return this.player !== null;
+  }
+  canContinue(): boolean {
+    const m = this.m, p = this.player ? this.env.player(this.player.id) : null;
+    if (!p || !mayFight(this.env, p) || m.target !== null || m.lastHurtBy !== null || m.calm > 0) return false;
+    this.player = p;
+    return dist2(m, p) < (this.opts.range() + 4) ** 2;
+  }
+  start(): void {
+    this.time = 0;
+    this.m.stopNavigation();
+    this.m.standing = true;
+    this.m.lying = this.m.eating = false;
+    this.env.event(this.m, 'warn');
+  }
+  stop(): void { this.m.standing = false; if (this.m.target === null) this.m.calm = Math.max(this.m.calm, 60); }
+  tick(): void {
+    const m = this.m, p = this.player!;
+    m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    this.time++;
+    if (this.time % 70 === 0) this.env.event(m, 'warn');
+    const near = dist2(m, p) < (this.opts.close + m.width / 2) ** 2;
+    if ((near && this.time >= 16) || (this.time >= this.opts.patience && (this.opts.bold?.() ?? true) && dist2(m, p) < this.opts.range() ** 2)) {
+      m.target = p.id;
+      for (const o of kin(m, this.env, 10)) if (o.target === null && !o.eating && (m.type === 'elephant' || m.type === 'bison')) o.target = p.id;
+    } else if (this.time >= this.opts.patience) m.calm = 300;
+  }
+}
+
+/** Away from what hurt it, from a fight on Peaceful, or with the rest of the herd; from fire, anywhere. */
+class FleeGoal extends Goal {
+  readonly flags = MOVE;
+  private to: { x: number; y: number; z: number } | null = null;
+  constructor(m: Mob, env: MobEnv, private speed: number) { super(m, env); }
+  private threat(): { x: number; y: number; z: number; id: string } | null {
+    const m = this.m, by = m.lastHurtBy ? this.env.player(m.lastHurtBy) : null;
+    if (by && runs(m, this.env, by)) return by;
+    return m.fleeing ? this.env.player(m.fleeing.from) : null;
+  }
+  canUse(): boolean {
+    const m = this.m, t = this.threat();
+    if (!t && m.fire <= 0) return false;
+    const far = t ? (x: number, y: number, z: number) => (x + 0.5 - t.x) ** 2 + (y - t.y) ** 2 + (z + 0.5 - t.z) ** 2 : () => 0;
+    this.to = randomWalkTarget(this.env.world, m, () => this.env.rand(), 14, 6, far, m.type !== 'hippo') ?? randomWalkTarget(this.env.world, m, () => this.env.rand(), 5, 4, far, false);
+    return this.to !== null;
+  }
+  start(): void {
+    const m = this.m, t = this.to!, from = this.threat()?.id;
+    m.lying = m.crouching = m.standing = m.eating = false;
+    m.sprinting = true;
+    m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed);
+    if (from && HERDS.has(m.type)) for (const young of [false, true]) for (const o of kin(m, this.env, 14, young)) if (o.target === null && !o.fleeing) o.fleeing = { from, ticks: 80 + Math.floor(this.env.rand() * 60) };
+  }
+  canContinue(): boolean { return this.m.navigating; }
+  stop(): void { this.m.sprinting = false; this.m.stopNavigation(); }
+}
+const HERDS: ReadonlySet<string> = new Set(['bison', 'elephant', 'giraffe', 'gorilla', 'hyena', 'lion']);
+
+// --- Everyday life -------------------------------------------------------------------------
+
+/** Stand over a meal until it is done. */
+class DineGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  canUse(): boolean { return this.m.eating && this.m.target === null; }
+  start(): void { this.m.stopNavigation(); }
+  tick(): void { if (this.m.munchTime % 10 === 0) this.env.event(this.m, 'eatItem'); }
+}
+
+/** Lie down for a while, the likelier the better the time of day (or a branch) suits it. */
+class RestGoal extends Goal {
+  readonly flags = MOVE | JUMP;
+  private left = 0;
+  constructor(m: Mob, env: MobEnv, private chance: () => number, private shy: number) { super(m, env); }
+  private free(): boolean {
+    const m = this.m;
+    if (!idle(m) || m.inWater || !m.onGround || m.fire > 0 || m.tempted || m.inLove > 0 || m.leash) return false;
+    for (const p of this.env.players()) if (dist2(m, p) < this.shy ** 2) return false;
+    return true;
+  }
+  canUse(): boolean { return this.env.rand() < this.chance() && this.free(); }
+  canContinue(): boolean { return --this.left > 0 && this.free(); }
+  start(): void { this.left = 400 + Math.floor(this.env.rand() * 800); this.m.lying = true; this.m.stopNavigation(); }
+  stop(): void { this.m.lying = false; }
+}
+
+/** Keep with the others: back to the nearest of the herd when it has strayed. */
+class HerdGoal extends Goal {
+  readonly flags = MOVE;
+  private to: Mob | null = null;
+  constructor(m: Mob, env: MobEnv, private apart: number, private speed = 1) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m;
+    if (m.baby || m.leash || !idle(m) || Math.floor(this.env.rand() * 40) !== 0) return false;
+    // Everyone gathers about the eldest, so a herd does not fall apart in pairs.
+    let head: Mob | null = null;
+    for (const o of kin(m, this.env, 40)) if (o.id < (head?.id ?? m.id)) head = o;
+    if (!head || dist2(m, head) < this.apart ** 2) return false;
+    this.to = head;
+    return true;
+  }
+  start(): void { const t = this.to!; this.m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed); }
+  canContinue(): boolean { return this.m.navigating && this.to!.alive && dist2(this.m, this.to!) > (this.apart * 0.5) ** 2; }
+  stop(): void { this.m.stopNavigation(); }
+}
+
+/** Show off now and then with nobody to fight: a yawn, a trumpet, a drum on the chest. */
+class DisplayGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private left = 0;
+  constructor(m: Mob, env: MobEnv, private interval: number, private ticks: number, private when: () => boolean = () => true) { super(m, env); }
+  canUse(): boolean { return Math.floor(this.env.rand() * this.interval) === 0 && !this.m.baby && !this.m.lying && idle(this.m) && this.when(); }
+  canContinue(): boolean { return --this.left > 0 && idle(this.m); }
+  start(): void { this.left = this.ticks; this.m.stopNavigation(); this.m.standing = true; this.env.event(this.m, 'warn'); }
+  stop(): void { this.m.standing = false; }
+}
+
+/** Walk under leaves at mouth height and browse. */
+class BrowseGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private leaf: { x: number; y: number; z: number } | null = null;
+  private wait = 0;
+  private time = 0;
+  constructor(m: Mob, env: MobEnv, private low: number, private high: number) { super(m, env); }
+  canUse(): boolean {
+    const m = this.m, w = this.env.world;
+    if (this.wait-- > 0 || !idle(m) || m.baby) return false;
+    this.wait = 160 + Math.floor(this.env.rand() * 240);
+    for (let i = 0; i < 60; i++) {
+      const x = Math.floor(m.x + (this.env.rand() * 2 - 1) * 9), z = Math.floor(m.z + (this.env.rand() * 2 - 1) * 9);
+      const y = Math.floor(m.y + this.low + this.env.rand() * (this.high - this.low));
+      if (!LEAF_KIND[w.getBlockOr(x, y, z, AIR)]) continue;
+      this.leaf = { x: x + 0.5, y: y + 0.5, z: z + 0.5 };
+      return true;
+    }
+    return false;
+  }
+  start(): void { const l = this.leaf!; this.time = 0; this.m.navigateTo(this.env.world, l.x, this.m.y, l.z, 1, undefined, 2); }
+  canContinue(): boolean { return this.time < 90 && idle(this.m) && (this.time > 0 || this.m.navigating || this.near()); }
+  private near(): boolean { const l = this.leaf!; return Math.hypot(l.x - this.m.x, l.z - this.m.z) < this.m.width / 2 + 2.2; }
+  stop(): void { this.m.standing = false; this.m.stopNavigation(); }
+  tick(): void {
+    const m = this.m, l = this.leaf!;
+    m.lookAt(l.x, l.y, l.z, 10 * DEG, 40 * DEG);
+    if (!this.near()) return;
+    if (this.time === 0) { m.stopNavigation(); m.standing = m.type === 'giraffe'; }
+    if (this.time++ % 15 === 5) this.env.event(m, 'eatItem');
+    // An elephant takes the branch with it.
+    if (this.time === 60 && m.type === 'elephant' && this.env.griefing) breakLeaf(this.env, Math.floor(l.x), Math.floor(l.y), Math.floor(l.z));
+  }
+}
+function breakLeaf(env: MobEnv, x: number, y: number, z: number): boolean {
+  const id = env.world.getBlockOr(x, y, z, AIR);
+  if (!LEAF_KIND[id]) return false; // those a player put there stay
+  env.blockBroken(x, y, z, id);
+  env.world.setBlock(x, y, z, AIR);
+  return true;
+}
+
+/** A bear strips a berry bush, and eats some of what it finds. */
+class BerryGoal extends MoveToBlockGoal {
+  protected accepted = 2.4;
+  private waited = 0;
+  constructor(m: Mob, env: MobEnv) { super(m, env, 1, 12); }
+  canUse(): boolean { return idle(this.m) && super.canUse(); }
+  canContinue(): boolean { return idle(this.m) && super.canContinue(); }
+  start(): void { this.waited = 0; super.start(); }
+  protected valid(x: number, y: number, z: number): boolean { return BERRY_AGE[this.env.world.getBlockOr(x, y + 1, z, 0)] >= 2; }
+  tick(): void {
+    super.tick();
+    if (!this.reached || ++this.waited < 40) return;
+    const p = this.pos!;
+    this.waited = 0;
+    this.env.foxPicksBerries(this.m, p.x, p.y + 1, p.z);
+    dine(this.m, this.env, false);
+  }
+}
+
+/** Something to eat is lying about: it goes and has it (see the manager's pickUpLoot). */
+class ScavengeGoal extends Goal {
+  readonly flags = MOVE;
+  private find(): { x: number; y: number; z: number } | null {
+    for (const e of this.env.itemsNear(this.m.x, this.m.y, this.m.z, 12)) if (this.m.def.food.includes(e.stack.item)) return e;
+    return null;
+  }
+  canUse(): boolean { return idle(this.m) && !this.m.baby && this.m.age % 20 === 0 && this.find() !== null; }
+  canContinue(): boolean { return this.m.navigating && idle(this.m); }
+  start(): void { this.go(); }
+  stop(): void { this.m.stopNavigation(); }
+  tick(): void { if (this.m.age % 10 === 0) this.go(); }
+  private go(): void { const e = this.find(); if (e) this.m.navigateTo(this.env.world, e.x, e.y, e.z, 1.2); }
+}
+
+/** Grazing, for those that live on grass: like sheep. */
+class GrazeGoal extends EatGrassGoal {
+  constructor(m: Mob, env: MobEnv, private when: () => boolean = () => true) { super(m, env); }
+  canUse(): boolean { return idle(this.m) && !this.m.inWater && this.when() && super.canUse(); }
+}
+
+/** Into the water by day, out of it by night (hippos). */
+class BathGoal extends FindWaterGoal {
+  protected wanted(): boolean { return this.env.isDay() && idle(this.m) && super.wanted(); }
+}
+class AshoreGoal extends FindLandGoal {
+  protected wanted(): boolean { return !this.env.isDay() && idle(this.m) && super.wanted(); }
+}
+
+/** What all of them do. */
+function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector, flee: number, revenge = true): void {
+  if (m.def.swimmer !== 'amphibious') goals.add(0, new FloatGoal(m, env));
+  goals.add(3, new FleeGoal(m, env, flee));
+  goals.add(4, new DineGoal(m, env));
+  goals.add(5, new BreedGoal(m, env, 1));
+  if (m.def.tempt.length) goals.add(6, new TemptGoal(m, env, m.def.temptSpeed, m.def.tempt));
+  goals.add(7, new FollowParentGoal(m, env, 1.25));
+  goals.add(12, new LookAtPlayerGoal(m, env, 10));
+  goals.add(13, new RandomLookAroundGoal(m, env));
+  if (!revenge) return;
+  targets.add(1, new WildHurtByGoal(m, env, HERDS.has(m.type)));
+  targets.add(2, new AngryAtPlayerGoal(m, env));
+}
+const dry = (m: Mob, env: MobEnv, speed = 1, interval = 120): StrollGoal => new class extends StrollGoal { canUse(): boolean { return !this.m.inWater && super.canUse(); } }(m, env, speed, interval);
+
+setMobGoals('lion', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.5);
+  goals.add(1, new StalkGoal(m, env, 7, 24));
+  goals.add(1, new PounceGoal(m, env, 2.5, 5));
+  goals.add(2, new WildAttackGoal(m, env, 1.75, 20, 260));
+  goals.add(8, new HerdGoal(m, env, 9));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 250 : hungry(m) ? 0 : 1 / 900), 5));
+  goals.add(10, new StrollGoal(m, env, 0.9, 160));
+  // By night, hungry, they hunt people too; by day they only keep them off, farther from the cubs.
+  targets.add(3, new TerritoryGoal(m, env, () => (!env.isDay() && hungry(m) ? 16 : youngBy(m, env) ? 9 : m.lying ? 3 : 5)));
+  targets.add(4, new HuntGoal(m, env, () => !env.isDay() || m.health < m.maxHealth));
+});
+
+setMobGoals('tiger', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.5);
+  goals.add(1, new StalkGoal(m, env, 6, 24));
+  goals.add(1, new PounceGoal(m, env, 2.5, 6.5, 0.46));
+  goals.add(2, new WildAttackGoal(m, env, 1.8, 24, 200));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 900 : 1 / 2400), 8));
+  goals.add(10, new StrollGoal(m, env, 0.9, 100));
+  targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? 14 : 5)));
+  targets.add(4, new HuntGoal(m, env));
+});
+
+const TREE_LEAP = {
+  across: 5, up: 5, pause: (env: Pick<MobEnv, 'rand'>) => 900 + Math.floor(env.rand() * 1200),
+  prefer: (w: World, x: number, y: number, z: number) => ANY_LEAF_KIND[w.getBlockOr(x, y - 1, z, AIR)] > 0 && w.getBlockOr(x, y, z, 1) === AIR && w.getBlockOr(x, y + 1, z, 1) === AIR,
+};
+const onBranch = (m: Mob, env: MobEnv): boolean => ANY_LEAF_KIND[env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y - 0.1), Math.floor(m.z), AIR)] > 0;
+setMobGoals('leopard', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.6);
+  goals.add(1, new ClimbAfterGoal(m, env));
+  goals.add(1, new StalkGoal(m, env, 5, 20));
+  goals.add(1, new PounceGoal(m, env, 2, 6, 0.5));
+  goals.add(2, new WildAttackGoal(m, env, 1.65, 18, 160));
+  // Shy by day: it slips away from people it has nothing against.
+  goals.add(8, new AvoidEntityGoal(m, env, () => (env.isDay() && idle(m) && !m.lying && m.calm <= 0 ? env.players() : []), 9, 1, 1.4));
+  goals.add(9, new RestGoal(m, env, () => (onBranch(m, env) ? 1 / 30 : env.isDay() ? 1 / 900 : 0), 4));
+  goals.add(10, new class extends LongJumpGoal { canUse(): boolean { return idle(this.m) && !this.m.baby && !this.m.lying && super.canUse(); } }(m, env, TREE_LEAP));
+  goals.add(11, new StrollGoal(m, env, 0.9, 100));
+  targets.add(3, new TerritoryGoal(m, env, () => (!env.isDay() && hungry(m) ? 12 : 2.5)));
+  targets.add(4, new HuntGoal(m, env));
+});
+
+setMobGoals('cheetah', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.9, false);
+  goals.add(1, new LashOutGoal(m, env, 20));
+  goals.add(1, new StalkGoal(m, env, 12, 32));
+  // The dash: over 14 blocks a second, but only for seven seconds.
+  goals.add(2, new WildAttackGoal(m, env, 2, 16, 140));
+  goals.add(8, new AvoidEntityGoal(m, env, function* () {
+    if (!idle(m) || m.tempted || m.calm > 0) return;
+    yield* env.players();
+    for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && (o.type === 'lion' || o.type === 'hyena')) yield env.view(o);
+  }, 10, 1.1, 1.7));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 1200 : 1 / 300), 10));
+  goals.add(10, new StrollGoal(m, env, 0.9, 120));
+  targets.add(4, new HuntGoal(m, env, () => env.isDay()));
+});
+
+setMobGoals('bear', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.5);
+  goals.add(1, new MaulGoal(m, env, 1.6, 28, 300));
+  goals.add(2, new WarnGoal(m, env, { range: () => (youngBy(m, env) ? 10 : 6.5), close: 2.6, patience: 90, bold: () => youngBy(m, env) || env.difficulty() === 'hard' }));
+  goals.add(8, new ScavengeGoal(m, env));
+  goals.add(8, new BerryGoal(m, env));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 0 : 1 / 500), 8));
+  goals.add(10, new StrollGoal(m, env, 0.9));
+  targets.add(4, new HuntGoal(m, env));
+});
+
+setMobGoals('elephant', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.55);
+  goals.add(1, new WildAttackGoal(m, env, 1.7, 40, 240));
+  goals.add(2, new WarnGoal(m, env, { range: () => (youngBy(m, env, 12) ? 9 : 5), close: 2.2, patience: 80, bold: () => youngBy(m, env, 12) }));
+  goals.add(8, new HerdGoal(m, env, 12));
+  goals.add(9, new BrowseGoal(m, env, 2, 5));
+  goals.add(9, new DisplayGoal(m, env, 2400, 50));
+  goals.add(10, new StrollGoal(m, env, 0.9, 140));
+});
+
+setMobGoals('giraffe', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.75);
+  goals.add(1, new LashOutGoal(m, env, 30));
+  goals.add(2, new WildAttackGoal(m, env, 1.4, 34, 120)); // only a mother with a calf by her
+  goals.add(8, new HerdGoal(m, env, 14));
+  goals.add(9, new BrowseGoal(m, env, 4, 6.5));
+  goals.add(10, new StrollGoal(m, env, 0.9, 130));
+});
+
+setMobGoals('gorilla', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.5);
+  goals.add(1, new WildAttackGoal(m, env, 1.6, 26, 200));
+  // The silverback stands up to people early; the others only when they are nearly touched.
+  goals.add(2, new WarnGoal(m, env, { range: () => (m.variant === 'silverback' ? 7 : 3), close: 2.2, patience: 100, bold: () => false }));
+  goals.add(8, new HerdGoal(m, env, 8));
+  goals.add(9, new DisplayGoal(m, env, 1500, 50, () => m.variant === 'silverback'));
+  goals.add(9, new RestGoal(m, env, () => 1 / 1200, 4));
+  goals.add(10, new StrollGoal(m, env, 0.9));
+});
+
+setMobGoals('hyena', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.6);
+  goals.add(1, new LashOutGoal(m, env, 24));
+  goals.add(2, new WildAttackGoal(m, env, 1.6, 18, 300));
+  goals.add(8, new AvoidEntityGoal(m, env, function* () {
+    if (m.target !== null || packSize(m, env) >= 4) return;
+    for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && !o.baby && o.type === 'lion') yield env.view(o);
+    if (env.isDay() && m.calm <= 0) yield* env.players();
+  }, 7, 1.1, 1.5));
+  goals.add(9, new ScavengeGoal(m, env));
+  goals.add(10, new HerdGoal(m, env, 8));
+  goals.add(11, new StrollGoal(m, env, 1, 80));
+  targets.add(3, new TerritoryGoal(m, env, () => (packSize(m, env) >= 3 ? (env.isDay() ? 4 : 14) : 0)));
+  targets.add(4, new HuntGoal(m, env, () => packSize(m, env) >= 2));
+});
+
+setMobGoals('bison', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.75);
+  goals.add(1, new WildAttackGoal(m, env, 1.75, 30, 200));
+  goals.add(2, new WarnGoal(m, env, { range: () => (youngBy(m, env) ? 6 : 3.2), close: 1.6, patience: 60, bold: () => youngBy(m, env) }));
+  goals.add(8, new HerdGoal(m, env, 10));
+  goals.add(9, new GrazeGoal(m, env));
+  goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 4000 : 1 / 700), 4));
+  goals.add(10, new StrollGoal(m, env, 0.9, 140));
+});
+
+setMobGoals('hippo', (m, env, goals, targets) => {
+  common(m, env, goals, targets, 1.5);
+  goals.add(1, new WildAttackGoal(m, env, 1.65, 30, 240));
+  // Its water is its own: it yawns at whoever comes near, and does not yawn for long.
+  goals.add(2, new WarnGoal(m, env, { range: () => (m.inWater ? 8 : youngBy(m, env) ? 7 : 4), close: 2.4, patience: 50, bold: () => m.inWater || youngBy(m, env) }));
+  goals.add(8, new BathGoal(m, env, 1, 100));
+  goals.add(8, new AshoreGoal(m, env, 0.6, 200));
+  goals.add(9, new GrazeGoal(m, env, () => !env.isDay()));
+  goals.add(9, new DisplayGoal(m, env, 1600, 50, () => m.inWater));
+  goals.add(10, new SwimStrollGoal(m, env, 0.4, 140));
+  goals.add(10, dry(m, env, 0.9));
+});
+
+// --- Each tick ------------------------------------------------------------------------------
+
+/** What does not hang on a goal: Peaceful first of all, meals, letting go of those who got away, and what an elephant walks through. */
+export function tickWild(m: Mob, env: MobEnv): void {
+  if (peaceful(env)) {
+    if (m.target !== null && !m.target.startsWith('mob:')) { m.target = null; m.aggressive = false; m.standing = m.crouching = false; }
+    if (m.angryAt !== null && !m.angryAt.startsWith('mob:')) { m.angryAt = null; m.angerTime = 0; }
+  }
+  if (m.jumpWait > 0) m.jumpWait--;
+  if (m.eating && (++m.munchTime > MEAL_TICKS || m.target !== null)) { m.eating = false; m.munchTime = 0; }
+  if (m.target !== null) {
+    m.lying = false;
+    const t = env.player(m.target);
+    if (!t || !t.attackable || dist2(m, t) > (m.followRange * 1.3) ** 2) m.target = null;
+  }
+  if (m.type === 'elephant' && !m.baby && m.horizontalCollision && env.griefing && m.navigating) {
+    const r = m.width / 2 + 0.35;
+    let broken = 0;
+    for (let y = Math.floor(m.y + 0.5); y <= Math.floor(m.y + m.height) && broken < 3; y++) {
+      for (let z = Math.floor(m.z - r); z <= Math.floor(m.z + r) && broken < 3; z++) for (let x = Math.floor(m.x - r); x <= Math.floor(m.x + r) && broken < 3; x++) if (breakLeaf(env, x, y, z)) broken++;
+    }
+  }
+}
+
+/** How a blow from a big animal sends its victim flying: out by the first, up by the second, in blocks a tick. */
+const THROW: Partial<Record<WildType, readonly [number, number]>> = { elephant: [0.9, 0.5], bison: [0.7, 0.35], giraffe: [0.7, 0.3], gorilla: [0.55, 0.25], hippo: [0.4, 0.15], bear: [0.3, 0.1] };
+export function wildThrow(m: Mob, x: number, z: number, steady: number): [number, number, number] | null {
+  const t = THROW[m.type as WildType], k = 1 - steady;
+  if (!t || m.baby || k <= 0) return null;
+  const dx = x - m.x, dz = z - m.z, l = Math.hypot(dx, dz) || 1;
+  return [dx / l * t[0] * k, t[1] * k, dz / l * t[0] * k];
+}
+
+// --- Where they come up ------------------------------------------------------------------------
+
+/** One look for each: a third of lions have a mane, the first of a troop of gorillas is its silverback. */
+export function wildVariant(type: string, nth: number, rand: () => number): string {
+  if (type === 'lion') return nth === 0 || rand() < 0.2 ? 'male' : 'female';
+  if (type === 'gorilla') return nth === 0 ? 'silverback' : 'black';
+  if (type === 'elephant') return nth !== 0 && rand() < 0.4 ? 'bull' : 'cow';
+  return '';
+}
+
+/** How likely each after the first of a group is young. */
+export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.2, elephant: 0.25, giraffe: 0.15, gorilla: 0.2, bison: 0.15, hippo: 0.15, bear: 0.6 };
+
+const WARM = /savanna|jungle|swamp|desert/;
+/**
+ * Is this a place for one of the wildlife, over and above its biome and the
+ * ground? Hippos want water within a few steps, and in rivers only where
+ * they run through warm country.
+ */
+export function wildPlace(type: string, w: World, x: number, y: number, z: number, biomeAt: (x: number, z: number) => string | null): boolean {
+  if (type !== 'hippo') return true;
+  let wet = false;
+  for (let dz = -6; dz <= 6 && !wet; dz += 2) for (let dx = -6; dx <= 6 && !wet; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] === FLUID_WATER) { wet = true; break; }
+  if (!wet) return false;
+  if (biomeAt(x, z) !== 'river') return true;
+  for (let i = 0; i < 16; i++) {
+    const a = i * Math.PI / 8, r = i % 2 ? 24 : 44, b = biomeAt(Math.floor(x + Math.cos(a) * r), Math.floor(z + Math.sin(a) * r));
+    if (b && WARM.test(b)) return true;
+  }
+  return false;
+}

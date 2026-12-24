@@ -31,6 +31,13 @@ import { foxModel } from './fox';
 import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
+import { BEAR, BISON, HYENA, gorillaModel } from './wild/beasts';
+import { CHEETAH, LEOPARD, TIGER, lionModel } from './wild/cats';
+import { GIRAFFE, HIPPO, elephantModel } from './wild/giants';
+import { CRAFT_MODELS, CRAFT_WELLS } from './craft/models';
+import { newSway, poseCraft, tickSway, type Sway } from './craft/pose';
+import { CRAFTS, craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
+import { STRIKE_TICKS, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
 import { LeadRenderer, NameLabels } from './leads';
 import { beeModel, poseBee } from './bee';
 import { TURTLE, axolotlModel, poseAxolotl, poseTurtle } from './turtle';
@@ -46,7 +53,7 @@ import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { wornModel } from '../player/playerModel';
 import { createItemMaterial, itemModel, lightPerObject } from '../itemModels';
-import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
 import { AIR, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, type DyeColour } from '../../world/blocks';
@@ -57,6 +64,8 @@ const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
+  motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3,
+  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 0.9, elephant: 1.7, giraffe: 1, gorilla: 0.8, hyena: 0.55, bison: 1.1, hippo: 1.2,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
@@ -197,6 +206,9 @@ void main() {
   outColor = vec4(mix(c.rgb, uFogColor, fog), 1.0);
 }`;
 
+/** Writes depth and no colour. */
+const WELL = new THREE.MeshBasicMaterial({ colorWrite: false, transparent: true, side: THREE.DoubleSide });
+
 /** Fire quads drawn per burning mob, at most (vanilla stacks one every 0.45 of the scaled height). */
 const FIRE_MAX_QUADS = 256;
 
@@ -264,6 +276,11 @@ export interface Replica {
   offId: string | null;
   /** Equipment changed since the meshes were last made. */
   equipDirty: boolean;
+  /** How one of the wildlife carries itself (see wild/pose.ts). */
+  motion: Motion | null;
+  /** How a boat lies and leans (see craft/pose.ts), and whether all of it is under water. */
+  sway: Sway | null;
+  under: boolean;
 }
 
 /** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
@@ -276,6 +293,7 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'rabbit') return (RABBIT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'brown';
   if (type === 'fox') return `${extra?.variant === 'snow' ? 'snow' : 'red'}${flags & MOB_SLEEPING ? ':asleep' : ''}`;
   if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
+  if (WILD_VARIANTS[type]) return WILD_VARIANTS[type]!.includes(extra?.variant ?? '') ? extra!.variant! : WILD_VARIANTS[type]![1];
   if (type === 'ocelot') return 'ocelot';
   if (type === 'panda') return extra?.variant ?? 'normal';
   if (type === 'frog') return (FROG_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'temperate';
@@ -309,6 +327,7 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'bee' ? beeModel(skin.includes('angry'), skin.includes('nectar'), skin.includes('stung'))
             : type === 'ghast' ? ghastModel(skin === 'shooting')
             : type === 'strider' ? striderModel(skin === 'cold')
+            : type === 'lion' ? lionModel(skin) : type === 'gorilla' ? gorillaModel(skin) : type === 'elephant' ? elephantModel(skin)
             : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
 }
 
@@ -318,6 +337,8 @@ interface TypeAssets {
 }
 
 const MODELS: Record<MobType, ModelDef> = {
+  motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
+  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), hyena: HYENA, bison: BISON, hippo: HIPPO,
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
@@ -333,7 +354,7 @@ const MODELS: Record<MobType, ModelDef> = {
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { hoglin: [8, 6, 1.58], pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['lion', 'gorilla', 'elephant', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 /** A hoglin throws its head up for ten (vanilla attackAnimationRemainingTicks). */
@@ -603,7 +624,8 @@ export class MobRenderer {
       moveDist: 0, nextStep: 1, wet: false, fell: 0, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
-      sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1,
+      sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: MOBS[s.mob].wild ? newMotion(s.flags) : null,
+      sway: MOBS[s.mob].craft ? newSway() : null, under: false,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
@@ -712,6 +734,18 @@ export class MobRenderer {
     return { x: r.px + (r.x - r.px) * a + Math.sin(yaw) * o.back + Math.cos(yaw) * (o.side ?? 0), y: r.py + (r.y - r.py) * a + o.up, z: r.pz + (r.z - r.pz) * a + Math.cos(yaw) * o.back - Math.sin(yaw) * (o.side ?? 0) };
   }
 
+  /** Which way a mob lies at tick fraction `a`. */
+  layOf(id: number, a: number): number | null { const r = this.mobs.get(id); return r ? lerpAngle(r.pyaw, r.yaw, a) : null; }
+
+  /** What a player sits on, and whether they steer it. */
+  seatedOn(player: string): { boat: boolean; yaw: number; helm: boolean } | null {
+    for (const r of this.mobs.values()) {
+      const i = r.extra?.riders?.indexOf(player) ?? -1;
+      if (i >= 0) return { boat: craftOf(r.type) !== null, yaw: r.yaw, helm: i === 0 && craftOf(r.type) !== null };
+    }
+    return null;
+  }
+
   /** What a mob looks like, for drawing it elsewhere. */
   lookOf(id: number): { type: MobType; flags: number; extra: MobExtra | null } | null {
     const r = this.mobs.get(id);
@@ -740,6 +774,16 @@ export class MobRenderer {
       return;
     }
     if (r.type === 'slime') { this.wear(r, 1, 'slime:jelly', () => SLIME_JELLY, true); return; }
+    if (r.sway) {
+      const type = r.type as CraftType;
+      this.wear(r, 1, `${type}:glass`, () => CRAFT_MODELS[type].glass, true);
+      // Seen through from both sides of what is behind it: the water, and whoever sits within.
+      const glass = r.armor[1]!;
+      (glass.material as THREE.Material).depthWrite = false;
+      glass.renderOrder = 2;
+      if (!r.off) { r.off = this.well(type); r.mesh.add(r.off); }
+      return;
+    }
     if (fam === 'piglin' || r.type === 'enderman') this.syncOff(r);
     if (MOBS[r.type].mount) {
       const worn = bodyArmorOf(r.type, r.extra);
@@ -771,6 +815,26 @@ export class MobRenderer {
     r.held = mesh;
     r.mesh.add(mesh);
   }
+
+  /**
+   * Keeps the sea out of a hull (vanilla's boat water mask): a lid over the
+   * well that shows nothing itself, but hides the water's surface behind it.
+   * Drawn after everything solid and before the water.
+   */
+  private well(type: CraftType): THREE.Mesh {
+    let g = this.wells.get(type);
+    if (!g) {
+      const pos: number[] = [];
+      for (const [x0, z0, x1, z1, y] of CRAFT_WELLS[type]) for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x0, z0], [x1, z1], [x1, z0]]) pos.push(x / 16, y / 16, z / 16);
+      g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      this.wells.set(type, g);
+    }
+    const mesh = new THREE.Mesh(g, WELL);
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+  private readonly wells = new Map<CraftType, THREE.BufferGeometry>();
 
   /** Gold a piglin looks over, or the block an enderman carries off. */
   private syncOff(r: Replica): void {
@@ -834,6 +898,10 @@ export class MobRenderer {
     for (const r of this.mobs.values()) {
       if (r.dying || r.extra?.vehicle !== undefined || r.id === this.mount?.id) continue;
       const d = MOBS[r.type], baby = (r.flags & MOB_BABY) !== 0;
+      if (d.craft) {
+        for (const s of hullSpots(d.craft)) yield { x: r.x - Math.sin(r.yaw) * s, y: r.y, z: r.z - Math.cos(r.yaw) * s, halfWidth: d.craft.beam / 2, height: d.craft.deck, back: true };
+        continue;
+      }
       const k = (baby ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
       yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, back: !baby && r.type === 'happy_ghast' };
     }
@@ -842,6 +910,11 @@ export class MobRenderer {
   event(id: number, ev: MobEvent): void {
     const r = this.mobs.get(id);
     if (!r) return;
+    if (r.motion) {
+      if (ev === 'attack') { r.motion.strike = STRIKE_TICKS; r.motion.paw ^= 1; return; }
+      if (ev === 'warn') { r.motion.warn = 0; return; }
+      if (ev === 'eatItem') { r.eat = Math.max(r.eat, 20); return; }
+    }
     switch (ev) {
       case 'hurt': r.hurtTime = 10; break;
       case 'death': r.dying = true; r.deathTime = 0; r.hurtTime = 10; break;
@@ -901,6 +974,7 @@ export class MobRenderer {
   }
 
   private drop(r: Replica): void {
+    this.onGone?.(r.id);
     this.group.remove(r.mesh);
     r.material.dispose();
     for (const m of r.armor) if (m) (m.material as THREE.Material).dispose();
@@ -918,7 +992,10 @@ export class MobRenderer {
       const d = MOBS[r.type];
       const k = (r.flags & MOB_BABY ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
       const h = d.width / 2 * k;
-      const t = rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h);
+      // A boat is as long as it is: the ray against its hull, turned with it.
+      const c = d.craft, sy = Math.sin(r.yaw), cy = Math.cos(r.yaw), rx = ox - r.x, rz = oz - r.z;
+      const t = c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
+        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
         const leash = r.extra?.leash;
@@ -933,6 +1010,7 @@ export class MobRenderer {
     this.tickCages(who);
     for (const r of this.mobs.values()) {
       const dx = r.x - r.px, dy = r.y - r.py, dz = r.z - r.pz;
+      const turned = r.sway ? lerpAngle(0, r.yaw - r.pyaw, 1) : 0;
       r.px = r.x; r.py = r.y; r.pz = r.z;
       r.pyaw = r.yaw; r.phead = r.head; r.ppitch = r.pitch;
       r.age++;
@@ -948,6 +1026,7 @@ export class MobRenderer {
       if (r.eat > 0) r.eat--;
       if (r.attack > 0) r.attack--;
       if (r.hop > 0) r.hop--;
+      if (r.motion) tickWild(r.motion, r.type as WildType, { flags: r.flags, dist: r.dying ? 0 : dist, yaw: r.yaw, ground: r.onGround, wet: r.wet, eat: r.eat, angry: (r.flags & (MOB_AGGRESSIVE | MOB_ANGRY)) !== 0, size: MOBS[r.type].scale * (r.flags & MOB_BABY ? 0.5 : 1) });
       if (r.type === 'fox') {
         // vanilla Fox.tick: the head tilts as it sizes up its prey, and it sinks into the crouch over 15 ticks.
         r.oBeg = r.beg; r.oCrouch = r.crouch;
@@ -1050,6 +1129,11 @@ export class MobRenderer {
         r.flap += r.flapping * 2;
         if (r.type === 'parrot' && !r.onGround && (r.age + r.id) % 6 === 0) this.onMove?.(r, 'flap', 0);
       }
+      if (r.sway) {
+        this.sail(r, dx, dy, dz, turned);
+        if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + MOBS[r.type].height * 0.7, r.z);
+        continue;
+      }
       // Footsteps: one every block-and-a-bit walked on the ground (vanilla moveDist * 0.6).
       if (!r.dying && r.onGround && dist > 0.01) {
         r.moveDist += dist * 0.6;
@@ -1076,6 +1160,27 @@ export class MobRenderer {
     if (r.type === 'phantom') { const beat = (t: number) => Math.cos((r.id * 3 + t) * 7.448451 * DEG + Math.PI); if (beat(r.age) > 0 && beat(r.age + 1) <= 0) this.onMove?.(r, 'flap', 0); }
     else if (r.type === 'blaze' && Math.random() < 1 / 24) this.onMove?.(r, 'burn', 0);
   }
+
+  private placeWell(r: Replica): void {
+    // It lies and leans as the hull does (the first bone).
+    if (r.off) { r.off.matrix.fromArray(r.bones, 0); r.off.matrixWorldNeedsUpdate = true; }
+  }
+
+  /** A boat's tick: its way through the water, and what it stirs up. */
+  private sail(r: Replica, dx: number, dy: number, dz: number, turned: number): void {
+    const d = CRAFTS[r.type as CraftType], ahead = -dx * Math.sin(r.yaw) - dz * Math.cos(r.yaw);
+    const wet = (y: number) => FLUID_KIND[this.world.getBlockOr(Math.floor(r.x), Math.floor(y), Math.floor(r.z), AIR)] === FLUID_WATER;
+    const was = r.under;
+    r.wet = wet(r.y + 0.05); r.under = r.wet && wet(r.y + d.height + 0.1);
+    tickSway(r.sway!, d, { ahead, spin: turned, rise: dy, wet: r.wet, crewed: !!r.extra?.riders?.length });
+    this.onSail?.(r, { ahead, rise: dy, spin: turned, dived: r.under && !was && r.age > 2 });
+  }
+  onSail: ((r: Readonly<Replica>, at: { ahead: number; rise: number; spin: number; dived: boolean }) => void) | null = null;
+
+  onGone: ((id: number) => void) | null = null;
+
+  /** Boats of any kind with someone aboard. */
+  *crewed(): Generator<Readonly<Replica>> { for (const r of this.mobs.values()) if (r.sway && r.extra?.riders?.length) yield r; }
 
   /** What some mobs shed as they go: smoke off a blaze, violet motes about an enderman, a cold strider's breath. */
   private motes(r: Replica): void {
@@ -1106,7 +1211,7 @@ export class MobRenderer {
       if (r.equipDirty) { this.syncEquip(r); markGlow(r.mesh, !!r.extra?.glowing); }
       poseMatrices(r.pose, r.bones);
       if (r.held) this.placeHeld(r);
-      if (r.off) this.placeOff(r);
+      if (r.sway) this.placeWell(r); else if (r.off) this.placeOff(r);
       const m = r.mesh.matrix;
       m.makeRotationY(yaw);
       m.setPosition(x, y, z);
@@ -1144,7 +1249,7 @@ export class MobRenderer {
       r.material.visible = !hidden;
       // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
-      u.uHurt.value = r.hurtTime > 0 || r.dying ? 1 : 0;
+      u.uHurt.value = !r.sway && (r.hurtTime > 0 || r.dying) ? 1 : 0;
       // A wolf's collar is drawn like wool: tinted, and hidden until it is tamed.
       u.uHideWool.value = (MOBS[r.type].tameable || r.type === 'ocelot' ? !(r.flags & MOB_TAME) : r.flags & MOB_SHEARED) ? 1 : 0;
       // vanilla Wolf.getWetShade: 0.75 when soaked, back to 1 as it shakes.
@@ -1413,6 +1518,8 @@ export class MobRenderer {
   private animate(r: Replica, a: number, headYaw: number, pitch: number): void {
     const p = r.pose;
     p.reset();
+    if (r.sway) { poseCraft(p, r.type as CraftType, r.sway, { a, age: r.age, id: r.id, hurt: Math.max(0, r.hurtTime - a), wet: r.wet, under: r.under }); return; }
+    if (r.motion) { poseWild(p, r.type as WildType, r.motion, { a, age: r.age, id: r.id, flags: r.flags, dying: r.dying, headYaw, pitch, hurt: r.hurtTime }); return; }
     // vanilla LivingEntityRenderer: a rider sits still, its legs do not walk.
     const riding = r.extra?.vehicle !== undefined;
     const pos = r.dying || riding ? 0 : r.walkPos - r.walkSpeed * (1 - a);

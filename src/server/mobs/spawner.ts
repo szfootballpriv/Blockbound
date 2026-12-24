@@ -6,6 +6,7 @@ import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
 import { isSlimeChunk } from './slime';
+import { WILD_YOUNG, wildPlace, wildVariant } from './wild';
 
 /**
  * Natural spawning (vanilla NaturalSpawner): every tick, monsters may spawn
@@ -35,6 +36,8 @@ export type SpawnEntry = [type: MobType, weight: number, min?: number, max?: num
 export function babyInGroup(type: MobType, n: number, rand: () => number): boolean {
   if (type === 'frog') return false; // its young are tadpoles
   if (type === 'ocelot' || type === 'polar_bear') return n > 0; // vanilla: kittens or cubs around the first
+  const young = WILD_YOUNG[type];
+  if (young) return n > 0 && rand() < young;
   return type === 'fox' ? n >= 2 : n > 0 && rand() <= 0.05;
 }
 
@@ -119,7 +122,7 @@ export function waterLife(category: MobCategory, biome: string): SpawnEntry[] | 
   return category === 'underground_water' ? GLOW : (category === 'water_creature' ? BIOME_WATER : BIOME_FISH)[biome] ?? null;
 }
 /** The most that spawn at once (vanilla getMaxSpawnClusterSize): 4, and a whole school of fish. */
-const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
+const clusterSize = (type: MobType): number => (type === 'ghast' ? 1 : type === 'bison' || type === 'hyena' || type === 'gorilla' ? 6 : type === 'cod' || type === 'tropical_fish' ? 8 : type === 'salmon' ? 5 : 4);
 
 export interface SpawnerHost {
   world: World;
@@ -251,7 +254,8 @@ export class NaturalSpawner {
         if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
         if (!this.canSpawnAt(type, x, y, z) || !this.affords(type, x, y, z)) continue;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
-        if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
+        if (m.def.wild) m.variant = wildVariant(type, inGroup, r);
+        else if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
         if (m.isAnimal && babyInGroup(type, inGroup++, r)) m.setGrowAge(BABY_START_AGE);
         spawned++;
@@ -393,7 +397,7 @@ export class NaturalSpawner {
     if (type === 'ocelot') return y >= w.seaLevel && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
     if (type === 'turtle' && y >= w.seaLevel + 4) return false; // vanilla Turtle.checkTurtleSpawnRules
     // vanilla Animal.checkAnimalSpawnRules and its overrides: on the blocks its kind spawns on, in light above 8.
-    if (!spawnsOn(type, below) || !biomeAllows(type, below, h.biomeAt(x, z))) return false;
+    if (!spawnsOn(type, below) || !biomeAllows(type, below, h.biomeAt(x, z)) || !wildPlace(type, w, x, y, z, (bx, bz) => h.biomeAt(bx, bz))) return false;
     return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) > 8;
   }
 }

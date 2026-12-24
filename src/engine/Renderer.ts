@@ -27,6 +27,8 @@ export interface Environment {
   flash: number;
   /** How much Night Vision lights up and how far Blindness has closed in, 0..1. */
   nightVision: number;
+  /** Under water behind the glass of a submarine. */
+  porthole?: boolean;
   blindness: number;
   /** Under a roof, as in the Nether: no sky, only the haze of the biome (0xRRGGBB) near and all around, and the light everything has. */
   enclosed?: { haze: number; ambient: number } | null;
@@ -307,7 +309,7 @@ export class Renderer {
       const w = this.tmpWater.setRGB((wf[0] * 0.5 + wc[0] * 0.35) * b, (wf[1] * 0.5 + wc[1] * 0.35) * b, (wf[2] * 0.5 + wc[2] * 0.35) * b, THREE.LinearSRGBColorSpace);
       u.uFogColor.value.copy(w);
       u.uFogNear.value = 0;
-      u.uFogFar.value = 40;
+      u.uFogFar.value = env.porthole ? 72 : 40;
       this.setClear(w);
     } else if (env.submerged === 'lava') {
       u.uFogColor.value.copy(LAVA_FOG);

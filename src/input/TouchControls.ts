@@ -67,10 +67,11 @@ export class TouchControls {
       <div class="touch-zone" data-zone></div>
       <div class="dpad" data-dpad>
         ${GRID.map((c) => (c === null ? '<div class="dpad-gap"></div>'
-          : c === 'centre' ? '<div class="dpad-cell dpad-centre"><div class="touch-btn btn-sneak" aria-label="Sneak">&#9673;</div><div class="touch-btn btn-descend hidden" aria-label="Fly down">&#9660;</div></div>'
+          : c === 'centre' ? '<div class="dpad-cell dpad-centre"><div class="touch-btn btn-sneak" aria-label="Sneak">&#9673;</div><div class="touch-btn btn-descend hidden" aria-label="Fly down">&#9660;</div><div class="touch-btn btn-leave hidden" aria-label="Get out">&#10005;</div></div>'
           : `<div class="touch-btn dpad-cell dpad-${c}${c === 'upLeft' || c === 'upRight' ? ' dpad-diagonal dpad-off' : ''}" data-cell="${c}" aria-label="${c}">${glyph[c]}</div>`)).join('')}
       </div>
       <div class="touch-btn btn-jump" data-btn="jump" aria-label="Jump">&#9651;</div>
+      <div class="touch-btn btn-dive hidden" data-btn="dive" aria-label="Dive">&#9661;</div>
       <div class="touch-btn btn-use hidden" data-btn="use" aria-label="Use item"><img alt=""></div>
       <div class="touch-btn btn-small btn-pause" data-btn="pause" aria-label="Pause">II</div>
       <div class="touch-btn btn-small btn-chat hidden" data-btn="chat" aria-label="Chat"><svg viewBox="0 0 16 16" fill="currentColor"><path d="M1 2h14v9H7l-4 3v-3H1z"/></svg></div>
@@ -126,11 +127,24 @@ export class TouchControls {
   /** There is someone to talk to. */
   setChat(on: boolean): void { this.root.querySelector('.btn-chat')!.classList.toggle('hidden', !on); }
 
+  /** In a boat: the middle of the D-pad gets out, and a submarine has a button for up and one for down. */
+  setCraft(kind: 'boat' | 'submarine' | null): void {
+    if (kind === this.craft) return;
+    this.craft = kind;
+    if (!kind && this.sneakOn) this.toggleSneak(); // it was for getting out
+    this.root.querySelector('.btn-leave')!.classList.toggle('hidden', !kind);
+    this.root.querySelector('.btn-dive')!.classList.toggle('hidden', kind !== 'submarine');
+    this.root.querySelector('.btn-jump')!.classList.toggle('hidden', kind === 'boat');
+    this.input.descend = false;
+    this.setFlying(this.flying);
+  }
+  private craft: 'boat' | 'submarine' | null = null;
+
   setFlying(flying: boolean): void {
     this.flying = flying;
     // Flying: the middle of the D-pad flies down instead of toggling sneak.
-    this.descendBtn.classList.toggle('hidden', !flying);
-    this.sneakBtn.classList.toggle('hidden', flying);
+    this.descendBtn.classList.toggle('hidden', !flying || !!this.craft);
+    this.sneakBtn.classList.toggle('hidden', flying || !!this.craft);
     if (flying && this.sneakOn) this.toggleSneak();
     if (!flying) this.input.descend = false;
   }
@@ -155,6 +169,7 @@ export class TouchControls {
     switch (name) {
       case 'jump': this.input.jump = true; this.input.press('jump', at); break;
       case 'use': this.input.use = true; this.input.press('use', at); break;
+      case 'dive': this.input.descend = true; break;
       case 'pause': this.input.press('pause'); break;
       case 'inventory': this.input.press('inventory'); break;
       case 'chat': this.input.press('chat'); break;
@@ -164,6 +179,7 @@ export class TouchControls {
   private buttonUp(name: string): void {
     if (name === 'jump') this.input.jump = false;
     if (name === 'use') this.input.use = false;
+    if (name === 'dive') this.input.descend = false;
   }
 
   // --- D-pad -------------------------------------------------------------------
@@ -219,7 +235,7 @@ export class TouchControls {
     const forward = c === 'up' || c === 'upLeft' || c === 'upRight';
     this.input.forward = forward ? 1 : c === 'down' ? -1 : 0;
     this.input.strafe = c === 'left' || c === 'upLeft' ? 1 : c === 'right' || c === 'upRight' ? -1 : 0;
-    this.input.descend = c === 'centre' && this.flying;
+    if (!this.craft) this.input.descend = c === 'centre' && this.flying;
     if (forward && !wasForward) {
       // Double-tap forward and keep holding it: sprint (like double-tapping W).
       if (at - this.lastForward < SPRINT_DOUBLE_TAP_MS) this.sprinting = true;

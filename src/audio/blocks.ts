@@ -6,7 +6,7 @@ type Family =
   | 'stone' | 'gravel' | 'grass' | 'sand' | 'snow' | 'wool' | 'wood' | 'ladder' | 'bamboo' | 'shelf' | 'hanging_sign' | 'crop' | 'hard_crop' | 'sweet_berry_bush' | 'vine' | 'wet_grass'
   | 'roots' | 'nether_sprouts' | 'fungus' | 'weeping_vines' | 'cobweb' | 'frogspawn' | 'ice' | 'shroomlight' | 'metal' | 'iron' | 'anvil' | 'spawner' | 'lantern' | 'chain'
   | 'netherrack' | 'nylium' | 'nether_ore' | 'nether_gold_ore' | 'nether_bricks' | 'soul_sand' | 'soul_soil' | 'basalt' | 'bone_block' | 'wart_block' | 'stem' | 'nether_wood' | 'nether_wood_hanging_sign'
-  | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling';
+  | 'deepslate' | 'deepslate_bricks' | 'tuff' | 'calcite' | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling';
 
 export interface BlockSounds { break: SoundName; place: SoundName; hit: SoundName; step: SoundName; fall: SoundName; /** vanilla SoundType's own volume and pitch. */ volume: number; pitch: number }
 
@@ -21,6 +21,8 @@ const RULES: readonly (readonly [RegExp, Family])[] = [
   [/basalt/, 'basalt'], [/^bone_block/, 'bone_block'], [/^ancient_debris/, 'ancient_debris'], [/^netherite_block/, 'netherite_block'], [/^lodestone/, 'lodestone'], [/^gilded_blackstone/, 'gilded_blackstone'], [/^dried_ghast/, 'dried_ghast'],
   // Things that hang, burn and close.
   [/^(soul_)?lantern/, 'lantern'], [/chain/, 'chain'], [/anvil/, 'anvil'], [/^spawner/, 'spawner'], [/^cobweb/, 'cobweb'], [/^ladder/, 'ladder'], [/^frogspawn/, 'frogspawn'], [/^lily_pad/, 'lily_pad'], [/^honeycomb/, 'coral_block'],
+  // The deep: worked deepslate rings a little brighter than the raw stone.
+  [/deepslate_(brick|tile)|(polished|chiseled)_deepslate/, 'deepslate_bricks'], [/deepslate/, 'deepslate'], [/tuff/, 'tuff'], [/calcite/, 'calcite'],
   // Earth.
   [/^(sand|red_sand)$/, 'sand'], [/^(grass_block|mycelium)/, 'grass'], [/^snow/, 'snow'], [/^(dirt|coarse_dirt|podzol|gravel|clay|farmland)(_\d+)?$/, 'gravel'],
   // Clear and cold. Java's ice and portals are glass to the ear; packed ice too.

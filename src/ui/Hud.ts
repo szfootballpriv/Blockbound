@@ -67,6 +67,7 @@ export class Hud {
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
       <div class="coords hidden" data-testid="coords"></div>
+      <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
       <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
       <div class="item-name" style="opacity:0"></div>
@@ -192,6 +193,24 @@ export class Hud {
     if (m?.jump != null) (jump.firstElementChild as HTMLElement).style.width = `calc(${Math.min(182, Math.floor(m.jump * 183))} * var(--px))`;
   }
   private mountKey = '';
+
+  /** The instruments of a boat, and how it is steered while that is still news. */
+  setCraft(c: { name: string; speed: number; heading: number; depth: number | null; below: number | null } | null, hint: string): void {
+    const el = this.root.querySelector<HTMLDivElement>('.craft-gauge')!;
+    let text = '';
+    if (c) {
+      const to = ['N', 'NW', 'W', 'SW', 'S', 'SE', 'E', 'NE'][((Math.round(c.heading / (Math.PI / 4)) % 8) + 8) % 8];
+      text = `${c.speed.toFixed(1)} blocks/s   ${to}`;
+      if (c.depth !== null) text += `   Depth ${c.depth.toFixed(1)}   Below ${c.below! >= 64 ? '64+' : c.below!.toFixed(1)}`;
+    }
+    const key = `${c?.name}|${text}|${hint}`;
+    if (key === this.craftKey) return;
+    this.craftKey = key;
+    el.classList.toggle('hidden', !c);
+    if (!c) return;
+    el.children[0].textContent = c.name; el.children[1].textContent = text; el.children[2].textContent = hint;
+  }
+  private craftKey = '';
 
   /** New stats from the server. Hearts blink and show lost health in white after damage. */
   setStats(stats: StatsSnapshot, creative: boolean): void {
