@@ -9,6 +9,9 @@ import { effectIcon } from './effectIcons';
  * seconds; and beside the inventory their names, levels and time left.
  */
 
+/** The time under an icon: 0:07, 1:30, 12:00. */
+export const shortClock = (ticks: number): string => clock(ticks).replace(/^0(?=\d:)/, '');
+
 /** How solid an icon is with `left` ticks to go. */
 export function iconAlpha(left: number): number {
   if (left < 0 || left > 200) return 1;
@@ -19,7 +22,9 @@ export function iconAlpha(left: number): number {
 export class EffectsHud {
   readonly root = document.createElement('div');
   private key = '';
-  private icons = new Map<string, HTMLElement>();
+  private icons = new Map<string, { img: HTMLElement; time: HTMLElement; said: string }>();
+  /** How long each still lasts, under its picture. */
+  set timed(on: boolean) { this.root.classList.toggle('timed', on); }
 
   constructor() {
     this.root.className = 'effects-hud hidden';
@@ -42,14 +47,15 @@ export class EffectsHud {
         const el = document.createElement('div');
         el.className = 'effect-icon';
         el.dataset.effect = e.id;
-        el.innerHTML = `<img alt="${effectName(e.id, e.amplifier)}" src="${effectIcon(e.id)}">`;
+        el.innerHTML = `<img alt="${effectName(e.id, e.amplifier)}" src="${effectIcon(e.id)}"><span></span>`;
         (EFFECTS[e.id].bad ? bad : good).prepend(el);
-        this.icons.set(e.id, el.firstElementChild as HTMLElement);
+        this.icons.set(e.id, { img: el.firstElementChild as HTMLElement, time: el.lastElementChild as HTMLElement, said: '' });
       }
     }
     for (const e of effects) {
-      const el = this.icons.get(e.id)!, o = String(Math.round(iconAlpha(e.duration) * 50) / 50);
-      if (el.style.opacity !== o) el.style.opacity = o;
+      const el = this.icons.get(e.id)!, o = String(Math.round(iconAlpha(e.duration) * 50) / 50), left = shortClock(e.duration);
+      if (el.img.style.opacity !== o) el.img.style.opacity = o;
+      if (el.said !== left) { el.time.textContent = el.said = left; el.time.classList.toggle('soon', e.duration >= 0 && e.duration <= 200); }
     }
   }
 }

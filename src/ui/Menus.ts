@@ -387,6 +387,10 @@ export class Menus {
     slider('damageTilt', (v) => `Damage Tilt: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
     toggle('showCoords', (v) => `Coordinates: ${onOff(v)}`, (v) => !v);
+    toggle('showArmor', (v) => `Armor Durability: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
+    toggle('showEffectTimes', (v) => `Potion Timers: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
+    toggle('showCombat', (v) => `Combat Timer: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
+    toggle('lowFire', (v) => `Low Fire: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
     toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);

@@ -67,6 +67,7 @@ export class Hud {
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
       <div class="coords hidden" data-testid="coords"></div>
+      <div class="worn hidden" data-testid="armor-durability"></div>
       <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
       <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
@@ -392,7 +393,33 @@ export class Hud {
     this.modeLabel.textContent = text;
   }
 
+  /** Low flames, times under the effects, and the armor on the left: as the player wants them. */
+  setHelpers(o: { lowFire: boolean; effectTimes: boolean; armor: boolean }): void {
+    this.fire.classList.toggle('low', o.lowFire);
+    this.effects.timed = o.effectTimes;
+    this.root.classList.toggle('effects-timed', o.effectTimes);
+    this.wornOn = o.armor;
+    this.drawWorn();
+  }
+  private wornOn = true;
+  private wornKey = '';
+  private armorWorn: readonly (ItemStack | null)[] = [];
+  /** Each piece worn, and how many more hits it takes. */
+  private drawWorn(): void {
+    const el = this.root.querySelector<HTMLElement>('.worn')!, list = this.wornOn ? this.armorWorn.filter((s): s is ItemStack => !!s) : [];
+    const key = JSON.stringify(list.map((s) => [s.item, s.damage ?? 0, s.ench ? 1 : 0, s.trim ?? 0]));
+    if (key === this.wornKey) return;
+    this.wornKey = key;
+    el.classList.toggle('hidden', !list.length);
+    el.innerHTML = list.map((s) => {
+      const max = getItem(s.item)?.maxDamage ?? 0, left = Math.max(0, max - (s.damage ?? 0));
+      return `<div data-worn="${s.item}"><span class="pic">${stackHtml({ ...s, damage: 0 })}</span>${max ? `<b style="color:hsl(${Math.round(left / max * 120)},90%,65%)">${left}</b>` : ''}</div>`;
+    }).join('');
+  }
+
   setInventory(snap: InventorySnapshot, showName: boolean): void {
+    this.armorWorn = snap.armor ?? [];
+    this.drawWorn();
     const masked = snap.armor?.[0]?.item === 'blockbound:carved_pumpkin';
     if (masked && !this.mask.style.backgroundImage) this.mask.style.backgroundImage = `url(${pumpkinView()})`;
     this.mask.classList.toggle('hidden', !masked);

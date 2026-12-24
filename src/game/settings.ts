@@ -43,6 +43,10 @@ export interface Settings {
   toggleSneak: boolean; // a press starts it and another ends it; else while held (vanilla toggleCrouch). On by default on phones and tablets
   toggleSprint: boolean;
   showCoords: boolean;
+  showEffectTimes: boolean; // how long each effect still lasts, under its picture
+  showArmor: boolean; // what is left of the armor worn, on the left
+  showCombat: boolean; // the clock after a fight with a player, where a server has one
+  lowFire: boolean; // flames that stay at the bottom of the view
   keys: Keys; // the keys the player has changed
 }
 
@@ -83,6 +87,10 @@ export const DEFAULT_SETTINGS: Settings = {
   toggleSneak: false,
   toggleSprint: false,
   showCoords: true,
+  showEffectTimes: true,
+  showArmor: true,
+  showCombat: true,
+  lowFire: false,
   keys: {},
 };
 

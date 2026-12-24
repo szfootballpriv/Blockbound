@@ -216,6 +216,7 @@ export class App {
     this.inventoryScreen.look = () => ({ outfit: this.game?.link ? this.online.me?.outfit ?? null : null, skin: this.wardrobe.wornSkin });
     this.wireOnline();
     this.setVolumes(this.settings);
+    this.setHelpers(this.settings);
     // Vanilla's button click (SimpleSoundInstance.forUI: volume 0.25).
     uiRoot.addEventListener('click', (e) => {
       const b = (e.target as HTMLElement).closest?.<HTMLButtonElement>('button.btn');
@@ -295,12 +296,15 @@ export class App {
     document.documentElement.style.setProperty('--ui-scale', String(scale));
   }
 
+  private setHelpers(s: Settings): void { this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor }); }
+
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
     if (key === 'renderScale') this.renderer.setRenderScale(s.renderScale);
     if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
+    if (key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor') this.setHelpers(s);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
