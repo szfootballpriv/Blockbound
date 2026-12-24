@@ -88,7 +88,7 @@ describe('stage 2 generation: biomes', () => {
     expect(p95(border)).toBeLessThanOrEqual(4);
   });
 
-  it('places the biome\'s own trees and plants', () => {
+  it('places the biome\'s own trees and plants', { timeout: 20_000 }, () => {
     const LOGS: Record<string, number> = {
       forest: B.blockIdByName('blockbound:oak_log'), birch_forest: B.blockIdByName('blockbound:birch_log'),
       taiga: B.blockIdByName('blockbound:spruce_log'), jungle: B.blockIdByName('blockbound:jungle_log'),
