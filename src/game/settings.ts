@@ -20,6 +20,7 @@ export interface Settings {
   damageTilt: number; // 0 (off) to 1: how far the view tilts when hurt (vanilla damageTiltStrength)
   fovEffects: boolean;
   brightness: number; // 0 (moody) .. 1 (bright)
+  fullbright: boolean; // no darkness anywhere: caves and nights look like day
   showFps: boolean;
   renderScale: number; // 0.5 .. 1
   dynamicResolution: boolean; // fewer pixels while the graphics card cannot keep up (engine/Pace.ts)
@@ -62,6 +63,7 @@ export const DEFAULT_SETTINGS: Settings = {
   damageTilt: 1,
   fovEffects: true,
   brightness: 0.5,
+  fullbright: false,
   showFps: false,
   renderScale: 1,
   dynamicResolution: true,

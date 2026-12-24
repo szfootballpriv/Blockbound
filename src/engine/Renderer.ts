@@ -247,8 +247,9 @@ export class Renderer {
     this.renderDistance = chunks;
   }
 
-  setGamma(g: number): void { this.gamma = g; }
+  setGamma(g: number, fullbright = false): void { this.gamma = g; this.fullbright = fullbright; }
   private gamma = 0;
+  private fullbright = false;
 
   /**
    * Sky, fog and light for the camera's surroundings (vanilla FogRenderer and
@@ -313,7 +314,7 @@ export class Renderer {
     this.celestial.update(this.camera.position, angle, moonPhase(env.dayTime), starBrightness(angle), rain);
 
     const u = this.uniforms;
-    u.uGamma.value = packGamma(this.gamma, env.nightVision, enclosed?.ambient);
+    u.uGamma.value = packGamma(this.gamma, this.fullbright ? 1 : env.nightVision, enclosed?.ambient);
     // vanilla FogRenderer: Night Vision brings the fog up to its brightest shade.
     if (env.nightVision > 0) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
     if (env.submerged === 'water') {

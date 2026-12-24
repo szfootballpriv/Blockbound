@@ -635,7 +635,7 @@ export class Game {
     if (!this.link) { /* nobody to tell */ } else if (prev && prev.renderDistance !== s.renderDistance) void this.link.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
     this.chunkRenderer.radius = seen;
     this.renderer.setRenderDistance(seen);
-    this.renderer.setGamma(s.brightness);
+    this.renderer.setGamma(s.brightness, s.fullbright);
     const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
     if (prev && meshChanged) this.chunkRenderer.remeshAll();

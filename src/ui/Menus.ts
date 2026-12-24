@@ -385,6 +385,7 @@ export class Menus {
     slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
+    toggle('fullbright', (v) => `Fullbright: ${onOff(v)}`, (v) => !v);
     slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
     toggle('dynamicResolution', (v) => `Dynamic Resolution: ${onOff(v)}`, (v) => !v);
     slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
