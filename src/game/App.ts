@@ -143,6 +143,14 @@ export class App {
     this.renderer = new Renderer(canvas);
     this.renderer.setRenderScale(this.settings.renderScale);
     this.pool = new WorkerPool();
+    // A page from before an update asks for files that are gone: get the new one, once.
+    this.pool.onLost = () => {
+      try {
+        if (Date.now() - Number(sessionStorage.getItem('blockbound.reloaded') ?? 0) < 60_000) return;
+        sessionStorage.setItem('blockbound.reloaded', String(Date.now()));
+      } catch { return; }
+      location.reload();
+    };
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
     this.kbm.onChat = () => { if (!this.game?.link || this.game.state !== 'playing') return false; this.openChat(); return this.chat.open; };
     this.pad = new Gamepad(uiRoot, this.input, () => this.settings);

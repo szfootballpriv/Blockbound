@@ -768,7 +768,8 @@ export class Game {
     const cx = this.chunkX(), cz = this.chunkZ();
     const needed: [number, number][] = [];
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (dx * dx + dz * dz <= (r + 0.5) ** 2) needed.push([cx + dx, cz + dz]);
-    const started = performance.now();
+    // (A server with little power takes its time: only where nothing comes any more is it given up.)
+    let moved = performance.now(), far = -1;
     for (;;) {
       this.stream(cx, cz);
       this.chunkRenderer.update(12);
@@ -778,7 +779,8 @@ export class Game {
       if (done === needed.length) break;
       if ((this.state as GameState) === 'closed') return;
       if (this.link && !this.link.conn.up) throw new Error('The connection to the server was lost.');
-      if (performance.now() - started > 60_000) throw new Error('Timed out while loading the spawn area');
+      if (this.world.chunkCount + done !== far) { far = this.world.chunkCount + done; moved = performance.now(); }
+      if (performance.now() - moved > 60_000) throw new Error('Timed out while loading the spawn area');
       await new Promise((res) => setTimeout(res, 16));
     }
     if (this.needsSpawn && this.serverPlayer) {
