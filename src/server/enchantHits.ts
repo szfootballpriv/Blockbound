@@ -40,7 +40,7 @@ export function afterHit(server: GameServer, by: Fighter | undefined, victim: Fi
       by.stats.lastAttacker = isMob(victim) ? victim.displayName : victim.name;
       const { fresh, dealt } = server.strike(by, n, 'thorns', victim);
       if (fresh && dealt > 0) server.knock(by, { strength: 0.4, x: victim.x - by.x, z: victim.z - by.z });
-      if (dealt > 0 && !(isMob(victim))) by.foe = { name: victim.name, tick: server.tickCount };
+      if (dealt > 0 && !(isMob(victim))) server.fought(by, victim);
     }
     if (isMob(victim)) server.mobs.wearPiece(victim, ARMOR[i], THORNS_WEAR); else server.wearPiece(victim, i, THORNS_WEAR);
   });

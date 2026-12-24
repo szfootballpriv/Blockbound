@@ -29,7 +29,7 @@ import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
-import { PLAYER_WIDTH, RIDER_SINK, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
+import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { MAX_Y, MIN_Y } from '../world/constants';
@@ -269,7 +269,7 @@ export class GameServer {
   /** A locked difficulty cannot be changed (vanilla "Lock World Difficulty"; always locked in Hardcore). */
   difficultyLocked: boolean;
   /** Hardcore (vanilla): Hard difficulty for good, and a player who dies can only spectate. */
-  readonly hardcore: boolean;
+  hardcore: boolean;
 
   /** Checks what players say about where they are: set where they are not to be believed (online). */
   guard: MoveGuard | null = null;
@@ -281,6 +281,13 @@ export class GameServer {
   keepInventory = false;
   /** Whoever keeps count of what players do, and tells others who died. */
   record: ((p: ServerPlayer, what: Deed, message?: string) => void) | null = null;
+
+  /** One player hurt another. */
+  onFight: ((p: ServerPlayer, by: { id: string; name: string }) => void) | null = null;
+  /** Somebody died of what another player did to them, or while getting away from it. */
+  onSlain: ((p: ServerPlayer, foe: string) => void) | null = null;
+  /** Somebody used up the last life they had. */
+  onLastLife: ((p: ServerPlayer) => void) | null = null;
 
   /** The other dimensions of its world, where it has any. */
   dimensions: Dimensions | null = null;
@@ -594,6 +601,7 @@ export class GameServer {
     this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
+    if (this.world.border !== Infinity) for (const p of this.players.values()) if (!p.stats.dead) this.keepInside(p);
     for (const p of this.players.values()) this.tickPlayer(p);
     if (this.guard) {
       this.trails.record(this.tickCount, this.mobs.mobs.values());
@@ -794,7 +802,7 @@ export class GameServer {
         if (!p.stats.dead) return;
         this.respawn(p);
         // vanilla ServerGamePacketListenerImpl.handleClientCommand: in Hardcore the respawned player spectates.
-        if (this.hardcore) this.setGameMode(p, 'spectator');
+        if (this.hardcore || p.stats.hearts <= 0) { this.setGameMode(p, 'spectator'); this.onLastLife?.(p); }
         return;
       case 'leaveBed':
         if (p.sleeping) this.wake(p, false);
@@ -1311,6 +1319,22 @@ export class GameServer {
     p.shoulders = [];
   }
 
+  /** `p` was hurt by another player: if they die soon it is that one's doing (vanilla lastHurtByPlayer). */
+  fought(p: ServerPlayer, by: { id: string; name: string }): void {
+    p.foe = { name: by.name, tick: this.tickCount };
+    this.onFight?.(p, by);
+  }
+
+  /** Dead on the spot, by the hand of whoever they were running from. */
+  slay(p: ServerPlayer, foe: string): void {
+    if (p.stats.dead) return;
+    p.foe = { name: foe, tick: this.tickCount };
+    p.stats.lastCause = 'generic';
+    p.stats.health = 0;
+    p.stats.dead = true;
+    this.die(p);
+  }
+
   private die(p: ServerPlayer): void {
     p.stats.rest = 0;
     if (p.sleeping) this.wake(p, false);
@@ -1348,6 +1372,7 @@ export class GameServer {
     p.send({ t: 'death', message, score: st.xp.total });
     this.playerSync.event(p, 'death');
     this.rules?.died(p, message);
+    if (foe) this.onSlain?.(p, foe);
     if (this.record) {
       this.record(p, 'death', message);
       const by = foe && st.lastAttacker !== p.name ? [...this.players.values()].find((o) => o.name === foe && o !== p) : undefined;
@@ -1670,6 +1695,25 @@ export class GameServer {
     p.send({ t: 'teleport', x, y, z, yaw, tp: p.teleportId });
   }
 
+  /**
+   * Back inside the border, whatever took them past it: a spectator's flight,
+   * a ride, a portal, or a border that came closer.
+   */
+  private keepInside(p: ServerPlayer): void {
+    const most = this.world.border - PLAYER_WIDTH / 2;
+    if (Math.abs(p.x) <= most + 1e-3 && Math.abs(p.z) <= most + 1e-3) return;
+    const into = (v: number) => Math.max(-most, Math.min(most, v)), x = into(p.x), z = into(p.z);
+    if (p.gameMode === 'spectator') { this.teleport(p, x, p.y, z); return; }
+    const mount = this.leaveSeat(p);
+    if (mount) { mount.x = Math.max(-this.world.border + 1, Math.min(this.world.border - 1, mount.x)); mount.z = Math.max(-this.world.border + 1, Math.min(this.world.border - 1, mount.z)); }
+    const free = (y: number) => !collectCollisions(this.world, { minX: x - 0.299, maxX: x + 0.299, minZ: z - 0.299, maxZ: z + 0.299, minY: y + 1e-3, maxY: y + 1.8 }).length;
+    if (!this.world.isLoadedAt(x, z) || free(p.y)) { this.teleport(p, x, p.y, z); return; }
+    // The nearest room to stand in, upwards first.
+    let y = Math.floor(p.y);
+    for (let d = 1; d < 384; d++) { if (free(y + d)) { y += d; break; } if (y - d > this.world.minY && free(y - d)) { y -= d; break; } }
+    this.teleport(p, x, y, z);
+  }
+
   /** Find a dry, open surface near (x, z) to stand on (needs the area loaded). */
   findSpawnPoint(x: number, z: number): { x: number; y: number; z: number } {
     const w = this.world;
@@ -1736,7 +1780,7 @@ export class GameServer {
       if (e.id === 'instant_health') p.stats.heal(n);
       else if (e.id === 'instant_damage') {
         if (n <= 0) continue;
-        if (by && by !== p && 'inventory' in by) p.foe = { name: by.name, tick: this.tickCount };
+        if (by && by !== p && 'inventory' in by) this.fought(p, by);
         this.damage(p, n, 'magic', by && by !== p ? by : undefined);
       } else {
         const ticks = Math.floor(k * last * e.duration + 0.5);
@@ -2532,7 +2576,7 @@ export class GameServer {
     p.stats.lastAttacker = a.ownerName || 'Arrow';
     // Nothing holds up an arrow that pierces, a shield no more than a body (vanilla BlocksAttacks.resolveBlockedDamage).
     const { dealt, fresh } = this.strike(p, amount, 'arrow', a, 0, a.pierce > 0);
-    if (typeof a.owner === 'string' && a.owner !== p.id && dealt > 0) p.foe = { name: a.ownerName, tick: this.tickCount };
+    if (typeof a.owner === 'string' && a.owner !== p.id && dealt > 0) this.fought(p, { id: a.owner, name: a.ownerName });
     if (dealt <= 0) { p.stats.lastAttacker = prevAttacker; return false; }
     this.arrowStruck(a);
     // The archer hears that it struck home (vanilla ClientboundGameEvent ARROW_HIT_PLAYER).
@@ -2600,7 +2644,7 @@ export class GameServer {
     const { fresh, blocked } = this.strike(p, 0, 'thrown', t);
     if (!fresh || blocked) return;
     const by = typeof t.owner === 'string' && t.owner !== p.id ? this.players.get(t.owner) : undefined;
-    if (by) p.foe = { name: by.name, tick: this.tickCount };
+    if (by) this.fought(p, by);
     this.knock(p, { strength: 0.4, x: back.x, z: back.z });
   }
 
@@ -3001,7 +3045,7 @@ export class GameServer {
     const def = getBlock(id);
     if (id === AIR || !def.selectable) return false;
     if (!this.inReach(p, x, y, z)) { this.reject(p, 'breakBlock', 'out of reach'); return false; }
-    if (this.rules && !this.rules.mayBreak(x, y, z)) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
+    if (!this.world.within(x, z) || (this.rules && !this.rules.mayBreak(x, y, z))) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
     const held = p.inventory.selectedStack();
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
@@ -3376,9 +3420,9 @@ export class GameServer {
   }
 
   /** May this block be changed by using something on it? */
-  mayChange(x: number, y: number, z: number): boolean { return !this.rules || (this.rules.mayBreak(x, y, z) && this.rules.mayPlace(x, y, z)); }
+  mayChange(x: number, y: number, z: number): boolean { return this.world.within(x, z) && (!this.rules || (this.rules.mayBreak(x, y, z) && this.rules.mayPlace(x, y, z))); }
   /** Do the rules of a match let something be put here? */
-  private mayPlace(x: number, y: number, z: number): boolean { return !this.rules || this.rules.mayPlace(x, y, z); }
+  private mayPlace(x: number, y: number, z: number): boolean { return this.world.within(x, z) && (!this.rules || this.rules.mayPlace(x, y, z)); }
 
   placeBlock(p: ServerPlayer, x: number, y: number, z: number, face: number, height = 0): boolean {
     const stack = p.inventory.selectedStack();
@@ -3388,7 +3432,7 @@ export class GameServer {
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
-    const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined, height);
+    const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules || this.world.border !== Infinity ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined, height);
     if (pl === null) return false;
     if (typeof pl === 'string') { this.reject(p, 'placeBlock', pl); return false; }
     if ('door' in pl) return this.placeDoor(p, pl.x, pl.y, pl.z, pl.door, pl.existing);

@@ -79,7 +79,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   const { dealt, fresh } = server.strike(t, damage, 'player', p, item?.tool?.kind === 'axe' ? AXE_DISABLE_TICKS : 0);
   // Immune for now, or a shield took it: neither costs the attacker their sprint.
   if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
-  t.foe = { name: p.name, tick: server.tickCount };
+  server.fought(t, p);
   server.rules?.struck?.(p, dealt);
   const lx = Math.sin(p.yaw), lz = Math.cos(p.yaw);
   if (fresh) {

@@ -46,6 +46,10 @@ export class Online {
   role: Role = 'member';
   rules: ServerRules | null = null;
   match: ArenaView | null = null;
+  /** In a fight with a player: until when (performance.now), and with whom. */
+  combat: { until: number; foe: string } | null = null;
+  onRules: (r: ServerRules) => void = () => undefined;
+  onCombat: (c: { until: number; foe: string } | null) => void = () => undefined;
   lines: ChatLine[] = [];
   /** The game being played, if any. */
   link: RemoteLink | null = null;
@@ -230,9 +234,10 @@ export class Online {
       case 'invite': this.onInvite(n.invite); break;
       case 'who': this.who = n.players; this.onChange(); break;
       case 'role': this.role = n.role; this.onChange(); break;
-      case 'rules': this.rules = n.rules; if (this.link) this.link.info.server.rules = n.rules; this.onChange(); break;
+      case 'rules': this.rules = n.rules; if (this.link) this.link.info.server.rules = n.rules; this.onRules(n.rules); this.onChange(); break;
       case 'match': this.match = n.view; this.onMatch(n.view); break;
-      case 'left': this.link = null; this.who = []; this.match = null; this.onLeft(n); break;
+      case 'combat': this.combat = n.seconds > 0 ? { until: performance.now() + n.seconds * 1000, foe: n.foe ?? '' } : null; this.onCombat(this.combat); break;
+      case 'left': this.combat = null; this.link = null; this.who = []; this.match = null; this.onLeft(n); break;
     }
   }
 }

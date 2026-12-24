@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { DIFFICULTIES, type Difficulty } from '../src/game/protocol';
-import { LIMITS, SERVER_MODES, type MemberInfo, type Role, type ServerInfo, type ServerRules, type ServerState, type Visibility, type WorldInfo } from '../src/net/wire';
+import { BORDER, LIMITS, SERVER_MODES, type MemberInfo, type Role, type ServerInfo, type ServerRules, type ServerState, type Visibility, type WorldInfo } from '../src/net/wire';
 import { ARENA_NAMES } from '../src/pvp/arena';
 import { cleanSetup } from '../src/pvp/kit';
 import { arenaMeta } from '../src/pvp/PvpSession';
@@ -39,9 +39,12 @@ const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'flat'> => ({ seed: m.se
 
 export function readRules(d: unknown, base: ServerRules = DEFAULT_RULES): ServerRules {
   const o = isPlain(d) ? d : {}, mode = oneOf(o.mode, SERVER_MODES, base.mode);
+  const border = o.border === undefined ? base.border : Number.isFinite(o.border) && (o.border as number) > 0 ? Math.max(BORDER.min, Math.min(BORDER.max, Math.floor(o.border as number))) : undefined;
+  const combatLog = mode !== 'arena' && (typeof o.combatLog === 'boolean' ? o.combatLog : base.combatLog);
   return {
-    mode, difficulty: oneOf<Difficulty>(o.difficulty, DIFFICULTIES, base.difficulty),
-    pvp: typeof o.pvp === 'boolean' ? o.pvp : base.pvp, keepInventory: typeof o.keepInventory === 'boolean' ? o.keepInventory : base.keepInventory,
+    mode, difficulty: mode === 'hardcore' ? 'hard' : oneOf<Difficulty>(o.difficulty, DIFFICULTIES, base.difficulty),
+    pvp: mode === 'lifesteal' || (typeof o.pvp === 'boolean' ? o.pvp : base.pvp), keepInventory: typeof o.keepInventory === 'boolean' ? o.keepInventory : base.keepInventory,
+    ...(border && mode !== 'arena' ? { border } : {}), ...(combatLog ? { combatLog } : {}),
     ...(mode === 'arena' ? { arena: cleanSetup(o.arena ?? base.arena) } : {}),
   };
 }

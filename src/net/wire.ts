@@ -7,7 +7,7 @@ import { BLOCKS } from '../world/blocks';
  * top of the game's own messages (game/protocol.ts). Text frames are JSON of
  * the shapes below; binary frames start with one of the FRAME_* bytes.
  */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
 
@@ -76,8 +76,18 @@ export type Role = 'owner' | 'admin' | 'member';
 /** running: players can walk in; asleep: starts when someone joins; stopped: by its owner. */
 export type ServerState = 'running' | 'asleep' | 'stopped';
 
-/** arena: fights with even kits, in an arena that is never saved. */
-export const SERVER_MODES = ['survival', 'creative', 'arena'] as const;
+/**
+ * arena: fights with even kits, in an arena that is never saved. lifesteal:
+ * survival where a kill takes a heart from the dead and gives it to the
+ * killer. hardcore: survival on Hard with one life.
+ */
+export const SERVER_MODES = ['survival', 'lifesteal', 'hardcore', 'creative', 'arena'] as const;
+/** Hearts on a lifesteal server: to begin with, and at most. */
+export const HEARTS = 10, MAX_HEARTS = 20;
+/** How long a hit between players keeps both of them from leaving, in seconds. */
+export const COMBAT_SECONDS = 15;
+/** How far from the middle a border can lie. */
+export const BORDER = { min: 16, max: 1_000_000 } as const;
 export type ServerMode = (typeof SERVER_MODES)[number];
 export interface ServerRules {
   mode: ServerMode;
@@ -85,6 +95,10 @@ export interface ServerRules {
   pvp: boolean;
   /** Items stay with the dead (vanilla keepInventory). */
   keepInventory: boolean;
+  /** Nobody gets farther than this from the middle of the world, east, south, west or north, in any dimension or at any height. */
+  border?: number;
+  /** Whoever leaves within COMBAT_SECONDS of a fight with a player dies there. */
+  combatLog?: boolean;
   /** Arena servers: the arena and the kit. */
   arena?: MatchSetup;
 }
@@ -151,6 +165,8 @@ export type Notice =
   | { n: 'left'; reason: 'kicked' | 'banned' | 'stopped' | 'elsewhere' | 'error' | 'restart' | 'shutdown'; text: string; again?: boolean }
   | { n: 'role'; role: Role }
   | { n: 'rules'; rules: ServerRules }
+  /** In a fight with a player: seconds until they may leave without dying for it (0: from now on). */
+  | { n: 'combat'; seconds: number; foe?: string }
   /** How the fight in the arena stands; null when there is none. */
   | { n: 'match'; view: ArenaView | null }
   | { n: 'who'; players: { username: string; tag: string; role: Role; ping: number }[] };

@@ -1,4 +1,4 @@
-import { FRAME_MOVES, COUNTED, LIMITS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
+import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
 import { Inventory } from '../src/inventory/Inventory';
@@ -30,6 +30,9 @@ export interface Wire {
 
 export interface Member { account: Account; wire: Wire; view: number; layout?: unknown; /** Round trip in ms. */ ping(): number }
 
+/** For a body nobody is behind. */
+const NOBODY: Wire = { text: () => undefined, bytes: () => undefined, waiting: () => 0 };
+
 interface Seat extends Member {
   p: ServerPlayer | null;
   out: (ServerMessage | NetMessage)[];
@@ -37,6 +40,8 @@ interface Seat extends Member {
   /** Messages of the COUNTED kind dealt with, and how many of those it knows of. */
   acted: number; told: number;
   gone: boolean;
+  /** Their line broke in the middle of a fight: the body stands there yet. */
+  lost?: boolean;
   /** The lines of a sign they are rewriting, as they are and as they were shown them. */
   pen?: { lines: string[]; shown: string[] };
   /** Counted into the time played up to here. */
@@ -47,7 +52,7 @@ interface Seat extends Member {
 interface Level extends Realm { readonly chunks: RoomChunks; readonly guard: MoveGuard }
 
 /** A player as stored with the world they play in. */
-type SavedPlayer = PlayerData & { set?: GameMode };
+type SavedPlayer = PlayerData & { set?: GameMode; /** Lifesteal: how many they have. */ hearts?: number };
 
 export interface RoomHost {
   notice(account: string, n: Notice): void;
@@ -55,6 +60,8 @@ export interface RoomHost {
   system(text: string, kind: 'join' | 'leave' | 'death' | 'info' | 'warn'): void;
   /** Throws unless this process still has the say over the worlds in the database. */
   ours(q: Sql): Promise<void>;
+  /** Somebody has no hearts left. */
+  outOfHearts(account: string, name: string): void;
   /** The room cannot go on. */
   failed(e: unknown): void;
 }
@@ -124,6 +131,11 @@ export class Room {
       if (!t) return;
       if (what === 'death') t.deaths++; else if (what === 'playerKill') t.playerKills++; else if (what === 'mobKill') t.mobKills++; else if (what === 'break') t.blocksBroken++; else t.blocksPlaced++;
     };
+    for (const { server } of this.levels) {
+      server.onFight = (p, by) => this.fight(p, by);
+      server.onSlain = (p, foe) => this.slain(p, foe);
+      server.onLastLife = (p) => this.lookOn(p.id);
+    }
     if (setup) this.arena = new ArenaHost(this.server, setup, (view) => this.tellMatch(view));
     this.applyRules(rules);
   }
@@ -189,7 +201,7 @@ export class Room {
   async join(m: Member): Promise<{ dimension: string; x: number; y: number; z: number; yaw: number; pitch: number; mode: GameMode; dead: boolean }> {
     const id = m.account.id;
     if (this.closed) return refuse('stopped', 'This server is just closing. Try again.');
-    this.leave(id);
+    this.leave(id, true);
     const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), acted: 0, told: 0, gone: false, since: Date.now() };
     this.seats.set(id, seat);
     this.emptySince = 0;
@@ -216,18 +228,24 @@ export class Room {
         Object.assign(at, s);
       }
       const inventory = new Inventory(), stats = new PlayerStats();
+      if (saved?.hearts !== undefined) this.hearts.set(id, Math.max(0, Math.min(MAX_HEARTS, Math.floor(saved.hearts))));
+      // (Out once: only the mode that put them out keeps them there. And whoever was let back in begins anew.)
+      const set = saved?.set === 'spectator' && this.rules.mode !== 'hardcore' && this.rules.mode !== 'lifesteal' ? undefined : saved?.set;
+      if (this.hearts.get(id) === 0 && set !== 'spectator') this.hearts.delete(id);
+      if (this.rules.mode === 'lifesteal') stats.hearts = this.hearts.get(id) ?? HEARTS;
       if (saved) { inventory.load(saved.inventory); stats.load(saved.stats); }
-      const mode: GameMode = saved?.set ?? this.baseMode;
+      const mode: GameMode = set ?? this.baseMode;
       const p = createServerPlayer({
         id, name: m.account.tag, x: at.x, y: at.y, z: at.z, yaw: at.yaw, pitch: at.pitch, flying: !!saved?.flying, gameMode: mode, op: false, inventory, stats,
         send: (msg) => this.tell(seat, msg), spawnPoint: saved?.spawnPoint ?? null, shoulders: saved?.shoulders, dimension: level.server.world.dimension.id, portalWait: saved?.portalWait,
       });
       p.outfit = m.account.outfit;
-      if (saved?.set) this.set.set(id, saved.set);
+      if (set) this.set.set(id, set); else this.set.delete(id);
       seat.p = p;
       this.dimensions.join(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
+      if (this.bound(id) > 0) this.host.notice(id, { n: 'combat', seconds: this.bound(id), foe: this.fights.get(id)!.foe });
       return { dimension: p.dimension, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, mode: p.gameMode, dead: p.stats.dead };
     } catch (e) {
       if (this.seats.get(id) === seat) { this.seats.delete(id); for (const l of this.levels) l.chunks.remove(id); }
@@ -242,11 +260,12 @@ export class Room {
   }
 
   /** Is this the seat somebody has (and not one they had before)? */
-  leave(id: string): void {
+  leave(id: string, back = false): void {
     const s = this.seats.get(id);
     if (!s) return;
     s.gone = true;
     this.seats.delete(id);
+    if (!back) this.fights.delete(id);
     for (const l of this.levels) l.chunks.remove(id);
     if (s.p) {
       this.countTime(s);
@@ -279,7 +298,7 @@ export class Room {
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
       x: p.x, y: p.y, z: p.z, dimension: p.dimension, ...(p.portal.wait ? { portalWait: p.portal.wait } : {}), yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
-      spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id),
+      spawnPoint: p.spawnPoint, shoulders: p.shoulders, set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
     };
   }
 
@@ -294,16 +313,29 @@ export class Room {
 
   /** Players an administrator put in a mode of their own. */
   private set = new Map<string, GameMode>();
+  /** Who may not leave just yet: until which tick, and because of whom. */
+  private fights = new Map<string, { until: number; foe: string; id: string }>();
   private get baseMode(): GameMode { return this.rules.mode === 'creative' ? 'creative' : 'survival'; }
 
   applyRules(r: ServerRules): void {
+    const other = r.mode !== this.rules.mode;
     this.rules = r;
     for (const { server } of this.levels) {
+      server.world.border = r.border ?? Infinity;
+      server.hardcore = r.mode === 'hardcore';
       server.pvp = r.pvp || r.mode === 'arena';
       server.keepInventory = r.keepInventory;
     }
     if (this.arena) return;
+    for (const l of this.levels) l.server.difficultyLocked = false;
     this.server.setDifficulty(r.difficulty);
+    for (const l of this.levels) l.server.difficultyLocked = true;
+    if (!r.combatLog) for (const id of [...this.fights.keys()]) this.calm(id);
+    // Another mode: whoever was out is in again, and everyone has the hearts that go with it.
+    if (other) for (const s of this.seats.values()) if (s.p) {
+      if (this.set.get(s.p.id) === 'spectator') this.set.delete(s.p.id);
+      this.setHearts(s.p, r.mode === 'lifesteal' ? this.hearts.get(s.p.id) || HEARTS : HEARTS);
+    }
     for (const s of this.seats.values()) if (s.p && !this.set.has(s.p.id)) this.levelOf(s.p.id).server.setGameMode(s.p, this.baseMode);
   }
 
@@ -312,9 +344,79 @@ export class Room {
     if (this.arena) refuse('denied', 'Arena servers have no other modes.');
     if (mode === this.baseMode) this.set.delete(id); else this.set.set(id, mode);
     const p = this.seats.get(id)?.p;
+    if (p && p.stats.hearts <= 0) { this.hearts.set(id, HEARTS); this.setHearts(p, HEARTS); }
     if (p) this.levelOf(id).server.setGameMode(p, mode);
     else refuse('missing', 'That player is not here.');
   }
+  // --- Hearts, and fights nobody walks out of ----------------------------------------
+
+  /** The hearts everyone has on this world as a lifesteal server, kept through other modes. */
+  private hearts = new Map<string, number>();
+  private setHearts(p: ServerPlayer, n: number): void {
+    p.stats.hearts = n;
+    if (!p.stats.dead) p.stats.health = Math.min(p.stats.health, p.stats.maxHealth);
+  }
+
+  /** Killed by a player: a heart changes hands. */
+  private slain(p: ServerPlayer, foe: string): void {
+    if (this.rules.mode !== 'lifesteal' || p.name === foe) return;
+    const left = Math.max(0, p.stats.hearts - 1), say = (id: string, text: string) => this.host.notice(id, { n: 'system', text, kind: 'info' });
+    this.hearts.set(p.id, left);
+    this.setHearts(p, left);
+    const by = [...this.seats.values()].find((s) => s.p?.name === foe)?.p;
+    if (by && by.stats.hearts > 0) {
+      const now = Math.min(MAX_HEARTS, by.stats.hearts + 1);
+      say(by.id, now > by.stats.hearts ? `You took a heart from ${p.name}. You have ${now}.` : `You have ${MAX_HEARTS} hearts already, the most there are.`);
+      this.hearts.set(by.id, now);
+      this.setHearts(by, now);
+    }
+    if (left) say(p.id, `${foe} took a heart from you. You have ${left} left.`);
+    else this.host.outOfHearts(p.id, p.name);
+  }
+  /** The owner cannot be shut out of their own server: they look on. */
+  lookOn(id: string): void { this.set.set(id, 'spectator'); }
+
+  /** Two players hurt each other: neither leaves for a while. */
+  private fight(p: ServerPlayer, by: { id: string; name: string }): void {
+    const other = this.seats.get(by.id)?.p;
+    if (!this.rules.combatLog || this.arena || !other || other === p) return;
+    for (const [a, b] of [[p, other], [other, p]]) {
+      if (a.gameMode !== 'survival' || a.stats.dead) continue;
+      if (!this.fights.has(a.id)) this.host.notice(a.id, { n: 'system', text: `You are in combat with ${b.name}. Leave within ${COMBAT_SECONDS} seconds and you die${this.rules.mode === 'lifesteal' ? ' and lose a heart' : ''}.`, kind: 'warn' });
+      this.fights.set(a.id, { until: this.server.tickCount + COMBAT_SECONDS * 20, foe: b.name, id: b.id });
+      this.host.notice(a.id, { n: 'combat', seconds: COMBAT_SECONDS, foe: b.name });
+    }
+  }
+  private calm(id: string): void { if (this.fights.delete(id)) this.host.notice(id, { n: 'combat', seconds: 0 }); }
+  /** Seconds they have to stay yet. */
+  private bound(id: string): number { const f = this.fights.get(id); return f ? Math.max(0, (f.until - this.server.tickCount) / 20) : 0; }
+
+  /**
+   * They go of their own will, or their line broke. In a fight the first
+   * costs them their life; after the second they stand there until it is
+   * over, and die of it unless they are back by then.
+   */
+  quit(id: string, lost = false): void {
+    const s = this.seats.get(id), f = this.fights.get(id);
+    if (!s?.p || s.p.stats.dead || !f || this.bound(id) <= 0) { this.leave(id); return; }
+    if (lost) { s.lost = true; s.wire = NOBODY; return; }
+    const { server } = this.levelOf(id);
+    if (server.players.has(id)) server.slay(s.p, f.foe);
+    this.leave(id);
+  }
+
+  private watchFights(): void {
+    for (const id of [...this.fights.keys()]) {
+      if (this.bound(id) > 0 && !this.seats.get(id)?.p?.stats.dead) continue;
+      const s = this.seats.get(id);
+      if (s?.lost) {
+        const { foe } = this.fights.get(id)!, { server } = this.levelOf(id);
+        if (server.players.has(id)) server.slay(s.p!, foe);
+        this.leave(id);
+      } else this.calm(id);
+    }
+  }
+
   /** Other clothes: everyone is told of the player anew. */
   dress(p: ServerPlayer, o: Outfit): void {
     p.outfit = o;
@@ -398,6 +500,7 @@ export class Room {
       if (playing) {
         this.dimensions.tick();
         this.arena?.tick();
+        if (this.fights.size) this.watchFights();
         for (const s of this.seats.values()) {
           if (!s.p) continue;
           if (!this.dimensions.travelling(s.p.id)) this.levelOf(s.p.id).chunks.move(s.p.id, s.p.x, s.p.z);

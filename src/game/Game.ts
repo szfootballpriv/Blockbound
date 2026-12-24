@@ -15,6 +15,7 @@ import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
+import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
 import { PlayerStats } from '../server/PlayerStats';
@@ -189,6 +190,7 @@ export class Game {
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
   private clouds = new Clouds();
+  private edge = new WorldBorder();
   private cavern = 0;
   private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
@@ -242,6 +244,7 @@ export class Game {
     renderer.scene.add(this.chunkRenderer.group);
     renderer.scene.add(this.precipitation.mesh);
     renderer.scene.add(this.clouds.group);
+    renderer.scene.add(this.edge.group);
     this.physics = createPhysicsState(0, 100, 0);
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
@@ -726,10 +729,15 @@ export class Game {
   private fresh = false;
 
   /** The server sends us to another dimension: show nothing of this one any more, and wait for the ground over there. */
+  private border = Infinity;
+  /** How far the world goes (a server's rule), in whatever dimension. */
+  setBorder(limit: number | undefined): void { this.border = this.world.border = limit ?? Infinity; }
+
   private depart(id: string, x: number, y: number, z: number): void {
     const p = this.physics;
     this.fresh = true;
     this.showWorld(this.dimensions?.get(id)?.server.world ?? new World(dimensionType(id)));
+    this.world.border = this.border;
     Object.assign(p, { x, y, z, vx: 0, vy: 0, vz: 0, onGround: false });
     this.prev = { x, y, z };
     this.mount = null;
@@ -1223,6 +1231,7 @@ export class Game {
     }
     this.renderer.setEnvironment(env);
     const s = this.settings();
+    this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
     this.clouds.group.visible = s.clouds && !env.enclosed && submerged === 'none' && env.blindness === 0;
     if (this.clouds.group.visible) {
       // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
@@ -1688,6 +1697,8 @@ export class Game {
     this.precipitation.dispose();
     this.renderer.scene.remove(this.clouds.group);
     this.clouds.dispose();
+    this.renderer.scene.remove(this.edge.group);
+    this.edge.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
     this.renderer.scene.remove(this.orbs.mesh);

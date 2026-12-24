@@ -506,6 +506,14 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .worn b { font-weight: normal; text-shadow: var(--px) var(--px) 0 #2a2a2a; }
 .hud.spectator .worn { display: none; }
 .effect-icon img { display: block; width: calc(18 * var(--px)); height: calc(18 * var(--px)); image-rendering: pixelated; }
+.combat { position: absolute; right: calc(2 * var(--px) + env(safe-area-inset-right)); top: 42%; display: flex; align-items: center; gap: calc(3 * var(--px)); padding: calc(3 * var(--px)); padding-bottom: calc(5 * var(--px)); background: rgba(0, 0, 0, .42); pointer-events: none; }
+.combat img { width: calc(12 * var(--px)); height: calc(12 * var(--px)); image-rendering: pixelated; }
+.combat div { display: flex; flex-direction: column; line-height: 1.15; text-shadow: var(--px) var(--px) 0 #2a2a2a; }
+.combat span { font-size: calc(7 * var(--px)); color: #e0a49a; }
+.combat b { font-size: calc(9 * var(--px)); font-weight: normal; color: #ff6b57; }
+.combat i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(2 * var(--px)); background: #ff5540; transform-origin: right; }
+.combat.hidden { display: none; }
+body.touch .combat { top: calc(8px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
 body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-area-inset-right)); top: 8px; }
 body.touch:has(.btn-chat:not(.hidden)) .effects-hud { right: calc(104px + env(safe-area-inset-right)); }
 .hud .fps { transform: translateY(calc(var(--effect-rows, 0) * 26 * var(--px))); }

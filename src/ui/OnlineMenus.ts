@@ -1,6 +1,6 @@
 import { DIFFICULTIES } from '../game/protocol';
 import type { Online } from '../net/Online';
-import { HAIRS, LIMITS, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type OwnSkin, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
+import { HAIRS, LIMITS, SERVER_MODES, SHIRTS, SKINS, type Audience, type JoinInfo, type MemberInfo, type OwnProfile, type OwnSkin, type Outfit, type Privacy, type PublicProfile, type ServerInfo, type ServerMode, type ServerRules, type TalkLine, type WorldInfo } from '../net/wire';
 import { hairColour, shirtColour, skinColour } from '../engine/player/playerModel';
 import type { MatchSetup } from '../pvp/kit';
 import { itemIcon } from './icons';
@@ -25,8 +25,12 @@ export interface OnlineActions {
 }
 
 type Tab = 'servers' | 'mine' | 'friends' | 'profile';
-const MODE_NAMES: Record<ServerMode, string> = { survival: 'Survival', creative: 'Creative', arena: 'PvP Practice' };
-const MODE_ICONS: Record<ServerMode, string> = { survival: 'blockbound:grass_block', creative: 'blockbound:bricks', arena: 'blockbound:diamond_sword' };
+const MODE_NAMES: Record<ServerMode, string> = { survival: 'Survival', lifesteal: 'Lifesteal', hardcore: 'Hardcore', creative: 'Creative', arena: 'PvP Practice' };
+const NOTES: Partial<Record<ServerMode, string>> = {
+  lifesteal: 'Kill a player and take one of their hearts. Everyone starts with 10, the most is 20, and at 0 you are banned.',
+  hardcore: 'Hard difficulty and one life. Whoever dies can only watch.',
+};
+const MODE_ICONS: Record<ServerMode, string> = { survival: 'blockbound:grass_block', lifesteal: 'blockbound:enchanted_golden_apple', hardcore: 'blockbound:wither_skeleton_skull', creative: 'blockbound:bricks', arena: 'blockbound:diamond_sword' };
 const AUDIENCE: Record<Audience, string> = { everyone: 'Everyone', friends: 'Friends', nobody: 'Nobody' };
 const next = <T>(all: readonly T[], v: T): T => all[(all.indexOf(v) + 1) % all.length];
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1);
@@ -249,7 +253,7 @@ export class OnlineMenus {
     const state = s.state === 'stopped' ? '<em class="off">Stopped</em>' : `<em>${s.online}/${s.capacity}</em>`;
     return `<div class="world-entry net-server" tabindex="0" data-server="${esc(s.id)}"><img src="${itemIcon(MODE_ICONS[s.rules.mode])}" alt="">
       <div class="mid"><div class="name">${s.visibility === 'private' ? '<span class="lock" title="Private"></span>' : ''}${esc(s.name)}</div><div class="meta">${esc(s.description || `A ${MODE_NAMES[s.rules.mode]} server`)}</div>
-      <div class="meta dim">${MODE_NAMES[s.rules.mode]}${s.rules.mode === 'survival' ? `, ${DIFFICULTY_NAMES[s.rules.difficulty]}${s.rules.pvp ? ', PvP' : ''}` : ''} &middot; ${s.role === 'owner' ? 'Yours' : `by ${esc(s.owner)}`}${s.role === 'admin' ? ' &middot; Administrator' : ''}${s.visited ? ` &middot; joined ${ago(s.visited)}` : ''}</div></div>
+      <div class="meta dim">${MODE_NAMES[s.rules.mode]}${s.rules.mode === 'survival' || s.rules.mode === 'lifesteal' ? `, ${DIFFICULTY_NAMES[s.rules.difficulty]}` : ''}${(s.rules.mode === 'survival' || s.rules.mode === 'hardcore') && s.rules.pvp ? ', PvP' : ''} &middot; ${s.role === 'owner' ? 'Yours' : `by ${esc(s.owner)}`}${s.role === 'admin' ? ' &middot; Administrator' : ''}${s.visited ? ` &middot; joined ${ago(s.visited)}` : ''}</div></div>
       <div class="right">${state}${s.state === 'running' ? '<span class="lamp on" title="Running"></span>' : s.state === 'asleep' ? '<span class="lamp" title="Starts when someone joins"></span>' : '<span class="lamp off" title="Stopped"></span>'}</div></div>`;
   }
   /** A list one can choose from; twice to go in. */
@@ -305,7 +309,7 @@ export class OnlineMenus {
     let typing = 0;
     const q = body.querySelector<HTMLInputElement>('[name=query]')!;
     q.addEventListener('input', () => { clearTimeout(typing); typing = window.setTimeout(() => { this.query = q.value; this.page = 0; void this.run(null, load); }, 300); });
-    this.on(body, 'mode', () => { this.mode = next(['', 'survival', 'creative', 'arena'] as const, this.mode); this.page = 0; return load(); });
+    this.on(body, 'mode', () => { this.mode = next(['', ...SERVER_MODES], this.mode); this.page = 0; return load(); });
     this.on(body, 'sort', () => { this.sort = next(['players', 'new', 'name'] as const, this.sort); this.page = 0; return load(); });
     this.on(body, 'refresh', () => load());
     this.on(foot, 'join', () => { if (picked) this.enter(picked); join.disabled = !picked; });
@@ -396,13 +400,16 @@ export class OnlineMenus {
     const box = el.querySelector<HTMLElement>('[data-rules]')!, onOff = (b: boolean) => (b ? 'ON' : 'OFF');
     const draw = () => {
       const world = r.mode !== 'arena';
-      box.innerHTML = `${kind === 'arena' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty">Difficulty: ${DIFFICULTY_NAMES[r.difficulty]}</button>
-        <button class="btn" data-rule="pvp">Player Combat: ${onOff(r.pvp)}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button>` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
+      box.innerHTML = `${kind === 'arena' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty"${r.mode === 'hardcore' ? ' disabled' : ''}>Difficulty: ${DIFFICULTY_NAMES[r.mode === 'hardcore' ? 'hard' : r.difficulty]}</button>
+        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
       const press = (k: string, f: () => void) => box.querySelector(`[data-rule=${k}]`)?.addEventListener('click', () => { f(); draw(); drawMore(); });
-      press('mode', () => { r.mode = next(kind === 'new' ? ['survival', 'creative', 'arena'] as const : ['survival', 'creative'] as const, r.mode); });
+      press('mode', () => { r.mode = next(kind === 'new' ? SERVER_MODES : SERVER_MODES.filter((m) => m !== 'arena'), r.mode); });
       press('difficulty', () => { r.difficulty = next(DIFFICULTIES, r.difficulty); });
       press('pvp', () => { r.pvp = !r.pvp; });
       press('keepInventory', () => { r.keepInventory = !r.keepInventory; });
+      press('combatLog', () => { r.combatLog = !r.combatLog; });
+      const far = box.querySelector<HTMLInputElement>('[name=border]');
+      if (far) { far.inputMode = 'numeric'; far.addEventListener('input', () => { far.value = far.value.replace(/\D/g, ''); r.border = Number(far.value) || 0; }); }
     };
     draw();
   }

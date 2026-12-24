@@ -293,6 +293,25 @@ export class Menus {
     for (const k of ['players', 'friends', 'server', 'leave', 'kit'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
   }
 
+  /** Somebody wants to leave in the middle of a fight: what it costs, and how long until it does not. */
+  combatWarning(c: { until: number; foe: string }, heart: boolean, leave: () => void, back: () => void): void {
+    const el = this.show(`<h2>You Are in Combat!</h2>
+      <p class="mc-text" style="max-width:80vw;text-align:center">You are fighting ${esc(c.foe)}. If you leave now, you die here${heart ? ', lose a heart' : ''} and drop everything you carry.</p>
+      <p class="mc-text" data-testid="combat-wait" style="color:#ffd27a"></p>
+      <div class="btn-row"><button class="btn half" data-main data-action="stay">Keep Playing</button><button class="btn half" data-action="die"></button></div>`, { dim: true, id: 'combat' });
+    const wait = el.querySelector<HTMLElement>('[data-testid=combat-wait]')!, die = el.querySelector<HTMLButtonElement>('[data-action=die]')!;
+    const draw = () => {
+      const left = Math.ceil((c.until - performance.now()) / 1000);
+      wait.textContent = left > 0 ? `Safe to leave in ${left} s` : 'You can leave safely now.';
+      die.textContent = left > 0 ? 'Leave and Die' : 'Disconnect';
+      if (left <= 0 || !el.isConnected) clearInterval(clock);
+    };
+    const clock = setInterval(draw, 250);
+    draw();
+    el.querySelector('[data-action=stay]')!.addEventListener('click', back);
+    die.addEventListener('click', () => { clearInterval(clock); leave(); });
+  }
+
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
   pause(worldName: string, match?: { restart(): void; setup(): void; leave(): void }): void {
     const el = this.show(`

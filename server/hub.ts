@@ -124,7 +124,7 @@ export class Hub {
   end(s: Session): void {
     if (this.sessions.get(s.account.id) !== s) return;
     const id = s.account.id, friends = this.social.friendsOf(id);
-    this.away(s);
+    this.away(s, true, 'lost');
     this.sessions.delete(id);
     const party = this.social.leaveParty(id);
     this.social.unload(id);
@@ -133,12 +133,12 @@ export class Hub {
   }
 
   /** Off the server they are on, if any. */
-  private away(s: Session, tell = true): void {
+  private away(s: Session, tell = true, how: 'quit' | 'lost' | 'out' = tell ? 'quit' : 'out'): void {
     s.joining++;
     const on = s.on;
     if (!on) return;
     s.on = null;
-    on.room.leave(s.account.id);
+    if (how === 'out') on.room.leave(s.account.id); else on.room.quit(s.account.id, how === 'lost');
     if (tell) this.system(on.room, `${s.account.tag} left the game`, 'leave');
     this.who(on.room);
   }
@@ -185,6 +185,7 @@ export class Hub {
           notice: (id, n) => this.notice(id, n),
           system: (text, kind) => { const room = this.rooms.get(s.id); if (room) this.system(room, text, kind); },
           ours: (q) => this.lease.check(q),
+          outOfHearts: (id, name) => void this.outOfHearts(s.id, id, name).catch((e) => console.error('Shutting somebody out failed:', e)),
           failed: () => { const room = this.rooms.get(s.id); if (room) this.drop(room, 'error', 'The server ran into a problem and closed. What was built has been kept. Try joining again.'); },
         };
         const room = await Room.open(s.id, s.rules, await this.directory.meta(s), s.rules.mode === 'arena' ? s.rules.arena! : null, this.db, this.workers, host);
@@ -272,6 +273,18 @@ export class Hub {
     this.notice(who.id, { n: 'role', role: roleOf(t.on.place) });
     this.who(t.on.room);
   }
+  /** The last heart is gone: banned, until the owner says otherwise. */
+  private async outOfHearts(id: string, account: string, tag: string): Promise<void> {
+    const server = await this.directory.byId(id), room = this.rooms.get(id);
+    if (server.owner === account) { room?.lookOn(account); this.notice(account, { n: 'system', text: 'You have no hearts left. This server is yours, so you may look on. Set yourself to Survival under Server to begin anew.', kind: 'warn' }); return; }
+    const who = await this.accounts.byId(account);
+    if (!who) return;
+    await this.directory.ban(server, who, null, 'Out of hearts');
+    if (room) this.system(room, `${tag} has no hearts left and is out`, 'warn');
+    this.putOut(server, who, 'banned', 'You have no hearts left. You are banned from this server until its owner lets you back in.');
+    this.push([account]);
+  }
+
   private putOut(server: ServerRecord, who: Account, reason: 'kicked' | 'banned', text: string): boolean {
     const t = this.sessions.get(who.id);
     if (t?.on?.server.id !== server.id) return false;

@@ -46,6 +46,11 @@ export class World {
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
 
+  /** Nothing that moves gets farther from the middle than this (see ServerRules.border). */
+  border = Infinity;
+  /** Does this block lie within the border? */
+  within(x: number, z: number): boolean { return x >= -this.border && x < this.border && z >= -this.border && z < this.border; }
+
   /** The lowest blocks there are here. */
   readonly minY: number;
 

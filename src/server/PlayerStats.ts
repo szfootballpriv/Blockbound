@@ -77,6 +77,8 @@ export interface SavedStats {
  * multiplayer server simply ticks every player's stats.
  */
 export class PlayerStats {
+  /** How many hearts they have of their own (lifesteal servers give and take them). */
+  hearts = MAX_HEALTH / 2;
   health = MAX_HEALTH;
   /** Extra (yellow) health from golden apples, lost first and never healed (vanilla absorption amount). */
   absorption = 0;
@@ -122,10 +124,10 @@ export class PlayerStats {
     return this.fire > 0;
   }
 
-  /** Ten hearts, and two more for each level of Health Boost. */
+  /** Their hearts, and two more for each level of Health Boost. */
   get maxHealth(): number {
     const e = this.effects.get('health_boost');
-    return MAX_HEALTH + (e ? 4 * (e.amplifier + 1) : 0);
+    return Math.max(1, this.hearts) * 2 + (e ? 4 * (e.amplifier + 1) : 0);
   }
 
   get hurtable(): boolean {
@@ -370,7 +372,6 @@ export class PlayerStats {
 
   /** Back to full health and food after respawning (vanilla gives a fresh player). */
   reset(): void {
-    this.health = MAX_HEALTH;
     this.food = MAX_FOOD;
     this.saturation = 5;
     this.exhaustion = 0;
@@ -383,6 +384,7 @@ export class PlayerStats {
     this.dead = false;
     this.deathTime = 0;
     this.removeEffect();
+    this.health = this.maxHealth;
     this.absorption = 0;
     this.xp.level = this.xp.progress = this.xp.total = 0;
   }

@@ -296,7 +296,7 @@ export class App {
     document.documentElement.style.setProperty('--ui-scale', String(scale));
   }
 
-  private setHelpers(s: Settings): void { this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor }); }
+  private setHelpers(s: Settings): void { this.hud.setHelpers({ lowFire: s.lowFire, effectTimes: s.showEffectTimes, armor: s.showArmor, combat: s.showCombat }); }
 
   private onSettingsChanged(s: Settings, key: keyof Settings): void {
     saveSettings(s);
@@ -304,7 +304,7 @@ export class App {
     if (key === 'renderScale' || key === 'renderDistance' || key === 'dynamicResolution') { this.pace.reset(); this.renderer.setPaceScale(1); }
     if (key === 'guiScale') this.applyUiScale();
     if (key === 'fullscreen') void setFullscreen(s.fullscreen);
-    if (key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor') this.setHelpers(s);
+    if (key === 'lowFire' || key === 'showEffectTimes' || key === 'showArmor' || key === 'showCombat') this.setHelpers(s);
     if (/olume$|^muted$|^musicFrequency$/.test(key)) this.setVolumes(s);
     if (key === 'touchButtonSize') this.touch.applySize();
     if (key === 'touchControls') {
@@ -399,6 +399,8 @@ export class App {
       const text = i.kind === 'party' ? `${i.fromTag} invites you to a party` : `${i.fromTag} invites you to ${i.server!.name}`;
       if (this.game?.link) o.line('info', `${text}. See Friends in the game menu.`); else this.hud.toast(text);
     };
+    o.onRules = (r) => { const g = this.game; if (!g?.link) return; g.setBorder(r.border); this.hud.setHardcore(this.oneLife(g)); };
+    o.onCombat = (c) => { if (this.game?.link) this.hud.setCombat(c); };
     o.onMatch = (v) => this.matchHud.setVisible(!!v && !!this.game?.link);
     o.onLeft = (n) => {
       const g = this.game, id = g?.link?.info.server.id;
@@ -550,7 +552,9 @@ export class App {
       ready?.(game);
       this.hud.invalidate();
       this.hud.setInventory(game.inventory, false);
-      this.hud.setHardcore(!!meta.hardcore);
+      if (link) game.setBorder(this.online.rules?.border);
+      this.hud.setHardcore(this.oneLife(game));
+      this.hud.setCombat(link ? this.online.combat : null);
       this.applyGameMode();
       this.hud.setVisible(true);
       this.input.releaseAll();
@@ -559,7 +563,7 @@ export class App {
       this.touch.enabled = this.touchMode && !dead;
       this.touch.setVisible(this.touchMode && !dead);
       this.touch.reset();
-      if (dead) this.deathScreen.show('Player died', !!meta.hardcore, game.score);
+      if (dead) this.deathScreen.show('Player died', this.oneLife(game), game.score);
       else if (!this.touchMode) void this.kbm.lock();
       this.lastFrame = performance.now();
     } catch (e) {
@@ -595,7 +599,10 @@ export class App {
       this.menus.pauseOnline(g.link.info.server.name, invites.length + friends.filter((f) => f.status === 'asks').length, {
         players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
         ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
-        leave: () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); },
+        leave: () => {
+          const go = () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); }, c = this.online.combat;
+          if (c && c.until > performance.now() && g.mode === 'survival') this.menus.combatWarning(c, this.online.rules?.mode === 'lifesteal', go, () => this.pause()); else go();
+        },
       });
       return;
     }
@@ -701,8 +708,11 @@ export class App {
     this.touch.reset();
     this.touch.enabled = false;
     this.touch.setVisible(false);
-    this.deathScreen.show(message, !!g.meta.hardcore, score);
+    this.deathScreen.show(message, this.oneLife(g), score);
   }
+
+  /** Is this a world of one life: a hardcore world, or a server in that mode? */
+  private oneLife(g: Game): boolean { return !!g.meta.hardcore || (!!g.link && this.online.rules?.mode === 'hardcore'); }
 
   private onRespawn(): void {
     const g = this.game;

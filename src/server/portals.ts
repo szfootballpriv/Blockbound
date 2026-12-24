@@ -124,7 +124,7 @@ export class Portals {
 
   /** The place in another dimension that belongs to one here. */
   private beyond(to: GameServer, b: { x: number; y: number; z: number }): { x: number; y: number; z: number } {
-    const k = this.s.world.dimension.scale / to.world.dimension.scale, clamp = (v: number) => Math.max(-FAR, Math.min(FAR, v * k));
+    const k = this.s.world.dimension.scale / to.world.dimension.scale, far = Math.max(0, Math.min(FAR, to.world.border - 17)), clamp = (v: number) => Math.max(-far, Math.min(far, v * k));
     return { x: clamp(b.x), y: b.y, z: clamp(b.z) };
   }
 

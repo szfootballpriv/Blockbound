@@ -76,6 +76,17 @@ const LAVA_ACCEL = 0.02;
 export interface BlockSource {
   /** Block at a position; unloaded chunks must return `fallback`. */
   getBlockOr(x: number, y: number, z: number, fallback: number): number;
+  /** How far from the middle the world goes on, for all that moves. */
+  readonly border?: number;
+}
+
+/** The border's four walls, as solid as blocks for whoever is not beyond them already. */
+function addBorder(limit: number, box: Box, out: Box[]): void {
+  const far = { minX: -Infinity, minY: -Infinity, minZ: -Infinity, maxX: Infinity, maxY: Infinity, maxZ: Infinity };
+  if (box.maxX > limit) out.push({ ...far, minX: limit });
+  if (box.minX < -limit) out.push({ ...far, maxX: -limit });
+  if (box.maxZ > limit) out.push({ ...far, minZ: limit });
+  if (box.minZ < -limit) out.push({ ...far, maxZ: -limit });
 }
 
 export interface PhysicsState {
@@ -188,6 +199,7 @@ export const backOf = (x: number, top: number, z: number, halfWidth: number): Bo
 export function collectCollisions(world: BlockSource, box: Box, out: Box[] = []): Box[] {
   out.length = 0;
   for (const b of bodies) if (boxesIntersect(b, box)) out.push(b);
+  if (world.border !== undefined && world.border !== Infinity) addBorder(world.border, box, out);
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
   // One row further down: fences and walls reach half a block into the cell above them.
   const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);
@@ -461,6 +473,8 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     moveRelative(s, strafe, forward, speed, input.yaw);
     if (s.noClip) {
       s.x += s.vx; s.y += s.vy; s.z += s.vz;
+      const end = (world.border ?? Infinity) - PLAYER_WIDTH / 2;
+      s.x = Math.max(-end, Math.min(end, s.x)); s.z = Math.max(-end, Math.min(end, s.z));
       s.onGround = false;
       s.horizontalCollision = false;
       s.vy *= 0.6;

@@ -42,7 +42,7 @@ function stab(server: GameServer, p: ServerPlayer, f: Fighter, weapon: ItemStack
     else {
       f.stats.lastAttacker = p.name;
       ({ dealt, fresh } = server.strike(f, damage, 'player', p));
-      if (dealt > 0) { f.foe = { name: p.name, tick: server.tickCount }; server.rules?.struck?.(p, dealt); }
+      if (dealt > 0) { server.fought(f, p); server.rules?.struck?.(p, dealt); }
     }
   }
   if (does.push && (fresh || !does.hurt)) {

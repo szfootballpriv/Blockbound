@@ -2,6 +2,7 @@ import { liveLook } from '../engine/liveLooks';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import type { StatsSnapshot } from '../game/protocol';
+import { COMBAT_SECONDS } from '../net/wire';
 import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
 import { EffectsHud } from './effectsView';
@@ -68,6 +69,7 @@ export class Hud {
       <div class="fps hidden"></div>
       <div class="coords hidden" data-testid="coords"></div>
       <div class="worn hidden" data-testid="armor-durability"></div>
+      <div class="combat hidden" data-testid="combat-timer" role="timer"><img alt="" src="${itemIcon('blockbound:iron_sword')}"><div><span>In combat</span><b></b></div><i></i></div>
       <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
       <div class="net-lag hidden" role="status"></div>
       <div class="mode-label"></div>
@@ -262,6 +264,7 @@ export class Hud {
 
   /** Per frame: animate the bars at 20 Hz (low-health jiggle, hunger shake, blinking). */
   update(now: number): void {
+    if (this.combat) this.drawCombat(now);
     if (!this.stats || this.creative) return;
     if (now - this.lastTickAt < 50) return;
     this.lastTickAt = now;
@@ -393,8 +396,23 @@ export class Hud {
     this.modeLabel.textContent = text;
   }
 
+  /** In a fight with a player: how long one may not leave yet (null: over). */
+  setCombat(c: { until: number; foe: string } | null): void { this.combat = c; this.drawCombat(performance.now()); }
+  private combat: { until: number; foe: string } | null = null;
+  private combatOn = true;
+  private drawCombat(now: number): void {
+    const el = this.root.querySelector<HTMLElement>('.combat')!, left = this.combat ? (this.combat.until - now) / 1000 : 0, on = this.combatOn && left > 0;
+    if (el.classList.contains('hidden') === on) el.classList.toggle('hidden', !on);
+    if (!on) return;
+    const text = `${Math.ceil(left)}s`, b = el.querySelector('b')!;
+    if (b.textContent !== text) b.textContent = text;
+    el.querySelector<HTMLElement>('i')!.style.transform = `scaleX(${Math.max(0, Math.min(1, left / COMBAT_SECONDS))})`;
+  }
+
   /** Low flames, times under the effects, and the armor on the left: as the player wants them. */
-  setHelpers(o: { lowFire: boolean; effectTimes: boolean; armor: boolean }): void {
+  setHelpers(o: { lowFire: boolean; effectTimes: boolean; armor: boolean; combat: boolean }): void {
+    this.combatOn = o.combat;
+    this.drawCombat(performance.now());
     this.fire.classList.toggle('low', o.lowFire);
     this.effects.timed = o.effectTimes;
     this.root.classList.toggle('effects-timed', o.effectTimes);
