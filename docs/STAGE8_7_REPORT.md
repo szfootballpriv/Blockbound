@@ -55,6 +55,8 @@ your real one, and the line between you and the United States is not in it.
 
 **Gorilla troops.** The silverback leads: the troop keeps to him, and only he has young. About a third of the others are blackbacks, young males with a crest and a dark back. Once in ten to twenty minutes one of them may challenge him. In 40 tried challenges the young male won 16. Whoever wins leads, his back turns silver, and he beats his chest. A beaten silverback keeps away from the troop and may come back after a day to try again. When a leader dies, the nearest male takes over.
 
+**Lions.** Males have a mane, females have none, and only a male and a female have cubs, also when you feed them. Every pride comes with at least one of each.
+
 **Healing.** Eating gives health back, one point a second while nothing is hurting it: a whole meal up to 60 % of its health, a bite 25 %. Farm animals too: fed by hand 40 %, grazing 25 %. A hurt animal takes food even when it is not in the mood for young.
 
 **Meat.** Nine animals leave meat of their own.

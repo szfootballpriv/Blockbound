@@ -34,7 +34,7 @@ import './tamable'; // so do wolves
 import './rabbit';
 import './parrot';
 import './polarBear';
-import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed } from './family';
+import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed, wrongPair } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
 import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, rivalPause, scavenges, soothe, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
@@ -2157,6 +2157,7 @@ export class MobManager implements MobEnv {
     if (a.steed && a.type !== 'strider') return horsesMate(a, b);
     // vanilla Wolf.canMate: both tamed, and the partner not sitting.
     if (a.def.tameable && (!a.tame || !b.tame || b.sitting)) return false;
+    if (wrongPair(a, b)) return false;
     return a !== b && a.type === b.type && a.alive && b.alive && a.inLove > 0 && b.inLove > 0 && !a.baby && !b.baby;
   }
 

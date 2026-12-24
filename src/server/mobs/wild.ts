@@ -1309,9 +1309,9 @@ export function wildThrow(m: Mob, x: number, z: number, steady: number): [number
 
 // --- Where they come up ------------------------------------------------------------------------
 
-/** One look for each: a third of lions have a mane, the first of a troop of gorillas is its silverback, the second a mother, and of the others a third are young males. */
+/** One look for each: the first of a pride has a mane, the second is a lioness, and of the others one in five has one; the first of a troop of gorillas is its silverback, the second a mother, and of the others a third are young males. */
 export function wildVariant(type: string, nth: number, rand: () => number): string {
-  if (type === 'lion') return nth === 0 || rand() < 0.2 ? 'male' : 'female';
+  if (type === 'lion') return nth === 0 || (nth > 1 && rand() < 0.2) ? 'male' : 'female';
   if (type === 'gorilla') return nth === 0 ? 'silverback' : nth === 1 || rand() < 0.65 ? 'black' : 'blackback';
   if (type === 'elephant') return nth !== 0 && rand() < 0.4 ? 'bull' : 'cow';
   return '';
