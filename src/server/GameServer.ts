@@ -1149,7 +1149,13 @@ export class GameServer {
       this.releaseShoulders(p); // vanilla Player.hurt
       const dir = from ? Math.atan2(from.z - p.z, from.x - p.x) * 180 / Math.PI : undefined;
       p.send({ t: 'hurt', amount: dealt, cause, dir });
-      if (p.stats.dead) this.die(p);
+      if (p.stats.dead) {
+        // Whoever dealt the last blow, or shot it, did it, even when it was the only one.
+        const by = from as { id?: unknown; name?: string; inventory?: unknown; owner?: unknown; ownerName?: string } | undefined;
+        const who = by && (by.inventory && typeof by.id === 'string' ? { id: by.id, name: by.name! } : typeof by.owner === 'string' && by.ownerName ? { id: by.owner, name: by.ownerName } : null);
+        if (who && who.id !== p.id) p.foe = { name: who.name, tick: this.tickCount };
+        this.die(p);
+      }
     }
     return { dealt, fresh, blocked };
   }

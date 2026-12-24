@@ -379,7 +379,7 @@ export class Room {
   /** Two players hurt each other: neither leaves for a while. */
   private fight(p: ServerPlayer, by: { id: string; name: string }): void {
     const other = this.seats.get(by.id)?.p;
-    if (!this.rules.combatLog || this.arena || !other || other === p) return;
+    if (!this.rules.combatLog || this.arena || !other || other === p || p.stats.dead) return;
     for (const [a, b] of [[p, other], [other, p]]) {
       if (a.gameMode !== 'survival' || a.stats.dead) continue;
       if (!this.fights.has(a.id)) this.host.notice(a.id, { n: 'system', text: `You are in combat with ${b.name}. Leave within ${COMBAT_SECONDS} seconds and you die${this.rules.mode === 'lifesteal' ? ' and lose a heart' : ''}.`, kind: 'warn' });
@@ -407,11 +407,13 @@ export class Room {
 
   private watchFights(): void {
     for (const id of [...this.fights.keys()]) {
-      if (this.bound(id) > 0 && !this.seats.get(id)?.p?.stats.dead) continue;
-      const s = this.seats.get(id);
+      const s = this.seats.get(id), { foe, id: other } = this.fights.get(id)!, them = this.seats.get(other)?.p;
+      // Over when the time is up, or with the death of either.
+      const over = !s?.p || s.p.stats.dead || !them || them.stats.dead;
+      if (!over && this.bound(id) > 0) continue;
       if (s?.lost) {
-        const { foe } = this.fights.get(id)!, { server } = this.levelOf(id);
-        if (server.players.has(id)) server.slay(s.p!, foe);
+        const { server } = this.levelOf(id);
+        if (!over && server.players.has(id)) server.slay(s.p!, foe);
         this.leave(id);
       } else this.calm(id);
     }
