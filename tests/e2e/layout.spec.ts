@@ -147,7 +147,7 @@ test('HUD and container screens fit and do not overlap at 800x600 to 2560x1440',
 });
 
 test('the table, anvil, grindstone, brewing stand, smithing table and loom fit at the same sizes, and the experience bar stays clear of its neighbours', async ({ page }) => {
-  test.setTimeout(240_000);
+  test.setTimeout(360_000); // six screens at every size, drawn without a graphics card
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'stage4-layout' });
   await waitIdle(page);
