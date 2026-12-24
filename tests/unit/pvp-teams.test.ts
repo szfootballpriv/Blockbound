@@ -65,8 +65,9 @@ describe('two sides in an arena', () => {
     d.run(5);
     expect(d.match.state.phase).toBe('fight');
     expect(s.players.get('a1')!.stats.dead).toBe(true);
-    d.run(40);
     const me = s.players.get('a1')!;
+    // (Looked at in that moment: this body has nobody at the keys who would stay up there.)
+    for (let i = 0; i < 40 && me.gameMode !== 'spectator'; i++) d.run(1);
     expect(me.gameMode).toBe('spectator');
     expect(me.stats.dead).toBe(false);
     expect(me.y).toBeGreaterThan(FLOOR + 3);

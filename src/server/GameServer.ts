@@ -102,7 +102,7 @@ export interface ServerPlayer {
   op: boolean;
   inventory: Inventory;
   stats: PlayerStats;
-  breaking: { x: number; y: number; z: number; startTick: number; /** The same by the player's own clock (MoveGuard.stepsOf). */ startStep?: number } | null;
+  breaking: { x: number; y: number; z: number; startTick: number; /** The same by the clock on the wall (ms). */ startAt?: number } | null;
   /** Blocks it said it broke before their time had come: they break when it has. */
   late: { x: number; y: number; z: number; startTick: number; at: number; /** Which of their counted messages it was: not confirmed before it is done (see server/room.ts). */ n?: number }[];
   /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
@@ -202,7 +202,7 @@ const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
 
 /** So many blocks may wait for their time to break (see breakBlock). */
-const MAX_LATE = 12;
+const MAX_LATE = 24;
 /** What nobody may do while a match counts down. */
 const FROZEN_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['attack', 'startUse', 'placeBlock', 'useItem', 'startBreak', 'breakBlock', 'extinguish', 'interact', 'drop']);
 
@@ -716,7 +716,7 @@ export class GameServer {
         if (p.using?.hand === 'main' && p.using.slot !== p.inventory.selected) this.stopUsing(p, false);
         return;
       case 'startBreak':
-        p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount, startStep: this.guard?.stepsOf(p) };
+        p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount, startAt: performance.now() };
         return;
       case 'extinguish':
         this.extinguish(p, msg.x, msg.y, msg.z);
@@ -3082,8 +3082,8 @@ export class GameServer {
       const needed = breakTicks(id, 'survival', true, false, held, { haste: levelOf(p, 'haste') });
       // Allow generous slack for latency, but refuse instamining.
       const time = Math.floor(needed * 0.7), due = started === null ? Infinity : started + time;
-      // (By the player's own clock as well: a slow server must not take longer over a block than they did.)
-      const dug = started !== null && b!.startStep !== undefined && this.guard ? this.guard.stepsOf(p) - b!.startStep : 0;
+      // (By the clock on the wall as well: a server that is behind must not take longer over a block than they did.)
+      const dug = started !== null && b!.startAt !== undefined && this.guard ? (performance.now() - b!.startAt) / 50 : 0;
       if (needed > 1 && this.tickCount < due && dug < time) {
         // Messages held up on the way may arrive close together: then it breaks when its time has come (vanilla hasDelayedDestroy), one after the other.
         if (this.guard && started !== null && time < 200 && p.late.length < MAX_LATE) { p.late.push({ x, y, z, startTick: started, at: Math.max(due, (before?.at ?? 0) + time) }); return false; }

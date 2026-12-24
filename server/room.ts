@@ -348,7 +348,8 @@ export class Room {
     if (this.arena) return;
     for (const l of this.levels) l.server.difficultyLocked = false;
     this.server.setDifficulty(r.difficulty);
-    for (const l of this.levels) l.server.difficultyLocked = true;
+    // For good in Hardcore, as in vanilla; elsewhere operators may change it while they play.
+    for (const l of this.levels) l.server.difficultyLocked = r.mode === 'hardcore';
     if (!r.combatLog) for (const id of [...this.fights.keys()]) this.calm(id);
     // Another mode: whoever was out is in again, and everyone has the hearts that go with it.
     if (other) for (const s of this.seats.values()) if (s.p) {

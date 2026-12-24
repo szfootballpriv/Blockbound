@@ -99,6 +99,15 @@ describe('blocks, items and fights', () => {
     cheat.now({ t: 'breakBlock', x: X - 3, y: Y, z: Z });
     await wait(50);
     expect(room.world.getBlock(X - 3, Y, Z)).toBe(B.DIRT);
+    // "Look how much time went by": a second's worth of moves in one moment.
+    await until(() => room.world.getBlock(X - 3, Y, Z) === B.AIR, 3000);
+    room.world.setBlock(X - 3, Y, Z, B.DIRT);
+    const p = body();
+    cheat.now({ t: 'startBreak', x: X - 3, y: Y, z: Z });
+    for (let i = 0; i < 20; i++) cheat.now({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch, onGround: true, flying: false, tp: p.teleportId });
+    cheat.now({ t: 'breakBlock', x: X - 3, y: Y, z: Z });
+    await wait(50);
+    expect(room.world.getBlock(X - 3, Y, Z)).toBe(B.DIRT);
   }, 10_000);
 
   it('no items out of nothing', async () => {

@@ -32,8 +32,6 @@ interface State {
   /** How fast it would be falling had none of its moves been refused. */
   fall: number;
   tokens: number; at: number;
-  /** How many moves came, as many as time allowed: the player's own clock, which goes on while the line or the server stands still. */
-  steps: number;
   /** Pushes sent, not yet seen in a move; each may explain three, for something else may look like it first. */
   pushes: { v: Vec; add: boolean; until: number; uses: number }[];
   gaits: [Gait, Gait]; gaitTick: number;
@@ -69,13 +67,11 @@ export class MoveGuard {
     let s = this.states.get(p.id);
     if (!s) {
       const g = this.gait(p);
-      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), steps: 0, pushes: [], gaits: [g, g], gaitTick: this.tick(), refused: 0, fresh: true, own: false });
+      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), refused: 0, fresh: true, own: false });
     }
     return s;
   }
   forget(id: string): void { this.states.delete(id); }
-  /** The player's own clock, in ticks. */
-  stepsOf(p: ServerPlayer): number { return this.state(p).steps; }
   refusedOf(id: string): number { return this.states.get(id)?.refused ?? 0; }
 
   /** What the server tells a player that changes how it moves. */
@@ -180,7 +176,6 @@ export class MoveGuard {
     if (p.gameMode === 'spectator') return d <= SPECTATOR_LIMIT && Math.abs(dy) <= SPECTATOR_LIMIT ? null : this.refuse(p, m, s, 'far');
     if (s.tokens < 1) return this.refuse(p, m, s, 'often');
     s.tokens--;
-    s.steps++;
     const g = this.recentGait(p, s), t = this.tick();
     const mayFly = p.gameMode === 'creative', flying = mayFly && (m.flying || s.flying);
     const feet = { x: p.x, y: p.y, z: p.z };
