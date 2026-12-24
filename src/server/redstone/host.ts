@@ -9,7 +9,8 @@ import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import type { SoundName } from '../../audio/names';
 import type { GameServer } from '../GameServer';
 import type { ChestMenu } from '../menus';
-import type { RedstoneHost, Weight } from './engine';
+import type { Pushed, RedstoneHost, Weight } from './engine';
+import { canSurvive } from '../../world/rules';
 
 /** How full something is (vanilla getRedstoneSignalFromContainer): 0 when empty, else 1 to 15. */
 export function fullness(items: readonly (ItemStack | null)[]): number {
@@ -60,6 +61,11 @@ export function redstoneHost(s: GameServer): RedstoneHost {
       s.fxAt('note', x + 0.5, y + 1.2, z + 0.5, note);
     },
     prime: (x, y, z) => s.lightTnt(x, y, z),
+    wreck: (x, y, z) => s.wreck(x, y, z),
+    quietly: (cells, f) => s.quietly(cells, f),
+    holds: (x, y, z, id) => canSurvive(s.sim.reader, x, y, z, id),
+    moving: (all) => s.setOff(all),
+    bodies: () => bodiesOf(s),
   };
 }
 
@@ -73,6 +79,15 @@ function* weightsOf(s: GameServer): Iterable<Weight> {
   for (const f of e.falling.values()) yield { x: f.x, y: f.y, z: f.z, width: 0.98, height: 0.98, thing: true };
   for (const a of e.arrows.values()) yield { x: a.x, y: a.y, z: a.z, width: 0.5, height: 0.5, thing: true, arrow: true };
   for (const t of e.thrown.values()) yield { x: t.x, y: t.y, z: t.z, width: 0.25, height: 0.25, thing: true };
+}
+
+/** Whatever a piston can push, as it is on the server. (Players are pushed by their own game: it says where they are.) */
+function* bodiesOf(s: GameServer): Iterable<Pushed> {
+  for (const m of s.mobs.mobs.values()) if (!m.removed && !m.vehicle) yield { at: m, half: m.width / 2, height: m.height };
+  const e = s.entities;
+  for (const i of e.items.values()) yield { at: i, half: 0.125, height: 0.25 };
+  for (const o of e.orbs.values()) yield { at: o, half: 0.25, height: 0.5 };
+  for (const f of e.falling.values()) yield { at: f, half: 0.49, height: 0.98 };
 }
 
 /** What a comparator reads from a block (vanilla getAnalogOutputSignal). */

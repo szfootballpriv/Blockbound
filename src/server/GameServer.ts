@@ -26,13 +26,13 @@ import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { BlockUses } from './BlockUses';
 import { Redstone } from './redstone/engine';
 import { byHand, redstoneHost } from './redstone/host';
-import { KIND, STRING } from '../world/signals';
+import { DX, DY, DZ, FACES, HEAD, KIND, PISTON, STRING } from '../world/signals';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
 import { PlayerSync } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, type MobEvent } from '../game/protocol';
-import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn } from '../player/physics';
+import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { MAX_Y, MIN_Y } from '../world/constants';
@@ -47,7 +47,8 @@ import { bowPower } from './mobs/monsters';
 import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
 import { fireStateAt } from './fire';
-import { explode, type Blast } from './explosions';
+import { explode, wholeOf, type Blast } from './explosions';
+import { headOf, packMoving, type Moving } from '../world/moving';
 import { BlockEntityManager, type Chest } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
@@ -530,7 +531,7 @@ export class GameServer {
       // (Water takes them without a sound: vanilla FlowingFluid.beforeDestroyingBlock only drops them.)
       if (ch.id === AIR) this.breakFx(ch.x, ch.y, ch.z, ch.prev);
       if (def.survive === 'double_upper') return; // the lower half carries the loot
-      for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand)) this.entities.popResource(ch.x, ch.y, ch.z, s);
+      for (const s of ch.prev === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(ch.prev, null, rand, true)) this.entities.popResource(ch.x, ch.y, ch.z, s);
     });
   }
 
@@ -604,12 +605,14 @@ export class GameServer {
     this.tickCount++;
     this.redstone.tick();
     this.sim.tick();
+    this.redstone.pistons.run();
     this.blockEntities.tick();
     this.uses.tick();
     this.portals.ready();
     this.entities.tick();
     this.fishing.tick();
     this.mobs.tick();
+    this.redstone.pistons.advance();
     // Whoever has not moved treads on nothing new; now and then all are looked at, for what was put under them.
     const all = this.tickCount % 10 === 0;
     for (const e of this.redstone.host.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.redstone.tread(e);
@@ -849,10 +852,8 @@ export class GameServer {
 
   // --- Movement, falling and exhaustion -------------------------------------
 
-  /** How much of a fall is felt on the block at someone's feet (vanilla HayBlock.fallOn: a fifth). */
-  private softness(x: number, y: number, z: number): number {
-    return B.isHay(this.world.getBlock(Math.floor(x), Math.floor(y - 0.2), Math.floor(z))) ? 0.2 : 1;
-  }
+  /** How much of a fall is felt on the block at someone's feet (vanilla fallOn: on hay and honey a fifth, on slime nothing). */
+  private softness(p: ServerPlayer): number { return softness(onto(this.world, p), p.sneaking); }
 
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
@@ -888,7 +889,7 @@ export class GameServer {
     // Water and climbing vines break a fall, and so does a sweet berry bush (vanilla makeStuckInBlock resets it).
     const falling = p.stats.fallDistance;
     const caught = stuckIn(this.world, p.x, p.y, p.z, PLAYER_WIDTH / 2, poseHeight(p.sneaking)) >= 0;
-    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught, flying: p.flying }, this.softness(p.x, p.y, p.z));
+    const fall = p.stats.updateFall(dy, p.onGround, { inWater: inWater || isClimbing(this.world, p) || caught || (dy < 0 && dy > -0.2 && byHoney(this.world, p, PLAYER_WIDTH / 2, poseHeight(p.sneaking))), flying: p.flying }, this.softness(p));
     // Landing on farmland can trample it back to dirt (vanilla FarmBlock.fallOn: chance fallDistance - 0.5).
     if (p.onGround && falling > 0.5) {
       const bx = Math.floor(p.x), by = Math.floor(p.y - 0.2), bz = Math.floor(p.z);
@@ -1525,6 +1526,30 @@ export class GameServer {
     for (const [x, y, z] of cells) this.noDrop.add(`${x},${y},${z}`);
     for (const [x, y, z] of cells) this.world.setBlock(x, y, z, B.remnant(this.world.getBlock(x, y, z)));
     for (const [x, y, z] of cells) this.noDrop.delete(`${x},${y},${z}`);
+  }
+
+  /** While `f` runs, what is taken from these cells leaves nothing. */
+  quietly(cells: readonly { x: number; y: number; z: number }[], f: () => void): void {
+    const keys = cells.map((c) => `${c.x},${c.y},${c.z}`);
+    for (const k of keys) this.noDrop.add(k);
+    try { f(); } finally { for (const k of keys) this.noDrop.delete(k); }
+  }
+  /** A block breaks by itself, and drops what it drops without a tool. */
+  wreck(x: number, y: number, z: number): void {
+    const id = this.world.getBlock(x, y, z);
+    if (id === AIR) return;
+    const { whole, loot } = wholeOf(this, x, y, z, id);
+    this.clearQuietly(whole);
+    if (FLUID_KIND[id] || FIRE_AGE[id] >= 0) return;
+    this.breakFx(x, y, z, id);
+    for (const st of id === B.COBWEB ? [{ item: 'blockbound:string', count: 1 }] : lootFor(loot, null, this.rand, true)) this.entities.popResource(x, y, z, st);
+  }
+  /** Blocks have set off on their way: whoever has a copy of the world is told. (Single player shares the world itself.) */
+  setOff(all: readonly Moving[]): void {
+    if (!all.length || !this.guard) return;
+    const msg: ServerMessage = { t: 'moving', d: all.flatMap(packMoving) }, { x, z } = all[0];
+    for (const p of this.players.values()) if (Math.abs(p.x - x) < 200 && Math.abs(p.z - z) < 200) p.send(msg);
+    this.guard.pistons(all);
   }
 
   // --- Beds and sleeping ------------------------------------------------------------
@@ -3135,6 +3160,8 @@ export class GameServer {
     const silk = p.gameMode === 'survival' && enchantLevel(held, 'silk_touch') > 0;
     const carried = hive && silk ? { honey: B.HIVE_STATE[id]!.honey, bees: hive.bees.splice(0) } : null;
     const bees = hive?.empty(this.blockEntities.hiveHost!) ?? [];
+    // In creative the head of a piston takes the rest along, and nothing is left of it (vanilla PistonHeadBlock.playerWillDestroy).
+    if (KIND[id] === HEAD && p.gameMode === 'creative') { const f = FACES[id] ^ 1, b = [x + DX[f], y + DY[f], z + DZ[f]] as [number, number, number]; if (KIND[this.world.getBlock(...b)] === PISTON && headOf(this.world.getBlock(...b)) === id) this.clearQuietly([b]); }
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).

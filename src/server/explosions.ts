@@ -95,18 +95,24 @@ export function explode(s: GameServer, b: Blast): void {
   }
 }
 
+/** A thing of two halves goes whole, and drops once: its cells, and the block that says what it drops. */
+export function wholeOf(s: GameServer, x: number, y: number, z: number, id: number): { whole: [number, number, number][]; loot: number } {
+  const w = s.world, door = B.DOOR_STATE[id], whole: [number, number, number][] = [[x, y, z]];
+  let loot = id;
+  if (door) { const oy = door.half === 'upper' ? y - 1 : y + 1, o = w.getBlock(x, oy, z); if (B.DOOR_STATE[o]?.kind === door.kind) { if (door.half === 'upper') loot = o; whole.push([x, oy, z]); } }
+  if (BLOCKS[id].survive === 'bed') { const [dx, dz] = bedPartnerStep(id); if (w.getBlock(x + dx, y, z + dz) === partnerOf(id)) whole.push([x + dx, y, z + dz]); }
+  // What a piston has on its way breaks as what it is.
+  if (id === B.MOVING) { const m = w.moving.at(x, y, z); loot = m && (!m.source || !m.extending) ? m.id : AIR; }
+  return { whole, loot };
+}
+
 function breakCells(s: GameServer, b: Blast, cells: [number, number, number][]): void {
   const w = s.world, by = b.by, piles: { stack: ItemStack; x: number; y: number; z: number }[] = [];
   for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(s.rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
   for (const [x, y, z] of cells) {
     const id = w.getBlock(x, y, z);
     if (id === AIR || FLUID_KIND[id]) continue; // (went with its other half)
-    // A thing of two halves goes whole, and drops once.
-    const door = B.DOOR_STATE[id];
-    let loot = id;
-    const whole: [number, number, number][] = [[x, y, z]];
-    if (door) { const oy = door.half === 'upper' ? y - 1 : y + 1, o = w.getBlock(x, oy, z); if (B.DOOR_STATE[o]?.kind === door.kind) { if (door.half === 'upper') loot = o; whole.push([x, oy, z]); } }
-    if (BLOCKS[id].survive === 'bed') { const [dx, dz] = bedPartnerStep(id); if (w.getBlock(x + dx, y, z + dz) === partnerOf(id)) whole.push([x + dx, y, z + dz]); }
+    const { whole, loot } = wholeOf(s, x, y, z, id);
     s.clearQuietly(whole);
     if (FIRE_AGE[id] >= 0) continue;
     // vanilla TntBlock.wasExploded: it goes off too, half a second to a second and a half later.

@@ -491,7 +491,7 @@ export class EntityManager {
       e.y += 0.1; e.vy = Math.max(e.vy, 0);
     } else if (!(e.onGround && e.vx * e.vx + e.vy * e.vy + e.vz * e.vz < 1e-5 && (e.age + e.id) % 4 !== 0)) {
       const { hitY } = moveBody(e, ITEM_HALF, ITEM_SIZE, w, e.vx, e.vy, e.vz);
-      if (hitY && e.vy > 0) e.vy = 0;
+      if (hitY && !e.onGround) e.vy = 0;
       let f = 0.98;
       if (e.onGround) f = SLIPPERINESS[w.getBlockOr(Math.floor(e.x), Math.floor(e.y - 0.99), Math.floor(e.z), 0)] * 0.98;
       e.vx *= f; e.vy *= 0.98; e.vz *= f;

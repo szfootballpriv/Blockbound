@@ -2,10 +2,13 @@ import type { ClientMessage } from '../game/protocol';
 import { enchantLevel } from '../inventory/enchantments';
 import { gravityOf } from '../mobs/effects';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, moveBox, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
+import { SLIME_BLOCK } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
+import { heading, type Moving } from '../world/moving';
+import { DX, DY, DZ } from '../world/signals';
 import type { ServerPlayer } from './GameServer';
 
 type Move = Extract<ClientMessage, { t: 'move' }>;
@@ -91,6 +94,25 @@ export class MoveGuard {
   blockChanged(x: number, y: number, z: number): void {
     this.changes.push({ x, y, z, tick: this.tick(), by: this.actor });
     if (this.changes.length > 512) this.changes.splice(0, 256);
+  }
+
+  /** What pistons have set going lately: whoever is beside it may be pushed by it, or thrown off. */
+  private shoves: { m: Moving; tick: number }[] = [];
+  pistons(all: readonly Moving[]): void {
+    for (const m of all) this.shoves.push({ m, tick: this.tick() });
+    if (this.shoves.length > 1024) this.shoves.splice(0, 512);
+  }
+  /** How a piston may have moved this player just now: thrown off by slime, one way or more; null: there was none. */
+  private shovedNear(p: ServerPlayer): Vec[] | null {
+    const since = this.tick() - (p.lag ? Math.min(LATE_TICKS, 10 + p.lag * 2) : LATE_TICKS);
+    let out: Vec[] | null = null;
+    for (let i = this.shoves.length - 1; i >= 0 && this.shoves[i].tick >= since; i--) {
+      const { m } = this.shoves[i];
+      if (Math.abs(m.x + 0.5 - p.x) > 2.5 || Math.abs(m.z + 0.5 - p.z) > 2.5 || m.y > p.y + 3.5 || m.y < p.y - 2.5) continue;
+      out ??= [{ vx: 0, vy: 0, vz: 0 }];
+      if (m.id === SLIME_BLOCK) { const d = heading(m); if (!out.some((v) => v.vx === DX[d] && v.vy === DY[d] && v.vz === DZ[d])) out.push({ vx: DX[d], vy: DY[d], vz: DZ[d] }); }
+    }
+    return out;
   }
 
   private changedNear(p: ServerPlayer, m: Move): boolean {
@@ -187,7 +209,7 @@ export class MoveGuard {
     const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
 
     /** Would these starting speeds explain the move? Gives the friction that follows it, or -1. */
-    const explains = (vh: number, vv: number, extra: number): number => {
+    const explains = (vh: number, vv: number, extra: number, room = 0): number => {
       let up: number, accel: number, drag: number;
       if (flying) { accel = 0.12; drag = 0.91; up = FLY_LIMIT; }
       else if (water) {
@@ -200,14 +222,14 @@ export class MoveGuard {
         const slip = s.ground ? groundSlipperiness(this.world, feet) : 1;
         accel = s.ground ? 0.13 * g.speed * 0.21600002 / slip ** 3 : 0.026;
         drag = slip * 0.91;
-        up = s.ground ? Math.max(vv, JUMP_VELOCITY + 0.1 * g.leap) : vv;
+        up = s.ground ? Math.max(vv, JUMP_VELOCITY * jumpFactor(this.world, feet) + 0.1 * g.leap) : vv;
         if (s.ground && dy > 0) vh += 0.2; // a sprinting jump
         if (climbing) up = Math.max(up, 0.2, JUMP_VELOCITY + 0.1 * g.leap);
       }
       let far = vh + accel + extra;
       if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
-      if (d > far + EPS) return -1;
-      if (dy > up + EPS && !landed) {
+      if (d > far + room + EPS) return -1;
+      if (dy > up + room + EPS && !landed) {
         // A ledge: from the ground, or from what it lands on in this very tick.
         const step = dy <= STEP_HEIGHT + EPS && endOn && (s.ground || this.support(p.x, p.y, p.z, water || lava ? 0.5 : Math.max(0, -vv) + EPS));
         if (!step) return -1;
@@ -226,6 +248,14 @@ export class MoveGuard {
         drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra);
         if (drag >= 0) { s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
       }
+      const shoved = drag < 0 ? this.shovedNear(p) : null;
+      for (const v of shoved ?? []) {
+        // Pushed by a block, on top of how they went; slime gives them its own pace as well, which lasts.
+        const vh = Math.max(s.vh, Math.hypot(s.vh, Math.hypot(v.vx, v.vz))), vv = Math.max(s.vv, v.vy);
+        if ((drag = explains(vh, vv, extra, 0.52)) < 0) continue;
+        if (v.vx || v.vy || v.vz) s.pushes.push({ v, add: true, until: t + 5, uses: 3 });
+        break;
+      }
       if (drag < 0 && this.changedNear(p, m)) {
         // Something under or around them went, or came, that they had not heard of: a web, water, the ground.
         const pushed = s.pushes.reduce((v, q) => (q.until < t ? v : Math.max(v, Math.hypot(q.v.vx, q.v.vz))), s.vh);
@@ -236,8 +266,9 @@ export class MoveGuard {
     if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
 
     const onGround = m.onGround && (landed || endOn);
-    s.vh = d * drag * (flying || water || lava || g.soul ? 1 : groundSpeed(this.world, m));
-    const kept = caught >= 0 || onGround ? 0 : dy; // (caught in a web, all motion is lost)
+    s.vh = d * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
+    // Caught in a web, all motion is lost; and slime turns a fall round.
+    const kept = caught >= 0 ? 0 : !onGround ? dy : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
     if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
     else {
       s.vv = (kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG;

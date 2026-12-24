@@ -445,6 +445,8 @@ export type ServerMessage =
   /** A lightning bolt strikes at (x, y, z); `seed` shapes the bolt. */
   | { t: 'lightning'; x: number; y: number; z: number; seed: number }
   /** A world effect at a position (particles now, sounds later). */
+  /** Blocks a piston has set going, five numbers each (world/moving.ts, packMoving). */
+  | { t: 'moving'; d: number[] }
   | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string; count?: number }
   /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }

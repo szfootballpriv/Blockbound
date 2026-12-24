@@ -2,7 +2,8 @@ import { Chunk } from './Chunk';
 import {
   CHUNK_SIZE, MAX_Y, NO_HEIGHT, SEA_LEVEL, SECTION_SIZE, SECTION_ZERO, chunkKey, columnIndex, sectionIndex,
 } from './constants';
-import { AIR, BEDROCK } from './blocks';
+import { AIR, BEDROCK, MOVING } from './blocks';
+import { MovingBlocks } from './moving';
 import { PAD, PAD_AREA, PAD_VOLUME } from '../engine/mesher';
 import { OVERWORLD, type DimensionType } from './dimensions';
 import { FULL_SKY, LightEngine } from './light';
@@ -48,6 +49,8 @@ export class World {
   readonly ticks = new TickScheduler();
   /** Those of redstone components, which have an order among them. */
   readonly signals = new SignalTicks();
+  /** What pistons have on its way just now. */
+  readonly moving = new MovingBlocks();
 
   /** Nothing that moves gets farther from the middle than this (see ServerRules.border). */
   border = Infinity;
@@ -125,6 +128,7 @@ export class World {
       c.modified = true;
     }
     for (const l of this.chunkRemovedListeners) l(c);
+    for (const m of this.moving.inChunk(cx, cz)) this.moving.drop(m);
     return c;
   }
 
@@ -184,6 +188,7 @@ export class World {
     c.modified = true;
     const heightAfter = c.heightmap[columnIndex(x & 15, z & 15)];
     this.light.onBlockChanged(x, y, z, prev, id);
+    if (prev === MOVING) this.moving.overwritten(x, y, z);
     const change: BlockChange = { x, y, z, prev, id, heightBefore, heightAfter };
     for (const l of this.blockListeners) l(change);
     return true;

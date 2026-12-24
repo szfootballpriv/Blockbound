@@ -4,7 +4,7 @@ import { bonusDamage, enchantLevel, protection, wearAfter } from '../../inventor
 import { setAlight, targetKind } from '../enchantHits';
 import type { World } from '../../world/World';
 import type { Chunk } from '../../world/Chunk';
-import { isHay, FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
+import { FROGSPAWN, INFESTED_HOST, blockByName, blockIdByName,
   AIR, BERRY_AGE, CACTUS, COLLISION, FIRE_AGE, SHEEP_WOOL_COLOURS, BEDROCK, CROPS, CROP_AGE, CROP_KIND, EGG_STATE, SWEET_BERRY_BUSH, type SheepColour,
 } from '../../world/blocks';
 import { BLOCKS, MAGMA_BLOCK, CAMPFIRE_STATE, SOUL_FIRE } from '../../world/blocks';
@@ -18,7 +18,7 @@ import { eachStep } from './reins';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
-import { isInWater } from '../../player/physics';
+import { isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
@@ -1367,7 +1367,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
-      const soft = isHay(this.world.getBlock(Math.floor(m.x), Math.floor(m.y - 0.2), Math.floor(m.z))) ? 0.2 : 1;
+      const soft = softness(onto(this.world, m), false);
       const dmg = Math.ceil((fell - m.def.safeFall - (m.effects.has('jump_boost') ? m.effects.get('jump_boost')!.amplifier + 1 : 0)) * m.def.fallDamage * soft);
       if (dmg > 0) { this.hurt(m, dmg, { cause: 'fall' }); if (m.riders.length) this.host.ridersFell(m, dmg); }
     }

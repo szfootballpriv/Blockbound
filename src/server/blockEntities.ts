@@ -1,12 +1,13 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { BLOCKS, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
+import { AIR, BLOCKS, MOVING, RS_STATE, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
 import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { BrewingStand, type SavedBrewer } from './brewingStand';
 import { CHUNK_SIZE } from '../world/constants';
+import { saveMoving, type SavedMoving } from '../world/moving';
 import { fillChest, LOOT } from './loot';
 import { dataKind, freshData, loadData, type BlockData } from '../world/blockData';
 import { MobSpawner, type SavedSpawner, type SpawnerWorld } from './mobSpawner';
@@ -384,11 +385,12 @@ export class BlockEntityManager {
   }
 
   chunkLoaded(chunk: Chunk): void {
-    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept)[] | null;
+    const saved = chunk.blockEntities as unknown as (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedMoving)[] | null;
     chunk.blockEntities = null;
     if (!saved) return;
     for (const s of saved) {
       if (![s.x, s.y, s.z].every(Number.isInteger)) continue;
+      if (s.type === 'moving') { this.moveOn(s); continue; }
       if (s.type === 'chest') {
         if (!holdsItems(this.world.getBlock(s.x, s.y, s.z))) continue;
         const c = Chest.load(s), { loot, seed } = s as { loot?: string; seed?: number };
@@ -422,9 +424,17 @@ export class BlockEntityManager {
     }
   }
 
+  /** A block that was on its way goes on from where it was. */
+  private moveOn(s: SavedMoving): void {
+    const id = BLOCKS.findIndex((b) => b.name === s.block), { x, y, z, dir, extending, source, progress } = s;
+    if (this.world.getBlock(x, y, z) !== MOVING) return;
+    if (id <= AIR || !(dir >= 0 && dir < 6) || (source && RS_STATE[id]?.kind !== (extending ? 'head' : 'piston'))) { this.world.setBlock(x, y, z, AIR); return; }
+    this.world.moving.add({ x, y, z, id, dir, extending: !!extending, source: !!source, group: this.world.moving.newGroup() }, progress === 0.5 || progress === 1 ? progress : 0);
+  }
+
   /** Put the chunk's block entities into `chunk.blockEntities`; `unload` also forgets them. */
   storeInChunk(chunk: Chunk, unload: boolean): void {
-    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept)[] = [];
+    const list: (SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedMoving)[] = [];
     for (const f of [...this.furnaces.values(), ...this.chests.values(), ...this.hives.values(), ...this.stands.values(), ...this.spawners.values()]) {
       if (Math.floor(f.x / CHUNK_SIZE) !== chunk.cx || Math.floor(f.z / CHUNK_SIZE) !== chunk.cz) continue;
       list.push(f.save());
@@ -435,6 +445,7 @@ export class BlockEntityManager {
       list.push({ type: 'data', x: d.x, y: d.y, z: d.z, data: structuredClone(d.data) });
       if (unload) this.kept.delete(k);
     }
+    for (const m of this.world.moving.inChunk(chunk.cx, chunk.cz)) list.push(saveMoving(m));
     chunk.blockEntities = list.length > 0 ? (list as unknown as Chunk['blockEntities']) : null;
     if (list.length > 0 && unload) chunk.dirty = true;
   }

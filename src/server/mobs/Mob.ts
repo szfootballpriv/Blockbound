@@ -2,7 +2,7 @@ import { steerHappyGhast } from './ghastRide';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
-import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
+import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
@@ -1468,7 +1468,7 @@ export class Mob implements MovingBody {
       if (cube && this.inLava) this.vy = 0.22 + slimeSize(this.variant) * 0.05;
       else if (this.inWater || this.inLava) this.vy += 0.04;
       else if (this.onGround && this.jumpDelay === 0) {
-        this.vy = (this.def.hops ? this.hopPower() : cube ? JUMP_POWER + slimeSize(this.variant) * 0.1 : JUMP_POWER) + (this.effects.has('jump_boost') ? 0.1 * (this.effects.get('jump_boost')!.amplifier + 1) : 0);
+        this.vy = (this.def.hops ? this.hopPower() : cube ? JUMP_POWER + slimeSize(this.variant) * 0.1 : JUMP_POWER) * jumpFactor(world, this) + (this.effects.has('jump_boost') ? 0.1 * (this.effects.get('jump_boost')!.amplifier + 1) : 0);
         this.jumpDelay = 10;
         if (this.def.hops && this.forward > 0 && this.vx * this.vx + this.vz * this.vz < 0.01) {
           // vanilla Rabbit.jumpFromGround: a push forward from a standing start.
@@ -1530,7 +1530,7 @@ export class Mob implements MovingBody {
         this.fallDistance = 0;
       }
       this.moveSelf(world);
-      const slowed = groundSpeed(world, this);
+      const slowed = groundSpeed(world, this) * onSlime(world, this);
       this.vx *= slowed; this.vz *= slowed;
       if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
@@ -1542,6 +1542,7 @@ export class Mob implements MovingBody {
     }
     if (this.def.lavaWalker) this.standOnLava(world);
     if (this.inWater && carryInBubbles(world, this, this.width / 2, this.height)) this.fallDistance = 0;
+    if (!this.inWater && !this.def.floats && slideDown(world, this, this.width / 2, this.height)) this.fallDistance = 0;
     this.underWater = this.eyesInWater(world);
     // Spiders cling to the wall they bump into (vanilla Spider.tick setClimbing).
     if (this.def.climbs) this.climbing = this.horizontalCollision && (!this.def.wild || treeBy(world, this)); // a leopard climbs trees only

@@ -159,3 +159,4 @@ export function boundsOf(boxes: Box6[]): Box6 {
   return out;
 }
 export { SIDES };
+export type { Box6 };

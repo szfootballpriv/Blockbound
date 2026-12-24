@@ -1,5 +1,5 @@
 import { gravityOf } from '../mobs/effects';
-import { BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
+import { isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
@@ -78,6 +78,8 @@ export interface BlockSource {
   getBlockOr(x: number, y: number, z: number, fallback: number): number;
   /** How far from the middle the world goes on, for all that moves. */
   readonly border?: number;
+  /** Blocks that pistons have on their way, which stop a body too. */
+  readonly moving?: { readonly size: number; collide(box: Box, out: Box[]): void };
 }
 
 /** The border's four walls, as solid as blocks for whoever is not beyond them already. */
@@ -114,6 +116,10 @@ export interface PhysicsState {
   flySpeed?: number;
   /** The block it was caught in last tick (a sweet berry bush), or -1/undefined (vanilla stuckSpeedMultiplier). */
   stuck?: number;
+  /** Sneaks: slime does not throw it. */
+  careful?: boolean;
+  /** Slid down along honey in this tick. */
+  sliding?: boolean;
 }
 
 export interface MoveInput {
@@ -200,6 +206,7 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
   out.length = 0;
   for (const b of bodies) if (boxesIntersect(b, box)) out.push(b);
   if (world.border !== undefined && world.border !== Infinity) addBorder(world.border, box, out);
+  if (world.moving?.size) world.moving.collide(box, out);
   const x0 = Math.floor(box.minX), x1 = Math.floor(box.maxX - 1e-9);
   // One row further down: fences and walls reach half a block into the cell above them.
   const y0 = Math.floor(box.minY) - 1, y1 = Math.floor(box.maxY - 1e-9);
@@ -264,6 +271,7 @@ function expandTowards(b: Box, dx: number, dy: number, dz: number): Box {
 }
 
 /** Clip a movement against the boxes: y first, then the larger horizontal axis. */
+export { collide as slideAlong };
 function collide(boxes: Box[], box: Box, dx: number, dy: number, dz: number): [number, number, number] {
   dy = clipY(boxes, box, dy);
   let b = offset(box, 0, dy, 0);
@@ -297,6 +305,8 @@ export interface MovingBody {
   vx: number; vy: number; vz: number;
   onGround: boolean;
   horizontalCollision: boolean;
+  /** Treads carefully (sneaks): slime does not throw it. */
+  careful?: boolean;
 }
 
 /**
@@ -330,7 +340,38 @@ export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource
   s.onGround = my !== dy && dy < 0;
   if (mx !== dx) s.vx = 0;
   if (mz !== dz) s.vz = 0;
-  if (my !== dy) s.vy = 0;
+  // vanilla SlimeBlock.bounceUp: it throws back whoever lands on it, unless they tread carefully.
+  if (my !== dy) s.vy = s.onGround && s.vy < 0 && !s.careful && onto(world, s) === SLIME_BLOCK ? -s.vy : 0;
+}
+
+/** The block a body comes down on (vanilla getOnPosLegacy). */
+export const onto = (w: BlockSource, s: { x: number; y: number; z: number }): number => w.getBlockOr(Math.floor(s.x), Math.floor(s.y - 0.2), Math.floor(s.z), 0);
+/** How much of its pace a body keeps that walks on slime (vanilla SlimeBlock.stepOn). */
+export const onSlime = (w: BlockSource, s: { x: number; y: number; z: number; vy: number; onGround: boolean; careful?: boolean }): number =>
+  (s.onGround && !s.careful && Math.abs(s.vy) < 0.1 && onto(w, s) === SLIME_BLOCK ? 0.4 + Math.abs(s.vy) * 0.2 : 1);
+/** How much of a fall is felt on what one lands on (vanilla fallOn of slime, honey and hay). */
+export const softness = (id: number, careful: boolean): number => (id === SLIME_BLOCK && !careful ? 0 : id === HONEY_BLOCK || isHay(id) ? 0.2 : 1);
+/** How much of its jump a body keeps on the block it is in or on (vanilla getBlockJumpFactor: honey holds on to it). */
+export const jumpFactor = (w: BlockSource, s: { x: number; y: number; z: number }): number => {
+  const x = Math.floor(s.x), z = Math.floor(s.z);
+  return w.getBlockOr(x, Math.floor(s.y), z, 0) === HONEY_BLOCK || w.getBlockOr(x, Math.floor(s.y - 0.500001), z, 0) === HONEY_BLOCK ? 0.5 : 1;
+};
+/** Does a body go down along the side of a block of honey (vanilla HoneyBlock.isSlidingDown)? */
+export function byHoney(w: BlockSource, s: { x: number; y: number; z: number }, hw: number, h: number): boolean {
+  const e = 1e-5;
+  for (let y = Math.floor(s.y + e); y <= Math.floor(s.y + h - e); y++) for (let z = Math.floor(s.z - hw + e); z <= Math.floor(s.z + hw - e); z++) for (let x = Math.floor(s.x - hw + e); x <= Math.floor(s.x + hw - e); x++) {
+    if (w.getBlockOr(x, y, z, 0) !== HONEY_BLOCK || s.y > y + 0.9375 - 1e-7) continue;
+    if (Math.abs(x + 0.5 - s.x) + 1e-7 > 0.4375 + hw || Math.abs(z + 0.5 - s.z) + 1e-7 > 0.4375 + hw) return true;
+  }
+  return false;
+}
+/** It holds on to whoever slides down along it (vanilla HoneyBlock.doSlideMovement). True: it did. */
+export function slideDown(w: BlockSource, s: { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean }, hw: number, h: number): boolean {
+  const was = s.vy / DRAG + GRAVITY;
+  if (s.onGround || was >= -0.08 || !byHoney(w, s, hw, h)) return false;
+  if (was < -0.13) { const k = -0.05 / was; s.vx *= k; s.vz *= k; }
+  s.vy = (-0.05 - GRAVITY) * DRAG;
+  return true;
 }
 
 /** Minimal moving body for non-player entities (dropped items). */
@@ -361,6 +402,8 @@ export function moveBody(b: Body, hw: number, h: number, world: BlockSource, dx:
   b.onGround = my !== dy && dy < 0;
   if (mx !== dx) b.vx = 0;
   if (mz !== dz) b.vz = 0;
+  // (Things are thrown back a little less than what lives.)
+  if (b.onGround && b.vy < 0 && onto(world, b) === SLIME_BLOCK) b.vy *= -0.8;
   b.webbed = stuckIn(world, b.x, b.y, b.z, hw, h, 'web') >= 0;
   return { hitY: my !== dy };
 }
@@ -406,10 +449,10 @@ export function groundSlipperiness(world: BlockSource, s: { x: number; y: number
   return SLIPPERINESS[world.getBlockOr(Math.floor(s.x), Math.floor(s.y - 0.5000001), Math.floor(s.z), 0)];
 }
 
-/** How much of its speed a body keeps on the block it stands in or on (vanilla getBlockSpeedFactor: soul sand slows). */
-export function groundSpeed(world: BlockSource, s: { x: number; y: number; z: number }): number {
-  const x = Math.floor(s.x), z = Math.floor(s.z);
-  return world.getBlockOr(x, Math.floor(s.y), z, 0) === SOUL_SAND || world.getBlockOr(x, Math.floor(s.y - 0.500001), z, 0) === SOUL_SAND ? 0.4 : 1;
+/** How much of its speed a body keeps on the block it stands in or on (vanilla getBlockSpeedFactor: soul sand and honey slow). `sure`: Soul Speed on its feet. */
+export function groundSpeed(world: BlockSource, s: { x: number; y: number; z: number }, sure = false): number {
+  const x = Math.floor(s.x), z = Math.floor(s.z), a = world.getBlockOr(x, Math.floor(s.y), z, 0), b = world.getBlockOr(x, Math.floor(s.y - 0.500001), z, 0);
+  return a === HONEY_BLOCK || b === HONEY_BLOCK || (!sure && (a === SOUL_SAND || b === SOUL_SAND)) ? 0.4 : 1;
 }
 
 /** Are the feet on soul sand or soul soil (vanilla #soul_speed_blocks)? */
@@ -441,7 +484,9 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
+  s.careful = !!input.sneak;
   tickMovement(s, input, world);
+  s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
   if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching));
   // Whoever flies goes through it (vanilla Player.makeStuckInBlock).
@@ -517,7 +562,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   }
 
   if (input.jump && s.onGround) {
-    s.vy = JUMP_VELOCITY + 0.1 * (input.leap ?? 0);
+    s.vy = Math.max(s.vy, JUMP_VELOCITY * jumpFactor(world, s) + 0.1 * (input.leap ?? 0));
     s.jumped = true;
     if (s.sprinting) {
       s.vx -= Math.sin(input.yaw) * SPRINT_JUMP_BOOST;
@@ -536,7 +581,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
   }
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
-  const slowed = input.soul ? 1 : groundSpeed(world, s);
+  const slowed = groundSpeed(world, s, !!input.soul) * onSlime(world, s);
   s.vx *= slowed; s.vz *= slowed;
   if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
   s.vy = (s.vy - gravityOf(GRAVITY, !!input.slowFalling, s.vy)) * DRAG;

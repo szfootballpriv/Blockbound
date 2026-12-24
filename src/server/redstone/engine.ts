@@ -9,10 +9,15 @@ import {
 import type { BlockChange, World } from '../../world/World';
 import type { SignalTick } from '../../world/ticks';
 import type { SoundName } from '../../audio/names';
+import type { Moving } from '../../world/moving';
 import { Dust } from './dust';
+import { Pistons } from './pistons';
 
 /** Anything that can be on a plate or in a wire. `thing`: lies or flies about, and is not alive. */
 export interface Weight { x: number; y: number; z: number; width: number; height: number; thing?: boolean; arrow?: boolean; sneaking?: boolean }
+
+/** Something that blocks on their way push. */
+export interface Pushed { readonly at: { x: number; y: number; z: number; vx: number; vy: number; vz: number; onGround: boolean }; readonly half: number; readonly height: number; /** It was moved, or thrown off. */ moved?(): void }
 
 /** What the engine asks of the server it runs in. */
 export interface RedstoneHost {
@@ -33,6 +38,16 @@ export interface RedstoneHost {
   note(x: number, y: number, z: number, note: number): void;
   /** TNT here is set off; the block is gone already. */
   prime(x: number, y: number, z: number): void;
+  /** A block breaks and leaves what it leaves without a tool; what belongs to it goes with it. */
+  wreck(x: number, y: number, z: number): void;
+  /** Take blocks away that leave nothing, while `f` runs. */
+  quietly(cells: readonly { x: number; y: number; z: number }[], f: () => void): void;
+  /** Has a block that was just set down what it needs to stay there? */
+  holds(x: number, y: number, z: number, id: number): boolean;
+  /** Blocks have set off on their way: whoever sees them is told. */
+  moving(all: readonly Moving[]): void;
+  /** Whatever a block on its way can push. */
+  bodies(): Iterable<Pushed>;
 }
 
 /** What one sort of component does. */
@@ -99,6 +114,7 @@ const rs = <K extends B.RsKind>(id: number): RsOf<K> => RS_STATE[id] as RsOf<K>;
 export class Redstone implements SignalReader {
   readonly parts: (Part | undefined)[] = [];
   readonly dust: Dust;
+  readonly pistons: Pistons;
   /** Counters for tests and measuring. */
   stats = { told: 0, ticks: 0, most: 0 };
 
@@ -115,6 +131,7 @@ export class Redstone implements SignalReader {
   constructor(readonly world: World, readonly host: RedstoneHost) {
     this.dust = new Dust(this);
     this.components();
+    this.pistons = new Pistons(this);
     world.onBlockChanged((ch) => this.onChange(ch));
   }
 
@@ -184,7 +201,7 @@ export class Redstone implements SignalReader {
   /** Is everything there that a component here can hear from? */
   settled(x: number, z: number): boolean { const a = x & 15, b = z & 15; return (a > 1 && a < 14 && b > 1 && b < 14) || this.world.settled(x, z, 2); }
   /** At the edge of the loaded world: look about once the rest is there. */
-  private later(x: number, y: number, z: number): void { this.world.signals.schedule(x, y, z, LOOK_AGAIN, 20, -4); }
+  later(x: number, y: number, z: number): void { this.world.signals.schedule(x, y, z, LOOK_AGAIN, 20, -4); }
 
   // --- Changes ---------------------------------------------------------------------------------
 
@@ -238,7 +255,7 @@ export class Redstone implements SignalReader {
     }
     this.watchers(x, y, z);
   }
-  private watchers(x: number, y: number, z: number): void {
+  watchers(x: number, y: number, z: number): void {
     const w = this.world;
     for (let d = 0; d < 6; d++) {
       const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d], n = w.getBlock(nx, ny, nz);
@@ -288,6 +305,7 @@ export class Redstone implements SignalReader {
   /** Once a server tick, before fluids and everything that moves. */
   tick(): void {
     this.columns = null;
+    this.pistons.busy = true;
     this.world.signals.advance((t) => this.turn(t));
   }
   private turn(t: SignalTick): void {
