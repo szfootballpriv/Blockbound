@@ -251,15 +251,36 @@ test('attack cooldown: a swing at the air dips the sword and empties the crossha
   });
   await page.mouse.click(640, 360);
   await expect(indicator).toBeVisible();
-  // Java's proportions: 16 x 4 GUI pixels, 9 below the centre, blended over the world by inverting it.
+  // Java's proportions: 16 x 4 GUI pixels, 9 below the centre. (It is painted with the world, see below; this says only where.)
   expect(await indicator.evaluate((el) => {
     const px = parseFloat(getComputedStyle(document.querySelector('[data-testid=hotbar] .slot')!).width) / 20, r = el.getBoundingClientRect();
-    return [r.width / px, r.height / px, (r.left - innerWidth / 2) / px, (r.top - innerHeight / 2) / px, getComputedStyle(el.parentElement!).mixBlendMode, el.parentElement!.parentElement!.tagName];
-  })).toEqual([16, 4, -8, 9, 'exclusion', 'BODY']);
+    return [r.width / px, r.height / px, (r.left - innerWidth / 2) / px, (r.top - innerHeight / 2) / px, el.parentElement!.parentElement!.tagName];
+  })).toEqual([16, 4, -8, 9, 'BODY']);
   await expect.poll(() => page.evaluate(() => Math.min(...(window as unknown as { dip: number[] }).dip)), { timeout: 2000 }).toBeLessThan(0.2);
   // Recharged after 12.5 ticks (0.625 s): the bar goes away and the sword rises back.
   await expect(indicator).toBeHidden({ timeout: 3000 });
   await expect.poll(handHeight, { timeout: 3000 }).toBe(1);
+  // What is on the screen: a crosshair, and a half full bar held still under it, both turning the sky behind them round (vanilla's inverting blend).
+  await page.evaluate(() => Object.defineProperty((window.__blockbound as unknown as { hud: object }).hud, 'attackBar', { get: () => 8 }));
+  await page.waitForTimeout(500);
+  const shot = await page.screenshot({ path: test.info().outputPath('sight.png') });
+  const seen = await page.evaluate(async (b64) => {
+    const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob()), c = new OffscreenCanvas(img.width, img.height), ctx = c.getContext('2d')!;
+    ctx.drawImage(img, 0, 0);
+    const px = parseFloat(getComputedStyle(document.querySelector('[data-testid=hotbar] .slot')!).width) / 20;
+    /** The pixel in the middle of a GUI pixel, counted from the middle of the screen. */
+    const at = (x: number, y: number) => [...ctx.getImageData(Math.floor(img.width / 2 + (x + 0.5) * px), Math.floor(img.height / 2 + (y + 0.5) * px), 1, 1).data].slice(0, 3);
+    const sky = at(-20, 0), off = (p: number[]) => Math.max(...p.map((v, i) => Math.abs(v - sky[i])));
+    const row = (y: number) => Array.from({ length: 24 }, (_, i) => off(at(i - 12, y)) > 25);
+    return { sky, cross: at(-1, -1), above: row(6), bar: [9, 10, 11, 12].map(row), below: row(15) };
+  }, shot.toString('base64'));
+  for (let i = 0; i < 3; i++) expect(Math.abs(seen.cross[i] + seen.sky[i] - 255), `crosshair ${seen.cross} on ${seen.sky}`).toBeLessThan(16);
+  expect(seen.above.some(Boolean)).toBe(false);
+  expect(seen.below.some(Boolean)).toBe(false);
+  // Within its 16 pixels, across nearly all of them, and nowhere beside.
+  const across = Array.from({ length: 24 }, (_, i) => seen.bar.some((r) => r[i]));
+  expect(across.slice(0, 4).some(Boolean) || across.slice(20).some(Boolean)).toBe(false);
+  expect(across.slice(4, 20).filter(Boolean).length).toBeGreaterThan(12);
   expect(errors).toEqual([]);
 });
 

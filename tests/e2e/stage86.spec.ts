@@ -76,7 +76,7 @@ test('a family: two lions fed from the hand have cubs, the cubs keep to them, an
     await expect.poll(async () => (await mob(id)).love).toBeGreaterThan(0);
   }
   await page.evaluate((ids) => { for (const id of ids) window.__blockbound!.game!.server.mobs.mobs.get(id)!.noAi = false; }, [him, her]);
-  const cubs = () => page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.baby).map((m) => m.id));
+  const cubs = () => page.evaluate(() => [...window.__blockbound!.game!.server.mobs.mobs.values()].filter((m) => m.baby && m.type === 'lion' && m.age < 1200).map((m) => m.id));
   await expect.poll(async () => (await cubs()).length).toBeGreaterThan(0);
   const cub = (await cubs())[0];
   await page.waitForTimeout(1200); await page.screenshot({ path: 'test-results/stage86-family.png' });
