@@ -177,7 +177,8 @@ export class BotClient {
       interaction.frame(input);
       this.aimCrosshair();
     }
-    const using = interaction.eating !== null, slow = using ? 0.2 : 1;
+    // (A lowered spear slows nobody.)
+    const using = interaction.eating !== null && interaction.useKind !== 'spear', slow = using ? 0.2 : 1;
     this.pushed(p);
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,

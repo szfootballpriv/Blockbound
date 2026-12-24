@@ -35,6 +35,7 @@ export interface MatchSetup {
   armor: (typeof ARMORS)[number];
   sword: (typeof TIERS)[number];
   axe: (typeof TIERS)[number];
+  spear: (typeof TIERS)[number];
   shield: boolean;
   food: (typeof FOODS)[number];
   gaps: (typeof GAP_AMOUNTS)[number];
@@ -62,29 +63,30 @@ export interface MatchSetup {
 }
 
 export const DEFAULT_SETUP: MatchSetup = {
-  level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
+  level: 'normal', arena: 'colosseum', armor: 'iron', sword: 'iron', axe: 'none', spear: 'none', shield: true, food: 'gaps', gaps: 10, webs: 0,
   water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', knock: 0, heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0, rounds: 3, minutes: 0,
 };
 
 /** Ready-made kits: what they change of a setup (the opponent, the arena and the rounds stay as chosen). */
 type Gear = Omit<MatchSetup, 'level' | 'arena' | 'rounds' | 'minutes' | 'knock'>;
 export const PRESETS: { name: string; gear: Gear }[] = [
-  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Netherite', gear: { armor: 'netherite', sword: 'netherite', axe: 'netherite', shield: true, food: 'gaps', gaps: 16, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
-  { name: 'Splash Pots', gear: { armor: 'netherite', sword: 'netherite', axe: 'none', shield: false, food: 'gaps', gaps: 64, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 12, drinks: 'none', splashes: 'none', strengths: 12, speeds: 2, fires: 2 } },
-  { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Sword', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', spear: 'none', shield: false, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Axe & Shield', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', spear: 'none', shield: true, food: 'none', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'UHC', gear: { armor: 'iron', sword: 'diamond', axe: 'iron', spear: 'none', shield: true, food: 'gaps', gaps: 10, webs: 10, water: true, lava: true, bow: true, crossbow: false, arrows: 32, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Archer', gear: { armor: 'chainmail', sword: 'stone', axe: 'none', spear: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: true, crossbow: false, arrows: 64, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Everything', gear: { armor: 'diamond', sword: 'diamond', axe: 'diamond', spear: 'diamond', shield: true, food: 'gaps', gaps: 16, webs: 16, water: true, lava: true, bow: true, crossbow: true, arrows: 64, flint: true, snowballs: 16, ench: 'strong', heals: 6, drinks: 'all', splashes: 'all', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Crossbow', gear: { armor: 'iron', sword: 'iron', axe: 'none', spear: 'none', shield: true, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: true, arrows: 64, flint: false, snowballs: 16, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Netherite', gear: { armor: 'netherite', sword: 'netherite', axe: 'netherite', spear: 'none', shield: true, food: 'gaps', gaps: 16, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Splash Pots', gear: { armor: 'netherite', sword: 'netherite', axe: 'none', spear: 'none', shield: false, food: 'gaps', gaps: 64, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'full', heals: 12, drinks: 'none', splashes: 'none', strengths: 12, speeds: 2, fires: 2 } },
+  { name: 'Potions', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', spear: 'none', shield: false, food: 'steak', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'max', heals: 12, drinks: 'both', splashes: 'poison', strengths: 0, speeds: 0, fires: 0 } },
+  { name: 'Spear', gear: { armor: 'diamond', sword: 'diamond', axe: 'none', spear: 'diamond', shield: false, food: 'gaps', gaps: 10, webs: 0, water: false, lava: false, bow: false, crossbow: false, arrows: 16, flint: false, snowballs: 0, ench: 'none', heals: 0, drinks: 'none', splashes: 'none', strengths: 0, speeds: 0, fires: 0 } },
 ];
 
 /** A stored setup, with anything missing or no longer known put back to its default. */
 export function cleanSetup(o: unknown): MatchSetup {
   const s = (o && typeof o === 'object' ? o : {}) as Record<string, unknown>;
   const allowed: { [K in keyof MatchSetup]: readonly MatchSetup[K][] } = {
-    level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
+    level: BOT_LEVELS, arena: ARENAS, armor: ARMORS, sword: TIERS, axe: TIERS, spear: TIERS, shield: [true, false], food: FOODS, gaps: GAP_AMOUNTS, webs: WEB_AMOUNTS,
     water: [true, false], lava: [true, false], bow: [true, false], crossbow: [true, false], arrows: ARROW_AMOUNTS, flint: [true, false], snowballs: SNOWBALL_AMOUNTS, ench: ENCHANT_LEVELS, knock: KNOCK_LEVELS, heals: HEAL_AMOUNTS, drinks: DRINKS, splashes: SPLASHES, strengths: STRENGTH_AMOUNTS, speeds: LONG_AMOUNTS, fires: LONG_AMOUNTS, rounds: ROUNDS, minutes: TIME_LIMITS,
   };
   const out = { ...DEFAULT_SETUP } as Record<string, unknown>;
@@ -93,11 +95,11 @@ export function cleanSetup(o: unknown): MatchSetup {
 }
 
 /** The things of a kit that can be laid out, in the order they are laid out by default. */
-export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs', 'heals', 'speed', 'strength', 'fireproof', 'poison', 'slowness', 'weakness', 'strengths', 'speeds', 'fires'] as const;
+export const PIECES = ['sword', 'axe', 'bow', 'food', 'webs', 'water', 'lava', 'flint', 'arrows', 'shield', 'crossbow', 'snowballs', 'heals', 'speed', 'strength', 'fireproof', 'poison', 'slowness', 'weakness', 'strengths', 'speeds', 'fires', 'spear'] as const;
 export type Piece = (typeof PIECES)[number];
 /** Which slot each piece goes in (0-8 the hotbar, 9-35 above it, 40 the offhand). */
 export type KitLayout = Record<Piece, number>;
-export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10, heals: 11, speed: 12, strength: 13, fireproof: 14, poison: 15, slowness: 16, weakness: 17, strengths: 18, speeds: 19, fires: 20 };
+export const DEFAULT_LAYOUT: KitLayout = { sword: 0, axe: 1, bow: 2, food: 3, webs: 4, water: 5, lava: 6, flint: 7, arrows: 9, shield: OFFHAND_SLOT, crossbow: 8, snowballs: 10, heals: 11, speed: 12, strength: 13, fireproof: 14, poison: 15, slowness: 16, weakness: 17, strengths: 18, speeds: 19, fires: 20, spear: 21 };
 
 const isSlot = (i: unknown): i is number => Number.isInteger(i) && (((i as number) >= 0 && (i as number) < INVENTORY_SIZE) || i === OFFHAND_SLOT);
 
@@ -117,11 +119,12 @@ export function cleanLayout(o: unknown): KitLayout {
 
 /** What the levels of enchanting put on each kind of thing. */
 type Enchanting = MatchSetup['ench'];
-const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'bow' | 'crossbow' | 'shield', Record<Exclude<Enchanting, 'none' | 'full'>, Enchants>> = {
+const ENCHANTED: Record<'armor' | 'boots' | 'sword' | 'axe' | 'spear' | 'bow' | 'crossbow' | 'shield', Record<Exclude<Enchanting, 'none' | 'full'>, Enchants>> = {
   armor: { light: { protection: 1 }, strong: { protection: 2, unbreaking: 2 }, max: { protection: 4, unbreaking: 3 } },
   boots: { light: { protection: 1 }, strong: { protection: 2, feather_falling: 2, unbreaking: 2 }, max: { protection: 4, feather_falling: 4, unbreaking: 3 } },
   sword: { light: { sharpness: 1 }, strong: { sharpness: 3, unbreaking: 2 }, max: { sharpness: 5, sweeping_edge: 3, unbreaking: 3 } },
   axe: { light: { sharpness: 1 }, strong: { sharpness: 3, unbreaking: 2 }, max: { sharpness: 5, unbreaking: 3 } },
+  spear: { light: { sharpness: 1 }, strong: { sharpness: 3, lunge: 1, unbreaking: 2 }, max: { sharpness: 5, lunge: 3, unbreaking: 3 } },
   bow: { light: { power: 1 }, strong: { power: 3, unbreaking: 2 }, max: { power: 5, unbreaking: 3 } },
   crossbow: { light: { quick_charge: 1 }, strong: { quick_charge: 2, unbreaking: 2 }, max: { quick_charge: 3, unbreaking: 3 } },
   shield: { light: {}, strong: { unbreaking: 2 }, max: { unbreaking: 3 } },
@@ -152,6 +155,7 @@ export function kitPieces(s: MatchSetup): Partial<Record<Piece, ItemStack>> {
   const out: Partial<Record<Piece, ItemStack>> = {};
   if (s.sword !== 'none') { const st = enchant(one(`${s.sword}_sword`), 'sword', s.ench); out.sword = s.knock ? { ...st, ench: { ...st.ench, knockback: s.knock } } : st; }
   if (s.axe !== 'none') out.axe = enchant(one(`${s.axe}_axe`), 'axe', s.ench);
+  if (s.spear !== 'none') out.spear = enchant(one(`${s.spear}_spear`), 'spear', s.ench);
   if (s.shield) out.shield = enchant(one('shield'), 'shield', s.ench);
   if (s.food === 'steak') out.food = one('cooked_beef', 64);
   if (s.food === 'gaps') out.food = one('golden_apple', s.gaps);
@@ -191,19 +195,20 @@ export function kitArmor(s: MatchSetup): (ItemStack | null)[] {
 
 /**
  * Where the pieces go: as laid out, except that something to throw or drink
- * still in its default place above the hotbar comes down into a free slot of it.
+ * still in its default place above the hotbar, or a spear, comes down into a free slot of it.
  */
 export function placed(pieces: Partial<Record<Piece, ItemStack>>, layout: KitLayout): KitLayout {
   const out = { ...layout };
   for (const p of COMES_DOWN) {
     if (!pieces[p] || out[p] !== DEFAULT_LAYOUT[p]) continue;
     const taken = new Set(PIECES.filter((q) => pieces[q]).map((q) => out[q]));
-    // The farthest free slot: the near ones are where hands expect other things.
-    for (let i = HOTBAR_SIZE - 1; i >= 0; i--) if (!taken.has(i)) { out[p] = i; break; }
+    // The farthest free slot: the near ones are where hands expect other things, a spear next to the other weapons.
+    const free = [...Array(HOTBAR_SIZE).keys()].filter((i) => !taken.has(i)), i = p === 'spear' ? free[0] : free[free.length - 1];
+    if (i !== undefined) out[p] = i;
   }
   return out;
 }
-const COMES_DOWN: readonly Piece[] = ['snowballs', 'heals', 'strengths', 'speeds', 'fires', 'speed', 'strength', 'poison', 'slowness', 'weakness', 'fireproof'];
+const COMES_DOWN: readonly Piece[] = ['spear', 'snowballs', 'heals', 'strengths', 'speeds', 'fires', 'speed', 'strength', 'poison', 'slowness', 'weakness', 'fireproof'];
 
 /** The whole kit slot by slot, the offhand at its own number; `extra` says which are more of the same rather than pieces. */
 export function laidOut(s: MatchSetup, wanted: KitLayout): { slots: (ItemStack | null)[]; extra: Set<number>; at: KitLayout } {
@@ -227,6 +232,6 @@ export function giveKit(inv: Inventory, s: MatchSetup, wanted: KitLayout): void 
   slots.forEach((st, i) => { if (st) inv.put(i, st); });
   inv.armor = kitArmor(s);
   // Start with a weapon in hand, if there is one within reach.
-  const first = [layout.sword, layout.axe].find((i, k) => pieces[k ? 'axe' : 'sword'] && i < HOTBAR_SIZE);
-  inv.selected = first ?? 0;
+  const first = (['sword', 'axe', 'spear'] as const).find((p) => pieces[p] && layout[p] < HOTBAR_SIZE);
+  inv.selected = first ? layout[first] : 0;
 }

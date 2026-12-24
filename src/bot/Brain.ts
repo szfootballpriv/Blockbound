@@ -1,6 +1,6 @@
 import { enchantLevel, loadTicks } from '../inventory/enchantments';
 import type { PlayerEvent } from '../game/protocol';
-import { CROSSBOW_SPEED, attackStrengthDelay, getItem, type EffectId } from '../inventory/items';
+import { CROSSBOW_SPEED, SPEAR_REACH, attackStrengthDelay, getItem, type EffectId } from '../inventory/items';
 import { potionItem } from '../inventory/potions';
 import { BUFF_POTIONS, HEAL_POTION } from '../pvp/kit';
 import { OFFHAND_SLOT } from '../inventory/Inventory';
@@ -16,12 +16,12 @@ export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat'
 
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
-  hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number;
+  hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number; charges: number; jabs: number;
   cocoons: number; meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
   drinks: number; healsThrown: number; buffsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
+const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
@@ -140,6 +140,8 @@ export class Brain implements Player {
     this.letGoUntil = this.backUntil = this.critUntil = this.jumpResetAt = this.guardUntil = this.guardAgain = this.retreatSince = this.fightOnUntil = this.noCritUntil = this.aimSince = -1;
     this.hitAt = this.hurtAt = -100;
     this.hurtTimes = [];
+    this.lanceFrom = -1;
+    this.lanceAgain = 0;
     this.linedUp = this.nextThought = this.nextTrick = this.volley = this.noBowUntil = this.stuckFor = this.hurtNow = this.throws = this.nextThrow = this.noThrowUntil = this.noAsideUntil = 0;
     this.prepared = false;
     this.doing = 'wait';
@@ -404,6 +406,8 @@ export class Brain implements Player {
   private fight(me: BotClient, b: Belief, gap: number): boolean {
     const now = me.ticks, s = this.skill, p = me.physics, input = me.input, it = me.interaction;
     const reach = REACH - s.reachShort;
+    const spear = this.slot(me, (i) => getItem(i)?.tool?.kind === 'spear'), lance = spear >= 0 ? this.lance(me, b, gap, spear) : null;
+    if (lance !== null) return lance;
     // How far the rival's body really is from the eye.
     const near = Math.max(0, gap - 0.3);
     const seen = b.inView;
@@ -516,6 +520,55 @@ export class Brain implements Player {
     if (run && gap > 8 && p.onGround && s.think <= 9 && Math.abs(wrap(Math.atan2(-ux, -uz) - me.yaw)) < 0.3 && footing(this.world, p.x + ux * 3, p.y, p.z + uz * 3) === 'free') input.jump = true;
     this.unstick(me);
     return use;
+  }
+
+  /** Since when the spear is lowered (-1: it is not), and when to think of it again. */
+  private lanceFrom = -1;
+  private lanceAgain = 0;
+  /**
+   * With a spear: lowered and carried into the rival at a run while there is
+   * room for it, then on with the other weapon. Without another one, jabs
+   * from where the rival's hand does not reach. Null: fight as usual.
+   */
+  private lance(me: BotClient, b: Belief, gap: number, slot: number): boolean | null {
+    const now = me.ticks, s = this.skill, p = me.physics, it = me.interaction, info = getItem(me.inventory.slots[slot]!.item)!.tool!.charge!;
+    const ux = (b.x - p.x) / Math.max(gap, 1e-3), uz = (b.z - p.z) / Math.max(gap, 1e-3), open = clearRun(this.world, p.x, p.y, p.z, b.x, b.z);
+    const guarded = b.shieldUp && b.shieldTicks >= s.reaction;
+    if (this.lanceFrom >= 0) {
+      // Too close for its point, round a corner, or a run that never got there.
+      if (gap < 1.9 || !open || guarded || now - this.lanceFrom > info.delay + 70 || (it.eating !== null && it.useKind !== 'spear')) { this.lanceFrom = -1; this.lanceAgain = now + 25; return false; }
+    } else if (now >= this.lanceAgain && b.inView && open && !guarded && it.eating === null && me.stats.food > FOOD_SPRINT_MIN && gap > 3.1 + info.delay * 0.28 && gap < 20) {
+      if (this.chance(s.spear)) { this.lanceFrom = now; this.habits.charges++; } else this.lanceAgain = now + 40;
+    }
+    if (this.lanceFrom >= 0) {
+      me.selectSlot(slot);
+      this.faceRival(me, b);
+      this.go(me, ux, uz, true);
+      this.unstick(me);
+      return true;
+    }
+    if (this.weapon(me, false) >= 0) return null;
+
+    // Nothing but the spear.
+    if (it.eating === null) me.selectSlot(slot);
+    this.faceRival(me, b);
+    const off = Math.abs(wrap(Math.atan2(-(b.x - p.x), -(b.z - p.z)) - me.yaw)) * gap, ready = it.attackStrength(0) >= 1;
+    this.linedUp = b.inView && off < 0.35 && gap > 2.1 && gap < SPEAR_REACH + 0.2 - s.reachShort ? this.linedUp + 1 : 0;
+    if (ready && it.eating === null && this.linedUp > s.clickDelay) { me.input.press('attack'); this.linedUp = 0; this.hitAt = now; this.habits.jabs++; }
+    if (!open && gap > 2) {
+      const way = this.nav.toward(now, p.x, p.y, p.z, b.x, b.y, b.z);
+      this.go(me, way.x - p.x, way.z - p.z, true);
+      this.unstick(me);
+      return false;
+    }
+    let fwd = gap < 3.4 ? -1 : gap > 4.1 ? 1 : 0;
+    const side = this.strafing || gap < 2.1 ? this.side * 0.8 : 0;
+    if (fwd < 0 && bodyFooting(this.world, p.x - ux * 1.6, p.y, p.z - uz * 1.6) !== 'free') fwd = 0;
+    // (With one's back to the wall, along it.)
+    const along = fwd === 0 && gap < 3.4 ? this.side : side;
+    this.go(me, ux * fwd + uz * along, uz * fwd - ux * along, fwd > 0 && gap > 5);
+    this.unstick(me);
+    return false;
   }
 
   private runRoll = { until: 0, on: true };

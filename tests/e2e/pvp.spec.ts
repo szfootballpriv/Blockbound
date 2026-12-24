@@ -48,6 +48,7 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
   await cycle('armor', ['None', 'Turtle Shell', 'Leather', 'Gold', 'Chainmail', 'Iron', 'Diamond', 'Netherite']);
   await cycle('sword', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond', 'Netherite']);
   await cycle('axe', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond', 'Netherite']);
+  await cycle('spear', ['None', 'Wood', 'Gold', 'Stone', 'Iron', 'Diamond', 'Netherite']);
   await cycle('food', ['None', 'Steak', 'Gold Apples']);
   await cycle('ench', ['None', 'Light', 'Strong', 'Maximum', 'Full']);
   await cycle('webs', ['None', '10', '16', '32', '64']);
