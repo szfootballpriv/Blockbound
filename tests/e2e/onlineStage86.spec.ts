@@ -92,6 +92,8 @@ test('wildlife, boats and the deep for two, over a reconnect and a restart', asy
   await b.shot('online86-ship');
 
   // The deep: Ole stands in a cave under zero that Nia has dug wider, and each sees the other's blocks.
+  // (Dug out of solid stone: the world is another each time, and gravel, water or lava next to the cave would come in.)
+  for (let x = -6; x < 7; x++) for (let z = -6; z < 7; z++) for (let y = -60; y < -51; y++) w.setBlock(X + x, y, Z + z, B.STONE);
   for (let x = -4; x < 5; x++) for (let z = -4; z < 5; z++) for (let y = -58; y < -53; y++) w.setBlock(X + x, y, Z + z, B.AIR);
   for (let x = -4; x < 5; x++) for (let z = -4; z < 5; z++) w.setBlock(X + x, -59, Z + z, B.STONE);
   for (const p of [a, b]) { await send(p, { t: 'ride', forward: 0, strafe: 0, sneak: true, yaw: 0, pitch: 0 }); await expect.poll(() => body(p).riding).toBeNull(); }
