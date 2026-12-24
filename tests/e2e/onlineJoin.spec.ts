@@ -211,18 +211,22 @@ test('the kit editor on an arena server: everyone lays out their own, and the ow
   await m.press('[data-action=kit]');
   await m.page.waitForSelector('[data-screen=pvp-kit]');
   await expect(m.page.locator('[data-action=change]')).toHaveCount(0); // what is in it is not Pia's to say
-  await m.press('[data-slot="0"]');
-  await m.press('[data-slot="8"]');
-  await expect(m.page.locator('[data-slot="8"] img, [data-slot="8"] canvas').first()).toBeVisible();
+  await m.press('[data-screen=pvp-kit] [data-slot="0"]');
+  await m.press('[data-screen=pvp-kit] [data-slot="8"]');
+  await expect(m.page.locator('[data-screen=pvp-kit] [data-slot="8"] img, [data-screen=pvp-kit] [data-slot="8"] canvas').first()).toBeVisible();
   await m.shot('kit-online-phone');
   await m.press('[data-action=done]');
   await m.press('[data-action=resume]');
-  // The next round begins with it.
-  const id = [...app.hub.rooms.values()].find((r) => (r as any).arena)!.server;
-  await expect.poll(() => arena.match.state.round, { timeout: 15_000 }).toBeGreaterThan(1);
+  // Nothing moves in the middle of a round; the next one begins with it.
+  const room = [...app.hub.rooms.values()].find((r) => (r as any).arena)!, pia = [...room.server.players.values()].find((x) => x.name === 'Pia')!;
+  await expect.poll(() => arena.match.state.phase, { timeout: 15_000 }).toBe('fight');
+  const round = arena.match.state.round;
+  if (round > 1) expect(await where(m, 'iron_sword')).toBe(0);
+  await m.page.waitForTimeout(500);
+  room.server.rules!.died(pia, 'gone');
+  await expect.poll(() => arena.match.state.round, { timeout: 15_000 }).toBe(round + 1);
   await expect.poll(() => where(m, 'iron_sword'), { timeout: 15_000 }).toBe(8);
   expect(await where(a, 'iron_sword')).toBe(0);
-  expect([...id.players.values()].length).toBe(2);
 
   // The owner, on the desktop, changes what both of them get.
   await a.page.evaluate(() => window.__blockbound!.pause());

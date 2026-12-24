@@ -144,6 +144,7 @@ export class App {
     this.renderer.setRenderScale(this.settings.renderScale);
     this.pool = new WorkerPool();
     this.kbm = new KeyboardMouse(canvas, this.input, () => this.settings, () => this.onPointerLockLost());
+    this.kbm.onChat = () => { if (!this.game?.link || this.game.state !== 'playing') return false; this.openChat(); return this.chat.open; };
     this.pad = new Gamepad(uiRoot, this.input, () => this.settings);
     this.hud = new Hud(uiRoot, (slot) => this.game?.selectSlot(slot), (slot) => {
       const g = this.game;
