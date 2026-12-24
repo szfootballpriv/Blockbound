@@ -271,12 +271,13 @@ export class ChunkRenderer {
       // One being meshed already waits until that is done: what changes all the time still gets its turn.
       const list = [...this.dirty].filter((k) => !this.inflight.has(k)).map((k) => ({ k, d: dist(k) })).sort((a, b) => a.d - b.d);
       const start = performance.now();
-      // While there is land still to come, what is only drawn anew (flowing water, light) must not keep it, but for what is right here.
-      const mostAgain = this.pool.pending > this.inflight.size ? 1 : Infinity;
+      // While there is land still to come, what is only drawn anew (flowing water, light) must not keep it:
+      // what is right here takes some of the workers' turns, never all.
+      const land = this.pool.pending > this.inflight.size, mostAgain = land ? 1 : Infinity, mostHere = land ? this.pool.size : Infinity;
       for (const { k, d } of list) {
         if (this.inflight.size >= this.feed || performance.now() - start > share) break;
         const again = this.sections.has(k);
-        if (again && d > 2 && this.again.size >= mostAgain) continue;
+        if (again && this.again.size >= (d > 2 ? mostAgain : mostHere)) continue;
         this.dirty.delete(k);
         this.waiting.delete(k);
         const [cx, sy, cz] = ChunkRenderer.unkey(k);
