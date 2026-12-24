@@ -26,6 +26,8 @@ export interface Wire {
   bytes(b: Uint8Array): void;
   /** Bytes handed over and not yet sent. */
   waiting(): number;
+  /** All that is sent between the two goes out as one. */
+  cork?(on: boolean): void;
 }
 
 export interface Member { account: Account; wire: Wire; view: number; layout?: unknown; /** Round trip in ms. */ ping(): number }
@@ -62,6 +64,9 @@ export interface RoomHost {
 }
 
 export const TICK_MS = 50;
+/** A voice, a squid's stroke or the time of day may come a twentieth of a second later. */
+const canWait = (o: ServerMessage | NetMessage): boolean => o.t === 'time' || (o.t === 'mobEvent' && (o.event === 'ambient' || o.event === 'pulse'));
+
 /** While everybody is still on the way in, the world goes this many times slower, and the land they wait for comes the sooner. */
 const ARRIVING = 10;
 /** Around the place a world begins, and where a player left, land is stored to this distance. */
@@ -396,6 +401,8 @@ export class Room {
   private flushSeat(s: Seat, changed: ReturnType<RoomChunks['take']>): void {
     const done = Math.max(s.told, Math.min(s.acted, ...(s.p?.late ?? []).map((l) => (l.n ?? Infinity) - 1)));
     if (!s.out.length && !changed && s.told === done) return;
+    // Each trip to the line costs a small machine as much as a dozen animals: what nobody waits for goes with the next moves, a tick later.
+    if (!changed && s.told === done && this.server.tickCount % MOVE_TICKS && s.out.every(canWait)) return;
     // The world first: what follows may be about it.
     const m: (ServerMessage | NetMessage)[] = [];
     if (changed?.gone.length) m.push({ t: 'unload', d: changed.gone });
@@ -408,7 +415,8 @@ export class Room {
 
   tick(): void {
     if (this.closed || !this.seats.size) return;
-    const from = performance.now();
+    const from = performance.now(), wires = [...this.seats.values()].map((s) => s.wire);
+    for (const w of wires) w.cork?.(true);
     try {
       let playing = false, here = false;
       for (const [id, s] of this.seats) if (s.p) { playing = true; s.here ||= this.levelOf(id).chunks.whole(id); here ||= s.here; }
@@ -432,7 +440,7 @@ export class Room {
     } catch (e) {
       console.error('A tick failed:', e);
       if (++this.errors >= 40) { this.host.failed(e); return; }
-    }
+    } finally { for (const w of wires) w.cork?.(false); }
     this.ticks.add(performance.now() - from);
     if (++this.sinceSave >= SAVE_TICKS) void this.save().catch((e) => { console.error('Saving failed; it is tried again:', e); });
   }

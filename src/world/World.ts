@@ -46,6 +46,9 @@ export class World {
   /** Scheduled block ticks (used by the server simulation). */
   readonly ticks = new TickScheduler();
 
+  /** Goes up with every block that changes and every chunk that comes or goes: what stood still before it does so still when this has not moved. */
+  changes = 0;
+
   /** The lowest blocks there are here. */
   readonly minY: number;
 
@@ -84,6 +87,7 @@ export class World {
 
   addChunk(chunk: Chunk): void {
     this.chunks.set(chunkKey(chunk.cx, chunk.cz), chunk);
+    this.changes++;
     this.lastX = NaN;
     this.light.stitch(chunk);
     if (chunk.pendingTicks) {
@@ -98,6 +102,7 @@ export class World {
     const c = this.chunks.get(key);
     if (!c) return undefined;
     this.chunks.delete(key);
+    this.changes++;
     this.lastX = NaN;
     this.light.forget();
     // Pending ticks leave with the chunk and are saved with it.
@@ -152,6 +157,7 @@ export class World {
     const heightBefore = c.heightmap[columnIndex(x & 15, z & 15)];
     const prev = c.set(x & 15, y, z & 15, id);
     if (prev === id) return true;
+    this.changes++;
     c.dirty = true;
     c.modified = true;
     const heightAfter = c.heightmap[columnIndex(x & 15, z & 15)];

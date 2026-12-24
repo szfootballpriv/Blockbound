@@ -1561,6 +1561,28 @@ export class Mob implements MovingBody {
   stuck = -1;
   /** Where it was at its last tick (vanilla xOld / zOld). */
   tickX = NaN;
+  /**
+   * Standing still in a world that stands still, nothing comes out different
+   * from the tick before: what its body touches (`calmAt`) and where it goes
+   * (`stillAt`) were worked out when the world was at this many changes, each
+   * with the place and size it had then.
+   */
+  private calmAt = -1; private calmY = NaN; private calmHeight = 0;
+  private stillAt = -1;
+  private restX = NaN; private restY = NaN; private restZ = NaN; private restVy = 0;
+  /** Are the results of the last tick's look at its surroundings still good? */
+  sameAround(world: World): boolean { return this.calmAt === world.changes && this.x === this.tickX && this.y === this.calmY && this.z === this.tickZ && this.height === this.calmHeight && !this.inLava && this.fire <= 0 && !this.vehicle; }
+  /** Its surroundings were just looked at and do nothing to it. */
+  calmHere(world: World): void { this.calmAt = world.changes; this.calmY = this.y; this.calmHeight = this.height; }
+  /** One tick of moving, unless it would only stand where it stands. */
+  moveOn(world: World): number {
+    const idle = this.onGround && this.vx === 0 && this.vz === 0 && this.forward === 0 && this.strafe === 0 && this.rise === 0 && !this.jumping && !this.ridden && !this.hovering && this.effects.size === 0 && this.stuck < 0;
+    if (idle && this.stillAt === world.changes && this.vy === this.restVy && this.x === this.restX && this.y === this.restY && this.z === this.restZ) { this.jumpDelay = 0; return 0; }
+    const x = this.x, y = this.y, z = this.z, vy = this.vy, fell = this.travel(world);
+    this.stillAt = idle && fell === 0 && x === this.x && y === this.y && z === this.z && vy === this.vy && this.vx === 0 && this.vz === 0 && this.onGround && !this.inWater && !this.inLava && !this.def.lavaWalker ? world.changes : -1;
+    this.restX = this.x; this.restY = this.y; this.restZ = this.z; this.restVy = this.vy;
+    return fell;
+  }
   tickZ = NaN;
 
   /**

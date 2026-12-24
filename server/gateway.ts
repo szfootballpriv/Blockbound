@@ -43,8 +43,10 @@ export class Gateway {
   constructor(http: Server, private hub: Hub, private opts: GatewayOptions = {}) {
     this.wss = new WebSocketServer({
       noServer: true, maxPayload: MAX_FRAME, clientTracking: false,
-      // Small repetitive messages shrink to a quarter when the compressor remembers the ones before. A small window keeps that at some 100 KB for a player.
-      perMessageDeflate: this.opts.compress !== false && { threshold: 128, serverMaxWindowBits: 13, clientNoContextTakeover: true, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 },
+      // Off unless asked for: all messages together are some 8 KB a second for a player (land is packed already), and each one's
+      // trip through the compressor, both ways, costs a small machine more than what is in it. Where the line is dearer than the
+      // machine: a small window keeps the memory for it at some 100 KB for a player.
+      perMessageDeflate: !!this.opts.compress && { threshold: 128, serverMaxWindowBits: 13, clientNoContextTakeover: true, zlibDeflateOptions: { level: 3, memLevel: 7 }, concurrencyLimit: 4 },
     });
     http.on('upgrade', (req: IncomingMessage, socket: Socket, head: Buffer) => this.upgrade(req, socket, head));
     this.beat = setInterval(() => this.heartbeat(), BEAT_MS);
@@ -73,6 +75,7 @@ export class Gateway {
       text: (s) => { if (ws.readyState !== ws.OPEN) return; this.sent.frames++; this.sent.bytes += s.length; ws.send(s); if (ws.bufferedAmount > DEAD_BYTES) ws.terminate(); },
       bytes: (b) => { if (ws.readyState !== ws.OPEN) return; this.sent.frames++; this.sent.bytes += b.length; ws.send(b, { binary: true, compress: false }); if (ws.bufferedAmount > DEAD_BYTES) ws.terminate(); },
       waiting: () => ws.bufferedAmount,
+      cork: (on) => { if (on) socket.cork(); else socket.uncork(); },
     };
     const reply = (r: number, p: Promise<unknown>) => p.then((d) => wire.text(JSON.stringify({ r, ok: true, ...(d === undefined ? {} : { d }) })), (e) => {
       if (e instanceof Refusal) return wire.text(JSON.stringify({ r, e: e.code, msg: e.message }));

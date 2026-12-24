@@ -217,6 +217,21 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
 const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** The savanna's own: about a third of all groups there. */
+/** Farther than this (squared) from everybody, a mob that only stands about has its turn every so many ticks: that is where most of them are. */
+const DOZE_FROM = 40 * 40, DOZE_EVERY = 4;
+/** Is it standing about with nothing going on, so that nobody could tell? Then what only counts time goes on, and nothing else does. */
+function dozes(m: Mob): boolean {
+  if (!m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
+    || m.effects.size > 0 || m.vx * m.vx + m.vz * m.vz > 1e-6 || m.leash || m.riders.length > 0 || m.passengers.length > 0 || m.tempted || m.eatTime > 0 || m.eating || m.conversionTime >= 0
+    || m.craft || m.slime || m.bee || m.squid || m.trader || m.leaveIn > 0 || m.def.floats) return false;
+  m.noActionTime++;
+  if (m.growAge < -DOZE_EVERY) m.growAge++; else if (m.growAge > DOZE_EVERY) m.growAge--;
+  if (m.eggTime > DOZE_EVERY) m.eggTime--;
+  if (m.huntWait > 0) m.huntWait--;
+  if (m.calm > 0) m.calm--;
+  return true;
+}
+
 const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3]];
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
@@ -1113,6 +1128,7 @@ export class MobManager implements MobEnv {
       if (near > 128 * 128 && players.length > 0) continue;
       if (m.gripped) continue;
       if (m.awaits) { if (m.riders.length < m.awaits.riders.length && this.time < m.awaits.until && m.awaits.riders.some((id) => this.host.arriving(id))) continue; m.awaits = null; }
+      if (near > DOZE_FROM && players.length > 0 && (this.time + m.id) % DOZE_EVERY !== 0 && dozes(m)) continue;
       this.tickMob(m, near);
       ticked.push(m);
       if (m.passengers.length) this.tickRiders(m, near);
@@ -1339,7 +1355,7 @@ export class MobManager implements MobEnv {
     }
     const ox = m.x, oz = m.z;
     let fell = 0;
-    eachStep(m, () => { fell = Math.max(fell, m.travel(this.world)); });
+    eachStep(m, () => { fell = Math.max(fell, m.moveOn(this.world)); });
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
     if (fell > 0 && !m.def.noFallDamage) {
@@ -1477,6 +1493,7 @@ export class MobManager implements MobEnv {
   /** Fire, lava, water, air, suffocation, cactus, the void and sunlight (vanilla Entity/LivingEntity.baseTick). */
   private tickSurroundings(m: Mob): void {
     const w = this.world;
+    if (m.sameAround(w) && !(m.def.sunBurns && this.host.isDay())) return;
     // vanilla baseTick updateInWaterStateAndDoFluidPushing: before the AI, so goals see where it is now.
     if (!m.vehicle) m.inWater = isInWater(w, m, m.width / 2);
     if (m.y < MIN_Y - 64) { this.hurt(m, 4, { cause: 'outOfWorld' }); if (m.dead) return; }
@@ -1545,10 +1562,13 @@ export class MobManager implements MobEnv {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
-    if (m.inWall(w)) this.hurt(m, 1, { cause: 'inWall' });
+    const wall = m.inWall(w);
+    if (wall) this.hurt(m, 1, { cause: 'inWall' });
     if (cactus) this.hurt(m, 1, { cause: 'cactus' });
     if (campfire && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, campfire, { cause: 'campfire' });
     if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
+    // Dry, breathing and unharmed where it stands: so it stays until it moves or something about it changes.
+    else if (!wall && !cactus && !campfire && !inFire && !thorns && !m.inWater && !m.vehicle && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
   }
 
   /**

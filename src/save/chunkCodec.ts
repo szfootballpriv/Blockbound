@@ -42,7 +42,12 @@ export interface EncodedChunk {
   blockEntities?: Chunk['blockEntities'];
 }
 
-export function encodeChunk(chunk: Chunk): EncodedChunk {
+/** `land`: the same chunk encoded before, when no block of it has changed since. */
+export function encodeChunk(chunk: Chunk, land?: EncodedChunk): EncodedChunk {
+  return withLife(chunk, land ? { v: land.v, cx: land.cx, cz: land.cz, palette: land.palette, runs: land.runs, sectionCount: land.sectionCount, biomePalette: land.biomePalette, biomes: land.biomes } : encodeLand(chunk));
+}
+
+function encodeLand(chunk: Chunk): EncodedChunk {
   const sectionCount = chunk.topSection() + 1;
   const paletteMap = new Map<number, number>();
   const palette: string[] = [];
@@ -88,7 +93,11 @@ export function encodeChunk(chunk: Chunk): EncodedChunk {
     if (p === undefined) { p = biomePalette.length; biomeMap.set(b, p); biomePalette.push(BIOMES[b]?.name ?? BIOMES[PLAINS].name); }
     biomes[i] = p;
   }
-  const enc: EncodedChunk = { v: CHUNK_FORMAT_VERSION, cx: chunk.cx, cz: chunk.cz, palette, runs: Uint16Array.from(runs), sectionCount, biomePalette, biomes };
+  return { v: CHUNK_FORMAT_VERSION, cx: chunk.cx, cz: chunk.cz, palette, runs: Uint16Array.from(runs), sectionCount, biomePalette, biomes };
+}
+
+/** What else is stored with it: ticks to come, entities, and what blocks hold. */
+function withLife(chunk: Chunk, enc: EncodedChunk): EncodedChunk {
   if (chunk.pendingTicks && chunk.pendingTicks.length > 0) {
     const t = new Int32Array(chunk.pendingTicks.length * 2);
     chunk.pendingTicks.forEach((p, i) => { t[i * 2] = (p.y << 8) | ((p.z & 15) << 4) | (p.x & 15); t[i * 2 + 1] = p.delay; });

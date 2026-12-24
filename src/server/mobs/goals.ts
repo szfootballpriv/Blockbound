@@ -201,8 +201,9 @@ interface Slot { priority: number; goal: Goal; running: boolean }
 
 export class GoalSelector {
   private slots: Slot[] = [];
-  /** Which running goal holds each flag. */
-  private locks = new Map<number, Slot>();
+  /** Which running goal holds each flag, in the order of FLAGS, and all flags held. */
+  private locks: (Slot | null)[] = FLAGS.map(() => null);
+  private held = 0;
   /** Flags no goal may use (vanilla setControlFlag false): a ridden mob's moving and looking. */
   disabled = 0;
 
@@ -216,19 +217,15 @@ export class GoalSelector {
       if (s.running && ((s.goal.flags & this.disabled) !== 0 || !s.goal.canContinue())) this.stopSlot(s);
     }
     for (const s of this.slots) {
-      if (s.running || (s.goal.flags & this.disabled) !== 0) continue;
-      let free = true;
-      for (const f of FLAGS) {
-        if (!(s.goal.flags & f)) continue;
-        const holder = this.locks.get(f);
-        if (holder && (holder.priority <= s.priority || !holder.goal.interruptible())) { free = false; break; }
-      }
-      if (!free || !s.goal.canUse()) continue;
-      for (const f of FLAGS) {
-        if (!(s.goal.flags & f)) continue;
-        const holder = this.locks.get(f);
+      if (s.running) continue;
+      const flags = s.goal.flags;
+      if ((flags & this.disabled) !== 0 || ((flags & this.held) !== 0 && !this.yields(s, flags)) || !s.goal.canUse()) continue;
+      for (let i = 0; i < FLAGS.length; i++) {
+        if (!(flags & FLAGS[i])) continue;
+        const holder = this.locks[i];
         if (holder) this.stopSlot(holder);
-        this.locks.set(f, s);
+        this.locks[i] = s;
+        this.held |= FLAGS[i];
       }
       s.running = true;
       s.goal.start();
@@ -236,10 +233,19 @@ export class GoalSelector {
     for (const s of this.slots) if (s.running) s.goal.tick();
   }
 
+  /** Would everyone who holds what this one needs give it up? */
+  private yields(s: Slot, flags: number): boolean {
+    for (let i = 0; i < FLAGS.length; i++) {
+      const holder = flags & FLAGS[i] ? this.locks[i] : null;
+      if (holder && (holder.priority <= s.priority || !holder.goal.interruptible())) return false;
+    }
+    return true;
+  }
+
   private stopSlot(s: Slot): void {
     s.running = false;
     s.goal.stop();
-    for (const [f, holder] of this.locks) if (holder === s) this.locks.delete(f);
+    for (let i = 0; i < FLAGS.length; i++) if (this.locks[i] === s) { this.locks[i] = null; this.held &= ~FLAGS[i]; }
   }
 
   stopAll(): void {

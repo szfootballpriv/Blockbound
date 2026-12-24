@@ -62,6 +62,8 @@ export class RoomChunks implements ChunkKeeper {
   /** Stored chunks that cannot be read. They stay missing: making them anew would write over what was built there. */
   private broken = new Set<number>();
   loads = 0;
+  /** Land as it was last stored, until a block of it changes: animals about on it are no reason to go over all of it again. */
+  private land = new Map<number, EncodedChunk>();
   private closed = false;
 
   constructor(
@@ -71,6 +73,7 @@ export class RoomChunks implements ChunkKeeper {
   ) {
     world.onBlockChanged(({ x, y, z, id }) => {
       const key = chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)), p = this.packets.get(key);
+      this.land.delete(key);
       if (p) { p.later.push(x, y, z, id); if (p.frame && p.later.length > LATER_MAX) this.packets.delete(key); }
       for (const v of this.viewers.values()) if (v.sent.has(key)) v.blocks.push(x, y, z, id);
     });
@@ -226,6 +229,7 @@ export class RoomChunks implements ChunkKeeper {
       const key = chunkKey(c.cx, c.cz);
       this.world.removeChunk(c.cx, c.cz);
       this.packets.delete(key);
+      this.land.delete(key);
       if (c.dirty || this.writing.has(key)) this.left.set(key, c);
     }
   }
@@ -236,8 +240,8 @@ export class RoomChunks implements ChunkKeeper {
     const chunks = all.map((c) => {
       const here = this.world.getChunk(c.cx, c.cz) === c;
       if (here) c.pendingTicks = this.world.ticks.peekChunk(c.cx, c.cz);
-      const e = encodeChunk(c);
-      if (here) c.pendingTicks = null;
+      const key = chunkKey(c.cx, c.cz), e = encodeChunk(c, here ? this.land.get(key) : undefined);
+      if (here) { c.pendingTicks = null; this.land.set(key, { ...e, ticks: undefined, entities: undefined, blockEntities: undefined }); }
       c.dirty = false;
       this.writing.add(chunkKey(c.cx, c.cz));
       return e;

@@ -40,7 +40,7 @@ import { Fishing, type Bobber } from './fishing';
 import { EntityManager, PICKUP_DELAY_THROWN, type ItemEntity } from './entities';
 import type { Arrow, ArrowTarget } from './arrows';
 import type { Thrown } from './thrown';
-import { BABY_START_AGE } from './mobs/Mob';
+import { BABY_START_AGE, Mob } from './mobs/Mob';
 import { bowPower } from './mobs/monsters';
 import { newTraderClock, type TraderClock } from './mobs/trader';
 import { canLeash, knotId } from './mobs/leash';
@@ -62,7 +62,6 @@ import { spurt } from './mobs/nether';
 import { validFloor } from './mobs/spawner';
 import { CURRENT } from '../world/bubbles';
 import { isPortal, portalAxis } from '../world/portalShape';
-import type { Mob } from './mobs/Mob';
 import type { MobPlayer } from './mobs/goals';
 import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
@@ -589,7 +588,9 @@ export class GameServer {
     this.entities.tick();
     this.fishing.tick();
     this.mobs.tick();
-    for (const e of this.weights()) this.switches.tread(e);
+    // Whoever has not moved treads on nothing new; now and then all are looked at, for what was put under them.
+    const all = this.tickCount % 10 === 0;
+    for (const e of this.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.switches.tread(e);
     this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) this.tickInhabited();
