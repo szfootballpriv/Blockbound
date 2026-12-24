@@ -14,8 +14,9 @@ const body = () => app.body(cheat);
 const says = (m: Partial<Extract<ClientMessage, { t: 'move' }>>) => cheat.now({ t: 'move', x: cheat.p.x, y: cheat.p.y, z: cheat.p.z, yaw: 0, pitch: 0, onGround: true, flying: false, tp: cheat.tp, ...m });
 const home = async () => {
   cheat.stop();
+  const tp = cheat.tp;
   room.server.teleport(body(), X - 1.5, Y, Z + 0.5);
-  await until(() => cheat.p.x === X - 1.5 && cheat.p.z === Z + 0.5);
+  await until(() => cheat.tp !== tp && cheat.p.x === X - 1.5 && cheat.p.z === Z + 0.5); // (it may be standing there already)
   says({});
   await wait(120);
 };
