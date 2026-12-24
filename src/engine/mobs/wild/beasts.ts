@@ -132,7 +132,7 @@ export const GORILLA_RIG: Rig = {
   front: { x: 8.5, z: -6.5, upper: [8, 6, 6], lower: [8, 5, 5], foot: [4, 5, 5], over: 3, toe: 0, bend: -1 },
   back: { x: 4, z: 6, upper: [5, 6, 7], lower: [4, 5, 5], foot: [2, 5, 8], over: 2, toe: 1.5, bend: 1 },
 };
-/** Walks on its knuckles, chest high and hips low; a crest on the skull, a bare black face. The silverback's saddle is grey. */
+/** Walks on its knuckles, chest high and hips low; a crest on the skull, a bare black face. The silverback's saddle is grey; a blackback, a younger male, has his crest already. */
 export const gorillaModel = (variant: string): ModelDef => {
   const silver = variant === 'silverback';
   return {
@@ -145,7 +145,7 @@ export const gorillaModel = (variant: string): ModelDef => {
       { name: 'neck', parent: 'body', pivot: [0, 21, -9], cubes: [{ from: [-4, 18, -14], size: [8, 7, 5] }] },
       { name: 'head', parent: 'neck', pivot: [0, 22, -13], cubes: [
         { from: [-4, 18.5, -19], size: [8, 8, 7] },
-        { from: [-2.5, 26, -17], size: [5, silver ? 2 : 1, 6], skip: ['bottom'] },
+        { from: [-2.5, 26, -17], size: [5, variant === 'black' ? 1 : 2, 6], skip: ['bottom'] },
         { from: [-3.5, 22.7, -20], size: [7, 1, 1], skip: ['back'] },
         { from: [-2.5, 18.5, -21], size: [5, 3, 2], skip: ['back'] },
       ] },

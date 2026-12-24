@@ -24,7 +24,27 @@ export const FAMILY_RANGE = 24;
 
 export const isSocial = (m: Mob): boolean => SOCIAL.has(m.type);
 /** Which it is, where one can tell: a mane, long tusks, a grey back. */
-const sexOf = (m: Mob): 'male' | 'female' | null => (m.type === 'lion' ? (m.variant === 'male' ? 'male' : 'female') : m.type === 'gorilla' ? (m.variant === 'silverback' ? 'male' : 'female') : m.type === 'elephant' ? (m.variant === 'bull' ? 'male' : 'female') : null);
+const sexOf = (m: Mob): 'male' | 'female' | null => (m.type === 'lion' ? (m.variant === 'male' ? 'male' : 'female') : m.type === 'gorilla' ? (m.variant === 'black' ? 'female' : 'male') : m.type === 'elephant' ? (m.variant === 'bull' ? 'male' : 'female') : null);
+/** Does this one lead its troop? The silverback, unless he was driven out of it. */
+export const leads = (m: Mob): boolean => m.type === 'gorilla' && m.variant === 'silverback' && !m.outcast && !m.baby;
+/** Whom a gorilla keeps to: the nearest silverback that leads. */
+export function leaderOf(m: Mob, env: Pick<MobEnv, 'mobsNear'>, r = 40): Mob | null {
+  let best: Mob | null = null;
+  for (const o of near(m, env, r)) if (leads(o) && (!best || d2(m, o) < d2(m, best))) best = o;
+  return best;
+}
+/** Take over a troop. */
+export function lead(m: Mob): void {
+  m.outcast = false;
+  if (m.variant !== 'silverback') { m.variant = 'silverback'; m.extraVersion++; }
+}
+/** The leader is dead: the nearest of the males has the troop now. */
+export function succeed(dead: Mob, env: Pick<MobEnv, 'mobsNear'>): void {
+  if (!leads(dead) || leaderOf(dead, env)) return;
+  let heir: Mob | null = null;
+  for (const o of near(dead, env, 40)) if (!o.baby && sexOf(o) === 'male' && (!heir || d2(dead, o) < d2(dead, heir))) heir = o;
+  if (heir) lead(heir);
+}
 const tagOf = (m: Mob): string => m.tag ||= Math.random().toString(36).slice(2, 12) || 'a';
 
 /** Make `child` the young of `a` and, if there is one, `b`. */
@@ -81,7 +101,8 @@ export function tickFamily(m: Mob, env: MobEnv): void {
 
 /** Is it in a state to look for a mate? Fed, well, at peace, without young of its own at heel. */
 function fit(m: Mob, env: MobEnv): boolean {
-  return m.alive && !m.baby && !m.noAi && m.growAge === 0 && m.inLove <= 0 && m.target === null && m.lastHurtBy === null && !m.fleeing && !m.leash && !m.vehicle && m.fire <= 0
+  // (In a troop of gorillas only the leader has young.)
+  return m.alive && !m.baby && !m.noAi && (m.type !== 'gorilla' || m.variant === 'black' || leads(m)) && m.growAge === 0 && m.inLove <= 0 && m.target === null && m.lastHurtBy === null && !m.fleeing && !m.leash && !m.vehicle && m.fire <= 0
     && m.health >= m.maxHealth * 0.8 && childOf(m, env) === null;
 }
 /**
@@ -106,7 +127,5 @@ export const litter = (type: MobType, rand: () => number): number => 1 + Math.fl
 /** A troop without a silverback gets one when a young one grows up. */
 export function comeOfAge(m: Mob, env: MobEnv): void {
   if (m.type !== 'gorilla' || m.variant === 'silverback') return;
-  for (const o of near(m, env, 40)) if (o.variant === 'silverback') return;
-  m.variant = 'silverback';
-  m.extraVersion++;
+  if (!leaderOf(m, env)) lead(m);
 }

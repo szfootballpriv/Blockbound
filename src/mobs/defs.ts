@@ -20,7 +20,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
 export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
 export type WildType = (typeof WILD_TYPES)[number];
 /** Those of them that come in two looks. */
-export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black'], elephant: ['bull', 'cow'] };
+export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', ...WILD_TYPES];

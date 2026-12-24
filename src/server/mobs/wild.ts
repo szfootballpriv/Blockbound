@@ -6,7 +6,7 @@ import {
   AvoidEntityGoal, BreedGoal, EatGrassGoal, FloatGoal, Goal, JUMP, LOOK, LookAtPlayerGoal, MOVE, MoveToBlockGoal,
   RandomLookAroundGoal, StrollGoal, TemptGoal, setMobGoals, type GoalSelector, type MobEnv, type MobPlayer,
 } from './goals';
-import { FAMILY_RANGE, childOf, guardianOf, isParent, isSocial, near as kinNear, tickFamily } from './family';
+import { FAMILY_RANGE, childOf, guardianOf, isParent, isSocial, lead, leaderOf, leads, near as kinNear, tickFamily } from './family';
 import { FindLandGoal, FindWaterGoal, SwimStrollGoal } from './frog';
 import { LongJumpGoal } from './goat';
 import { HurtByTargetGoal, MeleeAttackGoal, NearestPlayerTargetGoal, inMeleeRange, targetOf } from './monsters';
@@ -137,14 +137,22 @@ const RIVALS: Partial<Record<WildType, ReadonlySet<string>>> = {
 };
 const FIERCE: ReadonlySet<string> = new Set(['lion', 'tiger', 'crocodile', 'shark']);
 /** Ticks until the next: three to six minutes for the fierce ones, seven to thirteen for the rest. */
-export const rivalPause = (m: Mob, rand: () => number): number => (FIERCE.has(m.type) ? 3600 + Math.floor(rand() * 3600) : 8400 + Math.floor(rand() * 7200));
+/** (A gorilla that would like to lead dares it once in ten to twenty minutes.) */
+export const rivalPause = (m: Mob, rand: () => number): number => (m.type === 'gorilla' && !leads(m) ? 12000 + Math.floor(rand() * 12000) : FIERCE.has(m.type) ? 3600 + Math.floor(rand() * 3600) : 8400 + Math.floor(rand() * 7200));
+/**
+ * How many of the meetings come to blows, once it is in the mood. The fierce
+ * ones always go for another kind; two of a kind mostly leave it at rearing
+ * up and roaring at each other, and so do the rest half of the time.
+ */
+export const fights = (m: Mob, o: Mob): number => (o.type !== m.type ? (FIERCE.has(m.type) ? 1 : 0.5) : m.type === 'gorilla' ? 0.5 : 1 / 3);
 /** Two of a kind that measure themselves with each other: the males where one can tell them, and else any two grown ones that are not kin. */
 function duel(m: Mob, o: Mob): boolean {
   if (o.type !== m.type || isParent(m, o) || isParent(o, m) || o.health < o.maxHealth * 0.9 || m.health < m.maxHealth * 0.9 || !idle(o) || o.lying) return false;
   switch (m.type) {
     case 'lion': return m.variant === 'male' && o.variant === 'male';
     case 'elephant': return m.variant === 'bull' && o.variant === 'bull';
-    case 'gorilla': return m.variant === 'silverback' && o.variant === 'silverback';
+    // The males challenge whoever leads, and leaders each other.
+    case 'gorilla': return m.variant !== 'black' && leads(o);
     case 'tiger': case 'leopard': case 'bear': case 'bison': case 'hippo': case 'crocodile': case 'shark': return true;
     default: return false;
   }
@@ -453,13 +461,23 @@ class HuntGoal extends NearestMobTargetGoal {
 class RivalGoal extends NearestMobTargetGoal {
   constructor(m: Mob, env: MobEnv) {
     const far = FIERCE.has(m.type) ? 256 : 81;
-    super(m, env, (o) => dist2(m, o) < far && rivals(m, o, env), { interval: 40, mustSee: true });
+    // (One that was driven out comes back for it from farther off.)
+    super(m, env, (o) => dist2(m, o) < (m.outcast ? 900 : far) && rivals(m, o, env), { interval: 40, mustSee: true });
   }
   /** Only where there is somebody to see it. */
   private seen(): boolean { for (const p of this.env.players()) if (dist2(this.m, p) < 4096) return true; return false; }
   canUse(): boolean {
     const m = this.m;
-    return m.rivalWait <= 0 && !m.baby && idle(m) && m.calm <= 0 && m.inLove <= 0 && m.guarding <= 0 && !m.winded && !m.leash && m.health >= m.maxHealth * 0.7 && this.seen() && super.canUse();
+    return m.rivalWait <= 0 && !m.baby && idle(m) && m.calm <= 0 && m.inLove <= 0 && m.guarding <= 0 && !m.winded && !m.leash && m.health >= m.maxHealth * 0.7 && this.seen() && super.canUse() && this.dares();
+  }
+  /** Or does it only make itself big, and leave it at that for this time? */
+  private dares(): boolean {
+    const m = this.m, o = this.found;
+    if (!o || this.env.rand() < fights(m, o)) return true;
+    m.rivalWait = Math.floor(rivalPause(m, () => this.env.rand()) / 2);
+    m.lying = false;
+    m.roar = 40;
+    return false;
   }
   start(): void {
     super.start();
@@ -469,6 +487,13 @@ class RivalGoal extends NearestMobTargetGoal {
     this.env.event(m, 'warn');
     if (!foe) return;
     foe.rivalWait = Math.max(foe.rivalWait, 2400);
+    if (foe.type === m.type) {
+      // Two of a kind square up: either may get the first blow in.
+      foe.target = `mob:${m.id}`; foe.lying = foe.eating = false;
+      const wait = (o: Mob): number => o.age + 15 + Math.floor(this.env.rand() * 24);
+      m.blowAt = Math.max(m.blowAt, wait(m)); foe.blowAt = Math.max(foe.blowAt, wait(foe));
+      this.env.event(foe, 'warn');
+    }
     let mates = foe.type === m.type ? 0 : m.type === 'lion' ? 2 : m.type === 'hyena' ? 9 : 0;
     for (const o of band(m, this.env, 14)) if (mates > 0 && idle(o) && o.calm <= 0) { o.target = m.target; o.lying = false; o.rivalWait = Math.max(o.rivalWait, 2400); mates--; }
   }
@@ -806,10 +831,11 @@ class HerdGoal extends Goal {
   constructor(m: Mob, env: MobEnv, private apart: number, private speed = 1) { super(m, env); }
   canUse(): boolean {
     const m = this.m;
-    if (m.baby || m.leash || !idle(m) || Math.floor(this.env.rand() * 40) !== 0) return false;
-    // Everyone gathers about the eldest, so a herd does not fall apart in pairs.
-    let head: Mob | null = null;
-    for (const o of kin(m, this.env, 40)) if (o.id < (head?.id ?? m.id)) head = o;
+    if (m.baby || m.leash || m.outcast || !idle(m) || Math.floor(this.env.rand() * 40) !== 0) return false;
+    // Everyone gathers about the eldest, so a herd does not fall apart in pairs; gorillas about their silverback, who goes where he likes.
+    if (leads(m)) return false;
+    let head = leaderOf(m, this.env);
+    if (!head) for (const o of kin(m, this.env, 40)) if (o.id < (head?.id ?? m.id)) head = o;
     if (!head || dist2(m, head) < this.apart ** 2) return false;
     this.to = head;
     return true;
@@ -1058,7 +1084,9 @@ setMobGoals('gorilla', (m, env, goals, targets) => {
   goals.add(1, new WildAttackGoal(m, env, 200));
   // The silverback stands up to people early; the others only when they are nearly touched.
   goals.add(2, new WarnGoal(m, env, { range: () => (m.variant === 'silverback' ? 7 : homeOf(m, env) ? 5 : 3), close: 2.2, patience: 100, bold: () => youngBy(m, env, 6) }));
-  goals.add(8, new HerdGoal(m, env, 8));
+  // One that was driven out keeps his distance, until he comes to try again.
+  goals.add(7, new AvoidEntityGoal(m, env, function* () { const l = m.outcast && m.rivalWait > 0 && idle(m) ? leaderOf(m, env, 16) : null; if (l) yield env.view(l); }, 14, 1, 1.2));
+  goals.add(8, new HerdGoal(m, env, 7));
   goals.add(9, new BrowseGoal(m, env, 0, 2.5));
   goals.add(9, new DisplayGoal(m, env, 1500, 50, () => m.variant === 'silverback'));
   goals.add(9, new RestGoal(m, env, () => 1 / 1200, 4));
@@ -1197,6 +1225,15 @@ function outOfReach(m: Mob, env: MobEnv): void {
   m.calm = Math.max(m.calm, 100);
 }
 
+/** Two of a kind are done with it. Among gorillas it was about the troop: who beats the leader is the leader, and the old one has to go. */
+function decided(won: Mob, lost: Mob): void {
+  if (won.type !== 'gorilla' || lost.type !== 'gorilla') return;
+  lost.rivalWait = 24000;
+  if (leads(won) || !leads(lost)) return;
+  lead(won);
+  lost.outcast = true;
+}
+
 // --- Each tick ------------------------------------------------------------------------------
 
 /** What does not hang on a goal: Peaceful first of all, meals, letting go of those who got away, and what an elephant walks through. */
@@ -1207,6 +1244,8 @@ export function tickWild(m: Mob, env: MobEnv): void {
     if (m.angryAt !== null && !m.angryAt.startsWith('mob:')) { m.angryAt = null; m.angerTime = 0; }
   }
   tickFamily(m, env);
+  // Driven out, and nobody leads here: these are his now.
+  if (m.outcast && (m.age + m.id) % 200 === 0 && !leaderOf(m, env, 48)) for (const o of kin(m, env, 24)) if (o.variant === 'black') { lead(m); break; }
   if (m.guarding > 0) {
     m.guarding--;
     if (m.target === null) m.guarding = Math.min(m.guarding, 40);
@@ -1232,6 +1271,7 @@ export function tickWild(m: Mob, env: MobEnv): void {
       m.calm = Math.max(m.calm, 300);
       m.roar = 50;
       m.stopNavigation();
+      decided(m, t.mob);
     }
     else if (beaten(m, env, t)) {
       // It has had enough, and is off.
@@ -1269,10 +1309,10 @@ export function wildThrow(m: Mob, x: number, z: number, steady: number): [number
 
 // --- Where they come up ------------------------------------------------------------------------
 
-/** One look for each: a third of lions have a mane, the first of a troop of gorillas is its silverback. */
+/** One look for each: a third of lions have a mane, the first of a troop of gorillas is its silverback, the second a mother, and of the others a third are young males. */
 export function wildVariant(type: string, nth: number, rand: () => number): string {
   if (type === 'lion') return nth === 0 || rand() < 0.2 ? 'male' : 'female';
-  if (type === 'gorilla') return nth === 0 ? 'silverback' : 'black';
+  if (type === 'gorilla') return nth === 0 ? 'silverback' : nth === 1 || rand() < 0.65 ? 'black' : 'blackback';
   if (type === 'elephant') return nth !== 0 && rand() < 0.4 ? 'bull' : 'cow';
   return '';
 }

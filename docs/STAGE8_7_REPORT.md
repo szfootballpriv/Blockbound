@@ -42,13 +42,16 @@ your real one, and the line between you and the United States is not in it.
 | Hyena (with its pack; a lion only from five on) | cheetah, leopard, lion | - |
 | Bear | tiger, hyena, wolf | any two |
 | Hippo | crocodile, lion | any two |
-| Gorilla | leopard, tiger | two silverbacks |
+| Gorilla | leopard, tiger | a young male or a driven-out silverback challenges the leader; two leaders |
 | Elephant | lion, hyena | two bulls |
 | Bison | bear, wolf | any two |
 
+- **Not every meeting is a fight.** Two of a kind, two bears for example, fight one time in three; the other times they only rear up and roar at each other. Lions, tigers, crocodiles and sharks always go for another kind, the rest one time in two. When two of a kind fight, either can get the first blow in.
 - Whoever has had enough runs, and the winner lets it go and roars after it. Two of a kind stop when one is down to half its health, so both live. Between different kinds some do die.
 - Pets, animals with a name or on a lead, young ones, parents and their children, and the badly hurt are left alone. It happens on Peaceful too, and only where a player is within 64 blocks.
 - What they hunt to eat, and how they defend their young, is as before.
+
+**Gorilla troops.** The silverback leads: the troop keeps to him, and only he has young. About a third of the others are blackbacks, young males with a crest and a dark back. Once in ten to twenty minutes one of them may challenge him. In 40 tried challenges the young male won 16. Whoever wins leads, his back turns silver, and he beats his chest. A beaten silverback keeps away from the troop and may come back after a day to try again. When a leader dies, the nearest male takes over.
 
 **Healing.** Eating gives health back, one point a second while nothing is hurting it: a whole meal up to 60 % of its health, a bite 25 %. Farm animals too: fed by hand 40 %, grazing 25 %. A hurt animal takes food even when it is not in the mood for young.
 
