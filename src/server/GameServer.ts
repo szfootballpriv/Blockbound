@@ -86,6 +86,7 @@ import { box, containerAt, Hoppers, type Container } from './containers';
 import { stoke } from './mobs/cart';
 import { Dispensers } from './redstone/dispensers';
 import { Commands, type SavedCommands } from './commands/Commands';
+import { CommandBlocks } from './commands/blocks';
 
 /** Things a player did or that happened to them, for statistics. */
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
@@ -264,6 +265,7 @@ export class GameServer {
   readonly redstone: Redstone;
   readonly hoppers: Hoppers;
   readonly dispensers: Dispensers;
+  readonly commandBlocks: CommandBlocks;
   /** Signs, shelves, campfires, and what tools do to blocks. */
   readonly uses: BlockUses;
   readonly entities: EntityManager;
@@ -346,6 +348,7 @@ export class GameServer {
     this.uses = new BlockUses(this);
     this.hoppers = new Hoppers(this);
     this.dispensers = new Dispensers(this);
+    this.commandBlocks = new CommandBlocks(this);
     this.sim.onSwitch = (x, y, z) => this.redstone.resume(x, y, z);
     this.sim.onExplosive = (x, y, z) => this.lightTnt(x, y, z);
     this.sim.onNest = (x, y, z) => {
@@ -440,7 +443,7 @@ export class GameServer {
       moon: () => MOON_BRIGHTNESS[moonPhase(this.sim.time.day)],
       blast: (x, y, z, power) => this.explode({ x, y, z, power, spares: true, railsHold: true, cause: 'explosion' }),
       gather: (m) => { const h = m.hold!, me = box([h], () => { h.version++; }); if (!this.hoppers.pull(me, m.x, m.y, m.z, false)) this.hoppers.sweep(me, m); },
-      runCart: () => {},
+      runCart: (m) => this.commandBlocks.cart(m),
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
       playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
@@ -774,7 +777,7 @@ export class GameServer {
       p.unsettled = 0;
     }
     if (msg.t === 'command') { this.commands.typed(this, p, msg.text); return; }
-    if (msg.t === 'suggest') { this.commands.suggest(this, p, msg.id, msg.text); return; }
+    if (msg.t === 'suggest') { if (msg.text.length <= 256 || p.rank >= 2) this.commands.suggest(this, p, msg.id, msg.text); return; }
     if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
@@ -806,6 +809,7 @@ export class GameServer {
       case 'placeBlock':
         if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face, msg.height, msg.across, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
+      case 'setCommand': this.setCommand(p, msg); return;
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
@@ -2566,6 +2570,7 @@ export class GameServer {
     if (m.craft) return p.sneaking ? this.openMount(p, m) : this.getOn(p, m);
     if (m.cart) {
       if (m.hold) return this.openMount(p, m);
+      if (m.cart.cell) return this.commandBlocks.showCart(p, m);
       if (m.type === 'furnace_minecart') { const coal = held?.item === 'blockbound:coal' || held?.item === 'blockbound:charcoal'; if (stoke(m, p, coal)) useOne(); return coal || m.cart.fuel > 0; }
       return !p.sneaking && m.type === 'minecart' && this.getOn(p, m);
     }
@@ -3125,11 +3130,20 @@ export class GameServer {
     return all.length ? all[Math.floor(this.rand() * all.length)] : null;
   }
 
+  /** Someone has written on the screen of a command block, or of a cart with one. */
+  private setCommand(p: ServerPlayer, m: Extract<ClientMessage, { t: 'setCommand' }>): void {
+    const cart = m.cart === undefined ? null : this.mobs.mobs.get(m.cart), c = m.cart === undefined ? this.blockEntities.commandAt(m.x, m.y, m.z) : cart?.alive ? cart.cart?.cell : null;
+    if (!c || p.stats.dead || !this.commandBlocks.allowed(p)) return;
+    if (cart ? (cart.x - p.x) ** 2 + (cart.y - p.y) ** 2 + (cart.z - p.z) ** 2 > MENU_RANGE * MENU_RANGE : !this.nearBlock(p, m.x, m.y, m.z)) { this.reject(p, 'setCommand', 'out of reach'); return; }
+    this.commandBlocks.set(p, c, m);
+  }
+
   /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */
   private openBlockMenu(p: ServerPlayer, x: number, y: number, z: number): boolean {
     const id = this.world.getBlock(x, y, z);
     const kind = getBlock(id).menu;
     if (!kind) return false;
+    if (kind === 'command') return this.commandBlocks.show(p, x, y, z);
     this.closeMenu(p, false);
     // vanilla: piglins who see it take it ill when their chests are opened.
     if (kind === 'chest' || kind === 'barrel') this.mobs.angerPiglins(this.mobPlayer(p), true);
@@ -3241,6 +3255,8 @@ export class GameServer {
       return false;
     }
     if (!this.world.within(x, z) || p.gameMode === 'adventure' || (this.rules && !this.rules.mayBreak(x, y, z))) { p.breaking = null; this.reject(p, 'breakBlock', 'protected'); return false; }
+    // vanilla GameMasterBlock: only operators in Creative Mode take one away.
+    if (def.menu === 'command' && !this.commandBlocks.allowed(p)) { p.breaking = null; this.reject(p, 'breakBlock', 'operators only'); return false; }
     const held = p.inventory.selectedStack();
     const heldDef = held ? getItem(held.item) : undefined;
     // Vanilla: creative players holding a sword cannot break blocks.
@@ -3661,6 +3677,7 @@ export class GameServer {
     if (item?.use === 'till' && this.till(p, x, y, z, face)) return true;
     if (item?.use === 'spawn') return this.useSpawnEgg(p, x, y, z, face);
     if (!stack || !item || item.block === null) return false;
+    if (getBlock(item.block).menu === 'command' && !this.commandBlocks.allowed(p)) { this.reject(p, 'placeBlock', 'operators only'); return false; }
     const pl = planPlacement(this.world, p, item.block, x, y, z, face, () => this.inReach(p, x, y, z), this.rules || this.world.border !== Infinity ? (bx, by, bz) => this.mayPlace(bx, by, bz) : undefined, height);
     if (pl === null) return false;
     if (typeof pl === 'string') { this.reject(p, 'placeBlock', pl); return false; }
@@ -3684,6 +3701,8 @@ export class GameServer {
     const kept = this.blockEntities.keptAt(tx, ty, tz);
     if (kept?.data.kind === 'banner') { if (stack.patterns) kept.data.patterns = stack.patterns; if (stack.name) kept.data.name = stack.name; this.blockEntities.changed(kept); }
     if (kept?.data.kind === 'sign') this.uses.write(p, tx, ty, tz, true);
+    const cell = def.menu === 'command' ? this.blockEntities.commandAt(tx, ty, tz) : null;
+    if (cell) { cell.track = this.gamerules.get('send_command_feedback'); if (stack.name) cell.name = stack.name; }
     if (B.BAMBOO_STATE[def.id] && this.world.getBlock(tx, ty - 1, tz) === B.BAMBOO_SAPLING) this.world.setBlock(tx, ty - 1, tz, B.bamboo(false)); // a shoot built on becomes a cane
     if (bedHead) this.world.setBlock(bedHead[0], bedHead[1], bedHead[2], bedHead[3]);
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
@@ -3857,6 +3876,7 @@ export class GameServer {
   private setOnRails(p: ServerPlayer, stack: ItemStack, yaw: number, pitch: number): boolean {
     const w = this.world, cp = Math.cos(pitch), hit = raycast(w, p.x, p.y + eyeHeight(p.sneaking), p.z, -Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, reachFor(p.gameMode) + 0.5);
     if (!hit || !IS_RAIL[w.getBlock(hit.x, hit.y, hit.z)] || this.rules || p.gameMode === 'spectator') return false;
+    if (getItem(stack.item)!.cart === 'command_block_minecart' && !this.commandBlocks.allowed(p)) { this.reject(p, 'placeBlock', 'operators only'); return false; }
     this.addCart(getItem(stack.item)!.cart!, hit.x + 0.5, hit.y + 0.0625 + (climbs(railOf(w.getBlock(hit.x, hit.y, hit.z))!.shape) ? 0.5 : 0), hit.z + 0.5, stack);
     if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
     return true;

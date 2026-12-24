@@ -30,6 +30,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   selectSlot: { slot: int(0, 8) },
   startBreak: cell, abortBreak: {}, breakBlock: cell,
   placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), across: maybe(num(0, 1)), hand },
+  setCommand: { cart: maybe(int(0, 2 ** 40)), ...cell, command: (v) => typeof v === 'string' && v.length <= 32500, track: bool, mode: maybe((v) => v === 'impulse' || v === 'repeating' || v === 'chain'), conditional: maybe(bool), auto: maybe(bool), wait: maybe(int(0, 72000)) },
   signText: { ...cell, lines: (v) => Array.isArray(v) && v.length === 4 && v.every((l) => typeof l === 'string' && l.length <= 200) },
   pickBlock: cell,
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
@@ -41,7 +42,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   drop: { all: bool }, startUse: { hand }, swapHands: {}, useItem: { yaw: turn, pitch: num(-2, 2), hand },
   anvilName: { name: (v) => typeof v === 'string' && v.length <= 200 },
   stopUse: {}, respawn: {}, leaveBed: {}, extinguish: cell, attack: entity, interact: entity, swing: {}, stab: {},
-  command: { text: (v) => typeof v === 'string' && v.length <= 256 }, suggest: { id: int(0, 2 ** 40), text: (v) => typeof v === 'string' && v.length <= 256 },
+  command: { text: (v) => typeof v === 'string' && v.length <= 256 }, suggest: { id: int(0, 2 ** 40), text: (v) => typeof v === 'string' && v.length <= 32500 },
   setDifficulty: { difficulty: (v) => (DIFFICULTIES as readonly unknown[]).includes(v) },
 };
 

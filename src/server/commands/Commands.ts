@@ -120,8 +120,8 @@ export class Commands {
   // --- Saying -----------------------------------------------------------------------
   /** It worked: tell whoever did it, and, if it matters to them, everyone else who may do such things. */
   ok(s: Source, text: Rich, others = true): void {
-    if (!s.quiet && (s.block ? true : this.rules.get('send_command_feedback'))) s.out?.(text, 'ok');
-    if (!others || s.quiet || (s.block ? !this.rules.get('command_block_output') : !this.rules.get('log_admin_commands') || !this.rules.get('send_command_feedback'))) return;
+    if (!s.quiet && this.rules.get('send_command_feedback')) s.out?.(text, 'ok');
+    if (!others || s.quiet || !this.rules.get('send_command_feedback') || !this.rules.get(s.block ? 'command_block_output' : 'log_admin_commands')) return;
     const line: Rich = [{ s: `[${s.name}: `, c: GREY, i: 1 }, ...text.map((r) => ({ ...r, c: GREY, i: 1 as const })), { s: ']', c: GREY, i: 1 }];
     for (const p of this.everyone()) if (p.rank >= 2 && p !== s.being?.player) p.send({ t: 'line', text: line, tone: 'quiet' });
   }

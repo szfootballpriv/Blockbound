@@ -271,7 +271,7 @@ export class BlockEntityManager {
       if (had && had.data.kind !== kind) this.removeKept(had);
       if (kind && had?.data.kind !== kind) this.kept.set(key(ch.x, ch.y, ch.z), { type: 'data', x: ch.x, y: ch.y, z: ch.z, data: freshData(kind), version: 1, since: -1 });
       // (One kind of command block that becomes another goes on with what it was told.)
-      if (commands(ch.prev) !== commands(ch.id)) { const c = this.cells.get(key(ch.x, ch.y, ch.z)); if (c) { c.removed = true; this.cells.delete(key(ch.x, ch.y, ch.z)); } else if (commands(ch.id)) this.commandAt(ch.x, ch.y, ch.z); }
+      if (commands(ch.prev) !== commands(ch.id)) { const c = this.cells.get(key(ch.x, ch.y, ch.z)); if (c && commands(ch.prev)) { c.removed = true; this.cells.delete(key(ch.x, ch.y, ch.z)); } else if (commands(ch.id)) this.commandAt(ch.x, ch.y, ch.z); }
       const hive = HIVE_STATE[ch.prev];
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));

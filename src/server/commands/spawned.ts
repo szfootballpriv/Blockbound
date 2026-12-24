@@ -83,8 +83,8 @@ const MOB_DATA: Record<string, Put> = {
   Items: (s, v) => { const size = s.cart?.hold?.length ?? s.craft?.hold?.length ?? HOLDS[s.mob] ?? 0; if (!size) throw new CommandError(`${MOBS[s.mob].displayName} holds nothing`); const hold = slotsOf(v, size); if (MOBS[s.mob].cart) s.cart = { ...s.cart, hold }; else s.craft = { ...s.craft, hold } as SavedMob['craft']; },
   Fuel: (s, v, k) => { s.cart = { ...s.cart, fuel: num(k, v, 0, 32000), push: s.cart?.push ?? [0, 0] }; },
   fuse: (s, v, k) => { s.cart = { ...s.cart, fuse: num(k, v, -1, 32000) }; },
-  Command: (s, v) => { s.cart = { ...s.cart, command: String(v) }; },
-  TrackOutput: () => undefined,
+  Command: (s, v) => { s.cart = { ...s.cart, cell: { ...s.cart?.cell, command: String(v) } }; },
+  TrackOutput: (s, v) => { const { mute: _, ...cell } = s.cart?.cell ?? {}; s.cart = { ...s.cart, cell: v ? cell : { ...cell, mute: 1 } }; },
 };
 const HOLDS: Partial<Record<MobType, number>> = { chest_minecart: 27, hopper_minecart: 5 };
 /** What only some have. */

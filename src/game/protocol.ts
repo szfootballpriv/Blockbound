@@ -1,6 +1,7 @@
 import type { SoundName } from '../audio/names';
 import type { SoundCategory } from '../audio/SoundEngine';
 import type { BlockData } from '../world/blockData';
+import type { CommandMode } from '../world/redstoneBlocks';
 import type { Outfit } from '../net/wire';
 import type { Rich } from '../commands/rich';
 import type { EffectId } from '../inventory/items';
@@ -342,6 +343,8 @@ export type ClientMessage =
   | { t: 'placeBlock'; x: number; y: number; z: number; face: number; /** How far up the block it was clicked, 0 to 1: which half a slab or a flight of stairs goes in. */ height?: number; /** How far from the left of that face, seen from the front: which place on a shelf. */ across?: number; hand?: Hand }
   /** What was written on the sign the server asked for. */
   | { t: 'signText'; x: number; y: number; z: number; lines: string[] }
+  /** What the command block at a place (or in the cart with this id) is to do from now on. */
+  | { t: 'setCommand'; cart?: number; x: number; y: number; z: number; command: string; track: boolean; mode?: CommandMode; conditional?: boolean; auto?: boolean; wait?: number }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
@@ -452,6 +455,8 @@ export type ServerMessage =
   | { t: 'blockData'; x: number; y: number; z: number; data: BlockData; played?: number }
   /** Write on this sign: what is on that side of it now, and which block it is. */
   | { t: 'editSign'; x: number; y: number; z: number; front: boolean; lines: string[]; block: string }
+  /** What a command block, or a cart with one, is told to do: to be looked at and changed. */
+  | { t: 'commandBlock'; cart?: number; x: number; y: number; z: number; command: string; track: boolean; out?: Rich; name?: string; mode?: CommandMode; conditional?: boolean; auto?: boolean; wait?: number }
   | { t: 'spawner'; x: number; y: number; z: number; mob: MobType; delay: number }
   /** World clock (sent on join and every second; clients advance it between). */
   | { t: 'time'; dayTime: number; gameTime: number; /** It stands still (the rule advance_time). */ held?: true; /** On join: where compasses point, x and z. */ spawn?: [number, number] }

@@ -1,3 +1,4 @@
+import { CommandCell, type SavedCommandCell } from '../commands/cell';
 import type { ItemStack } from '../../inventory/Inventory';
 import { CARTS, CART_HEIGHT, CART_WIDTH, cartItem, type CartType } from '../../mobs/carts';
 import { moveBox } from '../../player/physics';
@@ -28,22 +29,20 @@ export interface CartState {
   ran: number;
   /** And what came of it (a comparator reads it off a detector rail). */
   out: number;
-  /** What it is told to do, whether it remembers what came of it, and that. */
-  command: string;
-  track: boolean;
-  said: string;
+  /** What it is told to do, and how that went. */
+  cell: CommandCell | null;
 }
 export const newCart = (type: CartType): CartState => ({
   hull: 0, hold: CARTS[type].hold ? { items: Array.from({ length: CARTS[type].hold }, () => null), version: 0, removed: false } : null,
-  gone: false, onRails: false, fuel: 0, px: 0, pz: 0, fuse: -1, open: true, ran: -100, out: 0, command: '', track: true, said: '',
+  gone: false, onRails: false, fuel: 0, px: 0, pz: 0, fuse: -1, open: true, ran: -100, out: 0, cell: type === 'command_block_minecart' ? new CommandCell(0, 0, 0) : null,
 });
 
-export type SavedCart = { hull?: number; hold?: (ItemStack | null)[]; fuel?: number; push?: [number, number]; fuse?: number; shut?: true; command?: string; out?: number; mute?: true; said?: string };
+export type SavedCart = { hull?: number; hold?: (ItemStack | null)[]; fuel?: number; push?: [number, number]; fuse?: number; shut?: true; cell?: Partial<SavedCommandCell> };
 export function saveCart(c: CartState): SavedCart {
   return {
     ...(c.hull > 0 ? { hull: Math.round(c.hull) } : {}), ...(c.hold?.items.some(Boolean) ? { hold: c.hold.items.map((s) => (s ? { ...s } : null)) } : {}),
     ...(c.fuel > 0 ? { fuel: c.fuel, push: [c.px, c.pz] } : {}), ...(c.fuse >= 0 ? { fuse: c.fuse } : {}), ...(c.open ? {} : { shut: true }),
-    ...(c.command ? { command: c.command } : {}), ...(c.out ? { out: c.out } : {}), ...(c.track ? {} : { mute: true as const }), ...(c.said ? { said: c.said } : {}),
+    ...(c.cell ? { cell: c.cell.save() } : {}),
   };
 }
 export function loadCart(type: CartType, s: SavedMob['cart'], stack: (v: unknown) => ItemStack | null): CartState {
@@ -55,7 +54,7 @@ export function loadCart(type: CartType, s: SavedMob['cart'], stack: (v: unknown
   if (type === 'furnace_minecart' && num(s.fuel, FUEL_MOST, 0) > 0) { c.fuel = Math.floor(num(s.fuel, FUEL_MOST, 0)); if (Array.isArray(s.push)) { c.px = clamp(Number(s.push[0]) || 0, 8); c.pz = clamp(Number(s.push[1]) || 0, 8); } }
   if (type === 'tnt_minecart') c.fuse = Math.floor(num(s.fuse, 80, -1));
   c.open = s.shut !== true;
-  if (type === 'command_block_minecart') { c.command = typeof s.command === 'string' ? s.command.slice(0, 32500) : ''; c.out = Math.max(0, num(s.out, 2 ** 31, 0)); c.track = s.mute !== true; c.said = typeof s.said === 'string' ? s.said.slice(0, 2000) : ''; }
+  if (c.cell && s.cell && typeof s.cell === 'object') { c.cell = CommandCell.load({ command: '', ...s.cell, type: 'command', x: 0, y: 0, z: 0 }); c.out = c.cell.wins; }
   return c;
 }
 

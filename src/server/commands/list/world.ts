@@ -89,6 +89,7 @@ export function fillIn(s: GameServer, { x, y, z }: A.Cell, nbt: Nbt): void {
     } else if (k === 'Delay' && id === SPAWNER && typeof v === 'number') { const sp = e.spawners.get(`${x},${y},${z}`); if (sp) sp.delay = Math.max(0, v); } else bad();
   }
   if (kept) e.changed(kept);
+  if (cmd) s.commandBlocks.woken(x, y, z);
   e.markDirty({ x, z });
 }
 const blockSource = (s: GameServer, x: number, y: number, z: number): Source => s.commands.at(s, null, '@', x + 0.5, y + 0.5, z + 0.5);

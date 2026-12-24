@@ -96,6 +96,46 @@ it('owner, administrator and member may each do what is theirs, and what the own
   await say(adm, '/gamemode creative', NONE);
 }, 60_000);
 
+it('command blocks: operators in Creative set them up, everyone sees what they do, and the owner can have them off', async () => {
+  const [boss, kid] = await people('Boss_3', 'Kid_3');
+  const s = await boss.ask('createServer', { name: 'Blocks', visibility: 'public', flat: true, rules: { mode: 'creative', difficulty: 'peaceful' } });
+  await boss.join(s.id); await kid.join(s.id);
+  await until(() => kid.sees(boss));
+  const x = Math.floor(boss.p.x) + 1, y = Math.floor(boss.p.y), z = Math.floor(boss.p.z), room = app.room(s.id), cell = () => room.server.blockEntities.commandAt(x, y, z)!;
+  await say(boss, `/setblock ${x} ${y} ${z} repeating_command_block`, /Changed the block/);
+  await until(() => kid.world.getBlock(x, y, z) === room.server.world.getBlock(x, y, z));
+  boss.now({ t: 'placeBlock', x, y, z, face: 2 });
+  const shown = await until(() => boss.of('commandBlock').at(-1));
+  expect(shown).toMatchObject({ x, y, z, command: '', mode: 'repeating' });
+  boss.now({ t: 'setCommand', x, y, z, command: `setblock ${x} ${y + 2} ${z} gold_block`, track: true, mode: 'repeating', conditional: false, auto: true, wait: 0 });
+  await until(() => kid.world.getBlock(x, y + 2, z) !== 0);
+  // Someone who is no operator: neither looks into it, nor changes it, nor takes it away.
+  kid.now({ t: 'placeBlock', x, y, z, face: 2 });
+  kid.now({ t: 'setCommand', x, y, z, command: 'kill @a', track: true });
+  kid.now({ t: 'breakBlock', x, y, z });
+  await wait(300);
+  expect(kid.of('commandBlock').length).toBe(0);
+  expect(cell().command).toContain('gold_block');
+  await until(() => kid.world.getBlock(x, y, z) === room.server.world.getBlock(x, y, z));
+  // Off: nothing runs, and not even the owner opens one; on again, it goes on.
+  const { rules } = await boss.ask('server', { id: s.id });
+  await boss.ask('editServer', { id: s.id, rules: { ...rules, commandBlocks: false } });
+  await say(boss, `/setblock ${x} ${y + 2} ${z} air`, /Changed the block/);
+  await wait(400);
+  expect(room.server.world.getBlock(x, y + 2, z)).toBe(0);
+  boss.now({ t: 'placeBlock', x, y, z, face: 2 });
+  await wait(200);
+  expect(boss.of('commandBlock').length).toBe(1);
+  await boss.ask('editServer', { id: s.id, rules: { ...rules, commandBlocks: true } });
+  await until(() => kid.world.getBlock(x, y + 2, z) !== 0);
+  // And after the server was off.
+  await boss.leave(); await kid.leave();
+  await boss.ask('stopServer', { id: s.id }); await boss.ask('startServer', { id: s.id });
+  await boss.join(s.id);
+  await say(boss, `/setblock ${x} ${y + 2} ${z} air`, /Changed the block/);
+  await until(() => boss.world.getBlock(x, y + 2, z) !== 0, 5000, 'it to go on after a restart');
+}, 60_000);
+
 it('commands work on what everyone sees, across dimensions, and rules, scores and tags are there after a restart of the server', async () => {
   const [boss, two] = await people('Boss_2', 'Mate_2');
   const s = await boss.ask('createServer', { name: 'Kept', visibility: 'public', flat: true, rules: { difficulty: 'peaceful' } });

@@ -1,7 +1,7 @@
 import type { ChatLine, Online } from '../net/Online';
 import { LEVELS } from '../commands/names';
 import type { Rich } from '../commands/rich';
-import type { ServerMessage } from '../game/protocol';
+import { CommandLine, type Advice } from './CommandLine';
 import { LIMITS, type ChatScope } from '../net/wire';
 import { bars } from './OnlineMenus';
 import { esc } from './Menus';
@@ -9,12 +9,6 @@ import { richHtml } from './richText';
 
 /** A line stays this long while one plays, and fades at the end of it (vanilla: 10 s). */
 const SHOWN_MS = 10_000, SHOWN_LINES = 10;
-/** Colours of a command (vanilla CommandSuggestions): its words, five kinds of arguments in turn, and what cannot be read. */
-const PAINT = ['#AAAAAA', '#55FFFF', '#FFFF55', '#55FF55', '#FF55FF', '#FFAA00', '#FF5555'];
-/** Asking a server elsewhere waits until the fingers rest for a moment. */
-const ASK_MS = 70;
-
-type Advice = Extract<ServerMessage, { t: 'suggestions' }>;
 export interface ChatActions {
   close(): void;
   /** Run a command; it has its slash. */
@@ -36,9 +30,7 @@ export class Chat {
   private log: HTMLElement;
   private bar: HTMLElement;
   private input: HTMLInputElement;
-  private paint: HTMLElement;
-  private help: HTMLElement;
-  private menu: HTMLElement;
+  private line: CommandLine;
   private scopeBtn: HTMLButtonElement;
   private list: HTMLElement;
   open = false;
@@ -50,13 +42,6 @@ export class Chat {
   private sent: string[] = [];
   private back = 0;
   private drawnList = '';
-  /** What was proposed last, and which of it is picked. */
-  private advice: Advice | null = null;
-  private pick = 0;
-  /** It was put in: the same list stays, so that the next Tab puts in the next. */
-  private kept: { from: number; rest: string; list: string[][] } | null = null;
-  private asked = 0;
-  private timer = 0;
 
   constructor(parent: HTMLElement, private online: Online, private actions: ChatActions) {
     this.root = document.createElement('div');
@@ -68,11 +53,10 @@ export class Chat {
     parent.appendChild(this.root);
     const q = <T extends HTMLElement>(s: string) => this.root.querySelector<T>(s)!;
     this.log = q('.chat-log'); this.bar = q('.chat-bar'); this.input = q('input'); this.scopeBtn = q('[data-scope]'); this.list = q('.player-list');
-    this.paint = q('.chat-paint span'); this.help = q('.chat-help'); this.menu = q('.chat-menu');
+    this.line = new CommandLine({ input: this.input, paint: q('.chat-paint span'), help: q('.chat-help'), menu: q('.chat-menu') }, {
+      advise: (id, text) => this.actions.advise(id, text), is: (v) => v[0] === '/', near: () => this.alone, most: LIMITS.chat, changed: () => this.drawScope(),
+    });
     this.input.addEventListener('keydown', (e) => this.key(e));
-    this.input.addEventListener('input', () => { this.kept = null; this.edited(); });
-    this.input.addEventListener('scroll', () => this.follow());
-    for (const what of ['keyup', 'click', 'select'] as const) this.input.addEventListener(what, () => { this.follow(); if (this.input.value[0] === '/' && !this.kept && this.advice && this.head() !== this.askedFor) this.edited(); });
     q('[data-send]').addEventListener('click', () => this.send());
     q('[data-chat-close]').addEventListener('click', () => this.close());
     this.scopeBtn.addEventListener('click', () => { this.nextScope(); this.input.focus(); });
@@ -93,9 +77,6 @@ export class Chat {
       this.drawScope();
       this.input.focus();
     });
-    this.menu.addEventListener('mousedown', (e) => e.preventDefault()); // the line keeps the focus
-    this.menu.addEventListener('click', (e) => { const i = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i; if (i !== undefined) { this.pick = Number(i); this.apply(); this.kept = null; this.edited(); this.input.focus(); } });
-    this.menu.addEventListener('mousemove', (e) => { const i = (e.target as HTMLElement).closest<HTMLElement>('[data-i]')?.dataset.i; if (i !== undefined && Number(i) !== this.pick) { this.pick = Number(i); this.drawMenu(false); } });
   }
 
   /** `alone`: a world of one's own, with commands but nobody to write to. */
@@ -144,7 +125,7 @@ export class Chat {
   /** `to`: write to this player alone. `text`: what is there to begin with. */
   show(to?: string, text = ''): void {
     if (to) { this.scope = 'private'; this.to = to; }
-    this.open = true;
+    this.open = this.line.on = true;
     this.back = 0;
     this.root.classList.add('open');
     this.bar.classList.remove('hidden');
@@ -152,18 +133,12 @@ export class Chat {
     this.write(text);
     this.log.scrollTop = this.log.scrollHeight;
   }
-  private write(text: string): void {
-    this.input.value = text;
-    this.input.focus();
-    this.input.setSelectionRange(text.length, text.length);
-    this.kept = null;
-    this.edited();
-  }
+  private write(text: string): void { this.line.write(text); }
   private shut(): void {
-    this.open = false;
+    this.open = this.line.on = false;
     this.root.classList.remove('open');
     this.bar.classList.add('hidden');
-    this.forget();
+    this.line.forget();
     this.input.blur();
     this.log.scrollTop = this.log.scrollHeight;
   }
@@ -183,115 +158,27 @@ export class Chat {
 
   private key(e: KeyboardEvent): void {
     e.stopPropagation();
-    const listed = !this.menu.classList.contains('hidden');
+    const { listed } = this.line;
     if (e.key === 'Enter') { e.preventDefault(); if (!e.isComposing) this.send(); }
-    if (e.key === 'Escape') { e.preventDefault(); if (listed) { this.kept = null; this.advice = null; this.draw(); } else this.close(); }
+    if (e.key === 'Escape') { e.preventDefault(); if (listed) this.line.hush(); else this.close(); }
     if (e.key === 'Tab') {
       e.preventDefault();
       if (this.input.value[0] !== '/') { if (!this.alone) this.nextScope(); return; }
-      // The next one, if one was put in just before.
-      if (this.kept) this.step(e.shiftKey ? -1 : 1);
-      if (listed || this.kept) this.apply(); else this.edited(true);
+      this.line.tab(e.shiftKey);
     }
     if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
       e.preventDefault();
       const by = e.key === 'ArrowUp' ? -1 : 1;
-      if (listed && !this.back) { this.step(by); this.drawMenu(); this.drawPaint(); return; }
+      if (listed && !this.back) { this.line.move(by); return; }
       // Lines written before (vanilla).
       this.back = Math.max(0, Math.min(this.sent.length, this.back - by));
       const text = this.back ? this.sent[this.sent.length - this.back] : '';
-      this.input.value = text;
-      this.input.setSelectionRange(text.length, text.length);
-      this.kept = null;
-      this.edited();
+      this.line.write(text);
     }
   }
 
-  // --- Commands ---------------------------------------------------------------------
-
-  private askedFor = '';
-  /** What is written up to where one writes. */
-  private head(): string { return this.input.value.slice(0, this.input.selectionStart ?? this.input.value.length); }
-  private list_(): string[][] { return this.kept?.list ?? this.advice?.list ?? []; }
-
-  /** The line is another than it was. */
-  private edited(now = false): void {
-    if (this.input.value[0] !== '/') { this.forget(); return; }
-    this.drawScope();
-    this.drawPaint();
-    clearTimeout(this.timer);
-    const ask = () => { if (this.open) this.actions.advise(++this.asked, this.askedFor = this.head()); };
-    if (this.alone || now) ask(); else this.timer = window.setTimeout(ask, ASK_MS);
-  }
-  private forget(): void {
-    clearTimeout(this.timer);
-    this.advice = this.kept = null;
-    this.askedFor = '';
-    this.draw();
-    this.drawScope();
-  }
-  /** What could come next, as whoever runs commands here says. */
-  advise(a: Advice): void {
-    if (!this.open || a.id !== this.asked || this.input.value[0] !== '/') return;
-    this.advice = a;
-    if (!this.kept) this.pick = 0;
-    this.draw();
-  }
-  private step(by: number): void { const n = this.list_().length; if (n) this.pick = (this.pick + by + n) % n; }
-  /** Put in the one that is picked. */
-  private apply(): void {
-    const list = this.list_(), it = list[this.pick]?.[0], value = this.input.value;
-    if (it === undefined) return;
-    this.kept ??= { from: this.advice!.from, rest: value.slice(this.head().length), list };
-    const head = value.slice(0, this.kept.from) + it;
-    this.input.value = (head + this.kept.rest).slice(0, LIMITS.chat);
-    this.input.setSelectionRange(head.length, head.length);
-    this.edited();
-    this.drawMenu();
-  }
-
-  private draw(): void { this.drawPaint(); this.drawMenu(); this.drawHelp(); }
-  private drawPaint(): void {
-    const v = this.input.value, on = v[0] === '/', a = this.advice;
-    this.bar.classList.toggle('command', on);
-    if (!on) { this.paint.textContent = ''; return; }
-    let out = '', at = 0;
-    const put = (to: number, c: string) => { if (to > at) { out += `<i style="color:${c}">${esc(v.slice(at, to))}</i>`; at = to; } };
-    // (What was said of the line may be a letter behind: only what still stands is coloured.)
-    let same = 0;
-    while (same < v.length && same < this.askedFor.length && v[same] === this.askedFor[same]) same++;
-    put(1, PAINT[0]);
-    const parts = a?.parts ?? [];
-    for (let i = 0; i + 2 < parts.length; i += 3) { put(Math.min(parts[i], same), PAINT[0]); put(Math.min(parts[i + 1], same), PAINT[parts[i + 2]] ?? '#fff'); }
-    put(v.length, '#FFFFFF');
-    // The rest of the one that is picked, faintly.
-    const it = this.kept ? undefined : a?.list[this.pick]?.[0], typed = a ? v.slice(a.from) : '';
-    if (it && this.head() === v && same === v.length && it.startsWith(typed)) out += `<i class="ghost">${esc(it.slice(typed.length))}</i>`;
-    this.paint.innerHTML = out;
-    this.follow();
-  }
-  private follow(): void { this.paint.style.transform = `translateX(${-this.input.scrollLeft}px)`; }
-  private drawMenu(scroll = true): void {
-    const list = this.list_(), on = this.open && this.input.value[0] === '/' && list.length > 0;
-    this.menu.classList.toggle('hidden', !on);
-    if (!on) { this.menu.innerHTML = ''; return; }
-    // The next of a long list as one goes through it, not all of it.
-    const from = Math.max(0, Math.min(this.pick - 50, list.length - 100));
-    this.menu.innerHTML = list.slice(from, from + 100).map(([s, tip], i) => `<div role="option" class="${from + i === this.pick ? 'on' : ''}" data-i="${from + i}"${tip ? ` title="${esc(tip)}"` : ''}>${esc(s)}</div>`).join('');
-    // Over the word it is about.
-    const at = this.kept?.from ?? this.advice!.from, ctx = (this.measure ??= document.createElement('canvas').getContext('2d')!), css = getComputedStyle(this.input);
-    ctx.font = `${css.fontSize} ${css.fontFamily}`;
-    const x = this.input.getBoundingClientRect().left + parseFloat(css.paddingLeft) + ctx.measureText(this.input.value.slice(0, at)).width - this.input.scrollLeft;
-    this.menu.style.left = `${Math.max(4, Math.min(innerWidth - this.menu.offsetWidth - 4, x))}px`;
-    if (scroll) (this.menu.querySelector('.on') as HTMLElement | null)?.scrollIntoView({ block: 'nearest' });
-  }
-  private measure: CanvasRenderingContext2D | null = null;
-  /** Without anything to propose: how it goes on, or what is wrong with it. */
-  private drawHelp(): void {
-    const a = this.advice, v = this.input.value, said = !a || this.list_().length || v.trim() === '/' ? '' : a.usage.length ? a.usage.map((s) => `<div>${esc(s)}</div>`).join('') : a.error ? `<div class="bad">${esc(a.error)}</div>` : '';
-    this.help.classList.toggle('hidden', !said || !this.open);
-    this.help.innerHTML = said;
-  }
+  /** What could come next in the command, as whoever runs them here says. */
+  advise(a: Advice): void { this.line.advise(a); }
 
   // --- Whom to write to ---------------------------------------------------------------
 

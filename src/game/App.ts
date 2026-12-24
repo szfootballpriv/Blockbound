@@ -50,6 +50,7 @@ import { LIMITS, type ArenaView } from '../net/wire';
 import { Sight } from '../engine/Sight';
 import { attackBarIcon } from '../ui/hudIcons';
 import { SignEditor } from '../ui/SignEditor';
+import { CommandEditor, type CommandCellView } from '../ui/CommandEditor';
 import { Chat } from '../ui/Chat';
 import { faces, OnlineMenus } from '../ui/OnlineMenus';
 import { blockIdByName, BLOCKS, getBlock } from '../world/blocks';
@@ -90,6 +91,7 @@ export class App {
   readonly chat: Chat;
   readonly titles: Titles;
   readonly signEditor: SignEditor;
+  readonly commandEditor: CommandEditor;
   /** The player's skins, their way to and from the server, and the screens for them. */
   readonly wardrobe = new Wardrobe();
   readonly netSkins = new NetSkins(this.online, this.wardrobe);
@@ -228,6 +230,7 @@ export class App {
       click: () => this.ui.click(),
     });
     this.signEditor = new SignEditor(uiRoot, (at, lines) => this.signWritten(at, lines));
+    this.commandEditor = new CommandEditor(uiRoot, { done: (m) => { if (m) this.game?.send(m); this.backToPlay(); }, advise: (id, text) => this.game?.send({ t: 'suggest', id, text }), near: () => !this.game?.link });
     this.titles = new Titles(uiRoot);
     this.chat = new Chat(uiRoot, this.online, {
       close: () => this.chatClosed(),
@@ -599,6 +602,7 @@ export class App {
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
         onEditSign: (at) => this.onEditSign(at),
+        onCommandBlock: (c) => this.onCommandBlock(c),
         onTravel: (to) => this.onTravel(to),
       }, savedKeys, this.sound, link);
       this.game = game;
@@ -639,7 +643,7 @@ export class App {
   /** The game says something in the chat or over the world. */
   private onWords(m: Words): void {
     if (m.t === 'line') this.chat.addRich(m.text, m.tone);
-    else if (m.t === 'suggestions') this.chat.advise(m);
+    else if (m.t === 'suggestions') { this.chat.advise(m); this.commandEditor.advise(m); }
     else if (m.t === 'sidebar') this.titles.setSidebar(m.view);
     else this.titles.take(m, performance.now());
   }
@@ -757,7 +761,7 @@ export class App {
     if (!g) return;
     if (!menu) {
       // Closed by the server (block broken, walked away).
-      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open) { this.ui.closed(); this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
+      if (g.state === 'inventory' && !this.chat.open && !this.signEditor.open && !this.commandEditor.open) { this.ui.closed(); this.inventoryScreen.close(); g.setState('playing'); if (!this.touchMode) void this.kbm.lock(); }
       return;
     }
     if (g.state === 'playing' && menu.kind !== 'inventory') this.showInventory();
@@ -769,6 +773,7 @@ export class App {
     if (!g) return;
     this.chat.close();
     this.signEditor.hide();
+    this.commandEditor.hide();
     if (g.state === 'inventory') this.inventoryScreen.close();
     if (g.state === 'paused') this.menus.hide();
     g.setState('dead');
@@ -821,9 +826,23 @@ export class App {
     const g = this.game;
     if (!g) return;
     g.send({ t: 'signText', x: at.x, y: at.y, z: at.z, lines });
-    if (g.state !== 'inventory') return;
+    this.backToPlay();
+  }
+  /** Something to write on is put away. */
+  private backToPlay(): void {
+    const g = this.game;
+    if (g?.state !== 'inventory') return;
     g.setState('playing');
     if (!this.touchMode) void this.kbm.lock();
+  }
+  /** A command block shows what it is told to do. */
+  private onCommandBlock(c: CommandCellView): void {
+    const g = this.game;
+    if (!g || g.state !== 'playing') return;
+    g.setState('inventory');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.commandEditor.show(c);
   }
 
   /** Lying down shows the "Leave Bed" screen and frees the mouse; getting up returns to play. */
@@ -891,6 +910,7 @@ export class App {
     this.sleepScreen.hide();
     this.sleepScreen.setDarkness(0);
     this.signEditor.hide();
+    this.commandEditor.hide();
     this.hud.setVisible(false);
     this.touch.setVisible(false);
     let lost: unknown = null;
@@ -952,6 +972,9 @@ export class App {
     } else if (this.signEditor.open) {
       if (this.input.consume('pause')) this.signEditor.finish();
       else if (g && Math.hypot(g.physics.x - this.signEditor.where!.x - 0.5, g.physics.z - this.signEditor.where!.z - 0.5) > 8) this.signEditor.finish();
+    } else if (this.commandEditor.open) {
+      const at = this.commandEditor.where!;
+      if (this.input.consume('pause') || Math.hypot(g.physics.x - at.x - 0.5, g.physics.z - at.z - 0.5) > 8) this.commandEditor.finish(false);
     } else if (this.chat.open) {
       if (this.input.consume('pause')) this.chat.close();
     } else if (g.state === 'inventory') {
@@ -962,7 +985,7 @@ export class App {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
     }
-    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open;
+    this.renderer.sight!.look.shown = g.state === 'playing' && this.hud.sighted && !this.chat.open && !this.signEditor.open && !this.commandEditor.open;
     this.renderer.sight!.look.bar = this.hud.attackBar;
     g.frame(dt);
     if (g.state === 'playing' || (g.link && g.state !== 'dead')) this.clips.frame();

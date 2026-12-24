@@ -99,6 +99,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   if (B.HIVE_STATE[id]) return B.HIVE_STATE[id]!.honey;
   if (B.ANCHOR_CHARGE[id] >= 0) return Math.floor(15 * B.ANCHOR_CHARGE[id] / 4);
   if (IS_RAIL[id]) { const c = railOf(id)!.powered ? s.redstone.cartOn(x, y, z) as Mob | null : null; return !c ? 0 : c.hold ? fullness(c.hold.items) : c.cart!.out; }
+  if (menu === 'command') return Math.min(15, be.commandAt(x, y, z)!.wins);
   const k = be.keptAt(x, y, z)?.data;
   if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;
   // (Of a shelf only from behind: which of its places are taken.)

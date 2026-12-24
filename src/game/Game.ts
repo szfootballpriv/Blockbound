@@ -82,6 +82,8 @@ export interface GameHooks {
   onSleep(sleeping: boolean): void;
   /** The server hands over the pen for a sign. */
   onEditSign(at: { x: number; y: number; z: number; block: string; lines: string[] }): void;
+  /** A command block to look into. */
+  onCommandBlock?(c: Extract<ServerMessage, { t: 'commandBlock' }>): void;
   /** Another slot of the hotbar is in hand. */
   onHotbar?(): void;
   /** Attack strength 0-1 for the crosshair indicator (every frame). */
@@ -574,6 +576,7 @@ export class Game {
       case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
       case 'gamerule': this.told[msg.name] = msg.value; break;
       case 'editSign': this.hooks.onEditSign(msg); break;
+      case 'commandBlock': this.hooks.onCommandBlock?.(msg); break;
       case 'spawner': this.mobs.cage(msg.x, msg.y, msg.z, msg.mob, msg.delay); break;
       case 'blockBreakFx': {
         const def = B.blockByName(msg.id);
