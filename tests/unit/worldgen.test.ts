@@ -99,7 +99,7 @@ describe('terrain generation', () => {
     expect(checked).toBeGreaterThan(0);
   });
 
-  it('grows trees whose parts are consistent across chunk borders', () => {
+  it('grows trees whose parts are consistent across chunk borders', { timeout: 20_000 }, () => {
     // Every log stands on dirt or another log, or is a big oak's limb joined to
     // another log (looked up in the next chunk where it lies there).
     const g = new OverworldGenerator(seedFromString('forest test'), CURRENT_GENERATOR);

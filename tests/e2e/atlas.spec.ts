@@ -77,6 +77,8 @@ async function wallShot(page: Page, query: string): Promise<{ near: Buffer; far:
 
 test('the packed texture atlas draws the same pixels as the normal one', async ({ page }) => {
   test.setTimeout(420_000);
+  // Dynamic resolution draws fewer pixels on a machine that cannot keep up: the runs would differ in that, not in the atlas.
+  await page.addInitScript(() => localStorage.setItem('blockbound.settings', JSON.stringify({ dynamicResolution: false })));
   const errors = collectErrors(page);
   const normal = await wallShot(page, '');
   const packed = await wallShot(page, '?atlas=packed');

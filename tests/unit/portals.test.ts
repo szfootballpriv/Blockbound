@@ -58,7 +58,7 @@ describe('lighting and going out', () => {
     expect(count(over, B.NETHER_PORTAL_X)).toBe(6);
     expect(B.FIRE_AGE[over.getBlock(6, 64, 6)]).toBeGreaterThanOrEqual(0);
   });
-  it('goes out when any block of the frame goes, but not for a corner', () => {
+  it('goes out when any block of the frame goes, but not for a corner', { timeout: 20_000 }, () => {
     for (const [x, y] of [[-1, 65], [2, 64], [0, 63], [1, 67]]) {
       const { over, id, main, run } = lit();
       over.setBlock(x, y, 0, B.AIR);

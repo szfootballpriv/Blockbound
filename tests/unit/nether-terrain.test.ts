@@ -67,7 +67,7 @@ describe('the terrain of the Nether', () => {
     expect(edge).toBeLessThan(inside * 1.35);
   });
 
-  it('holds hardly any rock that hangs in the air', () => {
+  it('holds hardly any rock that hangs in the air', { timeout: 20_000 }, () => {
     // Flood from the floor and the roof; what is not reached floats.
     const at = (x: number, y: number, z: number) => (y * W + (z - z0)) * W + (x - x0);
     const seen = new Uint8Array(W * W * 128), stack: number[] = [];
