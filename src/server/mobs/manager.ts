@@ -16,7 +16,7 @@ import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
-import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene } from '../../mobs/defs';
+import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInWater } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -34,7 +34,7 @@ import './rabbit';
 import './parrot';
 import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle } from './family';
-import { cry, dine, killed as wildKill, peaceful as isPeaceful, soothe, tickWild, wildPlace, wildThrow, wildVariant } from './wild';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, soothe, tickWild, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -216,7 +216,7 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 /** Biomes and the animals generated with their chunks (vanilla OverworldBiomes creature spawns). */
 const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** The savanna's own: about a third of all groups there. */
-const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4]];
+const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3]];
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
@@ -226,8 +226,8 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4]], river: [['hippo', 1, 2, 4]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
+  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3], ['crocodile', 5, 1, 3]],
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
@@ -636,6 +636,12 @@ export class MobManager implements MobEnv {
       if (v && p.mob) { p.mob.vx += v[0]; p.mob.vy += v[1]; p.mob.vz += v[2]; } else if (v) this.host.hurl(p.id, ...v);
     }
     if (hit && m.def.wild) {
+      if (!m.special) m.landed++;
+      else {
+        const hold = SPECIAL_HOLD[m.type as WildType];
+        if (p.mob) this.event(p.mob, 'crit');
+        if (hold && p.mob) this.addEffect(p.mob, 'slowness', hold); else if (hold) this.effect(p.id, 'slowness', hold);
+      }
       const v = wildThrow(m, p.x, p.z, p.mob ? p.mob.steady : this.host.steadiness(p.id));
       if (v && p.mob) { p.mob.vx += v[0]; p.mob.vy = Math.max(p.mob.vy, v[1]); p.mob.vz += v[2]; } else if (v) this.host.hurl(p.id, ...v);
     }
@@ -1853,6 +1859,8 @@ export class MobManager implements MobEnv {
       case 'giraffe': add('blockbound:leather', between(1, 3)); add('blockbound:bone', upTo(2)); break;
       case 'gorilla': add('blockbound:bone', upTo(2)); if (r() < 0.5) add('blockbound:bamboo', between(1, 2)); break;
       case 'bison': add('blockbound:leather', between(1, 3)); add(cook('beef'), between(2, 5)); break;
+      case 'crocodile': add('blockbound:leather', between(2, 3)); add('blockbound:bone', upTo(2)); break;
+      case 'shark': add(cook('cod'), between(1, 3)); add(cook('salmon'), upTo(1)); break;
       case 'hippo': add('blockbound:leather', between(2, 4)); add('blockbound:bone', upTo(2)); break;
       case 'parrot': add('blockbound:feather', between(1, 2)); break;
       // vanilla fish loot: the fish itself, and bone meal 1 time in 20.

@@ -101,11 +101,11 @@ export function monstersOf(biome: string): SpawnEntry[] {
 const BATS: SpawnEntry[] = [['bat', 10, 8]];
 
 /** Squid and dolphins by biome (vanilla OverworldBiomes and BiomeDefaultFeatures ocean spawns). */
-const COLD: SpawnEntry[] = [['squid', 3, 1, 4]];
+const COLD: SpawnEntry[] = [['squid', 3, 1, 4], ['shark', 1, 1, 1]];
 const BIOME_WATER: Record<string, SpawnEntry[]> = {
   river: [['squid', 2, 1, 4]], frozen_river: [['squid', 2, 1, 4]],
-  ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2]], deep_ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2]],
-  warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2]],
+  ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 1]], deep_ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 2]],
+  warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]],
   cold_ocean: COLD, deep_cold_ocean: COLD, frozen_ocean: [['squid', 1, 1, 4]], deep_frozen_ocean: [['squid', 1, 1, 4]],
 };
 const SALMON: SpawnEntry[] = [['salmon', 5, 1, 5]];
@@ -330,6 +330,9 @@ export class NaturalSpawner {
     if (type === 'glow_squid') {
       const above = w.getBlockOr(x, y + 1, z, AIR);
       return y <= w.seaLevel - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
+    }
+    if (type === 'shark') { // room for all of it, and no pond
+      for (let dz = -2; dz <= 2; dz += 2) for (let dx = -2; dx <= 2; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] !== FLUID_WATER) return false;
     }
     return y >= w.seaLevel - 13 && y <= w.seaLevel && wet(-1) && wet(1);
   }

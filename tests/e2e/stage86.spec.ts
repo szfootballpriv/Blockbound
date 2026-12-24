@@ -15,20 +15,20 @@ const lawn = (page: Page) => page.evaluate(() => {
   return { x: x0, y, z: z0 };
 });
 
-test('all eleven animals stand there with their health over their heads; it falls with a blow and goes with them; Peaceful calms them at once', async ({ page }) => {
+test('all thirteen animals stand there with their health over their heads; it falls with a blow and goes with them; Peaceful calms them at once', async ({ page }) => {
   const errors = collectErrors(page);
   await createWorld(page, { seed: 'wild86' });
   await waitIdle(page);
   await ensurePointerLock(page);
   const at = await lawn(page);
-  const HEALTH: Record<string, number> = { lion: 50, tiger: 54, leopard: 26, cheetah: 22, bear: 60, elephant: 100, giraffe: 30, gorilla: 60, hyena: 12, bison: 85, hippo: 70 };
+  const HEALTH: Record<string, number> = { lion: 50, tiger: 54, leopard: 26, cheetah: 22, bear: 60, elephant: 100, giraffe: 30, gorilla: 60, hyena: 12, bison: 85, hippo: 70, crocodile: 65, shark: 60 };
   const ids = await page.evaluate(([at, types]) => {
     const s = window.__blockbound!.game!.server;
     return types.map((t, i) => { const m = s.mobs.spawn(t as 'lion', at.x + (i % 6) * 5 - 12, at.y, at.z + 4 - Math.floor(i / 6) * 8, 2); m.noAi = true; m.persistent = true; return [t, m.id] as const; });
   }, [at, Object.keys(HEALTH)] as const);
   await look(page, 0, 0);
   const plates = () => page.evaluate(() => Object.fromEntries((window.__blockbound!.game!.mobs as any).plates.shown()));
-  await expect.poll(async () => Object.keys(await plates()).length).toBe(11);
+  await expect.poll(async () => Object.keys(await plates()).length).toBe(13);
   for (const [t, id] of ids) expect((await plates())[id], t).toBe(`${HEALTH[t]}/${HEALTH[t]}`);
   await page.screenshot({ path: 'test-results/stage86-wildlife.png' });
 

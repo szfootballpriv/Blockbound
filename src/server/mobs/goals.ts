@@ -40,7 +40,7 @@ export interface MobEnv {
   /** May mobs change blocks (vanilla mobGriefing)? */
   griefing: boolean;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient' | 'special'): void;
   /** A sound of its own, from where it is. */
   sound(m: Mob, name: SoundName, volume?: number, pitch?: number): void;
   /** Leave experience at a spot. */

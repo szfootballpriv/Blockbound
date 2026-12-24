@@ -224,6 +224,14 @@ export class Mob implements MovingBody {
   air = 300;
   fallDistance = 0;
   age = 0;
+  /** The age at which a wild animal can strike again. */
+  blowAt = 0;
+  /** Blows it has landed since its last special attack, how many it takes to the next, and whether this one is it: twice the damage. */
+  landed = 0;
+  untilSpecial = 0;
+  special = false;
+  /** For how long whoever it is after has been where it cannot follow. */
+  outOfReach = 0;
   /** Ticks without a player nearby (vanilla noActionTime), for despawning. */
   noActionTime = 0;
   /** Never despawns (animals, named or picked-up mobs). */
@@ -639,7 +647,7 @@ export class Mob implements MovingBody {
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
-    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1);
+    const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1) * (this.special ? 2 : 1);
     return Math.max(0, base + weapon + fx);
   }
 
@@ -1219,8 +1227,7 @@ export class Mob implements MovingBody {
     this.speed = k * (axolotl ? 0.1 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
-    // A hippo: three and a half blocks a second at speed 1.
-    if (this.def.wild) { this.speed = Math.min(1.1, m.speed) * 0.02; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
+    if (this.def.wild) { this.speed = (this.sprinting ? this.def.swim[1] : Math.min(1.1, m.speed) * this.def.swim[0]) / 200; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
   }
 
   /**
@@ -1472,7 +1479,7 @@ export class Mob implements MovingBody {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
       const turtle = this.type === 'turtle';
-      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin ? 0.01 : this.speed);
+      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin && !this.def.wild ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       // vanilla Turtle.travel: it sinks a little, but for the last of the way home.

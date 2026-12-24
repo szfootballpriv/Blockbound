@@ -12,7 +12,7 @@ import type { MobEnv } from './goals';
  */
 
 /** The most in one litter; the others have one at a time. */
-const LITTER: Partial<Record<MobType, number>> = { lion: 3, tiger: 3, cheetah: 3, leopard: 2, hyena: 2, bear: 2 };
+const LITTER: Partial<Record<MobType, number>> = { lion: 3, tiger: 3, cheetah: 3, leopard: 2, hyena: 2, bear: 2, crocodile: 3, shark: 2 };
 /** Lives in a herd, a pride, a troop or a pack: more of a kind in one place, and nobody's young are left alone. */
 const SOCIAL: ReadonlySet<string> = new Set(['lion', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo']);
 /** How many of a kind there may be about before no more are born by themselves. */

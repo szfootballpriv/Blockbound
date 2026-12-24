@@ -162,7 +162,7 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   mob, five Nether atmospheres, music, and a volume slider for each kind. Also key binds,
   superflat worlds, coordinates, and Sneak and Sprint held or switched on. Results are in
   [Part 1](docs/STAGE8_5_PART1_REPORT.md) and [Part 2](docs/STAGE8_5_PART2_REPORT.md).
-- **Stage 8.6, Wildlife Expansion & Deep Caves:** eleven wild animals, each with its own
+- **Stage 8.6, Wildlife Expansion & Deep Caves:** thirteen wild animals, each with its own
   temper, family and young, and its health over its head; a motor boat, an iron expedition boat
   and a submarine; the Overworld down to y -64 with deepslate and giant caves; and controllers
   for play, menus and boats. Results are in [docs/STAGE8_6_REPORT.md](docs/STAGE8_6_REPORT.md).

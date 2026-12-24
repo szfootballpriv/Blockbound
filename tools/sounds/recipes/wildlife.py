@@ -99,6 +99,20 @@ V('bison', 'attack', 3, 'oc:FGHTImpt_PunchHarder_OS_0* r=.75 d=.4 hp=60', 'og:ya
 V('bison', 'hurt', 3, 'an:animalia_cow_hurt r=.68 rj=.06', 'og:yak-imitation/yak g=-4 r=1.05', d=0.6, f=0.2, hp=50)
 V('bison', 'death', 2, 'an:animalia_cow_death r=.66 rj=.04', 'og:yak-imitation/yak g=-5 r=.5', d=1.7, f=0.6, hp=45)
 hooves('bison', r=0.68, L=-13)
+# A crocodile hisses, and bellows so low that it is more felt than heard; its jaws shut like a trunk lid.
+_HISS = lambda d, hi, seed: lambda i: fades(filt(noise(d, seed + i), 'band', (700, hi)) * np.minimum(1, np.linspace(0, 5, int(d * SR))), .02, d * .45) * .16
+V('crocodile', 'ambient', 3, _HISS(1.0, 3000, 820), lambda i: _roar(34, 46, 1.1, .6, 830)(i) * .8, d=1.1, f=0.4, hp=40, L=-19)
+V('crocodile', 'warning', 3, _roar(42, 78, 1.9, .85, 840), _HISS(1.5, 4200, 850), 'vl:mobs_mc_cat_hiss g=-7 r=.5 lp=3500', d=1.9, f=0.6, L=-13, hp=35)
+V('crocodile', 'attack', 3, 'og:dog-o-sfx/chomp r=.55 rj=.06', 'oc:FGHTImpt_PunchHarder_OS_0* g=-2 r=.8 d=.3', _HISS(.35, 3800, 860), d=0.6, f=0.2, L=-12, hp=50)
+V('crocodile', 'hurt', 3, 'og:small-dino-raspy-calls/small_dino_raspy_calls #1-3 r=.6 d=.5 lp=3500', _HISS(.45, 3500, 870), d=0.55, f=0.2, hp=60)
+V('crocodile', 'death', 2, _roar(70, 32, 1.9, .8, 880), _HISS(1.6, 2600, 890), d=1.9, f=0.8, hp=35)
+paws('crocodile', r=.8, soft=1)
+# A shark has no voice: water parting before something big, and then the teeth.
+V('shark', 'ambient', 3, 'wt:bubble_0[12] r=.6 rj=.08 lp=1200', lambda i: fades(filt(noise(1.4, 900 + i), 'low', 340), .4, .7) * .4, d=1.4, a=0.2, f=0.6, hp=35, L=-21)
+V('shark', 'warning', 2, lambda i: fades(filt(noise(1.7, 910 + i), 'low', 420), .7, .5) * .7, lambda i: _roar(30, 44, 1.6, .3, 920)(i) * .8, d=1.7, a=0.3, f=0.5, hp=32, L=-15)
+V('shark', 'attack', 3, 'og:dog-o-sfx/chomp r=.6 rj=.06', 'wt:splash_0[1357] g=-3 r=.7 d=.6 lp=4500', 'oc:FGHTImpt_PunchHarder_OS_0* g=-4 r=.7 d=.3 lp=1500', d=0.7, f=0.25, L=-12, hp=45)
+V('shark', 'hurt', 3, 'oc:FGHTImpt_PunchRegular_OS_0* r=.7 d=.3 lp=1800', 'wt:splash_0[69] g=-5 r=.8 lp=3000', d=0.5, f=0.2, hp=50)
+V('shark', 'death', 2, 'wt:splash_0[1357] r=.55 d=1.4 lp=2600', lambda i: _roar(48, 28, 1.6, .3, 930)(i), d=1.6, f=0.7, hp=35)
 # A hippo wheezes and then honks, lower and lower.
 _HONK = [f'an:animalia_pig.1 r={r} g={g} at={t} d=.4 lp=1400' for r, g, t in ((.42, 0, 0), (.38, -2, .42), (.35, -4, .8), (.33, -6, 1.15))]
 V('hippo', 'ambient', 4, *_HONK, 'og:foghorn-kinda-gross/foghorn_kinda_gross g=-8 r=.95 @0-1.2', d=1.6, f=0.35, hp=40)

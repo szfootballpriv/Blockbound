@@ -34,10 +34,11 @@ import { goatModel } from './goat';
 import { BEAR, BISON, HYENA, gorillaModel } from './wild/beasts';
 import { CHEETAH, LEOPARD, TIGER, lionModel } from './wild/cats';
 import { GIRAFFE, HIPPO, elephantModel } from './wild/giants';
+import { CROCODILE, SHARK } from './wild/swimmers';
 import { CRAFT_MODELS, CRAFT_WELLS } from './craft/models';
 import { newSway, poseCraft, tickSway, type Sway } from './craft/pose';
 import { CRAFTS, craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
-import { STRIKE_TICKS, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
+import { STRIKE_TICKS, beginSpecial, rollOf, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
 import { HealthPlates } from './healthPlates';
 import { LeadRenderer, NameLabels } from './leads';
 import { beeModel, poseBee } from './bee';
@@ -66,7 +67,7 @@ const DEG = Math.PI / 180;
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3,
-  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3,
+  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
 
@@ -341,7 +342,7 @@ interface TypeAssets {
 
 const MODELS: Record<MobType, ModelDef> = {
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
-  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), hyena: HYENA, bison: BISON, hippo: HIPPO,
+  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, hippo: HIPPO,
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
@@ -922,6 +923,7 @@ export class MobRenderer {
     if (!r) return;
     if (r.motion) {
       if (ev === 'attack') { r.motion.strike = STRIKE_TICKS; r.motion.paw ^= 1; return; }
+      if (ev === 'special') { beginSpecial(r.motion, r.type as WildType); return; }
       if (ev === 'warn') { r.motion.warn = 0; return; }
       if (ev === 'eatItem') { r.eat = Math.max(r.eat, 20); return; }
     }
@@ -1237,9 +1239,13 @@ export class MobRenderer {
         m.multiply(_scale.makeScale(f, 1 / f, f));
       }
       // vanilla FoxRenderer.setupRotations: a pouncing fox points along its flight, and one stuck in the snow stands on its nose.
-      if (!r.dying && r.type !== 'dolphin' && r.type !== 'phantom' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
+      if (!r.dying && r.type !== 'dolphin' && r.type !== 'shark' && r.type !== 'phantom' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
       if (r.type === 'phantom') m.multiply(_scale.makeRotationX(-pitch)); // vanilla PhantomRenderer.setupRotations
       if (r.type === 'panda' && !r.dying) this.tumble(r, a, m);
+      if (r.motion && r.motion.special > 0 && !r.dying) {
+        const roll = rollOf(r.motion, r.type as WildType, a);
+        if (roll) { m.multiply(_scale.makeTranslation(0, 0.42, 0)); m.multiply(_scale.makeRotationZ(roll)); m.multiply(_scale.makeTranslation(0, -0.42, 0)); }
+      }
       if (MOBS[r.type].swimmer === 'fish' && r.type !== 'tadpole') this.swim(r, a, m, pitch);
       // A villager in bed lies on its back, head on the pillow.
       if (r.type === 'villager' && r.flags & MOB_SLEEPING && !r.dying) {
@@ -1360,8 +1366,9 @@ export class MobRenderer {
       m.multiply(_scale.makeTranslation(0, -1.2, 0));
       return;
     }
-    if (r.type === 'dolphin') {
+    if (r.type === 'dolphin' || r.type === 'shark') {
       if (r.dying) return;
+      if (r.type === 'shark' && !wet) { m.multiply(_scale.makeTranslation(0, 0.5, 0)); m.multiply(_scale.makeRotationZ(80 * DEG)); m.multiply(_scale.makeTranslation(0, -0.55, 0)); return; }
       m.multiply(_scale.makeTranslation(0, 0.3, 0));
       m.multiply(_scale.makeRotationX(-pitch));
       m.multiply(_scale.makeTranslation(0, -0.3, 0));

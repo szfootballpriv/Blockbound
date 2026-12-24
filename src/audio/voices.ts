@@ -14,7 +14,7 @@ const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferf
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
   ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
-  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2,
+  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */
 const YOUNG: Partial<Record<MobType, SoundName>> = {
@@ -111,6 +111,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'spit':
       if (type === 'blaze') return plain('entity.blaze.shoot', 1, 1, 0.4);
       return plain('entity.llama.spit', 1, 1, 0.2);
+    case 'special': return plain(mine('warning'), volume * 1.6, own * 1.12, 0.1);
     // A lion or an elephant carries for miles: heard from twice as far as its breathing.
     case 'warn': if (MOBS[type].wild) return plain(mine('warning'), volume * 1.5, own, 0.1); return plain(type === 'ghast' ? 'entity.ghast.warn' : mine('warning'), volume, own, 0.2);
     case 'swoop': return plain('entity.phantom.swoop', 10, 0.95 + r() * 0.1);

@@ -21,7 +21,13 @@ function setup(o: { x?: number; z?: number; difficulty?: Difficulty; seed?: numb
   p.stats.addEffect('resistance', 1e6, 4);
   const add = (t: string, x: number, z = 0.5): Mob => { const m = server.mobs.spawn(t as 'lion', x, 64, z, 0); m.huntWait = 1e6; m.jumpWait = 1e6; m.calm = 0; if (t === 'lion') m.variant = 'female'; if (t === 'gorilla') m.variant = 'black'; if (t === 'elephant') m.variant = 'cow'; return m; };
   const family = (t: string, x = 0.5, z = 0.5) => { const mother = add(t, x, z), child = add(t, x + MOBS[t as 'lion'].width + 0.6, z); child.setGrowAge(BABY_START_AGE); bond(child, mother, null); return { mother, child }; };
-  return { world, server, p, add, family };
+  /** For a shark: a sea seven deep where the ground is, and everybody in it. */
+  const flood = (...all: Mob[]) => {
+    for (let x = -20; x <= 20; x++) for (let z = -20; z <= 20; z++) for (let y = 57; y < 64; y++) world.setBlock(x, y, z, B.WATER);
+    for (const m of all) { m.y = 60; m.persistent = true; }
+    if (p.x < 20) { p.y = 61; p.onGround = false; p.stats.addEffect('water_breathing', 1e6, 0); }
+  };
+  return { world, server, p, add, family, flood };
 }
 type S = ReturnType<typeof setup>;
 const ticks = (s: S, n: number, each?: () => void | boolean) => { for (let i = 0; i < n; i++) { s.server.tick(); if (each?.()) return i; } return -1; };
@@ -104,6 +110,7 @@ describe('young of their own accord', () => {
 describe('keeping together', () => {
   it.each(WILD_TYPES)('%s: the young one catches up with its mother', (t) => {
     const s = setup({ difficulty: 'peaceful' }), { mother, child } = s.family(t);
+    if (t === 'shark') s.flood(mother, child);
     mother.noAi = true;
     child.x = 13.5;
     expect(guardianOf(child, s.server.mobs)?.id).toBe(mother.id);
@@ -114,6 +121,7 @@ describe('keeping together', () => {
 describe('protecting them', () => {
   it.each(WILD_TYPES)('%s: whoever hurts a young one has its mother to deal with', (t) => {
     const s = setup({ x: 3.5, z: 4.5 }), { mother, child } = s.family(t);
+    if (t === 'shark') s.flood(mother, child);
     let hits = 0;
     const attack = s.server.mobs.attack.bind(s.server.mobs);
     s.server.mobs.attack = (m, p) => { if (m === mother && p.id === 'p') hits++; return attack(m, p); };
@@ -213,7 +221,7 @@ describe('protecting them', () => {
 describe('experience', () => {
   it('the stronger the animal, the more; nothing for its young', () => {
     const s = setup(), xp = (t: WildType) => s.server.mobs.xpReward(s.add(t, 0.5));
-    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 14, tiger: 16, leopard: 9, cheetah: 8, bear: 18, elephant: 28, giraffe: 11, gorilla: 19, hyena: 4, bison: 19, hippo: 20 });
+    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 14, tiger: 16, leopard: 9, cheetah: 8, bear: 18, elephant: 28, giraffe: 11, gorilla: 19, hyena: 4, bison: 19, hippo: 20, crocodile: 18, shark: 18 });
     expect(s.server.mobs.xpReward(s.family('lion').child)).toBe(0);
     for (let i = 0; i < 40; i++) expect(s.server.mobs.xpReward(s.add('cow', 9.5))).toBeLessThanOrEqual(3);
   });
