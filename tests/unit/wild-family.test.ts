@@ -30,13 +30,15 @@ function setup(o: { x?: number; z?: number; difficulty?: Difficulty; seed?: numb
   return { world, server, p, add, family, flood };
 }
 type S = ReturnType<typeof setup>;
+/** Those one can tell apart: how the male looks. */
+const MALE: Partial<Record<string, string>> = { lion: 'male', elephant: 'bull', gorilla: 'silverback' };
 const ticks = (s: S, n: number, each?: () => void | boolean) => { for (let i = 0; i < n; i++) { s.server.tick(); if (each?.()) return i; } return -1; };
 const strike = (s: S, m: Mob) => s.server.mobs.hurt(m, 1, { cause: 'player', player: { id: 'p', x: s.p.x, z: s.p.z } });
 
 describe('whose young they are', () => {
   it.each(WILD_TYPES)('%s: fed two have young of their own, half as big, and rest; it grows up; the family is known again after loading', (t) => {
     const s = setup(), a = s.add(t, 0.5), b = s.add(t, 3.5);
-    if (t === 'lion') a.variant = 'male';
+    a.variant = MALE[t] ?? a.variant;
     s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p');
     const child = s.server.mobs.breed(a, b)!;
     expect(child.baby).toBe(true);
@@ -57,7 +59,7 @@ describe('whose young they are', () => {
       let n = 0;
       for (let i = 0; i < 25; i++) {
         const a = s.add(t, 0.5), b = s.add(t, 3.5);
-        if (t === 'lion') a.variant = 'male';
+        a.variant = MALE[t] ?? a.variant;
         s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p'); s.server.mobs.breed(a, b);
         n = Math.max(n, [...s.server.mobs.mobs.values()].filter((m) => m.baby).length);
         for (const m of [...s.server.mobs.mobs.values()]) s.server.mobs.remove(m);
@@ -76,18 +78,21 @@ describe('whose young they are', () => {
     expect(wildVariant('lion', 0, () => 0.9)).toBe('male');
   });
 
-  it('lions: two with a mane, or two without, have no cubs however well they are fed; one of each has; and every pride has both', () => {
-    for (const [one, two, cubs] of [['male', 'male', false], ['female', 'female', false], ['male', 'female', true], ['female', 'male', true]] as const) {
-      const s = setup(), a = s.add('lion', 0.5), b = s.add('lion', 3.5);
+  it.each([['lion', 'male', 'female'], ['elephant', 'bull', 'cow'], ['gorilla', 'silverback', 'black'], ['gorilla', 'blackback', 'black']] as const)('%s: two males (%s), or two females (%s), have no young however well they are fed; one of each has', (t, he, she) => {
+    for (const [one, two, young] of [[he, he, false], [she, she, false], [he, she, true], [she, he, true]] as const) {
+      const s = setup(), a = s.add(t, 0.5), b = s.add(t, 5.5);
       a.variant = one; b.variant = two;
       s.server.mobs.feed(a, 'p'); s.server.mobs.feed(b, 'p');
       expect([a.inLove > 0, b.inLove > 0]).toEqual([true, true]);
       ticks(s, 300, () => [...s.server.mobs.mobs.values()].some((m) => m.baby));
-      const young = [...s.server.mobs.mobs.values()].filter((m) => m.baby);
-      expect(young.length > 0, `${one} and ${two}`).toBe(cubs);
-      // The mother is the one without a mane, whoever was fed first.
-      if (cubs) expect(young[0].mother).toBe((one === 'female' ? a : b).tag);
+      const born = [...s.server.mobs.mobs.values()].filter((m) => m.baby);
+      expect(born.length > 0, `${one} and ${two}`).toBe(young);
+      // The mother is the mother, whoever was fed first.
+      if (young) expect(born[0].mother).toBe((one === she ? a : b).tag);
     }
+  });
+
+  it('every pride has a male and a female', () => {
     for (const roll of [0, 0.5, 0.99]) expect([wildVariant('lion', 0, () => roll), wildVariant('lion', 1, () => roll)]).toEqual(['male', 'female']);
     expect([wildVariant('lion', 2, () => 0.1), wildVariant('lion', 2, () => 0.5)]).toEqual(['male', 'female']);
   });

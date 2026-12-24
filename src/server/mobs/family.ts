@@ -45,8 +45,8 @@ export function succeed(dead: Mob, env: Pick<MobEnv, 'mobsNear'>): void {
   for (const o of near(dead, env, 40)) if (!o.baby && sexOf(o) === 'male' && (!heir || d2(dead, o) < d2(dead, heir))) heir = o;
   if (heir) lead(heir);
 }
-/** Two lions have cubs only if one has a mane and the other has none. (The other kinds may, whichever two are fed.) */
-export const wrongPair = (a: Mob, b: Mob): boolean => a.type === 'lion' && b.type === 'lion' && sexOf(a) === sexOf(b);
+/** Where one can tell them apart (lions, elephants, gorillas), only a male and a female have young. (The other kinds may, whichever two are fed.) */
+export const wrongPair = (a: Mob, b: Mob): boolean => a.type === b.type && sexOf(a) !== null && sexOf(a) === sexOf(b);
 const tagOf = (m: Mob): string => m.tag ||= Math.random().toString(36).slice(2, 12) || 'a';
 
 /** Make `child` the young of `a` and, if there is one, `b`. */
