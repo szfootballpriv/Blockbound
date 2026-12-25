@@ -556,9 +556,9 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .combat b { font-size: calc(9 * var(--px)); font-weight: normal; color: #ff6b57; }
 .combat i { position: absolute; left: 0; right: 0; bottom: 0; height: calc(2 * var(--px)); background: #ff5540; transform-origin: right; }
 .combat.hidden { display: none; }
-body.touch .combat { top: calc(8px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
-body.touch .effects-hud, .hud.touch .effects-hud { right: calc(56px + env(safe-area-inset-right)); top: 8px; }
-body.touch:has(.btn-chat:not(.hidden)) .effects-hud { right: calc(104px + env(safe-area-inset-right)); }
+.hud.touch .combat { top: calc(8px + env(safe-area-inset-top)); right: auto; left: 50%; transform: translateX(-50%); }
+.hud.touch .effects-hud { right: calc(56px + env(safe-area-inset-right)); top: 8px; }
+body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + env(safe-area-inset-right)); }
 .hud .fps { transform: translateY(calc(var(--effect-rows, 0) * 26 * var(--px))); }
 .hud.effects-timed .fps { transform: translateY(calc(var(--effect-rows, 0) * 34 * var(--px))); }
 /* The list beside the inventory: 120x32 each, closing up when there are more than five; only pictures and times where there is no room. */

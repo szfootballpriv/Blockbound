@@ -29,6 +29,9 @@ test('bartering, a strider and a fight, seen by both', async () => {
   const floor = () => { for (let x = 0; x < 17; x++) for (let z = 0; z < 17; z++) for (let y = 98; y < 106; y++) hell.world.setBlock(x, y, z, y === 98 ? B.OBSIDIAN : y === 99 ? (x > 9 && x < 16 && z < 13 ? B.LAVA : B.OBSIDIAN) : 0); };
   for (const [p, x] of [[a, 5.5], [b, 7.5]] as const) dims.travel(body(p), { to: NETHER, x: 8, y: 100, z: 8, reach: 1, arrive: () => { floor(); return { x, y: 100, z: 14.5 }; } });
   for (const p of [a, b]) await expect.poll(() => dim(p), { timeout: 60_000 }).toBe(NETHER);
+  // What hurts Ines, and where, from here on.
+  const hurts: string[] = [], first = body(a), take = first.stats.takeHit.bind(first.stats);
+  first.stats.takeHit = (n, cause, ...more) => { const r = take(n, cause, ...more); if (r.dealt > 0) hurts.push(`${cause} ${n} at ${first.x.toFixed(1)} ${first.y.toFixed(1)} ${first.z.toFixed(1)}${first.riding === null ? '' : ' riding'}, near ${[...hell.mobs.mobs.values()].filter((m) => Math.hypot(m.x - first.x, m.y - first.y, m.z - first.z) < 24).map((m) => m.type)}, in ${B.getBlock(hell.world.getBlock(Math.floor(first.x), Math.floor(first.y), Math.floor(first.z))).name}`); return r; };
   for (const p of [a, b]) { const q = body(p); q.inventory.armor[0] = { item: 'blockbound:golden_helmet', count: 1 }; q.inventory.slots[0] = { item: 'blockbound:gold_ingot', count: 4 }; q.sent.invDirty = true; }
 
   // One of each kind, all drawn for both.
@@ -72,7 +75,7 @@ test('bartering, a strider and a fight, seen by both', async () => {
   strider.noAi = true;
   const seen = (await b.sees('Ines'))!;
   expect(seen.y).toBeGreaterThan(100);
-  expect(ia.stats.health).toBe(20);
+  expect(hurts).toEqual([]);
   await b.shot('nether-strider');
   hell.mobs.remove(strider); hell.teleport(ia, 5.5, 100, 14.5);
 

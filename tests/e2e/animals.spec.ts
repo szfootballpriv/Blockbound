@@ -527,7 +527,7 @@ test('bamboo and the panda: plant and grow a cane, cut it with a sword; feed a p
     const g = window.__blockbound!.game!, sv = g.server;
     for (let i = 0; i < 20; i++) if (g.world.getBlock(px, y + i, pz - 2) !== g.world.getBlock(px + 5, y, pz + 5)) g.world.setBlock(px, y + i, pz - 2, g.world.getBlock(px + 5, y, pz + 5));
     const m = sv.mobs.spawn('panda', px + 0.5, y, pz - 1.9, Math.PI);
-    m.genes = ['brown', 'brown']; m.variant = 'brown'; m.extraVersion++;
+    m.genes = ['brown', 'brown']; m.variant = 'brown'; m.health = m.maxHealth; m.extraVersion++; // (one born weak has half the health, and would take the bamboo to mend)
     m.growAge = 6000; // not ready to breed, so it eats
     m.sitWait = 2000;
     // Hold it in place until it is fed.
