@@ -51,7 +51,10 @@ test('each sees the other in their own skin, also when it changes', async () => 
   await expect.poll(() => chest(a, 'Tom')).toBeNull();
   // Those who do not want to see any do not.
   await b.page.evaluate(() => { const w = window.__blockbound!; w.wardrobe.others = false; });
-  expect(await chest(b, 'Ines')).toEqual([240, 200, 60]);
+  expect(await chest(b, 'Ines')).toBeNull();
+  // And again if they want to after all: at once, also those who stand there already.
+  await b.page.evaluate(() => { const w = window.__blockbound!; w.wardrobe.others = true; });
+  await expect.poll(() => chest(b, 'Ines')).toEqual([240, 200, 60]);
 
   // Ines on another computer: the last one is there.
   const c = await WebPlayer.open(app.web, 'Ines');
