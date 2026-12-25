@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { afar as far, type AfarOptions } from './afar';
-import type { ServerMessage } from '../../src/game/protocol';
+import { MENU_SLOT_BASE, type ServerMessage } from '../../src/game/protocol';
 import { Inventory, type ItemStack } from '../../src/inventory/Inventory';
 import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
 import * as B from '../../src/world/blocks';
@@ -31,6 +31,7 @@ const same = (f: Far): void => {
   expect([...f.things.values()].map((e) => `${e.kind} ${e.stack.item} ${e.stack.count}`).sort()).toEqual(all.map((e) => { const s = e.state(); return `${s.kind} ${s.stack.item} ${s.stack.count}`; }).sort());
   for (const e of all) expect(Math.min(...[...f.things.values()].map((o) => Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z)))).toBeLessThan(0.05);
 };
+const has = (f: Far, item: string) => f.game.inventory.slots.reduce((n, s) => n + (s?.item === `blockbound:${item}` ? s.count : 0), 0);
 const at = (f: Far, pitch: number, yaw = 0) => { f.game.pitch = f.p.pitch = pitch; f.game.yaw = f.p.yaw = yaw; };
 
 describe('blocks and what one does to them', () => {
@@ -112,6 +113,33 @@ describe('blocks and what one does to them', () => {
     expect(f.things.size).toBe(0);
     expect(bag(f).join('')).toBe('');
     for (let z = -5; z < 3; z++) expect(f.theirs.getBlock(0, 64, z)).toBe(B.AIR);
+  });
+});
+
+describe('what is in a chest', () => {
+  const chest = (w: World) => { w.setBlock(0, 64, -2, B.chestBlock('south', 'single')); };
+  it('is known by the time it is opened, if one looked at it first', () => {
+    const f = afar({ build: chest });
+    f.server.blockEntities.chestAt(0, 64, -2)!.items[5] = { item: 'blockbound:diamond', count: 7 };
+    f.game.facing = { x: 0, y: 64, z: -2 };
+    f.run(16);
+    expect(f.game.menu).toBeNull();
+    f.act({ t: 'placeBlock', x: 0, y: 64, z: -2, face: 4 });
+    expect(f.game.menu?.slots[5]).toEqual({ item: 'blockbound:diamond', count: 7 });
+    f.act({ t: 'inventoryClick', slot: MENU_SLOT_BASE + 5, button: 0, shift: true });
+    expect(has(f, 'diamond')).toBe(7);
+    f.run(40);
+    expect(f.p.inventory.count('blockbound:diamond')).toBe(7);
+    expect(f.server.blockEntities.chestAt(0, 64, -2)!.items[5]).toBeNull();
+    same(f);
+  });
+  it('is nobody\'s business from far off, or with something on the lid', () => {
+    const f = afar({ build: (w) => { chest(w); w.setBlock(0, 65, -2, B.STONE); w.setBlock(12, 64, -2, B.chestBlock('south', 'single')); } });
+    const sent: string[] = [], send = f.p.send;
+    f.p.send = (m) => { sent.push(m.t); send(m); };
+    for (const x of [0, 12]) { f.game.facing = { x, y: 64, z: -2 }; f.run(20); }
+    f.server.handle('a', { t: 'peek', x: 0, y: 64, z: -2 }); f.server.handle('a', { t: 'peek', x: 12, y: 64, z: -2 });
+    expect(sent).not.toContain('peeked');
   });
 });
 
@@ -281,7 +309,6 @@ describe('picking up', () => {
   };
   const put = (f: Far) => f.heard.filter((m) => m.t === 'teleport').length;
   const mine = (f: Far) => f.heard.filter((m) => m.t === 'itemPickup').length;
-  const has = (f: Far, item: string) => f.game.inventory.slots.reduce((n, s) => n + (s?.item === `blockbound:${item}` ? s.count : 0), 0);
   for (const seed of [1, 2, 3, 4]) {
     it(`what one digs is in the bag as soon as one may have it (${seed})`, () => {
       const f = afar({ seed, uneven: 2, way: 3 + seed, build: (w) => w.setBlock(0, 64, -1, B.DIRT) });

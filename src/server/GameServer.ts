@@ -861,6 +861,7 @@ export class GameServer {
       case 'setWaypoint': this.waypoints.put(p, msg); return;
       case 'waypoint': this.waypoints.handle(p, msg); return;
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
+      case 'peek': this.peek(p, msg.x, msg.y, msg.z); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
         return;
@@ -3153,6 +3154,20 @@ export class GameServer {
     if (!c || p.stats.dead || !this.commandBlocks.allowed(p)) return;
     if (cart ? (cart.x - p.x) ** 2 + (cart.y - p.y) ** 2 + (cart.z - p.z) ** 2 > MENU_RANGE * MENU_RANGE : !this.nearBlock(p, m.x, m.y, m.z)) { this.reject(p, 'setCommand', 'out of reach'); return; }
     this.commandBlocks.set(p, c, m);
+  }
+
+  /** What is in a chest, a furnace or the like that they stand before and could open: told before they do, for whom the answer would take a while. */
+  private peek(p: ServerPlayer, x: number, y: number, z: number): void {
+    if (p.stats.dead || p.gameMode === 'spectator' || !this.inReach(p, x, y, z)) return;
+    const o = this.menuOwner(p), here = () => true, none = () => undefined;
+    let menu: Menu | null = null;
+    switch (getBlock(this.world.getBlock(x, y, z)).menu) {
+      case 'chest': { const c = this.chestParts(x, y, z); if (c) menu = new ChestMenu(o, c, here, none); break; }
+      case 'barrel': case 'dispenser': case 'hopper': { const c = this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none); break; }
+      case 'brewing': { const s = this.blockEntities.standAt(x, y, z); if (s) menu = new BrewingMenu(o, s, here); break; }
+      case 'furnace': { const f = this.blockEntities.furnaceAt(x, y, z, true); if (f) menu = new FurnaceMenu(o, f, here); break; }
+    }
+    if (menu) p.send({ t: 'peeked', x, y, z, menu: menu.snapshot() });
   }
 
   /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */

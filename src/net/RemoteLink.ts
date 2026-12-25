@@ -47,6 +47,8 @@ export interface LinkGame {
   stats?(): StatsSnapshot | null;
   /** Whom something that flies can strike. */
   targets?(): Iterable<ArrowTarget>;
+  /** The block they look at. */
+  facing?(): { x: number; y: number; z: number } | null;
   /** A mob as it is shown. */
   mob?(id: number): ShownMob | null;
 }
@@ -280,6 +282,7 @@ export class RemoteLink implements FrameSink {
       case 'mount': if (this.boarding.mount(m)) return; this.sat(m); break;
       case 'teleport': if (this.boarding.teleport(m)) return; break;
       case 'rode': if (this.saddle?.id === m.id) this.saddle.truth(m.n, m.s); return;
+      case 'peeked': { const s = screenOf(this.game!.world, m.x, m.y, m.z); if (s?.menu.kind === m.menu.kind && s.menu.slots.length === m.menu.slots.length) this.bag.peeked(s.at, { ...s.menu, ...m.menu, ...(s.menu.title === undefined ? {} : { title: s.menu.title }) }); return; }
       case 'inventory': this.bag.truth(m.inventory, m.n ?? this.acked); return;
       case 'menu': this.bag.menuTruth(m.menu, m.n ?? this.acked); return;
       case 'hold': this.frozen = m.on; break;
@@ -356,6 +359,16 @@ export class RemoteLink implements FrameSink {
     }
     this.game!.receive(m);
   }
+
+  /** Someone who looks at a chest will perhaps open it: what is in it had better be here by then. */
+  private glance(): void {
+    const t = this.game!.facing?.() ?? null, k = t && at(t.x, t.y, t.z);
+    if (!t || !k || k !== this.faced?.k) { this.faced = t && k ? { k, ticks: 0 } : null; return; }
+    if (++this.faced.ticks % 60 !== 2 || this.game!.mode() === 'spectator') return; // (and every three seconds from then on)
+    const s = screenOf(this.game!.world, t.x, t.y, t.z);
+    if (s && (s.menu.kind === 'chest' || s.menu.kind === 'furnace' || s.menu.kind === 'brewing')) this.out.push({ t: 'peek', x: t.x, y: t.y, z: t.z });
+  }
+  private faced: { k: string; ticks: number } | null = null;
 
   /** They sit somewhere, or no longer. */
   private sat(m: Extract<ServerMessage, { t: 'mount' }>): void {
@@ -556,6 +569,7 @@ export class RemoteLink implements FrameSink {
     else if (use === 'lost' && this.using) { this.using = false; g.receive({ t: 'useFinished', done: false }); }
     if (this.changed.size) this.undo();
     this.boarding.tick();
+    this.glance();
     this.pickups.tick();
     this.bag.tell();
     const ours = this.saddle?.shown();

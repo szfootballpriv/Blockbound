@@ -351,6 +351,8 @@ export type ClientMessage =
   /** Keep a place, or change one that is kept (`id`). */
   | { t: 'setWaypoint'; id?: number; name: string; x: number; y: number; z: number; dimension: string; colour: number; /** For everybody of the world. */ shared?: boolean }
   | { t: 'waypoint'; do: 'remove' | 'show' | 'hide' | 'go'; id: number }
+  /** From afar: they look at this chest, and may open it in a moment. */
+  | { t: 'peek'; x: number; y: number; z: number }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
@@ -442,6 +444,8 @@ export type ServerMessage =
   /** Something to be heard at a place (vanilla ClientboundSoundPacket). */
   | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number; /** Of another kind than such sounds are (`/playsound`). */ category?: SoundCategory }
   /** Somebody else looks into the chest or barrel you look into, or no longer does: as long as they do its lid moves for neither. */
+  /** What is in the block they asked about (`peek`). */
+  | { t: 'peeked'; x: number; y: number; z: number; menu: MenuSnapshot }
   | { t: 'lid'; x: number; y: number; z: number; shared: boolean }
   /** You died; `score` is the experience gathered in this life. */
   | { t: 'death'; message: string; score?: number }

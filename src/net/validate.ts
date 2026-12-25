@@ -29,6 +29,7 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)), seen: maybe(int(-100, 2 ** 40)) },
   ride: { seen: maybe(int(-100, 2 ** 40)), n: maybe(num(0, 2 ** 40)), forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)), jump: maybe(bool), down: maybe(bool), at: maybe((v) => plain(v) && along(v.x) && up(v.y) && along(v.z)) },
   selectSlot: { slot: int(0, 8) },
+  peek: cell,
   startBreak: cell, abortBreak: {}, breakBlock: cell,
   placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), across: maybe(num(0, 1)), hand },
   setCommand: { cart: maybe(int(0, 2 ** 40)), ...cell, command: (v) => typeof v === 'string' && v.length <= 32500, track: bool, mode: maybe((v) => v === 'impulse' || v === 'repeating' || v === 'chain'), conditional: maybe(bool), auto: maybe(bool), wait: maybe(int(0, 72000)) },

@@ -105,6 +105,17 @@ export class Bag {
   /** What the server says is in it, after `n` of the player's own actions. */
   truth(inv: InventorySnapshot, n: number): void { this.acts = this.acts.filter((a) => !a.landed); this.inv = inv; this.invN = n; this.done(n); }
 
+  /** What the block at `at` keeps, though its screen is not open. */
+  peeked(at: string, menu: MenuSnapshot): void {
+    if (!KEEPS.has(menu.kind) || this.place?.at === at || this.openers.some((o) => o.at === at)) return;
+    this.remember(at, menu);
+  }
+  private remember(at: string, menu: MenuSnapshot): void {
+    this.seen.delete(at);
+    this.seen.set(at, menu);
+    if (this.seen.size > MEMORY) this.seen.delete(this.seen.keys().next().value!);
+  }
+
   menuTruth(menu: MenuSnapshot | null, n: number): void {
     if (menu && menu.id !== this.open?.id) {
       const opener = this.openers.filter((o) => o.n <= n).at(-1);
@@ -114,11 +125,7 @@ export class Bag {
     this.open = menu;
     this.openN = n;
     this.done(n);
-    if (menu && this.place?.id === menu.id && KEEPS.has(menu.kind)) {
-      this.seen.delete(this.place.at);
-      this.seen.set(this.place.at, menu);
-      if (this.seen.size > MEMORY) this.seen.delete(this.seen.keys().next().value!);
-    }
+    if (menu && this.place?.id === menu.id && KEEPS.has(menu.kind)) this.remember(this.place.at, menu);
   }
 
   /** The server has dealt with the first `n`: what it has said by now is what became of them. */

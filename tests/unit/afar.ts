@@ -93,7 +93,7 @@ export function afar(o: AfarOptions = {}) {
   // --- The page's end ---
   const game = {
     world: theirs, mode, inventory: new Inventory().snapshot() as InventorySnapshot, menu: null as MenuSnapshot | null, stats: null as StatsSnapshot | null,
-    x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, sneaking: false,
+    x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0, sneaking: false, facing: null as { x: number; y: number; z: number } | null,
   };
   /** All that the page was told, but for the bag and the screen; `bags` and `menus` count those. */
   const heard: ServerMessage[] = [];
@@ -106,7 +106,7 @@ export function afar(o: AfarOptions = {}) {
   link.start({
     get world() { return game.world; },
     pool: null as never, inventory: () => game.inventory, levels: () => game.stats?.level ?? 0, mode: () => game.mode, others: () => [], player: () => game,
-    stats: () => game.stats,
+    stats: () => game.stats, facing: () => game.facing,
     targets: () => [...mobs.values()].map((m) => ({ kind: 'mob' as const, id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: MOBS[m.mob].width / 2, height: MOBS[m.mob].height })),
     blow: (id) => (mobs.has(id) ? { mob: true, crit: false, fx: [], path: [], who: { size: [0.3, 1.8], air: false } } : null),
     receive: (m) => {
