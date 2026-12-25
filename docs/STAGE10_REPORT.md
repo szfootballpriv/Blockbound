@@ -54,6 +54,13 @@ Traps and riddles that work with real redstone: the arrow corridor and the lever
 - **Attribute swapping** works as in Java, for every weapon: change and strike in the same moment (one tick, a twentieth of a second), and the blow has the damage and the speed of the weapon before with the enchantments, the smash or the lunge of the new one. Breach on a sword's blow, an axe's damage in a smash, an instant lunge with the spear. Change earlier than that and the arm begins anew.
 - **PvP kits** (Bot PvP and arenas on servers): Mace (Density, Breach or both) and Wind Charges (16, 32, 64), and a ready-made kit "Mace". The bot goes up on wind charges and dives at you, hits a raised shield with the axe first, and from Hard on swaps and lunges too.
 
+### The bot, pearls and clips (asked for on the way)
+
+- **More critical hits:** the bot jumps into its blows much more often, on every level. CRITS
+- **Ender pearls in kits:** none, 4, 8 or 16, for Bot PvP and arenas. They keep the motion you had, so they work together with a wind charge as in Java. The bot uses them to close in and to get away.
+- **Clips have the game's sound** in every browser that can record them. Safari before version 26 cannot encode sound by itself; there the browser's own recorder is used. No Safari was at hand: that way was tried in Chromium with the usual one taken away. CLIPS
+- **Online, a wind charge lifts you the moment it bursts**, not when the server has answered.
+
 ## 4. Villagers and golems
 
 Villagers live by the clock: they work, meet at the bell, and sleep in beds of their own. In the tests all of a village had a bed and slept at night, and took jobs by themselves in the morning. Iron golems guard them; a bell rings them home; at night zombies may besiege a village.
