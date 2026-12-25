@@ -1,3 +1,4 @@
+import { breath } from './breath';
 import * as B from '../blocks';
 import { biomeById, type BiomeDef } from '../biomes';
 import { columnOver, CURRENT } from '../bubbles';
@@ -73,7 +74,7 @@ export class Deep {
   /** Cut the caves and lay the great veins. `s` and `sea` as for `open`, by column. */
   carve(c: ProtoChunk, top: (x: number, z: number) => number, sea: (x: number, z: number) => number | null, extra?: (x: number, z: number) => ((y: number) => boolean) | null): void {
     let col: CaveColumn | undefined;
-    for (let z = 0; z < CHUNK_SIZE; z++) for (let x = 0; x < CHUNK_SIZE; x++) {
+    for (let z = 0; z < CHUNK_SIZE; z++, breath.take?.()) for (let x = 0; x < CHUNK_SIZE; x++) {
       const wx = c.cx * CHUNK_SIZE + x, wz = c.cz * CHUNK_SIZE + z, s = top(x, z), floor = sea(x, z), also = extra?.(x, z);
       col = this.caves.column(wx, wz, s, col);
       for (let y = MIN_Y + 1, hi = this.old ? -1 : s; y <= hi; y++) {
@@ -93,7 +94,7 @@ export class Deep {
   /** Water and lava that have somewhere to go: they start to flow once the chunk is there. */
   flows(c: ProtoChunk, hi: (x: number, z: number) => number, beyond: (wx: number, y: number, wz: number) => number): void {
     const ox = c.cx * CHUNK_SIZE, oz = c.cz * CHUNK_SIZE;
-    for (let z = 0; z < CHUNK_SIZE; z++) for (let x = 0; x < CHUNK_SIZE; x++) for (let y = MIN_Y + 1, top = hi(x, z); y <= top; y++) {
+    for (let z = 0; z < CHUNK_SIZE; z++, breath.take?.()) for (let x = 0; x < CHUNK_SIZE; x++) for (let y = MIN_Y + 1, top = hi(x, z); y <= top; y++) {
       if (!B.FLUID_KIND[c.get(x, y, z)]) continue;
       let falls = c.get(x, y - 1, z) === B.AIR;
       for (const [dx, dz] of SIDES) {

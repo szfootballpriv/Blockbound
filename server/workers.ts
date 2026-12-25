@@ -17,6 +17,8 @@ export class ChunkWorkers {
   private running = new Map<number, { job: Job; on: number }>();
   private next = 1;
   private closing = false;
+  /** Read by the threads: how long to rest after each bite of work. */
+  private pace = new Int32Array(new SharedArrayBuffer(8));
 
   constructor(size = Math.max(1, Math.min(3, availableParallelism() - 1)), private file = fileURLToPath(new URL('./chunkWorker.js', import.meta.url))) {
     if (existsSync(file)) for (let i = 0; i < size; i++) this.start(i);
@@ -24,7 +26,7 @@ export class ChunkWorkers {
 
   private start(i: number): void {
     // Making terrain leaves much behind to clean up. With a limit a thread cleans up sooner instead of growing to hundreds of megabytes.
-    const w = new Worker(this.file, { resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 8 } });
+    const w = new Worker(this.file, { workerData: this.pace, resourceLimits: { maxOldGenerationSizeMb: 96, maxYoungGenerationSizeMb: 8 } });
     this.workers[i] = w;
     this.busy[i] = 0;
     w.on('message', ({ id, result, error }: { id: number; result?: never; error?: string }) => {
@@ -43,6 +45,9 @@ export class ChunkWorkers {
       this.pump();
     });
   }
+
+  /** Milliseconds of rest after each few of work on new land; 0: none. */
+  pause(ms: number): void { Atomics.store(this.pace, 0, Math.round(ms)); }
 
   get pending(): number { return this.queue.length + this.running.size; }
 

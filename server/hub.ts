@@ -1,3 +1,4 @@
+import { Strain } from './strain';
 import type { House } from '../src/server/commands/Commands';
 import { LIMITS, type JoinInfo, type MemberInfo, type Notice, type Role, type ServerRules } from '../src/net/wire';
 import { Accounts, type Account, type Entry } from './accounts';
@@ -202,11 +203,15 @@ export class Hub {
   }
 
   /** The clock all rooms go by. It catches up a little after a pause, and never tries to make up for a long one. */
+  readonly strain = new Strain();
   private run(): void {
     if (this.timer) return;
     let next = performance.now() + TICK_MS;
     const step = () => {
       const now = performance.now();
+      this.strain.step(Math.max(0, now - next));
+      this.workers.pause(this.strain.pause);
+      for (const r of this.rooms.values()) r.strained(this.strain.level);
       if (now - next > 10 * TICK_MS) next = now;
       for (let i = 0; next <= now && i < 3; i++, next += TICK_MS) for (const r of [...this.rooms.values()]) r.tick();
       for (const r of [...this.rooms.values()]) if (r.emptySince && Date.now() - r.emptySince > this.opts.idleMs && !this.closing.has(r.id)) void this.shut(r).catch(() => undefined);

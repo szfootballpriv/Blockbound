@@ -229,6 +229,14 @@ const FARM_ANIMALS: SpawnEntry[] = [['sheep', 12], ['pig', 10], ['chicken', 10],
 const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** The savanna's own: about a third of all groups there. */
 /** Farther than this (squared) from everybody, a mob that only stands about has its turn every so many ticks: that is where most of them are. */
+/** From how far on (squared), and in how many turns it has one of its own: by how strained the machine is, for those within 32 blocks, within 56, and beyond. */
+const RESTS: readonly (readonly [readonly [number, number], readonly [number, number], readonly [number, number]])[] = [
+  [[Infinity, 1], [Infinity, 1], [Infinity, 1]],
+  [[Infinity, 1], [0, 2], [0, 4]],
+  [[576, 2], [0, 3], [0, 8]],
+  [[256, 2], [0, 5], [0, 14]],
+  [[196, 3], [0, 8], [0, 24]],
+];
 const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
 /** Those whose time apart is only standing and strolling. (Others have habits that run by the clock: they fish, sneeze, chew, dry out.) */
 const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
@@ -237,13 +245,17 @@ function dozes(m: Mob): boolean {
   if (!DOZERS.has(m.type) || !m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
     || m.effects.size > 0 || m.vx * m.vx + m.vz * m.vz > 1e-6 || m.leash || m.riders.length > 0 || m.passengers.length > 0 || m.tempted || m.eatTime > 0 || m.eating || m.conversionTime >= 0
     || m.healing > 0 || m.leaveIn > 0 || m.air < 300) return false;
+  timePasses(m);
+  return true;
+}
+/** What only counts time goes on in a turn that is left out. */
+function timePasses(m: Mob): void {
   m.noActionTime++;
   if (m.growAge < -DOZE_EVERY) m.growAge++; else if (m.growAge > DOZE_EVERY) m.growAge--;
   if (m.eggTime > DOZE_EVERY) m.eggTime--;
   if (m.huntWait > 0) m.huntWait--;
   if (m.rivalWait > 0) m.rivalWait--;
   if (m.calm > 0) m.calm--;
-  return true;
 }
 
 const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3]];
@@ -1186,6 +1198,7 @@ export class MobManager implements MobEnv {
       if (m.gripped) continue;
       if (m.awaits) { if (m.riders.length < m.awaits.riders.length && this.time < m.awaits.until && m.awaits.riders.some((id) => this.host.arriving(id))) continue; m.awaits = null; }
       if (near > DOZE_FROM && players.length > 0 && (this.time + m.id) % DOZE_EVERY !== 0 && dozes(m)) continue;
+      if (this.strain > 0 && players.length > 0 && this.rests(m, near)) continue;
       this.tickMob(m, near);
       ticked.push(m);
       if (m.passengers.length) this.tickRiders(m, near);
@@ -1193,6 +1206,22 @@ export class MobManager implements MobEnv {
     this.squares = null;
     this.push(ticked, players);
     if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) { if (this.rules.get('spawn_wandering_traders')) this.traders.tick(); if (this.rules.get('spawn_phantoms')) this.phantoms.tick(); } }
+  }
+
+  /**
+   * How hard the machine finds it to keep up, 0 (not at all) to 4; set by whoever
+   * runs the clock (server/hub.ts). The harder, the more seldom those have a turn
+   * whom nobody is near: better a cow far off that walks at half its pace than a
+   * whole world that does. Fights, and whatever a player rides or has just
+   * struck, are never slowed.
+   */
+  strain = 0;
+  private rests(m: Mob, near2: number): boolean {
+    const [from, every] = near2 < 1024 ? RESTS[this.strain][0] : near2 < 3136 ? RESTS[this.strain][1] : RESTS[this.strain][2];
+    if (near2 < from || (this.time + m.id) % every === 0) return false;
+    if (m.riders.length || m.leash || m.dead || m.hurtTime > 0 || m.fire > 0 || (near2 < 1600 && (m.target !== null || m.lastHurtBy !== null || m.fleeing)) || !m.onGround && !m.inWater) return false;
+    timePasses(m);
+    return true;
   }
 
   private tickRiders(v: Mob, near: number): void {
