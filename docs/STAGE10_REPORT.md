@@ -1,0 +1,75 @@
+# Stage 10: Structures, Dungeons and Exploration
+
+**Read this first.** All browser tests ran in headless Chromium on a computer without a graphics card. They show that things work and what is on the screen;
+they say nothing about the frame rate on your own devices. No real phone and no real controller was used: both were imitated. I cannot hear, so sounds were
+checked for being there and being played, not for how they sound. All layouts are our own: like Java's in kind, size and contents, not copied block for block.
+
+## 1. The structures, and where they are
+
+Every place follows from the world's seed alone. "One in" is the size of the field, in chunks of 16 blocks, in which there is at most one.
+
+| Structure | Where | One in | What is there |
+| --- | --- | --- | --- |
+| Village: plains, desert, savanna, taiga, snowy | Plains, sunflower plains, meadow, desert, savanna, taiga, snowy plains | 34 | Five peoples with their own houses, workplaces, farms, paths, lamps, a meeting place with a bell; villagers, iron golem, cats, animals |
+| Pillager outpost | Open land and mountains, never near a village | 32, a fifth of them | Watchtower with a chest, tents, cages (golem or allays' place), pillagers with a captain |
+| Woodland mansion | Dark forest | 80 | Three floors of different rooms, hidden rooms; vindicators, evokers, vexes |
+| Desert pyramid | Desert | 32 | Four chests over a pressure plate with TNT; suspicious sand |
+| Jungle temple | Jungle, bamboo jungle | 32 | Tripwires with arrow dispensers, a riddle of three levers, a hidden chest |
+| Witch hut | Swamp | 32 | A witch and her black cat |
+| Igloo | Snowy land | 32 | Half of them with a cellar: a villager and a zombie villager with what heals it |
+| Ocean monument | Deep oceans | 32 | Rooms, sponge, gold; guardians and three elder guardians |
+| Shipwreck | Oceans, beaches | 24 | Whole and broken ones, upright and on their side; supplies, treasure, a treasure map |
+| Ocean ruins | Oceans | 20 | Warm ones of sandstone, cold ones of stone; drowned, suspicious sand and gravel |
+| Buried treasure | Beaches | 1 in 100 chunks | A chest under the sand, with a heart of the sea |
+| Ruined portals | As before | as before | As before |
+| Trail ruins | Taiga, snowy taiga, birch forest, jungle | 34 | A buried street with suspicious gravel |
+| Mineshaft | Everywhere under the ground | 1 in 250 chunks | Tunnels, stairs, big rooms, rails, chests in carts, cave spider spawners |
+| Dungeon | Caves at every height, also far below y 0 | 1 in 8 chunks | A spawner (zombie, skeleton or spider) and up to two chests |
+| Treasure vault (our own) | Underground | 14 | Treasure rooms behind a danger or a riddle |
+| Fossil | Desert, swamp | 8 | Bones, with coal or diamonds |
+| Stronghold | 128 of them in rings round the origin, as in Java | | Corridors, library, prison, fountain, the room with the End portal's frame |
+| Ancient city | Under mountains and forests, y −60 to −17 | 24 | Streets, halls, the great frame; sculk, sensors, shriekers, the warden; Swift Sneak and echo shards |
+| Trial chambers | Everywhere, y −50 to −19 | 34 | Halls, corridors, trial spawners, vaults, the breeze |
+
+No two of them overlap: where they would, the rarer one stays. Buildings stand on the ground, with foundations under them, and trees keep away. A chunk can be made first, last or in another worker: the result is the same.
+`/locate structure` knows them all.
+
+## 2. Dungeons and spawners
+
+Spawners wake up when a player is within 16 blocks, hold at most 6 of their kind near them, keep their mob and time when saved, do nothing in Peaceful, and turn for everybody who is near.
+Traps and riddles that work with real redstone: the arrow corridor and the lever riddle of the jungle temple, the plate under the pyramid, and the vaults' darts, pits and hidden doors.
+
+## 3. Trial chambers
+
+- **Trial spawners** notice players within 14 blocks, count them, and bring more mobs for more players. When all are beaten each player gets one reward, then the spawner rests for half an hour.
+- **Vaults** open for a trial key, once for each player; everybody gets their own loot.
+- **Ominous trials:** with Bad Omen from an outpost's captain the trial gets harder, things fall from above, and the ominous vaults open for ominous keys.
+- **The breeze** jumps about and shoots wind that also opens doors and flips levers. **Wind charges** can be thrown, and shot by dispensers. **The mace** hits harder the farther you fall, and takes the fall's damage away.
+- **Limit for maces on servers** (from your Lifesteal message): the owner sets how many can ever be made.
+
+## 4. Villagers and golems
+
+Villagers live by the clock: they work, meet at the bell, and sleep in beds of their own. In the tests all of a village had a bed and slept at night, and took jobs by themselves in the morning. Iron golems guard them; a bell rings them home; at night zombies may besiege a village.
+Trading, breeding and farming are the ones from Stage 5, not replaced. New: the cartographer, with explorer maps.
+
+## 5. Loot
+
+62 tables, one or more for each structure, with the newest version's numbers: food, ores, gear with enchantments, potions, music discs, armor trims, banner patterns, maps, pottery sherds.
+A chest's contents come from the world's seed. They are made once, when it is first opened or broken, and saved from then on, so nothing fills up again, and two players share what is in it. Fortress and bastion loot is as it was.
+
+## 6. Exploring
+
+- **Maps** are drawn while you walk, show players, can be copied, made bigger and locked at the cartography table, and are the same for everybody who holds one.
+- **Treasure maps** from shipwrecks and ocean ruins lead to buried treasure; **explorer maps** from cartographers to villages, temples, monuments, mansions and trial chambers.
+- **Archaeology:** a brush gets things out of suspicious sand and gravel.
+- **The air of a place:** mansions, strongholds, mineshafts, temples, monuments and ancient cities have quiet sounds of their own. The deep city goes dark when a shrieker calls.
+
+## 7. Multiplayer, saving, old worlds
+
+- The server decides about everything: loot, trials, vaults, maps, villagers, sculk. The page only shows it.
+- **Old worlds keep everything that is there.** New structures come only in land nobody has been to, and never cut in two at the edge of the known land. Old servers the same.
+
+## 8. Looks
+
+New blocks, items and mobs have textures, models and pictures of our own: pillager, vindicator, evoker, vex, iron golem, guardian, elder guardian, warden, breeze; copper in all ages, prismarine, sculk, tuff bricks, trial spawner and vault, and many more. All 18 armor trims now have their own pattern.
+
