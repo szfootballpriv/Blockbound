@@ -65,6 +65,7 @@ import type { Merchant } from '../menus';
 import { touchPlayers } from './slime';
 import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
+import './breeze';
 import { BUILT, GOLEM_LIFT, golemBody, golemCracks } from './golem';
 import { GLOW_AFTER, Siege, alarm, callGolem, revealOutlaws } from './village';
 import { CURSE_TICKS, spiky, tickGuardian } from './guardian';
@@ -136,6 +137,8 @@ export interface MobHost {
   spit(m: Mob, p: MobPlayer): void;
   /** A ghast or a blaze sends a fireball off. */
   fireball(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number, big: boolean): void;
+  /** A breeze shoots a ball of wind. */
+  wind?(m: Mob, p: MobPlayer): void;
   /** Something throws a player into the air. */
   hurl(playerId: string, vx: number, vy: number, vz: number): void;
   /** How little a blow moves a player, 0 to 1 (vanilla knockback resistance). */
@@ -215,6 +218,8 @@ export interface MobDamage {
   from?: { x: number; z: number };
   /** Knocks nobody back by itself (vanilla #no_knockback: an explosion pushes in its own way). */
   shoves?: false;
+  /** Breach on the mace that struck. */
+  breach?: number;
 }
 
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
@@ -471,6 +476,7 @@ export class MobManager implements MobEnv {
     m.persistent = true;
   }
   fireball(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number, big: boolean): void { this.host.fireball(m, x, y, z, dx, dy, dz, big); }
+  wind(m: Mob, p: MobPlayer): void { this.host.wind?.(m, p); }
   blinked(m: Mob, from: { x: number; y: number; z: number }): void { void from; this.event(m, 'blink'); }
   fits(block: number, x: number, y: number, z: number): boolean { return canSurvive(this.world, x, y, z, block); }
   /** Piglins around a player who breaks or opens what is theirs. */
@@ -1879,7 +1885,7 @@ export class MobManager implements MobEnv {
     if (!BYPASSES_ARMOR.has(src.cause)) {
       this.wearArmor(m, dealt);
       const armor = m.armor;
-      if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness);
+      if (armor > 0) dealt = damageAfterArmor(dealt, armor, m.toughness, src.breach);
     }
     if (!PAST_RESISTANCE.has(src.cause)) dealt = resisted(dealt, m.effects.get('resistance'));
     dealt *= 1 - protection(ARMOR_EQUIP_SLOTS.map((s) => m.equipment[s]), src.cause);
@@ -3036,6 +3042,7 @@ export class MobManager implements MobEnv {
     else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
     m.canPickUpLoot = s.canPickUpLoot === true || scavenges(m.type);
     m.healing = Math.max(0, Math.min(m.maxHealth, Math.round(num(s.healing, 0))));
+    if (typeof s.trial === 'string') m.trial = s.trial.slice(0, 40);
     m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));
     for (const [id, e] of loadEffects(s.effects)) m.effects.set(id, e);
     m.ambientTime = -Math.floor(this.rand() * m.def.ambientInterval);

@@ -37,7 +37,7 @@ export interface Blast {
   by?: Fighter;
 }
 
-const RAYS: readonly [number, number, number][] = (() => {
+export const RAYS: readonly [number, number, number][] = (() => {
   const out: [number, number, number][] = [];
   for (let i = 0; i < 16; i++) for (let j = 0; j < 16; j++) for (let k = 0; k < 16; k++) {
     if (i && i < 15 && j && j < 15 && k && k < 15) continue;

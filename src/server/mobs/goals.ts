@@ -157,6 +157,8 @@ export interface MobEnv {
   /** An evoker's fangs come up at a spot after `wait` ticks; and a vex answers its call. */
   fangs?(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void;
   callVex?(m: Mob, x: number, y: number, z: number): void;
+  /** A breeze shoots a ball of wind at someone. */
+  wind?(m: Mob, p: MobPlayer): void;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
   combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null;
 }

@@ -85,6 +85,8 @@ interface Entry {
   group: THREE.Group | null;
   /** The cloth of a banner. */
   cloth: THREE.Mesh | null;
+  /** What turns in a vault. */
+  turning?: THREE.Mesh;
   light: [number, number];
   /** Textures of its own, freed with it. */
   own: THREE.Texture[];
@@ -132,7 +134,7 @@ export class BlockDecor {
 
   private strip(e: Entry): void {
     if (e.group) this.group.remove(e.group);
-    e.group = e.cloth = null;
+    e.group = e.cloth = null; e.turning = undefined;
     for (const t of e.own.splice(0)) {
       const shared = [...this.cloths].find(([, c]) => c.texture === t);
       if (!shared) t.dispose();
@@ -175,6 +177,7 @@ export class BlockDecor {
     else if (d.kind === 'shelf') this.shelf(e, g, d.items);
     else if (d.kind === 'campfire') this.food(e, g, d.items);
     else if (d.kind === 'banner') this.banner(e, g, d.patterns);
+    else if (d.kind === 'vault' && d.show) this.shown(e, g, d.show);
   }
 
   /** A material that shows one picture, lit as its block is. */
@@ -231,6 +234,14 @@ export class BlockDecor {
     });
   }
 
+  /** What a vault has to give, turning behind its bars (vanilla VaultRenderer). */
+  private shown(e: Entry, g: THREE.Group, id: string): void {
+    const m = e.turning = this.item(e, id, false), cube = itemModel(id).cube;
+    m.scale.setScalar(cube ? 0.3 : 0.4);
+    m.position.set(0, 0.5, 0);
+    g.add(m);
+  }
+
   private food(e: Entry, g: THREE.Group, items: Extract<BlockData, { kind: 'campfire' }>['items']): void {
     const first = ['south', 'west', 'north', 'east'].indexOf(CAMPFIRE_STATE[e.block]!.facing);
     items.forEach((s, i) => {
@@ -263,6 +274,7 @@ export class BlockDecor {
   /** Once a frame: cloth in the wind (vanilla BannerRenderer: a swing of its own for each place, once in five seconds). */
   frame(partial: number): void {
     for (const e of this.entries.values()) {
+      if (e.turning) e.turning.rotation.y = -(this.ticks + partial) * 10 * Math.PI / 180;
       if (!e.cloth) continue;
       const f = ((((e.x * 7 + e.y * 9 + e.z * 13) % 100) + 100 + this.ticks) % 100 + partial) / 100;
       e.cloth.rotation.x = -(-0.0125 + 0.01 * Math.cos(Math.PI * 2 * f)) * Math.PI;

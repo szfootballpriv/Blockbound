@@ -68,7 +68,7 @@ import { blockModel, createItemMaterial, itemModel, lightPerObject } from '../it
 import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
-import { AIR, BLOCKS, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, type DyeColour } from '../../world/blocks';
+import { AIR, BLOCKS, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, ST_STATE, type DyeColour } from '../../world/blocks';
 import type { BlockSource } from '../../player/physics';
 
 export const MAX_BONES = 24;
@@ -535,7 +535,7 @@ export class MobRenderer {
   onSplat: ((x: number, y: number, z: number, size: number, fire: boolean) => void) | null = null;
   onNectar: ((x: number, y: number, z: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
-  onMote: ((kind: 'smoke' | 'wisp' | 'portal' | 'flame', x: number, y: number, z: number) => void) | null = null;
+  onMote: ((kind: 'smoke' | 'wisp' | 'portal' | 'flame' | 'soulFlame', x: number, y: number, z: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
   /** Other bodies this frame that want a shadow, and flames when they burn: players. */
@@ -689,7 +689,21 @@ export class MobRenderer {
   private tickCages(who: { x: number; y: number; z: number }): void {
     for (const [k, c] of this.caged) {
       const here = this.world.getBlockOr(c.x, c.y, c.z, SPAWNER), d2 = (who.x - c.x - 0.5) ** 2 + (who.y - c.y - 0.5) ** 2 + (who.z - c.z - 0.5) ** 2;
-      if (here !== SPAWNER || d2 > 128 * 128) { this.uncage(k); continue; }
+      const trial = ST_STATE[here];
+      if ((here !== SPAWNER && trial?.kind !== 'trial_spawner') || d2 > 128 * 128) { this.uncage(k); continue; }
+      if (trial?.kind === 'trial_spawner') {
+        // vanilla TrialSpawnerState: it turns while it waits and faster while it fights, and is still and empty when it is done.
+        c.r.mesh.visible = trial.mode === 'waiting' || trial.mode === 'active';
+        c.oSpin = c.spin;
+        if (!c.r.mesh.visible || d2 > 48 * 48) continue;
+        c.spin += trial.mode === 'active' ? 5 : 1;
+        if (c.spin > 360) { c.spin -= 360; c.oSpin -= 360; }
+        const r = Math.random, at = [c.x + r(), c.y + r(), c.z + r()] as const;
+        if (r() < (trial.mode === 'active' ? 0.8 : 0.25)) this.onMote?.(trial.ominous ? 'soulFlame' : 'flame', ...at);
+        if (trial.mode === 'active' && r() < 0.5) this.onMote?.('wisp', ...at);
+        this.animate(c.r, 0, 0, 0);
+        continue;
+      }
       c.near = d2 < 16 * 16;
       c.oSpin = c.spin;
       if (!c.near) continue;

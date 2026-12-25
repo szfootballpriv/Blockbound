@@ -18,7 +18,7 @@ export interface SavedThrown {
   item: string;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
-  fireball?: 'big' | 'small';
+  fireball?: 'big' | 'small' | 'wind';
 }
 
 export interface ThrownHost {
@@ -28,9 +28,14 @@ export interface ThrownHost {
   hitEntity(t: Thrown, target: ArrowTarget): void;
   /** It struck a block, on the side (nx, ny, nz). */
   hitBlock?(t: Thrown, x: number, y: number, z: number, nx: number, ny: number, nz: number): void;
+  /** Does it bounce off (a breeze)? */
+  bounces?(t: Thrown, target: ArrowTarget): boolean;
   /** It broke, against an entity or a block (vanilla onHit). */
   broke(t: Thrown): void;
 }
+
+/** How large a ball of wind is drawn (`bob` in what clients are told): no other size is this one. */
+export const WIND_SIZE = 1.1;
 
 export class Thrown {
   /** Ticks until a portal takes it (again). */
@@ -45,8 +50,10 @@ export class Thrown {
   /** The entity it broke on, if any. */
   struck: ArrowTarget | null = null;
   owner: number | string | null = null;
-  /** A ghast's fireball or a blaze's: it flies straight on, faster and faster, and burns (vanilla AbstractHurtingProjectile). */
-  fireball: 'big' | 'small' | null = null;
+  /** A ghast's fireball or a blaze's: it flies straight on, faster and faster, and burns (vanilla AbstractHurtingProjectile); a charge of wind flies as fast as it was thrown. */
+  fireball: 'big' | 'small' | 'wind' | null = null;
+  /** How hard a charge of wind bursts: a player's own, or a breeze's (wider, and less hard). */
+  strong = false;
   /** Where it was before its last tick of flight. */
   lastX: number; lastY: number; lastZ: number;
   /** Position last sent to clients. */
@@ -68,7 +75,7 @@ export class Thrown {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.fireball === 'big' ? 3 : this.fireball ? 0.75 : 0 };
+    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.fireball === 'big' ? 3 : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
   }
 
   save(): SavedThrown {
@@ -80,7 +87,7 @@ export class Thrown {
     const t = new Thrown(id, s.item, s.x, s.y, s.z);
     t.vx = s.vx; t.vy = s.vy; t.vz = s.vz;
     t.age = 100;
-    if (s.fireball === 'big' || s.fireball === 'small') t.fireball = s.fireball;
+    if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind') t.fireball = s.fireball;
     return t;
   }
 }
@@ -89,7 +96,7 @@ export class Thrown {
 export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Infinity): void {
   t.age++;
   t.lastX = t.x; t.lastY = t.y; t.lastZ = t.z;
-  if (t.fireball) {
+  if (t.fireball && t.fireball !== 'wind') {
     // vanilla AbstractHurtingProjectile.applyInertia: pushed on by a tenth of a block a tick, slowed by a twentieth.
     const v = Math.hypot(t.vx, t.vy, t.vz), wet = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
     const k = v > 1e-9 ? (1 + 0.1 / v) * (wet ? 0.8 : 0.95) : 0;
@@ -107,6 +114,13 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
     const g = e.halfWidth + 0.3;
     const r = rayBox(t.x, t.y, t.z, dx, dy, dz, e.x - g, e.y - 0.3, e.z - g, e.x + g, e.y + e.height + 0.3, e.z + g);
     if (r && r.t <= reach && r.t < best) { best = r.t; hit = e; }
+  }
+  if (hit && host.bounces?.(t, hit)) {
+    // vanilla ProjectileDeflection.REVERSE: back where it came from, at half the speed.
+    t.x += dx * best * 0.9; t.y += dy * best * 0.9; t.z += dz * best * 0.9;
+    t.vx *= -0.5; t.vy *= -0.5; t.vz *= -0.5;
+    t.owner = hit.id; t.age = 0;
+    return;
   }
   if (hit || block) {
     const k = hit ? best : block!.t;

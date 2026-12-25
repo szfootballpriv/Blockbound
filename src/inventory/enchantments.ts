@@ -10,6 +10,7 @@ export type EnchantId =
   | 'binding_curse' | 'vanishing_curse' | 'frost_walker' | 'sharpness' | 'smite' | 'bane_of_arthropods' | 'power' | 'piercing' | 'sweeping_edge'
   | 'multishot' | 'fire_aspect' | 'flame' | 'knockback' | 'punch' | 'protection' | 'blast_protection' | 'fire_protection' | 'projectile_protection'
   | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed'
+  | 'density' | 'breach' | 'wind_burst'
   | 'thorns' | 'unbreaking' | 'infinity' | 'mending' | 'lunge' | 'lure' | 'luck_of_the_sea';
 /** The enchantments on an item, with their levels. */
 export type Enchants = Partial<Record<EnchantId, number>>;
@@ -42,10 +43,10 @@ const id = (...ids: string[]) => (i: ItemDef) => ids.includes(i.id.slice(11));
 const either = (...f: ((i: ItemDef) => boolean)[]) => (i: ItemDef) => f.some((g) => g(i));
 const armor = (i: ItemDef) => !!i.armor;
 const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot;
-const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), rod = id('fishing_rod');
+const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), mace = kind('mace'), rod = id('fishing_rod');
 const digger = kind('pickaxe', 'axe', 'shovel', 'hoe'), miner = kind('pickaxe', 'axe', 'shovel', 'hoe', 'shears');
 const bow = id('bow'), crossbow = id('crossbow');
-const wears = either(armor, blade, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
+const wears = either(armor, blade, mace, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [
@@ -55,13 +56,16 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   // Thrusts whoever jabs with the spear forward (vanilla post_piercing_attack).
   { id: 'lunge', name: 'Lunge', weight: 5, max: 3, min: [5, 8], maxCost: [25, 8], anvil: 2, on: spear },
   { id: 'sharpness', name: 'Sharpness', weight: 10, max: 5, min: [1, 11], maxCost: [21, 11], anvil: 1, on: blade, primary: melee, group: 'damage' },
-  { id: 'smite', name: 'Smite', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: melee, group: 'damage' },
-  { id: 'bane_of_arthropods', name: 'Bane of Arthropods', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: blade, primary: melee, group: 'damage' },
+  { id: 'smite', name: 'Smite', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: either(blade, mace), primary: either(melee, mace), group: 'damage' },
+  { id: 'bane_of_arthropods', name: 'Bane of Arthropods', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: either(blade, mace), primary: either(melee, mace), group: 'damage' },
+  // Only for maces: harder the further one falls; armor counts for less; a burst of wind lifts whoever smashes.
+  { id: 'density', name: 'Density', weight: 5, max: 5, min: [5, 8], maxCost: [25, 8], anvil: 2, on: mace, group: 'damage' },
+  { id: 'breach', name: 'Breach', weight: 2, max: 4, min: [15, 9], maxCost: [65, 9], anvil: 4, on: mace, group: 'damage' },
   { id: 'power', name: 'Power', weight: 10, max: 5, min: [1, 10], maxCost: [16, 10], anvil: 1, on: bow },
   { id: 'piercing', name: 'Piercing', weight: 10, max: 4, min: [1, 10], maxCost: [50, 0], anvil: 1, on: crossbow, group: 'crossbow' },
   { id: 'sweeping_edge', name: 'Sweeping Edge', weight: 2, max: 3, min: [5, 9], maxCost: [20, 9], anvil: 4, on: sword },
   { id: 'multishot', name: 'Multishot', weight: 2, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 4, on: crossbow, group: 'crossbow' },
-  { id: 'fire_aspect', name: 'Fire Aspect', weight: 2, max: 2, min: [10, 20], maxCost: [60, 20], anvil: 4, on: melee },
+  { id: 'fire_aspect', name: 'Fire Aspect', weight: 2, max: 2, min: [10, 20], maxCost: [60, 20], anvil: 4, on: either(melee, mace) },
   { id: 'flame', name: 'Flame', weight: 2, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 4, on: bow },
   { id: 'knockback', name: 'Knockback', weight: 5, max: 2, min: [5, 20], maxCost: [55, 20], anvil: 2, on: melee },
   { id: 'punch', name: 'Punch', weight: 2, max: 2, min: [12, 20], maxCost: [37, 20], anvil: 4, on: bow },
@@ -82,6 +86,8 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'depth_strider', name: 'Depth Strider', weight: 2, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots' },
   // Only piglins have it to give (and chests of their bastions).
   { id: 'soul_speed', name: 'Soul Speed', weight: 1, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 8, on: worn('feet'), treasure: true, elsewhere: true },
+  // Only out of ominous vaults.
+  { id: 'wind_burst', name: 'Wind Burst', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: mace, treasure: true, elsewhere: true },
   { id: 'thorns', name: 'Thorns', weight: 1, max: 3, min: [10, 20], maxCost: [60, 20], anvil: 8, on: armor, primary: worn('chest') },
   { id: 'unbreaking', name: 'Unbreaking', weight: 5, max: 3, min: [5, 8], maxCost: [55, 8], anvil: 2, on: wears },
   { id: 'infinity', name: 'Infinity', weight: 1, max: 1, min: [20, 0], maxCost: [50, 0], anvil: 8, on: bow, group: 'arrows' },
@@ -142,6 +148,7 @@ export function enchantability(item: ItemDef | undefined): number {
   if (!item) return 0;
   if (item.tool?.tier) return TOOL_VALUE[item.tool.tier.name];
   if (item.armor) return ARMOR_VALUE[item.armor.material];
+  if (mace(item)) return 15;
   return bow(item) || crossbow(item) || rod(item) || item.id === 'blockbound:book' ? 1 : 0;
 }
 

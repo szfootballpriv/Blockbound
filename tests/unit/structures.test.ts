@@ -64,8 +64,8 @@ describe('what they are made of', () => {
         const block = at(c, e.x, e.y, e.z);
         if (e.type === 'chest') { expect(B.CHEST_STATE[block] || /barrel|dispenser/.test(B.BLOCKS[block].name), `${e.x},${e.y},${e.z} is ${B.BLOCKS[block].name}`).toBeTruthy(); if (!/ruined_portal/.test(e.loot)) expect(STRUCTURE_LOOT[e.loot], e.loot).toBeTruthy(); }
         if (e.type === 'spawner') expect(B.BLOCKS[block].name).toBe('blockbound:spawner');
-        if (e.type === 'trial') expect(B.ST_STATE[block]?.kind).toBe('trial_spawner');
-        if (e.type === 'vault') expect(B.ST_STATE[block]?.kind).toBe('vault');
+        if (e.type === 'data' && e.data.kind === 'trial') { expect(B.ST_STATE[block]?.kind).toBe('trial_spawner'); expect(e.data.mob).not.toBe(''); }
+        if (e.type === 'data' && e.data.kind === 'vault') expect(B.ST_STATE[block]?.kind).toBe('vault');
       }
     }
   });

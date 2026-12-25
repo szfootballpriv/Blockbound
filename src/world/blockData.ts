@@ -17,14 +17,24 @@ export type BlockData =
   /** A decorated pot: what is in it, or what will be found in one of a structure (kept from clients), and the sherds it was made of. */
   | { kind: 'pot'; item: ItemStack | null; loot?: string; seed?: number; sherds?: string[] }
   /** Suspicious sand and gravel: what the brush will bring out (kept from clients). */
-  | { kind: 'buried'; loot: string; seed: number };
+  | { kind: 'buried'; loot: string; seed: number }
+  /** A trial spawner: its mob, and what only the server knows: those it counted (players), how many it has sent, when the next is due and when it goes on (game time), what it will give. */
+  | { kind: 'trial'; mob: string; players: string[]; spawned: number; next: number; until: number; table: string }
+  /** A vault: what it shows, and what only the server knows: who has had theirs, what is still to come out, when it goes on. */
+  | { kind: 'vault'; show: string | null; given: string[]; out: ItemStack[]; until: number };
+/** A block's data as clients may have it: without what only the server knows. */
+export function dataToShow(d: BlockData): BlockData {
+  if (d.kind === 'trial') return { kind: 'trial', mob: d.mob, players: [], spawned: 0, next: 0, until: 0, table: '' };
+  if (d.kind === 'vault') return { kind: 'vault', show: d.show, given: [], out: [], until: 0 };
+  return structuredClone(d);
+}
 /** What only the server may know. */
 export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true };
 export type DataKind = BlockData['kind'];
 
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
-  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
 }
 export function freshData(kind: DataKind): BlockData {
   switch (kind) {
@@ -35,6 +45,8 @@ export function freshData(kind: DataKind): BlockData {
     case 'jukebox': return { kind, disc: null };
     case 'pot': return { kind, item: null };
     case 'buried': return { kind, loot: '', seed: 0 };
+    case 'trial': return { kind, mob: '', players: [], spawned: 0, next: 0, until: 0, table: '' };
+    case 'vault': return { kind, show: null, given: [], out: [], until: 0 };
   }
 }
 
@@ -54,6 +66,8 @@ export const cleanPatterns = (v: unknown): BannerPatterns => (Array.isArray(v) ?
 /** The four sides of a decorated pot: 'brick' or the name of a sherd; undefined when they are all bricks. */
 export const cleanSherds = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length === 4 && v.every((s) => typeof s === 'string' && /^[a-z_]{1,24}$/.test(s)) && v.some((s) => s !== 'brick') ? (v as string[]).slice() : undefined);
 
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string' && s.length <= 80).slice(-128) : []);
+const whole = (v: unknown): number => (Number.isFinite(v) ? Math.max(0, Math.floor(v as number)) : 0);
 /** Data out of a save, put right; `stack` makes a stack valid or null. */
 export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => ItemStack | null): BlockData {
   const d = (v ?? {}) as Record<string, unknown>, items = (n: number) => Array.from({ length: n }, (_, i) => stack((d.items as unknown[] | undefined)?.[i]));
@@ -64,6 +78,8 @@ export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => Item
     case 'banner': return { kind, patterns: cleanPatterns(d.patterns), ...(typeof d.name === 'string' && d.name ? { name: d.name.slice(0, 50) } : {}) };
     case 'jukebox': return { kind, disc: stack(d.disc) };
     case 'pot': return { kind, item: stack(d.item), ...(typeof d.loot === 'string' && d.loot ? { loot: d.loot.slice(0, 80), seed: Number(d.seed) | 0 } : {}), ...(cleanSherds(d.sherds) ? { sherds: cleanSherds(d.sherds)! } : {}) };
+    case 'trial': return { kind, mob: typeof d.mob === 'string' && /^[a-z_]{0,40}$/.test(d.mob) ? d.mob : '', players: ids(d.players), spawned: whole(d.spawned), next: whole(d.next), until: whole(d.until), table: typeof d.table === 'string' ? d.table.slice(0, 80) : '' };
+    case 'vault': return { kind, show: null, given: ids(d.given), out: (Array.isArray(d.out) ? d.out.slice(0, 32).map(stack) : []).filter((s): s is ItemStack => !!s), until: whole(d.until) };
     case 'buried': return { kind, loot: typeof d.loot === 'string' ? d.loot.slice(0, 80) : '', seed: Number(d.seed) | 0 };
   }
 }

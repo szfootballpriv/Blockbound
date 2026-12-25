@@ -7,6 +7,8 @@ import type { World } from '../world/World';
 import { clipBlocks } from './arrows';
 import type { GameServer, ServerPlayer } from './GameServer';
 import { afterHit, targetKind } from './enchantHits';
+import { enchantLevel } from '../inventory/enchantments';
+import { smashed } from './wind';
 
 /**
  * Players fighting players: what a hit did, what a shield covers, and a
@@ -21,6 +23,8 @@ export interface Blow {
   item: ItemDef | undefined; weapon: ItemStack | null; strong: boolean; sprintHit: boolean; crit: boolean; sweep: boolean;
   /** Damage in all, what of it is the blow without its enchantments, and how much of its strength it had. */
   damage: number; plain: number; strength: number;
+  /** Blocks fallen, when it is a smash with a mace; else 0. */
+  fell: number;
   /** Extra push along the look: a sprint, and Knockback. */
   push: number;
 }
@@ -79,9 +83,9 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   const no = server.outOfReach(p, ex, ey, ez, t.entityId, t, h, height);
   if (no) { server.reject(p, 'attack', no); return false; }
   if (server.rules?.allied?.(p.id, t.id)) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
-  const { item, weapon, strong, sprintHit, crit, sweep, damage, push } = server.blow(p, targetKind(t));
+  const { item, weapon, strong, sprintHit, crit, sweep, damage, push, fell } = server.blow(p, targetKind(t));
   t.stats.lastAttacker = p.name;
-  const axe = item?.tool?.kind === 'axe', { dealt, fresh, blocked } = server.strike(t, damage, 'player', p, axe ? AXE_DISABLE_TICKS : 0);
+  const axe = item?.tool?.kind === 'axe', { dealt, fresh, blocked } = server.strike(t, damage, 'player', p, axe ? AXE_DISABLE_TICKS : 0, false, enchantLevel(weapon, 'breach'));
   server.rules?.swung?.(p, t, axe, blocked);
   // Immune for now, or a shield took it: neither costs the attacker their sprint.
   if (dealt <= 0) { server.fxAt('attackNoDamage', ex, ey, ez); return false; }
@@ -103,6 +107,7 @@ export function attackPlayer(server: GameServer, p: ServerPlayer, t: ServerPlaye
   else if (!sweep) server.fxAt(strong ? 'attackStrong' : 'attackWeak', ex, ey, ez);
   if (dealt > 2) server.fxAt('damageIndicator', t.x, t.y + height * 0.5, t.z, Math.floor(dealt * 0.5));
   afterHit(server, p, t, weapon, true);
+  if (fell) smashed(server, p, t, fell, enchantLevel(weapon, 'wind_burst'), (f) => f === t);
   server.hitCosts(p, item);
   return true;
 }

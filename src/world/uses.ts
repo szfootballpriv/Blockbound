@@ -44,6 +44,7 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
     case 'pot': return st.plant !== '' || pots(held) !== null;
     case 'candle': return st.lit && held === null;
     case 'decorated_pot': return true;
+    case 'vault': return st.mode === 'active' && /trial_key$/.test(held ?? '');
     case 'bell': return bellRings(id, face);
   }
   return false;

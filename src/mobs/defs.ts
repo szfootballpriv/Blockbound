@@ -693,10 +693,11 @@ export function entityReach(creative: boolean): number {
  * Damage after armor (vanilla CombatRules.getDamageAfterAbsorb):
  * each armor point blocks 4%, reduced against big hits, at most 80%.
  */
-export function damageAfterArmor(damage: number, armor: number, toughness = 0): number {
+export function damageAfterArmor(damage: number, armor: number, toughness = 0, breach = 0): number {
   const f = 2 + toughness / 4;
   const g = Math.max(0, Math.min(20, Math.max(armor - damage / f, armor * 0.2)));
-  return damage * (1 - g / 25);
+  // vanilla Breach: armor does 15% less for each of its levels.
+  return damage * (1 - Math.max(0, g / 25 - 0.15 * breach));
 }
 
 /**

@@ -8,6 +8,7 @@ import { OPPOSITE, lookOf } from './placement';
 import { discOf } from '../inventory/discs';
 import type { GameServer, ServerPlayer } from './GameServer';
 import { StructureUses } from './structureUses';
+import { Trials } from './trials';
 
 /** Ticks food takes over a campfire (vanilla campfire recipes), and how fast it cools when the fire is out. */
 export const CAMPFIRE_TICKS = 600;
@@ -27,7 +28,8 @@ export class BlockUses {
 
   /** What the blocks of the structures do. */
   readonly more: StructureUses;
-  constructor(private s: GameServer) { this.more = new StructureUses(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
+  readonly trials: Trials;
+  constructor(private s: GameServer) { this.more = new StructureUses(s); this.trials = new Trials(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {
@@ -230,6 +232,7 @@ export class BlockUses {
 
   tick(): void {
     this.more.tick();
+    this.trials.settle();
     if (this.s.tickCount % 20 === 7) this.compasses();
     for (const w of this.writing.values()) {
       const p = this.s.players.get(w.player);
@@ -237,6 +240,7 @@ export class BlockUses {
     }
     for (const k of this.s.blockEntities.kept.values()) {
       const d = k.data;
+      if (d.kind === 'trial' || d.kind === 'vault') { this.trials.tick(k); continue; }
       if (d.kind === 'jukebox') {
         if (d.disc && this.s.tickCount - k.since >= (discOf(d.disc.item)?.seconds ?? 0) * 20 && k.since >= 0) { k.since = -1; this.s.redstone.gaveOther(k.x, k.y, k.z); }
         continue;

@@ -115,6 +115,10 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'glints' | 'brushed'
   /** An evoker's fangs: `id` which way they face, `count` ticks until they come up. */
   | 'fangs'
+  /** A burst of wind `count` blocks wide; a mace comes down (`count` 2: hard) and throws up dust. */
+  | 'gust' | 'smash'
+  /** Trial spawners and vaults (`id` 'ominous'): someone was noticed (`count` of them), a mob is sent out, a reward comes up; and an item `id` that hangs in the air and then drops (`count`). */
+  | 'trialNotice' | 'trialSpawn' | 'eject' | 'omen'
   /** Bees go in and out of a hive; its honey is cut out or bottled. */
   | 'hiveEnter' | 'hiveExit' | 'shearHive' | 'fillBottle'
   /** A cow was milked. */
@@ -420,7 +424,7 @@ export type ServerMessage =
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
-  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true }
+  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true }
   /** Something blew up, and took blocks with it (`broke`) or not. */
   | { t: 'explosion'; x: number; y: number; z: number; power: number; broke?: true }
   /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */

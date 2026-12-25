@@ -60,6 +60,7 @@ export class StructureUses {
       this.s.fx('fizz', ...mid);
       return true;
     }
+    if (st.kind === 'vault') return this.s.uses.trials.unlock(p, x, y, z, held) || null;
     if (st.kind === 'decorated_pot') return this.fillPot(p, x, y, z, held);
     if (bellRings(id, face)) { this.ring(x, y, z); return true; }
     return null;

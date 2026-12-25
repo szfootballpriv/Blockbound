@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { WIND_SIZE } from '../server/thrown';
 import type { EntityState } from '../game/protocol';
 import type { ItemStack } from '../inventory/Inventory';
 import { glints } from '../ui/itemText';
@@ -54,6 +55,7 @@ const tmpP = new THREE.Vector3();
 const tmpS = new THREE.Vector3();
 const tmpO = new THREE.Vector3();
 const UP = new THREE.Vector3(0, 1, 0);
+const FORWARD = new THREE.Vector3(0, 0, 1), tmpQ2 = new THREE.Quaternion();
 
 /**
  * Client replica of dropped items: positions from the server, interpolated
@@ -190,7 +192,9 @@ export class ItemEntities {
   *burning(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.fuse >= 0) yield r; }
 
   /** Fireballs in flight, for their smoke. */
-  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob) yield r; }
+  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob && r.bob !== WIND_SIZE) yield r; }
+  /** Balls of wind in flight. */
+  *winds(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob === WIND_SIZE) yield r; }
 
   /** Start the pickup flight towards whoever collected it. */
   pickup(id: number, target: () => { x: number; y: number; z: number } | null): void {
@@ -262,6 +266,7 @@ export class ItemEntities {
         if ((r.age + r.id) % 3 === 0) r.light = this.light(x, y, z);
         tmpP.set(x, y, z);
         if (camera) tmpQ.copy(camera.quaternion); else tmpQ.identity();
+        if (r.bob === WIND_SIZE) tmpQ.multiply(tmpQ2.setFromAxisAngle(FORWARD, -(r.age + a) * 0.6)); // it whirls
         // A fireball (`bob` is its size) burns by its own light.
         tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (r.bob || 1)));
         const i = pool.used++;

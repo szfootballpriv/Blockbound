@@ -43,6 +43,17 @@ export function paintStructureItems(make: Make): void {
   make('ominous_bottle', (t) => art(t, ['....dd', '...dwwd', '...dhsd', '...dhsd', '..dhggsd', '.dhgggggd', '.dgkkgkkd', 'dhgkkgkkgsd', 'dhgggggggsd', 'dhgggkgggsd', '.dggkkkgsd', '.ddggggsdd', '...ddddd'], { d: [30, 34, 44], w: [120, 84, 52], h: [212, 226, 236], s: [96, 112, 128], g: [58, 96, 108], k: [18, 24, 34] }, 2, 1));
   make('breeze_rod', (t) => art(t, ['..........dd', '.........dhld', '........dlhbd', '.......dhlbd', '......dlbsd', '.....dhlsd', '....dlhbd', '...dhlbd', '..dlbsd', '.dhlsd', '.dlbd', '..dd'], tones([146, 166, 214]), 1, 2));
   make('wind_charge', (t) => art(t, ['...dddddd', '.ddhhhlllbd', 'dhhlldddlbsd', 'dhldddhldbbsd', 'dlldhlldbbsd', 'dlddlbbdbssd', 'dbdlbbddbsd', 'dbsddddbbsd', '.dssbbbbsd', '..ddssssd', '....dddd'], tones([158, 180, 226]), 1, 3));
+  // A burst of wind: rings that turn as they widen and tear apart.
+  for (let f = 0; f < 8; f++) make(`gust_${f}`, (t) => {
+    t.data.fill(0);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = x - 7.5, dy = y - 7.5, d = Math.hypot(dx, dy), a = (Math.atan2(dy, dx) / (Math.PI * 2) + 1 + f * 0.13) % 1;
+      for (const [at, part, turn] of [[1.5 + f * 0.85, 0.72 - f * 0.05, 0], [0.4 + f * 0.62, 0.6 - f * 0.05, 0.4]] as const) {
+        const b = (a + turn + d * 0.03) % 0.5;
+        if (Math.abs(d - at) < 0.75 && b < part / 2 && d < 8) { const lit = b / (part / 2); t.set(x, y, mixc([176, 190, 232], [255, 255, 255], lit)); }
+      }
+    }
+  });
   make('mace', (t) => art(t, ['......dddddd', '.....dhlllbbd', '.....dlkbbkbsd', '....dhlbbbbbsd', '....dlbbkkbbsd', '....dlbkkbbbsd', '....dbkbbbkbsd', '.....dbbbbssd', '....ododddddd', '...ohlod', '..ohlwo', '.ohlwo', 'ohlwo', 'olwo', '.oo'], { ...tones([104, 112, 128]), k: [44, 50, 62], o: [48, 52, 78], l: [140, 150, 172], w: [98, 112, 168] }, 1, 0));
   const PAPER = { o: [110, 92, 58] as RGB, p: [226, 208, 164] as RGB, l: [242, 230, 194] as RGB, s: [192, 172, 126] as RGB };
   const paper = (t: Tile, on: string[], c: Record<string, RGB>) => { art(t, ['.ooooooooooooo.', 'ollllllllllllso', 'olppppppppppsso', 'olppppppppppppo', '.oppppppppppppo', 'olppppppppppppo', 'olpppppppppppso', 'olppppppppppppo', 'olpppppppppppo.', 'olppppppppppppo', 'olppppppppppppo', '.osppppppppppso', 'ossssssssssssso', '.oooooooooooooo'], PAPER, 0, 1); on.forEach((row, y) => [...row].forEach((k, x) => { if (c[k]) t.set(2 + x, 3 + y, c[k]); })); };

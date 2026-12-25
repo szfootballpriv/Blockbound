@@ -119,6 +119,8 @@ export interface SavedMob {
   huntWait?: number;
   /** What a meal still gives back, and ticks until it may pick a fight with a rival. */
   healing?: number;
+  /** The trial spawner that sent it ("x,y,z"). */
+  trial?: string;
   rivalWait?: number;
   outcast?: boolean;
   /** Wildlife: ticks it stays calm, what is left of its breath, and whom it is running from. */
@@ -657,6 +659,8 @@ export class Mob implements MovingBody {
   huntWait = 0;
   /** Health a meal still gives it back, bit by bit (see eats). */
   healing = 0;
+  /** The trial spawner that sent it ("x,y,z"): it counts those still about. */
+  trial: string | null = null;
   /** Wildlife: ticks until it may pick a fight with a rival again, and left of its roar over one it drove off. */
   rivalWait = 0;
   roar = 0;
@@ -909,6 +913,7 @@ export class Mob implements MovingBody {
       if (this.trap) { s.trap = true; s.trapTime = this.trapTime; }
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.healing > 0) s.healing = this.healing;
+    if (this.trial) s.trial = this.trial;
     if (this.def.wild) {
       if (this.huntWait > 0) s.huntWait = this.huntWait;
       s.rivalWait = this.rivalWait;

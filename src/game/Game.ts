@@ -34,7 +34,7 @@ import { EnchantBooks } from '../engine/EnchantBooks';
 import { MobRenderer, type Replica } from '../engine/mobs/MobRenderer';
 import { CRAFTS, craftOf, type CraftType } from '../mobs/crafts';
 import { ArrowRenderer } from '../engine/mobs/ArrowRenderer';
-import { MOBS } from '../mobs/defs';
+import { MOBS , type MobType } from '../mobs/defs';
 import { effectColour } from '../mobs/effects';
 import { glints } from '../ui/itemText';
 import { ActiveEffects } from './activeEffects';
@@ -343,7 +343,7 @@ export class Game {
     this.mobs.onMote = (kind, x, y, z) => {
       const r = () => Math.random() - 0.5;
       if (kind === 'smoke' || kind === 'wisp') this.particles.smoke(x, y, z, 0, 0, 0, kind === 'smoke');
-      else if (kind === 'flame') this.particles.flame(x, y, z, 0, 0.01, 0);
+      else if (kind === 'flame' || kind === 'soulFlame') this.particles.flame(x, y, z, 0, 0.01, 0, kind === 'soulFlame');
       else this.particles.portal(x, y - 0.25, z, r() * 2, -Math.random(), r() * 2); // vanilla EnderMan.aiStep
     };
     this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
@@ -552,6 +552,7 @@ export class Game {
         this.ear.fx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'fangs') this.fangs.add(msg.x, msg.y, msg.z, Number(msg.id), msg.count ?? 0);
+        else if (msg.kind === 'gust' || msg.kind === 'smash' || msg.kind === 'omen' || msg.kind === 'eject' || msg.kind === 'trialNotice' || msg.kind === 'trialSpawn') this.trialFx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count ?? 1);
         else if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
         else if (msg.kind === 'honeySlide') this.particles.crumbs(msg.x, msg.y, msg.z, B.HONEY_BLOCK, 5);
@@ -603,7 +604,11 @@ export class Game {
           for (let i = 0; i < 4; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y - 0.4 + Math.random() * 0.3, msg.z + (Math.random() - 0.5) * 0.6, 0, 0.01, 0, true);
         }
         break;
-      case 'blockData': this.decor.set(msg.x, msg.y, msg.z, msg.data, msg.played); break;
+      case 'blockData':
+        this.decor.set(msg.x, msg.y, msg.z, msg.data, msg.played);
+        // What a trial spawner sends out turns in it like in any other.
+        if (msg.data.kind === 'trial' && msg.data.mob) this.mobs.cage(msg.x, msg.y, msg.z, msg.data.mob.replace(/^baby_/, '') as MobType, 0);
+        break;
       case 'sound': if (hasSound(msg.name)) this.ear.play(msg.name, { x: msg.x, y: msg.y, z: msg.z, volume: msg.volume, pitch: msg.pitch, category: msg.category }); break;
       case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
@@ -661,7 +666,7 @@ export class Game {
       case 'knockback': {
         // The server's word replaces whatever motion there was (vanilla lerpMotion).
         const p = this.physics;
-        if (msg.add) { p.vx += msg.vx; p.vy += msg.vy; p.vz += msg.vz; } else { p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz; }
+        if (msg.halt) p.vy = msg.vy; else if (msg.add) { p.vx += msg.vx; p.vy += msg.vy; p.vz += msg.vz; } else { p.vx = msg.vx; p.vy = msg.vy; p.vz = msg.vz; }
         break;
       }
       case 'explosion':
@@ -972,6 +977,29 @@ export class Game {
     const fwd = new THREE.Vector3(-e[8], -e[9], -e[10]);
     const p = this.physics;
     this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + this.eyeH, p.z), fwd, right, up);
+  }
+
+  /** What is seen of wind, maces, trial spawners and vaults. */
+  private trialFx(kind: 'gust' | 'smash' | 'omen' | 'eject' | 'trialNotice' | 'trialSpawn', x: number, y: number, z: number, id: string | undefined, n: number): void {
+    const r = Math.random, g = () => r() - r(), q = this.particles, soul = id === 'ominous';
+    if (kind === 'gust') q.gust(x, y, z, n);
+    else if (kind === 'smash') {
+      // vanilla level event 2013: the ground below flies up all round, further out for a hard one.
+      const under = this.world.getBlockOr(Math.floor(x), Math.floor(y - 0.2), Math.floor(z), 0);
+      for (let i = 0; i < 40 * n; i++) {
+        const a = r() * Math.PI * 2, d = r() ** 0.5 * 1.8 * n;
+        if (under && i % 2) q.crumbs(x + Math.cos(a) * d, y + 0.1, z + Math.sin(a) * d, under, 1);
+        else q.poof(x + Math.cos(a) * d, y + 0.1, z + Math.sin(a) * d, Math.cos(a) * 0.12, 0.05 + r() * 0.1, Math.sin(a) * 0.12);
+      }
+    } else if (kind === 'omen') {
+      if (n > 1 && id) q.itemCrumbs(id, x, y, z, 6);
+      for (let i = 0; i < 3 * n; i++) q.effect(x + g() * 0.4, y + g() * 0.4, z + g() * 0.4, r() < 0.5 ? 0x2a7fb0 : 0x1a4c7a);
+    } else if (kind === 'eject') for (let i = 0; i < 20; i++) { q.flame(x + g() * 0.25, y, z + g() * 0.25, g() * 0.03, 0.04 + r() * 0.05, g() * 0.03, soul); if (i % 3 === 0) q.smoke(x + g() * 0.3, y, z + g() * 0.3); }
+    else if (kind === 'trialSpawn') for (let i = 0; i < 20; i++) { const a = [x + (r() - 0.5) * 1.6, y + (r() - 0.5) * 1.6, z + (r() - 0.5) * 1.6] as const; q.smoke(...a); q.flame(...a, 0, 0, 0, soul); }
+    else for (let i = 0; i < 30 + 5 * Math.min(10, n); i++) {
+      // vanilla level event 3013: motes rise off every side of it.
+      q.effect(x + g() * 0.65 * 1.4, y + g() * 0.65, z + g() * 0.65 * 1.4, soul ? 0x2bd4f0 : 0xf0a23c);
+    }
   }
 
   /** Spray and bubbles about a fishing line (vanilla FISHING, BUBBLE and SPLASH particles). */
@@ -1417,6 +1445,7 @@ export class Game {
     // What is drawn slides from last tick's places to the ones the server sends now: remember those first.
     this.items.tick();
     for (const b of this.items.burning()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla PrimedTnt.tick
+    for (const b of this.items.winds()) if (Math.random() < 0.6) this.particles.whirl(b.x + (Math.random() - 0.5) * 0.3, b.y + 0.12 + (Math.random() - 0.5) * 0.3, b.z + (Math.random() - 0.5) * 0.3, 0.18);
     for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
     this.books.tick((x, y, z) => {

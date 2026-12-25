@@ -37,8 +37,8 @@ export type TintProbe = (x: number, z: number, kind: BlockDef['tint']) => number
 const F = Float32Array;
 
 /** Particle kinds (behaviour in tick, size in update). */
-const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14;
-let SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
+const TERRAIN = 0, SMOKE = 1, FLAME = 2, LAVA = 3, CRIT = 4, SWEEP = 5, HEART = 6, EFFECT = 7, DRIP = 8, GLYPH = 9, MOTE = 10, PORTAL = 11, BLAST = 12, PLUME = 13, BUBBLE = 14, GUST = 40;
+let GUST_BASE = -1, SMOKE_BASE = -1, BLAST_BASE = -1, FLAME_LAYER = -1, LAVA_LAYER = -1, CRIT_LAYER = -1, SWEEP_BASE = -1, DAMAGE_LAYER = -1, HAPPY_LAYER = -1, HEART_LAYER = -1, ANGRY_LAYER = -1, EFFECT_BASE = -1;
 
 export class Particles {
   readonly mesh: THREE.Mesh;
@@ -76,7 +76,7 @@ export class Particles {
     };
     this.aPos = inst(3); this.aSize = inst(1); this.aTex = inst(4); this.aColor = inst(3); this.aLight = inst(2);
     if (SMOKE_BASE < 0) {
-      SMOKE_BASE = tileIndex('smoke_0'); BLAST_BASE = tileIndex('explosion_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
+      SMOKE_BASE = tileIndex('smoke_0'); GUST_BASE = tileIndex('gust_0'); BLAST_BASE = tileIndex('explosion_0'); FLAME_LAYER = tileIndex('flame'); LAVA_LAYER = tileIndex('lava_spark');
       CRIT_LAYER = tileIndex('crit'); SWEEP_BASE = tileIndex('sweep_0'); DAMAGE_LAYER = tileIndex('damage'); HAPPY_LAYER = tileIndex('happy'); HEART_LAYER = tileIndex('heart'); ANGRY_LAYER = tileIndex('angry'); EFFECT_BASE = tileIndex('effect_0');
     }
     g.setAttribute('iPos', this.aPos);
@@ -514,9 +514,31 @@ export class Particles {
     this.sprite(BLAST, x, y, z, 0, 0, 0, BLAST_BASE, grey, size, 6 + Math.floor(Math.random() * 4), 0, 0, true);
   }
 
+  /** Bursts of wind still going on (vanilla GustSeedParticle). */
+  private gusts: { x: number; y: number; z: number; r: number; left: number }[] = [];
+  /** A whirl of air (vanilla GustParticle); small ones trail behind a ball of wind and a breeze. */
+  whirl(x: number, y: number, z: number, size: number, xa = 0, ya = 0, za = 0): void {
+    const i = this.sprite(GUST, x, y, z, 0, 0, 0, GUST_BASE, 0.85 + Math.random() * 0.15, size, 9 + Math.floor(Math.random() * 5), 0, 1, false);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
+    this.box[i] = 0;
+  }
+  /** A burst of wind `r` blocks wide. */
+  gust(x: number, y: number, z: number, r: number): void {
+    this.gusts.push({ x, y, z, r, left: r > 2 ? 6 : 3 });
+    for (let i = 0; i < 6 + r * 5; i++) {
+      const a = Math.random() * Math.PI * 2, u = Math.random() * 0.9 - 0.2, v = 0.12 + Math.random() * 0.1 * r;
+      this.poof(x, y, z, Math.cos(a) * v, u * v, Math.sin(a) * v);
+    }
+  }
+
   /** Once per client tick: vanilla Particle.tick (gravity 0.04, drag 0.98, ground friction 0.7). */
   tick(): void {
     const b = this.body;
+    if (this.gusts.length) this.gusts = this.gusts.filter((e) => {
+      const g = () => (Math.random() - Math.random()) * e.r * 0.6;
+      for (let i = 0; i < 2; i++) this.whirl(e.x + g(), e.y + g(), e.z + g(), 0.55 + Math.min(1, e.r * 0.25));
+      return --e.left > 0;
+    });
     if (this.blasts.length) this.blasts = this.blasts.filter((e) => {
       const g = () => (Math.random() - Math.random()) * e.r;
       for (let i = 0; i < 9; i++) this.cloud(e.x + g(), e.y + g(), e.z + g(), 1.55 * (1 - 0.5 * e.age / 8) + 0.3);
@@ -566,6 +588,10 @@ export class Particles {
         // vanilla: fast at first, then easing in; `back` runs it the other way (REVERSE_PORTAL).
         const t = this.age[i] / this.life[i], f = this.back[i] ? t : 1 + t - 2 * t * t;
         this.x[i] = this.grav[i] + this.vx[i] * f; this.y[i] = this.fric[i] + this.vy[i] * f + (this.back[i] ? 0 : 1 - t); this.z[i] = this.box[i] + this.vz[i] * f;
+        continue;
+      } else if (kind === GUST) {
+        this.aTex.setZ(i, GUST_BASE + Math.min(7, Math.floor(this.age[i] * 8 / this.life[i])));
+        this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
         continue;
       } else if (kind === BLAST) {
         this.aTex.setZ(i, BLAST_BASE + Math.min(7, Math.floor(this.age[i] * 8 / this.life[i])));
