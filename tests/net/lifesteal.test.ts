@@ -16,7 +16,9 @@ async function hit(a: NetPlayer, b: NetPlayer, health = 20): Promise<void> {
   server.teleport(pb, pa.x, pa.y, pa.z + 1.8);
   a.yaw = Math.PI;
   await wait(900); // the arm is ready again, and nobody is still flinching
-  pb.stats.health = health; // (only now: Peaceful heals)
+  // (Only now, and with a sword: Peaceful heals, and on a slow machine once more before the blow lands.)
+  pa.inventory.slots[pa.inventory.selected] = { item: 'blockbound:iron_sword', count: 1 };
+  pb.stats.health = health;
   a.now({ t: 'attack', id: pb.entityId });
 }
 async function kill(a: NetPlayer, b: NetPlayer): Promise<void> {
