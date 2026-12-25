@@ -55,6 +55,9 @@ interface Act {
   /** Two things the server does without a word of it: closing a screen, and choosing a slot of the hotbar. */
   shuts?: boolean;
   selects?: number;
+  /** Picked up: the server does it when it sees them walk there, whatever else it has done. `landed`: what it says next has it. */
+  key?: number;
+  landed?: boolean;
 }
 /** What became of one slot (0-35, armor 36-39, offhand 40) when something was used. */
 export interface SlotChange { slot: number; was: ItemStack | null; now: ItemStack | null }
@@ -100,7 +103,7 @@ export class Bag {
   // --- The server's word -------------------------------------------------------------
 
   /** What the server says is in it, after `n` of the player's own actions. */
-  truth(inv: InventorySnapshot, n: number): void { this.inv = inv; this.invN = n; this.done(n); }
+  truth(inv: InventorySnapshot, n: number): void { this.acts = this.acts.filter((a) => !a.landed); this.inv = inv; this.invN = n; this.done(n); }
 
   menuTruth(menu: MenuSnapshot | null, n: number): void {
     if (menu && menu.id !== this.open?.id) {
@@ -127,7 +130,7 @@ export class Bag {
       if (a.shuts && this.openN < a.n) { this.open = null; this.openN = a.n; }
       if (a.selects !== undefined && this.invN < a.n) this.inv = { ...this.inv, selected: a.selects };
     }
-    this.acts = this.acts.filter((a) => a.n > n);
+    this.acts = this.acts.filter((a) => a.n > n || a.key !== undefined);
   }
 
   /** Another dimension: whatever screen there was is gone. */
@@ -198,6 +201,15 @@ export class Bag {
       this.show(h, { ...(seen?.kind === menu.kind && seen.slots.length === menu.slots.length ? seen : menu), id: 0 }, at);
     });
   }
+
+  /** Something was picked up, if all of it fits. */
+  put(stack: ItemStack, key: number, n: number): boolean {
+    if (this.now().inv.addStack(copyStack(stack)) > 0) return false;
+    this.act(n, (h) => h.inv.addStack(copyStack(stack)), { key });
+    return true;
+  }
+  landed(key: number): void { const a = this.acts.find((a) => a.key === key); if (a) a.landed = true; }
+  back(key: number): void { this.acts = this.acts.filter((a) => a.key !== key); this.stale = true; }
 
   /** Something was used, and this is what it did to these slots. */
   change(all: SlotChange[], n: number): void {

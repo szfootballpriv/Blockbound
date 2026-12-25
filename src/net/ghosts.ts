@@ -1,6 +1,7 @@
 import type { ClientMessage, EntityState, MobState, ServerMessage } from '../game/protocol';
 import type { GameServer } from '../server/GameServer';
-import type { ItemEntity, FallingBlock } from '../server/entities';
+import type { ItemStack } from '../inventory/Inventory';
+import { PICKUP_DELAY_DROP, PICKUP_DELAY_THROWN, type ItemEntity, type FallingBlock } from '../server/entities';
 import { tickArrow, type Arrow } from '../server/arrows';
 import { tickThrown, type Thrown } from '../server/thrown';
 import type { Bobber } from '../server/fishing';
@@ -44,6 +45,8 @@ export interface GhostHost {
   way(): number;
   /** The last of the counted messages the server has dealt with. */
   acked(): number;
+  /** The server's id of what is `here` is known now. */
+  named(here: number, s: EntityState): void;
   /** Send this after all. */
   send(m: ClientMessage): void;
 }
@@ -122,6 +125,7 @@ export class Ghosts {
     this.byReal.set(g.real = s.id, g);
     g.said = s;
     if (g.loot) this.duds = 0;
+    this.host.named(g.id, s);
     if (g.over) return true;
     const e = g.e!;
     if (e.kind === 'fallingBlock') { this.follow(g); return true; }
@@ -302,8 +306,19 @@ export class Ghosts {
   }
 
   /** What lies there of the player's own and may be picked up by now. */
-  *ripe(): Generator<{ id: number; real: number | null; e: ItemEntity; at: [number, number, number] }> {
-    for (const g of this.all.values()) if (g.e?.kind === 'item' && !g.over && g.e.pickupDelay <= 0) yield { id: g.id, real: g.real, e: g.e, at: g.shown };
+  *ripe(): Generator<{ id: number; real: number | null; stack: ItemStack; at: [number, number, number] }> {
+    // (Two ticks later than there may be: the way there is not always the same.)
+    for (const g of this.all.values()) if (g.e?.kind === 'item' && !g.over && g.age > (g.loot ? PICKUP_DELAY_DROP : PICKUP_DELAY_THROWN) + 2) yield { id: g.id, real: g.real, stack: g.e.stack, at: g.shown };
+  }
+  /** The server's own is shown again, by its own name. */
+  free(real: number): void { const g = this.byReal.get(real); if (g) this.forget(g); }
+  /** It was picked up: what the server last said of it. */
+  took(id: number): EntityState | null {
+    const g = this.all.get(id);
+    if (!g) return null;
+    g.over = 1;
+    if (g.e && this.lives(g.e)) this.server.entities.remove(g.e);
+    return g.said;
   }
 
   clear(): void { for (const g of [...this.all.values()]) this.forget(g); }

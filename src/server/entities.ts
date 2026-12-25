@@ -80,7 +80,7 @@ export class ItemEntity {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), bob: this.bob };
+    return { id: this.id, kind: 'item', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: copyStack(this.stack), bob: this.bob, ...(this.pickupDelay > 0 ? { wait: this.pickupDelay } : {}) };
   }
 
   save(): SavedEntity {

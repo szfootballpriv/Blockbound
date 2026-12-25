@@ -181,6 +181,8 @@ export interface EntityState {
   vy: number;
   vz: number;
   stack: ItemStack;
+  /** Items: ticks until it can be picked up. */
+  wait?: number;
   /** Seconds-based seed for the bob/spin animation so clients agree. */
   bob: number;
   /** Arrows: facing (radians, yaw 0 faces -Z) and whether it is stuck in a block. */

@@ -142,6 +142,8 @@ export interface ServerPlayer {
   skin?: 'rival';
   /** How many ticks behind they see others (online). */
   lag: number;
+  /** Where they were when they last reached for what lies about. */
+  reached?: { x: number; y: number; z: number };
   /** The clothes they chose, online. */
   outfit?: Outfit;
   /** The number attacks name this player by. */
@@ -2191,7 +2193,11 @@ export class GameServer {
   private pickUpItems(p: ServerPlayer): void {
     // In the saddle, whatever the mount touches too (vanilla: the two boxes together, grown by (1, 0, 1)).
     const v = this.mounted(p), h = v ? v.width / 2 : PLAYER_WIDTH / 2;
-    for (const e of this.entities.itemsTouching(p.x - h - 1, v ? v.y : p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + poseHeight(p.sneaking) + (v ? 0 : 0.5), p.z + h + 1)) {
+    // (Whose moves come from afar, two at a time, passes everything on the way as well.)
+    const w = p.reached, from = p.lag && w && Math.abs(w.x - p.x) < 2 && Math.abs(w.y - p.y) < 2 && Math.abs(w.z - p.z) < 2 ? w : p;
+    p.reached = { x: p.x, y: p.y, z: p.z };
+    const { min, max } = Math;
+    for (const e of this.entities.itemsTouching(min(p.x, from.x) - h - 1, v ? v.y : min(p.y, from.y) - 0.5, min(p.z, from.z) - h - 1, max(p.x, from.x) + h + 1, max(p.y, from.y) + poseHeight(p.sneaking) + (v ? 0 : 0.5), max(p.z, from.z) + h + 1)) {
       if (e.pickupDelay > 0) continue;
       const before = e.stack.count;
       const left = p.inventory.addStack(e.stack);

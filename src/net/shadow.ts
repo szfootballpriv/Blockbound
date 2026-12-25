@@ -134,7 +134,7 @@ export class Shadow {
     if (host.touched) s.rules = { hurts: () => true, keepInventory: false, mayRespawn: true, died: () => undefined, frozen: false, mayPlace: () => true, mayBreak: (x, y, z) => !!host.touched?.has(`${x},${y},${z}`) };
     this.p = createServerPlayer({ id: host.me, ...at, gameMode: host.mode(), dimension: host.world.dimension.id, send: (m) => this.say(m) });
     s.players.set(host.me, this.p);
-    this.ghosts = new Ghosts(s, { receive: (m) => host.receive(m), way: () => host.way(), acked: () => host.acked(), send: (m) => host.send(m) });
+    this.ghosts = new Ghosts(s, { receive: (m) => host.receive(m), way: () => host.way(), acked: () => host.acked(), send: (m) => host.send(m), named: (here, s) => host.named(here, s) });
   }
 
   /** The player as the page has them now. */

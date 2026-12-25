@@ -39,8 +39,8 @@ export function afar(o: AfarOptions = {}) {
   o.build?.(theirs);
   const server = new GameServer(world, { seed, spawn: { x: 0.5, y: 64, z: 0.5 }, difficulty: 'normal' });
   server.mobs.spawning = false;
-  if (o.guard) server.guard = new MoveGuard(world, () => server.tickCount, () => 0);
   let now = 0;
+  if (o.guard) server.guard = new MoveGuard(world, () => server.tickCount, () => 0, () => now * 50);
   // --- The line ---
   type Late = { at: number; f(): void };
   const down: Late[] = [], up: Late[] = [];
@@ -100,7 +100,7 @@ export function afar(o: AfarOptions = {}) {
   /** What lies and flies about for the page, and all there ever was of it, as it first came. */
   const things = new Map<number, EntityState>(), news: EntityState[] = [];
   const link = new RemoteLink({ ping: way * 2 * 50, play: (ms: ClientMessage[]) => { const t = JSON.stringify(ms); late(up, () => handle(t)); } } as unknown as Connection);
-  link.info = { server: { rules: { mode: o.arena ? 'arena' : mode } } } as never;
+  link.info = { playerId: 'a', server: { rules: { mode: o.arena ? 'arena' : mode } } } as never;
   link.start({
     get world() { return game.world; },
     pool: null as never, inventory: () => game.inventory, levels: () => game.stats?.level ?? 0, mode: () => game.mode, others: () => [], player: () => game,
@@ -113,6 +113,7 @@ export function afar(o: AfarOptions = {}) {
       if (m.t === 'entityMoves') { for (let i = 0; i < m.data.length; i += 4) { const e = things.get(m.data[i]); if (e) [e.x, e.y, e.z] = m.data.slice(i + 1, i + 4); } return; }
       if (m.t === 'mobMoves' || m.t === 'playerMoves') return;
       if (m.t === 'entityAdd') { if (!things.has(m.entity.id)) news.push(m.entity); things.set(m.entity.id, structuredClone(m.entity)); }
+      if (m.t === 'itemPickup' && things.get(m.id)?.stack.count === m.count) things.delete(m.id);
       if (m.t === 'entityRemove') for (const id of m.ids) things.delete(id);
       heard.push(m);
     },

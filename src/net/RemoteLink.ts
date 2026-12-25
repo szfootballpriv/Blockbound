@@ -23,6 +23,7 @@ import { MoveDecoder } from './moves';
 import { Playback, type Nudge } from './playback';
 import { Saddle } from './saddle';
 import { Shadow } from './shadow';
+import { Pickups } from './pickup';
 import { Boarding, type ShownMob } from './boarding';
 import type { ArrowTarget } from '../server/arrows';
 import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
@@ -92,6 +93,13 @@ export class RemoteLink implements FrameSink {
   private echoes = new Echoes();
   /** The server's rules at work here, for what the player does with the things in their hands. */
   private shadow: Shadow | null = null;
+  private pickups = new Pickups({
+    me: () => this.game!.player(), others: () => this.game!.others(),
+    ripe: () => this.shadow!.ghosts.ripe(), took: (id) => this.shadow!.ghosts.took(id),
+    put: (s, key) => this.bag.put(s, key, this.counted), landed: (key) => this.bag.landed(key), back: (key) => this.bag.back(key),
+    receive: (m) => this.game!.receive(m), player: () => this.info.playerId, way: () => this.conn.ping / 50, free: (id) => this.shadow!.ghosts.free(id),
+    mayNot: () => this.frozen || this.playback.direct !== null || this.game!.mode() === 'spectator' || !!this.game!.stats?.()?.dead,
+  });
   /** Something is in use, since the message of this number. */
   private using = false;
   private usedSince = 0;
@@ -218,6 +226,7 @@ export class RemoteLink implements FrameSink {
         this.blows = [];
         this.playback.clear();
         this.bag.leave();
+        this.pickups.clear();
         this.shadow?.clear();
         this.shadow = null;
         this.using = false;
@@ -232,19 +241,19 @@ export class RemoteLink implements FrameSink {
       case 'entityAdd': {
         const e = m.entity;
         this.playback.add(e.id, 'entity', k, [e.x, e.y, e.z]);
-        if (this.shadow?.ghosts.meet(e, m.own) || this.shadow?.ghosts.again(e)) return;
+        if (this.shadow?.ghosts.meet(e, m.own) || this.shadow?.ghosts.again(e) || !this.pickups.seen(e)) return;
         if (e.kind === 'bobber' && e.owner === this.info.playerId) this.line = e.id;
         break;
       }
       case 'mobAdd': this.shadow?.ghosts.meetMob(m.mob, m.own); this.kinds.set(m.mob.id, m.mob.mob); this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
       case 'playerAdd': this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;
       case 'entityRemove': {
-        for (const id of m.ids) this.forget(id);
+        for (const id of m.ids) { this.forget(id); this.pickups.gone(id); }
         const ids = this.shadow?.ghosts.gone(m.ids) ?? m.ids;
         if (ids.length) receive({ t: 'entityRemove', ids });
         return;
       }
-      case 'itemPickup': receive({ ...m, id: this.shadow?.ghosts.name(m.id) ?? m.id }); return;
+      case 'itemPickup': { const id = this.shadow?.ghosts.name(m.id) ?? m.id; if (!this.pickups.picked(m, id)) receive({ ...m, id }); return; }
       case 'stats': this.vital = m.stats; if (m.n !== undefined) { const { n } = m; this.meals = this.meals.filter((e) => e.n > n); } this.feel(); return;
       case 'useFinished':
         // (Of something they let go of long ago, or have finished here already.)
@@ -322,7 +331,7 @@ export class RemoteLink implements FrameSink {
     const s = new Shadow({
       get world() { return g.world; }, me: this.info.playerId ?? 'me', get touched() { return link.touched; },
       mode: () => g.mode(), player: () => g.player(), inventory: () => g.inventory(), stats: () => g.stats?.() ?? null, bodies: () => g.targets?.() ?? [], riding: () => this.playback.direct,
-      way: () => this.conn.ping / 50, acked: () => this.acked, send: (m) => this.send(m), receive: (m) => g.receive(m),
+      way: () => this.conn.ping / 50, acked: () => this.acked, send: (m) => this.send(m), receive: (m) => g.receive(m), named: (here, s) => this.pickups.named(here, s),
       guess: (x, y, z, id) => this.guess(x, y, z, id), change: (all, n) => this.bag.change(all, n), show: (m, n) => this.show(m, n),
     });
     for (const m of this.told.values()) s.learn(m);
@@ -526,13 +535,15 @@ export class RemoteLink implements FrameSink {
     const g = this.game;
     if (!g) return;
     const s = this.shadow ??= this.makeShadow(), m = this.playback.tick(), entity = s.ghosts.moves(m.entity);
-    if (entity.length) g.receive({ t: 'entityMoves', data: entity });
+    if (entity.length) { this.pickups.moves(entity); g.receive({ t: 'entityMoves', data: entity }); }
     const use = s.tick();
     // (A meal is over when it is over here: the server hears how long it took.)
     if (use === 'eaten') this.send({ t: 'stopUse' });
     else if (use === 'lost' && this.using) { this.using = false; g.receive({ t: 'useFinished', done: false }); }
     if (this.changed.size) this.undo();
     this.boarding.tick();
+    this.pickups.tick();
+    this.bag.tell();
     const ours = this.saddle?.shown();
     if (ours) {
       const id = this.saddle!.id, at = [id, ours.x, ours.y, ours.z, ours.yaw, ours.headYaw, ours.pitch];

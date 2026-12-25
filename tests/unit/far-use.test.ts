@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { afar as far, type AfarOptions } from './afar';
 import type { ServerMessage } from '../../src/game/protocol';
 import { Inventory, type ItemStack } from '../../src/inventory/Inventory';
+import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
 import * as B from '../../src/world/blocks';
 import type { World } from '../../src/world/World';
 
@@ -262,6 +263,117 @@ describe('meals', () => {
     f.act({ t: 'stopUse' });
     f.run(40);
     expect(f.p.stats.food).toBe(10);
+    same(f);
+  });
+});
+
+describe('picking up', () => {
+  /** On foot, as the game walks. */
+  const walk = (f: Far, to: [number, number], each?: () => void) => {
+    const b = createPhysicsState(f.game.x, f.game.y, f.game.z), left = () => Math.hypot(to[0] - b.x, to[1] - b.z);
+    for (let i = 0; i < 200 && (left() > 0.3 || Math.hypot(b.vx, b.vz) > 0.01); i++) {
+      const yaw = Math.atan2(b.x - to[0], b.z - to[1]);
+      tickPhysics(b, { forward: left() > 0.3 ? 1 : 0, strafe: 0, jump: false, descend: false, sneak: false, sprint: false, yaw, speed: 1 } as MoveInput, f.theirs);
+      Object.assign(f.game, { x: b.x, y: b.y, z: b.z });
+      f.act({ t: 'move', x: b.x, y: b.y, z: b.z, yaw, pitch: 0, onGround: b.onGround, flying: false });
+      f.run(1, each);
+    }
+  };
+  const put = (f: Far) => f.heard.filter((m) => m.t === 'teleport').length;
+  const mine = (f: Far) => f.heard.filter((m) => m.t === 'itemPickup').length;
+  const has = (f: Far, item: string) => f.game.inventory.slots.reduce((n, s) => n + (s?.item === `blockbound:${item}` ? s.count : 0), 0);
+  for (const seed of [1, 2, 3, 4]) {
+    it(`what one digs is in the bag as soon as one may have it (${seed})`, () => {
+      const f = afar({ seed, uneven: 2, way: 3 + seed, build: (w) => w.setBlock(0, 64, -1, B.DIRT) });
+      f.act({ t: 'startBreak', x: 0, y: 64, z: -1 });
+      f.run(20);
+      f.act({ t: 'breakBlock', x: 0, y: 64, z: -1 });
+      f.run(12);
+      expect(has(f, 'dirt')).toBe(0);
+      f.run(5);
+      expect(has(f, 'dirt')).toBe(1);
+      // It goes straight on: one uses it, digs more, moves it about.
+      let seen = 0;
+      f.run(40, () => { if (has(f, 'dirt') !== 1) seen++; });
+      expect(seen).toBe(0); // never away again
+      expect(mine(f)).toBe(1);
+      same(f);
+    });
+    it(`what lies about, walking over it (${seed})`, () => {
+      const f = afar({ seed, uneven: 2, way: 3 + seed });
+      for (let i = 0; i < 6; i++) f.server.entities.spawnItem(3.5, 64.2, 0.5 - i * 1.5, { item: i % 2 ? 'blockbound:stick' : 'blockbound:coal', count: 1 + i }, [0, 0, 0]);
+      f.run(40);
+      f.heard.length = 0;
+      walk(f, [2.5, 0.5]);
+      const got: number[] = [];
+      walk(f, [2.5, -8], () => got.push(has(f, 'coal') + has(f, 'stick')));
+      for (let i = 1; i < got.length; i++) expect(got[i]).toBeGreaterThanOrEqual(got[i - 1]);
+      expect(put(f)).toBe(0);
+      expect(got.at(-1)).toBe(21);
+      f.run(60);
+      expect(f.p.inventory.slots.reduce((n, s) => n + (s?.count ?? 0), 0)).toBe(21);
+      expect(mine(f)).toBe(6);
+      same(f);
+    });
+  }
+  it('digs and places what it has just dug, faster than the server can answer', () => {
+    const f = afar({ way: 6, build: (w) => w.setBlock(0, 64, -1, B.DIRT) });
+    for (let i = 0; i < 5; i++) {
+      f.act({ t: 'startBreak', x: 0, y: 64, z: -1 });
+      f.run(20);
+      f.act({ t: 'breakBlock', x: 0, y: 64, z: -1 });
+      f.run(15);
+      expect(has(f, 'dirt')).toBe(1);
+      f.act({ t: 'placeBlock', x: 0, y: 63, z: -1, face: 2 });
+      expect(has(f, 'dirt')).toBe(0);
+      expect(f.theirs.getBlock(0, 64, -1)).not.toBe(B.AIR);
+      f.run(3);
+    }
+    f.run(60);
+    expect(mine(f)).toBe(5);
+    same(f);
+  });
+  it('gives back what somebody else was quicker to take', () => {
+    const f = afar({ way: 5 });
+    const e = f.server.entities.spawnItem(3.5, 64.2, 0.5, { item: 'blockbound:coal', count: 3 }, [0, 0, 0])!;
+    f.run(40);
+    let had = false;
+    walk(f, [2.6, 0.5], () => { if (has(f, 'coal') === 3 && !had) { had = true; f.server.entities.remove(e); } });
+    expect(had).toBe(true);
+    f.run(60);
+    expect(has(f, 'coal')).toBe(0);
+    expect(f.things.size).toBe(0);
+    same(f);
+  });
+  it('shows it again when the server would not have it picked up', () => {
+    const f = afar({ way: 5 });
+    const e = f.server.entities.spawnItem(3.5, 64.2, 0.5, { item: 'blockbound:coal', count: 3 }, [0, 0, 0])!;
+    f.run(40);
+    e.pickupDelay = 32767;
+    let had = false;
+    walk(f, [2.6, 0.5], () => { had ||= has(f, 'coal') === 3; });
+    expect(had).toBe(true);
+    f.run(30);
+    expect(has(f, 'coal')).toBe(0);
+    expect(f.things.size).toBe(1);
+  });
+  it('leaves what does not fit', () => {
+    const f = afar();
+    f.p.inventory.slots.forEach((_, i) => { f.p.inventory.slots[i] = { item: 'blockbound:dirt', count: i ? 64 : 62 }; });
+    f.server.markInv(f.p);
+    f.server.entities.spawnItem(1.5, 64.2, 0.5, { item: 'blockbound:dirt', count: 5 }, [0, 0, 0]);
+    f.run(60);
+    expect(f.p.inventory.slots[0]!.count).toBe(64);
+    same(f);
+  });
+  it('two that became one there are two here, and both in the bag', () => {
+    const f = afar({ way: 6 });
+    f.server.entities.spawnItem(3.4, 64.2, 0.5, { item: 'blockbound:coal', count: 1 }, [0, 0, 0]);
+    f.server.entities.spawnItem(3.6, 64.2, 0.5, { item: 'blockbound:coal', count: 1 }, [0, 0, 0]);
+    f.run(80);
+    walk(f, [2.6, 0.5]);
+    f.run(60);
+    expect(has(f, 'coal')).toBe(2);
     same(f);
   });
 });
