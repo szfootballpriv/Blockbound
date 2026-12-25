@@ -96,8 +96,13 @@ rock), which keeps memory near 12 KB per column.
 - **Edits** relight incrementally: a removal BFS clears light that came
   through the changed block, then an increase BFS refills it. Only sections
   whose light changed are reported for remeshing.
-- A unit test compares the incremental engine against a brute-force global
-  relight after 400 random edits.
+- **Many at once:** during a server tick (and while a frame of block news is
+  taken in online) the engine is held: changes gather, and one pass over all of
+  them, brightest first, relights the lot at the end (`hold`, `release`,
+  `settle`). Whoever reads light in between settles it first. A hundred lamps
+  that go on and off cost a tick 2.5 ms so, not 29.
+- Unit tests compare the incremental engine against a brute-force global
+  relight after 400 random edits, one at a time and many together.
 
 **Adding a block:** add an entry to `blocks.ts`. If it needs new artwork, also
 add tiles to `engine/tiles.ts` and paint them in `engine/TexturePainter.ts`.
@@ -1381,7 +1386,22 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Clips** (`src/clips/`): the canvas goes through WebCodecs into a ring of encoded pictures (`ring.ts`), the sound
   through an audio worklet; saving writes an MP4 from what is there (`mp4.ts`), nothing is encoded twice.
 
-### 8v. Stage 9: redstone, commands, command blocks
+### 8v. The way to the server, hidden
+
+- **Blows** (`net/blows.ts` `foresee`): the page works out by the server's rules what a blow will do and shows flash, sound and push at
+  once; the server's news of that body are blended in when they come (`net/playback.ts`). A refused blow undoes only itself.
+- **Others** are played back a little behind, by how unevenly news really arrive, also when the server's own ticks are slow.
+- **Digging** is timed by the player's own clock and by real time on the server, never by its slowed-down ticks; a block behind one that is
+  about to break waits for it. Moves held up by a silence all count (`moveGuard.ts`).
+- **A missing file** in the seconds of an update of the website makes the page load itself again, once.
+
+### 8w. Lifesteal and Hardcore servers, border, combat logging
+
+- `ServerRules.mode` is `lifesteal` or `hardcore`; hearts are part of the player's data, kills are credited in `server/pvp.ts`; who is out of
+  hearts is banned by the room. The border holds for every way of moving and building, the page draws its wall (`engine/WorldBorder.ts`).
+- The decisions are in [LIFESTEAL_BRIEF.md](LIFESTEAL_BRIEF.md).
+
+### 8x. Stage 9: redstone, commands, command blocks
 
 - **What a block gives** (`world/signals.ts`) is worked out once per block state into flat tables (`KIND`, `WEAK`, `STRONG`,
   `CONDUCTS`, `POWER_IN`): the engine and the mesher only look up. Every state is a block of its own (`world/redstoneBlocks.ts`,
