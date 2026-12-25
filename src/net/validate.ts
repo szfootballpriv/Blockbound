@@ -26,8 +26,8 @@ const stack: Check = (v) => v === null || (plain(v) && typeof v.item === 'string
   && maybe((n) => typeof n === 'string' && n.length < 200)(v.name) && maybe(plain)(v.ench) && Object.keys(plain(v.ench) ? v.ench : {}).length < 64);
 
 const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
-  move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)) },
-  ride: { n: maybe(num(0, 2 ** 40)), forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)), jump: maybe(bool), down: maybe(bool), at: maybe((v) => plain(v) && along(v.x) && up(v.y) && along(v.z)) },
+  move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)), seen: maybe(int(-100, 2 ** 40)) },
+  ride: { seen: maybe(int(-100, 2 ** 40)), n: maybe(num(0, 2 ** 40)), forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)), jump: maybe(bool), down: maybe(bool), at: maybe((v) => plain(v) && along(v.x) && up(v.y) && along(v.z)) },
   selectSlot: { slot: int(0, 8) },
   startBreak: cell, abortBreak: {}, breakBlock: cell,
   placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), across: maybe(num(0, 1)), hand },

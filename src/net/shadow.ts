@@ -26,6 +26,8 @@ export interface ShadowHost extends Omit<GhostHost, 'receive'> {
   stats(): StatsSnapshot | null;
   /** Whom something that flies can strike. */
   bodies(): Iterable<ArrowTarget>;
+  /** An arrow went into this one. */
+  struck(t: ArrowTarget): void;
   riding(): number | null;
   /** In an arena: what may be taken away there. */
   readonly touched: ReadonlySet<string> | null;
@@ -119,7 +121,7 @@ export class Shadow {
     es.arrowHost = {
       rand: s.rand, targets: () => host.bodies(), rainingAt: () => false,
       // Whether it hurts them is for the server to say; it is no longer to be seen.
-      hit: (a) => { this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); return true; },
+      hit: (a, t) => { host.struck(t); this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); return true; },
       landed: (a) => { this.say(a.crossbow ? { t: 'sound', name: 'item.crossbow.hit', x: a.x, y: a.y, z: a.z, pitch: 1.2 } : { t: 'fx', kind: 'arrowHit', x: a.x, y: a.y, z: a.z }); },
     };
     es.thrownHost = {

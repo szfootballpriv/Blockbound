@@ -1,5 +1,5 @@
 import { GameServer, createServerPlayer, type ServerPlayer } from '../../src/server/GameServer';
-import type { ClientMessage, EntityState, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot } from '../../src/game/protocol';
+import type { ClientMessage, EntityState, GameMode, MobState, MenuSnapshot, ServerMessage, StatsSnapshot } from '../../src/game/protocol';
 import { Inventory, type InventorySnapshot } from '../../src/inventory/Inventory';
 import type { Connection } from '../../src/net/connection';
 import { MOVE_KINDS, MoveEncoder } from '../../src/net/moves';
@@ -9,6 +9,7 @@ import { COUNTED, FRAME_MOVES, MOVE_TICKS, type NetMessage, type ServerFrame } f
 import type { World } from '../../src/world/World';
 import { Random } from '../../src/world/gen/random';
 import { MoveGuard } from '../../src/server/moveGuard';
+import { MOBS } from '../../src/mobs/defs';
 import { flatWorld } from './helpers';
 
 export interface AfarOptions {
@@ -98,20 +99,26 @@ export function afar(o: AfarOptions = {}) {
   const heard: ServerMessage[] = [];
   const told2 = { bags: 0, menus: 0 };
   /** What lies and flies about for the page, and all there ever was of it, as it first came. */
+  const mobs = new Map<number, MobState>();
   const things = new Map<number, EntityState>(), news: EntityState[] = [];
-  const link = new RemoteLink({ ping: way * 2 * 50, play: (ms: ClientMessage[]) => { const t = JSON.stringify(ms); late(up, () => handle(t)); } } as unknown as Connection);
+  const link = new RemoteLink({ ping: way * 2 * 50, play: (ms: ClientMessage[]) => { const t = JSON.stringify(ms); late(up, () => handle(t)); } } as unknown as Connection, () => now);
   link.info = { playerId: 'a', server: { rules: { mode: o.arena ? 'arena' : mode } } } as never;
   link.start({
     get world() { return game.world; },
     pool: null as never, inventory: () => game.inventory, levels: () => game.stats?.level ?? 0, mode: () => game.mode, others: () => [], player: () => game,
     stats: () => game.stats,
+    targets: () => [...mobs.values()].map((m) => ({ kind: 'mob' as const, id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: MOBS[m.mob].width / 2, height: MOBS[m.mob].height })),
+    blow: (id) => (mobs.has(id) ? { mob: true, crit: false, fx: [], path: [], who: { size: [0.3, 1.8], air: false } } : null),
     receive: (m) => {
       if (m.t === 'inventory') { game.inventory = m.inventory; told2.bags++; return; }
       if (m.t === 'menu') { game.menu = m.menu; told2.menus++; return; }
       if (m.t === 'stats') game.stats = m.stats;
       if (m.t === 'gameMode') game.mode = m.mode;
       if (m.t === 'entityMoves') { for (let i = 0; i < m.data.length; i += 4) { const e = things.get(m.data[i]); if (e) [e.x, e.y, e.z] = m.data.slice(i + 1, i + 4); } return; }
-      if (m.t === 'mobMoves' || m.t === 'playerMoves') return;
+      if (m.t === 'mobMoves') { for (let i = 0; i < m.data.length; i += 7) { const o = mobs.get(m.data[i]); if (o) [o.x, o.y, o.z, o.yaw] = m.data.slice(i + 1, i + 5); } return; }
+      if (m.t === 'playerMoves') return;
+      if (m.t === 'mobAdd') mobs.set(m.mob.id, { ...m.mob });
+      if (m.t === 'entityRemove') for (const id of m.ids) mobs.delete(id);
       if (m.t === 'entityAdd') { if (!things.has(m.entity.id)) news.push(m.entity); things.set(m.entity.id, structuredClone(m.entity)); }
       if (m.t === 'itemPickup' && things.get(m.id)?.stack.count === m.count) things.delete(m.id);
       if (m.t === 'entityRemove') for (const id of m.ids) things.delete(id);
@@ -138,5 +145,5 @@ export function afar(o: AfarOptions = {}) {
   /** Long enough for everything to have come and gone. */
   const settle = () => run((way + uneven) * 2 + 4);
   settle();
-  return { server, world, p, link, game, theirs, things, news, act, run, settle, heard, told: told2, after, get counted() { return (link as unknown as { counted: number }).counted; }, get now() { return now; } };
+  return { server, world, p, link, game, theirs, things, news, mobs, act, run, settle, heard, told: told2, after, get counted() { return (link as unknown as { counted: number }).counted; }, get now() { return now; } };
 }

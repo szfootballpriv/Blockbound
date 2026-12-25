@@ -222,6 +222,11 @@ export class Bag {
       if (!s || !sameItem(s, c.was)) return;
       const left = Math.min(maxStack(s.item), s.count + (c.now?.count ?? 0) - c.was.count);
       put(inv, c.slot, left > 0 ? copyStack(s, left) : null);
+    } else if (c.was && c.now && s && s.item === c.was.item && c.now.item === s.item && s.count === c.was.count && s.count === c.now.count) {
+      // A tool, bow or crossbow: as worn as the server has it, and that much more.
+      const worn = Math.max(0, (s.damage ?? 0) + (c.now.damage ?? 0) - (c.was.damage ?? 0)), n = copyStack(c.now);
+      if (worn) n.damage = worn; else delete n.damage;
+      put(inv, c.slot, n);
     } else if (!c.was) {
       if (!s) put(inv, c.slot, copyStack(c.now!));
       else if (sameItem(s, c.now!)) put(inv, c.slot, copyStack(s, Math.min(maxStack(s.item), s.count + c.now!.count)));

@@ -331,13 +331,13 @@ export interface PlayerState {
 export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn';
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see the others as they were in. */ seen?: number }
   /**
    * Sent each tick instead of 'move' while riding: the rider's keys (forward
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean; /** Where they stand, getting off. */ at?: { x: number; y: number; z: number } }
+  | { t: 'ride'; seen?: number; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean; /** Where they stand, getting off. */ at?: { x: number; y: number; z: number } }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }

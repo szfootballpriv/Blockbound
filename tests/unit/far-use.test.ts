@@ -377,3 +377,39 @@ describe('picking up', () => {
     same(f);
   });
 });
+
+describe('aiming at what one sees', () => {
+  /** Arrows at somebody who runs to and fro, 7 blocks off: hits seen on the page, and those the server counts. */
+  const shots = (lag: boolean) => {
+    const f = afar({ way: 3 });
+    f.p.lag = lag ? 3 * 2 + 4 : 0; // (as server/room.ts has it)
+    const m = f.server.mobs.spawn('husk', 0.5, 64, -7, 0)!;
+    m.noAi = true; m.persistent = true;
+    give(f, 'bow', { item: 'arrow', count: 64 });
+    let t = 0;
+    const step = () => { t++; m.health = 20; m.hurtTime = m.invulnerable = 0; m.x = 0.5 + Math.sin(t / 9) * 2.5; m.z = -7; m.vx = m.vz = 0; };
+    const page = () => f.heard.filter((e) => e.t === 'mobEvent' && e.event === 'hurt').length;
+    let here = 0, there = 0, both = 0;
+    const hurt = f.server.mobs.hurt.bind(f.server.mobs);
+    let struck = 0;
+    f.server.mobs.hurt = (...a) => { if (a[2]?.cause === 'arrow') struck++; return hurt(...a); };
+    for (let i = 0; i < 30; i++) {
+      f.act({ t: 'startUse' });
+      f.run(22, step);
+      f.heard.length = struck = 0;
+      const o = f.mobs.get(m.id)!, yaw = Math.atan2(f.game.x - o.x, f.game.z - o.z);
+      at(f, 0.02, yaw);
+      f.act({ t: 'move', x: 0.5, y: 64, z: 0.5, yaw, pitch: 0.02, onGround: true, flying: false }, { t: 'stopUse' });
+      f.run(25 + (i % 4), step);
+      const h = page() > 0, s = struck > 0;
+      here += +h; there += +s; both += +(h && s);
+    }
+    return { here, there, both };
+  };
+  it('an arrow that strikes here strikes there', () => {
+    const now = shots(true), before = shots(false);
+    expect(now.here).toBeGreaterThan(8);
+    expect(now.both / now.here).toBeGreaterThan(0.85);
+    expect(now.both).toBeGreaterThan(before.both);
+  });
+});

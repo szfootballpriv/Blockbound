@@ -196,6 +196,8 @@ export class Playback {
   /** The server would have none of it. */
   unnudge(g: Nudge | null): void { if (g) g.wrong = true; }
 
+  /** The server's tick that is shown. */
+  get showing(): number | null { return this.at; }
   /** How many ticks in the past others are shown. */
   get delay(): number { return DELAY + this.jitter; }
 

@@ -142,6 +142,8 @@ export interface ServerPlayer {
   skin?: 'rival';
   /** How many ticks behind they see others (online). */
   lag: number;
+  /** The tick whose picture of the others they have before them, as they say. */
+  seen?: number;
   /** Where they were when they last reached for what lies about. */
   reached?: { x: number; y: number; z: number };
   /** The clothes they chose, online. */
@@ -828,9 +830,11 @@ export class GameServer {
     if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
     switch (msg.t) {
       case 'move':
+        if (msg.seen !== undefined) p.seen = msg.seen;
         this.handleMove(p, msg);
         return;
       case 'ride':
+        if (msg.seen !== undefined) p.seen = msg.seen;
         this.handleRide(p, msg);
         return;
       case 'selectSlot':
@@ -2699,10 +2703,14 @@ export class GameServer {
     // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
     const root = shooter?.rootVehicle;
-    const mount = typeof owner === 'string' ? this.players.get(owner)?.riding : undefined;
-    for (const m of this.mobs.touching(x0 - 2, y0, z0 - 2, x1 + 2, y1, z1 + 2)) {
+    const archer = typeof owner === 'string' ? this.players.get(owner) : undefined, mount = archer?.riding;
+    // Whoever shoots from afar aims at what they see, and that is a moment old: there it strikes as well.
+    const ago = this.guard && archer?.lag ? Math.max(0, Math.min(archer.lag + 4, this.tickCount - (archer.seen ?? this.tickCount - archer.lag))) : 0, wide = ago ? 3 : 0, past = (id: number) => (ago ? this.trails.at(id, this.tickCount, ago) : null);
+    for (const m of this.mobs.touching(x0 - 2 - wide, y0 - wide, z0 - 2 - wide, x1 + 2 + wide, y1 + wide, z1 + 2 + wide)) {
       if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
+      const was = past(m.id);
+      if (was) yield { kind: 'mob', id: m.id, ...was, halfWidth: m.width / 2, height: m.height };
       // The head of a long animal sticks out of its box.
       const head = m.width * 0.35, ahead = m.def.nose * (m.baby ? m.def.babyScale : 1) - head;
       if (ahead > 0) yield { kind: 'mob', id: m.id, x: m.x - Math.sin(m.yaw) * ahead, y: m.y, z: m.z - Math.cos(m.yaw) * ahead, halfWidth: head, height: m.height };
@@ -2711,7 +2719,8 @@ export class GameServer {
     for (const p of this.players.values()) {
       // vanilla AbstractArrow.canHitEntity: past those of one's own side.
       if (p.stats.dead || p.gameMode === 'spectator' || (typeof owner === 'string' && owner !== p.id && this.rules?.allied?.(owner, p.id))) continue;
-      const ht = poseHeight(p.sneaking);
+      const ht = poseHeight(p.sneaking), was = p === archer ? null : past(p.entityId);
+      if (was) yield { kind: 'player', id: p.id, ...was, halfWidth: h, height: ht };
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };
     }
@@ -3370,10 +3379,11 @@ export class GameServer {
   }
   /** The honey is out of the hive here: as combs that fall out, or into a bottle. The bees blame `by`, if anyone. */
   robHive(x: number, y: number, z: number, shears: boolean, by: string | null): void {
-    if (shears) this.dropBlock(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
     this.fx(shears ? 'shearHive' : 'fillBottle', x + 0.5, y + 0.5, z + 0.5);
     this.world.setBlock(x, y, z, B.hiveBlock({ ...B.HIVE_STATE[this.world.getBlock(x, y, z)]!, honey: 0 }));
-    const h = this.blockEntities.hiveAt(x, y, z)!;
+    if (shears) this.dropBlock(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
+    const h = this.blockEntities.hiveAt(x, y, z);
+    if (!h) return; // (a page has the block, not who lives in it)
     if (h.bees.length > 0 && !this.uses.smoky(x, y, z)) { // vanilla: with nobody home, or smoke below, nobody minds
       const out = h.empty(this.blockEntities.hiveHost!);
       if (by !== null) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, out, by);

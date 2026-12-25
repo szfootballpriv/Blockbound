@@ -54,6 +54,8 @@ export interface LinkGame {
 interface Guess { x: number; y: number; z: number; /** What the server last said is there. */ truth: number; n: number }
 /** What a player's own blow sounds and looks like. */
 const OWN_BLOW: ReadonlySet<string> = new Set(['attackStrong', 'attackWeak', 'attackCrit', 'attackSweep', 'attackKnockback']);
+/** Arrows never hit these. */
+const SHRUGS: ReadonlySet<string> = new Set(['enderman']);
 const at = (x: number, y: number, z: number) => `${x},${y},${z}`;
 
 /**
@@ -68,7 +70,7 @@ export class RemoteLink implements FrameSink {
   private early: (ServerFrame | Uint8Array)[] = [];
   private out: ClientMessage[] = [];
   private decoder = new MoveDecoder();
-  readonly playback = new Playback();
+  readonly playback: Playback;
   private tickHeard = 0;
   /** Chunks being unpacked, and what changed in them meanwhile. */
   private unpacking = new Map<number, { later: number[] }>();
@@ -137,7 +139,7 @@ export class RemoteLink implements FrameSink {
   /** Blows shown that the server refused. */
   wrongBlows = 0;
 
-  constructor(readonly conn: Connection) { conn.game = this; }
+  constructor(readonly conn: Connection, clock?: () => number) { this.playback = new Playback(clock); conn.game = this; }
   info!: JoinInfo;
 
   start(game: LinkGame): void {
@@ -294,7 +296,7 @@ export class RemoteLink implements FrameSink {
         if (m.event === 'hurt') { const b = this.pending().find((b) => b.id === m.id && b.open); if (b) { b.open = false; if (b.shown) return; } }
         break;
       }
-      case 'actionRejected': if (m.action === 'attack') this.missed(this.pending().find((b) => b.open)); break;
+      case 'actionRejected': if (m.action === 'attack') this.missed(this.pending().find((b) => b.open && !Number.isNaN(b.x))); break;
       case 'fx':
         // (What a blow sounds like comes from exactly where it was struck.)
         if (OWN_BLOW.has(m.kind) && this.pending().some((b) => b.shown && Math.hypot(m.x - b.x, m.z - b.z) < (m.kind === 'attackSweep' ? 1.01 : 0.01))) return;
@@ -330,7 +332,7 @@ export class RemoteLink implements FrameSink {
     const link = this, g = this.game!;
     const s = new Shadow({
       get world() { return g.world; }, me: this.info.playerId ?? 'me', get touched() { return link.touched; },
-      mode: () => g.mode(), player: () => g.player(), inventory: () => g.inventory(), stats: () => g.stats?.() ?? null, bodies: () => g.targets?.() ?? [], riding: () => this.playback.direct,
+      mode: () => g.mode(), player: () => g.player(), inventory: () => g.inventory(), stats: () => g.stats?.() ?? null, bodies: () => g.targets?.() ?? [], struck: (t) => this.struck(t), riding: () => this.playback.direct,
       way: () => this.conn.ping / 50, acked: () => this.acked, send: (m) => this.send(m), receive: (m) => g.receive(m), named: (here, s) => this.pickups.named(here, s),
       guess: (x, y, z, id) => this.guess(x, y, z, id), change: (all, n) => this.bag.change(all, n), show: (m, n) => this.show(m, n),
     });
@@ -406,11 +408,23 @@ export class RemoteLink implements FrameSink {
     now.push = this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delay / this.playback.pace + (b.mob ? 0.5 : 1.5), b.who);
   }
 
+  /** An arrow of ours went into somebody: they flinch at once, as far as one can tell. */
+  private struck(t: ArrowTarget): void {
+    const id = t.id as number, kind = this.kinds.get(id);
+    // (Not behind a shield, nor while they are still red from the last one.)
+    if (!this.game!.blow?.(id) || (t.kind === 'player' ? !this.pvp() : !kind || SHRUGS.has(kind) || MOBS[kind].craft || kind.endsWith('minecart'))) return;
+    if (this.pending().some((b) => b.id === id && b.open)) return;
+    this.blows.push({ id, x: NaN, z: NaN, until: performance.now() + this.conn.ping + 700, open: true, shown: true, crit: false, push: null });
+    this.game!.receive({ t: t.kind === 'player' ? 'playerEvent' : 'mobEvent', id, event: 'hurt' });
+  }
+
   // --- To the server --------------------------------------------------------------------
 
   send(m: ClientMessage): void {
     if (m.t === 'ride' && m.sneak && this.game) m = this.boarding.off(m);
     else if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
+    // (So the server knows whom they aim at, and where.)
+    if (m.t === 'move' || m.t === 'ride') { const at = this.playback.showing; if (at !== null) m = { ...m, seen: Math.round(at) }; }
     // (What is shown and not yet there on the server has no name for it: that is asked when it has.)
     if ((m.t === 'interact' || m.t === 'attack') && this.shadow?.ghosts.ask(m)) return;
     if (m.t === 'stopUse' && this.shadow && m.ticks === undefined && this.shadow.held !== undefined) m = { t: 'stopUse', ticks: this.shadow.held };
