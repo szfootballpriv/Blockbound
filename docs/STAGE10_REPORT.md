@@ -47,6 +47,13 @@ Traps and riddles that work with real redstone: the arrow corridor and the lever
 - **The breeze** jumps about and shoots wind that also opens doors and flips levers. **Wind charges** can be thrown, and shot by dispensers. **The mace** hits harder the farther you fall, and takes the fall's damage away.
 - **Limit for maces on servers** (from your Lifesteal message): the owner sets how many can ever be made.
 
+### Mace, spear and wind in fights
+
+- **All enchantments of both:** the mace takes Density, Breach, Wind Burst, Smite, Bane of Arthropods, Fire Aspect, Unbreaking and Mending; the spear Lunge, Sharpness, Smite, Bane of Arthropods, Fire Aspect, Knockback, Looting, Unbreaking and Mending. The lists and numbers are those of the newest version's data.
+- **Wind Burst** throws you up with Java's force (1.2, 1.75 and 2.2 blocks a tick for the three levels), so one smash leads to the next.
+- **Attribute swapping** works as in Java, for every weapon: change and strike in the same moment (one tick, a twentieth of a second), and the blow has the damage and the speed of the weapon before with the enchantments, the smash or the lunge of the new one. Breach on a sword's blow, an axe's damage in a smash, an instant lunge with the spear. Change earlier than that and the arm begins anew.
+- **PvP kits** (Bot PvP and arenas on servers): Mace (Density, Breach or both) and Wind Charges (16, 32, 64), and a ready-made kit "Mace". The bot goes up on wind charges and dives at you, hits a raised shield with the axe first, and from Hard on swaps and lunges too.
+
 ## 4. Villagers and golems
 
 Villagers live by the clock: they work, meet at the bell, and sleep in beds of their own. In the tests all of a village had a bed and slept at night, and took jobs by themselves in the morning. Iron golems guard them; a bell rings them home; at night zombies may besiege a village.

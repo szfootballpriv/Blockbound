@@ -1215,7 +1215,8 @@ export class Game {
       const [dyaw, dpitch] = this.input.takeLook();
       this.yaw -= dyaw * DEG;
       this.pitch = Math.max(-89.9 * DEG, Math.min(89.9 * DEG, this.pitch - dpitch * DEG));
-      this.handleHotbarInput();
+      // (With a click right behind it, it waits for that click: no tick may come between the two. See GameServer.blow.)
+      if (!this.input.waiting?.('attack')) this.handleHotbarInput();
       // Every queued jump press counts, timed when it happened (not per frame).
       for (let at = this.input.consumeTime('jump'); at !== null; at = this.input.consumeTime('jump')) {
         this.jumpQueued = true;
@@ -1301,6 +1302,7 @@ export class Game {
     const dir = new THREE.Vector3(-Math.sin(this.yaw) * Math.cos(this.pitch), Math.sin(this.pitch), -Math.cos(this.yaw) * Math.cos(this.pitch));
     const ex = px, ey = py + this.eyeAt(a), ez = pz;
     this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
+    if (this.state === 'playing') this.handleHotbarInput();
     if (this.state === 'playing' && !this.held && !this.trip) {
       this.interaction.frame(this.input);
       this.interaction.updateTarget(ex, ey, ez, dir.x, dir.y, dir.z);
