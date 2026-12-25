@@ -1424,8 +1424,9 @@ export class MobManager implements MobEnv {
       // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
       // One dragged along on a lead has no say in where it goes (vanilla onElasticLeashPull).
       ai.goals.disabled = m.controller ? MOVE | LOOK | JUMP : taut ? MOVE : 0;
-      ai.targets.tick();
-      ai.goals.tick();
+      // (Java looks for something new to do every other tick only; here that is for when the machine is hard pressed.)
+      if (this.strain > 1 && (this.time + m.id) % 2) { ai.targets.carryOn(); ai.goals.carryOn(); }
+      else { ai.targets.tick(); ai.goals.tick(); }
       if (m.removed) return; // a bee gone into its hive
       if (m.type === 'panda' && !pandaFree(m, this)) m.stopNavigation(); // vanilla PandaMoveControl: it stays put
       if (m.sleeping && m.trader) { m.vx = m.vy = m.vz = 0; m.fallDistance = 0; m.path = null; return; } // in bed

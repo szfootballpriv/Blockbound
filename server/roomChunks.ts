@@ -30,6 +30,8 @@ const LATER_MAX = 256 * 4;
 const LOADING = 24, SENDS = 3;
 /** How much further than seen a chunk is kept, so that walking to and fro at an edge loads nothing. */
 const SLACK = 2;
+/** Untouched land is stored too when it is left, so that coming back to it need not make it anew (which costs eight times as much as reading it): up to so many chunks of a world (some 5 KB each), and never more than so many waiting for the next save. */
+const STORE_MAX = 4000, WAIT_MAX = 48;
 
 const rings = new Map<number, Int32Array>();
 /** [dx, dz, ...] of every chunk within `r`, nearest first. */
@@ -65,6 +67,8 @@ export class RoomChunks implements ChunkKeeper {
   /** Land as it was last stored, until a block of it changes: animals about on it are no reason to go over all of it again. */
   private land = new Map<number, EncodedChunk>();
   private closed = false;
+  /** Is this world kept at all? (Fights have a world of their own that is not.) */
+  remembers = false;
 
   constructor(
     private world: World, private workers: ChunkWorkers, private terrain: Terrain,
@@ -230,6 +234,7 @@ export class RoomChunks implements ChunkKeeper {
       this.world.removeChunk(c.cx, c.cz);
       this.packets.delete(key);
       this.land.delete(key);
+      if (this.remembers && !c.dirty && !this.saved.has(key) && !this.writing.has(key) && this.saved.size < STORE_MAX && this.left.size < WAIT_MAX) c.dirty = c.modified = true;
       if (c.dirty || this.writing.has(key)) this.left.set(key, c);
     }
   }

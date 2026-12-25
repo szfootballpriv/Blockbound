@@ -1,5 +1,6 @@
 import type { DimensionState } from '../server/Dimensions';
 import type { SavedCommands } from '../server/commands/Commands';
+import type { SavedWaypoints, SharedWaypoint } from '../game/waypoints';
 import type { SpawnPoint } from '../server/GameServer';
 import type { SavedMob } from '../server/mobs/Mob';
 import type { TimeState, WeatherState } from '../server/WorldSim';
@@ -45,6 +46,8 @@ export interface WorldMeta {
   hardcore?: boolean;
   /** Game rules, scores, and whether commands may be used by whoever plays alone (missing: only in Creative worlds). */
   commands?: SavedCommands;
+  /** Waypoints shared with everybody. */
+  waypoints?: SharedWaypoint[];
 }
 
 export interface PlayerData {
@@ -65,6 +68,7 @@ export interface PlayerData {
   spawnPoint?: SpawnPoint | null;
   /** Given by `/tag`. */
   tags?: string[];
+  waypoints?: SavedWaypoints;
   /** Parrots on the player's shoulders. */
   shoulders?: SavedMob[];
   /** The player's own game mode when it differs from the world's (spectator after a hardcore death). */

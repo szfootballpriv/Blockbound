@@ -157,6 +157,8 @@ export class Room {
     }
     const { commands } = this.server;
     commands.match = !!setup;
+    this.server.waypoints.on = !setup;
+    this.server.waypoints.load(meta.waypoints);
     commands.onMode = (p, mode) => this.given(p, mode);
     commands.rules.heard.push((name, on) => { if (!this.ruling && (name === 'pvp' || name === 'keep_inventory')) this.host.ruled?.(name === 'pvp' ? { pvp: !!on } : { keepInventory: !!on }); });
     this.server.onDifficulty = (difficulty) => { if (!this.ruling) this.host.ruled?.({ difficulty }); };
@@ -269,6 +271,7 @@ export class Room {
       if (set ?? begins) this.set.set(id, (set ?? begins)!); else this.set.delete(id);
       seat.p = p;
       this.dimensions.join(p);
+      this.server.waypoints.loadPlayer(p.id, saved?.waypoints);
       this.server.commands.greet(p);
       this.away.delete(id);
       if (this.arena) { this.arena.layout(id, cleanLayout(m.layout)); this.arena.joined(p); }
@@ -326,7 +329,7 @@ export class Room {
   private playerData(p: ServerPlayer): SavedPlayer {
     return {
       x: p.x, y: p.y, z: p.z, dimension: p.dimension, ...(p.portal.wait ? { portalWait: p.portal.wait } : {}), yaw: p.yaw, pitch: p.pitch, flying: p.flying, inventory: this.server.savedInventory(p), stats: p.stats.save(),
-      spawnPoint: p.spawnPoint, shoulders: p.shoulders, ...(p.tags.size ? { tags: [...p.tags] } : {}), set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
+      spawnPoint: p.spawnPoint, shoulders: p.shoulders, ...(p.tags.size ? { tags: [...p.tags] } : {}), waypoints: this.server.waypoints.savePlayer(p.id), set: this.set.get(p.id), ...(this.hearts.has(p.id) ? { hearts: this.hearts.get(p.id)! } : {}),
     };
   }
 
@@ -565,6 +568,7 @@ export class Room {
           s.p.lag = Math.ceil(s.ping() / TICK_MS) + MOVE_TICKS + 2;
         }
       }
+      for (const l of this.levels) l.chunks.remembers = this.persistent;
       for (const l of this.levels) l.chunks.tick(this.server.tickCount + (playing ? 0 : 1));
       this.flush();
       if (this.server.tickCount % MOVE_TICKS === 0) {
@@ -595,7 +599,7 @@ export class Room {
       const { sim } = this.server;
       Object.assign(this.meta, {
         weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited), dimensions: this.dimensions.state(),
-        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(),
+        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(), waypoints: this.server.waypoints.save(),
       });
       const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
       this.saveTimes.add(performance.now() - from);

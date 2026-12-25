@@ -31,4 +31,4 @@ export class Strain {
     }
   }
 }
-export const PAUSE_MAX = 60;
+export const PAUSE_MAX = 90;

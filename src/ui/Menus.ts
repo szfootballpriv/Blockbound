@@ -76,6 +76,7 @@ export interface MenuActions {
   deleteWorld(meta: WorldMeta): Promise<void>;
   listWorlds(): Promise<WorldMeta[]>;
   resume(): void;
+  waypoints(): void;
   /** Can this browser record, and save what it has. */
   canClip(): boolean;
   saveClip(): void;
@@ -292,13 +293,13 @@ export class Menus {
   }
 
   /** The menu of a game on a server elsewhere, which goes on behind it. */
-  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void; /** On arena servers. */ kit?(): void }): void {
+  pauseOnline(name: string, asks: number, act: { players(): void; friends(): void; server(): void; leave(): void; /** On arena servers. */ kit?(): void; /** Where there is a world to find one's way in. */ waypoints?(): void }): void {
     const back = () => this.pauseOnline(name, asks, act), el = this.show(`
       <h2>Game Menu</h2>
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(name)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
       <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
-      ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
+      ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : act.waypoints ? '<div class="btn-row"><button class="btn half" data-action="waypoints">Waypoints...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
       ${this.clipButton()}
       <button class="btn" data-action="leave">Disconnect</button>`, { dim: true, id: 'pause' });
@@ -306,7 +307,7 @@ export class Menus {
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
-    for (const k of ['players', 'friends', 'server', 'leave', 'kit'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
+    for (const k of ['players', 'friends', 'server', 'leave', 'kit', 'waypoints'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
   }
 
   /** Somebody wants to leave in the middle of a fight: what it costs, and how long until it does not. */
@@ -336,7 +337,7 @@ export class Menus {
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
       <button class="btn" data-action="options">Options...</button>
-      <button class="btn" data-action="controls">Controls...</button>
+      ${match ? '<button class="btn" data-action="controls">Controls...</button>' : '<div class="btn-row"><button class="btn half" data-action="controls">Controls...</button><button class="btn half" data-action="waypoints">Waypoints...</button></div>'}
       ${this.clipButton()}
       ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart ${match.what ?? 'Match'}</button><button class="btn half" data-action="setup">Change Setup</button></div>
       <button class="btn" data-action="leave">Leave ${match.what ?? 'Match'}</button>` : '<button class="btn" data-action="quit">Save and Quit to Title</button>'}`, { dim: true, id: 'pause' });
@@ -345,7 +346,10 @@ export class Menus {
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));
     el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     if (match) for (const k of ['restart', 'setup', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => match[k]());
-    else el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
+    else {
+      el.querySelector('[data-action=quit]')!.addEventListener('click', () => this.actions.saveAndQuit());
+      el.querySelector('[data-action=waypoints]')!.addEventListener('click', () => this.actions.waypoints());
+    }
   }
 
   /** The keys the player has chosen. */
@@ -359,6 +363,7 @@ export class Menus {
         <p>Hold ${esc(k('sprint'))} to sprint, or press ${esc(k('forward'))} twice.</p>
         <p>Hold ${esc(k('use'))} to eat, draw a bow, load a crossbow or raise a shield.</p>
         <p>With Clips switched on in Options, ${esc(k('clip'))} saves the last stretch of the game as a video.</p>
+        <p>${esc(k('waypoints'))} opens your waypoints: places to find again, with a sign and a beam of light over each. Where you died last is among them.</p>
         <p>The wheel goes along the hotbar. Ctrl+${esc(k('drop'))} drops the whole stack.</p>
         <p>In the inventory, point at a slot and press ${hotbarKeys(this.keys)}, ${esc(k('swapHands'))} or ${esc(k('drop'))} to move or drop what is in it.</p>`, touch = `
         <h3>Touch (hold the phone sideways)</h3>
@@ -430,6 +435,7 @@ export class Menus {
     toggle('showArmor', (v) => `Armor Durability: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
     toggle('showEffectTimes', (v) => `Potion Timers: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
     toggle('showCombat', (v) => `Combat Timer: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
+    toggle('waypoints', (v) => `Waypoints: ${v === 'beams' ? 'Signs and Beams' : v === 'signs' ? 'Signs Only' : 'OFF'}`, (v) => (v === 'beams' ? 'signs' : v === 'signs' ? 'off' : 'beams'));
     toggle('lowFire', (v) => `Low Fire: ${onOff(v)}`, (v) => !v);
     toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
     toggle('clips', (v) => (this.actions.canClip() ? `Clips: ${v ? `Last ${clipName(v)}` : 'OFF'}` : 'Clips: Not Available'), (v) => CLIP_LENGTHS[(CLIP_LENGTHS.indexOf(v as 0) + 1) % CLIP_LENGTHS.length]);
