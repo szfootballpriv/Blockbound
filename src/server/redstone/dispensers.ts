@@ -125,6 +125,18 @@ const fireball: Behaviour = {
   },
 };
 
+/** vanilla WindChargeItem.asProjectile: thrown at full pace, a little astray, and as strong as from a hand. */
+const gust: Behaviour = {
+  sound: 'none',
+  act: (s, at, st) => {
+    const t = s.entities.spawnThrown(st.item, ...launched(at, 0, 1));
+    t.fireball = 'wind'; t.strong = true;
+    t.shoot(DX[at.d], DY[at.d], DZ[at.d], 1, 6.6666665, s.rand);
+    s.sound('entity.wind_charge.throw', at.x + 0.5, at.y + 0.5, at.z + 0.5, 0.5, 0.4 / (s.rand() * 0.4 + 0.8));
+    return less(st);
+  },
+};
+
 /** Which way a mob faces that comes out in a direction (yaw 0 looks north, turning to the west). */
 const yawOf = (d: number, rand: () => number): number => (d < 2 ? rand() * Math.PI * 2 : Math.atan2(-DX[d], -DZ[d]));
 
@@ -282,7 +294,7 @@ const setOff: Behaviour = {
 };
 
 const OWN: Record<string, Behaviour> = {
-  arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
+  arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,
 };
 
