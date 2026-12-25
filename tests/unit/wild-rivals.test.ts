@@ -60,8 +60,9 @@ describe('rivals', () => {
     expect(fled).toBeGreaterThanOrEqual(2);
   });
 
-  it('two bears that are not kin find out who is the stronger, and both live; the winner roars', () => {
-    for (const seed of [3, 4, 5]) {
+  it('two bears that are not kin find out who is the stronger, and seldom to the death; the winner roars', () => {
+    let died = 0;
+    for (const seed of [3, 4, 5, 6, 7, 8]) {
       const { server } = setup({ seed });
       const a = wild(server, 'bear', 0.5, 0.5, true), b = wild(server, 'bear', 6.5);
       let fought = false, roared = false;
@@ -69,10 +70,12 @@ describe('rivals', () => {
       expect(fought).toBe(true);
       ticks(server, 300);
       expect(roared).toBe(true);
-      expect([a.alive, b.alive]).toEqual([true, true]);
+      expect(a.alive || b.alive).toBe(true);
+      if (!a.alive || !b.alive) died++;
       expect(Math.min(a.health / a.maxHealth, b.health / b.maxHealth)).toBeLessThan(0.55);
-      expect([a.target, b.target]).toEqual([null, null]);
+      for (const m of [a, b]) if (m.alive) expect([m.target, m.fleeing]).toEqual([null, null]);
     }
+    expect(died).toBeLessThanOrEqual(3);
   });
 
   it('elephant bulls fight without the herd, which does not run from its own either', () => {
@@ -146,24 +149,47 @@ describe('rivals', () => {
     expect(m.health).toBeLessThanOrEqual(31);
   });
 
-  it('they use their special moves on each other too, both sides, and mostly nobody dies', () => {
-    let fought = 0, used = 0, dead = 0;
+  it('they use their special moves on each other too, both sides', () => {
+    let fought = 0, used = 0;
     const by = new Set<string>();
     for (let seed = 1; seed <= 10; seed++) {
       const { server } = setup({ seed });
-      const a = wild(server, 'lion', -3, 0.5, true), b = wild(server, 'tiger', 3, 0.5), attack = server.mobs.attack.bind(server.mobs);
+      wild(server, 'lion', -3, 0.5, true); wild(server, 'tiger', 3, 0.5);
+      const attack = server.mobs.attack.bind(server.mobs);
       let special = false, last = 0, i = 0;
       server.mobs.attack = (m, t) => { const hit = attack(m, t); if (hit) { last = i; if (m.special) { special = true; by.add(m.type); } } return hit; };
       for (; i < 1200 && !(last && i - last > 200); i++) server.tick();
       if (last) fought++;
       if (special) used++;
-      if (!a.alive || !b.alive) dead++;
     }
     expect(fought).toBeGreaterThanOrEqual(8);
     expect(used).toBeGreaterThanOrEqual(fought - 2);
     expect([...by].sort()).toEqual(['lion', 'tiger']);
-    expect(dead).toBeLessThanOrEqual(3);
   });
+
+  it('only the one that is worse off runs, the winner stays and roars, and some fights end in death', () => {
+    const pairs: [MobType, MobType][] = [['tiger', 'bear'], ['lion', 'tiger'], ['hippo', 'elephant'], ['crocodile', 'bison']];
+    let over = 0, dead = 0, ran = 0, roared = 0;
+    const wrong: string[] = [];
+    for (const [one, two] of pairs) for (let seed = 1; seed <= 12; seed++) {
+      const { server } = setup({ seed, x: 0.5 });
+      const a = server.mobs.spawnFinalized(one, -3, 64, 0.5, 0, 'egg'), b = server.mobs.spawnFinalized(two, 3, 64, 0.5, 0, 'egg');
+      const left = (m: Mob) => m.health / m.maxHealth, off = (m: Mob, o: Mob) => m.fleeing?.from === `mob:${o.id}`;
+      if (ticks(server, 4000, () => !a.alive || !b.alive || off(a, b) || off(b, a)) === 4000) continue;
+      over++;
+      const winner = !a.alive || off(a, b) ? b : a, loser = winner === a ? b : a;
+      if (!loser.alive) dead++; else { ran++; if (left(loser) > left(winner)) wrong.push(`${loser.type} ${seed} ran while better off`); }
+      let roar = false;
+      for (let i = 0; i < 100; i++) { server.tick(); roar ||= winner.roar > 0; if (winner.fleeing) { wrong.push(`${winner.type} ${seed} won and ran`); break; } }
+      if (roar) roared++;
+    }
+    expect(wrong).toEqual([]);
+    expect(over).toBeGreaterThanOrEqual(42);
+    expect(roared).toBeGreaterThanOrEqual(over * 0.8);
+    expect(dead / over).toBeGreaterThan(0.2);
+    expect(dead / over).toBeLessThan(0.6);
+    expect(ran).toBeGreaterThan(10);
+  }, 40_000);
 
   it('two bears that meet mostly only roar at each other; a tiger always goes for a leopard', () => {
     const share = (one: MobType, two: MobType, n: number): number => {

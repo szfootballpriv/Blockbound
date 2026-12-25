@@ -71,6 +71,24 @@ it('tigers are born in jungles and cold woods, and come back where there are non
   }
 }, 30_000);
 
+it('in a world of one\'s own there are twice as many, on new land and where it fills up again', () => {
+  const count = (plenty: number): [number, number] => {
+    const world = plains(6), server = new GameServer(world, { seed: 5, spawn: { x: 900, y: 64, z: 900 } });
+    server.mobs.plenty = plenty;
+    for (const m of [...server.mobs.mobs.values()]) server.mobs.remove(m);
+    for (const c of world.allChunks()) server.mobs.chunkGenerated(c);
+    const fresh = animals(server);
+    for (const m of [...server.mobs.mobs.values()]) server.mobs.remove(m);
+    server.addPlayer(createServerPlayer({ id: 'p', x: 0.5, y: 64, z: 0.5, gameMode: 'creative', send: () => {} }));
+    server.setDayTime(6000);
+    for (let i = 0; i < 100; i++) { server.mobs.spawner.ticks = 399; server.mobs.spawner.tick(); }
+    return [fresh, animals(server)];
+  };
+  const one = count(1), two = count(2);
+  expect(two[0] / one[0]).toBeGreaterThan(1.5);
+  expect(two[1] / one[1]).toBeGreaterThan(1.6);
+}, 30_000);
+
 it('in a crowd they find who is near them just as one by one', () => {
   const server = new GameServer(plains(4), { seed: 3, spawn: { x: 900, y: 64, z: 900 } }), r = new Random(8);
   for (const m of [...server.mobs.mobs.values()]) server.mobs.remove(m);

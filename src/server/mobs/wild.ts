@@ -83,8 +83,13 @@ const MIGHTY: ReadonlySet<string> = new Set(['lion', 'tiger', 'bear', 'elephant'
 /** Is it getting the worst of it against `foe`, so that it had better go? What stands its ground to the end never does. */
 export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
   const left = m.health / m.maxHealth, big = !!foe.mob && MIGHTY.has(foe.mob.type);
-  // Two of a kind only find out who is the stronger.
-  if (foe.mob?.type === m.type) return left < 0.5;
+  if (foe.mob && m.guarding <= 0) {
+    const o = foe.mob;
+    // To the death; and whoever is better off than the other, or sees it run, has no reason to go.
+    if (toTheDeath(m, o) || o.fleeing?.from === `mob:${m.id}` || o.health / o.maxHealth < left) return false;
+    // Two of a kind only find out who is the stronger.
+    if (o.type === m.type) return left < 0.5;
+  }
   // For its young it fights on long after it would have run for itself.
   if (m.guarding > 0) return left < 0.12 && !!PREY[m.type as WildType];
   switch (m.type) {
@@ -95,9 +100,14 @@ export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
     case 'crocodile': return left < 0.2;
     case 'shark': return left < 0.25;
     case 'hyena': return left < 0.34 || (big && left < 0.9 && packSize(m, env) < 5);
-    default: return false;
+    // (Bears, elephants and the like: never from people, but another animal can be too much for them.)
+    default: return left < 0.3 && !!foe.mob && spars(m, foe.mob);
   }
 }
+/** Neither of the two gives way. */
+export const toTheDeath = (m: Mob, o: Mob): boolean => m.mortal === `mob:${o.id}` || o.mortal === `mob:${m.id}`;
+/** How often a fight is to the death: two in five between two big ones, one in six when they are of a kind. (Never over a troop of gorillas.) */
+const mortal = (m: Mob, o: Mob): number => (!MIGHTY.has(m.type) || !MIGHTY.has(o.type) ? 0 : m.type !== o.type ? 0.4 : m.type === 'gorilla' ? 0 : 1 / 6);
 
 /** What each hunter goes after. */
 const PREY: Partial<Record<WildType, ReadonlySet<string>>> = {
@@ -203,6 +213,16 @@ export function killed(m: Mob, prey: Mob, env: MobEnv): number {
   let n = 1;
   if (m.type === 'lion' || m.type === 'hyena') for (const o of kin(m, env, 16)) if (hungry(o)) { o.target = null; dine(o, env); n++; }
   return n;
+}
+
+/** Its rival is dead: it stays where it is, and roars. */
+export function prevailed(m: Mob): void {
+  m.target = m.lastHurtBy = m.angryAt = m.fleeing = m.mortal = null;
+  m.angerTime = 0;
+  m.aggressive = m.standing = m.crouching = m.sprinting = false;
+  m.calm = Math.max(m.calm, 300);
+  m.roar = 50;
+  m.stopNavigation();
 }
 
 /** Food from someone's hand (or off the ground): its temper cools. */
@@ -510,6 +530,7 @@ class RivalGoal extends NearestMobTargetGoal {
     this.env.event(m, 'warn');
     if (!foe) return;
     foe.rivalWait = Math.max(foe.rivalWait, 1200);
+    m.mortal = this.env.rand() < mortal(m, foe) ? m.target : null;
     if (foe.type === m.type) {
       // Two of a kind square up: either may get the first blow in.
       foe.target = `mob:${m.id}`; foe.lying = foe.eating = false;
@@ -716,6 +737,7 @@ function swimAway(m: Mob, env: MobEnv, score: (x: number, y: number, z: number) 
 class FleeGoal extends Goal {
   readonly flags = MOVE;
   private to: { x: number; y: number; z: number } | null = null;
+  private from: string | null = null;
   constructor(m: Mob, env: MobEnv) { super(m, env); }
   private threat(): { x: number; y: number; z: number; id: string } | null {
     const m = this.m, by = m.lastHurtBy ? this.env.player(m.lastHurtBy) : null;
@@ -739,12 +761,14 @@ class FleeGoal extends Goal {
   }
   start(): void {
     const m = this.m, t = this.to!, from = this.threat()?.id;
+    this.from = from ?? null;
     m.lying = m.crouching = m.standing = m.eating = false;
     m.sprinting = true;
     m.navigateTo(this.env.world, t.x, t.y, t.z, SPRINT);
     if (from && HERDS.has(m.type) && this.env.player(from)?.mob?.type !== m.type) for (const young of [false, true]) for (const o of kin(m, this.env, 14, young)) if (o.target === null && !o.fleeing) o.fleeing = { from, ticks: 80 + Math.floor(this.env.rand() * 60) };
   }
-  canContinue(): boolean { return this.m.navigating; }
+  /** (Not from an animal that is dead.) */
+  canContinue(): boolean { return this.m.navigating && !(this.from && isMobId(this.from) && !this.env.player(this.from)); }
   stop(): void { this.m.sprinting = false; this.m.stopNavigation(); }
 }
 
@@ -1285,6 +1309,7 @@ export function tickWild(m: Mob, env: MobEnv): void {
   if (m.baby && !m.fleeing && (m.age + m.id) % 10 === 0) for (const o of env.mobsNear(m.x, m.y, m.z, 12, 6, 12)) if (o.alive && o.target === `mob:${m.id}`) { m.fleeing = { from: `mob:${o.id}`, ticks: 80 }; break; }
   if (m.jumpWait > 0) m.jumpWait--;
   if (m.bout !== null && m.target === null && m.lastHurtBy === null) m.bout = null;
+  if (m.mortal !== null && m.target !== m.mortal && m.lastHurtBy === null) m.mortal = null;
   if (m.eating && (++m.munchTime > MEAL_TICKS || m.target !== null)) { m.eating = false; m.munchTime = 0; }
   if (m.target !== null) {
     m.lying = false;

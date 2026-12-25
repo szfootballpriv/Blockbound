@@ -151,6 +151,8 @@ export interface SpawnerHost {
   biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
   count(category: MobCategory): number;
+  /** How many times as many animals as usual. */
+  plenty(): number;
   /** Living wild animals (lions, tigers and so on) on land. */
   wild(): number;
   /** Whether a place is in a fortress, or at least within the bounds of one. */
@@ -198,7 +200,7 @@ export class NaturalSpawner {
     if (players.length === 0) return;
     // vanilla: the Nether has some that live on Peaceful too.
     const peaceful = h.difficulty() === 'peaceful', monsters = (!peaceful || !h.world.dimension.hasSkyLight) && (h.monsters?.() ?? true);
-    const animals = this.ticks % 400 === 0;
+    const plenty = h.plenty(), animals = this.ticks % Math.round(400 / plenty) === 0;
     // Chunks close enough to a player to spawn in.
     const chunks: [number, number][] = [];
     for (const c of h.world.allChunks()) {
@@ -220,8 +222,8 @@ export class NaturalSpawner {
       if (monsters && monsterCount < cap(MONSTER_CAP)) monsterCount += this.spawnInChunk('monster', cx, cz, players);
       if (ambientCount < cap(AMBIENT_CAP)) ambientCount += this.spawnInChunk('ambient', cx, cz, players);
       for (const k of water) if (k.n < k.max) k.n += this.spawnInChunk(k.c, cx, cz, players);
-      if (animals && creatureCount < cap(CREATURE_CAP)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
-      if (animals && wildCount < cap(WILD_CAP)) wildCount += this.spawnInChunk('creature', cx, cz, players, true);
+      if (animals && creatureCount < cap(CREATURE_CAP * plenty)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
+      if (animals && wildCount < cap(WILD_CAP * plenty)) wildCount += this.spawnInChunk('creature', cx, cz, players, true);
     }
   }
 

@@ -256,6 +256,7 @@ export class Game {
       inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
       commands: meta.commands, land: meta.generator ?? 1,
     });
+    if (main) main.mobs.plenty = 2;
     const realm = (server: GameServer): Realm => {
       const chunks = new ChunkManager(server.world, pool, storage, chunkStorageId(meta.id, server.world.dimension.id, meta.dimension), savedKeys);
       this.streams.set(server.world, chunks);

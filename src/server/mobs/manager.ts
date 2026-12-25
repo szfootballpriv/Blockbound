@@ -40,7 +40,7 @@ import './parrot';
 import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed, wrongPair } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
-import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, rivalPause, scavenges, soothe, spars, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, prevailed, rivalPause, scavenges, soothe, spars, tickWild, toTheDeath, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -318,6 +318,8 @@ export class MobManager implements MobEnv {
   get spawning(): boolean { return this.maySpawn && this.rules.get('spawn_mobs'); }
   set spawning(on: boolean) { this.maySpawn = on; }
   readonly spawner: NaturalSpawner;
+  /** How many times as many animals there are, on new land and on old. More where only one person's own computer has to keep up. */
+  plenty = 1;
   /** Where fortresses stand, in a dimension that has them. */
   private readonly structures: NetherStructures | null;
   readonly world: World;
@@ -346,6 +348,7 @@ export class MobManager implements MobEnv {
       fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
       living: () => this.mobs.values(),
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
+      plenty: () => this.plenty,
       wild: () => { let n = 0; for (const m of this.mobs.values()) if (m.def.wild && m.def.category === 'creature') n++; return n; },
       count: (cat) => {
         let n = 0;
@@ -785,15 +788,17 @@ export class MobManager implements MobEnv {
     if (!t.alive || t === m) return false;
     const weapon = m.equipment.mainhand;
     let harm = m.attackDamage + bonusDamage(weapon, targetKind(t));
-    if (spars(m, t)) {
+    const rival = spars(m, t);
+    if (rival) {
       harm *= 0.2 + this.rand() * 0.6;
-      // Mostly the loser gets away with its life.
-      if (harm >= t.health && t.health > 1.5 && this.rand() < 0.75) harm = t.health - 1;
+      // Mostly the loser gets away with its life, unless it is to the death.
+      if (harm >= t.health && t.health > 1.5 && !toTheDeath(m, t) && this.rand() < 0.9) harm = t.health - 1;
     }
     const dealt = this.hurt(t, harm, { cause: 'mob', mob: m });
     if (dealt <= 0) return false;
     this.knockback(t, 0.5 * enchantLevel(weapon, 'knockback'), m.x - t.x, m.z - t.z);
     this.host.afterHit(m, t);
+    if (rival && !t.alive) prevailed(m);
     this.hitEffects(m, t.x, t.z, (ticks) => { setAlight(t, ticks); }, (id, ticks) => { if (ticks > 0) t.addEffect(id, ticks, 0); });
     return true;
   }
@@ -2664,7 +2669,9 @@ export class MobManager implements MobEnv {
     if (!table?.length) return 0;
     const total = table.reduce((a, [, w]) => a + w, 0);
     let spawned = 0;
-    for (let groups = 0; r() < CREATURE_PROBABILITY && groups < 4; groups++) {
+    // (A chance of p brings p / (1 - p) groups.)
+    const more = CREATURE_PROBABILITY / (1 - CREATURE_PROBABILITY) * this.plenty, chance = more / (1 + more);
+    for (let groups = 0; r() < chance && groups < 4; groups++) {
       let inGroup = 0;
       let coat: string | null = null; // one coat for the whole group (vanilla RabbitGroupData, WolfPackData)
       let pick = r() * total;
