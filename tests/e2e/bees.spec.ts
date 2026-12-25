@@ -77,7 +77,8 @@ test('honey is bottled and combs are cut from a full hive; its bees sting, and p
   // The client draws one without its sting.
   await expect.poll(() => page.evaluate(() => [...(window.__blockbound!.game! as unknown as { mobs: { mobs: Map<number, { type: string; extra: { stage?: number } | null }> } }).mobs.mobs.values()].some((m) => m.type === 'bee' && ((m.extra?.stage ?? 0) & 2) === 2)), { timeout: 10_000 }).toBe(true);
 
-  // A calm bee finds the poppy and gets covered in pollen.
+  // A calm bee finds the poppy and gets covered in pollen. (The hive goes: it would slip inside within a second of that, between two looks.)
+  await setHive(page, 'air');
   const id = await page.evaluate(() => {
     const g = window.__blockbound!.game!, s = g.server, p = s.players.get('local')!;
     for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);

@@ -7,7 +7,9 @@ import { onlineApp, WebPlayer, type OnlineApp } from './online';
 const expect = slowExpect.configure({ timeout: 15_000 });
 const NETHER = 'blockbound:the_nether';
 let app: OnlineApp, a: WebPlayer, b: WebPlayer;
+const hurts: string[] = [];
 test.beforeAll(async () => { test.setTimeout(120_000); app = await onlineApp(); [a, b] = await Promise.all([WebPlayer.open(app.web, 'Ines'), WebPlayer.open(app.web, 'Tom')]); });
+test.afterEach(() => { if (test.info().status !== 'passed') console.log('HURTS', hurts); });
 test.afterAll(async () => { await Promise.all([a?.close(), b?.close()]); await app?.stop(); });
 
 const dim = (p: WebPlayer) => p.page.evaluate(() => { const g = window.__blockbound!.game!; return g.travelling ? 'on the way' : g.world.dimension.id; });
@@ -26,12 +28,24 @@ test('bartering, a strider and a fight, seen by both', async () => {
   const room = app.room(info.id), dims = room.dimensions, hell = dims.get(NETHER)!.server;
   const body = (p: WebPlayer) => [...dims.players()].find((x) => x.name === p.name)!;
   room.server.mobs.spawning = hell.mobs.spawning = false;
-  const floor = () => { for (let x = 0; x < 17; x++) for (let z = 0; z < 17; z++) for (let y = 98; y < 106; y++) hell.world.setBlock(x, y, z, y === 98 ? B.OBSIDIAN : y === 99 ? (x > 9 && x < 16 && z < 13 ? B.LAVA : B.OBSIDIAN) : 0); };
+  // A room with walls and a roof: cut open from the rock, one world in ten has a lava spring there that runs over the two.
+  const floor = () => {
+    const wall = (x: number, y: number, z: number) => x < 0 || x > 16 || z < 0 || z > 16 || y === 98 || y === 106;
+    for (const shell of [true, false]) for (let x = -1; x <= 17; x++) for (let z = -1; z <= 17; z++) for (let y = 98; y <= 106; y++) {
+      if (wall(x, y, z) === shell) hell.world.setBlock(x, y, z, shell ? B.OBSIDIAN : y === 99 ? (x > 9 && x < 16 && z < 13 ? B.LAVA : B.OBSIDIAN) : 0);
+    }
+  };
+  // What hurts the two, and where, from here on.
+  for (const q of [body(a), body(b)]) {
+    const take = q.stats.takeHit.bind(q.stats);
+    q.stats.takeHit = (n, cause, ...more) => {
+      const r = take(n, cause, ...more), near = (r0: number) => [...hell.mobs.mobs.values()].filter((m) => Math.hypot(m.x - q.x, m.y - q.y, m.z - q.z) < r0).map((m) => m.type);
+      if (r.dealt > 0) hurts.push(`${q.name}: ${cause} ${n} at ${q.x.toFixed(1)} ${q.y.toFixed(1)} ${q.z.toFixed(1)}${q.riding === null ? '' : ' riding'}, near ${near(24)}, in ${B.getBlock(hell.world.getBlock(Math.floor(q.x), Math.floor(q.y), Math.floor(q.z))).name}, tick ${hell.tickCount}`);
+      return r;
+    };
+  }
   for (const [p, x] of [[a, 5.5], [b, 7.5]] as const) dims.travel(body(p), { to: NETHER, x: 8, y: 100, z: 8, reach: 1, arrive: () => { floor(); return { x, y: 100, z: 14.5 }; } });
   for (const p of [a, b]) await expect.poll(() => dim(p), { timeout: 60_000 }).toBe(NETHER);
-  // What hurts Ines, and where, from here on.
-  const hurts: string[] = [], first = body(a), take = first.stats.takeHit.bind(first.stats);
-  first.stats.takeHit = (n, cause, ...more) => { const r = take(n, cause, ...more); if (r.dealt > 0) hurts.push(`${cause} ${n} at ${first.x.toFixed(1)} ${first.y.toFixed(1)} ${first.z.toFixed(1)}${first.riding === null ? '' : ' riding'}, near ${[...hell.mobs.mobs.values()].filter((m) => Math.hypot(m.x - first.x, m.y - first.y, m.z - first.z) < 24).map((m) => m.type)}, in ${B.getBlock(hell.world.getBlock(Math.floor(first.x), Math.floor(first.y), Math.floor(first.z))).name}`); return r; };
   for (const p of [a, b]) { const q = body(p); q.inventory.armor[0] = { item: 'blockbound:golden_helmet', count: 1 }; q.inventory.slots[0] = { item: 'blockbound:gold_ingot', count: 4 }; q.sent.invDirty = true; }
 
   // One of each kind, all drawn for both.
@@ -75,7 +89,7 @@ test('bartering, a strider and a fight, seen by both', async () => {
   strider.noAi = true;
   const seen = (await b.sees('Ines'))!;
   expect(seen.y).toBeGreaterThan(100);
-  expect(hurts).toEqual([]);
+  expect(hurts.filter((h) => h.startsWith('Ines'))).toEqual([]);
   await b.shot('nether-strider');
   hell.mobs.remove(strider); hell.teleport(ia, 5.5, 100, 14.5);
 

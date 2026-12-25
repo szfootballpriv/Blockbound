@@ -981,7 +981,8 @@ body:has(.screen:not(.hidden)) .chat { display: none; }
 .btn-chat.hidden { display: none; }
 .btn-chat svg { width: 55%; height: 55%; }
 @media (pointer: coarse) {
-  .chat-log { bottom: auto; top: calc(4 * var(--px)); max-height: calc(60 * var(--px)); width: 45vw; }
+  .chat-log { bottom: auto; top: calc(4 * var(--px)); max-height: calc(60 * var(--px)); width: 42vw; }
+  body:has(.coords:not(.hidden)) .chat:not(.open) .chat-log { top: calc(14 * var(--px)); max-height: calc(50 * var(--px)); }
   /* The keyboard covers the lower half: write along the top. */
   .chat.open .chat-bar { bottom: auto; top: calc(2 * var(--px)); }
   .chat.open .chat-log { bottom: auto; top: calc(24 * var(--px)); max-height: 34vh; width: 80vw; }
