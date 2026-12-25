@@ -14,6 +14,8 @@ const num = (min: number, max: number): Check => (v) => typeof v === 'number' &&
 const int = (min: number, max: number): Check => (v) => Number.isInteger(v) && (v as number) >= min && (v as number) <= max;
 const bool: Check = (v) => typeof v === 'boolean';
 const maybe = (c: Check): Check => (v) => v === undefined || c(v);
+/** What they had before them when they did it. */
+const sight = { seen: maybe(int(-100, 2 ** 40)), k: maybe(int(0, 2 ** 31 - 1)), who: maybe((v) => Array.isArray(v) && v.length === 2 && v.every(int(0, 2 ** 31 - 1))) };
 const hand = maybe((v) => v === 'main' || v === 'off');
 const turn = num(-1e5, 1e5), along = num(-FAR, FAR), up = num(-4096, 4096);
 const cell = { x: int(-FAR, FAR), y: int(MIN_Y, MAX_Y - 1), z: int(-FAR, FAR) };
@@ -26,8 +28,8 @@ const stack: Check = (v) => v === null || (plain(v) && typeof v.item === 'string
   && maybe((n) => typeof n === 'string' && n.length < 200)(v.name) && maybe(plain)(v.ench) && Object.keys(plain(v.ench) ? v.ench : {}).length < 64);
 
 const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
-  move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)), seen: maybe(int(-100, 2 ** 40)) },
-  ride: { seen: maybe(int(-100, 2 ** 40)), n: maybe(num(0, 2 ** 40)), forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)), jump: maybe(bool), down: maybe(bool), at: maybe((v) => plain(v) && along(v.x) && up(v.y) && along(v.z)) },
+  move: { x: along, y: up, z: along, yaw: turn, pitch: num(-2, 2), onGround: bool, flying: bool, sprinting: maybe(bool), sneaking: maybe(bool), jumped: maybe(bool), tp: maybe(int(0, Number.MAX_SAFE_INTEGER)), ...sight },
+  ride: { ...sight, n: maybe(num(0, 2 ** 40)), forward: unit, strafe: unit, sneak: bool, sprint: maybe(bool), yaw: turn, pitch: num(-2, 2), leap: maybe(num(0, 100)), jump: maybe(bool), down: maybe(bool), at: maybe((v) => plain(v) && along(v.x) && up(v.y) && along(v.z)) },
   selectSlot: { slot: int(0, 8) },
   peek: cell,
   startBreak: cell, abortBreak: {}, breakBlock: cell,

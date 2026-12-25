@@ -1,4 +1,4 @@
-import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules, type Unread } from '../src/net/wire';
+import { COMBAT_SECONDS, FRAME_MOVES, FRAME_STEP, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules, type Unread } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
 import { mortal } from '../src/game/protocol';
@@ -40,6 +40,8 @@ interface Seat extends Member {
   p: ServerPlayer | null;
   out: (ServerMessage | NetMessage)[];
   moves: MoveEncoder;
+  /** What others did just now, packed. */
+  steps: Uint8Array[];
   /** Messages of the COUNTED kind dealt with, and how many of those it knows of. */
   acted: number; told: number;
   gone: boolean;
@@ -229,7 +231,7 @@ export class Room {
     const id = m.account.id;
     if (this.closed) return refuse('stopped', 'This server is just closing. Try again.');
     this.leave(id, true);
-    const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), acted: 0, told: 0, gone: false, here: false, since: Date.now() };
+    const seat: Seat = { ...m, p: null, out: [], moves: new MoveEncoder(), steps: [], acted: 0, told: 0, gone: false, here: false, since: Date.now() };
     this.seats.set(id, seat);
     this.emptySince = 0;
     try {
@@ -512,6 +514,8 @@ export class Room {
       case 'entityMoves': s.moves.add('entity', msg.data); return;
       case 'mobMoves': s.moves.add('mob', msg.data); return;
       case 'playerMoves': s.moves.add('player', msg.data); return;
+      // (After what is still to be said, which may be who that is.)
+      case 'playerStep': { s.moves.add('player', msg.data); const b = s.moves.pack(['player'], FRAME_STEP, msg.k, true); if (b) s.steps.push(b); this.soon(); return; }
       case 'entityRemove': for (const id of msg.ids) s.moves.forget(id); break;
       case 'playerRemove': s.moves.forget(msg.id); break;
       // Their page is ahead of it by what has not come here yet.
@@ -535,6 +539,11 @@ export class Room {
     for (const [id, s] of this.seats) this.flushSeat(s, this.levelOf(id).chunks.take(id));
   }
   private flushSeat(s: Seat, changed: ReturnType<RoomChunks['take']>): void {
+    this.tellSeat(s, changed);
+    for (const b of s.steps) s.wire.bytes(b);
+    s.steps.length = 0;
+  }
+  private tellSeat(s: Seat, changed: ReturnType<RoomChunks['take']>): void {
     const done = Math.max(s.told, Math.min(s.acted, ...(s.p?.late ?? []).map((l) => (l.n ?? Infinity) - 1)));
     if (!s.out.length && !changed && s.told === done) return;
     // Each trip to the line costs a small machine as much as a dozen animals: what nobody waits for goes with the next moves, a tick later.

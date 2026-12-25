@@ -3,7 +3,7 @@ import { MOVE_TICKS } from './wire';
 import { moveBox, type BlockSource } from '../player/physics';
 
 type Sample = number[]; // tick, x, y, z, angles
-interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[]; /** Which way the last push went, until they are where the news has them; and the news of the tick before. */ away?: [number, number]; news?: Sample }
+interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; /** The place before the first of `samples`. */ before?: Sample; nudges?: Nudge[]; /** Which way the last push went, until they are where the news has them; and the news of the tick before. */ away?: [number, number]; news?: Sample }
 /** What a push is told of whom it strikes: half as wide and as high as they are, and whether they were off the ground (then they rise and fall as they did). */
 export interface Pushed { size: [number, number]; air: boolean }
 /** A push shown before there is news of it; `path` from where they stood, which the news catches up with `late` ticks after it. */
@@ -31,6 +31,12 @@ const UNEVEN = 2.5;
 const HALTED = 8, ON_PATH = 0.006, ASTRAY = 0.008;
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
+/**
+ * Players: each step of theirs is told of as it is made, and shown by their
+ * own clock. When the next is late they go on for up to AHEAD ticks as they
+ * went; so that much unevenness (EVEN) needs no waiting for.
+ */
+const STEP_DELAY = 1.2, AHEAD = 1.5, EVEN = 0.8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
 const WINDOW = 20;
 /** How fast the host runs is told by this many of its last updates; longer gaps than this (ticks of ours to one of its) are a halt, not its pace. */
@@ -120,11 +126,38 @@ export class Playback {
   /** What we ride is shown with as little delay as there can be. */
   direct: number | null = null;
 
-  constructor(private clock: () => number = () => performance.now() / 50) {}
+  /** Players online, each by their own clock. */
+  private people = new Map<number, Playback>();
+  private idle = 0;
+
+  constructor(private clock: () => number = () => performance.now() / 50, private step = MOVE_TICKS) {}
+
+  /** A player who counts their own ticks: this is where they are in tick `k`. */
+  meet(id: number, k: number, place: number[]): void {
+    const p = new Playback(this.clock, 1);
+    p.world = this.world;
+    p.heard(k);
+    p.add(id, 'player', k, place);
+    this.people.set(id, p);
+  }
+  /** Their step `k`. */
+  went(k: number, id: number, x: number, y: number, z: number, angles: number[]): void {
+    const p = this.people.get(id);
+    // (They had not taken a step yet when they came; or their count began anew.)
+    if (p ? p.last && k < p.last.k - 200 : this.tracks.delete(id)) { this.meet(id, k, [x, y, z, ...angles]); return; }
+    p?.heard(k);
+    p?.sample(k, 'player', id, x, y, z, angles);
+  }
+  /** The tick of their own that a player is shown in. */
+  showingOf(id: number): number | null { return this.people.get(id)?.at ?? null; }
+  /** How long ago what is shown of somebody was (ticks). */
+  delayOf(id: number): number { return (this.people.get(id) ?? this).delay; }
+  has(id: number): boolean { return this.people.has(id); }
 
   /** A message of the server's tick `k` came in just now. */
   heard(k: number): void {
     const t = this.clock(), o = k - this.advance(t), b = this.best;
+    this.idle = 0;
     this.measure(k, t);
     if (t - b.since > WINDOW) { b.before = t - b.since > WINDOW * 3 ? -Infinity : b.now; b.now = -Infinity; b.since = t; }
     b.now = Math.max(b.now, o);
@@ -133,7 +166,7 @@ export class Playback {
     else if (this.at !== null && this.at > k && o < this.offset) {
       // Shown further than there is news of. Either the host stood still and goes on from here,
       // or the line did: then what was held up comes at once, and says so (below).
-      this.at = k - MOVE_TICKS;
+      this.at = k - this.step;
       this.offset = b.now = o;
       b.before = -Infinity;
     } else if (o > this.offset) { this.jitter = Math.max(this.jitter, o - this.offset); this.offset = o; }
@@ -163,9 +196,9 @@ export class Playback {
 
   /** Where something is that was not known before. */
   add(id: number, kind: MoveKind, k: number, place: number[]): void { this.tracks.set(id, { kind, samples: [[k, ...place]], shown: null }); }
-  remove(id: number): void { this.tracks.delete(id); }
+  remove(id: number): void { this.tracks.delete(id); this.people.delete(id); }
   /** Nobody is where they were: another dimension. */
-  clear(): void { this.tracks.clear(); this.direct = null; }
+  clear(): void { this.tracks.clear(); this.people.clear(); this.direct = null; }
 
   sample(k: number, kind: MoveKind, id: number, x: number, y: number, z: number, angles: number[]): void {
     const t = this.tracks.get(id), s = [k, x, y, z, ...angles];
@@ -173,7 +206,7 @@ export class Playback {
     const last = t.samples[t.samples.length - 1];
     if (last[0] >= k) { s[0] = last[0]; t.samples[t.samples.length - 1] = s; return; }
     // It stood still until the update before this one.
-    if (last[0] < k - MOVE_TICKS) t.samples.push([k - MOVE_TICKS, ...last.slice(1)]);
+    if (last[0] < k - this.step) t.samples.push([k - this.step, ...last.slice(1)]);
     t.samples.push(s);
     if (t.samples.length > 40) t.samples.splice(0, t.samples.length - 40); // (a page in the background shows nothing)
   }
@@ -185,6 +218,8 @@ export class Playback {
    * left in the end is the news alone.
    */
   nudge(id: number, path: number[][], late: number, who: Pushed = { size: [0.3, 1.8], air: false }): Nudge | null {
+    const p = this.people.get(id);
+    if (p) return p.nudge(id, path, late, who);
     const t = this.tracks.get(id);
     if (!t || !path.length) return null;
     const g: Nudge = { path, late: Math.max(1, late), n: 0, weight: 1, wrong: false, undo: 0, from: null, going: [0, 0, 0], misfit: LATER.map(() => 0), none: 0, has: 0, who };
@@ -199,20 +234,32 @@ export class Playback {
   /** The server's tick that is shown. */
   get showing(): number | null { return this.at; }
   /** How many ticks in the past others are shown. */
-  get delay(): number { return DELAY + this.jitter; }
+  get delay(): number { return this.step === 1 ? STEP_DELAY + Math.max(0, this.jitter - EVEN) : DELAY + this.jitter; }
+
+  /** The next step is late: the way they went last, on the level, as far as there is room. */
+  private onward(t: Track, a: Sample, at: number): Sample {
+    const b = t.before!, past = Math.min(AHEAD, at - a[0]), dx = a[1] - b[1], dz = a[3] - b[3];
+    // (Only straight after the last one: whoever stands still is told of no more.)
+    if (a[0] - b[0] !== 1 || past <= 0 || at - a[0] > AHEAD * 2 || Math.hypot(dx, dz) > 1.5 || !(dx || dz)) return a;
+    const m = { x: a[1], y: a[2] + 1e-4, z: a[3], vx: 0, vy: 0, vz: 0, onGround: false, horizontalCollision: false };
+    if (this.world) moveBox(m, 0.3, 1.8, this.world(), dx * past, 0, dz * past, false); else { m.x += dx * past; m.z += dz * past; }
+    return [a[0], m.x, a[2], m.z, ...a.slice(4)];
+  }
 
   /** Once a tick: everyone who is somewhere new, in the game's own form. */
   tick(): Record<MoveKind, number[]> {
     const out: Record<MoveKind, number[]> = { entity: [], mob: [], player: [] };
+    for (const p of this.people.values()) out.player.push(...p.tick().player);
     if (this.offset === null) return out;
-    this.offset -= 0.002; // clocks drift apart
+    // (Clocks drift apart; of someone who stands there is nothing to tell it by.)
+    if (this.step > 1 || this.idle++ < WINDOW) this.offset -= 0.002;
     this.jitter *= 0.99;
     const goal = this.advance(this.clock()) + this.offset - this.delay;
     if (this.at === null || Math.abs(goal - this.at) > 15) this.at = goal;
     else this.at += this.pace * (1 + Math.max(-0.25, Math.min(0.25, (goal - this.at - this.pace) * 0.1)));
     for (const [id, t] of this.tracks) {
       const at = id === this.direct ? this.at + this.delay - DELAY + 1 : this.at, ss = t.samples;
-      while (ss.length > 1 && ss[1][0] <= at) ss.shift();
+      while (ss.length > 1 && ss[1][0] <= at) t.before = ss.shift();
       const a = ss[0], b = ss[1];
       if (a[0] > at) continue; // its first place is still to come
       let now = a;
@@ -221,6 +268,7 @@ export class Playback {
         now = a.map((v, i) => (i < 4 ? v + (b[i] - v) * f : turn(v, b[i], f)));
       }
       const news = now;
+      if (!b && this.step === 1 && t.before && !t.nudges && !t.away) now = this.onward(t, a, at);
       if (t.nudges) {
         now = news.slice();
         const all = t.nudges;

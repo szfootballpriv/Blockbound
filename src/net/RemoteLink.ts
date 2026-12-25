@@ -26,7 +26,7 @@ import { Shadow } from './shadow';
 import { Pickups } from './pickup';
 import { Boarding, type ShownMob } from './boarding';
 import type { ArrowTarget } from '../server/arrows';
-import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
+import { COUNTED, FRAME_CHUNK, FRAME_MOVES, FRAME_STEP, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
 
 /** What the link has to know of the game to show the player's own doings at once. */
 export interface LinkGame {
@@ -174,6 +174,9 @@ export class RemoteLink implements FrameSink {
       this.tickHeard = Math.max(this.tickHeard, k);
       this.playback.heard(k);
       this.decoder.read(b.subarray(2), (kind, id, x, y, z, angles) => this.playback.sample(k, kind, id, x, y, z, angles));
+    } else if (b[0] === FRAME_STEP) {
+      const k = new DataView(b.buffer, b.byteOffset).getInt32(1, true);
+      this.decoder.read(b.subarray(5), (_, id, x, y, z, angles) => this.playback.went(k, id, x, y, z, angles));
     } else if (b[0] === FRAME_CHUNK) this.chunk(b);
   }
 
@@ -250,7 +253,8 @@ export class RemoteLink implements FrameSink {
         break;
       }
       case 'mobAdd': this.shadow?.ghosts.meetMob(m.mob, m.own); this.kinds.set(m.mob.id, m.mob.mob); this.playback.add(m.mob.id, 'mob', k, [m.mob.x, m.mob.y, m.mob.z, m.mob.yaw, m.mob.headYaw, m.mob.pitch]); break;
-      case 'playerAdd': this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;
+      case 'playerStep': { const [id, x, y, z, ...angles] = m.data; this.playback.went(m.k, id, x, y, z, angles); return; }
+      case 'playerAdd': if (m.player.k !== undefined) { const { id, x, y, z, yaw, pitch } = m.player; this.playback.meet(id, m.player.k, [x, y, z, yaw, pitch]); } else this.playback.add(m.player.id, 'player', k, [m.player.x, m.player.y, m.player.z, m.player.yaw, m.player.pitch]); break;
       case 'entityRemove': {
         for (const id of m.ids) { this.forget(id); this.pickups.gone(id); }
         const ids = this.shadow?.ghosts.gone(m.ids) ?? m.ids;
@@ -418,7 +422,7 @@ export class RemoteLink implements FrameSink {
     if (b.crit) g.receive(b.mob ? { t: 'mobEvent', id, event: 'crit' } : { t: 'playerEvent', id, event: 'crit' });
     for (const f of b.fx) g.receive({ t: 'fx', ...f });
     // To the server and back, a tick or two on either side, and the while others are shown late; players first hear of it themselves.
-    now.push = this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delay / this.playback.pace + (b.mob ? 0.5 : 1.5), b.who);
+    now.push = this.playback.nudge(id, b.path, (ping + (b.mob ? 0 : this.pings.get(g.nameOf?.(id) ?? '') ?? 0)) / 50 + this.playback.delayOf(id) / this.playback.pace + (b.mob ? 0.5 : this.playback.has(id) ? 0.75 : 1.5), b.who);
   }
 
   /** An arrow of ours went into somebody: they flinch at once, as far as one can tell. */
@@ -431,13 +435,27 @@ export class RemoteLink implements FrameSink {
     this.game!.receive({ t: t.kind === 'player' ? 'playerEvent' : 'mobEvent', id, event: 'hurt' });
   }
 
+  private ticks = 0;
+  /** What they have before them, told with each move: a shot counts where it was seen to strike. */
+  private sight(m: { x: number; y: number; z: number; yaw: number; pitch: number } | null): { seen?: number; who?: [number, number] } {
+    const at = this.playback.showing, g = this.game;
+    let who: [number, number] | undefined, best = 0.8;
+    if (m && g) for (const o of g.targets?.() ?? []) {
+      const id = o.id as number, k = o.kind === 'player' ? this.playback.showingOf(id) : null;
+      if (k === null) continue;
+      const dx = o.x - m.x, dy = o.y - m.y, dz = o.z - m.z, c = Math.cos(m.pitch), near = (-Math.sin(m.yaw) * c * dx + Math.sin(m.pitch) * dy - Math.cos(m.yaw) * c * dz) / (Math.hypot(dx, dy, dz) || 1);
+      if (near > best) { best = near; who = [id, Math.max(0, Math.round(k))]; }
+    }
+    return { ...(at === null ? {} : { seen: Math.round(at) }), ...(who ? { who } : {}) };
+  }
+
   // --- To the server --------------------------------------------------------------------
 
   send(m: ClientMessage): void {
     if (m.t === 'ride' && m.sneak && this.game) m = this.boarding.off(m);
     else if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
     // (So the server knows whom they aim at, and where.)
-    if (m.t === 'move' || m.t === 'ride') { const at = this.playback.showing; if (at !== null) m = { ...m, seen: Math.round(at) }; }
+    if (m.t === 'move' || m.t === 'ride') m = { ...m, k: this.ticks, ...this.sight(m.t === 'move' ? m : null) };
     // (What is shown and not yet there on the server has no name for it: that is asked when it has.)
     if ((m.t === 'interact' || m.t === 'attack') && this.shadow?.ghosts.ask(m)) return;
     if (m.t === 'stopUse' && this.shadow && m.ticks === undefined && this.shadow.held !== undefined) m = { t: 'stopUse', ticks: this.shadow.held };
@@ -561,6 +579,7 @@ export class RemoteLink implements FrameSink {
   tick(): void {
     const g = this.game;
     if (!g) return;
+    this.ticks++;
     const s = this.shadow ??= this.makeShadow(), m = this.playback.tick(), entity = s.ghosts.moves(m.entity);
     if (entity.length) { this.pickups.moves(entity); g.receive({ t: 'entityMoves', data: entity }); }
     const use = s.tick();

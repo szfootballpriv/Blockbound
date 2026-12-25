@@ -11,6 +11,8 @@ import { BLOCKS } from '../world/blocks';
 export const PROTOCOL_VERSION = 5;
 export const FRAME_CHUNK = 1;
 export const FRAME_MOVES = 2;
+/** One player's step: which of their own ticks it was (32 bits), then where they are, packed as other moves. */
+export const FRAME_STEP = 3;
 
 /** Blocks travel as numbers, so both ends must number them alike: a fingerprint of the list of blocks. */
 export function registryHash(): number {

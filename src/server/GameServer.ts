@@ -32,7 +32,7 @@ import { DX, DY, DZ, FACES, HEAD, KIND, PISTON, STRING } from '../world/signals'
 import { alongTrack, climbs, IS_RAIL, railOf } from '../world/rails';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
-import { PlayerSync } from './playerSync';
+import { PlayerSync, type Step } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/protocol';
 import type { GameRules } from '../game/gamerules';
@@ -144,6 +144,10 @@ export interface ServerPlayer {
   lag: number;
   /** The tick whose picture of the others they have before them, as they say. */
   seen?: number;
+  who?: [id: number, k: number];
+  /** Online: their own tick, as of their last move, and where they were in the ticks before (which others see them in). */
+  k?: number;
+  steps?: Step[];
   /** Where they were when they last reached for what lies about. */
   reached?: { x: number; y: number; z: number };
   /** The clothes they chose, online. */
@@ -830,11 +834,12 @@ export class GameServer {
     if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
     switch (msg.t) {
       case 'move':
-        if (msg.seen !== undefined) p.seen = msg.seen;
+        this.sees(p, msg);
         this.handleMove(p, msg);
+        if (msg.k !== undefined) this.playerSync.moved(p);
         return;
       case 'ride':
-        if (msg.seen !== undefined) p.seen = msg.seen;
+        this.sees(p, msg);
         this.handleRide(p, msg);
         return;
       case 'selectSlot':
@@ -971,6 +976,14 @@ export class GameServer {
 
   /** How much of a fall is felt on the block at someone's feet (vanilla fallOn: on hay and honey a fifth, on slime nothing). */
   private softness(p: ServerPlayer): number { return softness(onto(this.world, p), p.sneaking); }
+
+  /** What a player says they had before them, and when that was. */
+  private sees(p: ServerPlayer, m: { seen?: number; k?: number; who?: [number, number] }): void {
+    if (m.seen !== undefined) p.seen = m.seen;
+    // (Their count begins again with a new connection.)
+    if (m.k !== undefined && (m.k > (p.k ?? -1) || m.k < p.k! - 200)) { if (m.k < (p.k ?? 0)) p.steps = undefined; p.k = m.k; }
+    p.who = m.who;
+  }
 
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
@@ -2720,7 +2733,7 @@ export class GameServer {
     for (const p of this.players.values()) {
       // vanilla AbstractArrow.canHitEntity: past those of one's own side.
       if (p.stats.dead || p.gameMode === 'spectator' || (typeof owner === 'string' && owner !== p.id && this.rules?.allied?.(owner, p.id))) continue;
-      const ht = poseHeight(p.sneaking), was = p === archer ? null : past(p.entityId);
+      const ht = poseHeight(p.sneaking), was = p === archer || !ago ? null : this.playerSync.seenBy(archer!, p) ?? past(p.entityId);
       if (was) yield { kind: 'player', id: p.id, ...was, halfWidth: h, height: ht };
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };
