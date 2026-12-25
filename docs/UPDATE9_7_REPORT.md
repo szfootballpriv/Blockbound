@@ -23,7 +23,61 @@ Also put right: a worn carved pumpkin or skull was lost on rejoining; a chest so
 
 A real page in a real browser, a line of 400 ms there and back with some unevenness, from the key or button to the first picture that shows it. 48 of these 53 things used to wait for the whole trip.
 
-TABLE
+| | Update 9.6 | Update 9.7 |
+|---|---|---|
+| Inventory opens | 43 ms | 33 ms |
+| Its crafting grid is there | 471 ms | 33 ms |
+| Pick a stack up | 421 ms | 4 ms |
+| Put it down | 436 ms | 3 ms |
+| Take half | 428 ms | 3 ms |
+| Put the half down | 437 ms | 3 ms |
+| Shift-click a stack | 460 ms | 10 ms |
+| Number key over a stack | 430 ms | 4 ms |
+| A log into the grid | 591 ms | 190 ms |
+| Planks are offered | 591 ms | 190 ms |
+| The other logs back | 804 ms | 383 ms |
+| Take the planks | 441 ms | 4 ms |
+| Put them away | 417 ms | 3 ms |
+| A recipe from the book | 418 ms | 5 ms |
+| Shift-click the result | 439 ms | 6 ms |
+| Inventory closes | 2 ms | 2 ms |
+| Chest opens | 436 ms | 6 ms |
+| What is in it | 436 ms | 452 ms |
+| Take something out | 414 ms | 3 ms |
+| Put something in | 432 ms | 3 ms |
+| The same chest again | 442 ms | 3 ms |
+| Crafting table opens | 431 ms | 6 ms |
+| Furnace opens | 432 ms | 7 ms |
+| Ore into the furnace | 417 ms | 2 ms |
+| Coal into the furnace | 428 ms | 3 ms |
+| Drop one: gone from the hand | 436 ms | 8 ms |
+| Drop one: it falls | 436 ms | 8 ms |
+| Swap hands | 438 ms | 8 ms |
+| Put on armour | 421 ms | 7 ms |
+| Bread eaten | 400 ms | 0 ms |
+| Snowball: gone from the hand | 452 ms | 8 ms |
+| Snowball: it flies | 492 ms | 8 ms |
+| Bow: the arrow flies | 473 ms | 34 ms |
+| Bow: one arrow less | 459 ms | 34 ms |
+| Crossbow: the arrow flies | 440 ms | 4 ms |
+| Pearl: gone from the hand | 441 ms | 5 ms |
+| Pearl: it flies | 457 ms | 5 ms |
+| Pour water | 431 ms | 6 ms |
+| An empty bucket in hand | 431 ms | 6 ms |
+| Take the water up | 437 ms | 3 ms |
+| Hoe the ground | 426 ms | 7 ms |
+| Plant a seed | 12 ms | 11 ms |
+| Bone meal: one less | 439 ms | 10 ms |
+| Bone meal: the wheat grows | 439 ms | 442 ms |
+| Strip a log | 441 ms | 10 ms |
+| Light a fire | 423 ms | 11 ms |
+| Place a block | 6 ms | 10 ms |
+| Place a door | 423 ms | 8 ms |
+| Open the door | 4 ms | 6 ms |
+| What falls out of a dug block | 451 ms | 0 ms |
+| It is picked up | 885 ms | 642 ms |
+| Put a boat down | 518 ms | 49 ms |
+| Mount a horse | 444 ms | 9 ms |
 
 - "What is in it" was measured opening a chest after a quarter of a second's look at it, sooner than the answer can be here. FEELCHEST
 - What was dug up can be picked up only after half a second, everywhere in the game. The rest of that number is walking and falling.
