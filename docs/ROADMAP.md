@@ -317,3 +317,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 8.6 | Thirteen wild animals with families; three boats; the world down to y −64 with giant caves; controllers |
 | Update 8.7 | Less lag online, faster pictures, clips, Fullbright, mouse buttons as keys, spears in PvP kits; animal fights, healing and meat |
 | Stage 9 | Redstone, pistons, hoppers, dispensers, rails and minecarts, commands, command blocks; Lifesteal and Hardcore servers, bot teams, Shield Training, recipe book, online lag hidden |
+| Update 9.5 | Clip gallery, Mods screen, waypoints; calmer caves, weaker skeletons, steadier skins and blows online, less lag on the free server |
