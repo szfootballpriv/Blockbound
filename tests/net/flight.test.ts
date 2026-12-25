@@ -22,7 +22,7 @@ it('creative: rising, flying fast and landing are never refused', async () => {
 }, 30_000);
 
 it('a weak host can say how far anybody sees, and the page is told', async () => {
-  const app = await testApp({ maxView: 4 });
+  const app = await testApp({ maxView: 4, farView: 4 });
   try {
     const a = await NetPlayer.signUp(app.url, 'Farsight_1');
     const s = await a.ask('createServer', { name: 'Short view', visibility: 'public', rules: { mode: 'creative', difficulty: 'peaceful' }, seed: 'load' });
