@@ -277,6 +277,8 @@ const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
 };
 /** Chance per attempt that a chunk gets another animal group: four times as many groups as with vanilla's 0.1. */
 const CREATURE_PROBABILITY = 0.3;
+/** New land stops getting animals where there are this many to a chunk already, counted over the chunks this far about. (In vanilla about 0.4 are born to a chunk.) */
+const CROWD = 2, CROWD_RADIUS = 2;
 
 /** Vanilla Sheep.getRandomSheepColor: mostly white, sometimes black, grey, brown, rarely pink. */
 export function randomSheepColour(rand: () => number): SheepColour {
@@ -2702,7 +2704,11 @@ export class MobManager implements MobEnv {
     let spawned = 0;
     // (A chance of p brings p / (1 - p) groups.)
     const more = CREATURE_PROBABILITY / (1 - CREATURE_PROBABILITY) * this.plenty, chance = more / (1 + more);
-    for (let groups = 0; r() < chance && groups < 4; groups++) {
+    // (Where chunk after chunk is good land there is an end to it all the same: each one costs time every tick.)
+    let room = 0;
+    for (let dz = -CROWD_RADIUS; dz <= CROWD_RADIUS; dz++) for (let dx = -CROWD_RADIUS; dx <= CROWD_RADIUS; dx++) if (this.world.getChunk(chunk.cx + dx, chunk.cz + dz)) room += CROWD;
+    for (const m of this.mobs.values()) if (m.def.category === 'creature' && Math.max(Math.abs(m.x - x0 - 8), Math.abs(m.z - z0 - 8)) < (CROWD_RADIUS + 0.5) * CHUNK_SIZE) room--;
+    for (let groups = 0; spawned < room && r() < chance && groups < 4; groups++) {
       let inGroup = 0;
       let coat: string | null = null; // one coat for the whole group (vanilla RabbitGroupData, WolfPackData)
       let pick = r() * total;

@@ -71,7 +71,7 @@ it('tigers are born in jungles and cold woods, and come back where there are non
   }
 }, 30_000);
 
-it('in a world of one\'s own there are twice as many, on new land and where it fills up again', () => {
+it('in a world of one\'s own there are more, up to about two a chunk on new land, and twice as many where it fills up again', () => {
   const count = (plenty: number): [number, number] => {
     const world = plains(6), server = new GameServer(world, { seed: 5, spawn: { x: 900, y: 64, z: 900 } });
     server.mobs.plenty = plenty;
@@ -85,7 +85,9 @@ it('in a world of one\'s own there are twice as many, on new land and where it f
     return [fresh, animals(server)];
   };
   const one = count(1), two = count(2);
-  expect(two[0] / one[0]).toBeGreaterThan(1.5);
+  // (Plains without end, as in superflat, would have four a chunk: more than a thousand in sight, which cost most of the page's time.)
+  expect(two[0] / one[0]).toBeGreaterThan(1.15);
+  expect(two[0] / 169).toBeLessThan(2.7);
   expect(two[1] / one[1]).toBeGreaterThan(1.6);
 }, 30_000);
 
