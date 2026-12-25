@@ -179,7 +179,7 @@ test('commands: the owner may, a member may not until they are made one who may'
   await type(b, `/setblock ${X + 3} ${Y} ${Z} air`);
   await both(3, 0, 0, /air/);
   await type(a, '/time set midnight');
-  await expect.poll(() => b.page.evaluate(() => Math.round((window.__blockbound!.game as any).time.day / 100) * 100)).toBeGreaterThanOrEqual(18000);
+  await expect.poll(() => b.page.evaluate(() => (window.__blockbound!.game as any).dayTime % 24_000)).toBeGreaterThanOrEqual(18_000);
   await type(a, '/time set noon');
   await type(a, '/deop Bob');
   await type(b, '/msg Alice psst');
@@ -196,11 +196,11 @@ test('a command block: set up on its screen, seen by both, shut to a member; and
   await aim(a, 6.5, 4.5, 6.5, 0.5, 3);
   await right(a);
   await a.page.waitForSelector('[data-screen=command]:not(.hidden)');
-  await a.page.keyboard.type('setblock ~ ~2 ~ emerald_block');
+  await a.page.keyboard.type('setblock ~ ~2 ~ gold_block');
   await a.page.click('[data-set=auto]');
   await a.shot('redstone-command');
   await a.page.click('[data-testid=cmd-done]');
-  await both(6, 2, 2, /emerald_block/);
+  await both(6, 2, 2, /gold_block/);
   await expect.poll(async () => (await a.me()).state).toBe('playing');
   // Bob, who may not: no screen, and it does not break.
   await stand(b, 6.5, 0.5, 6.5, 0.5, 2);
@@ -218,7 +218,7 @@ test('a command block: set up on its screen, seen by both, shut to a member; and
   room = app.hub.rooms.get(id)!;
   await both(2, 0, 1, /_lit/); await both(-2, 0, 1, /lever.*_on/);
   put(6, 2, 2, 'air');
-  await both(6, 2, 2, /emerald_block/);
+  await both(6, 2, 2, /gold_block/);
 });
 
 test('nothing went wrong in either page', () => {

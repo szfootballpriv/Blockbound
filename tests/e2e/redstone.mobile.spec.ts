@@ -58,7 +58,7 @@ test('touch: a lever, a cart, the chat with a command, the screen of a command b
   await expect(page.locator('.chat-menu')).toContainText('command_block');
   await inside('.chat.open input'); await inside('.chat-menu');
   await page.screenshot({ path: test.info().outputPath('chat.png') });
-  await page.locator('.chat-menu [data-i]').first().tap();
+  await page.locator('.chat-menu [data-i]').filter({ hasText: /^\s*(blockbound:|minecraft:)?command_block\s*$/ }).tap(); // (the chain one is first)
   await page.locator('.chat.open input').pressSequentially('[facing=up]');
   await page.tap('.chat [data-send]');
   await expect.poll(() => name(page, x, y, z - 5)).toMatch(/^command_block/);
