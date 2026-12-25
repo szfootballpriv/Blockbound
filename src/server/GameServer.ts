@@ -1,6 +1,7 @@
 import type { SoundName } from '../audio/names';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
 import { OVERWORLD } from '../world/dimensions';
+import { Waypoints } from './waypoints';
 import type { Dimensions } from './Dimensions';
 import type { SavedMob } from './mobs/Mob';
 import { World } from '../world/World';
@@ -322,6 +323,8 @@ export class GameServer {
   /** The other dimensions of its world, where it has any. */
   dimensions: Dimensions | null = null;
   readonly portals: Portals;
+  /** Places people want to find again: the same ones for all dimensions of a world. */
+  readonly waypoints: Waypoints;
   /** Commands, game rules and scores: the same ones for all dimensions of a world. */
   readonly commands: Commands;
   get gamerules(): GameRules { return this.commands.rules; }
@@ -333,6 +336,7 @@ export class GameServer {
     difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[]; commands?: SavedCommands; /** Where structures may not be (WorldMeta.explored). */ explored?: string; /** How its land was made (what /locate needs to know). */ land?: number;
   } = {}) {
     this.commands = opts.main?.commands ?? new Commands(this, opts.commands);
+    this.waypoints = opts.main?.waypoints ?? new Waypoints(this);
     this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land, explored: opts.explored };
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
@@ -821,6 +825,8 @@ export class GameServer {
         if (this.withHand(p, msg.hand, () => this.useOnBlock(p, msg.x, msg.y, msg.z, msg.face, msg.height, msg.across, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'setCommand': this.setCommand(p, msg); return;
+      case 'setWaypoint': this.waypoints.put(p, msg); return;
+      case 'waypoint': this.waypoints.handle(p, msg); return;
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
@@ -1461,6 +1467,7 @@ export class GameServer {
   }
 
   private die(p: ServerPlayer): void {
+    this.waypoints.died(p);
     p.stats.rest = 0;
     this.gamerules.get('ender_pearls_vanish_on_death') && [...this.family()].forEach((s) => { for (const t of [...s.entities.thrown.values()]) if (t.owner === p.id && t.item === PEARL) s.entities.remove(t); });
     this.commands.scores.count(p, 'deathCount');

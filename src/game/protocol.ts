@@ -4,6 +4,7 @@ import type { BlockData } from '../world/blockData';
 import type { CommandMode } from '../world/redstoneBlocks';
 import type { Outfit } from '../net/wire';
 import type { Rich } from '../commands/rich';
+import type { Waypoint } from './waypoints';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
@@ -347,6 +348,9 @@ export type ClientMessage =
   | { t: 'signText'; x: number; y: number; z: number; lines: string[] }
   /** What the command block at a place (or in the cart with this id) is to do from now on. */
   | { t: 'setCommand'; cart?: number; x: number; y: number; z: number; command: string; track: boolean; mode?: CommandMode; conditional?: boolean; auto?: boolean; wait?: number }
+  /** Keep a place, or change one that is kept (`id`). */
+  | { t: 'setWaypoint'; id?: number; name: string; x: number; y: number; z: number; dimension: string; colour: number; /** For everybody of the world. */ shared?: boolean }
+  | { t: 'waypoint'; do: 'remove' | 'show' | 'hide' | 'go'; id: number }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
@@ -489,5 +493,7 @@ export type ServerMessage =
   | { t: 'particle'; kind: string; x: number; y: number; z: number; dx: number; dy: number; dz: number; speed: number; count: number; block?: string; colour?: string; scale?: number }
   /** How much one may do here (0 to 4; see commands/Commands.ts), and whether there are command blocks. */
   | { t: 'rank'; level: number; blocks: boolean }
+  /** All the waypoints this player has, and whether they may go to one at once. */
+  | { t: 'waypoints'; list: Waypoint[]; go: boolean }
   /** A game rule clients go by. */
   | { t: 'gamerule'; name: 'immediate_respawn' | 'reduced_debug_info'; value: boolean };

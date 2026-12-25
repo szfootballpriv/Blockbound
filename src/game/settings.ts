@@ -48,6 +48,7 @@ export interface Settings {
   showEffectTimes: boolean; // how long each effect still lasts, under its picture
   showArmor: boolean; // what is left of the armor worn, on the left
   showCombat: boolean; // the clock after a fight with a player, where a server has one
+  waypoints: 'beams' | 'signs' | 'off'; // what stands over the places one has marked
   lowFire: boolean; // flames that stay at the bottom of the view
   clips: number; // seconds of the game that can be saved as film, 0 = nothing is recorded (clips/ClipRecorder.ts)
   recipeBook: boolean; // the recipe book is open beside the crafting grid
@@ -98,6 +99,7 @@ export const DEFAULT_SETTINGS: Settings = {
   showEffectTimes: true,
   showArmor: true,
   showCombat: true,
+  waypoints: 'beams',
   lowFire: false,
   clips: 0,
   keys: {},
@@ -148,6 +150,7 @@ export function loadSettings(): Settings {
   } catch { /* use defaults */ }
   s.keys = readKeys(s.keys);
   if (!(CLIP_LENGTHS as readonly number[]).includes(s.clips)) s.clips = 0;
+  if (!['beams', 'signs', 'off'].includes(s.waypoints)) s.waypoints = 'beams';
   if (!['constant', 'frequent', 'default'].includes(s.musicFrequency)) s.musicFrequency = 'default';
   for (const [k, [lo, hi]] of Object.entries(SETTING_LIMITS)) {
     const key = k as keyof typeof SETTING_LIMITS;

@@ -51,6 +51,7 @@ import { LIMITS, type ArenaView } from '../net/wire';
 import { Sight } from '../engine/Sight';
 import { attackBarIcon } from '../ui/hudIcons';
 import { SignEditor } from '../ui/SignEditor';
+import { WaypointMarks, WaypointMenu } from '../ui/Waypoints';
 import { CommandEditor, type CommandCellView } from '../ui/CommandEditor';
 import { Chat } from '../ui/Chat';
 import { faces, OnlineMenus } from '../ui/OnlineMenus';
@@ -93,6 +94,8 @@ export class App {
   readonly titles: Titles;
   readonly signEditor: SignEditor;
   readonly commandEditor: CommandEditor;
+  private marks: WaypointMarks;
+  private waypointMenu: WaypointMenu;
   /** The player's skins, their way to and from the server, and the screens for them. */
   readonly wardrobe = new Wardrobe();
   readonly netSkins = new NetSkins(this.online, this.wardrobe);
@@ -212,6 +215,7 @@ export class App {
       setDifficulty: (d) => this.game?.send({ t: 'setDifficulty', difficulty: d }),
       deleteWorld: (meta) => this.storage.deleteWorld(meta.id),
       listWorlds: () => this.storage.listWorlds(),
+      waypoints: () => this.waypointMenu.open(() => this.pause(true)),
       resume: () => this.resume(),
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
@@ -224,6 +228,12 @@ export class App {
     this.matchHud = new MatchHud(uiRoot);
     this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root], () => this.sound.output);
     this.setClips();
+    this.marks = new WaypointMarks(uiRoot);
+    this.waypointMenu = new WaypointMenu(this.menus, {
+      list: () => this.game?.waypoints ?? [], mayGo: () => !!this.game?.mayGo, online: () => !!this.game?.link,
+      here: () => { const g = this.game!; return { x: g.physics.x, y: g.physics.y, z: g.physics.z, dimension: g.world.dimension.id }; },
+      send: (m) => this.game?.send(m), done: () => this.resume(),
+    });
     this.pvpMenus = new PvpMenus(this.menus, {
       fight: (setup, layout) => this.once(() => this.startMatch(setup, layout)),
       train: (drill, layout) => this.once(() => this.startMatch(drillSetup(drill), layout, drill)),
@@ -605,6 +615,7 @@ export class App {
         onWords: (m) => this.onWords(m),
         onHurt: () => this.hud.hurtFlash(),
         onMenu: (menu) => this.onMenu(menu),
+        onWaypoints: () => { this.marks.set(this.game?.waypointsHere() ?? []); this.waypointMenu.changed(); },
         onDeath: (message, score) => this.onDeath(message, score),
         onRespawn: () => this.onRespawn(),
         onSleep: (sleeping) => this.onSleep(sleeping),
@@ -676,7 +687,7 @@ export class App {
     if (g.link) {
       const { invites, friends } = this.online.social;
       this.menus.pauseOnline(g.link.info.server.name, invites.length + friends.filter((f) => f.status === 'asks').length, {
-        players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
+        ...(this.online.rules?.arena ? {} : { waypoints: () => this.waypointMenu.open(() => this.pause(true)) }), players: () => this.onlineMenus.players(), friends: () => this.onlineMenus.friends(), server: () => this.onlineMenus.thisServer(g.link!.info),
         ...(this.online.rules?.arena ? { kit: () => this.serverKit() } : {}),
         leave: () => {
           const go = () => { this.trip++; void this.quitToTitle(false).then(() => void this.onlineMenus.open()); }, c = this.online.combat;
@@ -693,6 +704,16 @@ export class App {
       leave: () => void this.quitToTitle(),
     } : undefined);
     void g.save().catch((e) => { console.error('Save failed', e); this.hud.toast(`Could not save: ${storageTrouble(e)}`); });
+  }
+
+  /** The list of waypoints, at a key. (A fight has none.) */
+  private openWaypoints(): void {
+    const g = this.game;
+    if (!g || this.session || (g.link && this.online.rules?.arena)) return;
+    g.setState('paused');
+    this.kbm.unlock();
+    this.touch.reset();
+    this.waypointMenu.open(() => this.resume());
   }
 
   /** The kit of the arena server one is on: everyone lays it out for themselves, and its owner and administrators say what is in it. */
@@ -976,6 +997,7 @@ export class App {
       else if (this.input.consume('inventory')) this.openInventory();
       else if (this.input.consume('chat')) this.openChat();
       else if (this.input.consume('command')) this.openChat(undefined, '/');
+      else if (this.input.consume('waypoints')) this.openWaypoints();
     } else if (this.signEditor.open) {
       if (this.input.consume('pause')) this.signEditor.finish();
       else if (g && Math.hypot(g.physics.x - this.signEditor.where!.x - 0.5, g.physics.z - this.signEditor.where!.z - 0.5) > 8) this.signEditor.finish();
@@ -988,6 +1010,7 @@ export class App {
       if (this.input.consume('inventory') || this.input.consume('pause')) this.closeInventory();
     } else if (g.state === 'paused') {
       if (this.input.consume('pause') && this.menus.visible && this.menus.screen !== 'pvp-result') this.resume();
+      else if (this.input.consume('waypoints') && this.menus.screen === 'waypoints') this.resume();
     } else if (g.state === 'sleeping') {
       // Escape closes the in-bed screen, which gets you up (vanilla InBedChatScreen.onClose).
       if (this.input.consume('pause')) g.leaveBed();
@@ -1010,6 +1033,7 @@ export class App {
     }
     this.sleepScreen.setDarkness(g.sleepOverlay());
     this.hud.setPortal(g.portalView);
+    this.marks.frame(this.renderer.camera, innerWidth, innerHeight, this.settings.waypoints !== 'off' && (g.state === 'playing' || g.state === 'inventory') && !g.travelling);
     this.hud.update(now);
     this.titles.frame(now);
     if (this.game) { this.hud.setEffects(this.game.effects.all, this.inventoryScreen.listsEffects); this.inventoryScreen.setEffects(this.game.effects.all); }

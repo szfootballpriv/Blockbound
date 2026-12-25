@@ -236,6 +236,9 @@ export class GoalSelector {
     for (const s of this.slots) if (s.running) s.goal.tick();
   }
 
+  /** Only go on with what it is at, and look for nothing new. */
+  carryOn(): void { for (const s of this.slots) if (s.running) { if ((s.goal.flags & this.disabled) !== 0 || !s.goal.canContinue()) this.stopSlot(s); else s.goal.tick(); } }
+
   /** Would everyone who holds what this one needs give it up? */
   private yields(s: Slot, flags: number): boolean {
     for (let i = 0; i < FLAGS.length; i++) {

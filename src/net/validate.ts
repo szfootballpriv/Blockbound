@@ -1,4 +1,5 @@
 import { DIFFICULTIES, SLOT_OUTSIDE, type ClientMessage } from '../game/protocol';
+import { WAYPOINT_COLOURS } from '../game/waypoints';
 import { getItem } from '../inventory/items';
 import { MAX_Y, MIN_Y } from '../world/constants';
 
@@ -32,6 +33,8 @@ const SHAPES: { [T in ClientMessage['t']]: Record<string, Check> } = {
   placeBlock: { ...cell, face: int(0, 5), height: maybe(num(0, 1)), across: maybe(num(0, 1)), hand },
   setCommand: { cart: maybe(int(0, 2 ** 40)), ...cell, command: (v) => typeof v === 'string' && v.length <= 32500, track: bool, mode: maybe((v) => v === 'impulse' || v === 'repeating' || v === 'chain'), conditional: maybe(bool), auto: maybe(bool), wait: maybe(int(0, 72000)) },
   signText: { ...cell, lines: (v) => Array.isArray(v) && v.length === 4 && v.every((l) => typeof l === 'string' && l.length <= 200) },
+  setWaypoint: { id: maybe(int(-(2 ** 40), 2 ** 40)), name: (v) => typeof v === 'string' && v.length <= 200, x: along, y: up, z: along, dimension: (v) => typeof v === 'string' && v.length <= 80, colour: int(0, WAYPOINT_COLOURS.length - 1), shared: maybe(bool) },
+  waypoint: { do: (v) => v === 'remove' || v === 'show' || v === 'hide' || v === 'go', id: int(-(2 ** 40), 2 ** 40) },
   pickBlock: cell,
   inventoryClick: { slot: (v) => v === SLOT_OUTSIDE || int(-1000, 2000)(v), button: int(0, 1), shift: bool },
   inventoryKey: { slot: int(0, 2000), to: (v) => v === 'one' || v === 'all' || v === 40 || int(0, 8)(v) },

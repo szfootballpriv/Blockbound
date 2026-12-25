@@ -18,6 +18,8 @@ import { heading, shoveOf, type Moving } from '../world/moving';
 import { CutPushes, shoveBody, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
+import { WaypointBeams } from '../engine/WaypointBeams';
+import type { Waypoint } from './waypoints';
 import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
@@ -77,6 +79,8 @@ export interface GameHooks {
   /** The open menu changed; null means the server closed it. */
   onMenu(menu: MenuSnapshot | null): void;
   onDeath(message: string, score: number): void;
+  /** The list of waypoints is another now. */
+  onWaypoints(): void;
   onRespawn(): void;
   /** The player lay down in a bed (true) or got up (false). */
   onSleep(sleeping: boolean): void;
@@ -150,6 +154,11 @@ export class Game {
   difficultyLocked = false;
   /** What one may do here: 0 plays, 2 and up uses commands, 4 owns the place; and whether there are command blocks. */
   rank = 0;
+  /** One's waypoints as the server has them, and whether one may go to them at once. */
+  waypoints: Waypoint[] = [];
+  mayGo = false;
+  /** Those to be seen in the dimension one is in. */
+  waypointsHere(): Waypoint[] { return this.waypoints.filter((w) => !w.hidden && w.dimension === this.world.dimension.id); }
   commandBlocks = false;
   /** Game rules this page goes by. */
   readonly told = { immediate_respawn: false, reduced_debug_info: false };
@@ -211,6 +220,7 @@ export class Game {
   private precipitation = new Precipitation();
   private clouds = new Clouds();
   private edge = new WorldBorder();
+  private beams = new WaypointBeams();
   private cavern = 0;
   private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
@@ -271,6 +281,7 @@ export class Game {
     renderer.scene.add(this.precipitation.mesh);
     renderer.scene.add(this.clouds.group);
     renderer.scene.add(this.edge.group);
+    renderer.scene.add(this.beams.group);
     this.physics = createPhysicsState(0, 100, 0);
     this.inventory = new Inventory().snapshot();
     this.items = new ItemEntities(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
@@ -579,6 +590,7 @@ export class Game {
       case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
       case 'particle': showSparks(this.particles, msg); break;
+      case 'waypoints': this.waypoints = msg.list; this.mayGo = msg.go; this.beams.set(this.waypointsHere()); this.hooks.onWaypoints(); break;
       case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
       case 'gamerule': this.told[msg.name] = msg.value; break;
       case 'editSign': this.hooks.onEditSign(msg); break;
@@ -736,6 +748,8 @@ export class Game {
     const { server } = dims.main;
     server.spawnMoved = () => { this.meta.spawn = { ...server.spawn }; };
     dims.join(this.serverPlayer);
+    server.waypoints.on = !!this.storage;
+    server.waypoints.loadPlayer(this.playerId, saved?.waypoints);
     server.commands.greet(this.serverPlayer);
   }
 
@@ -805,6 +819,8 @@ export class Game {
     this.interaction.reset();
     this.envRefresh = 0;
     if (!this.streams.has(before)) before.clear();
+    this.beams.set(this.waypointsHere());
+    this.hooks.onWaypoints();
   }
 
   /** Came here in a portal, and has not been out of it since: it does nothing yet. */
@@ -1317,6 +1333,8 @@ export class Game {
     this.renderer.setEnvironment(env);
     const s = this.settings();
     this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
+    this.beams.group.visible = s.waypoints === 'beams';
+    if (this.beams.group.visible) this.beams.update(eye.x, eye.z, this.time);
     this.clouds.group.visible = s.clouds && !env.enclosed && submerged === 'none' && env.blindness === 0;
     if (this.clouds.group.visible) {
       // Vanilla getCloudColor: clouds darken to a tenth of their brightness at night.
@@ -1719,6 +1737,7 @@ export class Game {
           spawnPoint: this.serverPlayer.spawnPoint, shoulders: this.serverPlayer.shoulders,
           gameMode: this.serverPlayer.gameMode !== this.meta.gameMode ? this.serverPlayer.gameMode : undefined,
           tags: this.serverPlayer.tags.size ? [...this.serverPlayer.tags] : undefined,
+          waypoints: main.waypoints.savePlayer(this.playerId),
         });
       }
       this.meta.weather = { ...main.sim.weather };
@@ -1810,6 +1829,8 @@ export class Game {
     this.clouds.dispose();
     this.renderer.scene.remove(this.edge.group);
     this.edge.dispose();
+    this.renderer.scene.remove(this.beams.group);
+    this.beams.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
     this.renderer.scene.remove(this.orbs.mesh);

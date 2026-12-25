@@ -168,9 +168,10 @@ export class Commands {
     if (this.side) p.send({ t: 'sidebar', view: this.scores.view() });
     p.send({ t: 'rank', level: p.rank, blocks: this.blocks });
     for (const n of TOLD) if (this.rules.get(n)) p.send({ t: 'gamerule', name: n, value: true });
+    this.main.waypoints.tell(p);
   }
   /** A player may do more or less than before. */
-  promote(p: ServerPlayer, rank: number): void { if (p.rank === rank) return; p.rank = rank; p.send({ t: 'rank', level: rank, blocks: this.blocks }); }
+  promote(p: ServerPlayer, rank: number): void { if (p.rank === rank) return; p.rank = rank; p.send({ t: 'rank', level: rank, blocks: this.blocks }); this.main.waypoints.tell(p); }
   /** Whether command blocks may be used here has changed. */
   allowBlocks(on: boolean): void { if (this.blocks === on) return; this.blocks = on; for (const p of this.everyone()) p.send({ t: 'rank', level: p.rank, blocks: on }); }
 

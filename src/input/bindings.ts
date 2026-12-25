@@ -31,6 +31,7 @@ export const BINDS = [
   { id: 'chat', name: 'Open Chat', group: 'Multiplayer', key: 'KeyT', also: 'Enter' },
   { id: 'command', name: 'Open Command', group: 'Multiplayer', key: 'Slash' },
   { id: 'players', name: 'List Players', group: 'Multiplayer', key: 'Tab' },
+  { id: 'waypoints', name: 'Waypoints', group: 'Miscellaneous', key: 'KeyB' },
   { id: 'clip', name: 'Save Clip', group: 'Miscellaneous', key: 'KeyK' },
   { id: 'fullscreen', name: 'Toggle Fullscreen', group: 'Miscellaneous', key: 'F11' },
   { id: 'debug', name: 'Debug Info', group: 'Miscellaneous', key: 'F3' },
