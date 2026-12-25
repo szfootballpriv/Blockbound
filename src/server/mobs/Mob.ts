@@ -245,6 +245,8 @@ export class Mob implements MovingBody {
   special = false;
   /** The animal it has used one on in this fight. */
   bout: string | null = null;
+  /** Somebody set it down here a moment ago: at the first rival it does not leave it at a roar. */
+  eager = false;
   /** For how long whoever it is after has been where it cannot follow. */
   outOfReach = 0;
   /** Ticks without a player nearby (vanilla noActionTime), for despawning. */

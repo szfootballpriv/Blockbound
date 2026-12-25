@@ -921,7 +921,7 @@ export class MobManager implements MobEnv {
   spawnFinalized(type: MobType, x: number, y: number, z: number, yaw: number, reason: SpawnReason): Mob {
     const m = this.spawn(type, x, y, z, yaw);
     finalizeSpawn(m, this.finalizeEnv, reason);
-    if (m.def.wild && (reason === 'egg' || reason === 'command')) { m.rivalWait = placedPause(() => this.rand()); m.huntWait = Math.floor(this.rand() * 600); }
+    if (m.def.wild && (reason === 'egg' || reason === 'command')) { m.rivalWait = placedPause(() => this.rand()); m.eager = true; m.huntWait = 1200 + Math.floor(this.rand() * 1200); }
     return m;
   }
 
@@ -1300,6 +1300,8 @@ export class MobManager implements MobEnv {
     if (m.huntWait > 0) m.huntWait--;
     if (m.rivalWait > 0) m.rivalWait--;
     if (m.healing > 0 && (m.age + m.id) % 20 === 0) this.mend(m);
+    // Wounds of the wild ones close by themselves too, only slowly: a point every three seconds.
+    else if (m.def.wild && m.healing <= 0 && m.health < m.maxHealth && (m.age + m.id) % 60 === 0) this.mend(m);
     if (m.playDead > 0) m.setPlayDead(m.playDead - 1);
     if (m.type === 'wolf') this.tickWolf(m);
     if (m.type === 'fox') this.tickFox(m);
@@ -2012,7 +2014,7 @@ export class MobManager implements MobEnv {
     if (m.health >= m.maxHealth) { m.healing = 0; return; }
     if (m.target !== null || (m.lastHurtBy !== null && m.age - m.lastHurtByTime < 60)) return;
     m.health = Math.min(m.maxHealth, m.health + 1);
-    m.healing--;
+    if (m.healing > 0) m.healing--;
     if (m.def.tameable || m.steed) m.extraVersion++;
   }
 
@@ -2824,7 +2826,7 @@ export class MobManager implements MobEnv {
       if (kinds) m.variant = kinds.includes(s.variant ?? '') ? s.variant! : kinds[1];
       m.huntWait = Math.max(0, Math.min(24000, Math.round(num(s.huntWait, 0))));
       // (Never longer than it would wait now: it was three times that once.)
-      m.rivalWait = Math.max(0, Math.min(m.type === 'gorilla' ? 24000 : 4800, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
+      m.rivalWait = Math.max(0, Math.min(m.type === 'gorilla' ? 24000 : 1200, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
       m.outcast = s.outcast === true && m.variant === 'silverback' && m.type === 'gorilla';
       m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
       m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));

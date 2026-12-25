@@ -123,6 +123,29 @@ describe('rivals', () => {
     expect(fought).toBeGreaterThanOrEqual(7);
   });
 
+  it('any two of the big ones set down together with eggs fight, whatever they are', () => {
+    const big: MobType[] = ['lion', 'tiger', 'bear', 'elephant', 'gorilla', 'bison', 'hippo', 'crocodile'], shy: string[] = [];
+    for (let i = 0; i < big.length; i++) for (let j = i + 1; j < big.length; j++) {
+      let fought = 0;
+      for (const seed of [2, 3]) {
+        const { server } = setup({ seed, x: 0.5 });
+        const a = server.mobs.spawnFinalized(big[i], -3, 64, 0.5, 0, 'egg'), b = server.mobs.spawnFinalized(big[j], 3, 64, 0.5, 0, 'egg');
+        if (ticks(server, 600, () => a.health < a.maxHealth || b.health < b.maxHealth) < 600) fought++;
+      }
+      if (!fought) shy.push(`${big[i]} and ${big[j]}`);
+    }
+    expect(shy).toEqual([]);
+  }, 30_000);
+
+  it('wounds of the wild ones close by themselves, slowly, so that they fight again some day', () => {
+    const { server } = setup();
+    const m = wild(server, 'tiger', 0.5);
+    m.health = 20;
+    ticks(server, 600);
+    expect(m.health).toBeGreaterThanOrEqual(29);
+    expect(m.health).toBeLessThanOrEqual(31);
+  });
+
   it('they use their special moves on each other too, both sides, and mostly nobody dies', () => {
     let fought = 0, used = 0, dead = 0;
     const by = new Set<string>();
@@ -229,7 +252,7 @@ describe('meals', () => {
     expect(m.health).toBeGreaterThanOrEqual(29);
     expect(m.health).toBeLessThanOrEqual(31);
     ticks(server, 1200);
-    expect(m.health).toBe(Math.min(54, 20 + Math.ceil(54 * 0.6)));
+    expect(m.health).toBeGreaterThanOrEqual(20 + Math.ceil(54 * 0.6)); // and what closed by itself after that
     expect(m.healing).toBe(0);
   });
 
@@ -250,12 +273,14 @@ describe('meals', () => {
   it('are remembered when the world is saved', () => {
     const { server } = setup();
     const m = wild(server, 'lion', 0.5);
-    m.health = 12; m.rivalWait = 4321; dine(m, server.mobs);
+    m.health = 12; m.rivalWait = 1021; dine(m, server.mobs);
     const n = server.mobs.load(JSON.parse(JSON.stringify(m.save())))!;
-    expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([30, 4321, true]);
+    expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([30, 1021, true]);
     const old = JSON.parse(JSON.stringify(m.save())); delete old.rivalWait; delete old.healing; delete old.canPickUpLoot;
     const o = server.mobs.load(old)!;
     expect(o.rivalWait).toBeGreaterThan(1000);
+    // One that waited for much longer, from before that was shortened, waits a minute at most.
+    expect(server.mobs.load({ ...old, rivalWait: 7000 })!.rivalWait).toBe(1200);
     expect([o.healing, o.canPickUpLoot]).toEqual([0, true]);
   });
 });

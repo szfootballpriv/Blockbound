@@ -123,35 +123,37 @@ export function preysOn(m: Mob, o: Mob): boolean {
  * others seldom, and only when a rival comes close.
  */
 const RIVALS: Partial<Record<WildType, ReadonlySet<string>>> = {
-  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear']),
-  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla']),
-  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena']),
+  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo']),
+  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla', 'cheetah', 'elephant', 'giraffe', 'hyena', 'bison', 'hippo']),
+  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo']),
   shark: new Set(['crocodile', 'dolphin']),
   leopard: new Set(['cheetah', 'hyena']),
   hyena: new Set(['cheetah', 'leopard', 'lion']),
-  bear: new Set(['tiger', 'hyena', 'wolf']),
-  hippo: new Set(['crocodile', 'lion']),
-  gorilla: new Set(['leopard', 'tiger']),
-  elephant: new Set(['lion', 'hyena']),
-  bison: new Set(['bear', 'wolf']),
+  bear: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'wolf', 'crocodile', 'gorilla', 'bison', 'elephant', 'hippo', 'giraffe']),
+  hippo: new Set(['crocodile', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'gorilla', 'bison', 'giraffe']),
+  gorilla: new Set(['leopard', 'tiger', 'lion', 'cheetah', 'hyena', 'bear', 'crocodile', 'hippo', 'bison', 'elephant']),
+  elephant: new Set(['lion', 'hyena', 'tiger', 'leopard', 'cheetah', 'bear', 'crocodile', 'hippo', 'gorilla', 'bison']),
+  bison: new Set(['bear', 'wolf', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'hippo', 'elephant', 'gorilla']),
 };
+/** Those that eat no meat: the hunters mostly let them be, unless they are hungry or somebody set them down together. */
+const GRAZERS: ReadonlySet<string> = new Set(['elephant', 'giraffe', 'gorilla', 'bison', 'hippo']);
 const FIERCE: ReadonlySet<string> = new Set(['lion', 'tiger', 'crocodile', 'shark']);
 /**
  * Ticks until the next: one to two minutes for the fierce ones, two to four for the rest.
  * (A gorilla that would like to lead dares it once in ten to twenty minutes.)
  */
 export const rivalPause = (m: Mob, rand: () => number): number => (m.type === 'gorilla' && !leads(m) ? 12000 + Math.floor(rand() * 12000) : FIERCE.has(m.type) ? 1200 + Math.floor(rand() * 1200) : 2400 + Math.floor(rand() * 2400));
-/** Whoever sets animals down side by side wants to see something: 5 to 20 seconds, before they have lost sight of each other. */
-export const placedPause = (rand: () => number): number => 100 + Math.floor(rand() * 300);
+/** Whoever sets animals down side by side wants to see something: 2 to 8 seconds, before they have lost sight of each other. */
+export const placedPause = (rand: () => number): number => 40 + Math.floor(rand() * 120);
 /**
  * How many of the meetings come to blows, once it is in the mood. The fierce
  * ones always go for another kind; two of a kind mostly leave it at rearing
  * up and roaring at each other, and so do the rest half of the time.
  */
-export const fights = (m: Mob, o: Mob): number => (o.type !== m.type ? (FIERCE.has(m.type) ? 1 : 0.5) : m.type === 'gorilla' ? 0.5 : 1 / 3);
+export const fights = (m: Mob, o: Mob): number => (m.eager ? 1 : o.type !== m.type ? (GRAZERS.has(o.type) ? 0.3 : FIERCE.has(m.type) ? 1 : 0.5) : m.type === 'gorilla' ? 0.5 : 1 / 3);
 /** Two of a kind that measure themselves with each other: the males where one can tell them, and else any two grown ones that are not kin. */
 function duel(m: Mob, o: Mob): boolean {
-  if (o.type !== m.type || isParent(m, o) || isParent(o, m) || o.health < o.maxHealth * 0.9 || m.health < m.maxHealth * 0.9 || !idle(o) || o.lying) return false;
+  if (o.type !== m.type || isParent(m, o) || isParent(o, m) || o.health < o.maxHealth * 0.7 || m.health < m.maxHealth * 0.7 || !idle(o) || o.lying) return false;
   switch (m.type) {
     case 'lion': return m.variant === 'male' && o.variant === 'male';
     case 'elephant': return m.variant === 'bull' && o.variant === 'bull';
@@ -503,6 +505,7 @@ class RivalGoal extends NearestMobTargetGoal {
     super.start();
     const m = this.m, foe = this.env.player(m.target!)?.mob;
     m.rivalWait = rivalPause(m, () => this.env.rand());
+    m.eager = false;
     m.lying = false;
     this.env.event(m, 'warn');
     if (!foe) return;

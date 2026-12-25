@@ -1377,7 +1377,7 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Steering from afar**: mounts and boats are moved by the page with the server's own rules and compared with the
   server's answer afterwards.
 - **Rivals** (`wild.ts`: `RIVALS`, `duel`, `RivalGoal`, `RoarGoal`). `Mob.rivalWait` counts down to the next fight and is
-  saved (short for those from an egg or a command: `placedPause`); `fights` is the share of meetings that come to blows. Gorillas: `family.ts` `leads`, `leaderOf`, `succeed`, and
+  saved (short for those from an egg or a command: `placedPause`, and `Mob.eager`: their first meeting is always a fight); `fights` is the share of meetings that come to blows. Gorillas: `family.ts` `leads`, `leaderOf`, `succeed`, and
   `Mob.outcast` for a silverback that lost his troop (`decided`). The end of a fight is in `tickWild`: whoever flees with less than half its health, or gets away, is let go.
 - **Mending** (`Mob.healing`, `MobManager.mend`): `eats(share)` sets how much a meal may give back; one point a second,
   not while it has a target or was hurt in the last three seconds.
