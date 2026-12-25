@@ -66,6 +66,7 @@ import { getItem } from '../inventory/items';
 import { hasSound, type SoundEngine } from '../audio/SoundEngine';
 import { SOURCES } from '../audio/categories';
 import { showSparks } from '../engine/sparks';
+import { Ease } from './ease';
 import { GameSounds } from './GameSounds';
 import { GAME_VERSION } from '../version';
 
@@ -114,6 +115,7 @@ const AUTOSAVE_MS = 30_000;
 export class Game {
   /** The dimension the player is in, as this page knows it. */
   world: World;
+  private readonly ease = new Ease();
   /** The world's own server, with all its dimensions, running in this page; null when it is elsewhere (`link`). */
   readonly dimensions: Dimensions | null;
   /** What streams each of them in, in this page; a server elsewhere does that itself. */
@@ -1509,7 +1511,13 @@ export class Game {
     this.curse.tick();
     this.others.tick();
     if (this.mount) this.rideTick();
-    if (this.link) { this.link.tick(); this.world.moving.step(); } else this.dimensions!.tick();
+    if (this.link) { this.link.tick(); this.world.moving.step(); }
+    else {
+      const from = performance.now();
+      this.dimensions!.tick();
+      this.ease.took(performance.now() - from);
+      for (const r of this.dimensions!.all) r.server.mobs.strain = this.ease.level;
+    }
     if (this.world.moving.size) this.pushedAlong();
     this.onTick?.();
     this.particles.tick();

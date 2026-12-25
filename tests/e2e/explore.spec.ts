@@ -93,6 +93,8 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
 
   // Its vault opens for a key, for each player once.
   const by = (await page.evaluate(([x, y, z]) => { const w = window.__blockbound!.game!.server.world; for (const [dx, dz] of [[0, 2], [0, -2], [2, 0], [-2, 0]]) if (!w.getBlock(x + dx, y, z + dz) && !w.getBlock(x + dx / 2, y, z + dz / 2) && !w.getBlock(x + dx, y + 1, z + dz)) return [x + dx + 0.5, y, z + dz + 0.5]; return null; }, vault))! as Pos;
+  // (The floor in front of it may be a step lower.)
+  if (by && await page.evaluate(([x, y, z]) => !window.__blockbound!.game!.server.world.getBlock(Math.floor(x), y - 1, Math.floor(z)), by)) by[1]--;
   expect(by).not.toBeNull();
   await pack(page, [S('trial_key', 2)]);
   await page.evaluate(() => window.__blockbound!.game!.selectSlot(0));
