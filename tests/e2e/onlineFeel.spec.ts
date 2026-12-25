@@ -177,6 +177,8 @@ test('in the hand: dropping, swapping, wearing, eating, throwing and shooting', 
   await feel(() => a.page.keyboard.press('q'), { 'Drop one: gone from the hand': () => F().at(0, 'cobblestone', 9), 'Drop one: it falls': () => F().item('cobblestone') }, { from: 'keydown' });
   await feel(() => a.page.keyboard.press('f'), { 'Swap hands': () => F().at(40, 'cobblestone', 9) && !F().slot(0) }, { from: 'keydown' });
   await a.page.keyboard.press('f');
+  // (In one and the same tick the slot is changed first and the hands swapped after, as in Java.)
+  await a.page.waitForTimeout(100);
   await a.page.keyboard.press('2');
   await a.page.waitForTimeout(100);
   await feel(() => click('right'), { 'Put on armour': () => F().at(37, 'iron_chestplate') && !F().slot(1) });

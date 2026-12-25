@@ -25,61 +25,61 @@ A real page in a real browser, a line of 400 ms there and back with some unevenn
 
 | | Update 9.6 | Update 9.7 |
 |---|---|---|
-| Inventory opens | 43 ms | 33 ms |
-| Its crafting grid is there | 471 ms | 33 ms |
-| Pick a stack up | 421 ms | 4 ms |
+| Inventory opens | 43 ms | 37 ms |
+| Its crafting grid is there | 471 ms | 37 ms |
+| Pick a stack up | 421 ms | 3 ms |
 | Put it down | 436 ms | 3 ms |
 | Take half | 428 ms | 3 ms |
 | Put the half down | 437 ms | 3 ms |
-| Shift-click a stack | 460 ms | 10 ms |
-| Number key over a stack | 430 ms | 4 ms |
-| A log into the grid | 591 ms | 190 ms |
-| Planks are offered | 591 ms | 190 ms |
-| The other logs back | 804 ms | 383 ms |
+| Shift-click a stack | 460 ms | 8 ms |
+| Number key over a stack | 430 ms | 3 ms |
+| A log into the grid | 591 ms | 90 ms |
+| Planks are offered | 591 ms | 90 ms |
+| The other logs back | 804 ms | 186 ms |
 | Take the planks | 441 ms | 4 ms |
 | Put them away | 417 ms | 3 ms |
-| A recipe from the book | 418 ms | 5 ms |
+| A recipe from the book | 418 ms | 7 ms |
 | Shift-click the result | 439 ms | 6 ms |
-| Inventory closes | 2 ms | 2 ms |
-| Chest opens | 436 ms | 6 ms |
-| What is in it | 436 ms | 452 ms |
+| Inventory closes | 2 ms | 6 ms |
+| Chest opens | 436 ms | 7 ms |
+| What is in it | 436 ms | 7 ms |
 | Take something out | 414 ms | 3 ms |
 | Put something in | 432 ms | 3 ms |
-| The same chest again | 442 ms | 3 ms |
-| Crafting table opens | 431 ms | 6 ms |
-| Furnace opens | 432 ms | 7 ms |
-| Ore into the furnace | 417 ms | 2 ms |
+| The same chest again | 442 ms | 7 ms |
+| Crafting table opens | 431 ms | 4 ms |
+| Furnace opens | 432 ms | 9 ms |
+| Ore into the furnace | 417 ms | 3 ms |
 | Coal into the furnace | 428 ms | 3 ms |
-| Drop one: gone from the hand | 436 ms | 8 ms |
-| Drop one: it falls | 436 ms | 8 ms |
-| Swap hands | 438 ms | 8 ms |
-| Put on armour | 421 ms | 7 ms |
+| Drop one: gone from the hand | 436 ms | 5 ms |
+| Drop one: it falls | 436 ms | 5 ms |
+| Swap hands | 438 ms | 6 ms |
+| Put on armour | 421 ms | 9 ms |
 | Bread eaten | 400 ms | 0 ms |
 | Snowball: gone from the hand | 452 ms | 8 ms |
 | Snowball: it flies | 492 ms | 8 ms |
-| Bow: the arrow flies | 473 ms | 34 ms |
-| Bow: one arrow less | 459 ms | 34 ms |
-| Crossbow: the arrow flies | 440 ms | 4 ms |
-| Pearl: gone from the hand | 441 ms | 5 ms |
-| Pearl: it flies | 457 ms | 5 ms |
+| Bow: the arrow flies | 473 ms | 24 ms |
+| Bow: one arrow less | 459 ms | 24 ms |
+| Crossbow: the arrow flies | 440 ms | 8 ms |
+| Pearl: gone from the hand | 441 ms | 9 ms |
+| Pearl: it flies | 457 ms | 9 ms |
 | Pour water | 431 ms | 6 ms |
 | An empty bucket in hand | 431 ms | 6 ms |
-| Take the water up | 437 ms | 3 ms |
+| Take the water up | 437 ms | 2 ms |
 | Hoe the ground | 426 ms | 7 ms |
-| Plant a seed | 12 ms | 11 ms |
-| Bone meal: one less | 439 ms | 10 ms |
-| Bone meal: the wheat grows | 439 ms | 442 ms |
-| Strip a log | 441 ms | 10 ms |
-| Light a fire | 423 ms | 11 ms |
-| Place a block | 6 ms | 10 ms |
-| Place a door | 423 ms | 8 ms |
-| Open the door | 4 ms | 6 ms |
+| Plant a seed | 12 ms | 10 ms |
+| Bone meal: one less | 439 ms | 9 ms |
+| Bone meal: the wheat grows | 439 ms | 440 ms |
+| Strip a log | 441 ms | 7 ms |
+| Light a fire | 423 ms | 12 ms |
+| Place a block | 6 ms | 7 ms |
+| Place a door | 423 ms | 6 ms |
+| Open the door | 4 ms | 8 ms |
 | What falls out of a dug block | 451 ms | 0 ms |
-| It is picked up | 885 ms | 642 ms |
-| Put a boat down | 518 ms | 49 ms |
-| Mount a horse | 444 ms | 9 ms |
+| It is picked up | 885 ms | 649 ms |
+| Put a boat down | 518 ms | 48 ms |
+| Mount a horse | 444 ms | 3 ms |
 
-- "What is in it" was measured opening a chest after a quarter of a second's look at it, sooner than the answer can be here. FEELCHEST
+- "What is in it" is for a chest one has looked at for about two thirds of a second. Opened at first sight, what is in it still comes after the way there and back.
 - What was dug up can be picked up only after half a second, everywhere in the game. The rest of that number is walking and falling.
 - "Three clicks" are counted from the first one; the clicking itself takes that long.
 - Bone meal throws dice, and those are the server's: that wheat still waits.
@@ -115,4 +115,9 @@ Two players flying curves on the real server program, 20 seconds each, a line of
 
 ## Tests
 
-RESULTS
+Complete runs, of this version:
+- rules and network tests: 2,150 of 2,150 passed;
+- browser tests, desktop and imitated phone, the parts about playing online among them: 68 of 68 parts, 188 tests, all passed;
+- the timing table above comes from a separate run after that. In one timing run "Put on armour" gave no number: the test pressed two keys 2 ms apart, which the game takes in Java's order (slot first, then swap). The test now leaves a tenth of a second between them; the game was not changed.
+
+Not tried: a real phone, a real graphics card, the real line to the United States.
