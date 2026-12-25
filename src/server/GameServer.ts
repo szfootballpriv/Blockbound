@@ -97,6 +97,9 @@ export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 /** `forced`: given by a command, so no bed or anchor has to be there. */
 export interface SpawnPoint { x: number; y: number; z: number; dimension?: string; forced?: boolean }
 
+/** The skeletons that shoot. */
+const ARCHERS: ReadonlySet<string> = new Set(['skeleton', 'stray', 'bogged']);
+
 export interface ServerPlayer {
   id: string;
   /** Display name (death messages, later the player list). */
@@ -2692,11 +2695,13 @@ export class GameServer {
     a.owner = m.id;
     a.ownerName = m.displayName;
     const tri = (mode: number, dev: number) => mode + dev * (this.rng.next() - this.rng.next());
-    a.damage = power * 2 + tri(level * 0.11, 0.57425);
+    // (Weaker than vanilla's, as players asked: a third less from a skeleton's bow, and not as sure of its aim.)
+    const archer = ARCHERS.has(m.type);
+    a.damage = (power * 2 + tri(level * 0.11, 0.57425)) * (archer ? 0.65 : 1);
     this.arrowFrom(a, m.equipment.mainhand);
     const ty = mp.y + (mp.height ?? 1.8) / 3;
     const dx = mp.x - m.x, dz = mp.z - m.z;
-    a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4, () => this.rng.next());
+    a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4 + (archer ? 4 : 0), () => this.rng.next());
     // vanilla Stray.getArrow: its arrows carry Slowness for 30 seconds.
     if (m.type === 'stray') a.effect = { id: 'slowness', duration: 600 };
     if (m.type === 'bogged') a.effect = { id: 'poison', duration: 100 }; // vanilla Bogged.getArrow: five seconds

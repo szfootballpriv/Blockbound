@@ -407,11 +407,11 @@ export const MOBS: Record<MobType, MobDef> = {
   chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   spider: def({ type: 'spider', eggColours: [0x342d27, 0xa80e0e], displayName: 'Spider', category: 'monster', maxHealth: 16, width: 1.4, height: 0.9, eyeHeight: 0.65, speed: 0.3, attack: 2, climbs: true, seatHeight: 0.765 }),
-  skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  skeleton: def({ type: 'skeleton', eggColours: [0xc1c1c1, 0x494949], displayName: 'Skeleton', category: 'monster', maxHealth: 15, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   // Variants (vanilla Husk, Drowned, Stray, CaveSpider): their family's stats with these differences.
   husk: def({ type: 'husk', eggColours: [0x797061, 0xe6cc94], displayName: 'Husk', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, undead: true, ridingOffset: -0.7, scale: 1.0625 }),
   drowned: def({ type: 'drowned', eggColours: [0x8ff1d7, 0x799c65], displayName: 'Drowned', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7, swims: true }),
-  stray: def({ type: 'stray', eggColours: [0x617677, 0xdde4e3], displayName: 'Stray', category: 'monster', maxHealth: 20, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  stray: def({ type: 'stray', eggColours: [0x617677, 0xdde4e3], displayName: 'Stray', category: 'monster', maxHealth: 15, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, sunBurns: true, undead: true, ridingOffset: -0.7 }),
   // vanilla Wolf: 8 health wild, 40 tamed; attack 4; speed 0.3.
   wolf: def({
     type: 'wolf', eggColours: [0xd7d3d3, 0xceaf96], displayName: 'Wolf', category: 'creature', maxHealth: 8, width: 0.6, height: 0.85, eyeHeight: 0.68,

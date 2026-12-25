@@ -1,8 +1,11 @@
 import { ANGLES, type MoveKind } from './moves';
 import { MOVE_TICKS } from './wire';
+import { moveBox, type BlockSource } from '../player/physics';
 
 type Sample = number[]; // tick, x, y, z, angles
-interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[] }
+interface Track { kind: MoveKind; samples: Sample[]; shown: Sample | null; nudges?: Nudge[]; /** Which way the last push went, until they are where the news has them; and the news of the tick before. */ away?: [number, number]; news?: Sample }
+/** What a push is told of whom it strikes: half as wide and as high as they are, and whether they were off the ground (then they rise and fall as they did). */
+export interface Pushed { size: [number, number]; air: boolean }
 /** A push shown before there is news of it; `path` from where they stood, which the news catches up with `late` ticks after it. */
 export interface Nudge {
   path: number[][]; late: number; n: number;
@@ -14,9 +17,12 @@ export interface Nudge {
   misfit: number[]; none: number;
   /** How much of the push the news has (ticks). */
   has: number;
+  who: Pushed;
 }
 /** That long a push that never was takes to be undone at least (ticks), and so far they go back in a tick at most. */
 const UNDO = 5, UNDO_STEP = 0.4;
+/** Where a push was reckoned too far they come back no faster than this (blocks a tick), over and above how they go themselves. */
+const BACK = 0.1;
 /** So much later than reckoned (ticks) news of a push can come; which it is shows in its first ticks, FIT of them. */
 const LATER = Array.from({ length: 21 }, (_, i) => i / 2 - 3), LATEST = LATER[LATER.length - 1], FIT = 4;
 /** And so much sooner or later than that (ticks) it can be from one moment to the next. */
@@ -48,7 +54,7 @@ function along(path: number[][], n: number, i: number): number {
 
 /** Where in the push is the news by now? `news`: where they are by it. */
 function reached(g: Nudge, news: Sample): number {
-  const off = (m: number) => { let d = 0; for (let j = 0; j < 3; j++) d += (news[j + 1] - g.from![j] - along(g.path, m, j)) ** 2; return d; };
+  const off = (m: number) => { let d = 0; for (let j = 0; j < 3; j += g.who.air ? 2 : 1) d += (news[j + 1] - g.from![j] - along(g.path, m, j)) ** 2; return d; };
   let best = 0;
   LATER.forEach((c, i) => {
     const m = g.n - g.late - c;
@@ -109,6 +115,8 @@ export class Playback {
   private timeAt: number | null = null;
   private gaps: [ours: number, its: number][] = [];
   private last: { k: number; t: number } | null = null;
+  /** The blocks they move among: a push never shows anybody inside them. */
+  world: (() => BlockSource) | null = null;
   /** What we ride is shown with as little delay as there can be. */
   direct: number | null = null;
 
@@ -176,10 +184,12 @@ export class Playback {
    * the way they go now, less the same once the news has it too. What is
    * left in the end is the news alone.
    */
-  nudge(id: number, path: number[][], late: number): Nudge | null {
+  nudge(id: number, path: number[][], late: number, who: Pushed = { size: [0.3, 1.8], air: false }): Nudge | null {
     const t = this.tracks.get(id);
     if (!t || !path.length) return null;
-    const g: Nudge = { path, late: Math.max(1, late), n: 0, weight: 1, wrong: false, undo: 0, from: null, going: [0, 0, 0], misfit: LATER.map(() => 0), none: 0, has: 0 };
+    const g: Nudge = { path, late: Math.max(1, late), n: 0, weight: 1, wrong: false, undo: 0, from: null, going: [0, 0, 0], misfit: LATER.map(() => 0), none: 0, has: 0, who };
+    const [x, , z] = path[path.length - 1], l = Math.hypot(x, z);
+    if (l > 0.05) t.away = [x / l, z / l];
     (t.nudges ??= []).push(g);
     return g;
   }
@@ -208,12 +218,13 @@ export class Playback {
         const f = (at - a[0]) / (b[0] - a[0]);
         now = a.map((v, i) => (i < 4 ? v + (b[i] - v) * f : turn(v, b[i], f)));
       }
+      const news = now;
       if (t.nudges) {
-        const news = now;
         now = news.slice();
         const all = t.nudges;
         t.nudges = all.filter((g, at) => {
           g.n++;
+          if (g.wrong) t.away = undefined; // (undone at its own pace)
           if (g.wrong) g.weight -= g.undo ||= 1 / Math.max(UNDO, Math.hypot(along(g.path, g.n, 0), along(g.path, g.n, 2)) / UNDO_STEP);
           if (g.from) g.from = g.from.map((v, i) => v + g.going[i]);
           else { g.from = news.slice(1, 4); if (at) g.going = all[at - 1].going; else if (b) g.going = [1, 2, 3].map((i) => (b[i] - a[i]) / (b[0] - a[0])); }
@@ -222,10 +233,22 @@ export class Playback {
           // What the news has of this push is none of the next one's.
           for (const later of all.slice(at + 1)) if (later.from) later.from = later.from.map((v, i) => v + along(g.path, g.has, i) - along(g.path, had, i));
           if (g.weight <= 0 || g.has >= g.path.length) return false;
-          for (let i = 0; i < 3; i++) now[i + 1] += (along(g.path, g.n, i) - along(g.path, g.has, i)) * g.weight;
+          for (let i = 0; i < 3; i += g.who.air ? 2 : 1) now[i + 1] += (along(g.path, g.n, i) - along(g.path, g.has, i)) * g.weight;
           return true;
         });
+        // What they do on their own (fall out of a jump, run at a wall) and the push may both lead down, or on: together they would end in the floor.
+        if (this.world && all.length) {
+          const [half, high] = all[0].who.size, b = { x: news[1], y: news[2] + 1e-4, z: news[3], vx: 0, vy: 0, vz: 0, onGround: false, horizontalCollision: false };
+          moveBox(b, half, high, this.world(), now[1] - news[1], now[2] - news[2], now[3] - news[3], false);
+          now[1] = b.x; now[2] = Math.max(b.y - 1e-4, Math.min(now[2], news[2])); now[3] = b.z;
+        }
         if (!t.nudges.length) t.nudges = undefined;
+      }
+      if (t.away) {
+        const [x, z] = t.away, s = t.shown, n = t.news ?? a, own = Math.max(0, -((news[1] - n[1]) * x + (news[3] - n[3]) * z));
+        const over = s ? -((now[1] - s[1]) * x + (now[3] - s[3]) * z) - own - BACK : 0;
+        if (over > 0) { now = now.slice(); now[1] += x * over; now[3] += z * over; } else if (!t.nudges) t.away = undefined;
+        t.news = t.away && news;
       }
       const was = t.shown;
       if (was && now.every((v, i) => i === 0 || v === was[i])) continue;

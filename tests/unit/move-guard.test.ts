@@ -31,7 +31,7 @@ class Remote {
     while (this.down.length && this.down[0].at <= this.now) {
       const { msg } = this.down.shift()!;
       if (msg.t === 'teleport') { Object.assign(this.body, { x: msg.x, y: msg.y, z: msg.z, vx: 0, vy: 0, vz: 0, onGround: false }); this.tp = msg.tp; this.back++; }
-      else if (msg.t === 'knockback') Object.assign(this.body, { vx: msg.vx, vy: msg.vy, vz: msg.vz });
+      else if (msg.t === 'knockback') Object.assign(this.body, msg.add ? { vx: this.body.vx + msg.vx, vy: this.body.vy + msg.vy, vz: this.body.vz + msg.vz } : { vx: msg.vx, vy: msg.vy, vz: msg.vz });
       else if (msg.t === 'stats') { this.speed = msg.stats.speed ?? 1; this.effects = new Set(msg.stats.effects); this.leap = (msg.stats.active?.find((e) => e.id === 'jump_boost')?.amplifier ?? -1) + 1; }
     }
     this.body.flying = this.flying;
@@ -58,6 +58,23 @@ function online(world: World, x: number, y: number, z: number, lag = 3, mode: 's
 }
 
 describe('the movement guard and honest players', () => {
+  it('lets a bison hit and throw somebody in one, standing, running or in a jump, and puts nobody back', () => {
+    for (const lag of [1, 3, 8]) for (const input of [{}, { forward: 1, sprint: true }, { forward: 1, jump: true }] as Partial<MoveInput>[]) for (const [h, v] of [[0.42, 0.84], [0.7, 0.35], [0.9, 0.5]]) {
+      const r = online(flatWorld(), 0.5, 64, 0.5, lag);
+      for (let i = 0; i < 20; i++) r.tick(input);
+      for (let blow = 0; blow < 3; blow++) {
+        // (GameServer.hurtByMob: the blow itself, then what this animal does besides, in the same tick.)
+        r.server.knock(r.p, { strength: 0.4, x: -1, z: 0.3 });
+        r.server.fling(r.p, h, v, -0.1);
+        let top = 0;
+        for (let i = 0; i < 45; i++) { r.tick(input); top = Math.max(top, r.body.y); }
+        expect(r.back, `lag ${lag} ${JSON.stringify(input)} ${h} ${v}: ${r.guard.why}`).toBe(0);
+        expect(top).toBeGreaterThan(65);
+      }
+      expect(Math.hypot(r.p.x - r.body.x, r.p.y - r.body.y, r.p.z - r.body.z)).toBeLessThan(lag * 1.5 + 0.1);
+    }
+  });
+
   for (const seed of [11, 22, 33, 44, 55, 66, 77, 88]) it(`never holds back random play on real terrain (seed ${seed})`, () => {
     const w = generatedWorld(seed, 2), rng = new Random(seed);
     // Things that make moving odd, strewn about.

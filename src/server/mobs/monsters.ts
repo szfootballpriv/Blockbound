@@ -278,9 +278,10 @@ export class RangedBowAttackGoal extends Goal {
   private backwards = false;
   constructor(m: Mob, env: MobEnv, private speed: number, private radius: number) { super(m, env); }
   private get interval(): number {
+    // (Slower than vanilla's 20 and 40, as players asked.)
     const hard = this.env.difficulty() === 'hard';
-    if (this.m.type === 'bogged') return hard ? 50 : 70; // vanilla Bogged: slower with its poison arrows
-    return hard ? 20 : 40;
+    if (this.m.type === 'bogged') return hard ? 60 : 80; // vanilla Bogged: slower with its poison arrows
+    return hard ? 40 : 60;
   }
   canUse(): boolean {
     // vanilla AbstractSkeleton.reassessWeaponGoal: the bow goal only while holding a bow.

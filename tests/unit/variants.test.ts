@@ -38,7 +38,7 @@ describe('variant definitions', () => {
     expect(MOBS.husk.sunBurns).toBe(false);
     expect(MOBS.drowned.sunBurns).toBe(true);
     expect(MOBS.drowned.swims).toBe(true);
-    expect(MOBS.stray.maxHealth).toBe(20);
+    expect(MOBS.stray.maxHealth).toBe(15); // (vanilla 20: weaker, as players asked)
     expect(MOBS.cave_spider.maxHealth).toBe(12);
     expect([MOBS.cave_spider.width, MOBS.cave_spider.height]).toEqual([0.7, 0.5]);
     expect(MOBS.cave_spider.scale).toBe(0.7);

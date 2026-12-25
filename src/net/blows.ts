@@ -1,5 +1,6 @@
 import { getItem } from '../inventory/items';
 import type { FxKind } from '../game/protocol';
+import type { Pushed } from './playback';
 import { collectCollisions, moveBox, type BlockSource } from '../player/physics';
 
 /** Whoever strikes, as they are in that moment. */
@@ -17,7 +18,7 @@ export interface Striker {
 export interface Struck { mob: boolean; x: number; y: number; z: number; halfWidth: number; height: number; onGround: boolean; /** How much of a push it shrugs off (0 to 1). */ steady: number }
 
 /** What a blow will do, as far as one can tell before the server has said so. */
-export interface Blow { mob: boolean; crit: boolean; fx: { kind: FxKind; x: number; y: number; z: number }[]; /** Where it throws them, tick by tick, from where they stood. */ path: number[][] }
+export interface Blow { mob: boolean; crit: boolean; fx: { kind: FxKind; x: number; y: number; z: number }[]; /** Where it throws them, tick by tick, from where they stood. */ path: number[][]; who: Pushed }
 
 const GRAVITY = 0.08, AIR = 0.91, GROUND = 0.546, RESTING = -0.0784;
 /** So long is a body on its way at most (ticks). */
@@ -35,7 +36,7 @@ export function foresee(world: BlockSource, by: Striker, at: Struck): Blow {
   if (sprint) fx.push({ kind: 'attackKnockback', ...eye });
   if (sweep) fx.push({ kind: 'attackSweep', x: by.x - lx, y: by.y + by.height * 0.5, z: by.z - lz });
   else fx.push({ kind: crit ? 'attackCrit' : strong ? 'attackStrong' : 'attackWeak', ...eye });
-  return { mob: at.mob, crit, fx, path: thrown(world, at, [[by.x - at.x, by.z - at.z, 0.4], [lx, lz, (sprint ? 0.5 : 0) + 0.5 * by.knockback]]) };
+  return { mob: at.mob, crit, fx, who: { size: [at.halfWidth, at.height], air: !at.onGround }, path: thrown(world, at, [[by.x - at.x, by.z - at.z, 0.4], [lx, lz, (sprint ? 0.5 : 0) + 0.5 * by.knockback]]) };
 }
 
 /** Where pushes carry a body that does nothing against it. Each push: away from (x, z), so hard. */
