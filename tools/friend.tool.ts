@@ -34,7 +34,7 @@ it('friend', async () => {
   const res = all.map((_, i) => {
     let best = [0, Infinity];
     for (let lag = 0; lag < 1500; lag += 5) { let e = 0, n = 0; for (const [t, x, z] of saw[i]) { const w = at(way[1 - i], t - lag); if (w) { e += Math.hypot(w[0] - x, w[1] - z); n++; } } if (e / n < best[1]) best = [lag, e / n]; }
-    const step = (l: number[][]) => l.slice(1).map((v, k) => Math.hypot(v[1] - l[k][1], v[2] - l[k][2]) / Math.max(0.6, Math.min(1.6, (v[0] - l[k][0]) / 50))), st = step(saw[i]), mean = st.reduce((a, b) => a + b) / st.length;
+    const step = (l: number[][]) => l.slice(1).map((v, k) => Math.hypot(v[1] - l[k][1], v[2] - l[k][2])), st = step(saw[i]), mean = st.reduce((a, b) => a + b) / st.length;
     const part = (f: (v: number) => boolean) => `${(st.filter(f).length / st.length * 100).toFixed(1)}%`;
     return `seen ${best[0]} ms late, ${best[1].toFixed(2)} blocks off the way; steps: still ${part((v) => v < mean * 0.1)}, uneven (>40% off) ${part((v) => Math.abs(v - mean) > mean * 0.4)}, spread ${(Math.sqrt(st.reduce((a, v) => a + (v - mean) ** 2, 0) / st.length) / mean * 100).toFixed(0)}%`;
   });
