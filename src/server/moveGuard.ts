@@ -38,6 +38,8 @@ interface State {
   /** Pushes sent, not yet seen in a move; each may explain three, for something else may look like it first. */
   pushes: { v: Vec; add: boolean; until: number; uses: number }[];
   gaits: [Gait, Gait]; gaitTick: number;
+  /** The last tick of pistons that has explained a whole block in one move. */
+  lump: number;
   refused: number;
   fresh: boolean;
   own: boolean;
@@ -70,7 +72,7 @@ export class MoveGuard {
     let s = this.states.get(p.id);
     if (!s) {
       const g = this.gait(p);
-      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), refused: 0, fresh: true, own: false });
+      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false });
     }
     return s;
   }
@@ -102,17 +104,18 @@ export class MoveGuard {
     for (const m of all) this.shoves.push({ m, tick: this.tick() });
     if (this.shoves.length > 1024) this.shoves.splice(0, 512);
   }
-  /** How a piston may have moved this player just now: thrown off by slime, one way or more; null: there was none. */
-  private shovedNear(p: ServerPlayer): Vec[] | null {
+  /** How a piston may have moved this player just now: thrown off by slime, one way or more; null: there was none. `lump`: the first that went since the one that last pushed them a whole block in one move. */
+  private shovedNear(p: ServerPlayer, s: State): { ways: Vec[]; lump: number } | null {
     const since = this.tick() - (p.lag ? Math.min(LATE_TICKS, 10 + p.lag * 2) : LATE_TICKS);
-    let out: Vec[] | null = null;
+    let out: Vec[] | null = null, lump = -1;
     for (let i = this.shoves.length - 1; i >= 0 && this.shoves[i].tick >= since; i--) {
-      const { m } = this.shoves[i];
+      const { m, tick } = this.shoves[i];
       if (Math.abs(m.x + 0.5 - p.x) > 2.5 || Math.abs(m.z + 0.5 - p.z) > 2.5 || m.y > p.y + 3.5 || m.y < p.y - 2.5) continue;
       out ??= [{ vx: 0, vy: 0, vz: 0 }];
+      if (tick > s.lump) lump = tick;
       if (m.id === SLIME_BLOCK) { const d = heading(m); if (!out.some((v) => v.vx === DX[d] && v.vy === DY[d] && v.vz === DZ[d])) out.push({ vx: DX[d], vy: DY[d], vz: DZ[d] }); }
     }
-    return out;
+    return out && { ways: out, lump };
   }
 
   private changedNear(p: ServerPlayer, m: Move): boolean {
@@ -208,6 +211,8 @@ export class MoveGuard {
     const height = poseHeight(!!m.sneaking);
     const endOn = this.support(m.x, m.y, m.z), landed = dy <= 1e-6 && (endOn || this.support(p.x, m.y, p.z));
 
+    /** How fast they may have gone by themselves, whatever pushed them besides. */
+    let own = Infinity, ownUp = Infinity;
     /** Would these starting speeds explain the move? Gives the friction that follows it, or -1. */
     const explains = (vh: number, vv: number, extra: number, room = 0): number => {
       let up: number, accel: number, drag: number;
@@ -230,6 +235,7 @@ export class MoveGuard {
       }
       let far = vh + accel + extra;
       if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
+      own = far; ownUp = up;
       if (d > far + room + EPS) return -1;
       if (dy > up + room + EPS && !landed) {
         // A ledge: from the ground, or from what it lands on in this very tick.
@@ -240,7 +246,7 @@ export class MoveGuard {
     };
 
     const nudge = () => Math.min(4, this.crowd(p)) * 0.075;
-    let drag = explains(s.vh, s.vv, 0);
+    let drag = explains(s.vh, s.vv, 0), most = Infinity, mostUp = Infinity;
     if (drag < 0) {
       const extra = nudge();
       if (extra > 0) drag = explains(s.vh, s.vv, extra);
@@ -250,11 +256,13 @@ export class MoveGuard {
         drag = explains(Math.hypot(v.vx, v.vz) + (add ? s.vh : 0), v.vy + (add ? Math.max(0, s.vv) : 0), extra);
         if (drag >= 0) { s.pushes.splice(0, i); if (--s.pushes[0].uses <= 0) s.pushes.shift(); break; }
       }
-      const shoved = drag < 0 ? this.shovedNear(p) : null;
-      for (const v of shoved ?? []) {
+      const shoved = drag < 0 ? this.shovedNear(p, s) : null;
+      for (const v of shoved?.ways ?? []) {
         // Pushed by a block, on top of how they went; slime gives them its own pace as well, which lasts.
         const vh = Math.max(s.vh, Math.hypot(s.vh, Math.hypot(v.vx, v.vz))), vv = Math.max(s.vv, v.vy);
-        if ((drag = explains(vh, vv, extra, 0.52)) < 0) continue;
+        // (Half a block a tick; but if the way and its end reach them together, all of it at once: that, once for each time a piston goes.)
+        if ((drag = explains(vh, vv, extra, 0.52)) < 0 && shoved!.lump >= 0 && (drag = explains(vh, vv, extra, 1.04)) >= 0) { s.lump = shoved!.lump; most = own; mostUp = ownUp; }
+        if (drag < 0) continue;
         if (v.vx || v.vy || v.vz) s.pushes.push({ v, add: true, until: t + 5, uses: 3 });
         break;
       }
@@ -268,9 +276,9 @@ export class MoveGuard {
     if (dy < -4 || (!this.through(p, m, height, s.ground || landed, s.vv) && !this.changedNear(p, m))) return this.refuse(p, m, s, 'through');
 
     const onGround = m.onGround && (landed || endOn);
-    s.vh = d * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
+    s.vh = Math.min(d, most) * drag * (flying || water || lava ? 1 : groundSpeed(this.world, m, g.soul));
     // Caught in a web, all motion is lost; and slime turns a fall round.
-    const kept = caught >= 0 ? 0 : !onGround ? dy : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
+    const kept = caught >= 0 ? 0 : !onGround ? Math.min(dy, mostUp) : !m.sneaking && onto(this.world, m) === SLIME_BLOCK ? Math.max(0, -s.vv, -dy) + 0.01 : 0;
     if (water || lava) s.vv = Math.max(kept * 0.8 - 0.02, 0.3);
     else {
       s.vv = (kept - gravityOf(GRAVITY, g.feather, kept)) * DRAG;

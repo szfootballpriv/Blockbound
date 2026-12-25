@@ -1,9 +1,24 @@
 import { DX, DY, DZ } from '../world/signals';
-import type { Shove } from '../world/moving';
+import type { Moving, Shove } from '../world/moving';
 import { collectCollisions, slideAlong, type BlockSource, type Box } from './physics';
 
 /** How far something has been pushed in this tick, by axis. */
 export interface Shoved { tick: number; by: [number, number, number] | number[] }
+/** How far in each half of a push whose end came before its time: each half is a tick of its own, though both are done in one. */
+export class CutPushes {
+  private tick = -1;
+  private sums = new Map<string, Shoved>();
+  /** `push` as for a block that goes on by itself; what is left of its way, all of it now. */
+  rest(m: Moving, tick: number, push: (m: Moving, from: number, step: number, so: Shoved) => void): void {
+    if (this.tick !== tick) { this.tick = tick; this.sums.clear(); }
+    for (let p = m.now; p < 1; p += 0.5) {
+      const k = `${m.group}:${p}`;
+      let so = this.sums.get(k);
+      if (!so) this.sums.set(k, so = { tick, by: [0, 0, 0] });
+      push(m, p, 0.5, so);
+    }
+  }
+}
 /** However many blocks push at once, nothing goes further in a tick than this (vanilla limitPistonMovement). */
 const MOST = 0.51;
 

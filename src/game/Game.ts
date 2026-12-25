@@ -15,7 +15,7 @@ import type { RemoteLink } from '../net/RemoteLink';
 import { ChunkRenderer } from '../engine/ChunkRenderer';
 import { MovingView } from '../engine/MovingView';
 import { heading, shoveOf, type Moving } from '../world/moving';
-import { shoveBody, type Shoved } from '../player/shove';
+import { CutPushes, shoveBody, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
 import { WorldBorder } from '../engine/WorldBorder';
@@ -1732,19 +1732,20 @@ export class Game {
 
   /** Blocks that went a step in this tick push the player, slime throws them. */
   private pushedAlong(): void {
-    for (const m of this.world.moving) if (m.now > m.was) this.pushedBy(m, m.was, m.now - m.was);
+    if (this.shoved.tick !== this.ticks) this.shoved = { tick: this.ticks, by: [0, 0, 0] };
+    for (const m of this.world.moving) if (m.now > m.was) this.pushedBy(m, m.was, m.now - m.was, this.shoved);
   }
   /** From afar the rest of a push may come together with its end. */
-  private cutShort = (m: Moving): void => { for (let p = m.now; p < 1; p += 0.5) this.pushedBy(m, p, 0.5); };
+  private cutShort = (m: Moving): void => this.cuts.rest(m, this.ticks, (...push) => this.pushedBy(...push));
+  private cuts = new CutPushes();
   private shoved: Shoved = { tick: -1, by: [0, 0, 0] };
-  private pushedBy(m: Moving, from: number, step: number): void {
+  private pushedBy(m: Moving, from: number, step: number, so: Shoved): void {
     const p = this.physics, h = PLAYER_WIDTH / 2, ht = poseHeight(p.crouching);
     if (this.mode === 'spectator' || this.mount || this.sleeping || this.trip || this.state === 'dead' || Math.abs(p.x - m.x - 0.5) > 3 || Math.abs(p.z - m.z - 0.5) > 3 || Math.abs(p.y - m.y) > 4) return;
     const all = shoveOf(m, from, step, { minX: p.x - h, minY: p.y, minZ: p.z - h, maxX: p.x + h, maxY: p.y + ht, maxZ: p.z + h }, p.onGround);
     if (!all) return;
-    if (this.shoved.tick !== this.ticks) this.shoved = { tick: this.ticks, by: [0, 0, 0] };
     this.world.moving.skip = heading(m);
-    try { for (const s of all) shoveBody(this.world, p, h, ht, s, this.shoved); } finally { this.world.moving.skip = -1; }
+    try { for (const s of all) shoveBody(this.world, p, h, ht, s, so); } finally { this.world.moving.skip = -1; }
   }
 
   private *bodies() { yield* this.mobs.bodies(); yield* this.others.bodies(); }
