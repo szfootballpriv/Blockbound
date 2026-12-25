@@ -40,10 +40,10 @@ export class GalleryMenu {
       <div class="btn-row"><button class="btn" data-action="back" data-main>Done</button></div>`, 'gallery'), turn = this.turn, s = host.settings();
     el.querySelector('[data-action=back]')!.addEventListener('click', () => { this.turn++; back(); });
     const length = el.querySelector<HTMLButtonElement>('[data-action=length]')!, also = el.querySelector<HTMLButtonElement>('[data-action=also]')!;
-    length.textContent = !host.canClip() ? 'Clips: Not Available' : s.clips ? `Clips: Last ${clipName(s.clips)}` : 'Clips: OFF';
+    length.textContent = !host.canClip() ? 'Clips: Not Available' : s.clips ? `Clips: ${clipName(s.clips)}` : 'Clips: OFF';
     length.disabled = !host.canClip();
     length.addEventListener('click', () => this.menus.mods(() => void this.open(back), host.inGame()));
-    const sayAlso = () => { also.textContent = `Also to Downloads: ${s.clipDownload ? 'ON' : 'OFF'}`; };
+    const sayAlso = () => { also.textContent = `Download Too: ${s.clipDownload ? 'ON' : 'OFF'}`; };
     also.addEventListener('click', () => { s.clipDownload = !s.clipDownload; sayAlso(); host.changed('clipDownload'); });
     sayAlso();
     const wall = el.querySelector<HTMLElement>('.gal-wall')!, sum = el.querySelector<HTMLElement>('.gal-sum')!;
@@ -85,7 +85,7 @@ export class GalleryMenu {
     newer.addEventListener('click', () => void saved().then(() => this.watch(all, i - 1, back)));
     get('back').addEventListener('click', () => void saved().then(wall));
     // Asked once more before it is gone for good.
-    let sure = 0;
+    let sure = -Infinity;
     const away = get<HTMLButtonElement>('delete');
     away.addEventListener('click', () => {
       if (performance.now() - sure > 4000) {
@@ -107,7 +107,7 @@ export class GalleryMenu {
     const file = () => new File([film], fileName({ name: name.value.trim(), at: c.at }), { type: 'video/mp4' }), pass = get<HTMLButtonElement>('share'), keep = get<HTMLButtonElement>('download');
     keep.disabled = false;
     keep.addEventListener('click', () => { void saved(); download(file()); about.textContent = 'It is in your downloads.'; });
-    if (!canShare(file())) { pass.textContent = 'Share: Not Here'; pass.title = 'This browser cannot share videos. Download it, and send the file.'; return; }
+    if (!canShare(file())) { pass.textContent = 'Share: Not Here'; pass.classList.remove('go'); pass.title = 'This browser cannot share videos. Download it, and send the file.'; return; }
     pass.disabled = false;
     pass.addEventListener('click', () => {
       video.pause();

@@ -11,7 +11,7 @@ test('a file missing for a moment: the page says so, comes back by itself, and s
   await expect(page.locator('[data-screen=main]')).toBeVisible();
   // The next time counts from the beginning again.
   expect(await page.evaluate(() => sessionStorage.getItem('blockbound.missing'))).toBeNull();
-  await expect(page.locator('.version')).toHaveText(/^BLOCKBOUND 0\.9\.0 \(Update 9\.4\)$/);
+  await expect(page.locator('.version')).toHaveText(/^BLOCKBOUND 0\.9\.0 \(Update 9\.5\)$/);
 });
 
 test('a file missing for good: said plainly, and the page does not go round for ever', async ({ page }) => {

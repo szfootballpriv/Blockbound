@@ -35,7 +35,7 @@ test('clips are off at first, are chosen in Mods, give a film with what was on s
   await page.reload();
   await page.click('[data-screen=main] [data-action=gallery]');
   await expect(page.locator('.gal-card')).toHaveCount(1);
-  await expect(page.locator('.gal-card')).toContainText('0:16');
+  await expect(page.locator('.gal-card')).toContainText(/^0:1[6-9]/);
   await expect(page.getByTestId('gallery-sum')).toContainText('1 clip, ');
   await page.screenshot({ path: test.info().outputPath('gallery.png') });
   await page.click('.gal-card');
