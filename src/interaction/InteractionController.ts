@@ -265,10 +265,11 @@ export class InteractionController {
 
   /**
    * Attack strength 0-1 (vanilla getAttackStrengthScale): `a` is added to the
-   * tick count (the hand uses 1, the crosshair indicator 0).
+   * tick count (the hand uses 1, the crosshair indicator 0). Its speed is that
+   * of what was held at the last tick, as in vanilla (see GameServer.blow).
    */
   attackStrength(a = 0): number {
-    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held(), this.ctx.haste?.(), this.ctx.fatigue?.())));
+    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.lastHeld, this.ctx.haste?.(), this.ctx.fatigue?.())));
   }
 
   /** Someone in reach and a weapon slow enough to wait for (vanilla: a delay over 5 ticks) fully recharged. */

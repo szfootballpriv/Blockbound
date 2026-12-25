@@ -2529,12 +2529,15 @@ export class GameServer {
   blow(p: ServerPlayer, target: TargetKind): Blow {
     const held = p.inventory.selectedStack();
     const item = held ? getItem(held.item) : undefined;
-    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item, levelOf(p, 'haste'), levelOf(p, 'mining_fatigue'))));
+    // vanilla: what a weapon gives its bearer (its damage and its speed) changes once a tick, so a blow in the very moment of
+    // changing hands still has that of the thing before, while its enchantments and its smash are the new one's: attribute swapping.
+    const base = (p.lastHeld ? getItem(p.lastHeld)?.tool?.attackDamage : undefined) ?? 1;
+    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(p.lastHeld, levelOf(p, 'haste'), levelOf(p, 'mining_fatigue'))));
     p.attackTicker = 0;
     const strong = f > 0.9;
     const sprintHit = p.sprinting && strong;
     const crit = strong && p.stats.fallDistance > 0 && !p.onGround && p.riding === null && !isClimbing(this.world, p) && !isInWater(this.world, p) && !p.sprinting && !p.stats.effects.has('blindness');
-    const plain = playerAttackDamage(Math.max(0, (item?.tool?.attackDamage ?? 1) + attackBonus((id) => p.stats.effects.get(id))), f, crit);
+    const plain = playerAttackDamage(Math.max(0, base + attackBonus((id) => p.stats.effects.get(id))), f, crit);
     // A mace that comes down from above strikes the harder the further it fell.
     const fell = item?.tool?.kind === 'mace' && p.stats.fallDistance > SMASH_FROM ? p.stats.fallDistance : 0, smash = smashDamage(fell, enchantLevel(held, 'density')) * (crit ? 1.5 : 1);
     // What the enchantments add grows with the strength of the blow, but not with a critical one.

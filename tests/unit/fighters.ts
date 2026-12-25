@@ -23,7 +23,8 @@ export function field() {
       p, msgs, inv,
       send: (m: ClientMessage) => server.handle(id, structuredClone(m)),
       of: <T extends ServerMessage['t']>(t: T) => msgs.filter((m): m is Extract<ServerMessage, { t: T }> => m.t === t),
-      hold: (s: ItemStack | null) => { inv.slots[inv.selected] = s; },
+      /** In hand, and for a while already: its speed and damage count (see `GameServer.blow`). */
+      hold: (s: ItemStack | null) => { inv.slots[inv.selected] = s; p.lastHeld = s?.item ?? null; },
       off: (s: ItemStack | null) => { inv.offhand = s; },
       held: () => inv.selectedStack(),
       arrows: () => inv.slots.reduce((n, s) => n + (s?.item === 'blockbound:arrow' ? s.count : 0), 0) + (inv.offhand?.item === 'blockbound:arrow' ? inv.offhand.count : 0),

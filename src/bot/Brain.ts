@@ -17,11 +17,12 @@ export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat'
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number; charges: number; jabs: number;
+  dives: number; smashes: number; swaps: number; lunges: number;
   cocoons: number; meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
   drinks: number; healsThrown: number; buffsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
+const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, dives: 0, smashes: 0, swaps: 0, lunges: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
@@ -148,6 +149,8 @@ export class Brain implements Player {
     this.hurtTimes = [];
     this.lanceFrom = -1;
     this.lanceAgain = 0;
+    this.dive = null;
+    this.diveAgain = this.lungeAgain = 0;
     this.linedUp = this.nextThought = this.nextTrick = this.volley = this.noBowUntil = this.stuckFor = this.hurtNow = this.throws = this.nextThrow = this.noThrowUntil = this.noAsideUntil = 0;
     this.prepared = false;
     this.doing = 'wait';
@@ -173,7 +176,7 @@ export class Brain implements Player {
     let best = -1, most = 0;
     for (let i = 0; i < 9; i++) {
       const t = me.inventory.slots[i] && getItem(me.inventory.slots[i]!.item)?.tool;
-      if (!t || (t.kind !== 'sword' && t.kind !== 'axe')) continue;
+      if (!t || (t.kind !== 'sword' && t.kind !== 'axe' && t.kind !== 'mace')) continue;
       // Hits closer together than the half second of immunity are lost.
       const sharp = enchantLevel(me.inventory.slots[i], 'sharpness');
       const rate = (t.attackDamage + (sharp ? 0.5 + 0.5 * sharp : 0)) * Math.min(t.attackSpeed, 2);
@@ -204,6 +207,7 @@ export class Brain implements Player {
     if (this.bag) { this.rummage(me, b, gap); if (this.bag) return; }
     if (this.cocoon) { input.use = this.sitTight(me, b); if (this.cocoon) return; input.use = false; }
     if (this.rescue(me, b, gap)) { this.potion = null; return; }
+    if (this.dive) { if (b && this.plunge(me, b)) return; this.dive = null; this.diveAgain = now + 25 + Math.floor(this.rand() * 60); }
     if (this.potion) { input.use = this.playPotion(me, b, gap); this.unstick(me); return; }
     if (this.trick) { this.playTrick(me, b); return; }
     this.heed(me);
@@ -465,6 +469,8 @@ export class Brain implements Player {
     const reach = REACH - s.reachShort;
     const spear = this.slot(me, (i) => getItem(i)?.tool?.kind === 'spear'), lance = spear >= 0 ? this.lance(me, b, gap, spear) : null;
     if (lance !== null) return lance;
+    if (this.goesUp(me, b, gap)) return false;
+    if (this.lungesIn(me, b, gap)) return false;
     // How far the rival's body really is from the eye.
     const near = Math.max(0, gap - 0.3);
     const seen = b.inView;
@@ -529,6 +535,9 @@ export class Brain implements Player {
     // With a critical coming, wait for the fall (but not for ever).
     const hold = critting && !falling && now < this.critUntil - 1;
     if (lined && ready && !hold && !use && it.eating === null && this.linedUp > s.clickDelay && (!guarded || axe || this.behind(b, p.x, p.z))) {
+      // The mace with Breach for just this blow: the damage and the speed are still those of the weapon before.
+      const breach = guarded ? -1 : this.enchanted(me, 'mace', 'breach');
+      if (breach >= 0 && breach !== me.inventory.selected && this.chance(s.swap)) { me.selectSlot(breach); this.habits.swaps++; }
       input.press('attack');
       this.linedUp = 0;
       this.hitAt = now;
@@ -628,6 +637,104 @@ export class Brain implements Player {
     this.go(me, ux * fwd + uz * along, uz * fwd - ux * along, fwd > 0 && gap > 5);
     this.unstick(me);
     return false;
+  }
+
+  /** The slot of a weapon of a kind with an enchantment on it, or -1. */
+  private enchanted(me: BotClient, kind: string, ench: 'breach' | 'lunge'): number {
+    for (let i = 0; i < 9; i++) { const st = me.inventory.slots[i]; if (st && getItem(st.item)?.tool?.kind === kind && enchantLevel(st, ench)) return i; }
+    return -1;
+  }
+
+  private lungeAgain = 0;
+  /** From some way off: the ready weapon changed for a spear with Lunge in the moment of the jab, which carries one there at once. */
+  private lungesIn(me: BotClient, b: Belief, gap: number): boolean {
+    const now = me.ticks, p = me.physics, it = me.interaction;
+    if (now < this.lungeAgain || gap < 4 || gap > 11 || !b.inView || it.eating !== null || it.attackStrength(0) < 1 || me.stats.food < 7 || p.inWater) return false;
+    const spear = this.enchanted(me, 'spear', 'lunge');
+    if (spear < 0 || spear === me.inventory.selected || !clearRun(this.world, p.x, p.y, p.z, b.x, b.z)) return false;
+    this.faceRival(me, b);
+    if (Math.abs(wrap(Math.atan2(-(b.x - p.x), -(b.z - p.z)) - me.yaw)) > 0.12) return false;
+    this.lungeAgain = now + 30 + Math.floor(this.rand() * 30);
+    if (!this.chance(this.skill.swap)) return false;
+    me.selectSlot(spear);
+    me.input.press('attack');
+    this.habits.lunges++;
+    this.go(me, b.x - p.x, b.z - p.z, true);
+    return true;
+  }
+
+  /** On the way up on a wind charge, and down again with the mace. */
+  private dive: { since: number; up: boolean; top: number; still: number; stunned: number } | null = null;
+  private diveAgain = 0;
+  /** Is there a mace, a wind charge, room above and somebody to land on? */
+  private goesUp(me: BotClient, b: Belief, gap: number): boolean {
+    const now = me.ticks, p = me.physics;
+    if (now < this.diveAgain || !p.onGround || p.inWater || gap > 7 || !b.inView || me.interaction.eating !== null || me.coolingDown(id('wind_charge')) > 0) return false;
+    if (!this.has(me, id('wind_charge')) || this.diver(me) < 0) return false;
+    this.diveAgain = now + 40;
+    for (let y = 2; y <= 10; y++) if (!Number.isNaN(COLLISION[this.world.getBlock(Math.floor(p.x), Math.floor(p.y + y), Math.floor(p.z)) * 6])) return false;
+    if (!this.chance(this.skill.mace)) return false;
+    this.dive = { since: now, up: false, top: p.y, still: 0, stunned: -100 };
+    this.habits.dives++;
+    return this.plunge(me, b);
+  }
+  /** The mace to come down with: rather the one made for it. */
+  private diver(me: BotClient): number {
+    let best = -1, most = -1;
+    for (let i = 0; i < 9; i++) {
+      const st = me.inventory.slots[i];
+      if (!st || getItem(st.item)?.tool?.kind !== 'mace') continue;
+      const worth = 1 + enchantLevel(st, 'density') + enchantLevel(st, 'wind_burst');
+      if (worth > most) { most = worth; best = i; }
+    }
+    return best;
+  }
+
+  /** One tick of it; false once it is over. */
+  private plunge(me: BotClient, b: Belief): boolean {
+    const d = this.dive!, now = me.ticks, s = this.skill, p = me.physics, it = me.interaction, mace = this.diver(me);
+    if (mace < 0) return false;
+    if (!d.up) {
+      // A wind charge at one's own feet, and a jump with it.
+      const winds = this.slot(me, (i) => i === id('wind_charge'));
+      if (winds < 0 || now - d.since > 14 || it.eating !== null) return false;
+      me.selectSlot(winds);
+      this.turn(me, Math.atan2(-(b.x - p.x), -(b.z - p.z)), -1.55, true);
+      if (me.pitch < -1.35 && p.onGround) { me.input.press('use'); me.input.jump = true; d.up = true; d.since = now; d.top = p.y; }
+      return true;
+    }
+    if (p.vy > 0) d.top = p.y; else d.top = Math.max(d.top, p.y);
+    d.still = p.onGround ? d.still + 1 : 0;
+    if (now - d.since > 6 && d.still > 1) return false; // down again
+    if (now - d.since > 160 || p.inWater) return false;
+    // Over to where they will be.
+    const lead = Math.min(8, 2 + Math.max(0, p.y - b.y)), x = b.x + b.vx * lead * s.foresight, z = b.z + b.vz * lead * s.foresight, dx = x - p.x, dz = z - p.z;
+    this.faceRival(me, b);
+    const over = Math.hypot(dx, dz);
+    if (over > 0.8) this.steer(me, dx, dz); else if (Math.hypot(p.vx, p.vz) > 0.12) this.steer(me, -p.vx, -p.vz);
+    const fell = d.top - p.y, guarded = b.shieldUp && b.shieldTicks >= s.reaction && facing(b, p.x, p.z) > 0, axe = this.slot(me, (i) => getItem(i)?.tool?.kind === 'axe');
+    // Good fighters keep the harder weapon in hand till the last moment.
+    const swaps = s.swap >= 0.5, hard = swaps ? (axe >= 0 ? axe : this.weapon(me, false)) : mace;
+    if (it.eating === null) me.selectSlot(hard >= 0 ? hard : mace);
+    const e = it.entityTarget;
+    if (!e || !me.isFoe(e.id) || e.distance > REACH - s.reachShort * 0.5 || p.vy >= 0 || fell < 1.7 || it.eating !== null) return true;
+    if (guarded && now - d.stunned > 20) {
+      // A shield takes even this: the axe first, and the mace right after it.
+      if (axe >= 0 && swaps) { me.selectSlot(axe); me.input.press('attack'); d.stunned = now; this.habits.axeSwaps++; }
+      return true;
+    }
+    if (me.inventory.selected !== mace) { me.selectSlot(mace); this.habits.swaps++; }
+    me.input.press('attack');
+    this.hitAt = now;
+    this.habits.smashes++;
+    return true;
+  }
+  /** Keys for a direction, in the air: there is nothing to walk round. */
+  private steer(me: BotClient, dx: number, dz: number): void {
+    const eighth = Math.round(wrap(Math.atan2(-dx, -dz) - me.yaw) / (Math.PI / 4)), f = Math.cos(eighth * Math.PI / 4), st = Math.sin(eighth * Math.PI / 4);
+    me.input.forward = Math.abs(f) < 0.3 ? 0 : Math.sign(f);
+    me.input.strafe = Math.abs(st) < 0.3 ? 0 : Math.sign(st);
+    me.input.sprint = me.input.forward > 0;
   }
 
   private runRoll = { until: 0, on: true };

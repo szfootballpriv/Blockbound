@@ -122,7 +122,7 @@ describe('the fully enchanted kit', () => {
       for (const f of fits) if (!has.includes(f.id) && f.id !== 'knockback') expect(has.some((h) => !compatible(h, f.id)), `${x.item} lacks ${f.id}`).toBe(true);
       for (const p of has) for (const q of has) if (p !== q) expect(compatible(p, q)).toBe(true);
     }
-    expect(seen).toBe(11); // four of armor, sword, axe, spear, bow, crossbow, shield, flint and steel
+    expect(seen).toBe(13); // four of armor, sword, axe, spear, two maces, bow, crossbow, shield, flint and steel
     const of = (id: string) => all.find((x) => x.item === `blockbound:${id}`)!.ench;
     expect(of('netherite_sword')).toEqual({ sharpness: 5, sweeping_edge: 3, fire_aspect: 2, looting: 3, unbreaking: 3, mending: 1 });
     expect(of('diamond_spear')).toMatchObject({ sharpness: 5, lunge: 3, unbreaking: 3, mending: 1 });

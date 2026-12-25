@@ -28,7 +28,7 @@ function setup() {
     const send = (m: ClientMessage) => server.handle(id, structuredClone(m));
     const move = (over: Partial<Extract<ClientMessage, { t: 'move' }>> = {}) => send({ t: 'move', x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: 0, flying: false, onGround: true, sprinting: false, sneaking: false, jumped: false, tp: undefined, ...over } as ClientMessage);
     const of = <T extends ServerMessage['t']>(t: T) => msgs.filter((m): m is Extract<ServerMessage, { t: T }> => m.t === t);
-    return { p, msgs, send, move, of, hold: (s: ItemStack | null) => { p.inventory.slots[p.inventory.selected] = s; } };
+    return { p, msgs, send, move, of, hold: (s: ItemStack | null) => { p.inventory.slots[p.inventory.selected] = s; p.lastHeld = s?.item ?? null; } }; // (for a while already: see GameServer.blow)
   };
   // Two blocks apart, facing each other: yaw 0 looks towards -z.
   const a = make('a', 2.5, 0), b = make('b', 0.5, Math.PI);

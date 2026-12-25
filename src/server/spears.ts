@@ -63,13 +63,13 @@ function stab(server: GameServer, p: ServerPlayer, f: Fighter, weapon: ItemStack
 export function jab(server: GameServer, p: ServerPlayer): void {
   const weapon = p.inventory.selectedStack(), tool = weapon ? getItem(weapon.item)?.tool : undefined;
   if (!weapon || tool?.kind !== 'spear' || p.stats.dead || p.sleeping || p.using) return;
-  // (A tick or two of leeway: the client counts its own.)
-  if (p.attackTicker + 2 < attackStrengthDelay(weapon.item, (p.stats.effects.get('haste')?.amplifier ?? -1) + 1, (p.stats.effects.get('mining_fatigue')?.amplifier ?? -1) + 1)) return;
+  // (A tick or two of leeway: the client counts its own. As with every blow, speed and damage are of what was held at the last tick: see GameServer.blow.)
+  if (p.attackTicker + 2 < attackStrengthDelay(p.lastHeld, (p.stats.effects.get('haste')?.amplifier ?? -1) + 1, (p.stats.effects.get('mining_fatigue')?.amplifier ?? -1) + 1)) return;
   p.attackTicker = 0;
   server.playerSync.event(p, 'swing');
   server.fxAt('spearJab', p.x, p.y + 1.4, p.z, tool.tier?.name === 'wooden' ? 1 : 0);
   let any = false;
-  const base = Math.max(0, tool.attackDamage + server.attackBonusOf(p));
+  const base = Math.max(0, ((p.lastHeld ? getItem(p.lastHeld)?.tool?.attackDamage : undefined) ?? 1) + server.attackBonusOf(p));
   for (const f of inLine(server, p)) if (stab(server, p, f, weapon, base + bonusDamage(weapon, targetKind(f)), { hurt: true, push: true, unseat: false })) { any = true; server.damageHeldItem(p, 1); if (p.inventory.selectedStack() !== weapon) break; }
   if (any) server.fxAt('spearHit', p.x, p.y + 1.4, p.z, tool.tier?.name === 'wooden' ? 1 : 0);
   // Lunge (vanilla post_piercing_attack): whoever is on their own feet, out of the water and not hungry is carried along.

@@ -1,5 +1,5 @@
 import { ARENA_NAMES, ARENAS } from '../pvp/arena';
-import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TIME_LIMITS, WEB_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
+import { ARMORS, ARROW_AMOUNTS, BOT_LEVELS, DEFAULT_LAYOUT, DRINKS, ENCHANT_LEVELS, FOODS, GAP_AMOUNTS, HEAL_AMOUNTS, KNOCK_LEVELS, LONG_AMOUNTS, MACES, PIECES, PRESETS, ROUNDS, SNOWBALL_AMOUNTS, SPLASHES, STRENGTH_AMOUNTS, TEAMS, TIERS, TIME_LIMITS, WEB_AMOUNTS, WIND_AMOUNTS, cleanLayout, cleanSetup, kitArmor, kitPieces, laidOut, placed, teamSizes, type KitLayout, type MatchSetup, type Piece, type Teams } from '../pvp/kit';
 import { LEVEL_NAMES, type MatchView } from '../pvp/PvpSession';
 import { DRILL_MODES, DRILL_SPEEDS, cleanDrill, type Drill } from '../pvp/training';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, OFFHAND_SLOT } from '../inventory/Inventory';
@@ -48,6 +48,8 @@ const CHOICES: Choice<keyof MatchSetup>[] = [
   choice(tiered('sword', 'Sword')),
   choice(tiered('axe', 'Axe')),
   choice(tiered('spear', 'Spear')),
+  choice<'mace'>({ key: 'mace', label: 'Mace', values: MACES, text: (v) => ({ none: 'None', density: 'Density', breach: 'Breach', both: 'Both' })[v], icon: (v) => ['mace', v === 'none'] }),
+  choice<'winds'>({ key: 'winds', label: 'Wind Charges', values: WIND_AMOUNTS, text: (v) => (v ? `${v}` : 'None'), icon: (v) => ['wind_charge', !v] }),
   choice<'ench'>({ key: 'ench', label: 'Enchantments', values: ENCHANT_LEVELS, text: (v) => ({ none: 'None', light: 'Light', strong: 'Strong', max: 'Maximum', full: 'Full' })[v], icon: (v) => [v === 'none' ? 'book' : 'enchanted_book', v === 'none'], when: (s) => s.armor !== 'none' || s.sword !== 'none' || s.axe !== 'none' || s.spear !== 'none' || s.bow || s.crossbow || s.shield || s.flint }),
   choice<'knock'>({ key: 'knock', label: 'Sword Knockback', values: KNOCK_LEVELS, text: (v) => ['None', 'I', 'II'][v], icon: (v) => ['iron_sword', !v], when: (s) => s.sword !== 'none' }),
   choice(yes('shield', 'Shield', 'shield')),
