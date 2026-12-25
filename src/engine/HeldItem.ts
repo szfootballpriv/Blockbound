@@ -339,7 +339,7 @@ export class HeldItem {
     const def = getItem(item), model = itemModel(item);
     const kinds = def?.use === 'block' ? (use?.kind === 'block' ? SHIELD_UP : SHIELD) : model.cube ? CUBE : def?.loads ? CROSSBOW : def?.use === 'fish' || def?.use === 'lure' ? ROD : def?.tool || item === 'blockbound:bow' ? TOOL : FLAT;
     const d = kinds[hand === 'main' ? 0 : 1];
-    this.tr(d.t[0] / 16, d.t[1] / 16, d.t[2] / 16);
+    this.tr(d.t[0] / 16, (d.t[1] + (model.thin ? 4.2 : 0)) / 16, d.t[2] / 16); // (vanilla thin_block: plates and carpets are held higher)
     this.mul(this.t.makeRotationFromEuler(new THREE.Euler(d.r[0] * DEG, d.r[1] * this.side * DEG, d.r[2] * this.side * DEG, 'XYZ')));
     this.mul(this.t.makeScale(d.s, d.s, d.s));
   }

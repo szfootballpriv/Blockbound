@@ -20,6 +20,8 @@ export interface ItemModel {
   geometry: THREE.BufferGeometry;
   /** True for block cubes, false for flat sprites. */
   cube: boolean;
+  /** A plate or a carpet: held higher, or nobody would see it. */
+  thin?: boolean;
   /** The shape as it lies on the ground, where it differs. */
   ground?: THREE.BufferGeometry;
 }
@@ -93,11 +95,12 @@ function chestModel(lock = 'chest_lock'): THREE.BufferGeometry {
   return b.build();
 }
 
-/** A block made of boxes, as it stands in the world. */
-function boxesModel(id: number): THREE.BufferGeometry {
+/** A block made of boxes, as it stands in the world, or of others with its pictures. */
+function boxesModel(id: number, as?: readonly [number, number, number, number, number, number]): THREE.BufferGeometry {
   const b = new Builder(), white = [1, 1, 1], p = (x: number, y: number, z: number) => [x / 16 - 0.5, y / 16 - 0.5, z / 16 - 0.5];
   const q = (u0: number, v0: number, u1: number, v1: number) => [[u0 / 16, v1 / 16], [u1 / 16, v1 / 16], [u1 / 16, v0 / 16], [u0 / 16, v0 / 16]];
-  for (const { box: [x0, y0, z0, x1, y1, z1], tiles } of BLOCK_BOXES[id]!) {
+  for (const { box, tiles } of BLOCK_BOXES[id]!) {
+    const [x0, y0, z0, x1, y1, z1] = as ?? box;
     const [e, w, u, d, s, n] = tiles.map((t) => (t ? tileIndex(t) : -1));
     if (u >= 0) b.quad(p(x0, y1, z1), p(x1, y1, z1), p(x1, y1, z0), p(x0, y1, z0), [0, 1, 0], q(x0, z0, x1, z1), u, white);
     if (d >= 0) b.quad(p(x0, y0, z0), p(x1, y0, z0), p(x1, y0, z1), p(x0, y0, z1), [0, -1, 0], q(x0, 16 - z1, x1, 16 - z0), d, white);
@@ -267,7 +270,8 @@ export function itemModel(itemId: string): ItemModel {
     if (flat) {
       model = { geometry: spriteModel(flat, iconTinted(item, flat) ? tintColor(def.tint) : [1, 1, 1]), cube: false };
     } else {
-      model = blockModel(def.id);
+      // (vanilla button_inventory: one that nobody has pressed, in the middle of its block.)
+      model = def.name.endsWith('_button') ? { geometry: boxesModel(def.id, [5, 6, 6, 11, 10, 10]), cube: true } : blockModel(def.id);
     }
   } else if (item?.use === 'block') {
     const geometry = shieldModel();
@@ -277,6 +281,7 @@ export function itemModel(itemId: string): ItemModel {
   } else {
     model = { geometry: cubeModel(BLOCKS[1]), cube: true };
   }
+  if (item && item.block !== null && model.cube && (BLOCKS[item.block].renderType === 'carpet' || itemId.endsWith('_pressure_plate'))) model = { ...model, thin: true };
   cache.set(itemId, model);
   return model;
 }
