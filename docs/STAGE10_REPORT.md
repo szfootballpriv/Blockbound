@@ -11,7 +11,7 @@ Every place follows from the world's seed alone. "One in" is the size of the fie
 | Structure | Where | One in | What is there |
 | --- | --- | --- | --- |
 | Village: plains, desert, savanna, taiga, snowy | Plains, sunflower plains, meadow, desert, savanna, taiga, snowy plains | 34 | Five peoples with their own houses, workplaces, farms, paths, lamps, a meeting place with a bell; villagers, iron golem, cats, animals |
-| Pillager outpost | Open land and mountains, never near a village | 32, a fifth of them | Watchtower with a chest, tents, cages (golem or allays' place), pillagers with a captain |
+| Pillager outpost | Open land and mountains, never near a village | 32, a fifth of them | Watchtower with a chest, tents, cages, one with an iron golem, pillagers with a captain |
 | Woodland mansion | Dark forest | 80 | Three floors of different rooms, hidden rooms; vindicators, evokers, vexes |
 | Desert pyramid | Desert | 32 | Four chests over a pressure plate with TNT; suspicious sand |
 | Jungle temple | Jungle, bamboo jungle | 32 | Tripwires with arrow dispensers, a riddle of three levers, a hidden chest |
@@ -60,7 +60,7 @@ A chest's contents come from the world's seed. They are made once, when it is fi
 ## 6. Exploring
 
 - **Maps** are drawn while you walk, show players, can be copied, made bigger and locked at the cartography table, and are the same for everybody who holds one.
-- **Treasure maps** from shipwrecks and ocean ruins lead to buried treasure; **explorer maps** from cartographers to villages, temples, monuments, mansions and trial chambers.
+- **Treasure maps** from shipwrecks and ocean ruins lead to buried treasure; **explorer maps** from cartographers to villages, jungle temples, witch huts, monuments, mansions and trial chambers.
 - **Archaeology:** a brush gets things out of suspicious sand and gravel.
 - **The air of a place:** mansions, strongholds, mineshafts, temples, monuments and ancient cities have quiet sounds of their own. The deep city goes dark when a shrieker calls.
 
