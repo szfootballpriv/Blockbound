@@ -75,6 +75,7 @@ import { ILLAGERS, tickEvoker, tickVex, vexLife } from './illagers';
 import type { Hive } from '../hive';
 import { loadBee, newBee, sting, tickBee } from './bee';
 import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
+import type { MapKind } from '../../game/maps';
 import { cleanName, copyStack, sanitize, type ItemStack } from '../../inventory/Inventory';
 import { tickCamel, standAtOnce } from './camel';
 import { CREEP, DASH } from './cat';
@@ -150,6 +151,9 @@ export interface MobHost {
   /** A warden's shout, `n` blocks along (dx, dy, dz); darkness about a place; something died (true: a catalyst has what it knew). */
   shout?(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number): void;
   darken?(x: number, y: number, z: number, range: number): void;
+  /** A map to somewhere, made near (x, z); and does the one on offer lead anywhere? */
+  chart?(kind: MapKind, x: number, z: number): ItemStack | null;
+  leads?(s: ItemStack): boolean;
   died?(m: Mob, xp: number, by: string | null): boolean;
   curse?(playerId: string): void;
   jaws?(x: number, y: number, z: number, angle: number, wait: number): void;
@@ -499,6 +503,7 @@ export class MobManager implements MobEnv {
     const t = m.trader;
     if (!t || m.type === 'zombie_villager' || !m.alive || m.sleeping || t.customer !== null) return null;
     if (!m.baby) stockUp(m, this);
+    if (t.offers.some((o) => o.gives.map && this.host.leads?.(o.gives) === false)) t.offers = t.offers.filter((o) => !o.gives.map || this.host.leads!(o.gives));
     if (m.baby || !t.offers.length) { this.event(m, 'no'); return 'no'; }
     greet(t, playerId);
     t.customer = playerId;
@@ -545,7 +550,7 @@ export class MobManager implements MobEnv {
     const curer = t.curer, v = this.convert(m, 'villager'), n = v.trader!;
     n.cure = -1; n.curer = null;
     if (curer) { think(n, curer, 'cured', 20); think(n, curer, 'helped', 25); }
-    if (n.job !== 'none' && !n.offers.length) n.offers = learnt(n.job, 1, [], () => this.rand());
+    if (n.job !== 'none' && !n.offers.length) n.offers = learnt(n.job, 1, [], () => this.rand(), (k) => this.chart(v, k));
     v.addEffect('nausea', 200, 0);
     return true;
   }
@@ -735,6 +740,7 @@ export class MobManager implements MobEnv {
     const k = 1 - this.host.steadiness(p.id);
     this.host.hurl(p.id, ux * 2.5 * k, uy * 0.5 * k, uz * 2.5 * k);
   }
+  chart(m: Mob, kind: MapKind): ItemStack | null { return this.host.chart?.(kind, m.x, m.z) ?? null; }
   darken(m: Mob, range: number): void { this.host.darken?.(m.x, m.y, m.z, range); }
   curse(m: Mob, playerId: string): void { this.host.playerEffect(playerId, 'mining_fatigue', CURSE_TICKS, 2); this.host.curse?.(playerId); void m; }
   /** (VillageEnv) */

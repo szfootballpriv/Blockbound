@@ -52,6 +52,8 @@ export interface WorldMeta {
   waypoints?: SharedWaypoint[];
   /** How many maces were ever crafted, for servers that allow only so many. */
   maces?: number;
+  /** How many maps were ever begun: the next one's number. */
+  maps?: number;
 }
 
 export interface PlayerData {
@@ -205,6 +207,7 @@ export class WorldStorage {
     const tx = await this.start(['worlds', 'players', 'chunks'], 'readwrite');
     tx.objectStore('worlds').delete(id);
     tx.objectStore('players').delete(id);
+    tx.objectStore('players').delete(worldRange(id)); // (its maps)
     tx.objectStore('chunks').delete(worldRange(id));
     await done(tx);
   }
@@ -218,6 +221,17 @@ export class WorldStorage {
     const tx = await this.start('players', 'readwrite');
     const rec: StoredPlayer = { ...data, worldId };
     tx.objectStore('players').put(rec);
+    await done(tx);
+  }
+
+  /** The pictures of its maps lie beside the players. */
+  async loadMap(worldId: string, id: number): Promise<string | null> {
+    const tx = await this.start('players', 'readonly'), r = await req(tx.objectStore('players').get(`${worldId}/map:${id}`) as IDBRequest<{ map?: string } | undefined>);
+    return r?.map ?? null;
+  }
+  async saveMaps(worldId: string, maps: readonly (readonly [id: number, map: string])[]): Promise<void> {
+    const tx = await this.start('players', 'readwrite');
+    for (const [id, map] of maps) tx.objectStore('players').put({ worldId: `${worldId}/map:${id}`, map });
     await done(tx);
   }
 

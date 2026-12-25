@@ -26,6 +26,7 @@ const OUTFITS: Record<Job, Outfit> = {
   weaponsmith: { coat: [70, 66, 76], trim: [160, 54, 46], legs: [48, 46, 50], hat: 'band', hatColour: [52, 48, 54], apron: [58, 44, 38] },
   armorer: { coat: [88, 94, 106], trim: [174, 180, 188], legs: [56, 56, 62], hat: 'goggles', hatColour: [76, 56, 42], apron: [70, 62, 58] },
   librarian: { coat: [196, 188, 172], trim: [132, 44, 40], legs: [104, 96, 84], hat: 'cap', hatColour: [140, 38, 36], apron: [226, 220, 204], shawl: [150, 46, 42] },
+  cartographer: { coat: [82, 98, 116], trim: [206, 176, 104], legs: [74, 66, 58], hat: 'goggles', hatColour: [112, 84, 48], apron: [214, 200, 164], shawl: [142, 58, 48] },
   cleric: { coat: [122, 62, 120], trim: [222, 184, 86], legs: [82, 46, 84], hat: 'hood', hatColour: [106, 50, 106], shawl: [222, 210, 196] },
 };
 /** Skin, hair, beard and eyes. */

@@ -4,6 +4,7 @@ import { EFFECTS, clock, effectName } from '../mobs/effects';
 import { TRIM_MATERIALS, TRIM_PATTERNS, trimTemplate } from '../inventory/trims';
 import { BANNER_PATTERNS, bannerPattern } from '../inventory/bannerPatterns';
 import { discOf } from '../inventory/discs';
+import { MAP_KINDS } from '../game/maps';
 import type { ItemStack } from '../inventory/Inventory';
 import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
@@ -23,7 +24,7 @@ export function nameClass(s: ItemStack): string {
 /** Does it shimmer (vanilla ItemStack.hasFoil)? */
 export const glints = (s: ItemStack | null | undefined): boolean => !!s && (isEnchanted(s) || !!s.lodestone || !!getItem(s.item)?.glint);
 
-export const nameOf = (s: ItemStack): string => s.name ?? (s.lodestone ? 'Lodestone Compass' : undefined) ?? getItem(s.item)?.displayName ?? s.item;
+export const nameOf = (s: ItemStack): string => s.name ?? (s.lodestone ? 'Lodestone Compass' : undefined) ?? (s.map?.kind ? MAP_KINDS[s.map.kind].name : undefined) ?? getItem(s.item)?.displayName ?? s.item;
 
 const colourName = (c: string): string => c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
 export const nameHtml = (s: ItemStack): string => `<span class="${nameClass(s)}">${esc(nameOf(s))}</span>`;
@@ -66,6 +67,7 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   const template = Object.keys(TRIM_PATTERNS).find((k) => trimTemplate(k) === s.item);
   if (template) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Armor</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Ingots &amp; Crystals</span>');
   const disc = discOf(s.item), sheet = BANNER_PATTERNS.find((b) => b.item === s.item);
+  if (s.map) lines.push(`<span class="lore">${s.map.turn === 'grow' ? 'Bigger' : s.map.turn === 'lock' ? 'Locked' : `#${s.map.id}`}</span>`);
   if (disc) lines.push(`<span class="lore">BLOCKBOUND - ${esc(disc.title)}</span>`);
   if (sheet) lines.push(`<span class="lore">${esc(sheet.name)}</span>`);
   for (const [pattern, colour] of s.patterns ?? []) lines.push(`<span class="lore">${esc(colourName(colour))} ${esc(bannerPattern(pattern)?.name ?? '')}</span>`);

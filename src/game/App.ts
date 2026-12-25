@@ -624,6 +624,8 @@ export class App {
         onTravel: (to) => this.onTravel(to),
       }, savedKeys, this.sound, link);
       this.game = game;
+      this.inventoryScreen.mapPicture = (id) => game.maps.picture(id);
+      game.maps.changed = () => { if (this.game === game) this.inventoryScreen.mapsChanged(); };
       this.dress();
       await game.load((text, p) => this.menus.loading(text, p));
       if (this.game !== game) return;

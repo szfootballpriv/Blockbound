@@ -5,6 +5,7 @@ import type { CommandMode } from '../world/redstoneBlocks';
 import type { Outfit } from '../net/wire';
 import type { Rich } from '../commands/rich';
 import type { Waypoint } from './waypoints';
+import type { MapView } from './maps';
 import type { EffectId } from '../inventory/items';
 import type { EnchantId } from '../inventory/enchantments';
 import type { Hand, InventorySnapshot, ItemStack } from '../inventory/Inventory';
@@ -35,7 +36,7 @@ export const DIFFICULTIES: readonly Difficulty[] = ['peaceful', 'easy', 'normal'
 export const MENU_SLOT_BASE = 100;
 export const SLOT_OUTSIDE = -999;
 
-export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom';
+export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'cartography';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
 export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
@@ -153,7 +154,7 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   /** Soul Speed at work: `power` is the way they run. */
   | 'soulStep'
   | 'cast' | 'reel' | 'bobberSplash' | 'fishTrail' | 'fishBites' | 'fishRipple'
-  | 'loom' | 'ghastling' | 'strip' | 'carve' | 'lodestone'
+  | 'loom' | 'chart' | 'ghastling' | 'strip' | 'carve' | 'lodestone'
   /** Something is put on a shelf, taken off it, or changes places with what was there. */
   | 'shelfPut' | 'shelfTake' | 'shelfSwap'
   /** Food goes over a campfire; one is put out. */
@@ -509,5 +510,7 @@ export type ServerMessage =
   | { t: 'rank'; level: number; blocks: boolean }
   /** All the waypoints this player has, and whether they may go to one at once. */
   | { t: 'waypoints'; list: Waypoint[]; go: boolean }
+  /** A map as this player is to see it; `patch`: the part of its picture that is new. */
+  | ({ t: 'map' } & MapView)
   /** A game rule clients go by. */
   | { t: 'gamerule'; name: 'immediate_respawn' | 'reduced_debug_info'; value: boolean };

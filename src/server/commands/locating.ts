@@ -1,3 +1,4 @@
+import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE } from '../../world/constants';
 import { NetherGenerator } from '../../world/gen/NetherGenerator';
 import { OverworldGenerator } from '../../world/gen/OverworldGenerator';
@@ -52,4 +53,10 @@ function placed(g: unknown, name: string, variant?: string): { size: number; fin
   if (fields) return { size: fields.size, find: (x, z) => { const p = fields.find(x, z); return p && (!variant || p.variant?.includes(variant)) ? p.heart : null; } };
   if (g instanceof NetherGenerator && g.structures) { const s = g.structures; return { size: 27 * 16, find: (x, z) => { const p = s.region(x, z); return p.kind === name ? [Math.floor((p.box.x0 + p.box.x1) / 2), null, Math.floor((p.box.z0 + p.box.z1) / 2)] : null; } }; }
   return null;
+}
+
+/** Is there water at a place, as far as its biome says? */
+export function watery(dimension: string, { seed, version, explored }: Ground): (x: number, z: number) => boolean {
+  const g = createGenerator(dimension, seed, version, explored);
+  return g instanceof OverworldGenerator ? (x, z) => ['ocean', 'river', 'swamp'].includes(biomeById(g.climateAt(x, z).biome).category) : () => false;
 }

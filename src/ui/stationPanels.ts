@@ -139,6 +139,36 @@ export function loomPanel(): string {
       <div class="loom-out"><canvas width="20" height="40" data-cloth aria-hidden="true"></canvas><div class="inv-slot result" data-menu-slot="3" data-testid="loom-output"></div></div>
     </div>`;
 }
+/** A cartography table (vanilla CartographyTableScreen): a map, what is done to it, and how it will be. */
+export function chartPanel(): string {
+  const slot = (i: number, name: string, item: string) => `<div class="inv-slot smith-slot" data-menu-slot="${i}" data-testid="chart-${name}" style="--outline:url(${itemIcon(`blockbound:${item}`)})"></div>`;
+  return `
+    <div class="title">Cartography Table</div>
+    <div class="loom-area" data-testid="cartography">
+      <div class="loom-in">${slot(0, 'map', 'filled_map')}${slot(1, 'more', 'paper')}</div>
+      <canvas class="chart-view" width="284" height="284" data-chart aria-label="The map"></canvas>
+      <img class="arrow" src="${arrowIcon(false)}" alt="">
+      <div class="inv-slot result" data-menu-slot="2" data-testid="chart-output"></div>
+    </div>`;
+}
+/** The map as it will be: by itself, small in the middle of a bigger sheet, twice, or under a lock. */
+export function renderChart(root: HTMLElement, m: MenuSnapshot, picture: ((id: number) => HTMLCanvasElement) | undefined): void {
+  const c = root.querySelector<HTMLCanvasElement>('[data-chart]')!, g = c.getContext('2d')!, map = m.slots[0]?.map, out = m.slots[2], N = c.width;
+  g.clearRect(0, 0, N, N);
+  if (!map || !picture) return;
+  const img = picture(map.id);
+  g.imageSmoothingEnabled = true;
+  if (out?.map?.turn === 'grow') { g.drawImage(picture(-1), 0, 0, N, N); g.drawImage(img, N * 0.27, N * 0.27, N * 0.46, N * 0.46); }
+  else if (out && !out.map?.turn) { g.drawImage(img, 0, 0, N * 0.8, N * 0.8); g.shadowColor = 'rgba(0,0,0,0.5)'; g.shadowBlur = 10; g.drawImage(img, N * 0.2, N * 0.2, N * 0.8, N * 0.8); g.shadowBlur = 0; }
+  else g.drawImage(img, 0, 0, N, N);
+  if (out?.map?.turn === 'lock') {
+    // A small padlock in the corner.
+    const u = N / 40, x = N - 11 * u, y = N - 13 * u, box = (c1: string, a: number, b: number, w: number, h: number) => { g.fillStyle = c1; g.fillRect(x + a * u, y + b * u, w * u, h * u); };
+    box('#2a2620', 1, 0, 6, 6); g.clearRect(x + 3 * u, y + 2 * u, 2 * u, 3 * u); box('#2a2620', 0, 4, 8, 7); box('#d9b04a', 1, 5, 6, 5); box('#2a2620', 3, 6, 2, 3);
+  }
+  // Something laid by it that does nothing to it.
+  c.classList.toggle('barred', !!m.slots[1] && !out);
+}
 const weaves = new Map<string, string>();
 /** The picture on a pattern's button: the pattern in white on dark cloth. */
 export function weaveIcon(id: string): string {

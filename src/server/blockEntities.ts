@@ -258,6 +258,8 @@ export class BlockEntityManager {
   /** Leave experience in the middle of a block (set by the server). */
   spillXp: (x: number, y: number, z: number, amount: number) => void = () => undefined;
   rand: () => number = Math.random;
+  /** A map from a chest here to somewhere. */
+  charts: (to: string, x: number, z: number) => ItemStack | null = () => null;
   private ticks = 0;
   /** Spill items into the world (set by the server). */
   spill: (x: number, y: number, z: number, stack: ItemStack) => void = () => undefined;
@@ -453,7 +455,7 @@ export class BlockEntityManager {
         if (!holdsItems(id)) return false;
         const c = Chest.load(s, id), { loot, seed } = s as { loot?: string; seed?: number }, fresh = !!loot && Object.hasOwn(LOOT, loot);
         // One a structure came with: what is in it is settled now, and from then on it is a chest like any other.
-        if (fresh) fillChest(c.items, loot, seed ?? 0);
+        if (fresh) fillChest(c.items, loot, seed ?? 0, (to) => this.charts(to, s.x, s.z));
         this.keep(c);
         return fresh;
       }

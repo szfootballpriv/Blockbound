@@ -1,18 +1,19 @@
 import { maxStack, type ItemStack } from '../inventory/Inventory';
 import { ENCHANTMENTS, selectEnchants, toEnchants, type Enchants } from '../inventory/enchantments';
 import { getItem } from '../inventory/items';
+import type { MapKind } from '../game/maps';
 import * as B from '../world/blocks';
 
 /**
  * What villagers and wandering traders buy and sell (vanilla VillagerTrades,
- * 26.4), as far as this game has the items. Cartographers wait for maps.
+ * 26.4), as far as this game has the items.
  */
 
-export const JOBS = ['none', 'farmer', 'fisherman', 'shepherd', 'fletcher', 'butcher', 'leatherworker', 'mason', 'toolsmith', 'weaponsmith', 'armorer', 'cleric', 'librarian'] as const;
+export const JOBS = ['none', 'farmer', 'fisherman', 'shepherd', 'fletcher', 'butcher', 'leatherworker', 'mason', 'toolsmith', 'weaponsmith', 'armorer', 'cleric', 'librarian', 'cartographer'] as const;
 export type Job = (typeof JOBS)[number];
 export const JOB_NAMES: Record<Job, string> = {
   none: 'Villager', farmer: 'Farmer', fisherman: 'Fisherman', shepherd: 'Shepherd', fletcher: 'Fletcher', butcher: 'Butcher', leatherworker: 'Leatherworker',
-  mason: 'Mason', toolsmith: 'Toolsmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', cleric: 'Cleric', librarian: 'Librarian',
+  mason: 'Mason', toolsmith: 'Toolsmith', weaponsmith: 'Weaponsmith', armorer: 'Armorer', cleric: 'Cleric', librarian: 'Librarian', cartographer: 'Cartographer',
 };
 /** Novice to master (vanilla VillagerData), and the experience each level starts at. */
 export const LEVEL_NAMES = ['', 'Novice', 'Apprentice', 'Journeyman', 'Expert', 'Master'];
@@ -25,7 +26,7 @@ for (const b of B.BLOCKS) {
   const item = b.item?.replace('blockbound:', '');
   const job: Job | undefined = item === 'composter' ? 'farmer' : item === 'barrel' ? 'fisherman' : item === 'loom' ? 'shepherd' : item === 'fletching_table' ? 'fletcher' : item === 'smoker' ? 'butcher'
     : item === 'cauldron' ? 'leatherworker' : item === 'stonecutter' ? 'mason' : item === 'smithing_table' ? 'toolsmith' : item === 'grindstone' ? 'weaponsmith' : item === 'blast_furnace' ? 'armorer'
-    : item === 'brewing_stand' ? 'cleric' : item === 'lectern' ? 'librarian' : undefined;
+    : item === 'brewing_stand' ? 'cleric' : item === 'lectern' ? 'librarian' : item === 'cartography_table' ? 'cartographer' : undefined;
   if (job) WORK[b.id] = job;
 }
 export const jobAt = (block: number): Job | undefined => WORK[block];
@@ -57,7 +58,9 @@ export const soldOut = (o: Offer): boolean => o.uses >= o.maxUses;
 /** A line in a list: the wares and how often they can be had before the villager must work again. */
 interface Ware { a: [string, number]; b?: [string, number]; gives: [string, number]; max: number; xp: number; mult: number;
   /** Sold enchanted, which adds to the price: as if at a table with 5 to 19 levels, or a book with any one enchantment. */
-  ench?: 'levels' | 'book' }
+  ench?: 'levels' | 'book';
+  /** A map that leads somewhere. */
+  map?: MapKind }
 const buy = (item: string, count: number, max: number, xp: number, pays = 1): Ware => ({ a: [item, count], gives: ['emerald', pays], max, xp, mult: 0.05 });
 const sell = (item: string, price: number, count: number, max: number, xp: number, mult = 0.05): Ware => ({ a: ['emerald', price], gives: [item, count], max, xp, mult });
 const make = (from: string, n: number, to: string, count: number, max: number, xp: number): Ware => ({ a: ['emerald', 1], b: [from, n], gives: [to, count], max, xp, mult: 0.05 });
@@ -67,6 +70,8 @@ const tome = (xp: number): Ware => ({ a: ['emerald', 1], b: ['book', 1], gives: 
 
 const COLOURS = B.SHEEP_WOOL_COLOURS as readonly string[];
 const dyes = (colours: string[], max: number, xp: number) => colours.map((c) => buy(`${c}_dye`, 12, max, xp));
+
+const chart = (map: MapKind, price: number, xp: number): Ware => ({ a: ['emerald', price], b: ['compass', 1], gives: ['filled_map', 1], max: 12, xp, mult: 0.2, map });
 
 /** By job and level (index 0 is novice). A villager learns two of a level's lines when it gets there. */
 export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
@@ -154,6 +159,13 @@ export const TRADES: Record<Exclude<Job, 'none'>, Ware[][]> = {
     [tome(15), sell('compass', 4, 1, 12, 15)],
     [],
   ],
+  cartographer: [
+    [buy('paper', 24, 12, 2), sell('map', 7, 1, 12, 1)],
+    [buy('glass_pane', 11, 12, 10), chart('desert_village', 8, 5), chart('plains_village', 8, 5), chart('savanna_village', 8, 5), chart('snowy_village', 8, 5), chart('taiga_village', 8, 5), chart('jungle', 8, 5), chart('swamp', 8, 5)],
+    [buy('compass', 1, 12, 20), chart('monument', 13, 10), chart('trial', 12, 10)],
+    [...COLOURS.map((c) => sell(`${c}_banner`, 2, 1, 12, 15))],
+    [chart('mansion', 14, 30)],
+  ],
 };
 
 /** The wandering trader's lists (vanilla WANDERING_TRADER_TRADES) and how many lines it brings from each. */
@@ -203,19 +215,23 @@ export function pickWares(list: readonly Ware[], n: number, rand: () => number):
   while (out.length < n && left.length) out.push(left.splice(Math.floor(rand() * left.length), 1)[0]);
   return out;
 }
-const sameOffer = (o: Offer, w: Ware) => o.a.item === `blockbound:${w.a[0]}` && o.gives.item === `blockbound:${w.gives[0]}`;
+const sameOffer = (o: Offer, w: Ware) => o.gives.map?.kind === w.map && o.a.item === `blockbound:${w.a[0]}` && o.gives.item === `blockbound:${w.gives[0]}`;
 /**
  * What a villager learns on reaching `level`: two lines of that level, and
  * where this game has fewer, lines of the levels before that it does not
  * offer yet.
  */
-export function learnt(job: Job, level: number, known: readonly Offer[], rand: () => number): Offer[] {
+export function learnt(job: Job, level: number, known: readonly Offer[], rand: () => number, chart?: (kind: MapKind) => ItemStack | null): Offer[] {
   if (job === 'none') return [];
   const list = TRADES[job], out: Offer[] = [];
   for (let l = level; l >= 1 && out.length < 2; l--) {
     // (Every enchanted book is another one.)
     const fresh = list[l - 1].filter((w) => (w.ench === 'book' && l === level) || ![...known, ...out].some((o) => sameOffer(o, w)));
-    out.push(...pickWares(fresh, 2 - out.length, rand).map((w) => offerOf(w, rand)));
+    for (const w of pickWares(fresh.filter((w) => !w.map || chart), 2 - out.length, rand)) {
+      const o = offerOf(w, rand), map = w.map ? chart!(w.map) : null;
+      if (w.map && !map) continue;
+      out.push(map ? { ...o, gives: map } : o);
+    }
   }
   return out;
 }

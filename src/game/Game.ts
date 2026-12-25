@@ -21,6 +21,7 @@ import { Precipitation } from '../engine/Precipitation';
 import { WaypointBeams } from '../engine/WaypointBeams';
 import { CurseFace, FangsRenderer } from '../engine/mobs/eldritch';
 import type { Waypoint } from './waypoints';
+import { MapSheets } from '../engine/MapSheets';
 import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
@@ -157,6 +158,8 @@ export class Game {
   rank = 0;
   /** One's waypoints as the server has them, and whether one may go to them at once. */
   waypoints: Waypoint[] = [];
+  /** The maps this player has been shown. */
+  readonly maps = new MapSheets();
   mayGo = false;
   /** Those to be seen in the dimension one is in. */
   waypointsHere(): Waypoint[] { return this.waypoints.filter((w) => !w.hidden && w.dimension === this.world.dimension.id); }
@@ -379,6 +382,7 @@ export class Game {
     this.ambient.airAt = (x, z) => { const c = this.world.getChunk(x >> 4, z >> 4); return c ? biomeById(c.getBiome(x & 15, z & 15)).air : undefined; };
     this.ambient.sound = (kind, x, y, z) => this.ear.ambientBlock(kind, x, y, z);
     this.hand = new HeldItem(renderer.uniforms);
+    this.hand.sheets = this.maps;
     const game = this;
     this.interaction = new InteractionController({
       get world() { return game.world; },
@@ -614,6 +618,7 @@ export class Game {
       case 'stopSound': this.ear.silence(msg.name, msg.source ? SOURCES[msg.source] : undefined); break;
       case 'line': case 'suggestions': case 'sidebar': case 'title': this.hooks.onWords?.(msg); break;
       case 'particle': showSparks(this.particles, msg); break;
+      case 'map': this.maps.receive(msg); break;
       case 'waypoints': this.waypoints = msg.list; this.mayGo = msg.go; this.beams.set(this.waypointsHere()); this.hooks.onWaypoints(); break;
       case 'rank': this.rank = msg.level; this.commandBlocks = msg.blocks; break;
       case 'gamerule': this.told[msg.name] = msg.value; break;
@@ -773,6 +778,8 @@ export class Game {
     server.spawnMoved = () => { this.meta.spawn = { ...server.spawn }; };
     dims.join(this.serverPlayer);
     server.waypoints.on = !!this.storage;
+    server.maps.made = this.meta.maps ?? 0;
+    if (this.storage) { const { storage, meta } = this; server.maps.fetch = (id) => storage.loadMap(meta.id, id); }
     server.waypoints.loadPlayer(this.playerId, saved?.waypoints);
     server.commands.greet(this.serverPlayer);
   }
@@ -1437,8 +1444,9 @@ export class Game {
   /** Put what both hands hold into the first-person view. */
   private showHands(): void {
     const inv = this.inventory, main = inv.slots[inv.selected], off = inv.offhand;
-    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main), main?.lodestone);
-    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off), off?.lodestone);
+    const mapOf = (s: typeof main | undefined) => (s?.map ? s.map.id : null);
+    this.hand.setItem(main?.item ?? null, 'main', !!main?.loaded, glints(main), main?.lodestone, mapOf(main));
+    this.hand.setItem(off?.item ?? null, 'off', !!off?.loaded, glints(off), off?.lodestone, mapOf(off));
   }
 
   selectSlot(slot: number): void {
@@ -1803,6 +1811,9 @@ export class Game {
           waypoints: main.waypoints.savePlayer(this.playerId),
         });
       }
+      const drawn = main.maps.collect();
+      if (drawn.maps.length) try { await storage.saveMaps(this.meta.id, drawn.maps); } catch (e) { drawn.again(); throw e; }
+      if (main.maps.made) this.meta.maps = main.maps.made;
       this.meta.weather = { ...main.sim.weather };
       this.meta.time = { ...main.sim.time };
       this.meta.trader = { ...main.mobs.traders.clock };
@@ -1894,6 +1905,7 @@ export class Game {
     this.edge.dispose();
     this.renderer.scene.remove(this.beams.group);
     this.beams.dispose();
+    this.maps.dispose();
     this.renderer.scene.remove(this.fangs.group, this.curse.group);
     this.fangs.dispose();
     this.curse.dispose();

@@ -124,7 +124,7 @@ export function dress(m: Mob): void {
 export function takeJob(m: Mob, job: Job, env: MobEnv): void {
   const t = m.trader!;
   t.job = job; t.level = 1; t.xp = 0; t.rise = 0;
-  t.offers = learnt(job, 1, [], () => env.rand());
+  t.offers = learnt(job, 1, [], () => env.rand(), (k) => env.chart?.(m, k) ?? null);
   t.version++;
   dress(m);
 }
@@ -246,7 +246,7 @@ export function tickVillager(m: Mob, env: MobEnv): void {
   if (t.thank !== null) { think(t, t.thank, 'traded', 2); t.thank = null; env.event(m, 'happy'); }
   if (t.customer === null && t.rise > 0 && --t.rise === 0) {
     t.level = Math.min(MAX_LEVEL, t.level + 1);
-    t.offers.push(...learnt(t.job, t.level, t.offers, () => env.rand()));
+    t.offers.push(...learnt(t.job, t.level, t.offers, () => env.rand(), (k) => env.chart?.(m, k) ?? null));
     t.version++;
     dress(m);
     m.addEffect('regeneration', 200, 0);

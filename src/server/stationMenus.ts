@@ -1,5 +1,6 @@
 import { cleanName, copyStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { anvilWork, enchantable, enchanted, grindResult, grindXp, grindable, offered, smithResult, smithSlot, tableOffers, type AnvilWork, type TableOffer } from '../inventory/stations';
+import { MAX_SCALE } from '../game/maps';
 import { MAX_LAYERS, loomChoices } from '../inventory/bannerPatterns';
 import { BREWING_FUEL, BREW_TICKS, FUEL_USES, isBottle, isIngredient } from '../inventory/brewing';
 import { BREW_FUEL, BREW_INGREDIENT, type BrewingStand } from './brewingStand';
@@ -180,6 +181,38 @@ export class LoomMenu extends Menu {
   }
   stillValid(): boolean { return this.valid(); }
   snapshot(): MenuSnapshot { return { id: this.id, kind: 'loom', slots: this.slots.map((s) => (s ? copyStack(s) : null)), cuts: [...this.cuts], picked: this.picked }; }
+}
+
+/** A cartography table (vanilla CartographyTableMenu): paper makes a map bigger, a glass pane keeps it as it is, and an empty map takes a copy. */
+export class CartographyMenu extends Menu {
+  readonly kind = 'cartography' as const;
+  readonly slots: (ItemStack | null)[] = [null, null, null];
+  protected readonly lent = [0, 1];
+
+  constructor(owner: MenuOwner, private valid: () => boolean, private about: (id: number) => { scale: number; locked: boolean } | null, private used: () => void = () => undefined) { super(owner); }
+
+  private static slotOf(s: ItemStack): number { return s.map ? (s.map.turn ? -1 : 0) : /:(paper|map|glass_pane)$/.test(s.item) ? 1 : -1; }
+  protected slotKind(i: number) { return i === 2 ? 'result' as const : 'normal' as const; }
+  protected mayPlace(i: number, s: ItemStack): boolean { return i < 2 && CartographyMenu.slotOf(s) === i; }
+  protected quickMoveTargets(s: ItemStack): number[] | null { const i = CartographyMenu.slotOf(s); return i < 0 ? null : [i]; }
+  protected changed(i: number): void { if (i < 2) this.slots[2] = this.made(); }
+  private made(): ItemStack | null {
+    const [map, more] = this.slots, m = map?.map && this.about(map.map.id);
+    if (!m || !more) return null;
+    if (more.item === 'blockbound:map') return copyStack(map!, 2);
+    if (m.locked) return null;
+    if (more.item === 'blockbound:glass_pane') return { ...copyStack(map!, 1), map: { ...map!.map!, turn: 'lock' } };
+    return more.item === 'blockbound:paper' && m.scale < MAX_SCALE ? { ...copyStack(map!, 1), map: { ...map!.map!, turn: 'grow' } } : null;
+  }
+  protected onTakeResult(_i: number, taken: ItemStack): void {
+    for (let i = 0; i < 2; i++) { const s = this.slots[i]; if (s && --s.count <= 0) this.slots[i] = null; }
+    this.changed(0);
+    this.owner.onCrafted?.(taken);
+    this.used();
+  }
+  /** (A map may still be on its way from the store when it is laid down.) */
+  stillValid(): boolean { if (this.slots[0] && this.slots[1] && !this.slots[2]) this.slots[2] = this.made(); return this.valid(); }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'cartography', slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
 /** A brewing stand's slots: three bottles, the ingredient, the powder (vanilla BrewingStandMenu). */

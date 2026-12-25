@@ -5,6 +5,7 @@ import { randomWalkTarget } from './pathfinding';
 import { yawTowards, type Mob } from './Mob';
 import type { Place } from './places';
 import type { Job } from '../../mobs/trades';
+import type { MapKind } from '../../game/maps';
 import type { ItemStack } from '../../inventory/Inventory';
 import { familyOf } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
@@ -156,6 +157,8 @@ export interface MobEnv {
   /** A warden's shout strikes someone; and it makes it dark about it. */
   boom?(m: Mob, p: MobPlayer, amount: number): void;
   darken?(m: Mob, range: number): void;
+  /** A map to the nearest place of a kind, as cartographers sell them. */
+  chart?(m: Mob, kind: MapKind): ItemStack | null;
   curse?(m: Mob, playerId: string): void;
   /** An evoker's fangs come up at a spot after `wait` ticks; and a vex answers its call. */
   fangs?(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void;

@@ -22,7 +22,7 @@ import type { ActiveEffect } from '../game/activeEffects';
 import { BookPreview } from './BookPreview';
 import { RecipeBook, type Ghost } from './RecipeBook';
 import type { BindId } from '../input/bindings';
-import { loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
+import { chartPanel, renderChart, loomPanel, renderLoom, weaveIcon, anvilPanel, bindAnvil, brewingPanel, renderSmithing, smithingPanel, enchantPanel, offerTip, renderAnvil, renderBrewing, renderEnchant } from './stationPanels';
 
 export interface InventoryActions {
   /** The recipe book: a recipe to lay out in the grid, and whether it is open and shows only what can be made. */
@@ -71,6 +71,9 @@ export class InventoryScreen {
   private mouseY = 0;
   /** The 3D player beside the armor slots (created on first use). */
   private preview: PlayerPreview | null = null;
+  /** Pictures of the maps one has been shown. */
+  mapPicture: ((id: number) => HTMLCanvasElement) | undefined;
+  mapsChanged(): void { if (this.menu?.kind === 'cartography' && this.root.querySelector('[data-chart]')) renderChart(this.root, this.menu, this.mapPicture); }
   /** What the player looks like. */
   look: () => { outfit: Outfit | null; skin: Skin | null } = () => ({ outfit: null, skin: null });
   /** The mount whose gear is shown (vanilla HorseInventoryScreen). */
@@ -289,6 +292,7 @@ export class InventoryScreen {
     else if (L === 'brewing') top = brewingPanel();
     else if (L === 'smithing') top = smithingPanel();
     else if (L === 'loom') top = loomPanel();
+    else if (L === 'cartography') top = chartPanel();
     else if (L === 'anvil') { top = anvilPanel(); this.onAnvil = '-'; }
     else if (L.startsWith('merchant')) {
       top = `
@@ -597,6 +601,7 @@ export class InventoryScreen {
       renderLoom(this.root, m);
       this.choices(this.root.querySelector('[data-weaves]'), (m.cuts ?? []).map((id) => `<img src="${weaveIcon(id)}" alt="">`), 'cut weave', m.picked, (i) => bannerPattern(m.cuts![i])!.name);
     }
+    if (m?.kind === 'cartography') renderChart(this.root, m, this.mapPicture);
     if (m?.kind === 'merchant') this.renderTrades(m);
     if (m?.kind === 'enchanting') {
       renderEnchant(this.root, m, this.mode === 'creative');

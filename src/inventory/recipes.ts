@@ -2,7 +2,7 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS } from '../world/buildingBlocks';
-import type { ItemStack } from './Inventory';
+import { copyStack, type ItemStack } from './Inventory';
 import { MEAT_ANIMALS } from './wildMeat';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
@@ -465,8 +465,20 @@ export function repairResult(grid: (ItemStack | null)[]): ItemStack | null {
   return { item: a.item, count: 1, ...(damage > 0 ? { damage } : {}), ...(ench ? { ench } : {}) };
 }
 
+/** Copies of a map, one for each empty one laid by it (vanilla MapCloningRecipe); eight sheets of paper around one make it bigger (vanilla MapExtendingRecipe). */
+function mapResult(grid: (ItemStack | null)[]): ItemStack | null {
+  const all = grid.filter((s): s is ItemStack => !!s), map = all.find((s) => s.map);
+  if (!map || map.map!.turn || all.length < 2) return null;
+  const rest = all.filter((s) => s !== map);
+  if (rest.every((s) => s.item === 'blockbound:map')) return { ...copyStack(map, rest.length + 1) };
+  if (grid.length === 9 && grid[4] === map && rest.length === 8 && rest.every((s) => s.item === 'blockbound:paper') && !map.map!.kind) return { ...copyStack(map, 1), map: { ...map.map!, turn: 'grow' } };
+  return null;
+}
+
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
+  const maps = mapResult(grid);
+  if (maps) return maps;
   const r = findCraftingRecipe(grid, size);
   // A decorated pot shows what it was made of: back, left, right and front (vanilla DecoratedPotRecipe).
   if (r?.result.item === 'blockbound:decorated_pot') {

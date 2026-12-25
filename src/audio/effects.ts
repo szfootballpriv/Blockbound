@@ -47,6 +47,7 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'bobberSplash': return s('entity.fishing_bobber.splash', 0.15, near(0.4));
     case 'fishBites': return s('entity.fishing_bobber.splash', 0.35, near(0.4));
     case 'loom': return s('ui.loom.take_result');
+    case 'chart': return s('ui.cartography_table.take_result');
     case 'spearJab': return s('item.spear.use', 1, power ? 1.15 : 1);
     case 'spearHit': return s('item.spear.hit', 1, power ? 1.1 : 1);
     case 'spearLunge': return s('item.spear.lunge');

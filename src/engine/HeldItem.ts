@@ -1,4 +1,5 @@
 import { liveLook } from './liveLooks';
+import { mapMesh, type MapSheets } from './MapSheets';
 import type { LodestoneAt } from '../inventory/Inventory';
 import * as THREE from 'three';
 import { createItemMaterial, iconModel, itemModel, lightPerObject } from './itemModels';
@@ -91,6 +92,8 @@ interface HandState {
   look: string | null;
   /** A crossbow with an arrow in it. */
   shines: boolean; loaded: boolean; lodestone?: LodestoneAt;
+  /** The map in it: the one it should show, the one it shows, and its sheet. */
+  map: number | null; shownMap: number | null; sheet: ReturnType<typeof mapMesh>;
 }
 
 /** Drinking shares the eating pose (vanilla UseAnim.DRINK); a raised shield has its own. */
@@ -162,6 +165,11 @@ export class HeldItem {
   private side = 1;
   visible = true;
 
+  /** Where the pictures of maps come from. */
+  sheets: MapSheets | null = null;
+  /** The left arm, while both hold a map. */
+  private helper: THREE.Mesh;
+
   constructor(private shared: ChunkUniforms) {
     const uniforms = shared;
     this.material = createItemMaterial(uniforms, false);
@@ -170,20 +178,26 @@ export class HeldItem {
       const mesh = new THREE.Mesh(this.armGeo, this.material);
       mesh.matrixAutoUpdate = false;
       mesh.frustumCulled = false;
-      const h: HandState = { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, look: null, loaded: false, shines: false };
+      const h: HandState = { mesh, shown: null, wanted: null, height: 1, prevHeight: 1, look: null, loaded: false, shines: false, map: null, shownMap: null, sheet: mapMesh(shared, () => this.light) };
       lightPerObject(mesh, () => this.light, () => h.shines && h.shown !== null && h.shown === h.wanted);
-      this.scene.add(mesh);
+      this.scene.add(mesh, h.sheet);
       return h;
     };
     this.hands = { main: hand(), off: hand() };
+    this.helper = new THREE.Mesh(this.armGeo, this.material);
+    this.helper.matrixAutoUpdate = this.helper.frustumCulled = this.helper.visible = false;
+    lightPerObject(this.helper, () => this.light, () => false);
+    this.scene.add(this.helper);
   }
 
   /** How far the arm has swung, 0 to 1. */
   swingAt(a: number): number { const d = this.swing - this.prevSwing; return this.prevSwing + (d < 0 ? d + 1 : d) * a; }
 
   /** What a hand holds changed (null = empty); `loaded`: a crossbow with an arrow in it; `shines`: enchanted. */
-  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false, lodestone?: LodestoneAt): void {
+  setItem(item: string | null, hand: Hand = 'main', loaded = false, shines = false, lodestone?: LodestoneAt, map: number | null = null): void {
     const h = this.hands[hand];
+    h.map = map;
+    if (map !== null && h.shown === item) this.fill(h); // (another map in place of this one, or one just finished)
     // Shot: it kicks back and comes up again empty.
     if (h.loaded && !loaded && item === h.wanted && item === h.shown) h.height = h.prevHeight = Math.max(0.35, h.height - 0.45);
     h.wanted = item;
@@ -248,7 +262,7 @@ export class HeldItem {
       const h = this.hands[hand];
       const drawn = (this.use?.kind === 'bow' || this.use?.kind === 'crossbow') && this.use.hand === hand;
       const look = drawnLook(h.shown, drawn ? this.use!.ticks : null, h.loaded && h.wanted === h.shown, this.use?.kind === 'crossbow' ? this.use.duration : undefined, h.lodestone, this.cast === hand);
-      if (look !== h.look && h.shown) {
+      if (look !== h.look && h.shown && h.shownMap === null) {
         h.look = look;
         h.mesh.geometry = look === null ? itemModel(h.shown).geometry : iconModel(look).geometry;
       }
@@ -288,6 +302,8 @@ export class HeldItem {
       // while the right aims a loaded crossbow (vanilla evaluateWhichHandsToRender).
       h.mesh.visible = (hand === 'main' || h.shown !== null) && !(drawing && this.use!.hand !== hand) && !(hand === 'off' && !this.use && this.hands.main.look === 'crossbow_arrow');
       if (this.unseen && !h.shown) h.mesh.visible = false; // an invisible player's bare arm
+      h.sheet.visible = h.mesh.visible && h.shownMap !== null;
+      if (hand === 'main') this.helper.visible = false;
       if (!h.mesh.visible) continue;
       this.side = 1;
       this.m.identity();
@@ -300,6 +316,7 @@ export class HeldItem {
       this.rx(-(this.pitch - sp) / DEG * 0.1);
       this.ry(-(this.yaw - sy) / DEG * 0.1);
       this.side = hand === 'main' ? 1 : -1;
+      if (h.shownMap !== null) { this.mapPose(hand, h, 1 - (h.prevHeight + (h.height - h.prevHeight) * a), this.swingHandIs === hand ? swing : 0, this.prevSwayPitch + (this.pitch - this.prevSwayPitch) * a); continue; }
       this.pose(hand, h, 1 - (h.prevHeight + (h.height - h.prevHeight) * a), this.swingHandIs === hand ? swing : 0, a);
       h.mesh.matrix.copy(this.m);
       h.mesh.matrixWorldNeedsUpdate = true;
@@ -414,6 +431,51 @@ export class HeldItem {
     this.rz(h * 30);
   }
 
+  /**
+   * A map: held out in both hands, and lowered to the lap while one looks
+   * ahead; or in one hand, when the other has something too (vanilla
+   * renderTwoHandedMap and renderOneHandedMap).
+   */
+  private mapPose(hand: Hand, h: HandState, equip: number, swing: number, pitch: number): void {
+    const g = Math.sqrt(swing), s = Math.sin(g * Math.PI), put = (mesh: THREE.Mesh) => { mesh.matrix.copy(this.m); mesh.matrixWorldNeedsUpdate = true; }, arm = this.bare?.material ?? this.material;
+    h.sheet.material.uniforms.uSheet.value = this.sheets?.texture(h.shownMap!) ?? null;
+    if (hand === 'main' && this.hands.off.shown === null) {
+      this.mul(this.t.makeTranslation(0, 0.1 * Math.sin(swing * Math.PI), -0.4 * s));
+      const down = 1 - Math.cos(Math.max(0, Math.min(1, 1.1 + pitch / DEG / 45)) * Math.PI), tilt = down / 2;
+      this.mul(this.t.makeTranslation(0, 0.04 - equip * 1.2 - tilt * 0.5, -0.72));
+      this.rx(tilt * -85);
+      const base = this.m.clone();
+      for (const side of [1, -1]) {
+        const mesh = side > 0 ? h.mesh : this.helper;
+        this.m.copy(base);
+        this.mul(this.t.makeRotationY(182 * DEG)); this.rx(45); this.mul(this.t.makeRotationZ(side * -41 * DEG));
+        this.mul(this.t.makeTranslation(side * 0.3, -1.1, 0.45));
+        this.mul(this.t.makeTranslation(side * -6 / 16, 6 / 16, 0));
+        mesh.geometry = this.bare?.geometry ?? this.armGeo; mesh.material = arm;
+        mesh.visible = !this.unseen;
+        put(mesh);
+      }
+      this.m.copy(base);
+      this.rx(s * 20);
+      this.mul(this.t.makeScale(2, 2, 2));
+      put(h.sheet);
+      return;
+    }
+    const base = this.m.clone();
+    this.tr(0.125, -0.125, 0);
+    this.rz(10);
+    this.armPose(equip, swing);
+    h.mesh.visible = !this.unseen;
+    put(h.mesh);
+    this.m.copy(base);
+    this.tr(0.125, -0.125, 0);
+    this.tr(0.51, -0.08 - equip * 1.2, -0.75);
+    this.tr(-0.5 * s, 0.4 * Math.sin(g * Math.PI * 2) - 0.3 * s, -0.3 * Math.sin(swing * Math.PI));
+    this.rx(s * -45);
+    this.ry(s * -30);
+    put(h.sheet);
+  }
+
   /** The player is invisible. */
   unseen = false;
 
@@ -457,13 +519,16 @@ export class HeldItem {
   }
   /** Put what a hand shows into its mesh. */
   private fill(h: HandState): void {
-    h.mesh.geometry = h.shown ? itemModel(h.shown).geometry : this.bare?.geometry ?? this.armGeo;
-    h.mesh.material = !h.shown && this.bare ? this.bare.material : this.material;
+    h.shownMap = h.shown ? h.map : null;
+    const arm = !h.shown || h.shownMap !== null;
+    h.mesh.geometry = !arm && h.shown ? itemModel(h.shown).geometry : this.bare?.geometry ?? this.armGeo;
+    h.mesh.material = arm && this.bare ? this.bare.material : this.material;
   }
 
   dispose(): void {
     this.setSkin(null);
     this.armGeo.dispose();
+    for (const h of Object.values(this.hands)) { h.sheet.geometry.dispose(); h.sheet.material.dispose(); }
     this.material.dispose();
   }
 }

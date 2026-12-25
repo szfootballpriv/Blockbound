@@ -1,3 +1,4 @@
+import { cleanMap, type MapRef } from '../game/maps';
 import { ARMOR_SLOTS, getItem, isAmmo } from './items';
 import { cleanPatterns, cleanSherds, type BannerPatterns } from '../world/blockData';
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
@@ -29,11 +30,13 @@ export interface ItemStack {
   lodestone?: LodestoneAt;
   /** What a decorated pot was made of, by side: 'brick' or the name of a sherd; missing = bricks. */
   sherds?: string[];
+  /** Which map it is. */
+  map?: MapRef;
 }
 export interface Trim { pattern: string; material: string }
 export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
 /** Fields that are a small thing of their own: alike when they say the same. */
-const PARTS = ['patterns', 'trim', 'lodestone', 'sherds'] as const;
+const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral';
 const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral'];
@@ -60,6 +63,7 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.trim) c.trim = s.trim;
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
+  if (s.map) c.map = { ...s.map };
   return c;
 }
 
@@ -112,7 +116,8 @@ export function sanitize(s: ItemStack): ItemStack {
   const trim = def.armor && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
   const at = s.lodestone, lodestone = s.item === 'blockbound:compass' && at && [at.x, at.y, at.z].every(Number.isInteger) && typeof at.dimension === 'string' ? { x: at.x, y: at.y, z: at.z, dimension: at.dimension.slice(0, 60) } : undefined;
   const sherds = s.sherds && s.item === 'blockbound:decorated_pot' ? cleanSherds(s.sherds) : undefined;
-  return { item: s.item, count, ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
+  return { item: s.item, count, ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

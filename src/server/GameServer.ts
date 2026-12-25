@@ -1,6 +1,7 @@
 import type { SoundName } from '../audio/names';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
 import { OVERWORLD } from '../world/dimensions';
+import { Maps } from './maps';
 import { Waypoints } from './waypoints';
 import type { Dimensions } from './Dimensions';
 import type { SavedMob } from './mobs/Mob';
@@ -56,7 +57,7 @@ import { headOf, packMoving, type Moving } from '../world/moving';
 import { BlockEntityManager, type Chest } from './blockEntities';
 import type { Hive } from './hive';
 import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, StonecutterMenu, type Menu, type MenuOwner } from './menus';
-import { AnvilMenu, BrewingMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
+import { AnvilMenu, BrewingMenu, CartographyMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from './stationMenus';
 import { ANVIL_WEAR_CHANCE, SHELF_SPOTS, shelfAt } from '../inventory/stations';
 import { recipeById } from '../inventory/recipeBook';
 import { compost, compostChance, emptyComposter } from './composting';
@@ -330,6 +331,8 @@ export class GameServer {
   readonly portals: Portals;
   /** Places people want to find again: the same ones for all dimensions of a world. */
   readonly waypoints: Waypoints;
+  /** The maps of a world. */
+  readonly maps: Maps;
   /** Maces crafted in this world, and how many there may be (a rule of servers). One count for all dimensions. */
   readonly maces: { made: number; most: number; on?: (p: ServerPlayer, made: number, most: number) => void };
   /** Commands, game rules and scores: the same ones for all dimensions of a world. */
@@ -344,6 +347,7 @@ export class GameServer {
   } = {}) {
     this.commands = opts.main?.commands ?? new Commands(this, opts.commands);
     this.waypoints = opts.main?.waypoints ?? new Waypoints(this);
+    this.maps = opts.main?.maps ?? new Maps(this);
     this.maces = opts.main?.maces ?? { made: 0, most: Infinity };
     this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land, explored: opts.explored };
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
@@ -478,6 +482,7 @@ export class GameServer {
       broke: (x, y, z) => this.breakFx(x, y, z, this.world.getBlock(x, y, z)),
       shout: (x, y, z, dx, dy, dz, n) => this.fx('boom', x, y, z, `${dx.toFixed(3)},${dy.toFixed(3)},${dz.toFixed(3)}`, n),
       darken: (x, y, z, range) => this.uses.sculk.darken(x, y, z, range),
+      chart: (kind, x, z) => (opts.main ? null : this.maps.chart(kind, x, z)), leads: (s) => this.maps.leads(s),
       died: (m, xp, by) => {
         const who = by !== null ? this.players.get(by) ?? null : null;
         this.uses.sculk.hear(STIR.die, m.x, m.y + m.height / 2, m.z, { player: who, mob: who ? null : m });
@@ -595,6 +600,7 @@ export class GameServer {
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
     this.blockEntities.humming = (x, y, z) => this.sound('block.beehive.work', x + 0.5, y, z + 0.5);
+    if (!opts.main) this.blockEntities.charts = (to, x, z) => (to === 'on_treasure_maps' ? this.maps.chart('treasure', x, z) : null);
     this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
     this.blockEntities.spillXp = (x, y, z, n) => this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, n);
     this.blockEntities.rand = rand;
@@ -727,6 +733,7 @@ export class GameServer {
     if (this.tickCount % 20 === 0) this.tickInhabited();
     if (this.world.border !== Infinity) for (const p of this.players.values()) if (!p.stats.dead) this.keepInside(p);
     for (const p of this.players.values()) this.tickPlayer(p);
+    this.maps.tick(this);
     if (this.guard) {
       this.trails.record(this.tickCount, this.mobs.mobs.values());
       this.trails.record(this.tickCount, [...this.players.values()].map((p) => ({ id: p.entityId, x: p.x, y: p.y, z: p.z })));
@@ -3256,6 +3263,8 @@ export class GameServer {
       this.openMenu(p, new StonecutterMenu(this.menuOwner(p), valid));
     } else if (kind === 'grindstone') {
       this.openMenu(p, new GrindstoneMenu(this.menuOwner(p), valid, () => this.fxAt('grind', x + 0.5, y + 0.5, z + 0.5)));
+    } else if (kind === 'cartography') {
+      this.openMenu(p, new CartographyMenu(this.menuOwner(p), valid, (id) => { const m = this.maps.get(id); return m && { scale: m.scale, locked: m.locked }; }, () => this.fxAt('chart', x + 0.5, y + 0.5, z + 0.5)));
     } else if (kind === 'loom') {
       this.openMenu(p, new LoomMenu(this.menuOwner(p), valid, () => this.fxAt('loom', x + 0.5, y + 0.5, z + 0.5)));
     } else if (kind === 'smithing') {
@@ -3835,6 +3844,17 @@ export class GameServer {
     this.markInv(p);
   }
 
+  /** Begin a map of where one is (vanilla EmptyMapItem.use). */
+  private startMap(p: ServerPlayer, stack: ItemStack): boolean {
+    if (p.stats.dead || p.gameMode === 'spectator') return false;
+    const made = this.maps.start(this.world.dimension.id, p.x, p.z);
+    if (p.gameMode !== 'creative' && --stack.count <= 0) p.inventory.slots[p.inventory.selected] = made;
+    else if (p.inventory.addStack(made) > 0) this.throwItem(p, made);
+    this.fxAt('chart', p.x, p.y, p.z);
+    this.markInv(p);
+    return true;
+  }
+
   /** Dip an empty bottle in water (vanilla BottleItem.use); the water stays as it was. */
   private fillBottle(p: ServerPlayer, yaw: number, pitch: number): boolean {
     if (p.stats.dead || p.gameMode === 'spectator') return false;
@@ -3870,6 +3890,7 @@ export class GameServer {
       this.damageHeldItem(p, 1);
       return true;
     }
+    if (stack && item?.use === 'map') return this.startMap(p, stack);
     if (stack && item?.use === 'fish') return this.fishing.use(p, hand, yaw, pitch);
     // (No swing of the arm: vanilla answers CONSUME.)
     if (stack?.loaded) { if (!p.using && !p.stats.dead && p.gameMode !== 'spectator') this.shootCrossbow(p, yaw, pitch); return false; }

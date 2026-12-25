@@ -162,6 +162,8 @@ export class Room {
     this.server.maces.made = meta.maces ?? 0;
     this.server.maces.on = (p, made, most) => { if (most < Infinity) for (const s of this.seats.values()) if (s.p) this.host.notice(s.p.id, { n: 'system', text: `${p.name} made a mace: number ${made} of ${most}.${made >= most ? ' No more can be made here.' : ''}` }); };
     this.server.waypoints.load(meta.waypoints);
+    this.server.maps.made = meta.maps ?? 0;
+    if (this.persistent) this.server.maps.fetch = async (id) => (await this.db.one<{ data: string }>('SELECT data FROM players WHERE world = ? AND account = ?', meta.id, `map:${id}`))?.data ?? null;
     commands.onMode = (p, mode) => this.given(p, mode);
     commands.rules.heard.push((name, on) => { if (!this.ruling && (name === 'pvp' || name === 'keep_inventory')) this.host.ruled?.(name === 'pvp' ? { pvp: !!on } : { keepInventory: !!on }); });
     this.server.onDifficulty = (difficulty) => { if (!this.ruling) this.host.ruled?.({ difficulty }); };
@@ -605,12 +607,14 @@ export class Room {
       if (!this.spawnKept && this.groundKnown) this.spawnKept = this.levels[0].chunks.keep(this.server.spawn.x, this.server.spawn.z, KEEP_SPAWN, this.online ? KEEP_AT_ONCE : Infinity);
       this.dimensions.prepareSave();
       const parts = this.levels.map((l) => ({ dimension: l.server.world.dimension.id, ...l.chunks.collect() })), away = new Map(this.away);
-      const totals: Account[] = [], players: [string, string][] = [...away].map(([id, d]) => [id, JSON.stringify(d)]);
+      // (The pictures of maps lie beside the players.)
+      const drawn = this.server.maps.collect();
+      const totals: Account[] = [], players: [string, string][] = [...away].map(([id, d]): [string, string] => [id, JSON.stringify(d)]).concat(drawn.maps.map(([id, d]) => [`map:${id}`, d]));
       for (const s of this.seats.values()) if (s.p) { players.push([s.p.id, JSON.stringify(this.playerData(s.p))]); this.countTime(s); totals.push(s.account); }
       const { sim } = this.server;
       Object.assign(this.meta, {
         weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited), dimensions: this.dimensions.state(),
-        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(), waypoints: this.server.waypoints.save(), ...(this.server.maces.made ? { maces: this.server.maces.made } : {}),
+        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(), waypoints: this.server.waypoints.save(), ...(this.server.maces.made ? { maces: this.server.maces.made } : {}), ...(this.server.maps.made ? { maps: this.server.maps.made } : {}),
       });
       const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
       this.saveTimes.add(performance.now() - from);
@@ -636,6 +640,7 @@ export class Room {
         });
       } catch (e) {
         for (const p of parts) p.undo();
+        drawn.again();
         throw e;
       }
       for (const p of parts) p.stored();

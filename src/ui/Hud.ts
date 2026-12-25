@@ -475,7 +475,7 @@ export class Hud {
     const [slots, selected, off] = JSON.parse(this.lastSnap) as [(ItemStack | null)[], number, ItemStack | null];
     for (const [h, el, s] of [['main', this.slots[selected], slots[selected]], ['off', this.offhand.firstElementChild, off]] as const) {
       const img = el?.querySelector('img');
-      if (img && s) img.src = itemIcon(s.item, look && h === hand ? look : s.loaded ? 'crossbow_arrow' : liveLook(s.item, s.lodestone));
+      if (img && s) img.src = itemIcon(s.item, look && h === hand ? look : s.loaded ? 'crossbow_arrow' : s.map?.kind ? (s.map.kind === 'treasure' ? 'treasure_map' : 'explorer_map') : liveLook(s.item, s.lodestone));
     }
   }
   private drawn = '';
