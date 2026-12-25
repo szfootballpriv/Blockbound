@@ -551,6 +551,9 @@ export class Room {
     s.wire.text(JSON.stringify({ k: this.server.tickCount, m }));
   }
 
+  /** How hard the machine finds it (server/strain.ts). While nobody has arrived there is nobody to spare it for. */
+  strained(level: number): void { for (const l of this.levels) l.server.mobs.strain = level; }
+
   tick(): void {
     if (this.closed || !this.seats.size) return;
     const from = performance.now(), wires = [...this.seats.values()].map((s) => s.wire);

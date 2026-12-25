@@ -1,3 +1,4 @@
+import { breath } from './breath';
 import {
   CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_ZERO, MAX_Y, columnIndex,
 } from '../constants';
@@ -331,20 +332,21 @@ export class OverworldGenerator implements ChunkGenerator {
     // 1. Climate for the chunk plus a border (for slopes and the flood barrier).
     const cols: ColumnClimate[] = new Array(P * P);
     const wet = new Uint8Array(P * P);
-    for (let dz = 0; dz < P; dz++) for (let dx = 0; dx < P; dx++) {
+    for (let dz = 0; dz < P; dz++, breath.take?.()) for (let dx = 0; dx < P; dx++) {
       const c = this.climateAt(ox + dx - BORDER, oz + dz - BORDER);
       cols[dz * P + dx] = c;
       wet[dz * P + dx] = isWetHeight(c.height) ? 1 : 0;
     }
     // Exact surfaces for the chunk and a 1-column ring (slopes).
     const surf = new Int32Array(P * P);
-    for (let dz = 1; dz < P - 1; dz++) for (let dx = 1; dx < P - 1; dx++) {
+    for (let dz = 1; dz < P - 1; dz++, breath.take?.()) for (let dx = 1; dx < P - 1; dx++) {
       surf[dz * P + dx] = this.surfaceAt(ox + dx - BORDER, oz + dz - BORDER);
     }
     const finalTop = new Int32Array(COLUMN_AREA); // top terrain block after hoodoos (pre-carve)
     const levels = new Float64Array(LAT_H * FIELDS), floors: (number | null)[] = [], top = (x: number, z: number) => surf[(z + BORDER) * P + x + BORDER];
 
     for (let z = 0; z < CHUNK_SIZE; z++) {
+      breath.take?.();
       for (let x = 0; x < CHUNK_SIZE; x++) {
         const pi = (z + BORDER) * P + (x + BORDER);
         const c = cols[pi];
@@ -397,6 +399,7 @@ export class OverworldGenerator implements ChunkGenerator {
 
     // 5. Stone blobs and ores.
     if (this.whole) this.deep.ores(chunk); else this.placeOres(chunk, cols);
+    breath.take?.();
     // 6. Lakes.
     this.placeLakes(chunk);
     // 7. Springs, and water in caves that has somewhere to go.
@@ -409,6 +412,7 @@ export class OverworldGenerator implements ChunkGenerator {
       putUnder(chunk.sections, under.sections);
       for (const t of under.fluidTicks!) chunk.fluidTicks.push(t);
     }
+    breath.take?.();
     // 7b. Structures, and ruined portals.
     const page = this.structures && new Page(chunk, finalTop, this.seed);
     if (page) this.structures!.draw(page);
@@ -418,11 +422,14 @@ export class OverworldGenerator implements ChunkGenerator {
       set: (x, y, z, id) => { chunk.set(x - ox, y, z - oz, id); if (id === B.LAVA) chunk.fluidTicks.push(y << 8 | (z - oz) << 4 | (x - ox)); },
     });
     // 8. Trees and huge mushrooms.
+    breath.take?.();
     this.placeTrees(chunk);
+    breath.take?.();
     // 9. Vegetation.
     this.placeVegetation(chunk, cols, finalTop);
     // 10. Ice and snow.
     this.freeze(chunk, cols);
+    breath.take?.();
     // 11. Magma under water.
     if (this.whole) this.deep.magma(chunk); else if (this.version >= 3) this.placeMagma(chunk, surf);
 
