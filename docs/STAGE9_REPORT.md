@@ -83,6 +83,9 @@ no ring of them can run without end. Only operators in Creative can place, open 
 
 **An old world:** made with the live version (8.7), opened with this one: every block the same (flowing water aside), and the inventory with armor and enchantments, a chest, a named cow. Redstone can be built in it, and it was saved and opened again.
 
+**Old servers:** a creative, a survival and an arena server made by the live server program, in a PostgreSQL database (what yours uses) and in a file, then opened by the new one: accounts, passwords, roles, 370,000 blocks each (flowing water aside),
+the chest, what players carried and where they stood are the same. A lamp with a lever works in it, seen by both players, and so do the owner's commands.
+
 ## 8. Speed
 
 One tick of the server may take 50 ms.
@@ -99,6 +102,8 @@ One tick of the server may take 50 ms.
 | 40 clocks, 20 pistons, 320 hoppers and 10 carts | 2.7 ms | 14 ms |
 
 The free server has a tenth of a processor, so there the same machines take many times as long. A few farms and doors are fine; hundreds of clocks would slow it down.
+
+Without machines the update costs it next to nothing: a copy held to a tenth of a processor, the same world with 80 animals and monsters and one player, made 15.9 steps a second in the first 36 seconds, and 16.8 with the live version (one run each; that much is chance). Joining took 9.9 s and 8.8 s.
 
 ## 9. What is not there, or not known
 
