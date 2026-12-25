@@ -142,9 +142,9 @@ Without machines the update costs it next to nothing: a copy held to a tenth of 
 
 ## 10. Files and commit
 
-Branch `stage-9`. The work is in commit `@@HASH@@` and those before it; the commit after that one only puts this number here.
+Branch `stage-9`. The work is in commit `aed0cae` and those before it; the commit after that one only puts this number here.
 
-Compared with the live version (`7060c78`): @@STAT@@.
+Compared with the live version (`7060c78`): 230 files changed, 20164 insertions(+), 2102 deletions(-).
 
 **New**
 
