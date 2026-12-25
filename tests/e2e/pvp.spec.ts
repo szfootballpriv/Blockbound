@@ -57,6 +57,7 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
   await cycle('snowballs', ['None', '8', '16']);
   await cycle('mace', ['None', 'Density', 'Breach', 'Both']);
   await cycle('winds', ['None', '16', '32', '64']);
+  await cycle('pearls', ['None', '4', '8', '16', '32', '64']);
   await cycle('strengths', ['None', '3 (II 1:30)', '6 (II 1:30)', '9 (II 1:30)', '12 (II 1:30)']);
   for (const k of ['speeds', 'fires']) await cycle(k, ['None', '1 (8:00)', '2 (8:00)', '3 (8:00)', '5 (8:00)']);
   // Amounts only matter with the thing itself.

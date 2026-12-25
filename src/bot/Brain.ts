@@ -12,21 +12,22 @@ import { Senses, type Belief } from './senses';
 import type { Skill } from './skill';
 
 /** What the bot is busy with (one thing at a time, as with hands). */
-export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue' | 'potion' | 'restock';
+export type Doing = 'wait' | 'search' | 'approach' | 'fight' | 'retreat' | 'eat' | 'shoot' | 'throw' | 'trick' | 'rescue' | 'potion' | 'restock' | 'pearl';
 
 /** Every habit it can show, counted as it is used (the tests and the measuring tool read these). */
 export interface Habits {
   hits: number; sprintHits: number; critTries: number; wTaps: number; sTaps: number; jumpResets: number; shields: number; axeSwaps: number; charges: number; jabs: number;
-  dives: number; smashes: number; swaps: number; lunges: number;
+  dives: number; smashes: number; swaps: number; lunges: number; pearls: number; escapes: number;
   cocoons: number; meals: number; shots: number; webs: number; lavas: number; waters: number; fires: number; strafeTurns: number; dodges: number; searches: number;
   loads: number; bolts: number; snowballs: number; sneaks: number; sidesteps: number;
   drinks: number; healsThrown: number; buffsThrown: number; potionsThrown: number; restocks: number;
 }
-const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, dives: 0, smashes: 0, swaps: 0, lunges: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
+const noHabits = (): Habits => ({ cocoons: 0, hits: 0, sprintHits: 0, critTries: 0, wTaps: 0, sTaps: 0, jumpResets: 0, shields: 0, axeSwaps: 0, charges: 0, jabs: 0, dives: 0, pearls: 0, escapes: 0, smashes: 0, swaps: 0, lunges: 0, meals: 0, shots: 0, webs: 0, lavas: 0, waters: 0, fires: 0, strafeTurns: 0, dodges: 0, searches: 0, loads: 0, bolts: 0, snowballs: 0, sneaks: 0, sidesteps: 0, drinks: 0, healsThrown: 0, buffsThrown: 0, potionsThrown: 0, restocks: 0 });
 
 const DEG = Math.PI / 180;
 /** Reach of a hand to another player (vanilla entity_interaction_range). */
 const REACH = 3;
+const PEARL = 'blockbound:ender_pearl';
 const wrap = (a: number) => { a = (a + Math.PI) % (Math.PI * 2); return (a < 0 ? a + Math.PI * 2 : a) - Math.PI; };
 const id = (s: string) => `blockbound:${s}`;
 type Trick = 'webs' | 'lava' | 'flint' | 'water';
@@ -40,6 +41,8 @@ const BUFF: [item: string, effect: EffectId][] = [[BUFF_POTIONS.strengths, 'stre
 const BOOSTS = [...BUFF, ...DRINK];
 const POISON = potionItem('poison', 'splash'), SLOWNESS = potionItem('slowness', 'splash'), WEAKNESS = potionItem('weakness', 'splash');
 const isPotion = (item: string) => !!getItem(item)?.potion;
+/** What it carries more of than the hotbar holds. */
+const fetched = (item: string) => isPotion(item) || item === PEARL;
 /** What gives up its place in the hotbar for a potion, the least useful first. */
 const SPARE = ['glass_bottle', 'bucket', 'snowball', 'crossbow'].map(id);
 
@@ -53,6 +56,20 @@ export function bowAim(d: number, dy: number, speed = 3, gravity = 0.05): { pitc
     ticks = t;
   }
   return { pitch: Math.max(-1.4, Math.min(1.4, pitch)), ticks };
+}
+
+/**
+ * The same from someone on the move: what is thrown keeps the thrower's own
+ * motion (a tick's worth, `with`), so it is aimed as much to the other side.
+ */
+export function throwAim(dx: number, dy: number, dz: number, speed: number, gravity: number, own: { x: number; y: number; z: number }): { yaw: number; pitch: number; ticks: number } {
+  let x = dx, y = dy, z = dz, aim = { pitch: 0, ticks: 0 };
+  for (let k = 0; k < 4; k++) {
+    aim = bowAim(Math.max(0.1, Math.hypot(x, z)), y, speed, gravity);
+    const far = (1 - 0.99 ** aim.ticks) / 0.01;
+    x = dx - own.x * far; y = dy - own.y * far; z = dz - own.z * far;
+  }
+  return { yaw: Math.atan2(-x, -z), ...aim };
 }
 
 /**
@@ -206,6 +223,7 @@ export class Brain implements Player {
     if (now >= this.nextThought) { this.nextThought = now + s.think; this.think(me, b, gap); }
     if (this.bag) { this.rummage(me, b, gap); if (this.bag) return; }
     if (this.cocoon) { input.use = this.sitTight(me, b); if (this.cocoon) return; input.use = false; }
+    if (this.pearl) { this.playPearl(me, b); if (this.pearl) return; }
     if (this.rescue(me, b, gap)) { this.potion = null; return; }
     if (this.dive) { if (b && this.plunge(me, b)) return; this.dive = null; this.diveAgain = now + 25 + Math.floor(this.rand() * 60); }
     if (this.potion) { input.use = this.playPotion(me, b, gap); this.unstick(me); return; }
@@ -313,6 +331,7 @@ export class Brain implements Player {
     const early = s.prepares && !this.prepared && gaps && absorb === 0 && gap > 11 && b.inView && me.inventory.slots.some((x) => x?.item === id('golden_apple') && x.count >= 5);
     if (this.doing === 'eat' && chewing(me)) return; // see it through
     if (early) { this.prepared = true; this.doing = 'eat'; this.retreatSince = now; return; }
+    if (hurting && b.inView && this.wantsPearl(me, b, gap, 'away')) return;
     if (canHeal && now > this.fightOnUntil) {
       if (this.doing !== 'retreat' && this.doing !== 'eat') this.retreatSince = now;
       // Good players do not run from someone nearly dead when a hit would end it.
@@ -325,6 +344,7 @@ export class Brain implements Player {
         return;
       }
     }
+    if (this.wantsPearl(me, b, gap, 'near')) return;
     if (this.wantsBow(me, b, gap)) { if (this.doing !== 'shoot') this.volley = 2 + Math.floor(this.rand() * 4); this.doing = 'shoot'; return; }
     if (this.doing === 'throw' && this.throws > 0) return;
     if (this.wantsThrow(me, b, gap, false)) { this.doing = 'throw'; return; }
@@ -711,6 +731,8 @@ export class Brain implements Player {
     const lead = Math.min(8, 2 + Math.max(0, p.y - b.y)), x = b.x + b.vx * lead * s.foresight, z = b.z + b.vz * lead * s.foresight, dx = x - p.x, dz = z - p.z;
     this.faceRival(me, b);
     const over = Math.hypot(dx, dz);
+    // Out of reach of a glide: a pearl from up here, and down on them after all.
+    if (over > 8 && p.vy < 0.1 && p.y - b.y > 2 && it.eating === null && this.wantsPearl(me, b, over, 'near')) { this.playPearl(me, b); return true; }
     if (over > 0.8) this.steer(me, dx, dz); else if (Math.hypot(p.vx, p.vz) > 0.12) this.steer(me, -p.vx, -p.vz);
     const fell = d.top - p.y, guarded = b.shieldUp && b.shieldTicks >= s.reaction && facing(b, p.x, p.z) > 0, axe = this.slot(me, (i) => getItem(i)?.tool?.kind === 'axe');
     // Good fighters keep the harder weapon in hand till the last moment.
@@ -728,6 +750,89 @@ export class Brain implements Player {
     this.hitAt = now;
     this.habits.smashes++;
     return true;
+  }
+  /** The pearl it is about to throw: to land here. */
+  private pearl: { x: number; y: number; z: number; near: boolean; until: number } | null = null;
+  private noPearlUntil = 0;
+  /**
+   * Is a pearl worth what it hurts now, and is there a clear
+   * throw? `near`: to the rival across a gap, at once if it eats or draws a
+   * bow there. `away`: far from it, to heal in peace or out of a web.
+   */
+  private wantsPearl(me: BotClient, b: Belief, gap: number, why: 'near' | 'away'): boolean {
+    const now = me.ticks, s = this.skill, p = me.physics, near = why === 'near', it = me.interaction;
+    if (now < this.noPearlUntil || p.inWater || (it.eating !== null && it.usingItem !== id('shield')) || me.coolingDown(PEARL) > 0 || !this.has(me, PEARL)) return false;
+    const all = me.stats.health + (me.stats.absorption ?? 0), busy = b.eating || b.drawing || b.armed;
+    // (It costs up to 5.)
+    if (all <= (near ? s.healAt + 1 : 5) || (near ? !b.inView || gap < (busy ? 7 : 11) : gap > 7)) return false;
+    // Away only for something: to eat or to drink there.
+    if (!near && !this.has(me, id('golden_apple')) && !this.has(me, HEAL_POTION) && !me.inventory.slots.some((x) => x?.item === HEAL_POTION)) return false;
+    this.noPearlUntil = now + (near ? 40 : 25);
+    if (!this.chance(s.pearls)) return false;
+    const ux = (b.x - p.x) / Math.max(0.1, gap), uz = (b.z - p.z) / Math.max(0.1, gap), spots: { x: number; y: number; z: number }[] = [];
+    if (near) {
+      // Just short of where they will be: within a blow or two, and not into them.
+      const lead = Math.min(20, gap) * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead;
+      for (const [out, side] of [[2.2, 0], [2.2, 1.5], [2.2, -1.5], [3.5, 0]]) spots.push({ x: x - ux * out - uz * side, y: b.y, z: z - uz * out + ux * side });
+    } else {
+      for (let i = 0; i < 16; i++) {
+        const a = i * Math.PI / 8, x = Math.sin(a), z = Math.cos(a);
+        for (const far of [22, 17, 13]) spots.push({ x: p.x + x * far, y: p.y, z: p.z + z * far });
+      }
+      const d = (q: { x: number; z: number }) => Math.hypot(q.x - b.x, q.z - b.z);
+      spots.sort((q, r) => d(r) - d(q));
+      spots.length = 14;
+    }
+    for (const at of spots) {
+      const end = this.pearlEnds(me, at);
+      if (!end || Math.hypot(end.x - at.x, end.z - at.z) > (near ? 1.6 : 4) || Math.abs(end.y - at.y) > 2 || !this.safeAt(end)) continue;
+      this.pearl = { ...at, near, until: now + 16 };
+      this.potion = null;
+      this.doing = 'pearl';
+      return true;
+    }
+    return false;
+  }
+  /** Where a pearl thrown for a place would really come down, with what is in its way. */
+  private pearlEnds(me: BotClient, at: { x: number; y: number; z: number }): { x: number; y: number; z: number } | null {
+    const p = me.physics, aim = throwAim(at.x - p.x, at.y - me.eyeY, at.z - p.z, 1.5, 0.03, me.moved), c = Math.cos(aim.pitch);
+    let x = p.x, y = me.eyeY, z = p.z, vx = -Math.sin(aim.yaw) * c * 1.5 + me.moved.x, vy = Math.sin(aim.pitch) * 1.5 + me.moved.y, vz = -Math.cos(aim.yaw) * c * 1.5 + me.moved.z;
+    for (let t = 0; t < 70; t++) {
+      for (let k = 1; k <= 3; k++) if (!Number.isNaN(COLLISION[this.world.getBlock(Math.floor(x + vx * k / 3), Math.floor(y + vy * k / 3), Math.floor(z + vz * k / 3)) * 6])) return { x, y, z };
+      x += vx; y += vy; z += vz;
+      vx *= 0.99; vy = vy * 0.99 - 0.03; vz *= 0.99;
+    }
+    return null;
+  }
+  /** Is there nothing hot, sticky or bottomless where it would stand? */
+  private safeAt(at: { x: number; y: number; z: number }): boolean {
+    const x = Math.floor(at.x), z = Math.floor(at.z);
+    for (let y = Math.floor(at.y) + 1; y > at.y - 4; y--) {
+      const s = this.world.getBlock(x, y, z);
+      if (s === COBWEB || FLUID_KIND[s] === FLUID_LAVA || FIRE_AGE[s] >= 0) return false;
+      if (!Number.isNaN(COLLISION[s * 6])) return true;
+    }
+    return false;
+  }
+  /** Aim it, for all the motion one has oneself, and let go. */
+  private playPearl(me: BotClient, b: Belief | null): void {
+    const t = this.pearl!, now = me.ticks, s = this.skill, p = me.physics, slot = this.slot(me, (i) => i === PEARL);
+    me.input.use = false;
+    if (slot < 0 || now > t.until) { this.pearl = null; this.doing = b ? 'fight' : 'search'; this.nextThought = now + 1; return; }
+    if (me.interaction.eating !== null) return;
+    me.selectSlot(slot);
+    const aim = throwAim(t.x - p.x, t.y - me.eyeY, t.z - p.z, 1.5, 0.03, me.moved), slack = 2 * DEG + s.wander * DEG * 0.4;
+    this.turn(me, aim.yaw, aim.pitch, true);
+    if (Math.abs(wrap(aim.yaw - me.yaw)) > slack || Math.abs(aim.pitch - me.pitch) > slack) return;
+    me.input.press('use');
+    this.habits.pearls++;
+    if (!t.near) { this.habits.escapes++; this.retreatSince = now; }
+    // Once there: up on the wind again as soon as it likes, and the mace after it.
+    else if (this.dive === null) this.diveAgain = Math.min(this.diveAgain, now + 12);
+    this.pearl = null;
+    this.noPearlUntil = now + 30 + Math.floor(this.rand() * 60);
+    this.doing = t.near ? 'approach' : 'retreat';
+    this.nextThought = now + 2;
   }
   /** Keys for a direction, in the air: there is nothing to walk round. */
   private steer(me: BotClient, dx: number, dz: number): void {
@@ -878,9 +983,9 @@ export class Brain implements Player {
     if (it.eating === null) me.selectSlot(bow);
     // Lead it by the time the arrow takes, as well as this level can.
     let aim = bowAim(gap, b.y + 1.1 - me.eyeY + 0.1);
-    const lead = aim.ticks * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.hypot(x - p.x, z - p.z);
-    aim = bowAim(d, b.y + 1.1 - me.eyeY + 0.1);
-    const yaw = Math.atan2(-(x - p.x), -(z - p.z));
+    const lead = aim.ticks * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead;
+    const shot = throwAim(x - p.x, b.y + 1.1 - me.eyeY + 0.1, z - p.z, 3, 0.05, me.moved), yaw = shot.yaw;
+    aim = shot;
     this.turn(me, yaw, aim.pitch, true);
     const drawn = it.eating ?? 0, on = Math.abs(wrap(yaw - me.yaw)) < 1.6 * DEG + s.wander * DEG * 0.4 && Math.abs(aim.pitch - me.pitch) < 2.5 * DEG + s.wander * DEG * 0.4;
     me.input.use = !(drawn >= s.draw && (on || drawn > s.draw + 25) && b.inView);
@@ -960,8 +1065,9 @@ export class Brain implements Player {
     me.selectSlot(slot);
     let aim = bowAim(gap, b.y + 1 - me.eyeY, 1.5, 0.03);
     const lead = aim.ticks * s.foresight, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.max(0.5, Math.hypot(x - p.x, z - p.z));
-    aim = bowAim(d, b.y + 1 - me.eyeY, 1.5, 0.03);
-    const yaw = Math.atan2(-(x - p.x), -(z - p.z)), slack = 2.2 * DEG + s.wander * DEG * 0.4;
+    const thrown = throwAim(x - p.x, b.y + 1 - me.eyeY, z - p.z, 1.5, 0.03, me.moved), yaw = thrown.yaw;
+    aim = thrown;
+    const slack = 2.2 * DEG + s.wander * DEG * 0.4;
     this.turn(me, yaw, aim.pitch, true);
     if (b.inView && now >= this.nextThrow && Math.abs(wrap(yaw - me.yaw)) < Math.max(slack, Math.atan(0.25 / d)) && Math.abs(aim.pitch - me.pitch) < Math.max(slack, Math.atan(0.5 / d))) {
       me.input.press('use');
@@ -987,7 +1093,7 @@ export class Brain implements Player {
    */
   private wantsPotion(me: BotClient, b: Belief | null, gap: number): boolean {
     const now = me.ticks, s = this.skill, it = me.interaction, { health, onFire } = me.stats, all = health + (me.stats.absorption ?? 0);
-    if (now < this.noPotionUntil || !me.inventory.slots.some((x) => x && isPotion(x.item)) || (it.eating !== null && it.usingItem !== id('shield'))) return false;
+    if (now < this.noPotionUntil || !me.inventory.slots.some((x) => x && fetched(x.item)) || (it.eating !== null && it.usingItem !== id('shield'))) return false;
     const quiet = !b || (b.stale > 8 && !b.inView) || gap > 9;
     const start = (item: string, how: 'self' | 'rival' | 'drink', ticks: number): boolean => {
       // (A level that does not think of it now may in a second.)
@@ -1030,7 +1136,7 @@ export class Brain implements Player {
       if (pick && !me.mateNear(b.x, b.z, 4.2)) return start(pick, 'rival', 18);
     }
     // Get the next ones ready while there is time.
-    if (quiet && gap > 12) for (const item of [HEAL_POTION, ...BUFF.map(([i]) => i), POISON, SLOWNESS, WEAKNESS]) if (!this.has(me, item) && this.chance(s.potions) && fetch(item)) return true;
+    if (quiet && gap > 12) for (const item of [HEAL_POTION, PEARL, ...BUFF.map(([i]) => i), POISON, SLOWNESS, WEAKNESS]) if (!this.has(me, item) && this.chance(item === PEARL ? s.pearls : s.potions) && fetch(item)) return true;
     return false;
   }
 
@@ -1058,7 +1164,7 @@ export class Brain implements Player {
     bag.next = now + 3 + Math.ceil(this.skill.reaction / 2);
     if (bag.clicks.length) { me.clickBag(bag.clicks.shift()!); return; }
     // What is most wanted that the hotbar has none of; healing may take all the room there is.
-    const hurt = me.stats.health <= this.skill.healAt, order = [HEAL_POTION, ...(hurt ? [] : BOOSTS.filter(([, e]) => !me.stats.effects.includes(e)).map(([i]) => i)), ...BUFF.map(([i]) => i), POISON, SLOWNESS, WEAKNESS];
+    const hurt = me.stats.health <= this.skill.healAt, order = [HEAL_POTION, ...(hurt ? [] : BOOSTS.filter(([, e]) => !me.stats.effects.includes(e)).map(([i]) => i)), PEARL, ...BUFF.map(([i]) => i), POISON, SLOWNESS, WEAKNESS];
     const to = this.roomFor(me), empty = to >= 0 && !me.inventory.slots[to];
     const from = order.map((i) => (this.has(me, i) ? -1 : this.inBag(me, i))).find((i) => i >= 0) ?? (empty ? this.inBag(me, HEAL_POTION) : -1);
     if (from < 0 || to < 0) { done(); return; }
@@ -1102,7 +1208,7 @@ export class Brain implements Player {
     if (!b || gap < 2.4 || gap > 6.5) return end(20);
     // At the ground it stands on when the bottle gets there. Bottles leave 20 degrees above the look.
     let aim = bowAim(gap, b.y + 0.4 - me.eyeY, 0.5, 0.05);
-    const lead = aim.ticks * s.foresight * 0.8, x = b.x + b.vx * lead, z = b.z + b.vz * lead, d = Math.max(1, Math.hypot(x - p.x, z - p.z));
+    const lead = aim.ticks * s.foresight * 0.8, x = b.x + b.vx * lead - me.moved.x * aim.ticks, z = b.z + b.vz * lead - me.moved.z * aim.ticks, d = Math.max(1, Math.hypot(x - p.x, z - p.z));
     aim = bowAim(d, b.y + 0.4 - me.eyeY, 0.5, 0.05);
     const yaw = Math.atan2(-(x - p.x), -(z - p.z)), pitch = Math.atan((Math.tan(Math.min(1.2, aim.pitch)) - Math.sin(Math.PI / 9)) / Math.cos(Math.PI / 9));
     this.turn(me, yaw, pitch, true);
@@ -1242,6 +1348,8 @@ export class Brain implements Player {
     }
     // In a web: cut it, unless there is a hit to be had.
     if ((feet === COBWEB || head === COBWEB) && !(gap < 3.4 && me.interaction.attackStrength(0.5) > 0.9) && !this.trick) {
+      // Nothing holds a pearl: with someone close it is the quickest way out.
+      if (b && gap < 6 && this.wantsPearl(me, b, gap, 'away')) { this.playPearl(me, b); return true; }
       this.doing = 'rescue';
       this.nextThought = Math.max(this.nextThought, now + 1);
       // Water washes webs away, and faster than a sword cuts them: straight down, whichever web that hits (decided once a web).

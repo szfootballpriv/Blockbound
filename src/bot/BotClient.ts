@@ -54,6 +54,8 @@ export class BotClient {
   pitch = 0;
   inventory: InventorySnapshot = new Inventory().snapshot();
   stats: StatsSnapshot = new PlayerStats().snapshot();
+  /** How far it came in its last tick (up and down only off the ground): what it throws goes on with that. */
+  moved = { x: 0, y: 0, z: 0 };
   /** Until which tick each item cools down. */
   private cooldowns = new Map<string, number>();
   private teleportId = 0;
@@ -139,7 +141,8 @@ export class BotClient {
       case 'inventory': this.inventory = msg.inventory; break;
       case 'stats': this.stats = msg.stats; break;
       case 'teleport': {
-        Object.assign(this.physics, { x: msg.x, y: msg.y, z: msg.z, vx: 0, vy: 0, vz: 0, onGround: false });
+        Object.assign(this.physics, { x: msg.x, y: msg.y, z: msg.z, onGround: false }, msg.keeps ? {} : { vx: 0, vy: 0, vz: 0 });
+        this.moved = { x: 0, y: 0, z: 0 };
         if (msg.yaw !== undefined) this.yaw = msg.yaw;
         this.teleportId = msg.tp;
         break;
@@ -200,10 +203,12 @@ export class BotClient {
     // (A lowered spear slows nobody.)
     const using = interaction.eating !== null && interaction.useKind !== 'spear', slow = using ? 0.2 : 1;
     this.pushed(p);
+    const { x, y, z } = p;
     tickPhysics(p, {
       forward: input.forward * slow, strafe: input.strafe * slow, jump: input.jump, descend: false, sneak: input.sneak,
       sprint: input.sprint && this.stats.food > 6 && !using, sprintOn: this.stats.food > 6 && input.sprint, yaw: this.yaw, speed: this.stats.speed ?? 1, leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'), soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
     }, this.server.world);
+    this.moved = { x: p.x - x, y: p.onGround ? 0 : p.y - y, z: p.z - z };
     this.server.handle(this.player.id, {
       t: 'move', x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, onGround: p.onGround, flying: false,
       sprinting: p.sprinting, sneaking: p.crouching, jumped: p.jumped, tp: this.teleportId,

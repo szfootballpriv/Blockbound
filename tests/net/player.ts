@@ -112,7 +112,7 @@ export class NetPlayer {
       case 'inventory': this.inventory = m.inventory; break;
       case 'stats': this.stats = m.stats; break;
       case 'gameMode': this.mode = m.mode; this.p.noClip = m.mode === 'spectator'; if (m.mode === 'spectator') this.p.flying = true; break;
-      case 'teleport': Object.assign(this.p, { x: m.x, y: m.y, z: m.z, vx: 0, vy: 0, vz: 0, onGround: false }); this.away = false; if (m.yaw !== undefined) this.yaw = m.yaw; this.tp = m.tp; break;
+      case 'teleport': Object.assign(this.p, { x: m.x, y: m.y, z: m.z, onGround: false }, m.keeps ? {} : { vx: 0, vy: 0, vz: 0 }); this.away = false; if (m.yaw !== undefined) this.yaw = m.yaw; this.tp = m.tp; break;
       case 'dimension':
         this.away = true;
         this.world = new World(dimensionType(m.id));

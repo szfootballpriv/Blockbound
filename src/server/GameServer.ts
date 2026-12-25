@@ -1,6 +1,6 @@
 import type { SoundName } from '../audio/names';
 import { addInput, led, rideState, takeInput, wouldLead } from './mobs/reins';
-import { OVERWORLD } from '../world/dimensions';
+import { ARENA, OVERWORLD } from '../world/dimensions';
 import { Maps } from './maps';
 import { Waypoints } from './waypoints';
 import type { Dimensions } from './Dimensions';
@@ -159,6 +159,8 @@ export interface ServerPlayer {
   sprintSpent: boolean;
   /** Upward motion while in the air, from its moves (blocks a tick). */
   airVy: number;
+  /** How far its last move went (vanilla getKnownMovement), and in which tick: what it throws or shoots has this motion as well. */
+  motion: { x: number; y: number; z: number; tick: number };
   /** Ticks until the next experience orb is taken (vanilla takeXpDelay). */
   xpDelay: number;
   /** The block it last stepped onto. */
@@ -220,7 +222,7 @@ export function createServerPlayer(init: {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
     inventory, stats, breaking: null, late: [], liftedFrom: null, menu: null, lid: null, using: null,
-    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
+    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -1012,6 +1014,7 @@ export class GameServer {
     const dx = msg.x - from.x, dy = msg.y - from.y, dz = msg.z - from.z;
     p.x = msg.x; p.y = msg.y; p.z = msg.z; p.yaw = msg.yaw; p.pitch = msg.pitch;
     p.onGround = msg.onGround;
+    p.motion = { x: dx, y: dy, z: dz, tick: this.tickCount };
     p.flying = p.gameMode === 'spectator' || (msg.flying && p.gameMode === 'creative');
     if (p.stats.dead || p.gameMode === 'spectator') return;
     const creative = p.gameMode === 'creative';
@@ -1923,14 +1926,14 @@ export class GameServer {
     return null;
   }
 
-  teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number, pitch?: number): void {
+  teleport(p: ServerPlayer, x: number, y: number, z: number, yaw?: number, pitch?: number, keeps = false): void {
     this.leaveSeat(p);
     p.teleportId++;
     p.x = x; p.y = y; p.z = z;
     if (yaw !== undefined) p.yaw = yaw;
     if (pitch !== undefined) p.pitch = pitch;
     p.stats.fallDistance = 0;
-    p.send({ t: 'teleport', x, y, z, yaw, ...(pitch !== undefined ? { pitch } : {}), tp: p.teleportId });
+    p.send({ t: 'teleport', x, y, z, yaw, ...(pitch !== undefined ? { pitch } : {}), tp: p.teleportId, ...(keeps ? { keeps: true as const } : {}) });
   }
 
   /**
@@ -2196,6 +2199,7 @@ export class GameServer {
     this.arrowFrom(a, bow);
     const cp = Math.cos(p.pitch);
     a.shoot(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, power * 3, 1, () => this.rng.next());
+    this.carriedAlong(p, a);
     if (!creative) {
       // vanilla Infinity saves plain arrows only.
       if (!endless || a.spectral) inv.removeFromSlot(ammo, 1);
@@ -2884,6 +2888,7 @@ export class GameServer {
       const c = this.entities.spawnThrown(WIND_CHARGE, p.x, p.y + eyeHeight(p.sneaking) - 0.15, p.z);
       c.owner = p.id; c.fireball = 'wind'; c.strong = true;
       c.shoot(-Math.sin(yaw) * cp, Math.sin(pitch), -Math.cos(yaw) * cp, 1.5, 1, () => this.rng.next());
+      this.carriedAlong(p, c);
       this.sound('entity.wind_charge.throw', p.x, p.y + 1.5, p.z, 0.5, 0.4 / (this.rng.next() * 0.4 + 0.8));
       this.setCooldown(p, WIND_CHARGE, 10);
       this.spendOne(p);
@@ -2894,6 +2899,7 @@ export class GameServer {
     // vanilla SplashPotionItem: lobbed, 20 degrees above the look and slower than an egg.
     const bottle = stack.item === 'blockbound:experience_bottle', splash = bottle || getItem(stack.item)?.splash; // vanilla ExperienceBottleItem: the same, a little faster
     t.shoot(-Math.sin(yaw) * cp, Math.sin(splash ? pitch + Math.PI / 9 : pitch), -Math.cos(yaw) * cp, bottle ? 0.7 : splash ? 0.5 : 1.5, 1, () => this.rng.next());
+    this.carriedAlong(p, t);
     this.fx('eggThrow', p.x, p.y + 1.5, p.z, stack.item);
     if (stack.item === PEARL) this.setCooldown(p, PEARL, 20);
     if (p.gameMode !== 'creative') {
@@ -2901,6 +2907,13 @@ export class GameServer {
       this.markInv(p);
     }
     return true;
+  }
+
+  /** What leaves someone's hand goes on with their own motion too (vanilla Projectile.shootFromRotation): farther at a run, higher in a leap. */
+  carriedAlong(p: ServerPlayer, t: { vx: number; vy: number; vz: number }): void {
+    if (this.tickCount - p.motion.tick > 4) return;
+    t.vx += p.motion.x; t.vz += p.motion.z;
+    if (!p.onGround) t.vy += p.motion.y;
   }
 
   /**
@@ -3004,14 +3017,16 @@ export class GameServer {
     const home = this.players.has(id) || !dims || dims.travelling(id) ? this as GameServer : dims.of(id)?.server ?? this, p = home.players.get(id);
     if (!p || p.stats.dead || p.sleeping || p.gameMode === 'spectator') return;
     home.fx('blink', p.x, p.y, p.z);
-    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful') home.mobs.spawn('endermite', p.x, p.y, p.z);
+    if (this.rand() < MITE_CHANCE && this._difficulty !== 'peaceful' && this.world.dimension.id !== ARENA.id) home.mobs.spawn('endermite', p.x, p.y, p.z);
     // Where it was a moment before it broke; a little aside or up when there is no room there.
     const spots = [0, 0.3, 0.6, 1].flatMap((up) => [[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.3, 0.3], [-0.3, 0.3], [0.3, -0.3], [-0.3, -0.3]].map(([dx, dz]) => ({ x: t.lastX + dx, y: t.lastY + up, z: t.lastZ + dz })));
     const to = spots.find((s) => fitsPose(this.world, s, false)) ?? spots[0];
     // (It hurts also whoever is only just arriving in another world: vanilla ServerPlayer.isInvulnerableTo.)
     const lands = (): void => { const wait = p.unsettled; p.unsettled = 0; p.stats.lastAttacker = ''; if (p.gameMode !== 'creative') this.damage(p, 5, 'fall'); p.unsettled = wait; };
     if (home !== this) { dims!.travel(p, { to: this.world.dimension.id, ...to, reach: 1, arrive: () => to, after: lands }); return; }
-    this.teleport(p, to.x, to.y, to.z);
+    // (Since 1.21.2 one keeps the motion one had, and what a charge of wind took off the fall is over with.)
+    this.teleport(p, to.x, to.y, to.z, undefined, undefined, true);
+    p.liftedFrom = null;
     lands();
   }
 

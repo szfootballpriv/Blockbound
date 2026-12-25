@@ -80,7 +80,7 @@ export class MoveGuard {
   refusedOf(id: string): number { return this.states.get(id)?.refused ?? 0; }
 
   /** What the server tells a player that changes how it moves. */
-  told(p: ServerPlayer, msg: { t: string; add?: true } & Partial<Vec>): void {
+  told(p: ServerPlayer, msg: { t: string; add?: true; keeps?: true } & Partial<Vec>): void {
     if (msg.t === 'knockback') {
       const s = this.state(p);
       const v = { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, until = this.tick() + LATE_TICKS * 1.5, last = s.pushes[s.pushes.length - 1];
@@ -90,6 +90,8 @@ export class MoveGuard {
       while (s.pushes.length > 8) s.pushes.shift();
     } else if (msg.t === 'teleport' || msg.t === 'mount') {
       const s = this.state(p);
+      // (A pearl takes nobody's motion away.)
+      if (msg.keeps) { s.fresh = true; s.ground = false; if (!s.own) s.fall = 0; return; }
       s.vh = 0; s.vv = 0; s.ground = false; s.fresh = true; s.pushes.length = 0;
       if (!s.own) s.fall = 0;
     }

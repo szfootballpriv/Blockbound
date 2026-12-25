@@ -467,7 +467,7 @@ export class Game {
         break;
       case 'teleport': {
         const p = this.physics;
-        Object.assign(p, { x: msg.x, y: msg.y, z: msg.z, vx: 0, vy: 0, vz: 0, onGround: false });
+        Object.assign(p, { x: msg.x, y: msg.y, z: msg.z, onGround: false }, msg.keeps ? {} : { vx: 0, vy: 0, vz: 0 });
         if (msg.yaw !== undefined) this.yaw = msg.yaw;
         if (msg.pitch !== undefined) this.pitch = msg.pitch;
         this.prev = { x: msg.x, y: msg.y, z: msg.z };
