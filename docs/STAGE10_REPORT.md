@@ -56,9 +56,9 @@ Traps and riddles that work with real redstone: the arrow corridor and the lever
 
 ### The bot, pearls and clips (asked for on the way)
 
-- **More critical hits:** the bot jumps into its blows much more often, on every level. CRITS
+- **More critical hits:** the bot jumps into its blows much more often, on every level. Share of its blows that are critical with the Sword kit, over ten fights each: Normal 8% before, 21% now; Hard 20%, now 40 to 50%; Expert 30 to 35%, now 55 to 60%. The harder level still wins every time against the one below.
 - **Ender pearls in kits:** none, 4, 8, 16, 32 or 64, for Bot PvP and arenas. They keep the motion you had, so they work together with a wind charge as in Java. The bot uses them to close in and to get away.
-- **Clips have the game's sound** in every browser that can record them. Safari before version 26 cannot encode sound by itself; there the browser's own recorder is used. No Safari was at hand: that way was tried in Chromium with the usual one taken away. CLIPS
+- **Clips have the game's sound** in every browser that can record them. Safari before version 26 cannot encode sound by itself; there the browser's own recorder is used. No Safari was at hand: that way was tried in Chromium with the usual one taken away. Both ways were tested in a browser: bells rung in the game are heard in the saved film at the moment they rang.
 - **Online, a wind charge lifts you the moment it bursts**, not when the server has answered.
 
 ## 4. Villagers and golems
