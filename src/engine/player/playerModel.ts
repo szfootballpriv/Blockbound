@@ -2,6 +2,7 @@ import { getItem, type ArmorMaterial, type ArmorSlot } from '../../inventory/ite
 import { tilePixels } from '../TexturePainter';
 import type { Face, ModelDef, PartDef, RGB } from '../mobs/model';
 import { trimColour } from '../../inventory/trims';
+import { markAt } from './trimMarks';
 import type { Hair, Outfit, Shirt, SkinTone } from '../../net/wire';
 import { grain, hash3, mix, mul, noise3, shade } from '../mobs/animals';
 
@@ -220,6 +221,8 @@ function rimDistance(slot: ArmorSlot, part: string, face: Face, p: [number, numb
  * broad muzzle with its nostrils between two tusks, and studded bands.
  */
 function trimAt(pattern: string, slot: ArmorSlot, part: string, face: Face, u: number, v: number, w: number, p: [number, number, number]): number {
+  const mark = markAt(pattern, slot, part, face, u, v, w, Math.floor(p[1]) === 13);
+  if (mark !== null) return mark;
   const mid = Math.abs(u - (w - 1) / 2), flat = face === 'top' || face === 'bottom', front = face === 'front', side = face === 'left' || face === 'right';
   if (pattern === 'rib') {
     if (slot === 'head') return face === 'top' ? (mid < 1 ? 1 : mid > 2 && v % 3 === 1 ? 0.8 : 0) : front ? (v === 0 || (v === 1 && mid > 2) ? 1 : 0) : v === 1 || (v === 3 && !(face === 'back' && mid < 1)) ? 1 : v === 4 && side && u % 3 === 0 ? 0.75 : 0;
@@ -248,7 +251,7 @@ function trimAt(pattern: string, slot: ArmorSlot, part: string, face: Face, u: n
 /** A block worn on the head (vanilla CustomHeadLayer): a pumpkin ten pixels across, or a skull a little larger than life. */
 function hatModel(item: string): ModelDef {
   const skull = item.endsWith('_skull'), n = skull ? 8 : 16, half = skull ? 4.75 : 5;
-  const tile = (f: Face) => tilePixels().get(skull ? `wither_skeleton_skull_${f === 'front' ? 'front' : f === 'top' || f === 'bottom' ? 'top' : 'side'}` : f === 'top' || f === 'bottom' ? 'pumpkin_top' : f === 'front' ? 'carved_pumpkin' : 'pumpkin_side')!;
+  const tile = (f: Face) => tilePixels().get(skull ? `${item.slice(item.indexOf(':') + 1)}_${f === 'front' ? 'front' : f === 'top' || f === 'bottom' ? 'top' : 'side'}` : f === 'top' || f === 'bottom' ? 'pumpkin_top' : f === 'front' ? 'carved_pumpkin' : 'pumpkin_side')!;
   return {
     parts: PARTS.map((pt) => ({ ...pt, cubes: pt.name === 'head' ? [{ from: [-half, 28 - half, -half], size: [half * 2, half * 2, half * 2], texels: [n, n, n] }] : [] })),
     paint(_part, _cube, face, u, v, w, h) { const t = tile(face), i = (v * 16 + u) * 4; return shade([t[i], t[i + 1], t[i + 2]], face, u, v, w, h, 0); },
