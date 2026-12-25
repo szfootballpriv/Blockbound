@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT, groundSlipperiness, isInWater, isInLava, poseHeight, eyeHeight, fitsPose } from '../../src/player/physics';
+import { createPhysicsState, tickPhysics, type MoveInput, PLAYER_HEIGHT, groundSlipperiness, isInWater, isInLava, poseHeight, eyeHeight, fitsPose, moveBox } from '../../src/player/physics';
 import { fluidBlock, FLUID_WATER } from '../../src/world/blocks';
 import * as B from '../../src/world/blocks';
 import { flatWorld } from './helpers';
@@ -86,6 +86,18 @@ describe('player physics', () => {
     expect(s.y).toBe(64);
     run(s, w, {}, 20);
     expect(s.y).toBe(64);
+  });
+
+  it('steps from a path up to the floor of a house, under a lintel that leaves no room for a whole step', () => {
+    for (const tall of [PLAYER_HEIGHT, 1.95]) {
+      const w = flatWorld();
+      for (let x = -3; x <= 3; x++) { w.setBlock(x, 63, 0, B.DIRT_PATH); for (let y = 64; y < 67; y++) if (x !== 0 || y === 66) w.setBlock(x, y, -1, B.STONE); }
+      const s = createPhysicsState(0.5, 63.9375, 0.5);
+      s.onGround = true;
+      for (let i = 0; i < 12; i++) moveBox(s, 0.3, tall, w, 0, -0.0784, -0.1, true);
+      expect(s.z).toBeLessThan(-0.6);
+      expect(s.y).toBe(64);
+    }
   });
 
   it('cannot walk through a wall', () => {

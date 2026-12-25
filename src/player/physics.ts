@@ -335,6 +335,18 @@ export function moveBox(s: MovingBody, hw: number, h: number, world: BlockSource
     sy += down;
     if (sx * sx + sz * sz > mx * mx + mz * mz + 1e-7) {
       mx = sx; my = sy; mz = sz;
+    } else {
+      // Under a low lintel the whole step is too high, but a smaller one may do: from a path up to the floor of a house
+      // (vanilla Entity.collectCandidateStepUpHeights: every edge within reach, the lowest first).
+      const feet = box.minY, rises = new Set<number>();
+      for (const b of stepBoxes) for (const y of [b.minY, b.maxY]) if (y - feet > 1e-7 && y - feet < stepHeight) rises.add(y - feet);
+      for (const rise of [...rises].sort((a, b) => a - b)) {
+        const [ux, uy, uz] = collide(stepBoxes, box, dx, rise, dz);
+        if (ux * ux + uz * uz <= mx * mx + mz * mz + 1e-7) continue;
+        mx = ux; mz = uz;
+        my = uy + clipY(stepBoxes, offset(box, ux, uy, uz), -uy + (dy < 0 ? dy : 0));
+        break;
+      }
     }
   }
   s.x += mx; s.y += my; s.z += mz;
