@@ -60,8 +60,14 @@ async function strike(who: { name: string } | { mob: number }): Promise<Seen> {
 }
 /** Face to face, two blocks apart, at rest. */
 async function face(): Promise<void> {
-  for (const [p, z] of [[a, 8.5], [b, 6.5]] as const) { body(p).stats.health = 20; body(p).stats.food = 10; /* (too hungry to heal meanwhile) */ room.server.teleport(body(p), 8.5, Y, z); }
   const near = (n: number) => Math.round(n * 10) / 10;
+  // (Twice: on the way there the one may brush the other, who then stands a little off.)
+  for (let i = 0; i < 2; i++) {
+    for (const [p, z] of [[a, 8.5], [b, 6.5]] as const) { body(p).stats.health = 20; body(p).stats.food = 10; /* (too hungry to heal meanwhile) */ room.server.teleport(body(p), 8.5, Y, z); }
+    await a.page.waitForTimeout(ROUND * 2);
+    // Wherever that is: they are seen where they are.
+    await expect.poll(async () => { const s = await a.sees('Near'), n = body(b); return s ? Math.hypot(s.x - n.x, s.z - n.z) : 9; }).toBeLessThan(0.01);
+  }
   await expect.poll(async () => { const m = await a.me(), s = await a.sees('Near'); return [near(m.x), near(m.z), m.state, s && near(s.x), s && near(s.z), s && s.hurt > 0]; }).toEqual([8.5, 8.5, 'playing', 8.5, 6.5, false]);
   await lock(a);
   await a.look(0, -10);
