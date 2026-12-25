@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { OwnProfile, PublicProfile } from '../../src/net/wire';
+import { NetError } from '../../src/net/connection';
 import { NetSkins } from '../../src/net/skins';
 import type { Online } from '../../src/net/Online';
 import { packSkin, unpackSkin } from '../../src/skin/pack';
@@ -124,5 +125,24 @@ describe('the same skin on every device', () => {
     expect(a.w.worn!.name).toBe('Two');
     expect((await p.ask('skinOf', { id: a.online.me.outfit.own!.id })).data).toBe(two.data);
     p.close();
+  });
+  it('a server too busy to answer is asked again, by the one who wears it and the one who looks', async () => {
+    const p = await NetPlayer.signUp(app.url, 'Patient'), q = await NetPlayer.signUp(app.url, 'Onlooker'), a = device(p), b = device(q), s = skin(true), told: string[] = [];
+    let deaf = 3;
+    for (const d of [a, b]) {
+      const ask = d.online.ask;
+      d.online.ask = (op, m) => (deaf-- > 0 ? Promise.reject(new NetError(deaf % 2 ? 'timeout' : 'error', 'The server did not answer in time.')) : ask(op, m));
+      d.net.second = 5;
+      d.net.onTrouble = (t) => told.push(t);
+    }
+    a.w.wear(a.w.keep(s, 'Mine').id);
+    for (let i = 0; i < 100 && !a.w.worn!.net; i++) await new Promise((r) => setTimeout(r, 20));
+    expect(a.w.worn!.net).toBe(a.online.me.outfit.own!.id);
+    deaf = 3;
+    expect(sameSkin((await b.net.get(a.online.me.outfit.own!))!, s)).toBe(true);
+    expect(told).toEqual([]);
+    // What nobody has any more is not asked for over and over.
+    expect(await b.net.get({ id: 'f'.repeat(32), at: 1 })).toBeNull();
+    p.close(); q.close();
   });
 });

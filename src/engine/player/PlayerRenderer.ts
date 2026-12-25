@@ -33,6 +33,7 @@ const NAME_RANGE = 64, NAME_RANGE_SNEAKING = 32;
 /** An item in a fist. */
 interface Held { id: string; mesh: THREE.Mesh; look: string | null }
 
+type Skins = (own: OwnSkin) => Skin | null | Promise<Skin | null>;
 interface Replica {
   id: number;
   playerId: string;
@@ -63,6 +64,9 @@ interface Replica {
   labels: NameLabels;
   /** The skin it wears, if one of its own. */
   own?: string;
+  /** The one it has, seen or not, and what it is drawn in without. */
+  skin?: OwnSkin;
+  plain: { model: BuiltModel; material: THREE.ShaderMaterial };
   /** What it rides. */
   seated?: Seated | null;
 }
@@ -108,7 +112,14 @@ export class PlayerRenderer {
   }
 
   /** Where the skins of others come from (at once if it has them); null: everybody in the game's own clothes. */
-  skins: ((own: OwnSkin) => Skin | null | Promise<Skin | null>) | null = null;
+  get skins(): Skins | null { return this.from; }
+  set skins(f: Skins | null) {
+    const was = this.from;
+    this.from = f;
+    // Switched on or off: that goes for those who are here already, too.
+    if (!was !== !f) for (const r of this.players.values()) if (f) this.clothe(r); else this.unwear(r);
+  }
+  private from: Skins | null = null;
 
   private asset(key: string, make: () => ModelDef | BuiltModel): { model: BuiltModel; material: THREE.ShaderMaterial } {
     let a = this.assets.get(key);
@@ -152,14 +163,19 @@ export class PlayerRenderer {
       id: s.id, playerId: s.playerId, name: s.name, px: s.x, py: s.y, pz: s.z, x: s.x, y: s.y, z: s.z, pyaw: s.yaw, yaw: s.yaw, ppitch: s.pitch, pitch: s.pitch, pbody: s.yaw, body: s.yaw,
       flags: s.flags, look: s.look, walkPos: 0, walkSpeed: 0, walkSpeedOld: 0, swing: 0, swinging: false, swingOff: false, hurtTime: 0, deathTime: s.flags & PLAYER_DEAD ? DEATH_TICKS : 0, use: 0, age: 0,
       light: this.light(s.x, s.y + 1, s.z), moveDist: 0, nextStep: 1, wet: false, mesh, material: mesh.material, pose: new Pose(this.asset(look, make).model),
-      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels,
+      armor: [null, null, null, null], armorKey: [null, null, null, null], held: { main: null, off: null }, labels, skin: s.outfit?.own, plain: this.asset(look, make),
     };
     this.players.set(s.id, r);
     this.group.add(mesh, labels.group);
     this.dress(r);
-    const own = s.outfit?.own;
+    this.clothe(r);
+  }
+
+  /** Into their own skin, as soon as it is here. */
+  private clothe(r: Replica): void {
+    const own = r.skin;
     if (!own?.id || !this.skins) return;
-    const wear = (k: Skin | null) => { if (k && this.players.get(s.id) === r) this.wear(r, `own:${own.id}`, k); }, got = this.skins(own);
+    const wear = (k: Skin | null) => { if (k && this.skins && this.players.get(r.id) === r) this.wear(r, `own:${own.id}`, k); }, got = this.skins(own);
     if (got instanceof Promise) void got.then(wear, () => undefined); else wear(got);
   }
 
@@ -173,6 +189,16 @@ export class PlayerRenderer {
     r.material.side = THREE.DoubleSide;
     r.material.needsUpdate = true;
   }
+  private unwear(r: Replica): void {
+    if (!r.own) return;
+    r.mesh.geometry = r.plain.model.geometry;
+    r.material.uniforms.uSkin = r.plain.material.uniforms.uSkin;
+    r.material.side = THREE.FrontSide;
+    r.material.needsUpdate = true;
+    const own = r.own;
+    r.own = undefined;
+    this.letGo(own);
+  }
 
   remove(id: number): void {
     const r = this.players.get(id);
@@ -181,13 +207,15 @@ export class PlayerRenderer {
     r.material.dispose();
     for (const a of r.armor) if (a) (a.material as THREE.Material).dispose();
     this.players.delete(id);
-    // Nobody else in it: skins come and go, so they are not all kept.
-    if (r.own && ![...this.players.values()].some((o) => o.own === r.own)) {
-      const a = this.assets.get(r.own);
-      a?.model.texture.dispose();
-      a?.material.dispose();
-      this.assets.delete(r.own);
-    }
+    if (r.own) this.letGo(r.own);
+  }
+  /** Skins come and go, so one nobody is in any more is not kept. */
+  private letGo(own: string): void {
+    if ([...this.players.values()].some((o) => o.own === own)) return;
+    const a = this.assets.get(own);
+    a?.model.texture.dispose();
+    a?.material.dispose();
+    this.assets.delete(own);
   }
 
   /** Apply a server move batch: [id, x, y, z, yaw, pitch, ...]. */

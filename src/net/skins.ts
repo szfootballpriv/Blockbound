@@ -1,14 +1,24 @@
 import type { Skin } from '../skin/skin';
 import { packSkin, unpackSkin } from '../skin/pack';
 import type { Wardrobe } from '../skin/wardrobe';
+import { NetError } from './connection';
 import type { Online } from './Online';
 import type { OwnProfile, OwnSkin } from './wire';
+
+/** Seconds until it is tried again when the server was too busy to answer, or the line was down; the last one over and over. */
+const AGAIN = [2, 4, 8, 15, 30, 60];
+/** (Anything else it said it meant.) */
+const passing = (e: unknown): boolean => e instanceof NetError && (e.code === 'timeout' || e.code === 'offline' || e.code === 'slow' || e.code === 'busy' || e.code === 'error');
 
 /** Skins to and from the multiplayer server: one's own goes along to every device, and others are asked for once. */
 export class NetSkins {
   private had = new Map<string, Skin | Promise<Skin | null>>();
   private busy: Promise<void> | null = null;
   private again = false;
+  private tries = 0;
+  private timer: ReturnType<typeof setTimeout> | undefined;
+  /** How long a second is, for tests. */
+  second = 1000;
   /** Something for the player to read. */
   onTrouble: (text: string) => void = () => undefined;
 
@@ -16,7 +26,7 @@ export class NetSkins {
     wardrobe.onWorn(() => void this.sync());
   }
 
-  /** Someone's skin: at once if it is here already. */
+  /** Someone's skin: at once if it is here already. (However long it takes: whoever joins does so while the server is busiest.) */
   get(own: OwnSkin): Skin | null | Promise<Skin | null> {
     if (!own.id) return null;
     const id = own.id, mine = this.wardrobe.list.find((k) => k.net === id);
@@ -24,19 +34,30 @@ export class NetSkins {
     const had = this.had.get(id);
     if (had) return had;
     if (this.had.size > 200) this.had.delete(this.had.keys().next().value!);
-    const p = this.online.ask<{ data: string; slim: boolean }>('skinOf', { id }).then((r) => {
-      const s = unpackSkin(r.data, r.slim);
-      if (s) this.had.set(id, s); else this.had.delete(id);
-      return s;
-    }, () => { this.had.delete(id); return null; });
+    const p = this.fetch(id).then((s) => { if (s) this.had.set(id, s); else this.had.delete(id); return s; });
     this.had.set(id, p);
     return p;
+  }
+
+  private async fetch(id: string): Promise<Skin | null> {
+    for (let i = 0; ; i++) {
+      try {
+        const r = await this.online.ask<{ data: string; slim: boolean }>('skinOf', { id });
+        return unpackSkin(r.data, r.slim);
+      } catch (e) { if (!passing(e) || i >= 20) return null; }
+      await new Promise((go) => setTimeout(go, AGAIN[Math.min(i, AGAIN.length - 1)] * this.second));
+    }
   }
 
   /** What was put on last counts, here or on another device. */
   sync(): Promise<void> {
     this.again = true;
-    return this.busy ??= (async () => { while (this.again) { this.again = false; await this.once(); } })().catch((e) => { this.onTrouble(e instanceof Error ? e.message : String(e)); }).finally(() => { this.busy = null; });
+    clearTimeout(this.timer);
+    return this.busy ??= (async () => { while (this.again) { this.again = false; await this.once(); } this.tries = 0; })().catch((e) => {
+      // (Without a line there is nothing to do: it is seen to on logging in again.)
+      if (passing(e)) { if (this.online.loggedIn) this.timer = setTimeout(() => void this.sync(), AGAIN[Math.min(this.tries++, AGAIN.length - 1)] * this.second); return; }
+      this.onTrouble(e instanceof Error ? e.message : String(e));
+    }).finally(() => { this.busy = null; });
   }
   private async once(): Promise<void> {
     const { online, wardrobe: w } = this, me = online.me;
