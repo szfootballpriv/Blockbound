@@ -22,6 +22,8 @@ const BURST = 40, RATE = 21;
 const SILENCE = 6;
 /** A push, or an effect that ended, may still show in moves this much later. */
 const LATE_TICKS = 40;
+/** The most a charge of wind can add to somebody's speed (see wind.ts). */
+const GUST = 1.22;
 const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
 
 interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean; soul: boolean }
@@ -43,6 +45,8 @@ interface State {
   refused: number;
   fresh: boolean;
   own: boolean;
+  /** The last charge of wind that has explained a move before it burst. */
+  gust: number;
 }
 
 /**
@@ -68,11 +72,14 @@ export class MoveGuard {
   /** The backs near a player that hold them (happy ghasts). */
   backs: (p: ServerPlayer) => { x: number; z: number; top: number; halfWidth: number }[] = () => [];
 
+  /** A charge of wind this player threw that is still under way near them: its burst they may have felt a moment before it happens here. */
+  charge: (p: ServerPlayer) => number | null = () => null;
+
   private state(p: ServerPlayer): State {
     let s = this.states.get(p.id);
     if (!s) {
       const g = this.gait(p);
-      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false });
+      this.states.set(p.id, s = { vh: 0, vv: 0, ground: false, flying: false, fall: 0, tokens: BURST, at: this.now(), pushes: [], gaits: [g, g], gaitTick: this.tick(), lump: -1, refused: 0, fresh: true, own: false, gust: -1 });
     }
     return s;
   }
@@ -271,6 +278,8 @@ export class MoveGuard {
         if (v.vx || v.vy || v.vz) s.pushes.push({ v, add: true, until: t + 5, uses: 3 });
         break;
       }
+      const c = drag < 0 ? this.charge(p) : null;
+      if (c !== null && c !== s.gust && (drag = explains(s.vh + GUST, Math.max(0, s.vv) + GUST, extra)) >= 0) s.gust = c;
       if (drag < 0 && this.changedNear(p, m)) {
         // Something under or around them went, or came, that they had not heard of: a web, water, the ground.
         const pushed = s.pushes.reduce((v, q) => (q.until < t ? v : Math.max(v, Math.hypot(q.v.vx, q.v.vz))), s.vh);

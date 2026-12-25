@@ -20,7 +20,7 @@ import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../in
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { charge, jab, type Charge } from './spears';
-import { SPECTRAL, SPECTRAL_TICKS } from './arrows';
+import { clipBlocks, SPECTRAL, SPECTRAL_TICKS } from './arrows';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
@@ -33,13 +33,14 @@ import { DX, DY, DZ, FACES, HEAD, KIND, PISTON, STRING } from '../world/signals'
 import { alongTrack, climbs, IS_RAIL, railOf } from '../world/rails';
 import { Trails, canTouch } from './lag';
 import type { MoveGuard } from './moveGuard';
-import { PlayerSync } from './playerSync';
+import { PlayerSync, type Step } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/protocol';
 import type { GameRules } from '../game/gamerules';
 import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
+import { besideMount } from './dismount';
 import { MAX_Y, MIN_Y } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { stemsOf } from './WorldSim';
@@ -130,10 +131,12 @@ export interface ServerPlayer {
   inventory: Inventory;
   stats: PlayerStats;
   breaking: { x: number; y: number; z: number; startTick: number; /** The same by the clock on the wall (ms). */ startAt?: number } | null;
-  /** Blocks it said it broke before their time had come: they break when it has. */
   /** From how high up they were flung by a charge of wind or struck with a mace: a fall counts only below that. */
   liftedFrom: { y: number; tick: number } | null;
+  /** Blocks it said it broke before their time had come: they break when it has. */
   late: { x: number; y: number; z: number; startTick: number; at: number; /** Which of their counted messages it was: not confirmed before it is done (see server/room.ts). */ n?: number }[];
+  /** What came of their latest messages: the ids of the things it made, from `from` up to but not including `to`. Their page has shown those already (see net/shadow.ts). */
+  made: { from: number; to: number; n: number; tick: number }[];
   /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
   tickX: number;
   tickZ: number;
@@ -142,11 +145,19 @@ export interface ServerPlayer {
   /** The chest or barrel they are looking into: where, for its lid's sound. */
   lid: { key: string; kind: 'chest' | 'barrel'; x: number; y: number; z: number } | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
-  using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge } | null;
+  using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge; /** Since when, by the clock on the wall (ms). */ since?: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
   /** How many ticks behind they see others (online). */
   lag: number;
+  /** The tick whose picture of the others they have before them, as they say. */
+  seen?: number;
+  who?: [id: number, k: number];
+  /** Online: their own tick, as of their last move, and where they were in the ticks before (which others see them in). */
+  k?: number;
+  steps?: Step[];
+  /** Where they were when they last reached for what lies about. */
+  reached?: { x: number; y: number; z: number };
   /** The clothes they chose, online. */
   outfit?: Outfit;
   /** The number attacks name this player by. */
@@ -171,6 +182,8 @@ export interface ServerPlayer {
   levelRang: number;
   /** Items that cannot be used until the given tick. */
   cooldowns: Map<string, number>;
+  /** The same by the clock on the wall (ms), for those who play from elsewhere. */
+  coolBy: Map<string, number>;
   /** The last player who hurt them, for the death message (vanilla CombatTracker). */
   foe: { name: string; tick: number } | null;
   /** Other players this one's client knows: entity id to the look last sent. */
@@ -221,8 +234,8 @@ export function createServerPlayer(init: {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
-    inventory, stats, breaking: null, late: [], liftedFrom: null, menu: null, lid: null, using: null,
-    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
+    inventory, stats, breaking: null, late: [], made: [], liftedFrom: null, menu: null, lid: null, using: null,
+    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, motion: { x: 0, y: 0, z: 0, tick: 0 }, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -234,6 +247,12 @@ const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
 
+/** Ticks it takes to eat or drink something up; what is neither never is. */
+const mealTicks = (item: string): number => { const d = getItem(item); return d?.food ? d.food.ticks ?? EAT_TICKS : d?.use === 'drink' ? EAT_TICKS : Infinity; };
+/** So many ticks more than were counted here somebody far away may say they held something: on the way one message can overtake the time of another. */
+const HELD_SLACK = 4, MEAL_WAIT = 10;
+/** So much sooner than it should (ms) something may be used again by somebody far away. */
+const COOL_SLACK = 200;
 /** So many blocks may wait for their time to break (see breakBlock). */
 const MAX_LATE = 24;
 /** What nobody may do while a match counts down. */
@@ -764,7 +783,7 @@ export class GameServer {
     for (const l of due) {
       if (p.stats.dead || p.gameMode === 'spectator') continue;
       p.breaking = l;
-      this.breakBlock(p, l.x, l.y, l.z, true);
+      this.making(p, l.n, () => this.breakBlock(p, l.x, l.y, l.z, true));
     }
     p.breaking = now;
   }
@@ -833,30 +852,50 @@ export class GameServer {
 
   /** Whose message is being seen to: what is heard meanwhile is their doing. */
   acting: ServerPlayer | null = null;
-  handle(playerId: string, msg: ClientMessage): void {
+  /** `n`: which of their counted messages this is, for those who play from elsewhere. */
+  handle(playerId: string, msg: ClientMessage, n?: number): void {
     const p = this.players.get(playerId);
     if (!p) return;
     this.acting = p;
-    try { this.handleMessage(p, msg); } finally { this.acting = null; }
+    try { this.making(p, n, () => this.handleMessage(p, msg)); } finally { this.acting = null; }
     this.flush(p);
   }
 
+  /** What this brings into the world is of a player's message `n`: they are told so, for they have seen it already. */
+  private making(p: ServerPlayer, n: number | undefined, what: () => void): void {
+    const { ids } = this.entities, from = ids.next;
+    what();
+    if (n === undefined || ids.next === from) return;
+    p.made = p.made.filter((m) => m.tick > this.tickCount - 5);
+    p.made.push({ from, to: ids.next, n, tick: this.tickCount });
+  }
+  private ownOf(p: ServerPlayer, id: number): { own?: number } {
+    for (const m of p.made) if (id >= m.from && id < m.to) return { own: m.n };
+    return {};
+  }
+
+  /** They took a slot of the hotbar while they could do nothing: their page must hear that it is still the other. */
+  private unheard(p: ServerPlayer, msg: ClientMessage): void { if (msg.t === 'selectSlot') this.markInv(p); }
+
   private handleMessage(p: ServerPlayer, msg: ClientMessage): void {
     if (p.unsettled) {
-      if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) return;
+      if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) { this.unheard(p, msg); return; }
       p.unsettled = 0;
     }
     if (msg.t === 'command') { this.commands.typed(this, p, msg.text); return; }
     if (msg.t === 'suggest') { if (msg.text.length <= 256 || p.rank >= 2) this.commands.suggest(this, p, msg.id, msg.text); return; }
-    if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
+    if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') { this.unheard(p, msg); return; }
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
     if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
     switch (msg.t) {
       case 'move':
+        this.sees(p, msg);
         this.handleMove(p, msg);
+        if (msg.k !== undefined) this.playerSync.moved(p);
         return;
       case 'ride':
+        this.sees(p, msg);
         this.handleRide(p, msg);
         return;
       case 'selectSlot':
@@ -883,6 +922,7 @@ export class GameServer {
       case 'setWaypoint': this.waypoints.put(p, msg); return;
       case 'waypoint': this.waypoints.handle(p, msg); return;
       case 'signText': this.uses.written(p, msg.x, msg.y, msg.z, msg.lines); return;
+      case 'peek': this.peek(p, msg.x, msg.y, msg.z); return;
       case 'pickBlock':
         this.pickBlock(p, msg.x, msg.y, msg.z);
         return;
@@ -953,9 +993,11 @@ export class GameServer {
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'stopUse':
+        if (p.using) p.using.ticks = this.heldFor(p.using, msg.ticks);
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
         if (p.using?.item === 'blockbound:bow') this.releaseBow(p);
         else if (p.using && getItem(p.using.item)?.loads) this.loadCrossbow(p);
+        else if (p.using && mealTicks(p.using.item) <= p.using.ticks) this.finishUsing(p);
         else if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
@@ -990,6 +1032,14 @@ export class GameServer {
 
   /** How much of a fall is felt on the block at someone's feet (vanilla fallOn: on hay and honey a fifth, on slime nothing). */
   private softness(p: ServerPlayer): number { return softness(onto(this.world, p), p.sneaking); }
+
+  /** What a player says they had before them, and when that was. */
+  private sees(p: ServerPlayer, m: { seen?: number; k?: number; who?: [number, number] }): void {
+    if (m.seen !== undefined) p.seen = m.seen;
+    // (Their count begins again with a new connection.)
+    if (m.k !== undefined && (m.k > (p.k ?? -1) || m.k < p.k! - 200)) { if (m.k < (p.k ?? 0)) p.steps = undefined; p.k = m.k; }
+    p.who = m.who;
+  }
 
   private handleMove(p: ServerPlayer, msg: Extract<ClientMessage, { t: 'move' }>): void {
     if (![msg.x, msg.y, msg.z, msg.yaw, msg.pitch].every(Number.isFinite)) return;
@@ -1109,82 +1159,14 @@ export class GameServer {
   }
 
   /** Get off, beside the mount (vanilla stopRiding and dismountTo). */
-  getOff(p: ServerPlayer): void {
+  getOff(p: ServerPlayer, at?: { x: number; y: number; z: number }): void {
     const m = p.riding !== null ? this.mobs.mobs.get(p.riding) : undefined;
     if (p.riding === null) return;
-    const to = m ? this.besideMount(m, p) : p;
+    let to: { x: number; y: number; z: number } = m ? besideMount(this.world, m) : p;
+    // (Who plays from afar stands there already, worked out from where they had steered it to; a stride from here that is as good.)
+    if (at && m && Math.hypot(at.x - to.x, at.z - to.z) < 2.5 && Math.abs(at.y - to.y) < 1.6 && fitsPose(this.world, at, false) && !clipBlocks(this.world, m.x, m.y + m.height, m.z, at.x - m.x, at.y + 0.9 - m.y - m.height, at.z - m.z)) to = at;
     this.leaveSeat(p);
     this.teleport(p, to.x, to.y, to.z);
-  }
-
-  /**
-   * Room to stand next to a mount (vanilla getDismountLocationForPassenger):
-   * its right, its left, behind or in front, on ground at most a block up or
-   * two down; failing that, where the mount itself stands.
-   */
-  private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
-    if (m.craft) return this.besideCraft(m);
-    if (m.cart) return this.besideCart(m);
-    if (m.type === 'happy_ghast') { const y = m.y + m.height; if (fitsPose(this.world, { x: m.x, y, z: m.z }, false)) return { x: m.x, y, z: m.z }; } // vanilla: on its back
-    const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
-    const by = Math.floor(m.y);
-    for (const turn of [-Math.PI / 2, Math.PI / 2, Math.PI, 0, -Math.PI * 0.75, Math.PI * 0.75, -Math.PI / 4, Math.PI / 4]) {
-      const dx = -Math.sin(m.yaw + turn), dz = -Math.cos(m.yaw + turn), k = off / Math.max(Math.abs(dx), Math.abs(dz));
-      const x = m.x + dx * k, z = m.z + dz * k, bx = Math.floor(x), bz = Math.floor(z);
-      for (let y = by + 1; y >= by - 2; y--) {
-        const o = w.getBlockOr(bx, y, bz, B.BEDROCK) * 6;
-        if (Number.isNaN(B.COLLISION[o])) continue;
-        const top = B.COLLISION[o + 4];
-        if (fitsPose(w, { x, y: y + top, z }, false)) return { x, y: y + top, z };
-        break;
-      }
-    }
-    void p;
-    return { x: m.x, y: m.y, z: m.z };
-  }
-
-  /** Where one gets out of a cart: beside it, across the track first (vanilla AbstractMinecart.getDismountLocationForPassenger); on top of it where there is no room. */
-  private besideCart(m: Mob): { x: number; y: number; z: number } {
-    const w = this.world, bx = Math.floor(m.x), by = Math.floor(m.y), bz = Math.floor(m.z), across = Math.abs(Math.sin(m.yaw)) < 0.7 ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
-    for (const dy of [0, 1, -1]) for (const far of [1, 0]) for (const [dx, dz] of far ? across : [...across.slice(0, 2).flatMap(([a, b]) => across.slice(2).map(([c, d]) => [a + c, b + d]))]) {
-      const x = bx + dx, y = by + dy, z = bz + dz, id = w.getBlockOr(x, y - 1, z, B.BEDROCK), top = Number.isNaN(B.COLLISION[id * 6]) ? 0 : B.COLLISION[id * 6 + 4], own = B.COLLISION[w.getBlockOr(x, y, z, B.BEDROCK) * 6 + 4];
-      const foot = !Number.isNaN(own) && own <= 0.5 ? y + own : top > 0 ? y - 1 + top : null;
-      if (foot === null || Math.abs(foot - m.y) > 1.2) continue;
-      const to = { x: x + 0.5, y: foot, z: z + 0.5 };
-      if (fitsPose(w, to, false)) return to;
-    }
-    return { x: m.x, y: m.y + m.height, z: m.z };
-  }
-
-  /**
-   * Where one gets out of a boat: on dry ground within a stride of its hull,
-   * the nearest to the seat there is; else on top of it, where the hatch is;
-   * else in the water next to it.
-   */
-  private besideCraft(m: Mob): { x: number; y: number; z: number } {
-    const w = this.world, d = m.def.craft!, out = d.beam / 2 + PLAYER_WIDTH / 2 + 0.05;
-    const at = (side: number, back: number) => ({ x: m.x + Math.cos(m.yaw) * side + Math.sin(m.yaw) * back, z: m.z - Math.sin(m.yaw) * side + Math.cos(m.yaw) * back });
-    const spots: [number, number][] = [];
-    for (const more of [0, 0.7]) {
-      for (const back of [0, -0.3, 0.3]) for (const side of [out + more, -out - more]) spots.push([side, back * d.length]);
-      spots.push([0, -d.length / 2 - 0.4 - more], [0, d.length / 2 + 0.4 + more]);
-    }
-    for (const [side, back] of spots) {
-      const { x, z } = at(side, back), bx = Math.floor(x), bz = Math.floor(z);
-      for (let y = Math.floor(m.y + d.deck) + 1; y >= Math.floor(m.y) - 1; y--) {
-        const id = w.getBlockOr(bx, y, bz, B.BEDROCK);
-        if (FLUID_KIND[id] || FLUID_KIND[w.getBlockOr(bx, y + 1, bz, AIR)]) break; // that would be overboard
-        const o = id * 6;
-        if (Number.isNaN(B.COLLISION[o])) continue;
-        const to = { x, y: y + B.COLLISION[o + 4], z };
-        if (fitsPose(w, to, false)) return to;
-        break;
-      }
-    }
-    const top = { x: m.x, y: m.y + d.deck, z: m.z };
-    if (fitsPose(w, top, false)) return top;
-    for (const [side, back] of spots) { const to = { ...at(side, back), y: m.y + 0.2 }; if (fitsPose(w, to, false)) return to; }
-    return { x: m.x, y: m.y, z: m.z };
   }
 
   /** Put a rider where their seat is (a player sits 0.6 lower than their feet: vanilla Player vehicle attachment). */
@@ -1214,7 +1196,7 @@ export class GameServer {
     const m = this.mounted(p);
     if (!m) return;
     p.yaw = msg.yaw; p.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, msg.pitch));
-    if (msg.sneak) { this.getOff(p); return; }
+    if (msg.sneak) { this.getOff(p, msg.at && [msg.at.x, msg.at.y, msg.at.z].every(Number.isFinite) ? msg.at : undefined); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
     const input = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down, ...(msg.leap !== undefined ? { leap: msg.leap } : {}) };
@@ -1358,8 +1340,12 @@ export class GameServer {
 
   /** Keep an item from being used for a while (vanilla ItemCooldowns). */
   setCooldown(p: ServerPlayer, item: string, ticks: number): void {
-    if (ticks > 0) p.cooldowns.set(item, this.tickCount + ticks); else p.cooldowns.delete(item);
+    if (ticks > 0) { p.cooldowns.set(item, this.tickCount + ticks); p.coolBy.set(item, performance.now() + ticks * 50); } else { p.cooldowns.delete(item); p.coolBy.delete(item); }
     p.send({ t: 'cooldown', item, ticks });
+  }
+  /** Must it still rest? (For those far away also by the clock on the wall, and not to the moment: two messages need not take equally long.) */
+  private cooling(p: ServerPlayer, item: string): boolean {
+    return (p.cooldowns.get(item) ?? 0) > this.tickCount && !(this.guard && performance.now() > (p.coolBy.get(item) ?? Infinity) - COOL_SLACK);
   }
 
   /**
@@ -1387,8 +1373,8 @@ export class GameServer {
   }
 
   /** Something flings a player, on top of whatever motion they have (vanilla Entity.push from an explosion). */
-  fling(p: ServerPlayer, vx: number, vy: number, vz: number): void {
-    if (vx || vy || vz) p.send({ t: 'knockback', vx, vy, vz, add: true });
+  fling(p: ServerPlayer, vx: number, vy: number, vz: number, own = false): void {
+    if (vx || vy || vz) p.send({ t: 'knockback', vx, vy, vz, add: true, ...(own ? { own } : {}) });
   }
 
   /** Something blows up. */
@@ -1996,8 +1982,8 @@ export class GameServer {
 
   private startUsing(p: ServerPlayer, hand: Hand): void {
     const slot = p.inventory.handSlot(hand), s = p.inventory.at(slot);
-    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
-    if (s && (p.cooldowns.get(s.item) ?? 0) > this.tickCount) { p.send({ t: 'useFinished', done: false }); return; }
+    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0, since: performance.now() }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
+    if (s && this.cooling(p, s.item)) { p.send({ t: 'useFinished', done: false }); return; }
     if (s && (getItem(s.item)?.use === 'block' || getItem(s.item)?.use === 'spear')) { start(); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
     if (s?.item === 'blockbound:bow') {
@@ -2127,9 +2113,21 @@ export class GameServer {
       if (u.ticks === begun || u.ticks === half) { if (u.ticks === begun && enchantLevel(s, 'quick_charge')) this.sound('item.crossbow.quick_charge', p.x, p.y + 1, p.z, 0.5); else this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, u.ticks === begun ? 0 : 1); }
       return;
     }
-    const food = getItem(s.item)?.food;
-    if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
-    const potion = getItem(s.item)?.potion;
+    // (Whoever is far away says themselves when they are done; only if nothing is heard of it, it is over by the count here.)
+    if (++u.ticks >= mealTicks(u.item) + (this.guard ? MEAL_WAIT : 0)) this.finishUsing(p);
+  }
+
+  /** For how long something has been in use: as long as whoever is far away says, if it can be so long. */
+  private heldFor(u: NonNullable<ServerPlayer['using']>, said: number | undefined): number {
+    if (!this.guard || said === undefined) return u.ticks;
+    return Math.min(said, Math.max(u.ticks, Math.floor((performance.now() - (u.since ?? Infinity)) / 50)) + HELD_SLACK);
+  }
+
+  /** It is eaten or drunk up. */
+  private finishUsing(p: ServerPlayer): void {
+    const u = p.using!, s = p.inventory.at(u.slot);
+    if (!s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    const food = getItem(s.item)?.food, potion = getItem(s.item)?.potion;
     if (potion) {
       // vanilla PotionItem.finishUsingItem: feel it, and keep the bottle.
       this.drinkPotion(p, potion);
@@ -2288,7 +2286,11 @@ export class GameServer {
   private pickUpItems(p: ServerPlayer): void {
     // In the saddle, whatever the mount touches too (vanilla: the two boxes together, grown by (1, 0, 1)).
     const v = this.mounted(p), h = v ? v.width / 2 : PLAYER_WIDTH / 2;
-    for (const e of this.entities.itemsTouching(p.x - h - 1, v ? v.y : p.y - 0.5, p.z - h - 1, p.x + h + 1, p.y + poseHeight(p.sneaking) + (v ? 0 : 0.5), p.z + h + 1)) {
+    // (Whose moves come from afar, two at a time, passes everything on the way as well.)
+    const w = p.reached, from = p.lag && w && Math.abs(w.x - p.x) < 2 && Math.abs(w.y - p.y) < 2 && Math.abs(w.z - p.z) < 2 ? w : p;
+    p.reached = { x: p.x, y: p.y, z: p.z };
+    const { min, max } = Math;
+    for (const e of this.entities.itemsTouching(min(p.x, from.x) - h - 1, v ? v.y : min(p.y, from.y) - 0.5, min(p.z, from.z) - h - 1, max(p.x, from.x) + h + 1, max(p.y, from.y) + poseHeight(p.sneaking) + (v ? 0 : 0.5), max(p.z, from.z) + h + 1)) {
       if (e.pickupDelay > 0) continue;
       const before = e.stack.count;
       const left = p.inventory.addStack(e.stack);
@@ -2369,7 +2371,7 @@ export class GameServer {
         }
         if ((e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2) continue;
         p.tracked.add(e.id);
-        p.send({ t: 'entityAdd', entity: e.state() });
+        p.send({ t: 'entityAdd', entity: e.state(), ...this.ownOf(p, e.id) });
       }
       const data: number[] = [];
       for (const e of moved) if (p.tracked.has(e.id)) data.push(e.id, e.x, e.y, e.z);
@@ -2797,10 +2799,14 @@ export class GameServer {
     // A mob's arrow never hits the mob it rides or its own riders (vanilla canHitEntity: same vehicle).
     const shooter = typeof owner === 'number' ? this.mobs.mobs.get(owner) : undefined;
     const root = shooter?.rootVehicle;
-    const mount = typeof owner === 'string' ? this.players.get(owner)?.riding : undefined;
-    for (const m of this.mobs.touching(x0 - 2, y0, z0 - 2, x1 + 2, y1, z1 + 2)) {
+    const archer = typeof owner === 'string' ? this.players.get(owner) : undefined, mount = archer?.riding;
+    // Whoever shoots from afar aims at what they see, and that is a moment old: there it strikes as well.
+    const ago = this.guard && archer?.lag ? Math.max(0, Math.min(archer.lag + 4, this.tickCount - (archer.seen ?? this.tickCount - archer.lag))) : 0, wide = ago ? 3 : 0, past = (id: number) => (ago ? this.trails.at(id, this.tickCount, ago) : null);
+    for (const m of this.mobs.touching(x0 - 2 - wide, y0 - wide, z0 - 2 - wide, x1 + 2 + wide, y1 + wide, z1 + 2 + wide)) {
       if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
+      const was = past(m.id);
+      if (was) yield { kind: 'mob', id: m.id, ...was, halfWidth: m.width / 2, height: m.height };
       // The head of a long animal sticks out of its box.
       const head = m.width * 0.35, ahead = m.def.nose * (m.baby ? m.def.babyScale : 1) - head;
       if (ahead > 0) yield { kind: 'mob', id: m.id, x: m.x - Math.sin(m.yaw) * ahead, y: m.y, z: m.z - Math.cos(m.yaw) * ahead, halfWidth: head, height: m.height };
@@ -2809,7 +2815,8 @@ export class GameServer {
     for (const p of this.players.values()) {
       // vanilla AbstractArrow.canHitEntity: past those of one's own side.
       if (p.stats.dead || p.gameMode === 'spectator' || (typeof owner === 'string' && owner !== p.id && this.rules?.allied?.(owner, p.id))) continue;
-      const ht = poseHeight(p.sneaking);
+      const ht = poseHeight(p.sneaking), was = p === archer || !ago ? null : this.playerSync.seenBy(archer!, p) ?? past(p.entityId);
+      if (was) yield { kind: 'player', id: p.id, ...was, halfWidth: h, height: ht };
       if (p.x + h < x0 || p.x - h > x1 || p.z + h < z0 || p.z - h > z1 || p.y + ht < y0 || p.y > y1) continue;
       yield { kind: 'player', id: p.id, x: p.x, y: p.y, z: p.z, halfWidth: h, height: ht };
     }
@@ -2881,7 +2888,7 @@ export class GameServer {
    */
   throwHeld(p: ServerPlayer, yaw: number, pitch: number): boolean {
     const stack = p.inventory.selectedStack();
-    if (!stack || p.stats.dead || p.gameMode === 'spectator' || (p.cooldowns.get(stack.item) ?? 0) > this.tickCount) return false;
+    if (!stack || p.stats.dead || p.gameMode === 'spectator' || this.cooling(p, stack.item)) return false;
     const cp = Math.cos(pitch);
     if (stack.item === WIND_CHARGE) {
       // vanilla WindChargeItem: straight from the eyes, and another only half a second later.
@@ -2978,8 +2985,14 @@ export class GameServer {
     }
   }
 
+  /** A charge of wind this player threw that is under way close to them (see MoveGuard.charge). */
+  chargeNear(p: ServerPlayer): number | null {
+    for (const t of this.entities.thrown.values()) if (t.fireball === 'wind' && t.owner === p.id && !t.removed && Math.hypot(t.x - p.x, t.y - p.y, t.z - p.z) < 5) return t.id;
+    return null;
+  }
+
   /** A charge of wind bursts (vanilla WindCharge and BreezeWindCharge.explode). */
-  private windBursts(t: Thrown): void {
+  windBursts(t: Thrown): void {
     const by = this.thrower(t.owner), v = Math.hypot(t.vx, t.vy, t.vz) || 1, back = t.struck ? 0 : 0.25;
     // (Just before what it struck, not in it.)
     gust(this, { x: t.x - t.vx / v * back, y: t.y - t.vy / v * back, z: t.z - t.vz / v * back, by, kind: t.strong, ...(t.strong ? { radius: 1.2, push: 1.22 } : { radius: 3 }) });
@@ -3113,7 +3126,7 @@ export class GameServer {
       for (const m of mobs.mobs.values()) {
         if (p.tracked.has(m.id) || (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range2) continue;
         p.tracked.add(m.id);
-        p.send({ t: 'mobAdd', mob: m.state() });
+        p.send({ t: 'mobAdd', mob: m.state(), ...this.ownOf(p, m.id) });
       }
       const data: number[] = [];
       for (const m of moved) if (p.tracked.has(m.id)) data.push(m.id, m.x, m.y, m.z, m.yaw, m.headYaw, m.pitch);
@@ -3213,15 +3226,20 @@ export class GameServer {
 
   /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
   private lift(p: ServerPlayer, kind: 'chest' | 'barrel', x: number, y: number, z: number): void {
-    const key = `${x},${y},${z}`, first = ![...this.players.values()].some((o) => o.lid?.key === key);
+    const key = `${x},${y},${z}`, others = this.lookers(key);
     p.lid = { key, kind, x, y, z };
-    if (first) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
+    if (!others.length) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
+    else for (const o of [p, ...others]) o.send({ t: 'lid', x, y, z, shared: true });
   }
   private dropLid(p: ServerPlayer): void {
     const l = p.lid;
     p.lid = null;
-    if (l && ![...this.players.values()].some((o) => o.lid?.key === l.key)) this.sound(`block.${l.kind}.close`, l.x, l.y, l.z, 0.5, 0.9 + Math.random() * 0.1);
+    if (!l) return;
+    const others = this.lookers(l.key);
+    if (!others.length) this.sound(`block.${l.kind}.close`, l.x, l.y, l.z, 0.5, 0.9 + Math.random() * 0.1);
+    else if (others.length === 1) others[0].send({ t: 'lid', x: l.x, y: l.y, z: l.z, shared: false });
   }
+  private lookers(key: string): ServerPlayer[] { return [...this.players.values()].filter((o) => o.lid?.key === key); }
 
   private returnCursor(p: ServerPlayer): void {
     const c = p.inventory.cursor;
@@ -3272,6 +3290,20 @@ export class GameServer {
     if (!c || p.stats.dead || !this.commandBlocks.allowed(p)) return;
     if (cart ? (cart.x - p.x) ** 2 + (cart.y - p.y) ** 2 + (cart.z - p.z) ** 2 > MENU_RANGE * MENU_RANGE : !this.nearBlock(p, m.x, m.y, m.z)) { this.reject(p, 'setCommand', 'out of reach'); return; }
     this.commandBlocks.set(p, c, m);
+  }
+
+  /** What is in a chest, a furnace or the like that they stand before and could open: told before they do, for whom the answer would take a while. */
+  private peek(p: ServerPlayer, x: number, y: number, z: number): void {
+    if (p.stats.dead || p.gameMode === 'spectator' || !this.inReach(p, x, y, z)) return;
+    const o = this.menuOwner(p), here = () => true, none = () => undefined;
+    let menu: Menu | null = null;
+    switch (getBlock(this.world.getBlock(x, y, z)).menu) {
+      case 'chest': { const c = this.chestParts(x, y, z); if (c) menu = new ChestMenu(o, c, here, none); break; }
+      case 'barrel': case 'dispenser': case 'hopper': { const c = this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none); break; }
+      case 'brewing': { const s = this.blockEntities.standAt(x, y, z); if (s) menu = new BrewingMenu(o, s, here); break; }
+      case 'furnace': { const f = this.blockEntities.furnaceAt(x, y, z, true); if (f) menu = new FurnaceMenu(o, f, here); break; }
+    }
+    if (menu) p.send({ t: 'peeked', x, y, z, menu: menu.snapshot() });
   }
 
   /** Open the menu of a crafting table, furnace or chest. Returns false when the block has none. */
@@ -3502,10 +3534,11 @@ export class GameServer {
   }
   /** The honey is out of the hive here: as combs that fall out, or into a bottle. The bees blame `by`, if anyone. */
   robHive(x: number, y: number, z: number, shears: boolean, by: string | null): void {
-    if (shears) this.dropBlock(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
     this.fx(shears ? 'shearHive' : 'fillBottle', x + 0.5, y + 0.5, z + 0.5);
     this.world.setBlock(x, y, z, B.hiveBlock({ ...B.HIVE_STATE[this.world.getBlock(x, y, z)]!, honey: 0 }));
-    const h = this.blockEntities.hiveAt(x, y, z)!;
+    if (shears) this.dropBlock(x, y, z, { item: 'blockbound:honeycomb', count: 3 });
+    const h = this.blockEntities.hiveAt(x, y, z);
+    if (!h) return; // (a page has the block, not who lives in it)
     if (h.bees.length > 0 && !this.uses.smoky(x, y, z)) { // vanilla: with nobody home, or smoke below, nobody minds
       const out = h.empty(this.blockEntities.hiveHost!);
       if (by !== null) this.mobs.angerBees(x + 0.5, y + 0.5, z + 0.5, out, by);
@@ -3527,10 +3560,9 @@ export class GameServer {
   private harvestBerries(x: number, y: number, z: number): number {
     const age = B.BERRY_AGE[this.world.getBlock(x, y, z)];
     if (!(age >= 2)) return 0;
-    const n = 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
     this.world.setBlock(x, y, z, B.SWEET_BERRY_BUSH[1]);
     this.fx('pickBerries', x + 0.5, y + 0.5, z + 0.5);
-    return n;
+    return 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
   }
 
   /**
@@ -4277,20 +4309,7 @@ export class GameServer {
     const id = this.world.getBlock(x, y, z);
     const item = itemForBlock(id);
     if (!item || !this.inReach(p, x, y, z)) return;
-    const inv = p.inventory;
-    const existing = inv.findSlot(item.id);
-    if (existing >= 0 && existing < 9) inv.select(existing);
-    else if (p.gameMode === 'creative') {
-      let slot = inv.selectedStack() ? inv.slots.findIndex((s, i) => i < 9 && !s) : inv.selected;
-      if (slot < 0) slot = inv.selected;
-      inv.setSlot(slot, { item: item.id, count: 1 });
-      inv.select(slot);
-    } else if (existing >= 9) {
-      // Swap the found main-inventory stack into the selected hotbar slot.
-      const tmp = inv.slots[inv.selected];
-      inv.slots[inv.selected] = inv.slots[existing];
-      inv.slots[existing] = tmp;
-    }
+    p.inventory.pick(item.id, p.gameMode === 'creative');
     this.markInv(p);
   }
 

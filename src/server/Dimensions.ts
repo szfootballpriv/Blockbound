@@ -93,9 +93,9 @@ export class Dimensions {
     for (const t of this.trips.values()) yield t.p;
   }
 
-  handle(player: string, msg: ClientMessage): void {
+  handle(player: string, msg: ClientMessage, n?: number): void {
     if (this.trips.has(player)) return; // nobody is there to do anything
-    this.of(player)?.server.handle(player, msg);
+    this.of(player)?.server.handle(player, msg, n);
   }
 
   /** Put a player into the dimension they were last in. */

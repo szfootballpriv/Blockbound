@@ -1,7 +1,7 @@
 import type { IncomingMessage, Server } from 'node:http';
 import type { Socket } from 'node:net';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { CLOSE_FLOOD, CLOSE_REPLACED, CLOSE_SHUTDOWN, PROTOCOL_VERSION, registryHash, type ErrorCode } from '../src/net/wire';
+import { CLOSE_FLOOD, CLOSE_REPLACED, CLOSE_SHUTDOWN, COUNTED, PROTOCOL_VERSION, registryHash, type ErrorCode, type Unread } from '../src/net/wire';
 import { readMessage } from '../src/net/validate';
 import type { ClientMessage } from '../src/game/protocol';
 import type { Hub, Session } from './hub';
@@ -92,9 +92,15 @@ export class Gateway {
       if (Array.isArray(v.m)) {
         if (!c.session || v.m.length > MAX_BATCH) return false;
         if (!messages.take(v.m.length)) { ws.close(CLOSE_FLOOD, 'Too many messages.'); return true; }
-        const good: ClientMessage[] = [];
+        const good: (ClientMessage | Unread)[] = [];
         let bad = false;
-        for (const x of v.m) { const m = readMessage(x); if (m) good.push(m); else { bad = true; this.received.refused++; } }
+        for (const x of v.m) {
+          const m = readMessage(x);
+          if (m) { good.push(m); continue; }
+          bad = true;
+          this.received.refused++;
+          if (isPlain(x) && COUNTED.has(x.t as never)) good.push({ t: 'unread' }); // (both sides go on counting alike)
+        }
         if (c.session.on) c.session.on.room.handle(c.session.account.id, good);
         return !bad;
       }

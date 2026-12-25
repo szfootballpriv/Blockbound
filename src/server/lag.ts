@@ -1,11 +1,11 @@
 import type { World } from '../world/World';
 import { clipBlocks } from './arrows';
 
-/** So far back at most (half a second). */
-export const TRAIL_TICKS = 10;
+/** So far back at most. */
+export const TRAIL_TICKS = 14;
 
 /**
- * Where everyone was during the last half second. Whoever plays over a
+ * Where everyone was during the last moments. Whoever plays over a
  * network sees others where they were a moment ago, and strikes there: a
  * hit counts if it would have hit at any of those moments.
  */
@@ -22,6 +22,12 @@ export class Trails {
       t.last = tick;
     }
     if (tick % 100 === 0) for (const [id, t] of this.all) if (tick - t.last > TRAIL_TICKS) this.all.delete(id);
+  }
+
+  /** Where it was `ago` ticks back, if that is known. */
+  at(id: number, now: number, ago: number): { x: number; y: number; z: number } | null {
+    const t = this.all.get(id), k = Math.min(Math.round(ago), TRAIL_TICKS - 1), i = ((now - k + TRAIL_TICKS * 2) % TRAIL_TICKS) * 4;
+    return t && k > 0 && t.at[i] === now - k ? { x: t.at[i + 1], y: t.at[i + 2], z: t.at[i + 3] } : null;
   }
 
   /** The places of the last `ticks` ticks, latest first. */

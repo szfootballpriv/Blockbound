@@ -12,6 +12,8 @@ type Ride = Extract<ClientMessage, { t: 'ride' }>;
 describe('mounts over a long line (280 ms there and back)', () => {
   let app: Awaited<ReturnType<typeof testApp>>, line: BadLine, a: NetPlayer, b: NetPlayer, id: string;
   const Y = 120;
+  /** (Always the same place: nothing of the last lake is left to run in from the side.) */
+  let home: { x: number; z: number } | undefined;
   beforeAll(async () => {
     app = await testApp(); line = new BadLine(app.port); line.oneWay = 140; line.jitter = 20;
     a = await NetPlayer.signUp(await line.open(), 'Rider_1'); b = await NetPlayer.signUp(app.url, 'Watcher_1');
@@ -24,7 +26,7 @@ describe('mounts over a long line (280 ms there and back)', () => {
 
   /** A mount on a flat floor (or a lake) in the air, long enough for the fastest here, with the rider on it. */
   async function mounted(kind: 'horse' | 'camel' | 'motor_boat' | 'submarine' | 'happy_ghast', wall?: number, own?: (m: Mob) => void): Promise<Mob> {
-    const s = app.room(id).server, w = s.world, p = app.body(a), X = Math.floor(a.p.x), Z = Math.floor(a.p.z), boat = /boat|submarine/.test(kind);
+    const s = app.room(id).server, w = s.world, p = app.body(a), { x: X, z: Z } = home ??= { x: Math.floor(a.p.x), z: Math.floor(a.p.z) }, boat = /boat|submarine/.test(kind);
     if (p.riding !== null) { s.getOff(p); await wait(500); }
     for (let x = -12; x <= 12; x++) for (let z = -48; z <= 6; z++) {
       for (let y = 0; y < 8; y++) w.setBlock(X + x, Y + y, Z + z, z === wall ? B.STONE : boat && y < 4 ? B.WATER : B.AIR);
@@ -105,6 +107,59 @@ describe('mounts over a long line (280 ms there and back)', () => {
     a.away = false;
     // Two seconds, with one more saved up at the most: a horse of 0.225 runs under 10 blocks a second.
     expect(z - m.z).toBeLessThan(31);
+  }, 20_000);
+
+  for (const kind of ['horse', 'motor_boat'] as const) it(`${kind}: on it with the click, off it with the key, and never put anywhere again`, async () => {
+    const m = await mounted(kind), p = app.body(a), s = app.room(id).server;
+    s.getOff(p);
+    await until(() => a.riding === null, 3000, 'getting off');
+    await wait(600);
+    const seen: { x: number; z: number }[] = [], watch = setInterval(() => seen.push({ x: a.p.x, z: a.p.z }), 10);
+    for (let round = 0; round < 2; round++) {
+      a.now({ t: 'interact', id: m.id });
+      expect(a.riding).toBe(m.id);
+      expect(p.riding).toBeNull();
+      await drive(m, 25, () => ({ forward: 1 }));
+      expect(p.riding).toBe(m.id);
+      const at = { ...a.mobs.get(m.id)! }, puts = a.of('teleport').length;
+      a.now({ t: 'ride', forward: 0, strafe: 0, sneak: true, yaw: 0, pitch: 0 });
+      expect(a.riding).toBeNull();
+      expect(Math.hypot(a.p.x - at.x, a.p.z - at.z)).toBeLessThan(3.5);
+      expect(p.riding).toBe(m.id);
+      // Away on foot before the server has heard of it.
+      seen.length = 0;
+      a.input = { forward: 1 }; a.yaw = -Math.PI / 2;
+      await wait(400);
+      a.input = {};
+      await wait(700);
+      expect(p.riding).toBeNull();
+      expect(a.of('teleport').length).toBe(puts + 1); // our own
+      for (let i = 1; i < seen.length; i++) expect(Math.hypot(seen[i].x - seen[i - 1].x, seen[i].z - seen[i - 1].z)).toBeLessThan(0.7);
+      expect(Math.hypot(p.x - a.p.x, p.z - a.p.z)).toBeLessThan(0.05);
+      // Back to it.
+      s.teleport(p, m.x + 1.5, m.y + 0.6, m.z);
+      await wait(500);
+    }
+    clearInterval(watch);
+  }, 20_000);
+
+  it('sits down on nothing the server will not have them on', async () => {
+    const m = await mounted('horse'), p = app.body(a), s = app.room(id).server;
+    s.getOff(p);
+    await until(() => a.riding === null, 3000, 'getting off');
+    await wait(600);
+    const at = { x: a.p.x, y: a.p.y, z: a.p.z };
+    m.riders.push('somebody'); // (a moment ago; nobody has heard of it)
+    a.now({ t: 'interact', id: m.id });
+    expect(a.riding).toBe(m.id);
+    await wait(1100);
+    m.riders.length = 0;
+    expect([a.riding, p.riding]).toEqual([null, null]);
+    expect(Math.hypot(a.p.x - at.x, a.p.y - at.y, a.p.z - at.z)).toBeLessThan(0.5);
+    // And they walk as before.
+    a.input = { forward: 1 }; await wait(500); a.input = {}; await wait(500);
+    expect(Math.hypot(p.x - a.p.x, p.z - a.p.z)).toBeLessThan(0.05);
+    expect(Math.hypot(p.x - at.x, p.z - at.z)).toBeGreaterThan(0.5);
   }, 20_000);
 
   it('silence: the mount comes to rest by itself, and goes on with the rider when the line is back', async () => {

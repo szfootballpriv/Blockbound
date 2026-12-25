@@ -1,5 +1,6 @@
 import { inflateSync } from 'fflate';
-import type { ClientMessage, GameMode, PlayerState, ServerMessage, StatsSnapshot } from '../../src/game/protocol';
+import type { ClientMessage, GameMode, MobExtra, PlayerState, ServerMessage, StatsSnapshot } from '../../src/game/protocol';
+import { MOB_BABY, type MobType } from '../../src/mobs/defs';
 import { Inventory, type InventorySnapshot } from '../../src/inventory/Inventory';
 import { Connection } from '../../src/net/connection';
 import { unpackChunk } from '../../src/net/chunkPacket';
@@ -43,7 +44,9 @@ export class NetPlayer {
   inventory: InventorySnapshot = new Inventory().snapshot();
   stats: StatsSnapshot | null = null;
   others = new Map<number, PlayerState>();
-  mobs = new Map<number, { x: number; y: number; z: number; type: string }>();
+  mobs = new Map<number, { x: number; y: number; z: number; yaw: number; type: MobType; baby: boolean; extra: MobExtra | null }>();
+  /** What they sit on. */
+  riding: number | null = null;
   items = new Map<number, { x: number; y: number; z: number; item: string }>();
   input: Partial<MoveInput> = {};
   closed: { code: number; reason: string } | null = null;
@@ -85,6 +88,7 @@ export class NetPlayer {
       pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode,
       player: () => ({ x: this.p.x, y: this.p.y, z: this.p.z, yaw: this.yaw, pitch: this.pitch, sneaking: this.p.crouching }),
       others: () => [...this.others.values()].map((o) => ({ x: o.x, y: o.y, z: o.z, halfWidth: 0.3, height: 1.8 })),
+      mob: (id) => this.mobs.get(id) ?? null,
     });
     await until(() => this.world.isLoadedAt(this.p.x, this.p.z), 15_000, 'the ground under the player');
     this.clock = setInterval(() => this.tick(), 50);
@@ -95,7 +99,7 @@ export class NetPlayer {
   away = false;
   tick(): void {
     this.link?.tick();
-    if (!this.away && !this.stats?.dead && this.world.isLoadedAt(this.p.x, this.p.z)) {
+    if (!this.away && this.riding === null && !this.stats?.dead && this.world.isLoadedAt(this.p.x, this.p.z)) {
       tickPhysics(this.p, { forward: 0, strafe: 0, jump: false, descend: false, sneak: false, sprint: false, yaw: this.yaw, speed: this.stats?.speed ?? 1, ...this.input } as MoveInput, this.world);
       this.do({ t: 'move', x: this.p.x, y: this.p.y, z: this.p.z, yaw: this.yaw, pitch: this.pitch, onGround: this.p.onGround, flying: this.p.flying, sprinting: this.p.sprinting, sneaking: this.p.crouching, jumped: this.p.jumped, tp: this.tp });
     }
@@ -123,8 +127,10 @@ export class NetPlayer {
       case 'playerAdd': this.others.set(m.player.id, { ...m.player }); break;
       case 'playerRemove': this.others.delete(m.id); break;
       case 'playerMoves': for (let i = 0; i < m.data.length; i += 6) { const o = this.others.get(m.data[i]); if (o) [o.x, o.y, o.z, o.yaw, o.pitch] = m.data.slice(i + 1, i + 6); } break;
-      case 'mobAdd': this.mobs.set(m.mob.id, { x: m.mob.x, y: m.mob.y, z: m.mob.z, type: m.mob.mob }); break;
-      case 'mobMoves': for (let i = 0; i < m.data.length; i += 7) { const o = this.mobs.get(m.data[i]); if (o) [o.x, o.y, o.z] = m.data.slice(i + 1, i + 4); } break;
+      case 'mobAdd': this.mobs.set(m.mob.id, { x: m.mob.x, y: m.mob.y, z: m.mob.z, yaw: m.mob.yaw, type: m.mob.mob, baby: (m.mob.flags & MOB_BABY) !== 0, extra: m.mob.extra ?? null }); break;
+      case 'mobData': { const o = this.mobs.get(m.id); if (o && m.extra !== undefined) o.extra = m.extra; break; }
+      case 'mount': this.riding = m.id; if (m.yaw !== undefined) this.yaw = m.yaw; break;
+      case 'mobMoves': for (let i = 0; i < m.data.length; i += 7) { const o = this.mobs.get(m.data[i]); if (o) [o.x, o.y, o.z, o.yaw] = m.data.slice(i + 1, i + 5); } break;
       case 'entityAdd': if (m.entity.kind === 'item') this.items.set(m.entity.id, { x: m.entity.x, y: m.entity.y, z: m.entity.z, item: m.entity.stack.item }); break;
       case 'entityMoves': for (let i = 0; i < m.data.length; i += 4) { const o = this.items.get(m.data[i]); if (o) [o.x, o.y, o.z] = m.data.slice(i + 1, i + 4); } break;
       case 'entityRemove': for (const id of m.ids) { this.items.delete(id); this.mobs.delete(id); } break;

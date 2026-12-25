@@ -73,7 +73,7 @@ export function gust(s: GameServer, g: Gust): void {
     const v = push(p.x, p.y, p.z, eyeHeight(p.sneaking), PLAYER_WIDTH / 2, poseHeight(p.sneaking));
     if (!v) continue;
     const k = steady(p);
-    s.fling(p, v[0] * k, v[1] * k, v[2] * k);
+    s.fling(p, v[0] * k, v[1] * k, v[2] * k, g.kind && g.by === p);
     if (g.kind) carried(s, p);
     if (g.by && g.by !== p && 'inventory' in g.by) s.fought(p, g.by);
   }

@@ -73,12 +73,12 @@ export class MoveEncoder {
     for (const k of MOVE_KINDS) this.waiting[k].delete(id);
   }
 
-  /** A frame: `head`, the low byte of `stamp` (which update this is), and what moved; null when nothing did enough to tell. */
-  pack(kinds: readonly MoveKind[], head: number, stamp: number): Uint8Array | null {
+  /** A frame: `head`, the low byte of `stamp` (which update this is; all four when `whole`), and what moved; null when nothing did enough to tell. */
+  pack(kinds: readonly MoveKind[], head: number, stamp: number, whole = false): Uint8Array | null {
     const w = this.w;
     w.n = 0;
     w.u8(head);
-    w.u8(stamp & 255);
+    if (whole) w.i32(stamp); else w.u8(stamp & 255);
     let any = false;
     for (const kind of kinds) {
       const all = this.waiting[kind];

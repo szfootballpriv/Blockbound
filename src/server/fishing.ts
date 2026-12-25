@@ -141,7 +141,7 @@ export class Fishing {
 
   tick(): void { for (const b of [...this.s.entities.bobbers.values()]) this.move(b); }
 
-  private move(b: Bobber): void {
+  move(b: Bobber): void {
     const p = this.s.players.get(b.owner), w = this.s.world;
     const rod = p && (p.inventory.selectedStack()?.item === ROD || p.inventory.offhand?.item === ROD);
     if (!p || p.bobber !== b || p.stats.dead || p.gameMode === 'spectator' || !rod || (p.x - b.x) ** 2 + (p.y - b.y) ** 2 + (p.z - b.z) ** 2 > FAR * FAR || !w.isLoadedAt(b.x, b.z)) { this.drop(b); return; }

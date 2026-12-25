@@ -837,9 +837,10 @@ export class Game {
     const game = this;
     link.start({
       get world() { return game.world; },
-      pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, mode: () => this.mode, others: () => this.others.bodies(),
+      pool: this.pool, receive: (m) => this.receive(m), inventory: () => this.inventory, levels: () => this.stats.level, mode: () => this.mode, others: () => this.others.bodies(),
       player: () => ({ x: p.x, y: p.y, z: p.z, yaw: this.yaw, pitch: this.pitch, sneaking: p.crouching }),
       blow: (id) => this.blow(id), nameOf: (id) => this.others.nameOf(id),
+      stats: () => this.stats, targets: function* () { yield* game.mobs.targets(); yield* game.others.targets(); }, mob: (id) => this.mobs.positionOf(id), facing: () => this.interaction.target,
     });
   }
 

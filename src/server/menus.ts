@@ -86,6 +86,8 @@ export abstract class Menu {
   }
   /** A line was chosen (a cut, a trade). */
   choose(_index: number): void { /* most menus have none */ }
+  /** Go on from what another one of these showed: whoever plays far from the server has a copy of their own (net/bag.ts). */
+  restore(s: MenuSnapshot): void { s.slots.forEach((x, i) => { if (i < this.slots.length) this.write(i, x && copyStack(x)); }); }
 
   /** The player's own inventory screen shows the four armor slots (addresses 36-39). */
   protected get armorSlots(): boolean { return false; }
@@ -466,6 +468,10 @@ export class FurnaceMenu extends Menu {
   protected onTakeOutput(): void { this.owner.gainXp?.(this.furnace.takeXp(this.owner.rand ?? Math.random)); }
 
   get version(): number { return this.furnace.version; }
+  restore(s: MenuSnapshot): void {
+    super.restore(s);
+    Object.assign(this.furnace, { litDuration: 1, litTime: s.burn ?? 0, cookTotal: 1, cookTime: s.cook ?? 0 });
+  }
 
   stillValid(): boolean {
     return !this.furnace.removed && this.valid();
@@ -570,6 +576,7 @@ export class StonecutterMenu extends Menu {
     this.picked = i;
     this.update();
   }
+  restore(s: MenuSnapshot): void { super.restore(s); this.cuts = STONECUTTING[this.slots[0]?.item ?? ''] ?? []; this.picked = s.picked ?? -1; }
   protected onTakeResult(_i: number, taken: ItemStack): void {
     const s = this.slots[0]!;
     if (--s.count <= 0) this.slots[0] = null;
@@ -673,6 +680,7 @@ export class MerchantMenu extends Menu {
   }
 
   get version(): number { return this.merchant().version; }
+  restore(s: MenuSnapshot): void { super.restore(s); this.picked = s.picked ?? 0; this.update(); }
   stillValid(): boolean { return this.valid(); }
   close(): void { super.close(); this.slots[2] = null; this.merchant().left(); }
   snapshot(): MenuSnapshot {
@@ -680,7 +688,7 @@ export class MerchantMenu extends Menu {
     const m = this.merchant();
     return {
       id: this.id, kind: 'merchant', title: m.title, slots: this.slots.map((s) => (s ? copyStack(s) : null)), picked: this.picked, level: m.level, progress: m.progress,
-      offers: m.offers.map((o) => ({ a: { ...o.a, count: priceOf(o) }, base: o.a.count, b: o.b ? { ...o.b } : null, gives: { ...o.gives }, soldOut: soldOut(o) })),
+      offers: m.offers.map((o) => ({ a: { ...o.a, count: priceOf(o) }, base: o.a.count, b: o.b ? { ...o.b } : null, gives: { ...o.gives }, soldOut: soldOut(o), left: Math.max(0, o.maxUses - o.uses) })),
     };
   }
 }

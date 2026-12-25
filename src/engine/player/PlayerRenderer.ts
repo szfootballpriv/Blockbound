@@ -1,3 +1,4 @@
+import type { ArrowTarget } from '../../server/arrows';
 import { markGlow } from '../glow';
 import * as THREE from 'three';
 import {
@@ -299,6 +300,11 @@ export class PlayerRenderer {
   }
 
   nameOf(id: number): string | undefined { return this.players.get(id)?.name; }
+
+  /** Everyone a shot or a throw can strike. */
+  *targets(): Generator<ArrowTarget> {
+    for (const [id, r] of this.players) if (!(r.flags & PLAYER_DEAD)) yield { kind: 'player', id, x: r.x, y: r.y, z: r.z, halfWidth: PLAYER_WIDTH / 2, height: this.heightOf(r) };
+  }
 
   /** Living bodies that push the local player (vanilla LivingEntity.pushEntities). */
   *bodies(): Generator<{ x: number; y: number; z: number; halfWidth: number; height: number }> {

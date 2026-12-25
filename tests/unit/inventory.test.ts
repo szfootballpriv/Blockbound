@@ -83,6 +83,14 @@ describe('inventory', () => {
     expect(copy.snapshot()).toEqual(inv.snapshot());
   });
 
+  it('keeps a carved pumpkin or a skull on the head it is worn on, and nothing where it does not go', () => {
+    for (const item of ['blockbound:carved_pumpkin', 'blockbound:wither_skeleton_skull', 'blockbound:iron_helmet']) {
+      const inv = new Inventory();
+      inv.load({ slots: [], armor: [{ item, count: 1 }, { item, count: 1 }, null, null] });
+      expect(inv.armor).toEqual([{ item, count: 1 }, null, null, null]);
+    }
+  });
+
   it('sanitises corrupt saved data', () => {
     const inv = new Inventory();
     inv.load({ slots: [{ item: 'bad:item', count: 3 }, { item: 'blockbound:dirt', count: 500 }, { item: 'blockbound:dirt', count: -1 }], selected: 42 });

@@ -37,6 +37,12 @@ function lookOf(p: ServerPlayer): PlayerLook {
   return look;
 }
 
+/** Where a player was in one of their own ticks, and the server's tick when it heard of it. */
+export interface Step { k: number; tick: number; x: number; y: number; z: number; yaw: number; pitch: number }
+const STEPS = 40;
+/** Nobody sees others as they were longer ago than this (ticks), whatever they say. */
+const LONG_AGO = 24;
+
 /**
  * Tells every player what the others look like and do. With one player
  * there is nobody to tell, and it costs nothing.
@@ -51,10 +57,39 @@ export class PlayerSync {
     return undefined;
   }
 
+  /**
+   * A move of a player's own, online: passed on at once, and with the number
+   * of their own tick, so that it is shown as evenly as it was made, however
+   * the server's ticks fall.
+   */
+  moved(p: ServerPlayer): void {
+    if (p.k === undefined || this.server.players.size < 2 || !this.step(p)) return;
+    for (const v of this.server.players.values()) if (v !== p && v.others.has(p.entityId)) this.show(v, p);
+  }
+  /** They are somewhere else than was last passed on. */
+  private step(p: ServerPlayer): boolean {
+    const all = p.steps ??= [], l = all.at(-1), s = { k: p.k!, tick: this.server.tickCount, x: p.x, y: p.y, z: p.z, yaw: p.yaw, pitch: p.pitch };
+    if (l && l.x === s.x && l.y === s.y && l.z === s.z && l.yaw === s.yaw && l.pitch === s.pitch) return false;
+    if (l?.k === s.k) all.pop();
+    all.push(s);
+    if (all.length > STEPS) all.shift();
+    return true;
+  }
+  private show(v: ServerPlayer, p: ServerPlayer): void { v.send({ t: 'playerStep', k: p.k!, data: [p.entityId, p.x, p.y, p.z, p.yaw, p.pitch] }); }
+
+  /** Where `p` is on the screen of someone who aims at them. */
+  seenBy(v: ServerPlayer, p: ServerPlayer): { x: number; y: number; z: number } | null {
+    if (v.who?.[0] !== p.entityId) return null;
+    const s = p.steps?.filter((q) => q.k <= v.who![1]).at(-1);
+    return s && this.server.tickCount - s.tick <= LONG_AGO ? { x: s.x, y: s.y, z: s.z } : null;
+  }
+
   tick(): void {
     const ps = this.server.players;
     if (ps.size < 2) return;
     const looks = new Map([...ps.values()].map((p) => { const look = lookOf(p); return [p, { flags: flagsOf(p), look, key: JSON.stringify(look) }] as const; }));
+    // Whoever was moved by something else than themselves: carried, or put somewhere.
+    const moved = new Set([...ps.values()].filter((p) => p.k !== undefined && this.step(p)));
     for (const viewer of ps.values()) {
       const moves: number[] = [];
       for (const o of ps.values()) {
@@ -70,7 +105,7 @@ export class PlayerSync {
         const { flags, look, key } = looks.get(o)!;
         if (!known) {
           viewer.others.set(o.entityId, { flags, look: key });
-          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look, ...(o.skin ? { skin: o.skin } : {}), ...(o.outfit ? { outfit: o.outfit } : {}) };
+          const player: PlayerState = { id: o.entityId, playerId: o.id, name: o.name, x: o.x, y: o.y, z: o.z, yaw: o.yaw, pitch: o.pitch, flags, look, ...(o.k === undefined ? {} : { k: o.k }), ...(o.skin ? { skin: o.skin } : {}), ...(o.outfit ? { outfit: o.outfit } : {}) };
           viewer.send({ t: 'playerAdd', player });
           continue;
         }
@@ -79,6 +114,7 @@ export class PlayerSync {
           known.flags = flags;
           known.look = key;
         }
+        if (o.k !== undefined) { if (moved.has(o)) this.show(viewer, o); continue; }
         moves.push(o.entityId, o.x, o.y, o.z, o.yaw, o.pitch);
       }
       if (moves.length) viewer.send({ t: 'playerMoves', data: moves });

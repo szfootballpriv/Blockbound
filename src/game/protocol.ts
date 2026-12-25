@@ -39,7 +39,7 @@ export const SLOT_OUTSIDE = -999;
 export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'cartography';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
-export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
+export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean; /** How often it can still be had. */ left?: number }
 
 /** The menu a player has open, besides their own inventory slots. */
 export interface MenuSnapshot {
@@ -194,6 +194,8 @@ export interface EntityState {
   vy: number;
   vz: number;
   stack: ItemStack;
+  /** Items: ticks until it can be picked up. */
+  wait?: number;
   /** Seconds-based seed for the bob/spin animation so clients agree. */
   bob: number;
   /** Arrows: facing (radians, yaw 0 faces -Z) and whether it is stuck in a block. */
@@ -335,6 +337,8 @@ export interface PlayerState {
   yaw: number; pitch: number;
   flags: number;
   look: PlayerLook;
+  /** Online: which of their own ticks this is. */
+  k?: number;
   /** Whose clothes they wear. */
   skin?: 'rival';
   outfit?: Outfit;
@@ -344,13 +348,13 @@ export interface PlayerState {
 export type PlayerEvent = 'swing' | 'swingOff' | 'hurt' | 'crit' | 'death' | 'respawn';
 
 export type ClientMessage =
-  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number }
+  | { t: 'move'; x: number; y: number; z: number; yaw: number; pitch: number; onGround: boolean; flying: boolean; sprinting?: boolean; sneaking?: boolean; jumped?: boolean; tp?: number; /** From afar: the server's tick they see everything as it was in. */ seen?: number; /** Their own tick. */ k?: number; /** The player they aim nearest to, and the tick of that one's own they see. */ who?: [id: number, k: number] }
   /**
    * Sent each tick instead of 'move' while riding: the rider's keys (forward
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean }
+  | { t: 'ride'; seen?: number; k?: number; who?: [id: number, k: number]; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean; /** Where they stand, getting off. */ at?: { x: number; y: number; z: number } }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
@@ -364,6 +368,8 @@ export type ClientMessage =
   /** Keep a place, or change one that is kept (`id`). */
   | { t: 'setWaypoint'; id?: number; name: string; x: number; y: number; z: number; dimension: string; colour: number; /** For everybody of the world. */ shared?: boolean }
   | { t: 'waypoint'; do: 'remove' | 'show' | 'hide' | 'go'; id: number }
+  /** From afar: they look at this chest, and may open it in a moment. */
+  | { t: 'peek'; x: number; y: number; z: number }
   | { t: 'pickBlock'; x: number; y: number; z: number }
   | { t: 'inventoryClick'; slot: number; button: 0 | 1; shift: boolean }
   /** A key pressed over a slot: its stack changes places with a hotbar slot (0-8) or the offhand (40), or one or all of it is dropped. */
@@ -388,7 +394,8 @@ export type ClientMessage =
   | { t: 'useItem'; yaw: number; pitch: number; hand?: Hand }
   /** Write a name on the held name tags (empty: wipe it off). */
   | { t: 'anvilName'; name: string }
-  | { t: 'stopUse' }
+  /** `ticks`: how long it was in use by the player's own count (those far from the server). */
+  | { t: 'stopUse'; ticks?: number }
   | { t: 'respawn' }
   /** Get out of bed (the "Leave Bed" button). */
   | { t: 'leaveBed' }
@@ -409,15 +416,17 @@ export type ClientMessage =
   | { t: 'suggest'; id: number; text: string };
 
 export type ServerMessage =
-  | { t: 'inventory'; inventory: InventorySnapshot }
+  /** `n`, here and in `menu`: online, how many of the player's own actions are in it (see net/wire.ts COUNTED). */
+  | { t: 'inventory'; inventory: InventorySnapshot; n?: number }
   /** The open menu (null when closed by the server, e.g. its block was broken). */
-  | { t: 'menu'; menu: MenuSnapshot | null }
+  | { t: 'menu'; menu: MenuSnapshot | null; n?: number }
   | { t: 'blockChange'; x: number; y: number; z: number; id: string }
   /** The portal someone stands in does nothing until they have been out of it. */
   | { t: 'portalRest' }
   | { t: 'weather'; raining: boolean; thundering: boolean }
   | { t: 'actionRejected'; action: ClientMessage['t']; reason: string }
-  | { t: 'entityAdd'; entity: EntityState }
+  /** `own`: it came of the player's own message of that number (those far from the server). */
+  | { t: 'entityAdd'; entity: EntityState; own?: number }
   /** Positions of tracked entities that moved this tick: [id, x, y, z, ...]. */
   | { t: 'entityMoves'; data: number[] }
   | { t: 'entityRemove'; ids: number[] }
@@ -425,11 +434,11 @@ export type ServerMessage =
   | { t: 'itemPickup'; id: number; playerId: string; count: number; /** A mob took it rather than a player. */ mobId?: number }
   /** A mob is breaking a block (a zombie at a door): crack stage 0-9, or -1 when it stops (vanilla destroyBlockProgress). */
   | { t: 'blockCrack'; id: number; x: number; y: number; z: number; stage: number }
-  | { t: 'stats'; stats: StatsSnapshot }
+  | { t: 'stats'; stats: StatsSnapshot; n?: number }
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
-  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true }
+  | { t: 'knockback'; vx: number; vy: number; vz: number; /** On top of the motion there is (an explosion). */ add?: true; /** Only the falling stops: a mace has struck home. */ halt?: true; /** By a charge of wind they threw themselves: their page has felt it already (see net/shadow.ts). */ own?: true }
   /** Something blew up, and took blocks with it (`broke`) or not. */
   | { t: 'explosion'; x: number; y: number; z: number; power: number; broke?: true }
   /** An item cannot be used for this many ticks (a shield an axe knocked aside); 0 ends it. */
@@ -443,7 +452,7 @@ export type ServerMessage =
   | { t: 'playerMoves'; data: number[] }
   | { t: 'playerData'; id: number; flags: number; look?: PlayerLook }
   | { t: 'playerEvent'; id: number; event: PlayerEvent }
-  | { t: 'mobAdd'; mob: MobState }
+  | { t: 'mobAdd'; mob: MobState; own?: number }
   /** Tracked mobs that moved or turned this tick: [id, x, y, z, yaw, headYaw, pitch, ...]. */
   | { t: 'mobMoves'; data: number[] }
   /** A mob's flags changed (fire, sheared, aggression), or its equipment, riding or effects (`extra`, sent whole). */
@@ -451,6 +460,12 @@ export type ServerMessage =
   | { t: 'mobEvent'; id: number; event: MobEvent }
   /** Something to be heard at a place (vanilla ClientboundSoundPacket). */
   | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number; /** Of another kind than such sounds are (`/playsound`). */ category?: SoundCategory }
+  /** Somebody else looks into the chest or barrel you look into, or no longer does: as long as they do its lid moves for neither. */
+  /** Online, instead of 'playerMoves': a step of another player's, as soon as it is known, and which of their own ticks it was. */
+  | { t: 'playerStep'; k: number; data: number[] }
+  /** What is in the block they asked about (`peek`). */
+  | { t: 'peeked'; x: number; y: number; z: number; menu: MenuSnapshot }
+  | { t: 'lid'; x: number; y: number; z: number; shared: boolean }
   /** You died; `score` is the experience gathered in this life. */
   | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */
@@ -463,7 +478,7 @@ export type ServerMessage =
   /** Steering from afar: how the mount stood after the `n`th tick of our keys (see mobs/reins.ts); without `s` it goes where it likes. */
   | { t: 'rode'; id: number; n: number; s?: number[] }
   /** Eating finished (or was cancelled when `done` is false). */
-  | { t: 'useFinished'; done: boolean }
+  | { t: 'useFinished'; done: boolean; n?: number }
   | { t: 'toolBroke'; item: string }
   | { t: 'difficulty'; difficulty: Difficulty; locked: boolean }
   /** The player's game mode changed (a hardcore player who died now spectates). */
