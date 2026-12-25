@@ -267,7 +267,7 @@ describe('on Peaceful', () => {
     ticks(server, 600);
     expect(s.dead || s.removed).toBe(true);
     expect(t.alive).toBe(true);
-    expect(t.huntWait).toBeGreaterThan(10000);
+    expect(t.huntWait).toBeGreaterThan(4000);
   });
 
   it('changing the difficulty changes them at once: a charge breaks off, and comes back', () => {
@@ -302,7 +302,7 @@ describe('each in its own way', () => {
     expect(crept).toBe(true);
     expect(together).toBe(3);
     expect(cow.dead || cow.removed).toBe(true);
-    for (const m of pride) expect(m.huntWait).toBeGreaterThan(10000);
+    for (const m of pride) expect(m.huntWait).toBeGreaterThan(4000);
     // The meat is theirs; only the hide is left.
     const left = [...server.entities.items.values()].map((e) => e.stack.item);
     expect(left).not.toContain('blockbound:beef');

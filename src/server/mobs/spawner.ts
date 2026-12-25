@@ -22,6 +22,8 @@ import { WILD_YOUNG, wildPlace, wildVariant } from './wild';
 export const MONSTER_CAP = 70;
 /** More than vanilla's 10: land that was explored long ago, or hunted empty, fills up again. */
 export const CREATURE_CAP = 60;
+/** The big wild ones have a share of their own on top: farm animals would take up every place, and no tiger ever came back. */
+export const WILD_CAP = 40;
 /** Nobody starts out beside something that kills in a bite or two: no big wild animal is born closer than this to the world spawn. */
 export const START_PEACE = 40;
 export const risky = (type: MobType): boolean => !!MOBS[type].wild && type !== 'giraffe';
@@ -149,6 +151,8 @@ export interface SpawnerHost {
   biomeAt(x: number, z: number): string | null;
   /** Living mobs of a category that count towards its cap. */
   count(category: MobCategory): number;
+  /** Living wild animals (lions, tigers and so on) on land. */
+  wild(): number;
   /** Whether a place is in a fortress, or at least within the bounds of one. */
   fortress(x: number, y: number, z: number): 'inside' | 'around' | null;
   /** Bats see further around Halloween (vanilla: 20 October to 3 November). */
@@ -211,17 +215,18 @@ export class NaturalSpawner {
     let monsterCount = monsters ? h.count('monster') : 0;
     let ambientCount = h.count('ambient');
     const water = WATER_CAPS.map(([c, n]) => ({ c, max: cap(n), n: h.count(c) }));
-    let creatureCount = animals ? h.count('creature') : 0;
+    let creatureCount = animals ? h.count('creature') : 0, wildCount = animals ? h.wild() : 0;
     for (const [cx, cz] of chunks) {
       if (monsters && monsterCount < cap(MONSTER_CAP)) monsterCount += this.spawnInChunk('monster', cx, cz, players);
       if (ambientCount < cap(AMBIENT_CAP)) ambientCount += this.spawnInChunk('ambient', cx, cz, players);
       for (const k of water) if (k.n < k.max) k.n += this.spawnInChunk(k.c, cx, cz, players);
       if (animals && creatureCount < cap(CREATURE_CAP)) creatureCount += this.spawnInChunk('creature', cx, cz, players);
+      if (animals && wildCount < cap(WILD_CAP)) wildCount += this.spawnInChunk('creature', cx, cz, players, true);
     }
   }
 
   /** vanilla spawnCategoryForChunk + spawnCategoryForPosition. Returns how many spawned. */
-  spawnInChunk(category: MobCategory, cx: number, cz: number, players: MobPlayer[]): number {
+  spawnInChunk(category: MobCategory, cx: number, cz: number, players: MobPlayer[], wild = false): number {
     const h = this.host, w = h.world, r = () => h.rand();
     const x0 = cx * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
     const z0 = cz * CHUNK_SIZE + Math.floor(r() * CHUNK_SIZE);
@@ -252,7 +257,7 @@ export class NaturalSpawner {
         if ((spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < MIN_PLAYER_DIST * MIN_PLAYER_DIST) continue;
         if (!w.isLoadedAt(px, pz)) continue;
         if (type === null) {
-          const entry = this.pick(category, x, y, z);
+          const entry = this.pick(category, x, y, z, wild);
           if (!entry) break;
           type = entry[0];
           if (category === 'monster' && !PEACEABLE.has(type) && h.difficulty() === 'peaceful') break;
@@ -275,9 +280,10 @@ export class NaturalSpawner {
     return spawned;
   }
 
-  private pick(category: MobCategory, x: number, y: number, z: number): SpawnEntry | null {
+  private pick(category: MobCategory, x: number, y: number, z: number, wild: boolean): SpawnEntry | null {
     const biome = this.host.biomeAt(x, z), hold = category === 'monster' ? this.host.fortress(x, y, z) : null;
-    const table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    let table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    if (wild) table = table && table.filter(([t]) => MOBS[t].wild);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;

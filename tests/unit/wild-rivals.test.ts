@@ -113,6 +113,35 @@ describe('rivals', () => {
     expect(ticks(far.server, 600, () => c.target !== null)).toBe(600);
   });
 
+  it('set down side by side with eggs, a lion and a tiger are at it within half a minute, also in Peaceful', () => {
+    let fought = 0;
+    for (let seed = 1; seed <= 8; seed++) {
+      const { server } = setup({ seed, x: 0.5, peaceful: seed % 2 === 0 });
+      const lion = server.mobs.spawnFinalized('lion', -4, 64, 0.5, 0, 'egg'), tiger = server.mobs.spawnFinalized('tiger', 4, 64, 0.5, 0, 'egg');
+      if (ticks(server, 600, () => lion.target === `mob:${tiger.id}` || tiger.target === `mob:${lion.id}`) < 600) fought++;
+    }
+    expect(fought).toBeGreaterThanOrEqual(7);
+  });
+
+  it('they use their special moves on each other too, both sides, and mostly nobody dies', () => {
+    let fought = 0, used = 0, dead = 0;
+    const by = new Set<string>();
+    for (let seed = 1; seed <= 10; seed++) {
+      const { server } = setup({ seed });
+      const a = wild(server, 'lion', -3, 0.5, true), b = wild(server, 'tiger', 3, 0.5), attack = server.mobs.attack.bind(server.mobs);
+      let special = false, last = 0, i = 0;
+      server.mobs.attack = (m, t) => { const hit = attack(m, t); if (hit) { last = i; if (m.special) { special = true; by.add(m.type); } } return hit; };
+      for (; i < 1200 && !(last && i - last > 200); i++) server.tick();
+      if (last) fought++;
+      if (special) used++;
+      if (!a.alive || !b.alive) dead++;
+    }
+    expect(fought).toBeGreaterThanOrEqual(8);
+    expect(used).toBeGreaterThanOrEqual(fought - 2);
+    expect([...by].sort()).toEqual(['lion', 'tiger']);
+    expect(dead).toBeLessThanOrEqual(3);
+  });
+
   it('two bears that meet mostly only roar at each other; a tiger always goes for a leopard', () => {
     const share = (one: MobType, two: MobType, n: number): number => {
       const { server } = setup({ seed: 11 });
@@ -122,7 +151,7 @@ describe('rivals', () => {
         a.noAi = false;
         ticks(server, 1200, () => { together(a, b); return a.target !== null || a.roar > 0; });
         expect(a.target !== null || a.roar > 0).toBe(true);
-        if (a.target) fought++; else expect(a.rivalWait).toBeGreaterThan(1500);
+        if (a.target) fought++; else expect(a.rivalWait).toBeGreaterThan(one === 'bear' ? 1100 : 500);
         server.mobs.remove(a); server.mobs.remove(b);
       }
       return fought / n;
@@ -226,7 +255,7 @@ describe('meals', () => {
     expect([n.healing, n.rivalWait, n.canPickUpLoot]).toEqual([30, 4321, true]);
     const old = JSON.parse(JSON.stringify(m.save())); delete old.rivalWait; delete old.healing; delete old.canPickUpLoot;
     const o = server.mobs.load(old)!;
-    expect(o.rivalWait).toBeGreaterThan(3000);
+    expect(o.rivalWait).toBeGreaterThan(1000);
     expect([o.healing, o.canPickUpLoot]).toEqual([0, true]);
   });
 });

@@ -40,7 +40,7 @@ import './parrot';
 import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed, wrongPair } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
-import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, rivalPause, scavenges, soothe, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, rivalPause, scavenges, soothe, spars, tickWild, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -231,7 +231,7 @@ const STRIDERS: SpawnEntry[] = [['strider', 60, 1, 2]];
 /** Farther than this (squared) from everybody, a mob that only stands about has its turn every so many ticks: that is where most of them are. */
 const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
 /** Those whose time apart is only standing and strolling. (Others have habits that run by the clock: they fish, sneeze, chew, dry out.) */
-const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'zombie', 'husk', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
+const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
 /** Is it standing about with nothing going on, so that nobody could tell? Then what only counts time goes on, and nothing else does. */
 function dozes(m: Mob): boolean {
   if (!DOZERS.has(m.type) || !m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
@@ -250,20 +250,21 @@ const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4],
 const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3]],
+  // Tigers live in the cold woods too, though fewer than in jungles.
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3]],
   snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3]], jagged_peaks: [['goat', 5, 1, 3]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
   desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 8, 1, 4], ['leopard', 6, 1, 3], ['crocodile', 5, 1, 3]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 12, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 4, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
+  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3]],
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 50, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 16, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
   badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
   meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
 };
-/** Chance per attempt that a chunk gets another animal group: three times as many groups as with vanilla's 0.1. */
-const CREATURE_PROBABILITY = 0.25;
+/** Chance per attempt that a chunk gets another animal group: four times as many groups as with vanilla's 0.1. */
+const CREATURE_PROBABILITY = 0.3;
 
 /** Vanilla Sheep.getRandomSheepColor: mostly white, sometimes black, grey, brown, rarely pink. */
 export function randomSheepColour(rand: () => number): SheepColour {
@@ -345,6 +346,7 @@ export class MobManager implements MobEnv {
       fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
       living: () => this.mobs.values(),
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
+      wild: () => { let n = 0; for (const m of this.mobs.values()) if (m.def.wild && m.def.category === 'creature') n++; return n; },
       count: (cat) => {
         let n = 0;
         for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat !== 'creature' && m.persistent)) n++;
@@ -574,7 +576,22 @@ export class MobManager implements MobEnv {
       mob: o, halfWidth: o.width / 2, height: o.height, health: o.health, hasEffect: (id) => o.effects.has(id),
     };
   }
+  /** While they have their turns, where many of them are: by squares of 16 blocks, as they stood when the tick began. */
+  private squares: Map<number, Mob[]> | null = null;
+  private static square(x: number, z: number): number { return (Math.floor(x / 16) + 0x100000) * 0x200000 + Math.floor(z / 16) + 0x100000; }
+  private intoSquare(m: Mob): void {
+    const k = MobManager.square(m.x, m.z), s = this.squares!.get(k);
+    if (s) s.push(m); else this.squares!.set(k, [m]);
+  }
   *mobsNear(x: number, y: number, z: number, dx: number, dy: number, dz: number): Iterable<Mob> {
+    if (this.squares && dx <= 40 && dz <= 40) {
+      // (Three blocks more on every side, for how far one may have come since.)
+      for (let sx = Math.floor((x - dx - 3) / 16); sx <= Math.floor((x + dx + 3) / 16); sx++) for (let sz = Math.floor((z - dz - 3) / 16); sz <= Math.floor((z + dz + 3) / 16); sz++) {
+        const s = this.squares.get(MobManager.square(sx * 16, sz * 16));
+        if (s) for (const m of s) if (m.alive && Math.abs(m.x - x) <= dx && Math.abs(m.y - y) <= dy && Math.abs(m.z - z) <= dz && this.mobs.get(m.id) === m) yield m;
+      }
+      return;
+    }
     for (const m of this.mobs.values()) {
       if (!m.alive || Math.abs(m.x - x) > dx || Math.abs(m.y - y) > dy || Math.abs(m.z - z) > dz) continue;
       yield m;
@@ -767,7 +784,13 @@ export class MobManager implements MobEnv {
   mobAttackMob(m: Mob, t: Mob): boolean {
     if (!t.alive || t === m) return false;
     const weapon = m.equipment.mainhand;
-    const dealt = this.hurt(t, m.attackDamage + bonusDamage(weapon, targetKind(t)), { cause: 'mob', mob: m });
+    let harm = m.attackDamage + bonusDamage(weapon, targetKind(t));
+    if (spars(m, t)) {
+      harm *= 0.2 + this.rand() * 0.6;
+      // Mostly the loser gets away with its life.
+      if (harm >= t.health && t.health > 1.5 && this.rand() < 0.75) harm = t.health - 1;
+    }
+    const dealt = this.hurt(t, harm, { cause: 'mob', mob: m });
     if (dealt <= 0) return false;
     this.knockback(t, 0.5 * enchantLevel(weapon, 'knockback'), m.x - t.x, m.z - t.z);
     this.host.afterHit(m, t);
@@ -898,6 +921,7 @@ export class MobManager implements MobEnv {
   spawnFinalized(type: MobType, x: number, y: number, z: number, yaw: number, reason: SpawnReason): Mob {
     const m = this.spawn(type, x, y, z, yaw);
     finalizeSpawn(m, this.finalizeEnv, reason);
+    if (m.def.wild && (reason === 'egg' || reason === 'command')) { m.rivalWait = placedPause(() => this.rand()); m.huntWait = Math.floor(this.rand() * 600); }
     return m;
   }
 
@@ -1108,6 +1132,7 @@ export class MobManager implements MobEnv {
 
   private add(m: Mob): void {
     this.mobs.set(m.id, m);
+    if (this.squares) this.intoSquare(m);
     if (m.lifeless) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
     const goals = new GoalSelector(), targets = new GoalSelector();
     registerGoals(m, this, goals, targets);
@@ -1144,6 +1169,7 @@ export class MobManager implements MobEnv {
     const players = [...this.host.players()];
     const peaceful = this.host.difficulty() === 'peaceful';
     const ticked: Mob[] = [];
+    if (this.mobs.size > 40) { this.squares = new Map(); for (const m of this.mobs.values()) this.intoSquare(m); }
     for (const m of this.mobs.values()) {
       // Riders tick right after their vehicle (vanilla ServerLevel.tickPassenger).
       if (m.vehicle || m.removed || !this.world.isLoadedAt(m.x, m.z)) continue;
@@ -1159,6 +1185,7 @@ export class MobManager implements MobEnv {
       ticked.push(m);
       if (m.passengers.length) this.tickRiders(m, near);
     }
+    this.squares = null;
     this.push(ticked, players);
     if (this.spawning) { this.spawner.tick(); if (this.world.dimension.natural) { if (this.rules.get('spawn_wandering_traders')) this.traders.tick(); if (this.rules.get('spawn_phantoms')) this.phantoms.tick(); } }
   }
@@ -2609,7 +2636,7 @@ export class MobManager implements MobEnv {
 
   /**
    * Animals that come with a newly generated chunk (vanilla
-   * NaturalSpawner.spawnMobsForChunkGeneration): while a roll of 25%
+   * NaturalSpawner.spawnMobsForChunkGeneration): while a roll of 30%
    * succeeds, a group of 4 of one biome animal spawns on grass in the chunk.
    * Seeded by the chunk, so a chunk regenerated from the seed gets the same
    * animals; the chunk is then kept in storage with them.
@@ -2796,7 +2823,8 @@ export class MobManager implements MobEnv {
       const kinds = WILD_VARIANTS[m.type];
       if (kinds) m.variant = kinds.includes(s.variant ?? '') ? s.variant! : kinds[1];
       m.huntWait = Math.max(0, Math.min(24000, Math.round(num(s.huntWait, 0))));
-      m.rivalWait = Math.max(0, Math.min(24000, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
+      // (Never longer than it would wait now: it was three times that once.)
+      m.rivalWait = Math.max(0, Math.min(m.type === 'gorilla' ? 24000 : 4800, Math.round(num(s.rivalWait, rivalPause(m, () => this.rand())))));
       m.outcast = s.outcast === true && m.variant === 'silverback' && m.type === 'gorilla';
       m.calm = Math.max(0, Math.min(1200, Math.round(num(s.calm, 0))));
       m.breath = Math.max(0, Math.min(m.def.stamina, num(s.breath, m.def.stamina)));

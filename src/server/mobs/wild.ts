@@ -46,8 +46,8 @@ import { AngryAtPlayerGoal, NearestMobTargetGoal, isMobId } from './tamable';
 const DEG = Math.PI / 180;
 
 /** Ticks until a hunter is hungry again after a kill or a meal: half a day to a day. */
-export const FED_TICKS = [12000, 12000] as const;
-const SNACK_TICKS = 2400;
+export const FED_TICKS = [4800, 4800] as const;
+const SNACK_TICKS = 1200;
 /** Ticks it stands over a meal. */
 const MEAL_TICKS = 80;
 
@@ -136,9 +136,13 @@ const RIVALS: Partial<Record<WildType, ReadonlySet<string>>> = {
   bison: new Set(['bear', 'wolf']),
 };
 const FIERCE: ReadonlySet<string> = new Set(['lion', 'tiger', 'crocodile', 'shark']);
-/** Ticks until the next: three to six minutes for the fierce ones, seven to thirteen for the rest. */
-/** (A gorilla that would like to lead dares it once in ten to twenty minutes.) */
-export const rivalPause = (m: Mob, rand: () => number): number => (m.type === 'gorilla' && !leads(m) ? 12000 + Math.floor(rand() * 12000) : FIERCE.has(m.type) ? 3600 + Math.floor(rand() * 3600) : 8400 + Math.floor(rand() * 7200));
+/**
+ * Ticks until the next: one to two minutes for the fierce ones, two to four for the rest.
+ * (A gorilla that would like to lead dares it once in ten to twenty minutes.)
+ */
+export const rivalPause = (m: Mob, rand: () => number): number => (m.type === 'gorilla' && !leads(m) ? 12000 + Math.floor(rand() * 12000) : FIERCE.has(m.type) ? 1200 + Math.floor(rand() * 1200) : 2400 + Math.floor(rand() * 2400));
+/** Whoever sets animals down side by side wants to see something: 5 to 20 seconds, before they have lost sight of each other. */
+export const placedPause = (rand: () => number): number => 100 + Math.floor(rand() * 300);
 /**
  * How many of the meetings come to blows, once it is in the mood. The fierce
  * ones always go for another kind; two of a kind mostly leave it at rearing
@@ -165,6 +169,15 @@ export function rivals(m: Mob, o: Mob, env: MobEnv): boolean {
   // Hyenas take a lion on only as a whole pack.
   return m.type !== 'hyena' || o.type !== 'lion' || packSize(m, env) >= 5;
 }
+
+/**
+ * What their blows do to each other in such a fight: about half (now more, now less: the
+ * favourite does not always win), for it is about who
+ * is the stronger, and it should not be over before anybody has seen it. On a
+ * hunt, and for their young, they do all they can.
+ */
+export const spars = (m: Mob, o: Mob): boolean => !!m.def.wild && m.guarding <= 0 && o.guarding <= 0 && !m.baby && !o.baby && !preysOn(m, o) && !preysOn(o, m)
+  && (o.type === m.type || !!RIVALS[m.type as WildType]?.has(o.type) || !!RIVALS[o.type as WildType]?.has(m.type));
 
 /** Those that eat meat they find lying about. */
 const SCAVENGERS: ReadonlySet<string> = new Set(['bear', 'hyena', 'lion', 'tiger', 'leopard', 'cheetah', 'crocodile', 'shark']);
@@ -249,7 +262,12 @@ function runs(m: Mob, env: MobEnv, by: MobPlayer | null): boolean {
  * ordinary blows that landed.
  */
 const SPECIAL_WINDUP = 6;
-const specialAfter = (m: Mob, env: MobEnv): number => (m.untilSpecial ||= env.rand() < 0.5 ? 5 : 6);
+/**
+ * A fight between animals is over in a few blows (whoever has had enough
+ * runs), so against another animal the first comes after two ordinary
+ * blows, or one if the other is the smaller and will not stay for long; from then on it is five or six, as always against people.
+ */
+const specialAfter = (m: Mob, p: MobPlayer, env: MobEnv): number => (p.mob && m.bout !== p.id ? (p.mob.maxHealth < m.maxHealth ? 1 : 2) : (m.untilSpecial ||= env.rand() < 0.5 ? 5 : 6));
 /** It comes down now, on whoever is still there: step back in time and it misses. */
 function comeDown(m: Mob, p: MobPlayer, env: MobEnv): void {
   if (!inMeleeRange(m, p) || !env.canSee(m, p.x, p.eyeY, p.z)) return;
@@ -303,8 +321,9 @@ class WildAttackGoal extends MeleeAttackGoal {
       comeDown(m, p, this.env);
       return;
     }
-    if (m.landed >= specialAfter(m, this.env) && this.cooldown <= 0 && this.inReach(p) && sees) {
+    if (m.landed >= specialAfter(m, p, this.env) && this.cooldown <= 0 && this.inReach(p) && sees) {
       m.landed = m.untilSpecial = this.ran = 0;
+      m.bout = p.id;
       m.standing = false;
       m.swingTime = 6;
       this.windup = SPECIAL_WINDUP;
@@ -412,8 +431,9 @@ class LashOutGoal extends Goal {
     const m = this.m, p = this.foe!;
     m.lookAt(p.x, p.eyeY, p.z, Math.PI, Math.PI);
     m.swingTime = 6;
-    if (!m.baby && m.landed >= specialAfter(m, this.env)) {
+    if (!m.baby && m.landed >= specialAfter(m, p, this.env)) {
       m.landed = m.untilSpecial = 0;
+      m.bout = p.id;
       this.windup = SPECIAL_WINDUP;
       struck(m, SPECIAL_WINDUP);
       this.env.event(m, 'special');
@@ -460,7 +480,7 @@ class HuntGoal extends NearestMobTargetGoal {
  */
 class RivalGoal extends NearestMobTargetGoal {
   constructor(m: Mob, env: MobEnv) {
-    const far = FIERCE.has(m.type) ? 256 : 81;
+    const far = FIERCE.has(m.type) ? 576 : 256;
     // (One that was driven out comes back for it from farther off.)
     super(m, env, (o) => dist2(m, o) < (m.outcast ? 900 : far) && rivals(m, o, env), { interval: 40, mustSee: true });
   }
@@ -486,7 +506,7 @@ class RivalGoal extends NearestMobTargetGoal {
     m.lying = false;
     this.env.event(m, 'warn');
     if (!foe) return;
-    foe.rivalWait = Math.max(foe.rivalWait, 2400);
+    foe.rivalWait = Math.max(foe.rivalWait, 1200);
     if (foe.type === m.type) {
       // Two of a kind square up: either may get the first blow in.
       foe.target = `mob:${m.id}`; foe.lying = foe.eating = false;
@@ -495,7 +515,7 @@ class RivalGoal extends NearestMobTargetGoal {
       this.env.event(foe, 'warn');
     }
     let mates = foe.type === m.type ? 0 : m.type === 'lion' ? 2 : m.type === 'hyena' ? 9 : 0;
-    for (const o of band(m, this.env, 14)) if (mates > 0 && idle(o) && o.calm <= 0) { o.target = m.target; o.lying = false; o.rivalWait = Math.max(o.rivalWait, 2400); mates--; }
+    for (const o of band(m, this.env, 14)) if (mates > 0 && idle(o) && o.calm <= 0) { o.target = m.target; o.lying = false; o.rivalWait = Math.max(o.rivalWait, 1200); mates--; }
   }
 }
 /** It stands and roars after whoever it drove off. */
@@ -758,6 +778,8 @@ class RestGoal extends Goal {
 class AtHeelGoal extends Goal {
   readonly flags = MOVE;
   private to: Mob | null = null;
+  /** There was no way to her: not to be looked for again before then. */
+  private wait = 0;
   constructor(m: Mob, env: MobEnv) { super(m, env); }
   private gap(o: Mob, more = 0): number { return ((o.width + this.m.width) / 2 + 1.8 + more) ** 2; }
   canUse(): boolean {
@@ -771,9 +793,9 @@ class AtHeelGoal extends Goal {
   tick(): void {
     const m = this.m, o = this.to!, far = dist2(m, o) > 81;
     m.lookAt(o.x, o.eyeY, o.z, 10 * DEG, 40 * DEG);
-    if (m.age % 10 !== 0 && m.navigating) return;
+    if (m.age < this.wait || (m.age % 10 !== 0 && m.navigating)) return;
     m.sprinting = far;
-    m.navigateTo(this.env.world, o.x, o.y, o.z, far ? 1.7 : 1.2);
+    if (!m.navigateTo(this.env.world, o.x, o.y, o.z, far ? 1.7 : 1.2)) this.wait = m.age + 20;
   }
 }
 
@@ -828,10 +850,11 @@ class PlayGoal extends Goal {
 class HerdGoal extends Goal {
   readonly flags = MOVE;
   private to: Mob | null = null;
+  private wait = 0;
   constructor(m: Mob, env: MobEnv, private apart: number, private speed = 1) { super(m, env); }
   canUse(): boolean {
     const m = this.m;
-    if (m.baby || m.leash || m.outcast || !idle(m) || Math.floor(this.env.rand() * 40) !== 0) return false;
+    if (m.baby || m.leash || m.outcast || !idle(m) || Math.floor(this.env.rand() * 40) !== 0 || m.age < this.wait) return false;
     // Everyone gathers about the eldest, so a herd does not fall apart in pairs; gorillas about their silverback, who goes where he likes.
     if (leads(m)) return false;
     let head = leaderOf(m, this.env);
@@ -840,7 +863,7 @@ class HerdGoal extends Goal {
     this.to = head;
     return true;
   }
-  start(): void { const t = this.to!; this.m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed); }
+  start(): void { const t = this.to!; if (!this.m.navigateTo(this.env.world, t.x, t.y, t.z, this.speed)) this.wait = this.m.age + 200; }
   canContinue(): boolean { return this.m.navigating && this.to!.alive && dist2(this.m, this.to!) > (this.apart * 0.5) ** 2; }
   stop(): void { this.m.stopNavigation(); }
 }
@@ -1258,6 +1281,7 @@ export function tickWild(m: Mob, env: MobEnv): void {
   // A young one that something is after makes for its mother before it is caught.
   if (m.baby && !m.fleeing && (m.age + m.id) % 10 === 0) for (const o of env.mobsNear(m.x, m.y, m.z, 12, 6, 12)) if (o.alive && o.target === `mob:${m.id}`) { m.fleeing = { from: `mob:${o.id}`, ticks: 80 }; break; }
   if (m.jumpWait > 0) m.jumpWait--;
+  if (m.bout !== null && m.target === null && m.lastHurtBy === null) m.bout = null;
   if (m.eating && (++m.munchTime > MEAL_TICKS || m.target !== null)) { m.eating = false; m.munchTime = 0; }
   if (m.target !== null) {
     m.lying = false;
