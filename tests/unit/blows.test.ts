@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { foresee, thrown, type Blow, type Striker, type Struck } from '../../src/net/blows';
+import { foresee, stands, thrown, type Blow, type Striker, type Struck } from '../../src/net/blows';
 import type { Connection } from '../../src/net/connection';
 import { Playback, type Nudge } from '../../src/net/playback';
 import { Random } from '../../src/world/gen/random';
@@ -135,6 +135,42 @@ describe('a push shown before the news of it', () => {
     }
   });
 
+  it('never sinks into the floor or a wall, wherever in a jump somebody was struck, and lands where they do', () => {
+    const w = flat();
+    for (let x = -3; x < 4; x++) for (const y of [64, 65, 66]) w.setBlock(x, y, -6, B.STONE);
+    const lows: number[] = [], jumps: number[] = [];
+    for (const hit of [0, 2, 4, 6, 8, 10, 11, 12]) for (const late of [0, 2]) {
+      let now = 0;
+      const pb = new Playback(() => now), RTT = 5, p = createPhysicsState(0.5, 64, 0.5), way: number[][] = [];
+      pb.world = () => w;
+      p.onGround = true;
+      const go = { forward: 0, strafe: 0, jump: true, descend: false, sneak: false, sprint: false, yaw: 0, speed: 1 } as MoveInput;
+      // They jump all the while; struck in the tick 40 + hit, as their own game has it.
+      for (let k = 0; k < 120; k++) {
+        way.push([p.x, p.y, p.z, p.onGround ? 1 : 0]);
+        if (k === 40 + hit) { p.vz = -0.7; p.vy = p.onGround ? 0.4 : p.vy; }
+        tickPhysics(p, { ...go, jump: k < 40 + hit }, w);
+      }
+      pb.add(1, 'player', 0, [...way[0].slice(0, 3), 0, 0]);
+      let at = way[0], low = 99, jump = 0;
+      for (now = 0; now < 125; now++) {
+        const k = now - RTT;
+        if (k >= 0 && k < 120 && k % 2 === 0) { pb.heard(k); pb.sample(k, 'player', 1, way[k][0], way[k][1], way[k][2], [0, 0]); }
+        if (now === 40 + hit) { const b = body({ x: at[0], y: at[1], z: at[2], onGround: stands(w, at[0], at[1], at[2], 0.3) }); pb.nudge(1, thrown(w, b, [[0, 2.5, 0.4], [0, 1, 0.5]]), RTT + pb.delay + late, { size: [0.3, 1.8], air: !b.onGround }); }
+        const m = pb.tick().player;
+        if (!m.length) continue;
+        if (now > 40 + hit) jump = Math.max(jump, m[3] - at[2]);
+        at = m.slice(1, 4);
+        low = Math.min(low, at[1]);
+        expect(at[2], `into the wall, struck ${hit}`).toBeGreaterThan(-4.71);
+      }
+      lows.push(low); jumps.push(jump);
+      expect(Math.hypot(at[0] - p.x, at[1] - p.y, at[2] - p.z)).toBeLessThan(0.05);
+    }
+    expect(Math.min(...lows), lows.map((v) => v.toFixed(2)).join()).toBeGreaterThan(63.95);
+    expect(Math.max(...jumps), jumps.map((v) => v.toFixed(2)).join()).toBeLessThan(0.2);
+  });
+
   it('goes back gently when no push ever comes and nothing is said about it', () => {
     const { seen, steps } = watch({ news: false });
     expect(seen[44]).toBeLessThan(-1);
@@ -155,7 +191,7 @@ describe('what the server makes of blows already shown', () => {
   function linked() {
     const told: string[] = [], link = new RemoteLink({ ping: 250, play: () => undefined } as unknown as Connection), world = flat();
     link.info = { server: { rules: { mode: 'survival' } } } as never;
-    const strike = (id: number): Blow | null => (id === 3 ? null : { mob: id === 2, crit: false, fx: [{ kind: 'attackStrong', x: 0.5, y: 65.6, z: 3 }], path: [[0, 0.4, -0.7], [0, 0.7, -1.1]] });
+    const strike = (id: number): Blow | null => (id === 3 ? null : { mob: id === 2, crit: false, fx: [{ kind: 'attackStrong', x: 0.5, y: 65.6, z: 3 }], path: [[0, 0.4, -0.7], [0, 0.7, -1.1]], who: { size: [0.3, 1.8], air: false } });
     link.start({
       world, pool: null as never, inventory: () => null as never, mode: () => 'survival', others: () => [], blow: strike,
       receive: (m) => { told.push(m.t === 'fx' ? m.kind : m.t === 'mobEvent' || m.t === 'playerEvent' ? `${m.event} ${m.id}` : m.t); },

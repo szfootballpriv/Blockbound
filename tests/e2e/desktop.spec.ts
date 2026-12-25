@@ -356,10 +356,14 @@ test('pause menu, options (FOV, render distance) and settings persistence', asyn
   await page.locator('[data-setting=fov] input').fill('90');
   await page.locator('[data-setting=renderDistance] input').fill('5');
   await expect(page.locator('[data-setting=fov] .label')).toHaveText('FOV: 90');
-  await page.click('[data-setting=showFps]');
   // Every options control, including Done, fits on a 1280x720 screen without scrolling.
   const done = await page.locator('[data-screen=options] [data-action=done]').boundingBox();
   expect(done!.y + done!.height).toBeLessThanOrEqual(720);
+  // The helpers have a screen of their own, one press away.
+  await page.click('[data-screen=options] [data-action=mods]');
+  await page.click('[data-setting=showFps]');
+  await expect(page.getByRole('button', { name: 'FPS Counter: ON' })).toBeVisible();
+  await page.click('[data-screen=mods] [data-action=done]');
   // Mouse and touch settings live on their own screen and return to Options.
   await page.click('[data-action=mouseTouch]');
   await expect(page.locator('[data-screen=mouse-touch] [data-setting=invertY]')).toHaveText('Invert Mouse: OFF');

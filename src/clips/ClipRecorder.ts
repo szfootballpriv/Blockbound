@@ -158,8 +158,18 @@ export class ClipRecorder {
     f.close();
   }
 
+  /** What was seen last, small, to know the clip by. */
+  private picture(): string {
+    const from = this.canvas!, k = Math.max(320 / from.width, 180 / from.height), to = document.createElement('canvas');
+    to.width = 320; to.height = 180;
+    const c = to.getContext('2d', { alpha: false })!;
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(from, (320 - from.width * k) / 2, (180 - from.height * k) / 2, from.width * k, from.height * k);
+    return to.toDataURL('image/jpeg', 0.85);
+  }
+
   /** The last stretch as a file, or null when there is nothing yet. */
-  async clip(): Promise<{ file: Blob; seconds: number } | null> {
+  async clip(): Promise<{ file: Blob; seconds: number; picture: string } | null> {
     const now = performance.now() * 1000, from = now - this.seconds * 1e6;
     await Promise.all([this.video, this.audio].map((e) => (e?.state === 'configured' ? e.flush() : undefined)));
     const v = this.pictures.since(from, 1e6 / FPS);
@@ -173,15 +183,23 @@ export class ClipRecorder {
       if (skip < all.samples.length) a = { ...this.voice, last: all.last, samples: all.samples.slice(skip), data: [new Blob(all.data).slice(bytes)] };
     }
     this.lastKey = -Infinity;
-    return { file: mp4({ ...v, width: this.canvas.width, height: this.canvas.height, config: this.config }, a), seconds: (v.samples[v.samples.length - 1].at - start) / 1e6 };
+    return { picture: this.picture(), file: mp4({ ...v, width: this.canvas.width, height: this.canvas.height, config: this.config }, a), seconds: (v.samples[v.samples.length - 1].at - start) / 1e6 };
   }
 }
 
-/** Hand a file to the player: into their downloads, or on a phone to whatever they choose. */
-export async function handOver(file: Blob, name: string, touch: boolean): Promise<void> {
-  const f = new File([file], name, { type: file.type });
-  if (touch && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); return; } catch (e) { if ((e as Error).name === 'AbortError') return; } }
+/** Can this device pass a film on to its other apps? */
+export const canShare = (f: File): boolean => { try { return !!navigator.canShare?.({ files: [f] }); } catch { return false; } };
+/**
+ * The device's own share sheet: AirDrop, Photos, Messages, whatever it has.
+ * To be called straight from a press. False when it did not come up.
+ */
+export async function share(f: File): Promise<boolean> {
+  try { await navigator.share({ files: [f] }); return true; } catch (e) { return (e as Error).name === 'AbortError'; }
+}
+
+/** Into the player's downloads. */
+export function download(f: File): void {
   const url = URL.createObjectURL(f), a = document.createElement('a');
-  a.href = url; a.download = name; a.click();
+  a.href = url; a.download = f.name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }

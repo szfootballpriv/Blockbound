@@ -1,5 +1,7 @@
 import { exploredBy } from '../world/gen/structures/index';
-import { ClipRecorder, handOver } from '../clips/ClipRecorder';
+import { ClipRecorder, download } from '../clips/ClipRecorder';
+import { Gallery, fileName } from '../clips/Gallery';
+import { GalleryMenu } from '../ui/GalleryMenu';
 import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
 import type { ItemStack } from '../inventory/Inventory';
@@ -85,6 +87,8 @@ export class App {
   readonly pvpMenus: PvpMenus;
   readonly matchHud: MatchHud;
   readonly clips: ClipRecorder;
+  readonly gallery = new Gallery();
+  private galleryMenu!: GalleryMenu;
   /** The match being played, when the open world is an arena. */
   session: PvpSession | null = null;
   /** The multiplayer server, its screens and the chat. */
@@ -221,6 +225,7 @@ export class App {
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
       canClip: () => ClipRecorder.possible,
       saveClip: () => void this.saveClip(),
+      gallery: (back) => void this.galleryMenu.open(back),
       playSound: (name) => { this.sound.unlock(); this.sound.play(name, { patience: 3000 }); },
       previewSound: (of) => this.preview(of),
       sliderMoved: () => { const now = performance.now(); if (now - this.previewAt > 45) { this.previewAt = now; this.ui.play('ui.slider.tick', 0.3); } },
@@ -228,6 +233,10 @@ export class App {
     this.matchHud = new MatchHud(uiRoot);
     this.clips = new ClipRecorder(this.renderer.canvas, () => [this.hud.root, this.matchHud.root], () => this.sound.output);
     this.setClips();
+    this.galleryMenu = new GalleryMenu(this.menus, this.gallery, {
+      settings: () => this.settings, changed: (key) => this.onSettingsChanged(this.settings, key), canClip: () => ClipRecorder.possible,
+      key: () => (this.touchMode ? null : keyName(keyOf(this.settings.keys, 'clip'))), inGame: () => !!this.game, volume: () => (this.settings.muted ? 0 : this.settings.volume),
+    });
     this.marks = new WaypointMarks(uiRoot);
     this.waypointMenu = new WaypointMenu(this.menus, {
       list: () => this.game?.waypoints ?? [], mayGo: () => !!this.game?.mayGo, online: () => !!this.game?.link,
@@ -352,18 +361,22 @@ export class App {
     this.clips.set(ClipRecorder.possible ? this.settings.clips : 0);
   }
 
+  /** Where one is playing, to know a clip by. */
+  private whereNow(): string { const g = this.game; return !g ? '' : g.link?.info?.server.name ?? (this.session ? 'PvP Bot' : g.meta.name); }
   private saving = false;
   /** What has just happened, as a film. */
   async saveClip(): Promise<void> {
-    if (!this.settings.clips) { this.hud.toast(`Switch on Clips in Options first, then ${keyName(keyOf(this.settings.keys, 'clip'))} saves one.`, 5000); return; }
+    if (!this.settings.clips) { this.hud.toast(`Switch on Clips in Mods first, then ${keyName(keyOf(this.settings.keys, 'clip'))} saves one.`, 5000); return; }
     if (this.saving) return;
     this.saving = true;
     try {
       const c = await this.clips.clip();
       if (!c) { this.hud.toast(this.clips.trouble ?? 'Nothing is recorded yet.'); return; }
-      const d = new Date(), two = (n: number) => String(n).padStart(2, '0'), long = Math.round(Math.min(c.seconds, this.settings.clips));
-      await handOver(c.file, `Blockbound ${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())} ${two(d.getHours())}.${two(d.getMinutes())}.${two(d.getSeconds())}.mp4`, this.touchMode);
-      this.hud.toast(`Clip saved: ${long >= this.settings.clips ? `the last ${clipName(this.settings.clips).toLowerCase()}` : `${long} seconds`}.`);
+      const at = Date.now(), long = Math.round(Math.min(c.seconds, this.settings.clips)), what = long >= this.settings.clips ? `the last ${clipName(this.settings.clips).toLowerCase()}` : `${long} seconds`;
+      const kept = await this.gallery.add(c.file, { where: this.whereNow(), at, seconds: c.seconds, picture: c.picture }).then(() => true, (e) => { console.warn('The gallery took no clip:', e); return false; });
+      // A full disk, or a browser that keeps nothing: the clip is not lost.
+      if (!kept || this.settings.clipDownload) download(new File([c.file], fileName({ name: '', at }), { type: c.file.type }));
+      this.hud.toast(kept ? `Clip saved: ${what}. It is in your Gallery.` : `Clip saved: ${what}. The Gallery has no room, so it is in your downloads.`, kept ? undefined : 6000);
     } catch (e) { console.error('Saving a clip failed:', e); this.hud.toast('The clip could not be saved.'); } finally { this.saving = false; }
   }
 

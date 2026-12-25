@@ -113,7 +113,9 @@ test('wildlife, boats and the deep for two, over a reconnect and a restart', asy
   await b.press('[data-screen=main] [data-action=multiplayer]'); await b.page.waitForSelector('[data-screen=net-lobby]');
   await b.joinByCode(info.id); await b.playing();
   await expect.poll(async () => Math.round((await b.me()).y)).toBe(-58);
-  await expect.poll(() => plate(b, bear.id)).toBe('41/60');
+  // (Wild animals mend by themselves, one every three seconds: what they see is what it has.)
+  const hurt = (m: { health: number }) => { expect(m.health).toBeGreaterThanOrEqual(41); expect(m.health).toBeLessThan(60); return `${Math.ceil(m.health)}/60`; };
+  await expect.poll(async () => (await plate(b, bear.id)) === hurt(bear)).toBe(true);
 
   // Stopped and started: animal, boat, torch and players are where they were.
   await a.ask('restartServer', { id: info.id });
@@ -123,7 +125,8 @@ test('wildlife, boats and the deep for two, over a reconnect and a restart', asy
   room = app.room(info.id); s = room.server;
   for (const p of [a, b]) { await expect.poll(async () => Math.round((await p.me()).y)).toBe(-58); await expect.poll(() => p.block(X - 1, -58, Z - 2)).toMatch(/torch/); }
   await expect.poll(async () => (await a.mobs()).filter((m) => m.type === 'bear').length).toBe(1);
-  await expect.poll(() => a.page.evaluate(() => [...(window.__blockbound!.game!.mobs as any).plates.shown().values()].join())).toBe('41/60');
+  const kept = [...s.mobs.mobs.values()].find((m) => m.type === 'bear')!;
+  await expect.poll(async () => (await a.page.evaluate(() => [...(window.__blockbound!.game!.mobs as any).plates.shown().values()].join())) === hurt(kept)).toBe(true);
   s.teleport(body(a), X + 0.5, Y + 1, Z + 13.5); await expect.poll(async () => Math.round((await a.me()).y)).toBeGreaterThan(Y - 2);
   await expect.poll(async () => (await a.mobs()).filter((m) => m.type === 'expedition_boat').length).toBe(1);
   expect([...a.errors, ...b.errors]).toEqual([]);

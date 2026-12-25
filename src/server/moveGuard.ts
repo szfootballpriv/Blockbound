@@ -83,8 +83,11 @@ export class MoveGuard {
   told(p: ServerPlayer, msg: { t: string; add?: true } & Partial<Vec>): void {
     if (msg.t === 'knockback') {
       const s = this.state(p);
-      s.pushes.push({ v: { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, add: !!msg.add, until: this.tick() + LATE_TICKS * 1.5, uses: 3 });
-      if (s.pushes.length > 8) s.pushes.shift();
+      const v = { vx: msg.vx!, vy: msg.vy!, vz: msg.vz! }, until = this.tick() + LATE_TICKS * 1.5, last = s.pushes[s.pushes.length - 1];
+      s.pushes.push({ v, add: !!msg.add, until, uses: 3 });
+      // Hit and thrown in one (a bison's horns): both reach them together, and show in one move.
+      if (msg.add && last && until - last.until <= 2) s.pushes.push({ v: { vx: last.v.vx + v.vx, vy: last.v.vy + v.vy, vz: last.v.vz + v.vz }, add: last.add, until, uses: 3 });
+      while (s.pushes.length > 8) s.pushes.shift();
     } else if (msg.t === 'teleport' || msg.t === 'mount') {
       const s = this.state(p);
       s.vh = 0; s.vv = 0; s.ground = false; s.fresh = true; s.pushes.length = 0;

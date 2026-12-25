@@ -31,9 +31,9 @@ test('Fullbright: a closed room without a light is dark, bright with it, and dar
   const dark = await shine(page);
   const flip = async (now: string) => {
     await page.evaluate(() => window.__blockbound!.pause());
-    await page.click('[data-action=options]');
+    await page.click('[data-action=mods]');
     await page.click('[data-setting=fullbright]');
-    await expect(page.locator('[data-setting=fullbright]')).toHaveText(`Fullbright: ${now}`);
+    await expect(page.getByRole('button', { name: `Fullbright: ${now}` })).toBeVisible();
     await page.click('[data-action=done]');
     await page.click('[data-screen=pause] [data-action=resume]');
     await page.waitForTimeout(600);
@@ -47,7 +47,7 @@ test('Fullbright: a closed room without a light is dark, bright with it, and dar
   expect(await shine(page)).toBeLessThan(40);
   await flip('ON');
   await page.reload();
-  await page.click('[data-action=options]');
-  await expect(page.locator('[data-setting=fullbright]')).toHaveText('Fullbright: ON');
+  await page.click('[data-action=mods]');
+  await expect(page.getByRole('button', { name: 'Fullbright: ON' })).toBeVisible();
   expect(errors).toEqual([]);
 });

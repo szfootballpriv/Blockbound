@@ -81,8 +81,8 @@ test('superflat, coordinates, crafting arrow, sneak toggle', async ({ page }) =>
     await page.keyboard.press('ControlLeft'); expect(await page.evaluate(() => window.__blockbound!.input.sprint)).toBe(true);
     await page.keyboard.press('ControlLeft'); expect(await page.evaluate(() => window.__blockbound!.input.sprint)).toBe(false);
     // Off, the coordinates go.
-    await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=options]'); await page.click('[data-setting=showCoords]');
-    await press(page, '[data-screen=options] [data-action=done]'); await press(page, '[data-action=resume]'); await expect(coords).toBeHidden();
+    await page.keyboard.press('Escape'); await press(page, '[data-screen=pause] [data-action=mods]'); await page.click('[data-setting=showCoords]');
+    await press(page, '[data-screen=mods] [data-action=done]'); await press(page, '[data-action=resume]'); await expect(coords).toBeHidden();
   }
   // The view leans over when one is hurt, or not at all.
   const lean = () => page.evaluate(async () => {

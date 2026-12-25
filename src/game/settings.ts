@@ -51,6 +51,7 @@ export interface Settings {
   waypoints: 'beams' | 'signs' | 'off'; // what stands over the places one has marked
   lowFire: boolean; // flames that stay at the bottom of the view
   clips: number; // seconds of the game that can be saved as film, 0 = nothing is recorded (clips/ClipRecorder.ts)
+  clipDownload: boolean; // a saved clip goes to the downloads as well as to the gallery
   recipeBook: boolean; // the recipe book is open beside the crafting grid
   recipesMakeable: boolean; // and shows only what can be made
   keys: Keys; // the keys the player has changed
@@ -102,6 +103,7 @@ export const DEFAULT_SETTINGS: Settings = {
   waypoints: 'beams',
   lowFire: false,
   clips: 0,
+  clipDownload: false,
   keys: {},
 };
 

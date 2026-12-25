@@ -30,6 +30,16 @@ export const risky = (type: MobType): boolean => !!MOBS[type].wild && type !== '
 export const AMBIENT_CAP = 15;
 /** Squid, dolphins and sharks (twice vanilla's 5), fish, and glow squid (vanilla WATER_CREATURE, WATER_AMBIENT and UNDERGROUND_WATER_CREATURE). */
 export const WATER_CAPS = [['water_creature', 10], ['water_ambient', 20], ['underground_water', 5]] as const;
+/**
+ * In caves monsters keep their distance (not vanilla: this game's caves are
+ * wide, and whole gangs came at whoever went down): they come in twos at
+ * most, never where this many are within so many blocks, and fill only this
+ * share of the monsters there may be.
+ */
+export const CAVE_SHARE = 0.6, CAVE_GROUP = 2, CAVE_CROWD = [[16, 2], [32, 4]] as const;
+/** Caves are what lies below the sea, or so deep in a mountain, with no open sky. */
+const CAVE_TOP = 62, CAVE_ROOF = 12;
+export const inCave = (w: World, x: number, y: number, z: number): boolean => w.dimension.hasSkyLight && w.isLoadedAt(x, z) && w.getSkyLight(Math.floor(x), Math.floor(y), Math.floor(z)) < 8 && (y < CAVE_TOP || y < w.getHeight(Math.floor(x), Math.floor(z)) - CAVE_ROOF);
 const MAGIC_NUMBER = 289;
 /** Players are this close (blocks, chunk centre) for a chunk to spawn (vanilla 8 chunks). */
 const SPAWN_RANGE = 128;
@@ -193,6 +203,8 @@ export function emptySpawnBlock(id: number): boolean {
 
 export class NaturalSpawner {
   ticks = 0;
+  /** How many more monsters the caves have room for. */
+  private caveRoom = Infinity;
   constructor(private host: SpawnerHost) {}
 
   tick(): void {
@@ -216,6 +228,8 @@ export class NaturalSpawner {
       [chunks[i], chunks[j]] = [chunks[j], chunks[i]];
     }
     const cap = (n: number) => n * chunks.length / MAGIC_NUMBER;
+    this.caveRoom = cap(MONSTER_CAP * CAVE_SHARE);
+    if (monsters) for (const m of h.living()) if (!m.dead && !m.persistent && m.def.category === 'monster' && inCave(h.world, m.x, m.y + 0.1, m.z)) this.caveRoom--;
     let monsterCount = monsters ? h.count('monster') : 0;
     let ambientCount = h.count('ambient');
     const water = WATER_CAPS.map(([c, n]) => ({ c, max: cap(n), n: h.count(c) }));
@@ -271,7 +285,10 @@ export class NaturalSpawner {
         if (category !== 'creature' && d2 > (category === 'water_ambient' ? 64 * 64 : 128 * 128)) continue;
         if (risky(type) && (spawn.x - px) ** 2 + (spawn.z - pz) ** 2 < START_PEACE * START_PEACE) continue;
         if (!this.canSpawnAt(type, x, y, z) || !this.affords(type, x, y, z)) continue;
+        const cave = category === 'monster' && inCave(w, x, y, z) && !h.haunt?.(category, x, y, z); // (a monument has its own)
+        if (cave && (this.caveRoom <= 0 || spawned >= CAVE_GROUP || this.crowded(px, y, pz))) return spawned;
         const m = h.spawn(type, px, y, pz, r() * Math.PI * 2);
+        if (cave) this.caveRoom--;
         if (m.def.wild) m.variant = wildVariant(type, inGroup, r);
         else if (m.variant && type !== 'salmon' && type !== 'slime' && type !== 'magma_cube') m.variant = coat ??= m.variant; // one coat for the whole group
         // vanilla AgeableMob.finalizeSpawn: after the first animal of a group, each has a 5% chance to be a baby.
@@ -294,6 +311,17 @@ export class NaturalSpawner {
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
     for (const e of table) if ((roll -= e[1]) < 0) return e;
     return table[table.length - 1];
+  }
+
+  /** Are there enough monsters about a place in a cave? */
+  private crowded(x: number, y: number, z: number): boolean {
+    const n = CAVE_CROWD.map(() => 0);
+    for (const m of this.host.living()) {
+      if (m.dead || m.def.category !== 'monster') continue;
+      const d2 = (m.x - x) ** 2 + (m.y - y) ** 2 + (m.z - z) ** 2;
+      for (let i = 0; i < n.length; i++) if (d2 < CAVE_CROWD[i][0] ** 2 && ++n[i] >= CAVE_CROWD[i][1]) return true;
+    }
+    return false;
   }
 
   /** Room between its like, where they need it (vanilla SpawnState.canSpawn and PotentialCalculator). */
