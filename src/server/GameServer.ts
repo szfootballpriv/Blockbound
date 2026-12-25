@@ -3099,15 +3099,20 @@ export class GameServer {
 
   /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
   private lift(p: ServerPlayer, kind: 'chest' | 'barrel', x: number, y: number, z: number): void {
-    const key = `${x},${y},${z}`, first = ![...this.players.values()].some((o) => o.lid?.key === key);
+    const key = `${x},${y},${z}`, others = this.lookers(key);
     p.lid = { key, kind, x, y, z };
-    if (first) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
+    if (!others.length) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
+    else for (const o of [p, ...others]) o.send({ t: 'lid', x, y, z, shared: true });
   }
   private dropLid(p: ServerPlayer): void {
     const l = p.lid;
     p.lid = null;
-    if (l && ![...this.players.values()].some((o) => o.lid?.key === l.key)) this.sound(`block.${l.kind}.close`, l.x, l.y, l.z, 0.5, 0.9 + Math.random() * 0.1);
+    if (!l) return;
+    const others = this.lookers(l.key);
+    if (!others.length) this.sound(`block.${l.kind}.close`, l.x, l.y, l.z, 0.5, 0.9 + Math.random() * 0.1);
+    else if (others.length === 1) others[0].send({ t: 'lid', x: l.x, y: l.y, z: l.z, shared: false });
   }
+  private lookers(key: string): ServerPlayer[] { return [...this.players.values()].filter((o) => o.lid?.key === key); }
 
   private returnCursor(p: ServerPlayer): void {
     const c = p.inventory.cursor;

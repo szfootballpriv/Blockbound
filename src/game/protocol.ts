@@ -437,6 +437,8 @@ export type ServerMessage =
   | { t: 'mobEvent'; id: number; event: MobEvent }
   /** Something to be heard at a place (vanilla ClientboundSoundPacket). */
   | { t: 'sound'; name: SoundName; x: number; y: number; z: number; volume?: number; pitch?: number; /** Of another kind than such sounds are (`/playsound`). */ category?: SoundCategory }
+  /** Somebody else looks into the chest or barrel you look into, or no longer does: as long as they do its lid moves for neither. */
+  | { t: 'lid'; x: number; y: number; z: number; shared: boolean }
   /** You died; `score` is the experience gathered in this life. */
   | { t: 'death'; message: string; score?: number }
   /** Server moved the player (respawn); the client snaps its physics there. */

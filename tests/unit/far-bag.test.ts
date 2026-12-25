@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { afar } from './afar';
+import { createServerPlayer } from '../../src/server/GameServer';
 import * as B from '../../src/world/blocks';
 import { blockIdByName } from '../../src/world/blocks';
 import { MENU_SLOT_BASE, SLOT_OUTSIDE, type ClientMessage, type GameMode, type MenuSnapshot } from '../../src/game/protocol';
@@ -184,6 +185,25 @@ describe('the bag of a player far from the server', () => {
     f.settle();
     expect(f.game.inventory).toEqual(f.p.inventory.snapshot());
     expect([of('block.chest.open'), of('block.chest.close'), of('equip'), of('grind')]).toEqual([1, 1, 1, 1]);
+  });
+
+  it('does not hear a lid again that somebody else holds open', () => {
+    const { f } = start(24, 'survival', furnish), of = (what: string) => f.heard.filter((m) => m.t === 'sound' && m.name === what).length;
+    const b = createServerPlayer({ id: 'b', x: -1.5, y: 64, z: 1.5, gameMode: 'survival', send: () => undefined });
+    f.server.addPlayer(b);
+    f.server.handle('b', { t: 'placeBlock', x: -2, y: 64, z: 2, face: 2, height: 1 });
+    f.settle();
+    f.act({ t: 'placeBlock', x: -2, y: 64, z: 2, face: 2, height: 1 });
+    f.settle();
+    f.act({ t: 'closeInventory' });
+    f.settle();
+    // Theirs is the first hand on it, and will be the last.
+    expect([of('block.chest.open'), of('block.chest.close')]).toEqual([1, 0]);
+    f.server.handle('b', { t: 'closeInventory' });
+    f.settle();
+    f.act({ t: 'placeBlock', x: -2, y: 64, z: 2, face: 2, height: 1 }, { t: 'closeInventory' });
+    f.settle();
+    expect([of('block.chest.open'), of('block.chest.close')]).toEqual([2, 2]);
   });
 
   it('puts right a slot chosen when nothing could be done any more', () => {

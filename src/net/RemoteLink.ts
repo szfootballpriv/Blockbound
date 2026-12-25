@@ -77,6 +77,8 @@ export class RemoteLink implements FrameSink {
   });
   /** The chest or barrel one looks into: its lid is heard to fall when the screen is closed. */
   private lid: Screen['lid'];
+  /** Lids others hold open: such a one makes no sound when we look in too, nor when we have seen enough. */
+  private ajar = new Set<string>();
   /** Sounds and splinters of our own doings, shown already. */
   private echoes = new Echoes();
   /** Before a round begins nobody does anything with their hands. */
@@ -182,6 +184,7 @@ export class RemoteLink implements FrameSink {
         this.unpacking.clear();
         this.guesses.clear();
         this.echoes.clear();
+        this.ajar.clear();
         this.blows = [];
         this.playback.clear();
         this.bag.leave();
@@ -206,7 +209,13 @@ export class RemoteLink implements FrameSink {
       case 'menu': this.bag.menuTruth(m.menu, m.n ?? this.acked); return;
       case 'hold': this.frozen = m.on; break;
       case 'blockBreakFx': if (this.echoes.is('break', m.x, m.y, m.z)) return; break;
-      case 'sound': if (this.echoes.is(m.name, m.x, m.y, m.z)) return; break;
+      case 'sound': {
+        if (this.echoes.is(m.name, m.x, m.y, m.z)) return;
+        const way = /^block\.(?:chest|barrel)\.(open|close)$/.exec(m.name)?.[1];
+        if (way === 'open') this.ajar.add(at(m.x, m.y, m.z)); else if (way) this.ajar.delete(at(m.x, m.y, m.z));
+        break;
+      }
+      case 'lid': if (m.shared) this.ajar.add(at(m.x, m.y, m.z)); else this.ajar.delete(at(m.x, m.y, m.z)); return;
       case 'mobEvent': case 'playerEvent': {
         if (m.event === 'crit') { const b = this.pending().find((b) => b.id === m.id && b.crit); if (b) { b.crit = false; return; } }
         if (m.event === 'hurt') { const b = this.pending().find((b) => b.id === m.id && b.open); if (b) { b.open = false; if (b.shown) return; } }
@@ -292,11 +301,16 @@ export class RemoteLink implements FrameSink {
   /** A chest opens under one's own hands. */
   private open(s: Screen): void {
     this.dropLid();
-    if ((this.lid = s.lid)) this.creak('open');
+    this.lid = s.lid;
+    this.creak('open');
     this.bag.look(s, this.counted);
   }
-  private dropLid(): void { if (this.lid) this.creak('close'); this.lid = undefined; }
-  private creak(way: 'open' | 'close'): void { const { kind, x, y, z } = this.lid!; this.now({ t: 'sound', name: `block.${kind}.${way}`, x, y, z, volume: 0.5, pitch: 0.9 + Math.random() * 0.1 }); }
+  private dropLid(): void { this.creak('close'); this.lid = undefined; }
+  private creak(way: 'open' | 'close'): void {
+    if (!this.lid) return;
+    const { kind, x, y, z } = this.lid;
+    if (!this.ajar.has(at(x, y, z))) this.now({ t: 'sound', name: `block.${kind}.${way}`, x, y, z, volume: 0.5, pitch: 0.9 + Math.random() * 0.1 });
+  }
   /** A piece of armor goes on. */
   private wore(item: string): void {
     const id = getItem(item)?.armor?.material, p = this.game!.player();
