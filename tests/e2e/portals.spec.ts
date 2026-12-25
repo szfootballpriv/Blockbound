@@ -18,6 +18,9 @@ const stand = (page: Page, x: number, y: number, z: number, yaw = 0, pitch = 0) 
   g.yaw = (yaw * Math.PI) / 180; g.pitch = (pitch * Math.PI) / 180;
 }, [x, y, z, yaw, pitch]);
 
+/** Nobody comes to shoot at whoever is waiting in the portal: ghasts do, in the Nether, and this is about the way there and back. */
+const quiet = (page: Page) => page.evaluate(() => { for (const { server } of (window.__blockbound!.game! as any).dimensions.realms.values()) { server.mobs.spawning = false; for (const m of [...server.mobs.mobs.values()]) server.mobs.remove(m); } });
+
 test('a portal: lit by hand, through it, back, and saved', async ({ page }) => {
   test.setTimeout(300_000);
   const mobile = test.info().project.name === 'mobile', errors = collectErrors(page), shot = (n: string) => page.screenshot({ path: test.info().outputPath(`${n}.png`) });
@@ -57,6 +60,7 @@ test('a portal: lit by hand, through it, back, and saved', async ({ page }) => {
   await shot('inside');
   await page.waitForFunction((id) => window.__blockbound!.game!.world.dimension.id === id, NETHER, { timeout: 60_000 });
   await shot('on-the-way');
+  await quiet(page);
   await there(page, NETHER);
   const a = await seen(page);
   expect(a.portals.length).toBe(1);
@@ -81,6 +85,7 @@ test('a portal: lit by hand, through it, back, and saved', async ({ page }) => {
   await press('.world-entry');
   await press('[data-action=play]');
   await waitPlaying(page);
+  await quiet(page);
   const b = await seen(page);
   expect(b.dim).toBe(NETHER);
   expect(b.portals).toEqual(a.portals);
