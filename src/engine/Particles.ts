@@ -518,10 +518,23 @@ export class Particles {
   private gusts: { x: number; y: number; z: number; r: number; left: number }[] = [];
   /** A whirl of air (vanilla GustParticle); small ones trail behind a ball of wind and a breeze. */
   whirl(x: number, y: number, z: number, size: number, xa = 0, ya = 0, za = 0): void {
-    const i = this.sprite(GUST, x, y, z, 0, 0, 0, GUST_BASE, 0.85 + Math.random() * 0.15, size, 9 + Math.floor(Math.random() * 5), 0, 1, false);
+    const i = this.sprite(GUST, x, y, z, 0, 0, 0, GUST_BASE, 0.85 + Math.random() * 0.15, size, 9 + Math.floor(Math.random() * 5), GUST_BASE, 8, false);
     this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
     this.box[i] = 0;
   }
+  /** Pictures `tile`_0 … that follow one another where it hangs or drifts, by their own light. */
+  private reel(first: number, frames: number, x: number, y: number, z: number, size: number, life: number, xa = 0, ya = 0, za = 0): void {
+    const i = this.sprite(GUST, x, y, z, 0, 0, 0, first, 1, size, life, first, frames, true);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
+    this.box[i] = 0;
+  }
+  /** One ring of a warden's shout (vanilla SonicBoomParticle). */
+  boom(x: number, y: number, z: number): void { this.reel(tileIndex('sonic_boom_0'), 8, x, y, z, 1.5, 16); }
+  /** Something heard, on its way to what heard it (vanilla VibrationSignalParticle). */
+  word(x: number, y: number, z: number, tx: number, ty: number, tz: number, ticks: number): void { this.reel(tileIndex('vibration'), 1, x, y, z, 0.3, ticks, (tx - x) / ticks, (ty - y) / ticks, (tz - z) / ticks); }
+  /** Rings that rise one after the other over a shrieker (vanilla ShriekParticle: ten, five ticks apart). */
+  shriek(x: number, y: number, z: number): void { this.shrieks.push({ x, y, z, age: 0 }); }
+  private shrieks: { x: number; y: number; z: number; age: number }[] = [];
   /** A burst of wind `r` blocks wide. */
   gust(x: number, y: number, z: number, r: number): void {
     this.gusts.push({ x, y, z, r, left: r > 2 ? 6 : 3 });
@@ -539,6 +552,7 @@ export class Particles {
       for (let i = 0; i < 2; i++) this.whirl(e.x + g(), e.y + g(), e.z + g(), 0.55 + Math.min(1, e.r * 0.25));
       return --e.left > 0;
     });
+    if (this.shrieks.length) this.shrieks = this.shrieks.filter((e) => { if (e.age % 5 === 0) this.reel(tileIndex('shriek_0'), 4, e.x, e.y, e.z, 0.85, 30, 0, 0.1, 0); return ++e.age < 50; });
     if (this.blasts.length) this.blasts = this.blasts.filter((e) => {
       const g = () => (Math.random() - Math.random()) * e.r;
       for (let i = 0; i < 9; i++) this.cloud(e.x + g(), e.y + g(), e.z + g(), 1.55 * (1 - 0.5 * e.age / 8) + 0.3);
@@ -590,7 +604,8 @@ export class Particles {
         this.x[i] = this.grav[i] + this.vx[i] * f; this.y[i] = this.fric[i] + this.vy[i] * f + (this.back[i] ? 0 : 1 - t); this.z[i] = this.box[i] + this.vz[i] * f;
         continue;
       } else if (kind === GUST) {
-        this.aTex.setZ(i, GUST_BASE + Math.min(7, Math.floor(this.age[i] * 8 / this.life[i])));
+        // (grav and fric: the first of its pictures, and how many there are.)
+        this.aTex.setZ(i, this.grav[i] + Math.min(this.fric[i] - 1, Math.floor(this.age[i] * this.fric[i] / this.life[i])));
         this.x[i] += this.vx[i]; this.y[i] += this.vy[i]; this.z[i] += this.vz[i];
         continue;
       } else if (kind === BLAST) {

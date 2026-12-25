@@ -77,6 +77,7 @@ import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { SECRET, dataToShow } from '../world/blockData';
+import { STIR, Sculk } from './sculk';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
 import { EFFECTS, FIRE_CAUSES, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
@@ -475,6 +476,13 @@ export class GameServer {
         this.damage(p, how === 'thorns' ? p.stats.scaleMobDamage(amount) : amount, how);
       },
       broke: (x, y, z) => this.breakFx(x, y, z, this.world.getBlock(x, y, z)),
+      shout: (x, y, z, dx, dy, dz, n) => this.fx('boom', x, y, z, `${dx.toFixed(3)},${dy.toFixed(3)},${dz.toFixed(3)}`, n),
+      darken: (x, y, z, range) => this.uses.sculk.darken(x, y, z, range),
+      died: (m, xp, by) => {
+        const who = by !== null ? this.players.get(by) ?? null : null;
+        this.uses.sculk.hear(STIR.die, m.x, m.y + m.height / 2, m.z, { player: who, mob: who ? null : m });
+        return xp > 0 && this.uses.sculk.awake && this.uses.sculk.died(m, xp);
+      },
       curse: (id) => { this.players.get(id)?.send({ t: 'curse' }); },
       jaws: (x, y, z, angle, wait) => this.fx('fangs', x, y, z, angle.toFixed(3), wait),
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
@@ -519,6 +527,7 @@ export class GameServer {
       targets: (x0, y0, z0, x1, y1, z1, owner) => this.arrowTargets(x0, y0, z0, x1, y1, z1, owner),
       hit: (a, t, dmg) => this.arrowHit(a, t, dmg),
       landed: (a, ...at) => {
+        this.uses.sculk.hear(STIR.land, at[0], at[1], at[2], { player: typeof a.owner === 'string' ? this.players.get(a.owner) ?? null : null, shot: true });
         this.arrowStruck(a);
         this.redstone.struck(a.groundX, a.groundY, a.groundZ, at, true);
         if (a.fire > 0 && a.groundBlock === B.TNT && this.mayChange(a.groundX, a.groundY, a.groundZ)) this.detonate(a.groundX, a.groundY, a.groundZ, typeof a.owner === 'string' ? a.owner : null);
@@ -595,6 +604,7 @@ export class GameServer {
     // Plants that lose their support or are washed away by water drop their loot.
     let portalOut = -1;
     world.onBlockChanged((ch) => {
+      if (this.acting && this.uses?.sculk.awake && ch.id !== AIR && !FLUID_KIND[ch.id] && (ch.prev === AIR || FLUID_KIND[ch.prev]) && !getBlock(ch.id).name.endsWith('_wool')) this.uses.sculk.hear(STIR.place, ch.x + 0.5, ch.y + 0.5, ch.z + 0.5, { player: this.acting });
       // A portal goes out all at once: it is heard once.
       if (isPortal(ch.prev) && !isPortal(ch.id) && portalOut !== this.tickCount) { portalOut = this.tickCount; this.sound('block.portal.break', ch.x + 0.5, ch.y + 0.5, ch.z + 0.5); }
       if ((BLOCKS[ch.prev].bedPart === 'head' && ch.id !== ch.prev) || (B.ANCHOR_CHARGE[ch.prev] >= 0 && B.ANCHOR_CHARGE[ch.id] < 0)) this.bedRemoved(ch.x, ch.y, ch.z);
@@ -807,10 +817,13 @@ export class GameServer {
     }
   }
 
+  /** Whose message is being seen to: what is heard meanwhile is their doing. */
+  acting: ServerPlayer | null = null;
   handle(playerId: string, msg: ClientMessage): void {
     const p = this.players.get(playerId);
     if (!p) return;
-    this.handleMessage(p, msg);
+    this.acting = p;
+    try { this.handleMessage(p, msg); } finally { this.acting = null; }
     this.flush(p);
   }
 
@@ -1297,6 +1310,7 @@ export class GameServer {
     const { dealt, fresh } = p.stats.takeHit(blocked ? 0 : amount, cause, creative, absorb);
     if (dealt > 0 || (cause === 'thrown' && fresh && !blocked)) {
       this.playerSync.event(p, 'hurt');
+      this.uses.sculk.hear(p.stats.dead ? STIR.die : STIR.hurt, p.x, p.y + 0.9, p.z, { player: p });
       // Getting hurt wakes a sleeper (vanilla LivingEntity.hurt).
       if (p.sleeping) this.wake(p, false);
       this.releaseShoulders(p); // vanilla Player.hurt
@@ -1446,6 +1460,7 @@ export class GameServer {
     if (p.using) this.tickUsing(p);
     if (p.breaking && this.tickCount % 5 === 0) this.playerSync.event(p, 'swing');
     if (p.sleeping) this.tickSleeping(p); else p.stats.rest++;
+    Sculk.forget(p);
     // vanilla Player.aiStep: falling, swimming, flying and sleeping shake parrots off.
     if (p.shoulders.length && (st.fallDistance > 0.5 || p.flying || p.sleeping || st.dead || isInWater(this.world, p))) this.releaseShoulders(p);
     if (p.xpDelay > 0) p.xpDelay--;
@@ -2129,6 +2144,7 @@ export class GameServer {
         }
         this.markInv(p);
       }
+      this.uses.sculk.hear(STIR.eat, p.x, p.y + 1.5, p.z, { player: p });
       this.sound('entity.player.burp', p.x, p.y + 1.5, p.z, 0.5, 0.9 + Math.random() * 0.1, p);
     }
     this.stopUsing(p, true);
@@ -3604,6 +3620,7 @@ export class GameServer {
    */
   sound(name: SoundName, x: number, y: number, z: number, volume = 1, pitch = 1, but?: ServerPlayer): void {
     const range = 16 * Math.max(1, volume);
+    this.uses.sculk.noise(name, x, y, z);
     for (const o of this.players.values()) {
       if (o === but || (o.x - x) ** 2 + (o.y - y) ** 2 + (o.z - z) ** 2 > range * range) continue;
       o.send({ t: 'sound', name, x, y, z, ...(volume === 1 ? {} : { volume }), ...(pitch === 1 ? {} : { pitch }) });
@@ -3614,6 +3631,7 @@ export class GameServer {
 
   /** Tell players within 64 blocks about an effect (particles and sounds); `id` names the block involved. */
   fx(kind: FxKind, x: number, y: number, z: number, id?: string, power?: number): void {
+    this.uses.sculk.noise(kind, x, y, z);
     for (const o of this.players.values()) {
       const dx = o.x - x, dy = o.y - y, dz = o.z - z;
       if (dx * dx + dy * dy + dz * dz <= 64 * 64) o.send({ t: 'fx', kind, x, y, z, ...(id === undefined ? {} : { id }), ...(power === undefined ? {} : { count: power }) });
@@ -3622,6 +3640,7 @@ export class GameServer {
 
   /** Tell nearby players a block was destroyed so they show its break particles. */
   breakFx(x: number, y: number, z: number, id: number): void {
+    if (!getBlock(id).name.endsWith('_wool')) this.uses.sculk.hear(STIR.destroy, x + 0.5, y + 0.5, z + 0.5, { player: this.acting });
     const name = getBlock(id).name;
     for (const o of this.players.values()) {
       const dx = o.x - x, dy = o.y - y, dz = o.z - z;

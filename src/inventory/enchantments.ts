@@ -9,7 +9,7 @@ import { getItem, type ItemDef } from './items';
 export type EnchantId =
   | 'binding_curse' | 'vanishing_curse' | 'frost_walker' | 'sharpness' | 'smite' | 'bane_of_arthropods' | 'power' | 'piercing' | 'sweeping_edge'
   | 'multishot' | 'fire_aspect' | 'flame' | 'knockback' | 'punch' | 'protection' | 'blast_protection' | 'fire_protection' | 'projectile_protection'
-  | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed'
+  | 'feather_falling' | 'fortune' | 'looting' | 'silk_touch' | 'efficiency' | 'quick_charge' | 'respiration' | 'aqua_affinity' | 'depth_strider' | 'soul_speed' | 'swift_sneak'
   | 'density' | 'breach' | 'wind_burst'
   | 'thorns' | 'unbreaking' | 'infinity' | 'mending' | 'lunge' | 'lure' | 'luck_of_the_sea';
 /** The enchantments on an item, with their levels. */
@@ -86,6 +86,7 @@ export const ENCHANTMENTS: readonly EnchantDef[] = [
   { id: 'depth_strider', name: 'Depth Strider', weight: 2, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots' },
   // Only piglins have it to give (and chests of their bastions).
   { id: 'soul_speed', name: 'Soul Speed', weight: 1, max: 3, min: [10, 10], maxCost: [25, 10], anvil: 8, on: worn('feet'), treasure: true, elsewhere: true },
+  { id: 'swift_sneak', name: 'Swift Sneak', weight: 1, max: 3, min: [25, 25], maxCost: [75, 25], anvil: 8, on: worn('legs'), treasure: true, elsewhere: true },
   // Only out of ominous vaults.
   { id: 'wind_burst', name: 'Wind Burst', weight: 2, max: 3, min: [15, 9], maxCost: [65, 9], anvil: 4, on: mace, treasure: true, elsewhere: true },
   { id: 'thorns', name: 'Thorns', weight: 1, max: 3, min: [10, 20], maxCost: [60, 20], anvil: 8, on: armor, primary: worn('chest') },
@@ -229,7 +230,7 @@ const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireba
  */
 export function protection(pieces: Iterable<Enchanted>, cause: DamageCause): number {
   // vanilla #bypasses_invulnerability and #bypasses_effects: nothing worn helps against the void or an empty stomach.
-  if (cause === 'outOfWorld' || cause === 'starve') return 0;
+  if (cause === 'outOfWorld' || cause === 'starve' || cause === 'sonicBoom') return 0;
   let points = 0;
   for (const s of pieces) {
     const e = enchantsOf(s);

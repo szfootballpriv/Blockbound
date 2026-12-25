@@ -1,6 +1,6 @@
 import * as B from '../../blocks';
 import type { Horizontal, Way } from '../../blocks';
-import { freshData, type BlockData } from '../../blockData';
+import { dataKind, freshData, type BlockData } from '../../blockData';
 import { MAX_Y, MIN_Y } from '../../constants';
 import type { Box, StructureChest, StructureMob, StructureSpawner } from '../nether/structures/draw';
 import type { ProtoChunk } from '../proto';
@@ -13,6 +13,9 @@ export interface StructureData { type: 'data'; x: number; y: number; z: number; 
 export interface Remains { blockEntities: (StructureChest | StructureSpawner | StructureData)[]; mobs: StructureMob[] }
 
 /** One chunk of the overworld to draw a structure in: whatever falls outside of it is dropped. */
+/** Sculk that hears, which the server has to know of. */
+const EARS = Uint8Array.from(B.BLOCKS, (b) => dataKind(b.id) === 'sculk' ? 1 : 0);
+
 export class Page {
   readonly left: Remains = { blockEntities: [], mobs: [] };
   readonly x0: number; readonly z0: number;
@@ -26,6 +29,8 @@ export class Page {
     if (id === undefined) { Page.lost++; return; }
     if (id < 0 || y <= MIN_Y || y >= MAX_Y || !this.has(x, z)) return;
     this.chunk.set(x & 15, y, z & 15, id);
+    // (What is built over later is not taken up again: the block has to be there.)
+    if (EARS[id]) this.left.blockEntities.push({ type: 'data', x, y, z, data: freshData('sculk') });
     if (B.FLUID_KIND[id]) this.chunk.fluidTicks.push(y << 8 | (z & 15) << 4 | (x & 15));
   }
   /** All of a box that is in this chunk. */

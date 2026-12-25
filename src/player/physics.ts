@@ -138,6 +138,8 @@ export interface MoveInput {
   strider?: number;
   /** Level of Soul Speed on the boots. */
   soul?: number;
+  /** Level of Swift Sneak on the leggings: each gives back 15% of the speed crouching takes. */
+  creep?: number;
   /** Has dolphin's grace. */
   grace?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
@@ -498,7 +500,7 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
   const wantCrouch = !!input.sneak && !s.flying && !s.inWater;
   if (wantCrouch) s.crouching = true;
   else if (s.crouching && fitsPose(world, s, false)) s.crouching = false;
-  const slow = s.crouching ? SNEAK_SPEED : 1;
+  const slow = s.crouching ? Math.min(1, SNEAK_SPEED + 0.15 * (input.creep ?? 0)) : 1;
   const forward = input.forward * 0.98 * slow;
   const strafe = input.strafe * 0.98 * slow;
   s.sprinting = ((input.sprint && !s.crouching) || (s.sprinting && !!input.sprintOn)) && input.forward > 0 && !s.inWater && !(s.horizontalCollision && !s.flying);

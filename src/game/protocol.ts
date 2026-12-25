@@ -117,6 +117,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'fangs'
   /** A burst of wind `count` blocks wide; a mace comes down (`count` 2: hard) and throws up dust. */
   | 'gust' | 'smash'
+  /** Something was heard: it runs to `id` ("x,y,z") in `count` ticks. A shrieker goes off; a catalyst blooms; sculk spreads. A warden's shout goes `count` blocks along `id`. */
+  | 'vibration' | 'shriek' | 'sculkSoul' | 'sculkCharge' | 'boom'
   /** Trial spawners and vaults (`id` 'ominous'): someone was noticed (`count` of them), a mob is sent out, a reward comes up; and an item `id` that hangs in the air and then drops (`count`). */
   | 'trialNotice' | 'trialSpawn' | 'eject' | 'omen'
   /** Bees go in and out of a hive; its honey is cut out or bottled. */
@@ -166,6 +168,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
 export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 'drown' | 'inWall' | 'cactus' | 'starve' | 'outOfWorld' | 'mob' | 'arrow' | 'magic' | 'generic' | 'cramming' | 'thorns' | 'explosion' | 'fallingAnvil' | 'wither'
   /** Stood on magma; a bed or an anchor used in the wrong dimension. */
   | 'hotFloor' | 'badRespawn' | 'campfire'
+  /** What a warden shouts. */
+  | 'sonicBoom'
   /** A ghast's or a blaze's fireball. */
   | 'fireball'
   | 'sweetBerryBush'

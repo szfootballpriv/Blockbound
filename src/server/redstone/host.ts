@@ -105,6 +105,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   if (bulb) return bulb.lit ? 15 : 0;
   if (B.stOf(id, 'frame')) return B.stOf(id, 'frame')!.eye ? 15 : 0;
   const k = be.keptAt(x, y, z)?.data;
+  if (k?.kind === 'sculk') return k.heard;
   if (k?.kind === 'pot') { openPot(k); return fullness([k.item]); }
   if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;
   // (Of a shelf only from behind: which of its places are taken.)

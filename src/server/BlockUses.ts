@@ -9,6 +9,7 @@ import { discOf } from '../inventory/discs';
 import type { GameServer, ServerPlayer } from './GameServer';
 import { StructureUses } from './structureUses';
 import { Trials } from './trials';
+import { Sculk } from './sculk';
 
 /** Ticks food takes over a campfire (vanilla campfire recipes), and how fast it cools when the fire is out. */
 export const CAMPFIRE_TICKS = 600;
@@ -29,7 +30,8 @@ export class BlockUses {
   /** What the blocks of the structures do. */
   readonly more: StructureUses;
   readonly trials: Trials;
-  constructor(private s: GameServer) { this.more = new StructureUses(s); this.trials = new Trials(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
+  readonly sculk: Sculk;
+  constructor(private s: GameServer) { this.more = new StructureUses(s); this.trials = new Trials(s); this.sculk = new Sculk(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {
@@ -240,6 +242,7 @@ export class BlockUses {
     }
     for (const k of this.s.blockEntities.kept.values()) {
       const d = k.data;
+      if (d.kind === 'sculk') { this.sculk.tick(k); continue; }
       if (d.kind === 'trial' || d.kind === 'vault') { this.trials.tick(k); continue; }
       if (d.kind === 'jukebox') {
         if (d.disc && this.s.tickCount - k.since >= (discOf(d.disc.item)?.seconds ?? 0) * 20 && k.since >= 0) { k.since = -1; this.s.redstone.gaveOther(k.x, k.y, k.z); }
@@ -258,5 +261,6 @@ export class BlockUses {
       }
       this.s.blockEntities.markDirty(k);
     }
+    this.sculk.end();
   }
 }

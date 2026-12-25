@@ -153,6 +153,9 @@ export interface MobEnv {
   hatedBy?(villager: Mob, playerId: string): boolean;
   /** A guardian's beam strikes (magic, on top of the blow); an elder's curse falls on a player. */
   zap?(m: Mob, p: MobPlayer, amount: number): void;
+  /** A warden's shout strikes someone; and it makes it dark about it. */
+  boom?(m: Mob, p: MobPlayer, amount: number): void;
+  darken?(m: Mob, range: number): void;
   curse?(m: Mob, playerId: string): void;
   /** An evoker's fangs come up at a spot after `wait` ticks; and a vex answers its call. */
   fangs?(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void;

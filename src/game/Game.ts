@@ -552,6 +552,7 @@ export class Game {
         this.ear.fx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
         if (msg.kind === 'fangs') this.fangs.add(msg.x, msg.y, msg.z, Number(msg.id), msg.count ?? 0);
+        else if (msg.kind === 'vibration' || msg.kind === 'shriek' || msg.kind === 'sculkSoul' || msg.kind === 'sculkCharge' || msg.kind === 'boom') this.sculkFx(msg.kind, msg.x, msg.y, msg.z, msg.id ?? '', msg.count ?? 1);
         else if (msg.kind === 'gust' || msg.kind === 'smash' || msg.kind === 'omen' || msg.kind === 'eject' || msg.kind === 'trialNotice' || msg.kind === 'trialSpawn') this.trialFx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count ?? 1);
         else if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
@@ -977,6 +978,16 @@ export class Game {
     const fwd = new THREE.Vector3(-e[8], -e[9], -e[10]);
     const p = this.physics;
     this.particles.itemBurst(item, count, new THREE.Vector3(p.x, p.y + this.eyeH, p.z), fwd, right, up);
+  }
+
+  /** What is seen of sculk and of a warden's shout. */
+  private sculkFx(kind: 'vibration' | 'shriek' | 'sculkSoul' | 'sculkCharge' | 'boom', x: number, y: number, z: number, id: string, n: number): void {
+    const q = this.particles, g = () => Math.random() - Math.random(), [a = 0, b = 0, c = 0] = id.split(',').map(Number);
+    if (kind === 'vibration') q.word(x, y, z, a, b, c, Math.max(2, n));
+    else if (kind === 'shriek') q.shriek(x, y, z);
+    else if (kind === 'boom') for (let i = 1; i < n; i++) q.boom(x + a * i, y + b * i, z + c * i);
+    else if (kind === 'sculkSoul') { q.soul(x, y, z, g() * 0.03, g() * 0.03); for (let i = 0; i < 8; i++) q.effect(x + g() * 0.5, y, z + g() * 0.5, 0x2ad4d8); }
+    else for (let i = 0; i < 5; i++) q.effect(x + g() * 0.5, y + 0.05, z + g() * 0.5, Math.random() < 0.5 ? 0x0f6f78 : 0x39d6e0);
   }
 
   /** What is seen of wind, maces, trial spawners and vaults. */
@@ -1556,7 +1567,7 @@ export class Game {
         sprint: playing && this.input.sprint && canSprint, sprintOn: playing && fed, yaw: this.yaw,
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
-        soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'),
+        soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'), creep: enchantLevel(this.inventory.armor?.[2], 'swift_sneak'),
         grace: this.stats.effects.includes('dolphins_grace'),
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world));

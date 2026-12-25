@@ -21,6 +21,8 @@ export type BlockData =
   /** A trial spawner: its mob, and what only the server knows: those it counted (players), how many it has sent, when the next is due and when it goes on (game time), what it will give. */
   | { kind: 'trial'; mob: string; players: string[]; spawned: number; next: number; until: number; table: string }
   /** A vault: what it shows, and what only the server knows: who has had theirs, what is still to come out, when it goes on. */
+  /** Sculk that hears or answers: ticks until it goes on, the tone it heard, the warning it gave (kept from clients). */
+  | { kind: 'sculk'; until: number; heard: number; level: number }
   | { kind: 'vault'; show: string | null; given: string[]; out: ItemStack[]; until: number };
 /** A block's data as clients may have it: without what only the server knows. */
 export function dataToShow(d: BlockData): BlockData {
@@ -29,12 +31,12 @@ export function dataToShow(d: BlockData): BlockData {
   return structuredClone(d);
 }
 /** What only the server may know. */
-export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true };
+export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true, sculk: true };
 export type DataKind = BlockData['kind'];
 
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
-  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : /^(sensor|shrieker|catalyst)$/.test(ST_STATE[id]?.kind ?? '') ? 'sculk' : ST_STATE[id]?.kind === 'trial_spawner' ? 'trial' : ST_STATE[id]?.kind === 'vault' ? 'vault' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
 }
 export function freshData(kind: DataKind): BlockData {
   switch (kind) {
@@ -47,6 +49,7 @@ export function freshData(kind: DataKind): BlockData {
     case 'buried': return { kind, loot: '', seed: 0 };
     case 'trial': return { kind, mob: '', players: [], spawned: 0, next: 0, until: 0, table: '' };
     case 'vault': return { kind, show: null, given: [], out: [], until: 0 };
+    case 'sculk': return { kind, until: 0, heard: 0, level: 0 };
   }
 }
 
@@ -79,6 +82,7 @@ export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => Item
     case 'jukebox': return { kind, disc: stack(d.disc) };
     case 'pot': return { kind, item: stack(d.item), ...(typeof d.loot === 'string' && d.loot ? { loot: d.loot.slice(0, 80), seed: Number(d.seed) | 0 } : {}), ...(cleanSherds(d.sherds) ? { sherds: cleanSherds(d.sherds)! } : {}) };
     case 'trial': return { kind, mob: typeof d.mob === 'string' && /^[a-z_]{0,40}$/.test(d.mob) ? d.mob : '', players: ids(d.players), spawned: whole(d.spawned), next: whole(d.next), until: whole(d.until), table: typeof d.table === 'string' ? d.table.slice(0, 80) : '' };
+    case 'sculk': return { kind, until: whole(d.until), heard: Math.min(15, whole(d.heard)), level: Math.min(4, whole(d.level)) };
     case 'vault': return { kind, show: null, given: ids(d.given), out: (Array.isArray(d.out) ? d.out.slice(0, 32).map(stack) : []).filter((s): s is ItemStack => !!s), until: whole(d.until) };
     case 'buried': return { kind, loot: typeof d.loot === 'string' ? d.loot.slice(0, 80) : '', seed: Number(d.seed) | 0 };
   }

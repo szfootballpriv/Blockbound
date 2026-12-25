@@ -16,10 +16,10 @@ export const EAT_TICKS = 32;
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0,
+  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill']);
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld', 'genericKill']);
 
@@ -69,6 +69,8 @@ export interface SavedStats {
   enchantSeed?: number;
   /** Ticks since they last lay in a bed (vanilla TIME_SINCE_REST). */
   rest?: number;
+  /** What sculk has warned them of (vanilla WardenSpawnTracker). */
+  warned?: { level: number; ago: number; wait: number };
 }
 
 /**
@@ -109,6 +111,8 @@ export class PlayerStats {
   enchantSeed = 0;
   /** Ticks since they last lay in a bed. */
   rest = 0;
+  /** Warnings of shriekers: how many, how long ago the last, and how long until the next can come. */
+  warned = { level: 0, ago: 0, wait: 0 };
   /** Status effects in force, by id. */
   readonly effects = new Map<EffectId, EffectInstance>();
   /** Counts every effect that came, went or changed, so the client hears of it (it counts the ticks down itself). */
@@ -415,7 +419,7 @@ export class PlayerStats {
       foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
       effects: saveEffects(this.effects),
       ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
-      xp: { ...this.xp }, enchantSeed: this.enchantSeed, rest: this.rest,
+      xp: { ...this.xp }, enchantSeed: this.enchantSeed, rest: this.rest, ...(this.warned.level ? { warned: { ...this.warned } } : {}),
     };
   }
 
@@ -439,6 +443,7 @@ export class PlayerStats {
     this.xp.total = Math.round(num(s.xp?.total, 0, 2147483647, 0));
     this.rest = Math.round(num(s.rest, 0, 2147483647, 0));
     this.enchantSeed = Math.round(num(s.enchantSeed, 0, 0xffffffff, 0));
+    this.warned = { level: Math.round(num(s.warned?.level, 0, 4, 0)), ago: Math.round(num(s.warned?.ago, 0, 12000, 0)), wait: Math.round(num(s.warned?.wait, 0, 200, 0)) };
     // A save made on the death screen loads dead; the player respawns from there.
     this.dead = this.health <= 0;
   }
@@ -480,6 +485,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'outOfWorld': return `${name} fell out of the world`;
     case 'cramming': return `${name} was squished too much`;
     case 'thorns': return `${name} was killed while trying to hurt ${attacker || 'someone'}`;
+    case 'sonicBoom': return `${name} was obliterated by a sonically-charged shriek`;
     case 'fallingAnvil': return `${name} was squashed by a falling anvil`;
     case 'wither': return `${name} withered away`;
     case 'explosion': return attacker ? `${name} was blown up by ${attacker}` : `${name} blew up`;

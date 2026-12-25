@@ -20,5 +20,5 @@ export const NEW_DISCS = ['13', 'cat', 'otherside', 'relic', '5', 'precipice', '
 export const NEW_PATTERNS = ['flow', 'guster'] as const;
 export const STRUCTURE_ITEM_TILES: readonly string[] = [
   ...FOUND_ITEMS.map((i) => i.id), ...NEW_TRIMS.map((t) => `${t}_armor_trim_smithing_template`), ...NEW_DISCS.map((d) => `music_disc_${d}`), ...NEW_PATTERNS.map((p) => `${p}_banner_pattern`), 'treasure_map', 'explorer_map',
-  ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `gust_${i}`),
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `gust_${i}`), ...[0, 1, 2, 3, 4, 5, 6, 7].map((i) => `sonic_boom_${i}`), ...[0, 1, 2, 3].map((i) => `shriek_${i}`), 'vibration',
 ];

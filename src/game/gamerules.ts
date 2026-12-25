@@ -20,6 +20,7 @@ export const GAME_RULES = {
   drowning_damage: on('player', 'Drowning hurts', 'drowningDamage'),
   ender_pearls_vanish_on_death: on('player', 'Thrown ender pearls vanish with whoever threw them', 'enderPearlsVanishOnDeath'),
   entity_drops: on('drops', 'Minecarts and boats drop themselves and what is in them', 'doEntityDrops'),
+  spawn_wardens: on('spawning', 'Shriekers call wardens', 'doWardenSpawning'),
   fall_damage: on('player', 'Falling hurts', 'fallDamage'),
   fire_damage: on('player', 'Fire hurts', 'fireDamage'),
   fire_spread_radius_around_player: num('updates', 128, -1, MOST, 'How far from players fire spreads (-1: everywhere)'),

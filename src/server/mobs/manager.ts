@@ -66,6 +66,8 @@ import { touchPlayers } from './slime';
 import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
 import './breeze';
+import './warden';
+import { busy } from './wardenMind';
 import { BUILT, GOLEM_LIFT, golemBody, golemCracks } from './golem';
 import { GLOW_AFTER, Siege, alarm, callGolem, revealOutlaws } from './village';
 import { CURSE_TICKS, spiky, tickGuardian } from './guardian';
@@ -144,7 +146,11 @@ export interface MobHost {
   /** How little a blow moves a player, 0 to 1 (vanilla knockback resistance). */
   steadiness(playerId: string): number;
   /** Magic from a mob, or its spikes, hurts a player; an elder guardian's curse shows itself to one; fangs come up out of the ground. */
-  zap?(m: Mob, playerId: string, amount: number, how?: 'magic' | 'thorns'): void;
+  zap?(m: Mob, playerId: string, amount: number, how?: 'magic' | 'thorns' | 'sonicBoom'): void;
+  /** A warden's shout, `n` blocks along (dx, dy, dz); darkness about a place; something died (true: a catalyst has what it knew). */
+  shout?(x: number, y: number, z: number, dx: number, dy: number, dz: number, n: number): void;
+  darken?(x: number, y: number, z: number, range: number): void;
+  died?(m: Mob, xp: number, by: string | null): boolean;
   curse?(playerId: string): void;
   jaws?(x: number, y: number, z: number, angle: number, wait: number): void;
   /** The crumbs and the noise of a block that is about to go. */
@@ -227,7 +233,7 @@ export interface MobDamage {
 const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
 /** What a boat can be broken by. */
 const CRAFT_FEELS: ReadonlySet<MobDamage['cause']> = new Set(['player', 'arrow', 'explosion', 'fireball', 'lava', 'mob', 'fallingAnvil', 'lightning']);
-const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither']);
+const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'sonicBoom']);
 
 /** Does the line from a point along (dx, dy, dz) pass through the box before its end? */
 function lineHits(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
@@ -721,6 +727,15 @@ export class MobManager implements MobEnv {
   zap(m: Mob, p: MobPlayer, amount: number): void {
     if (p.mob) this.hurt(p.mob, amount, { cause: 'magic', mob: m }); else this.host.zap?.(m, p.id, amount);
   }
+  boom(m: Mob, p: MobPlayer, amount: number): void {
+    const x = m.x, y = m.y + 1.6, z = m.z, dx = p.x - x, dy = p.eyeY - y, dz = p.z - z, d = Math.hypot(dx, dy, dz) || 1, ux = dx / d, uy = dy / d, uz = dz / d;
+    this.host.shout?.(x, y, z, ux, uy, uz, Math.floor(d) + 7);
+    if (p.mob) { this.hurt(p.mob, amount, { cause: 'sonicBoom', mob: m }); const k = 1 - (p.mob.def.steady ?? 0); p.mob.vx += ux * 2.5 * k; p.mob.vy += uy * 0.5 * k; p.mob.vz += uz * 2.5 * k; return; }
+    this.host.zap?.(m, p.id, amount, 'sonicBoom');
+    const k = 1 - this.host.steadiness(p.id);
+    this.host.hurl(p.id, ux * 2.5 * k, uy * 0.5 * k, uz * 2.5 * k);
+  }
+  darken(m: Mob, range: number): void { this.host.darken?.(m.x, m.y, m.z, range); }
   curse(m: Mob, playerId: string): void { this.host.playerEffect(playerId, 'mining_fatigue', CURSE_TICKS, 2); this.host.curse?.(playerId); void m; }
   /** (VillageEnv) */
   bring(type: MobType, x: number, y: number, z: number): Mob { return this.spawnFinalized(type, x, y, z, this.rand() * Math.PI * 2, 'reinforcement'); }
@@ -1859,6 +1874,7 @@ export class MobManager implements MobEnv {
   hurt(m: Mob, amount: number, src: MobDamage): number {
     if (m.sacred && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
     if (m.craft) return this.hurtCraft(m, amount, src);
+    if (m.type === 'warden' && busy(m) && src.cause !== 'outOfWorld') return 0;
     if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
@@ -2045,7 +2061,8 @@ export class MobManager implements MobEnv {
     for (const s of mountDrops(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     for (const s of piglinHoard(m)) this.host.spawnItem(m.x, m.y, m.z, s);
     if (m.carried) { const block = BLOCKS[blockIdByName(m.carried)]; this.host.spawnItem(m.x, m.y, m.z, { item: block.item ?? block.name, count: 1 }); m.carried = null; }
-    if (byPlayer && leaves) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
+    const taken = this.host.died?.(m, leaves && !m.baby ? this.xpReward(m) : 0, src.player?.id ?? null);
+    if (byPlayer && leaves && !taken) this.host.dropXp(m.x, m.y, m.z, this.xpReward(m));
   }
 
   /**

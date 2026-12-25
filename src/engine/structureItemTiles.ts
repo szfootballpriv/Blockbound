@@ -54,6 +54,29 @@ export function paintStructureItems(make: Make): void {
       }
     }
   });
+  // A warden's shout: a ring of light that bursts open and breaks into pieces.
+  for (let f = 0; f < 8; f++) make(`sonic_boom_${f}`, (t) => {
+    t.data.fill(0);
+    const at = 1.4 + f * 0.86, thick = 1.7 - f * 0.12;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const dx = x - 7.5, dy = y - 7.5, d = Math.hypot(dx, dy), off = Math.abs(d - at), a = Math.atan2(dy, dx);
+      if (off > thick / 2 || d > 8 || (f > 4 && Math.sin(a * 7 + f * 1.7) > 1.5 - (f - 4) * 0.35)) continue;
+      t.set(x, y, off < thick / 6 ? [230, 255, 255] : d < at ? [72, 214, 224] : [14, 118, 138]);
+    }
+  });
+  // A shrieker's ring, seen a little from above.
+  for (let f = 0; f < 4; f++) make(`shriek_${f}`, (t) => {
+    t.data.fill(0);
+    const rx = 3.6 + f * 1.25, ry = rx * 0.42;
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) {
+      const d = Math.hypot((x - 7.5) / rx, (y - 7.5) / ry), w = 1.15 / rx;
+      if (Math.abs(d - 1) < w) t.set(x, y, y > 7 ? [186, 246, 240] : [60, 176, 178]);
+    }
+  });
+  make('vibration', (t) => {
+    t.data.fill(0);
+    for (let y = 0; y < 16; y++) for (let x = 0; x < 16; x++) { const d = Math.hypot(x - 7.5, y - 7.5); if (d < 5.4 && !(d > 2.6 && d < 3.6)) t.set(x, y, d < 1.6 ? [238, 255, 255] : d < 2.7 ? [92, 232, 236] : [18, 128, 146]); }
+  });
   make('mace', (t) => art(t, ['......dddddd', '.....dhlllbbd', '.....dlkbbkbsd', '....dhlbbbbbsd', '....dlbbkkbbsd', '....dlbkkbbbsd', '....dbkbbbkbsd', '.....dbbbbssd', '....ododddddd', '...ohlod', '..ohlwo', '.ohlwo', 'ohlwo', 'olwo', '.oo'], { ...tones([104, 112, 128]), k: [44, 50, 62], o: [48, 52, 78], l: [140, 150, 172], w: [98, 112, 168] }, 1, 0));
   const PAPER = { o: [110, 92, 58] as RGB, p: [226, 208, 164] as RGB, l: [242, 230, 194] as RGB, s: [192, 172, 126] as RGB };
   const paper = (t: Tile, on: string[], c: Record<string, RGB>) => { art(t, ['.ooooooooooooo.', 'ollllllllllllso', 'olppppppppppsso', 'olppppppppppppo', '.oppppppppppppo', 'olppppppppppppo', 'olpppppppppppso', 'olppppppppppppo', 'olpppppppppppo.', 'olppppppppppppo', 'olppppppppppppo', '.osppppppppppso', 'ossssssssssssso', '.oooooooooooooo'], PAPER, 0, 1); on.forEach((row, y) => [...row].forEach((k, x) => { if (c[k]) t.set(2 + x, 3 + y, c[k]); })); };

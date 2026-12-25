@@ -346,6 +346,8 @@ export class Redstone implements SignalReader {
     this.around(nx, ny, nz, id, f);
   }
   /** What a switch gives its signal to: whatever is beside it, or beside what it is fixed to. */
+  /** A sculk sensor has heard something, or is done with it: that goes to its sides and to the block under it. */
+  sense(x: number, y: number, z: number, id: number): void { this.put(x, y, z, id); this.around(x, y, z, id); this.around(x, y - 1, z, id); }
   private switched(x: number, y: number, z: number, id: number): void {
     const d = seatOf(id);
     this.around(x, y, z, id);

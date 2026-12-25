@@ -183,8 +183,9 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
 const ORE_XP: Record<number, [number, number]> = {
   [B.COAL_ORE]: [0, 2], [B.LAPIS_ORE]: [2, 5], [B.REDSTONE_ORE]: [1, 5], [B.DIAMOND_ORE]: [3, 7], [B.EMERALD_ORE]: [3, 7],
   [B.DEEP_ORE.coal]: [0, 2], [B.DEEP_ORE.lapis]: [2, 5], [B.DEEP_ORE.redstone]: [1, 5], [B.DEEP_ORE.diamond]: [3, 7], [B.DEEP_ORE.emerald]: [3, 7],
-  [B.NETHER_QUARTZ_ORE]: [2, 5], [B.NETHER_GOLD_ORE]: [0, 1], [B.SPAWNER]: [15, 43],
+  [B.NETHER_QUARTZ_ORE]: [2, 5], [B.NETHER_GOLD_ORE]: [0, 1], [B.SPAWNER]: [15, 43], [B.SCULK]: [1, 1],
 };
+for (const b of B.BLOCKS) if (/^(sensor|shrieker|catalyst)$/.test(B.ST_STATE[b.id]?.kind ?? '')) ORE_XP[b.id] = [5, 5];
 export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
   const xp = ORE_XP[B.UNLIT_ORE[blockId] ?? blockId];
   return xp && !toolEnch(heldItem).silk_touch && canHarvest(blockId, toolDef(heldItem)) ? between(rand, xp[0], xp[1]) : 0;
