@@ -28,9 +28,15 @@ const PLANTS = new Set(['snow', 'short_grass', 'tall_grass', 'tall_grass_upper',
  * there later.
  */
 export function settleGround(page: Page, b: { x0: number; z0: number; x1: number; z1: number }, y: number, rim = 3, clear = 0): void {
-  page.columns({ x0: b.x0 - rim, z0: b.z0 - rim, x1: b.x1 + rim, z1: b.z1 + rim }, (x, z) => {
-    const r = Math.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1, 0);
+  level(page, { x0: b.x0 - rim, z0: b.z0 - rim, x1: b.x1 + rim, z1: b.z1 + rim }, clear, (x, z, t) => { const r = Math.max(b.x0 - x, x - b.x1, b.z0 - z, z - b.z1, 0); return [Math.min(Math.max(t, y - r), y + r), r]; });
+}
+/** Bring every column of a box to the height that is wanted there: `[height, how far from a building]`, or null to leave it. */
+export function level(page: Page, b: { x0: number; z0: number; x1: number; z1: number }, clear: number, wanted: (x: number, z: number, now: number) => [want: number, r: number] | null): void {
+  page.columns(b, (x, z) => {
     let t = page.top(x, z), was = page.get(x, t, z);
+    const w = wanted(x, z, t);
+    if (!w) return;
+    const [want, r] = w;
     // A cave has opened here: under the building it is filled, around it nobody touches it.
     if (soft(was)) {
       if (r > 0) return;
@@ -38,7 +44,7 @@ export function settleGround(page: Page, b: { x0: number; z0: number; x1: number
       was = page.get(x, t, z);
       if (was === B.STONE || was < 0) was = B.GRASS_BLOCK;
     }
-    const want = Math.min(Math.max(t, y - r), y + r), under = SUB.get(was) ?? was;
+    const under = SUB.get(was) ?? was;
     if (want !== t || r === 0) {
       if (PLANTS.has(page.get(x, t + 1, z))) page.set(x, t + 1, z, B.AIR);
       for (let i = t; i > want; i--) page.set(x, i, z, B.AIR);

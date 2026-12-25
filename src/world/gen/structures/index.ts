@@ -24,7 +24,7 @@ export interface Land {
   lake(x: number, z: number, margin: number): boolean;
 }
 
-export interface Part { box: Box; draw(page: Page): void; /** Leave this part out, not the whole, where something else stands. */ loose?: boolean }
+export interface Part { box: Box; draw(page: Page): void; /** Leave this part out, not the whole, where something else stands. */ loose?: boolean; /** The lie of the land about the others: it is in nobody's way. */ ground?: boolean }
 export interface Plan {
   parts: Part[];
   /** Where no tree may stand. */
@@ -167,12 +167,12 @@ export class Structures {
     if (p && this.known(p.box)) p = null;
     if (p) {
       const wide = grown(p.box, GAP), taken = this.others(wide);
-      for (let i = 0; i < rank; i++) for (const o of this.around(i, wide)) if (meets(o.box, wide)) for (const q of o.parts) if (meets(q.box, wide)) taken.push(q.box);
+      for (let i = 0; i < rank; i++) for (const o of this.around(i, wide)) if (meets(o.box, wide)) for (const q of o.parts) if (!q.ground && meets(q.box, wide)) taken.push(q.box);
       const free = (b: Box) => { const w = grown(b, GAP); return !taken.some((t) => meets(t, w)); };
-      if (taken.length && !p.parts.every((q) => free(q.box))) {
-        const parts = p.parts.filter((q) => free(q.box));
+      if (taken.length && !p.parts.every((q) => q.ground || free(q.box))) {
+        const parts = p.parts.filter((q) => q.ground || free(q.box));
         // Only what may be cut short is; the rest stands whole or not at all.
-        p = parts.length && p.parts.every((q) => q.loose || free(q.box)) ? { ...p, parts, box: boxAround(parts) } : null;
+        p = parts.length && p.parts.every((q) => q.loose || q.ground || free(q.box)) ? { ...p, parts, box: boxAround(parts) } : null;
       }
     }
     if (this.settled.size >= 4096) { let n = 1024; for (const o of this.settled.keys()) { this.settled.delete(o); if (--n <= 0) break; } }

@@ -23,7 +23,10 @@ export class Page {
 
   has(x: number, z: number): boolean { return x >> 4 === this.chunk.cx && z >> 4 === this.chunk.cz; }
   get(x: number, y: number, z: number): number { return this.has(x, z) ? this.chunk.get(x & 15, y, z & 15) : -1; }
+  /** How often a piece asked for a block there is none of: never, as the tests see to. */
+  static lost = 0;
   set(x: number, y: number, z: number, id: number): void {
+    if (id === undefined) { Page.lost++; return; }
     if (id < 0 || y <= MIN_Y || y >= MAX_Y || !this.has(x, z)) return;
     this.chunk.set(x & 15, y, z & 15, id);
     if (B.FLUID_KIND[id]) this.chunk.fluidTicks.push(y << 8 | (z & 15) << 4 | (x & 15));
