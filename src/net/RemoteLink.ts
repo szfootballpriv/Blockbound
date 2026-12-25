@@ -23,6 +23,7 @@ import { MoveDecoder } from './moves';
 import { Playback, type Nudge } from './playback';
 import { Saddle } from './saddle';
 import { Shadow } from './shadow';
+import { Boarding, type ShownMob } from './boarding';
 import type { ArrowTarget } from '../server/arrows';
 import { COUNTED, FRAME_CHUNK, FRAME_MOVES, MOVE_TICKS, type JoinInfo, type NetMessage, type ServerFrame } from './wire';
 
@@ -45,6 +46,8 @@ export interface LinkGame {
   stats?(): StatsSnapshot | null;
   /** Whom something that flies can strike. */
   targets?(): Iterable<ArrowTarget>;
+  /** A mob as it is shown. */
+  mob?(id: number): ShownMob | null;
 }
 
 interface Guess { x: number; y: number; z: number; /** What the server last said is there. */ truth: number; n: number }
@@ -107,6 +110,14 @@ export class RemoteLink implements FrameSink {
   /** The mount one steers oneself, and what kind each mob is. */
   saddle: Saddle | null = null;
   private kinds = new Map<number, MobType>();
+  /** Getting on and off. */
+  private boarding = new Boarding({
+    world: () => this.game!.world, mob: (id) => this.game!.mob?.(id) ?? null, player: () => this.game!.player(),
+    held: () => { const inv = this.game!.inventory(); return inv.slots[inv.selected]?.item ?? null; },
+    able: () => !this.frozen && this.game!.mode() !== 'spectator' && !this.game!.stats?.()?.dead,
+    acked: () => this.acked, ping: () => this.conn.ping,
+    show: (m) => { if (m.t === 'mount') this.sat(m); this.game!.receive(m); },
+  });
   /** Blows of ours; `open` until the server has said what came of them, `shown` with what was shown of them at once. */
   private blows: { id: number; x: number; z: number; until: number; open: boolean; shown: boolean; crit: boolean; push: Nudge | null }[] = [];
   /** May players hurt each other here, just now? */
@@ -214,6 +225,7 @@ export class RemoteLink implements FrameSink {
         this.changed.clear();
         this.told.clear();
         this.saddle = null;
+        this.boarding.clear();
         this.kinds.clear();
         this.decoder = new MoveDecoder();
         break;
@@ -254,13 +266,8 @@ export class RemoteLink implements FrameSink {
         break;
       }
       case 'playerRemove': this.forget(m.id); break;
-      case 'mount': {
-        this.playback.direct = m.id;
-        const kind = m.id !== null && m.seat === 0 ? this.kinds.get(m.id) : undefined;
-        // (Whoever sat behind and moves up has sent nothing that counts yet.)
-        this.saddle = kind && MOBS[kind].mount ? new Saddle(m.id!, kind, () => this.game!.world) : null;
-        break;
-      }
+      case 'mount': if (this.boarding.mount(m)) return; this.sat(m); break;
+      case 'teleport': if (this.boarding.teleport(m)) return; break;
       case 'rode': if (this.saddle?.id === m.id) this.saddle.truth(m.n, m.s); return;
       case 'inventory': this.bag.truth(m.inventory, m.n ?? this.acked); return;
       case 'menu': this.bag.menuTruth(m.menu, m.n ?? this.acked); return;
@@ -339,6 +346,14 @@ export class RemoteLink implements FrameSink {
     this.game!.receive(m);
   }
 
+  /** They sit somewhere, or no longer. */
+  private sat(m: Extract<ServerMessage, { t: 'mount' }>): void {
+    this.playback.direct = m.id;
+    const kind = m.id !== null && m.seat === 0 ? this.kinds.get(m.id) : undefined;
+    // (Whoever sat behind and moves up has sent nothing that counts yet.)
+    this.saddle = kind && MOBS[kind].mount ? new Saddle(m.id!, kind, () => this.game!.world) : null;
+  }
+
   /** What blocks keep that was changed here and by the server's word never was. */
   private undo(): void {
     for (const [k, c] of this.changed) {
@@ -385,7 +400,8 @@ export class RemoteLink implements FrameSink {
   // --- To the server --------------------------------------------------------------------
 
   send(m: ClientMessage): void {
-    if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
+    if (m.t === 'ride' && m.sneak && this.game) m = this.boarding.off(m);
+    else if (m.t === 'ride' && this.saddle) m = this.saddle.send(m);
     // (What is shown and not yet there on the server has no name for it: that is asked when it has.)
     if ((m.t === 'interact' || m.t === 'attack') && this.shadow?.ghosts.ask(m)) return;
     if (m.t === 'stopUse' && this.shadow && m.ticks === undefined && this.shadow.held !== undefined) m = { t: 'stopUse', ticks: this.shadow.held };
@@ -394,6 +410,7 @@ export class RemoteLink implements FrameSink {
     if (!COUNTED.has(m.t)) return;
     this.counted++;
     if (!this.game) return;
+    if (m.t === 'interact' && this.boarding.click(m.id, this.counted)) this.using = false;
     if (m.t === 'startUse') { this.using = true; this.usedSince = this.counted; }
     if (m.t === 'breakBlock') this.guessBreak(m.x, m.y, m.z);
     else if (m.t === 'placeBlock') this.guessPlace(m);
@@ -515,6 +532,7 @@ export class RemoteLink implements FrameSink {
     if (use === 'eaten') this.send({ t: 'stopUse' });
     else if (use === 'lost' && this.using) { this.using = false; g.receive({ t: 'useFinished', done: false }); }
     if (this.changed.size) this.undo();
+    this.boarding.tick();
     const ours = this.saddle?.shown();
     if (ours) {
       const id = this.saddle!.id, at = [id, ours.x, ours.y, ours.z, ours.yaw, ours.headYaw, ours.pitch];

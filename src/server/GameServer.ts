@@ -19,7 +19,7 @@ import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../in
 import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { charge, jab, type Charge } from './spears';
-import { SPECTRAL, SPECTRAL_TICKS } from './arrows';
+import { clipBlocks, SPECTRAL, SPECTRAL_TICKS } from './arrows';
 import { afterHit, frostWalk, setAlight, targetKind } from './enchantHits';
 import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, type Blow, type Hit, type WorldRules } from './pvp';
 import type { Outfit } from '../net/wire';
@@ -39,6 +39,7 @@ import type { GameRules } from '../game/gamerules';
 import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
+import { besideMount } from './dismount';
 import { MAX_Y, MIN_Y } from '../world/constants';
 import { Random } from '../world/gen/random';
 import { stemsOf } from './WorldSim';
@@ -1080,82 +1081,14 @@ export class GameServer {
   }
 
   /** Get off, beside the mount (vanilla stopRiding and dismountTo). */
-  getOff(p: ServerPlayer): void {
+  getOff(p: ServerPlayer, at?: { x: number; y: number; z: number }): void {
     const m = p.riding !== null ? this.mobs.mobs.get(p.riding) : undefined;
     if (p.riding === null) return;
-    const to = m ? this.besideMount(m, p) : p;
+    let to: { x: number; y: number; z: number } = m ? besideMount(this.world, m) : p;
+    // (Who plays from afar stands there already, worked out from where they had steered it to; a stride from here that is as good.)
+    if (at && m && Math.hypot(at.x - to.x, at.z - to.z) < 2.5 && Math.abs(at.y - to.y) < 1.6 && fitsPose(this.world, at, false) && !clipBlocks(this.world, m.x, m.y + m.height, m.z, at.x - m.x, at.y + 0.9 - m.y - m.height, at.z - m.z)) to = at;
     this.leaveSeat(p);
     this.teleport(p, to.x, to.y, to.z);
-  }
-
-  /**
-   * Room to stand next to a mount (vanilla getDismountLocationForPassenger):
-   * its right, its left, behind or in front, on ground at most a block up or
-   * two down; failing that, where the mount itself stands.
-   */
-  private besideMount(m: Mob, p: ServerPlayer): { x: number; y: number; z: number } {
-    if (m.craft) return this.besideCraft(m);
-    if (m.cart) return this.besideCart(m);
-    if (m.type === 'happy_ghast') { const y = m.y + m.height; if (fitsPose(this.world, { x: m.x, y, z: m.z }, false)) return { x: m.x, y, z: m.z }; } // vanilla: on its back
-    const w = this.world, off = (m.width + PLAYER_WIDTH + 1e-3) / 2;
-    const by = Math.floor(m.y);
-    for (const turn of [-Math.PI / 2, Math.PI / 2, Math.PI, 0, -Math.PI * 0.75, Math.PI * 0.75, -Math.PI / 4, Math.PI / 4]) {
-      const dx = -Math.sin(m.yaw + turn), dz = -Math.cos(m.yaw + turn), k = off / Math.max(Math.abs(dx), Math.abs(dz));
-      const x = m.x + dx * k, z = m.z + dz * k, bx = Math.floor(x), bz = Math.floor(z);
-      for (let y = by + 1; y >= by - 2; y--) {
-        const o = w.getBlockOr(bx, y, bz, B.BEDROCK) * 6;
-        if (Number.isNaN(B.COLLISION[o])) continue;
-        const top = B.COLLISION[o + 4];
-        if (fitsPose(w, { x, y: y + top, z }, false)) return { x, y: y + top, z };
-        break;
-      }
-    }
-    void p;
-    return { x: m.x, y: m.y, z: m.z };
-  }
-
-  /** Where one gets out of a cart: beside it, across the track first (vanilla AbstractMinecart.getDismountLocationForPassenger); on top of it where there is no room. */
-  private besideCart(m: Mob): { x: number; y: number; z: number } {
-    const w = this.world, bx = Math.floor(m.x), by = Math.floor(m.y), bz = Math.floor(m.z), across = Math.abs(Math.sin(m.yaw)) < 0.7 ? [[1, 0], [-1, 0], [0, 1], [0, -1]] : [[0, 1], [0, -1], [1, 0], [-1, 0]];
-    for (const dy of [0, 1, -1]) for (const far of [1, 0]) for (const [dx, dz] of far ? across : [...across.slice(0, 2).flatMap(([a, b]) => across.slice(2).map(([c, d]) => [a + c, b + d]))]) {
-      const x = bx + dx, y = by + dy, z = bz + dz, id = w.getBlockOr(x, y - 1, z, B.BEDROCK), top = Number.isNaN(B.COLLISION[id * 6]) ? 0 : B.COLLISION[id * 6 + 4], own = B.COLLISION[w.getBlockOr(x, y, z, B.BEDROCK) * 6 + 4];
-      const foot = !Number.isNaN(own) && own <= 0.5 ? y + own : top > 0 ? y - 1 + top : null;
-      if (foot === null || Math.abs(foot - m.y) > 1.2) continue;
-      const to = { x: x + 0.5, y: foot, z: z + 0.5 };
-      if (fitsPose(w, to, false)) return to;
-    }
-    return { x: m.x, y: m.y + m.height, z: m.z };
-  }
-
-  /**
-   * Where one gets out of a boat: on dry ground within a stride of its hull,
-   * the nearest to the seat there is; else on top of it, where the hatch is;
-   * else in the water next to it.
-   */
-  private besideCraft(m: Mob): { x: number; y: number; z: number } {
-    const w = this.world, d = m.def.craft!, out = d.beam / 2 + PLAYER_WIDTH / 2 + 0.05;
-    const at = (side: number, back: number) => ({ x: m.x + Math.cos(m.yaw) * side + Math.sin(m.yaw) * back, z: m.z - Math.sin(m.yaw) * side + Math.cos(m.yaw) * back });
-    const spots: [number, number][] = [];
-    for (const more of [0, 0.7]) {
-      for (const back of [0, -0.3, 0.3]) for (const side of [out + more, -out - more]) spots.push([side, back * d.length]);
-      spots.push([0, -d.length / 2 - 0.4 - more], [0, d.length / 2 + 0.4 + more]);
-    }
-    for (const [side, back] of spots) {
-      const { x, z } = at(side, back), bx = Math.floor(x), bz = Math.floor(z);
-      for (let y = Math.floor(m.y + d.deck) + 1; y >= Math.floor(m.y) - 1; y--) {
-        const id = w.getBlockOr(bx, y, bz, B.BEDROCK);
-        if (FLUID_KIND[id] || FLUID_KIND[w.getBlockOr(bx, y + 1, bz, AIR)]) break; // that would be overboard
-        const o = id * 6;
-        if (Number.isNaN(B.COLLISION[o])) continue;
-        const to = { x, y: y + B.COLLISION[o + 4], z };
-        if (fitsPose(w, to, false)) return to;
-        break;
-      }
-    }
-    const top = { x: m.x, y: m.y + d.deck, z: m.z };
-    if (fitsPose(w, top, false)) return top;
-    for (const [side, back] of spots) { const to = { ...at(side, back), y: m.y + 0.2 }; if (fitsPose(w, to, false)) return to; }
-    return { x: m.x, y: m.y, z: m.z };
   }
 
   /** Put a rider where their seat is (a player sits 0.6 lower than their feet: vanilla Player vehicle attachment). */
@@ -1185,7 +1118,7 @@ export class GameServer {
     const m = this.mounted(p);
     if (!m) return;
     p.yaw = msg.yaw; p.pitch = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, msg.pitch));
-    if (msg.sneak) { this.getOff(p); return; }
+    if (msg.sneak) { this.getOff(p, msg.at && [msg.at.x, msg.at.y, msg.at.z].every(Number.isFinite) ? msg.at : undefined); return; }
     if (m.riders[0] !== p.id) return;
     const unit = (v: number) => Math.max(-1, Math.min(1, v));
     const input = { forward: unit(msg.forward), strafe: unit(msg.strafe), yaw: p.yaw, pitch: p.pitch, sprint: !!msg.sprint, jump: !!msg.jump, down: !!msg.down, ...(msg.leap !== undefined ? { leap: msg.leap } : {}) };

@@ -335,7 +335,7 @@ export type ClientMessage =
    * and strafe -1..1, sneak gets off) and view, and the strength of a jump
    * just let go (0-100, vanilla START_RIDING_JUMP).
    */
-  | { t: 'ride'; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean }
+  | { t: 'ride'; /** From afar: counts these. */ n?: number; forward: number; strafe: number; sneak: boolean; sprint?: boolean; yaw: number; pitch: number; leap?: number; /** The jump key is down. */ jump?: boolean; /** And the one that takes a submarine down. */ down?: boolean; /** Where they stand, getting off. */ at?: { x: number; y: number; z: number } }
   | { t: 'selectSlot'; slot: number }
   | { t: 'startBreak'; x: number; y: number; z: number }
   | { t: 'abortBreak' }
