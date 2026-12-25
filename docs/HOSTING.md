@@ -101,7 +101,9 @@ All by environment variable; none is needed on your own computer.
 | `ALLOWED_ORIGINS` | any | Pages that may connect, separated by commas |
 | `MAX_SERVERS` | 8 | Servers open at the same time |
 | `MAX_PLAYERS` | 60 | Players in all |
-| `MAX_VIEW` | 10 | The farthest, in chunks, that is sent to a player, whatever their own setting. The strongest way to help a weak host |
+| `MAX_VIEW` | 10 | So far, in chunks, every player gets their land in any case, and the game goes on in it. The strongest way to help a weak host |
+| `FAR_VIEW` | 13 | So far a player can see at most (one less than this), if they ask for it. What lies beyond `MAX_VIEW` is only to be looked at, and is sent only while the server has time and room for it |
+| `MAX_CHUNKS` | 600 | So many chunks loaded, all players and worlds together, and no more far land is; with a quarter more than that everybody goes back to `MAX_VIEW` |
 | `IDLE_SECONDS` | 60 | How long an empty server stays open |
 | `CONNECTIONS_PER_IP` | 20 | From one address |
 | `SIGNUPS_PER_HOUR` | 6 | New accounts from one address |

@@ -22,3 +22,7 @@ services:
         value: "4"
       - key: MAX_VIEW
         value: "5"
+      - key: FAR_VIEW
+        value: "12"
+      - key: MAX_CHUNKS
+        value: "500"

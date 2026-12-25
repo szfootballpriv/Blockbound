@@ -361,10 +361,10 @@ export class MobManager implements MobEnv {
       living: () => this.mobs.values(),
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
       plenty: () => this.plenty,
-      wild: () => { let n = 0; for (const m of this.mobs.values()) if (m.def.wild && m.def.category === 'creature') n++; return n; },
+      wild: () => { let n = 0; for (const m of this.mobs.values()) if (!m.afar && m.def.wild && m.def.category === 'creature') n++; return n; },
       count: (cat) => {
         let n = 0;
-        for (const m of this.mobs.values()) if (!m.dead && m.def.category === cat && !(cat !== 'creature' && m.persistent)) n++;
+        for (const m of this.mobs.values()) if (!m.dead && !m.afar && m.def.category === cat && !(cat !== 'creature' && m.persistent)) n++;
         return n;
       },
       spawn: (type, x, y, z, yaw) => this.spawnFinalized(type, x, y, z, yaw, 'natural'),
@@ -1185,7 +1185,7 @@ export class MobManager implements MobEnv {
     this.time++;
     const players = [...this.host.players()];
     const peaceful = this.host.difficulty() === 'peaceful';
-    const ticked: Mob[] = [];
+    const ticked: Mob[] = [], range = (this.world.awake * 16) ** 2;
     if (this.mobs.size > 40) { this.squares = new Map(); for (const m of this.mobs.values()) this.intoSquare(m); }
     for (const m of this.mobs.values()) {
       // Riders tick right after their vehicle (vanilla ServerLevel.tickPassenger).
@@ -1194,7 +1194,7 @@ export class MobManager implements MobEnv {
       // Far from everyone: frozen, like vanilla entities outside the simulation distance.
       let near = Infinity;
       for (const p of players) near = Math.min(near, (p.x - m.x) ** 2 + (p.z - m.z) ** 2);
-      if (near > 128 * 128 && players.length > 0) continue;
+      if (m.afar = near > range && players.length > 0) continue;
       if (m.gripped) continue;
       if (m.awaits) { if (m.riders.length < m.awaits.riders.length && this.time < m.awaits.until && m.awaits.riders.some((id) => this.host.arriving(id))) continue; m.awaits = null; }
       if (near > DOZE_FROM && players.length > 0 && (this.time + m.id) % DOZE_EVERY !== 0 && dozes(m)) continue;

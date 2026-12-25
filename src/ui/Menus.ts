@@ -80,6 +80,8 @@ export interface MenuActions {
   waypoints(): void;
   /** Can this browser record, and save what it has. */
   canClip(): boolean;
+  /** How many chunks one can see at most in the world one is in. */
+  farthest(): number;
   /** The saved clips. */
   gallery(back: () => void): void;
   saveClip(): void;
@@ -431,7 +433,7 @@ export class Menus {
     slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
     link('mods', 'Mods...', () => this.mods(() => this.options(back, inGame), inGame));
     link('sounds', 'Music & Sounds...', () => this.soundOptions(() => this.options(back, inGame), inGame));
-    slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
+    slider('renderDistance', (v) => `Render Distance: ${v} chunks${inGame && v > this.actions.farthest() ? ` (${this.actions.farthest()} here)` : ''}`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
     slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);

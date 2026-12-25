@@ -4,6 +4,8 @@
  * is still read (save/chunkCodec.ts) and gets its depths when it is opened
  * (world/deepen.ts).
  */
+/** In so many chunks round a player the game goes on, as in vanilla's simulation distance. */
+export const SIM_DISTANCE = 8;
 export const CHUNK_SIZE = 16; // blocks along X and Z in a chunk column
 export const SECTION_SIZE = 16; // blocks along Y in a chunk section (cube)
 /** Every column is stored from MIN_Y up to MAX_Y (not included). Which part of it a dimension uses is its own affair (DimensionType.minY). */

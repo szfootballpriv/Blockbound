@@ -690,16 +690,41 @@ export class Game {
   applySettings(prev?: Settings): void {
     const s = this.settings();
     // Elsewhere, the server decides how far there is anything to see.
-    const seen = this.link ? Math.min(s.renderDistance, this.link.info.farthest - 1) : s.renderDistance;
+    const seen = this.seen = Math.min(s.renderDistance, this.farthest);
     for (const c of this.streams.values()) c.radius = s.renderDistance + 1;
-    if (!this.link) { /* nobody to tell */ } else if (prev && prev.renderDistance !== s.renderDistance) void this.link.conn.ask('view', { view: seen + 1 }).catch(() => undefined);
+    if (!this.link) { /* nobody to tell */ } else if (prev && prev.renderDistance !== s.renderDistance) this.askView(seen + 1);
     this.chunkRenderer.radius = seen;
-    this.renderer.setRenderDistance(seen);
+    if (this.link) this.shown = Math.min(this.shown, seen);
+    this.renderer.setRenderDistance(this.link ? this.shown : seen);
     this.renderer.setGamma(s.brightness, s.fullbright);
     const meshChanged = !prev || prev.fancyLeaves !== s.fancyLeaves || prev.smoothLighting !== s.smoothLighting;
     this.chunkRenderer.options = { fancyLeaves: s.fancyLeaves, smoothLighting: s.smoothLighting };
     if (prev && meshChanged) this.chunkRenderer.remeshAll();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
+  }
+
+  /** The farthest one can see here at all, in chunks: a server decides that for itself. */
+  get farthest(): number { return this.link ? this.link.info.farthest - 1 : Infinity; }
+  private seen = 8;
+  /** (A server too busy to answer is asked again, unless it is about something else by now.) */
+  private askView(view: number, tries = 5): void {
+    const { link } = this;
+    link!.conn.ask('view', { view }).catch(() => { if (tries > 0) setTimeout(() => { if (this.link === link && this.link!.conn.up && this.seen + 1 === view) this.askView(view, tries - 1); }, 3000); });
+  }
+  /** A server sends its land bit by bit, the farthest only while it has time: the haze stands where the land ends for now, and draws back as more comes. */
+  private shown = 3;
+  private lookedAt = 0;
+  private haze(): void {
+    const now = performance.now();
+    if (now - this.lookedAt < 250) return;
+    this.lookedAt = now;
+    const cx = this.chunkX(), cz = this.chunkZ();
+    let whole = this.seen;
+    for (let z = -this.seen; z <= this.seen; z++) for (let x = -this.seen; x <= this.seen; x++) { const d = Math.hypot(x, z); if (d < whole && !this.world.hasChunk(cx + x, cz + z)) whole = d; }
+    const to = Math.max(Math.min(3, this.seen), whole);
+    if (to === this.shown) return;
+    this.shown = to > this.shown ? Math.min(to, this.shown + 0.25) : Math.max(to, this.shown - 0.25);
+    this.renderer.setRenderDistance(this.shown);
   }
 
   private chunkX(): number { return Math.floor(this.physics.x / CHUNK_SIZE); }
@@ -1236,6 +1261,7 @@ export class Game {
 
     // Streaming.
     this.stream(this.chunkX(), this.chunkZ());
+    if (this.link) this.haze();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
     this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);

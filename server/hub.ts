@@ -40,6 +40,8 @@ export interface HubOptions {
   idleMs?: number;
   /** How far, in chunks, anybody may ask to see. */
   maxView?: number;
+  /** How far a player may see at most, in chunks, while there is time and room for it. */
+  farView?: number;
   signupsPerHour?: number;
   workers?: ChunkWorkers;
 }
@@ -69,10 +71,11 @@ export class Hub {
   private down = false;
   private opts: Required<Omit<HubOptions, 'workers' | 'signupsPerHour'>>;
 
-  private viewFor(asked: unknown): number { return Math.min(this.opts.maxView, Number(asked) || 6); }
+  private viewFor(asked: unknown): number { return Math.min(this.opts.farView, Number(asked) || 6); }
 
   constructor(private db: Db, opts: HubOptions = {}) {
-    this.opts = { maxRooms: opts.maxRooms ?? 8, maxPlayers: opts.maxPlayers ?? 60, idleMs: opts.idleMs ?? 60_000, maxView: Math.max(LIMITS.view.min, Math.min(LIMITS.view.max, opts.maxView ?? LIMITS.view.max)) };
+    const near = Math.max(LIMITS.view.min, Math.min(10, opts.maxView ?? 10)), far = Math.max(near, Math.min(LIMITS.view.max, opts.farView ?? LIMITS.view.max));
+    this.opts = { maxRooms: opts.maxRooms ?? 8, maxPlayers: opts.maxPlayers ?? 60, idleMs: opts.idleMs ?? 60_000, maxView: near, farView: far };
     this.workers = opts.workers ?? new ChunkWorkers();
     this.accounts = new Accounts(db, { signupsPerHour: opts.signupsPerHour });
     this.directory = new Directory(db, this.accounts, (id) => {
@@ -192,6 +195,7 @@ export class Hub {
           failed: () => { const room = this.rooms.get(s.id); if (room) this.drop(room, 'error', 'The server ran into a problem and closed. What was built has been kept. Try joining again.'); },
         };
         const room = await Room.open(s.id, s.rules, await this.directory.meta(s), s.rules.mode === 'arena' ? s.rules.arena! : null, this.db, this.workers, host);
+        room.reach(this.opts.maxView);
         this.rooms.set(s.id, room);
         room.server.commands.house = this.house(room);
         this.run();
@@ -211,7 +215,7 @@ export class Hub {
       const now = performance.now();
       this.strain.step(Math.max(0, now - next));
       this.workers.pause(this.strain.pause);
-      for (const r of this.rooms.values()) r.strained(this.strain.level);
+      for (const r of this.rooms.values()) r.strained(this.strain.level, this.strain.pause);
       if (now - next > 10 * TICK_MS) next = now;
       for (let i = 0; next <= now && i < 3; i++, next += TICK_MS) for (const r of [...this.rooms.values()]) r.tick();
       for (const r of [...this.rooms.values()]) if (r.emptySince && Date.now() - r.emptySince > this.opts.idleMs && !this.closing.has(r.id)) void this.shut(r).catch(() => undefined);
@@ -573,7 +577,7 @@ export class Hub {
     this.system(room, `${s.account.tag} joined the game`, 'join');
     this.who(room);
     this.around(s.account.id);
-    return { playerId: s.account.id, server: await this.directory.info(server, place), ...j, view: room.setView(s.account.id, this.viewFor(d.view)), farthest: this.opts.maxView };
+    return { playerId: s.account.id, server: await this.directory.info(server, place), ...j, view: room.setView(s.account.id, this.viewFor(d.view)), farthest: this.opts.farView };
   }
 
   private async chat(s: Session, d: Data): Promise<void> {

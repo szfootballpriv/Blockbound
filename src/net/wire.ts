@@ -23,7 +23,7 @@ export const LIMITS = {
   username: { min: 3, max: 16 }, tag: { min: 1, max: 20 }, password: { min: 8, max: 128 }, bio: 160,
   serverName: { min: 3, max: 32 }, serverDescription: 200, serverPassword: 64, worldName: 32,
   capacity: { min: 2, max: 20, usual: 8 },
-  view: { min: 2, max: 10 },
+  view: { min: 2, max: 13 },
   chat: 256, reason: 200,
   servers: 3, worlds: 5, friends: 200, party: 8,
   /** Messages kept of each pair of friends. */

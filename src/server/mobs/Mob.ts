@@ -324,6 +324,8 @@ export class Mob implements MovingBody {
   dancing = false;
   /** How long a portal holds it while the other side loads. */
   gripped = 0;
+  /** So far from everybody that it stands still. */
+  afar = false;
   /** Players who sat on it when it went through one: it stands still until they are there too, or this tick. */
   awaits: { riders: string[]; until: number } | null = null;
   /** Mounts only (null for everything else), and the players riding, by id: the first one steers. */
