@@ -74,10 +74,24 @@ no ring of them can run without end. Only operators in Creative can place, open 
 - Without a bed one gets up again up to 10 blocks from the world's starting point, as in Java, not always on the very same block. `/gamerule respawn_radius 0` gives the old way.
 - Buckets and dispensers wash away crops, rails and torches, which drop. Before, nothing happened.
 - Buttons, plates and carpets can be seen in the hand.
+- Online, a player pushed by a piston could end up half inside the wall when a slow page or line heard of the push and its end at the same moment. Now they end up beside it, also when everything arrives half a second late in one lump.
+- On phones, potion icons lay over the chat button, the combat timer was too near the pause button, and chat lines covered the coordinates. Each has its own place now, looked at on four phone sizes.
 
 ## 7. Tests
 
-@@TESTS@@
+| | Files | Tests | Result |
+| --- | --- | --- | --- |
+| Rules and server, without a browser | 142 | 2043 | all passed in one run, with a real PostgreSQL |
+| Real browser, computer | 55 | 164 | all pass, see below |
+| Real browser, imitated phone | 21 | 33 | all pass, see below |
+
+**What failed in the full browser run, exactly.** The one run over all 66 browser files gave 5 failures. Each was looked into; none was just run again until it was green:
+
+- *The game's fault, repaired:* on phones, a potion icon covered the chat button.
+- *The tests' fault, repaired:* a panda born weak eats to heal instead of sitting down; the picture comparison included command blocks, whose lights blink; a bee slipped into its hive between two looks;
+  a room cut out of the Nether's rock sometimes opened a lava spring over the two players (this one then passed 30 times out of 30).
+
+After the repairs all five passed. Ten browser files that show the screens changed by the phone repair were then run again; one, two players and redstone, failed for a reason that had not shown before, and that was the game's fault: the piston of section 6. It is repaired, has tests of its own, and that file passed 12 times out of 12 since. @@R13@@
 
 **Two browsers at once** (`onlineRedstone.spec`): a lever pulled by one lights the lamp for both; both switch the same circuit at the same moment; a piston moves for both; hoppers and a shared chest agree; dispenser and dropper; a cart; an ordinary player is refused commands and command blocks; a command block and a circuit go on after the server was shut down and started again.
 
@@ -110,8 +124,76 @@ Without machines the update costs it next to nothing: a copy held to a tenth of 
 - Commands of Java's that are missing: `worldborder` (it is a server setting), `tick`, `forceload`, `data`, `function`, `schedule`, `bossbar`, `team`, `advancement`, `attribute`, and `fill ... strict`.
 - No crafter. No mace yet, so the mace limit for servers comes together with it.
 - Not listened to, and not tried on a real phone, controller or graphics card (see above).
-@@KNOWN@@
+- No copper bulbs, sculk sensors, bells or lightning rods: the game does not have these blocks.
+- In old worlds and servers flowing (not still) water may stand a little differently after opening; 8 to 15 cells of 370,000 did.
+- Sixteen big fields of dust going on and off together can take one tick just over its 50 ms (51 at worst here).
+- No failure is known that is still open.
 
 ## 10. Files and commit
 
-@@FILES@@
+Branch `stage-9`. The work is in commit `@@HASH@@` and those before it; the commit after that one only puts this number here.
+
+Compared with the live version (`7060c78`): @@STAT@@.
+
+**New**
+
+- `docs/`: `STAGE9_BRIEF.md`, `STAGE9_REPORT.md`
+- `src/`: `version.ts`
+- `src/audio/`: `categories.ts`
+- `src/audio/bank/`: `redstone.mp3`
+- `src/bot/`: `ShieldDummy.ts`
+- `src/commands/`: `names.ts`, `reader.ts`, `rich.ts`, `tree.ts`
+- `src/engine/`: `MovingView.ts`, `WorldBorder.ts`, `redstoneTiles.ts`, `sparks.ts`
+- `src/engine/mobs/`: `cart.ts`
+- `src/game/`: `gamerules.ts`
+- `src/inventory/`: `creativeTabs.ts`, `fullness.ts`, `recipeBook.ts`
+- `src/mobs/`: `carts.ts`
+- `src/net/`: `blows.ts`
+- `src/player/`: `shove.ts`
+- `src/pvp/`: `training.ts`
+- `src/server/`: `containers.ts`
+- `src/server/commands/`: `Commands.ts`, `all.ts`, `args.ts`, `beings.ts`, `blocks.ts`, `cell.ts`, `locating.ts`, `scoreboard.ts`, `selectors.ts`, `source.ts`, `spawned.ts`
+- `src/server/commands/list/`: `common.ts`, `house.ts`, `logic.ts`, `players.ts`, `world.ts`
+- `src/server/mobs/`: `cart.ts`
+- `src/server/redstone/`: `dispensers.ts`, `dust.ts`, `engine.ts`, `host.ts`, `pistons.ts`, `rails.ts`
+- `src/ui/`: `CommandEditor.ts`, `CommandLine.ts`, `RecipeBook.ts`, `Titles.ts`, `richText.ts`
+- `src/world/`: `models.ts`, `moving.ts`, `props.ts`, `rails.ts`, `redstoneBlocks.ts`, `signals.ts`
+- `tests/e2e/`: `onlineBlow.spec.ts`, `onlineLifesteal.spec.ts`, `onlineRedstone.spec.ts`, `pvpTeams.mobile.spec.ts`, `pvpTeams.spec.ts`, `recipes.spec.ts`, `redstone.mobile.spec.ts`, `redstone.spec.ts`, `shieldTraining.mobile.spec.ts`, `shieldTraining.spec.ts`, `update.spec.ts`
+- `tests/net/`: `commands.test.ts`, `lifesteal.test.ts`, `tunnel.test.ts`
+- `tests/unit/`: `blows.test.ts`, `circuits.ts`, `command-blocks.test.ts`, `commands.test.ts`, `contraptions.test.ts`, `dispensers.test.ts`, `gamerules.test.ts`, `hoppers.test.ts`, `pistons-online.test.ts`, `pistons.test.ts`, `props.test.ts`, `pvp-teams.test.ts`, `rails.test.ts`, `recipe-book.test.ts`, `redstone-items.test.ts`, `redstone.test.ts`, `shield-training.test.ts`
+- `tools/`: `measure-redstone.tool.ts`
+- `tools/sounds/recipes/`: `redstone.py`
+
+**Gone (its work is done by the redstone engine)**
+
+- `src/server/`: `switches.ts`
+
+**Changed**
+
+- `./`: `README.md`, `index.html`, `package-lock.json`, `package.json`, `playwright.config.ts`
+- `docs/`: `ARCHITECTURE.md`, `AUDIO_CREDITS.md`, `LIFESTEAL_BRIEF.md`, `ROADMAP.md`
+- `server/`: `chunkWorker.ts`, `directory.ts`, `gateway.ts`, `hub.ts`, `room.ts`, `roomChunks.ts`, `workers.ts`
+- `src/`: `main.ts`, `styles.css`
+- `src/audio/`: `SoundEngine.ts`, `blocks.ts`, `effects.ts`, `names.ts`
+- `src/audio/bank/`: `index.json`
+- `src/bot/`: `BotClient.ts`, `Brain.ts`, `senses.ts`
+- `src/engine/`: `AmbientFx.ts`, `ChunkRenderer.ts`, `HeldItem.ts`, `ItemEntities.ts`, `Particles.ts`, `TexturePainter.ts`, `itemModels.ts`, `mesher.ts`, `tiles.ts`
+- `src/engine/mobs/`: `MobRenderer.ts`, `leads.ts`
+- `src/engine/player/`: `PlayerRenderer.ts`
+- `src/game/`: `App.ts`, `Game.ts`, `GameSounds.ts`, `protocol.ts`, `settings.ts`
+- `src/input/`: `InputState.ts`, `KeyboardMouse.ts`, `bindings.ts`
+- `src/interaction/`: `InteractionController.ts`, `breaking.ts`
+- `src/inventory/`: `items.ts`, `recipes.ts`
+- `src/mobs/`: `defs.ts`
+- `src/net/`: `Online.ts`, `RemoteLink.ts`, `playback.ts`, `validate.ts`, `wire.ts`
+- `src/player/`: `physics.ts`
+- `src/pvp/`: `PvpSession.ts`, `arena.ts`, `kit.ts`, `match.ts`
+- `src/save/`: `WorldStorage.ts`, `chunkCodec.ts`
+- `src/server/`: `BlockUses.ts`, `GameServer.ts`, `PlayerStats.ts`, `WorldSim.ts`, `arrows.ts`, `blockEntities.ts`, `brewingStand.ts`, `enchantHits.ts`, `entities.ts`, `explosions.ts`, `fire.ts`, `menus.ts`, `mobSpawner.ts`, `moveGuard.ts`, `placement.ts`, `portals.ts`, `pvp.ts`, `spears.ts`
+- `src/server/mobs/`: `Mob.ts`, `family.ts`, `finalize.ts`, `goals.ts`, `manager.ts`, `monsters.ts`, `pathfinding.ts`, `piglin.ts`, `places.ts`, `reins.ts`, `spawner.ts`, `villager.ts`
+- `src/ui/`: `Chat.ts`, `Hud.ts`, `InventoryScreen.ts`, `MatchHud.ts`, `Menus.ts`, `OnlineMenus.ts`, `PvpMenus.ts`, `effectsView.ts`, `hudIcons.ts`, `icons.ts`
+- `src/world/`: `ChunkManager.ts`, `World.ts`, `blocks.ts`, `fluids.ts`, `light.ts`, `netherBlocks.ts`, `rules.ts`, `shapes.ts`, `ticks.ts`, `uses.ts`
+- `tests/e2e/`: `animals.spec.ts`, `atlas.spec.ts`, `bees.spec.ts`, `online.ts`, `onlineJoin.spec.ts`, `onlineLobby.spec.ts`, `onlineNether.spec.ts`, `onlineTalk.spec.ts`
+- `tests/net/`: `cheats.test.ts`, `world.test.ts`
+- `tests/unit/`: `beds.test.ts`, `duel.ts`, `hardcore.test.ts`, `light.test.ts`, `nether-blocks.test.ts`, `nether-growth.test.ts`, `stage5-items.test.ts`, `survival.test.ts`, `wild-family.test.ts`, `wild.test.ts`
+- `tools/sounds/`: `build.py`, `licences.py`

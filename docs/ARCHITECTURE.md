@@ -1412,6 +1412,8 @@ game's own physics allow. Neither rules nor mobs exist twice.
   Ticks waiting in a chunk are stored with it; what stands at the edge of the loaded world looks again when its neighbour is there (`LOOK_AGAIN`).
 - **Pistons** (`pistons.ts`, `world/moving.ts`): what moves is one object with its cells, not a block entity for each; while it is on its way its
   cells hold `moving_piston`. Players are pushed by their own page with the same rules (`player/shove.ts`), and `MoveGuard` knows of it.
+  When a push and its end arrive together, what is left of it is done at once (`CutPushes`: each half has its own limit), and the guard takes one such move of
+  a whole block for each time a piston near the player goes.
 - **Containers** (`server/containers.ts`): one way to look into and hand over things for hoppers, droppers, carts and comparators; every
   transfer takes and gives in the same call.
 - **Rails and carts** (`world/rails.ts`, `mobs/carts.ts`, `server/mobs/cart.ts`): carts are vehicles of the mob manager. `rails.ts` is pure and shared.

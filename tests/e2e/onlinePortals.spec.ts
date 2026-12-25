@@ -15,7 +15,8 @@ const dim = (p: WebPlayer) => p.page.evaluate(() => { const g = window.__blockbo
 test('through a portal together, apart, and together again', async () => {
   test.setTimeout(240_000);
   await Promise.all([a.signUp(), b.signUp()]);
-  const info = await a.ask<ServerInfo>('createServer', { name: 'Gates', visibility: 'public', rules: { mode: 'survival', difficulty: 'peaceful' } });
+  // (Always the same world: where the portal over there finds room only 16 blocks off, the way back is more than 128 off up here, and leads through a new one, as in Java.)
+  const info = await a.ask<ServerInfo>('createServer', { name: 'Gates', visibility: 'public', rules: { mode: 'survival', difficulty: 'peaceful' }, seed: 'gates' });
   for (const p of [a, b]) await p.joinByCode(info.id);
   await Promise.all([a.playing(), b.playing()]);
   const room = app.room(info.id), over = room.server, dims = room.dimensions, hell = dims.get(NETHER)!.server;

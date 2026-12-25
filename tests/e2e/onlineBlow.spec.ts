@@ -23,6 +23,9 @@ test.beforeAll(async () => {
   await b.joinByCode(id);
   await b.playing();
   room = app.hub.rooms.get(id)!;
+  // (No horses and chickens that wander into the blow.)
+  room.server.mobs.spawning = false;
+  for (const m of [...room.server.mobs.mobs.values()]) room.server.mobs.remove(m);
   line.oneWay = ROUND / 2; line.jitter = 15;
   await a.joinByCode(id);
   await a.playing();
@@ -31,7 +34,7 @@ test.beforeAll(async () => {
 });
 test.afterAll(async () => { await Promise.all([a?.close(), b?.close()]); line?.close(); await app?.stop(); });
 
-interface Seen { /** When it first flashed red, and first had moved (ms after the click). */ flash: number; moved: number; /** How far it came, the way it was pushed, and how much of that it went back again. */ far: number; back: number; told: string[]; x: number; z: number }
+interface Seen { /** When it first flashed red, and first had moved (ms after the click). */ flash: number; moved: number; /** How far it came, the way it was pushed, and how much of that it went back again. */ far: number; back: number; told: string[]; x: number; z: number; way?: string }
 /** A real click, and what the page shows of whoever it meets, frame by frame. */
 async function strike(who: { name: string } | { mob: number }): Promise<Seen> {
   await a.page.evaluate((who) => {
@@ -50,7 +53,9 @@ async function strike(who: { name: string } | { mob: number }): Promise<Seen> {
     let far = 0, back = 0;
     for (const f of after) { const d = rec.from - f[2]; far = Math.max(far, d); back = Math.max(back, far - d); }
     const last = after.at(-1);
-    return { flash: when((f) => f[3] > 0), moved: when((f) => rec.from - f[2] > 0.05), far, back, told: rec.told, x: last[1], z: last[2] };
+    // The way it went, picture by picture, should it have come back.
+    const way = back > 0.1 ? after.filter((f: number[]) => f[0] < rec.hit + 1600).map((f: number[]) => `${Math.round(f[0] - rec.hit)}:${(rec.from - f[2]).toFixed(2)}`).join(' ') : undefined;
+    return { flash: when((f) => f[3] > 0), moved: when((f) => rec.from - f[2] > 0.05), far, back, told: rec.told, x: last[1], z: last[2], way };
   });
 }
 /** Face to face, two blocks apart, at rest. */

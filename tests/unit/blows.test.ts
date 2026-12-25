@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { foresee, thrown, type Blow, type Striker, type Struck } from '../../src/net/blows';
 import type { Connection } from '../../src/net/connection';
 import { Playback, type Nudge } from '../../src/net/playback';
+import { Random } from '../../src/world/gen/random';
 import { RemoteLink } from '../../src/net/RemoteLink';
 import { createPhysicsState, tickPhysics, type MoveInput } from '../../src/player/physics';
 import * as B from '../../src/world/blocks';
@@ -62,8 +63,9 @@ describe('a push shown before the news of it', () => {
   /**
    * Someone is struck at tick 40, going `going` a tick by themselves; the news is played back later than it happens, as
    * it would be on a far server. `off`: so much later than reckoned (ticks). `twice`: struck again so much later.
+   * `got`: how far the page of the struck had come by each tick of the server's.
    */
-  function watch(o: { news: boolean; off?: number; wrong?: number; going?: number; twice?: number }) {
+  function watch(o: { news: boolean; off?: number; wrong?: number; going?: number; twice?: number; got?: number[] }) {
     let now = 0;
     const path = thrown(flat(), body(), [[0, 2.5, 0.4], [0, 1, 0.5]]), pb = new Playback(() => now), seen: number[] = [], RTT = 5, going = o.going ?? 0;
     pb.add(1, 'player', 0, [0, 64, 0, 0, 0]);
@@ -75,7 +77,8 @@ describe('a push shown before the news of it', () => {
       const k = now - RTT;
       if (k >= 0 && k % 2 === 0) {
         pb.heard(k);
-        pb.sample(k, 'player', 1, o.news ? truth(k, 0) : 0, o.news ? truth(k, 1) : 64, o.news ? truth(k, 2) : going * k, [0, 0]);
+        const u = o.got ? o.got[k] : k;
+        pb.sample(k, 'player', 1, o.news ? truth(u, 0) : 0, o.news ? truth(u, 1) : 64, o.news ? truth(u, 2) : going * k, [0, 0]);
       }
       // (It takes effect there at tick 40: struck here at 40, less the way there, shown so much later.)
       if (now === 40 || (o.twice && now === 40 + o.twice)) push = pb.nudge(1, path, RTT + pb.delay - (o.off ?? 0));
@@ -112,6 +115,22 @@ describe('a push shown before the news of it', () => {
       expect(Math.max(...steps), `${off} late`).toBeLessThan(0.12);
       expect(seen[52] - seen[49], `${off} late`).toBeLessThan(-0.8); // the second shows at once as well
     }
+  });
+
+  it('stays smooth when the page of the struck stands still now and then and makes up for it', () => {
+    const backs: number[] = [];
+    for (let seed = 1; seed <= 60; seed++) {
+      const rng = new Random(seed), got: number[] = [];
+      for (let k = 0, hold = 0; k < 110; k++) { got.push(hold > 0 ? got[k - 1] : k); if (hold > 0) hold--; else if (rng.nextInt(7) === 0) hold = 1 + rng.nextInt(3); }
+      const { seen, far } = watch({ news: true, got });
+      let lo = 0, back = 0;
+      for (const z of seen) { lo = Math.min(lo, z); back = Math.max(back, z - lo); }
+      backs.push(back);
+      expect(seen.at(-1)).toBeCloseTo(far, 5);
+    }
+    // (Half a block and more, now and then, when the news is taken to come evenly.)
+    backs.sort((a, b) => a - b);
+    expect([backs[30] < 0.1, backs[57] < 0.3], backs.slice(-5).join(' ')).toEqual([true, true]);
   });
 
   it('goes back gently when no push ever comes and nothing is said about it', () => {
