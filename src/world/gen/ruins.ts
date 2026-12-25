@@ -1,7 +1,7 @@
 import * as B from '../blocks';
 import type { Horizontal } from '../blocks';
 import { hashFloat, hashInts, Random } from './random';
-import type { StructureChest } from './nether/structures/draw';
+import { meets, type Box, type StructureChest } from './nether/structures/draw';
 
 /**
  * Ruined portals (vanilla RuinedPortalStructure and RuinedPortalPiece; the
@@ -176,6 +176,16 @@ export class Ruins {
     const corners = [[x, z], [x1, z], [x, z1], [x1, z1]].map(([a, b]) => this.site.column(a, b));
     for (; y > lowest; y--) { let n = 0; for (const solid of corners) if (solid(y)) n++; if (n >= 3) return y; }
     return s.place === 'nether' || s.place === 'deep' ? null : y;
+  }
+
+  /** What stands in the way of others there. */
+  boxes(b: Box): Box[] {
+    const out: Box[] = [], f = (v: number) => Math.floor(v / 16 / SPACING);
+    for (let rz = f(b.z0 - 64); rz <= f(b.z1 + 64); rz++) for (let rx = f(b.x0 - 64); rx <= f(b.x1 + 64); rx++) {
+      const p = this.region(rx, rz), box = p && { x0: p.x, y0: p.y - 2, z0: p.z, x1: p.x1, y1: p.y + p.design.h, z1: p.z1 };
+      if (box && meets(box, b)) out.push(box);
+    }
+    return out;
   }
 
   /** All that may have something in a chunk. */

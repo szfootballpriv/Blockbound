@@ -15,7 +15,8 @@ export const holds = (b: Box, x: number, y: number, z: number): boolean => x >= 
 /** What a structure leaves behind for the server: chests to fill, spawners, and those who live there. */
 export interface StructureChest { type: 'chest'; x: number; y: number; z: number; loot: string; seed: number }
 export interface StructureSpawner { type: 'spawner'; x: number; y: number; z: number; mob: string }
-export interface StructureMob { type: string; x: number; y: number; z: number; yaw: number; seed: number }
+/** `loot`: what a cart with a chest carries; `note`: what else is asked of it, by the name of the kind (a villager's trade, a leader). */
+export interface StructureMob { type: string; x: number; y: number; z: number; yaw: number; seed: number; loot?: string; note?: string }
 export interface Left { blockEntities: (StructureChest | StructureSpawner)[]; mobs: StructureMob[] }
 
 const VOLUME = 128 * 256;

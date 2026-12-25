@@ -68,6 +68,7 @@ export class Random {
     return this.nextUint() / 4294967296;
   }
   /** Integer in [0, n). */
+  pick<T>(of: readonly T[]): T { return of[this.nextInt(of.length)]; }
   nextInt(n: number): number {
     return Math.floor(this.next() * n);
   }

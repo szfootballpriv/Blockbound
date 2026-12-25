@@ -1,5 +1,5 @@
 import type { ChunkLight } from '../light';
-import type { Left } from './nether/structures/draw';
+import type { Remains as Left } from './structures/page';
 /** Result of generating one chunk column (transferable between threads). */
 export interface GeneratedChunk {
   cx: number;

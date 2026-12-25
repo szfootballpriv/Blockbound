@@ -2,7 +2,7 @@ import {
   CHUNK_SIZE, COLUMN_AREA, MAX_Y, MIN_Y, SECTIONS_PER_CHUNK, SECTION_SIZE, SECTION_VOLUME, SECTION_ZERO,
   columnIndex, sectionIndex,
 } from './constants';
-import type { Left } from './gen/nether/structures/draw';
+import type { Remains as Left } from './gen/structures/page';
 import { AIR, IS_OPAQUE } from './blocks';
 import { computeChunkLight, type ChunkLight } from './light';
 import type { PendingTick } from './ticks';

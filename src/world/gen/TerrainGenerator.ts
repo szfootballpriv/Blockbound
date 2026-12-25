@@ -8,6 +8,9 @@
  * version 4 has the caves, deepslate and ores of a world that begins at y -64.
  * Overworlds of the versions before keep all they have above y 0 and get such
  * depths below it (ChunkGenerator.under).
+ * version 5 has structures: villages, temples, dungeons and all the rest. Worlds
+ * of versions 2 to 4 get them as well, but only where nobody has been before
+ * (`explored`, WorldMeta.explored): that land is theirs as it was.
  * A superflat world is 100 more than the version its other dimensions are of.
  * What each dimension's terrain is made by; its other rules are in
  * world/dimensions.ts.
@@ -26,16 +29,16 @@ export { OverworldGenerator } from './OverworldGenerator';
 export { LegacyOverworldGenerator } from './legacy/OverworldV1';
 
 /** Generator version used for newly created worlds. */
-export const CURRENT_GENERATOR = 4;
+export const CURRENT_GENERATOR = 5;
 
-const GENERATORS: Record<string, (seed: number, version: number) => ChunkGenerator> = {
-  [OVERWORLD.id]: (seed, version) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version)),
+const GENERATORS: Record<string, (seed: number, version: number, explored?: string) => ChunkGenerator> = {
+  [OVERWORLD.id]: (seed, version, explored) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version, explored)),
   [NETHER.id]: (seed, version) => new NetherGenerator(seed, version % FLAT),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
 };
 
-export function createGenerator(dimension: string, seed: number, version = CURRENT_GENERATOR): ChunkGenerator {
+export function createGenerator(dimension: string, seed: number, version = CURRENT_GENERATOR, explored?: string): ChunkGenerator {
   const make = GENERATORS[dimension];
   if (!make) throw new Error(`Unknown dimension ${dimension}`);
-  return make(seed, version);
+  return make(seed, version, explored);
 }

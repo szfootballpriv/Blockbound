@@ -16,7 +16,9 @@ import { growTree, nestSpot, MAX_TREE_REACH, type TreeKind, type TreeSpec, type 
 import { ORE_FEATURES, placeBlob, type BlobFeature } from './features/ores';
 import { columnOver, CURRENT } from '../bubbles';
 import { Ruins, type RuinLand } from './ruins';
-import type { StructureChest } from './nether/structures/draw';
+import { readExplored, Structures } from './structures';
+import { KINDS } from './structures/kinds';
+import { Page, type Remains } from './structures/page';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 
 /**
@@ -38,7 +40,7 @@ import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
  *   6. lakes         small surface lakes in flat ground
  *   7. springs       water/lava sources in cave and cliff walls (they flow into
  *                    waterfalls once loaded; see fluidTicks)
- *  7b. ruins         3: ruined portals (ruins.ts)
+ *  7b. structures    5: villages, temples, dungeons (structures/index.ts); 3: ruined portals (ruins.ts)
  *   8. trees         13 tree / huge-mushroom shapes chosen per biome (features/trees.ts)
  *   9. vegetation    grass, ferns, flowers, tall plants, mushrooms, cacti, sugar cane,
  *                    lily pads, dead bushes
@@ -50,8 +52,8 @@ import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
  * in the 3x3 neighbouring chunks and validated with pure terrain queries, so a
  * chunk's content never depends on generation order.
  *
- * Reserved for later stages: structures (villages, mineshafts, ...) run between
- * steps 7 and 8; deep-dark and other cave biomes extend step 4.
+ * Worlds of versions 2 to 4 get the structures as well, but only where nobody
+ * has been (`explored`): there the depths come just before 7b.
  */
 
 const BORDER = 2; // climate is sampled for the chunk plus a 2-column border
@@ -136,11 +138,19 @@ export class OverworldGenerator implements ChunkGenerator {
   /** Ruined portals, in worlds that have them. */
   readonly ruins: Ruins | null;
 
-  constructor(readonly seed: number, readonly version = 2) {
+  /** Villages, temples, dungeons and all the rest, in worlds that have them. */
+  readonly structures: Structures | null;
+
+  constructor(readonly seed: number, readonly version = 2, explored?: string) {
     this.ruins = version < 3 ? null : new Ruins(seed, {
       land: (x, z) => ruinLand(this.climateAt(x, z).biome), surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z),
       cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
     });
+    const known = readExplored(explored);
+    this.structures = version < 5 && !known ? null : new Structures(KINDS, {
+      seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome,
+      wet: (x, z) => isWetHeight(this.climateAt(x, z).height), lake: (x, z, margin) => this.lakesNear(x, z, margin) !== null,
+    }, known, (b) => this.ruins?.boxes(b) ?? []);
     this.climate = new Climate(seed);
     this.whole = version >= 4;
     this.deep = new Deep(seed, { surface: (x, z) => this.surfaceAt(x, z), biome: (x, z) => this.climateAt(x, z).biome }, !this.whole);
@@ -394,8 +404,15 @@ export class OverworldGenerator implements ChunkGenerator {
       this.deep.springs(chunk, top, (x, z) => wet[(z + BORDER) * P + x + BORDER] > 0);
       this.deep.flows(chunk, (x, z) => Math.min(top(x, z), SEA_LEVEL), (x, y, z) => this.openAt(x, y, z, this.surfaceAt(x, z)));
     } else this.placeSprings(chunk, surf, wet);
-    // 7b. Ruined portals.
-    const chests: StructureChest[] = [];
+    if (!this.whole) {
+      const under = this.deep.under(cx, cz);
+      putUnder(chunk.sections, under.sections);
+      for (const t of under.fluidTicks!) chunk.fluidTicks.push(t);
+    }
+    // 7b. Structures, and ruined portals.
+    const page = this.structures && new Page(chunk, finalTop, this.seed);
+    if (page) this.structures!.draw(page);
+    const chests: Remains['blockEntities'] = page?.left.blockEntities ?? [];
     this.ruins?.draw({
       cx, cz, get: (x, y, z) => chunk.getWorld(x, y, z), chest: (c) => chests.push(c),
       set: (x, y, z, id) => { chunk.set(x - ox, y, z - oz, id); if (id === B.LAVA) chunk.fluidTicks.push(y << 8 | (z - oz) << 4 | (x - ox)); },
@@ -407,15 +424,9 @@ export class OverworldGenerator implements ChunkGenerator {
     // 10. Ice and snow.
     this.freeze(chunk, cols);
     // 11. Magma under water.
-    if (this.whole) this.deep.magma(chunk);
-    else {
-      if (this.version >= 3) this.placeMagma(chunk, surf);
-      const under = this.deep.under(cx, cz);
-      putUnder(chunk.sections, under.sections);
-      for (const t of under.fluidTicks!) chunk.fluidTicks.push(t);
-    }
+    if (this.whole) this.deep.magma(chunk); else if (this.version >= 3) this.placeMagma(chunk, surf);
 
-    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(new Set(chunk.fluidTicks)), ...(chests.length ? { left: { blockEntities: chests, mobs: [] } } : {}) };
+    return { cx, cz, sections: chunk.sections, biomes: chunk.biomes, fluidTicks: Int32Array.from(new Set(chunk.fluidTicks)), ...(chests.length || page?.left.mobs.length ? { left: { blockEntities: chests, mobs: page?.left.mobs ?? [] } } : {}) };
   }
 
   private makeBands(rng: Random): Uint16Array {
@@ -784,7 +795,7 @@ export class OverworldGenerator implements ChunkGenerator {
         if (used.has(key)) { ok = false; break; }
         if (!this.groundOk(x + fx, z + fz, s)) { ok = false; break; }
       }
-      if (!ok || this.ruins?.covers(x, z)) continue;
+      if (!ok || this.ruins?.covers(x, z) || this.structures?.covers(x, z)) continue;
       // Keep trunks apart (no two trees within 1 block of each other).
       for (let dz = -1; dz <= 2; dz++) for (let dx = -1; dx <= 2; dx++) used.add((x + dx) * 31 + (z + dz));
       out.push({ kind: choice.kind, x, y: s + 1, z, height: choice.height, salt: hash4(this.seed, x, s, z) });
