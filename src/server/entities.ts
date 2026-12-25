@@ -409,7 +409,7 @@ export class EntityManager {
   }
 
   /** Vanilla FallingBlockEntity.tick. */
-  private tickFalling(e: FallingBlock): void {
+  tickFalling(e: FallingBlock): void {
     e.time++;
     e.vy -= 0.04;
     const y0 = e.y;
@@ -461,7 +461,10 @@ export class EntityManager {
     this.spawnItem(e.x, e.y, e.z, { item: e.item, count: 1 });
   }
 
-  private tickItem(e: ItemEntity): void {
+  /** Do things alike that lie together become one? */
+  merging = true;
+
+  tickItem(e: ItemEntity): void {
     const w = this.world;
     if (e.pickupDelay > 0) e.pickupDelay--;
     const bx = Math.floor(e.x), bz = Math.floor(e.z);
@@ -514,7 +517,7 @@ export class EntityManager {
     if (e.age >= ITEM_LIFETIME || e.y < MIN_Y - 64) { this.remove(e); return; }
     // vanilla ItemEntity.tick: every other tick on entering another block, else every two seconds.
     const moved = Math.floor(e.x) !== Math.floor(e.sentX) || Math.floor(e.y) !== Math.floor(e.sentY) || Math.floor(e.z) !== Math.floor(e.sentZ);
-    if (e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
+    if (this.merging && e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
   }
 
   /** Merge with nearby identical stacks (vanilla ItemEntity.mergeWithNeighbours). */

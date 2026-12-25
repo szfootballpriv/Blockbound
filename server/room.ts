@@ -488,7 +488,7 @@ export class Room {
       try {
         // (Lines they left as they saw them stay what they were.)
         if (m.t === 'signText' && s.pen) { const { lines, shown } = s.pen; m.lines = m.lines.map((l, i) => (l === shown[i] ? lines[i] : l)); s.pen = undefined; }
-        this.dimensions.handle(id, m);
+        this.dimensions.handle(id, m, COUNTED.has(m.t) ? s.acted : undefined);
       } catch (e) {
         console.error(`A ${m.t} message failed:`, e);
       }
@@ -515,7 +515,7 @@ export class Room {
       case 'entityRemove': for (const id of msg.ids) s.moves.forget(id); break;
       case 'playerRemove': s.moves.forget(msg.id); break;
       // Their page is ahead of it by what has not come here yet.
-      case 'inventory': case 'menu': s.out.push({ ...msg, n: s.acted }); return;
+      case 'inventory': case 'menu': case 'stats': case 'useFinished': s.out.push({ ...msg, n: s.acted }); return;
     }
     s.out.push(s.account.filter ? this.tamed(s, msg) : msg);
   }

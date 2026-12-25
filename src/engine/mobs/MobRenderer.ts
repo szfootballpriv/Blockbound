@@ -1,6 +1,7 @@
 import { markGlow } from '../glow';
 import * as THREE from 'three';
 import type { MobEvent, MobExtra, MobState } from '../../game/protocol';
+import type { ArrowTarget } from '../../server/arrows';
 import {
   MOBS, MOB_DRAWING, MOB_INVISIBLE, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CONVERTING, MOB_INTERESTED, MOB_ON_FIRE, MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING, FROG_VARIANTS, CAT_VARIANTS, PARROT_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS,
   familyOf, horseCoat, seatOffset, KNEEL_DROP, LLAMA_COLOURS, type LlamaColour, type MobInteractView, type MobType, type RabbitVariant, type FoxVariant, type PandaGene, type FrogVariant, type ParrotVariant, type WolfVariant,
@@ -937,6 +938,18 @@ export class MobRenderer {
     if (!r || r.dying || r.hurtTime > 0 || r.sway || r.cart || r.extra?.vehicle !== undefined) return null;
     const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
     return { mob: true, x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, steady: d.steady };
+  }
+
+  /** Everyone a shot or a throw can strike. */
+  *targets(): Generator<ArrowTarget> {
+    for (const r of this.mobs.values()) {
+      if (r.dying || r.id === this.mount?.id) continue;
+      const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff), width = d.width * k, height = d.height * k;
+      yield { kind: 'mob', id: r.id, x: r.x, y: r.y, z: r.z, halfWidth: width / 2, height };
+      // (The head of a long one sticks out of its box: see GameServer.arrowTargets.)
+      const head = width * 0.35, ahead = d.nose * ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) - head;
+      if (ahead > 0) yield { kind: 'mob', id: r.id, x: r.x - Math.sin(r.yaw) * ahead, y: r.y, z: r.z - Math.cos(r.yaw) * ahead, halfWidth: head, height };
+    }
   }
 
   /**

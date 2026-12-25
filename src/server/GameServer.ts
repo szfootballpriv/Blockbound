@@ -126,6 +126,8 @@ export interface ServerPlayer {
   breaking: { x: number; y: number; z: number; startTick: number; /** The same by the clock on the wall (ms). */ startAt?: number } | null;
   /** Blocks it said it broke before their time had come: they break when it has. */
   late: { x: number; y: number; z: number; startTick: number; at: number; /** Which of their counted messages it was: not confirmed before it is done (see server/room.ts). */ n?: number }[];
+  /** What came of their latest messages: the ids of the things it made, from `from` up to but not including `to`. Their page has shown those already (see net/shadow.ts). */
+  made: { from: number; to: number; n: number; tick: number }[];
   /** Where it was at the last survival tick (vanilla xOld / zOld: thorny bushes hurt only while moving). */
   tickX: number;
   tickZ: number;
@@ -134,7 +136,7 @@ export interface ServerPlayer {
   /** The chest or barrel they are looking into: where, for its lid's sound. */
   lid: { key: string; kind: 'chest' | 'barrel'; x: number; y: number; z: number } | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
-  using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge } | null;
+  using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge; /** Since when, by the clock on the wall (ms). */ since?: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
   skin?: 'rival';
   /** How many ticks behind they see others (online). */
@@ -159,6 +161,8 @@ export interface ServerPlayer {
   levelRang: number;
   /** Items that cannot be used until the given tick. */
   cooldowns: Map<string, number>;
+  /** The same by the clock on the wall (ms), for those who play from elsewhere. */
+  coolBy: Map<string, number>;
   /** The last player who hurt them, for the death message (vanilla CombatTracker). */
   foe: { name: string; tick: number } | null;
   /** Other players this one's client knows: entity id to the look last sent. */
@@ -209,8 +213,8 @@ export function createServerPlayer(init: {
   return {
     id: init.id, name: init.name ?? 'Player', x: init.x, y: init.y, z: init.z, yaw: init.yaw ?? 0, pitch: init.pitch ?? 0,
     onGround: false, flying: init.gameMode === 'spectator' || (!!init.flying && init.gameMode === 'creative'), sprinting: false, sneaking: false, gameMode: init.gameMode, op: !!init.op, rank: init.rank ?? 0, tags: new Set(init.tags ?? []),
-    inventory, stats, breaking: null, late: [], menu: null, lid: null, using: null,
-    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), foe: null, others: new Map(),
+    inventory, stats, breaking: null, late: [], made: [], menu: null, lid: null, using: null,
+    lag: 0, entityId: 0, sprintSpent: false, airVy: 0, xpDelay: 0, lastCell: '', levelRang: -1000, cooldowns: new Map(), coolBy: new Map(), foe: null, others: new Map(),
     tracked: new Set(), sleeping: null, sleepTimer: 0, attackTicker: 0, tickX: NaN, tickZ: NaN, lastHeld: null, dimension: init.dimension ?? OVERWORLD.id, unsettled: 0, portal: { time: 0, wait: Math.max(0, Math.min(PLAYER_WAIT, Math.floor(init.portalWait ?? 0) || 0)) }, remount: null, spawnPoint: init.spawnPoint ?? null, shoulders: (init.shoulders ?? []).slice(0, 2), shoulderTick: 0, riding: null, teleportId: 0, sent: { spawners: new Map(), blockData: new Map(), stats: null, menuVersion: -1, invDirty: true, menuDirty: false }, send: init.send,
   };
 }
@@ -222,6 +226,12 @@ const DIFFICULTY_SET: ReadonlySet<string> = new Set(DIFFICULTIES);
 /** What a spectator may still send: moving and looking, closing screens, and operator settings. */
 const SPECTATOR_MESSAGES: ReadonlySet<ClientMessage['t']> = new Set<ClientMessage['t']>(['move', 'closeInventory', 'leaveBed', 'respawn', 'setDifficulty', 'selectSlot']);
 
+/** Ticks it takes to eat or drink something up; what is neither never is. */
+const mealTicks = (item: string): number => { const d = getItem(item); return d?.food ? d.food.ticks ?? EAT_TICKS : d?.use === 'drink' ? EAT_TICKS : Infinity; };
+/** So many ticks more than were counted here somebody far away may say they held something: on the way one message can overtake the time of another. */
+const HELD_SLACK = 4, MEAL_WAIT = 10;
+/** So much sooner than it should (ms) something may be used again by somebody far away. */
+const COOL_SLACK = 200;
 /** So many blocks may wait for their time to break (see breakBlock). */
 const MAX_LATE = 24;
 /** What nobody may do while a match counts down. */
@@ -711,7 +721,7 @@ export class GameServer {
     for (const l of due) {
       if (p.stats.dead || p.gameMode === 'spectator') continue;
       p.breaking = l;
-      this.breakBlock(p, l.x, l.y, l.z, true);
+      this.making(p, l.n, () => this.breakBlock(p, l.x, l.y, l.z, true));
     }
     p.breaking = now;
   }
@@ -778,11 +788,25 @@ export class GameServer {
     }
   }
 
-  handle(playerId: string, msg: ClientMessage): void {
+  /** `n`: which of their counted messages this is, for those who play from elsewhere. */
+  handle(playerId: string, msg: ClientMessage, n?: number): void {
     const p = this.players.get(playerId);
     if (!p) return;
-    this.handleMessage(p, msg);
+    this.making(p, n, () => this.handleMessage(p, msg));
     this.flush(p);
+  }
+
+  /** What this brings into the world is of a player's message `n`: they are told so, for they have seen it already. */
+  private making(p: ServerPlayer, n: number | undefined, what: () => void): void {
+    const { ids } = this.entities, from = ids.next;
+    what();
+    if (n === undefined || ids.next === from) return;
+    p.made = p.made.filter((m) => m.tick > this.tickCount - 5);
+    p.made.push({ from, to: ids.next, n, tick: this.tickCount });
+  }
+  private ownOf(p: ServerPlayer, id: number): { own?: number } {
+    for (const m of p.made) if (id >= m.from && id < m.to) return { own: m.n };
+    return {};
   }
 
   /** They took a slot of the hotbar while they could do nothing: their page must hear that it is still the other. */
@@ -900,9 +924,11 @@ export class GameServer {
         if (Number.isFinite(msg.yaw) && Number.isFinite(msg.pitch) && this.withHand(p, msg.hand, () => this.useItem(p, msg.yaw, msg.pitch, msg.hand))) this.playerSync.event(p, msg.hand === 'off' ? 'swingOff' : 'swing');
         return;
       case 'stopUse':
+        if (p.using) p.using.ticks = this.heldFor(p.using, msg.ticks);
         // Letting go of a drawn bow looses the arrow (vanilla releaseUsingItem); anything else is cancelled.
         if (p.using?.item === 'blockbound:bow') this.releaseBow(p);
         else if (p.using && getItem(p.using.item)?.loads) this.loadCrossbow(p);
+        else if (p.using && mealTicks(p.using.item) <= p.using.ticks) this.finishUsing(p);
         else if (p.using) this.stopUsing(p, false);
         return;
       case 'respawn':
@@ -1302,8 +1328,12 @@ export class GameServer {
 
   /** Keep an item from being used for a while (vanilla ItemCooldowns). */
   setCooldown(p: ServerPlayer, item: string, ticks: number): void {
-    if (ticks > 0) p.cooldowns.set(item, this.tickCount + ticks); else p.cooldowns.delete(item);
+    if (ticks > 0) { p.cooldowns.set(item, this.tickCount + ticks); p.coolBy.set(item, performance.now() + ticks * 50); } else { p.cooldowns.delete(item); p.coolBy.delete(item); }
     p.send({ t: 'cooldown', item, ticks });
+  }
+  /** Must it still rest? (For those far away also by the clock on the wall, and not to the moment: two messages need not take equally long.) */
+  private cooling(p: ServerPlayer, item: string): boolean {
+    return (p.cooldowns.get(item) ?? 0) > this.tickCount && !(this.guard && performance.now() > (p.coolBy.get(item) ?? Infinity) - COOL_SLACK);
   }
 
   /**
@@ -1931,8 +1961,8 @@ export class GameServer {
 
   private startUsing(p: ServerPlayer, hand: Hand): void {
     const slot = p.inventory.handSlot(hand), s = p.inventory.at(slot);
-    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0 }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
-    if (s && (p.cooldowns.get(s.item) ?? 0) > this.tickCount) { p.send({ t: 'useFinished', done: false }); return; }
+    const start = () => { p.using = { hand, slot, item: s!.item, ticks: 0, since: performance.now() }; if (getItem(s!.item)?.use === 'block') this.sound('item.shield.raise', p.x, p.y + 1, p.z, 0.5, 0.9 + Math.random() * 0.2); };
+    if (s && this.cooling(p, s.item)) { p.send({ t: 'useFinished', done: false }); return; }
     if (s && (getItem(s.item)?.use === 'block' || getItem(s.item)?.use === 'spear')) { start(); return; }
     // A bow draws when there is an arrow to shoot, or always in creative (vanilla BowItem.use).
     if (s?.item === 'blockbound:bow') {
@@ -2062,9 +2092,21 @@ export class GameServer {
       if (u.ticks === begun || u.ticks === half) { if (u.ticks === begun && enchantLevel(s, 'quick_charge')) this.sound('item.crossbow.quick_charge', p.x, p.y + 1, p.z, 0.5); else this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, u.ticks === begun ? 0 : 1); }
       return;
     }
-    const food = getItem(s.item)?.food;
-    if (++u.ticks < (food?.ticks ?? EAT_TICKS)) return;
-    const potion = getItem(s.item)?.potion;
+    // (Whoever is far away says themselves when they are done; only if nothing is heard of it, it is over by the count here.)
+    if (++u.ticks >= mealTicks(u.item) + (this.guard ? MEAL_WAIT : 0)) this.finishUsing(p);
+  }
+
+  /** For how long something has been in use: as long as whoever is far away says, if it can be so long. */
+  private heldFor(u: NonNullable<ServerPlayer['using']>, said: number | undefined): number {
+    if (!this.guard || said === undefined) return u.ticks;
+    return Math.min(said, Math.max(u.ticks, Math.floor((performance.now() - (u.since ?? Infinity)) / 50)) + HELD_SLACK);
+  }
+
+  /** It is eaten or drunk up. */
+  private finishUsing(p: ServerPlayer): void {
+    const u = p.using!, s = p.inventory.at(u.slot);
+    if (!s || s.item !== u.item) { this.stopUsing(p, false); return; }
+    const food = getItem(s.item)?.food, potion = getItem(s.item)?.potion;
     if (potion) {
       // vanilla PotionItem.finishUsingItem: feel it, and keep the bottle.
       this.drinkPotion(p, potion);
@@ -2297,7 +2339,7 @@ export class GameServer {
         }
         if ((e.x - p.x) ** 2 + (e.z - p.z) ** 2 > range2) continue;
         p.tracked.add(e.id);
-        p.send({ t: 'entityAdd', entity: e.state() });
+        p.send({ t: 'entityAdd', entity: e.state(), ...this.ownOf(p, e.id) });
       }
       const data: number[] = [];
       for (const e of moved) if (p.tracked.has(e.id)) data.push(e.id, e.x, e.y, e.z);
@@ -2801,7 +2843,7 @@ export class GameServer {
    */
   throwHeld(p: ServerPlayer, yaw: number, pitch: number): boolean {
     const stack = p.inventory.selectedStack();
-    if (!stack || p.stats.dead || p.gameMode === 'spectator' || (p.cooldowns.get(stack.item) ?? 0) > this.tickCount) return false;
+    if (!stack || p.stats.dead || p.gameMode === 'spectator' || this.cooling(p, stack.item)) return false;
     const cp = Math.cos(pitch);
     const t = this.entities.spawnThrown(stack.item, p.x, p.y + eyeHeight(p.sneaking) - 0.1, p.z);
     t.owner = p.id;
@@ -3004,7 +3046,7 @@ export class GameServer {
       for (const m of mobs.mobs.values()) {
         if (p.tracked.has(m.id) || (m.x - p.x) ** 2 + (m.z - p.z) ** 2 > range2) continue;
         p.tracked.add(m.id);
-        p.send({ t: 'mobAdd', mob: m.state() });
+        p.send({ t: 'mobAdd', mob: m.state(), ...this.ownOf(p, m.id) });
       }
       const data: number[] = [];
       for (const m of moved) if (p.tracked.has(m.id)) data.push(m.id, m.x, m.y, m.z, m.yaw, m.headYaw, m.pitch);
@@ -3414,10 +3456,9 @@ export class GameServer {
   private harvestBerries(x: number, y: number, z: number): number {
     const age = B.BERRY_AGE[this.world.getBlock(x, y, z)];
     if (!(age >= 2)) return 0;
-    const n = 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
     this.world.setBlock(x, y, z, B.SWEET_BERRY_BUSH[1]);
     this.fx('pickBerries', x + 0.5, y + 0.5, z + 0.5);
-    return n;
+    return 1 + this.rng.nextInt(2) + (age === 3 ? 1 : 0);
   }
 
   /**

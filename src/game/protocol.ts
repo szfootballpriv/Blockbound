@@ -373,7 +373,8 @@ export type ClientMessage =
   | { t: 'useItem'; yaw: number; pitch: number; hand?: Hand }
   /** Write a name on the held name tags (empty: wipe it off). */
   | { t: 'anvilName'; name: string }
-  | { t: 'stopUse' }
+  /** `ticks`: how long it was in use by the player's own count (those far from the server). */
+  | { t: 'stopUse'; ticks?: number }
   | { t: 'respawn' }
   /** Get out of bed (the "Leave Bed" button). */
   | { t: 'leaveBed' }
@@ -403,7 +404,8 @@ export type ServerMessage =
   | { t: 'portalRest' }
   | { t: 'weather'; raining: boolean; thundering: boolean }
   | { t: 'actionRejected'; action: ClientMessage['t']; reason: string }
-  | { t: 'entityAdd'; entity: EntityState }
+  /** `own`: it came of the player's own message of that number (those far from the server). */
+  | { t: 'entityAdd'; entity: EntityState; own?: number }
   /** Positions of tracked entities that moved this tick: [id, x, y, z, ...]. */
   | { t: 'entityMoves'; data: number[] }
   | { t: 'entityRemove'; ids: number[] }
@@ -411,7 +413,7 @@ export type ServerMessage =
   | { t: 'itemPickup'; id: number; playerId: string; count: number; /** A mob took it rather than a player. */ mobId?: number }
   /** A mob is breaking a block (a zombie at a door): crack stage 0-9, or -1 when it stops (vanilla destroyBlockProgress). */
   | { t: 'blockCrack'; id: number; x: number; y: number; z: number; stage: number }
-  | { t: 'stats'; stats: StatsSnapshot }
+  | { t: 'stats'; stats: StatsSnapshot; n?: number }
   /** You were hurt; `dir` is the world angle (degrees, atan2(dz, dx)) towards the attacker, for the camera tilt (vanilla hurtDir). */
   | { t: 'hurt'; amount: number; cause: DamageCause; dir?: number }
   /** You were knocked back: your motion from now on (vanilla ClientboundSetEntityMotionPacket). */
@@ -429,7 +431,7 @@ export type ServerMessage =
   | { t: 'playerMoves'; data: number[] }
   | { t: 'playerData'; id: number; flags: number; look?: PlayerLook }
   | { t: 'playerEvent'; id: number; event: PlayerEvent }
-  | { t: 'mobAdd'; mob: MobState }
+  | { t: 'mobAdd'; mob: MobState; own?: number }
   /** Tracked mobs that moved or turned this tick: [id, x, y, z, yaw, headYaw, pitch, ...]. */
   | { t: 'mobMoves'; data: number[] }
   /** A mob's flags changed (fire, sheared, aggression), or its equipment, riding or effects (`extra`, sent whole). */
@@ -450,7 +452,7 @@ export type ServerMessage =
   /** Steering from afar: how the mount stood after the `n`th tick of our keys (see mobs/reins.ts); without `s` it goes where it likes. */
   | { t: 'rode'; id: number; n: number; s?: number[] }
   /** Eating finished (or was cancelled when `done` is false). */
-  | { t: 'useFinished'; done: boolean }
+  | { t: 'useFinished'; done: boolean; n?: number }
   | { t: 'toolBroke'; item: string }
   | { t: 'difficulty'; difficulty: Difficulty; locked: boolean }
   /** The player's game mode changed (a hardcore player who died now spectates). */

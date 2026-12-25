@@ -1,0 +1,267 @@
+import { describe, expect, it } from 'vitest';
+import { afar as far, type AfarOptions } from './afar';
+import type { ServerMessage } from '../../src/game/protocol';
+import { Inventory, type ItemStack } from '../../src/inventory/Inventory';
+import * as B from '../../src/world/blocks';
+import type { World } from '../../src/world/World';
+
+/**
+ * What the player does with the things in their hands, far from the server:
+ * seen and heard at once, once only, and in the end just as the server has it.
+ */
+const DOWN = -Math.PI / 2 + 0.01;
+const afar = (o: AfarOptions = {}) => far({ guard: true, ...o });
+type Far = ReturnType<typeof afar>;
+const give = (f: Far, ...s: (ItemStack | string | null)[]): void => {
+  s.forEach((x, i) => { f.p.inventory.slots[i] = typeof x === 'string' ? { item: `blockbound:${x}`, count: 1 } : x && { ...x, item: `blockbound:${x.item}` }; });
+  f.server.markInv(f.p);
+  f.settle();
+  f.heard.length = f.news.length = 0;
+};
+const bag = (f: Far) => f.game.inventory.slots.map((s) => (s ? `${s.item.slice(11)}${s.count > 1 ? ` ${s.count}` : ''}` : '')).slice(0, 5);
+const fx = (f: Far, kind: string) => f.heard.filter((m: ServerMessage) => (m.t === 'fx' && m.kind === kind) || (m.t === 'sound' && m.name === kind)).length;
+/** The page and the server have the same in the bag and in the blocks around. */
+const same = (f: Far): void => {
+  expect(Inventory.from(f.game.inventory).snapshot()).toEqual(f.p.inventory.snapshot());
+  for (let x = -6; x <= 6; x++) for (let z = -9; z <= 6; z++) for (let y = 62; y <= 68; y++) if (f.theirs.getBlock(x, y, z) !== f.world.getBlock(x, y, z)) throw new Error(`${x},${y},${z}: the page has ${B.getBlock(f.theirs.getBlock(x, y, z)).name}, the server ${B.getBlock(f.world.getBlock(x, y, z)).name}`);
+  expect(f.link.wrongGuesses).toBe(0);
+  // Everything there is, and nothing twice.
+  const all = [...f.server.entities.all()].filter((e) => e.kind !== 'xp');
+  expect([...f.things.values()].map((e) => `${e.kind} ${e.stack.item} ${e.stack.count}`).sort()).toEqual(all.map((e) => { const s = e.state(); return `${s.kind} ${s.stack.item} ${s.stack.count}`; }).sort());
+  for (const e of all) expect(Math.min(...[...f.things.values()].map((o) => Math.hypot(o.x - e.x, o.y - e.y, o.z - e.z)))).toBeLessThan(0.05);
+};
+const at = (f: Far, pitch: number, yaw = 0) => { f.game.pitch = f.p.pitch = pitch; f.game.yaw = f.p.yaw = yaw; };
+
+describe('blocks and what one does to them', () => {
+  it('pours a bucket out and fills it again', () => {
+    const f = afar();
+    give(f, 'water_bucket');
+    at(f, -0.9);
+    f.act({ t: 'useItem', yaw: 0, pitch: -0.9 });
+    expect(bag(f)[0]).toBe('bucket');
+    const z = [0, -1, -2, -3].find((z) => f.theirs.getBlock(0, 64, z) === B.WATER);
+    expect(z).toBeDefined();
+    expect(fx(f, 'emptyWater')).toBe(1);
+    f.run(3);
+    f.act({ t: 'useItem', yaw: 0, pitch: -0.9 });
+    expect(bag(f)[0]).toBe('water_bucket');
+    expect(f.theirs.getBlock(0, 64, z!)).toBe(B.AIR);
+    f.run(60);
+    expect([fx(f, 'emptyWater'), fx(f, 'fillWater')]).toEqual([1, 1]);
+    same(f);
+  });
+
+  const on = (build: (w: World) => void, held: (ItemStack | string)[], face: number, sees: (w: World, f: Far) => void, sounds: string, y = 63) => {
+    const f = afar({ build });
+    give(f, ...held);
+    f.act({ t: 'placeBlock', x: 0, y, z: -2, face });
+    sees(f.theirs, f);
+    expect(fx(f, sounds)).toBe(1);
+    f.run(40);
+    expect(fx(f, sounds)).toBe(1);
+    same(f);
+    return f;
+  };
+  it('tills the ground', () => { on(() => undefined, ['iron_hoe'], 2, (w) => expect(B.FARMLAND_MOISTURE[w.getBlock(0, 63, -2)]).toBeGreaterThanOrEqual(0), 'till'); });
+  it('strips a log', () => { on((w) => w.setBlock(0, 64, -2, B.blockByName('blockbound:oak_log')!.id), ['iron_axe'], 4, (w) => expect(B.getBlock(w.getBlock(0, 64, -2)).name).toBe('blockbound:stripped_oak_log'), 'strip', 64); });
+  it('lights a fire', () => { on(() => undefined, ['flint_and_steel'], 2, (w) => expect(B.FIRE_AGE[w.getBlock(0, 64, -2)]).toBeGreaterThanOrEqual(0), 'ignite'); });
+  it('sets a door', () => { on(() => undefined, [{ item: 'oak_door', count: 3 }], 2, (w, f) => { expect(B.DOOR_STATE[w.getBlock(0, 64, -2)]?.half).toBe('lower'); expect(B.DOOR_STATE[w.getBlock(0, 65, -2)]?.half).toBe('upper'); expect(bag(f)[0]).toBe('oak_door 2'); }, 'place'); });
+  it('fills a bottle at a cauldron', () => { on((w) => w.setBlock(0, 64, -2, B.CAULDRONS[3]), [{ item: 'glass_bottle', count: 2 }], 2, (w, f) => { expect(w.getBlock(0, 64, -2)).toBe(B.CAULDRONS[2]); expect(bag(f).slice(0, 2)).toEqual(['glass_bottle', 'water_potion']); }, 'fillBottle', 64); });
+  it('puts bread on a shelf, and it is there for all to see', () => {
+    const f = on((w) => w.setBlock(0, 64, -2, B.BLOCKS.find((b) => B.IS_SHELF[b.id] && b.facing === 'south')!.id), ['bread'], 4, (_, f) => { expect(bag(f)[0]).toBe(''); const d = f.heard.filter((m) => m.t === 'blockData').at(-1); expect(d && 'data' in d && JSON.stringify(d.data)).toContain('bread'); }, 'shelfPut', 64);
+    expect(f.heard.filter((m) => m.t === 'blockData').length).toBeLessThanOrEqual(2);
+  });
+  it('picks berries: the bush is bare at once, how many fall is for the server to say', () => {
+    const f = on((w) => { w.setBlock(0, 63, -2, B.GRASS_BLOCK); w.setBlock(0, 64, -2, B.SWEET_BERRY_BUSH[3]); }, [], 2, (w) => expect(w.getBlock(0, 64, -2)).toBe(B.SWEET_BERRY_BUSH[1]), 'pickBerries', 64);
+    expect(f.news.length).toBe(1);
+  });
+  it('uses bone meal at once, and waits to see what grows', () => {
+    const f = afar({ build: (w) => { w.setBlock(0, 63, -2, B.FARMLAND[7]); w.setBlock(0, 64, -2, B.WHEAT[0]); } });
+    give(f, { item: 'bone_meal', count: 5 });
+    f.act({ t: 'placeBlock', x: 0, y: 64, z: -2, face: 2 });
+    expect(bag(f)[0]).toBe('bone_meal 4');
+    expect(fx(f, 'bonemeal')).toBe(1);
+    expect(f.theirs.getBlock(0, 64, -2)).toBe(B.WHEAT[0]);
+    f.run(20);
+    expect(fx(f, 'bonemeal')).toBe(1);
+    expect(B.CROP_AGE[f.theirs.getBlock(0, 64, -2)]).toBeGreaterThan(1);
+    same(f);
+  });
+  it('puts armor on from the hand', () => {
+    const f = afar();
+    give(f, 'iron_chestplate');
+    f.act({ t: 'useItem', yaw: 0, pitch: 0 });
+    expect(bag(f)[0]).toBe('');
+    expect(f.game.inventory.armor?.[1]?.item).toBe('blockbound:iron_chestplate');
+    f.run(20);
+    expect(fx(f, 'equip')).toBe(1);
+    same(f);
+  });
+  it('takes back what the server will not have', () => {
+    const f = afar();
+    give(f, 'water_bucket', { item: 'snowball', count: 4 });
+    at(f, -0.9);
+    // Somebody took it out of their hands a moment ago.
+    f.p.inventory.slots[0] = null;
+    f.p.inventory.slots[1] = null;
+    f.server.markInv(f.p);
+    f.act({ t: 'useItem', yaw: 0, pitch: -0.9 }, { t: 'selectSlot', slot: 1 }, { t: 'useItem', yaw: 0, pitch: 0.2 });
+    expect(f.things.size).toBe(1);
+    f.run(60);
+    expect(f.things.size).toBe(0);
+    expect(bag(f).join('')).toBe('');
+    for (let z = -5; z < 3; z++) expect(f.theirs.getBlock(0, 64, z)).toBe(B.AIR);
+  });
+});
+
+describe('what flies', () => {
+  for (const seed of [1, 2, 3]) {
+    it(`throws snowballs: one leaves the hand, one breaks (${seed})`, () => {
+      const f = afar({ seed, uneven: 2 });
+      give(f, { item: 'snowball', count: 16 });
+      at(f, 0.1);
+      for (let i = 0; i < 3; i++) {
+        f.act({ t: 'useItem', yaw: 0, pitch: 0.1 });
+        expect(f.things.size).toBe(1);
+        expect(bag(f)[0]).toBe(`snowball ${15 - i}`);
+        f.run(50);
+        expect(f.things.size).toBe(0);
+      }
+      expect([f.news.length, fx(f, 'eggThrow'), fx(f, 'thrownBreak')]).toEqual([3, 3, 3]);
+      same(f);
+    });
+    it(`shoots a bow as far as it was drawn (${seed})`, () => {
+      const f = afar({ seed, uneven: 2, build: (w) => { for (let y = 64; y < 68; y++) for (let x = -3; x <= 3; x++) w.setBlock(x, y, -9, B.STONE); } });
+      give(f, 'bow', { item: 'arrow', count: 9 });
+      at(f, 0.05);
+      f.act({ t: 'startUse' });
+      f.run(24);
+      f.act({ t: 'stopUse' });
+      expect(f.things.size).toBe(1);
+      expect(bag(f)[1]).toBe('arrow 8');
+      f.run(6);
+      const [e] = f.things.values();
+      expect(e.inGround).toBe(true); // it struck before the server had even let go of the string
+      f.run(60);
+      expect([f.news.length, fx(f, 'bowShoot'), fx(f, 'arrowHit')]).toEqual([1, 1, 1]);
+      same(f);
+    });
+    it(`loads a crossbow and shoots it (${seed})`, () => {
+      const f = afar({ seed, build: (w) => { for (let y = 64; y < 68; y++) for (let x = -3; x <= 3; x++) w.setBlock(x, y, -9, B.STONE); } });
+      give(f, 'crossbow', { item: 'arrow', count: 9 });
+      at(f, 0.05);
+      f.act({ t: 'startUse' });
+      f.run(26);
+      f.act({ t: 'stopUse' });
+      expect(f.game.inventory.slots[0]?.loaded).toBe('arrow');
+      f.run(2);
+      f.act({ t: 'useItem', yaw: 0, pitch: 0.05 });
+      expect(f.things.size).toBe(1);
+      expect(f.game.inventory.slots[0]?.loaded).toBeUndefined();
+      f.run(60);
+      expect([f.news.length, fx(f, 'crossbowShoot'), fx(f, 'crossbowLoad')]).toEqual([1, 1, 3]);
+      same(f);
+    });
+    it(`drops what is in the hand (${seed})`, () => {
+      const f = afar({ seed, uneven: 2 });
+      give(f, { item: 'dirt', count: 5 });
+      at(f, 0.3);
+      f.act({ t: 'drop', all: false });
+      f.run(2);
+      f.act({ t: 'drop', all: true });
+      expect(f.things.size).toBe(2);
+      const last = new Map<number, number[]>(), jumps: number[] = [];
+      f.run(30, () => { for (const [id, e] of f.things) { const o = last.get(id); if (o) jumps.push(Math.hypot(e.x - o[0], e.y - o[1], e.z - o[2])); last.set(id, [e.x, e.y, e.z]); } });
+      expect(Math.max(...jumps)).toBeLessThan(0.8); // on their way, never put somewhere else
+      f.run(90);
+      expect(f.game.inventory.slots[0] === null).toBe(f.p.inventory.slots[0] === null);
+      same(f);
+    });
+  }
+  it('gives what is in a block the moment it breaks', () => {
+    const f = afar();
+    f.act({ t: 'startBreak', x: 0, y: 63, z: -3 });
+    f.run(20);
+    f.act({ t: 'breakBlock', x: 0, y: 63, z: -3 });
+    expect(f.things.size).toBe(1);
+    f.run(40);
+    expect(f.news.length).toBe(1);
+    same(f);
+  });
+  it('throws a pearl, and is where it lands when it lands', () => {
+    const f = afar({ way: 3 });
+    give(f, { item: 'ender_pearl', count: 4 });
+    at(f, 0.3);
+    f.act({ t: 'useItem', yaw: 0, pitch: 0.3 });
+    expect(f.heard.filter((m) => m.t === 'cooldown').length).toBe(1);
+    let gone = -1, there = -1, n = 0;
+    f.run(80, () => { n++; if (gone < 0 && !f.things.size) gone = n; if (there < 0 && f.heard.some((m) => m.t === 'teleport')) there = n; });
+    expect(there).toBeGreaterThan(0);
+    expect(Math.abs(gone - there)).toBeLessThanOrEqual(2);
+    expect([f.news.length, f.heard.filter((m) => m.t === 'cooldown').length]).toEqual([1, 1]);
+  });
+  it('casts a rod and reels it in', () => {
+    const f = afar();
+    give(f, 'fishing_rod');
+    at(f, -0.2);
+    f.act({ t: 'useItem', yaw: 0, pitch: -0.2 });
+    expect(f.things.size).toBe(1);
+    f.run(40);
+    expect(f.things.size).toBe(1);
+    same(f);
+    f.act({ t: 'useItem', yaw: 0, pitch: -0.2 });
+    expect(f.things.size).toBe(0);
+    f.run(40);
+    expect([f.news.length, fx(f, 'cast'), fx(f, 'reel')]).toEqual([1, 1, 1]);
+    same(f);
+  });
+  it('puts a boat down, and steps into it', () => {
+    const f = afar();
+    give(f, 'motor_boat');
+    at(f, DOWN / 2);
+    f.act({ t: 'useItem', yaw: 0, pitch: DOWN / 2 });
+    const adds = () => f.heard.flatMap((m) => (m.t === 'mobAdd' ? [m.mob] : []));
+    expect(adds().length).toBe(1);
+    expect(bag(f)[0]).toBe('');
+    // Asked for by the only name it has yet.
+    f.act({ t: 'interact', id: adds()[0].id });
+    f.run(30);
+    expect(adds().length).toBe(2);
+    expect(f.heard.filter((m) => m.t === 'entityRemove').length).toBe(1);
+    expect(f.p.riding).toBe(adds()[1].id);
+  });
+});
+
+describe('meals', () => {
+  it('eats a loaf in its time, however far away the server is', () => {
+    const f = afar({ way: 5, uneven: 3 });
+    f.p.stats.food = 10;
+    give(f, { item: 'bread', count: 3 });
+    f.act({ t: 'startUse' });
+    let n = 0;
+    while (!f.heard.some((m) => m.t === 'useFinished') && n < 100) { f.run(1); n++; }
+    expect(n).toBeGreaterThanOrEqual(31);
+    expect(n).toBeLessThanOrEqual(33);
+    expect(bag(f)[0]).toBe('bread 2');
+    expect(f.game.stats!.food).toBe(15);
+    // The next at once.
+    f.act({ t: 'startUse' });
+    f.run(70);
+    expect(f.heard.filter((m) => m.t === 'useFinished').length).toBe(2);
+    expect(bag(f)[0]).toBe('bread');
+    expect(f.p.stats.food).toBe(20);
+    expect(f.game.stats!.food).toBe(20);
+    same(f);
+  });
+  it('is not done when it is broken off', () => {
+    const f = afar();
+    f.p.stats.food = 10;
+    give(f, { item: 'bread', count: 3 });
+    f.act({ t: 'startUse' });
+    f.run(20);
+    f.act({ t: 'stopUse' });
+    f.run(40);
+    expect(f.p.stats.food).toBe(10);
+    same(f);
+  });
+});
