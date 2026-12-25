@@ -404,7 +404,7 @@ export class OnlineMenus {
       const world = r.mode !== 'arena';
       if (listing) { commands(); return; }
       box.innerHTML = `${kind === 'arena' ? '' : `<button class="btn" data-rule="mode">Mode: ${MODE_NAMES[r.mode]}</button>`}${world ? `<button class="btn" data-rule="difficulty"${r.mode === 'hardcore' ? ' disabled' : ''}>Difficulty: ${DIFFICULTY_NAMES[r.mode === 'hardcore' ? 'hard' : r.difficulty]}</button>
-        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${own ? `<div class="net-pair"><button class="btn" data-rule="commands">Commands...</button><button class="btn" data-rule="commandBlocks">Command Blocks: ${onOff(r.commandBlocks !== false)}</button></div>` : ''}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
+        <button class="btn" data-rule="pvp"${r.mode === 'lifesteal' ? ' disabled' : ''}>Player Combat: ${onOff(r.pvp || r.mode === 'lifesteal')}</button><button class="btn" data-rule="keepInventory">Keep Items on Death: ${onOff(r.keepInventory)}</button><button class="btn" data-rule="combatLog">Combat Logging: ${r.combatLog ? 'Deadly (15 s)' : 'Allowed'}</button>${this.field('border', 'Border (blocks from the middle)', { value: r.border ? String(r.border) : '', max: 7, place: 'Off' })}${this.field('maces', 'Mace Limit (how many can be crafted)', { value: r.maces ? String(r.maces) : '', max: 3, place: 'Off' })}${own ? `<div class="net-pair"><button class="btn" data-rule="commands">Commands...</button><button class="btn" data-rule="commandBlocks">Command Blocks: ${onOff(r.commandBlocks !== false)}</button></div>` : ''}${NOTES[r.mode] ? `<p class="mc-text net-text grey" data-testid="mode-note">${NOTES[r.mode]}</p>` : ''}` : '<button class="btn" data-rule="kit">Arena &amp; Kit...</button>'}`;
       const press = (k: string, f: () => void) => box.querySelector(`[data-rule=${k}]`)?.addEventListener('click', () => { f(); draw(); drawMore(); });
       press('mode', () => { r.mode = next(kind === 'new' ? SERVER_MODES : SERVER_MODES.filter((m) => m !== 'arena'), r.mode); });
       press('difficulty', () => { r.difficulty = next(DIFFICULTIES, r.difficulty); });
@@ -413,6 +413,8 @@ export class OnlineMenus {
       press('combatLog', () => { r.combatLog = !r.combatLog; });
       press('commandBlocks', () => { r.commandBlocks = r.commandBlocks === false; });
       press('commands', () => { listing = true; });
+      const maces = box.querySelector<HTMLInputElement>('[name=maces]');
+      if (maces) { maces.inputMode = 'numeric'; maces.addEventListener('input', () => { maces.value = maces.value.replace(/\D/g, ''); r.maces = Number(maces.value) || 0; }); }
       const far = box.querySelector<HTMLInputElement>('[name=border]');
       if (far) { far.inputMode = 'numeric'; far.addEventListener('input', () => { far.value = far.value.replace(/\D/g, ''); r.border = Number(far.value) || 0; }); }
     };

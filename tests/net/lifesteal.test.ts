@@ -101,6 +101,34 @@ it('hardcore: one life, then only watching, after coming back too; the owner can
   a.close(); b.close();
 }, 40_000);
 
+it('mace limit: told to all, kept through a restart of the room, and changed by the owner', async () => {
+  const [a, b] = await two('Smith_1', 'Smith_2');
+  const s = await open(a, 'Maces', { mode: 'lifesteal', maces: 1 });
+  expect(s.rules.maces).toBe(1);
+  await a.join(s.id); await b.join(s.id);
+  await until(() => a.stats && b.stats);
+  const craft = async (n: NetPlayer) => {
+    n.now({ t: 'openInventory' } as never);
+    await until(() => app.body(n).menu, 2000, 'the crafting grid');
+    const p = app.body(n), m = p.menu!;
+    m.slots[1] = { item: 'blockbound:heavy_core', count: 1 }; m.slots[3] = { item: 'blockbound:breeze_rod', count: 1 };
+    (m as unknown as { updateResult(): void }).updateResult();
+    m.click(100, 0, true);
+    return p.inventory.slots.filter((x) => x?.item === 'blockbound:mace').length;
+  };
+  expect(await craft(a)).toBe(1);
+  await until(() => lines(b).includes('Smith_1 made a mace: number 1 of 1. No more can be made here.'), 2000, 'the news');
+  expect(await craft(b)).toBe(0);
+  await a.leave(); await b.leave();
+  await app.hub['shut'](app.room(s.id));
+  await b.join(s.id); await until(() => b.stats);
+  expect(app.room(s.id).server.maces.made).toBe(1);
+  expect(await craft(b)).toBe(0);
+  await a.ask('editServer', { id: s.id, rules: { ...s.rules, maces: 2 } });
+  await until(() => lines(b).includes('Only 2 maces can be crafted here'), 2000, 'the new rule');
+  expect(await craft(b)).toBe(1);
+});
+
 it('border: nobody gets past it on foot, by command, as a spectator or underground, and nothing is built beyond', async () => {
   const [a] = await two('Edge_1');
   const s = await open(a, 'Fence', { mode: 'creative', border: 40 });

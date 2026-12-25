@@ -637,6 +637,7 @@ function changes(a: ServerRules, b: ServerRules): string[] {
   if (a.difficulty !== b.difficulty) out.push(`The difficulty is now ${b.difficulty}`);
   if (a.pvp !== b.pvp) out.push(`Player combat is now ${on(b.pvp)}`);
   if (a.keepInventory !== b.keepInventory) out.push(`Keeping items on death is now ${on(b.keepInventory)}`);
+  if (a.maces !== b.maces) out.push(b.maces ? `Only ${b.maces} mace${b.maces > 1 ? 's' : ''} can be crafted here` : 'Any number of maces can be crafted');
   if ((a.commandBlocks !== false) !== (b.commandBlocks !== false)) out.push(`Command blocks are now ${on(b.commandBlocks !== false)}`);
   return out;
 }

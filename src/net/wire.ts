@@ -89,6 +89,8 @@ export const HEARTS = 10, MAX_HEARTS = 20;
 export const COMBAT_SECONDS = 15;
 /** How far from the middle a border can lie. */
 export const BORDER = { min: 16, max: 1_000_000 } as const;
+/** The most a mace limit can be. */
+export const MOST_MACES = 999;
 export type ServerMode = (typeof SERVER_MODES)[number];
 export interface ServerRules {
   mode: ServerMode;
@@ -100,6 +102,8 @@ export interface ServerRules {
   border?: number;
   /** Whoever leaves within COMBAT_SECONDS of a fight with a player dies there. */
   combatLog?: boolean;
+  /** After so many maces are crafted, no more can be (not there: as many as anyone likes). */
+  maces?: number;
   /** Who may use a command, where the owner wants it another way than it comes. */
   commands?: Partial<Record<string, Reach>>;
   /** Off: command blocks do nothing here, and nobody may place or change one. */

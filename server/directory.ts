@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { COMMAND_NAMES, HOUSE, REACHES, type Reach } from '../src/commands/names';
 import { DIFFICULTIES, type Difficulty } from '../src/game/protocol';
-import { BORDER, LIMITS, SERVER_MODES, type MemberInfo, type Role, type ServerInfo, type ServerRules, type ServerState, type Visibility, type WorldInfo } from '../src/net/wire';
+import { BORDER, MOST_MACES, LIMITS, SERVER_MODES, type MemberInfo, type Role, type ServerInfo, type ServerRules, type ServerState, type Visibility, type WorldInfo } from '../src/net/wire';
 import { ARENA_NAMES } from '../src/pvp/arena';
 import { cleanSetup } from '../src/pvp/kit';
 import { arenaMeta } from '../src/pvp/PvpSession';
@@ -41,13 +41,14 @@ const landOf = (m: WorldMeta): Pick<WorldInfo, 'seed' | 'flat'> => ({ seed: m.se
 export function readRules(d: unknown, base: ServerRules = DEFAULT_RULES): ServerRules {
   const o = isPlain(d) ? d : {}, mode = oneOf(o.mode, SERVER_MODES, base.mode);
   const border = o.border === undefined ? base.border : Number.isFinite(o.border) && (o.border as number) > 0 ? Math.max(BORDER.min, Math.min(BORDER.max, Math.floor(o.border as number))) : undefined;
+  const maces = o.maces === undefined ? base.maces : Number.isFinite(o.maces) && (o.maces as number) > 0 ? Math.min(MOST_MACES, Math.max(1, Math.floor(o.maces as number))) : undefined;
   const combatLog = mode !== 'arena' && (typeof o.combatLog === 'boolean' ? o.combatLog : base.combatLog);
   const commands = isPlain(o.commands) ? Object.fromEntries(Object.entries(o.commands).filter(([k, v]) => COMMAND_NAMES.includes(k) && REACHES.includes(v as Reach) && !(v === 'everyone' && HOUSE.has(k))).sort(([p], [q]) => (p < q ? -1 : 1))) as ServerRules['commands'] : base.commands;
   const commandBlocks = typeof o.commandBlocks === 'boolean' ? o.commandBlocks : base.commandBlocks;
   return {
     mode, difficulty: mode === 'hardcore' ? 'hard' : oneOf<Difficulty>(o.difficulty, DIFFICULTIES, base.difficulty),
     pvp: mode === 'lifesteal' || (typeof o.pvp === 'boolean' ? o.pvp : base.pvp), keepInventory: typeof o.keepInventory === 'boolean' ? o.keepInventory : base.keepInventory,
-    ...(border && mode !== 'arena' ? { border } : {}), ...(combatLog ? { combatLog } : {}),
+    ...(border && mode !== 'arena' ? { border } : {}), ...(combatLog ? { combatLog } : {}), ...(maces && mode !== 'arena' ? { maces } : {}),
     ...(commands && Object.keys(commands).length ? { commands } : {}), ...(commandBlocks === false ? { commandBlocks } : {}),
     ...(mode === 'arena' ? { arena: cleanSetup(o.arena ?? base.arena) } : {}),
   };

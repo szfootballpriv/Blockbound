@@ -50,6 +50,8 @@ export interface WorldMeta {
   commands?: SavedCommands;
   /** Waypoints shared with everybody. */
   waypoints?: SharedWaypoint[];
+  /** How many maces were ever crafted, for servers that allow only so many. */
+  maces?: number;
 }
 
 export interface PlayerData {

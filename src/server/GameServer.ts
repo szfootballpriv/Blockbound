@@ -329,6 +329,8 @@ export class GameServer {
   readonly portals: Portals;
   /** Places people want to find again: the same ones for all dimensions of a world. */
   readonly waypoints: Waypoints;
+  /** Maces crafted in this world, and how many there may be (a rule of servers). One count for all dimensions. */
+  readonly maces: { made: number; most: number; on?: (p: ServerPlayer, made: number, most: number) => void };
   /** Commands, game rules and scores: the same ones for all dimensions of a world. */
   readonly commands: Commands;
   get gamerules(): GameRules { return this.commands.rules; }
@@ -341,6 +343,7 @@ export class GameServer {
   } = {}) {
     this.commands = opts.main?.commands ?? new Commands(this, opts.commands);
     this.waypoints = opts.main?.waypoints ?? new Waypoints(this);
+    this.maces = opts.main?.maces ?? { made: 0, most: Infinity };
     this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land, explored: opts.explored };
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
@@ -3110,7 +3113,11 @@ export class GameServer {
     return {
       inventory: p.inventory,
       drop: (s) => { this.throwItem(p, s); },
-      onCrafted: () => { this.markInv(p); },
+      onCrafted: (s) => {
+        this.markInv(p);
+        if (s.item === 'blockbound:mace') { this.maces.made += s.count; this.maces.on?.(p, this.maces.made, this.maces.most); }
+      },
+      mayMake: (item) => item !== 'blockbound:mace' || this.maces.made < this.maces.most,
       creative: () => p.gameMode === 'creative',
       gainXp: (n) => this.entities.dropXp(p.x, p.y, p.z, n),
       levels: {

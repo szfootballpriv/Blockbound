@@ -159,6 +159,8 @@ export class Room {
     const { commands } = this.server;
     commands.match = !!setup;
     this.server.waypoints.on = !setup;
+    this.server.maces.made = meta.maces ?? 0;
+    this.server.maces.on = (p, made, most) => { if (most < Infinity) for (const s of this.seats.values()) if (s.p) this.host.notice(s.p.id, { n: 'system', text: `${p.name} made a mace: number ${made} of ${most}.${made >= most ? ' No more can be made here.' : ''}` }); };
     this.server.waypoints.load(meta.waypoints);
     commands.onMode = (p, mode) => this.given(p, mode);
     commands.rules.heard.push((name, on) => { if (!this.ruling && (name === 'pvp' || name === 'keep_inventory')) this.host.ruled?.(name === 'pvp' ? { pvp: !!on } : { keepInventory: !!on }); });
@@ -373,6 +375,7 @@ export class Room {
     const { commands } = this.server;
     this.server.pvp = r.pvp || r.mode === 'arena';
     this.server.keepInventory = r.keepInventory;
+    this.server.maces.most = r.maces ?? Infinity;
     commands.reach = r.commands ?? {};
     commands.allowBlocks(r.commandBlocks !== false && r.mode !== 'arena');
     if (this.arena) return;
@@ -607,7 +610,7 @@ export class Room {
       const { sim } = this.server;
       Object.assign(this.meta, {
         weather: { ...sim.weather }, time: { ...sim.time }, trader: { ...this.server.mobs.traders.clock }, inhabited: Object.fromEntries(this.server.inhabited), dimensions: this.dimensions.state(),
-        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(), waypoints: this.server.waypoints.save(),
+        difficulty: this.server.difficulty, lastPlayed: now, commands: this.server.commands.save(), waypoints: this.server.waypoints.save(), ...(this.server.maces.made ? { maces: this.server.maces.made } : {}),
       });
       const meta = JSON.stringify(this.groundKnown ? this.meta : { ...this.meta, spawn: null });
       this.saveTimes.add(performance.now() - from);

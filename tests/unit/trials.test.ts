@@ -233,6 +233,32 @@ describe('the mace', () => {
   });
 });
 
+it('a mace limit counts for everybody, and somebody else may make the last one first', () => {
+  f.server.maces.most = 2;
+  const lay = (who: typeof f.a) => {
+    who.send({ t: 'openInventory' } as never);
+    const m = who.p.menu!;
+    m.slots[1] = S('heavy_core'); m.slots[3] = S('breeze_rod');
+    (m as unknown as { updateResult(): void }).updateResult();
+    return m;
+  };
+  const a = lay(f.a), b = lay(f.b);
+  expect(a.slots[0]?.item).toBe('blockbound:mace');
+  a.click(100, 0, false);
+  expect(f.a.inv.cursor?.item).toBe('blockbound:mace');
+  f.a.inv.cursor = null;
+  lay(f.a).click(100, 0, false);
+  expect(f.server.maces.made).toBe(2);
+  // Already laid out when the second was made: not to be had any more, by clicks or shift-clicks, and nothing is used up.
+  expect(b.slots[0]?.item).toBe('blockbound:mace');
+  b.click(100, 0, false); b.click(100, 0, true); b.throwOut(100, true);
+  expect(f.b.inv.cursor).toBeNull();
+  expect(f.b.inv.slots.every((s) => s === null)).toBe(true);
+  expect(lying().length).toBe(0);
+  expect(b.slots[1]?.count).toBe(1);
+  expect(lay(f.b).slots[0]).toBeNull();
+});
+
 it('an ominous bottle brings Bad Omen, as strong as it is marked, and is gone', () => {
   f.a.hold({ ...S('ominous_bottle'), data: 3 });
   f.a.send({ t: 'startUse', hand: 'main' });

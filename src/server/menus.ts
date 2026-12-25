@@ -21,6 +21,8 @@ export interface MenuOwner {
   creative?(): boolean;
   /** Their levels, and what the enchanting table has in store for them until they use one. */
   levels?: { have(): number; spend(levels: number): void; seed(): number; reseed(): void };
+  /** False: no more of this may be made here. */
+  mayMake?(item: string): boolean;
   /** Called after an item is crafted or smelted out (exhaustion, stats). */
   onCrafted?(stack: ItemStack): void;
   /** Worn armor changed (equip sound, HUD): the slot index 0-3 and what was there before. */
@@ -362,7 +364,10 @@ export class CraftingMenu extends Menu {
 
   updateResult(): void {
     this.slots[0] = craftingResult(this.gridStacks(), this.size);
+    if (!this.mayTake(0)) this.slots[0] = null;
   }
+  /** (Asked again when it is taken: somebody else may have made the last one since it was laid out.) */
+  protected mayTake(i: number): boolean { const s = i === 0 ? this.slots[0] : null; return !s || this.owner.mayMake?.(s.item) !== false; }
 
   protected onTakeResult(_i: number, taken: ItemStack): void {
     for (let k = 1; k < this.slots.length; k++) {
