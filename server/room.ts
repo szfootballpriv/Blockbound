@@ -12,7 +12,7 @@ import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
 import { dimensionType, OVERWORLD } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
-import { CHUNK_SIZE, MAX_Y, chunkKey, seaLevelOf } from '../src/world/constants';
+import { CHUNK_SIZE, MAX_Y, SIM_DISTANCE, chunkKey, seaLevelOf } from '../src/world/constants';
 import { World } from '../src/world/World';
 import type { Account } from './accounts';
 import { ArenaHost } from './arenaHost';
@@ -563,7 +563,9 @@ export class Room {
   }
 
   /** How hard the machine finds it (server/strain.ts). While nobody has arrived there is nobody to spare it for. */
-  strained(level: number): void { for (const l of this.levels) l.server.mobs.strain = level; }
+  strained(level: number, pause = 0): void { for (const l of this.levels) { l.server.mobs.strain = level; l.chunks.easy = level < 2 && pause < 20; } }
+  /** So far everybody has their land in any case, and the game goes on in it; what is farther off is only to be looked at. */
+  reach(near: number): void { for (const l of this.levels) { l.chunks.base = near; l.server.world.awake = Math.min(SIM_DISTANCE, near + 1); } }
 
   tick(): void {
     if (this.closed || !this.seats.size) return;

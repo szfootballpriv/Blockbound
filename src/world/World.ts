@@ -1,5 +1,6 @@
 import { Chunk } from './Chunk';
 import {
+  SIM_DISTANCE,
   CHUNK_SIZE, MAX_Y, NO_HEIGHT, SEA_LEVEL, SECTION_SIZE, SECTION_ZERO, chunkKey, columnIndex, sectionIndex,
 } from './constants';
 import { AIR, BEDROCK, MOVING } from './blocks';
@@ -66,6 +67,8 @@ export class World {
   readonly minY: number;
 
   /** `seaLevel`: where the sea is, for what lives in it or above it. */
+  /** So many chunks round every player the game goes on in: things grow, animals walk, monsters come. Beyond that all stands still. */
+  awake = SIM_DISTANCE;
   constructor(readonly dimension: DimensionType = OVERWORLD, readonly seaLevel = SEA_LEVEL) {
     this.minY = dimension.minY;
     this.light = new LightEngine(this, dimension.hasSkyLight);

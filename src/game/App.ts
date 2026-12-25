@@ -224,6 +224,7 @@ export class App {
       saveAndQuit: () => void this.quitToTitle(),
       settingsChanged: (s, key) => this.onSettingsChanged(s, key),
       canClip: () => ClipRecorder.possible,
+      farthest: () => this.game?.farthest ?? Infinity,
       saveClip: () => void this.saveClip(),
       gallery: (back) => void this.galleryMenu.open(back),
       playSound: (name) => { this.sound.unlock(); this.sound.play(name, { patience: 3000 }); },

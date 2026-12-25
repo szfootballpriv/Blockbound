@@ -15,6 +15,8 @@ export interface ChunkSink {
 
 interface Viewer {
   cx: number; cz: number; view: number;
+  /** What was asked for; `view` is less while there is no room. */
+  asked: number;
   sink: ChunkSink;
   sent: Set<number>;
   /** Chunks around it by distance, and how far down the list it has all of them. */
@@ -28,6 +30,8 @@ interface Packet { frame: Uint8Array | null; later: number[]; asked: boolean }
 /** With more changes than this it is packed anew. */
 const LATER_MAX = 256 * 4;
 const LOADING = 24, SENDS = 3;
+/** Land farther off than the game goes on in is only there to be looked at: so few are made at a time, and only while there is time and room for it. */
+const FAR_LOADING = 2;
 /** How much further than seen a chunk is kept, so that walking to and fro at an edge loads nothing. */
 const SLACK = 2;
 /** Untouched land is stored too when it is left, so that coming back to it need not make it anew (which costs eight times as much as reading it): up to so many chunks of a world (some 5 KB each), and never more than so many waiting for the next save. */
@@ -67,6 +71,15 @@ export class RoomChunks implements ChunkKeeper {
   /** Land as it was last stored, until a block of it changes: animals about on it are no reason to go over all of it again. */
   private land = new Map<number, EncodedChunk>();
   private closed = false;
+  /** How far every player gets their land whatever happens, in chunks. */
+  base = Infinity;
+  /** Is there time for what lies beyond? (server/strain.ts) */
+  easy = true;
+  /** So many chunks may be loaded, in all worlds of this program together, before no more far ones are. */
+  static budget = 600;
+  private static all = new Set<RoomChunks>();
+  private static total(): number { let n = 0; for (const r of RoomChunks.all) n += r.world.chunkCount; return n; }
+  private room = true;
   /** Is this world kept at all? (Fights have a world of their own that is not.) */
   remembers = false;
 
@@ -75,6 +88,7 @@ export class RoomChunks implements ChunkKeeper {
     /** Chunks in storage, by key. */
     private saved: Set<number>, private read: (cx: number, cz: number) => Promise<Uint8Array | null>,
   ) {
+    RoomChunks.all.add(this);
     world.onBlockChanged(({ x, y, z, id }) => {
       const key = chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)), p = this.packets.get(key);
       this.land.delete(key);
@@ -84,7 +98,7 @@ export class RoomChunks implements ChunkKeeper {
   }
 
   add(id: string, x: number, z: number, view: number, sink: ChunkSink): void {
-    this.viewers.set(id, { cx: Math.floor(x / CHUNK_SIZE), cz: Math.floor(z / CHUNK_SIZE), view, sink, sent: new Set(), wants: ring(view), from: 0, blocks: [], gone: [] });
+    this.viewers.set(id, { cx: Math.floor(x / CHUNK_SIZE), cz: Math.floor(z / CHUNK_SIZE), view, asked: view, sink, sent: new Set(), wants: ring(view), from: 0, blocks: [], gone: [] });
   }
   remove(id: string): void { this.viewers.delete(id); }
 
@@ -92,9 +106,11 @@ export class RoomChunks implements ChunkKeeper {
     const v = this.viewers.get(id);
     if (!v) return;
     const cx = Math.floor(x / CHUNK_SIZE), cz = Math.floor(z / CHUNK_SIZE);
-    if (cx === v.cx && cz === v.cz && (view === undefined || view === v.view)) return;
+    if (view !== undefined) v.asked = view;
+    const now = this.room ? v.asked : Math.min(v.asked, this.base);
+    if (cx === v.cx && cz === v.cz && now === v.view) return;
     v.cx = cx; v.cz = cz;
-    if (view !== undefined) { v.view = view; v.wants = ring(view); }
+    if (now !== v.view) { v.view = now; v.wants = ring(now); }
     v.from = 0;
     const far = (v.view + SLACK + 0.5) ** 2;
     for (const key of v.sent) {
@@ -110,8 +126,8 @@ export class RoomChunks implements ChunkKeeper {
     for (let dz = -r; dz <= r; dz++) for (let dx = -r; dx <= r; dx++) if (!this.world.hasChunk(cx + dx, cz + dz)) return false;
     return true;
   }
-  /** Has a player been sent all there is to see from where they are? */
-  whole(id: string): boolean { const v = this.viewers.get(id); return !!v && v.from >= v.wants.length; }
+  /** Has a player been sent all that is near where they are? */
+  whole(id: string): boolean { const v = this.viewers.get(id); return !!v && v.from >= (v.view > this.base ? ring(this.base) : v.wants).length; }
   /**
    * Store the land around a spot as it is, touched or not, at most so many
    * chunks of it now: making it anew costs eight times as much as reading it,
@@ -145,11 +161,21 @@ export class RoomChunks implements ChunkKeeper {
   /** Once a tick. */
   tick(tickCount: number): void {
     for (const h of this.holds.values()) for (let dz = -h.r; dz <= h.r; dz++) for (let dx = -h.r; dx <= h.r; dx++) this.want(h.cx + dx, h.cz + dz);
+    if (tickCount % 20 === 0) this.look();
     for (const v of this.viewers.values()) this.serve(v);
     if (tickCount % 20 === 0) this.unload();
   }
 
+  /** Is there still room? If more came than there is, everybody goes back to what is near them until there is again. */
+  private look(): void {
+    const room = RoomChunks.total() < RoomChunks.budget * (this.room ? 1.25 : 0.75);
+    if (room === this.room) return;
+    this.room = room;
+    for (const [id, v] of this.viewers) this.move(id, v.cx * CHUNK_SIZE, v.cz * CHUNK_SIZE);
+  }
+
   private serve(v: Viewer): void {
+    const near2 = (this.base + 0.5) ** 2;
     let sends = SENDS, whole = true;
     for (let i = v.from; i < v.wants.length; i += 2) {
       const cx = v.cx + v.wants[i], cz = v.cz + v.wants[i + 1], key = chunkKey(cx, cz);
@@ -157,6 +183,8 @@ export class RoomChunks implements ChunkKeeper {
       whole = false;
       const chunk = this.world.getChunk(cx, cz);
       if (!chunk) {
+        // (Nearest first: whatever is still missing close by has come before.)
+        if (v.wants[i] ** 2 + v.wants[i + 1] ** 2 > near2 && (!this.easy || this.loading.size >= FAR_LOADING || RoomChunks.total() + this.loading.size >= RoomChunks.budget)) break;
         this.want(cx, cz, key);
         continue;
       }
@@ -265,7 +293,7 @@ export class RoomChunks implements ChunkKeeper {
     };
   }
 
-  close(): void { this.closed = true; }
+  close(): void { this.closed = true; RoomChunks.all.delete(this); }
   stats(): { loaded: number; loading: number; packets: number; packetBytes: number; left: number } {
     let packetBytes = 0;
     for (const p of this.packets.values()) packetBytes += p.frame?.length ?? 0;

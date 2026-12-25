@@ -7,8 +7,8 @@ const executablePath = process.env.CHROMIUM_PATH ?? (existsSync('/opt/pw-browser
 export const PASSWORD = 'correct horse 9';
 
 /** The real server on a port of its own, serving the built game: pages of it connect back to where they came from. */
-export async function onlineApp() {
-  const app = await testApp({ site: 'dist' });
+export async function onlineApp(more: Parameters<typeof testApp>[0] = {}) {
+  const app = await testApp({ site: 'dist', ...more });
   return { ...app, web: `http://127.0.0.1:${app.port}` };
 }
 export type OnlineApp = Awaited<ReturnType<typeof onlineApp>>;

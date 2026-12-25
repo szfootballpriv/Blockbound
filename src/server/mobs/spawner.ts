@@ -216,10 +216,10 @@ export class NaturalSpawner {
     const peaceful = h.difficulty() === 'peaceful', monsters = (!peaceful || !h.world.dimension.hasSkyLight) && (h.monsters?.() ?? true);
     const plenty = h.plenty(), animals = this.ticks % Math.round(400 / plenty) === 0;
     // Chunks close enough to a player to spawn in.
-    const chunks: [number, number][] = [];
+    const chunks: [number, number][] = [], range = Math.min(SPAWN_RANGE, h.world.awake * CHUNK_SIZE);
     for (const c of h.world.allChunks()) {
       const mx = c.cx * CHUNK_SIZE + 8, mz = c.cz * CHUNK_SIZE + 8;
-      if (players.some((p) => (p.x - mx) ** 2 + (p.z - mz) ** 2 < SPAWN_RANGE * SPAWN_RANGE)) chunks.push([c.cx, c.cz]);
+      if (players.some((p) => (p.x - mx) ** 2 + (p.z - mz) ** 2 < range * range)) chunks.push([c.cx, c.cz]);
     }
     if (chunks.length === 0) return;
     // Vanilla visits the chunks in a random order.

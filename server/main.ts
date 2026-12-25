@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { startApp } from './app';
+import { RoomChunks } from './roomChunks';
 
 /** The multiplayer server. Settings come from the environment: see docs/HOSTING.md. */
 const env = process.env;
@@ -14,11 +15,12 @@ const num = (name: string, or: number): number => {
 const folder = (name: string): string => fileURLToPath(new URL(`../${name}`, import.meta.url));
 const site = env.SITE_DIR ?? (existsSync(folder('dist')) ? folder('dist') : folder('website'));
 
+RoomChunks.budget = num('MAX_CHUNKS', RoomChunks.budget);
 try {
   const app = await startApp({
     port: num('PORT', 8080), host: env.HOST || undefined, database: env.DATABASE_URL || env.DATA_FILE || 'data/blockbound.db', site: existsSync(site) ? site : undefined,
     proxies: num('PROXIES', 0), origins: env.ALLOWED_ORIGINS?.split(',').map((s) => s.trim()).filter(Boolean), connectionsPerIp: num('CONNECTIONS_PER_IP', 20),
-    maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), maxView: num('MAX_VIEW', 10), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS === '1', threads: num('THREADS', 0) || undefined,
+    maxRooms: num('MAX_SERVERS', 8), maxPlayers: num('MAX_PLAYERS', 60), maxView: num('MAX_VIEW', 10), farView: num('FAR_VIEW', 13), idleMs: num('IDLE_SECONDS', 60) * 1000, signupsPerHour: num('SIGNUPS_PER_HOUR', 6), stats: env.STATS === '1', compress: env.COMPRESS === '1', threads: num('THREADS', 0) || undefined,
   });
   console.log(`BLOCKBOUND server ready on port ${app.port}${existsSync(site) ? ` (http://localhost:${app.port})` : ', without the game page (run "npm run build" first to serve it too)'}`);
   // Render's free disk is wiped with every start.

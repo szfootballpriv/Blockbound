@@ -57,8 +57,6 @@ export function defaultWeather(): WeatherState {
 
 /** Ticks from one stage of a dried ghast to the next (vanilla HYDRATION_TICK_DELAY). */
 export const HYDRATION_TICKS = 5000;
-/** Chunks within this distance (in chunks) of a player are simulated. */
-export const SIM_DISTANCE = 8;
 
 const NEIGHBOURS: [number, number, number][] = [[0, 0, 0], [1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]];
 
@@ -335,7 +333,7 @@ export class WorldSim {
   private randomTicks(): void {
     const ps = this.players();
     if (ps.length === 0) return;
-    const r2 = SIM_DISTANCE * SIM_DISTANCE, often = Math.min(4096, this.rules.get('random_tick_speed')); // (4096: every block there is, once)
+    const r2 = this.world.awake ** 2, often = Math.min(4096, this.rules.get('random_tick_speed')); // (4096: every block there is, once)
     for (const c of this.world.allChunks()) {
       let near = false;
       for (const p of ps) {
