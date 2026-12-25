@@ -63,14 +63,14 @@ export class WorkerPool {
   }
 
   /** Configure every worker for a world: its dimensions share the seed and the generator version. */
-  async init(seed: number, generator: number): Promise<void> {
+  async init(seed: number, generator: number, explored?: string): Promise<void> {
     this.clearQueue();
     if (this.lost) throw this.lost;
     await Promise.all(this.workers.map((w, i) => new Promise<void>((resolve, reject) => {
       const id = this.nextId++;
       this.inflight.set(id, { id, payload: {}, transfer: [], priority: () => 0, cancelled: () => false, resolve: () => resolve(), reject });
       this.busy[i]++;
-      w.postMessage({ id, type: 'init', seed, generator });
+      w.postMessage({ id, type: 'init', seed, generator, explored });
     })));
   }
 

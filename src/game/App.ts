@@ -1,3 +1,4 @@
+import { exploredBy } from '../world/gen/structures/index';
 import { ClipRecorder, handOver } from '../clips/ClipRecorder';
 import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
@@ -583,6 +584,12 @@ export class App {
       // (An arena is made for one match and never stored.)
       const storage = ready || link ? null : this.storage;
       const savedKeys = await storage?.listChunkKeys(meta.id) ?? new Set<string>();
+      // A world from before there were structures gets them where nobody has been; that is settled once, before anything is made.
+      if (storage && meta.explored === undefined) {
+        const mine = `${meta.id}/`, chunks = [...savedKeys].filter((k) => k.startsWith(mine)).map((k) => k.slice(mine.length).split(',').map(Number)).filter((c): c is [number, number] => c.length === 2 && c.every(Number.isInteger));
+        const player = await storage.loadPlayer(meta.id), explored = exploredBy(meta, chunks, player && (player.dimension ?? meta.dimension) === meta.dimension ? player : null);
+        if (explored !== undefined) { meta.explored = explored; await storage.saveWorld(meta); }
+      }
       const game = new Game(meta, this.renderer, this.pool, storage, () => this.settings, this.input, {
         onInventory: (snap) => {
           this.ui.inventory(snap);

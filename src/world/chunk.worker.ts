@@ -11,7 +11,7 @@ import { unpackChunk } from '../net/chunkPacket';
  * posted back with their ArrayBuffers transferred (zero-copy).
  */
 export type WorkerRequest =
-  | { id: number; type: 'init'; seed: number; generator: number }
+  | { id: number; type: 'init'; seed: number; generator: number; explored?: string }
   | { id: number; type: 'generate'; dimension: string; cx: number; cz: number }
   /** What goes below y 0 under a chunk stored before Stage 8.6. */
   | { id: number; type: 'under'; dimension: string; cx: number; cz: number }
@@ -25,14 +25,14 @@ function answer(m: { id: number; ok: boolean; result?: unknown; error?: string }
   done = performance.now();
 }
 
-let world: { seed: number; generator: number } | null = null;
+let world: { seed: number; generator: number; explored?: string } | null = null;
 /** By dimension, each made when it is first asked for. */
 const generators = new Map<string, ChunkGenerator>();
 
 function generatorOf(dimension: string): ChunkGenerator {
   if (!world) throw new Error('Worker not initialised');
   let g = generators.get(dimension);
-  if (!g) generators.set(dimension, g = createGenerator(dimension, world.seed, world.generator));
+  if (!g) generators.set(dimension, g = createGenerator(dimension, world.seed, world.generator, world.explored));
   return g;
 }
 
@@ -55,7 +55,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
   try {
     switch (msg.type) {
       case 'init':
-        world = { seed: msg.seed, generator: msg.generator };
+        world = { seed: msg.seed, generator: msg.generator, explored: msg.explored };
         generators.clear();
         answer({ id: msg.id, ok: true });
         break;

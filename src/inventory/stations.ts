@@ -165,7 +165,8 @@ export const UPGRADE = 'blockbound:netherite_upgrade_smithing_template', UPGRADE
 /** What a diamond thing becomes under a netherite upgrade, or null (vanilla netherite_*_smithing recipes). */
 export function upgradeOf(item: string): string | null {
   const to = item.startsWith('blockbound:diamond_') ? item.replace(':diamond_', ':netherite_') : '';
-  return to && getItem(to) ? to : null;
+  // (What is worn or wielded: a block of diamond stays one.)
+  return to && getItem(to) && getItem(item)?.maxStack === 1 ? to : null;
 }
 /** Which of the three slots of a smithing table something goes in: template, thing to upgrade, material; -1 for none. */
 export const smithSlot = (item: string): number => (item === UPGRADE || trimPattern(item) ? 0 : upgradeOf(item) || trimmable(item) ? 1 : item === UPGRADE_WITH || trimMaterial(item) ? 2 : -1);

@@ -1,3 +1,4 @@
+import { exploredBy } from '../src/world/gen/structures/index';
 import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
@@ -136,7 +137,7 @@ export class Room {
     this.world = new World(dimensionType(meta.dimension), seaLevelOf(meta.generator));
     this.server = new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: rules.difficulty, difficultyLocked: true, inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
-      commands: meta.commands, land: meta.generator ?? 1,
+      commands: meta.commands, land: meta.generator ?? 1, explored: meta.explored,
     });
     this.levels = [this.server, ...otherServers(this.server, meta.seed, meta.dimensions)].map((server) => this.level(server, saved));
     this.dimensions = new Dimensions(this.levels[0], this.levels.slice(1));
@@ -172,7 +173,7 @@ export class Room {
     guard.backs = (p) => server.mobs.backsNear(p);
     server.guard = guard;
     world.onBlockChanged((c) => guard.blockChanged(c.x, c.y, c.z));
-    const chunks = new RoomChunks(world, this.workers, { dimension, seed: meta.seed, generator: meta.generator ?? 1 }, saved.get(dimension) ?? new Set(), async (cx, cz) => {
+    const chunks = new RoomChunks(world, this.workers, { dimension, seed: meta.seed, generator: meta.generator ?? 1, ...(main ? { explored: meta.explored } : {}) }, saved.get(dimension) ?? new Set(), async (cx, cz) => {
       const r = await (main ? db.one<{ data: Uint8Array }>('SELECT data FROM chunks WHERE world = ? AND cx = ? AND cz = ?', meta.id, cx, cz)
         : db.one<{ data: Uint8Array }>('SELECT data FROM dimension_chunks WHERE world = ? AND dimension = ? AND cx = ? AND cz = ?', meta.id, dimension, cx, cz));
       return r ? new Uint8Array(r.data) : null;
@@ -200,8 +201,15 @@ export class Room {
       for (const c of await db.all<{ cx: number; cz: number }>('SELECT cx, cz FROM chunks WHERE world = ?', meta.id)) put(meta.dimension, c.cx, c.cz);
       for (const c of await db.all<{ dimension: string; cx: number; cz: number }>('SELECT dimension, cx, cz FROM dimension_chunks WHERE world = ?', meta.id)) put(c.dimension, c.cx, c.cz);
     }
+    // A world from before there were structures gets them where nobody has been; that is settled once, before anything is made.
+    if (!setup && meta.explored === undefined) {
+      const chunks = await db.all<{ cx: number; cz: number }>('SELECT cx, cz FROM chunks WHERE world = ?', meta.id), players: { x: number; z: number }[] = [];
+      for (const { data } of await db.all<{ data: string }>('SELECT data FROM players WHERE world = ?', meta.id)) { const p = JSON.parse(data) as { x: number; z: number; dimension?: string }; if ((p.dimension ?? meta.dimension) === meta.dimension && Number.isFinite(p.x) && Number.isFinite(p.z)) players.push(p); }
+      const explored = exploredBy(meta, chunks.map((c) => [c.cx, c.cz] as const), ...players);
+      if (explored !== undefined) { meta = { ...meta, explored }; await db.run('UPDATE worlds SET meta = ? WHERE id = ?', JSON.stringify(meta), meta.id); }
+    }
     if (!meta.spawn) {
-      const c = await workers.spawn({ dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1 });
+      const c = await workers.spawn({ dimension: meta.dimension, seed: meta.seed, generator: meta.generator ?? 1, explored: meta.explored });
       return new Room(id, rules, { ...meta, spawn: { x: c.x + 0.5, y: MAX_Y, z: c.z + 0.5 } }, saved, db, workers, host, setup).unsettled();
     }
     return new Room(id, rules, meta, saved, db, workers, host, setup);

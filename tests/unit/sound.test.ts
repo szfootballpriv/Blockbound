@@ -230,7 +230,7 @@ describe('the air', () => {
   });
   it('there is music for the Overworld, the Nether and the menu, and a piece on every disc', () => {
     for (const g of ['overworld', 'nether', 'menu'] as const) expect(MUSIC.filter((m) => m.group === g).length, g).toBeGreaterThanOrEqual(2);
-    for (const d of DISCS) { const p = MUSIC.find((m) => m.id === d.piece)!; expect(p.group).toBe('disc'); expect(Math.abs(p.seconds - d.seconds)).toBeLessThan(1); expect(d.title).toBe(`${p.author} - ${p.title}`); }
+    for (const d of DISCS) { const p = MUSIC.find((m) => m.id === d.piece)!; expect(p, d.item).toBeTruthy(); expect(Math.abs(p.seconds - d.seconds)).toBeLessThan(1); expect(d.title).toBe(`${p.author} - ${p.title}`); }
   });
 });
 

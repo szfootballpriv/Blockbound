@@ -227,11 +227,39 @@ function particle(c: C): number {
 }
 
 // --- Where things are -----------------------------------------------------------------
-export const STRUCTURES: Record<string, { in: string; name: string }> = { fortress: { in: 'the_nether', name: 'fortress' }, bastion_remnant: { in: 'the_nether', name: 'bastion' }, ruined_portal: { in: 'overworld', name: 'ruin' } };
+export const STRUCTURES: Record<string, { in: string; name: string }> = { fortress: { in: 'the_nether', name: 'fortress' }, bastion_remnant: { in: 'the_nether', name: 'bastion' }, ruined_portal: { in: 'overworld', name: 'ruin' },
+  village: { in: 'overworld', name: 'village' },
+  village_plains: { in: 'overworld', name: 'village:plains' },
+  village_desert: { in: 'overworld', name: 'village:desert' },
+  village_savanna: { in: 'overworld', name: 'village:savanna' },
+  village_snowy: { in: 'overworld', name: 'village:snowy' },
+  village_taiga: { in: 'overworld', name: 'village:taiga' },
+  pillager_outpost: { in: 'overworld', name: 'pillager_outpost' },
+  mansion: { in: 'overworld', name: 'mansion' },
+  monument: { in: 'overworld', name: 'ocean_monument' },
+  desert_pyramid: { in: 'overworld', name: 'desert_pyramid' },
+  jungle_pyramid: { in: 'overworld', name: 'jungle_temple' },
+  swamp_hut: { in: 'overworld', name: 'witch_hut' },
+  igloo: { in: 'overworld', name: 'igloo' },
+  ocean_ruin_cold: { in: 'overworld', name: 'ocean_ruin:cold' },
+  ocean_ruin_warm: { in: 'overworld', name: 'ocean_ruin:warm' },
+  shipwreck: { in: 'overworld', name: 'shipwreck' },
+  shipwreck_beached: { in: 'overworld', name: 'shipwreck:beached' },
+  buried_treasure: { in: 'overworld', name: 'buried_treasure' },
+  mineshaft: { in: 'overworld', name: 'mineshaft' },
+  mineshaft_mesa: { in: 'overworld', name: 'mineshaft:mesa' },
+  dungeon: { in: 'overworld', name: 'dungeon' },
+  old_vault: { in: 'overworld', name: 'old_vault' },
+  fossil: { in: 'overworld', name: 'fossil' },
+  trail_ruins: { in: 'overworld', name: 'trail_ruins' },
+  stronghold: { in: 'overworld', name: 'stronghold' },
+  ancient_city: { in: 'overworld', name: 'ancient_city' },
+  trial_chambers: { in: 'overworld', name: 'trial_chambers' },
+};
 const structure = A.one(Object.keys(STRUCTURES), (s) => `There is no structure with type "${s}"`), REACH = 6400, STEP = 32;
 /** Look for it bit by bit, so that nobody else has to wait; the answer comes when it is found. */
 function locate(c: C, what: string, isBiome: boolean): number {
-  const s = c.source, { server } = s, dim = server.world.dimension.id, x0 = Math.floor(s.x), z0 = Math.floor(s.z), { seed, version } = server.land;
+  const s = c.source, { server } = s, dim = server.world.dimension.id, x0 = Math.floor(s.x), z0 = Math.floor(s.z), { seed, version, explored } = server.land;
   const missing = () => `Could not find a ${isBiome ? 'biome' : 'structure'} of type "${what}"${isBiome ? '' : ' nearby'}${isBiome ? ' within reasonable distance' : ''}`;
   if (version === undefined || (!isBiome && STRUCTURES[what].in !== bare(dim))) return fail(missing());
   const found = (x: number, y: number | null, z: number) => {
@@ -240,7 +268,7 @@ function locate(c: C, what: string, isBiome: boolean): number {
   };
   const lost = () => s.out?.([{ s: missing(), c: '#FF5555' }], 'bad');
   void import('../locating').then(({ searchBiome, searchStructure }) => {
-    const search = isBiome ? searchBiome(dim, seed, version, BIOMES.find((b) => bare(b.name) === what)!.id, x0, z0, REACH, STEP) : searchStructure(dim, seed, version, STRUCTURES[what].name, x0, z0);
+    const search = isBiome ? searchBiome(dim, { seed, version, explored }, BIOMES.find((b) => bare(b.name) === what)!.id, x0, z0, REACH, STEP) : searchStructure(dim, { seed, version, explored }, STRUCTURES[what].name, x0, z0);
     s.commands.later((function* () { for (;;) { const r = search.next(); if (r.done) { if (r.value) found(...r.value); else lost(); return; } yield; } })());
   }).catch((e) => { console.error(e); lost(); });
   return 1;

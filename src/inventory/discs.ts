@@ -11,13 +11,13 @@ export const DISCS: readonly Disc[] = [
   // Stage 10: found in structures.
   { item: 'blockbound:music_disc_13', title: 'Tsorthan Grove - Dark Ambient Drone', piece: 'dark_ambient_drone', seconds: 210 },
   { item: 'blockbound:music_disc_cat', title: 'pmiller - Calm Track', piece: 'calm_track', seconds: 200 },
-  { item: 'blockbound:music_disc_otherside', title: 'Tsorthan Grove - Celestial Peace', piece: 'celestial_peace', seconds: 208 },
+  { item: 'blockbound:music_disc_otherside', title: 'Tsorthan Grove - The Chamber of Celestial Peace', piece: 'celestial_peace', seconds: 208 },
   { item: 'blockbound:music_disc_relic', title: 'congusbongus - Starfield Dreams', piece: 'starfield_dreams', seconds: 194 },
   { item: 'blockbound:music_disc_5', title: 'Tsorthan Grove - The Deeper Caverns', piece: 'deeper_caverns', seconds: 192 },
-  { item: 'blockbound:music_disc_precipice', title: 'Tsorthan Grove - Crystal Caverns', piece: 'refraction', seconds: 160 },
+  { item: 'blockbound:music_disc_precipice', title: 'Tsorthan Grove - Crystal Caverns: Refraction', piece: 'refraction', seconds: 160 },
   { item: 'blockbound:music_disc_creator', title: 'Yoiyami - First Light Particles', piece: 'first_light_particles', seconds: 132 },
-  { item: 'blockbound:music_disc_creator_music_box', title: 'Tozan - Simple Piano', piece: 'simple_piano', seconds: 178 },
-  { item: 'blockbound:music_disc_bounce', title: 'Tsorthan Grove - Streets', piece: 'streets', seconds: 178 },
+  { item: 'blockbound:music_disc_creator_music_box', title: 'Tozan - Simple Piano with Electric Melody', piece: 'simple_piano', seconds: 178 },
+  { item: 'blockbound:music_disc_bounce', title: 'Tsorthan Grove - Background Drones Vol 2: Streets', piece: 'streets', seconds: 178 },
   { item: 'blockbound:music_disc_flurry', title: 'Tsorthan Grove - The Winged Forest', piece: 'winged_forest', seconds: 187 },
 ];
 export const discOf = (item: string): Disc | undefined => DISCS.find((d) => d.item === item);

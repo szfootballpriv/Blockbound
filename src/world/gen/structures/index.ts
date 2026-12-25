@@ -82,6 +82,17 @@ export function writeExplored(chunks: Iterable<readonly [cx: number, cz: number]
   return [...out].sort().join(' ');
 }
 
+/** What a world of its age has to be told about where people have been, or undefined when it was made with structures or cannot have them. */
+export function exploredBy(meta: { generator?: number; dimension: string; explored?: string; inhabited?: Record<string, number>; spawn?: { x: number; z: number } | null }, saved: Iterable<readonly [cx: number, cz: number]>, ...places: ({ x: number; z: number } | null | undefined)[]): string | undefined {
+  const v = meta.generator ?? 1;
+  if (meta.explored !== undefined || v < 2 || v >= 5 || meta.dimension !== 'blockbound:overworld') return meta.explored;
+  const been: (readonly [number, number])[] = [...saved];
+  for (const k of Object.keys(meta.inhabited ?? {})) { const m = /^(-?\d+),(-?\d+)$/.exec(k); if (m) been.push([+m[1], +m[2]]); }
+  // (A world nobody has walked in yet has nothing to keep but the place it begins at.)
+  for (const p of [meta.spawn, ...places]) if (p) for (const dz of [-8, 0, 8]) for (const dx of [-8, 0, 8]) been.push([Math.floor(p.x / 16) + dx, Math.floor(p.z / 16) + dz]);
+  return writeExplored(been);
+}
+
 export class Structures {
   private readonly laid = new Map<string, Placed | null>();
   private readonly nearby = new Map<string, Placed[]>();
@@ -127,7 +138,7 @@ export class Structures {
         if (p?.parts.length) out = { ...p, kind: k, name: k.name, box: boxAround(p.parts), key, rank };
       }
     }
-    if (this.laid.size >= 4096) { let n = 1024; for (const o of this.laid.keys()) { this.laid.delete(o); if (--n <= 0) break; } }
+    if (this.laid.size >= 16384) { let n = 4096; for (const o of this.laid.keys()) { this.laid.delete(o); if (--n <= 0) break; } }
     this.laid.set(key, out);
     return out;
   }
@@ -158,6 +169,16 @@ export class Structures {
     }
   }
 
+  private weight(key: string): number { const [, x, z] = key.split(/[|,]/).map(Number); return hashInts(this.land.seed, x, z, 0x9e1); }
+  /** As `around`, but as they were laid, and without one of them. */
+  private *beside(rank: number, b: Box, but: string): Generator<Placed> {
+    const k = this.kinds[rank], f = (v: number) => Math.floor(Math.floor(v / 16) / k.spacing);
+    for (let rz = f(b.z0 - k.reach); rz <= f(b.z1 + k.reach); rz++) for (let rx = f(b.x0 - k.reach); rx <= f(b.x1 + k.reach); rx++) {
+      const p = this.lay(rank, rx, rz);
+      if (p && p.key !== but) yield p;
+    }
+  }
+
   private readonly settled = new Map<string, Placed | null>();
   /** The structure of a field as it really stands: kinds earlier in the list go first where two would meet. */
   region(rank: number, rx: number, rz: number): Placed | null {
@@ -168,6 +189,8 @@ export class Structures {
     if (p) {
       const wide = grown(p.box, GAP), taken = this.others(wide);
       for (let i = 0; i < rank; i++) for (const o of this.around(i, wide)) if (meets(o.box, wide)) for (const q of o.parts) if (!q.ground && meets(q.box, wide)) taken.push(q.box);
+      // Of its own kind: those near enough to meet, each giving way to the one with the higher number, whether that one stands whole or not.
+      if (this.kinds[rank].spacing * 16 < this.kinds[rank].reach * 2 && !this.kinds[rank].rings) for (const o of this.beside(rank, wide, key)) if (this.weight(o.key) > this.weight(key) && meets(o.box, wide)) for (const q of o.parts) if (!q.ground && meets(q.box, wide)) taken.push(q.box);
       const free = (b: Box) => { const w = grown(b, GAP); return !taken.some((t) => meets(t, w)); };
       if (taken.length && !p.parts.every((q) => q.ground || free(q.box))) {
         const parts = p.parts.filter((q) => q.ground || free(q.box));
@@ -175,7 +198,7 @@ export class Structures {
         p = parts.length && p.parts.every((q) => q.loose || q.ground || free(q.box)) ? { ...p, parts, box: boxAround(parts) } : null;
       }
     }
-    if (this.settled.size >= 4096) { let n = 1024; for (const o of this.settled.keys()) { this.settled.delete(o); if (--n <= 0) break; } }
+    if (this.settled.size >= 16384) { let n = 4096; for (const o of this.settled.keys()) { this.settled.delete(o); if (--n <= 0) break; } }
     this.settled.set(key, p);
     return p;
   }

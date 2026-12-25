@@ -254,7 +254,7 @@ export class Game {
     const main = link ? null : new GameServer(this.world, {
       weather: meta.weather, time: meta.time, seed: meta.seed, difficulty: meta.difficulty, difficultyLocked: meta.difficultyLocked, hardcore: meta.hardcore,
       inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
-      commands: meta.commands, land: meta.generator ?? 1,
+      commands: meta.commands, land: meta.generator ?? 1, explored: meta.explored,
     });
     if (main) main.mobs.plenty = 2;
     const realm = (server: GameServer): Realm => {
@@ -715,7 +715,7 @@ export class Game {
       inv.load(saved.inventory);
     } else {
       const spawn = this.meta.spawn ?? (() => {
-        const c = createGenerator(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1).findSpawnColumn();
+        const c = createGenerator(this.meta.dimension, this.meta.seed, this.meta.generator ?? 1, this.meta.explored).findSpawnColumn();
         return { x: c.x + 0.5, y: MAX_Y, z: c.z + 0.5 };
       })();
       this.physics.x = spawn.x; this.physics.y = spawn.y; this.physics.z = spawn.z;
@@ -848,7 +848,7 @@ export class Game {
   /** Load or create the player, stream in the spawn area and start playing. */
   async load(progress: (text: string, p: number) => void): Promise<void> {
     progress('Loading world...', 0);
-    await this.pool.init(this.meta.seed, this.meta.generator ?? 1);
+    await this.pool.init(this.meta.seed, this.meta.generator ?? 1, this.meta.explored);
     if (this.link) this.enterRemote(this.link);
     else await this.enterLocal();
     this.applySettings();

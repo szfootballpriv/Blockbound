@@ -12,7 +12,7 @@ import { computeChunkLight, type ChunkLight } from '../src/world/light';
  * The heavy work on chunks: making terrain, light, and packing. It runs in
  * worker threads (chunkWorker.ts) so that the game's ticks never wait for it.
  */
-export interface Terrain { dimension: string; seed: number; generator: number }
+export interface Terrain { dimension: string; seed: number; generator: number; explored?: string }
 export type ChunkTask =
   | { op: 'generate'; terrain: Terrain; cx: number; cz: number }
   | { op: 'load'; terrain: Terrain; blob: Uint8Array }
@@ -46,11 +46,11 @@ function frame(e: EncodedChunk): Uint8Array {
 
 const generators = new Map<string, ChunkGenerator>();
 function generatorOf(t: Terrain): ChunkGenerator {
-  const k = `${t.dimension}|${t.seed}|${t.generator}`;
+  const k = `${t.dimension}|${t.seed}|${t.generator}|${t.explored ?? ''}`;
   let g = generators.get(k);
   if (!g) {
     if (generators.size >= 4) generators.delete(generators.keys().next().value!);
-    generators.set(k, g = createGenerator(t.dimension, t.seed, t.generator));
+    generators.set(k, g = createGenerator(t.dimension, t.seed, t.generator, t.explored));
   }
   return g;
 }

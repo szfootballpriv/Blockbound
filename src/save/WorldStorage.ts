@@ -27,6 +27,8 @@ export interface WorldMeta {
   version: number;
   /** Terrain generator version (missing in Stage 1 saves, meaning 1). */
   generator?: number;
+  /** Where people had been when structures came into this world (worlds made before Stage 10): none are put there (world/gen/structures). */
+  explored?: string;
   /** Rain/thunder state and timers (missing = clear, timers start fresh). */
   weather?: WeatherState;
   /** World clock (day time and total ticks). */

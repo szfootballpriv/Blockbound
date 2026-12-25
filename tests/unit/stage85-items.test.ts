@@ -280,7 +280,7 @@ describe('the blocks of wood and iron', () => {
   });
   it('a jukebox takes a disc and gives it back', () => {
     const f = field(), w = f.server.world;
-    expect(DISCS.length).toBe(3);
+    expect(DISCS.length).toBeGreaterThanOrEqual(3);
     w.setBlock(1, 64, 6, B.JUKEBOX);
     f.a.hold(S('music_disc_pigstep'));
     f.a.send({ t: 'placeBlock', x: 1, y: 64, z: 6, face: 2 }); f.run(2);

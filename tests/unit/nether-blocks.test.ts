@@ -43,7 +43,7 @@ describe('the blocks of the Nether', () => {
       if (['soul_fire', 'nether_portal', 'nether_portal_z', 'bubble_column_up', 'bubble_column_down', 'moving_piston'].includes(b.name.slice(11))) { expect(b.item, b.name).toBeNull(); continue; }
       expect(itemForBlock(b.id), b.name).toBeTruthy();
     }
-    expect(B.BLOCK_COUNT).toBeLessThan(4096);
+    expect(B.BLOCK_COUNT).toBeLessThan(8192); // (what the tables have room for)
     expect(LAYER_ANIM[FACE_TILES[B.MAGMA_BLOCK * 6]]).toBeGreaterThan(0);
   });
 

@@ -275,7 +275,7 @@ export class GameServer {
   readonly mobs: MobManager;
   readonly blockEntities: BlockEntityManager;
   /** What its land was made from, and by which version of the makers; none for one that was not made by them. */
-  readonly land: { seed: number; version?: number };
+  readonly land: { seed: number; version?: number; explored?: string };
   /** World spawn: new and respawning players appear here. */
   spawn: { x: number; y: number; z: number };
   /**
@@ -330,10 +330,10 @@ export class GameServer {
     /** The server of the dimension that keeps the clock: this one is another dimension of the same world. */
     main?: GameServer;
     weather?: WeatherState; time?: TimeState; seed?: number; /** What its land was made from, when that is not `seed`. */ terrain?: number; spawn?: { x: number; y: number; z: number } | null;
-    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[]; commands?: SavedCommands; /** How its land was made (what /locate needs to know). */ land?: number;
+    difficulty?: Difficulty; difficultyLocked?: boolean; hardcore?: boolean; inhabited?: Record<string, number>; trader?: TraderClock; portals?: SavedPortal[]; commands?: SavedCommands; /** Where structures may not be (WorldMeta.explored). */ explored?: string; /** How its land was made (what /locate needs to know). */ land?: number;
   } = {}) {
     this.commands = opts.main?.commands ?? new Commands(this, opts.commands);
-    this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land };
+    this.land = { seed: opts.terrain ?? opts.seed ?? 1, version: opts.main?.land.version ?? opts.land, explored: opts.explored };
     for (const [k, v] of Object.entries(opts.inhabited ?? {})) if (/^-?\d+,-?\d+$/.test(k) && Number.isFinite(v) && v > 0) this.inhabited.set(k, Math.floor(v));
     this.hardcore = !!opts.hardcore;
     this._difficulty = this.hardcore ? 'hard' : opts.difficulty ?? 'normal';

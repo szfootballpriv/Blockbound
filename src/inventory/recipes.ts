@@ -537,7 +537,7 @@ export function fuelTicks(item: string): number {
   shapeless('ender_eye', ['ender_pearl', 'blaze_powder'], 'ender_eye');
   shaped('recovery_compass', ['SSS', 'SCS', 'SSS'], { S: 'echo_shard', C: 'compass' }, 'recovery_compass');
   shaped('music_disc_5', ['###', '###', '###'], { '#': 'disc_fragment_5' }, 'music_disc_5');
-  shapeless('wind_charge', ['breeze_rod'], 'wind_charge', 4); shaped('mace', [' # ', ' I '], { '#': 'heavy_core', I: 'breeze_rod' }, 'mace');
+  shapeless('wind_charge', ['breeze_rod'], 'wind_charge', 4); shaped('mace', ['#', 'I'], { '#': 'heavy_core', I: 'breeze_rod' }, 'mace');
   shaped('conduit', ['###', '#X#', '###'], { '#': 'nautilus_shell', X: 'heart_of_the_sea' }, 'conduit');
   // (Four sherds and bricks make a pot; what is painted on its sides is kept with it, see decorated pots in the crafting grid.)
   shaped('decorated_pot', [' # ', '# #', ' # '], { '#': '#decorated_pot_ingredients' }, 'decorated_pot');
