@@ -84,7 +84,8 @@ describe('one world for everyone', () => {
     await until(() => a.count('blockbound:dirt') + b.count('blockbound:dirt') > had, 4000);
     await wait(300);
     expect(a.count('blockbound:dirt') + b.count('blockbound:dirt')).toBe(had + 1);
-    expect([...a.items.values(), ...b.items.values()].map((i: any) => i.stack?.item)).toEqual([]);
+    // (Far below, the wild goes on: a fox takes a sheep, and its wool lies about.)
+    expect([...a.items.values(), ...b.items.values()].filter((i) => i.y > Y - 2).map((i) => i.item)).toEqual([]);
   }, 12_000);
 
   it('a chest both have open: what one takes is gone for the other, and nothing doubles', async () => {
