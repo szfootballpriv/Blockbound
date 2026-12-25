@@ -83,7 +83,7 @@ no ring of them can run without end. Only operators in Creative can place, open 
 
 | | Files | Tests | Result |
 | --- | --- | --- | --- |
-| Rules and server, without a browser | 142 | 2043 | all passed in one run, with a real PostgreSQL |
+| Rules and server, without a browser | 142 | 2048 | all passed in one run, with a real PostgreSQL |
 | Real browser, computer | 55 | 164 | all pass, see below |
 | Real browser, imitated phone | 21 | 33 | all pass, see below |
 
@@ -100,7 +100,9 @@ Then 16 browser files that a change to online play could touch were run again: 1
 - *Hits online:* once it was the tests' fault (a wild horse stood in the way and took the hit), and once the game's: the slipping back of section 6. Both are repaired; it passed 14 times out of 14 since.
 - *Portals online:* the tests' fault. In a random world the portal in the Nether may find room only 16 blocks away; the way back is then too far from the first portal, and a new one is made, as in Java. The test now always uses the same world.
 
-@@R14@@
+**The last run after those repairs**, on the finished code: 16 browser files (14 for online play, and those for bot teams and riding animals), 56 tests, every one passed the first time. The other 50 browser files were not run again after the last repairs, which touch only online play.
+
+**What failed without a browser on the way.** Three full runs had one failure each before the clean one in the table: the horse of section 6 (the game's fault, repaired, with a test of its own), and a test that mistook the wool of a sheep, killed by a wild animal 70 blocks below, for what the players had dug up (the test's fault), and a test of how fast animals run in a fight that ran out of its five seconds while this computer was slow (it takes as long as in the live version, and has more time now). A fourth was found while repeating the riding test ten times: its horse ran off the end of too short a floor.
 
 **Two browsers at once** (`onlineRedstone.spec`): a lever pulled by one lights the lamp for both; both switch the same circuit at the same moment; a piston moves for both; hoppers and a shared chest agree; dispenser and dropper; a cart; an ordinary player is refused commands and command blocks; a command block and a circuit go on after the server was shut down and started again.
 
@@ -146,7 +148,7 @@ Compared with the live version (`7060c78`): @@STAT@@.
 
 **New**
 
-- `docs/`: `STAGE9_BRIEF.md`, `STAGE9_REPORT.md`
+- `docs/`: `STAGE9_BRIEF.md`, `STAGE9_REPORT.md`, and `STAGE10_BRIEF.md` (your next brief, only kept there)
 - `src/`: `version.ts`
 - `src/audio/`: `categories.ts`
 - `src/audio/bank/`: `redstone.mp3`
@@ -202,7 +204,7 @@ Compared with the live version (`7060c78`): @@STAT@@.
 - `src/server/mobs/`: `Mob.ts`, `family.ts`, `finalize.ts`, `goals.ts`, `manager.ts`, `monsters.ts`, `pathfinding.ts`, `piglin.ts`, `places.ts`, `reins.ts`, `spawner.ts`, `villager.ts`
 - `src/ui/`: `Chat.ts`, `Hud.ts`, `InventoryScreen.ts`, `MatchHud.ts`, `Menus.ts`, `OnlineMenus.ts`, `PvpMenus.ts`, `effectsView.ts`, `hudIcons.ts`, `icons.ts`
 - `src/world/`: `ChunkManager.ts`, `World.ts`, `blocks.ts`, `fluids.ts`, `light.ts`, `netherBlocks.ts`, `rules.ts`, `shapes.ts`, `ticks.ts`, `uses.ts`
-- `tests/e2e/`: `animals.spec.ts`, `atlas.spec.ts`, `bees.spec.ts`, `online.ts`, `onlineJoin.spec.ts`, `onlineLobby.spec.ts`, `onlineNether.spec.ts`, `onlineTalk.spec.ts`
-- `tests/net/`: `cheats.test.ts`, `world.test.ts`
+- `tests/e2e/`: `animals.spec.ts`, `atlas.spec.ts`, `bees.spec.ts`, `online.ts`, `onlineJoin.spec.ts`, `onlineLobby.spec.ts`, `onlineNether.spec.ts`, `onlinePortals.spec.ts`, `onlineTalk.spec.ts`
+- `tests/net/`: `cheats.test.ts`, `saddle.test.ts`, `world.test.ts`
 - `tests/unit/`: `beds.test.ts`, `duel.ts`, `hardcore.test.ts`, `light.test.ts`, `nether-blocks.test.ts`, `nether-growth.test.ts`, `stage5-items.test.ts`, `survival.test.ts`, `wild-family.test.ts`, `wild.test.ts`
 - `tools/sounds/`: `build.py`, `licences.py`

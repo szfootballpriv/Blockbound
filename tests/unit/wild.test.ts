@@ -188,7 +188,7 @@ describe('all thirteen', () => {
       ticks(server, 300, () => { p.x = 14.5 + Math.sin(server.tickCount / 40) * 6; const v = Math.hypot(m.x - x, m.z - z), touching = Math.hypot(m.x - p.x, m.z - p.z) < m.width / 2 + 1.2 /* pushed apart, not running */; if (!touching) top = Math.max(top, v); x = m.x; z = m.z; });
       expect(top * 20, type).toBeLessThanOrEqual(SPRINTS[type] * 1.06);
     }
-  });
+  }, 30_000); // (fifteen seconds of eleven fights: long on a busy computer)
 
   it('are saved and loaded with all that is theirs', () => {
     const { server } = setup();
