@@ -10,7 +10,10 @@ export { meets, holds, type Box } from '../nether/structures/draw';
 
 /** Something a block of a structure keeps from the start: what a pot holds, what lies buried in the sand. */
 export interface StructureData { type: 'data'; x: number; y: number; z: number; data: BlockData }
-export interface Remains { blockEntities: (StructureChest | StructureSpawner | StructureData)[]; mobs: StructureMob[] }
+/** A trial spawner and what it sends out, a vault and what it takes. */
+export interface StructureTrial { type: 'trial'; x: number; y: number; z: number; mob: string }
+export interface StructureVault { type: 'vault'; x: number; y: number; z: number }
+export interface Remains { blockEntities: (StructureChest | StructureSpawner | StructureData | StructureTrial | StructureVault)[]; mobs: StructureMob[] }
 
 /** One chunk of the overworld to draw a structure in: whatever falls outside of it is dropped. */
 export class Page {
@@ -51,6 +54,16 @@ export class Page {
     if (!this.has(x, z)) return;
     this.set(x, y, z, id);
     this.left.blockEntities.push({ type: 'data', x, y, z, data });
+  }
+  trial(x: number, y: number, z: number, mob: string): void {
+    if (!this.has(x, z)) return;
+    this.set(x, y, z, B.stBlock({ kind: 'trial_spawner', mode: 'waiting', ominous: false }));
+    this.left.blockEntities.push({ type: 'trial', x, y, z, mob });
+  }
+  vault(x: number, y: number, z: number, facing: Horizontal, ominous: boolean): void {
+    if (!this.has(x, z)) return;
+    this.set(x, y, z, B.stBlock({ kind: 'vault', mode: 'inactive', ominous, facing }));
+    this.left.blockEntities.push({ type: 'vault', x, y, z });
   }
   mob(type: string, x: number, y: number, z: number, seed: number, more?: { loot?: string; note?: string }): void {
     if (this.has(Math.floor(x), Math.floor(z))) this.left.mobs.push({ type, x, y, z, yaw: (seed >>> 8) % 628 / 100, seed, ...more });
