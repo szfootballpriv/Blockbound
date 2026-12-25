@@ -91,7 +91,7 @@ describe('a push shown before the news of it', () => {
   }
 
   it('begins at once and passes into the news without a jerk or a way back, although it comes sooner or later than reckoned', () => {
-    for (const off of [0, 1, 1.5, 2, 3, 4, 5, -1, -2]) {
+    for (const off of [0, 1, 1.5, 2, 3, 4, 5, -1, -2, -3, -4, -5, -6, -8, -10]) {
       const { seen, far, steps } = watch({ news: true, off });
       expect(seen[39]).toBe(0);
       expect(seen[42], `${off} late`).toBeLessThan(-1); // three ticks after the blow
