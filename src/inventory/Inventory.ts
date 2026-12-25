@@ -1,4 +1,4 @@
-import { ARMOR_SLOTS, getItem, isAmmo } from './items';
+import { ARMOR_SLOTS, getItem, isAmmo, wornOn } from './items';
 import { cleanPatterns, type BannerPatterns } from '../world/blockData';
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
@@ -292,6 +292,22 @@ export class Inventory {
     return left;
   }
 
+  /**
+   * Middle click on a block: the hotbar slot that has its item is chosen; in
+   * creative one comes out of nowhere, else it comes to hand from farther
+   * down (vanilla handlePickItemFromBlock).
+   */
+  pick(item: string, creative: boolean): void {
+    const found = this.findSlot(item);
+    if (found >= 0 && found < HOTBAR_SIZE) this.select(found);
+    else if (creative) {
+      let slot = this.selectedStack() ? this.slots.findIndex((s, i) => i < HOTBAR_SIZE && !s) : this.selected;
+      if (slot < 0) slot = this.selected;
+      this.setSlot(slot, { item, count: 1 });
+      this.select(slot);
+    } else if (found >= HOTBAR_SIZE) [this.slots[this.selected], this.slots[found]] = [this.slots[found], this.slots[this.selected]];
+  }
+
   /** Creative mode: directly set a slot (validated item id). */
   setSlot(slot: number, stack: ItemStack | null): void {
     if (!Number.isInteger(slot) || slot < 0 || slot >= INVENTORY_SIZE) return;
@@ -319,6 +335,17 @@ export class Inventory {
     return snap;
   }
 
+  /** Just what a snapshot says, which is known to be right (`load` is for what could be anything). */
+  static from(snap: InventorySnapshot): Inventory {
+    const inv = new Inventory();
+    snap.slots.forEach((s, i) => { inv.slots[i] = clone(s); });
+    snap.armor?.forEach((s, i) => { inv.armor[i] = clone(s); });
+    inv.offhand = clone(snap.offhand ?? null);
+    inv.cursor = clone(snap.cursor);
+    inv.selected = snap.selected;
+    return inv;
+  }
+
   load(snap: Partial<InventorySnapshot> | undefined): void {
     this.slots = new Array(INVENTORY_SIZE).fill(null);
     this.armor = new Array(ARMOR_COUNT).fill(null);
@@ -331,7 +358,7 @@ export class Inventory {
     this.armor = new Array(ARMOR_COUNT).fill(null);
     (snap.armor ?? []).forEach((s, i) => {
       // Only a piece made for that slot may be worn there.
-      if (i < ARMOR_COUNT && s && getItem(s.item)?.armor?.slot === ARMOR_SLOTS[i] && s.count > 0) this.armor[i] = sanitize(s);
+      if (i < ARMOR_COUNT && s && wornOn(s.item) === ARMOR_SLOTS[i] && s.count > 0) this.armor[i] = sanitize(s);
     });
     this.selected = Math.max(0, Math.min(HOTBAR_SIZE - 1, snap.selected ?? 0));
     const c = snap.cursor;

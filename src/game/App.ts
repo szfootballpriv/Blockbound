@@ -904,10 +904,10 @@ export class App {
   closeInventory(): void {
     const g = this.game;
     if (!g || g.state !== 'inventory') return;
-    g.send({ t: 'closeInventory' });
     this.ui.closed();
     this.inventoryScreen.close();
     g.setState('playing');
+    g.send({ t: 'closeInventory' });
     if (!this.touchMode) void this.kbm.lock();
   }
 

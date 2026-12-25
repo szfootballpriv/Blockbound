@@ -1,4 +1,4 @@
-import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules } from '../src/net/wire';
+import { COMBAT_SECONDS, FRAME_MOVES, COUNTED, HEARTS, LIMITS, MAX_HEARTS, MOVE_TICKS, type ArenaView, type NetMessage, type Notice, type Outfit, type ServerRules, type Unread } from '../src/net/wire';
 import { MOVE_KINDS, MoveEncoder } from '../src/net/moves';
 import type { ClientMessage, GameMode, ServerMessage } from '../src/game/protocol';
 import { mortal } from '../src/game/protocol';
@@ -475,11 +475,14 @@ export class Room {
 
   // --- Playing ------------------------------------------------------------------
 
-  handle(id: string, msgs: ClientMessage[]): void {
+  handle(id: string, msgs: (ClientMessage | Unread)[]): void {
     const s = this.seats.get(id);
     if (!s?.p) return;
     s.here = true;
     for (const m of msgs) {
+      // (Counted first: what is said of their things while it is dealt with has it in it.)
+      if (m.t === 'unread') { s.acted++; continue; }
+      if (COUNTED.has(m.t)) s.acted++;
       const { guard } = this.levelOf(id);
       guard.actor = id;
       try {
@@ -490,10 +493,8 @@ export class Room {
         console.error(`A ${m.t} message failed:`, e);
       }
       guard.actor = null;
-      if (COUNTED.has(m.t)) s.acted++;
       // A block that breaks when its time has come: until then their page must not take its own word for wrong, and put it back.
       if (m.t === 'breakBlock') { const l = s.p.late.at(-1); if (l && l.n === undefined) l.n = s.acted; }
-      if (m.t === 'placeBlock') s.p.sent.invDirty = true; // the client has taken one off already, and may be wrong
     }
     this.soon();
   }
@@ -513,6 +514,8 @@ export class Room {
       case 'playerMoves': s.moves.add('player', msg.data); return;
       case 'entityRemove': for (const id of msg.ids) s.moves.forget(id); break;
       case 'playerRemove': s.moves.forget(msg.id); break;
+      // Their page is ahead of it by what has not come here yet.
+      case 'inventory': case 'menu': s.out.push({ ...msg, n: s.acted }); return;
     }
     s.out.push(s.account.filter ? this.tamed(s, msg) : msg);
   }

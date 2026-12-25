@@ -38,7 +38,7 @@ export const SLOT_OUTSIDE = -999;
 export type MenuKind = 'inventory' | 'crafting' | 'furnace' | 'chest' | 'mount' | 'stonecutter' | 'grindstone' | 'merchant' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom';
 
 /** One line of a trader's list as its customer sees it: what it costs now, and what it cost at first. */
-export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean }
+export interface OfferSnapshot { a: ItemStack; base: number; b: ItemStack | null; gives: ItemStack; soldOut: boolean; /** How often it can still be had. */ left?: number }
 
 /** The menu a player has open, besides their own inventory slots. */
 export interface MenuSnapshot {
@@ -394,9 +394,10 @@ export type ClientMessage =
   | { t: 'suggest'; id: number; text: string };
 
 export type ServerMessage =
-  | { t: 'inventory'; inventory: InventorySnapshot }
+  /** `n`, here and in `menu`: online, how many of the player's own actions are in it (see net/wire.ts COUNTED). */
+  | { t: 'inventory'; inventory: InventorySnapshot; n?: number }
   /** The open menu (null when closed by the server, e.g. its block was broken). */
-  | { t: 'menu'; menu: MenuSnapshot | null }
+  | { t: 'menu'; menu: MenuSnapshot | null; n?: number }
   | { t: 'blockChange'; x: number; y: number; z: number; id: string }
   /** The portal someone stands in does nothing until they have been out of it. */
   | { t: 'portalRest' }

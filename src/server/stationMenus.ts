@@ -83,6 +83,7 @@ export class AnvilMenu extends Menu {
     this.slots[2] = this.work.result;
   }
   rename(name: unknown): void { this.name = cleanName(name); this.update(); }
+  restore(s: MenuSnapshot): void { super.restore(s); this.rename(s.name); }
 
   protected mayTake(): boolean { return this.work.cost > 0 && (!!this.owner.creative?.() || (this.owner.levels?.have() ?? 0) >= this.work.cost); }
   protected onTakeResult(_i: number, taken: ItemStack): void {
@@ -172,6 +173,7 @@ export class LoomMenu extends Menu {
     this.slots[3] = banner && dye && id && (banner.patterns?.length ?? 0) < MAX_LAYERS ? { ...copyStack(banner, 1), patterns: [...(banner.patterns ?? []), [id, dye.item.slice(11, -4)]] } : null;
   }
   choose(i: number): void { if (i >= 0 && i < this.cuts.length) { this.picked = i; this.update(); } }
+  restore(s: MenuSnapshot): void { super.restore(s); this.cuts = [...(s.cuts ?? [])]; this.picked = s.picked ?? -1; }
   protected onTakeResult(_i: number, taken: ItemStack): void {
     for (let i = 0; i < 2; i++) { const s = this.slots[i]; if (s && --s.count <= 0) this.slots[i] = null; }
     this.changed(0);
@@ -201,6 +203,7 @@ export class BrewingMenu extends Menu {
   protected quickMoveBack(): 'end' { return 'end'; }
   protected changed(): void { this.stand.version++; }
   get version(): number { return this.stand.version; }
+  restore(s: MenuSnapshot): void { super.restore(s); this.stand.fuel = (s.burn ?? 0) * FUEL_USES; this.stand.time = s.left ?? 0; }
   stillValid(): boolean { return !this.stand.removed && this.valid(); }
   snapshot(): MenuSnapshot {
     const b = this.stand;

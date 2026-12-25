@@ -785,14 +785,17 @@ export class GameServer {
     this.flush(p);
   }
 
+  /** They took a slot of the hotbar while they could do nothing: their page must hear that it is still the other. */
+  private unheard(p: ServerPlayer, msg: ClientMessage): void { if (msg.t === 'selectSlot') this.markInv(p); }
+
   private handleMessage(p: ServerPlayer, msg: ClientMessage): void {
     if (p.unsettled) {
-      if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) return;
+      if (msg.t !== 'move' || (msg.tp ?? 0) !== p.teleportId) { this.unheard(p, msg); return; }
       p.unsettled = 0;
     }
     if (msg.t === 'command') { this.commands.typed(this, p, msg.text); return; }
     if (msg.t === 'suggest') { if (msg.text.length <= 256 || p.rank >= 2) this.commands.suggest(this, p, msg.id, msg.text); return; }
-    if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') return;
+    if (p.stats.dead && msg.t !== 'respawn' && msg.t !== 'move' && msg.t !== 'closeInventory') { this.unheard(p, msg); return; }
     // A spectator only looks around: no breaking, placing, using, attacking, inventory or dropping.
     if (p.gameMode === 'spectator' && !SPECTATOR_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'spectating');
     if (this.rules?.frozen && FROZEN_MESSAGES.has(msg.t)) return this.reject(p, msg.t, 'not yet');
@@ -4131,20 +4134,7 @@ export class GameServer {
     const id = this.world.getBlock(x, y, z);
     const item = itemForBlock(id);
     if (!item || !this.inReach(p, x, y, z)) return;
-    const inv = p.inventory;
-    const existing = inv.findSlot(item.id);
-    if (existing >= 0 && existing < 9) inv.select(existing);
-    else if (p.gameMode === 'creative') {
-      let slot = inv.selectedStack() ? inv.slots.findIndex((s, i) => i < 9 && !s) : inv.selected;
-      if (slot < 0) slot = inv.selected;
-      inv.setSlot(slot, { item: item.id, count: 1 });
-      inv.select(slot);
-    } else if (existing >= 9) {
-      // Swap the found main-inventory stack into the selected hotbar slot.
-      const tmp = inv.slots[inv.selected];
-      inv.slots[inv.selected] = inv.slots[existing];
-      inv.slots[existing] = tmp;
-    }
+    p.inventory.pick(item.id, p.gameMode === 'creative');
     this.markInv(p);
   }
 
