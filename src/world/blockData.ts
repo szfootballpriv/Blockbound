@@ -1,4 +1,4 @@
-import { BANNER_STATE, CAMPFIRE_STATE, DYE_COLOURS, IS_SHELF, JUKEBOX, SIGN_STATE } from './blocks';
+import { ST_STATE, BANNER_STATE, CAMPFIRE_STATE, DYE_COLOURS, IS_SHELF, JUKEBOX, SIGN_STATE } from './blocks';
 import type { ItemStack } from '../inventory/Inventory';
 
 /**
@@ -13,12 +13,18 @@ export type BlockData =
   | { kind: 'shelf'; items: (ItemStack | null)[] }
   | { kind: 'campfire'; items: (ItemStack | null)[]; /** Ticks each has been over the fire. */ time: number[] }
   | { kind: 'banner'; patterns: BannerPatterns; name?: string }
-  | { kind: 'jukebox'; disc: ItemStack | null };
+  | { kind: 'jukebox'; disc: ItemStack | null }
+  /** A decorated pot: what is in it, or what will be found in one of a structure (kept from clients), and the sherds it was made of. */
+  | { kind: 'pot'; item: ItemStack | null; loot?: string; seed?: number; sherds?: string[] }
+  /** Suspicious sand and gravel: what the brush will bring out (kept from clients). */
+  | { kind: 'buried'; loot: string; seed: number };
+/** What only the server may know. */
+export const SECRET: Partial<Record<BlockData['kind'], true>> = { pot: true, buried: true };
 export type DataKind = BlockData['kind'];
 
 /** What a block of this kind keeps, or null. */
 export function dataKind(id: number): DataKind | null {
-  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : null;
+  return SIGN_STATE[id] ? 'sign' : IS_SHELF[id] ? 'shelf' : CAMPFIRE_STATE[id] ? 'campfire' : BANNER_STATE[id] ? 'banner' : id === JUKEBOX ? 'jukebox' : ST_STATE[id]?.kind === 'decorated_pot' ? 'pot' : ST_STATE[id]?.kind === 'suspicious' ? 'buried' : null;
 }
 export function freshData(kind: DataKind): BlockData {
   switch (kind) {
@@ -27,6 +33,8 @@ export function freshData(kind: DataKind): BlockData {
     case 'campfire': return { kind, items: [null, null, null, null], time: [0, 0, 0, 0] };
     case 'banner': return { kind, patterns: [] };
     case 'jukebox': return { kind, disc: null };
+    case 'pot': return { kind, item: null };
+    case 'buried': return { kind, loot: '', seed: 0 };
   }
 }
 
@@ -43,6 +51,9 @@ const cleanSide = (v: unknown): SignSide => {
 };
 export const cleanPatterns = (v: unknown): BannerPatterns => (Array.isArray(v) ? v.filter((p): p is [string, string] => Array.isArray(p) && typeof p[0] === 'string' && /^[a-z_]{1,40}$/.test(p[0]) && (DYE_COLOURS as readonly unknown[]).includes(p[1])).slice(0, 16).map(([p, c]) => [p, c]) : []);
 
+/** The four sides of a decorated pot: 'brick' or the name of a sherd; undefined when they are all bricks. */
+export const cleanSherds = (v: unknown): string[] | undefined => (Array.isArray(v) && v.length === 4 && v.every((s) => typeof s === 'string' && /^[a-z_]{1,24}$/.test(s)) && v.some((s) => s !== 'brick') ? (v as string[]).slice() : undefined);
+
 /** Data out of a save, put right; `stack` makes a stack valid or null. */
 export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => ItemStack | null): BlockData {
   const d = (v ?? {}) as Record<string, unknown>, items = (n: number) => Array.from({ length: n }, (_, i) => stack((d.items as unknown[] | undefined)?.[i]));
@@ -52,6 +63,8 @@ export function loadData(kind: DataKind, v: unknown, stack: (s: unknown) => Item
     case 'campfire': return { kind, items: items(4), time: [0, 1, 2, 3].map((i) => { const t = (d.time as unknown[] | undefined)?.[i]; return Number.isFinite(t) ? Math.max(0, Math.min(600, Math.floor(t as number))) : 0; }) };
     case 'banner': return { kind, patterns: cleanPatterns(d.patterns), ...(typeof d.name === 'string' && d.name ? { name: d.name.slice(0, 50) } : {}) };
     case 'jukebox': return { kind, disc: stack(d.disc) };
+    case 'pot': return { kind, item: stack(d.item), ...(typeof d.loot === 'string' && d.loot ? { loot: d.loot.slice(0, 80), seed: Number(d.seed) | 0 } : {}), ...(cleanSherds(d.sherds) ? { sherds: cleanSherds(d.sherds)! } : {}) };
+    case 'buried': return { kind, loot: typeof d.loot === 'string' ? d.loot.slice(0, 80) : '', seed: Number(d.seed) | 0 };
   }
 }
 

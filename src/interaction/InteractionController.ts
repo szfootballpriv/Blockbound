@@ -1,7 +1,7 @@
 import { IS_RAIL } from '../world/rails';
-import { blockAnswers, itemWorks, turnedByHand } from '../world/uses';
+import { axeWorks, blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
-import { IS_SHELF, STRIPPED } from '../world/blocks';
+import { IS_SHELF } from '../world/blocks';
 import { enchantLevel } from '../inventory/enchantments';
 import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
@@ -364,7 +364,7 @@ export class InteractionController {
     };
     if (t && this.targetHasMenu(hand)) return place(t);
     // An axe strips the log rather than raising the shield, unless there is a shield to raise (vanilla AxeItem.playerHasBlockingItemUseIntent).
-    if (t && itemWorks(t.block, held) && held !== 'blockbound:water_bucket' && !(STRIPPED.has(t.block) && hand === 'main' && this.held('off') === 'blockbound:shield' && !this.ctx.sneaking?.())) return place(t);
+    if (t && itemWorks(t.block, held) && held !== 'blockbound:water_bucket' && !(axeWorks(t.block) && hand === 'main' && this.held('off') === 'blockbound:shield' && !this.ctx.sneaking?.())) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).
     if (t && this.plantsOnTarget(hand)) return place(t);
     // A loaded crossbow shoots at once (and is drawn back again if the button stays down).

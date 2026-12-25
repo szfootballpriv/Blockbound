@@ -1,4 +1,5 @@
 import { TRIM_PATTERNS, trimTemplate } from './trims';
+import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import type { ItemStack } from './Inventory';
@@ -467,6 +468,11 @@ export function repairResult(grid: (ItemStack | null)[]): ItemStack | null {
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
   const r = findCraftingRecipe(grid, size);
+  // A decorated pot shows what it was made of: back, left, right and front (vanilla DecoratedPotRecipe).
+  if (r?.result.item === 'blockbound:decorated_pot') {
+    const sherds = grid.filter((s) => s).map((s) => (s!.item === 'blockbound:brick' ? 'brick' : s!.item.slice(11).replace('_pottery_sherd', '')));
+    return { ...r.result, ...(sherds.some((s) => s !== 'brick') ? { sherds } : {}) };
+  }
   if (r) return { ...r.result };
   return repairResult(grid);
 }
@@ -477,4 +483,62 @@ export function findSmeltingRecipe(item: string): SmeltingRecipe | null {
 
 export function fuelTicks(item: string): number {
   return getItem(item)?.fuel ?? 0;
+}
+
+// --- Stage 10: what structures are built of ---------------------------------------------------------
+{
+  const four = (from: string, to: string, count = 4) => shaped(to, ['##', '##'], { '#': from }, to, count), two = (slab: string, to: string) => shaped(to, ['#', '#'], { '#': slab }, to);
+  const cuts = (from: string, ...to: string[]) => { const l = (STONECUTTING[ns(from)] ??= []); for (const t of to) if (!l.includes(ns(t))) l.push(ns(t)); };
+  const family = (base: string, block: string, stairs = true, wall = false) => {
+    shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
+    if (stairs) shaped(`${base}_stairs`, ['#  ', '## ', '###'], { '#': block }, `${base}_stairs`, 4);
+    if (wall) shaped(`${base}_wall`, ['###', '###'], { '#': block }, `${base}_wall`, 6);
+    cuts(block, `${base}_slab`, ...(stairs ? [`${base}_stairs`] : []), ...(wall ? [`${base}_wall`] : []));
+  };
+  smelt('stone', 'smooth_stone', 0.1);
+  family('smooth_stone', 'smooth_stone', false);
+  for (const s of ['sandstone', 'red_sandstone']) {
+    smelt(s, `smooth_${s}`, 0.1); four(s, `cut_${s}`); two(`${s}_slab`, `chiseled_${s}`);
+    family(`cut_${s}`, `cut_${s}`, false); family(`smooth_${s}`, `smooth_${s}`);
+    cuts(s, `cut_${s}`, `chiseled_${s}`, `cut_${s}_slab`);
+  }
+  for (const c of [...NEW_TERRACOTTA, 'white', 'light_gray', 'brown', 'red', 'orange', 'yellow']) shaped(`${c}_terracotta`, ['###', '#X#', '###'], { '#': 'terracotta', X: `${c}_dye` }, `${c}_terracotta`, 8);
+  shapeless('packed_mud', ['mud', 'wheat'], 'packed_mud'); four('packed_mud', 'mud_bricks'); family('mud_brick', 'mud_bricks', true, true);
+  shaped('prismarine', ['SS', 'SS'], { S: 'prismarine_shard' }, 'prismarine');
+  shaped('prismarine_bricks', ['SSS', 'SSS', 'SSS'], { S: 'prismarine_shard' }, 'prismarine_bricks');
+  shaped('dark_prismarine', ['SSS', 'SIS', 'SSS'], { S: 'prismarine_shard', I: 'black_dye' }, 'dark_prismarine');
+  shaped('sea_lantern', ['SCS', 'CCC', 'SCS'], { S: 'prismarine_shard', C: 'prismarine_crystals' }, 'sea_lantern');
+  family('prismarine', 'prismarine', true, true); family('prismarine_brick', 'prismarine_bricks'); family('dark_prismarine', 'dark_prismarine');
+  smelt('wet_sponge', 'sponge', 0.15);
+  shaped('coarse_dirt', ['DG', 'GD'], { D: 'dirt', G: 'gravel' }, 'coarse_dirt', 4);
+  shaped('diorite', ['CQ', 'QC'], { C: 'cobblestone', Q: 'quartz' }, 'diorite', 2); shapeless('granite', ['diorite', 'quartz'], 'granite'); shapeless('andesite', ['diorite', 'cobblestone'], 'andesite', 2);
+  cuts('stone', 'cobblestone', 'cobblestone_slab', 'cobblestone_stairs', 'cobblestone_wall'); cuts('deepslate', 'cobbled_deepslate', ...STONECUTTING[ns('cobbled_deepslate')].map((i) => i.slice(11))); cuts('tuff', 'polished_tuff');
+  for (const [tier, nugget] of [['iron', 'iron_nugget'], ['golden', 'gold_nugget'], ['copper', 'copper_nugget']]) for (const k of ['pickaxe', 'shovel', 'axe', 'hoe', 'sword', 'spear', 'helmet', 'chestplate', 'leggings', 'boots', 'horse_armor']) if (getItem(`blockbound:${tier}_${k}`)) smelt(`${tier}_${k}`, nugget, 0.1);
+  shaped('packed_ice', ['###', '###', '###'], { '#': 'ice' }, 'packed_ice'); shaped('blue_ice', ['###', '###', '###'], { '#': 'packed_ice' }, 'blue_ice');
+  for (const [block, of] of [['coal_block', 'coal'], ['lapis_block', 'lapis_lazuli'], ['diamond_block', 'diamond'], ['emerald_block', 'emerald'], ['copper_block', 'copper_ingot']]) { shaped(block, ['###', '###', '###'], { '#': of }, block); shapeless(`${of}_from_${block}`, [block], of, 9); }
+  for (const stage of ['', 'exposed_', 'weathered_', 'oxidized_']) {
+    const block = stage ? `${stage}copper` : 'copper_block', parts = ['cut_copper', 'cut_copper_slab', 'cut_copper_stairs', 'chiseled_copper', 'copper_grate'];
+    for (const w of ['', 'waxed_']) {
+      const from = `${w}${block}`;
+      four(from, `${w}${stage}cut_copper`); two(`${w}${stage}cut_copper_slab`, `${w}${stage}chiseled_copper`); family(`${w}${stage}cut_copper`, `${w}${stage}cut_copper`);
+      shaped(`${w}${stage}copper_grate`, [' M ', 'M M', ' M '], { M: from }, `${w}${stage}copper_grate`, 4);
+      shaped(`${w}${stage}copper_bulb`, [' C ', 'CBC', ' R '], { C: from, B: 'blaze_rod', R: 'redstone' }, `${w}${stage}copper_bulb`, 4);
+      cuts(from, ...parts.map((p) => `${w}${stage}${p}`)); cuts(`${w}${stage}cut_copper`, `${w}${stage}chiseled_copper`);
+    }
+    for (const it of [block, ...parts.map((p) => `${stage}${p}`), `${stage}copper_bulb`, `${stage}copper_door`, `${stage}copper_trapdoor`]) shapeless(`waxed_${it}_from_honeycomb`, [it, 'honeycomb'], `waxed_${it}`);
+  }
+  shaped('copper_door', ['##', '##', '##'], { '#': 'copper_ingot' }, 'copper_door', 3); shaped('copper_trapdoor', ['##', '##'], { '#': 'copper_ingot' }, 'copper_trapdoor');
+  shaped('glass_pane', ['###', '###'], { '#': 'glass' }, 'glass_pane', 16); shaped('iron_bars', ['###', '###'], { '#': 'iron_ingot' }, 'iron_bars', 16);
+  shaped('ladder', ['# #', '###', '# #'], { '#': 'stick' }, 'ladder', 3);
+  shaped('cartography_table', ['@@', '##', '##'], { '@': 'paper', '#': '#planks' }, 'cartography_table');
+  shaped('flower_pot', ['# #', ' # '], { '#': 'brick' }, 'flower_pot');
+  shaped('candle', ['S', 'H'], { S: 'string', H: 'honeycomb' }, 'candle');
+  shaped('map', ['###', '#X#', '###'], { '#': 'paper', X: 'compass' }, 'map');
+  shapeless('ender_eye', ['ender_pearl', 'blaze_powder'], 'ender_eye');
+  shaped('recovery_compass', ['SSS', 'SCS', 'SSS'], { S: 'echo_shard', C: 'compass' }, 'recovery_compass');
+  shaped('music_disc_5', ['###', '###', '###'], { '#': 'disc_fragment_5' }, 'music_disc_5');
+  shapeless('wind_charge', ['breeze_rod'], 'wind_charge', 4); shaped('mace', [' # ', ' I '], { '#': 'heavy_core', I: 'breeze_rod' }, 'mace');
+  shaped('conduit', ['###', '#X#', '###'], { '#': 'nautilus_shell', X: 'heart_of_the_sea' }, 'conduit');
+  // (Four sherds and bricks make a pot; what is painted on its sides is kept with it, see decorated pots in the crafting grid.)
+  shaped('decorated_pot', [' # ', '# #', ' # '], { '#': '#decorated_pot_ingredients' }, 'decorated_pot');
 }

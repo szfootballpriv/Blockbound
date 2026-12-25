@@ -3,7 +3,7 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, MODEL_QUADS, SHORT_QUADS, RS_STATE,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
 import { gateInWall, joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
@@ -299,6 +299,7 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_WIRE: ob.reserve(9); emitWire(ob, id, x, y, z, i, input); continue;
           case RT_STRING: ob.reserve(4); emitString(ob, id, x, y, z, i, input); continue;
           case RT_MODEL: ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
+          case RT_PANE: ob.reserve(30); emitPane(ob, id, x, y, z, i, input); continue;
           case RT_JELLY: ob.reserve(6); wb.reserve(6); emitJelly(ob, wb, id, x, y, z, i, input); continue;
           case RT_PORTAL: wb.reserve(2); emitPortal(wb, id, x, y, z, i, input); continue;
           // What stands in water: the water, and then the thing.
@@ -561,6 +562,20 @@ function emitWall(b: Builder, id: number, x: number, y: number, z: number, i: nu
   if (shape & 2) box([0, 0, 5, edge, high(2), 11], post || high(2) <= high(1) ? 3 : 2);
   if (shape & 4) box([5, 0, 16 - edge, 11, high(4), 16], post || high(4) <= high(8) ? 48 : 16);
   if (shape & 8) box([5, 0, 0, 11, high(8), edge], post || high(8) <= high(4) ? 48 : 32);
+}
+
+/** A pane or bars (vanilla PaneBlock): an arm to each side it joins, two pixels thick; alone it is only the post. Its ends and top show the edge. */
+function emitPane(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input, [sky, blk] = cellLight(light, i), mask = joinMask(id, beside(blocks, i)), side = FACE_TILES[id * 6], edge = FACE_TILES[id * 6 + 2];
+  const same = (f: number) => blocks[i + FRONT_OFFSET[f]] === id || IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]] === 1;
+  const lid = (same(2) ? 4 : 0) | (same(3) ? 8 : 0);
+  const box = (bx: number[], skip: number, broad: number) => { for (let f = 0; f < 6; f++) if (!((skip | lid) >> f & 1)) boxFace(b, f, x, y, z, bx, broad >> f & 1 ? side : edge, 255, sky, blk); };
+  // The post's own sides show where no arm leaves it.
+  box([7, 0, 7, 9, 16, 9], mask, mask & 12 ? 3 : mask & 3 ? 48 : 0);
+  if (mask & 1) box([9, 0, 7, 16, 16, 9], 2 | (same(0) ? 1 : 0), 48);
+  if (mask & 2) box([0, 0, 7, 7, 16, 9], 1 | (same(1) ? 2 : 0), 48);
+  if (mask & 4) box([7, 0, 9, 9, 16, 16], 32 | (same(4) ? 16 : 0), 3);
+  if (mask & 8) box([7, 0, 0, 9, 16, 7], 16 | (same(5) ? 32 : 0), 3);
 }
 
 /** The sheet of a portal: two faces four pixels apart, swirling (drawn with the water, as one sees through it). */

@@ -21,12 +21,15 @@ import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
 import { registerRedstone } from './redstoneBlocks';
 import { putShape } from './netherBlocks';
+import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, registerStructures } from './structureBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
   | 'cactus' | 'layer' | 'flat' | 'vine' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'chest' | 'carpet' | 'fence' | 'seagrass' | 'turtle_egg' | 'boxes' | 'stairs' | 'wall' | 'portal' | 'wet_boxes'
   /** Redstone dust and tripwire lie the way their neighbours ask for; 'model' is a shape of its own (redstoneBlocks.ts); 'jelly' a clear cube with something in it. */
-  | 'wire' | 'string' | 'model' | 'jelly';
+  | 'wire' | 'string' | 'model' | 'jelly'
+  /** Glass panes and iron bars: two pixels thick, joined with what is beside them. */
+  | 'pane';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -114,7 +117,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | 'cartography' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -702,7 +705,7 @@ export function doorBox(facing: DoorState['facing'], hinge: DoorState['hinge'], 
     default: return [0, 0, 0, t, 1, 1];
   }
 }
-function registerDoor(kind: DoorKind, display: string): void {
+function registerDoor(kind: DoorKind, display: string, tile: string = kind): void {
   for (const half of ['lower', 'upper'] as const) for (const facing of ['north', 'south', 'east', 'west'] as const)
     for (const hinge of ['left', 'right'] as const) for (const open of [false, true]) {
       const st: DoorState = { kind, half, facing, hinge, open };
@@ -710,10 +713,10 @@ function registerDoor(kind: DoorKind, display: string): void {
       const first = half === 'lower' && facing === 'north' && hinge === 'left' && !open;
       const id = register({
         name: first ? `blockbound:${kind}_door` : `blockbound:${kind}_door_${half}_${facing}_${hinge}${open ? '_open' : ''}`,
-        displayName: display, renderType: 'door', solid: true, opaque: false, ao: false, ...(kind === 'iron' ? { hardness: 5, tool: 'pickaxe', requiresTool: true } as const : { hardness: 3, tool: 'axe' } as const),
+        displayName: display, renderType: 'door', solid: true, opaque: false, ao: false, ...(kind === 'iron' ? { hardness: 5, tool: 'pickaxe', requiresTool: true } as const : kind.endsWith('copper') ? { hardness: 3, tool: 'pickaxe', requiresTool: true, harvestLevel: 1 } as const : { hardness: 3, tool: 'axe' } as const),
         survive: 'door', facing, drops: half === 'lower' ? `blockbound:${kind}_door` : null, item: `blockbound:${kind}_door`,
         creative: first, lightOpacity: 0, igniteOdds: 0, burnOdds: 0,
-        textures: { all: `${kind}_door_${half === 'lower' ? 'bottom' : 'top'}` }, selectionBox: box, collisionBox: box,
+        textures: { all: `${tile}_door_${half === 'lower' ? 'bottom' : 'top'}` }, selectionBox: box, collisionBox: box,
       }).id;
       DOOR_STATE[id] = st;
       doorIds.set(doorKey(st), id);
@@ -1287,7 +1290,7 @@ HOST_INFESTED[DEEPSLATE] = INFESTED_DEEPSLATE;
 
 // --- Stage 9: what carries, makes and answers a redstone signal -------------------------------------
 /** A door, trapdoor or gate that a signal reaches: the same block, which knows that it does. */
-function poweredTwins(): void {
+function poweredTwins(from = 0): void {
   const twin = (id: number, name = `${BLOCKS[id].name}_powered`): number => {
     const { id: _, ...same } = BLOCKS[id], i = register({ ...same, name, creative: false }).id;
     void _;
@@ -1295,7 +1298,7 @@ function poweredTwins(): void {
     return i;
   };
   const last = BLOCKS.length;
-  for (let id = 0; id < last; id++) {
+  for (let id = from; id < last; id++) {
     const door = DOOR_STATE[id], s = SHAPES[id];
     if (door) { const st = { ...door, powered: true }, i = twin(id); DOOR_STATE[i] = st; doorIds.set(doorKey(st), i); }
     else if (s?.kind === 'gate' || s?.kind === 'trapdoor') putShape({ ...s, powered: true }, twin(id));
@@ -1309,6 +1312,23 @@ export const { WIRE, REDSTONE_TORCH, REDSTONE_BLOCK, TNT, LIT_ORE, UNLIT_ORE, MO
 poweredTwins();
 export { MODEL_QUADS, SHORT_QUADS, PART_BOXES, RS_STATE, rsBlock, type RsState, type RsOf, type RsKind, type Way, type RailShape, type RailKind, type CommandMode } from './redstoneBlocks';
 export { SHAPE_STATE, shapeBlock, type ShapeState } from './netherBlocks';
+
+// --- Stage 10: what structures are built of ----------------------------------------------------------------
+const OLDER = BLOCKS.length;
+export const {
+  SMOOTH_STONE, MUD_BRICKS, PRISMARINE, PRISMARINE_BRICKS, DARK_PRISMARINE, SEA_LANTERN, SPONGE, WET_SPONGE, PACKED_ICE, BLUE_ICE, GLASS_PANE, IRON_BARS, DIRT_PATH, CARTOGRAPHY_TABLE, SCULK, REINFORCED_DEEPSLATE, HEAVY_CORE, CONDUIT, INFESTED_BRICKS,
+} = registerStructures({ ...REGISTRAR, turning, planes: BLOCK_PLANES, turns: BLOCK_TURN, copperDoor: (kind, display, tile) => registerDoor(kind as DoorKind, display, tile) });
+for (const [infested, host] of INFESTED_BRICKS) { INFESTED_HOST[infested] = host; HOST_INFESTED[host] = infested; }
+poweredTwins(OLDER);
+// Doors, trapdoors, slabs and stairs of copper age and are waxed as they stand.
+for (const b of BLOCKS) {
+  const m = /^blockbound:(exposed_|weathered_|oxidized_)?((?:copper_(?:door|trapdoor)|cut_copper_(?:slab|stairs)).*)$/.exec(b.name);
+  if (!m) continue;
+  const ages = ['', 'exposed_', 'weathered_', 'oxidized_'], next = ages[ages.indexOf(m[1] ?? '') + 1], at = (n: string) => byName.get(`blockbound:${n}`)!.id;
+  WAXED.set(b.id, at(`waxed_${m[1] ?? ''}${m[2]}`)); UNWAXED.set(at(`waxed_${m[1] ?? ''}${m[2]}`), b.id);
+  if (next) { COPPER_NEXT.set(b.id, at(next + m[2])); COPPER_BEFORE.set(at(next + m[2]), b.id); }
+}
+export { ST_STATE, stBlock, stOf, COPPER_NEXT, COPPER_BEFORE, WAXED, UNWAXED, POTTED, type StState, type StKind, type StOf, type SpawnerMode, type VaultMode } from './structureBlocks';
 
 export const BLOCK_COUNT = BLOCKS.length;
 
@@ -1341,7 +1361,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1382,7 +1402,7 @@ RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30, RT_PANE = 31;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 

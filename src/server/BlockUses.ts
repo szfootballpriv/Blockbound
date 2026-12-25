@@ -7,6 +7,7 @@ import { copyStack, type Hand, type ItemStack } from '../inventory/Inventory';
 import { OPPOSITE, lookOf } from './placement';
 import { discOf } from '../inventory/discs';
 import type { GameServer, ServerPlayer } from './GameServer';
+import { StructureUses } from './structureUses';
 
 /** Ticks food takes over a campfire (vanilla campfire recipes), and how fast it cools when the fire is out. */
 export const CAMPFIRE_TICKS = 600;
@@ -24,12 +25,15 @@ export class BlockUses {
   /** Who is writing on which sign. */
   private writing = new Map<string, { player: string; x: number; y: number; z: number; front: boolean }>();
 
-  constructor(private s: GameServer) {}
+  /** What the blocks of the structures do. */
+  readonly more: StructureUses;
+  constructor(private s: GameServer) { this.more = new StructureUses(s); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {
     const id = this.s.world.getBlock(x, y, z), held = p.inventory.selectedStack();
     if (!blockAnswers(id, held?.item ?? null, face)) return null;
+    if (B.ST_STATE[id]) return this.more.use(p, x, y, z, face);
     if (B.SIGN_STATE[id]) return this.sign(p, x, y, z, held);
     const kept = this.s.blockEntities.keptAt(x, y, z);
     if (!kept) return false;
@@ -84,7 +88,8 @@ export class BlockUses {
   work(p: ServerPlayer, x: number, y: number, z: number, face: number): boolean | null {
     const w = this.s.world, id = w.getBlock(x, y, z), held = p.inventory.selectedStack();
     if (!held || held.item === 'blockbound:water_bucket' || !itemWorks(id, held.item) || !this.s.mayChange(x, y, z)) return null;
-    const mid = [x + 0.5, y + 0.5, z + 0.5] as const, fire = B.CAMPFIRE_STATE[id];
+    const mid = [x + 0.5, y + 0.5, z + 0.5] as const, fire = B.CAMPFIRE_STATE[id], more = fire ? null : this.more.work(p, x, y, z, face);
+    if (more !== null) return more;
     if (fire) {
       this.douse(x, y, z);
       this.s.damageHeldItem(p, 1);
@@ -224,6 +229,7 @@ export class BlockUses {
   }
 
   tick(): void {
+    this.more.tick();
     if (this.s.tickCount % 20 === 7) this.compasses();
     for (const w of this.writing.values()) {
       const p = this.s.players.get(w.player);

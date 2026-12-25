@@ -1,11 +1,11 @@
 import { gravityOf } from '../mobs/effects';
-import { isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
+import { ST_STATE, isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
-/** Blocks the player can climb (vanilla #climbable: vines). */
+/** Blocks the player can climb (vanilla #climbable: vines, ladders). */
 export const CLIMBABLE = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' ? 1 : 0;
+for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || ST_STATE[b.id]?.kind === 'ladder' ? 1 : 0;
 
 /**
  * Blocks that catch whoever is inside them (vanilla Entity.makeStuckInBlock):

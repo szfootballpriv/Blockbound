@@ -301,14 +301,14 @@ export function registerShapes({ register, boxed, boxes: BLOCK_BOXES }: Pick<Reg
 }
 
 /** Trapdoors (vanilla TrapDoorBlock): three pixels thick, low or high in the cell; open, they stand against the side they do not face. */
-export function trapdoors({ boxed }: Pick<Registrar, 'boxed'>, base: string, displayName: string, common: Partial<BlockInit>): void {
+export function trapdoors({ boxed }: Pick<Registrar, 'boxed'>, base: string, displayName: string, common: Partial<BlockInit>, tile = `${base}_trapdoor`): void {
   const B = (n: string) => `blockbound:${n}`, name = `${base}_trapdoor`;
   for (const open of [false, true]) for (const half of ['bottom', 'top'] as const) for (const facing of FACINGS) {
     const first = !open && half === 'bottom' && facing === 'south';
     const box: Box6 = open ? turnBox([0, 0, 0, 16, 16, 3], facing) : half === 'bottom' ? [0, 0, 0, 16, 3, 16] : [0, 13, 0, 16, 16, 16];
     putShape({ kind: 'trapdoor', base, facing, half, open }, boxed({
       hardness: 3, ...common, name: B(first ? name : `${name}_${half}_${facing}${open ? '_open' : ''}`), displayName, creative: first, item: B(name), drops: B(name), facing,
-      textures: { all: name }, selectionBox: cell(box), collisionBox: cell(box),
-    }, [{ box, tiles: six(name) }]));
+      textures: { all: tile }, selectionBox: cell(box), collisionBox: cell(box),
+    }, [{ box, tiles: six(tile) }]));
   }
 }

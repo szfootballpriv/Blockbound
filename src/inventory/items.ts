@@ -4,6 +4,7 @@ import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
 import { MEAT_ANIMALS, WILD_MEAT } from './wildMeat';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
+import { FOUND_ITEMS, SHERDS } from './structureItems';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
 import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
@@ -111,7 +112,7 @@ export interface ItemDef {
   /** Burn time in a furnace, in ticks (0 = not a fuel). */
   fuel: number;
   /** What using the item does when it does not place a block (hoes till soil). */
-  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | 'cart' | null;
+  use: 'ignite' | 'bucket' | 'till' | 'equip' | 'fertilize' | 'drink' | 'spawn' | 'throw' | 'block' | 'bottle' | 'lure' | 'spear' | 'fish' | 'craft' | 'cart' | 'map' | null;
   /** Drawn back and loaded with an arrow, which it then keeps (crossbows). */
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
@@ -423,12 +424,18 @@ add({ id: 'blockbound:compass', displayName: 'Compass', icon: 'compass_16' });
 add({ id: 'blockbound:clock', displayName: 'Clock', icon: 'clock_0' });
 for (const d of DISCS) add({ id: d.item, displayName: 'Music Disc', maxStack: 1, rarity: d.item.endsWith('tears') ? 'uncommon' : 'rare' });
 for (const id of Object.keys(TRIM_PATTERNS)) add({ id: trimTemplate(id), displayName: `${TRIM_PATTERNS[id].name} Armor Trim`, rarity: 'uncommon' });
-for (const [id, name, rarity] of [['flower', 'Flower Charge', undefined], ['skull', 'Skull Charge', 'rare'], ['field_masoned', 'Field Masoned', undefined], ['bordure_indented', 'Bordure Indented', undefined], ['piglin', 'Snout', 'uncommon']] as const) add({ id: `blockbound:${id}_banner_pattern`, displayName: `${name} Banner Pattern`, maxStack: 1, rarity });
+for (const [id, name, rarity] of [['flower', 'Flower Charge', undefined], ['skull', 'Skull Charge', 'rare'], ['field_masoned', 'Field Masoned', undefined], ['bordure_indented', 'Bordure Indented', undefined], ['piglin', 'Snout', 'uncommon'], ['flow', 'Flow Charge', 'rare'], ['guster', 'Guster', 'rare']] as const) add({ id: `blockbound:${id}_banner_pattern`, displayName: `${name} Banner Pattern`, maxStack: 1, rarity });
 add({ id: 'blockbound:fishing_rod', displayName: 'Fishing Rod', maxStack: 1, maxDamage: 64, use: 'fish', fuel: 300 });
 for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_harness`, displayName: `${c.split('_').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ')} Harness`, maxStack: 1 });
 
+// Stage 10: what lies in the structures.
+for (const f of FOUND_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, use: f.use ?? null, fireproof: f.fireproof, creative: f.id !== 'filled_map' });
+ITEMS.get('blockbound:skeleton_skull')!.hat = true;
+Object.assign(ITEMS.get('blockbound:heavy_core')!, { rarity: 'epic' });
+ITEMS.get('blockbound:conduit')!.rarity = 'uncommon';
+
 /** Block shapes whose items show a flat sprite rather than a little cube. */
-const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg', 'model', 'wire', 'string']);
+const FLAT_RENDER = new Set(['cross', 'flat', 'vine', 'torch', 'bed', 'crop', 'door', 'bamboo', 'seagrass', 'turtle_egg', 'model', 'wire', 'string', 'pane']);
 
 /**
  * The texture tile an item shows as a flat sprite (in slots, in the hand,
@@ -458,6 +465,9 @@ for (const w of ALL_WOODS) for (const id of [`${w}_sign`, `${w}_hanging_sign`]) 
 for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_campfire']) drawn(id, `${id}_item`);
 for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
+ITEMS.get('blockbound:ladder')!.icon = 'ladder'; ITEMS.get('blockbound:bell')!.icon = 'bell';
+for (const id of ['flower_pot', 'candle']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
+for (const p of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const w of ['', 'waxed_']) ITEMS.get(`blockbound:${w}${p}copper_door`)!.icon = `${p}copper_door`;
 for (const id of ['lever', 'repeater', 'comparator', 'hopper']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
 ITEMS.get('blockbound:iron_door')!.icon = 'iron_door';
 ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
@@ -505,6 +515,7 @@ export function creativeItems(): ItemDef[] {
 
 /** Item tags used by recipes (like vanilla's #planks, #logs). */
 export const TAGS: Record<string, string[]> = {
+  decorated_pot_ingredients: ['brick', ...SHERDS.map((s) => `${s}_pottery_sherd`)].map((i) => `blockbound:${i}`),
   planks: [...ITEMS.keys()].filter((id) => id.endsWith('_planks')),
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log') || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   wooden_slabs: ALL_WOODS.map((w) => `blockbound:${w}_slab`),

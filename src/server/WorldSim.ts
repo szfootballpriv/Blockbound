@@ -24,6 +24,7 @@ for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
 for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
+for (const id of B.COPPER_NEXT.keys()) RANDOM_TICKING[id] = 1;
 /** Buttons and pressure plates that are down. */
 const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
 for (let id = 0; id < B.BLOCK_COUNT; id++) if (isSwitch(id) || B.UNLIT_ORE[id]) RANDOM_TICKING[id] = 1;
@@ -91,6 +92,10 @@ export class WorldSim {
   /** A button or plate that is down, in a world from before there was redstone. */
   onSwitch: ((x: number, y: number, z: number) => void) | null = null;
   /** A nest that grew with its tree gets its bees. */
+  /** Copper is out in the weather. */
+  onCopper: ((x: number, y: number, z: number, id: number) => void) | null = null;
+  /** Something changed beside a sponge, or it was put down. */
+  onSponge: ((x: number, y: number, z: number, id: number) => void) | null = null;
   onNest: ((x: number, y: number, z: number) => void) | null = null;
   onDecay: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Sand or gravel at (x, y, z) starts falling (the server turns it into an entity). */
@@ -189,6 +194,7 @@ export class WorldSim {
         if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, 2);
         continue;
       }
+      if (id === B.SPONGE || id === B.WET_SPONGE) this.onSponge?.(nx, ny, nz, id);
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
         w.ticks.schedule(nx, ny, nz, tickDelay(kind, w.dimension.ultraWarm));
@@ -200,7 +206,7 @@ export class WorldSim {
       if (stem?.to && w.getBlockOr(nx + STEP[stem.to][0], ny, nz + STEP[stem.to][1], B.AIR) !== (stem.plant === 'melon' ? B.MELON : B.PUMPKIN)) { w.setBlock(nx, ny, nz, stemsOf(stem.plant).ages[7]); continue; }
       if ((dx | dy | dz) !== 0 && B.BLOCKS[id].survive !== 'none') {
         if (!canSurvive(this.reader, nx, ny, nz, id)) {
-          if (B.FARMLAND_MOISTURE[id] >= 0) this.turnToDirt(nx, ny, nz);
+          if (B.FARMLAND_MOISTURE[id] >= 0 || id === B.DIRT_PATH) this.turnToDirt(nx, ny, nz);
           else w.setBlock(nx, ny, nz, B.remnant(id));
         } else if (vineFamily(id)) this.shapeVine(nx, ny, nz, id);
       }
@@ -461,6 +467,7 @@ export class WorldSim {
       if (berry < 3 && this.rng.nextInt(5) === 0 && this.localLight(x, y + 1, z) >= 9) w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[berry + 1]);
       return;
     }
+    if (B.COPPER_NEXT.has(id)) { this.onCopper?.(x, y, z, id); return; }
     const moisture = B.FARMLAND_MOISTURE[id];
     if (moisture >= 0) {
       // vanilla FarmBlock.randomTick: wet by water nearby or rain, else dry out, then revert when bare.

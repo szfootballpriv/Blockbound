@@ -19,7 +19,7 @@ export const CW = [0, 1, EAST, WEST, NORTH, SOUTH], CCW = [0, 1, WEST, EAST, SOU
 
 /** What a block is to the engine. */
 export const NOTHING = 0, WIRE = 1, TORCH = 2, LEVER = 3, BUTTON = 4, PLATE = 5, REPEATER = 6, COMPARATOR = 7, OBSERVER = 8, TARGET = 9, DAYLIGHT = 10, HOOK = 11, STRING = 12, LAMP = 13, NOTE = 14,
-  EXPLOSIVE = 15, PISTON = 16, HEAD = 17, MOVING = 18, DISPENSER = 19, HOPPER = 20, RAIL = 21, COMMAND = 22, DOOR = 23, FLAP = 24, TRAPPED = 25, JUKEBOX = 26, POWER = 27;
+  EXPLOSIVE = 15, PISTON = 16, HEAD = 17, MOVING = 18, DISPENSER = 19, HOPPER = 20, RAIL = 21, COMMAND = 22, DOOR = 23, FLAP = 24, TRAPPED = 25, JUKEBOX = 26, POWER = 27, BULB = 28;
 export const KIND = new Uint8Array(BLOCK_COUNT);
 /** Passes a strong signal into it on to what is beside it (vanilla isRedstoneConductor). */
 export const CONDUCTS = new Uint8Array(BLOCK_COUNT);
@@ -92,6 +92,7 @@ const ALL_SIDES = 0b111111;
       case 'rail': KIND[id] = RAIL; if (s.rail === 'detector_rail') { ticks(); JOINS[id] = ALL_SIDES; if (s.powered) { give(15); into(UP, 15); } } break;
       case 'command': KIND[id] = COMMAND; ticks(); break;
     }
+    if (B.ST_STATE[id]?.kind === 'bulb') KIND[id] = BULB;
     if (shape?.kind === 'button') {
       KIND[id] = BUTTON; JOINS[id] = ALL_SIDES; ticks();
       if (shape.pressed) { give(15); into(shape.face === 'floor' ? UP : shape.face === 'ceiling' ? DOWN : wayOf(shape.facing), 15); }

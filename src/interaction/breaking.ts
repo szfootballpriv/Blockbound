@@ -28,7 +28,7 @@ const NETHER_VINES = new Set([...Object.values(B.WEEPING_VINES), ...Object.value
 const SWORD_EFFICIENT = new Set([...LEAVES, ...VINES, B.SHORT_GRASS, B.FERN, B.TALL_GRASS, B.TALL_GRASS_UPPER, B.LARGE_FERN, B.LARGE_FERN_UPPER, B.DEAD_BUSH, B.SUGAR_CANE, B.CACTUS, B.LILY_PAD, B.BROWN_MUSHROOM_BLOCK, B.RED_MUSHROOM_BLOCK, B.MUSHROOM_STEM]);
 
 /** Blocks Silk Touch takes up whole (vanilla loot tables with tool/can_silk_touch). */
-const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(stone|deepslate|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
+const SILKABLE = new Set([...LEAVES, ...B.BLOCKS.filter((b) => b.item && (/:(glass_pane|packed_ice|blue_ice|sea_lantern|sculk(_vein|_catalyst|_sensor|_shrieker)?|dirt_path|stone|deepslate|grass_block|gravel|snow_block|clay|glass|podzol|mycelium|ice|snow|(deepslate_)?(coal|iron|copper|gold|redstone|lapis|diamond|emerald)_ore|mushroom_stem|(red|brown)_mushroom_block|turtle_egg|bee_nest|beehive|glowstone|cobweb|(crimson|warped)_nylium|nether_(quartz|gold)_ore|gilded_blackstone|nether_sprouts|weeping_vines|twisting_vines|melon|bookshelf)$/.test(b.item))).map((b) => b.id)]);
 
 export function isLeaves(id: number): boolean {
   return LEAVES.has(id);

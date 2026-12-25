@@ -98,7 +98,7 @@ function rod(t: Tile, cast: boolean): void {
 }
 
 const DISC_LOOKS: Record<string, [RGB, RGB]> = { pigstep: [[232, 180, 54], [168, 46, 38]], tears: [[236, 240, 250], [120, 168, 214]], lava_chicken: [[255, 138, 30], [250, 226, 196]] };
-function disc(t: Tile, [ring, dot]: [RGB, RGB]): void {
+export function disc(t: Tile, [ring, dot]: [RGB, RGB]): void {
   clear(t);
   for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
     // Seen a little from the side: wider than high.
@@ -110,13 +110,13 @@ function disc(t: Tile, [ring, dot]: [RGB, RGB]): void {
 }
 
 /** A rolled sheet with a mark on it. */
-function sheet(t: Tile, r: Random, mark: string[], ink: RGB): void {
+export function sheet(t: Tile, r: Random, mark: string[], ink: RGB): void {
   art(t, r, ['', '.ooooooooooooo..', '.ollllllllllldo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '..olbbbbbbbbbdo.', '.oddddddddddddo.', '.ooooooooooooo..'],
     { o: [104, 86, 58], l: [250, 244, 224], b: [232, 222, 194], d: [196, 180, 146] });
   mark.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') t.set(4 + x, 4 + y, c === '#' ? ink : scale(ink, 1.6)); }));
 }
 
-function template(t: Tile, r: Random, plate: [RGB, RGB, RGB, RGB], ink: RGB, mark: string[]): void {
+export function template(t: Tile, r: Random, plate: [RGB, RGB, RGB, RGB], ink: RGB, mark: string[]): void {
   art(t, r, ['', '..oooooooooooo..', '..ollllllllldo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbbdo..', '..olbbbbbbbddo..', '...olbbbbbbdo...', '....oddddddo....', '.....oooooo.....'],
     { o: plate[0], d: plate[1], b: plate[2], l: plate[3] });
   mark.forEach((row, y) => [...row].forEach((c, x) => { if (c !== '.') t.set(4 + x, 3 + y, c === '#' ? ink : scale(ink, 0.6)); }));

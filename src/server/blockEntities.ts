@@ -8,7 +8,7 @@ import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { BrewingStand, type SavedBrewer } from './brewingStand';
 import { CHUNK_SIZE } from '../world/constants';
 import { saveMoving, type SavedMoving } from '../world/moving';
-import { fillChest, LOOT } from './loot';
+import { fillChest, LOOT, rollLoot } from './loot';
 import { dataKind, freshData, loadData, type BlockData } from '../world/blockData';
 import { MobSpawner, type SavedSpawner, type SpawnerWorld } from './mobSpawner';
 import { CommandCell, type SavedCommandCell } from './commands/cell';
@@ -223,6 +223,12 @@ const commands = (id: number) => RS_STATE[id]?.kind === 'command';
 export interface Kept { readonly type: 'data'; x: number; y: number; z: number; data: BlockData; /** Bumped on every change. */ version: number; /** The tick a disc went in; -1 when it has played to its end. */ since: number }
 export interface SavedKept { type: 'data'; x: number; y: number; z: number; data: BlockData }
 export type SavedBlockEntity = SavedFurnace | SavedChest | SavedHive | SavedBrewer | SavedSpawner | SavedKept | SavedCommandCell;
+/** What a pot of a structure holds is settled the first time someone asks. */
+export function openPot(d: Extract<BlockData, { kind: 'pot' }>): void {
+  if (!d.loot) return;
+  d.item = (Object.hasOwn(LOOT, d.loot) ? rollLoot(d.loot, d.seed ?? 0)[0] : null) ?? null;
+  delete d.loot; delete d.seed;
+}
 const stackOf = (v: unknown): ItemStack | null => { const s = v as ItemStack | null; return s && typeof s.item === 'string' && getItem(s.item) && s.count >= 1 ? sanitize(s) : null; };
 
 /**
@@ -346,7 +352,8 @@ export class BlockEntityManager {
   private removeKept(k: Kept): void {
     this.kept.delete(key(k.x, k.y, k.z));
     const d = k.data;
-    for (const s of d.kind === 'shelf' || d.kind === 'campfire' ? d.items : d.kind === 'jukebox' ? [d.disc] : []) if (s) this.spill(k.x, k.y, k.z, s);
+    if (d.kind === 'pot') openPot(d);
+    for (const s of d.kind === 'shelf' || d.kind === 'campfire' ? d.items : d.kind === 'jukebox' ? [d.disc] : d.kind === 'pot' ? [d.item] : []) if (s) this.spill(k.x, k.y, k.z, s);
   }
 
   /** The hive or nest at (x, y, z), or null. */

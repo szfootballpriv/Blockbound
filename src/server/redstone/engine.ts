@@ -1,9 +1,9 @@
 import * as B from '../../world/blocks';
-import { BLOCKS, BLOCK_COUNT, DOOR_STATE, RS_STATE, SHAPE_STATE, rsBlock, type RsOf } from '../../world/blocks';
+import { BLOCKS, BLOCK_COUNT, DOOR_STATE, RS_STATE, SHAPE_STATE, rsBlock, stBlock, stOf, type RsOf } from '../../world/blocks';
 import { fullCube } from '../../world/rules';
 import { IS_TALL, joinMask, stairShape, wallShape } from '../../world/shapes';
 import {
-  BUTTON, CARRIES, CCW, COMMAND, COMPARATOR, CONDUCTS, CW, DAYLIGHT, DISPENSER, DOOR, DOWN, DX, DY, DZ, EAST, EXPLOSIVE, FACES, FLAP, HOOK, HOPPER, JOINS, JUKEBOX, KIND, LAMP, LEVER, LOOK_AGAIN, NORTH, NOTE,
+  BULB, BUTTON, CARRIES, CCW, COMMAND, COMPARATOR, CONDUCTS, CW, DAYLIGHT, DISPENSER, DOOR, DOWN, DX, DY, DZ, EAST, EXPLOSIVE, FACES, FLAP, HOOK, HOPPER, JOINS, JUKEBOX, KIND, LAMP, LEVER, LOOK_AGAIN, NORTH, NOTE,
   OBSERVER, PLATE, POWER_IN, RAIL, REPEATER, SAME, SOUTH, STRING, TARGET, TICKER, TORCH, TRAPPED, UP, WEST, WIRE, isPowered, seatOf, sideSignal, signalFrom, wayOf, wireShape, type SignalReader,
 } from '../../world/signals';
 import type { BlockChange, World } from '../../world/World';
@@ -93,7 +93,7 @@ export const READABLE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const id = b.id, k = KIND[id], s = RS_STATE[id];
   if (b.menu === 'furnace' || b.menu === 'chest' || b.menu === 'barrel' || B.CHEST_STATE[id] || B.IS_BARREL[id] || B.STAND_BOTTLES[id] >= 0 || B.HIVE_STATE[id] || B.COMPOST_LEVEL[id] >= 0 || B.CAULDRON_LEVEL[id] >= 0 || B.ANCHOR_CHARGE[id] >= 0
-    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id]) READABLE[id] = 1;
+    || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
 }
 
 /** Buttons that an arrow can hold in, and how long each sort stays in by itself. */
@@ -516,6 +516,16 @@ export class Redstone implements SignalReader {
       },
       tick: (x, y, z, id) => { if (rs<'lamp'>(id).lit && !this.powered(x, y, z)) this.put(x, y, z, rsBlock({ kind: 'lamp', lit: false })); },
       placed: (x, y, z, id) => { if (!rs<'lamp'>(id).lit && this.powered(x, y, z)) this.put(x, y, z, rsBlock({ kind: 'lamp', lit: true })); },
+    };
+    // A copper bulb goes over with every new signal (vanilla CopperBulbBlock).
+    parts[BULB] = {
+      tell: (x, y, z, id) => {
+        const s = stOf(id, 'bulb')!, on = this.powered(x, y, z);
+        if (on === s.powered) return;
+        const lit = on ? !s.lit : s.lit;
+        this.put(x, y, z, stBlock({ ...s, lit, powered: on }));
+        if (lit !== s.lit) { this.host.sound(lit ? 'block.copper_bulb.turn_on' : 'block.copper_bulb.turn_off', x + 0.5, y + 0.5, z + 0.5, 1, 1); this.gaveOther(x, y, z); }
+      },
     };
     parts[NOTE] = {
       tell: (x, y, z, id) => {

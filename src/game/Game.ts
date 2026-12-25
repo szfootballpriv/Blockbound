@@ -563,6 +563,11 @@ export class Game {
           for (let i = 0; i < 8; i++) this.particles.smoke(msg.x - 0.5 + Math.random(), msg.y - 0.5 + Math.random(), msg.z - 0.5 + Math.random(), 0, 0, 0, true);
         } else if (msg.kind === 'campfireOut') {
           for (let i = 0; i < 20; i++) this.particles.plume(msg.x + (Math.random() - 0.5) * 0.7, msg.y + Math.random() * 0.5, msg.z + (Math.random() - 0.5) * 0.7, false);
+        } else if (msg.kind === 'glints') {
+          for (let i = 0; i < 14; i++) this.particles.effect(msg.x + (Math.random() - 0.5) * 1.15, msg.y + (Math.random() - 0.5) * 1.15, msg.z + (Math.random() - 0.5) * 1.15, parseInt(msg.id ?? 'ffffff', 16), true);
+        } else if (msg.kind === 'brushed') {
+          const b = B.blockByName(msg.id ?? '');
+          if (b) this.particles.crumbs(msg.x, msg.y, msg.z, b.id, 5);
         } else if (msg.kind === 'signWax') {
           for (let i = 0; i < 12; i++) this.particles.effect(msg.x + (Math.random() - 0.5) * 1.1, msg.y + (Math.random() - 0.5) * 1.1, msg.z + (Math.random() - 0.5) * 1.1, 0xf0a13a, true);
         } else if (msg.kind === 'extinguish') {

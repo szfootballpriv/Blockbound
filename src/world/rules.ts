@@ -151,7 +151,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     }
     case 'soul_fire': return SOUL_GROUND[w.getBlock(x, y - 1, z)] === 1;
     case 'attached': {
-      const s = (B.SHAPE_STATE[id] ?? B.RS_STATE[id]) as { face: 'floor' | 'wall' | 'ceiling'; facing: B.Horizontal };
+      const ladder = B.stOf(id, 'ladder'), s = (ladder ? { face: 'wall', facing: ladder.facing } : B.SHAPE_STATE[id] ?? B.RS_STATE[id]) as { face: 'floor' | 'wall' | 'ceiling'; facing: B.Horizontal };
       if (s.face === 'floor') return sturdyTop(w.getBlock(x, y - 1, z));
       if (s.face === 'ceiling') return sturdyBottom(w.getBlock(x, y + 1, z));
       const [dx, dz] = B.FACING_STEP[s.facing];

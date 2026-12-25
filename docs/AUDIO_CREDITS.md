@@ -28,6 +28,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | InspectorJ | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/InspectorJ/sounds/429591/) | 1: mobs_mc_animal_eat_generic |
 | InspectorJ | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/InspectorJ/sounds/416967/) | 3: default_ice_footstep.1, default_ice_footstep.2, default_ice_footstep.3 |
 | Michel Baradari | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://opengameart.org/content/lava-splash) | 1: default_place_node_lava |
+| nornalbion | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/nornalbion/sounds/195733/) | 4: mobs_mc_guardian_hurt.1, mobs_mc_guardian_hurt.2, mobs_mc_guardian_random.2, mobs_mc_guardian_random.3 |
 | Oculus VR, LLC ("Oculus Audio Pack 01") | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) | [source](https://developers.meta.com/vr/downloads/package/oculus-audio-pack-1/) | 166: ANMLDog_DogAttention_OS_01, ANMLDog_DogBark_OS_01, ANMLDog_DogBark_OS_02, ANMLFarm_PigSqueal_OS_01, ANMLFarm_PigSqueal_OS_02, ANMLHors_HorseNeigh_OS_01 … |
 | qubodup | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://opengameart.org/content/slime-monster) | 3: mobs_mc_squid_death.1, mobs_mc_squid_hurt.1, mobs_mc_squid_hurt.2 |
 | SmartWentCody | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) | [source](https://freesound.org/people/SmartWentCody/sounds/179015/) | 1: mcl_tools_shears_cut |
@@ -87,6 +88,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Hybrid Dog | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/HybridDog/dogblocks/) | 6: mobs_mc_wolf_bark.1, mobs_mc_wolf_bark.2, mobs_mc_wolf_bark.3, mobs_mc_wolf_death, mobs_mc_wolf_growl, mobs_mc_wolf_hurt.1 |
 | iankath | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/iankath/sounds/173991/) | 1: default_furnace_active |
 | Iwan Gabovitch (qubodup) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/users/qubodup) | 2: default_dug_metal.1, default_dug_metal.2 |
+| j1987 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/j1987/sounds/111325) | 1: mobs_mc_creeper_death |
 | JarredGibb | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JarredGibb/sounds/233131/) | 1: mobs_mc_donkey_random.2 |
 | JoeDinesSound | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JoeDinesSound/sounds/534942/) | 1: mcl_bows_bow_shoot |
 | JoeDinesSound | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JoeDinesSound/sounds/534952/) | 1: mcl_bows_hit_other |
@@ -113,6 +115,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Paul Wortmann | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fresh-meat) | 1: fresh_meat_006 |
 | Peludo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/water-splash-and-sand-footsteps) | 3: drowning_0, sand_footsteps_0, splash2_0 |
 | PilzAdam and Wuzzy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/VoxeLibre/VoxeLibre) | 1: mobs_mc_chicken_lay_egg |
+| pointparkcinema | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/pointparkcinema/sounds/407252/) | 1: mobs_mc_guardian_random.1 |
 | RandomationPictures | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/RandomationPictures/sounds/138481/) | 2: green_slime_attack, green_slime_damage |
 | Rango Mango | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/solo-seagull-sound-effects) | 5: Seagull Ambient 3, Seagull Ambient 4, Seagull Ambient 5, Seagull Ambient 6, Seagull Big Ambient |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creature-sfx) | 37: mobs_mc_enderman_teleport_src, mobs_mc_zombiepig_death.1, mobs_mc_zombiepig_death.2, mobs_mc_zombiepig_hurt.1, mobs_mc_zombiepig_hurt.2, mobs_mc_zombiepig_hurt.3 … |
@@ -128,6 +131,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Sheyvan | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Sheyvan/sounds/476113/) | 3: default_dig_choppy.1, default_dig_choppy.2, default_dig_choppy.3 |
 | SketchMan3 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/wind-whoosh-loop) | 1: wind woosh loop |
 | Some Weirdo | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/windy-ambient-noise) | 1: windy_ambiance_0 |
+| Spennnyyy | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Spennnyyy/sounds/323502/) | 1: mcl_totems_totem |
 | spookymodem | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/spookymodem/sounds/202091/) | 1: mobs_mc_skeleton_death |
 | Spring Spring | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/synthesized-fire-sound-effect) | 1: fire_sound_effect_0 |
 | StarNinjas | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/10-impactshield-blocks) | 7: impact.1, impact.2, impact.3, impact.4, impact.5, impact.6 … |
@@ -137,6 +141,8 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | StarNinjas | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/donkey-bray) | 1: donkey_bray_-_starninjas_0 |
 | steveygos93 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/s/80401/) | 1: tnt_explode |
 | Technopeasant | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/baby-animals-sounds-pack) | 7: Baa, Bark, Bleat, Moo, Peeps, Squeal … |
+| TheBuilder15 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/TheBuilder15/) | 1: mobs_mc_guardian_death |
+| themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/users/themightyglider) | 1: mobs_mc_creeper_hurt |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/catching-fire) | 1: flame_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/breaking-rock) | 1: rock_break_0 |
 | themightyglider | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/hammer-on-anvil) | 1: forger_0 |
@@ -152,7 +158,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | VishwaJai | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/blacksmiths-hammer) | 1: blacksmithhammer |
 | VishwaJai | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/dragon-flap-0) | 1: dragonflap |
 | Voltiment555 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/rabbit-eating) | 1: RabbitEating |
-| VoxeLibre contributors | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/VoxeLibre/VoxeLibre) | 19: mobs_mc_axolotl1, mobs_mc_axolotl_hurt, mobs_mc_villager.1, mobs_mc_villager.2, mobs_mc_villager.3, mobs_mc_villager.4 … |
+| VoxeLibre contributors | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://github.com/VoxeLibre/VoxeLibre) | 26: mobs_mc_axolotl1, mobs_mc_axolotl_hurt, mobs_mc_pillager_grunt1, mobs_mc_pillager_grunt2, mobs_mc_pillager_ow1, mobs_mc_pillager_ow2 … |
 | worthahep88 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/worthahep88/sounds/319224/) | 3: default_sand_footstep.1, default_sand_footstep.2, default_sand_footstep.3 |
 | WuxiaScrub | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/rain-long-thunder) | 1: rain-thunder |
 | You're Perfect Studio and tran5ient | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/fisheefects) | 3: bloop, reel, watersplash |

@@ -110,6 +110,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'splash' | 'puff'
   /** Bone meal used on a block: green sparkles (`count`; `id` 'wide' spreads them over the 3x3 around it, for grass). */
   | 'bonemeal'
+  /** Sparks about a block, `id` their colour: wax put on or scraped off, copper made bright. Grains of the block `id` off a brush. */
+  | 'glints' | 'brushed'
   /** Bees go in and out of a hive; its honey is cut out or bottled. */
   | 'hiveEnter' | 'hiveExit' | 'shearHive' | 'fillBottle'
   /** A cow was milked. */

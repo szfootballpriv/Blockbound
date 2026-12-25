@@ -6,6 +6,7 @@ import { discOf } from '../../inventory/discs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import type { SoundName } from '../../audio/names';
 import type { GameServer } from '../GameServer';
+import { openPot } from '../blockEntities';
 import type { ChestMenu } from '../menus';
 import type { Pushed, RedstoneHost, Weight } from './engine';
 import { canSurvive } from '../../world/rules';
@@ -14,7 +15,7 @@ import { IS_RAIL, railOf } from '../../world/rails';
 import type { Mob } from '../mobs/Mob';
 
 /** What a comparator reads from each disc (vanilla's jukebox songs). */
-const DISC_OUTPUT: Record<string, number> = { music_disc_pigstep: 13, music_disc_tears: 10, music_disc_lava_chicken: 9 };
+const DISC_OUTPUT: Record<string, number> = { music_disc_pigstep: 13, music_disc_tears: 10, music_disc_lava_chicken: 9, music_disc_13: 1, music_disc_cat: 2, music_disc_otherside: 14, music_disc_relic: 14, music_disc_5: 15, music_disc_precipice: 13, music_disc_creator: 12, music_disc_creator_music_box: 11, music_disc_bounce: 3, music_disc_flurry: 4 };
 
 /** vanilla: what a note block plays by what it stands on. */
 export type Instrument = { sound: SoundName; tuned: boolean };
@@ -100,7 +101,11 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   if (B.ANCHOR_CHARGE[id] >= 0) return Math.floor(15 * B.ANCHOR_CHARGE[id] / 4);
   if (IS_RAIL[id]) { const c = railOf(id)!.powered ? s.redstone.cartOn(x, y, z) as Mob | null : null; return !c ? 0 : c.hold ? fullness(c.hold.items) : c.cart!.out; }
   if (menu === 'command') return Math.min(15, be.commandAt(x, y, z)!.wins);
+  const bulb = B.stOf(id, 'bulb');
+  if (bulb) return bulb.lit ? 15 : 0;
+  if (B.stOf(id, 'frame')) return B.stOf(id, 'frame')!.eye ? 15 : 0;
   const k = be.keptAt(x, y, z)?.data;
+  if (k?.kind === 'pot') { openPot(k); return fullness([k.item]); }
   if (k?.kind === 'jukebox') return k.disc ? DISC_OUTPUT[k.disc.item.slice(11)] ?? (discOf(k.disc.item) ? 15 : 0) : 0;
   // (Of a shelf only from behind: which of its places are taken.)
   if (k?.kind === 'shelf') return side !== (wayOf(BLOCKS[id].facing as Way) ^ 1) ? 0 : k.items.reduce((n, it, i) => n | (it ? 1 << i : 0), 0);

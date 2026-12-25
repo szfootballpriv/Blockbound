@@ -6,6 +6,8 @@ import { paintNether } from './netherTiles';
 import { paintFinds } from './findTiles';
 import { paintCraft } from './craftTiles';
 import { paintDeep } from './deepTiles';
+import { paintStructures } from './structureTiles';
+import { paintStructureItems } from './structureItemTiles';
 import { paintRedstone } from './redstoneTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
@@ -423,6 +425,8 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintCraft(make);
   paintDeep(make);
   paintRedstone(make);
+  paintStructures(make);
+  paintStructureItems(make);
   paintFinds(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);

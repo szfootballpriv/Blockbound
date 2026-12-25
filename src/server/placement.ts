@@ -32,6 +32,8 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const clicked = world.getBlock(x, y, z);
   let def = BLOCKS[block];
   // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
+  /** How many candles stand here, if one more can join them (vanilla CandleBlock.canBeReplaced). */
+  const candles = (id: number) => { const c = B.stOf(id, 'candle'); return B.stOf(def.id, 'candle') && c && c.count < 4 ? c : null; };
   const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
   if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) return 'no target';
   if (!inReach()) return 'out of reach';
@@ -43,12 +45,13 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const halfOf = (id: number) => { const s = B.SHAPE_STATE[id]; return cut && s?.kind === 'slab' && s.base === cut.base && s.half !== 'double' ? s.half : null; };
   const open = halfOf(clicked), upperClick = height > 0.5, side = face !== 2 && face !== 3;
   const fills = open === 'bottom' ? face === 2 || (side && upperClick) : open === 'top' ? face === 3 || (side && !upperClick) : false;
-  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : laying && !p.sneaking && roomy(clicked) ? [x, y, z] : placementTarget(world, x, y, z, face);
+  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : !p.sneaking && ((laying && roomy(clicked)) || candles(clicked)) ? [x, y, z] : placementTarget(world, x, y, z, face);
   if (ty < world.minY || ty >= MAX_Y || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
   const existing = world.getBlock(tx, ty, tz);
   const existingDef = getBlock(existing);
   const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
   if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
+  else if (candles(existing)) def = BLOCKS[B.stBlock({ ...candles(existing)!, count: candles(existing)!.count + 1 })];
   else if (cut && halfOf(existing)) def = BLOCKS[B.shapeBlock({ ...cut, half: 'double' })];
   else if (!existingDef.replaceable) return 'occupied';
   if (B.RS_STATE[def.id]) {
@@ -59,6 +62,12 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   if (!joined && B.SHAPE_STATE[def.id]) def = shaped(def, p, face, height) ?? def;
   // A skull looks at whoever puts it down, or away from its wall (vanilla SkullBlock and WallSkullBlock).
   if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULL_TURNS[turnTo(p.yaw)] : B.SKULLS.wall[FACE_SIDE[face]!]];
+  const st = B.ST_STATE[def.id];
+  if (st) {
+    const id = structural(world, p, st, tx, ty, tz, face);
+    if (id === null) return 'needs support';
+    if (id >= 0) def = BLOCKS[id];
+  }
   const sign = B.SIGN_STATE[def.id], banner = B.BANNER_STATE[def.id];
   if (sign || banner) {
     const at = sign?.hanging ? hangingSign(world, tx, ty, tz, face, p, sign.wood) : upright(world, tx, ty, tz, face, p, sign ? (on, turn, side) => B.blockIdByName(`blockbound:${sign.wood}_${on === 'wall' ? `wall_sign_${side}` : turn ? `sign_${turn}` : 'sign'}`) : (on, turn) => B.bannerBlock({ colour: banner!.colour, on, turn }));
@@ -111,7 +120,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
     const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
     def = BLOCKS[B.FACING_OF[def.id]?.[facing] ?? furnaceFacing(facing)];
-  } else if (B.FACING_OF[def.id]) {
+  } else if (B.FACING_OF[def.id] && (!st || st.kind === 'frame' || st.kind === 'vault' || st.kind === 'decorated_pot')) {
     // So do looms, stonecutters, grindstones and barrels; a barrel put down looking down stands up (vanilla getNearestLookingDirection).
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw), way = B.FACING_OF[def.id]!;
     const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
@@ -198,6 +207,20 @@ function hangingSign(world: World, x: number, y: number, z: number, face: number
   };
   for (const id of face === 3 ? [ceiling(), wall()] : [wall(), ceiling()]) if (id >= 0 && canSurvive(world, x, y, z, id)) return id;
   return -1;
+}
+
+/** Ladders, bells, skulls and sculk veins, by what they are put against. -1: as it is; null: nothing holds it. */
+function structural(world: World, p: Placer, st: B.StState, x: number, y: number, z: number, face: number): number | null {
+  const side = FACE_SIDE[face];
+  /** Off which walls: the one that was clicked, then those one looks at. */
+  const walls = [...(side ? [side] : []), ...byLook(p.yaw).map((a) => OPPOSITE[a])];
+  switch (st.kind) {
+    case 'ladder': { const at = walls.map((facing) => B.stBlock({ kind: 'ladder', facing })).find((id) => canSurvive(world, x, y, z, id)); return at ?? null; }
+    case 'bell': return B.stBlock({ kind: 'bell', on: face === 2 ? 'floor' : face === 3 ? 'ceiling' : 'wall', facing: side ?? lookOf(p.yaw) });
+    case 'skull': return B.stBlock(side ? { ...st, on: 'wall', turn: B.TURN_OF[side] } : { ...st, on: 'floor', turn: turnTo(p.yaw) });
+    case 'sculk_vein': return B.stBlock({ kind: 'sculk_vein', side: side ? OPPOSITE[side] : face === 2 ? 'down' : 'up' });
+    default: return -1;
+  }
 }
 
 /** Which way round slabs, stairs, gates, trapdoors and buttons go in (each one's vanilla getStateForPlacement). */

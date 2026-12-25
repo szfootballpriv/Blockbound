@@ -6,12 +6,15 @@ type Family =
   | 'stone' | 'gravel' | 'grass' | 'sand' | 'snow' | 'wool' | 'wood' | 'ladder' | 'bamboo' | 'shelf' | 'hanging_sign' | 'crop' | 'hard_crop' | 'sweet_berry_bush' | 'vine' | 'wet_grass'
   | 'roots' | 'nether_sprouts' | 'fungus' | 'weeping_vines' | 'cobweb' | 'frogspawn' | 'ice' | 'shroomlight' | 'metal' | 'iron' | 'anvil' | 'spawner' | 'lantern' | 'chain'
   | 'netherrack' | 'nylium' | 'nether_ore' | 'nether_gold_ore' | 'nether_bricks' | 'soul_sand' | 'soul_soil' | 'basalt' | 'bone_block' | 'wart_block' | 'stem' | 'nether_wood' | 'nether_wood_hanging_sign'
-  | 'deepslate' | 'deepslate_bricks' | 'tuff' | 'calcite' | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling' | 'slime_block' | 'honey_block';
+  | 'deepslate' | 'deepslate_bricks' | 'tuff' | 'calcite' | 'ancient_debris' | 'netherite_block' | 'lodestone' | 'gilded_blackstone' | 'coral_block' | 'dried_ghast' | 'glass' | 'lily_pad' | 'nether_wart' | 'bamboo_sapling' | 'slime_block' | 'honey_block' | 'copper' | 'sculk' | 'decorated_pot';
 
 export interface BlockSounds { break: SoundName; place: SoundName; hit: SoundName; step: SoundName; fall: SoundName; /** vanilla SoundType's own volume and pitch. */ volume: number; pitch: number }
 
 /** The first line that fits a name wins; what fits none is stone. */
 const RULES: readonly (readonly [RegExp, Family])[] = [
+  // What the structures of Stage 10 are made of.
+  [/^(exposed_|weathered_|oxidized_)?(cut_|chiseled_)?copper(?!_ore)|^(exposed|weathered|oxidized)_/, 'copper'], [/^sculk|^calibrated/, 'sculk'], [/^decorated_pot/, 'decorated_pot'], [/^candle/, 'wool'], [/^bell/, 'anvil'], [/^(trial_spawner|vault)/, 'spawner'],
+  [/^heavy_core/, 'iron'], [/^(sea_lantern|end_portal_frame|glass_pane|conduit)/, 'glass'], [/^(wet_)?sponge|^dirt_path/, 'grass'], [/^suspicious_sand/, 'sand'], [/^suspicious_gravel/, 'gravel'], [/^reinforced_deepslate/, 'deepslate'],
   // The two woods of the Nether, before the woods.
   [/^(crimson|warped)_(wall_)?hanging_sign/, 'nether_wood_hanging_sign'], [/hanging_sign/, 'hanging_sign'], [/shelf(_|$)/, 'shelf'],
   [/^(stripped_)?(crimson|warped)_(stem|hyphae)/, 'stem'], [/^(crimson|warped)_nylium/, 'nylium'], [/^(crimson|warped)_fungus/, 'fungus'], [/^(crimson|warped)_roots/, 'roots'],
@@ -44,6 +47,7 @@ const RULES: readonly (readonly [RegExp, Family])[] = [
 
 /** Those whose way of breaking, or whose steps, vanilla borrows elsewhere. */
 const ODD: Partial<Record<Family, Partial<Record<'break' | 'place' | 'hit' | 'step' | 'fall', string>>>> = {
+  decorated_pot: { break: 'block.decorated_pot.shatter', place: 'block.glass.place', hit: 'block.glass.hit', step: 'block.glass.step', fall: 'block.glass.fall' },
   lily_pad: { break: 'block.vine.break', hit: 'block.vine.hit', step: 'block.vine.step', fall: 'block.vine.fall' },
   nether_wart: { place: 'item.nether_wart.plant', hit: 'block.stone.hit', step: 'block.stone.step', fall: 'block.stone.fall' },
   crop: { place: 'item.crop.plant' },
@@ -78,7 +82,7 @@ export const blockSounds = (id: number): BlockSounds => TABLE[id] ?? sounds('sto
 /** Doors, trapdoors, gates, buttons and plates: which wood or metal they are of. */
 export function openSound(name: string, open: boolean): SoundName {
   const n = name.replace('blockbound:', ''), way = open ? 'open' : 'close';
-  const of = /^(crimson|warped)/.test(n) ? 'nether_wood' : /^iron/.test(n) ? 'iron' : 'wooden';
+  const of = /copper/.test(n) ? 'copper' : /^(crimson|warped)/.test(n) ? 'nether_wood' : /^iron/.test(n) ? 'iron' : 'wooden';
   if (/trapdoor/.test(n)) return `block.${of}_trapdoor.${way}` as SoundName;
   if (/fence_gate/.test(n)) return `block.${of === 'nether_wood' ? 'nether_wood_' : ''}fence_gate.${way}` as SoundName;
   return `block.${of}_door.${way}` as SoundName;

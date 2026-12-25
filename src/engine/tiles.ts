@@ -1,6 +1,8 @@
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
+import { STRUCTURE_TILES } from '../world/structureBlocks';
+import { STRUCTURE_ITEM_TILES } from '../inventory/structureItems';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { MEAT_ANIMALS } from '../inventory/wildMeat';
@@ -146,6 +148,8 @@ export const TILE_NAMES = [
   'rail', 'rail_corner', 'powered_rail', 'powered_rail_on', 'detector_rail', 'detector_rail_on', 'activator_rail', 'activator_rail_on',
   ...(['command_block', 'repeating_command_block', 'chain_command_block'] as const).flatMap((b) => (['front', 'back', 'side', 'conditional'] as const).flatMap((s) => frames(`${b}_${s}`, 4))),
   'lever_item', 'repeater_item', 'comparator_item', 'hopper_item', 'minecart', 'chest_minecart', 'furnace_minecart', 'tnt_minecart', 'hopper_minecart', 'command_block_minecart',
+  // Stage 10: what structures are built of, and what is found in them.
+  ...STRUCTURE_TILES, ...STRUCTURE_ITEM_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -172,6 +176,9 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'soul_campfire_fire_0', frames: 8, ticksPerFrame: 2 },
   { base: 'nether_portal_0', frames: 32, ticksPerFrame: 1 },
   { base: 'respawn_anchor_top_0', frames: 16, ticksPerFrame: 2 },
+  { base: 'prismarine_0', frames: 4, ticksPerFrame: 4 },
+  { base: 'sea_lantern_0', frames: 5, ticksPerFrame: 4 },
+  { base: 'sculk_0', frames: 6, ticksPerFrame: 4 },
   ...['command_block', 'repeating_command_block', 'chain_command_block'].flatMap((b) => ['front', 'back', 'side', 'conditional'].map((s) => ({ base: `${b}_${s}_0`, frames: 4, ticksPerFrame: 4 }))),
 ];
 

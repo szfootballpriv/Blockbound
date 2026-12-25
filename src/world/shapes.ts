@@ -11,7 +11,7 @@ export type Beside = (dx: number, dy: number, dz: number) => number;
 
 /** 1 for every block whose boxes come from `shapeBoxes`; collision and aiming take their single box for all others. */
 export const IS_SHAPED = new Uint8Array(BLOCK_COUNT);
-/** What joins with what: 1 wooden fences, 2 nether brick fences, 3 walls; 0 for anything else. */
+/** What joins with what: 1 wooden fences, 2 nether brick fences, 3 walls, 4 panes and bars; 0 for anything else. */
 const GROUP = new Uint8Array(BLOCK_COUNT);
 /** Has full sides all round, which fences and walls run up to (not leaves, pumpkins and melons). */
 const FULL_SIDES = new Uint8Array(BLOCK_COUNT);
@@ -19,10 +19,10 @@ const FULL_SIDES = new Uint8Array(BLOCK_COUNT);
 export const IS_TALL = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const c = b.collisionBox, s = SHAPE_STATE[b.id];
-  GROUP[b.id] = IS_FENCE[b.id] ? (b.name === 'blockbound:nether_brick_fence' ? 2 : 1) : b.renderType === 'wall' ? 3 : 0;
+  GROUP[b.id] = IS_FENCE[b.id] ? (b.name === 'blockbound:nether_brick_fence' ? 2 : 1) : b.renderType === 'wall' ? 3 : b.renderType === 'pane' ? 4 : 0;
   const shutGate = s?.kind === 'gate' && !s.open;
   IS_SHAPED[b.id] = GROUP[b.id] || b.renderType === 'stairs' || s?.kind === 'gate' || PART_BOXES[b.id] ? 1 : 0;
-  IS_TALL[b.id] = GROUP[b.id] || shutGate ? 1 : 0;
+  IS_TALL[b.id] = (GROUP[b.id] && GROUP[b.id] < 4) || shutGate ? 1 : 0;
   FULL_SIDES[b.id] = b.solid && b.renderType !== 'stairs' && c && c[0] <= 0 && c[1] <= 0 && c[2] <= 0 && c[3] >= 1 && c[4] >= 1 && c[5] >= 1 && !b.name.endsWith('_leaves') && !/pumpkin|melon/.test(b.name) ? 1 : 0;
 }
 
@@ -33,7 +33,8 @@ const alongX = (f: Horizontal) => f === 'east' || f === 'west';
 
 /** Does a fence or wall reach out to the block `n` on this side of it (vanilla FenceBlock.connectsTo, WallBlock.connectsTo)? */
 export function joins(self: number, n: number, side: Horizontal): boolean {
-  if (GROUP[n]) return GROUP[n] === GROUP[self];
+  if (GROUP[self] === 4) return GROUP[n] >= 3 || FULL_SIDES[n] === 1; // (vanilla IronBarsBlock.attachsTo: panes, bars and walls)
+  if (GROUP[n]) return GROUP[n] === GROUP[self] || (GROUP[self] === 3 && GROUP[n] === 4);
   const s = SHAPE_STATE[n];
   if (s?.kind === 'gate') return alongX(s.facing) !== alongX(side);
   if (s?.kind === 'stairs') return s.facing === OPPOSITE[side]; // the high back of them
@@ -53,6 +54,7 @@ function runs(mask: number, a: number, b: number, high: number): Box6[] {
   return out;
 }
 const FENCE_OUTLINE = Array.from({ length: 16 }, (_, m) => runs(m, 6, 10, 16)), FENCE_BODY = Array.from({ length: 16 }, (_, m) => runs(m, 6, 10, 24));
+const PANES = Array.from({ length: 16 }, (_, m) => (m ? runs(m, 7, 9, 16) : [px(7, 0, 7, 9, 16, 9)]));
 
 // --- Walls ------------------------------------------------------------------------
 
@@ -141,6 +143,7 @@ export function shapeBoxes(id: number, at: Beside, body: boolean): Box6[] {
   const g = GROUP[id], parts = PART_BOXES[id];
   if (parts) return body ? parts.body : parts.aim;
   if (g === 3) return wallBoxes(wallShape(id, at), body);
+  if (g === 4) return PANES[joinMask(id, at)];
   if (g) return (body ? FENCE_BODY : FENCE_OUTLINE)[joinMask(id, at)];
   if (SHAPE_STATE[id]?.kind === 'stairs') return stairsOf(id, stairShape(id, at));
   const def = getBlock(id);

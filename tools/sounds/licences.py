@@ -116,6 +116,11 @@ RULES = [
     (r'/mobs_mc_rabbit_random', 'Alshred', CC0, FS + 'Alshred/sounds/403773/'),
     (r'/mobs_mc_rabbit_', 'kessir', CC0, FS + 'kessir/sounds/372075/'),
     (r'/vl_witch_', 'DarkReaven and Herowl', CC0, 'https://github.com/VoxeLibre/VoxeLibre'),
+    (r'/mobs_mc_guardian_random\.1', 'pointparkcinema', CC0, FS + 'pointparkcinema/sounds/407252/'),
+    (r'/mobs_mc_guardian_(random|hurt)', 'nornalbion', BY3, FS + 'nornalbion/sounds/195733/'),
+    (r'/mobs_mc_guardian_death', 'TheBuilder15', CC0, FS + 'TheBuilder15/'),
+    (r'/mobs_mc_creeper_hurt', 'themightyglider', CC0, 'https://opengameart.org/users/themightyglider'),
+    (r'/mcl_bells_bell_stroke', 'VoxeLibre contributors', CC0, 'https://github.com/VoxeLibre/VoxeLibre'),
     (r'/mobs_mc_(villager|pillager|vex|axolotl)', 'VoxeLibre contributors', CC0, 'https://github.com/VoxeLibre/VoxeLibre'),
     (r'^animalia/sounds/', 'ElCeejo (animalia)', MIT, 'https://github.com/ElCeejo/animalia'),
 ]

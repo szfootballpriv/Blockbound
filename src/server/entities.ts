@@ -128,7 +128,7 @@ export function fluidFlow(world: World, x: number, y: number, z: number): [numbe
  */
 /** Blocks that fall when nothing holds them up (vanilla FallingBlock: sand, red sand, gravel). */
 export const GRAVITY = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) if (/:(sand|red_sand|gravel)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
+for (const b of BLOCKS) if (/:(sand|red_sand|gravel|suspicious_(sand|gravel)(_\d)?)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
 
 /** Can a falling block move into this cell (vanilla FallingBlock.isFree: air, fire, fluids, replaceable plants)? */
 export function isFree(id: number): boolean {

@@ -50,6 +50,8 @@ export const BANNER_PATTERNS: readonly BannerPattern[] = [
   { id: 'flower', name: 'Flower Charge', item: 'blockbound:flower_banner_pattern', mask: (x, y) => { const dx = x + 0.5 - W / 2, dy = y + 0.5 - H / 2, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); return on(d < 1.8 || (d > 2.4 && d < 5.6 + Math.cos(a * 8) * 2.1)); } },
   { id: 'skull', name: 'Skull Charge', item: 'blockbound:skull_banner_pattern', mask: art(['..########..', '.##########.', '.##########.', '.#...##...#.', '.#...##...#.', '.#...##...#.', '.####..####.', '..########..', '...#.##.#...', '...#.##.#...', '............', '##........##', '####....####', '...######...', '...######...', '####....####', '##........##'], 4, 11) },
   { id: 'piglin', name: 'Snout', item: 'blockbound:piglin_banner_pattern', mask: art(['............', '.##......##.', '.##########.', '############', '############', '##.######.##', '############', '############', '############', '##.##..##.##', '##.##..##.##', '############', '.##########.', '.#........#.', '.##......##.'], 4, 12) },
+  { id: 'flow', name: 'Flow', item: 'blockbound:flow_banner_pattern', mask: (x, y) => { const dx = x + 0.5 - W / 2, dy = y + 0.5 - H / 2, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx); return on(d < 8 && Math.sin(a - d * 0.95) > 0.1); } },
+  { id: 'guster', name: 'Guster', item: 'blockbound:guster_banner_pattern', mask: art(['##........##', '###......###', '.###.##.###.', '..########..', '...######...', '..##.##.##..', '..########..', '...######...', '....####....', '..########..', '.....##.....', '...######...', '....####....', '.....##.....'], 4, 12) },
 ];
 const BY_ID = new Map(BANNER_PATTERNS.map((p) => [p.id, p]));
 export const bannerPattern = (id: string): BannerPattern | undefined => BY_ID.get(id);

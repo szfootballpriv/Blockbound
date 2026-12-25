@@ -1,5 +1,5 @@
 import {
-  BANNER_STATE, BAMBOO_STATE, BLOCKS, CAMPFIRE_STATE, CHEST_STATE, DOOR_STATE, EGG_STATE, FIRE_AGE, GHAST_STATE, HIVE_STATE, RS_STATE, SHAPE_STATE, SIGN_STATE, STEM_STATE, type Horizontal,
+  BANNER_STATE, BAMBOO_STATE, BLOCKS, CAMPFIRE_STATE, CHEST_STATE, DOOR_STATE, EGG_STATE, FIRE_AGE, GHAST_STATE, HIVE_STATE, RS_STATE, SHAPE_STATE, ST_STATE, SIGN_STATE, STEM_STATE, type Horizontal,
 } from './blocks';
 
 /**
@@ -60,6 +60,21 @@ function lookOf(id: number): BlockLook {
     case 'rail': return { name: rs.rail, props: str({ shape: rs.shape, ...(rs.rail === 'rail' ? {} : { powered: rs.powered }) }) };
     case 'command': return { name: `${rs.mode === 'impulse' ? '' : `${rs.mode}_`}command_block`, props: str({ facing: rs.facing, conditional: rs.conditional }) };
     default: { const { kind, ...props } = rs as { kind: string }; void kind; return { name: item, props: str(props) }; }
+  }
+  const st = ST_STATE[id];
+  if (st) switch (st.kind) {
+    case 'bell': return { name: 'bell', props: { attachment: st.on === 'wall' ? 'single_wall' : st.on, facing: st.facing } };
+    case 'pot': return { name: n, props: {} };
+    case 'frame': return { name: item, props: str({ facing: st.facing, eye: st.eye }) };
+    case 'suspicious': return { name: item, props: str({ dusted: st.dusted }) };
+    case 'trial_spawner': return { name: item, props: str({ ominous: st.ominous, trial_spawner_state: ({ inactive: 'inactive', waiting: 'waiting_for_players', active: 'active', ejecting: 'ejecting_reward', cooldown: 'cooldown' } as const)[st.mode] }) };
+    case 'vault': return { name: item, props: str({ ominous: st.ominous, facing: st.facing, vault_state: st.mode }) };
+    case 'sensor': return { name: item, props: str({ power: Math.max(0, st.power), sculk_sensor_phase: st.power > 0 ? 'active' : st.power < 0 ? 'cooldown' : 'inactive' }) };
+    case 'shrieker': return { name: item, props: str({ shrieking: st.shrieking, can_summon: st.summons }) };
+    case 'candle': return { name: item, props: str({ candles: st.count, lit: st.lit }) };
+    case 'bulb': return { name: item, props: str({ lit: st.lit, powered: st.powered }) };
+    case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_skull`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
+    default: { const { kind, ...props } = st as { kind: string }; void kind; return { name: item, props: str(props) }; }
   }
   const sh = SHAPE_STATE[id];
   if (sh) switch (sh.kind) {

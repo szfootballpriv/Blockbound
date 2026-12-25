@@ -1,4 +1,4 @@
-import { CAMPFIRE_STATE, DOOR_STATE, FACING_OF, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { CAMPFIRE_STATE, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe } from '../inventory/recipes';
@@ -15,6 +15,21 @@ export function cooksOver(item: string): string | null {
   return r && getItem(r.result)?.food ? r.result : null;
 }
 
+/** What an axe changes: logs, waxed copper and copper gone green (vanilla AxeItem). */
+export const axeWorks = (id: number): boolean => STRIPPED.has(id) || UNWAXED.has(id) || COPPER_BEFORE.has(id);
+/** What a shovel treads into a path (vanilla ShovelItem.FLATTENABLES). */
+const PATHS: ReadonlySet<number> = new Set([GRASS_BLOCK, DIRT, PODZOL, COARSE_DIRT]);
+export const flattens = (id: number): boolean => PATHS.has(id);
+/** What grows in a flower pot, by the item in hand. */
+export const pots = (item: string | null): string | null => { const n = item?.slice(11) ?? ''; return (POTTED as readonly string[]).includes(n) ? n : null; };
+/** Does a bell ring when it is hit on this face (vanilla BellBlock.isProperHit)? */
+export function bellRings(id: number, face: number): boolean {
+  const st = ST_STATE[id];
+  if (st?.kind !== 'bell' || face === 2 || face === 3) return false;
+  const along = face < 2 === (st.facing === 'east' || st.facing === 'west');
+  return st.on === 'ceiling' || (st.on === 'floor' ? along : !along);
+}
+
 const SIDE = ['east', 'west', null, null, 'south', 'north'] as const;
 /** Does the block itself answer to being used (a sign to be read, a shelf, a jukebox, food over a fire)? Not while sneaking with something in hand. */
 export function blockAnswers(id: number, held: string | null, face: number): boolean {
@@ -24,16 +39,27 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
   if (IS_SHELF[id]) return getBlock(id).facing === SIDE[face];
   if (CAMPFIRE_STATE[id]) return held !== null && cooksOver(held) !== null;
   if (id === JUKEBOX) return true;
+  const st = ST_STATE[id];
+  switch (st?.kind) {
+    case 'pot': return st.plant !== '' || pots(held) !== null;
+    case 'candle': return st.lit && held === null;
+    case 'decorated_pot': return true;
+    case 'bell': return bellRings(id, face);
+  }
   return false;
 }
 /** Does the item in hand do something to this block (an axe to a log, shears to a pumpkin)? Sneaking or not. */
 export function itemWorks(id: number, held: string | null): boolean {
   if (!held) return false;
   const kind = getItem(held)?.tool?.kind;
-  if (kind === 'axe') return STRIPPED.has(id);
-  if (kind === 'shovel') return !!CAMPFIRE_STATE[id]?.lit;
+  if (kind === 'axe') return axeWorks(id);
+  if (kind === 'shovel') return !!CAMPFIRE_STATE[id]?.lit || PATHS.has(id);
   if (kind === 'shears') return id === PUMPKIN;
   if (held === 'blockbound:compass') return id === LODESTONE;
+  if (held === 'blockbound:honeycomb') return WAXED.has(id);
+  const st = ST_STATE[id];
+  if (held === 'blockbound:brush') return st?.kind === 'suspicious';
+  if (held === 'blockbound:ender_eye') return st?.kind === 'frame' && !st.eye;
   if (held === 'blockbound:water_bucket') return !!CAMPFIRE_STATE[id]?.lit;
   return false;
 }

@@ -1,21 +1,17 @@
-import { ENCHANTED_BOOK, ENCHANTMENTS, type EnchantId } from '../inventory/enchantments';
+import { ENCHANTED_BOOK, ENCHANTMENTS, selectEnchants, toEnchants, type EnchantId } from '../inventory/enchantments';
 import { getItem } from '../inventory/items';
 import type { ItemStack } from '../inventory/Inventory';
 import { maxStack } from '../inventory/Inventory';
 import { Random } from '../world/gen/random';
+import { L, none, type Count, type Line, type Pool } from './lootLines';
+import { STRUCTURE_LOOT } from './structureLoot';
 
 /**
  * What the chests of structures hold (vanilla loot tables of the same names,
  * 26.4). A pool is rolled so many times, each roll taking one line by weight.
  */
-type Count = number | readonly [min: number, max: number];
-interface Line { item: string | null; w: number; n: Count; ench?: 'any' | EnchantId; left?: readonly [number, number] }
-interface Pool { rolls: Count; lines: Line[] }
-/** An item: its weight and how many. */
-const L = (item: string, w = 1, n: Count = 1): Line => ({ item, w, n });
 /** An enchanted one, perhaps worn: `left` is the part of its durability that remains. */
-const E = (item: string, w = 1, left?: readonly [number, number], ench: 'any' | EnchantId = 'any'): Line => ({ item, w, n: 1, ench, left });
-const none = (w: number): Line => ({ item: null, w, n: 0 });
+const E = (item: string, w = 1, left?: readonly [number, number], ench: 'any' | EnchantId = 'any'): Line => L(item, w, 1, { ench, left });
 const template = (nothing: number): Pool => ({ rolls: 1, lines: [...(nothing ? [none(nothing)] : []), L('netherite_upgrade_smithing_template')] });
 const trim = (name: string, nothing: number): Pool => ({ rolls: 1, lines: [none(nothing), L(`${name}_armor_trim_smithing_template`)] });
 
@@ -73,48 +69,67 @@ export const LOOT: Record<string, Pool[]> = {
   ],
 };
 
-/** Near a ruined portal: what it takes to mend and light one, and gold. (Vanilla has a bell too, one line in 399; there are none yet.) */
+/** Near a ruined portal: what it takes to mend and light one, and gold. */
 LOOT.ruined_portal = [
   { rolls: [4, 8], lines: [
     L('obsidian', 40, [1, 2]), L('flint', 40, [1, 4]), L('iron_nugget', 40, [9, 18]), L('flint_and_steel', 40), L('fire_charge', 40), L('golden_apple', 15), L('gold_nugget', 15, [4, 24]),
     ...['sword', 'axe', 'hoe', 'shovel', 'pickaxe', 'boots', 'chestplate', 'helmet', 'leggings'].map((k) => E(`golden_${k}`, 15)),
-    L('glistering_melon_slice', 5, [4, 12]), L('golden_horse_armor', 5), L('light_weighted_pressure_plate', 5), L('golden_carrot', 5, [4, 12]), L('clock', 5), L('gold_ingot', 5, [2, 8]), L('enchanted_golden_apple'), L('gold_block', 1, [1, 2]),
+    L('glistering_melon_slice', 5, [4, 12]), L('golden_horse_armor', 5), L('light_weighted_pressure_plate', 5), L('golden_carrot', 5, [4, 12]), L('clock', 5), L('gold_ingot', 5, [2, 8]), L('enchanted_golden_apple'), L('bell'), L('gold_block', 1, [1, 2]),
   ] },
   { rolls: 1, lines: [none(1), L('lodestone', 2, [1, 2])] },
 ];
 
+Object.assign(LOOT, STRUCTURE_LOOT);
+
+/** Where a map in a chest leads is for the world to say (server/maps.ts): what is put in its place, or null for nothing. */
+export type MapMaker = (to: string) => ItemStack | null;
 const many = (n: Count, r: Random): number => (typeof n === 'number' ? n : n[0] + r.nextInt(n[1] - n[0] + 1));
 
 /** What one filling of a chest comes to (vanilla LootTable.getRandomItems). */
-export function rollLoot(table: string, seed: number): ItemStack[] {
-  const r = new Random(seed), out: ItemStack[] = [];
+export function rollLoot(table: string, seed: number, maps?: MapMaker): ItemStack[] {
+  const out: ItemStack[] = [];
+  roll(table, new Random(seed), out, maps);
+  return out;
+}
+function roll(table: string, r: Random, out: ItemStack[], maps?: MapMaker): void {
   for (const p of LOOT[table] ?? []) {
+    if (p.chance !== undefined && r.next() >= p.chance) continue;
     const total = p.lines.reduce((a, l) => a + l.w, 0);
     for (let i = many(p.rolls, r); i > 0; i--) {
       let at = r.nextInt(total);
       const l = p.lines.find((q) => (at -= q.w) < 0)!;
-      if (!l.item) continue;
-      const s: ItemStack = { item: `blockbound:${l.item}`, count: many(l.n, r) }, def = getItem(s.item);
-      if (!def) continue;
-      const worth = def.maxDamage;
-      if (l.left && worth > 0) { const d = Math.floor((1 - (l.left[0] + r.next() * (l.left[1] - l.left[0]))) * worth); if (d > 0) s.damage = d; }
-      if (l.ench) {
-        // vanilla enchant_randomly: any one that fits it, at any of its levels.
-        const pool = ENCHANTMENTS.filter((e) => (l.ench === 'any' ? !e.elsewhere && (l.item === 'book' || e.on(def)) : e.id === l.ench)), e = pool[r.nextInt(pool.length)];
-        if (e) { s.ench = { [e.id]: 1 + r.nextInt(e.max) }; if (l.item === 'book') s.item = ENCHANTED_BOOK; }
-      }
-      out.push(s);
+      if (l.table) { roll(l.table, r, out, maps); continue; }
+      const s = l.item ? make(l, r, maps) : null;
+      if (s) out.push(s);
     }
   }
-  return out;
 }
+function make(l: Line, r: Random, maps?: MapMaker): ItemStack | null {
+  if (l.map) return maps?.(l.map) ?? null;
+  const s: ItemStack = { item: `blockbound:${l.item}`, count: many(l.n, r) }, def = getItem(s.item), rand = () => r.next();
+  if (!def || s.count < 1) return null;
+  if (l.left && def.maxDamage > 0) { const d = Math.floor((1 - (l.left[0] + r.next() * (l.left[1] - l.left[0]))) * def.maxDamage); if (d > 0) s.damage = d; }
+  if (l.data !== undefined) { const n = many(l.data, r); if (n) s.data = n; }
+  if (l.levels !== undefined) {
+    // vanilla enchant_with_levels, with the treasures a table does not give.
+    const picks = selectEnchants(rand, def, many(l.levels, r), RANDOM_POOL);
+    if (picks.length) { s.ench = toEnchants(picks); if (l.item === 'book') s.item = ENCHANTED_BOOK; }
+  } else if (l.ench) {
+    // vanilla enchant_randomly: any one that fits it, at any of its levels.
+    const pool = ENCHANTMENTS.filter((e) => (l.ench === 'any' ? !e.elsewhere && (l.item === 'book' || e.on(def)) : l.ench === e.id || l.ench!.includes(e.id))), e = pool[r.nextInt(pool.length)];
+    if (e) { s.ench = { [e.id]: 1 + r.nextInt(e.max) }; if (l.item === 'book') s.item = ENCHANTED_BOOK; }
+  }
+  return s;
+}
+/** vanilla #on_random_loot. */
+const RANDOM_POOL = ENCHANTMENTS.filter((e) => !e.elsewhere);
 
 /** Spread it over a chest: stacks are split at random while there is room (vanilla LootTable.fill and shuffleAndSplitItems). */
-export function fillChest(items: (ItemStack | null)[], table: string, seed: number): void {
+export function fillChest(items: (ItemStack | null)[], table: string, seed: number, maps?: MapMaker): void {
   const r = new Random(seed ^ 0x10075eed), free = items.flatMap((s, i) => (s ? [] : [i]));
   for (let i = free.length - 1; i > 0; i--) { const j = r.nextInt(i + 1); [free[i], free[j]] = [free[j], free[i]]; }
   const whole: ItemStack[] = [], split: ItemStack[] = [];
-  for (const s of rollLoot(table, seed)) {
+  for (const s of rollLoot(table, seed, maps)) {
     const max = maxStack(s.item);
     for (let left = s.count; left > 0; left -= max) { const n = Math.min(left, max); (n > 1 ? split : whole).push({ ...s, count: n }); }
   }

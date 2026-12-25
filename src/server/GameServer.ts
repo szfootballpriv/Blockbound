@@ -75,6 +75,8 @@ import { CRAFTS } from '../mobs/crafts';
 import { hullFits, waterLevel } from './mobs/craft';
 import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterArmor, entityReach, playerAttackDamage, type MobType } from '../mobs/defs';
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
+import { SECRET } from '../world/blockData';
+import { SHATTERS, potDrops } from './structureUses';
 import { EFFECTS, FIRE_CAUSES, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
@@ -352,6 +354,8 @@ export class GameServer {
     this.commandBlocks = new CommandBlocks(this);
     this.sim.onSwitch = (x, y, z) => this.redstone.resume(x, y, z);
     this.sim.onExplosive = (x, y, z) => this.lightTnt(x, y, z);
+    this.sim.onCopper = (x, y, z, id) => this.uses.more.weather(x, y, z, id, this.rng);
+    this.sim.onSponge = (x, y, z, id) => this.uses.more.sponge(x, y, z, id);
     this.sim.onNest = (x, y, z) => {
       const h = this.blockEntities.hiveAt(x, y, z);
       // vanilla BeehiveDecorator: two or three bees, some way into their stay.
@@ -3029,6 +3033,7 @@ export class GameServer {
       const known = p.sent.blockData;
       for (const k of known.keys()) if (!all.has(k)) known.delete(k); // the client sees that the block is gone
       for (const [k, b] of all) {
+        if (SECRET[b.data.kind]) continue;
         const far = Math.max(Math.abs(p.x - b.x), Math.abs(p.z - b.z)), v = known.get(k);
         if (far > 96) { known.delete(k); continue; }
         if (far > 80 || v === b.version) continue;
@@ -3315,6 +3320,7 @@ export class GameServer {
     const bees = hive?.empty(this.blockEntities.hiveHost!) ?? [];
     // In creative the head of a piston takes the rest along, and nothing is left of it (vanilla PistonHeadBlock.playerWillDestroy).
     if (KIND[id] === HEAD && p.gameMode === 'creative') { const f = FACES[id] ^ 1, b = [x + DX[f], y + DY[f], z + DZ[f]] as [number, number, number]; if (KIND[this.world.getBlock(...b)] === PISTON && headOf(this.world.getBlock(...b)) === id) this.clearQuietly([b]); }
+    const keeps = this.blockEntities.keptAt(x, y, z)?.data, pot = keeps?.kind === 'pot' ? keeps : null;
     // Our own removal must not count as a "lost its support" drop.
     this.noDrop.add(`${x},${y},${z}`);
     // vanilla TurtleEggBlock.playerDestroy: they are broken one at a time (in creative, all at once).
@@ -3331,7 +3337,8 @@ export class GameServer {
     if (GUARDED.has(id)) this.mobs.angerPiglins(this.mobPlayer(p), false);
     if (B.INFESTED_HOST[id] !== undefined && mortal(p.gameMode) && !silk) this.mobs.releaseSilverfish(x, y, z);
     if (mortal(p.gameMode)) {
-      for (const s of lootFor(lootId, held, this.rand)) this.dropBlock(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
+      if (pot) for (const s of potDrops(pot.sherds, SHATTERS.has(heldDef?.tool?.kind ?? ''))) this.dropBlock(x, y, z, s);
+      else for (const s of lootFor(lootId, held, this.rand)) this.dropBlock(x, lootY, z, carried && (carried.bees.length || carried.honey) ? { ...s, hive: carried } : s);
       if (this.gamerules.get('block_drops')) this.entities.dropXp(x + 0.5, y + 0.5, z + 0.5, blockXp(lootId, held, this.rand));
       p.stats.addExhaustion(0.005);
       if (held && heldDef) this.damageHeldItem(p, durabilityCost(id, heldDef));
@@ -3708,6 +3715,7 @@ export class GameServer {
     const kept = this.blockEntities.keptAt(tx, ty, tz);
     if (kept?.data.kind === 'banner') { if (stack.patterns) kept.data.patterns = stack.patterns; if (stack.name) kept.data.name = stack.name; this.blockEntities.changed(kept); }
     if (kept?.data.kind === 'sign') this.uses.write(p, tx, ty, tz, true);
+    if (kept?.data.kind === 'pot' && stack.sherds) { kept.data.sherds = stack.sherds; this.blockEntities.changed(kept); }
     const cell = def.menu === 'command' ? this.blockEntities.commandAt(tx, ty, tz) : null;
     if (cell) { cell.track = this.gamerules.get('send_command_feedback'); if (stack.name) cell.name = stack.name; }
     if (B.BAMBOO_STATE[def.id] && this.world.getBlock(tx, ty - 1, tz) === B.BAMBOO_SAPLING) this.world.setBlock(tx, ty - 1, tz, B.bamboo(false)); // a shoot built on becomes a cane
@@ -4103,7 +4111,7 @@ export class GameServer {
       if (!this.gamerules.get('tnt_explodes')) { p.send({ t: 'message', text: 'TNT explosions are disabled' }); this.reject(p, 'placeBlock', 'disabled'); return false; }
       strike(x, y, z); this.detonate(x, y, z, p.id); return spent();
     }
-    if (B.CAMPFIRE_STATE[clicked]?.lit === false && this.mayChange(x, y, z) && this.uses.kindle(x, y, z)) { strike(x, y, z); return spent(); }
+    if ((B.CAMPFIRE_STATE[clicked]?.lit === false || B.ST_STATE[clicked]?.kind === 'candle') && this.mayChange(x, y, z) && (this.uses.kindle(x, y, z) || this.uses.more.kindle(x, y, z))) { strike(x, y, z); return spent(); }
     const n = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]][face] ?? [0, 1, 0];
     const tx = x + n[0], ty = y + n[1], tz = z + n[2];
     if (ty < this.world.minY || ty >= MAX_Y || !this.world.isLoadedAt(tx, tz) || this.world.getBlock(tx, ty, tz) !== AIR || !this.mayPlace(tx, ty, tz)) { this.reject(p, 'placeBlock', 'occupied'); return false; }
