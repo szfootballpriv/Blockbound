@@ -25,6 +25,6 @@ The 9.6 column was measured on the Stage 10 branch with the same change, not on 
 
 ## Tests
 
-Complete runs, of this version:
+Runs of this version:
 - rules and network tests: 2,084 of 2,084 passed;
-- browser tests: 53 parts, 132 tests, all passed. The parts about playing online were not in that run; they were run in full for Update 9.7, which contains this one.
+- browser tests: 53 parts, 132 tests, all passed. The parts about playing online and 12 others, most of them for phones, were not in that run; they were run for Update 9.7, which contains this one.

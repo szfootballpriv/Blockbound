@@ -117,7 +117,7 @@ Two players flying curves on the real server program, 20 seconds each, a line of
 
 Complete runs, of this version:
 - rules and network tests: 2,150 of 2,150 passed;
-- browser tests, desktop and imitated phone, the parts about playing online among them: 68 of 68 parts, 188 tests, all passed;
+- browser tests, desktop and imitated phone, the parts about playing online among them: 80 of 80 parts, 207 tests, all passed. They ran in two goes: 68 parts first, then 12 more (19 tests, most of them for phones) that my list had left out. The first copy of this report, sent before that, wrongly called the 68 complete;
 - the timing table above comes from a separate run after that. In one timing run "Put on armour" gave no number: the test pressed two keys 2 ms apart, which the game takes in Java's order (slot first, then swap). The test now leaves a tenth of a second between them; the game was not changed.
 
 Not tried: a real phone, a real graphics card, the real line to the United States.
