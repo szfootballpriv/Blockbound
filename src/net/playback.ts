@@ -163,7 +163,7 @@ export class Playback {
     b.now = Math.max(b.now, o);
     const best = Math.max(b.now, b.before);
     if (this.offset === null) this.offset = o;
-    else if (this.at !== null && this.at > k && o < this.offset) {
+    else if (this.at !== null && this.at > k + (this.step === 1 ? AHEAD * 2 : 0) && o < this.offset) {
       // Shown further than there is news of. Either the host stood still and goes on from here,
       // or the line did: then what was held up comes at once, and says so (below).
       this.at = k - this.step;
