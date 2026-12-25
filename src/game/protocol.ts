@@ -113,6 +113,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'bonemeal'
   /** Sparks about a block, `id` their colour: wax put on or scraped off, copper made bright. Grains of the block `id` off a brush. */
   | 'glints' | 'brushed'
+  /** An evoker's fangs: `id` which way they face, `count` ticks until they come up. */
+  | 'fangs'
   /** Bees go in and out of a hive; its honey is cut out or bottled. */
   | 'hiveEnter' | 'hiveExit' | 'shearHive' | 'fillBottle'
   /** A cow was milked. */
@@ -261,6 +263,8 @@ export interface MobExtra {
   /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
   leash?: string;
   name?: string;
+  /** Guardians: whom their beam is on (a player's id or `mob:<id>`). */
+  beam?: string;
   /** Camels: ticks until the next dash. */
   dashWait?: number;
   /** Minecarts: the furnace burns, or the fuse (this many ticks were left of it). */
@@ -474,6 +478,8 @@ export type ServerMessage =
   | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string; count?: number }
   /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
+  /** An elder guardian's face, and its curse. */
+  | { t: 'curse' }
   /** You got out of bed; `slept` when the night was skipped. */
   | { t: 'wake'; slept: boolean }
   /** A short status line for the player (vanilla overlay / system messages). */

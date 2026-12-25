@@ -149,6 +149,14 @@ export interface MobEnv {
   fits(block: number, x: number, y: number, z: number): boolean;
   /** Pollen falls on a cell: a crop or berry bush there grows by one stage. */
   growCrop(x: number, y: number, z: number): boolean;
+  /** Has this player made the villager hate them (vanilla: reputation of -100)? */
+  hatedBy?(villager: Mob, playerId: string): boolean;
+  /** A guardian's beam strikes (magic, on top of the blow); an elder's curse falls on a player. */
+  zap?(m: Mob, p: MobPlayer, amount: number): void;
+  curse?(m: Mob, playerId: string): void;
+  /** An evoker's fangs come up at a spot after `wait` ticks; and a vex answers its call. */
+  fangs?(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void;
+  callVex?(m: Mob, x: number, y: number, z: number): void;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */
   combat(playerId: string, what: 'hit' | 'hurtBy'): { id: string; time: number } | null;
 }

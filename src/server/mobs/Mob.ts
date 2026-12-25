@@ -155,6 +155,8 @@ export interface SavedMob {
   admiring?: number;
   pockets?: ItemStack[];
   homesick?: number;
+  /** A vex's time. */
+  lifeLeft?: number;
   noGold?: number;
   carried?: string;
   /** Ticks until a portal takes it again (vanilla PortalCooldown). */
@@ -367,6 +369,17 @@ export class Mob implements MovingBody {
   squid: { tx: number; ty: number; tz: number; beat: number; rate: number; push: number } | null = null;
   /** Bees: what it carries, where it lives and what it is up to. */
   bee: BeeData | null = null;
+  /** Guardians: whom the beam is on; evokers: the spell in hand and how long it takes yet; vexes: who called them, and the time they have (0: no end). */
+  beam: string | null = null;
+  setBeam(to: string | null): void { if (this.beam !== to) { this.beam = to; this.extraVersion++; } }
+  spell: string | null = null;
+  spellLeft = 0;
+  setSpell(spell: string | null, ticks: number): void { this.spellLeft = ticks; if (this.spell !== spell) { this.spell = spell; this.extraVersion++; } }
+  summoner: Mob | null = null;
+  lifeLeft = 0;
+  /** What it is about, for all to see: a warden climbing out of the ground, a breeze drawing breath. */
+  act: string | null = null;
+  setAct(act: string | null): void { if (this.act !== act) { this.act = act; this.extraVersion++; } }
   /** What a charging boar's next blow deals (it varies), when that is not the usual. */
   blow: number | null = null;
   /** Piglins: what it holds up in its other hand, for how long it will look at it, how long it wants none, and what it has pocketed. */
@@ -619,7 +632,7 @@ export class Mob implements MovingBody {
   /** PathMob: foxes do not mind sweet berry bushes. */
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
-  get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager'; }
+  get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator'; }
   get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
   get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
   get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
@@ -845,6 +858,10 @@ export class Mob implements MovingBody {
     if (inHand) { e.offhand = inHand; any = true; }
     const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
     if (stage) { e.stage = stage; any = true; }
+    if (this.beam) { e.beam = this.beam; any = true; }
+    const doing = this.spell ?? this.act;
+    if (doing) { e.variant = doing; any = true; }
+    if (this.type === 'iron_golem') { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
     if (this.leash) { e.leash = this.leash.holder; any = true; }
     if (this.customName) { e.name = this.customName; any = true; }
     if (this.dashWait > 0) { e.dashWait = this.dashWait; any = true; }
@@ -909,6 +926,7 @@ export class Mob implements MovingBody {
     if (this.homesick > 0) s.homesick = this.homesick;
     if (this.noGold > 0) s.noGold = this.noGold;
     if (this.carried) s.carried = this.carried;
+    if (this.lifeLeft > 0) s.lifeLeft = this.lifeLeft;
     if (this.home) s.home = [this.home.x, this.home.y, this.home.z];
     if (this.def.dolphin) s.moisture = this.moisture;
     if (this.trader) s.trader = saveTrader(this.trader);
@@ -1277,6 +1295,7 @@ export class Mob implements MovingBody {
    * at most 10 degrees a tick, tilts towards its goal and swims the way it points.
    */
   private tickSmoothSwim(): void {
+    if (this.type === 'guardian' || this.type === 'elder_guardian') { this.tickGuard(); return; }
     const axolotl = this.type === 'axolotl'; // stronger and nimbler, and it hangs where it is
     if (!axolotl) this.vy += 0.005;
     const m = this.move;
@@ -1291,6 +1310,20 @@ export class Mob implements MovingBody {
     this.forward = Math.cos(this.pitch) * k;
     this.rise = -Math.sin(this.pitch) * k;
     if (this.def.wild) { this.speed = (this.sprinting ? this.def.swim[1] : Math.min(1.1, m.speed) * this.def.swim[0]) / 200; this.forward = Math.cos(this.pitch); this.rise = -Math.sin(this.pitch); }
+  }
+
+  /** vanilla GuardianMoveControl: it wriggles forward, bobbing, the way it wants to go. */
+  private tickGuard(): void {
+    const m = this.move;
+    if (!m) { this.speed = 0; this.forward = 0; this.rise = 0; return; }
+    if (this.path === null) this.move = null;
+    const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, d = Math.hypot(dx, dy, dz) || 1;
+    this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), 90 * DEG);
+    this.speed += (m.speed * this.moveSpeed - this.speed) * 0.125;
+    this.forward = this.speed;
+    const sway = Math.sin((this.age + this.id) * 0.5) * 0.05, s = Math.sin(this.yaw), c = Math.cos(this.yaw);
+    this.vx += sway * c * 0.5; this.vz -= sway * s * 0.5;
+    this.vy += Math.sin((this.age + this.id) * 0.75) * 0.05 * (0.5 + 0.5 * Math.abs(s + c)) * 0.5 + this.speed * (dy / d) * 0.1;
   }
 
   /**
@@ -1542,7 +1575,7 @@ export class Mob implements MovingBody {
       // vanilla Frog.travel and AbstractFish.travel: drag 0.9; a fish hangs level, a frog drifts up.
       const fish = this.def.swimmer === 'fish';
       const turtle = this.type === 'turtle';
-      this.moveRelative(turtle ? 0.1 : fish && !this.def.dolphin && !this.def.wild ? 0.01 : this.speed);
+      this.moveRelative(turtle ? 0.1 : this.type === 'guardian' || this.type === 'elder_guardian' ? 0.1 : fish && !this.def.dolphin && !this.def.wild ? 0.01 : this.speed);
       this.moveSelf(world);
       this.vx *= 0.9; this.vy *= 0.9; this.vz *= 0.9;
       // vanilla Turtle.travel: it sinks a little, but for the last of the way home.
@@ -1654,6 +1687,7 @@ export class Mob implements MovingBody {
    */
   private moveSelf(world: World): void {
     let dx = this.vx, dy = this.vy, dz = this.vz;
+    if (this.def.ghostly) { this.x += dx; this.y += dy; this.z += dz; this.onGround = false; this.horizontalCollision = false; return; }
     if (this.stuck >= 0) {
       const k = this.stuck * 3;
       dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
@@ -1684,6 +1718,7 @@ export class Mob implements MovingBody {
    * holds a mob back like rock, but does not hurt it.
    */
   inWall(world: World): boolean {
+    if (this.def.ghostly) return false;
     const r = this.width * 0.4, y = Math.floor(this.eyeY);
     for (const [ox, oz] of [[-r, -r], [r, -r], [-r, r], [r, r]]) {
       const id = world.getBlockOr(Math.floor(this.x + ox), y, Math.floor(this.z + oz), 0);

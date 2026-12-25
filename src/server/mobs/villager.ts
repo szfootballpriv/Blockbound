@@ -1,4 +1,5 @@
 import type { ItemStack } from '../../inventory/Inventory';
+import { feared } from './village';
 import { getItem } from '../../inventory/items';
 import { AIR, BLOCKS, COMPOST_LEVEL, CROPS, CROP_AGE, CROP_KIND, DOOR_STATE, FARMLAND_MOISTURE } from '../../world/blocks';
 import { FACES, JOBS, LEVEL_XP, MAX_LEVEL, jobAt, learnt, levelFor, soldOut, villagerLook, type Job, type Offer } from '../../mobs/trades';
@@ -55,19 +56,22 @@ export interface TraderData {
   workWait: number;
   /** Ticks it still shakes its head. */
   shake: number;
+  /** When it last lay down (the time of the world; -1: never yet), and for how long it still hides from the bell. */
+  slept: number;
+  hide: number;
 }
 
 export function newTrader(rand: () => number): TraderData {
   return {
     job: 'none', level: 1, xp: 0, face: Math.floor(rand() * FACES), offers: [], customer: null, thank: null, rise: 0, version: 0, food: 0, pockets: [], bed: null, work: null,
-    restocks: 0, restockedAt: 0, day: 0, opinions: {}, cure: -1, curer: null, bedWait: Math.floor(rand() * 40), workWait: Math.floor(rand() * 40), shake: 0,
+    restocks: 0, restockedAt: 0, day: 0, opinions: {}, cure: -1, curer: null, bedWait: Math.floor(rand() * 40), workWait: Math.floor(rand() * 40), shake: 0, slept: -1, hide: 0,
   };
 }
 
-export type SavedTrader = Omit<TraderData, 'customer' | 'thank' | 'version' | 'bedWait' | 'workWait' | 'shake'>;
+export type SavedTrader = Omit<TraderData, 'customer' | 'thank' | 'version' | 'bedWait' | 'workWait' | 'shake' | 'hide'>;
 export function saveTrader(t: TraderData): SavedTrader {
-  const { job, level, xp, face, offers, rise, food, pockets, bed, work, restocks, restockedAt, day, opinions, cure, curer } = t;
-  return structuredClone({ job, level, xp, face, offers, rise, food, pockets, bed, work, restocks, restockedAt, day, opinions, cure, curer });
+  const { job, level, xp, face, offers, rise, food, pockets, bed, work, restocks, restockedAt, day, opinions, cure, curer, slept } = t;
+  return structuredClone({ job, level, xp, face, offers, rise, food, pockets, bed, work, restocks, restockedAt, day, opinions, cure, curer, slept });
 }
 /** Restore what was saved, taking nothing on trust. */
 export function loadTrader(s: Partial<SavedTrader> | undefined, rand: () => number, stack: (v: unknown) => ItemStack | null): TraderData {
@@ -97,6 +101,7 @@ export function loadTrader(s: Partial<SavedTrader> | undefined, rand: () => numb
     for (const k of KINDS) p[k] = int(o?.[k], 0, OPINION_MAX[k], 0);
     t.opinions[id] = p;
   }
+  t.slept = int(s.slept, -1, Infinity, -1);
   t.cure = int(s.cure, -1, 6000, -1);
   t.curer = typeof s.curer === 'string' ? s.curer : null;
   return t;
@@ -287,7 +292,7 @@ export class TradeGoal extends Goal {
 
 /** What frightens villagers and traders: the undead that hunt them (vanilla VillagerHostilesSensor). */
 export function* hunters(m: Mob, env: MobEnv): Generator<MobPlayer> {
-  for (const o of env.mobsNear(m.x, m.y, m.z, 8, 4, 8)) if (o.def.family === 'zombie') yield env.view(o);
+  for (const o of env.mobsNear(m.x, m.y, m.z, 15, 5, 15)) { const r = feared(o); if (r && (o.x - m.x) ** 2 + (o.z - m.z) ** 2 < r * r) yield env.view(o); }
 }
 
 /** Open the doors on its way, and shut them behind it (vanilla InteractWithDoor). */
@@ -369,7 +374,18 @@ class BedGoal extends AtPlaceGoal {
     m.yaw = m.headYaw = { north: 0, west: Math.PI / 2, south: Math.PI, east: -Math.PI / 2 }[d.facing ?? 'north'];
     m.pitch = 0;
     m.sleeping = true;
+    m.trader!.slept = this.env.dayTime();
   }
+}
+
+/** The bell was rung: home, to its bed or its work, and stay there a while (vanilla SetHiddenState). */
+class HideGoal extends AtPlaceGoal {
+  readonly flags = MOVE | LOOK | JUMP;
+  protected near = 2;
+  protected place(): Place | null { return this.m.trader!.bed ?? this.m.trader!.work; }
+  canUse(): boolean { const p = this.place(); return this.m.trader!.hide > 0 && !this.m.sleeping && !!p && dist2(this.m, p) < 64 * 64; }
+  canContinue(): boolean { return this.m.trader!.hide > 0 && this.place() !== null; }
+  protected arrived(): void { this.m.stopNavigation(); }
 }
 
 /** Without work, go to a free work block and take it up (vanilla AcquirePoi and AssignProfessionFromJobSite); with it but no block, find another of its kind. */
@@ -657,7 +673,8 @@ setMobGoals('villager', (m, env, goals) => {
   goals.add(0, new FloatGoal(m, env));
   goals.add(0, new DoorGoal(m, env));
   goals.add(1, new PanicGoal(m, env, 0.75));
-  goals.add(1, new AvoidEntityGoal(m, env, () => hunters(m, env), 8, 0.75, 0.75));
+  goals.add(1, new AvoidEntityGoal(m, env, () => hunters(m, env), 15, 0.75, 0.75));
+  goals.add(1, new HideGoal(m, env));
   goals.add(2, new TradeGoal(m, env));
   goals.add(3, new BedGoal(m, env));
   goals.add(4, new CourtGoal(m, env));

@@ -27,7 +27,7 @@ export class BlockUses {
 
   /** What the blocks of the structures do. */
   readonly more: StructureUses;
-  constructor(private s: GameServer) { this.more = new StructureUses(s); }
+  constructor(private s: GameServer) { this.more = new StructureUses(s); this.more.onBell = (x, y, z) => this.s.mobs.bell(x, y, z); }
 
   /** Using the block itself. Null: it has nothing to say to this, and the item in hand is used instead. */
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {

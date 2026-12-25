@@ -33,6 +33,8 @@ export interface Environment {
   /** Under water behind the glass of a submarine. */
   porthole?: boolean;
   blindness: number;
+  /** The same for Darkness, from fifteen blocks off. */
+  darkness: number;
   /** Under a roof, as in the Nether: no sky, only the haze of the biome (0xRRGGBB) near and all around, and the light everything has. */
   enclosed?: { haze: number; ambient: number } | null;
 }
@@ -344,13 +346,21 @@ export class Renderer {
       skyC.multiplyScalar((1 - k) ** 2); fogC.multiplyScalar((1 - k) ** 2);
       this.setClear(u.uFogColor.value);
     }
+    // vanilla DarknessFogEnvironment: black fifteen blocks away, nearer with each beat.
+    if (env.darkness > 0) {
+      const k = Math.min(1, env.darkness * 1.4), far = u.uFogFar.value + (17 - 8 * env.darkness - u.uFogFar.value) * k, dim = (1 - k) ** 2;
+      u.uFogColor.value.multiplyScalar(dim);
+      u.uFogNear.value += (far * 0.45 - u.uFogNear.value) * k; u.uFogFar.value = Math.min(far, u.uFogFar.value);
+      skyC.multiplyScalar(dim); fogC.multiplyScalar(dim);
+      this.setClear(u.uFogColor.value);
+    }
     this.skyTop.copy(skyC);
     this.skyBottom.copy(fogC);
     // Water reflects the sky between horizon and zenith.
     u.uSkyColor.value.copy(skyC).lerp(fogC, 0.45);
     u.uRain.value = rain;
     this.sky.visible = env.submerged === 'none';
-    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1 && !enclosed && gloom < 0.7;
+    this.celestial.group.visible = env.submerged === 'none' && env.blindness < 1 && env.darkness < 0.7 && !enclosed && gloom < 0.7;
   }
 
   /** Clear colour from a raw sRGB colour (three converts clear colours itself). */

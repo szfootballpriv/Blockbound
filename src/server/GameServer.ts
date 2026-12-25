@@ -454,7 +454,16 @@ export class GameServer {
       gather: (m) => { const h = m.hold!, me = box([h], () => { h.version++; }); if (!this.hoppers.pull(me, m.x, m.y, m.z, false)) this.hoppers.sweep(me, m); },
       runCart: (m) => this.commandBlocks.cart(m),
       puff: (m) => this.fxAt('puff', m.x, m.y, m.z, Math.round(m.width * 10)),
-      playerEffect: (id, effect, ticks) => { this.players.get(id)?.stats.addEffect(effect, ticks, 0); },
+      playerEffect: (id, effect, ticks, amplifier = 0) => { this.players.get(id)?.stats.addEffect(effect, ticks, amplifier); },
+      zap: (m, id, amount, how = 'magic') => {
+        const p = this.players.get(id);
+        if (!p || p.stats.dead || p.gameMode === 'creative') return;
+        p.stats.lastAttacker = m.displayName;
+        this.damage(p, how === 'thorns' ? p.stats.scaleMobDamage(amount) : amount, how);
+      },
+      broke: (x, y, z) => this.breakFx(x, y, z, this.world.getBlock(x, y, z)),
+      curse: (id) => { this.players.get(id)?.send({ t: 'curse' }); },
+      jaws: (x, y, z, angle, wait) => this.fx('fangs', x, y, z, angle.toFixed(3), wait),
       trampleEgg: (x, y, z, chance) => this.trampleEgg(x, y, z, chance),
       axolotlHelps: (id) => { const st = this.players.get(id)?.stats; st?.addEffect('regeneration', Math.min(2400, (st.effects.get('regeneration')?.duration ?? 0) + 100), 0); },
       flash: (x, y, z) => this.flash(x, y, z),
@@ -2458,7 +2467,7 @@ export class GameServer {
   blow(p: ServerPlayer, target: TargetKind): Blow {
     const held = p.inventory.selectedStack();
     const item = held ? getItem(held.item) : undefined;
-    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item, levelOf(p, 'haste'))));
+    const f = Math.max(0, Math.min(1, (p.attackTicker + 0.5) / attackStrengthDelay(held?.item, levelOf(p, 'haste'), levelOf(p, 'mining_fatigue'))));
     p.attackTicker = 0;
     const strong = f > 0.9;
     const sprintHit = p.sprinting && strong;
@@ -2600,6 +2609,7 @@ export class GameServer {
       if (used === 'used') useOne();
       return used === 'ride' ? this.getOn(p, m) : used !== false;
     }
+    if (this.mobs.mendGolem(m, held?.item ?? null)) { useOne(); return true; }
     // vanilla PiglinAi.mobInteract: an ingot for something in return.
     if (held && this.mobs.offerGold(m, held.item)) { useOne(); return true; }
     if (m.def.tameable) {
@@ -3283,7 +3293,7 @@ export class GameServer {
     if (mortal(p.gameMode)) {
       if (def.hardness < 0) { this.reject(p, 'breakBlock', 'unbreakable'); return false; }
       // Best case (on the ground, dry) so latency and jumping never refuse a legitimate break.
-      const needed = breakTicks(id, 'survival', true, false, held, { haste: levelOf(p, 'haste') });
+      const needed = breakTicks(id, 'survival', true, false, held, { haste: levelOf(p, 'haste'), fatigue: levelOf(p, 'mining_fatigue') });
       // Allow generous slack for latency, but refuse instamining.
       const time = Math.floor(needed * 0.7), due = started === null ? Infinity : started + time;
       // (By the clock on the wall as well: a server that is behind must not take longer over a block than they did.)
@@ -3730,6 +3740,7 @@ export class GameServer {
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
+    if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name)) this.mobs.buildGolem(tx, ty, tz);
     if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);

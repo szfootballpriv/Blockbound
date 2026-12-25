@@ -33,6 +33,8 @@ export interface InteractionContext {
   sneaking?(): boolean;
   /** Levels of Haste. */
   haste?(): number;
+  /** Levels of Mining Fatigue. */
+  fatigue?(): number;
   /** A tick of mining the block at (x,y,z) on `face` (for hit particles). */
   hit?(x: number, y: number, z: number, block: number, face: number): void;
   /** The nearest entity along a ray within `reach` (unit direction), or null. */
@@ -221,7 +223,7 @@ export class InteractionController {
   }
 
   private ticksFor(block: number): number {
-    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.eyesInWater(), this.ctx.inventory().slots[this.ctx.inventory().selected], { aqua: enchantLevel(this.ctx.inventory().armor?.[0], 'aqua_affinity') > 0, haste: this.ctx.haste?.() });
+    return breakTicks(block, this.ctx.mode(), this.ctx.onGround(), this.ctx.eyesInWater(), this.ctx.inventory().slots[this.ctx.inventory().selected], { aqua: enchantLevel(this.ctx.inventory().armor?.[0], 'aqua_affinity') > 0, haste: this.ctx.haste?.(), fatigue: this.ctx.fatigue?.() });
   }
 
   /** Edge-triggered actions, handled every frame for minimum latency. */
@@ -266,12 +268,12 @@ export class InteractionController {
    * tick count (the hand uses 1, the crosshair indicator 0).
    */
   attackStrength(a = 0): number {
-    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held(), this.ctx.haste?.())));
+    return Math.max(0, Math.min(1, (this.attackStrengthTicker + a) / attackStrengthDelay(this.held(), this.ctx.haste?.(), this.ctx.fatigue?.())));
   }
 
   /** Someone in reach and a weapon slow enough to wait for (vanilla: a delay over 5 ticks) fully recharged. */
   fullHitReady(): boolean {
-    return !!this.entityTarget && this.attackStrength(0) >= 1 && attackStrengthDelay(this.held(), this.ctx.haste?.()) > 5;
+    return !!this.entityTarget && this.attackStrength(0) >= 1 && attackStrengthDelay(this.held(), this.ctx.haste?.(), this.ctx.fatigue?.()) > 5;
   }
 
   /**

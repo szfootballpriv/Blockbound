@@ -94,7 +94,8 @@ export interface ArmorInfo {
 
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
-  | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing';
+  | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing'
+  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged';
 
 export interface ItemDef {
   id: string;
@@ -539,9 +540,9 @@ export const TAGS: Record<string, string[]> = {
  * Ticks for the attack strength to recharge after a swing with this item in
  * hand (vanilla Player.getCurrentItemAttackStrengthDelay: 20 / attack speed).
  */
-export function attackStrengthDelay(itemId: string | null | undefined, haste = 0): number {
+export function attackStrengthDelay(itemId: string | null | undefined, haste = 0, fatigue = 0): number {
   const speed = (itemId ? ITEMS.get(itemId)?.tool?.attackSpeed : undefined) ?? BASE_ATTACK_SPEED;
-  return 20 / (speed * (1 + 0.1 * haste)); // vanilla Haste: attack speed +10% a level
+  return 20 / (speed * Math.max(0.1, 1 + 0.1 * haste - 0.1 * fatigue)); // vanilla Haste: attack speed +10% a level, Mining Fatigue: -10%
 }
 
 export function toolMatches(kind: ToolKind, blockTool: ToolType): boolean {

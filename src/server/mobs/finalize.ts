@@ -136,6 +136,10 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       m.huntIn = 600 + Math.floor(r() * 1801);
       return;
     case 'piglin_brute': hold('golden_axe'); m.persistent = true; return;
+    // The illagers, armed each in its own way; a captain has its banner from whoever sets it down.
+    case 'pillager': hold('crossbow'); enchantGear(m, env, sm); return;
+    case 'vindicator': hold('iron_axe'); enchantGear(m, env, sm); return;
+    case 'vex': hold('iron_sword'); m.dropChances.mainhand = 0; return;
     case 'zoglin': if (r() < 0.2) m.baby = true; return;
     case 'strider': {
       // vanilla Strider.finalizeSpawn: one in thirty has a rider with a fungus on a stick, one in ten of the rest a young one on its back.

@@ -19,6 +19,7 @@ import { CutPushes, shoveBody, type Shoved } from '../player/shove';
 import type { Environment, Renderer } from '../engine/Renderer';
 import { Precipitation } from '../engine/Precipitation';
 import { WaypointBeams } from '../engine/WaypointBeams';
+import { CurseFace, FangsRenderer } from '../engine/mobs/eldritch';
 import type { Waypoint } from './waypoints';
 import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
@@ -221,8 +222,10 @@ export class Game {
   private clouds = new Clouds();
   private edge = new WorldBorder();
   private beams = new WaypointBeams();
+  private fangs!: FangsRenderer;
+  private curse = new CurseFace();
   private cavern = 0;
-  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0 };
+  private env: Environment = { submerged: 'none', skyColor: 0x78a7ff, waterColor: 0x3f76e4, waterFogColor: 0x050533, rain: 0, thunder: 0, dayTime: 0, flash: 0, nightVision: 0, blindness: 0, darkness: 0 };
   /** Fraction of the current tick elapsed (for smooth sky motion). */
   private partialTick = 0;
   /** World clock as last told by the server, advanced every client tick. */
@@ -292,6 +295,14 @@ export class Game {
     renderer.scene.add(this.books.group);
     this.mobs = new MobRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z), this.world);
     renderer.scene.add(this.mobs.group);
+    this.mobs.playerAt = (id, a) => this.others.whereIs(id, a);
+    this.fangs = new FangsRenderer(renderer.uniforms, (x, y, z) => this.lightAt(x, y, z));
+    this.fangs.onBite = (x, y, z) => {
+      this.ear.play('entity.evoker_fangs.attack', { x, y, z, volume: 1, pitch: Math.random() * 0.2 + 0.85, category: 'hostile' });
+      this.particles.crumbs(x, y + 0.6, z, B.BONE_BLOCK[0], 6);
+    };
+    renderer.scene.add(this.fangs.group);
+    renderer.scene.add(this.curse.group);
     this.mobs.onMove = (m, what, force) => this.ear.moves(m, what, force);
     this.mobs.onSail = (m, at) => this.sailed(m, at);
     this.mobs.onGone = (id) => this.ear.forget(id);
@@ -381,6 +392,7 @@ export class Game {
       coolingDown: (item) => this.cooldownLeft(item) > 0,
       sneaking: () => this.physics.crouching,
       haste: () => this.effects.level('haste'),
+      fatigue: () => this.effects.level('mining_fatigue'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => {
         const m = this.mobs.pick(ex, ey, ez, dx, dy, dz, reach, this.playerId), o = this.others.pick(ex, ey, ez, dx, dy, dz, reach);
         const near = o && (!m || o.distance < m.distance) ? o : m, ball = this.items.pickFireball(ex, ey, ez, dx, dy, dz, reach);
@@ -531,10 +543,16 @@ export class Game {
       case 'message':
         this.hooks.toast(msg.text);
         break;
+      case 'curse':
+        // vanilla ClientboundGameEventPacket GUARDIAN_ELDER_EFFECT: its face, and its voice in one's ear.
+        this.curse.show();
+        this.ear.play('entity.elder_guardian.curse', { volume: 1, pitch: 1, category: 'hostile' });
+        break;
       case 'fx':
         this.ear.fx(msg.kind, msg.x, msg.y, msg.z, msg.id, msg.count);
         this.fishFx(msg.kind, msg.x, msg.y, msg.z);
-        if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
+        if (msg.kind === 'fangs') this.fangs.add(msg.x, msg.y, msg.z, Number(msg.id), msg.count ?? 0);
+        else if (msg.kind === 'attackSweep') this.particles.sweep(msg.x, msg.y, msg.z);
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
         else if (msg.kind === 'honeySlide') this.particles.crumbs(msg.x, msg.y, msg.z, B.HONEY_BLOCK, 5);
         else if (msg.kind === 'note') this.particles.note(msg.x, msg.y, msg.z, (msg.count ?? 0) / 24);
@@ -1237,6 +1255,8 @@ export class Game {
       this.mobs.leadHand = { id: this.playerId, x: cam.position.x + c * 0.5 - s * 0.8, y: cam.position.y - 0.55, z: cam.position.z - s * 0.5 - c * 0.8 };
     }
     this.mobs.update(a, cam.position.x, cam.position.y, cam.position.z);
+    this.fangs.update(a);
+    this.curse.update(a, cam);
     this.particles.update(a);
 
     // Streaming.
@@ -1301,6 +1321,7 @@ export class Game {
 
     env.nightVision = Math.max(this.effects.nightVision(this.partialTick), env.porthole ? 0.45 : 0);
     env.blindness = this.spectating ? 0 : this.effects.blindness(this.partialTick);
+    env.darkness = this.spectating ? 0 : this.effects.darkness(this.partialTick);
 
     const dark = !this.world.dimension.hasSkyLight || this.spectating || eye.y > this.world.seaLevel - 6 || this.lightAt(eye.x, eye.y, eye.z)[0] > 0 ? 0 : 1;
     this.cavern += Math.sign(dark - this.cavern) * Math.min(Math.abs(dark - this.cavern), dt * 0.8);
@@ -1404,6 +1425,8 @@ export class Game {
     }, this.physics.x, this.physics.z);
     this.arrows.tick();
     this.mobs.tick(this.physics);
+    this.fangs.tick();
+    this.curse.tick();
     this.others.tick();
     if (this.mount) this.rideTick();
     if (this.link) { this.link.tick(); this.world.moving.step(); } else this.dimensions!.tick();
@@ -1831,6 +1854,9 @@ export class Game {
     this.edge.dispose();
     this.renderer.scene.remove(this.beams.group);
     this.beams.dispose();
+    this.renderer.scene.remove(this.fangs.group, this.curse.group);
+    this.fangs.dispose();
+    this.curse.dispose();
     this.renderer.scene.remove(this.items.group);
     this.items.dispose();
     this.renderer.scene.remove(this.orbs.mesh);

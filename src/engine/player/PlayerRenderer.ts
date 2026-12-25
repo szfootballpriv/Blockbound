@@ -236,6 +236,12 @@ export class PlayerRenderer {
     return null;
   }
 
+  /** The feet of the player of this id between two ticks. */
+  whereIs(playerId: string, a: number): { x: number; y: number; z: number } | null {
+    for (const r of this.players.values()) if (r.playerId === playerId) return { x: r.px + (r.x - r.px) * a, y: r.py + (r.y - r.py) * a, z: r.pz + (r.z - r.pz) * a };
+    return null;
+  }
+
   positionOf(id: number): { x: number; y: number; z: number; yaw: number; height: number; name: string } | null {
     const r = this.players.get(id);
     return r ? { x: r.x, y: r.y, z: r.z, yaw: r.yaw, height: this.heightOf(r), name: r.name } : null;

@@ -88,6 +88,11 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   luck: 0x59c106,
   unluck: 0xc0a44d,
   glowing: 0x94a061,
+  mining_fatigue: 0x4a4217,
+  darkness: 0x292721,
+  bad_omen: 0x0b6138,
+  trial_omen: 0x16a6a6,
+  wind_charged: 0xbdc9ff,
 };
 
 /** What each is called, and whether it does harm: those sit in a row of their own (vanilla MobEffectCategory). */
@@ -117,6 +122,11 @@ export const EFFECTS: Record<EffectId, { name: string; bad?: boolean }> = {
   unluck: { name: 'Bad Luck', bad: true },
   dolphins_grace: { name: "Dolphin's Grace" },
   glowing: { name: 'Glowing' },
+  mining_fatigue: { name: 'Mining Fatigue', bad: true },
+  darkness: { name: 'Darkness', bad: true },
+  bad_omen: { name: 'Bad Omen' },
+  trial_omen: { name: 'Trial Omen' },
+  wind_charged: { name: 'Wind Charged', bad: true },
 };
 
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

@@ -478,7 +478,7 @@ export class Brain implements Player {
     const axe = getItem(me.inventory.slots[me.inventory.selected]?.item ?? '')?.tool?.kind === 'axe';
 
     this.faceRival(me, b);
-    const strength = it.attackStrength(0.5), delay = attackStrengthDelay(me.inventory.slots[me.inventory.selected]?.item, me.level('haste')), left = delay * (1 - strength);
+    const strength = it.attackStrength(0.5), delay = attackStrengthDelay(me.inventory.slots[me.inventory.selected]?.item, me.level('haste'), me.level('mining_fatigue')), left = delay * (1 - strength);
     const comboing = now - this.hitAt < 25 && this.hurtAt < this.hitAt;
     const threatened = seen && near < 3.6 && b.threat <= s.reaction + 2 && !b.eating && !b.drawing && !b.loading && !b.shieldUp && facing(b, p.x, p.z) > 0.6;
 

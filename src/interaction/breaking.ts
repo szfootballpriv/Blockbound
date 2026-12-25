@@ -68,7 +68,7 @@ export function canHarvest(blockId: number, held: ItemDef | null | undefined): b
  * tool that suits the block, and Haste (`haste` levels) speeds up everything.
  * Instant (0) when the damage reaches 1 in one tick.
  */
-export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: Tool = null, boost: { aqua?: boolean; haste?: number } = {}): number {
+export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, inWater: boolean, heldItem: Tool = null, boost: { aqua?: boolean; haste?: number; fatigue?: number } = {}): number {
   const def = getBlock(blockId);
   if (mode === 'creative') return 0;
   if (mode === 'adventure') return Infinity;
@@ -78,6 +78,7 @@ export function breakTicks(blockId: number, mode: GameMode, onGround: boolean, i
   let speed = toolSpeed(blockId, held);
   if (speed > 1) speed += efficiencyBonus(toolEnch(heldItem).efficiency ?? 0);
   speed *= 1 + 0.2 * (boost.haste ?? 0);
+  if (boost.fatigue) speed *= [0.3, 0.09, 0.0027, 0.00081][Math.min(4, boost.fatigue) - 1]; // vanilla Mining Fatigue
   let dmg = speed / def.hardness / (canHarvest(blockId, held) ? 30 : 100);
   if (!onGround) dmg /= 5;
   if (inWater && !boost.aqua) dmg /= 5;

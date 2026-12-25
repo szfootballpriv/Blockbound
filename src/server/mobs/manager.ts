@@ -21,7 +21,7 @@ import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './cra
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { blowUp, cartDrops, couple, lightCart, loadCart, newCart, nudge, tickCart, type CartEnv } from './cart';
 import type { CartType } from '../../mobs/carts';
-import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, MOB_TYPES, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
+import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -54,7 +54,9 @@ import './llama';
 import { PhantomSpawner, tickPhantom } from './phantom';
 import { miteGone } from './endermite';
 import { TraderSpawner, VISIT_TICKS, besideCell, stockUp, tickTrader, type TraderClock } from './trader';
-import { dress, eatForChild, farewell, greet, loadTrader, newTrader, pocket, progress, think, tickVillager, traded, wakeUp, wantsItem } from './villager';
+import { fillChest } from '../loot';
+import { CART_TYPES } from '../../mobs/carts';
+import { dress, eatForChild, farewell, greet, loadTrader, newTrader, pocket, progress, reputation, think, tickVillager, traded, wakeUp, wantsItem } from './villager';
 import { Places, type Place } from './places';
 import { findPath } from './pathfinding';
 import { NearestMobTargetGoal } from './tamable';
@@ -63,6 +65,10 @@ import type { Merchant } from '../menus';
 import { touchPlayers } from './slime';
 import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
+import { BUILT, GOLEM_LIFT, golemBody, golemCracks } from './golem';
+import { GLOW_AFTER, Siege, alarm, callGolem, revealOutlaws } from './village';
+import { CURSE_TICKS, spiky, tickGuardian } from './guardian';
+import { ILLAGERS, tickEvoker, tickVex, vexLife } from './illagers';
 import type { Hive } from '../hive';
 import { loadBee, newBee, sting, tickBee } from './bee';
 import { canLeash, leaveCaravan, loadLeash, tickLeash, type LeashWorld } from './leash';
@@ -75,7 +81,7 @@ import { admire, lovedByPiglins, pocketed, piglinHoard, piglinHurt, piglinSlot, 
 import { HOMESICK_TICKS, hoglinHurt, outOfPlace, tickBlaze, tickGhast, tickStrider, tickZombified, tuskThrow } from './nether';
 import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
-import { NETHER } from '../../world/dimensions';
+import { ARENA, NETHER } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
 import { NetherStructures } from '../../world/gen/nether/structures';
 import { collectCollisions } from '../../player/physics';
@@ -134,6 +140,12 @@ export interface MobHost {
   hurl(playerId: string, vx: number, vy: number, vz: number): void;
   /** How little a blow moves a player, 0 to 1 (vanilla knockback resistance). */
   steadiness(playerId: string): number;
+  /** Magic from a mob, or its spikes, hurts a player; an elder guardian's curse shows itself to one; fangs come up out of the ground. */
+  zap?(m: Mob, playerId: string, amount: number, how?: 'magic' | 'thorns'): void;
+  curse?(playerId: string): void;
+  jaws?(x: number, y: number, z: number, angle: number, wait: number): void;
+  /** The crumbs and the noise of a block that is about to go. */
+  broke?(x: number, y: number, z: number): void;
   /** A witch throws a splash potion. */
   throwPotion(m: Mob, p: MobPlayer, item: string): void;
   /** How bright the moon is, 0 (new) to 1 (full). */
@@ -148,7 +160,7 @@ export interface MobHost {
   runCart(m: Mob): void;
   /** A puff of smoke the size of a mob. */
   puff(m: Mob): void;
-  playerEffect(id: string, effect: EffectId, ticks: number): void;
+  playerEffect(id: string, effect: EffectId, ticks: number, amplifier?: number): void;
   /** Regeneration for a player who fought beside an axolotl: 5 seconds more each time, 2 minutes at most. */
   axolotlHelps(id: string): void;
   /** One of the turtle eggs there breaks, one time in `chance`. */
@@ -377,18 +389,18 @@ export class MobManager implements MobEnv {
     this.traders = new TraderSpawner(host.traderClock, {
       rand: () => host.rand(),
       players: () => [...host.players()],
-      ground: (x, z) => {
-        const w = this.world, y = w.getHeight(x, z);
-        if (y <= w.minY) return null;
-        const o = w.getBlockOr(x, y - 1, z, AIR) * 6;
-        return COLLISION[o + 4] === 1 ? y : null;
-      },
+      ground: (x, z) => this.ground(x, z),
       room: (x, y, z) => [0, 1, 2].every((k) => { const id = this.world.getBlockOr(x, y + k, z, BEDROCK); return Number.isNaN(COLLISION[id * 6]) && FLUID_KIND[id] === 0; }),
       bring: (x, y, z, to) => { this.visit(x, y, z, to); return true; },
     });
   }
 
   // --- Villagers and traders --------------------------------------------------
+  /** The feet height of the open ground in a column, or null. */
+  private ground(x: number, z: number): number | null {
+    const w = this.world, y = w.getHeight(x, z);
+    return y > w.minY && COLLISION[w.getBlockOr(x, y - 1, z, AIR) * 6 + 4] === 1 ? y : null;
+  }
   private readonly places: Places;
   readonly traders: TraderSpawner;
   readonly phantoms: PhantomSpawner;
@@ -699,6 +711,66 @@ export class MobManager implements MobEnv {
     for (const p of this.host.players()) if (p.held && lovedByPiglins(p.held) && (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2 < 64 && this.canSee(m, p.x, p.eyeY, p.z)) return 'entity.piglin.jealous';
     return null;
   }
+  hatedBy(villager: Mob, playerId: string): boolean { return reputation(villager.trader?.opinions[playerId]) <= -100; }
+  zap(m: Mob, p: MobPlayer, amount: number): void {
+    if (p.mob) this.hurt(p.mob, amount, { cause: 'magic', mob: m }); else this.host.zap?.(m, p.id, amount);
+  }
+  curse(m: Mob, playerId: string): void { this.host.playerEffect(playerId, 'mining_fatigue', CURSE_TICKS, 2); this.host.curse?.(playerId); void m; }
+  /** (VillageEnv) */
+  bring(type: MobType, x: number, y: number, z: number): Mob { return this.spawnFinalized(type, x, y, z, this.rand() * Math.PI * 2, 'reinforcement'); }
+  private readonly siege = new Siege(this, (x, z) => this.ground(x, z));
+  private readonly bells: { x: number; y: number; z: number; at: number }[] = [];
+  /** A bell was rung. */
+  bell(x: number, y: number, z: number): void { if (alarm(this, x, y, z)) this.bells.push({ x, y, z, at: this.time + GLOW_AFTER }); }
+  private tickVillages(): void {
+    while (this.bells[0]?.at <= this.time) { const b = this.bells.shift()!; this.host.sound?.('block.bell.resonate', b.x + 0.5, b.y + 0.5, b.z + 0.5, 1); revealOutlaws(this, b.x, b.y, b.z); }
+    if (this.spawning && this.world.dimension.natural && this.rules.get('spawn_monsters')) this.siege.tick(this.world);
+  }
+  /** Somebody set a pumpkin on a body of iron: is it one? */
+  buildGolem(x: number, y: number, z: number): Mob | null {
+    const b = golemBody(this.world, x, y, z);
+    if (!b) return null;
+    for (const [cx, cy, cz] of b.cells) { this.host.broke?.(cx, cy, cz); this.world.setBlock(cx, cy, cz, AIR); }
+    const g = this.spawn('iron_golem', b.feet[0] + 0.5, b.feet[1] + 0.05, b.feet[2] + 0.5, this.rand() * Math.PI * 2);
+    g.tags.add(BUILT);
+    g.persistent = true;
+    return g;
+  }
+  /** An iron ingot mends a golem that is hurt (vanilla IronGolem.mobInteract). */
+  mendGolem(m: Mob, item: string | null): boolean {
+    if (m.type !== 'iron_golem' || item !== 'blockbound:iron_ingot' || m.health >= m.maxHealth) return false;
+    m.health = Math.min(m.maxHealth, m.health + 25);
+    m.extraVersion++;
+    this.sound(m, 'entity.iron_golem.repair', 1, 1 + (this.rand() - this.rand()) * 0.2);
+    return true;
+  }
+  /** Fangs on their way up, or up. */
+  private readonly jaws: { by: Mob; x: number; y: number; z: number; wait: number; age: number; hit: Set<string> }[] = [];
+  fangs(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void {
+    this.jaws.push({ by: m, x, y, z, wait, age: 0, hit: new Set() });
+    this.host.jaws?.(x, y, z, angle, wait);
+  }
+  /** vanilla EvokerFangs: six points of magic on whoever stands in them as they shut, eight ticks after they come up. */
+  private tickJaws(): void {
+    for (let i = this.jaws.length - 1; i >= 0; i--) {
+      const j = this.jaws[i];
+      if (j.wait-- > 0) continue;
+      if (++j.age === 8) {
+        this.host.sound?.('entity.evoker_fangs.attack', j.x, j.y, j.z, 1, 0.85 + this.rand() * 0.2);
+        const near = (o: { x: number; y: number; z: number }, half: number, tall: number) => Math.abs(o.x - j.x) < 0.45 + half && Math.abs(o.z - j.z) < 0.45 + half && o.y < j.y + 0.8 && o.y + tall > j.y;
+        for (const o of [...this.mobsNear(j.x, j.y, j.z, 3, 4, 3)]) if (o !== j.by && !ILLAGERS.has(o.type) && near(o, o.width / 2, o.height)) this.hurt(o, 6, { cause: 'magic', mob: j.by });
+        for (const p of [...this.players()]) if (p.attackable && near(p, 0.3, p.height ?? 1.8)) this.host.zap?.(j.by, p.id, 6);
+      }
+      if (j.age > 22) this.jaws.splice(i, 1);
+    }
+  }
+  callVex(m: Mob, x: number, y: number, z: number): void {
+    const v = this.spawnFinalized('vex', x, y, z, m.yaw, 'reinforcement');
+    v.summoner = m;
+    v.home = { x: Math.floor(m.x), y: Math.floor(m.y) + 1, z: Math.floor(m.z) };
+    v.lifeLeft = vexLife(() => this.rand());
+  }
+
   attack(m: Mob, p: MobPlayer): boolean {
     // Whatever its goals say: on Peaceful no wild animal lays a paw on a player.
     if (m.def.wild && !p.mob && isPeaceful(this)) return false;
@@ -706,6 +778,11 @@ export class MobManager implements MobEnv {
     if (hit && m.def.family === 'hoglin') {
       const v = tuskThrow(m, p.x, p.z, p.mob ? p.mob.steady : this.host.steadiness(p.id), () => this.rand());
       if (v && p.mob) { p.mob.vx += v[0]; p.mob.vy += v[1]; p.mob.vz += v[2]; } else if (v) this.host.hurl(p.id, ...v);
+    }
+    if (hit && m.type === 'iron_golem') {
+      // vanilla IronGolem.doHurtTarget: up into the air with whoever it struck.
+      const k = GOLEM_LIFT * Math.max(0, 1 - (p.mob ? p.mob.steady : this.host.steadiness(p.id)));
+      if (p.mob) p.mob.vy += k; else this.host.hurl(p.id, 0, k, 0);
     }
     if (hit && m.def.wild) {
       if (!m.special) m.landed++;
@@ -1156,6 +1233,8 @@ export class MobManager implements MobEnv {
     addTurtleGoals(m, this, goals, targets);
     // vanilla Zombie.addBehaviourGoals: after players, any villager or trader, seen or not.
     if (m.def.family === 'zombie') targets.add(3, new NearestMobTargetGoal(m, this, (o) => o.type === 'villager' || o.type === 'wandering_trader'));
+    // And the guards of a village (vanilla Zombie, AbstractSkeleton and Spider).
+    if (m.def.family === 'zombie' || m.def.family === 'skeleton' || m.def.family === 'spider') targets.add(3, new NearestMobTargetGoal(m, this, (o) => o.type === 'iron_golem', { mustSee: true }));
     // vanilla WitherSkeleton.registerGoals: and piglins.
     if (m.type === 'wither_skeleton') targets.add(3, new NearestMobTargetGoal(m, this, (o) => o.type === 'piglin' || o.type === 'piglin_brute'));
     this.ai.set(m.id, { goals, targets });
@@ -1183,6 +1262,8 @@ export class MobManager implements MobEnv {
 
   tick(): void {
     this.time++;
+    if (this.jaws.length) this.tickJaws();
+    this.tickVillages();
     const players = [...this.host.players()];
     const peaceful = this.host.difficulty() === 'peaceful';
     const ticked: Mob[] = [];
@@ -1384,8 +1465,12 @@ export class MobManager implements MobEnv {
     }
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'witch' && !m.noAi) tickWitch(m, this);
+    if (m.type === 'evoker') tickEvoker(m);
+    if (m.type === 'vex' && !m.noAi) { tickVex(m, this, () => this.hurt(m, 1, { cause: 'generic' })); if (m.dead) return; }
+    if ((m.type === 'guardian' || m.type === 'elder_guardian') && !m.noAi) tickGuardian(m, this);
+    if (m.type === 'iron_golem') this.tickAnger(m);
     if (m.leaveIn > 0 && !m.noAi && this.tickVisit(m)) return;
-    if (m.type === 'villager' && !m.noAi) tickVillager(m, this);
+    if (m.type === 'villager' && !m.noAi) { tickVillager(m, this); if (m.trader!.hide > 0) m.trader!.hide--; if (this.world.dimension.natural) callGolem(m, this); }
     if (m.type === 'wandering_trader' && !m.noAi) tickTrader(m, this);
     if (m.type === 'zombie_villager' && this.tickCure(m)) return;
     if (m.type === 'panda' && !m.noAi) tickPanda(m, this);
@@ -1807,9 +1892,14 @@ export class MobManager implements MobEnv {
       m.setPlayDead(PLAY_DEAD_TICKS);
       this.addEffect(m, 'regeneration', PLAY_DEAD_TICKS, 0);
     }
+    const cracks = m.type === 'iron_golem' ? golemCracks(m) : 0;
     m.health = Math.max(0, m.health - dealt);
+    if (m.type === 'iron_golem' && m.health > 0) { m.extraVersion++; if (golemCracks(m) !== cracks) this.sound(m, 'entity.iron_golem.damage', 1, 1); }
     // A cry from a young one brings those who stand by it, even if it was its last.
     if (m.def.wild && m.baby && (src.player || src.mob)) cry(m, src.player ? src.player.id : `mob:${src.mob!.id}`, this);
+    if (spiky(m) && src.cause === 'player' && src.player) this.host.zap?.(m, src.player.id, 2, 'thorns');
+    if (spiky(m) && src.cause === 'mob' && src.mob) this.hurt(src.mob, 2, { cause: 'thorns', mob: m });
+    if (m.type === 'iron_golem') m.extraVersion++;
     if (m.type === 'panda') { m.sitting = m.lying = false; m.rollTime = 0; }
     if (m.type === 'bat') m.sleeping = false;
     if (m.type === 'glow_squid') { if (!m.darkTicks) { m.variant = 'dark'; m.extraVersion++; } m.darkTicks = 100; } // vanilla setDarkTicks
@@ -1959,7 +2049,7 @@ export class MobManager implements MobEnv {
    */
   xpReward(m: Mob): number {
     const few = () => 1 + Math.floor(this.rand() * 3);
-    if (m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
+    if (m.type === 'iron_golem' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
     // The stronger one of the wildlife is, the more it leaves: 4 for a hyena, 28 for an elephant.
     if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.def.maxHealth / 6 + m.def.attack / 3);
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
@@ -2157,6 +2247,21 @@ export class MobManager implements MobEnv {
       case 'strider': add('blockbound:string', between(2, 5)); break;
       case 'phantom': if (byPlayer) add('blockbound:phantom_membrane', upTo(1)); break;
       case 'enderman': add('blockbound:ender_pearl', upTo(1)); break;
+      // The folk of the structures (vanilla's newest entity loot tables).
+      case 'iron_golem': plain('blockbound:poppy', upTo(2)); plain('blockbound:iron_ingot', between(3, 5)); break;
+      case 'vindicator': if (byPlayer) add('blockbound:emerald', upTo(1)); break;
+      case 'evoker': plain('blockbound:totem_of_undying', 1); if (byPlayer) add('blockbound:emerald', upTo(1)); break;
+      case 'guardian': case 'elder_guardian': {
+        add('blockbound:prismarine_shard', upTo(2));
+        // Of five in hand, two fish, two crystals, or nothing.
+        const k = Math.floor(r() * 5);
+        if (k < 2) add(cook('cod'), 1); else if (k < 4) add('blockbound:prismarine_crystals', 1);
+        if (m.type === 'elder_guardian') { if (byPlayer) plain('blockbound:wet_sponge', 1); if (r() < 0.2) plain('blockbound:tide_armor_trim_smithing_template', 1); }
+        if (rare(0.025, 0.035, 0.01)) plain(cook(['cod', 'salmon', 'tropical_fish', 'pufferfish'][Math.floor(r() * 4)]), 1);
+        break;
+      }
+      case 'warden': plain('blockbound:sculk_catalyst', 1); break;
+      case 'breeze': if (byPlayer) add('blockbound:breeze_rod', between(1, 2)); break;
       case 'skeleton': case 'stray': case 'bogged': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
     }
     return out;
@@ -2684,9 +2789,25 @@ export class MobManager implements MobEnv {
     return this.world.isLoadedAt(x, z) && collectCollisions(this.world, { minX: x - w / 2, minY: y, minZ: z - w / 2, maxX: x + w / 2, maxY: y + h, maxZ: z + w / 2 }).length === 0;
   }
 
+  /** One of those a structure comes with. */
+  private settleIn(b: { type: string; x: number; y: number; z: number; yaw: number; note?: string; loot?: string }): void {
+    if (!(BODY_TYPES as readonly string[]).includes(b.type)) return;
+    if ((CART_TYPES as readonly string[]).includes(b.type)) {
+      const c = this.spawn(b.type as MobType, b.x, b.y, b.z, b.yaw);
+      if (b.loot && c.hold) fillChest(c.hold.items, b.loot, Math.floor(this.rand() * 0x7fffffff));
+      return;
+    }
+    if (MOBS[b.type as MobType].category === 'monster' && this.host.difficulty() === 'peaceful' && !PEACEABLE.has(b.type as MobType)) return;
+    const m = this.spawnFinalized(b.type as MobType, b.x, b.y, b.z, b.yaw, 'structure');
+    m.persistent = true;
+    if (b.note === 'baby') { if (m.isAnimal) m.setGrowAge(BABY_START_AGE); else m.baby = true; }
+    if (b.note === 'captain') m.setEquip('head', { item: 'blockbound:white_banner', count: 1 });
+  }
+
   chunkGenerated(chunk: Chunk): number {
+    if (this.world.dimension.id === ARENA.id) return 0; // nobody but the fighters
     // Those a structure came with stay for good.
-    for (const b of chunk.born ?? []) if ((MOB_TYPES as readonly string[]).includes(b.type)) this.spawnFinalized(b.type as MobType, b.x, b.y, b.z, b.yaw, 'structure').persistent = true;
+    for (const b of chunk.born ?? []) this.settleIn(b);
     if (chunk.born?.length) chunk.dirty = chunk.modified = true;
     chunk.born = null;
     const x0 = chunk.cx * CHUNK_SIZE, z0 = chunk.cz * CHUNK_SIZE;
@@ -2830,6 +2951,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'salmon') m.variant = (SALMON_SIZES as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'medium';
     if (m.type === 'tropical_fish') { const t = tropicalFish(s.variant); m.variant = `${t.pattern}:${t.base}:${t.colour}`; }
     if (m.type === 'axolotl') { m.variant = (AXOLOTL_VARIANTS as readonly string[]).includes(s.variant ?? '') ? s.variant! : 'lucy'; m.air = Math.max(0, Math.min(AXOLOTL_AIR, Math.round(num(s.air, AXOLOTL_AIR)))); }
+    if ((m.type === 'guardian' || m.type === 'elder_guardian' || m.type === 'vex') && Array.isArray(s.home) && s.home.length === 3 && s.home.every(Number.isFinite)) m.home = { x: s.home[0], y: s.home[1], z: s.home[2] };
+    if (m.type === 'vex') m.lifeLeft = Math.max(0, Math.min(2400, Math.round(num(s.lifeLeft, 0))));
     if (m.type === 'turtle') {
       const h = s.home;
       m.home = Array.isArray(h) && h.length === 3 && h.every(Number.isFinite) ? { x: h[0], y: h[1], z: h[2] } : { x: Math.floor(m.x), y: Math.floor(m.y), z: Math.floor(m.z) };

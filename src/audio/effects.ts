@@ -39,6 +39,7 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'levelUp': return s('entity.player.levelup', Math.min(1, (power ?? 30) / 30) * 0.75);
     case 'ignite': return s('item.flintandsteel.use', 1, 0.8 + r() * 0.4);
     case 'strip': return s('item.axe.strip');
+    case 'fangs': return []; // (heard as they shut)
     case 'carve': return s('block.pumpkin.carve');
     case 'cast': return s('entity.fishing_bobber.throw', 0.5, 0.4 / (r() * 0.4 + 0.8));
     case 'reel': return s('entity.fishing_bobber.retrieve', 1, 0.4 / (r() * 0.4 + 0.8) + 0.5);

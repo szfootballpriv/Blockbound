@@ -89,6 +89,7 @@ export class BotClient {
       coolingDown: (item) => this.coolingDown(item) > 0,
       sneaking: () => this.physics.crouching,
       haste: () => this.level('haste'),
+      fatigue: () => this.level('mining_fatigue'),
       pickEntity: (ex, ey, ez, dx, dy, dz, reach) => this.pick(ex, ey, ez, dx, dy, dz, reach),
       attacked: (_id, strength) => {
         // vanilla Player.attack: a sprinting full-strength hit slows the attacker to 60%.

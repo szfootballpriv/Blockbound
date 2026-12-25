@@ -384,6 +384,11 @@ const ART: Record<EffectId, Art> = {
   luck: { rows: CLOVER, pal: { K, L: '#a4f45c', M: '#4cb81e', D: '#2c7a10', d: '#8ae446', s: '#2c7a10' } },
   unluck: { rows: CLOVER, pal: { K, L: '#d8c078', M: '#a4823c', D: '#6a4e1c', d: '#c8a85c', s: '#6a4e1c' } },
   glowing: { rows: FIGURE, pal: { W: '#fff6b0', q: '#ffd84a' } },
+  mining_fatigue: { rows: over(PICK, ['K...K', 'KK.KK', '.KKK.', 'KK.KK', 'K...K'], 11, 11), pal: { K, Y: '#8a8f96', O: '#565b62', T: '#5a4630' } },
+  darkness: { rows: EYE, pal: { K: '#040408', W: '#20303a', s: '#141e26', I: '#052a30', i: '#0f6a74', P: '#02060a', h: '#3ad0d8' } },
+  bad_omen: { rows: SKULL, pal: { K, L: '#6fae5a', M: '#2f7a3c', D: '#174a24', E: '#06140a', e: '#e8d23c' } },
+  trial_omen: { rows: SKULL, pal: { K, L: '#8af0ff', M: '#2aa6c0', D: '#125f78', E: '#04141c', e: '#ff9a3c' } },
+  wind_charged: { rows: SWIRL, pal: { K: '#3c4668', G: '#dfe6ff', g: '#a8b4ea', p: '#6a78b8' } },
   dolphins_grace: { rows: DOLPHIN, pal: { K, M: '#8ca4b8', D: '#5c748a', L: '#c0d0dc', W: '#e8f0f4', E: '#101820' } },
 };
 

@@ -16,6 +16,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
+  | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | WildType | CraftType | CartType;
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
 export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
@@ -24,7 +25,7 @@ export type WildType = (typeof WILD_TYPES)[number];
 export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin']);
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', ...WILD_TYPES];
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', ...WILD_TYPES];
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
 export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES];
 
@@ -136,6 +137,8 @@ export interface MobDef {
   flySpeed: number;
   /** Floats: only its own pushes move it, and it never lands (vanilla Ghast.travel). */
   floats: boolean;
+  /** Goes through walls as if they were air (vanilla Vex noPhysics). */
+  ghostly: boolean;
   /** Water hurts it (vanilla isSensitiveToWater). */
   hatesWater: boolean;
   /** Stands and walks on lava (vanilla Strider.canStandOnFluid). */
@@ -371,7 +374,7 @@ const FLOWERS: readonly string[] = ['dandelion', 'poppy', 'blue_orchid', 'allium
 function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'category' | 'maxHealth' | 'width' | 'height' | 'speed'>): MobDef {
   return {
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
-    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
+    sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, ghostly: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
     craft: null, cart: null, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
   };
@@ -562,6 +565,16 @@ export const MOBS: Record<MobType, MobDef> = {
     type: 'zombie_villager', eggColours: [0x563c33, 0x799c65], displayName: 'Zombie Villager', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2,
     followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7,
   }),
+  // The folk of the structures (see server/mobs/golem.ts, illagers.ts, guardian.ts, warden.ts, breeze.ts).
+  iron_golem: def({ type: 'iron_golem', eggColours: [0xdbcdc1, 0x74a332], displayName: 'Iron Golem', category: 'misc', maxHealth: 100, width: 1.4, height: 2.7, eyeHeight: 2.295, speed: 0.25, attack: 15, steady: 1, stepHeight: 1, noFallDamage: true, leashable: true }),
+  pillager: def({ type: 'pillager', eggColours: [0x532f36, 0x959b9b], displayName: 'Pillager', category: 'monster', maxHealth: 24, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.35, attack: 5, followRange: 32 }),
+  vindicator: def({ type: 'vindicator', eggColours: [0x959b9b, 0x275e61], displayName: 'Vindicator', category: 'monster', maxHealth: 24, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.35, attack: 5, followRange: 12 }),
+  evoker: def({ type: 'evoker', eggColours: [0x959b9b, 0x1e1c1a], displayName: 'Evoker', category: 'monster', maxHealth: 24, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.5, followRange: 12, xp: 10 }),
+  vex: def({ type: 'vex', eggColours: [0x7a90a4, 0xe8edf1], displayName: 'Vex', category: 'monster', maxHealth: 14, width: 0.4, height: 0.8, eyeHeight: 0.51875, speed: 0.7, attack: 4, floats: true, ghostly: true, noFallDamage: true, webProof: true, xp: 3 }),
+  guardian: def({ type: 'guardian', eggColours: [0x5a8272, 0xf17d30], displayName: 'Guardian', category: 'monster', maxHealth: 30, width: 0.85, height: 0.85, eyeHeight: 0.425, speed: 0.5, attack: 6, swimmer: 'fish', noFallDamage: true, ambientInterval: 160, xp: 10 }),
+  elder_guardian: def({ type: 'elder_guardian', eggColours: [0xceccba, 0x747693], displayName: 'Elder Guardian', category: 'monster', maxHealth: 80, width: 1.9975, height: 1.9975, eyeHeight: 0.99875, speed: 0.3, attack: 8, swimmer: 'fish', noFallDamage: true, scale: 2.35, ambientInterval: 160, xp: 10 }),
+  warden: def({ type: 'warden', eggColours: [0x0f4649, 0x39d6e0], displayName: 'Warden', category: 'monster', maxHealth: 500, width: 0.9, height: 2.9, eyeHeight: 2.465, speed: 0.3, attack: 30, steady: 1, followRange: 24, stepHeight: 1, fireImmune: true }),
+  breeze: def({ type: 'breeze', eggColours: [0xaf94df, 0x9166df], displayName: 'Breeze', category: 'monster', maxHealth: 30, width: 0.6, height: 1.77, eyeHeight: 1.3452, speed: 0.63, attack: 3, followRange: 24, noFallDamage: true, xp: 10 }),
   // The Nether's own (see server/mobs/nether.ts, piglin.ts, strider.ts), and endermen.
   ghast: def({ type: 'ghast', eggColours: [0xf9f9f9, 0xbcbcbc], displayName: 'Ghast', category: 'monster', maxHealth: 10, width: 4, height: 4, eyeHeight: 2.6, speed: 0.1, followRange: 100, fireImmune: true, floats: true, scale: 4.5, noFallDamage: true }),
   // vanilla HappyGhast: a mount for the sky (see server/mobs/happyGhast.ts).

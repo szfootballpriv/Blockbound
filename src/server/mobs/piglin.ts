@@ -295,7 +295,7 @@ class FetchGoldGoal extends Goal {
  * vanilla CrossbowAttack: draw it back (25 ticks), take aim for a second or
  * two, and shoot; closing in to 8 blocks, and stepping back from 5.
  */
-class CrossbowGoal extends Goal {
+export class CrossbowGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private phase: 'empty' | 'drawing' | 'loaded' | 'ready' = 'empty';
   private wait = 0;

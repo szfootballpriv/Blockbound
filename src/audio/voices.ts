@@ -13,7 +13,7 @@ export interface Said { name: SoundName; volume: number; pitch: number; spread: 
 const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish' };
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
-  ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
+  warden: 4, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
   happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */
@@ -107,7 +107,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
       if (type === 'cat') return plain('entity.cat.hiss', 1, own, 0.2);
       if (type === 'bee') return plain('entity.bee.sting', 1, 1, 0.2);
       if (type === 'horse' || type === 'donkey' || type === 'mule') return [];
-      return plain(({ fox: 'entity.fox.bite', panda: 'entity.panda.bite', dolphin: 'entity.dolphin.attack', axolotl: 'entity.axolotl.attack', rabbit: 'entity.rabbit.attack', hoglin: 'entity.hoglin.attack', zoglin: 'entity.zoglin.attack', pufferfish: 'entity.puffer_fish.sting', phantom: 'entity.phantom.bite' } as Partial<Record<MobType, SoundName>>)[type] ?? null, volume, own, 0.2);
+      return plain(({ fox: 'entity.fox.bite', panda: 'entity.panda.bite', dolphin: 'entity.dolphin.attack', axolotl: 'entity.axolotl.attack', rabbit: 'entity.rabbit.attack', hoglin: 'entity.hoglin.attack', zoglin: 'entity.zoglin.attack', pufferfish: 'entity.puffer_fish.sting', phantom: 'entity.phantom.bite', iron_golem: 'entity.iron_golem.attack', warden: 'entity.warden.attack_impact' } as Partial<Record<MobType, SoundName>>)[type] ?? null, volume, own, 0.2);
     case 'spit':
       if (type === 'blaze') return plain('entity.blaze.shoot', 1, 1, 0.4);
       return plain('entity.llama.spit', 1, 1, 0.2);
@@ -148,12 +148,12 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
 /** Steps of its own (vanilla playStepSound); others walk on whatever they walk on. */
 export function mobStep(s: Speaker, onWood: boolean): Said | null {
   const { type, flags } = s, baby = (flags & MOB_BABY) !== 0;
-  if (type === 'happy_ghast' || type === 'phantom' || type === 'ghast' || type === 'blaze' || type === 'bat' || type === 'bee') return null;
+  if (type === 'vex' || type === 'breeze' || type === 'happy_ghast' || type === 'phantom' || type === 'ghast' || type === 'blaze' || type === 'bat' || type === 'bee') return null;
   if (type === 'turtle') return { name: 'entity.turtle.shamble', volume: 0.15, pitch: baby ? 1.5 : 1, spread: 0.1 };
   if (type === 'strider') return { name: 'entity.strider.step', volume: 0.6, pitch: baby ? 1.4 : 1, spread: 0.1 };
   if (type === 'horse' || type === 'donkey' || type === 'mule') return { name: onWood ? 'entity.horse.step_wood' : 'entity.horse.step', volume: 0.3, pitch: baby ? 1.4 : type === 'horse' ? 1 : 1.12, spread: 0.1 };
   const name = mobSound(type, 'step');
-  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'hippo' || type === 'bison' || type === 'giraffe' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
+  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'iron_golem' ? 1 : type === 'warden' ? 1.6 : type === 'hippo' || type === 'bison' || type === 'giraffe' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
 }
 
 /** Stroke by stroke through the water (vanilla getSwimSound). */

@@ -64,7 +64,7 @@ export function jab(server: GameServer, p: ServerPlayer): void {
   const weapon = p.inventory.selectedStack(), tool = weapon ? getItem(weapon.item)?.tool : undefined;
   if (!weapon || tool?.kind !== 'spear' || p.stats.dead || p.sleeping || p.using) return;
   // (A tick or two of leeway: the client counts its own.)
-  if (p.attackTicker + 2 < attackStrengthDelay(weapon.item, (p.stats.effects.get('haste')?.amplifier ?? -1) + 1)) return;
+  if (p.attackTicker + 2 < attackStrengthDelay(weapon.item, (p.stats.effects.get('haste')?.amplifier ?? -1) + 1, (p.stats.effects.get('mining_fatigue')?.amplifier ?? -1) + 1)) return;
   p.attackTicker = 0;
   server.playerSync.event(p, 'swing');
   server.fxAt('spearJab', p.x, p.y + 1.4, p.z, tool.tier?.name === 'wooden' ? 1 : 0);
