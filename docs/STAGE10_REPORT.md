@@ -57,7 +57,7 @@ Traps and riddles that work with real redstone: the arrow corridor and the lever
 ### The bot, pearls and clips (asked for on the way)
 
 - **More critical hits:** the bot jumps into its blows much more often, on every level. CRITS
-- **Ender pearls in kits:** none, 4, 8 or 16, for Bot PvP and arenas. They keep the motion you had, so they work together with a wind charge as in Java. The bot uses them to close in and to get away.
+- **Ender pearls in kits:** none, 4, 8, 16, 32 or 64, for Bot PvP and arenas. They keep the motion you had, so they work together with a wind charge as in Java. The bot uses them to close in and to get away.
 - **Clips have the game's sound** in every browser that can record them. Safari before version 26 cannot encode sound by itself; there the browser's own recorder is used. No Safari was at hand: that way was tried in Chromium with the usual one taken away. CLIPS
 - **Online, a wind charge lifts you the moment it bursts**, not when the server has answered.
 
