@@ -44,7 +44,7 @@ import { cartOf, type CartDef } from '../../mobs/carts';
 import { alongTrack, onTrack } from '../../world/rails';
 import { STRIKE_TICKS, beginSpecial, rollOf, newMotion, poseWild, tickWild, type Motion } from './wild/pose';
 import { HealthPlates } from './healthPlates';
-import { illagerModel, poseIllager, poseVex, vexModel, type Outlaw } from './illagers';
+import { captainBanner, illagerModel, poseIllager, poseVex, vexModel, type Outlaw } from './illagers';
 import { ironGolemModel, poseIronGolem } from './ironGolem';
 import { guardianModel, poseGuardian } from './guardian';
 import { WARDEN, poseWarden, type WardenAct } from './warden';
@@ -861,6 +861,7 @@ export class MobRenderer {
     }
     const clothed = fam === 'zombie' || fam === 'skeleton' || fam === 'piglin';
     if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'pillager' && fam !== 'vindicator' && fam !== 'vex' && fam !== 'iron_golem' && fam !== 'villager' && fam !== 'wandering_trader') return;
+    if (fam === 'pillager' || fam === 'vindicator') this.wear(r, 0, equip.head?.endsWith('_banner') ? `captain:${r.type}` : null, () => captainBanner(r.type as 'pillager' | 'vindicator'));
     if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
       const worn = wornModel(slot, equip[slot], r.extra?.trims?.[slot]);
       // A piglin's head is broader than most (vanilla's helmet for it is a hair larger, so the two do not flicker).

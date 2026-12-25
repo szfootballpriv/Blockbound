@@ -18,6 +18,7 @@ import { ORE_FEATURES, placeBlob, type BlobFeature } from './features/ores';
 import { columnOver, CURRENT } from '../bubbles';
 import { Ruins, type RuinLand } from './ruins';
 import { readExplored, Structures } from './structures';
+import { hauntsIn, type HauntPlace } from './structures/haunts';
 import { KINDS } from './structures/kinds';
 import { Page, type Remains } from './structures/page';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
@@ -1135,6 +1136,8 @@ export class OverworldGenerator implements ChunkGenerator {
       }
     }
   }
+
+  haunts(fx: number, fz: number): HauntPlace[] { return hauntsIn(this.structures, fx, fz); }
 
   findSpawnColumn(): { x: number; z: number } {
     for (let ring = 0; ring < 96; ring++) {

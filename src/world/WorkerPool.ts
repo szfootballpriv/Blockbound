@@ -1,3 +1,4 @@
+import type { HauntPlace } from './gen/structures/haunts';
 import type { GeneratedChunk } from './gen/TerrainGenerator';
 import type { MeshInput, MeshResult } from '../engine/mesher';
 
@@ -81,6 +82,11 @@ export class WorkerPool {
   /** What goes below y 0 under a chunk stored before Stage 8.6; null in dimensions that have nothing there. */
   under(dimension: string, cx: number, cz: number, priority: () => number): Promise<GeneratedChunk | null> {
     return this.enqueue({ type: 'under', dimension, cx, cz }, [], priority, () => false) as Promise<GeneratedChunk | null>;
+  }
+
+  /** The structures of a field that have a say in who comes there by itself. */
+  haunts(dimension: string, fx: number, fz: number): Promise<HauntPlace[]> {
+    return this.enqueue({ type: 'haunts', dimension, fx, fz }, [], () => 0, () => false) as Promise<HauntPlace[]>;
   }
 
   /** A chunk as it came from a server elsewhere, with its light worked out. */

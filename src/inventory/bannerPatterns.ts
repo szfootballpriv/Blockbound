@@ -60,6 +60,9 @@ export const MAX_LAYERS = 6;
 /** What a loom can weave with this item at hand (none: the plain ones). */
 export const loomChoices = (item: string | null): BannerPattern[] => BANNER_PATTERNS.filter((p) => (p.item ?? null) === item);
 
+/** The banner a captain of the outlaws bears: ash and soot, with a skull. (Which patterns, and in what dye.) */
+export const OUTLAW_BANNER = { base: 'gray', patterns: [['gradient_up', 'black'], ['rhombus', 'black'], ['triangles_top', 'light_gray'], ['skull', 'light_gray'], ['border', 'black']] } as const;
+
 type RGB = readonly [number, number, number];
 /** The cloth as pixels (RGBA, 20 x 40), with a little weave in it. */
 export function clothPixels(base: RGB, layers: readonly (readonly [string, RGB])[]): Uint8ClampedArray {

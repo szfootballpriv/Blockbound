@@ -157,6 +157,8 @@ export interface SpawnerHost {
   wild(): number;
   /** Whether a place is in a fortress, or at least within the bounds of one. */
   fortress(x: number, y: number, z: number): 'inside' | 'around' | null;
+  /** What comes at a place because of the structure that stands there, in place of all else; null: nothing special. */
+  haunt?(category: MobCategory, x: number, y: number, z: number): SpawnEntry[] | null;
   /** Bats see further around Halloween (vanilla: 20 October to 3 November). */
   halloween(): boolean;
   /** Everything alive that spawned here (for how close together some kinds come). */
@@ -285,6 +287,8 @@ export class NaturalSpawner {
   private pick(category: MobCategory, x: number, y: number, z: number, wild: boolean): SpawnEntry | null {
     const biome = this.host.biomeAt(x, z), hold = category === 'monster' ? this.host.fortress(x, y, z) : null;
     let table: SpawnEntry[] | null = hold === 'inside' || (hold && this.host.world.getBlockOr(x, y - 1, z, AIR) === NETHER_BRICKS) ? FORTRESS_MONSTERS : category === 'ambient' ? (this.host.world.dimension.hasSkyLight ? BATS : null) : category !== 'creature' && category !== 'monster' ? waterLife(category, biome ?? '') : category === 'monster' ? monstersOf(biome ?? '') : this.host.animalsAt(x, z);
+    const own = this.host.haunt?.(category, x, y, z);
+    if (own) table = own;
     if (wild) table = table && table.filter(([t]) => MOBS[t].wild);
     if (!table || table.length === 0) return null;
     let roll = this.host.rand() * table.reduce((a, [, wt]) => a + wt, 0);
@@ -334,6 +338,19 @@ export class NaturalSpawner {
     return Math.floor(this.host.rand() * 40) === 0 && y < w.seaLevel - 5;
   }
 
+  /** vanilla Guardian.checkGuardianSpawnRules: in water over water, and now and then only where the sky can be seen. */
+  private guardianSpawn(x: number, y: number, z: number): boolean {
+    const w = this.host.world, wet = (dy: number) => FLUID_KIND[w.getBlockOr(x, y + dy, z, AIR)] === FLUID_WATER;
+    if (!wet(0) || !wet(-1)) return false;
+    const above = w.getBlockOr(x, y + 1, z, AIR);
+    return !(IS_SOLID[above] && IS_OPAQUE[above]) && (Math.floor(this.host.rand() * 20) === 0 || w.getSkyLight(x, y, z) < 15 && !this.openSea(x, y, z));
+  }
+  private openSea(x: number, y: number, z: number): boolean {
+    const w = this.host.world;
+    for (let at = y; at <= w.seaLevel; at++) if (FLUID_KIND[w.getBlockOr(x, at, z, AIR)] !== FLUID_WATER) return false;
+    return true;
+  }
+
   /**
    * Fish, squid and dolphins near the surface with water above and below
    * them; glow squid far down in the pitch dark (vanilla
@@ -380,6 +397,7 @@ export class NaturalSpawner {
       while (FLUID_KIND[w.getBlockOr(x, top, z, AIR)] === FLUID_LAVA) top++;
       return w.getBlockOr(x, top, z, BEDROCK) === AIR;
     }
+    if (type === 'guardian' || type === 'elder_guardian') return this.guardianSpawn(x, y, z);
     if (def.swims) return this.drownedSpawn(x, y, z);
     if (def.swimmer === 'fish') return this.swimmerSpawn(type, x, y, z);
     const below = w.getBlockOr(x, y - 1, z, AIR);
@@ -402,6 +420,8 @@ export class NaturalSpawner {
     if (type === 'magma_cube' || type === 'blaze') return true;
     if (def.family === 'piglin' || type === 'hoglin') return below !== CRIMSON.wartBlock;
     if (def.category === 'monster') {
+      // vanilla PatrollingMonster.checkPatrollingMonsterSpawnRules: by day as well, only not where a lamp burns.
+      if (type === 'pillager') return w.getBlockLight(x, y, z) <= 8;
       if (!this.darkEnough(x, y, z)) return false;
       // vanilla Husk/Stray spawn rules: only under the open sky.
       if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;

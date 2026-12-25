@@ -2,6 +2,7 @@ import { existsSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
+import type { HauntPlace } from '../src/world/gen/structures/haunts';
 import { runTask, type ChunkTask, type ReadyChunk, type Terrain } from './chunkTasks';
 
 interface Job { id: number; task: ChunkTask; done: (r: never) => void; fail: (e: Error) => void }
@@ -75,6 +76,7 @@ export class ChunkWorkers {
   /** Saving and packing go before new terrain. */
   pack(task: Extract<ChunkTask, { op: 'pack' }>): Promise<Uint8Array[]> { return this.run(task, true); }
 
+  haunts(terrain: Terrain, fx: number, fz: number): Promise<HauntPlace[]> { return this.run({ op: 'haunts', terrain, fx, fz }); }
   spawn(terrain: Terrain): Promise<{ x: number; z: number }> { return this.run({ op: 'spawn', terrain }); }
 
   async close(): Promise<void> {

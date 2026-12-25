@@ -4,6 +4,7 @@ import { FRAME_CHUNK } from '../src/net/wire';
 import { decodeChunk, encodeChunk, type EncodedChunk } from '../src/save/chunkCodec';
 import { Chunk } from '../src/world/Chunk';
 import { createGenerator, type ChunkGenerator, type GeneratedChunk } from '../src/world/gen/TerrainGenerator';
+import type { HauntPlace } from '../src/world/gen/structures/haunts';
 import { deepen } from '../src/world/deepen';
 import { dimensionType } from '../src/world/dimensions';
 import { computeChunkLight, type ChunkLight } from '../src/world/light';
@@ -16,6 +17,8 @@ export interface Terrain { dimension: string; seed: number; generator: number; e
 export type ChunkTask =
   | { op: 'generate'; terrain: Terrain; cx: number; cz: number }
   | { op: 'load'; terrain: Terrain; blob: Uint8Array }
+  /** The structures of a field that have a say in who comes there by itself. */
+  | { op: 'haunts'; terrain: Terrain; fx: number; fz: number }
   /** Where a new world begins. */
   | { op: 'spawn'; terrain: Terrain }
   /** Ready to send, or to store (`whole`). */
@@ -55,7 +58,7 @@ function generatorOf(t: Terrain): ChunkGenerator {
   return g;
 }
 
-export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; z: number } {
+export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | HauntPlace[] | { x: number; z: number } {
   switch (t.op) {
     case 'generate': {
       const g: GeneratedChunk = generatorOf(t.terrain).generate(t.cx, t.cz), sky = dimensionType(t.terrain.dimension).hasSkyLight, light = computeChunkLight(g.sections, sky);
@@ -77,6 +80,7 @@ export function runTask(t: ChunkTask): ReadyChunk | Uint8Array[] | { x: number; 
         extra: { pendingTicks: c.pendingTicks, entities: c.entities, blockEntities: c.blockEntities, hasSavedEntities: c.hasSavedEntities }, packet: frame(e), deepened,
       };
     }
+    case 'haunts': return generatorOf(t.terrain).haunts?.(t.fx, t.fz) ?? [];
     case 'spawn': return generatorOf(t.terrain).findSpawnColumn();
     case 'pack': return t.chunks.map((e) => (t.whole ? deflateRawSync(packEncoded(e, true), { level: 6 }) : frame(e)));
   }

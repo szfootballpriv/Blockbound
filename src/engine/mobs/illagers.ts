@@ -1,4 +1,6 @@
 import type { ModelDef, PartDef, Pose, RGB, RGBA } from './model';
+import { clothPixels, CLOTH_H, CLOTH_W, OUTLAW_BANNER } from '../../inventory/bannerPatterns';
+import { CLOTH } from '../craftTiles';
 import { grain, hash3, mix, mul, noise3, shade } from './animals';
 
 /**
@@ -11,6 +13,22 @@ export type Outlaw = 'pillager' | 'vindicator' | 'evoker';
 const SKIN: RGB = [148, 158, 156], HAIR: RGB = [44, 46, 50], GOLD: RGB = [222, 176, 62], STEEL: RGB = [174, 180, 186];
 const COAT: Record<Outlaw, [RGB, RGB]> = { pillager: [[98, 74, 54], [62, 46, 36]], vindicator: [[58, 62, 70], [32, 34, 42]], evoker: [[44, 44, 58], [24, 24, 36]] };
 const LEGS: Record<Outlaw, RGB> = { pillager: [74, 82, 86], vindicator: [40, 44, 62], evoker: [36, 34, 42] };
+
+/** The banner on a captain's back, on the bones of its bearer: it stands up behind the head. */
+export function captainBanner(kind: Outlaw): ModelDef {
+  const dye = (c: string): RGB => CLOTH[c] as RGB;
+  const cloth = clothPixels(dye(OUTLAW_BANNER.base), OUTLAW_BANNER.patterns.map(([id, c]) => [id, dye(c)] as const));
+  return {
+    parts: illagerModel(kind).parts.map((p) => ({ ...p, cubes: p.name === 'head' ? [
+      { from: [-0.75, 18, 6.2], size: [1.5, 28, 1.5], texels: [2, 28, 2] }, { from: [-7, 45.5, 6.2], size: [14, 1.5, 1.5], texels: [14, 2, 2] }, { from: [-6.5, 20.5, 5.6], size: [13, 25.5, 0.6], texels: [CLOTH_W, CLOTH_H, 1] },
+    ] : [] })),
+    paint(_part, cube, face, u, v, w, h, p) {
+      if (cube < 2) return shade(grain([104, 80, 50], p, 0.16, 71), face, u, v, w, h, 0);
+      const x = face === 'back' || face === 'front' ? u : face === 'left' ? CLOTH_W - 1 : 0, i = ((face === 'bottom' ? CLOTH_H - 1 : face === 'top' ? 0 : v) * CLOTH_W + x) * 4;
+      return [cloth[i], cloth[i + 1], cloth[i + 2]];
+    },
+  };
+}
 
 export function illagerModel(kind: Outlaw): ModelDef {
   const long = kind === 'pillager' ? 13 : kind === 'vindicator' ? 17 : 21, [A, B] = COAT[kind];

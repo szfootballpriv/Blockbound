@@ -7,9 +7,10 @@ import { Inventory } from '../src/inventory/Inventory';
 import { cleanLayout, type MatchSetup } from '../src/pvp/kit';
 import type { PlayerData, WorldMeta } from '../src/save/WorldStorage';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../src/server/GameServer';
+import { Haunts } from '../src/server/mobs/haunts';
 import { Dimensions, otherServers, type Realm } from '../src/server/Dimensions';
 import { MoveGuard } from '../src/server/moveGuard';
-import { dimensionType } from '../src/world/dimensions';
+import { dimensionType, OVERWORLD } from '../src/world/dimensions';
 import { PlayerStats } from '../src/server/PlayerStats';
 import { CHUNK_SIZE, MAX_Y, chunkKey, seaLevelOf } from '../src/world/constants';
 import { World } from '../src/world/World';
@@ -179,7 +180,9 @@ export class Room {
     guard.backs = (p) => server.mobs.backsNear(p);
     server.guard = guard;
     world.onBlockChanged((c) => guard.blockChanged(c.x, c.y, c.z));
-    const chunks = new RoomChunks(world, this.workers, { dimension, seed: meta.seed, generator: meta.generator ?? 1, ...(main ? { explored: meta.explored } : {}) }, saved.get(dimension) ?? new Set(), async (cx, cz) => {
+    const terrain = { dimension, seed: meta.seed, generator: meta.generator ?? 1, ...(main ? { explored: meta.explored } : {}) };
+    if (dimension === OVERWORLD.id) server.mobs.haunts = new Haunts((fx, fz) => this.workers.haunts(terrain, fx, fz));
+    const chunks = new RoomChunks(world, this.workers, terrain, saved.get(dimension) ?? new Set(), async (cx, cz) => {
       const r = await (main ? db.one<{ data: Uint8Array }>('SELECT data FROM chunks WHERE world = ? AND cx = ? AND cz = ?', meta.id, cx, cz)
         : db.one<{ data: Uint8Array }>('SELECT data FROM dimension_chunks WHERE world = ? AND dimension = ? AND cx = ? AND cz = ?', meta.id, dimension, cx, cz));
       return r ? new Uint8Array(r.data) : null;

@@ -15,6 +15,7 @@ export type WorkerRequest =
   | { id: number; type: 'generate'; dimension: string; cx: number; cz: number }
   /** What goes below y 0 under a chunk stored before Stage 8.6. */
   | { id: number; type: 'under'; dimension: string; cx: number; cz: number }
+  | { id: number; type: 'haunts'; dimension: string; fx: number; fz: number }
   | { id: number; type: 'unpack'; packed: Uint8Array; hasSky: boolean }
   | { id: number; type: 'mesh'; input: MeshInput };
 
@@ -68,6 +69,7 @@ self.onmessage = (e: MessageEvent<WorkerRequest>) => {
         answer({ id: msg.id, ok: true, result: r }, r ? r.sections.flatMap((s) => (s ? [s.buffer as ArrayBuffer] : [])) : []);
         break;
       }
+      case 'haunts': answer({ id: msg.id, ok: true, result: generatorOf(msg.dimension).haunts?.(msg.fx, msg.fz) ?? [] }); break;
       case 'unpack': {
         const c = unpackChunk(inflateSync(msg.packed));
         sendChunk(msg.id, { cx: c.cx, cz: c.cz, sections: c.sections, biomes: c.biomes.slice() } as GeneratedChunk, msg.hasSky);

@@ -1,4 +1,5 @@
 import type { ChunkLight } from '../light';
+import type { HauntPlace } from './structures/haunts';
 import type { Remains as Left } from './structures/page';
 /** Result of generating one chunk column (transferable between threads). */
 export interface GeneratedChunk {
@@ -29,6 +30,8 @@ export interface ChunkGenerator {
   generate(cx: number, cz: number): GeneratedChunk;
   /** For worlds that ended at y 0 when they were made: what goes below, for chunks that were stored then (world/deepen.ts). */
   under?(cx: number, cz: number): GeneratedChunk;
+  /** Structures that have a say in who comes by itself, in a field (structures/haunts.ts). */
+  haunts?(fx: number, fz: number): HauntPlace[];
   /** Approximate spawn column (x, z) near the origin. */
   findSpawnColumn(): { x: number; z: number };
 }

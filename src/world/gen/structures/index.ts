@@ -213,6 +213,12 @@ export class Structures {
     this.nearby.set(key, out);
     return out;
   }
+  /** Those of some kinds that reach into a box. */
+  reaching(names: readonly string[], b: Box): Placed[] {
+    const out: Placed[] = [];
+    this.kinds.forEach((k, i) => { if (names.includes(k.name)) for (const p of this.around(i, b)) if (meets(p.box, b)) out.push(p); });
+    return out;
+  }
   draw(page: Page): void {
     const { cx, cz } = page.chunk, b: Box = { x0: cx * 16, y0: -64, z0: cz * 16, x1: cx * 16 + 15, y1: 320, z1: cz * 16 + 15 };
     for (const p of this.near(cx, cz)) for (const q of p.parts) if (meets(q.box, b)) q.draw(page);

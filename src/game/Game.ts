@@ -25,6 +25,7 @@ import { MapSheets } from '../engine/MapSheets';
 import { WorldBorder } from '../engine/WorldBorder';
 import { Clouds } from '../engine/Clouds';
 import { GameServer, createServerPlayer, type ServerPlayer } from '../server/GameServer';
+import { Haunts } from '../server/mobs/haunts';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { foresee, stands, type Blow } from '../net/blows';
@@ -272,7 +273,7 @@ export class Game {
       inhabited: meta.inhabited, trader: meta.trader, portals: meta.dimensions?.[meta.dimension]?.portals,
       commands: meta.commands, land: meta.generator ?? 1, explored: meta.explored,
     });
-    if (main) main.mobs.plenty = 2;
+    if (main) { main.mobs.plenty = 2; main.mobs.haunts = new Haunts((fx, fz) => pool.haunts(this.world.dimension.id, fx, fz)); }
     const realm = (server: GameServer): Realm => {
       const chunks = new ChunkManager(server.world, pool, storage, chunkStorageId(meta.id, server.world.dimension.id, meta.dimension), savedKeys);
       this.streams.set(server.world, chunks);

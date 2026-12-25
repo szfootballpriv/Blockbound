@@ -1,3 +1,4 @@
+import { OUTLAW_BANNER } from '../../inventory/bannerPatterns';
 import { selectEnchants, toEnchants } from '../../inventory/enchantments';
 import { ARMOR_SLOTS, getItem, type ArmorSlot, type EffectId } from '../../inventory/items';
 import type { ItemStack } from '../../inventory/Inventory';
@@ -107,6 +108,14 @@ export function foxMouth(m: Mob, r: () => number): void {
   m.dropChances.mainhand = 2;
 }
 
+/** One in seventeen that comes by itself leads the others (vanilla PatrollingMonster.finalizeSpawn): the banner is on its head, and it always loses it. */
+function captain(m: Mob, r: () => number, reason: SpawnReason): void {
+  if (reason === 'structure' || r() >= 0.06) return;
+  m.setEquip('head', { item: `blockbound:${OUTLAW_BANNER.base}_banner`, count: 1, name: 'Ominous Banner', patterns: OUTLAW_BANNER.patterns.map((p) => [...p]) });
+  m.dropChances.head = 2;
+}
+export const isCaptain = (m: Mob): boolean => (m.type === 'pillager' || m.type === 'vindicator') && !!m.equipment.head?.item.endsWith('_banner');
+
 /** Give a monster what vanilla gives it when it spawns. */
 export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): void {
   const r = () => env.rand();
@@ -137,8 +146,8 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       return;
     case 'piglin_brute': hold('golden_axe'); m.persistent = true; return;
     // The illagers, armed each in its own way; a captain has its banner from whoever sets it down.
-    case 'pillager': hold('crossbow'); enchantGear(m, env, sm); return;
-    case 'vindicator': hold('iron_axe'); enchantGear(m, env, sm); return;
+    case 'pillager': hold('crossbow'); enchantGear(m, env, sm); captain(m, r, reason); return;
+    case 'vindicator': hold('iron_axe'); enchantGear(m, env, sm); captain(m, r, reason); return;
     case 'vex': hold('iron_sword'); m.dropChances.mainhand = 0; return;
     case 'zoglin': if (r() < 0.2) m.baby = true; return;
     case 'strider': {

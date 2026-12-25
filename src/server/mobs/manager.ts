@@ -28,7 +28,7 @@ import { specialMultiplier } from '../../mobs/difficulty';
 import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
 import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
 import { getItem, type EffectId } from '../../inventory/items';
-import { finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
+import { isCaptain, finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
 import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
 import { findCraftingRecipe } from '../../inventory/recipes';
@@ -87,6 +87,7 @@ import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
 import { ARENA, NETHER } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
+import type { Haunts } from './haunts';
 import { NetherStructures } from '../../world/gen/nether/structures';
 import { collectCollisions } from '../../player/physics';
 import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, risky, START_PEACE, type SpawnEntry } from './spawner';
@@ -359,6 +360,8 @@ export class MobManager implements MobEnv {
   readonly spawner: NaturalSpawner;
   /** How many times as many animals there are, on new land and on old. More where only one person's own computer has to keep up. */
   plenty = 1;
+  /** Who comes where a structure of the overworld stands, from whoever makes the land. */
+  haunts: Haunts | null = null;
   /** Where fortresses stand, in a dimension that has them. */
   private readonly structures: NetherStructures | null;
   readonly world: World;
@@ -385,6 +388,7 @@ export class MobManager implements MobEnv {
         return this.biomeAt(x, z);
       },
       fortress: (x, y, z) => { const w = this.structures; return w && w.fortress(x, y, z); },
+      haunt: (c, x, y, z) => this.haunts?.at(c, x, y, z) ?? null,
       living: () => this.mobs.values(),
       halloween: () => { const d = new Date(), n = (d.getMonth() + 1) * 100 + d.getDate(); return n >= 1020 && n <= 1103; },
       plenty: () => this.plenty,
@@ -2278,6 +2282,7 @@ export class MobManager implements MobEnv {
       case 'enderman': add('blockbound:ender_pearl', upTo(1)); break;
       // The folk of the structures (vanilla's newest entity loot tables).
       case 'iron_golem': plain('blockbound:poppy', upTo(2)); plain('blockbound:iron_ingot', between(3, 5)); break;
+      case 'pillager': add('blockbound:arrow', upTo(2)); if (isCaptain(m)) out.push({ item: 'blockbound:ominous_bottle', count: 1, data: Math.floor(r() * 5) }); break;
       case 'vindicator': if (byPlayer) add('blockbound:emerald', upTo(1)); break;
       case 'evoker': plain('blockbound:totem_of_undying', 1); if (byPlayer) add('blockbound:emerald', upTo(1)); break;
       case 'guardian': case 'elder_guardian': {
