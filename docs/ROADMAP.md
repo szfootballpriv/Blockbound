@@ -278,8 +278,7 @@ Shield Training against bots; the recipe book; blows, breaking and placing onlin
 
 Order may change; each item lists what already exists to build on.
 
-- **Combat additions:** maces, with a server setting for how many can ever be
-  crafted (asked for with Lifesteal), tridents and tipped arrows. Melee, bows, crossbows,
+- **Combat additions:** tridents and tipped arrows. Maces (with a server setting for how many), melee, bows, crossbows,
   shields and player armor are done.
 - **Texture pass (around Stage 12):** items and blocks another step closer to
   the newest Java version. Swords, tools, bows, crossbows, ingots, gems, coal,
@@ -288,10 +287,10 @@ Order may change; each item lists what already exists to build on.
 - **PvP extras:** several saved kits, and teams on PvP servers (against bots they are there).
 - **Block behaviour:** waterlogging, crafters.
   Falling blocks, plants, buckets and bone meal are done.
-- **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
-- **Cave biomes:** Deep Dark, lush and dripstone caves; a sky up to 319.
+- **Raids**, with ravagers. The structures are there since Stage 10.
+- **Cave biomes:** lush and dripstone caves; a sky up to 319.
 - **The End** (Stage 8 made worlds of several dimensions).
-- **Audio:** bells with their block; more music.
+- **Audio:** more music.
 
 ## Progress log
 

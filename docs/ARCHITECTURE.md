@@ -162,9 +162,8 @@ automatically.
      bushes, sugar cane by water and lily pads in swamps. Jungle and swamp
      trees carry vines. Bamboo jungles get canes (`placeBamboo`) and podzol.
   10. **Freeze:** ice on cold water and snow layers on cold ground and leaves.
-- **Reserved:** structures (villages, mineshafts) go between steps 7 and 8.
-  Cave biomes (the Deep Dark, lush caves) extend step 4, which already
-  produces the cave regions such biomes would decorate.
+- **Structures** are drawn between steps 7 and 8 (section 12b). The Deep Dark is laid out with the ancient cities;
+  lush and dripstone caves would extend step 4.
 - **Dimensions:** `createGenerator(dimension, seed, version)` picks the generator (`TerrainGenerator.ts`).
 - **Spawn:** `findSpawnColumn` searches outward for dry land near the origin.
 
@@ -1630,10 +1629,25 @@ counts and generation speed), `lightperf`, `findbiomes` (coordinates of each
 biome for a seed), `floating` (detached terrain), `leaks` (fluids next to air), `mobperf` (what mobs cost
 the server: ticks by population, path finding, saving).
 
+### 12b. Structures of the Overworld (Stage 10)
+
+- **Where** (`world/gen/structures/index.ts`, `kinds.ts`): each kind has a grid of its own (vanilla's spacing and separation) with at most one
+  in each field, decided by the seed alone. Whatever overlaps is settled by rank, so any chunk can be made first and in any worker.
+- **What** (`village.ts`, `temples.ts`, `raiders.ts`, `seas.ts`, `monument.ts`, `depths.ts`, `stronghold.ts`, `city.ts`, `trials.ts`): a plan is a list of parts
+  with boxes; a chunk draws those that reach into it, through `Page`, which clips to the chunk. What is not a block (chests, spawners, mobs) is left as
+  `Remains` for the server.
+- **Loot** (`server/structureLoot.ts`): a chest keeps the name and seed of its table until it is first opened or broken; then its contents are made once and saved as contents.
+- **Old worlds:** generator 5 has structures. A world of an older generator remembers in `WorldMeta.explored` which chunks existed when it was opened, and gets structures only
+  outside of them, never cut in two at the edge.
+- **Who lives there** (`haunts.ts` in `gen/structures` and `server/mobs`): which structure a place belongs to, for spawning (guardians, witches, pillagers) and for the air of a place, which
+  the server names to each player (`place`) and `audio/Soundscape.ts` turns into sound.
+- **Ancient cities** (`server/sculk.ts`, `mobs/wardenMind.ts`): vibrations, sensors, shriekers and the warden. **Trial chambers** (`server/trials.ts`): spawners by number of players, vaults once per player, ominous trials.
+- **Maps** (`server/maps.ts`): kept with the world by number; explorer maps are drawn by the same search as `/locate`, which works bit by bit.
+
 ## 13. Known limitations (planned for later stages)
 
 - Mobs are those of `mobs/defs.ts`. Drowned carry no tridents or nautilus shells; skeletons do not turn into strays (no
-  powder snow); cave spiders come only from spawn eggs (no mineshafts). Mobs hold items in the right hand only.
+  powder snow). Mobs hold items in the right hand only.
 - The creative inventory's armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab), and there are no saved hotbars.
@@ -1657,11 +1671,12 @@ the server: ticks by population, path finding, saving).
 - There is no powder snow.
 - Beds come only in white, and there is no
   third-person view, so you never see yourself lying in one.
-- Redstone: no crafters, copper bulbs, sculk sensors, bells or lightning rods (their blocks are not in the game).
+- Redstone: no crafters or lightning rods (their blocks are not in the game).
   Commands for things the game does not have, or that need data packs (`function`, `schedule`, `data`, `bossbar`, `team`, `worldborder`,
   `forceload`, `tick`), are not there, and `/fill` has no `strict`.
-- The Overworld's only structures are ruined portals: no villages or mineshafts, and no cave biomes (Deep Dark,
-  lush caves) yet; the generator reserves stages for them. The world ends at y 255, not 319.
+- Of the cave biomes only the Deep Dark is there; no lush or dripstone caves. The world ends at y 255, not 319.
+- The layouts of all structures are our own, so they are like Java's in kind and contents, not block for block. The End
+  portal of a stronghold can be looked at, but there is no End yet. No creepers, no ravagers, so no raids.
 - Translucent quads are sorted per section, not per face, so overlapping
   water and ice seen from below can blend in the wrong order.
 - iPhone Safari has no element fullscreen and no orientation lock, so
