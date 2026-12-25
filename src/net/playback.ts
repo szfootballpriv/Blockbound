@@ -21,6 +21,8 @@ const UNDO = 5, UNDO_STEP = 0.4;
 const LATER = Array.from({ length: 21 }, (_, i) => i / 2 - 3), LATEST = LATER[LATER.length - 1], FIT = 4;
 /** And so much sooner or later than that (ticks) it can be from one moment to the next. */
 const UNEVEN = 2.5;
+/** After a halt of theirs even so much (ticks); only believed of news that is right on the path, when none of what lies nearer goes with it (blocks, squared). */
+const HALTED = 8, ON_PATH = 0.001, ASTRAY = 0.004;
 
 const DELAY = MOVE_TICKS + 1, MAX_JITTER = 8;
 /** The quickest message is looked for among those of the last one to two of these (ticks). */
@@ -62,12 +64,21 @@ function reached(g: Nudge, news: Sample): number {
   const want = g.n - g.late - LATER[best];
   if (want <= 0) return g.has;
   // Whoever was struck may have a page that stands still for a moment and then makes up for it: the news is as far as it looks, near where it should be.
-  let m = want, least = Infinity;
-  for (let c = Math.max(g.has, want - UNEVEN); c <= Math.min(g.path.length, want + UNEVEN); c += 0.25) {
-    const d = off(c) + 0.002 * (c - want) ** 2;
-    if (d < least) { least = d; m = c; }
+  const look = (by: number, stray: number, least: number) => {
+    let m = -1;
+    for (let c = Math.max(g.has, want - by); c <= Math.min(g.path.length, want + by); c += 0.25) {
+      const d = off(c) + stray * (c - want) ** 2;
+      if (d < least) { least = d; m = c; }
+    }
+    return { m, least };
+  };
+  const near = look(UNEVEN, 0.002, Infinity);
+  if (near.least > ASTRAY) {
+    // Not there. Is it right on the path further off, after a longer halt?
+    const far = look(HALTED, 0, ON_PATH);
+    if (far.m >= 0) return Math.max(g.has, far.m);
   }
-  return Math.max(g.has, Math.min(g.has + 3, m));
+  return Math.max(g.has, Math.min(g.has + 3, near.least < Infinity ? near.m : want));
 }
 
 /**

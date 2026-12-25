@@ -118,19 +118,21 @@ describe('a push shown before the news of it', () => {
   });
 
   it('stays smooth when the page of the struck stands still now and then and makes up for it', () => {
-    const backs: number[] = [];
-    for (let seed = 1; seed <= 60; seed++) {
-      const rng = new Random(seed), got: number[] = [];
-      for (let k = 0, hold = 0; k < 110; k++) { got.push(hold > 0 ? got[k - 1] : k); if (hold > 0) hold--; else if (rng.nextInt(7) === 0) hold = 1 + rng.nextInt(3); }
-      const { seen, far } = watch({ news: true, got });
-      let lo = 0, back = 0;
-      for (const z of seen) { lo = Math.min(lo, z); back = Math.max(back, z - lo); }
-      backs.push(back);
-      expect(seen.at(-1)).toBeCloseTo(far, 5);
+    // (Half a block and more, now and then, when the news is taken to come evenly; a whole one after the longer halts.)
+    for (const [halt, usual, most] of [[3, 0.1, 0.25], [6, 0.15, 0.5]]) {
+      const backs: number[] = [];
+      for (let seed = 1; seed <= 60; seed++) {
+        const rng = new Random(seed), got: number[] = [];
+        for (let k = 0, hold = 0; k < 110; k++) { got.push(hold > 0 ? got[k - 1] : k); if (hold > 0) hold--; else if (rng.nextInt(7) === 0) hold = 1 + rng.nextInt(halt); }
+        const { seen, far } = watch({ news: true, got });
+        let lo = 0, back = 0;
+        for (const z of seen) { lo = Math.min(lo, z); back = Math.max(back, z - lo); }
+        backs.push(back);
+        expect(seen.at(-1)).toBeCloseTo(far, 5);
+      }
+      backs.sort((a, b) => a - b);
+      expect([backs[30] < usual, backs[57] < most], `${halt}: ${backs[30]} ${backs.slice(-5).join(' ')}`).toEqual([true, true]);
     }
-    // (Half a block and more, now and then, when the news is taken to come evenly.)
-    backs.sort((a, b) => a - b);
-    expect([backs[30] < 0.1, backs[57] < 0.3], backs.slice(-5).join(' ')).toEqual([true, true]);
   });
 
   it('goes back gently when no push ever comes and nothing is said about it', () => {
