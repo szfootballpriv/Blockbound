@@ -15,7 +15,7 @@ import { rayBox } from '../../interaction/raycast';
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE, MAX_Y, MIN_Y } from '../../world/constants';
 import { Random } from '../../world/gen/random';
-import { eachStep } from './reins';
+import { eachStep, wouldLead } from './reins';
 import { fullness } from '../../inventory/fullness';
 import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './craft';
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
@@ -1354,7 +1354,7 @@ export class MobManager implements MobEnv {
       taut = s === 'taut';
     }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
-    if (m.ridden || (m.type === 'camel' && m.riders.length > 0)) m.stopNavigation(); // a player holds the reins: see Mob.steer
+    if (m.ridden || (m.riders.length > 0 && (m.type === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
     else if (m.noAi || (m.steed && mountBusy(m))) { m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;

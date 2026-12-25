@@ -22,11 +22,11 @@ describe('mounts over a long line (280 ms there and back)', () => {
   }, 45_000);
   afterAll(async () => { a.close(); b.close(); line.close(); await app.stop(); });
 
-  /** A mount in the middle of a flat floor (or a lake) in the air, with the rider on it. */
-  async function mounted(kind: 'horse' | 'camel' | 'motor_boat' | 'submarine' | 'happy_ghast', wall?: number): Promise<Mob> {
+  /** A mount on a flat floor (or a lake) in the air, long enough for the fastest here, with the rider on it. */
+  async function mounted(kind: 'horse' | 'camel' | 'motor_boat' | 'submarine' | 'happy_ghast', wall?: number, own?: (m: Mob) => void): Promise<Mob> {
     const s = app.room(id).server, w = s.world, p = app.body(a), X = Math.floor(a.p.x), Z = Math.floor(a.p.z), boat = /boat|submarine/.test(kind);
     if (p.riding !== null) { s.getOff(p); await wait(500); }
-    for (let x = -12; x <= 12; x++) for (let z = -30; z <= 6; z++) {
+    for (let x = -12; x <= 12; x++) for (let z = -48; z <= 6; z++) {
       for (let y = 0; y < 8; y++) w.setBlock(X + x, Y + y, Z + z, z === wall ? B.STONE : boat && y < 4 ? B.WATER : B.AIR);
       w.setBlock(X + x, Y - 1, Z + z, B.STONE);
     }
@@ -39,6 +39,7 @@ describe('mounts over a long line (280 ms there and back)', () => {
     // (A ghast has been drifting about meanwhile and looks that way: it would have to turn round first.)
     m.yaw = m.headYaw = 0;
     expect(s.getOn(p, m)).toBe(true);
+    own?.(m);
     await until(() => a.link!.saddle?.shown(), 3000, 'the reins');
     return m;
   }
@@ -79,6 +80,13 @@ describe('mounts over a long line (280 ms there and back)', () => {
     const m = await mounted('horse'), { path, slips } = await drive(m, 40, (i) => ({ forward: 1, ...(i === 10 ? { leap: 100 } : {}) }));
     expect(path[12].y - Y).toBeGreaterThan(0.5);
     expect(worst(path.map((p) => p.y)) - Y).toBeGreaterThan(1.5);
+    expect(worst(slips)).toBeLessThan(0.05);
+  }, 20_000);
+
+  it('a horse with a mind to stroll waits for the word of its rider', async () => {
+    // (It thinks of a stroll a tick after they sat down, long before they are heard.)
+    const m = await mounted('horse', undefined, (m) => m.navigateTo(app.room(id).server.world, m.x + 6, m.y, m.z + 4, 1));
+    const { slips } = await drive(m, 30, () => ({ forward: 1 }));
     expect(worst(slips)).toBeLessThan(0.05);
   }, 20_000);
 

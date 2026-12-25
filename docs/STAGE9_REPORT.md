@@ -75,6 +75,8 @@ no ring of them can run without end. Only operators in Creative can place, open 
 - Buckets and dispensers wash away crops, rails and torches, which drop. Before, nothing happened.
 - Buttons, plates and carpets can be seen in the hand.
 - Online, a player pushed by a piston could end up half inside the wall when a slow page or line heard of the push and its end at the same moment. Now they end up beside it, also when everything arrives half a second late in one lump.
+- Online, a player you hit flies back at once, before the server has answered. When their page stuttered, or the answer came much sooner than reckoned, they could then slip back by up to three quarters of a block. In 29 measured hits since, it was a tenth of a block at most.
+- Online, a horse that thought of a stroll just as you got on could jump by up to 0.7 of a block, because it went its own way until your first key had reached the server. A saddled horse now waits for its rider, as in Java.
 - On phones, potion icons lay over the chat button, the combat timer was too near the pause button, and chat lines covered the coordinates. Each has its own place now, looked at on four phone sizes.
 
 ## 7. Tests
@@ -91,7 +93,14 @@ no ring of them can run without end. Only operators in Creative can place, open 
 - *The tests' fault, repaired:* a panda born weak eats to heal instead of sitting down; the picture comparison included command blocks, whose lights blink; a bee slipped into its hive between two looks;
   a room cut out of the Nether's rock sometimes opened a lava spring over the two players (this one then passed 30 times out of 30).
 
-After the repairs all five passed. Ten browser files that show the screens changed by the phone repair were then run again; one, two players and redstone, failed for a reason that had not shown before, and that was the game's fault: the piston of section 6. It is repaired, has tests of its own, and that file passed 12 times out of 12 since. @@R13@@
+After the repairs all five passed. Ten browser files that show the screens changed by the phone repair were then run again; one, two players and redstone, failed for a reason that had not shown before, and that was the game's fault: the piston of section 6. It is repaired, has tests of its own, and that file passed 12 times out of 12 since.
+
+Then 16 browser files that a change to online play could touch were run again: 14 passed, 2 failed, and both were repeated until the reason was clear:
+
+- *Hits online:* once it was the tests' fault (a wild horse stood in the way and took the hit), and once the game's: the slipping back of section 6. Both are repaired; it passed 14 times out of 14 since.
+- *Portals online:* the tests' fault. In a random world the portal in the Nether may find room only 16 blocks away; the way back is then too far from the first portal, and a new one is made, as in Java. The test now always uses the same world.
+
+@@R14@@
 
 **Two browsers at once** (`onlineRedstone.spec`): a lever pulled by one lights the lamp for both; both switch the same circuit at the same moment; a piston moves for both; hoppers and a shared chest agree; dispenser and dropper; a cart; an ordinary player is refused commands and command blocks; a command block and a circuit go on after the server was shut down and started again.
 
