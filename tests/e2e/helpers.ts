@@ -9,7 +9,8 @@ export interface PlayerState {
 
 export function collectErrors(page: Page): string[] {
   const errors: string[] = [];
-  page.on('pageerror', (e) => errors.push(e.message));
+  // (Where it came from goes to the log: the message alone rarely tells.)
+  page.on('pageerror', (e) => { errors.push(e.message); console.log('PAGE ERROR', e.stack?.slice(0, 3000)); });
   page.on('console', (m) => {
     if (m.type() === 'error' && !m.text().includes('404')) errors.push(m.text());
   });

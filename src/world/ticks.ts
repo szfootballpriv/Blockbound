@@ -77,7 +77,7 @@ export class TickScheduler {
       const rest = b.slice(limit * 3);
       const next = this.time + 1;
       const nb = this.buckets.get(next);
-      if (nb) nb.push(...rest); else this.buckets.set(next, rest);
+      if (nb) for (const v of rest) nb.push(v); else this.buckets.set(next, rest);
       for (let i = 0; i < rest.length; i += 3) this.due.set(posKey(rest[i], rest[i + 1], rest[i + 2]), next);
     }
     for (let i = 0; i < out.length; i += 3) this.due.delete(posKey(out[i], out[i + 1], out[i + 2]));
@@ -178,7 +178,7 @@ export class SignalTicks {
     if (b.length > limit) {
       const rest = b.splice(limit), next = this.buckets.get(this.time + 1);
       for (const t of rest) t.at = this.time + 1;
-      if (next) next.push(...rest); else this.buckets.set(this.time + 1, rest);
+      if (next) for (const v of rest) next.push(v); else this.buckets.set(this.time + 1, rest);
     }
     this.count -= b.length;
     for (const t of b) {

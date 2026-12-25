@@ -16,6 +16,9 @@ export interface Remains { blockEntities: (StructureChest | StructureSpawner | S
 /** Sculk that hears, which the server has to know of. */
 const EARS = Uint8Array.from(B.BLOCKS, (b) => dataKind(b.id) === 'sculk' ? 1 : 0);
 
+/** Where a fluid goes. */
+const FLOWS = [[0, -1, 0], [1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]] as const;
+
 export class Page {
   readonly left: Remains = { blockEntities: [], mobs: [] };
   readonly x0: number; readonly z0: number;
@@ -28,10 +31,31 @@ export class Page {
   set(x: number, y: number, z: number, id: number): void {
     if (id === undefined) { Page.lost++; return; }
     if (id < 0 || y <= MIN_Y || y >= MAX_Y || !this.has(x, z)) return;
+    const k = y << 8 | (z & 15) << 4 | (x & 15);
+    // (Water put where water was already is at rest, as far as can be told from here.)
+    if (B.FLUID_KIND[id]) { if (!this.wet.has(k)) this.wet.set(k, this.chunk.get(x & 15, y, z & 15) === id); }
     this.chunk.set(x & 15, y, z & 15, id);
     // (What is built over later is not taken up again: the block has to be there.)
     if (EARS[id]) this.left.blockEntities.push({ type: 'data', x, y, z, data: freshData('sculk') });
-    if (B.FLUID_KIND[id]) this.chunk.fluidTicks.push(y << 8 | (z & 15) << 4 | (x & 15));
+  }
+  /** Water and lava that were put here, and whether the same was there before. */
+  private wet = new Map<number, boolean>();
+  /** Everything is drawn: only what has somewhere to flow to is looked at when the chunk is loaded. (An ocean monument is tens of thousands of blocks of water that go nowhere.) */
+  done(): void {
+    for (const [k, rested] of this.wet) {
+      const x = k & 15, z = k >> 4 & 15, y = k >> 8, id = this.chunk.get(x, y, z), kind = B.FLUID_KIND[id];
+      if (!kind) continue;
+      let flows = B.FLUID_LEVEL[id] !== 0;
+      for (const [dx, dy, dz] of FLOWS) {
+        if (flows) break;
+        const nx = x + dx, nz = z + dz;
+        if (nx < 0 || nx > 15 || nz < 0 || nz > 15) { flows = !rested; continue; }
+        const n = this.chunk.get(nx, y + dy, nz);
+        flows = B.FLUID_KIND[n] ? B.FLUID_KIND[n] !== kind || B.FLUID_LEVEL[n] !== 0 : !B.IS_SOLID[n];
+      }
+      if (flows) this.chunk.fluidTicks.push(k);
+    }
+    this.wet.clear();
   }
   /** All of a box that is in this chunk. */
   each(b: Box, f: (x: number, y: number, z: number) => void): void {

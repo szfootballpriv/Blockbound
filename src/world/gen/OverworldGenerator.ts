@@ -416,7 +416,7 @@ export class OverworldGenerator implements ChunkGenerator {
     breath.take?.();
     // 7b. Structures, and ruined portals.
     const page = this.structures && new Page(chunk, finalTop, this.seed);
-    if (page) this.structures!.draw(page);
+    if (page) { this.structures!.draw(page); page.done(); }
     const chests: Remains['blockEntities'] = page?.left.blockEntities ?? [];
     this.ruins?.draw({
       cx, cz, get: (x, y, z) => chunk.getWorld(x, y, z), chest: (c) => chests.push(c),

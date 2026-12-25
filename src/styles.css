@@ -768,10 +768,10 @@ body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + e
 .train-about { font-size: calc(7.5 * var(--px)); color: #ffff9a; text-align: center; margin: calc(7 * var(--px)) calc(4 * var(--px)) calc(3 * var(--px)); line-height: 1.4; }
 .pvp-grid { display: grid; grid-template-columns: repeat(auto-fit, calc(79 * var(--px))); justify-content: center; gap: calc(2 * var(--px)); width: min(98vw, calc(405 * var(--px))); }
 .pvp-grid .pvp-opt {
-  width: 100%; height: calc(23 * var(--px)); margin: 0; padding: 0 calc(2 * var(--px)) 0 calc(3 * var(--px));
-  display: grid; grid-template-columns: calc(17 * var(--px)) 1fr; grid-template-rows: 1fr 1fr; column-gap: calc(3 * var(--px)); align-items: center; text-align: left;
+  width: 100%; height: calc(20 * var(--px)); margin: 0; padding: 0 calc(2 * var(--px)) 0 calc(3 * var(--px));
+  display: grid; grid-template-columns: calc(16 * var(--px)) 1fr; grid-template-rows: 1fr 1fr; column-gap: calc(3 * var(--px)); align-items: center; text-align: left;
 }
-.pvp-opt .pic { grid-row: 1 / 3; width: calc(17 * var(--px)); height: calc(17 * var(--px)); position: relative; }
+.pvp-opt .pic { grid-row: 1 / 3; width: calc(16 * var(--px)); height: calc(16 * var(--px)); position: relative; }
 .pvp-opt .pic img { width: 100%; height: 100%; image-rendering: pixelated; display: block; }
 .pvp-opt .pic.off img { filter: grayscale(1) brightness(.5); opacity: .55; }
 .pvp-opt .lbl { font-size: calc(5.5 * var(--px)); color: #c8c8c8; align-self: end; white-space: nowrap; line-height: 1.3; }
