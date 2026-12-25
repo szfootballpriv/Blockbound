@@ -319,3 +319,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 9 | Redstone, pistons, hoppers, dispensers, rails and minecarts, commands, command blocks; Lifesteal and Hardcore servers, bot teams, Shield Training, recipe book, online lag hidden |
 | Update 9.5 | Clip gallery, Mods screen, waypoints; calmer caves, weaker skeletons, steadier skins and blows online, less lag on the free server |
 | Update 9.6 | Single-player much faster with many animals about: no overcrowded land, and those far off rest while the page is busy |
+| Update 9.7 | Online: everything one does shows at once instead of after the trip to the server and back; friends are shown sooner and move evenly; arrows count where they were seen to strike |

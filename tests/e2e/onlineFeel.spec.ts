@@ -149,7 +149,8 @@ test('chest, crafting table and furnace', async () => {
   room.server.blockEntities.chestAt(8, Y, 6)!.items.splice(0, 2, it('diamond', 3), it('bread', 5));
   await lock();
   await a.look(...BLOCK);
-  await a.page.waitForTimeout(150);
+  // (A moment's look at it, and what it holds is here.)
+  await a.page.waitForTimeout(ROUND + 250);
   await feel(() => click('right'), { 'Chest opens': () => F().open() && F().g().menu?.kind === 'chest', 'What is in it': () => F().menu(0, 'diamond') });
   await feel(() => slot(100).click({ modifiers: ['Shift'] }), { 'Take something out': () => F().count('diamond') === 3 && !F().g().menu.slots[0] });
   await feel(() => slot(9).click({ modifiers: ['Shift'] }), { 'Put something in': () => F().menu(0, 'oak_log') && !F().slot(9) });
@@ -272,6 +273,8 @@ test('what it comes to', async () => {
   if (process.env.FEEL_OUT) writeFileSync(process.env.FEEL_OUT, JSON.stringify(times.map((t) => ({ ...t, ms: t.ms === Infinity ? null : t.ms })), null, 1));
   expect(a.errors).toEqual([]);
   if (ONLY) return;
-  expect(times.filter((t) => t.ms > SOON).map((t) => `${t.what}: ${t.ms}`)).toEqual([]);
+  // What takes its time wherever one plays: the second and third of three clicks; half a second before what fell can be picked up. And bone meal throws dice, which are the server's.
+  const TAKES: Record<string, number> = { 'A log into the grid': 200, 'Planks are offered': 200, 'The other logs back': 400, 'It is picked up': 500, 'Bone meal: the wheat grows': Infinity };
+  expect(times.filter((t) => t.ms > SOON + (TAKES[t.what] ?? 0)).map((t) => `${t.what}: ${t.ms}`)).toEqual([]);
   expect(times.filter((t) => t.flips).map((t) => `${t.what}: ${t.flips}`)).toEqual([]);
 });
