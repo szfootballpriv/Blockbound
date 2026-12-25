@@ -27,7 +27,7 @@ export default defineConfig({
     timeout: 120_000,
   },
   projects: [
-    { name: 'desktop', testMatch: /(desktop|view|mace|waypoints|explore|onlineExplore|redstone|onlineRedstone|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|pvpTeams|shieldTraining|crossbow|magic|online|onlineJoin|onlineLine|onlineBlow|update|onlineLobby|onlineTalk|onlinePortals|leaving|skins|onlineSkins|dimensions|portals|nether|netherMobs|onlineNether|structures|onlineStructures|stage85|onlineStage85|stage86|onlineStage86|keybinds|audio|asked|clips|fullbright|onlineLifesteal|recipes)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
+    { name: 'desktop', testMatch: /(desktop|view|mace|waypoints|explore|onlineExplore|redstone|onlineRedstone|stage2|stage3|core|mobs|hardcore|armor|playthrough|layout|atlas|animals|mounts|water|bees|monsters|villagers|crowd|farm|pvp|pvpTeams|shieldTraining|crossbow|magic|online|onlineJoin|onlineLine|onlineBlow|update|onlineLobby|onlineTalk|onlinePortals|leaving|skins|onlineSkins|dimensions|portals|nether|netherMobs|onlineNether|structures|onlineStructures|stage85|onlineStage85|stage86|onlineStage86|keybinds|audio|asked|clips|clipSound|fullbright|onlineLifesteal|recipes)\.spec\.ts/, use: { viewport: { width: 1280, height: 720 } } },
     {
       name: 'mobile',
       testMatch: /(mobile|skins|crowd|portals|nether|netherMobs|structures|stage85|audio|asked|recipes|waypoints|explore)\.spec\.ts/,

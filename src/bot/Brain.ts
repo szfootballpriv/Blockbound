@@ -166,7 +166,8 @@ export class Brain implements Player {
     this.hurtTimes = [];
     this.lanceFrom = -1;
     this.lanceAgain = 0;
-    this.dive = null;
+    this.dive = this.pearl = null;
+    this.noPearlUntil = 0;
     this.diveAgain = this.lungeAgain = 0;
     this.linedUp = this.nextThought = this.nextTrick = this.volley = this.noBowUntil = this.stuckFor = this.hurtNow = this.throws = this.nextThrow = this.noThrowUntil = this.noAsideUntil = 0;
     this.prepared = false;
@@ -537,8 +538,8 @@ export class Brain implements Player {
     const then = near - Math.max(-0.1, Math.min(0.3, closing)) * 8;
     if (p.onGround && it.eating === null && !use && seen && !guarded && now > this.noCritUntil && left <= 7.5 && then < reach - 0.3 && then > -1.2 && near > 0.6 && this.clearAbove(me)) {
       this.noCritUntil = now + 11;
-      // A rival being juggled is better kept running from hit to hit; one that trades blows gets the heavier ones.
-      if (this.chance(s.crit * (comboing ? 0.35 : 1))) { input.jump = true; this.critUntil = now + 13; this.habits.critTries++; }
+      // A rival being juggled is kept running from hit to hit now and then; mostly the heavier blow is worth more.
+      if (this.chance(s.crit * (comboing ? 0.7 : 1))) { input.jump = true; this.critUntil = now + 13; this.habits.critTries++; }
     }
     const critting = now <= this.critUntil && !(p.onGround && now > this.critUntil - 11);
     if (!critting) this.critUntil = -1;

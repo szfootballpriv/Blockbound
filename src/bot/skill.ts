@@ -67,22 +67,22 @@ export interface Skill {
 export const SKILLS: Record<BotLevel, Skill> = {
   easy: {
     reaction: 10, foresight: 0.1, turn: 11, settle: 0.24, wander: 6.5, patience: 0.75, impatience: 0.35, reachShort: 0.75, clickDelay: 4, think: 14,
-    strafe: 0.15, sprintHit: 0.35, wTap: 0, sTap: 0, crit: 0.08, jumpReset: 0, dodge: 0, shield: 0.12, axeWary: 0, axeSwap: Infinity, spear: 0.2, mace: 0.12, pearls: 0.12, swap: 0,
+    strafe: 0.15, sprintHit: 0.35, wTap: 0, sTap: 0, crit: 0.12, jumpReset: 0, dodge: 0, shield: 0.12, axeWary: 0, axeSwap: Infinity, spear: 0.2, mace: 0.12, pearls: 0.12, swap: 0,
     healAt: 6, healRoom: 2.5, prepares: false, bow: 0.4, draw: 14, tricks: 0.1, potions: 0.3, footwork: 0, sidestep: 0,
   },
   normal: {
     reaction: 7, foresight: 0.5, turn: 20, settle: 0.38, wander: 3.2, patience: 0.9, impatience: 0.12, reachShort: 0.35, clickDelay: 2, think: 9,
-    strafe: 0.55, sprintHit: 0.7, wTap: 0.35, sTap: 0.15, crit: 0.35, jumpReset: 0.1, dodge: 0.2, shield: 0.4, axeWary: 0.4, axeSwap: 30, spear: 0.55, mace: 0.4, pearls: 0.45, swap: 0.08,
+    strafe: 0.55, sprintHit: 0.7, wTap: 0.35, sTap: 0.15, crit: 0.65, jumpReset: 0.1, dodge: 0.2, shield: 0.4, axeWary: 0.4, axeSwap: 30, spear: 0.55, mace: 0.4, pearls: 0.45, swap: 0.08,
     healAt: 8, healRoom: 4, prepares: false, bow: 0.65, draw: 18, tricks: 0.35, potions: 0.65, footwork: 0.25, sidestep: 0.15,
   },
   hard: {
     reaction: 5, foresight: 0.8, turn: 32, settle: 0.52, wander: 1.6, patience: 0.96, impatience: 0.03, reachShort: 0.14, clickDelay: 1, think: 6,
-    strafe: 0.85, sprintHit: 0.92, wTap: 0.75, sTap: 0.5, crit: 0.6, jumpReset: 0.35, dodge: 0.55, shield: 0.7, axeWary: 0.8, axeSwap: 12, spear: 0.8, mace: 0.7, pearls: 0.75, swap: 0.5,
+    strafe: 0.85, sprintHit: 0.92, wTap: 0.75, sTap: 0.5, crit: 0.85, jumpReset: 0.35, dodge: 0.55, shield: 0.7, axeWary: 0.8, axeSwap: 12, spear: 0.8, mace: 0.7, pearls: 0.75, swap: 0.5,
     healAt: 10, healRoom: 5, prepares: true, bow: 0.85, draw: 20, tricks: 0.65, potions: 0.9, footwork: 0.65, sidestep: 0.5,
   },
   expert: {
     reaction: 4, foresight: 0.95, turn: 42, settle: 0.62, wander: 0.8, patience: 1, impatience: 0, reachShort: 0.05, clickDelay: 0, think: 4,
-    strafe: 1, sprintHit: 1, wTap: 0.96, sTap: 0.85, crit: 0.85, jumpReset: 0.65, dodge: 0.85, shield: 0.92, axeWary: 1, axeSwap: 5, spear: 0.95, mace: 0.92, pearls: 0.95, swap: 0.9,
+    strafe: 1, sprintHit: 1, wTap: 0.96, sTap: 0.85, crit: 0.97, jumpReset: 0.65, dodge: 0.85, shield: 0.92, axeWary: 1, axeSwap: 5, spear: 0.95, mace: 0.92, pearls: 0.95, swap: 0.9,
     healAt: 11, healRoom: 5.5, prepares: true, bow: 0.95, draw: 20, tricks: 0.9, potions: 1, footwork: 0.95, sidestep: 0.85,
   },
 };

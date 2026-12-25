@@ -1,3 +1,4 @@
+import { Fragments } from './fragments';
 import { paintHud } from './hudPainter';
 import { mp4, type AudioTrack } from './mp4';
 import { Ring } from './ring';
@@ -41,6 +42,13 @@ export class ClipRecorder {
   private next = 0;
   private lastKey = -Infinity;
   private tap: AudioWorkletNode | null = null;
+  private recorder: MediaRecorder | null = null;
+  private ear: AudioNode | null = null;
+  /** Not yet tried to hear anything: there is no sound before the first press of a key or button. */
+  private deaf = true;
+  /** How the sound is got: for the tests, and for whoever wonders why there is none. */
+  hears: 'encoder' | 'recorder' | null = null;
+  private packet = 21_333;
   private heard = 0;
   private starting = false;
   private turn = 0;
@@ -65,6 +73,9 @@ export class ClipRecorder {
     for (const e of [this.video, this.audio]) if (e && e.state !== 'closed') e.close();
     this.video = this.audio = null;
     this.tap?.port.close(); this.tap?.disconnect(); this.tap = null;
+    if (this.recorder && this.recorder.state !== 'inactive') this.recorder.stop();
+    if (this.ear) try { this.output()?.master.disconnect(this.ear); } catch { /* it was not joined on */ }
+    this.recorder = this.ear = this.hears = null; this.deaf = true;
     this.pictures.clear(); this.sound.clear();
     this.config = this.voice = null;
     this.canvas = this.c = this.hud = null;
@@ -100,13 +111,49 @@ export class ClipRecorder {
     v.configure(found);
     this.video = v;
     this.starting = false;
-    await this.listen(turn).catch((e) => console.warn('Clips have no sound here:', e));
   }
 
   private async listen(turn: number): Promise<void> {
     const out = this.output();
-    if (!out || typeof AudioEncoder !== 'function') return;
-    const { ctx, master } = out, rateNow = ctx.sampleRate, base = { sampleRate: rateNow, numberOfChannels: 2, bitrate: 128_000 };
+    if (!out) return;
+    this.deaf = false;
+    if (typeof AudioEncoder === 'function') await this.encode(turn, out).catch((e) => console.warn('Clips: no sound by an encoder:', e));
+    if (!this.audio && turn === this.turn) this.record(turn, out);
+  }
+
+  /** By the browser's own recorder (Safari had no other way before version 26). */
+  private record(turn: number, { ctx, master }: { ctx: AudioContext; master: AudioNode }): void {
+    const type = typeof MediaRecorder === 'function' ? ['audio/mp4;codecs=mp4a.40.2', 'audio/mp4', 'audio/mp4;codecs=opus'].find((t) => MediaRecorder.isTypeSupported(t)) : undefined;
+    if (!type) return;
+    const to = ctx.createMediaStreamDestination(), film = new Fragments(), r = new MediaRecorder(to.stream, { mimeType: type, audioBitsPerSecond: 128_000 });
+    master.connect(to);
+    this.ear = to; this.recorder = r;
+    let began = performance.now() * 1000, least = Infinity, usual = NaN, n = 0, key = -Infinity, queue = Promise.resolve();
+    r.onstart = () => { began = performance.now() * 1000; };
+    r.onerror = (e) => console.warn('Clips go on without sound:', e);
+    r.ondataavailable = (e) => {
+      const came = performance.now() * 1000;
+      queue = queue.then(async () => {
+        if (!e.data.size) return;
+        const all = film.push(new Uint8Array(await e.data.arrayBuffer()));
+        if (turn !== this.turn || !all.length || !film.voice) return;
+        // The recorder has a clock of its own, and stands still when the sound does: how late its pieces come tells of it.
+        const last = all[all.length - 1], late = came - began - (last.at + last.long) * 1e6;
+        least = Math.min(least, late);
+        if (++n % 16 === 0) { if (Number.isNaN(usual)) usual = least; else began += least - usual; least = Infinity; } else if (!Number.isNaN(usual) && late - usual > 400_000) { began += late - usual; least = Infinity; }
+        this.voice ??= film.voice; this.hears = 'recorder'; this.packet = last.long * 1e6;
+        for (const p of all) {
+          const at = Math.round(began + p.at * 1e6), whole = this.sound.empty || at - key >= 1e6;
+          if (whole) key = at;
+          this.sound.add(p.data, at, whole);
+        }
+      }).catch((err) => console.warn('Clips: a piece of sound could not be read:', err));
+    };
+    r.start(500);
+  }
+
+  private async encode(turn: number, { ctx, master }: { ctx: AudioContext; master: AudioNode }): Promise<void> {
+    const rateNow = ctx.sampleRate, base = { sampleRate: rateNow, numberOfChannels: 2, bitrate: 128_000 };
     let codec: 'aac' | 'opus' | null = null;
     for (const [name, id] of [['aac', 'mp4a.40.2'], ['opus', 'opus']] as const) if (!codec && (await AudioEncoder.isConfigSupported({ ...base, codec: id }).catch(() => null))?.supported) codec = name;
     if (!codec || turn !== this.turn) return;
@@ -125,9 +172,11 @@ export class ClipRecorder {
       error: (e) => { console.warn('Clips go on without sound:', e); },
     });
     a.configure({ ...base, codec: codec === 'aac' ? 'mp4a.40.2' : 'opus' });
-    this.audio = a;
-    const tap = this.tap = new AudioWorkletNode(ctx, 'clip-tap', { numberOfOutputs: 0, channelCount: 2, channelCountMode: 'explicit' });
-    master.connect(tap);
+    this.audio = a; this.hears = 'encoder';
+    // (What leads nowhere some browsers never ask for sound: so it leads to the speakers, with nothing in it.)
+    const tap = this.tap = new AudioWorkletNode(ctx, 'clip-tap', { outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit' });
+    master.connect(tap).connect(ctx.destination);
+    this.ear = tap;
     const piece = 2048 / rateNow * 1e6;
     tap.port.onmessage = (e: MessageEvent<Float32Array<ArrayBuffer>>) => {
       if (a !== this.audio || a.state !== 'configured' || a.encodeQueueSize > 20) return;
@@ -144,7 +193,7 @@ export class ClipRecorder {
     if (!this.seconds || this.starting) return;
     if (!this.video) { void this.start().catch((e) => { console.error(e); this.fail('Recording clips failed.'); }); return; }
     const now = performance.now();
-    // Sound can only be had once the player has touched something.
+    if (this.deaf) void this.listen(this.turn).catch((e) => console.warn('Clips have no sound here:', e));
     if (now < this.next - 4 || !this.c || !this.hud || this.video.encodeQueueSize > 2) return;
     this.next = Math.max(now, this.next + 1000 / FPS);
     const { c, hud } = this, { width: w, height: h } = c.canvas, s = this.source, k = Math.min(w / s.width, h / s.height), dw = s.width * k, dh = s.height * k;
@@ -171,10 +220,12 @@ export class ClipRecorder {
   /** The last stretch as a file, or null when there is nothing yet. */
   async clip(): Promise<{ file: Blob; seconds: number; picture: string } | null> {
     const now = performance.now() * 1000, from = now - this.seconds * 1e6;
+    // (The recorder hands out what it has; its last half second would be missing.)
+    if (this.recorder?.state === 'recording') { this.recorder.requestData(); await new Promise((go) => setTimeout(go, 150)); }
     await Promise.all([this.video, this.audio].map((e) => (e?.state === 'configured' ? e.flush() : undefined)));
     const v = this.pictures.since(from, 1e6 / FPS);
     if (!v || !this.config || !this.canvas) return null;
-    const start = v.samples[0].at, all = this.voice && this.sound.since(start, 1024 / this.voice.rate * 1e6);
+    const start = v.samples[0].at, all = this.voice && this.sound.since(start, this.packet);
     // Sound from before the first picture is left out.
     let a: AudioTrack | null = null;
     if (all && this.voice) {
