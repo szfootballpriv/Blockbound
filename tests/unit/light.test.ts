@@ -113,6 +113,38 @@ describe('light engine', () => {
     expect(compare(w, -16, -16, 32, 32)).toBe(0);
   });
 
+  it('comes to the same when many blocks change at once, some of them more than once, and whoever asks on the way gets the right answer', () => {
+    const w = generatedWorld(4242, 1), rng = new Random(11), lamp = (lit: boolean) => B.rsBlock({ kind: 'lamp', lit });
+    const choices = [B.AIR, B.AIR, B.STONE, B.OAK_LEAVES, B.WATER, B.LAVA, B.GLASS, lamp(true), lamp(true), lamp(false), B.rsBlock({ kind: 'torch', attach: null, lit: true })];
+    for (let round = 0; round < 12; round++) {
+      const spots = Array.from({ length: 12 }, () => { const x = -16 + rng.nextInt(48), z = -16 + rng.nextInt(48); return [x, Math.max(1, Math.min(254, w.getHeight(x, z) - 6 + rng.nextInt(10))), z] as const; });
+      w.light.hold();
+      for (let i = 0; i < 40; i++) {
+        const [x, y, z] = spots[rng.nextInt(spots.length)];
+        w.setBlock(x, y, z, choices[rng.nextInt(choices.length)]);
+        if (i === 25 && round % 3 === 0) expect(compare(w, -16, -16, 32, 32)).toBe(0);
+      }
+      w.light.release();
+      if (round % 3 === 2) expect(compare(w, -16, -16, 32, 32)).toBe(0);
+    }
+  });
+
+  it('a wall of lamps that goes on and off leaves no light behind, and is told once', () => {
+    const w = flatWorld(1), at: [number, number, number][] = [];
+    for (let x = -8; x < 24; x += 3) for (let y = 66; y < 80; y += 3) at.push([x, y, 7]);
+    const all = (lit: boolean) => { w.light.hold(); for (const a of at) w.setBlock(...a, B.rsBlock({ kind: 'lamp', lit })); w.light.release(); };
+    all(false);
+    const before = w.getBlockLight(7, 70, 8);
+    let told = 0;
+    w.onLightChanged(() => told++);
+    all(true);
+    expect([before, w.getBlockLight(7, 70, 8), told]).toEqual([0, w.getBlockLight(7, 70, 6), 1]);
+    expect(compare(w, -16, -16, 32, 32)).toBe(0);
+    all(false);
+    expect(told).toBe(2);
+    expect(compare(w, -16, -16, 32, 32)).toBe(0);
+  });
+
   it('lights a sealed cave only by lava and darkens it again when the lava is removed', () => {
     const w = flatWorld(1);
     for (let x = 0; x < 5; x++) for (let z = 0; z < 5; z++) for (let y = 30; y < 33; y++) w.setBlock(x, y, z, B.AIR);

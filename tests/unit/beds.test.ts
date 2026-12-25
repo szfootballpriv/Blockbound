@@ -232,6 +232,7 @@ describe('beds', () => {
     ticks(server, 1);
     expect(world.getBlock(2, 64, -1)).toBe(B.AIR);
     expect(p.spawnPoint).toBeNull();
+    server.gamerules.set('respawn_radius', 0); // (10 blocks about it otherwise)
     server.damage(p, 100, 'generic');
     send({ t: 'respawn' });
     expect(Math.hypot(p.x - 10.5, p.z - 10.5)).toBeLessThan(2);

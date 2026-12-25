@@ -263,7 +263,16 @@ The results are in [STAGE8_7_REPORT.md](STAGE8_7_REPORT.md).
 - Faster pictures; clips; Fullbright; mouse buttons as keys; fuller leaves; spears in PvP kits.
 - Three times the animals, which fight their rivals, mend after a meal and leave meat of their own.
 
-Then: the server to Frankfurt, and Lifesteal.
+## Stage 9 — Redstone, Commands & Automation
+
+The brief is in [STAGE9_BRIEF.md](STAGE9_BRIEF.md), the results in [STAGE9_REPORT.md](STAGE9_REPORT.md).
+
+- Redstone with Java's timing, pistons, hoppers, dispensers, droppers, rails and minecarts.
+- Commands with permissions for every one of them, game rules, command blocks.
+- Pages in the creative inventory.
+
+In the same update: Lifesteal and Hardcore servers, borders, combat logging ([LIFESTEAL_BRIEF.md](LIFESTEAL_BRIEF.md)); team fights and
+Shield Training against bots; the recipe book; blows, breaking and placing online that show at once. The server stays where it is.
 
 ## Later stages (planned)
 
@@ -277,12 +286,12 @@ Order may change; each item lists what already exists to build on.
   raw metals, armor and a few small items were redrawn in Stage 6.5; food, dyes and
   blocks are still to be gone over.
 - **PvP extras:** several saved kits, and teams on PvP servers (against bots they are there).
-- **Block behaviour:** redstone basics, waterlogging.
+- **Block behaviour:** waterlogging, crafters.
   Falling blocks, plants, buckets and bone meal are done.
 - **Structures:** villages, mineshafts, dungeons, desert and jungle temples.
 - **Cave biomes:** Deep Dark, lush and dripstone caves; a sky up to 319.
 - **The End** (Stage 8 made worlds of several dimensions).
-- **Audio:** bells and note blocks with their blocks; more music.
+- **Audio:** bells with their block; more music.
 
 ## Progress log
 
@@ -307,3 +316,4 @@ Order may change; each item lists what already exists to build on.
 | Stage 8.5 | The Nether's missing blocks, items and creatures; key binds; all sounds replaced by licensed recordings, music, Nether ambience, volume settings; superflat worlds, coordinates, Sneak and Sprint held or switched on |
 | Stage 8.6 | Thirteen wild animals with families; three boats; the world down to y −64 with giant caves; controllers |
 | Update 8.7 | Less lag online, faster pictures, clips, Fullbright, mouse buttons as keys, spears in PvP kits; animal fights, healing and meat |
+| Stage 9 | Redstone, pistons, hoppers, dispensers, rails and minecarts, commands, command blocks; Lifesteal and Hardcore servers, bot teams, Shield Training, recipe book, online lag hidden |

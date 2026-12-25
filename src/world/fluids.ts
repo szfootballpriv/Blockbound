@@ -49,6 +49,9 @@ for (const b of B.BLOCKS) {
   WASHABLE[b.id] = !b.fluid && !IS_SOLID[b.id] && b.id !== B.SUGAR_CANE && b.id !== B.LILY_PAD && b.renderType !== 'portal' ? 1 : 0;
 }
 
+/** Does a fluid that is poured or flows into this break it and take its place (vanilla: plants, crops, torches, rails, dust, anything one walks through)? */
+export const givesWay = (id: number): boolean => WASHABLE[id] === 1;
+
 export function amountOf(id: number): number {
   if (!FLUID_KIND[id]) return 0;
   const l = FLUID_LEVEL[id];

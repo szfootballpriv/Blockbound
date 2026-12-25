@@ -10,6 +10,7 @@ import {
 } from '../world/blocks';
 import * as B from '../world/blocks';
 import { SHEEP_WOOL_COLOURS } from '../world/blocks';
+import { givesWay } from '../world/fluids';
 import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
@@ -653,7 +654,13 @@ export class GameServer {
     this.playerSync.left(p);
   }
 
+  /** (Whatever lights up or goes dark in the course of a tick is lit anew once, at its end.) */
   tick(): void {
+    const { light } = this.world;
+    light.hold();
+    try { this.step(); } finally { light.release(); }
+  }
+  private step(): void {
     this.tickCount++;
     if (this.commands.main === this) this.commands.tick();
     this.redstone.tick();
@@ -3820,11 +3827,11 @@ export class GameServer {
   pour(stack: ItemStack, tx: number, ty: number, tz: number, yaw: number): boolean {
     const w = this.world, item = getItem(stack.item)!, fluid = item.fluid === 'lava' ? B.LAVA : B.WATER;
     const there = w.getBlock(tx, ty, tz);
-    if (!takesFluid(there)) return false;
+    if (!takesFluid(there) && !givesWay(there)) return false;
     // vanilla: water goes up in steam where the air burns.
     const boils = item.fluid === 'water' && w.dimension.ultraWarm;
     if (boils) this.fx('boil', tx + 0.5, ty + 0.5, tz + 0.5);
-    // A plant in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
+    // A plant, rail, torch or the like in the way is broken with its drops first (vanilla destroyBlock(pos, true)).
     if (!boils && there !== AIR && !FLUID_KIND[there] && FIRE_AGE[there] < 0) w.setBlock(tx, ty, tz, AIR);
     if (!boils) {
       w.setBlock(tx, ty, tz, fluid);

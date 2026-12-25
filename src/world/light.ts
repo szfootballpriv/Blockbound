@@ -13,7 +13,8 @@ import { LIGHT_EMISSION, LIGHT_OPACITY } from './blocks';
  * `computeChunkLight` lights one column on its own: it is pure and runs in the
  * generator workers. `LightEngine` (main thread) owns cross-chunk work: when a
  * column is added it is "stitched" to its loaded neighbours, and block changes
- * are relit incrementally (vanilla-style removal then re-propagation BFS).
+ * are relit incrementally (removal, then spreading again), many at once where
+ * many change at once.
  *
  * Storage per section: a 4096-byte array, or null plus a uniform fill byte
  * (sections fully in sky light, or fully dark under ground, cost nothing).
@@ -149,67 +150,62 @@ const DX = [1, -1, 0, 0, 0, 0];
 const DY = [0, 0, 0, 0, 1, -1];
 const DZ = [0, 0, 1, -1, 0, 0];
 
-/** Growable queue of (x, y, z, level) entries. */
-class Queue {
-  x = new Int32Array(1024);
-  y = new Int32Array(1024);
-  z = new Int32Array(1024);
-  l = new Uint8Array(1024);
-  head = 0;
-  tail = 0;
-  push(x: number, y: number, z: number, l: number): void {
-    if (this.tail === this.x.length) {
-      if (this.head > 0) {
-        this.x.copyWithin(0, this.head, this.tail); this.y.copyWithin(0, this.head, this.tail);
-        this.z.copyWithin(0, this.head, this.tail); this.l.copyWithin(0, this.head, this.tail);
-        this.tail -= this.head; this.head = 0;
-      }
-      if (this.tail === this.x.length) {
-        const n = this.x.length * 2;
-        const g = <T extends Int32Array | Uint8Array>(a: T, C: new (n: number) => T) => { const b = new C(n); b.set(a); return b; };
-        this.x = g(this.x, Int32Array); this.y = g(this.y, Int32Array); this.z = g(this.z, Int32Array); this.l = g(this.l, Uint8Array);
-      }
-    }
-    const t = this.tail++;
-    this.x[t] = x; this.y[t] = y; this.z[t] = z; this.l[t] = l;
+/**
+ * Cells waiting for their turn, kept by how bright they are. The brightest go
+ * first, so that each cell is gone through once however many lights there are.
+ */
+class Buckets {
+  readonly cells: Int32Array[] = Array.from({ length: 16 }, () => new Int32Array(96));
+  readonly used = new Int32Array(16);
+  push(l: number, x: number, y: number, z: number): void {
+    const n = this.used[l];
+    let a = this.cells[l];
+    if (n === a.length) { const b = new Int32Array(n * 2); b.set(a); a = this.cells[l] = b; }
+    a[n] = x; a[n + 1] = y; a[n + 2] = z;
+    this.used[l] = n + 3;
   }
-  get empty(): boolean { return this.head === this.tail; }
-  clear(): void { this.head = this.tail = 0; }
+}
+
+/** For a cell of a section: which neighbours' borders it is part of (1 west, 2 east, 4 north, 8 south, 16 below, 32 above); 64 is the section itself. */
+const EDGES = new Uint8Array(SECTION_VOLUME);
+for (let i = 0; i < SECTION_VOLUME; i++) {
+  const x = i & 15, z = (i >> 4) & 15, y = i >> 8;
+  EDGES[i] = 64 | (x === 0 ? 1 : 0) | (x === 15 ? 2 : 0) | (z === 0 ? 4 : 0) | (z === 15 ? 8 : 0) | (y === 0 ? 16 : 0) | (y === 15 ? 32 : 0);
 }
 
 /**
  * Main-thread light updates across loaded chunks. Changed sections are
  * reported through `onSectionChanged` so the renderer can remesh them.
+ *
+ * Between `hold` and `release` changed blocks are only written down, and all
+ * of them are relit in one go: a wall of lamps that switches costs what its
+ * light fills, not that times the lamps. Whoever asks for the light in the
+ * meantime gets the right answer, for that settles what is written down first.
  */
 export class LightEngine {
-  private inc = new Queue();
-  private dec = new Queue();
-  private lastChunk: LightChunk | undefined;
+  private inc = new Buckets();
+  private dec = new Buckets();
+  /** The four chunks used last, by the lowest bit of their place: light goes to and fro over borders. */
+  private near: (LightChunk | undefined)[] = [undefined, undefined, undefined, undefined];
   private changed = new Set<number>();
   /** Section keys (cx, sy, cz packed via `sectionKey`) touched by the last update. */
   onSectionsChanged: ((keys: Set<number>) => void) | null = null;
+  private held = 0;
+  /** Blocks changed since the last time things were settled: x, y, z and what was there. */
+  private pending: number[] = [];
 
-  /** Which lights there are: sky (true) and blocks. */
-  private readonly kinds: boolean[];
-
-  constructor(private world: LightWorld, private hasSky = true) { this.kinds = hasSky ? [true, false] : [false]; }
+  constructor(private world: LightWorld, private hasSky = true) {}
 
   private chunkAt(x: number, z: number): LightChunk | undefined {
-    const cx = x >> 4, cz = z >> 4;
-    const c = this.lastChunk;
+    const cx = x >> 4, cz = z >> 4, k = (cx & 1) | ((cz & 1) << 1), c = this.near[k];
     if (c && c.cx === cx && c.cz === cz) return c;
     const n = this.world.getChunk(cx, cz);
-    if (n) this.lastChunk = n;
+    if (n) this.near[k] = n;
     return n;
   }
 
-  /** Forget a cached chunk reference (call when a chunk is removed). */
-  forget(): void { this.lastChunk = undefined; }
-
-  private opacityAt(c: LightChunk, x: number, y: number, z: number): number {
-    const s = c.sections[(y >> 4) + SECTION_ZERO];
-    return s ? LIGHT_OPACITY[s[((y & 15) << 8) | ((z & 15) << 4) | (x & 15)]] : 0;
-  }
+  /** Forget the chunks used last (call when a chunk comes or goes). */
+  forget(): void { this.near.fill(undefined); }
 
   private get(c: LightChunk, x: number, y: number, z: number, sky: boolean): number {
     const si = (y >> 4) + SECTION_ZERO;
@@ -219,28 +215,34 @@ export class LightEngine {
   }
 
   private set(c: LightChunk, x: number, y: number, z: number, sky: boolean, l: number): void {
-    const si = (y >> 4) + SECTION_ZERO;
+    this.write(c, (y >> 4) + SECTION_ZERO, ((y & 15) << 8) | ((z & 15) << 4) | (x & 15), sky, l);
+  }
+
+  private write(c: LightChunk, si: number, i: number, sky: boolean, l: number): void {
     let a = c.light[si];
     if (!a) {
       a = new Uint8Array(SECTION_VOLUME).fill(c.lightFill[si]);
       c.light[si] = a;
     }
-    const i = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
     a[i] = sky ? (a[i] & 0x0f) | (l << 4) : (a[i] & 0xf0) | l;
-    this.markChanged(c.cx, si, c.cz, x & 15, y & 15, z & 15);
+    // Which sections have changed. (The mesher samples a one-block border, so cells at the edge are part of the next one too.)
+    const e = EDGES[i];
+    if (c !== this.markChunk || si !== this.markSection) { this.markChunk = c; this.markSection = si; this.marked = 0; }
+    if ((this.marked & e) === e) return;
+    this.marked |= e;
+    const ch = this.changed, { cx, cz } = c;
+    ch.add(sectionKey(cx, si, cz));
+    if (e & 1) ch.add(sectionKey(cx - 1, si, cz)); else if (e & 2) ch.add(sectionKey(cx + 1, si, cz));
+    if (e & 4) ch.add(sectionKey(cx, si, cz - 1)); else if (e & 8) ch.add(sectionKey(cx, si, cz + 1));
+    if (e & 16 && si > 0) ch.add(sectionKey(cx, si - 1, cz)); else if (e & 32 && si < SECTIONS_PER_CHUNK - 1) ch.add(sectionKey(cx, si + 1, cz));
   }
-
-  private markChanged(cx: number, sy: number, cz: number, lx: number, ly: number, lz: number): void {
-    const ch = this.changed;
-    ch.add(sectionKey(cx, sy, cz));
-    // The mesher samples a one-block border, so border cells also affect neighbours.
-    if (lx === 0) ch.add(sectionKey(cx - 1, sy, cz)); else if (lx === 15) ch.add(sectionKey(cx + 1, sy, cz));
-    if (lz === 0) ch.add(sectionKey(cx, sy, cz - 1)); else if (lz === 15) ch.add(sectionKey(cx, sy, cz + 1));
-    if (ly === 0 && sy > 0) ch.add(sectionKey(cx, sy - 1, cz)); else if (ly === 15 && sy < SECTIONS_PER_CHUNK - 1) ch.add(sectionKey(cx, sy + 1, cz));
-  }
+  private markChunk: LightChunk | null = null;
+  private markSection = 0;
+  private marked = 0;
 
   /** Read the packed light byte at world coordinates (full sky above the world, 0 when unloaded). */
   getPacked(x: number, y: number, z: number): number {
+    if (this.pending.length > 0) this.settle();
     if (y >= MAX_Y) return this.hasSky ? FULL_SKY : 0;
     if (y < MIN_Y) return 0;
     const c = this.chunkAt(x, z);
@@ -252,10 +254,11 @@ export class LightEngine {
 
   /** Propagate light across the borders between `chunk` and its loaded neighbours. */
   stitch(chunk: LightChunk): void {
-    this.lastChunk = undefined;
-    for (const sky of this.kinds) {
-      const q = this.inc;
-      q.clear();
+    this.settle();
+    this.forget();
+    const q = this.inc;
+    for (let kind = this.hasSky ? 1 : 0; kind >= 0; kind--) {
+      const sky = kind === 1;
       for (let d = 0; d < 4; d++) {
         const n = this.world.getChunk(chunk.cx + DX[d], chunk.cz + DZ[d]);
         if (!n) continue;
@@ -271,15 +274,19 @@ export class LightEngine {
             else { ax = t; az = 0; bx = t; bz = 15; }
             const la = this.get(chunk, ax, y, az, sky), lb = this.get(n, bx, y, bz, sky);
             if (la === lb) continue;
-            if (la > lb + 1) q.push(chunk.cx * 16 + ax, y, chunk.cz * 16 + az, la);
-            else if (lb > la + 1) q.push(n.cx * 16 + bx, y, n.cz * 16 + bz, lb);
+            if (la > lb + 1) q.push(la, chunk.cx * 16 + ax, y, chunk.cz * 16 + az);
+            else if (lb > la + 1) q.push(lb, n.cx * 16 + bx, y, n.cz * 16 + bz);
           }
         }
       }
       this.propagate(sky);
     }
-    this.flush();
+    this.report();
   }
+
+  /** From here on changed blocks wait for `release` (or for somebody who asks). May be nested. */
+  hold(): void { this.held++; }
+  release(): void { if (--this.held === 0) this.settle(); }
 
   /**
    * Relight after the block at (x, y, z) changed from `prev` to `id`.
@@ -287,40 +294,55 @@ export class LightEngine {
    */
   onBlockChanged(x: number, y: number, z: number, prev: number, id: number): void {
     if (LIGHT_OPACITY[prev] === LIGHT_OPACITY[id] && LIGHT_EMISSION[prev] === LIGHT_EMISSION[id]) return;
-    const c = this.chunkAt(x, z);
-    if (!c) return;
-    for (const sky of this.kinds) {
-      const old = this.get(c, x, y, z, sky);
-      this.inc.clear();
-      this.dec.clear();
-      if (old > 0) {
+    this.pending.push(x, y, z, prev);
+    if (this.held === 0) this.settle();
+  }
+
+  /** Relight everything that has changed since the last time. */
+  settle(): void {
+    const p = this.pending;
+    if (p.length === 0) return;
+    this.pending = [];
+    for (let kind = this.hasSky ? 1 : 0; kind >= 0; kind--) {
+      const sky = kind === 1;
+      // Darken first what was lit from or through the changed cells. (Written down twice, a cell is looked at twice: that does no harm.)
+      for (let k = 0; k < p.length; k += 4) {
+        const x = p[k], y = p[k + 1], z = p[k + 2], c = this.chunkAt(x, z);
+        if (!c) continue;
+        const id = blockAt(c, x, y, z), same = LIGHT_OPACITY[p[k + 3]] === LIGHT_OPACITY[id];
+        if (same && sky) continue; // what shines is nothing to the sky
+        const old = this.get(c, x, y, z, sky);
+        // As dark to pass as before: its light only goes when it was its own, and it had more than it has now.
+        if (old === 0 || (same && (LIGHT_EMISSION[id] >= old || LIGHT_EMISSION[p[k + 3]] < old))) continue;
         this.set(c, x, y, z, sky, 0);
-        this.dec.push(x, y, z, old);
-        this.unpropagate(sky);
+        this.dec.push(old, x, y, z);
       }
-      // Re-seed the cell from its neighbours and its own emission.
-      if (!sky && LIGHT_EMISSION[id] > 0) {
-        this.set(c, x, y, z, false, LIGHT_EMISSION[id]);
-        this.inc.push(x, y, z, LIGHT_EMISSION[id]);
-      }
-      for (let d = 0; d < 6; d++) {
-        const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny >= MAX_Y) {
-          if (sky) this.inc.push(nx, ny, nz, 15); // virtual sky cell above the world
-          continue;
+      this.unpropagate(sky);
+      // Then what they give themselves, and what comes in from beside them.
+      for (let k = 0; k < p.length; k += 4) {
+        const x = p[k], y = p[k + 1], z = p[k + 2], c = this.chunkAt(x, z);
+        if (!c) continue;
+        const id = blockAt(c, x, y, z);
+        if (!sky) {
+          const e = LIGHT_EMISSION[id];
+          if (e > this.get(c, x, y, z, false)) { this.set(c, x, y, z, false, e); this.inc.push(e, x, y, z); }
         }
-        if (ny < MIN_Y) continue;
-        const nc = this.chunkAt(nx, nz);
-        if (!nc) continue;
-        const l = this.get(nc, nx, ny, nz, sky);
-        if (l > 1 || (sky && l === 15)) this.inc.push(nx, ny, nz, l);
+        if (LIGHT_OPACITY[p[k + 3]] === LIGHT_OPACITY[id] || LIGHT_OPACITY[id] >= 15) continue;
+        for (let d = 0; d < 6; d++) {
+          const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+          if (ny >= MAX_Y) { if (sky) this.inc.push(15, nx, ny, nz); continue; } // (the sky above the world)
+          if (ny < MIN_Y) continue;
+          const nc = this.chunkAt(nx, nz), l = nc ? this.get(nc, nx, ny, nz, sky) : 0;
+          if (l > 1) this.inc.push(l, nx, ny, nz);
+        }
       }
       this.propagate(sky);
     }
-    this.flush();
+    this.report();
   }
 
-  private flush(): void {
+  private report(): void {
+    this.markChunk = null;
     if (this.changed.size === 0) return;
     const ch = this.changed;
     this.changed = new Set();
@@ -330,60 +352,68 @@ export class LightEngine {
   /** Increase pass: spread light from queued cells. */
   private propagate(sky: boolean): void {
     const q = this.inc;
-    while (!q.empty) {
-      const h = q.head++;
-      const x = q.x[h], y = q.y[h], z = q.z[h];
-      let l: number;
-      if (y >= MAX_Y) l = 15;
-      else {
-        const c = this.chunkAt(x, z);
+    for (let l = 15; l > 1; l--) {
+      // (More of the same brightness may come in on the way: sky light going down.)
+      for (let h = 0; h < q.used[l]; h += 3) {
+        const cells = q.cells[l], x = cells[h], y = cells[h + 1], z = cells[h + 2], c = this.chunkAt(x, z);
         if (!c) continue;
-        l = this.get(c, x, y, z, sky);
-      }
-      if (l <= 1) continue;
-      for (let d = 0; d < 6; d++) {
-        const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny < MIN_Y || ny >= MAX_Y) continue;
-        const nc = this.chunkAt(nx, nz);
-        if (!nc) continue;
-        const o = this.opacityAt(nc, nx, ny, nz);
-        if (o >= 15) continue;
-        const nl = sky && d === 5 && l === 15 && o === 0 ? 15 : l - (o > 1 ? o : 1);
-        if (nl > this.get(nc, nx, ny, nz, sky)) {
-          this.set(nc, nx, ny, nz, sky, nl);
-          q.push(nx, ny, nz, nl);
+        const above = y >= MAX_Y, si = (y >> 4) + SECTION_ZERO, i = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+        if (!above) {
+          const a = c.light[si], v = a ? a[i] : c.lightFill[si];
+          if ((sky ? v >> 4 : v & 15) !== l) continue; // brighter by now: it has had its turn
+        }
+        for (let d = above ? 5 : 0; d < 6; d++) {
+          let nc: LightChunk | undefined = c, ns = si, j: number;
+          if (d === 0) { if ((x & 15) < 15) j = i + 1; else { nc = this.chunkAt(x + 1, z); j = i - 15; } }
+          else if (d === 1) { if ((x & 15) > 0) j = i - 1; else { nc = this.chunkAt(x - 1, z); j = i + 15; } }
+          else if (d === 2) { if ((z & 15) < 15) j = i + 16; else { nc = this.chunkAt(x, z + 1); j = i - 240; } }
+          else if (d === 3) { if ((z & 15) > 0) j = i - 16; else { nc = this.chunkAt(x, z - 1); j = i + 240; } }
+          else if (d === 4) { if ((y & 15) < 15) j = i + 256; else { ns = si + 1; j = i - 3840; if (ns >= SECTIONS_PER_CHUNK) continue; } }
+          else { if ((y & 15) > 0) j = i - 256; else { ns = si - 1; j = i + 3840; if (ns < 0) continue; } }
+          if (!nc) continue;
+          const s = nc.sections[ns], o = s ? LIGHT_OPACITY[s[j]] : 0;
+          if (o >= 15) continue;
+          const nl = sky && d === 5 && l === 15 && o === 0 ? 15 : l - (o > 1 ? o : 1), na = nc.light[ns], nv = na ? na[j] : nc.lightFill[ns];
+          if (nl <= (sky ? nv >> 4 : nv & 15)) continue;
+          this.write(nc, ns, j, sky, nl);
+          if (nl > 1) q.push(nl, x + DX[d], y + DY[d], z + DZ[d]);
         }
       }
+      q.used[l] = 0;
     }
-    q.clear();
+    q.used[1] = 0;
   }
 
   /** Removal pass: clear light that depended on removed cells, queue re-light frontier. */
   private unpropagate(sky: boolean): void {
     const q = this.dec;
-    while (!q.empty) {
-      const h = q.head++;
-      const x = q.x[h], y = q.y[h], z = q.z[h], l = q.l[h];
-      for (let d = 0; d < 6; d++) {
-        const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
-        if (ny < MIN_Y || ny >= MAX_Y) continue;
-        const nc = this.chunkAt(nx, nz);
-        if (!nc) continue;
-        const nl = this.get(nc, nx, ny, nz, sky);
-        if (nl === 0) continue;
-        const dependent = nl < l || (sky && d === 5 && l === 15 && nl === 15);
-        if (dependent) {
-          // Emitters keep their own light.
-          const e = sky ? 0 : LIGHT_EMISSION[blockAt(nc, nx, ny, nz)];
-          this.set(nc, nx, ny, nz, sky, e);
-          q.push(nx, ny, nz, nl);
-          if (e > 0) this.inc.push(nx, ny, nz, e);
-        } else {
-          this.inc.push(nx, ny, nz, nl);
+    for (let l = 15; l > 0; l--) {
+      for (let h = 0; h < q.used[l]; h += 3) {
+        const cells = q.cells[l], x = cells[h], y = cells[h + 1], z = cells[h + 2], c = this.chunkAt(x, z);
+        if (!c) continue;
+        const si = (y >> 4) + SECTION_ZERO, i = ((y & 15) << 8) | ((z & 15) << 4) | (x & 15);
+        for (let d = 0; d < 6; d++) {
+          let nc: LightChunk | undefined = c, ns = si, j: number;
+          if (d === 0) { if ((x & 15) < 15) j = i + 1; else { nc = this.chunkAt(x + 1, z); j = i - 15; } }
+          else if (d === 1) { if ((x & 15) > 0) j = i - 1; else { nc = this.chunkAt(x - 1, z); j = i + 15; } }
+          else if (d === 2) { if ((z & 15) < 15) j = i + 16; else { nc = this.chunkAt(x, z + 1); j = i - 240; } }
+          else if (d === 3) { if ((z & 15) > 0) j = i - 16; else { nc = this.chunkAt(x, z - 1); j = i + 240; } }
+          else if (d === 4) { if ((y & 15) < 15) j = i + 256; else { ns = si + 1; j = i - 3840; if (ns >= SECTIONS_PER_CHUNK) continue; } }
+          else { if ((y & 15) > 0) j = i - 256; else { ns = si - 1; j = i + 3840; if (ns < 0) continue; } }
+          if (!nc) continue;
+          const na = nc.light[ns], nv = na ? na[j] : nc.lightFill[ns], nl = sky ? nv >> 4 : nv & 15;
+          if (nl === 0) continue;
+          const nx = x + DX[d], ny = y + DY[d], nz = z + DZ[d];
+          if (nl < l || (sky && d === 5 && l === 15 && nl === 15)) {
+            // What shines keeps its own light; when that is all it had, nothing went.
+            const s = nc.sections[ns], e = sky || !s ? 0 : LIGHT_EMISSION[s[j]];
+            if (e < nl) { this.write(nc, ns, j, sky, e); q.push(nl, nx, ny, nz); }
+            if (e > 1) this.inc.push(e, nx, ny, nz);
+          } else if (nl > 1) this.inc.push(nl, nx, ny, nz);
         }
       }
+      q.used[l] = 0;
     }
-    q.clear();
   }
 }
 

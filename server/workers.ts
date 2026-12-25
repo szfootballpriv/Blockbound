@@ -7,6 +7,9 @@ import { runTask, type ChunkTask, type ReadyChunk, type Terrain } from './chunkT
 interface Job { id: number; task: ChunkTask; done: (r: never) => void; fail: (e: Error) => void }
 
 /** Worker threads shared by every world. Without the built worker file (unit tests) the work is done in place. */
+/** A thread that has not gone by itself after this long is ended. */
+const STOP_MS = 5000;
+
 export class ChunkWorkers {
   private workers: Worker[] = [];
   private busy: number[] = [];
@@ -71,6 +74,11 @@ export class ChunkWorkers {
 
   async close(): Promise<void> {
     this.closing = true;
-    await Promise.all(this.workers.map((w) => w.terminate()));
+    // Each finishes what it is at and goes by itself: to end a thread in the middle of packing can bring down the whole process (Node asserts "close before init").
+    await Promise.all(this.workers.map((w) => new Promise<void>((done) => {
+      const late = setTimeout(() => { void w.terminate(); }, STOP_MS);
+      w.once('exit', () => { clearTimeout(late); done(); });
+      w.postMessage('stop');
+    })));
   }
 }

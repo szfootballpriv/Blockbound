@@ -72,7 +72,7 @@ describe('fire and lava in the Nether', () => {
   });
 
   it('fire on netherrack never goes out', () => {
-    const w = flatWorld(2), sim = new WorldSim(w, () => [], undefined, 7);
+    const w = flatWorld(2), sim = new WorldSim(w, () => [{ x: 3, y: 64, z: 3 }], undefined, 7); // (with nobody about, fire stays as it is: vanilla's rule fire_spread_radius_around_player)
     w.setBlock(0, 63, 0, B.NETHERRACK);
     w.setBlock(0, 64, 0, B.FIRE);
     w.setBlock(6, 64, 6, B.FIRE); // on grass

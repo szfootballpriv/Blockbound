@@ -336,6 +336,7 @@ describe('health, hunger and death', () => {
     p.inventory.setSlot(0, S('diamond', 3));
     p.inventory.setSlot(20, S('oak_log', 16));
     p.x = 30.5; p.y = 64; p.z = 30.5;
+    server.gamerules.set('respawn_radius', 0); // (10 blocks about it otherwise)
     server.damage(p, 25, 'generic');
     ticks(server, 2);
     expect(p.stats.dead).toBe(true);

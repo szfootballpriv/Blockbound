@@ -171,6 +171,14 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   clips of the last 16 seconds to 5 minutes, Fullbright, mouse buttons as keys, spears
   in PvP kits; three times the animals, and wild ones fight their rivals, mend after a meal and leave meat of
   their own. Results in [docs/STAGE8_7_REPORT.md](docs/STAGE8_7_REPORT.md).
+- **Stage 9, Redstone, Commands and Automation:** a signal engine with Java's timing: dust,
+  torches, levers, buttons, plates, repeaters, comparators, observers, targets, daylight
+  detectors, tripwire, lamps, note blocks and TNT; pistons that move blocks and people, slime and
+  honey; hoppers, dispensers and droppers; four kinds of rails and six minecarts; about forty
+  commands with colours, suggestions and Tab; three kinds of command blocks; pages in the
+  creative inventory. In the same update: Lifesteal and Hardcore servers, team fights against bots,
+  Shield Training, a recipe book, and online play that hides the way to the server.
+  Results in [docs/STAGE9_REPORT.md](docs/STAGE9_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image
@@ -233,7 +241,7 @@ Every key and mouse button below can be changed under Options > Key Binds.
 | Hotbar | 1 to 9, or the mouse wheel (as a spectator the wheel sets flying speed). Options > Mouse & Touch makes the wheel slower, faster or turns it off |
 | Inventory | E (armor slots and 2×2 crafting grid; shift-click moves stacks and puts armor on, right click splits, clicking outside the window throws) |
 | Recipe book | The green book beside a crafting grid: what you can make is on plain slots, what you cannot on red ones. Click lays a recipe out, Shift+click as many as there are, right click shows other ways to make it |
-| Chat (online) | T or Enter; Tab lists the players |
+| Chat and commands | T or Enter; / starts a command. Tab puts in what is proposed (without a slash it lists the players online), the arrows choose, Esc closes the list |
 | Pause | Esc (in bed: gets you up) |
 | Fullscreen | F11, or Options |
 | Coordinates | Top left; Options > Coordinates turns them off |
@@ -308,7 +316,13 @@ Right click (tap, left trigger) one to get in, Sneak (✕ on a touch screen, B o
 - **Hardcore**: survival locked to Hard with one life. After dying you can
   only spectate the world.
 - **Creative**: blocks break instantly, you have unlimited blocks, you can fly,
-  and the inventory shows every block, with a search box.
+  and the inventory shows every block, on pages by kind and with a search box.
+- **Commands**: in a world of your own they work if it was made with *Allow Commands* on
+  (Creative worlds are) or after switching them on in the game's Options; `/help` lists them. Online the owner and those with
+  *Commands: yes* may use them, and the owner sets for every command who may (Server > Commands).
+  Everyone may use `/help`, `/me`, `/msg` and the like.
+- **Command blocks** can be placed, opened and broken only in Creative by someone who may use commands. An owner can switch
+  them off for a server.
 
 - **PvP Bot** (its own entry on the main menu, no world is saved):
   - Easy, Normal, Hard and Expert differ in how the bot sees, aims and

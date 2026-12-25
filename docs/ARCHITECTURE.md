@@ -1381,6 +1381,27 @@ game's own physics allow. Neither rules nor mobs exist twice.
 - **Clips** (`src/clips/`): the canvas goes through WebCodecs into a ring of encoded pictures (`ring.ts`), the sound
   through an audio worklet; saving writes an MP4 from what is there (`mp4.ts`), nothing is encoded twice.
 
+### 8v. Stage 9: redstone, commands, command blocks
+
+- **What a block gives** (`world/signals.ts`) is worked out once per block state into flat tables (`KIND`, `WEAK`, `STRONG`,
+  `CONDUCTS`, `POWER_IN`): the engine and the mesher only look up. Every state is a block of its own (`world/redstoneBlocks.ts`,
+  `RS_STATE`, `rsBlock`), so that saves, the network and the renderer needed nothing new.
+- **The engine** (`server/redstone/engine.ts`) hears of every change through `World.setBlock`, tells the neighbours in vanilla's
+  order from a queue (never by recursion), and keeps scheduled ticks by time, priority and order. A field of dust is settled
+  in one pass (`dust.ts`): the new strengths are found from the strongest down and written once. `stats.told` counts the work.
+  Ticks waiting in a chunk are stored with it; what stands at the edge of the loaded world looks again when its neighbour is there (`LOOK_AGAIN`).
+- **Pistons** (`pistons.ts`, `world/moving.ts`): what moves is one object with its cells, not a block entity for each; while it is on its way its
+  cells hold `moving_piston`. Players are pushed by their own page with the same rules (`player/shove.ts`), and `MoveGuard` knows of it.
+- **Containers** (`server/containers.ts`): one way to look into and hand over things for hoppers, droppers, carts and comparators; every
+  transfer takes and gives in the same call.
+- **Rails and carts** (`world/rails.ts`, `mobs/carts.ts`, `server/mobs/cart.ts`): carts are vehicles of the mob manager. `rails.ts` is pure and shared.
+- **Commands** (`src/commands/`, `server/commands/`): a parser over a tree (`tree.ts`), arguments that read, propose and explain
+  themselves, selectors, and a `source` that says who asks, where, looking where and with what level. The page sends text and gets back
+  lines, suggestions and colours; nothing is run there. Levels: 0 everyone, 2 command blocks and those the owner lets, 3 administrators, 4 the owner.
+- **Game rules** (`game/gamerules.ts`) are read where they act; `GameRules.heard` tells the page of the few it has to know.
+- **Command blocks** (`server/commands/blocks.ts`) are one more part of the engine. A chain is followed at once in one tick, up to
+  `max_command_sequence_length` and never through the same block twice; each runs at most once a tick.
+
 ## 9. Inventory (`inventory/`)
 
 - 36 slots: 0–8 are the hotbar, 9–35 are the main inventory; slot 40 is the
@@ -1591,9 +1612,9 @@ the server: ticks by population, path finding, saving).
 
 - Mobs are those of `mobs/defs.ts`. Drowned carry no tridents or nautilus shells; skeletons do not turn into strays (no
   powder snow); cave spiders come only from spawn eggs (no mineshafts). Mobs hold items in the right hand only.
-- The creative inventory has no tabs. Its armor slots sit in a row under the
+- The creative inventory's armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
-  survival-inventory tab).
+  survival-inventory tab), and there are no saved hotbars.
 - Arrows do not stick visibly in mobs or players. Crossbows shoot only arrows (no fireworks), and players have no
   tipped arrows. Shields have no banners.
 - There is no third-person view of oneself.
@@ -1604,8 +1625,7 @@ the server: ticks by population, path finding, saving).
   eyes, and have no on-screen speed indicator (vanilla has none either).
 - Sounds are recordings of our own choosing, not Minecraft's: alike in kind and timing, not the same. There is no echo in
   caves (Java has none either), and rain is one loop shaped by the sky above, not a sound for each drop.
-- Bone meal does not work on sugar cane or cactus (as in vanilla) and has
-  no dispenser use (there are no dispensers). Big spruce trees (2x2
+- Bone meal does not work on sugar cane or cactus (as in vanilla). Big spruce trees (2x2
   spruce saplings) do not grow; 2x2 jungle and dark oak saplings do.
 - Sugar cane and cactus grow with a 1-in-16 chance per random tick instead of
   vanilla's 16-step age counter: the same average time, without 16 block
@@ -1615,7 +1635,9 @@ the server: ticks by population, path finding, saving).
 - There is no powder snow.
 - Beds come only in white, and there is no
   third-person view, so you never see yourself lying in one.
-- There are no redstone torches.
+- Redstone: no crafters, copper bulbs, sculk sensors, bells or lightning rods (their blocks are not in the game).
+  Commands for things the game does not have, or that need data packs (`function`, `schedule`, `data`, `bossbar`, `team`, `worldborder`,
+  `forceload`, `tick`), are not there, and `/fill` has no `strict`.
 - The Overworld's only structures are ruined portals: no villages or mineshafts, and no cave biomes (Deep Dark,
   lush caves) yet; the generator reserves stages for them. The world ends at y 255, not 319.
 - Translucent quads are sorted per section, not per face, so overlapping

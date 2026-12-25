@@ -37,6 +37,7 @@ describe('hardcore', () => {
     const { server, p, send, messages } = setup();
     p.inventory.setSlot(0, S('diamond', 3));
     p.x = 30.5; p.z = 30.5;
+    server.gamerules.set('respawn_radius', 0); // (10 blocks about it otherwise)
     server.damage(p, 40, 'generic');
     expect(p.stats.dead).toBe(true);
     expect(p.inventory.slots.every((s) => s === null)).toBe(true);

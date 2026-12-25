@@ -52,7 +52,7 @@ describe('commands', () => {
       expect(run('/time set 100', other)).toEqual(['Set the time to 100']);
       me.p.rank = 3;
       expect(run('/give @s stone')[0]).toContain('Unknown or incomplete');
-      expect(run('/kill @s')).toEqual(['Killed Steve']);
+      expect(run('/kill @s')).toEqual(['Steve was killed', 'Killed Steve']);
     });
     it('has none of the server ones where nobody keeps a server', () => { expect(run('/ban Alex')[0]).toContain('Unknown or incomplete command'); });
     it('tells other operators', () => {

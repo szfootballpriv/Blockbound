@@ -145,10 +145,12 @@ export class RemoteLink implements FrameSink {
     const { world, receive } = this.game!;
     switch (m.t) {
       case 'blocks':
+        world.light.hold(); // (many at once are lit once)
         for (let i = 0; i < m.d.length; i += 4) {
           const [x, y, z, id] = [m.d[i], m.d[i + 1], m.d[i + 2], m.d[i + 3]], job = this.unpacking.get(chunkKey(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE)));
           if (job) job.later.push(x, y, z, id); else this.setTruth(x, y, z, id);
         }
+        world.light.release();
         return;
       case 'unload':
         for (let i = 0; i < m.d.length; i += 2) { this.unpacking.delete(chunkKey(m.d[i], m.d[i + 1])); world.removeChunk(m.d[i], m.d[i + 1]); }

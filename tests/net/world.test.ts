@@ -84,7 +84,7 @@ describe('one world for everyone', () => {
     await until(() => a.count('blockbound:dirt') + b.count('blockbound:dirt') > had, 4000);
     await wait(300);
     expect(a.count('blockbound:dirt') + b.count('blockbound:dirt')).toBe(had + 1);
-    expect(a.items.size + b.items.size).toBe(0);
+    expect([...a.items.values(), ...b.items.values()].map((i: any) => i.stack?.item)).toEqual([]);
   }, 12_000);
 
   it('a chest both have open: what one takes is gone for the other, and nothing doubles', async () => {
@@ -147,6 +147,7 @@ describe('one world for everyone', () => {
     const d = await until(() => b.of('death')[0]);
     expect(d.message).toBe('Mason was slain by Digger');
     await until(() => a.notice('system').some((n) => n.text === 'Mason was slain by Digger'));
+    await until(() => b.stats?.dead); // (the news of the death can be here a moment before)
     b.now({ t: 'respawn' });
     await until(() => b.stats && !b.stats.dead && b.stats.health === 20);
     expect(room.seats.get(a.info.playerId)!.account.totals.playerKills).toBe(1);

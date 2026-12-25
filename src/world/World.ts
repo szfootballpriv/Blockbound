@@ -119,6 +119,7 @@ export class World {
     const key = chunkKey(cx, cz);
     const c = this.chunks.get(key);
     if (!c) return undefined;
+    this.light.settle();
     this.chunks.delete(key);
     this.changes++;
     this.lastX = NaN;
@@ -223,6 +224,7 @@ export class World {
     const blocks = new Uint16Array(PAD_VOLUME);
     const light = new Uint8Array(PAD_VOLUME);
     const biomes = new Uint8Array(PAD_AREA);
+    this.light.settle();
     const baseY = sy * SECTION_SIZE;
     for (let dz = -1; dz <= 1; dz++) {
       for (let dx = -1; dx <= 1; dx++) {

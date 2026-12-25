@@ -87,6 +87,12 @@ describe('dispensers and droppers', () => {
     pulse(5, 66, 6);
     expect(r.get(6, 66, 5)).not.toBe(B.WATER);
     expect(c.items[0]).toEqual(item('water_bucket'));
+    // Crops, dust and torches in the way are washed out of it, and lie there.
+    r.set(6, 65, 5, B.FARMLAND[7]); r.set(6, 66, 5, B.WHEAT[7]); pulse(5, 66, 6);
+    expect([r.name(6, 66, 5), c.items[0]]).toEqual(['water', item('bucket')]);
+    expect(lying().some((l) => l.endsWith(' wheat'))).toBe(true);
+    r.server.entities.items.clear(); pulse(5, 66, 6);
+    expect(c.items[0]).toEqual(item('water_bucket'));
     // Out of a pile of buckets, the full one goes beside the rest.
     r.run(60);
     c.items[0] = item('bucket', 3);
