@@ -1,6 +1,7 @@
 import type { WorldMeta } from '../save/WorldStorage';
 import { GAME_VERSION } from '../version';
-import { CLIP_LENGTHS, clipName } from '../clips/lengths';
+import { clipName } from '../clips/lengths';
+import { modCards } from './Mods';
 import { DIFFICULTIES, type Difficulty, type GameMode } from '../game/protocol';
 import { SETTING_LIMITS, defaultSettings, isTouchDevice, type Settings } from '../game/settings';
 import { isFlat } from '../world/constants';
@@ -79,6 +80,8 @@ export interface MenuActions {
   waypoints(): void;
   /** Can this browser record, and save what it has. */
   canClip(): boolean;
+  /** The saved clips. */
+  gallery(back: () => void): void;
   saveClip(): void;
   saveAndQuit(): void;
   settingsChanged(s: Settings, key: keyof Settings): void;
@@ -87,6 +90,8 @@ export interface MenuActions {
   /** Let a volume be heard, after its slider moved. */
   previewSound(of: SoundCategory | 'music' | 'master'): void;
 }
+
+const EXTRAS = '<div class="btn-row"><button class="btn half" data-action="mods">Mods...</button><button class="btn half" data-action="gallery">Gallery...</button></div>';
 
 /**
  * All full-screen menus. Exactly one screen is visible at a time; the HUD and
@@ -145,6 +150,7 @@ export class Menus {
       <button class="btn" data-action="multiplayer">Multiplayer</button>
       <button class="btn" data-action="pvp">PvP Bot</button>
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="skins">Skins...</button></div>
+      <div class="btn-row"><button class="btn half" data-action="mods">Mods...</button><button class="btn half" data-action="gallery">Gallery...</button></div>
       ${this.saveNotice ? `<div class="save-notice" data-testid="save-notice">${esc(this.saveNotice)}</div>` : ''}
       <div class="version">${GAME_VERSION}</div>
       <div class="footer-note">Not affiliated with Mojang or Microsoft</div>`, { dirt: true, id: 'main' });
@@ -153,6 +159,7 @@ export class Menus {
     el.querySelector('[data-action=pvp]')!.addEventListener('click', () => this.actions.pvp());
     el.querySelector('[data-action=skins]')!.addEventListener('click', () => this.actions.skins());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.mainMenu()));
+    this.extras(el, () => this.mainMenu(), false);
   }
 
   async worldList(): Promise<void> {
@@ -301,11 +308,13 @@ export class Menus {
       <div class="btn-row"><button class="btn half" data-action="players">Players...</button><button class="btn half" data-action="friends">Friends...${asks ? `<b class="net-badge">${asks}</b>` : ''}</button></div>
       ${act.kit ? '<div class="btn-row"><button class="btn half" data-action="kit">Edit Kit...</button><button class="btn half" data-action="server">Server...</button></div>' : act.waypoints ? '<div class="btn-row"><button class="btn half" data-action="waypoints">Waypoints...</button><button class="btn half" data-action="server">Server...</button></div>' : '<button class="btn" data-action="server">Server...</button>'}
       <div class="btn-row"><button class="btn half" data-action="options">Options...</button><button class="btn half" data-action="controls">Controls...</button></div>
+      ${EXTRAS}
       ${this.clipButton()}
       <button class="btn" data-action="leave">Disconnect</button>`, { dim: true, id: 'pause' });
     el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(back));
+    this.extras(el, back, true);
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(back, true));
     for (const k of ['players', 'friends', 'server', 'leave', 'kit', 'waypoints'] as const) el.querySelector(`[data-action=${k}]`)?.addEventListener('click', () => act[k]!());
   }
@@ -328,6 +337,10 @@ export class Menus {
     el.querySelector('[data-action=stay]')!.addEventListener('click', back);
     die.addEventListener('click', () => { clearInterval(clock); leave(); });
   }
+  private extras(el: HTMLElement, back: () => void, inGame: boolean): void {
+    el.querySelector('[data-action=mods]')!.addEventListener('click', () => this.mods(back, inGame));
+    el.querySelector('[data-action=gallery]')!.addEventListener('click', () => this.actions.gallery(back));
+  }
   private clipButton(): string { const s = this.settings().clips; return s && this.actions.canClip() ? `<button class="btn" data-action="clip">Save Clip (Last ${clipName(s)})</button>` : ''; }
 
   /** `match`: what a match's menu offers in place of saving (see PvpMenus). */
@@ -337,6 +350,7 @@ export class Menus {
       <p class="mc-text" style="color:#a0a0a0;margin-top:0">${esc(worldName)}</p>
       <button class="btn" data-action="resume">Back to Game</button>
       <button class="btn" data-action="options">Options...</button>
+      ${EXTRAS}
       ${match ? '<button class="btn" data-action="controls">Controls...</button>' : '<div class="btn-row"><button class="btn half" data-action="controls">Controls...</button><button class="btn half" data-action="waypoints">Waypoints...</button></div>'}
       ${this.clipButton()}
       ${match ? `<div class="btn-row"><button class="btn half" data-action="restart">Restart ${match.what ?? 'Match'}</button><button class="btn half" data-action="setup">Change Setup</button></div>
@@ -344,6 +358,7 @@ export class Menus {
     el.querySelector('[data-action=resume]')!.addEventListener('click', () => this.actions.resume());
     el.querySelector('[data-action=options]')!.addEventListener('click', () => this.actions.options(() => this.pause(worldName, match)));
     el.querySelector('[data-action=controls]')!.addEventListener('click', () => this.controls(() => this.pause(worldName, match), true));
+    this.extras(el, () => this.pause(worldName, match), true);
     el.querySelector('[data-action=clip]')?.addEventListener('click', () => this.actions.saveClip());
     if (match) for (const k of ['restart', 'setup', 'leave'] as const) el.querySelector(`[data-action=${k}]`)!.addEventListener('click', () => match[k]());
     else {
@@ -362,7 +377,7 @@ export class Menus {
         <p>Press ${esc(k('jump'))} twice to fly in creative, ${esc(k('sneak'))} or ${esc(k('flyDown'))} to go down again.</p>
         <p>Hold ${esc(k('sprint'))} to sprint, or press ${esc(k('forward'))} twice.</p>
         <p>Hold ${esc(k('use'))} to eat, draw a bow, load a crossbow or raise a shield.</p>
-        <p>With Clips switched on in Options, ${esc(k('clip'))} saves the last stretch of the game as a video.</p>
+        <p>With Clips switched on in Mods, ${esc(k('clip'))} saves the last stretch of the game as a video. It is kept in the Gallery, to watch and to share.</p>
         <p>${esc(k('waypoints'))} opens your waypoints: places to find again, with a sign and a beam of light over each. Where you died last is among them.</p>
         <p>The wheel goes along the hotbar. Ctrl+${esc(k('drop'))} drops the whole stack.</p>
         <p>In the inventory, point at a slot and press ${hotbarKeys(this.keys)}, ${esc(k('swapHands'))} or ${esc(k('drop'))} to move or drop what is in it.</p>`, touch = `
@@ -414,11 +429,11 @@ export class Menus {
     const { slider, toggle, link } = this.optionControls(grid, s);
     const onOff = (v: boolean) => (v ? 'ON' : 'OFF');
     slider('fov', (v) => `FOV: ${v === 70 ? 'Normal' : v === 110 ? 'Quake Pro' : v}`, 1);
+    link('mods', 'Mods...', () => this.mods(() => this.options(back, inGame), inGame));
     link('sounds', 'Music & Sounds...', () => this.soundOptions(() => this.options(back, inGame), inGame));
     slider('renderDistance', (v) => `Render Distance: ${v} chunks`, 1);
     slider('sensitivity', (v) => `Sensitivity: ${v === 0 ? '*yawn*' : v === 1 ? 'HYPERSPEED!!!' : Math.round(v * 200) + '%'}`, 0.01);
     slider('brightness', (v) => `Brightness: ${v === 0 ? 'Moody' : v === 1 ? 'Bright' : '+' + Math.round(v * 100) + '%'}`, 0.01);
-    toggle('fullbright', (v) => `Fullbright: ${onOff(v)}`, (v) => !v);
     slider('renderScale', (v) => `Render Scale: ${Math.round(v * 100)}%`, 0.05);
     toggle('dynamicResolution', (v) => `Dynamic Resolution: ${onOff(v)}`, (v) => !v);
     slider('guiScale', (v) => `GUI Scale: ${v === 0 ? 'Auto' : v}`, 1);
@@ -431,15 +446,6 @@ export class Menus {
     toggle('entityShadows', (v) => `Entity Shadows: ${onOff(v)}`, (v) => !v);
     slider('damageTilt', (v) => `Damage Tilt: ${v === 0 ? 'OFF' : Math.round(v * 100) + '%'}`, 0.01);
     toggle('fovEffects', (v) => `FOV Effects: ${onOff(v)}`, (v) => !v);
-    toggle('showCoords', (v) => `Coordinates: ${onOff(v)}`, (v) => !v);
-    toggle('showArmor', (v) => `Armor Durability: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
-    toggle('showEffectTimes', (v) => `Potion Timers: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
-    toggle('showCombat', (v) => `Combat Timer: ${v ? 'Shown' : 'Hidden'}`, (v) => !v);
-    toggle('waypoints', (v) => `Waypoints: ${v === 'beams' ? 'Signs and Beams' : v === 'signs' ? 'Signs Only' : 'OFF'}`, (v) => (v === 'beams' ? 'signs' : v === 'signs' ? 'off' : 'beams'));
-    toggle('lowFire', (v) => `Low Fire: ${onOff(v)}`, (v) => !v);
-    toggle('showFps', (v) => `Show FPS: ${onOff(v)}`, (v) => !v);
-    toggle('clips', (v) => (this.actions.canClip() ? `Clips: ${v ? `Last ${clipName(v)}` : 'OFF'}` : 'Clips: Not Available'), (v) => CLIP_LENGTHS[(CLIP_LENGTHS.indexOf(v as 0) + 1) % CLIP_LENGTHS.length]);
-    grid.querySelector<HTMLButtonElement>('[data-setting=clips]')!.disabled = !this.actions.canClip();
     toggle('toggleSneak', (v) => `Sneak: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     toggle('toggleSprint', (v) => `Sprint: ${v ? 'Toggle' : 'Hold'}`, (v) => !v);
     const diff = inGame ? this.actions.difficulty() : null;
@@ -479,6 +485,17 @@ export class Menus {
       }
       this.options(back, inGame);
     });
+  }
+
+  /** The built-in helpers, each a card with a switch. */
+  mods(back: () => void, inGame: boolean): void {
+    const s = this.settings(), el = this.show(`
+      <h2>Mods</h2>
+      <div class="mod-grid" data-grid></div>
+      <div class="btn-row"><button class="btn half" data-action="gallery">Gallery...</button><button class="btn half" data-action="done" data-main>Done</button></div>`, { dirt: !inGame, dim: inGame, id: 'mods' });
+    modCards(el.querySelector('[data-grid]')!, s, (key) => this.actions.settingsChanged(s, key), new Set(this.actions.canClip() ? [] : ['clips'] as const));
+    el.querySelector('[data-action=gallery]')!.addEventListener('click', () => this.actions.gallery(() => this.mods(back, inGame)));
+    el.querySelector('[data-action=done]')!.addEventListener('click', back);
   }
 
   /** Volumes, each heard as its slider moves; muting; how often there is music; every sound there is, and who made them. */
