@@ -487,6 +487,8 @@ export type ServerMessage =
   | { t: 'fx'; kind: FxKind; x: number; y: number; z: number; id?: string; count?: number }
   /** You lie in the bed whose head is at (x, y, z), facing from foot to head. */
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
+  /** In which structure of the land you are now, for how the air sounds there; null: in none. */
+  | { t: 'place'; name: string | null }
   /** An elder guardian's face, and its curse. */
   | { t: 'curse' }
   /** You got out of bed; `slept` when the night was skipped. */

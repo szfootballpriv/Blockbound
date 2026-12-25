@@ -40,6 +40,24 @@ describe('who comes by itself where a structure stands', () => {
     expect(slow.at('monster', 5 * HAUNT_FIELD, 64, 0)).toBeNull();
   });
 
+  it('whoever comes into one is told so once, and once more on leaving; a village is no such place', () => {
+    const f = field(), places: Record<string, { name: string; boxes: { x0: number; y0: number; z0: number; x1: number; y1: number; z1: number }[] }[]> = { '0,0': [{ name: 'stronghold', boxes: [{ x0: 10, y0: 60, z0: 0, x1: 14, y1: 70, z1: 8 }] }] };
+    f.server.mobs.haunts = new Haunts(async (fx, fz) => places[`${fx},${fz}`] ?? []);
+    const told = () => (f.a.msgs as { t: string; name?: string | null }[]).filter((m) => m.t === 'place').map((m) => m.name);
+    f.server.mobs.haunts.where(1, 64, 1);
+    return new Promise((r) => setTimeout(r)).then(() => {
+      f.run(41);
+      expect(told()).toEqual([null]);
+      f.a.p.x = 14.9; f.run(41);
+      expect(told()).toEqual([null, 'stronghold']);
+      f.a.p.x = 15.1; f.run(41);
+      expect(told()).toEqual([null, 'stronghold', null]);
+      const h = land.haunts(...([find('mansion').heart[0], find('mansion').heart[2]].map((v) => Math.floor(v / HAUNT_FIELD)) as [number, number]));
+      expect(h.map((p) => p.name)).toContain('mansion');
+      expect(h.map((p) => p.name)).not.toContain('village');
+    });
+  });
+
   it('a pillager comes by day on open ground, only not by a lamp; a guardian only in water', () => {
     const f = field(), s = f.server.mobs.spawner;
     f.server.sim.time.day = 6000;

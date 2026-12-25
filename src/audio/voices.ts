@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['iron_golem', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;

@@ -160,6 +160,8 @@ export interface ServerPlayer {
   xpDelay: number;
   /** The block it last stepped onto. */
   lastCell: string;
+  /** The structure one was last told to be in; undefined: told nothing yet. */
+  place?: string | null;
   /** Tick a level-up last rang. */
   levelRang: number;
   /** Items that cannot be used until the given tick. */
@@ -677,7 +679,7 @@ export class GameServer {
     // Whoever comes from another dimension knows nothing of this one yet.
     p.tracked.clear(); p.others.clear(); p.sent.spawners.clear(); p.sent.blockData.clear();
     p.sent.stats = null;
-    p.lastCell = ''; p.tickX = p.tickZ = NaN;
+    p.lastCell = ''; p.tickX = p.tickZ = NaN; p.place = undefined;
     p.breaking = null; p.late.length = 0;
     p.portal = { time: 0, wait: p.portal.wait };
     if (p.portal.wait > 0) p.send({ t: 'portalRest' });
@@ -730,7 +732,7 @@ export class GameServer {
     for (const e of this.redstone.host.weights()) if (all || !(e instanceof Mob) || e.x !== e.sentX || e.y !== e.sentY || e.z !== e.sentZ) this.redstone.tread(e);
     this.portals.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
-    if (this.tickCount % 20 === 0) this.tickInhabited();
+    if (this.tickCount % 20 === 0) { this.tickInhabited(); this.tellPlaces(); }
     if (this.world.border !== Infinity) for (const p of this.players.values()) if (!p.stats.dead) this.keepInside(p);
     for (const p of this.players.values()) this.tickPlayer(p);
     this.maps.tick(this);
@@ -1932,6 +1934,14 @@ export class GameServer {
    * Back inside the border, whatever took them past it: a spectator's flight,
    * a ride, a portal, or a border that came closer.
    */
+  /** Tells everybody when they come into a structure or leave it. */
+  private tellPlaces(): void {
+    if (this.mobs.haunts) for (const p of this.players.values()) {
+      const at = this.mobs.haunts.where(p.x, p.y + 0.5, p.z);
+      if (at !== undefined && at !== p.place) p.send({ t: 'place', name: p.place = at });
+    }
+  }
+
   private keepInside(p: ServerPlayer): void {
     const most = this.world.border - PLAYER_WIDTH / 2;
     if (Math.abs(p.x) <= most + 1e-3 && Math.abs(p.z) <= most + 1e-3) return;

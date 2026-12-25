@@ -548,6 +548,9 @@ export class Game {
       case 'message':
         this.hooks.toast(msg.text);
         break;
+      case 'place':
+        this.ear.place = msg.name;
+        break;
       case 'curse':
         // vanilla ClientboundGameEventPacket GUARDIAN_ELDER_EFFECT: its face, and its voice in one's ear.
         this.curse.show();

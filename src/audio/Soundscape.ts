@@ -13,10 +13,21 @@ export interface Surroundings {
   /** Light at a spot, 0 to 15 each. */
   light(x: number, y: number, z: number): { sky: number; block: number };
   solid(x: number, y: number, z: number): boolean;
-  /** What stands about: 'fortress', 'bastion' or neither, counted from the blocks around. */
-  masonry: 'nether_fortress' | 'bastion_remnant' | null;
+  /** What stands about: in the Nether counted from the blocks around, in the Overworld as the server says. */
+  masonry: Hall | null;
 }
 
+/** Places with an air of their own. */
+export type Hall = 'nether_fortress' | 'bastion_remnant' | 'ancient_city' | 'trial_chambers' | 'stronghold' | 'monument' | 'mansion' | 'temple' | 'mineshaft';
+/** The air of a structure of the land, by its name; the others sound like the land they stand in. */
+export const HALLS: Record<string, Hall> = {
+  ancient_city: 'ancient_city', trial_chambers: 'trial_chambers', stronghold: 'stronghold', ocean_monument: 'monument',
+  mansion: 'mansion', desert_pyramid: 'temple', jungle_temple: 'temple', old_vault: 'temple', mineshaft: 'mineshaft',
+};
+/** What is heard now and then in some of them: how likely in a tick, and from how far. */
+const STIRS: Partial<Record<Hall, [SoundName, number, number]>> = {
+  ancient_city: ['ambient.ancient_city.additions', 0.004, 14], trial_chambers: ['ambient.trial_chambers.additions', 0.004, 12], mineshaft: ['ambient.mineshaft.additions', 0.003, 12],
+};
 const NETHER = ['nether_wastes', 'crimson_forest', 'warped_forest', 'soul_sand_valley', 'basalt_deltas'] as const;
 /** vanilla AmbientMoodSettings.LEGACY_CAVE_SETTINGS and the Nether's: how long the dark takes to make itself heard. */
 const MOOD_TICKS = 6000, MOOD_REACH = 8;
@@ -39,7 +50,10 @@ export class Soundscape {
   tick(s: Surroundings): void {
     const snd = this.sound, biome = s.nether ? NETHER.find((n) => n === s.biome) ?? 'nether_wastes' : null;
     snd.setLoop('biome', biome && `ambient.${biome}.loop`, s.underwater ? 0.35 : 1, 2.5);
-    snd.setLoop('masonry', s.masonry && `ambient.${s.masonry}.loop`, 0.8, 3);
+    // (An old mine has no hum of its own: only what creaks in it.)
+    snd.setLoop('masonry', s.masonry && s.masonry !== 'mineshaft' ? `ambient.${s.masonry}.loop` : null, 0.8, 3);
+    const stir = s.masonry && STIRS[s.masonry];
+    if (stir && this.rand() < stir[1]) this.about(s, stir[0], 0.8, stir[2]);
     if (biome && this.rand() < ADDITION_CHANCE) this.about(s, `ambient.${biome}.additions`, 1, 9);
     this.dark(s, biome);
     this.sea(s);

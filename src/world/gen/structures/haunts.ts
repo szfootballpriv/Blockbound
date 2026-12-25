@@ -1,11 +1,14 @@
 import type { Structures } from './index';
 import type { Box } from './page';
 
-/** Where structures stand that have a say in who comes there by itself (server/mobs/haunts.ts), field by field of so many blocks. */
+/** Where structures stand that have a say in who comes there by itself and in how the air sounds (server/mobs/haunts.ts), field by field of so many blocks. */
 export const HAUNT_FIELD = 128;
 export interface HauntPlace { name: string; boxes: Box[] }
 /** Those that count in all of their bounds, and those that count only in their rooms. */
-const WHOLE: Record<string, boolean> = { pillager_outpost: true, witch_hut: false, ocean_monument: true, ancient_city: true, trial_chambers: false }, NAMES = Object.keys(WHOLE);
+const WHOLE: Record<string, boolean> = {
+  pillager_outpost: true, witch_hut: false, ocean_monument: true, ancient_city: true, trial_chambers: false,
+  mansion: true, stronghold: false, mineshaft: false, desert_pyramid: true, jungle_temple: true, old_vault: false,
+}, NAMES = Object.keys(WHOLE);
 
 export function hauntsIn(s: Structures | null, fx: number, fz: number): HauntPlace[] {
   if (!s) return [];

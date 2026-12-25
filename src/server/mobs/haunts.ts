@@ -1,5 +1,6 @@
 import type { MobCategory } from '../../mobs/defs';
 import { HAUNT_FIELD, type HauntPlace } from '../../world/gen/structures/haunts';
+import type { Box } from '../../world/gen/structures/page';
 import type { SpawnEntry } from './spawner';
 
 /**
@@ -16,6 +17,7 @@ const HAUNTS: Record<string, { monsters: SpawnEntry[]; /** No squid and fish in 
   trial_chambers: { monsters: [], dry: true },
 };
 const NONE: SpawnEntry[] = [], KEEP = 256;
+const within = (boxes: readonly Box[], x: number, y: number, z: number): boolean => boxes.some((b) => x >= b.x0 && x < b.x1 + 1 && y >= b.y0 && y < b.y1 + 1 && z >= b.z0 && z < b.z1 + 1);
 
 export class Haunts {
   private readonly known = new Map<string, HauntPlace[] | null>();
@@ -37,10 +39,15 @@ export class Haunts {
     const places = this.places(Math.floor(x / HAUNT_FIELD), Math.floor(z / HAUNT_FIELD));
     if (!places) return NONE;
     for (const { name, boxes } of places) {
-      if (!boxes.some((b) => x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1 && z >= b.z0 && z <= b.z1)) continue;
+      if (!HAUNTS[name] || !within(boxes, x, y, z)) continue;
       if (category === 'monster') return HAUNTS[name].monsters;
       if (HAUNTS[name].dry) return NONE;
     }
     return null;
+  }
+  /** In which of them is somebody? Undefined while that is still being found out. */
+  where(x: number, y: number, z: number): string | null | undefined {
+    const places = this.places(Math.floor(x / HAUNT_FIELD), Math.floor(z / HAUNT_FIELD));
+    return places ? places.find((p) => within(p.boxes, x, y, z))?.name ?? null : undefined;
   }
 }

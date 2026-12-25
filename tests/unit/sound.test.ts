@@ -3,7 +3,7 @@ import { ALL_SOUNDS, SOUND_CATEGORIES, hasSound, heard, variantCount, type PlayO
 import { blockSounds, clickSound, openSound } from '../../src/audio/blocks';
 import { fxSounds } from '../../src/audio/effects';
 import { QUIET, ambientOf, mobCategory, mobKey, mobSays, mobStep, mobSwim, mobTurns, type Speaker } from '../../src/audio/voices';
-import { Soundscape, type Surroundings } from '../../src/audio/Soundscape';
+import { HALLS, Soundscape, type Surroundings } from '../../src/audio/Soundscape';
 import { UiSounds } from '../../src/audio/UiSounds';
 import { MUSIC } from '../../src/audio/music';
 import type { SoundName } from '../../src/audio/names';
@@ -227,6 +227,17 @@ describe('the air', () => {
     expect(e.loops.get('masonry')!.name).toBe('ambient.nether_fortress.loop');
     a.hush();
     expect(e.loops.size).toBe(0);
+  });
+  it('old places have an air of their own, and something stirs in the deep ones', () => {
+    for (const [name, hall] of Object.entries(HALLS)) {
+      const e = ears(), a = new Soundscape(e.engine);
+      for (let i = 0; i < 4000; i++) a.tick(place({ masonry: hall }));
+      const hum = e.loops.get('masonry')?.name;
+      expect(hum, name).toBe(hall === 'mineshaft' ? undefined : `ambient.${hall}.loop`);
+      if (hum) expect(hasSound(hum as SoundName), name).toBe(true);
+      const deep = ['ancient_city', 'trial_chambers', 'mineshaft'].includes(hall);
+      expect(new Set(e.names), name).toEqual(new Set(deep ? [`ambient.${hall}.additions`] : []));
+    }
   });
   it('there is music for the Overworld, the Nether and the menu, and a piece on every disc', () => {
     for (const g of ['overworld', 'nether', 'menu'] as const) expect(MUSIC.filter((m) => m.group === g).length, g).toBeGreaterThanOrEqual(2);

@@ -1,5 +1,5 @@
 import type { PlayOptions, SoundCategory, SoundEngine } from '../audio/SoundEngine';
-import { Soundscape } from '../audio/Soundscape';
+import { HALLS, Soundscape } from '../audio/Soundscape';
 import { blockSounds } from '../audio/blocks';
 import { fxSounds } from '../audio/effects';
 import { mobCategory, mobSays, mobSound, mobStep, mobSwim, mobTurns, type Speaker } from '../audio/voices';
@@ -47,6 +47,8 @@ export class GameSounds {
   /** How much of a fortress and of a bastion there is around, smoothed. */
   private around = [0, 0];
   private masonry: 'nether_fortress' | 'bastion_remnant' | null = null;
+  /** The structure of the Overworld one is in, as the server says. */
+  place: string | null = null;
   private hum = 0;
 
   constructor(private snd: SoundEngine | undefined, private world: () => World) {
@@ -332,7 +334,7 @@ export class GameSounds {
     this.foresee(w, bx, by, bz);
     if (nether) this.survey(w, bx, by, bz); else { this.masonry = null; this.around = [0, 0]; }
     this.scape.tick({
-      x, y, z, biome: biome.name.replace('blockbound:', ''), nether, underwater, masonry: this.masonry,
+      x, y, z, biome: biome.name.replace('blockbound:', ''), nether, underwater, masonry: nether ? this.masonry : (this.place && HALLS[this.place]) || null,
       rain: biome.precipitation === 'rain' && !isColdAt(biome, by) ? rain : 0,
       sky: w.getSkyLight(bx, Math.min(MAX_Y - 1, Math.max(w.minY, by)), bz) / 15,
       light: (lx, ly, lz) => (inside(ly) ? { sky: w.getSkyLight(lx, ly, lz), block: w.getBlockLight(lx, ly, lz) } : { sky: 15, block: 15 }),
@@ -357,6 +359,6 @@ export class GameSounds {
 
   /** The world falls silent: paused, left, or on the way elsewhere. */
   hush(): void { this.scape?.hush(); }
-  leave(): void { this.snd?.stopWorld(); }
+  leave(): void { this.place = null; this.snd?.stopWorld(); }
 }
 
