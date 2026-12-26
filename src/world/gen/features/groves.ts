@@ -161,23 +161,84 @@ export function poplar(t: TreeSpec, w: TreeWriter, r: Dice): void {
     }
   }
   if (r.next() < 0.4) for (let i = 1 + r.int(3); i > 0; i--) { const [facing, dx, dz] = SIDES[r.int(4)], y = t.y + r.int(Math.max(1, low - t.y)); w.vine(t.x + dx, y, t.z + dz, B.stBlock({ kind: 'shelf_mushroom', facing, age: r.int(2) })); }
-  // The leaves it has lost lie about it.
-  if (t.litter && w.floor) for (let i = 0; i < 40; i++) {
-    const x = t.x + r.int(9) - 4, z = t.z + r.int(9) - 4, y = w.floor(x, z, t.y + 2) + 1;
+}
+
+/** What a tree has lost lies about it (vanilla PlaceOnGroundDecorator). */
+export function litter(t: TreeSpec, w: TreeWriter, r: Dice): void {
+  if (!w.floor) return;
+  for (let i = 0; i < 40; i++) {
+    const x = t.x + r.int(5) - r.int(5), z = t.z + r.int(5) - r.int(5), y = w.floor(x, z, t.y + 2) + 1;
     if (Math.abs(y - t.y) < 3) w.vine(x, y, z, B.stBlock({ kind: 'petals', of: 'leaf_litter', facing: SIDES[r.int(4)][0], amount: 1 + r.int(4) }));
   }
 }
 
-/** A poplar that has come down: its stump, and its trunk along the ground (vanilla FallenTreeFeature). */
-export function fallenPoplar(t: TreeSpec, w: TreeWriter, r: Dice): void {
-  const log = B.POPLAR_LOG, [, dx, dz] = SIDES[r.int(4)], len = 4 + r.int(4), far = 2 + r.int(2), lying = dx ? ends(log) : ways(log);
+/** A poplar that has come down: its stump, and its trunk along the ground (vanilla FallenTreeFeature), with shelf mushrooms on it. */
+export function fallenPoplar(t: TreeSpec, w: TreeWriter, r: Dice): void { fallenTree(t, w, r, B.POPLAR_LOG, true); }
+
+/** vanilla FallenTreeFeature: a stump, and a little way off the trunk that lies where it fell, mushrooms growing on it. */
+export function fallenTree(t: TreeSpec, w: TreeWriter, r: Dice, log: number, shelves = false): void {
+  const [, dx, dz] = SIDES[r.int(4)], len = 4 + r.int(4), far = 2 + r.int(2), lying = dx ? ends(log) : ways(log);
   w.log(t.x, t.y, t.z, log); w.ground(t.x, t.y - 1, t.z);
   const y = (w.floor?.(t.x + dx * far, t.z + dz * far, t.y + 2) ?? t.y - 1) + 1;
   for (let i = 0; i < len; i++) { const f = w.floor?.(t.x + dx * (far + i), t.z + dz * (far + i), t.y + 2) ?? t.y - 1; if (f >= y || f < y - 3) return; }
   for (let i = 0; i < len; i++) {
     const x = t.x + dx * (far + i), z = t.z + dz * (far + i);
     w.log(x, y, z, lying);
-    if (r.next() < 0.1) w.vine(x, y + 1, z, B.BROWN_MUSHROOM);
-    if (r.next() < 0.3) { const s = r.int(2) * 2 - 1, [facing] = SIDES.find(([, a, c]) => a === (dz ? s : 0) && c === (dx ? s : 0))!; w.vine(x + (dz ? s : 0), y, z + (dx ? s : 0), B.stBlock({ kind: 'shelf_mushroom', facing, age: r.int(2) })); }
+    if (r.next() < 0.1) w.vine(x, y + 1, z, r.next() < 0.33 ? B.RED_MUSHROOM : B.BROWN_MUSHROOM);
+    if (r.next() < 0.3 && shelves) { const s = r.int(2) * 2 - 1, [facing] = SIDES.find(([, a, c]) => a === (dz ? s : 0) && c === (dx ? s : 0))!; w.vine(x + (dz ? s : 0), y, z + (dx ? s : 0), B.stBlock({ kind: 'shelf_mushroom', facing, age: r.int(2) })); }
+  }
+}
+
+/** vanilla GiantTrunkPlacer and MegaPineFoliagePlacer: a trunk two wide, with leaves over all its length (spruce) or at the top alone (pine), podzol about its foot. */
+export function megaSpruce(t: TreeSpec, w: TreeWriter, r: Dice, pine: boolean): void {
+  const crown = pine ? 3 + r.int(5) : 13 + r.int(5), top = t.y + t.height;
+  let was = 0;
+  for (let y = top - crown; y <= top; y++) {
+    const down = top - y, out = Math.floor(down / crown * 3.5), rad = down > 0 && out === was && (y & 1) === 0 ? out + 1 : out;
+    was = out;
+    for (let c = -rad; c <= rad + 1; c++) for (let a = -rad; a <= rad + 1; a++) {
+      const ax = a < 0 ? -a : Math.max(0, a - 1), az = c < 0 ? -c : Math.max(0, c - 1);
+      if (ax + az >= 7 || ax * ax + az * az > rad * rad) continue;
+      w.leaf(t.x + a, y, t.z + c, B.SPRUCE_LEAVES);
+    }
+  }
+  for (const [a, c] of [[0, 0], [1, 0], [0, 1], [1, 1]]) { w.ground(t.x + a, t.y - 1, t.z + c); for (let i = 0; i < t.height - (a + c > 0 ? r.int(2) : 0); i++) w.log(t.x + a, t.y + i, t.z + c, B.SPRUCE_LOG); }
+  const round = (x: number, z: number) => { for (let c = -2; c <= 2; c++) for (let a = -2; a <= 2; a++) if (Math.abs(a) !== 2 || Math.abs(c) !== 2) { const y = w.floor?.(x + a, z + c, t.y + 2) ?? t.y - 1; if (Math.abs(y - t.y + 1) < 4) w.mass?.(x + a, y, z + c, B.PODZOL, true); } };
+  round(t.x - 1, t.z - 1); round(t.x + 2, t.z - 1); round(t.x - 1, t.z + 2); round(t.x + 2, t.z + 2);
+  for (let i = 0; i < 5; i++) { const n = r.int(64), a = n % 8, c = n >> 3; if (a === 0 || a === 7 || c === 0 || c === 7) round(t.x - 3 + a, t.z - 3 + c); }
+}
+
+/** vanilla SpikeFeature: a spike of packed ice, seldom one that towers, its foot far down in the ground. */
+export function iceSpike(t: TreeSpec, w: TreeWriter, r: Dice): void {
+  const { x, z } = t, h = 7 + r.int(4), wide = (h >> 2) + r.int(2);
+  let y = t.y + r.int(4);
+  if (wide > 1 && r.int(60) === 0) y += 10 + r.int(30);
+  for (let k = 0; k < h; k++) {
+    const f = (1 - k / h) * wide, l = Math.ceil(f);
+    for (let a = -l; a <= l; a++) for (let c = -l; c <= l; c++) {
+      const g = Math.abs(a) - 0.25, e = Math.abs(c) - 0.25;
+      if ((a || c) && g * g + e * e > f * f) continue;
+      if ((Math.abs(a) === l || Math.abs(c) === l) && r.next() > 0.75) continue;
+      w.mass?.(x + a, y + k, z + c, B.PACKED_ICE);
+      if (k && l > 1) w.mass?.(x + a, y - k, z + c, B.PACKED_ICE);
+    }
+  }
+  const n = Math.min(1, Math.max(0, wide - 1));
+  for (let a = -n; a <= n; a++) for (let c = -n; c <= n; c++) {
+    let left = Math.abs(a) === 1 && Math.abs(c) === 1 ? r.int(5) : 50;
+    for (let b = y - 1; b > 50; b--) {
+      w.mass?.(x + a, b, z + c, B.PACKED_ICE);
+      if (--left <= 0) { b -= 1 + r.int(5); left = r.int(5); }
+    }
+  }
+}
+
+/** vanilla BlockBlobFeature: a boulder of mossy cobblestone. */
+export function rock(t: TreeSpec, w: TreeWriter, r: Dice): void {
+  let { x, y, z } = t;
+  for (let i = 0; i < 3; i++) {
+    const a = r.int(2), b = r.int(2), c = r.int(2), f = (a + b + c) * 0.333 + 0.5;
+    for (let j = -b; j <= b; j++) for (let k = -c; k <= c; k++) for (let l = -a; l <= a; l++) if (l * l + j * j + k * k <= f * f) w.mass?.(x + l, y + j, z + k, B.MOSSY_COBBLESTONE);
+    x += r.int(2) - 1; y -= r.int(2); z += r.int(2) - 1;
   }
 }

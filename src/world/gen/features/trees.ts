@@ -1,6 +1,6 @@
 import * as B from '../../blocks';
 import { mix32 } from '../random';
-import { cherry, fallenPoplar, mangrove, paleOak, poplar } from './groves';
+import { cherry, fallenPoplar, fallenTree, iceSpike, litter, mangrove, megaSpruce, paleOak, poplar, rock } from './groves';
 
 /**
  * Tree and huge-mushroom shapes. Every shape is a pure function of its spec
@@ -12,7 +12,8 @@ export type TreeKind =
   | 'oak' | 'fancy_oak' | 'swamp_oak' | 'birch' | 'tall_birch' | 'spruce' | 'pine'
   | 'jungle' | 'mega_jungle' | 'jungle_bush' | 'acacia' | 'dark_oak'
   | 'huge_red_mushroom' | 'huge_brown_mushroom'
-  | 'cherry' | 'pale_oak' | 'pale_oak_heart' | 'mangrove' | 'poplar' | 'fallen_poplar';
+  | 'cherry' | 'pale_oak' | 'pale_oak_heart' | 'mangrove' | 'poplar' | 'fallen_poplar'
+  | 'mega_spruce' | 'mega_pine' | 'fallen_oak' | 'fallen_birch' | 'fallen_spruce' | 'fallen_jungle' | 'ice_spike' | 'rock';
 
 export interface TreeSpec {
   kind: TreeKind;
@@ -39,6 +40,8 @@ export interface TreeWriter {
   ground(x: number, y: number, z: number): void;
   /** The highest solid ground at or under this height. */
   floor?(x: number, z: number, y: number): number;
+  /** Whatever takes the place of open air and natural ground alike: spikes of ice, boulders, podzol under great spruces. */
+  mass?(x: number, y: number, z: number, id: number, soilOnly?: boolean): void;
   /** A mangrove's root: in mud a muddy one, in water a wet one. */
   root?(x: number, y: number, z: number): void;
 }
@@ -60,6 +63,10 @@ class Rng {
 
 export function growTree(t: TreeSpec, w: TreeWriter): void {
   const r = new Rng(t.salt);
+  shape(t, w, r);
+  if (t.litter) litter(t, w, r);
+}
+function shape(t: TreeSpec, w: TreeWriter, r: Rng): void {
   switch (t.kind) {
     case 'oak': return blobTree(t, w, r, B.OAK_LOG, B.OAK_LEAVES, false);
     case 'birch': case 'tall_birch': return blobTree(t, w, r, B.BIRCH_LOG, B.BIRCH_LEAVES, false);
@@ -77,6 +84,13 @@ export function growTree(t: TreeSpec, w: TreeWriter): void {
     case 'mangrove': return mangrove(t, w, r);
     case 'poplar': return poplar(t, w, r);
     case 'fallen_poplar': return fallenPoplar(t, w, r);
+    case 'mega_spruce': case 'mega_pine': return megaSpruce(t, w, r, t.kind === 'mega_pine');
+    case 'fallen_oak': return fallenTree(t, w, r, B.OAK_LOG);
+    case 'fallen_birch': return fallenTree(t, w, r, B.BIRCH_LOG);
+    case 'fallen_spruce': return fallenTree(t, w, r, B.SPRUCE_LOG);
+    case 'fallen_jungle': return fallenTree(t, w, r, B.JUNGLE_LOG);
+    case 'ice_spike': return iceSpike(t, w, r);
+    case 'rock': return rock(t, w, r);
     case 'huge_red_mushroom': return hugeMushroom(t, w, r, true);
     case 'huge_brown_mushroom': return hugeMushroom(t, w, r, false);
   }

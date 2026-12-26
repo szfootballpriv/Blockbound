@@ -21,8 +21,10 @@ export interface Spot extends Climate {
   levels: Float64Array | null;
   /** All levels under this one are solid beyond doubt. */
   sure: number;
+  /** The biomes of its caves, once asked for (see `layers`). */
+  under?: Uint8Array | null;
 }
-const LY = 8, LEVELS = (LAND_TOP - MIN_Y) / LY + 1, KEPT = 30000;
+const LY = 8, LEVELS = (LAND_TOP - MIN_Y) / LY + 1, KEPT = 30000, DEEPS = (LAND_TOP - MIN_Y) / 4;
 /** As much as the blended noise ever adds or takes away (measured: 0.9). */
 const MOST = 1.3;
 
@@ -125,8 +127,15 @@ export class JavaLand {
     return this.spot(qx + bi, qz + bj);
   }
   biome(x: number, z: number): number { return this.near(x, z).biome; }
+  /** The biomes of the caves under a place, from MIN_Y up, four blocks at a time (0 where it is the one above them); nothing where there are none. */
+  layers(s: Spot): Uint8Array | null {
+    if (s.under !== undefined) return s.under;
+    let u: Uint8Array | null = null;
+    for (let i = 0; i < DEEPS; i++) { const b = biomeBelow(s, this.depth(s, MIN_Y + i * 4 + 2), s.biome); if (b !== s.biome) (u ??= new Uint8Array(DEEPS))[i] = b; }
+    return s.under = u;
+  }
   /** The biome of a block down below. */
-  below(x: number, y: number, z: number): number { const s = this.near(x, z); return biomeBelow(s, this.depth(s, y), s.biome); }
+  below(x: number, y: number, z: number): number { const s = this.near(x, z); return this.layers(s)?.[(y - MIN_Y) >> 2] || s.biome; }
   static readonly SEA = SEA_LEVEL;
 }
 
