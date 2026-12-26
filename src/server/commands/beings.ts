@@ -121,7 +121,7 @@ export function* beingsOf(server: GameServer): Generator<Being> {
   for (const e of server.entities.all()) yield new Being(server, e);
 }
 /** Kinds of things that are not mobs. */
-export const THING_TYPES = ['item', 'experience_orb', 'area_effect_cloud', 'fishing_bobber', 'arrow', 'spectral_arrow', 'tnt', 'falling_block', 'egg', 'snowball', 'ender_pearl', 'fireball', 'small_fireball', 'splash_potion', 'lingering_potion', 'experience_bottle'] as const;
+export const THING_TYPES = ['item', 'experience_orb', 'area_effect_cloud', 'fishing_bobber', 'arrow', 'spectral_arrow', 'tnt', 'falling_block', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'splash_potion', 'lingering_potion', 'experience_bottle'] as const;
 /** What can be summoned that is not a mob. */
-export const SPAWNED_THINGS = ['item', 'experience_orb', 'tnt', 'falling_block', 'arrow', 'spectral_arrow', 'egg', 'snowball', 'ender_pearl', 'fireball', 'small_fireball', 'splash_potion', 'lingering_potion', 'experience_bottle', 'area_effect_cloud', 'lightning_bolt'] as const;
+export const SPAWNED_THINGS = ['item', 'experience_orb', 'tnt', 'falling_block', 'arrow', 'spectral_arrow', 'egg', 'snowball', 'ice_ball', 'ender_pearl', 'fireball', 'small_fireball', 'splash_potion', 'lingering_potion', 'experience_bottle', 'area_effect_cloud', 'lightning_bolt'] as const;
 export type SpawnedThing = (typeof SPAWNED_THINGS)[number];

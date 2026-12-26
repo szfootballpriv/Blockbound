@@ -1,4 +1,5 @@
 import { paintCaves } from './caveTiles';
+import { paintHeads } from './headTiles';
 import { paintGroves } from './groveTiles';
 import { Random } from '../world/gen/random';
 import { paintWildMeat } from './wildMeat';
@@ -434,6 +435,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintFinds(make);
   paintCaves(make);
   paintGroves(make);
+  paintHeads(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);
   make('mossy_stone_bricks', (t) => {
@@ -1627,6 +1629,16 @@ function paintMobDrops(make: Make, r: Random): void {
       if ((x - 5.8) ** 2 + (y - 5.4) ** 2 < 2.4) c = [255, 255, 255];
       return c;
     }, [142, 176, 200]);
+  });
+  // Ice ball: a clear lump, cut in facets, with a crack through it.
+  make('ice_ball', (t) => {
+    shape(t, ellipse(8, 8, 5.8, 5.6), (x, y, e) => {
+      const facet = Math.floor((Math.atan2(y - 7, x - 7) + Math.PI) / 1.05), k = lit(x, y, e, 0.2) * (0.92 + (facet % 3) * 0.07), v = Math.min(1, Math.max(0, (k - 0.82) / 0.3));
+      let c: RGB = [104 + v * 96, 158 + v * 76, 214 + v * 38];
+      if (Math.abs(x - y - 1 + (y % 3 === 0 ? 1 : 0)) < 0.8 && x > 6) c = [226, 244, 255];
+      if ((x - 5.6) ** 2 + (y - 5.2) ** 2 < 2.6) c = [250, 254, 255];
+      return c;
+    }, [66, 110, 170]);
   });
   make('bow_pulling_0', (t) => bow(t, 1));
   make('bow_pulling_1', (t) => bow(t, 2));

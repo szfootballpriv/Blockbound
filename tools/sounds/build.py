@@ -18,7 +18,7 @@ import numpy as np
 import dsp, licences, recipe
 
 GAME = os.path.dirname(os.path.dirname(HERE))
-for m in ('blocks', 'world', 'player', 'animals', 'monsters', 'nether', 'wildlife', 'redstone', 'structures', 'end'):
+for m in ('blocks', 'world', 'player', 'animals', 'monsters', 'nether', 'wildlife', 'redstone', 'structures', 'end', 'stage12'):
     if os.path.exists(f'{HERE}/recipes/{m}.py'):
         importlib.import_module(m)
 CACHE = os.environ.get('SOUND_CACHE', '/tmp/blockbound-sounds')

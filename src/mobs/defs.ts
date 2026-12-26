@@ -17,6 +17,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'cod' | 'salmon' | 'tropical_fish' | 'pufferfish' | 'squid' | 'glow_squid' | 'dolphin' | 'turtle' | 'axolotl' | 'bee'
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
+  | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -30,12 +31,13 @@ export type WildType = (typeof WILD_TYPES)[number];
 export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES];
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
+  'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking'];
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
 export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
+export type MobFamily = 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
 export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
@@ -412,9 +414,10 @@ const RED_MEAT = ['beef', 'porkchop', 'mutton', 'chicken', 'rabbit'].map(bb);
 const meatFor = (type: string): string[] => [...RED_MEAT, ...rawWildMeat(type)];
 const GRASSY = ['grass_block', 'dirt'].map(bb);
 const LEAVES = ['jungle_leaves', 'acacia_leaves', 'oak_leaves'].map(bb);
+const DEFS_COW: Parameters<typeof def>[0] = { type: 'cow' as MobType, eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature' as MobCategory, maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 };
 export const MOBS: Record<MobType, MobDef> = {
   pig: def({ type: 'pig', eggColours: [0xf0a5a2, 0xdb635f], displayName: 'Pig', category: 'creature', maxHealth: 10, width: 0.9, height: 0.9, speed: 0.25, panicSpeed: 1.25, tempt: ['blockbound:carrot', 'blockbound:potato'], food: ['blockbound:carrot', 'blockbound:potato'], temptSpeed: 1.2 }),
-  cow: def({ type: 'cow', eggColours: [0x443626, 0xa1a1a1], displayName: 'Cow', category: 'creature', maxHealth: 10, width: 0.9, height: 1.4, eyeHeight: 1.3, speed: 0.2, panicSpeed: 2, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.25 }),
+  cow: def(DEFS_COW),
   sheep: def({ type: 'sheep', eggColours: [0xe7e7e7, 0xffb5b5], displayName: 'Sheep', category: 'creature', maxHealth: 8, width: 0.9, height: 1.3, eyeHeight: 1.235, speed: 0.23, panicSpeed: 1.25, tempt: ['blockbound:wheat'], food: ['blockbound:wheat'], temptSpeed: 1.1 }),
   chicken: def({ type: 'chicken', eggColours: [0xa1a1a1, 0xff0000], displayName: 'Chicken', category: 'creature', maxHealth: 4, width: 0.4, height: 0.7, eyeHeight: 0.644, speed: 0.25, panicSpeed: 1.4, tempt: ['blockbound:wheat_seeds'], food: ['blockbound:wheat_seeds'], temptSpeed: 1, noFallDamage: true, flutters: true, seatHeight: 0.7, seatBack: 0.1 }),
   zombie: def({ type: 'zombie', eggColours: [0x00afaf, 0x799c65], displayName: 'Zombie', category: 'monster', maxHealth: 20, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
@@ -634,12 +637,21 @@ export const MOBS: Record<MobType, MobDef> = {
   hippo: def({ type: 'hippo', eggColours: [0x7a6468, 0xc08f8b], displayName: 'Hippo', category: 'creature', maxHealth: 70, attack: 21, attackEvery: 32, scale: 1.1, width: 1.95, height: 1.7, eyeHeight: 1.45, speed: 0.22, followRange: 18, steady: 0.7, swimmer: 'amphibious', food: ['melon_slice', 'seagrass', 'wheat'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 260, wild: true, sprint: 4, stamina: 120, nose: 2.45, turn: 10, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
   crocodile: def({ type: 'crocodile', eggColours: [0x5c6238, 0x2c2f1c], displayName: 'Crocodile', category: 'creature', maxHealth: 65, attack: 18, attackEvery: 28, scale: 0.85, width: 1.4, height: 0.75, eyeHeight: 0.6, speed: 0.2, followRange: 18, steady: 0.6, swimmer: 'amphibious', swim: [3.2, 5.5], food: [...meatFor('crocodile'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 500, wild: true, sprint: 5, stamina: 80, nose: 2.18, turn: 14, stepHeight: 1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
   shark: def({ type: 'shark', eggColours: [0x5d6b78, 0xe8ecee], displayName: 'Shark', category: 'water_creature', young: true, maxHealth: 60, attack: 20, attackEvery: 24, scale: 1.05, width: 1.4, height: 1.2, eyeHeight: 0.7, speed: 0.2, followRange: 24, steady: 0.6, swimmer: 'fish', swim: [3.4, 8], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:tropical_fish', ...meatFor('shark')], ambientInterval: 600, wild: true, sprint: 8, stamina: 160, nose: 2.43, turn: 10 }),
+  // vanilla Creeper, MushroomCow, Parched, Frostbite (26.4), SnowGolem, Ravager and Creaking (see server/mobs of the same names).
+  creeper: def({ type: 'creeper', eggColours: [0x0da70b, 0x101010], displayName: 'Creeper', category: 'monster', maxHealth: 20, width: 0.6, height: 1.7, eyeHeight: 1.445, speed: 0.25, attack: 0 }),
+  mooshroom: def({ ...DEFS_COW, type: 'mooshroom', eggColours: [0xa00f10, 0xb7b7b7], displayName: 'Mooshroom', spawnOn: ['blockbound:mycelium'] }),
+  parched: def({ type: 'parched', eggColours: [0xc9b48a, 0x6f5a3c], displayName: 'Parched', category: 'monster', maxHealth: 16, width: 0.6, height: 1.99, eyeHeight: 1.74, speed: 0.25, undead: true, ridingOffset: -0.7 }),
+  frostbite: def({ type: 'frostbite', eggColours: [0x7fb4d8, 0xe6f6ff], displayName: 'Frostbite', category: 'monster', maxHealth: 24, width: 0.6, height: 1.95, eyeHeight: 1.74, speed: 0.23, attack: 3, armor: 2, followRange: 35, sunBurns: true, undead: true, ridingOffset: -0.7 }),
+  snow_golem: def({ type: 'snow_golem', eggColours: [0xd9f2f2, 0x81a4a4], displayName: 'Snow Golem', category: 'misc', maxHealth: 4, width: 0.7, height: 1.9, eyeHeight: 1.7, speed: 0.2, hatesWater: true, noFallDamage: true }),
+  ravager: def({ type: 'ravager', eggColours: [0x757470, 0x5b5049], displayName: 'Ravager', category: 'monster', maxHealth: 100, width: 1.95, height: 2.2, eyeHeight: 1.87, speed: 0.3, attack: 12, steady: 0.75, followRange: 32, stepHeight: 1, xp: 20, seatHeight: 2.1 }),
+  creaking: def({ type: 'creaking', eggColours: [0x5f5a56, 0xfc7812], displayName: 'Creaking', category: 'monster', maxHealth: 1, width: 0.9, height: 2.7, eyeHeight: 2.3, speed: 0.4, attack: 3, followRange: 32, stepHeight: 1.0625 }),
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
   minecart: cart('minecart', 'Minecart'), chest_minecart: cart('chest_minecart', 'Minecart with Chest'), furnace_minecart: cart('furnace_minecart', 'Minecart with Furnace'),
   tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'),
 };
-MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = 'zombie';
-MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = 'skeleton';
+MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = MOBS.frostbite.family = 'zombie';
+MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = MOBS.parched.family = 'skeleton';
+MOBS.mooshroom.family = 'cow';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
 MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
 MOBS.trader_llama.family = 'llama';
@@ -652,6 +664,14 @@ MOBS.hoglin.family = MOBS.zoglin.family = 'hoglin';
 export function familyOf(type: MobType): MobFamily | MobType {
   return MOBS[type].family ?? type;
 }
+
+/** What a small flower puts into a stew: the effect and for how many ticks (vanilla SuspiciousEffectHolder). */
+export const STEW_FLOWERS: Readonly<Record<string, readonly [effect: string, ticks: number]>> = Object.fromEntries(([
+  ['allium', 'fire_resistance', 60], ['azure_bluet', 'blindness', 220], ['blue_orchid', 'saturation', 7], ['dandelion', 'saturation', 7], ['golden_dandelion', 'saturation', 7],
+  ['cornflower', 'jump_boost', 100], ['lily_of_the_valley', 'poison', 220], ['oxeye_daisy', 'regeneration', 140], ['poppy', 'night_vision', 100], ['torchflower', 'night_vision', 100],
+  ['red_tulip', 'weakness', 140], ['orange_tulip', 'weakness', 140], ['white_tulip', 'weakness', 140], ['pink_tulip', 'weakness', 140], ['wither_rose', 'wither', 140],
+  ['open_eyeblossom', 'blindness', 220], ['closed_eyeblossom', 'nausea', 140],
+] as const).map(([f, e, t]) => [`blockbound:${f}`, [e, t]] as const));
 
 /** Mob state flags sent to clients. */
 export const MOB_ON_FIRE = 1;
@@ -792,11 +812,13 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   // Anything used on them opens their trades, but their own egg.
   if ((type === 'villager' || type === 'wandering_trader') && !view.sneaking && item !== `blockbound:${type}_spawn_egg`) return true;
   if (!item) return false;
-  if (item === 'blockbound:shears') return type === 'sheep' || (type === 'bogged' && !view.sheared);
+  if (item === 'blockbound:shears') return type === 'sheep' || type === 'mooshroom' || ((type === 'bogged' || type === 'snow_golem') && !view.sheared);
   if (item.endsWith('_dye')) return type === 'sheep';
   if (item === 'blockbound:brush') return type === 'armadillo' && !view.baby;
   if (item === 'blockbound:water_bucket') return type in BUCKETS;
-  if (item === 'blockbound:bucket') return type === 'cow' || type === 'goat';
+  if (item === 'blockbound:bucket') return type === 'cow' || type === 'mooshroom' || type === 'goat';
+  if (type === 'creeper' && (item === 'blockbound:flint_and_steel' || item === 'blockbound:fire_charge')) return true;
+  if (type === 'mooshroom' && (item === 'blockbound:bowl' || STEW_FLOWERS[item])) return true;
   if (item.endsWith('_spawn_egg')) return item === `blockbound:${type}_spawn_egg` && hasYoung(type);
   return MOBS[type].food.includes(item);
 }

@@ -28,7 +28,11 @@ import { craftDrops, loadCraft, newCraft, tickCraft, type CraftEnv } from './cra
 import { craftOf, hullSpots, type CraftType } from '../../mobs/crafts';
 import { blowUp, cartDrops, couple, lightCart, loadCart, newCart, nudge, tickCart, type CartEnv } from './cart';
 import type { CartType } from '../../mobs/carts';
-import { BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
+import { CREEPER_POWER, FUSE, creeperFell, newCreeper, tickCreeper } from './creeper';
+import { snowBody, tickSnowGolem } from './snowFolk';
+import { newRavager, raids, reels, tickRavager } from './ravager';
+import { newCreaking, tearDown, tickCreaking } from './creaking';
+import { STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -175,6 +179,16 @@ export interface MobHost {
   jaws?(x: number, y: number, z: number, angle: number, wait: number): void;
   /** The crumbs and the noise of a block that is about to go. */
   broke?(x: number, y: number, z: number): void;
+  /** A snow golem or a frostbite throws something. */
+  lob?(m: Mob, p: MobPlayer, item: string, speed: number, spread: number): void;
+  /** A creeper goes off; what was on it hangs in the air. */
+  burst?(m: Mob, power: number): void;
+  /** A blow that did nothing to a creaking: its heart shows itself. */
+  heartStruck?(m: Mob): void;
+  /** Is the heart of a creaking still there and awake? */
+  heartBeats?(m: Mob): boolean;
+  /** Is it warm enough for snow to melt here? */
+  melts?(x: number, y: number, z: number): boolean;
   /** A witch throws a splash potion. */
   throwPotion(m: Mob, p: MobPlayer, item: string): void;
   /** How bright the moon is, 0 (new) to 1 (full). */
@@ -287,9 +301,12 @@ const RESTS: readonly (readonly [readonly [number, number], readonly [number, nu
   [[256, 2], [0, 5], [0, 14]],
   [[196, 3], [0, 8], [0, 24]],
 ];
+/** What a creeper leaves when a skeleton shoots it (vanilla #creeper_drop_music_discs; the ones this game has). */
+const HEAD_OF: Partial<Record<MobType, string>> = { creeper: 'creeper_head', zombie: 'zombie_head', skeleton: 'skeleton_skull', wither_skeleton: 'wither_skeleton_skull', piglin: 'piglin_head' };
+const CREEPER_DISCS = ['13', 'cat', 'blocks', 'chirp', 'far', 'mall', 'mellohi', 'stal', 'strad', 'ward', '11', 'wait'].filter((d) => !!getItem(`blockbound:music_disc_${d}`));
 const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
 /** Those whose time apart is only standing and strolling. (Others have habits that run by the clock: they fish, sneeze, chew, dry out.) */
-const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
+const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'frostbite', 'parched', 'creeper', 'mooshroom', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
 /** Is it standing about with nothing going on, so that nobody could tell? Then what only counts time goes on, and nothing else does. */
 function dozes(m: Mob): boolean {
   if (!DOZERS.has(m.type) || !m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
@@ -553,6 +570,9 @@ export class MobManager implements MobEnv {
   /** What some kinds have more than others, when they come and when they come back. */
   private endow(m: Mob): void {
     if (m.type === 'shulker') m.shell = newShell();
+    if (m.type === 'creeper') m.creeper = newCreeper();
+    if (m.type === 'ravager') m.ravager = newRavager();
+    if (m.type === 'creaking') m.creaking = newCreaking();
     if (m.type === 'ender_dragon') m.dragon = newDragon(Math.floor(m.x), Math.floor(m.z), null);
   }
   blinked(m: Mob, from: { x: number; y: number; z: number }): void { void from; this.event(m, 'blink'); }
@@ -828,6 +848,15 @@ export class MobManager implements MobEnv {
     for (const [cx, cy, cz] of b.cells) { this.host.broke?.(cx, cy, cz); this.world.setBlock(cx, cy, cz, AIR); }
     const g = this.spawn('iron_golem', b.feet[0] + 0.5, b.feet[1] + 0.05, b.feet[2] + 0.5, this.rand() * Math.PI * 2);
     g.tags.add(BUILT);
+    g.persistent = true;
+    return g;
+  }
+  /** A carved pumpkin put on two blocks of snow makes a snow golem of them (vanilla CarvedPumpkinBlock). */
+  buildSnowGolem(x: number, y: number, z: number): Mob | null {
+    const b = snowBody(this.world, x, y, z);
+    if (!b) return null;
+    for (const [cx, cy, cz] of b) { this.host.broke?.(cx, cy, cz); this.world.setBlock(cx, cy, cz, AIR); }
+    const g = this.spawn('snow_golem', x + 0.5, y - 1.95, z + 0.5, this.rand() * Math.PI * 2);
     g.persistent = true;
     return g;
   }
@@ -1289,6 +1318,7 @@ export class MobManager implements MobEnv {
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
     if (m.def.dolphin) { m.air = DOLPHIN_AIR; m.canPickUpLoot = true; }
     if (type === 'bee') m.bee = newBee(() => this.rand());
+    if (type === 'mooshroom') m.variant = 'red';
     if (m.def.family === 'slime') { m.variant = '1'; m.health = m.maxHealth; m.slime = { dir: yaw, want: 0, wait: Math.floor(this.rand() * 10), pause: 10 }; }
     if (m.def.craft) m.craft = newCraft(type as CraftType);
     else if (m.def.cart) m.cart = newCart(type as CartType);
@@ -1552,6 +1582,13 @@ export class MobManager implements MobEnv {
       case 'enderman': tickEnderman(m, this); break;
       case 'phantom': tickPhantom(m); break;
       case 'endermite': if (miteGone(m)) { this.remove(m); return; } break;
+      case 'creeper': if (tickCreeper(m, this)) { this.remove(m); this.host.burst?.(m, CREEPER_POWER * (m.creeper!.charged ? 2 : 1)); return; } break;
+      case 'snow_golem': if (tickSnowGolem(m, this, m.age % 20 === 0 && !!this.host.melts?.(m.x, m.y, m.z))) { this.hurt(m, 1, { cause: 'onFire' }); if (m.dead) return; } break;
+      case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
+      case 'creaking':
+        if (tickCreaking(m, this)) { this.host.puff(m); this.remove(m); return; }
+        if (m.creaking!.heart && !m.creaking!.tearing && !this.host.heartBeats?.(m)) tearDown(m, this);
+        break;
       default: break;
     }
     if (m.type === 'strider') tickStrider(m, this);
@@ -1598,7 +1635,7 @@ export class MobManager implements MobEnv {
     }
     this.voiceMood(m);
     this.tickSurroundings(m);
-    if (m.dead) return;
+    if (m.dead || m.removed) return; // (the cold makes something else of some)
     if (familyOf(m.type) === 'zombie' && !m.noAi && this.tickConversion(m)) return;
     if (m.def.swims) {
       // vanilla Drowned.wantsToSwim: heading for land, or chasing something in the water.
@@ -1615,7 +1652,7 @@ export class MobManager implements MobEnv {
     if (m.shell) { tickShulker(m, this); return; }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.ridden || (m.riders.length > 0 && (m.type === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
-    else if (m.noAi || (m.steed && mountBusy(m))) { m.forward = m.strafe = 0; m.jumping = false; }
+    else if (m.noAi || (m.steed && mountBusy(m)) || reels(m) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
       // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
@@ -1651,6 +1688,7 @@ export class MobManager implements MobEnv {
     eachStep(m, () => { fell = Math.max(fell, m.moveOn(this.world)); });
     if (m.type === 'bat') m.vy *= 0.6; // vanilla Bat.tick
     if (m.hopped) { m.hopped = false; this.event(m, 'hop'); }
+    if (fell > 0 && m.creeper) creeperFell(m, fell);
     if (fell > 0 && !m.def.noFallDamage) {
       const soft = softness(onto(this.world, m), false);
       const dmg = Math.ceil((fell - m.def.safeFall - (m.effects.has('jump_boost') ? m.effects.get('jump_boost')!.amplifier + 1 : 0)) * m.def.fallDamage * soft);
@@ -1685,7 +1723,7 @@ export class MobManager implements MobEnv {
   private tickConversion(m: Mob): boolean {
     if (m.conversionTime >= 0) {
       if (--m.conversionTime < 0) { this.convert(m, m.type === 'husk' ? 'zombie' : 'drowned'); return true; }
-    } else if (m.type !== 'drowned') {
+    } else if (m.type !== 'drowned' && m.type !== 'frostbite') {
       if (m.eyesInWater(this.world)) {
         if (++m.inWaterTime >= 600) { m.conversionTime = 300; m.inWaterTime = -1; }
       } else m.inWaterTime = -1;
@@ -1956,6 +1994,7 @@ export class MobManager implements MobEnv {
       m.frozen = cold ? Math.min(140, m.frozen + 1) : Math.max(0, m.frozen - 2);
       if (m.frozen < 140) m.coldTicks = 0;
       // vanilla Skeleton.tick: seven seconds in it, and fifteen more, make a stray of it, which does not hurt it.
+      else if (m.type === 'zombie' || m.type === 'husk') { if (++m.coldTicks >= 460) { this.convert(m, 'frostbite'); return; } } // (thirty seconds in all)
       else if (m.type === 'skeleton') { if (++m.coldTicks >= 300) { this.convert(m, 'stray'); return; } }
       else if (++m.coldTicks % 40 === 0) this.hurt(m, COLD_HURTS.has(m.type) ? 5 : 1, { cause: 'freeze' });
       if (m.dead) return;
@@ -1982,6 +2021,17 @@ export class MobManager implements MobEnv {
     if (m.dragon) return hurtDragon(m, this, amount, src);
     if (m.shell && !m.shell.peek && src.cause === 'arrow') return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
     if (m.craft) return this.hurtCraft(m, amount, src);
+    if (m.creaking) {
+      if (m.creaking.tearing && src.cause !== 'outOfWorld') return 0;
+      // vanilla Creaking.hurtServer: one that a heart keeps feels nothing; the heart does.
+      if (m.creaking.heart && src.cause !== 'outOfWorld') {
+        if ((!src.player && !src.mob && src.cause !== 'arrow') || m.creaking.shudder) return 0;
+        m.creaking.shudder = 8; m.extraVersion++;
+        this.sound(m, 'entity.creaking.sway', 1, 1);
+        this.host.heartStruck?.(m);
+        return 0;
+      }
+    }
     if (m.type === 'warden' && busy(m) && src.cause !== 'outOfWorld') return 0;
     if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
@@ -2145,6 +2195,9 @@ export class MobManager implements MobEnv {
     if (m.riders.length) this.host.unseat(m);
     m.dismount();
     this.event(m, 'death');
+    // vanilla Creeper.canDropMobsSkull: one that lightning charged leaves the head of one it kills.
+    const bomb = src.cause === 'explosion' ? src.mob?.creeper : undefined, head = HEAD_OF[m.type];
+    if (bomb?.charged && !bomb.spent && head) { bomb.spent = true; this.host.spawnItem(m.x, m.y + m.height / 2, m.z, { item: `blockbound:${head}`, count: 1 }); }
     this.unleash(m, true);
     leaveCaravan(m);
     const byPlayer = !!src.player || m.lastHurtByPlayer !== null;
@@ -2182,7 +2235,7 @@ export class MobManager implements MobEnv {
    */
   xpReward(m: Mob): number {
     const few = () => 1 + Math.floor(this.rand() * 3);
-    if (m.type === 'iron_golem' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
+    if (m.type === 'iron_golem' || m.type === 'snow_golem' || m.type === 'creaking' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
     // The stronger one of the wildlife is, the more it leaves: 4 for a hyena, 28 for an elephant.
     if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.def.maxHealth / 6 + m.def.attack / 3);
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
@@ -2278,7 +2331,7 @@ export class MobManager implements MobEnv {
 
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
-    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
+    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton') || (id === 'weakness' && m.type === 'parched')) return false;
     return m.addEffect(id, duration, amplifier);
   }
 
@@ -2397,7 +2450,16 @@ export class MobManager implements MobEnv {
       case 'warden': plain('blockbound:sculk_catalyst', 1); break;
       case 'shulker': if (r() < 0.5 + 0.0625 * looting) plain('blockbound:shulker_shell', 1); break;
       case 'breeze': if (byPlayer) add('blockbound:breeze_rod', between(1, 2)); break;
-      case 'skeleton': case 'stray': case 'bogged': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
+      case 'skeleton': case 'stray': case 'bogged': case 'parched': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
+      case 'creeper':
+        add('blockbound:gunpowder', upTo(2));
+        // Shot down by a skeleton, it leaves a disc (vanilla #creeper_drop_music_discs).
+        if (killer?.def.family === 'skeleton') plain(`blockbound:music_disc_${CREEPER_DISCS[Math.floor(r() * CREEPER_DISCS.length)]}`, 1);
+        break;
+      case 'mooshroom': add('blockbound:leather', upTo(2)); add(cook('beef'), between(1, 3)); break;
+      case 'frostbite': add('blockbound:rotten_flesh', upTo(2)); add('blockbound:ice_ball', upTo(3)); break;
+      case 'snow_golem': plain('blockbound:snowball', upTo(15)); break;
+      case 'ravager': plain('blockbound:saddle', 1); break;
     }
     return out;
   }
@@ -2881,6 +2943,81 @@ export class MobManager implements MobEnv {
     return true;
   }
 
+  /** A mooshroom's mushrooms come off and leave a cow; a snow golem loses its pumpkin (vanilla MushroomCow.shear, SnowGolem.shear). */
+  shearOther(m: Mob): boolean {
+    if (!m.alive) return false;
+    if (m.type === 'snow_golem') {
+      if (m.sheared) return false;
+      m.sheared = true;
+      this.host.spawnItem(m.x, m.eyeY, m.z, { item: 'blockbound:carved_pumpkin', count: 1 });
+      this.sound(m, 'entity.snow_golem.shear');
+      return true;
+    }
+    if (m.type !== 'mooshroom' || m.baby) return false;
+    const brown = m.variant === 'brown', grown = m.growAge;
+    this.sound(m, 'entity.mooshroom.shear');
+    this.host.puff(m);
+    const cow = this.convert(m, 'cow');
+    cow.setGrowAge(grown);
+    for (let i = 0; i < 5; i++) this.host.spawnItem(m.x, m.y + m.height, m.z, { item: `blockbound:${brown ? 'brown' : 'red'}_mushroom`, count: 1 });
+    return true;
+  }
+  /**
+   * A bowl held to a mooshroom fills with stew; a brown one that ate a
+   * flower gives a stew with what was in it (vanilla MushroomCow.mobInteract).
+   */
+  milkStew(m: Mob): ItemStack | null {
+    if (m.type !== 'mooshroom' || !m.alive || m.baby) return null;
+    const f = m.flower && STEW_FLOWERS[m.flower] ? Object.keys(STEW_FLOWERS).indexOf(m.flower) + 1 : 0;
+    this.sound(m, f ? 'entity.mooshroom.suspicious_milk' : 'entity.mooshroom.milk');
+    m.flower = null;
+    return f ? { item: 'blockbound:suspicious_stew', count: 1, data: f } : { item: 'blockbound:mushroom_stew', count: 1 };
+  }
+  feedFlower(m: Mob, item: string): boolean {
+    if (m.type !== 'mooshroom' || m.variant !== 'brown' || !m.alive || !STEW_FLOWERS[item]) return false;
+    if (m.flower) { this.host.puff(m); return false; }
+    m.flower = item;
+    this.sound(m, 'entity.mooshroom.eat');
+    return true;
+  }
+  /** Flint and steel or a fire charge held to a creeper (vanilla Creeper.mobInteract). */
+  lightCreeper(m: Mob): boolean {
+    if (!m.creeper || !m.alive || m.creeper.lit) return false;
+    m.creeper.lit = true;
+    return true;
+  }
+  /** Struck by lightning (vanilla thunderHit of each kind); every other body is burned by it. */
+  struck(m: Mob): void {
+    if (!m.alive || m.def.thing) return;
+    if (m.type === 'villager') { m.setEquip('mainhand', null); this.convert(m, 'witch').persistent = true; return; }
+    if (m.type === 'pig' && this.host.difficulty() !== 'peaceful') {
+      const z = this.convert(m, 'zombified_piglin');
+      z.setEquip('mainhand', { item: 'blockbound:golden_sword', count: 1 });
+      z.persistent = true;
+      return;
+    }
+    if (m.type === 'mooshroom') { m.variant = m.variant === 'brown' ? 'red' : 'brown'; m.extraVersion++; this.sound(m, 'entity.mooshroom.convert', 2, 1); return; }
+    if (m.creeper) { m.creeper.charged = true; m.extraVersion++; }
+    if (!m.def.fireImmune) setAlight(m, 160);
+    this.hurt(m, m.type === 'turtle' ? 1e6 : 5, { cause: 'lightning' });
+  }
+  /** vanilla Ravager.roar: six points for all but raiders within four blocks, and everybody is thrown off. */
+  private ravagerRoars(m: Mob): void {
+    const shove = (x: number, z: number) => { const dx = x - m.x, dz = z - m.z, d = Math.max(dx * dx + dz * dz, 0.001); return [dx / d * 4, 0.2, dz / d * 4] as const; };
+    for (const o of [...this.mobsNear(m.x, m.y, m.z, 5, 5, 5)]) {
+      if (o === m || !o.alive || o.def.thing) continue;
+      if (!raids(o.type)) this.hurt(o, 6, { cause: 'mob', mob: m });
+      const [x, y, z] = shove(o.x, o.z); o.vx += x; o.vy += y; o.vz += z;
+    }
+    for (const p of [...this.players()]) {
+      if (!p.attackable || Math.abs(p.x - m.x) > 5 || Math.abs(p.z - m.z) > 5 || Math.abs(p.y - m.y) > 5) continue;
+      this.host.zap?.(m, p.id, 6);
+      this.host.hurl(p.id, ...shove(p.x, p.z));
+    }
+    this.host.puff(m);
+  }
+  lob(m: Mob, p: MobPlayer, item: string, speed: number, spread: number): void { this.host.lob?.(m, p, item, speed, spread); }
+
   /** Shear a sheep (vanilla Sheep.shear): 1-3 wool popping out, and it is bare until it eats grass. */
   shear(m: Mob): boolean {
     if (m.type !== 'sheep' || m.sheared || !m.alive) return false;
@@ -3102,7 +3239,10 @@ export class MobManager implements MobEnv {
       m.pregnant = s.pregnant === true;
     }
     if (m.def.family === 'slime') { m.variant = String(slimeSize(s.variant)); m.slime = { dir: m.yaw, want: 0, wait: 10, pause: 10 }; }
-    if (m.type === 'bogged') m.sheared = s.sheared === true;
+    if (m.type === 'bogged' || m.type === 'snow_golem') m.sheared = s.sheared === true;
+    if (m.creeper) { m.creeper.charged = s.charged === true; m.creeper.lit = s.lit === true; m.creeper.swell = Math.max(0, Math.min(FUSE - 1, Math.floor(num(s.swell, 0)))); }
+    if (m.type === 'mooshroom') { m.variant = s.variant === 'brown' ? 'brown' : 'red'; if (typeof s.flower === 'string' && STEW_FLOWERS[s.flower]) m.flower = s.flower; }
+    if (m.creaking && Array.isArray(s.home) && s.home.length === 3 && s.home.every(Number.isFinite)) m.creaking.heart = { x: s.home[0], y: s.home[1], z: s.home[2] };
     if (m.type === 'bee') m.bee = loadBee(s.bee, () => this.rand());
     if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));
     if (m.def.drifts) m.squid = newSquid(() => this.rand());

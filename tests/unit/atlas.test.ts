@@ -34,11 +34,12 @@ describe('texture atlas packing (devices with few array layers)', () => {
 
   it('picks the fewest tiles per layer that fit the device, and every tile fits in 256 layers', () => {
     expect(TILE_COUNT).toBeGreaterThan(256); // why packing exists
-    expect(atlasPack(2048)).toBe(1);
+    expect(atlasPack(4096)).toBe(1);
+    expect(atlasPack(2048)).toBe(TILE_COUNT > 2048 ? 2 : 1);
     expect(atlasPack(256, 1, 400)).toBe(2);
     expect(atlasPack(256, 1, 600)).toBe(4);
     expect(atlasPack(2048, 4)).toBe(4);
     expect(Math.ceil(TILE_COUNT / atlasPack(256))).toBeLessThanOrEqual(256);
-    expect(TILE_COUNT).toBeLessThanOrEqual(8 * 256);
+    expect(TILE_COUNT).toBeLessThanOrEqual(16 * 256);
   });
 });

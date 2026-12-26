@@ -307,7 +307,7 @@ const stand: Behaviour = {
 };
 
 const OWN: Record<string, Behaviour> = {
-  arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
+  arrow, spectral_arrow: arrow, egg, snowball: egg, ice_ball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   firework_rocket: { sound: 'launch', act: (s, at, st) => { dispenseRocket(s, at, st); return less(st); } },
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,
 };

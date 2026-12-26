@@ -64,7 +64,7 @@ export function groupSize([, , min = 4, max = min]: SpawnEntry, rand: () => numb
 }
 
 /** Monster spawn weights of most overworld biomes (vanilla BiomeDefaultFeatures.commonSpawns, the mobs this game has). Slimes come up only in their own chunks (see slimeSpawn). */
-const OTHERS: SpawnEntry[] = [['slime', 100], ['witch', 5, 1, 1]];
+const OTHERS: SpawnEntry[] = [['creeper', 100], ['slime', 100], ['witch', 5, 1, 1]];
 const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ['enderman', 10, 1, 4], ...OTHERS];
 /**
  * Biomes with their own monsters (vanilla OverworldBiomes): husks in the
@@ -75,8 +75,8 @@ const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
 const END_MONSTERS: SpawnEntry[] = [['enderman', 10, 4, 4]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
-  desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 100], ['husk', 80], ['enderman', 10, 1, 4], ...OTHERS],
-  snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['enderman', 10, 1, 4], ...OTHERS],
+  desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 50], ['husk', 80], ['parched', 50], ['enderman', 10, 1, 4], ...OTHERS],
+  snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['frostbite', 10], ['enderman', 10, 1, 4], ...OTHERS],
   swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ['enderman', 10, 1, 4], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
   bamboo_jungle: [...COMMON, ['ocelot', 2, 1, 1]],
   jungle: [...COMMON, ['ocelot', 2, 1, 3]], // vanilla lists ocelots with the monsters, so they come and go
@@ -455,7 +455,7 @@ export class NaturalSpawner {
       if (type === 'pillager') return w.getBlockLight(x, y, z) <= 8;
       if (!this.darkEnough(x, y, z)) return false;
       // vanilla Husk/Stray spawn rules: only under the open sky.
-      if (type === 'husk' || type === 'stray') return w.getSkyLight(x, y, z) >= 15;
+      if (type === 'husk' || type === 'stray' || type === 'parched') return w.getSkyLight(x, y, z) >= 15;
       return true;
     }
     if (type === 'bat') {

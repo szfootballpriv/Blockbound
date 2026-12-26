@@ -398,6 +398,7 @@ add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use
 // Stage 12.
 add({ id: 'blockbound:dried_kelp', displayName: 'Dried Kelp', food: { nutrition: 1, saturationModifier: 0.3, ticks: 16 } });
 add({ id: 'blockbound:resin_brick', displayName: 'Resin Brick' });
+add({ id: 'blockbound:ice_ball', displayName: 'Ice Ball', maxStack: 16, use: 'throw' });
 add({ id: 'blockbound:powder_snow_bucket', displayName: 'Powder Snow Bucket', maxStack: 1, block: POWDER_SNOW, icon: 'powder_snow_bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
 // What a llama spits: never held, only drawn in flight.
@@ -448,6 +449,7 @@ Object.assign(ITEMS.get('blockbound:elytra')!, { use: 'equip', armor: { slot: 'c
 add({ id: 'blockbound:chorus_fruit', displayName: 'Chorus Fruit', food: { nutrition: 4, saturationModifier: 0.3, alwaysEdible: true, moves: true } });
 Object.assign(ITEMS.get('blockbound:dragon_egg')!, { rarity: 'epic' });
 Object.assign(ITEMS.get('blockbound:dragon_head')!, { rarity: 'epic', hat: true });
+for (const h of ['zombie_head', 'creeper_head', 'piglin_head', 'player_head']) Object.assign(ITEMS.get(`blockbound:${h}`)!, { rarity: 'uncommon', hat: true });
 for (const c of BOX_COLOURS) ITEMS.get(`blockbound:${boxName(c)}`)!.maxStack = 1;
 // vanilla MaceItem: 5 on top of a bare hand, and very slow.
 ITEMS.get('blockbound:mace')!.tool = { kind: 'mace', tier: null, attackDamage: 6, attackSpeed: 0.6 };

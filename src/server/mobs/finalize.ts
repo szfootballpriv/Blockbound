@@ -171,6 +171,8 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
   switch (familyOf(m.type)) {
     case 'fox': foxMouth(m, r); break;
     case 'zombie': {
+      // Half the frostbites come with a ball of ice to throw.
+      if (m.type === 'frostbite' && r() < 0.5) m.setEquip('mainhand', { item: 'blockbound:ice_ball', count: 1 });
       m.canPickUpLoot = r() < 0.55 * sm;
       // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.
       if (reason !== 'jockey' && r() < 0.05) {

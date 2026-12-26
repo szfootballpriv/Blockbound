@@ -52,8 +52,8 @@ const wears = either(armor, wings, blade, mace, digger, miner, bow, crossbow, id
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [
-  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, wings, id('carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head')), treasure: true, curse: true },
-  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head')), treasure: true, curse: true },
+  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, wings, id('carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head', 'zombie_head', 'creeper_head', 'piglin_head', 'player_head')), treasure: true, curse: true },
+  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head', 'zombie_head', 'creeper_head', 'piglin_head', 'player_head')), treasure: true, curse: true },
   { id: 'frost_walker', name: 'Frost Walker', weight: 2, max: 2, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots', treasure: true },
   // Thrusts whoever jabs with the spear forward (vanilla post_piercing_attack).
   { id: 'lunge', name: 'Lunge', weight: 5, max: 3, min: [5, 8], maxCost: [25, 8], anvil: 2, on: spear },

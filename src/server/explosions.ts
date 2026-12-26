@@ -69,6 +69,7 @@ export function blastedCells(s: GameServer, b: { x: number; y: number; z: number
   return [...cells.values()].filter(([x, y, z]) => !FLUID_KIND[w.getBlock(x, y, z)] && (!s.rules || s.rules.mayBreak(x, y, z)));
 }
 
+const NEARLY = 1 - 1e-6;
 /** How much of a body the blast sees, from 0 to 1 (vanilla getSeenPercent). */
 export function exposure(s: GameServer, b: { x: number; y: number; z: number }, x: number, y: number, z: number, half: number, height: number): number {
   const sx = 1 / (half * 4 + 1), sy = 1 / (height * 2 + 1), off = (1 - Math.floor(1 / sx) * sx) / 2;
@@ -76,7 +77,8 @@ export function exposure(s: GameServer, b: { x: number; y: number; z: number }, 
   for (let i = 0; i <= 1; i += sx) for (let j = 0; j <= 1; j += sy) for (let k = 0; k <= 1; k += sx) {
     const px = x - half + i * half * 2 + off, py = y + j * height, pz = z - half + k * half * 2 + off;
     all++;
-    if (!clipBlocks(s.world, px, py, pz, b.x - px, b.y - py, b.z - pz)) seen++;
+    // (Just short of it: one that goes off on the ground is not hidden by the ground it stands on.)
+    if (!clipBlocks(s.world, px, py, pz, (b.x - px) * NEARLY, (b.y - py) * NEARLY, (b.z - pz) * NEARLY)) seen++;
   }
   return all ? seen / all : 0;
 }
@@ -147,6 +149,8 @@ function hurtAround(s: GameServer, b: Blast): void {
     return { harm: (e * e + e) / 2 * 7 * reach + 1, push: [dx / d * e, dy / d * e, dz / d * e] };
   };
   const by = b.by, mob = by && 'equipment' in by ? by as Mob : undefined, player = by && !mob ? by as Exclude<Fighter, Mob> : undefined;
+  // (What lay there before: what the dead leave behind now is spared, as in vanilla.)
+  const lying = [...s.entities.items.values(), ...s.entities.orbs.values()];
   for (const p of [...s.players.values()]) {
     if (p.stats.dead || p.gameMode === 'spectator') continue;
     const hit = reaches(p.x, p.y, p.z, eyeHeight(p.sneaking, p.prone), PLAYER_WIDTH / 2, poseHeight(p.sneaking, p.prone));
@@ -176,7 +180,7 @@ function hurtAround(s: GameServer, b: Blast): void {
     e.vx += hit.push[0]; e.vy += hit.push[1]; e.vz += hit.push[2];
     if (e.kind !== 'bobber' && !(e.kind === 'arrow' && e.inGround)) e.stackChanged = true;
   }
-  for (const e of [...s.entities.items.values(), ...s.entities.orbs.values()]) {
+  for (const e of lying) {
     if (e.removed) continue;
     const hit = reaches(e.x, e.y, e.z, 0.2, 0.125, 0.25);
     if (!hit) continue;

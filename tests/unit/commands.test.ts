@@ -301,7 +301,7 @@ describe('commands', () => {
       expect(next('/ga').list).toEqual(['gamemode', 'gamerule']);
       expect(next('/gamemode ').list).toEqual(['adventure', 'creative', 'spectator', 'survival']);
       expect(next('/give St')).toMatchObject({ from: 6, list: ['Steve'] });
-      expect(next('/setblock ~ ~ ~ oak_lo').list).toEqual(['dark_oak_log', 'oak_log', 'stripped_dark_oak_log', 'stripped_oak_log']);
+      expect(next('/setblock ~ ~ ~ oak_lo').list).toEqual(['dark_oak_log', 'oak_log', 'pale_oak_log', 'stripped_dark_oak_log', 'stripped_oak_log', 'stripped_pale_oak_log']);
       expect(next('/setblock ~ ~ ~ oak_log[').list).toContain('axis=');
       expect(next('/setblock ~ ~ ~ oak_log[axis=').list.sort()).toEqual(['x', 'y', 'z']);
       expect(next('/gamerule keep').list).toEqual(['keep_inventory']);

@@ -1,3 +1,4 @@
+import { heartBeat } from './newcomers';
 import * as B from '../world/blocks';
 import { PLAYER_WIDTH } from '../player/physics';
 import type { SoundName } from '../audio/names';
@@ -36,6 +37,7 @@ export function groveHost(s: GameServer): GroveHost {
   return {
     sound: (name, x, y, z, volume, pitch) => s.sound(name as SoundName, x, y, z, volume, pitch),
     drop: (x, y, z, item, count) => { s.entities.popResource(x, y, z, { item, count }); },
+    beats: (x, y, z) => heartBeat(s, x, y, z),
     night: () => { const t = ((s.sim.time.day % 24000) + 24000) % 24000; return t >= 12600 && t < 23401; }, // vanilla 26: creaking and eyeblossoms, 12600 to 23401
   };
 }

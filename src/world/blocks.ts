@@ -24,6 +24,7 @@ import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
 import { registerEnd } from './endBlocks';
 import { registerCaves } from './caveBlocks';
+import { registerHeads } from './headBlocks';
 import { NEW_TREES, registerGroves } from './groveBlocks';
 
 export type RenderType =
@@ -1358,6 +1359,7 @@ export const END_STONE = blockIdByName('blockbound:end_stone');
 export const IS_SHULKER_BOX = new Uint8Array(ROOM);
 for (const b of BLOCKS) if (b.menu === 'shulker') IS_SHULKER_BOX[b.id] = 1;
 
+const BEFORE_CAVES = BLOCKS.length;
 // --- Stage 12: what grows and drips in caves -----------------------------------------------------------------
 /** Leaves of a tree that is not of one of the first woods. */
 function newLeaves(name: string, displayName: string, tint?: 'foliage'): number {
@@ -1375,6 +1377,8 @@ export const {
 
 const GROVES = registerGroves({ ...CAVE_REGISTRAR, isLog: IS_LOG, stripped: STRIPPED, tables: TABLES, soil: SOIL, woodDoor: registerDoor });
 for (const b of BLOCKS) if (/^blockbound:kelp/.test(b.name)) KELP.add(b.id);
+registerHeads({ boxed, put: putSt, turns: BLOCK_TURN });
+poweredTwins(BEFORE_CAVES);
 export const {
   CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,
   BUSH, FIREFLY_BUSH, SHORT_DRY_GRASS, TALL_DRY_GRASS, CACTUS_FLOWER, RED_SHRUB, CLOSED_EYEBLOSSOM, OPEN_EYEBLOSSOM, GOLDEN_DANDELION, WITHER_ROSE, TORCHFLOWER, SUNFLOWER, SUNFLOWER_UPPER,

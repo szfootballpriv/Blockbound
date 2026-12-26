@@ -28,6 +28,9 @@ import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
+import { newcomerHost } from './newcomers';
+import { caught } from './mobs/ravager';
+import { STEW_FLOWERS } from '../mobs/defs';
 import { TheEnd, type SavedEnd } from './end';
 import { BlockUses } from './BlockUses';
 import { Redstone } from './redstone/engine';
@@ -113,7 +116,9 @@ const WIND_CHARGE = 'blockbound:wind_charge';
 export interface SpawnPoint { x: number; y: number; z: number; dimension?: string; forced?: boolean }
 
 /** The skeletons that shoot. */
-const ARCHERS: ReadonlySet<string> = new Set(['skeleton', 'stray', 'bogged']);
+/** What a ball of ice takes from whoever it hits. */
+const ICE_BALL_HARM = 2;
+const ARCHERS: ReadonlySet<string> = new Set(['skeleton', 'stray', 'bogged', 'parched']);
 
 export interface ServerPlayer {
   id: string;
@@ -515,6 +520,7 @@ export class GameServer {
         t.shoot(p.x - m.x, p.y + (p.height ?? 1.8) * (p.riding === undefined ? 0.3 : 0.8) - y, p.z - m.z, 0.7, Math.max(0, 5 - DIFFICULTIES.indexOf(this._difficulty) * 4), () => this.rng.next());
       },
       ...endHost(this),
+      ...newcomerHost(this),
       hurl: (id, vx, vy, vz) => { const p = this.players.get(id); if (p) this.fling(p, vx, vy, vz); },
       steadiness: (id) => { const p = this.players.get(id); return p ? p.inventory.armor.reduce((n, st) => n + (st ? getItem(st.item)?.armor?.steady ?? 0 : 0), 0) : 0; },
       throwPotion: (m, p, item) => {
@@ -880,8 +886,8 @@ export class GameServer {
         this.damage(p, 5, 'lightning');
       }
     }
-    // vanilla Villager.thunderHit: a villager it strikes is a villager no more.
-    if (this._difficulty !== 'peaceful') for (const m of [...this.mobs.mobsNear(cx, y + 3, cz, 3, 6, 3)]) if (m.type === 'villager') { m.setEquip('mainhand', null); this.mobs.convert(m, 'witch').persistent = true; }
+    // vanilla Entity.thunderHit, and what becomes of villagers, pigs, mooshrooms and creepers.
+    for (const m of [...this.mobs.mobsNear(cx, y + 3, cz, 3, 6, 3)]) if (m.type !== 'villager' || this._difficulty !== 'peaceful') this.mobs.struck(m);
     for (const e of this.entities.items.values()) {
       if (Math.abs(e.x - cx) <= 3.3 && Math.abs(e.z - cz) <= 3.3 && e.y >= y - 3 && e.y <= y + 9) {
         this.entities.burnedThisTick.push(e.x, e.y, e.z);
@@ -2320,7 +2326,8 @@ export class GameServer {
       if (food.moves) { this.setAstray(p); this.setCooldown(p, s.item, 20); }
       if (food.cures) p.stats.removeEffect(food.cures);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
-      const effects = food.effects ?? [];
+      const flower = s.item === 'blockbound:suspicious_stew' && s.data ? Object.values(STEW_FLOWERS)[s.data - 1] : null;
+      const effects = flower ? [{ id: flower[0] as EffectId, duration: flower[1], amplifier: 0, chance: 1 }] : food.effects ?? [];
       for (const e of food.oneEffect ? [effects[Math.floor(this.rng.next() * effects.length)]] : effects) if (this.rng.next() < e.chance) p.stats.addEffect(e.id, e.duration, e.amplifier);
       if (p.gameMode !== 'creative') {
         p.inventory.removeFromSlot(u.slot, 1);
@@ -2595,7 +2602,7 @@ export class GameServer {
     return {
       id: p.id, x: p.x, y: p.y, z: p.z, eyeY: p.y + eyeHeight(p.sneaking, p.prone),
       attackable: p.gameMode !== 'creative' && !p.stats.dead && this._difficulty !== 'peaceful', // (vanilla LivingEntity.canAttack)
-      held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p),
+      held: p.inventory.selectedStack()?.item ?? null, sneaking: p.sneaking, sprinting: p.sprinting, visible: visibility(p), hat: p.inventory.armor[0]?.item,
       yaw: p.yaw, pitch: p.pitch, bed: p.sleeping ? { ...p.sleeping, timer: p.sleepTimer } : undefined,
       halfWidth: PLAYER_WIDTH / 2, height: poseHeight(p.sneaking, p.prone), riding: p.riding ?? undefined,
       rest: p.stats.rest, masked: p.inventory.armor[0]?.item === 'blockbound:carved_pumpkin',
@@ -2802,7 +2809,7 @@ export class GameServer {
     if ((m.x - p.x) ** 2 + (m.y - p.y) ** 2 + (m.z - p.z) ** 2 > 36) return false;
     const held = p.inventory.selectedStack();
     if (this.nameOrLeash(p, m, held)) return true;
-    if (held?.item === 'blockbound:shears' && (this.mobs.shear(m) || this.mobs.shearBogged(m))) {
+    if (held?.item === 'blockbound:shears' && (this.mobs.shear(m) || this.mobs.shearBogged(m) || this.mobs.shearOther(m))) {
       this.damageHeldItem(p, 1);
       return true;
     }
@@ -2812,8 +2819,26 @@ export class GameServer {
       this.sound('entity.armadillo.brush', m.x, m.y + 0.3, m.z);
       return true;
     }
+    // vanilla Creeper.mobInteract: flint and steel, or a fire charge, sets it off.
+    if (held && (held.item === 'blockbound:flint_and_steel' || held.item === 'blockbound:fire_charge') && this.mobs.lightCreeper(m)) {
+      this.sound(held.item === 'blockbound:flint_and_steel' ? 'item.flintandsteel.use' : 'item.firecharge.use', m.x, m.y + 1, m.z, 1, 0.8 + this.rng.next() * 0.4);
+      if (held.item === 'blockbound:flint_and_steel') this.damageHeldItem(p, 1); else if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); }
+      return true;
+    }
+    // vanilla MushroomCow.mobInteract: stew into a bowl, and flowers for the brown ones.
+    if (m.type === 'mooshroom' && held) {
+      const stew = held.item === 'blockbound:bowl' ? this.mobs.milkStew(m) : null;
+      if (stew) {
+        if (p.gameMode === 'creative') { if (p.inventory.findSlot(stew.item) < 0) p.inventory.addStack(stew); }
+        else if (held.count === 1) p.inventory.slots[p.inventory.selected] = stew;
+        else { held.count--; if (p.inventory.addStack(stew) > 0) this.throwItem(p, stew); }
+        this.markInv(p);
+        return true;
+      }
+      if (this.mobs.feedFlower(m, held.item)) { if (p.gameMode !== 'creative') { p.inventory.removeFromSlot(p.inventory.selected, 1); this.markInv(p); } return true; }
+    }
     // vanilla Cow and Goat.mobInteract: a bucket on a grown cow or goat fills with milk (creative keeps the empty bucket).
-    if (held?.item === 'blockbound:bucket' && (m.type === 'cow' || m.type === 'goat') && !m.baby) {
+    if (held?.item === 'blockbound:bucket' && (m.type === 'cow' || m.type === 'mooshroom' || m.type === 'goat') && !m.baby) {
       this.fx('milk', m.x, m.y + 1, m.z, m.type);
       const inv = p.inventory;
       if (p.gameMode === 'creative') {
@@ -2935,6 +2960,7 @@ export class GameServer {
       if (dealt > 0 || blocked) this.knock(p, { strength: ram.strength * (blocked ? 0.5 : 1), x: ram.x, z: ram.z });
       return dealt > 0;
     }
+    if (blocked && m.ravager && caught(m, this.mobs) === 'throws') this.knock(p, { strength: 1, x: m.x - p.x, z: m.z - p.z });
     if (dealt > 0 || blocked) this.mobs.noteFight(p.id, 'hurtBy', m);
     if (dealt <= 0) return false;
     const base = { strength: 0.4, x: m.x - p.x, z: m.z - p.z }, shove = 0.5 * enchantLevel(weapon, 'knockback');
@@ -2966,6 +2992,7 @@ export class GameServer {
     a.shoot(dx, ty - a.y + Math.hypot(dx, dz) * 0.2, dz, 1.6, 14 - level * 4 + (archer ? 4 : 0), () => this.rng.next());
     // vanilla Stray.getArrow: its arrows carry Slowness for 30 seconds.
     if (m.type === 'stray') a.effect = { id: 'slowness', duration: 600 };
+    if (m.type === 'parched') a.effect = { id: 'weakness', duration: 600 }; // vanilla Parched.getArrow
     if (m.type === 'bogged') a.effect = { id: 'poison', duration: 100 }; // vanilla Bogged.getArrow: five seconds
   }
 
@@ -3123,10 +3150,20 @@ export class GameServer {
       const m = this.mobs.mobs.get(target.id as number);
       const thrower = typeof t.owner === 'string' ? this.players.get(t.owner) : undefined;
       // vanilla Snowball.onHitEntity: a snowball hurts a blaze.
-      if (m) this.mobs.hurt(m, m.type === 'blaze' && t.item === 'blockbound:snowball' ? 3 : 0, { cause: 'thrown', from: { x: m.x + back.x, z: m.z + back.z }, player: thrower ? { id: thrower.id, x: thrower.x, z: thrower.z } : undefined, part: target.part });
+      if (m) this.mobs.hurt(m, t.item === 'blockbound:ice_ball' ? ICE_BALL_HARM : m.type === 'blaze' && t.item === 'blockbound:snowball' ? 3 : 0, { cause: 'thrown', from: { x: m.x + back.x, z: m.z + back.z }, player: thrower ? { id: thrower.id, x: thrower.x, z: thrower.z } : undefined, part: target.part });
       return;
     }
     const p = this.players.get(target.id as string);
+    // (A ball of ice hurts like a small blow; what it does exactly is not known outside the game's code.)
+    if (p && t.item === 'blockbound:ice_ball' && (this.pvp || typeof t.owner !== 'string' || t.owner === p.id)) {
+      const m = typeof t.owner === 'number' ? this.mobs.mobs.get(t.owner) : undefined, by = typeof t.owner === 'string' && t.owner !== p.id ? this.players.get(t.owner) : undefined;
+      if (m) p.stats.lastAttacker = m.displayName;
+      const { fresh, blocked } = this.strike(p, m ? p.stats.scaleMobDamage(ICE_BALL_HARM) : ICE_BALL_HARM, 'thrown', t);
+      if (!fresh || blocked) return;
+      if (by) this.fought(p, by);
+      this.knock(p, { strength: 0.4, x: back.x, z: back.z });
+      return;
+    }
     if (!p || t.item !== 'blockbound:snowball' || (!this.pvp && t.owner !== p.id)) return;
     const { fresh, blocked } = this.strike(p, 0, 'thrown', t);
     if (!fresh || blocked) return;
@@ -4102,7 +4139,7 @@ export class GameServer {
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
-    if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name)) this.mobs.buildGolem(tx, ty, tz);
+    if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name) && !this.mobs.buildGolem(tx, ty, tz)) this.mobs.buildSnowGolem(tx, ty, tz);
     if (item.id === 'blockbound:powder_snow_bucket') { if (mortal(p.gameMode)) this.turnInto(p, 'blockbound:bucket'); }
     else if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);

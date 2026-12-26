@@ -215,7 +215,7 @@ export class Trials {
 
   /** What the mobs of an ominous trial wear and hold, which is never left behind (vanilla equipment/trial_chamber*). */
   private arm(m: Mob, type: MobType): void {
-    const ranged = type === 'skeleton' || type === 'stray' || type === 'bogged', melee = type === 'zombie' || type === 'husk' || type === 'drowned';
+    const ranged = type === 'skeleton' || type === 'stray' || type === 'bogged' || type === 'parched', melee = type === 'zombie' || type === 'husk' || type === 'drowned';
     if (!ranged && !melee) return;
     const r = this.s.rand, i = r() * 7, [metal, pattern] = i < 4 ? ['chainmail', 'bolt'] : i < 6 ? ['iron', 'flow'] : ['diamond', 'flow'];
     const put = (slot: EquipSlot, st: ItemStack) => { m.setEquip(slot, st); m.dropChances[slot] = 0; };

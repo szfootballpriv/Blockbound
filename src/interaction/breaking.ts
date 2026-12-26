@@ -207,6 +207,8 @@ const ORE_XP: Record<number, [number, number]> = {
 };
 for (const b of B.BLOCKS) if (/^(sensor|calibrated|shrieker|catalyst)$/.test(B.ST_STATE[b.id]?.kind ?? '')) ORE_XP[b.id] = [5, 5];
 export function blockXp(blockId: number, heldItem: Tool, rand: Rand): number {
+  // vanilla CreakingHeartBlock: twenty to twenty-four from one that grew in a tree.
+  if (B.stOf(blockId, 'heart')?.grown) return between(rand, 20, 24);
   const xp = ORE_XP[B.UNLIT_ORE[blockId] ?? blockId];
   return xp && !toolEnch(heldItem).silk_touch && canHarvest(blockId, toolDef(heldItem)) ? between(rand, xp[0], xp[1]) : 0;
 }

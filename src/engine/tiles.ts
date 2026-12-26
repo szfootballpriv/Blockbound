@@ -1,4 +1,5 @@
 import { CAVE_TILES } from '../world/caveBlocks';
+import { HEAD_TILES } from '../world/headBlocks';
 import { GROVE_TILES } from '../world/groveBlocks';
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
@@ -105,7 +106,7 @@ export const TILE_NAMES = [
   // Stage 6: fighting.
   'cobweb', 'shield', 'shield_front_top', 'shield_front_bottom', 'shield_back_top', 'shield_back_bottom',
   // Stage 6.5: crossbows, what they need, and snowballs.
-  'crossbow', 'crossbow_pulling_0', 'crossbow_pulling_1', 'crossbow_pulling_2', 'crossbow_arrow', 'tripwire_hook', 'snowball',
+  'crossbow', 'crossbow_pulling_0', 'crossbow_pulling_1', 'crossbow_pulling_2', 'crossbow_arrow', 'tripwire_hook', 'snowball', 'ice_ball',
   // Stage 7: enchanting, anvils and brewing.
   ...frames('frosted_ice', 4), 'bookshelf', 'enchanting_table_top', 'enchanting_table_side', 'enchanting_book', 'anvil', 'anvil_top', 'chipped_anvil_top', 'damaged_anvil_top', 'anvil_top_x', 'chipped_anvil_top_x', 'damaged_anvil_top_x', 'iron_block',
   'melon_side', 'melon_top', 'soul_sand', 'nether_wart_stage0', 'nether_wart_stage1', 'nether_wart_stage2', 'brewing_stand_bottle', 'lectern_wood', 'lectern_top',
@@ -157,7 +158,7 @@ export const TILE_NAMES = [
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
-  ...CAVE_TILES, ...GROVE_TILES,
+  ...CAVE_TILES, ...GROVE_TILES, ...HEAD_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

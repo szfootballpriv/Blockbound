@@ -592,7 +592,7 @@ describe('natural spawning', () => {
       }
     }
     for (const t of ['zombie_villager', 'chicken', 'witch', 'enderman']) types.delete(t); // one zombie in twenty, what baby zombies ride, and one group in a hundred or in thirty
-    expect(types).toEqual(new Set(['zombie', 'spider', 'skeleton']));
+    expect(types).toEqual(new Set(['zombie', 'spider', 'skeleton', 'creeper']));
     // The cap: 70 per 289 chunks; all 121 chunks are within 128 blocks of the player.
     expect(monsters(server).length).toBeGreaterThan(10);
     expect(monsters(server).length).toBeLessThanOrEqual(Math.ceil(70 * 121 / 289) + 3);

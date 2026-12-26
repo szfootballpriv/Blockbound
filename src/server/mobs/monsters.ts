@@ -53,6 +53,8 @@ export function targetOf(m: Mob, env: MobEnv): MobPlayer | null {
  * are only noticed at 80% of the range. A target out of sight for 3 seconds,
  * out of range, or in creative mode is dropped.
  */
+/** Whom a head on one's shoulders deceives: noticed from half as far (vanilla LivingEntity.getVisibilityPercent). */
+const DISGUISE: Record<string, string> = { 'blockbound:skeleton_skull': 'skeleton', 'blockbound:zombie_head': 'zombie', 'blockbound:creeper_head': 'creeper', 'blockbound:piglin_head': 'piglin' };
 export class NearestPlayerTargetGoal extends Goal {
   readonly flags = TARGET;
   private unseen = 0;
@@ -65,7 +67,7 @@ export class NearestPlayerTargetGoal extends Goal {
     for (const p of this.env.players()) {
       if (!p.attackable || !this.accepts(p)) continue;
       if (Math.abs(p.y - this.m.y) > 4 + this.m.height) continue;
-      const r = Math.max(2, range * (p.visible ?? 1));
+      const r = Math.max(2, range * (p.visible ?? 1) * (p.hat && DISGUISE[p.hat] === this.m.type ? 0.5 : 1));
       const d = (p.x - this.m.x) ** 2 + (p.y - this.m.y) ** 2 + (p.z - this.m.z) ** 2;
       if (d > r * r || d >= bestD) continue;
       if (this.mustSee && !this.env.canSee(this.m, p.x, p.eyeY, p.z)) continue;
@@ -280,6 +282,7 @@ export class RangedBowAttackGoal extends Goal {
   private get interval(): number {
     // (Slower than vanilla's 20 and 40, as players asked.)
     const hard = this.env.difficulty() === 'hard';
+    if (this.m.type === 'parched') return hard ? 70 : 90; // vanilla Parched: slower still
     if (this.m.type === 'bogged') return hard ? 60 : 80; // vanilla Bogged: slower with its poison arrows
     return hard ? 40 : 60;
   }

@@ -22,7 +22,7 @@ export const POTTED = ['dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_blu
 
 export type SpawnerMode = 'inactive' | 'waiting' | 'active' | 'ejecting' | 'cooldown';
 export type VaultMode = 'inactive' | 'active' | 'unlocking' | 'ejecting';
-export type SkullKind = 'skeleton' | 'dragon';
+export type SkullKind = 'skeleton' | 'dragon' | 'zombie' | 'creeper' | 'piglin' | 'player';
 /** What a block of this stage is, state by state. */
 export type StState =
   | { kind: 'ladder'; facing: Horizontal }

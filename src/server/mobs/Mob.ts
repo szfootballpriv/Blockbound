@@ -21,6 +21,9 @@ import { ARMOR_SLOTS, getItem, type EffectId } from '../../inventory/items';
 import { saveBee, type BeeData, type SavedBee } from './bee';
 import { saveTrader, type SavedTrader, type TraderData } from './villager';
 import type { SlimeData } from './slime';
+import type { CreeperData } from './creeper';
+import type { RavagerData } from './ravager';
+import type { CreakingData } from './creaking';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, treeBy, type PathNode } from './pathfinding';
 
@@ -63,6 +66,10 @@ export interface SavedMob {
   health: number;
   fire: number;
   age: number;
+  /** Creepers: struck by lightning, how far they are, set off by hand. */
+  charged?: boolean; swell?: number; lit?: boolean;
+  /** Mooshrooms: the flower they ate. */
+  flower?: string;
   persistent: boolean;
   sheared?: boolean;
   colour?: SheepColour;
@@ -234,6 +241,14 @@ export class Mob implements MovingBody {
   vx = 0; vy = 0; vz = 0;
   onGround = false;
   horizontalCollision = false;
+  /** It ran into something this tick. */
+  get bumped(): boolean { return this.horizontalCollision; }
+  /** What only these kinds have (see the files of their names). */
+  creeper: CreeperData | null = null;
+  ravager: RavagerData | null = null;
+  creaking: CreakingData | null = null;
+  /** Mooshrooms: what the last flower put into it (a flower's item id). */
+  flower: string | null = null;
   inWater = false;
   inLava = false;
   /** Body yaw (movement direction), head yaw and head pitch, in radians. */
@@ -885,7 +900,9 @@ export class Mob implements MovingBody {
     const inHand = this.offhand?.item ?? this.carried;
     if (inHand) { e.offhand = inHand; any = true; }
     const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
-    if (stage) { e.stage = stage; any = true; }
+    const how = this.creeper ? (this.creeper.dir > 0 ? 1 : 0) | (this.creeper.charged ? 2 : 0) : this.ravager ? (this.ravager.stun > 0 ? 1 : this.ravager.roar > 0 ? 2 : 0)
+      : this.creaking ? (this.creaking.awake ? 1 : 0) | (this.creaking.still ? 2 : 0) | (this.creaking.tearing ? 4 : 0) | (this.creaking.shudder ? 8 : 0) : 0;
+    if (stage || how) { e.stage = stage || how; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
     if (this.dragon) { e.variant = this.dragon.phase; any = true; }
     if (this.based) { e.variant = 'based'; any = true; }
@@ -917,7 +934,10 @@ export class Mob implements MovingBody {
       health: this.health, fire: this.fire, age: this.age, persistent: this.persistent, air: this.air, fallDistance: this.fallDistance,
     };
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
-    if (this.type === 'bogged' && this.sheared) s.sheared = true;
+    if ((this.type === 'bogged' || this.type === 'snow_golem') && this.sheared) s.sheared = true;
+    if (this.creeper) { if (this.creeper.charged) s.charged = true; if (this.creeper.swell) s.swell = this.creeper.swell; if (this.creeper.lit) s.lit = true; }
+    if (this.creaking?.heart) s.home = [this.creaking.heart.x, this.creaking.heart.y, this.creaking.heart.z];
+    if (this.flower) s.flower = this.flower;
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
     if (this.isAnimal) {

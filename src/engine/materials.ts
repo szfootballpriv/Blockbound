@@ -33,18 +33,18 @@ export interface ChunkUniforms {
 /**
  * The block texture array: one 16x16 tile per layer. WebGL2 only promises 256
  * array layers (MAX_ARRAY_TEXTURE_LAYERS) and there are more tiles than that,
- * so where the device allows fewer layers than tiles, two, four or
- * eight tiles (as few as it takes) share each layer side
+ * so where the device allows fewer layers than tiles, two, four,
+ * eight or sixteen tiles (as few as it takes) share each layer side
  * by side. Shaders read through `atlasAt` (ATLAS_GLSL), which maps a tile index
  * to its layer and slot. Mip levels stop at 4 there (1x1 per tile): level 5
- * would blend neighbouring tiles. `?atlas=packed` (or `packed4`) forces the
+ * would blend neighbouring tiles. `?atlas=packed` (or `packed4`, `packed16`) forces the
  * packed layout for testing.
  */
 export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: THREE.DataArrayTexture; pack: number } {
   const gl = renderer.getContext() as WebGL2RenderingContext;
   const maxLayers = gl.getParameter(gl.MAX_ARRAY_TEXTURE_LAYERS) as number;
   const forced = typeof location !== 'undefined' ? new URLSearchParams(location.search).get('atlas') : null;
-  const pack = atlasPack(maxLayers, forced === 'packed4' ? 4 : forced === 'packed' ? 2 : 1);
+  const pack = atlasPack(maxLayers, forced === 'packed16' ? 16 : forced === 'packed4' ? 4 : forced === 'packed' ? 2 : 1);
   const tiles = buildTileArray();
   const data = pack === 1 ? tiles : packTiles(tiles, TILE_COUNT, pack);
   const layers = Math.ceil(TILE_COUNT / pack);
@@ -68,10 +68,10 @@ export function createAtlasTexture(renderer: THREE.WebGLRenderer): { texture: TH
   return { texture: tex, pack };
 }
 
-/** Tiles per layer for a device with `maxLayers` array layers: 1, 2, 4 or 8 (at least `min`). */
+/** Tiles per layer for a device with `maxLayers` array layers: 1, 2, 4, 8 or 16 (at least `min`). */
 export function atlasPack(maxLayers: number, min = 1, count = TILE_COUNT): number {
-  for (const pack of [1, 2, 4, 8]) if (pack >= min && Math.ceil(count / pack) <= maxLayers) return pack;
-  return 8;
+  for (const pack of [1, 2, 4, 8, 16]) if (pack >= min && Math.ceil(count / pack) <= maxLayers) return pack;
+  return 16;
 }
 
 /** `pack` 16x16 tiles side by side per layer: tile t goes to layer floor(t / pack), slot t mod pack from the left. */

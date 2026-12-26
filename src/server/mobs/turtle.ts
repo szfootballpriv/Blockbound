@@ -190,7 +190,7 @@ class StompEggsGoal extends MoveToBlockGoal {
 
 /** Hatchlings caught on land are prey (vanilla Turtle.BABY_ON_LAND_SELECTOR). */
 const hatchling = (o: Mob): boolean => o.type === 'turtle' && o.baby && !o.inWater;
-const HUNTERS: Partial<Record<string, number>> = { wolf: 6, fox: 4, cat: 1, ocelot: 1, skeleton: 3, stray: 3, bogged: 3 };
+const HUNTERS: Partial<Record<string, number>> = { wolf: 6, fox: 4, cat: 1, ocelot: 1, skeleton: 3, stray: 3, bogged: 3, parched: 3 };
 
 /** What other mobs do about turtles and their eggs, on top of their own goals. */
 export function addTurtleGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector): void {

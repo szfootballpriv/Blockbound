@@ -27,7 +27,7 @@ export class FangsRenderer {
       glslVersion: THREE.GLSL3, side: THREE.DoubleSide,
       uniforms: {
         uSkin: { value: this.model.texture }, uFogColor: u.uFogColor, uFogNear: u.uFogNear, uFogFar: u.uFogFar, uDaylight: u.uDaylight, uGamma: u.uGamma, uFoil: FOIL_TIME,
-        uLight: { value: new THREE.Vector2(...this.light(x, y + 0.5, z)) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
+        uLight: { value: new THREE.Vector2(...this.light(x, y + 0.5, z)) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uFlash: { value: 0 }, uShine: { value: 0 }, uHideWool: { value: 0 }, uHideHeld: { value: 0 },
         uBones: { value: new Float32Array(MAX_BONES * 16) },
       },
       vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,

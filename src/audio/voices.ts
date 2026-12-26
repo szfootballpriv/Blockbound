@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['iron_golem', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['iron_golem', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;
@@ -95,7 +95,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
       return voice(mine(`death${familyOf(type) === 'slime' ? small(s) : type === 'drowned' && s.wet ? '_water' : ''}`));
     case 'itemBreak': return plain('entity.item.break', 0.8, 0.8 + r() * 0.4);
     case 'converted': // It is its new self already.
-      return plain(({ drowned: 'entity.zombie.converted_to_drowned', zombie: 'entity.husk.converted_to_zombie', stray: 'entity.skeleton.converted_to_stray', villager: 'entity.zombie_villager.converted', zombified_piglin: 'entity.piglin.converted_to_zombified', zoglin: 'entity.hoglin.converted_to_zombified', zombie_villager: 'entity.zombie.infect' } as Partial<Record<MobType, SoundName>>)[type] ?? null, 1, 0.9 + r() * 0.2);
+      return plain(({ frostbite: 'entity.zombie.converted_to_frostbite', drowned: 'entity.zombie.converted_to_drowned', zombie: 'entity.husk.converted_to_zombie', stray: 'entity.skeleton.converted_to_stray', villager: 'entity.zombie_villager.converted', zombified_piglin: 'entity.piglin.converted_to_zombified', zoglin: 'entity.hoglin.converted_to_zombified', zombie_villager: 'entity.zombie.infect' } as Partial<Record<MobType, SoundName>>)[type] ?? null, 1, 0.9 + r() * 0.2);
     case 'shear': return plain(type === 'bogged' ? 'entity.bogged.shear' : 'entity.sheep.shear');
     case 'egg': return plain('entity.chicken.egg', 1, 1, 0.2);
     case 'shoot':
@@ -110,7 +110,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
       if (type === 'cat') return plain('entity.cat.hiss', 1, own, 0.2);
       if (type === 'bee') return plain('entity.bee.sting', 1, 1, 0.2);
       if (type === 'horse' || type === 'donkey' || type === 'mule') return [];
-      return plain(({ fox: 'entity.fox.bite', panda: 'entity.panda.bite', dolphin: 'entity.dolphin.attack', axolotl: 'entity.axolotl.attack', rabbit: 'entity.rabbit.attack', hoglin: 'entity.hoglin.attack', zoglin: 'entity.zoglin.attack', pufferfish: 'entity.puffer_fish.sting', phantom: 'entity.phantom.bite', iron_golem: 'entity.iron_golem.attack', warden: 'entity.warden.attack_impact' } as Partial<Record<MobType, SoundName>>)[type] ?? null, volume, own, 0.2);
+      return plain(({ creaking: 'entity.creaking.attack', ravager: 'entity.ravager.attack', fox: 'entity.fox.bite', panda: 'entity.panda.bite', dolphin: 'entity.dolphin.attack', axolotl: 'entity.axolotl.attack', rabbit: 'entity.rabbit.attack', hoglin: 'entity.hoglin.attack', zoglin: 'entity.zoglin.attack', pufferfish: 'entity.puffer_fish.sting', phantom: 'entity.phantom.bite', iron_golem: 'entity.iron_golem.attack', warden: 'entity.warden.attack_impact' } as Partial<Record<MobType, SoundName>>)[type] ?? null, volume, own, 0.2);
     case 'spit':
       if (type === 'blaze') return plain('entity.blaze.shoot', 1, 1, 0.4);
       return plain('entity.llama.spit', 1, 1, 0.2);

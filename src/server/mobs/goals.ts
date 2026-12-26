@@ -68,6 +68,8 @@ export interface MobEnv {
   shoot(m: Mob, p: MobPlayer, power: number): void;
   /** Spit at a target (vanilla Llama.spit). */
   spit(m: Mob, p: MobPlayer): void;
+  /** Throw something that flies in a curve (snowballs, ice balls) at a target: how fast, and how wide of it. */
+  lob(m: Mob, p: MobPlayer, item: string, speed: number, spread: number): void;
   /** Throw a splash potion at a target (vanilla Witch.performRangedAttack). */
   throwPotion(m: Mob, p: MobPlayer, item: string): void;
   /** Feel what a potion does, `k` of its full strength (1 when drunk). */
@@ -186,6 +188,8 @@ export interface MobPlayer {
   masked?: boolean;
   /** Ticks since they last lay in a bed. */
   rest?: number;
+  /** What they wear on the head: a creature's own head hides them from its kind. */
+  hat?: string;
   /** How much of the usual distance they are noticed from (sneaking, invisible). */
   visible?: number;
   /** Which way a player looks (for animals a quick turn scares). */
@@ -694,7 +698,7 @@ export function registerGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets:
   if (own) { own(m, env, goals, targets); return; }
   switch (m.type) {
     case 'pig':
-    case 'cow':
+    case 'cow': case 'mooshroom':
     case 'chicken':
     case 'sheep': {
       goals.add(0, new FloatGoal(m, env));
@@ -702,7 +706,7 @@ export function registerGoals(m: Mob, env: MobEnv, goals: GoalSelector, targets:
       goals.add(2, new BreedGoal(m, env, 1));
       goals.add(3, new TemptGoal(m, env, d.temptSpeed, d.tempt));
       // vanilla: cows follow their parent a little faster (1.25) than pigs, sheep and chickens (1.1).
-      goals.add(4, new FollowParentGoal(m, env, m.type === 'cow' ? 1.25 : 1.1));
+      goals.add(4, new FollowParentGoal(m, env, m.type === 'cow' || m.type === 'mooshroom' ? 1.25 : 1.1));
       if (m.type === 'sheep') goals.add(5, new EatGrassGoal(m, env));
       goals.add(6, new StrollGoal(m, env, 1));
       goals.add(7, new LookAtPlayerGoal(m, env, 6));

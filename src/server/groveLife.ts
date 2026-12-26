@@ -19,6 +19,8 @@ export interface GroveHost {
   /** A thing thrown out by bone meal. */
   drop(x: number, y: number, z: number, item: string, count: number): void;
   night(): boolean;
+  /** A heart is awake: once a second. */
+  beats?(x: number, y: number, z: number): void;
 }
 
 const FLOWERS_SPREAD = new Set([B.FIREFLY_BUSH, B.BUSH, B.SHORT_DRY_GRASS, B.TALL_DRY_GRASS]);
@@ -65,6 +67,7 @@ export class GroveLife {
   private beat(x: number, y: number, z: number, s: Extract<B.StState, { kind: 'heart' }>): void {
     const to = heartState({ getBlock: (a, b, c) => this.at(a, b, c) }, x, y, z, s.axis, this.host?.night() ?? false);
     if (to !== s.state) this.put(x, y, z, B.stBlock({ ...s, state: to }));
+    if (to === 'awake') this.host?.beats?.(x, y, z);
     if (to !== 'uprooted') this.w.ticks.schedule(x, y, z, 20);
   }
 

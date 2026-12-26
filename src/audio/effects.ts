@@ -15,7 +15,7 @@ export const equipSound = (material: string | undefined): SoundName => EQUIP[mat
 /** What throwing each thing sounds like (vanilla: all of them a bow's pluck, low and quiet). */
 function thrown(item: string | undefined): SoundName {
   const n = item?.replace('blockbound:', '') ?? '';
-  if (n === 'snowball') return 'entity.snowball.throw';
+  if (n === 'snowball' || n === 'ice_ball') return 'entity.snowball.throw';
   if (n === 'ender_pearl') return 'entity.ender_pearl.throw';
   if (n === 'experience_bottle') return 'entity.experience_bottle.throw';
   return /potion/.test(n) ? 'entity.splash_potion.throw' : 'entity.egg.throw';
@@ -79,7 +79,7 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'splash': return s('entity.splash_potion.break', 1, 0.9 + r() * 0.1);
     case 'dye': return s('item.dye.use');
     case 'eggThrow': return s(thrown(id), 0.5, 0.4 / (r() * 0.4 + 0.8) * 2);
-    case 'thrownBreak': return id === 'blockbound:snowball' ? s('entity.snowball.hit', 0.6, near(0.2)) : id === 'blockbound:egg' ? s('entity.egg.crack', 0.7, near(0.2)) : [];
+    case 'thrownBreak': return id === 'blockbound:snowball' || id === 'blockbound:ice_ball' ? s('entity.snowball.hit', 0.6, near(0.2)) : id === 'blockbound:egg' ? s('entity.egg.crack', 0.7, near(0.2)) : [];
     case 'blink': return s('entity.player.teleport');
     case 'chargeAnchor': return s('block.respawn_anchor.charge');
     case 'setAnchor': return s('block.respawn_anchor.set_spawn');
