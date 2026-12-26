@@ -61,8 +61,8 @@ describe('brewing recipes', () => {
   });
   it('every brew uses real things, and every potion but that of luck can be brewed from water', () => {
     const all = allBrews();
-    // all of the newest Java Edition's 292 but the 45 around wind charging, weaving, oozing, infestation and freezing.
-    expect(all).toHaveLength(247);
+    // As many as the newest Java Edition has.
+    expect(all).toHaveLength(292);
     for (const [a, b, c] of all) for (const i of [a, b, c]) expect(getItem(i), i).toBeDefined();
     for (const id of POTION_IDS) for (const form of POTION_FORMS) expect(brewPath(it_(id, form)) === null, id).toBe(id === 'luck');
     expect(brewPath(it_('long_invisibility'))!.map((s) => s.slice(11))).toEqual(['nether_wart', 'golden_carrot', 'redstone', 'fermented_spider_eye']);

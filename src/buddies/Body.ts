@@ -562,7 +562,7 @@ export class Body {
     const slow = using ? 0.2 : 1, sprint = w.sprint && pl.stats.canSprint(this.creative) && !using, boots = this.inv.armor[3];
     const input: MoveInput = {
       forward: w.forward * slow, strafe: w.strafe * slow, jump: p.flying ? w.rise : w.jump, descend: p.flying && w.dive, sneak: w.sneak && !p.flying, sprint, sprintOn: sprint, yaw: this.yaw, pitch: this.pitch,
-      speed: pl.stats.speedFactor(), leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, grace: this.level('dolphins_grace') > 0,
+      speed: pl.stats.speedFactor(), leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, grace: this.level('dolphins_grace') > 0, weaves: this.player.stats.effects.has('weaving'),
       snowshoes: snowBoots(boots?.item), strider: enchantLevel(boots, 'depth_strider'), soul: enchantLevel(boots, 'soul_speed'),
     };
     this.apart();

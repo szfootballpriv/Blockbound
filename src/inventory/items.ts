@@ -8,7 +8,7 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { FOUND_ITEMS, SHERDS } from './structureItems';
 import { END_ITEMS } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
-import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
+import { POTIONS, POTION_IDS, arrowItem, arrowName, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
 import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
 import { EGG_TYPES, HORSE_ARMOR_MATERIALS, MOBS, type HorseArmorMaterial } from '../mobs/defs';
@@ -101,7 +101,7 @@ export interface ArmorInfo {
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
   | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing'
-  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation' | 'breath_of_the_nautilus';
+  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation' | 'breath_of_the_nautilus' | 'infested' | 'oozing' | 'weaving' | 'freezing';
 
 export interface ItemDef {
   id: string;
@@ -124,6 +124,8 @@ export interface ItemDef {
   loads?: boolean;
   /** Potions: what is in the bottle; `splash` ones are thrown, not drunk. */
   potion?: PotionId;
+  /** An arrow dipped in this potion. */
+  tip?: PotionId;
   /** A splash potion that leaves a cloud. */
   lingers?: boolean;
   splash?: boolean;
@@ -225,7 +227,9 @@ add({ id: 'blockbound:arrow', displayName: 'Arrow' });
 /** Lights up whom it hits, so that they show through walls (vanilla SpectralArrow). */
 add({ id: 'blockbound:spectral_arrow', displayName: 'Spectral Arrow' });
 /** What bows and crossbows shoot. */
-export const isAmmo = (item: string | null | undefined): boolean => item === 'blockbound:arrow' || item === 'blockbound:spectral_arrow';
+export const isAmmo = (item: string | null | undefined): boolean => item === 'blockbound:arrow' || item === 'blockbound:spectral_arrow' || !!(item && tipOf(item));
+/** The potion an arrow has been dipped in. */
+export const tipOf = (item: string | null | undefined): PotionId | undefined => (item ? getItem(item)?.tip : undefined);
 
 // Stage 5: carrots and potatoes plant themselves on farmland and are eaten raw (vanilla Foods).
 add({ id: 'blockbound:carrot', displayName: 'Carrot', block: CARROTS[0], food: { nutrition: 3, saturationModifier: 0.6 } });
@@ -391,6 +395,7 @@ add({ id: 'blockbound:gunpowder', displayName: 'Gunpowder' });
 add({ id: 'blockbound:glowstone_dust', displayName: 'Glowstone Dust' });
 for (const id of POTION_IDS) {
   add({ id: potionItem(id), displayName: potionName(id, 'drink'), maxStack: 1, use: 'drink', potion: id, icon: `${POTIONS[id].look}_potion` });
+  add({ id: arrowItem(id), displayName: arrowName(id), tip: id, icon: `tipped_arrow_${POTIONS[id].look}` });
   add({ id: potionItem(id, 'splash'), displayName: potionName(id, 'splash'), maxStack: 1, use: 'throw', potion: id, splash: true, icon: `splash_${POTIONS[id].look}_potion` });
   add({ id: potionItem(id, 'lingering'), displayName: potionName(id, 'lingering'), maxStack: 1, use: 'throw', potion: id, splash: true, lingers: true, icon: `lingering_${POTIONS[id].look}_potion` });
 }

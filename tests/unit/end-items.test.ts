@@ -4,7 +4,7 @@ import * as B from '../../src/world/blocks';
 import { stBlock, type Way } from '../../src/world/blocks';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_SOUTH, FACE_UP, FACE_WEST } from '../../src/engine/tiles';
 import { MENU_SLOT_BASE } from '../../src/game/protocol';
-import { sanitize, type ItemStack } from '../../src/inventory/Inventory';
+import { fitsInBox, sanitize, type ItemStack } from '../../src/inventory/Inventory';
 import { craftingResult } from '../../src/inventory/recipes';
 import { tooltipHtml } from '../../src/ui/itemText';
 import { screenOf } from '../../src/net/bag';
@@ -187,13 +187,15 @@ describe('shulker boxes', () => {
   });
 
   it('burnt as an item let go of what they held', () => {
-    const { r, s } = holder();
+    const { r, s, inv } = holder();
     r.set(5, 64, 5, B.LAVA_LEVELS[0]);
     s.entities.spawnItem(5.5, 64.4, 5.5, item('shulker_box', 1, { contents: full(item('netherite_ingot', 2), item('stick', 3)) }));
     r.run(4);
     expect(lying(r).map((x) => x.item)).toContain('blockbound:netherite_ingot');
     r.run(20);
-    expect(lying(r).map((x) => x.item)).toEqual(['blockbound:netherite_ingot']);
+    // (It may have drifted to the feet of whoever stands there.)
+    const left = [...lying(r), ...inv.slots.filter((x) => x && fitsInBox(x.item))].map((x) => x!.item);
+    expect(left).toEqual(['blockbound:netherite_ingot']);
   });
 
   it('say what is in them', () => {

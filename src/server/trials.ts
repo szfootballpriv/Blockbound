@@ -241,7 +241,7 @@ export class Trials {
     const s = this.s, name = f.item.item.slice(11), e = s.entities;
     s.sound('block.trial_spawner.spawn_item', f.x, f.y, f.z);
     s.fx('omen', f.x, f.y, f.z, f.item.item, 3);
-    if (name === 'arrow') { const a = e.spawnArrow(f.x, f.y, f.z); a.pickup = 'disallowed'; a.shoot(0, -1, 0, 1.1, 6, s.rand); return; }
+    if (/arrow$/.test(name)) { const a = e.spawnArrow(f.x, f.y, f.z); a.as(f.item.item); a.pickup = 'disallowed'; a.shoot(0, -1, 0, 1.1, 6, s.rand); return; }
     const t = e.spawnThrown(f.item.item, f.x, f.y, f.z);
     if (name === 'wind_charge') { t.fireball = 'wind'; t.vy = -1; }
     else if (name === 'fire_charge') { t.fireball = 'small'; t.vy = -0.1; }

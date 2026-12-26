@@ -185,7 +185,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ],
   trial_reward_common: [
     { rolls: 1, lines: [
-      L('arrow', 4, [2, 8]), L('arrow', 4, [2, 8]), L('emerald', 4, [2, 4]), L('wind_charge', 3, [1, 3]), L('iron_ingot', 3, [1, 4]), L('honey_bottle', 3, [1, 2]),
+      L('arrow', 4, [2, 8]), L('poison_arrow', 4, [2, 8]), L('emerald', 4, [2, 4]), L('wind_charge', 3, [1, 3]), L('iron_ingot', 3, [1, 4]), L('honey_bottle', 3, [1, 2]),
       L('ominous_bottle', 2, 1, { data: [0, 1] }), L('wind_charge', 1, [4, 12]), L('diamond', 1, [1, 2]),
     ] },
   ],
@@ -195,7 +195,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
     { rolls: 1, chance: 0.75, lines: [T('trial_reward_ominous_unique')] },
   ],
   trial_reward_ominous_common: [
-    { rolls: 1, lines: [L('emerald', 5, [4, 10]), L('wind_charge', 4, [8, 12]), L('arrow', 3, [4, 12]), L('diamond', 2, [2, 3]), L('ominous_bottle', 1, 1, { data: [2, 4] })] },
+    { rolls: 1, lines: [L('emerald', 5, [4, 10]), L('wind_charge', 4, [8, 12]), L('strong_slowness_arrow', 3, [4, 12]), L('diamond', 2, [2, 3]), L('ominous_bottle', 1, 1, { data: [2, 4] })] },
   ],
   trial_reward_ominous_rare: [
     { rolls: 1, lines: [
@@ -220,7 +220,7 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ],
   trial_supply: [
     { rolls: [3, 5], lines: [
-      L('arrow', 2, [4, 14]), L('arrow', 1, [4, 8]), L('arrow', 1, [4, 8]), L('baked_potato', 2, [2, 4]), none(2), L('acacia_planks', 1, [3, 6]), none(1),
+      L('arrow', 2, [4, 14]), L('poison_arrow', 1, [4, 8]), L('slowness_arrow', 1, [4, 8]), L('baked_potato', 2, [2, 4]), none(2), L('acacia_planks', 1, [3, 6]), none(1),
       L('bone_meal', 1, [2, 5]), L('tuff', 1, [5, 10]), L('torch', 1, [3, 6]), L('regeneration_potion', 1, 2), L('strength_potion', 1, 2), L('stone_pickaxe', 2, 1, { left: [0.15, 0.8] }),
       L('milk_bucket'),
     ] },
@@ -355,10 +355,10 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ],
   spawner_items_to_drop_when_ominous: [
     { rolls: 1, lines: [
-      none(1), none(1), none(1), none(1), L('lingering_strength_potion'),
+      L('lingering_wind_charged_potion'), L('lingering_oozing_potion'), L('lingering_weaving_potion'), L('lingering_infested_potion'), L('lingering_strength_potion'),
       L('lingering_swiftness_potion'), L('lingering_slow_falling_potion'),
     ] },
-    { rolls: 1, lines: [L('arrow'), L('arrow'), L('arrow'), L('fire_charge', 1, [1, 3]), L('wind_charge', 1, [1, 3])] },
+    { rolls: 1, lines: [L('arrow'), L('poison_arrow'), L('strong_slowness_arrow'), L('fire_charge', 1, [1, 3]), L('wind_charge', 1, [1, 3])] },
   ],
   spawner_key: [
     { rolls: 1, lines: [L('trial_key')] },

@@ -18,11 +18,13 @@ const mix = (from: PotionId, item: string, to: PotionId) => { MIXES.set(`${from}
 // Water: what makes a base, and what comes to nothing much.
 mix('water', 'nether_wart', 'awkward');
 mix('water', 'glowstone_dust', 'thick');
-for (const i of ['redstone', 'sugar', 'rabbit_foot', 'glistering_melon_slice', 'spider_eye', 'magma_cream', 'blaze_powder', 'ghast_tear']) mix('water', i, 'mundane');
+for (const i of ['redstone', 'sugar', 'rabbit_foot', 'glistering_melon_slice', 'spider_eye', 'magma_cream', 'blaze_powder', 'ghast_tear',
+  'breeze_rod', 'cobweb', 'slime_block', 'stone', 'ice_ball']) mix('water', i, 'mundane');
 mix('water', 'fermented_spider_eye', 'weakness');
 // Awkward potions take one thing each.
 for (const [i, to] of [['sugar', 'swiftness'], ['rabbit_foot', 'leaping'], ['glistering_melon_slice', 'healing'], ['spider_eye', 'poison'], ['pufferfish', 'water_breathing'], ['magma_cream', 'fire_resistance'],
-  ['golden_carrot', 'night_vision'], ['blaze_powder', 'strength'], ['ghast_tear', 'regeneration'], ['turtle_helmet', 'turtle_master'], ['phantom_membrane', 'slow_falling']] as const) mix('awkward', i, to);
+  ['golden_carrot', 'night_vision'], ['blaze_powder', 'strength'], ['ghast_tear', 'regeneration'], ['turtle_helmet', 'turtle_master'], ['phantom_membrane', 'slow_falling'],
+  ['stone', 'infested'], ['slime_block', 'oozing'], ['cobweb', 'weaving'], ['breeze_rod', 'wind_charged'], ['ice_ball', 'freezing']] as const) mix('awkward', i, to);
 // Redstone lengthens and glowstone strengthens, where there is such a potion.
 const kind = new Set<string>(POTION_IDS);
 for (const id of POTION_IDS) {

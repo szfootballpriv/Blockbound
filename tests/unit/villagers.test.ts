@@ -406,7 +406,7 @@ describe('zombie villagers', () => {
   it('come one in twenty among zombies, burn by day and drop what zombies do', () => {
     const table = monstersOf('plains' as never);
     const weight = (t: string) => table.find((e) => e[0] === t)?.[1];
-    expect([weight('zombie'), weight('zombie_villager')]).toEqual([95, 5]);
+    expect([weight('zombie'), weight('zombie_villager'), weight('zombie_horse')]).toEqual([90, 5, 5]);
     expect(MOBS.zombie_villager).toMatchObject({ sunBurns: true, undead: true, family: 'zombie', maxHealth: 20, attack: 3 });
   });
 });

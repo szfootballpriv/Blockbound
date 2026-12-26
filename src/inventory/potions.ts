@@ -41,6 +41,11 @@ const KINDS = {
   leaping: ['Leaping', 'jump_boost', [3600, 1], [9600, 1], [1800, 2]],
   slow_falling: ['Slow Falling', 'slow_falling', [1800, 1], [4800, 1], null],
   luck: ['Luck', 'luck', [6000, 1], null, null],
+  infested: ['Infestation', 'infested', [3600, 1], null, null],
+  oozing: ['Oozing', 'oozing', [3600, 1], null, null],
+  weaving: ['Weaving', 'weaving', [3600, 1], null, null],
+  wind_charged: ['Wind Charging', 'wind_charged', [3600, 1], null, null],
+  freezing: ['Freezing', 'freezing', [900, 1], [1800, 1], null],
 } as const satisfies Record<string, Forms>;
 type Kind = keyof typeof KINDS | 'turtle_master';
 /** A picture of a potion: one for each kind that does something, and one of water. */
@@ -84,6 +89,10 @@ export const LINGERING_SCALE = 0.25;
 export type PotionForm = 'drink' | 'splash' | 'lingering';
 export const POTION_FORMS: readonly PotionForm[] = ['drink', 'splash', 'lingering'];
 export const potionItem = (id: PotionId, form: PotionForm = 'drink'): string => `blockbound:${form === 'drink' ? '' : `${form}_`}${id}_potion`;
+/** An arrow dipped in it (vanilla tipped_arrow). */
+export const arrowItem = (id: PotionId): string => `blockbound:${id}_arrow`;
+/** An arrow carries an eighth of the time (vanilla TIPPED_ARROW's potion_duration_scale), and all of what acts at once. */
+export const ARROW_SCALE = 0.125;
 export const splashItem = (id: PotionId): string => potionItem(id, 'splash');
 
 /** What a potion is called (vanilla item.minecraft.potion.effect.*). */
@@ -92,3 +101,5 @@ export function potionName(id: PotionId, form: PotionForm): string {
   if (id === 'water') return `${made}Water Bottle`;
   return look === 'water' ? `${name} ${made}Potion` : `${made}Potion of ${name}`;
 }
+/** What an arrow dipped in it is called (vanilla item.minecraft.tipped_arrow.effect.*). */
+export const arrowName = (id: PotionId): string => (id === 'water' ? 'Arrow of Splashing' : POTIONS[id].look === 'water' ? 'Tipped Arrow' : `Arrow of ${POTIONS[id].name}`);

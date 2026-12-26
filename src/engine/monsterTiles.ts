@@ -2,6 +2,7 @@ import { Random } from '../world/gen/random';
 import { POTION_LOOKS, type PotionLook } from '../inventory/potions';
 import { potionColour } from '../mobs/effects';
 import { clear, mixc, scale, type Make, type RGB, type Tile } from './TexturePainter';
+import { arrowAt } from './weaponTiles';
 
 /** Stage 5 L textures: potions in their two bottles, gunpowder and glowstone dust. */
 
@@ -103,4 +104,10 @@ export function paintMonsterItems(make: Make, r: Random): void {
   };
   for (const p of old) paint(p, r, false);
   for (const p of POTION_LOOKS) { if (!old.includes(p)) paint(p, own, false); paint(p, own, true); }
+  // Arrows with a drop of it on the head, running down the shaft.
+  for (const p of POTION_LOOKS) make(`tipped_arrow_${p}`, (t) => {
+    clear(t); arrowAt(t, 2, 13, 12);
+    const n = potionColour(p), c: RGB = [(n >> 16) & 255, (n >> 8) & 255, n & 255], w: RGB = [255, 255, 255];
+    for (const [x, y, k] of [[10, 5, 0], [11, 5, 1], [12, 5, 1], [13, 4, 1], [13, 3, 0], [13, 2, 2], [12, 3, 2], [12, 4, 1], [11, 4, 2], [13, 5, -1], [13, 6, -1], [10, 6, -1]] as const) t.set(x, y, k < 0 ? scale(c, 0.62) : k === 0 ? scale(c, 0.85) : k === 1 ? c : mixc(c, w, 0.4));
+  });
 }

@@ -6,8 +6,8 @@ import { ARCHETYPES, archetypeOf, type Archetype } from '../../mobs/sulfurCube';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
-import { onSnow, snowBoots, CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
-import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
+import { onSnow, snowBoots, CLIMBABLE, STUCK, WOVEN, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
+import { COBWEB, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, familyOf, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING,
@@ -1823,7 +1823,7 @@ export class Mob implements MovingBody {
     if (this.def.ghostly) { this.x += dx; this.y += dy; this.z += dz; this.onGround = false; this.horizontalCollision = false; return; }
     if (this.stuck >= 0) {
       const k = this.stuck * 3;
-      dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
+      if (this.effects.size && this.effects.has('weaving') && this.stuck === COBWEB) { dx *= WOVEN[0]; dy *= WOVEN[1]; dz *= WOVEN[2]; } else { dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2]; }
       this.vx = this.vy = this.vz = 0;
       this.stuck = -1;
     }

@@ -2,6 +2,7 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS, NEW_WOODS } from '../world/buildingBlocks';
+import { arrowItem } from './potions';
 import { copyStack, fitsInBox, type ItemStack } from './Inventory';
 import { FIREWORK_INK, type Burst } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
@@ -541,12 +542,20 @@ function fireworkResult(grid: (ItemStack | null)[]): ItemStack | null {
   return { item: 'blockbound:firework_star', count: 1, star: { shape: shapes[0] ?? 'small_ball', colours, ...(trail ? { trail: true as const } : {}), ...(twinkle ? { twinkle: true as const } : {}) } };
 }
 
+/** Eight arrows round a lingering potion take it up (vanilla crafting_imbue). */
+function dippedResult(grid: (ItemStack | null)[]): ItemStack | null {
+  const at = grid.length === 9 ? getItem(grid[4]?.item ?? '') : undefined;
+  return at?.lingers && at.potion && grid.every((s, i) => i === 4 || s?.item === 'blockbound:arrow') ? { item: arrowItem(at.potion), count: 8 } : null;
+}
+
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
   const maps = mapResult(grid);
   if (maps) return maps;
   const bang = fireworkResult(grid);
   if (bang) return bang;
+  const dipped = dippedResult(grid);
+  if (dipped) return dipped;
   const r = findCraftingRecipe(grid, size);
   // A decorated pot shows what it was made of: back, left, right and front (vanilla DecoratedPotRecipe).
   if (r?.result.item === 'blockbound:decorated_pot') {

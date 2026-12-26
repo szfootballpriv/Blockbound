@@ -1798,7 +1798,7 @@ export class Game {
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
         snowshoes: snowBoots(this.inventory.armor?.[3]?.item),
         soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'), creep: enchantLevel(this.inventory.armor?.[2], 'swift_sneak'),
-        grace: this.stats.effects.includes('dolphins_grace'),
+        grace: this.stats.effects.includes('dolphins_grace'), weaves: this.stats.effects.includes('weaving'),
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),
       }, this.world));
     }

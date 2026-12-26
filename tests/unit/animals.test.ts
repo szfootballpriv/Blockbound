@@ -23,12 +23,12 @@ const of = <T extends ServerMessage['t']>(msgs: ServerMessage[], t: T) => msgs.f
 const mobsOf = (s: GameServer, type: string) => [...s.mobs.mobs.values()].filter((m) => m.type === type && m.alive);
 
 describe('breeding food', () => {
-  it('is vanilla: pigs take carrots and potatoes, cows and sheep wheat, chickens seeds; and tempts them', () => {
-    expect(MOBS.pig.food).toEqual(['blockbound:carrot', 'blockbound:potato']);
+  it('is vanilla: pigs take carrots, potatoes and beetroots, cows and sheep wheat, chickens seeds; and tempts them', () => {
+    expect(MOBS.pig.food).toEqual(['blockbound:carrot', 'blockbound:potato', 'blockbound:beetroot']);
     expect(MOBS.pig.tempt).toEqual(expect.arrayContaining(['blockbound:carrot', 'blockbound:potato']));
     expect(MOBS.cow.food).toEqual(['blockbound:wheat']);
     expect(MOBS.sheep.food).toEqual(['blockbound:wheat']);
-    expect(MOBS.chicken.food).toEqual(['blockbound:wheat_seeds']);
+    expect(MOBS.chicken.food).toEqual(['wheat_seeds', 'melon_seeds', 'pumpkin_seeds', 'beetroot_seeds', 'torchflower_seeds', 'pitcher_pod'].map((s) => `blockbound:${s}`));
     // Clients use the same rule to know a carrot held at a pig feeds it rather than being eaten.
     expect(itemActsOnMob('blockbound:carrot', 'pig')).toBe(true);
     expect(itemActsOnMob('blockbound:carrot', 'cow')).toBe(false);

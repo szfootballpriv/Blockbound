@@ -1,11 +1,11 @@
 import { enchantList, isEnchanted } from '../inventory/enchantments';
-import { LINGERING_SCALE, POTIONS, type PotionEffect, type PotionId } from '../inventory/potions';
+import { ARROW_SCALE, LINGERING_SCALE, POTIONS, arrowName, type PotionEffect, type PotionId } from '../inventory/potions';
 import { EFFECTS, clock, effectName } from '../mobs/effects';
 import { TRIM_MATERIALS, TRIM_PATTERNS, trimTemplate } from '../inventory/trims';
 import { BANNER_PATTERNS, bannerPattern } from '../inventory/bannerPatterns';
 import { discOf } from '../inventory/discs';
 import { MAP_KINDS } from '../game/maps';
-import type { ItemStack } from '../inventory/Inventory';
+import { loadedTip, type ItemStack } from '../inventory/Inventory';
 import { FIREWORK_INK, type Burst, type FireworkStar } from '../inventory/endItems';
 import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
@@ -31,11 +31,11 @@ const colourName = (c: string): string => c.split('_').map((w) => w[0].toUpperCa
 export const nameHtml = (s: ItemStack): string => `<span class="${nameClass(s)}">${esc(nameOf(s))}</span>`;
 
 /** What a potion does, for how long, and what that means for whoever drinks it (vanilla PotionContents.addPotionTooltip). */
-function potionLines(id: PotionId, lingers: boolean): string[] {
+function potionLines(id: PotionId, scale: number): string[] {
   const { effects } = POTIONS[id];
   if (!effects.length) return ['<span class="lore">No Effects</span>'];
   const bad = (e: PotionEffect) => (e.id === 'instant_damage' || (e.id !== 'instant_health' && !!EFFECTS[e.id].bad));
-  const lines = effects.map((e) => `<span class="${bad(e) ? 'curse' : 'boon'}">${esc(effectName(e.id, e.amplifier))}${e.duration > 20 ? ` (${clock(lingers ? e.duration * LINGERING_SCALE : e.duration)})` : ''}</span>`);
+  const lines = effects.map((e) => `<span class="${bad(e) ? 'curse' : 'boon'}">${esc(effectName(e.id, e.amplifier))}${e.duration > 20 ? ` (${clock(Math.floor(e.duration * scale))})` : ''}</span>`);
   const does = effects.flatMap((e) => {
     const n = e.amplifier + 1;
     const [by, what] = e.id === 'speed' ? [`+${20 * n}%`, 'Speed'] : e.id === 'slowness' ? [`-${15 * n}%`, 'Speed'] : e.id === 'strength' ? [`+${3 * n}`, 'Attack Damage']
@@ -69,7 +69,8 @@ function starLines(s: FireworkStar): string[] {
 export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
   const def = getItem(s.item), lines = [nameHtml(s)];
-  if (def?.potion) lines.push(...potionLines(def.potion, !!def.lingers));
+  if (def?.potion) lines.push(...potionLines(def.potion, def.lingers ? LINGERING_SCALE : 1));
+  if (def?.tip) lines.push(...potionLines(def.tip, ARROW_SCALE));
   // vanilla SmithingTemplateItem: what it is for.
   if (s.item === UPGRADE) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Diamond Equipment</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Netherite Ingot</span>');
   const template = Object.keys(TRIM_PATTERNS).find((k) => trimTemplate(k) === s.item);
@@ -91,7 +92,7 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (sheet) lines.push(`<span class="lore">${esc(sheet.name)}</span>`);
   for (const [pattern, colour] of s.patterns ?? []) lines.push(`<span class="lore">${esc(colourName(colour))} ${esc(bannerPattern(pattern)?.name ?? '')}</span>`);
   if (s.trim) { const m = TRIM_MATERIALS[s.trim.material], c = `#${m.colour.toString(16).padStart(6, '0')}`; lines.push('<span class="lore">Upgrade:</span>', ` <span style="color:${c}">${esc(TRIM_PATTERNS[s.trim.pattern].name)} Armor Trim</span>`, ` <span style="color:${c}">${esc(m.name)} Material</span>`); }
-  if (s.loaded) lines.push(`Projectile: ${/rocket/i.test(s.loaded) ? 'Firework Rocket' : /spectral/i.test(s.loaded) ? 'Spectral Arrow' : 'Arrow'}`); // vanilla ChargedProjectiles.addToTooltip
+  if (s.loaded) lines.push(`Projectile: ${/rocket/i.test(s.loaded) ? 'Firework Rocket' : /spectral/i.test(s.loaded) ? 'Spectral Arrow' : loadedTip(s.loaded) ? arrowName(loadedTip(s.loaded)!) : 'Arrow'}`); // vanilla ChargedProjectiles.addToTooltip
   for (const { name, curse } of enchantList(s.ench)) lines.push(`<span class="${curse ? 'curse' : 'lore'}">${esc(name)}</span>`);
   if (def) lines.push(...attributeLines(def));
   if (def && def.maxDamage > 0 && s.damage) lines.push(`Durability: ${def.maxDamage - s.damage} / ${def.maxDamage}`);

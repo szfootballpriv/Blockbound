@@ -95,6 +95,10 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   wind_charged: 0xbdc9ff,
   levitation: 0xceffff,
   breath_of_the_nautilus: 0x00ffee,
+  infested: 0x8c9b8c,
+  oozing: 0x99ffa3,
+  weaving: 0x78695a,
+  freezing: 0x9fd8f2,
 };
 
 /** What each is called, and whether it does harm: those sit in a row of their own (vanilla MobEffectCategory). */
@@ -131,6 +135,10 @@ export const EFFECTS: Record<EffectId, { name: string; bad?: boolean }> = {
   wind_charged: { name: 'Wind Charged', bad: true },
   levitation: { name: 'Levitation', bad: true },
   breath_of_the_nautilus: { name: 'Breath of the Nautilus' },
+  infested: { name: 'Infested', bad: true },
+  oozing: { name: 'Oozing', bad: true },
+  weaving: { name: 'Weaving', bad: true },
+  freezing: { name: 'Freezing', bad: true },
 };
 
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

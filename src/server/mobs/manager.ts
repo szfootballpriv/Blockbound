@@ -38,7 +38,7 @@ import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
 import { FIRE_CAUSES, PAST_RESISTANCE, UNDEAD_IMMUNE, effectTicks, instantAmount, loadEffects, passTick, resisted } from '../../mobs/effects';
-import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potions';
+import { POTIONS, SPLASH_MIN_TICKS, arrowItem, type PotionId } from '../../inventory/potions';
 import { getItem, type EffectId } from '../../inventory/items';
 import { isCaptain, finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
@@ -199,6 +199,9 @@ export interface MobHost {
   /** A wither shoots a skull, is whole, breaks what is about it; and what it kills leaves a rose. */
   witherWorks?: WitherWorks;
   witherRose?(x: number, y: number, z: number): void;
+  /** What its effects do when it is hurt, and as it dies (see lastEffects.ts). */
+  stirs?(m: Mob): void;
+  lastBreath?(m: Mob): void;
   /** What copper golems work with; a jukebox plays near by; there is a note block here. */
   golemWork?: GolemWork;
   music?(x: number, y: number, z: number, r: number): boolean;
@@ -1710,7 +1713,7 @@ export class MobManager implements MobEnv {
     if (m.cart) { this.tickCart(m); return; }
     if (m.dead) {
       // vanilla tickDeath: fall over for 20 ticks, then vanish in a puff.
-      if (++m.deathTime >= DEATH_TICKS) { if (m.def.family === 'slime') this.split(m); if (m.halves) this.halve(m); this.remove(m); }
+      if (++m.deathTime >= DEATH_TICKS) { if (m.def.family === 'slime') this.split(m); if (m.halves) this.halve(m); if (m.effects.size) this.host.lastBreath?.(m); this.remove(m); }
       return;
     }
     if (m.lastHurtBy !== null && m.age - m.lastHurtByTime > HURT_MEMORY) m.lastHurtBy = null;
@@ -2167,7 +2170,7 @@ export class MobManager implements MobEnv {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
-    const powder = inPowder(w, m);
+    const powder = inPowder(w, m) || m.effects.has('freezing');
     if (powder || m.frozen > 0) {
       const cold = powder && !COLD_PROOF.has(m.type) && !m.vehicle && m.fire <= 0 && !Object.values(m.equipment).some((e) => /:leather_/.test(e?.item ?? ''));
       m.frozen = cold ? Math.min(140, m.frozen + 1) : Math.max(0, m.frozen - 2);
@@ -2290,6 +2293,7 @@ export class MobManager implements MobEnv {
     if (fresh) this.event(m, 'hurt');
     if (m.type === 'villager' && src.player && m.health > 0) { think(m.trader!, src.player.id, 'hurt', 25); this.event(m, 'angry'); }
     if (m.type === 'silverfish' && m.alarm === 0 && (src.player || src.mob || src.cause === 'magic')) m.alarm = ALARM_TICKS;
+    if (dealt > 0 && m.effects.size && m.effects.has('infested')) this.host.stirs?.(m);
     if (m.health <= 0) this.die(m, src);
     else if (!m.noAi) {
       if (m.type === 'piglin') piglinHurt(m, src.mob ?? null, src.player?.id ?? null, this);
@@ -2527,7 +2531,8 @@ export class MobManager implements MobEnv {
 
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
-    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || m.wither || (id === 'wither' && m.type === 'wither_skeleton') || (id === 'weakness' && m.type === 'parched')) return false;
+    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || m.wither || (id === 'wither' && m.type === 'wither_skeleton') || (id === 'weakness' && m.type === 'parched')
+      || (id === 'infested' && m.type === 'silverfish') || (id === 'oozing' && m.type === 'slime')) return false; // vanilla #immune_to_infested, #immune_to_oozing
     return m.addEffect(id, duration, amplifier);
   }
 
@@ -2657,7 +2662,10 @@ export class MobManager implements MobEnv {
       case 'wither': plain('blockbound:nether_star', 1); break;
       case 'shulker': if (r() < 0.5 + 0.0625 * looting) plain('blockbound:shulker_shell', 1); break;
       case 'breeze': if (byPlayer) add('blockbound:breeze_rod', between(1, 2)); break;
-      case 'skeleton': case 'stray': case 'bogged': case 'parched': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
+      case 'skeleton': case 'stray': case 'bogged': case 'parched': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2));
+        // (The dipped arrows they shoot: one, half the time, a little oftener with looting.)
+        if (byPlayer && m.type !== 'skeleton') add(arrowItem(m.type === 'stray' ? 'slowness' : m.type === 'bogged' ? 'poison' : 'weakness'), Math.min(1, upTo(1)));
+        break;
       case 'creeper':
         add('blockbound:gunpowder', upTo(2));
         // Shot down by a skeleton, it leaves a disc (vanilla #creeper_drop_music_discs).

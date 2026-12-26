@@ -34,7 +34,7 @@ describe('what potions there are', () => {
     for (const id of ['water', 'mundane', 'thick', 'awkward'] as const) expect(at(id)).toEqual([]);
     // No such things as a longer healing or a stronger invisibility.
     for (const id of ['long_healing', 'long_harming', 'strong_weakness', 'strong_fire_resistance', 'strong_night_vision', 'strong_invisibility', 'long_luck']) expect(POTION_IDS).not.toContain(id);
-    expect(POTION_IDS).toHaveLength(42);
+    expect(POTION_IDS).toHaveLength(48);
   });
   it('each comes to drink, to throw and to leave in the air, one to a slot, with a picture and its vanilla name', () => {
     for (const id of POTION_IDS) for (const form of POTION_FORMS) {

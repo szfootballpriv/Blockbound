@@ -17,8 +17,8 @@ import { BEET, growCropAt, TORCH } from '../world/crops';
 import { bedPartnerStep, canSurvive, partnerOf, sturdyTop } from '../world/rules';
 import { isDay } from '../world/daytime';
 import { WorldSim, type TimeState, type WeatherState } from './WorldSim';
-import { Inventory, copyStack, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
-import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, type EffectId, type ItemDef } from '../inventory/items';
+import { Inventory, copyStack, loadedTip, sameItem, type Hand, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_SLOTS, AXE_DISABLE_TICKS, CROSSBOW_SPEED, SHIELD_WEAR_FROM, attackStrengthDelay, getItem, itemForBlock, tipOf, type EffectId, type ItemDef } from '../inventory/items';
 import { enchantLevel, enchantsOf, loadTicks, MENDING, bonusDamage, burnTicks, powerBonus, protection, sweepRatio, wearAfter, type TargetKind } from '../inventory/enchantments';
 import { charge, jab, type Charge } from './spears';
 import { clipBlocks, SPECTRAL, SPECTRAL_TICKS } from './arrows';
@@ -96,12 +96,13 @@ import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
 import { caveHost, groveHost, impaled, treadCaves } from './caveWorks';
 import { flyEye, throwEye } from './eyes';
+import { lastBreath, stirs } from './lastEffects';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
 import { lidFree } from '../world/boxLid';
 import { EFFECTS, FIRE_CAUSES, attackBonus, fallBy, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
-import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
+import { ARROW_SCALE, POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
 import { MOON_BRIGHTNESS, localDifficulty } from '../mobs/difficulty';
 import { CHUNK_SIZE } from '../world/constants';
 import { FLOWER_FOREST, PLAINS } from '../world/biomes';
@@ -560,6 +561,8 @@ export class GameServer {
       },
       broke: (x, y, z) => this.breakFx(x, y, z, this.world.getBlock(x, y, z)),
       shout: (x, y, z, dx, dy, dz, n) => this.fx('boom', x, y, z, `${dx.toFixed(3)},${dy.toFixed(3)},${dz.toFixed(3)}`, n),
+      stirs: (m) => stirs(this, { x: m.x, y: m.y, z: m.z, height: m.height, has: (id) => m.effects.has(id) }),
+      lastBreath: (m) => lastBreath(this, { x: m.x, y: m.y, z: m.z, height: m.height, has: (id) => m.effects.has(id) }),
       darken: (x, y, z, range) => this.uses.sculk.darken(x, y, z, range),
       chart: (kind, x, z) => (opts.main ? null : this.maps.chart(kind, x, z)), leads: (s) => this.maps.leads(s),
       died: (m, xp, by) => {
@@ -1374,7 +1377,7 @@ export class GameServer {
     return {
       eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft && p.riding === null, touchingCactus,
       inThornyBush: thorns && moved,
-      freezing: !p.flying && p.riding === null && inPowder(w, p) && !p.inventory.armor.some((a) => /_leather_|:leather_/.test(a?.item ?? '')),
+      freezing: ((!p.flying && p.riding === null && inPowder(w, p)) || p.stats.effects.has('freezing')) && !p.inventory.armor.some((a) => /_leather_|:leather_/.test(a?.item ?? '')),
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
       campfire: enchantLevel(p.inventory.armor[3], 'frost_walker') ? 0 : campfire,
       hotFloor: p.onGround && !p.sneaking && !p.riding && w.getBlock(ex, Math.floor(p.y - 0.2), ez) === B.MAGMA_BLOCK && !enchantLevel(p.inventory.armor[3], 'frost_walker'),
@@ -1421,7 +1424,10 @@ export class GameServer {
       this.releaseShoulders(p); // vanilla Player.hurt
       const dir = from ? Math.atan2(from.z - p.z, from.x - p.x) * 180 / Math.PI : undefined;
       p.send({ t: 'hurt', amount: dealt, cause, dir });
+      const bearer = { x: p.x, y: p.y, z: p.z, height: poseHeight(p.sneaking, p.prone), has: (id: EffectId) => p.stats.effects.has(id), player: true };
+      if (dealt > 0 && p.stats.effects.size) stirs(this, bearer);
       if (p.stats.dead) {
+        if (p.stats.effects.size) lastBreath(this, bearer);
         // Whoever dealt the last blow, or shot it, did it, even when it was the only one.
         const by = from as { id?: unknown; name?: string; inventory?: unknown; owner?: unknown; ownerName?: string } | undefined;
         const who = by && (by.inventory && typeof by.id === 'string' ? { id: by.id, name: by.name! } : typeof by.owner === 'string' && by.ownerName ? { id: by.owner, name: by.ownerName } : null);
@@ -2384,16 +2390,16 @@ export class GameServer {
     const a = this.entities.spawnArrow(p.x, ey, p.z);
     a.owner = p.id;
     a.ownerName = p.name;
-    a.pickup = creative || (endless && inv.at(ammo)?.item !== SPECTRAL) ? 'creativeOnly' : 'allowed';
+    a.pickup = creative || (endless && inv.at(ammo)?.item === 'blockbound:arrow') ? 'creativeOnly' : 'allowed';
     a.crit = power >= 1;
-    a.spectral = inv.at(ammo)?.item === SPECTRAL;
+    a.as(inv.at(ammo)?.item);
     this.arrowFrom(a, bow);
     const cp = Math.cos(p.pitch);
     a.shoot(-Math.sin(p.yaw) * cp, Math.sin(p.pitch), -Math.cos(p.yaw) * cp, power * 3, 1, () => this.rng.next());
     this.carriedAlong(p, a);
     if (!creative) {
       // vanilla Infinity saves plain arrows only.
-      if (!endless || a.spectral) inv.removeFromSlot(ammo, 1);
+      if (!endless || a.spectral || a.tip) inv.removeFromSlot(ammo, 1);
       this.damageItemIn(p, u.slot, 1);
       this.markInv(p);
     }
@@ -2414,8 +2420,8 @@ export class GameServer {
     if (ammo < 0 && !creative) return;
     const rocket = held >= 0 ? inv.at(held)!.rocket : undefined;
     if (rocket) s.rocket = rocket;
-    const spectral = inv.at(ammo)?.item === SPECTRAL;
-    s.loaded = held >= 0 ? (creative ? 'freeRocket' : 'rocket') : creative ? (spectral ? 'freeSpectral' : 'free') : spectral ? 'spectral' : 'arrow';
+    const spectral = inv.at(ammo)?.item === SPECTRAL, tip = tipOf(inv.at(ammo)?.item);
+    s.loaded = held >= 0 ? (creative ? 'freeRocket' : 'rocket') : spectral ? (creative ? 'freeSpectral' : 'spectral') : `${creative ? 'free' : 'arrow'}${tip ? `:${tip}` as const : ''}`;
     if (!creative) inv.removeFromSlot(ammo, 1);
     this.markInv(p);
     this.fxAt('crossbowLoad', p.x, p.y + 1, p.z, 2);
@@ -2427,7 +2433,7 @@ export class GameServer {
    * critical from a player's hands. It wears by one.
    */
   private shootCrossbow(p: ServerPlayer, yaw: number, pitch: number): void {
-    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded!.startsWith('free'), spectral = /spectral/i.test(s.loaded!), rocket = /rocket/i.test(s.loaded!), of = s.rocket;
+    const inv = p.inventory, s = inv.selectedStack()!, free = s.loaded!.startsWith('free'), spectral = /spectral/i.test(s.loaded!), tip = loadedTip(s.loaded), rocket = /rocket/i.test(s.loaded!), of = s.rocket;
     delete s.loaded;
     delete s.rocket;
     const ey = p.y + eyeHeight(p.sneaking, p.prone) - 0.1;
@@ -2448,6 +2454,7 @@ export class GameServer {
       a.pickup = free || side ? 'creativeOnly' : 'allowed';
       a.crit = true;
       a.spectral = spectral;
+      a.tip = tip;
       this.arrowFrom(a, s);
       a.shoot(...way, CROSSBOW_SPEED, 1, this.rand);
       this.damageItemIn(p, inv.selected, 1);
@@ -3102,6 +3109,7 @@ export class GameServer {
       if (dealt <= 0) { m.fire = fire; return false; }
       if (a.effect && m.alive) m.addEffect(a.effect.id, a.effect.duration, 0);
       if (a.spectral && m.alive) m.addEffect('glowing', SPECTRAL_TICKS, 0);
+      if (a.tip && m.alive) this.feel(m, a.tip, 1, shooter ?? mobShooter, ARROW_SCALE);
       if (a.punch && m.alive) { const [px, pz] = shoved(a), k = 1 - m.steady; if (k > 0) { m.vx += px * k; m.vy += 0.1; m.vz += pz * k; } }
       afterHit(this, shooter ?? mobShooter, m, null, false);
       return true;
@@ -3127,6 +3135,7 @@ export class GameServer {
     if (a.punch) { const [x, z] = shoved(a); this.knock(p, ...(fresh ? [base] : []), { strength: 0, x, z, lift: 0.1 }); } else if (fresh) this.knock(p, base);
     if (a.effect) p.stats.addEffect(a.effect.id, a.effect.duration, 0);
     if (a.spectral) p.stats.addEffect('glowing', SPECTRAL_TICKS, 0);
+    if (a.tip && !p.stats.dead) this.feel(p, a.tip, 1, archer ?? by ?? undefined, ARROW_SCALE);
     if (a.fire > 0) setAlight(p, 100);
     afterHit(this, archer ?? (typeof a.owner === 'string' ? this.players.get(a.owner) : undefined), p, null, false);
     return true;

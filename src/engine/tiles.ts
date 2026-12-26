@@ -95,7 +95,7 @@ export const TILE_NAMES = [
   'bee_nest_top', 'bee_nest_bottom', 'bee_nest_side', 'bee_nest_front', 'bee_nest_front_honey', 'beehive_end', 'beehive_side', 'beehive_front', 'beehive_front_honey',
   'honeycomb_block', 'honeycomb', 'glass_bottle', 'honey_bottle',
   // Stage 5 L: potions and what witches carry.
-  'gunpowder', 'glowstone_dust', ...POTION_LOOKS.flatMap((p) => [`${p}_potion`, `splash_${p}_potion`, `lingering_${p}_potion`] as const),
+  'gunpowder', 'glowstone_dust', ...POTION_LOOKS.flatMap((p) => [`${p}_potion`, `splash_${p}_potion`, `lingering_${p}_potion`] as const), ...POTION_LOOKS.map((p) => `tipped_arrow_${p}` as const),
   // Stage 5 I: hay, chests, and what riding needs.
   'hay_block_side', 'hay_block_top', 'chest_side', 'chest_side_half', 'chest_top', 'chest_top_half', 'chest_lock',
   'sugar', 'paper', 'iron_nugget', 'gold_nugget', 'copper_nugget', 'golden_carrot', 'golden_apple', 'saddle', 'lead', 'name_tag', 'llama_spit',

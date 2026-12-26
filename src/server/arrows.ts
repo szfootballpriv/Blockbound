@@ -1,7 +1,8 @@
 import type { DragonPart } from '../mobs/dragon';
 import { MIN_Y } from '../world/constants';
-import type { EffectId } from '../inventory/items';
-import { EFFECT_COLOURS, EFFECT_IDS } from '../mobs/effects';
+import { tipOf, type EffectId } from '../inventory/items';
+import { POTIONS, arrowItem, type PotionId } from '../inventory/potions';
+import { EFFECT_COLOURS, EFFECT_IDS, potionColour } from '../mobs/effects';
 import type { World } from '../world/World';
 import { FLUID_KIND, FLUID_WATER } from '../world/blocks';
 import { collectCollisions, type Box } from '../player/physics';
@@ -20,6 +21,8 @@ export const SPECTRAL_TICKS = 200;
 export const ARROW_HALF = 0.25;
 /** Vanilla AbstractArrow: despawns 1200 ticks after sticking in the ground. */
 export const ARROW_GROUND_LIFE = 1200;
+/** What an arrow was dipped in is gone when it has lain this long (vanilla Arrow.EXPOSED_POTION_DECAY_TIME). */
+export const TIP_GROUND_LIFE = 600;
 
 /** Who may pick a landed arrow up (vanilla AbstractArrow.Pickup). */
 export type ArrowPickup = 'disallowed' | 'allowed' | 'creativeOnly';
@@ -39,6 +42,8 @@ export interface SavedArrow {
   /** From the enchantments of the weapon: Punch and Piercing levels, and ticks left alight. */
   punch?: number; pierce?: number; fire?: number;
   spectral?: true;
+  /** The potion it was dipped in. */
+  tip?: PotionId;
 }
 
 /** Something an arrow can hit: a mob or a player. */
@@ -96,9 +101,13 @@ export class Arrow {
   removed = false;
   /** A spectral one: whom it hits glows for ten seconds. */
   spectral = false;
+  /** The potion it was dipped in, until it has lain about for half a minute (vanilla Arrow.tick). */
+  tip: PotionId | null = null;
   /** Out of a crossbow: it lands with another sound. */
   crossbow = false;
-  get item(): string { return this.spectral ? SPECTRAL : 'blockbound:arrow'; }
+  get item(): string { return this.spectral ? SPECTRAL : this.tip ? arrowItem(this.tip) : 'blockbound:arrow'; }
+  /** It is one of these arrows. */
+  as(item: string | null | undefined): void { this.spectral = item === SPECTRAL; this.tip = tipOf(item) ?? null; }
   /** The shooter (mob id or player id), never hit by its own arrow while leaving the bow. */
   owner: number | string | null = null;
   ownerName = '';
@@ -141,7 +150,7 @@ export class Arrow {
     return {
       id: this.id, kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       stack: { item: this.item, count: 1 }, bob: 0, yaw: this.yaw, pitch: this.pitch, inGround: this.inGround,
-      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : {}), ...(this.fire > 0 ? { burning: true } : {}),
+      ...(this.effect ? { colour: EFFECT_COLOURS[this.effect.id] } : this.tip ? { colour: potionColour(this.tip) } : {}), ...(this.fire > 0 ? { burning: true } : {}),
     };
   }
 
@@ -149,7 +158,7 @@ export class Arrow {
     return {
       kind: 'arrow', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz,
       yaw: this.yaw, pitch: this.pitch, inGround: this.inGround, life: this.life, damage: this.damage, crit: this.crit, pickup: this.pickup,
-      ...(this.effect ? { effect: { ...this.effect } } : {}), ...(this.spectral ? { spectral: true } : {}),
+      ...(this.effect ? { effect: { ...this.effect } } : {}), ...(this.spectral ? { spectral: true } : {}), ...(this.tip ? { tip: this.tip } : {}),
       ...(this.punch ? { punch: this.punch } : {}), ...(this.pierce ? { pierce: this.pierce } : {}), ...(this.fire > 0 ? { fire: this.fire } : {}),
     };
   }
@@ -165,6 +174,7 @@ export class Arrow {
     a.damage = Number.isFinite(s.damage) ? s.damage : 2;
     a.crit = !!s.crit;
     a.spectral = s.spectral === true;
+    if (typeof s.tip === 'string' && Object.hasOwn(POTIONS, s.tip)) a.tip = s.tip;
     a.pickup = s.pickup === 'allowed' || s.pickup === 'creativeOnly' ? s.pickup : 'disallowed';
     if (s.effect && EFFECT_IDS.includes(s.effect.id) && s.effect.duration > 0) a.effect = { id: s.effect.id, duration: Math.min(1e6, Math.floor(s.effect.duration)) };
     const level = (v: unknown, max: number) => (Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v as number))) : 0);
@@ -227,6 +237,7 @@ export function tickArrow(a: Arrow, world: World, host: ArrowHost, gate = Infini
     } else {
       if (a.shake > 0) a.shake--;
       if (++a.life >= ARROW_GROUND_LIFE) a.removed = true;
+      if (a.tip && a.life >= TIP_GROUND_LIFE) { a.tip = null; a.stackChanged = true; }
       return;
     }
   }

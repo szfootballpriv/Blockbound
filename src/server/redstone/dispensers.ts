@@ -102,7 +102,7 @@ const arrow: Behaviour = {
   sound: 'launch',
   act: (s, at, st) => {
     const a = s.entities.spawnArrow(...launched(at));
-    a.spectral = st.item === 'blockbound:spectral_arrow';
+    a.as(st.item);
     a.pickup = 'allowed';
     a.shoot(DX[at.d], DY[at.d], DZ[at.d], 1.1, 6, s.rand);
     return less(st);

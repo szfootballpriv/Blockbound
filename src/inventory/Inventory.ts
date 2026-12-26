@@ -2,6 +2,7 @@ import { cleanMap, type MapRef } from '../game/maps';
 import { ARMOR_SLOTS, getItem, isAmmo, wornOn } from './items';
 import { cleanPatterns, cleanSherds, type BannerPatterns } from '../world/blockData';
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
+import { POTIONS, type PotionId } from './potions';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
 import type { SavedMob } from '../server/mobs/Mob';
 import { cleanRocket, cleanStar, type FireworkStar, type Rocket } from './endItems';
@@ -48,7 +49,9 @@ export interface LodestoneAt { x: number; y: number; z: number; dimension: strin
 /** Fields that are a small thing of their own: alike when they say the same. */
 const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'rocket', 'star'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
-export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket';
+export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral' | 'rocket' | 'freeRocket' | `arrow:${PotionId}` | `free:${PotionId}`;
+/** The potion the arrow in a crossbow was dipped in. */
+export const loadedTip = (l: Loaded | undefined): PotionId | null => { const id = l?.split(':')[1]; return id && Object.hasOwn(POTIONS, id) ? id as PotionId : null; };
 const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral', 'rocket', 'freeRocket'];
 /** The picture of a crossbow with something in it. */
 export const loadedLook = (l: Loaded | undefined): string | null => (l ? (/rocket/i.test(l) ? 'crossbow_rocket' : 'crossbow_arrow') : null);
@@ -126,7 +129,7 @@ export function sanitize(s: ItemStack): ItemStack {
   const ench = cleanEnchants(s.ench);
   const prior = Number.isFinite(s.prior) ? Math.max(0, Math.min(2147483647, Math.floor(s.prior!))) : 0;
   const hive = s.hive && Array.isArray(s.hive.bees) && /:(bee_nest|beehive)$/.test(s.item) ? { honey: Math.max(0, Math.min(5, Math.floor(s.hive.honey) || 0)), bees: s.hive.bees.filter((o) => o?.bee?.mob === 'bee').slice(0, 3) } : undefined;
-  const loaded = def.loads && LOADED.includes(s.loaded as Loaded) ? s.loaded : undefined;
+  const loaded = def.loads && (LOADED.includes(s.loaded as Loaded) || (typeof s.loaded === 'string' && /^(arrow|free):/.test(s.loaded) && loadedTip(s.loaded))) ? s.loaded : undefined;
   const patterns = s.patterns && /_banner$/.test(s.item) ? cleanPatterns(s.patterns) : [];
   const trim = def.armor && def.armor.material !== 'elytra' && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
   const at = s.lodestone, lodestone = s.item === 'blockbound:compass' && at && [at.x, at.y, at.z].every(Number.isInteger) && typeof at.dimension === 'string' ? { x: at.x, y: at.y, z: at.z, dimension: at.dimension.slice(0, 60) } : undefined;

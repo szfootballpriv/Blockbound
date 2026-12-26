@@ -17,6 +17,8 @@ for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || b.survive === 
 export const STUCK = new Float32Array(BLOCK_COUNT * 3);
 for (const b of BLOCKS) if (/:sweet_berry_bush_\d$/.test(b.name)) STUCK.set([0.8, 0.75, 0.8], b.id * 3);
 STUCK.set([0.25, 0.05, 0.25], COBWEB * 3); // vanilla WebBlock.entityInside
+/** A web, to those with Weaving. */
+export const WOVEN: readonly number[] = [0.5, 0.25, 0.5];
 STUCK.set([0.9, 1.5, 0.9], POWDER_SNOW * 3); // vanilla PowderSnowBlock.entityInside
 
 /** Feet height of a body powder snow carries just now (leather boots, light feet); null: it sinks in. */
@@ -137,6 +139,8 @@ export interface PhysicsState {
   flySpeed?: number;
   /** The block it was caught in last tick (a sweet berry bush), or -1/undefined (vanilla stuckSpeedMultiplier). */
   stuck?: number;
+  /** Webs hold it less. */
+  weaves?: boolean;
   /** Sneaks: slime does not throw it. */
   careful?: boolean;
   /** Slid down along honey in this tick. */
@@ -165,6 +169,8 @@ export interface MoveInput {
   creep?: number;
   /** Has dolphin's grace. */
   grace?: boolean;
+  /** At home in webs (Weaving). */
+  weaves?: boolean;
   /** Ground speed factor from effects (speed, slowness); 1 when omitted. */
   speed?: number;
   /** Levels of Jump Boost, and falling like a feather. */
@@ -330,7 +336,7 @@ export function moveWithCollision(s: PhysicsState, world: BlockSource, dx: numbe
   if (s.stuck !== undefined && s.stuck >= 0) {
     // vanilla Entity.move: the move is slowed by the block caught in, and the motion is lost.
     const k = s.stuck * 3;
-    dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2];
+    if (s.weaves && s.stuck === COBWEB) { dx *= WOVEN[0]; dy *= WOVEN[1]; dz *= WOVEN[2]; } else { dx *= STUCK[k]; dy *= STUCK[k + 1]; dz *= STUCK[k + 2]; }
     s.vx = s.vy = s.vz = 0;
     s.stuck = -1;
   }
@@ -535,6 +541,7 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.careful = !!input.sneak;
+  s.weaves = !!input.weaves;
   onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => tickMovement(s, input, world));
   s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).

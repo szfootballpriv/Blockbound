@@ -22,7 +22,7 @@ function setup() {
   };
   return { world, server, join, ...join('p') };
 }
-const state = (w: ReturnType<typeof setup>['world'], x: number, z: number) => B.CHEST_STATE[w.getBlock(x, 64, z)];
+const state = (w: ReturnType<typeof setup>['world'], x: number, z: number) => { const { facing, type } = B.CHEST_STATE[w.getBlock(x, 64, z)]!; return { facing, type }; };
 
 describe('chests', () => {
   it('face the player, and join a single chest beside them into a double one', () => {

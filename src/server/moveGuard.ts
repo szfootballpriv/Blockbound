@@ -3,10 +3,10 @@ import { enchantLevel } from '../inventory/enchantments';
 import { fallBy, gravityOf } from '../mobs/effects';
 import { carries, glideLimits } from '../player/glide';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, onSnow, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, WOVEN, among, backOf, onSnow, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
-import { POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
+import { COBWEB, POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { heading, type Moving } from '../world/moving';
 import { DX, DY, DZ } from '../world/signals';
@@ -27,7 +27,7 @@ const LATE_TICKS = 40;
 const GUST = 1.22;
 const FLY_LIMIT = 0.8, SPECTATOR_LIMIT = 5;
 
-interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; feather: boolean; soul: boolean; /** Levels of Levitation; wings that carry them. */ lift: number; wings: boolean }
+interface Gait { speed: number; strider: number; /** (The least of late.) */ glide: number; leap: number; grace: boolean; weaves: boolean; feather: boolean; soul: boolean; /** Levels of Levitation; wings that carry them. */ lift: number; wings: boolean }
 
 interface State {
   /** The most horizontal and upward speed the next move can start with. */
@@ -152,14 +152,14 @@ export class MoveGuard {
     const e = p.stats.effects, level = e.get('jump_boost'), strider = Math.min(3, enchantLevel(p.inventory.armor[3], 'depth_strider')), soul = Math.min(3, enchantLevel(p.inventory.armor[3], 'soul_speed'));
     return {
       speed: p.stats.speedFactor() * (soul && onSouls(this.world, p) ? soulFactor(soul) : 1), soul: soul > 0, strider, glide: strider, leap: level ? level.amplifier + 1 : 0,
-      grace: e.has('dolphins_grace'), feather: e.has('slow_falling'),
+      grace: e.has('dolphins_grace'), weaves: e.has('weaving'), feather: e.has('slow_falling'),
       lift: e.has('levitation') ? e.get('levitation')!.amplifier + 1 : 0, wings: carries(p.inventory.armor[1]) && p.riding === null && !p.wingless,
     };
   }
 
   /** The best of now and the last moments, for the client hears of an effect's end late. */
   private recentGait(p: ServerPlayer, s: State): Gait {
-    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, feather: a.feather || b.feather, soul: a.soul || b.soul, lift: Math.max(a.lift, b.lift), wings: a.wings || b.wings });
+    const best = (a: Gait, b: Gait): Gait => ({ speed: Math.max(a.speed, b.speed), strider: Math.max(a.strider, b.strider), glide: Math.min(a.glide, b.glide), leap: Math.max(a.leap, b.leap), grace: a.grace || b.grace, weaves: a.weaves || b.weaves, feather: a.feather || b.feather, soul: a.soul || b.soul, lift: Math.max(a.lift, b.lift), wings: a.wings || b.wings });
     const g = this.gait(p), t = this.tick();
     if (t - s.gaitTick >= LATE_TICKS) { s.gaits = [s.gaits[1], g]; s.gaitTick = t; } else s.gaits[1] = best(s.gaits[1], g);
     return best(s.gaits[0], s.gaits[1]);
@@ -265,7 +265,7 @@ export class MoveGuard {
       }
       let far = vh + accel + extra;
       if (caught === POWDER_SNOW && this.shod) up = Math.max(up, 0.2);
-      if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
+      if (caught === COBWEB && g.weaves) { far *= WOVEN[0]; up *= WOVEN[1]; } else if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
       own = far; ownUp = up;
       if (d > far + room + EPS) return -1;
       if (dy > up + room + EPS && !landed) {
