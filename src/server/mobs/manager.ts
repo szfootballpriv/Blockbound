@@ -2634,7 +2634,8 @@ export class MobManager implements MobEnv {
         add('blockbound:coal', between(-1, 1)); add('blockbound:bone', upTo(2));
         if (rare(0.025, 0.035, 0.01)) plain('blockbound:wither_skeleton_skull', 1);
         break;
-      case 'magma_cube': if (slimeSize(m.variant) > 1) add('blockbound:magma_cream', between(-2, 1)); break;
+      // (vanilla: the smallest leave a froglight, of the frog's own kind, when a frog eats them.)
+      case 'magma_cube': if (slimeSize(m.variant) === 1 && killer?.type === 'frog') plain(`blockbound:${({ warm: 'pearlescent', cold: 'verdant' } as Record<string, string>)[killer.variant] ?? 'ochre'}_froglight`, 1); else if (slimeSize(m.variant) > 1) add('blockbound:magma_cream', between(-2, 1)); break;
       case 'zombified_piglin':
         add('blockbound:rotten_flesh', upTo(1)); add('blockbound:gold_nugget', upTo(1));
         if (rare(0.025, 0.035, 0.01)) plain('blockbound:gold_ingot', 1);

@@ -16,6 +16,8 @@ export const TRIM_MATERIALS: Record<string, { name: string; item: string; colour
   emerald: { name: 'Emerald', item: 'emerald', colour: 0x11a036 },
   diamond: { name: 'Diamond', item: 'diamond', colour: 0x6eecd2, on: 'diamond', dark: 0x1d8f8c },
   lapis: { name: 'Lapis', item: 'lapis_lazuli', colour: 0x416e97 },
+  amethyst: { name: 'Amethyst', item: 'amethyst_shard', colour: 0x9a5cc6 },
+  resin: { name: 'Resin', item: 'resin_brick', colour: 0xfc7812 },
 };
 /** The colour a trim shows in on a piece of armor. */
 export function trimColour(material: string, armor: string): number {

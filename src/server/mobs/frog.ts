@@ -131,7 +131,7 @@ class CroakGoal extends Goal {
   stop(): void { this.wait = 100; }
 }
 
-/** Snap up a small slime within reach of its tongue (vanilla ShootTongue). */
+/** Snap up a small slime or magma cube within reach of its tongue (vanilla ShootTongue). */
 class TongueGoal extends Goal {
   readonly flags = MOVE | LOOK | JUMP;
   private prey: Mob | null = null;
@@ -142,7 +142,7 @@ class TongueGoal extends Goal {
     this.prey = null;
     for (const o of this.env.mobsNear(this.m.x, this.m.y, this.m.z, 10, 4, 10)) {
       const d = (o.x - this.m.x) ** 2 + (o.y - this.m.y) ** 2 + (o.z - this.m.z) ** 2;
-      if (o.type === 'slime' && slimeSize(o.variant) === 1 && d < bestD && this.env.canSee(this.m, o.x, o.eyeY, o.z)) { bestD = d; this.prey = o; }
+      if ((o.type === 'slime' || o.type === 'magma_cube') && slimeSize(o.variant) === 1 && d < bestD && this.env.canSee(this.m, o.x, o.eyeY, o.z)) { bestD = d; this.prey = o; }
     }
     return this.prey !== null;
   }

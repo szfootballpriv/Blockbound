@@ -1,3 +1,4 @@
+import { TRIM_MATERIALS } from '../../src/inventory/trims';
 import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
 import { MENU_SLOT_BASE } from '../../src/game/protocol';
@@ -26,6 +27,10 @@ function bench() {
 }
 
 describe('smithing', () => {
+  it('trims in all eleven materials of Java, amethyst and resin too', () => {
+    expect(Object.keys(TRIM_MATERIALS).sort()).toEqual(['amethyst', 'copper', 'diamond', 'emerald', 'gold', 'iron', 'lapis', 'netherite', 'quartz', 'redstone', 'resin']);
+    for (const m of Object.values(TRIM_MATERIALS)) expect(getItem(`blockbound:${m.item}`), m.name).toBeTruthy();
+  });
   it('there is a netherite version of every diamond tool, weapon and piece of armor, and of nothing else', () => {
     const made = [...ITEMS.keys()].map(upgradeOf).filter(Boolean).sort();
     expect(made).toEqual(GEAR.map((g) => `blockbound:netherite_${g}`).sort());

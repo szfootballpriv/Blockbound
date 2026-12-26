@@ -96,6 +96,20 @@ describe('frogs', () => {
     expect(a.growAge + b.growAge).toBeGreaterThan(0);
   });
 
+  it('eat the smallest slimes and magma cubes: a slimeball, or a froglight of their own kind', () => {
+    for (const [kind, prey, left] of [['temperate', 'slime', 'slime_ball'], ['temperate', 'magma_cube', 'ochre_froglight'], ['warm', 'magma_cube', 'pearlescent_froglight'], ['cold', 'magma_cube', 'verdant_froglight']] as const) {
+      const s = setup(), f = s.server.mobs.spawn('frog', 0.5, 64, 0.5);
+      f.variant = kind;
+      const m = s.server.mobs.spawn(prey, 1.5, 64, 0.5), big = s.server.mobs.spawn(prey, 0.5, 64, 2.5);
+      s.server.mobs.setSlimeSize(m, 1); s.server.mobs.setSlimeSize(big, 2);
+      m.noAi = big.noAi = true;
+      ticks(s.server, 600, () => { m.x = 1.5; big.health = big.maxHealth; });
+      expect(m.alive, `${kind} ${prey}`).toBe(false);
+      expect(big.alive).toBe(true);
+      expect([...s.server.entities.items.values()].map((i) => `${i.stack.item} ${i.stack.count}`)).toEqual([`blockbound:${left} 1`]);
+    }
+  });
+
   it('remember their kind and what they carry', () => {
     const s = setup();
     const m = s.server.mobs.spawn('frog', 0.5, 64, 0.5);
