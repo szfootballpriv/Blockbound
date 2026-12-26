@@ -136,26 +136,33 @@ export class LeadRenderer {
 export class NameLabels {
   readonly group = new THREE.Group();
   private sprite: THREE.Sprite;
+  /** The same seen through whatever is before it, half as strong (vanilla Font.DisplayMode.SEE_THROUGH): else a tag is lost in the ceiling over whoever stands under one. */
+  private ghost: THREE.Sprite;
   private canvas = document.createElement('canvas');
   private text = '';
   private colour = '#fff';
   private on = false;
+  private hides = false;
 
   constructor() {
     const t = new THREE.CanvasTexture(this.canvas);
     t.minFilter = THREE.LinearFilter; t.magFilter = THREE.NearestFilter; t.generateMipmaps = false;
     this.sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: true, depthWrite: false, transparent: true, fog: false }));
     this.sprite.visible = false;
-    this.sprite.renderOrder = 5;
-    this.group.add(this.sprite);
+    this.sprite.renderOrder = 8;
+    this.ghost = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false, depthWrite: false, transparent: true, fog: false, opacity: 0.5 }));
+    this.ghost.visible = false;
+    this.ghost.renderOrder = 7;
+    this.group.add(this.ghost, this.sprite);
   }
 
   get shown(): string | null { return this.sprite.visible ? this.text : null; }
 
   begin(): void { this.on = false; }
 
-  show(name: string, x: number, y: number, z: number, colour = '#fff'): void {
-    this.on = true;
+  /** `hides`: whoever it is sneaks, and is not seen through walls. */
+  show(name: string, x: number, y: number, z: number, colour = '#fff', hides = false): void {
+    this.on = true; this.hides = hides;
     if (name !== this.text || colour !== this.colour) {
       this.text = name; this.colour = colour;
       const px = 32, c = this.canvas, font = `${px}px 'Minecraftish', 'Monocraft', ui-monospace, 'DejaVu Sans Mono', monospace`;
@@ -169,9 +176,11 @@ export class NameLabels {
       m.map!.dispose();
       m.map!.needsUpdate = true;
       this.sprite.scale.set(c.width / c.height * 0.27, 0.27, 1);
+      this.ghost.scale.copy(this.sprite.scale);
     }
-    this.sprite.position.set(x, y, z);
+    this.sprite.position.set(x, y, z); this.ghost.position.copy(this.sprite.position);
+    this.sprite.material.opacity = hides ? 0.5 : 1;
   }
 
-  end(): void { this.sprite.visible = this.on; }
+  end(): void { this.sprite.visible = this.on; this.ghost.visible = this.on && !this.hides; }
 }

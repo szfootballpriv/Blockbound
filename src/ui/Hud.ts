@@ -69,6 +69,7 @@ export class Hud {
       <div class="fps hidden"></div>
       <div class="coords hidden" data-testid="coords"></div>
       <div class="worn hidden" data-testid="armor-durability"></div>
+      <div class="boss hidden" data-testid="boss-bar" role="meter" aria-valuemin="0" aria-valuemax="100"><span></span><i><b></b></i></div>
       <div class="combat hidden" data-testid="combat-timer" role="timer"><img alt="" src="${itemIcon('blockbound:iron_sword')}"><div><span>In combat</span><b></b></div><i></i></div>
       <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
       <div class="net-lag hidden" role="status"></div>
@@ -395,6 +396,17 @@ export class Hud {
 
   setModeLabel(text: string): void {
     this.modeLabel.textContent = text;
+  }
+
+  /** The bar over a fight: who it is, and how much of them is left (vanilla BossHealthOverlay). */
+  setBoss(bar: { name: string; health: number } | null): void {
+    const el = this.root.querySelector<HTMLElement>('.boss')!;
+    el.classList.toggle('hidden', !bar);
+    if (!bar) return;
+    el.querySelector('span')!.textContent = bar.name;
+    el.querySelector<HTMLElement>('b')!.style.width = `${Math.max(0, Math.min(1, bar.health)) * 100}%`;
+    el.setAttribute('aria-valuenow', String(Math.round(bar.health * 100)));
+    el.setAttribute('aria-label', bar.name);
   }
 
   /** In a fight with a player: how long one may not leave yet (null: over). */

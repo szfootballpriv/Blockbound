@@ -406,3 +406,15 @@ IMPORTANT: Do not begin Stage 12 until Stage 11 is fully implemented, tested and
 Stage 12 will be the Complete Java Edition Parity Audit, where we identify and close the remaining gaps across the entire game.
 
 The goal is a complete, playable End dimension that feels like a natural continuation of BLOCKBOUND—not a disconnected demonstration.
+
+---
+
+## Added by the user on 26 December (part of Stage 11)
+
+> Also the bot arena roof extend it higher
+
+> Make a mace training mode in PvP bot, one where your falling and from random angle a bot is also in the air and you need a mace him and then after that u go back to the top falling and new bot new angle, call it mace scenarios, and also a mace stun slam practice always shielding but this time after y break his shield he shields again immediately no cooldown, and also an immortal bot to just do whatever on ,also nametags can't be seen under blocs or between blocks this is apart of stage 11
+
+> Also asdd totoems to PvP bot, 1, 3, 5
+
+> By the way wind charges can't connect with pearls for some reason

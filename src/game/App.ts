@@ -639,6 +639,7 @@ export class App {
         onEditSign: (at) => this.onEditSign(at),
         onCommandBlock: (c) => this.onCommandBlock(c),
         onTravel: (to) => this.onTravel(to),
+        onBoss: (bar) => this.hud.setBoss(bar),
       }, savedKeys, this.sound, link);
       this.game = game;
       this.inventoryScreen.mapPicture = (id) => game.maps.picture(id);
@@ -656,6 +657,7 @@ export class App {
       if (link) game.setBorder(this.online.rules?.border);
       this.hud.setHardcore(this.oneLife(game));
       this.hud.setCombat(link ? this.online.combat : null);
+      this.hud.setBoss(game.boss);
       this.applyGameMode();
       this.hud.setVisible(true);
       this.input.releaseAll();
@@ -857,7 +859,7 @@ export class App {
       this.input.releaseAll();
       this.touch.reset();
     }
-    this.hud.setTravel(to ? (to.starless ? 'Entering the End...' : to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to && !to.natural ? 'nether' : 'overworld');
+    this.hud.setTravel(to ? (to.starless ? 'Entering the End...' : to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to?.starless ? 'end' : to && !to.natural ? 'nether' : 'overworld');
   }
 
   /** The server hands over the pen: the world goes on behind the board (vanilla SignEditScreen). */

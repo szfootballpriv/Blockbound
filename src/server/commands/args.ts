@@ -38,7 +38,7 @@ export const GAME_MODES: readonly GameMode[] = ['survival', 'creative', 'adventu
 export const gamemode = one(GAME_MODES, (s) => `Unknown game mode: ${s}`);
 export const effect = one<EffectId | 'instant_health' | 'instant_damage'>([...EFFECT_IDS, 'instant_health', 'instant_damage'], (s) => `Can't find element '${s}' of type 'mob_effect'`);
 export const enchant = one<EnchantId>(ENCHANTMENTS.map((e) => e.id), (s) => `Can't find element '${s}' of type 'enchantment'`);
-export const dimension: A<string> = one(['overworld', 'the_nether'], (s) => `Unknown dimension '${s}'`);
+export const dimension: A<string> = one(['overworld', 'the_nether', 'the_end'], (s) => `Unknown dimension '${s}'`);
 export const biome = one(BIOMES.map((b) => bare(b.name)), (s) => `Can't find element '${s}' of type 'worldgen/biome'`);
 export const mobType = one<MobType | (typeof SPAWNED_THINGS)[number]>([...BODY_TYPES, ...SPAWNED_THINGS], (s) => `Can't find element '${s}' of type 'entity_type'`);
 export const gamerule: A<RuleName> = { read: (r) => { const at = r.at, s = bare(r.take(/[0-9A-Za-z_:]/)), n = ruleCalled(s); if (!n) { r.at = at; throw r.error(`Unknown game rule '${s}'`); } return n; }, suggest: () => RULE_NAMES.map((n) => [n, GAME_RULES[n].tell] as [string, string]) };

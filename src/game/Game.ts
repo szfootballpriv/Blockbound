@@ -53,7 +53,8 @@ import { InteractionController } from '../interaction/InteractionController';
 import type { InputState } from '../input/InputState';
 import { chunkStorageId, type WorldMeta, type WorldStorage } from '../save/WorldStorage';
 import { PlayerRenderer } from '../engine/player/PlayerRenderer';
-import type { ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
+import { GateShafts, endFlash } from '../engine/EndLight';
+import type { BossBar, ClientMessage, DamageCause, Difficulty, GameMode, MenuSnapshot, MobEvent, PlayerEvent, ServerMessage, StatsSnapshot } from './protocol';
 import { mortal } from './protocol';
 import type { Settings } from './settings';
 import { CHUNK_SIZE, MAX_Y, seaLevelOf } from '../world/constants';
@@ -98,6 +99,8 @@ export interface GameHooks {
   onAttackStrength?(f: number, ready: boolean): void;
   /** On the way to a dimension, or there (null). */
   onTravel?(to: DimensionType | null): void;
+  /** The bar of a boss: there, changed or gone. */
+  onBoss?(bar: BossBar | null): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
   onGameMode?(mode: GameMode): void;
   /** Something for the chat, the writing in it, or the big words and the list of scores over the world. */
@@ -197,7 +200,10 @@ export class Game {
   /** The player's status effects, counted down here. */
   readonly effects = new ActiveEffects();
   private bobbers: Bobbers;
-  private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c));
+  private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c), (x, y, z, xa, ya, za) => this.particles.breath(x, y, z, xa, ya, za));
+  /** The fight that is on where the player is (the bar at the top), and how the End lights up now. */
+  boss: BossBar | null = null;
+  private endGlow = { flash: 0, x: 0, y: 1, z: 0 };
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
   /** Animation clock in seconds (water waves, clouds, rain). Purely visual. */
@@ -226,6 +232,7 @@ export class Game {
   private weather = { raining: false, thundering: false, rain: 0, thunder: 0 };
   private precipitation = new Precipitation();
   private clouds = new Clouds();
+  private shafts = new GateShafts();
   private edge = new WorldBorder();
   private beams = new WaypointBeams();
   private fangs!: FangsRenderer;
@@ -288,7 +295,7 @@ export class Game {
     if (link) this.world.moving.left = this.cutShort;
     renderer.scene.add(this.moving.group);
     renderer.scene.add(this.precipitation.mesh);
-    renderer.scene.add(this.clouds.group);
+    renderer.scene.add(this.clouds.group, this.shafts.group);
     renderer.scene.add(this.edge.group);
     renderer.scene.add(this.beams.group);
     this.physics = createPhysicsState(0, 100, 0);
@@ -349,8 +356,15 @@ export class Game {
     this.mobs.onMote = (kind, x, y, z) => {
       const r = () => Math.random() - 0.5;
       if (kind === 'smoke' || kind === 'wisp') this.particles.smoke(x, y, z, 0, 0, 0, kind === 'smoke');
+      else if (kind === 'spark') this.particles.rod(x, y, z);
       else if (kind === 'flame' || kind === 'soulFlame') this.particles.flame(x, y, z, 0, 0.01, 0, kind === 'soulFlame');
       else this.particles.portal(x, y - 0.25, z, r() * 2, -Math.random(), r() * 2); // vanilla EnderMan.aiStep
+    };
+    this.mobs.onDragon = (what, x, y, z) => {
+      if (what === 'flap' || what === 'growl') { this.ear.play(what === 'flap' ? 'entity.ender_dragon.flap' : 'entity.ender_dragon.growl', { x, y: y + 3, z, volume: what === 'flap' ? 5 : 2.5, pitch: 0.8 + Math.random() * 0.3, category: 'hostile' }); return; }
+      if (what === 'burst') { this.particles.explosion(x, y, z, 2, false); return; }
+      this.particles.explosion(x, y + 2, z, 4, true);
+      for (let i = 0; i < 60; i++) this.particles.portal(x + (Math.random() - 0.5) * 6, y + Math.random() * 4, z + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, true);
     };
     this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
     // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
@@ -553,6 +567,9 @@ export class Game {
       case 'place':
         this.ear.place = msg.name;
         break;
+      case 'boss':
+        this.boss = msg.bar; this.hooks.onBoss?.(msg.bar);
+        break;
       case 'curse':
         // vanilla ClientboundGameEventPacket GUARDIAN_ELDER_EFFECT: its face, and its voice in one's ear.
         this.curse.show();
@@ -577,6 +594,7 @@ export class Game {
             this.particles.smoke(msg.x + at(DX[d]), msg.y + at(DY[d]), msg.z + at(DZ[d]), DX[d] * pow + g(), DY[d] * pow + g(), DZ[d] * pow + g());
           }
         }
+        else if (msg.kind === 'gateway' || msg.kind === 'gatewayOpens' || msg.kind === 'portalOpens' || msg.kind === 'breathBursts') this.endFx(msg.kind, msg.x, msg.y, msg.z);
         else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);
@@ -877,7 +895,7 @@ export class Game {
     this.ambient.watch(world);
     this.decor.watch(world);
     this.discs.clear();
-    for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.bobbers, this.growFx]) r.clear();
+    for (const r of [this.items, this.orbs, this.mobs, this.arrows, this.others, this.particles, this.lightning, this.hazes, this.bobbers, this.growFx, this.shafts]) r.clear();
     this.renderer.clearMobCracks();
     this.interaction.reset();
     this.envRefresh = 0;
@@ -903,12 +921,27 @@ export class Game {
     this.prev = { x, y, z };
     this.mount = null;
     this.trip = { ticks: 0, there: false };
+    if (this.boss) { this.boss = null; this.hooks.onBoss?.(null); } // (whoever is in the next one is told anew)
     this.ear.leave();
     this.ear.portal('travel');
     this.hooks.onTravel?.(this.world.dimension);
     this.stream(this.chunkX(), this.chunkZ());
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ(), true);
   }
+
+  /** What is seen of gateways, of a portal that opens, and of a ball of dragon's breath that bursts. */
+  private endFx(kind: 'gateway' | 'gatewayOpens' | 'portalOpens' | 'breathBursts', x: number, y: number, z: number): void {
+    const p = this.particles, r = Math.random, g = () => r() - 0.5;
+    if (kind === 'gateway') { this.gateLight(x, z); for (let i = 0; i < 40; i++) p.portal(x + g(), y + g() * 2, z + g(), g() * 3, g() * 3, g() * 3, i % 2 === 0); }
+    else if (kind === 'gatewayOpens') { this.gateLight(x, z); p.explosion(x, y, z, 3, true); } // vanilla level event 3000
+    else if (kind === 'portalOpens') for (let i = 0; i < 90; i++) p.portal(x + g() * 3, y + 0.2, z + g() * 3, g() * 2, r() * 2.5, g() * 2, true);
+    else for (let i = 0; i < 200; i++) { // vanilla level event 2006
+      const d = r() * 4, a = r() * Math.PI * 2;
+      p.breath(x + Math.cos(a) * d * 0.1, y + 0.3, z + Math.sin(a) * d * 0.1, Math.cos(a) * d * 0.09, 0.01 + r() * 0.04, Math.sin(a) * d * 0.09);
+    }
+  }
+  /** Shafts of light over gateways that were just used or made (vanilla TheEndGatewayRenderer). */
+  private gateLight(x: number, z: number): void { this.shafts.show(Math.floor(x), Math.floor(z)); }
 
   /** Once a tick on the way: we are there when the ground around is to be seen, or soon after (the player can stand on it by then). */
   private travelled(t: { ticks: number; there: boolean }): void {
@@ -1324,6 +1357,7 @@ export class Game {
     this.orbs.update(a);
     this.books.update(a, cam.position.x, cam.position.y, cam.position.z);
     this.arrows.update(a);
+    this.shafts.update(a);
     this.bobbers.update(a, cam, (owner, off) => (owner === this.playerId ? this.ownRodTip(cam, off, a) : this.others.rodTip(owner, off, a)));
     this.mobs.shadows = s.entityShadows;
     this.mobs.mount = this.mount && { id: this.mount.id, steer: this.steering && !this.rises, yaw: this.yaw, pitch: this.pitch };
@@ -1430,9 +1464,10 @@ export class Game {
         env.waterColor = pack(wr, wg, wb);
         env.waterFogColor = pack(fr, fg, fb);
         const here = this.world.dimension;
-        env.enclosed = here.hasSkyLight ? null : { haze: pack(hr, hg, hb), ambient: here.ambientLight };
+        env.enclosed = here.hasSkyLight ? null : { haze: here.starless ? pack(hr * 0.15, hg * 0.15, hb * 0.15) : pack(hr, hg, hb), ambient: here.ambientLight, ...(here.starless ? { end: this.endGlow } : {}) };
       }
     }
+    if (this.world.dimension.starless) Object.assign(this.endGlow, endFlash(env.dayTime));
     this.renderer.setEnvironment(env);
     const s = this.settings();
     this.edge.update(eye.x, eye.y, eye.z, this.time, this.world.border);
@@ -1528,6 +1563,7 @@ export class Game {
     // would fill the view (they rise from below into sight, as in vanilla's first person).
     this.effects.tick();
     this.hazes.tick(this.physics.x, this.physics.z);
+    this.shafts.tick();
     this.bobbers.tick();
     this.hand.cast = this.bobbers.handOf(this.playerId);
     if (this.stats.effects.length && this.state === 'playing' && Math.random() < (this.effects.get('invisibility') ? 1 / 15 : 0.25)) {
@@ -1941,7 +1977,8 @@ export class Game {
     this.chunkRenderer.dispose();
     this.renderer.scene.remove(this.precipitation.mesh);
     this.precipitation.dispose();
-    this.renderer.scene.remove(this.clouds.group);
+    this.renderer.scene.remove(this.clouds.group, this.shafts.group);
+    this.shafts.dispose();
     this.clouds.dispose();
     this.renderer.scene.remove(this.edge.group);
     this.edge.dispose();

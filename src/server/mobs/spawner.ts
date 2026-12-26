@@ -73,6 +73,7 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager
  */
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
+const END_MONSTERS: SpawnEntry[] = [['enderman', 10, 4, 4]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
   desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 100], ['husk', 80], ['enderman', 10, 1, 4], ...OTHERS],
   snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['enderman', 10, 1, 4], ...OTHERS],
@@ -89,6 +90,8 @@ export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
   basalt_deltas: [['ghast', 40, 1], ['magma_cube', 100, 2, 5]],
   crimson_forest: [['zombified_piglin', 1, 2, 4], ['hoglin', 9, 3, 4], ['piglin', 5, 3, 4]],
   warped_forest: [['enderman', 1]],
+  // vanilla EndBiomes: nobody else, anywhere in it.
+  the_end: END_MONSTERS, end_highlands: END_MONSTERS, end_midlands: END_MONSTERS, end_barrens: END_MONSTERS, small_end_islands: END_MONSTERS,
 };
 /**
  * Biomes where some kinds keep their distance from each other (vanilla
@@ -341,8 +344,8 @@ export class NaturalSpawner {
   /** Dark enough for a monster (vanilla Monster.isDarkEnoughToSpawn). */
   private darkEnough(x: number, y: number, z: number): boolean {
     const h = this.host, w = h.world;
-    // vanilla: each dimension has its own limits; the Nether's is a light of 7.
-    if (!w.dimension.hasSkyLight) return w.getBlockLight(x, y, z) <= 7;
+    // vanilla: each dimension has its own limits; the Nether's is a light of 7, in the End none at all.
+    if (!w.dimension.hasSkyLight) return w.getBlockLight(x, y, z) <= (w.dimension.starless ? 0 : 7);
     if (w.getSkyLight(x, y, z) > Math.floor(h.rand() * 32)) return false;
     const block = w.getBlockLight(x, y, z);
     if (block > 0) return false;

@@ -255,6 +255,7 @@ export const STRUCTURES: Record<string, { in: string; name: string }> = { fortre
   stronghold: { in: 'overworld', name: 'stronghold' },
   ancient_city: { in: 'overworld', name: 'ancient_city' },
   trial_chambers: { in: 'overworld', name: 'trial_chambers' },
+  end_city: { in: 'the_end', name: 'end_city' },
 };
 const structure = A.one(Object.keys(STRUCTURES), (s) => `There is no structure with type "${s}"`), REACH = 6400, STEP = 32;
 /** Look for it bit by bit, so that nobody else has to wait; the answer comes when it is found. */

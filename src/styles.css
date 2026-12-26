@@ -265,6 +265,7 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .portal-view, .travel { position: absolute; inset: 0; background-image: var(--portal-sheet); background-size: 100% 3200%; image-rendering: pixelated; animation: portal-frames 1.6s steps(32, jump-none) infinite; }
 @keyframes portal-frames { from { background-position-y: 0; } to { background-position-y: 100%; } }
 /* (vanilla: the way through a portal shows the portal itself until the terrain is there) */
+.travel[data-look="end"] { animation: none; background-color: #04090d; background-size: 97px 89px, 61px 67px, 139px 127px, 43px 47px; background-image: radial-gradient(circle at 30% 40%, #6fd8c8 0 1.5px, transparent 2px), radial-gradient(circle at 70% 20%, #4a78d8 0 1px, transparent 1.5px), radial-gradient(circle at 55% 75%, #c4f0de 0 2px, transparent 2.5px), radial-gradient(circle at 15% 85%, #1d5a66 0 1px, transparent 1.5px); }
 .travel { display: flex; align-items: center; justify-content: center; color: #fff; text-shadow: 2px 2px 0 #3f3f3f; background-color: #1b1028; }
 .click-to-play {
   position: absolute; left: 50%; top: 60%; transform: translateX(-50%);
@@ -551,6 +552,12 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .worn b { font-weight: normal; text-shadow: var(--px) var(--px) 0 #2a2a2a; }
 .hud.spectator .worn { display: none; }
 .effect-icon img { display: block; width: calc(18 * var(--px)); height: calc(18 * var(--px)); image-rendering: pixelated; }
+.boss { position: absolute; left: 50%; top: calc(3 * var(--px) + env(safe-area-inset-top)); width: calc(182 * var(--px)); max-width: calc(100vw - 24px); transform: translateX(-50%); text-align: center; pointer-events: none; }
+.boss.hidden { display: none; }
+.boss span { display: block; font-size: calc(8 * var(--px)); line-height: 1.2; margin-bottom: var(--px); color: #fff; text-shadow: var(--px) var(--px) 0 #3f3f3f; }
+.boss i, .boss b { display: block; height: calc(5 * var(--px)); box-sizing: border-box; }
+.boss i { background: linear-gradient(#5c0b4c 0 20%, #7a1666 20% 40%, #6a1158 40% 80%, #3c0431 80%); border: solid #1c0217; border-width: 0 var(--px); }
+.boss b { background: linear-gradient(#ff9df0 0 20%, #ec00b8 20% 40%, #d000a2 40% 80%, #8d006d 80%); transition: width .25s linear; }
 .combat { position: absolute; right: calc(2 * var(--px) + env(safe-area-inset-right)); top: 42%; display: flex; align-items: center; gap: calc(3 * var(--px)); padding: calc(3 * var(--px)); padding-bottom: calc(5 * var(--px)); background: rgba(0, 0, 0, .42); pointer-events: none; }
 .combat img { width: calc(12 * var(--px)); height: calc(12 * var(--px)); image-rendering: pixelated; }
 .combat div { display: flex; flex-direction: column; line-height: 1.15; text-shadow: var(--px) var(--px) 0 #2a2a2a; }

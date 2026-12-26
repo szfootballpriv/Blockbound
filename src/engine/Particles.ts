@@ -432,6 +432,20 @@ export class Particles {
     this.vx[i] = dx + (r() - 0.5) * 0.02; this.vy[i] = 0.05 + r() * 0.03; this.vz[i] = dz + (r() - 0.5) * 0.02; this.box[i] = 0;
   }
 
+  /** What a dragon breathes out (vanilla DragonBreathParticle): violet puffs that spread along the ground. */
+  breath(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+    const r = Math.random, i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, 1, 0.1 * (r() * 0.5 + 0.5) * 2 * 0.85, Math.floor(20 / (r() * 0.8 + 0.2)), 0, 0.96, true);
+    this.aColor.setXYZ(i, 0.72 + r() * 0.16, 0.02 + r() * 0.08, 0.82 + r() * 0.16);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
+    this.box[i] = 0.05;
+  }
+  /** A white spark that hangs in the air, sinks and goes out (vanilla EndRodParticle). */
+  rod(x: number, y: number, z: number, xa = 0, ya = 0, za = 0): void {
+    const r = Math.random, i = this.sprite(MOTE, x, y, z, 0, 0, 0, SMOKE_BASE + 1 + Math.floor(r() * 2), 1, 0.055 + r() * 0.03, 40 + Math.floor(r() * 12), 0, 1, true);
+    this.aColor.setXYZ(i, 0.97, 0.95, 0.9);
+    this.vx[i] = xa; this.vy[i] = ya - 0.004; this.vz[i] = za; this.box[i] = 0;
+  }
+
   /** A glowing drop that gathers under a block and lets go (vanilla DripParticle: lava, and the tears of crying obsidian). */
   spray(x: number, y: number, z: number, xa: number, ya: number, za: number): void {
     this.drip(x, y, z, 0.62, 0.78, 1);

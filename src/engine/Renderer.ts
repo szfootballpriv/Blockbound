@@ -36,7 +36,7 @@ export interface Environment {
   /** The same for Darkness, from fifteen blocks off. */
   darkness: number;
   /** Under a roof, as in the Nether: no sky, only the haze of the biome (0xRRGGBB) near and all around, and the light everything has. */
-  enclosed?: { haze: number; ambient: number } | null;
+  enclosed?: { haze: number; ambient: number; /** In the End: open sky, but nothing in it; now and then it lights up (`flash`, 0 to 1, over there). */ end?: { flash: number; x: number; y: number; z: number } } | null;
 }
 
 /** 0xRRGGBB to sRGB components in [0, 1]. */
@@ -85,6 +85,8 @@ export class Renderer {
   private tmpWater = new THREE.Color();
   private tmpWater2 = new THREE.Color();
   private sunGlow = { value: 1 };
+  private endSky = { value: 0 };
+  private endFlash = new THREE.Vector4(0, 1, 0, 0);
 
   constructor(readonly canvas: HTMLCanvasElement) {
     this.gl = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', alpha: false });
@@ -136,13 +138,27 @@ export class Renderer {
     const skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide,
       depthWrite: false,
-      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: this.sunDir }, uGlow: this.sunGlow, uSunrise: this.sunrise },
+      uniforms: { uTop: { value: this.skyTop }, uBottom: { value: this.skyBottom }, uSunDir: { value: this.sunDir }, uGlow: this.sunGlow, uSunrise: this.sunrise, uEnd: this.endSky, uFlashAt: { value: this.endFlash } },
       vertexShader: `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); ${BEHIND_ALL} }`,
       // Zenith-to-horizon gradient, a soft warm halo around the sun and the
       // sunrise/sunset glow over the horizon on the sun's side (vanilla's sunrise fan).
-      fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; uniform vec4 uSunrise; varying vec3 vPos;
+      fragmentShader: `uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uSunDir; uniform float uGlow; uniform vec4 uSunrise; uniform float uEnd; uniform vec4 uFlashAt; varying vec3 vPos;
+        float eh(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
         void main(){
           vec3 d = normalize(vPos);
+          if (uEnd > 0.0) {
+            // The sky of the End (vanilla renderEndSky, painted anew): still, grainy violet dark on the six sides of a cube.
+            vec3 a = abs(d);
+            vec2 p = a.x >= a.y && a.x >= a.z ? vec2(d.z, d.y) / a.x + (d.x > 0.0 ? 3.0 : 7.0) : a.y >= a.z ? d.xz / a.y + (d.y > 0.0 ? 11.0 : 17.0) : vec2(d.x, d.y) / a.z + (d.z > 0.0 ? 23.0 : 29.0);
+            vec2 g = floor(p * 110.0);
+            float fine = eh(g), mid = eh(floor(g / vec2(5.0, 2.0)) + 91.0), wide = eh(floor(g / vec2(3.0, 11.0)) + 37.0);
+            float k = fine * 0.5 + mid * 0.32 + wide * 0.18;
+            vec3 c = mix(vec3(0.086, 0.074, 0.104), vec3(0.205, 0.180, 0.232), k * k) + vec3(0.06, 0.045, 0.075) * step(0.985, fine);
+            float s = max(dot(d, uFlashAt.xyz), 0.0);
+            c += vec3(0.62, 0.42, 0.86) * uFlashAt.w * (pow(s, 40.0) * 0.75 + pow(s, 7.0) * 0.22 + 0.035) * (0.75 + 0.5 * fine);
+            gl_FragColor = vec4(c * uEnd, 1.0);
+            return;
+          }
           vec3 c = mix(uBottom, uTop, smoothstep(0.0, 0.5, d.y));
           if (uSunrise.a > 0.0) {
             float side = uSunDir.x >= 0.0 ? 1.0 : -1.0;
@@ -311,12 +327,15 @@ export class Renderer {
     this.uniforms.uGlint.value = sy > -0.05 ? sunUp : 0.3 * Math.min(1, (-sy - 0.05) / 0.15);
     this.sunGlow.value = (1 - rain) * sunUp;
     const a = sr && !enclosed ? sr[3] * (1 - rain) : 0;
-    if (enclosed) { this.uniforms.uGlint.value = this.sunGlow.value = 0; this.uniforms.uSkyTint.value.set(1, 0.9, 0.82); }
+    const end = enclosed?.end;
+    if (enclosed) { this.uniforms.uGlint.value = this.sunGlow.value = 0; if (end) this.uniforms.uSkyTint.value.set(0.95, 0.93, 1); else this.uniforms.uSkyTint.value.set(1, 0.9, 0.82); }
+    this.endSky.value = end ? ((1 - env.blindness) * (1 - env.darkness)) ** 2 + 0.001 : 0;
+    if (end) this.endFlash.set(end.x, end.y, end.z, end.flash);
     this.sunrise.value.set(sr ? sr[0] : 0, sr ? sr[1] : 0, sr ? sr[2] : 0, a);
     this.celestial.update(this.camera.position, angle, moonPhase(env.dayTime), starBrightness(angle), rain);
 
     const u = this.uniforms;
-    u.uGamma.value = packGamma(this.gamma, this.fullbright ? 1 : env.nightVision, enclosed?.ambient);
+    u.uGamma.value = packGamma(this.gamma, this.fullbright ? 1 : env.nightVision, enclosed ? enclosed.ambient + (end ? end.flash * 0.14 : 0) : 0);
     // vanilla FogRenderer: Night Vision brings the fog up to its brightest shade.
     if (env.nightVision > 0) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
     if (env.submerged === 'water') {
@@ -334,8 +353,8 @@ export class Renderer {
     } else {
       u.uFogColor.value.copy(fogC);
       // vanilla Nether biomes: fog from ten blocks off to 96.
-      u.uFogNear.value = enclosed ? Math.min(10, this.fogFar * 0.1) : this.fogFar * 0.7;
-      u.uFogFar.value = enclosed ? Math.min(96, this.fogFar) : this.fogFar;
+      u.uFogNear.value = enclosed && !end ? Math.min(10, this.fogFar * 0.1) : this.fogFar * (end ? 0.55 : 0.7);
+      u.uFogFar.value = enclosed && !end ? Math.min(96, this.fogFar) : this.fogFar;
       this.setClear(fogC);
     }
     // vanilla BlindnessFogEnvironment: black, from a block and a quarter away to five.

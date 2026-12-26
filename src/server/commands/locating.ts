@@ -1,5 +1,6 @@
 import { biomeById } from '../../world/biomes';
 import { CHUNK_SIZE } from '../../world/constants';
+import { EndGenerator } from '../../world/gen/EndGenerator';
 import { NetherGenerator } from '../../world/gen/NetherGenerator';
 import { OverworldGenerator } from '../../world/gen/OverworldGenerator';
 import { createGenerator } from '../../world/gen/TerrainGenerator';
@@ -49,7 +50,7 @@ export function* searchStructure(dimension: string, { seed, version, explored }:
 }
 function placed(g: unknown, name: string, variant?: string): { size: number; find(rx: number, rz: number): Spot | null } | null {
   if (g instanceof OverworldGenerator && name === 'ruin' && g.ruins) { const { ruins } = g; return { size: 40 * 16, find: (x, z) => { const r = ruins.region(x, z); return r && [r.x, r.y, r.z]; } }; }
-  const fields = g instanceof OverworldGenerator ? g.structures?.fields(name) : null;
+  const fields = g instanceof OverworldGenerator || g instanceof EndGenerator ? g.structures?.fields(name) : null;
   if (fields) return { size: fields.size, find: (x, z) => { const p = fields.find(x, z); return p && (!variant || p.variant?.includes(variant)) ? p.heart : null; } };
   if (g instanceof NetherGenerator && g.structures) { const s = g.structures; return { size: 27 * 16, find: (x, z) => { const p = s.region(x, z); return p.kind === name ? [Math.floor((p.box.x0 + p.box.x1) / 2), null, Math.floor((p.box.z0 + p.box.z1) / 2)] : null; } }; }
   return null;

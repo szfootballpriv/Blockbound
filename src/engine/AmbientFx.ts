@@ -5,6 +5,7 @@ import type { Particles } from './Particles';
 import { CAMPFIRE_STATE, CRYING_OBSIDIAN, NETHER_PORTAL_Z, RESPAWN_ANCHORS, SOUL_FIRE, SOUL_TORCH, SOUL_WALL_TORCHES } from '../world/blocks';
 import type { BiomeAir } from '../world/biomes';
 import { IS_OPAQUE } from '../world/blocks';
+import { DRAGON_EGG, END_GATEWAY, END_PORTAL } from '../world/blocks';
 import { CURRENT } from '../world/bubbles';
 import type { World } from '../world/World';
 import { RS_STATE, type RsState } from '../world/blocks';
@@ -23,6 +24,10 @@ const KIND = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const rs = RS_STATE[b.id];
   if (rs) KIND[b.id] = rs.kind === 'wire' && rs.power ? 15 : rs.kind === 'torch' && rs.lit ? 16 : (rs.kind === 'repeater' || rs.kind === 'lever') && rs.powered ? 17 : rs.kind === 'ore' ? 18 : 0;
+  else if (/^blockbound:end_rod(_|$)/.test(b.name)) KIND[b.id] = 20;
+  else if (b.id === END_PORTAL) KIND[b.id] = 21;
+  else if (b.id === END_GATEWAY) KIND[b.id] = 22;
+  else if (b.id === DRAGON_EGG) KIND[b.id] = 23;
   else if (CURRENT[b.id]) KIND[b.id] = 12;
   else if (GHAST_STATE[b.id]) KIND[b.id] = 14;
   else if (FIRE_AGE[b.id] >= 0) KIND[b.id] = 1;
@@ -120,6 +125,12 @@ export class AmbientFx {
       if (air && rnd() <= air.chance && p.liveCount < MOST_IN_AIR) p.mote(air.particle, x + rnd(), y + rnd(), z + rnd());
     }
     if (k === 0) return;
+    if (k >= 20) {
+      if (k === 20) { if (rnd() < 0.2) { const g = () => (rnd() - 0.5) * 0.012; p.rod(x + 0.5 + (rnd() - 0.5) * 0.5, y + 0.5 + (rnd() - 0.5) * 0.5, z + 0.5 + (rnd() - 0.5) * 0.5, g(), g(), g()); } }
+      else if (k === 21) p.smoke(x + rnd(), y + 0.8, z + rnd()); // vanilla EndPortalBlock.animateTick
+      else for (let n = k === 22 ? 4 : 1; n > 0; n--) { const s = () => (rnd() - 0.5) * (k === 22 ? 2 : 1); p.portal(x + rnd(), y + rnd(), z + rnd(), s(), s(), s()); }
+      return;
+    }
     if (k >= 15) { this.red(id, x, y, z); return; }
     const w = this.world;
     if (k === 1) {

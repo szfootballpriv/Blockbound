@@ -433,7 +433,7 @@ export class PlayerRenderer {
         r.material.uniforms.uHurt.value = r.hurtTime > 0 || dead ? 1 : 0;
         if (!dead) guests.push({ id: r.id, x, y, z, width: PLAYER_WIDTH, height: 1.8, radius: 0.5, burning: (r.flags & PLAYER_ON_FIRE) !== 0 });
         const range = sneaking ? NAME_RANGE_SNEAKING : NAME_RANGE;
-        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z, this.nameColour?.(r.playerId));
+        if (!dead && (x - camX) ** 2 + (y - camY) ** 2 + (z - camZ) ** 2 < range * range && !r.look.invisible) r.labels.show(r.name, x, y + this.heightOf(r) + 0.5, z, this.nameColour?.(r.playerId), sneaking);
       }
       r.labels.end();
     }

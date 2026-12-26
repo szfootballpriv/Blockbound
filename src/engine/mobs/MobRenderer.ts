@@ -51,6 +51,8 @@ import { guardianModel, poseGuardian } from './guardian';
 import { WARDEN, poseWarden, type WardenAct } from './warden';
 import { BREEZE, poseBreeze, type BreezeAct } from './breeze';
 import { GuardianBeams } from './eldritch';
+import { CrystalBeams, DeathRays, DragonLook, END_CRYSTAL, ENDER_DRAGON, SHULKER, SHULKER_BULLET, SHULKER_TURNS, crystalBob, poseBullet, poseCrystal, poseDragon, poseShulker } from './endBeings';
+import { SITS, dragonHit, dragonParts } from '../../mobs/dragon';
 import { LeadRenderer, NameLabels } from './leads';
 import { beeModel, poseBee } from './bee';
 import { TURTLE, axolotlModel, poseAxolotl, poseTurtle } from './turtle';
@@ -77,6 +79,7 @@ const DEG = Math.PI / 180;
 
 /** Vanilla shadow radius per renderer (EntityRenderer.shadowRadius). */
 const SHADOW_RADIUS: Record<MobType, number> = {
+  ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
   lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
@@ -122,6 +125,10 @@ uniform vec3 uTint;
 uniform float uHurt;
 uniform float uShade;
 uniform float uShine;
+#ifdef FADES
+uniform float uGone; // how much of a dying dragon is gone
+float bit(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+#endif
 ${FOIL_GLSL}
 in vec2 vUv;
 in float vWool;
@@ -134,6 +141,14 @@ void main() {
   if (c.a < 0.02) discard;
 #else
   if (c.a < 0.5) discard;
+#endif
+#ifdef FADES
+  float left = 1.0;
+  if (uGone > 0.0) {
+    vec2 at = vUv * vec2(textureSize(uSkin, 0));
+    left = bit(floor(at / 3.0)) * 0.6 + bit(floor(at)) * 0.4 - uGone * 1.08 + 0.04;
+    if (left < 0.0) discard;
+  }
 #endif
   if (vWool > 0.5 && vWool < 1.5) c.rgb *= uTint;
   c.rgb *= uShade; // a wet coat
@@ -152,6 +167,9 @@ void main() {
 #else
   float alpha = 1.0;
   if (c.a < 0.8) col = c.rgb;
+#endif
+#ifdef FADES
+  if (uGone > 0.0 && left < 0.07) col = mix(vec3(1.0, 0.9, 1.0), vec3(0.75, 0.2, 1.0), left / 0.07);
 #endif
   float fog = smoothstep(uFogNear, uFogFar, vFogDepth);
   outColor = vec4(mix(col, uFogColor, fog), alpha);
@@ -300,6 +318,7 @@ export interface Replica {
   under: boolean;
   /** What a warden or a breeze is at. */
   act: string;
+  dragon: DragonLook | null;
 }
 
 /** Skins of one mob differ only in their paint: the same boxes pack the same way, so geometry built for one fits all. */
@@ -361,6 +380,7 @@ interface TypeAssets {
 }
 
 const MODELS: Record<MobType, ModelDef> = {
+  ender_dragon: ENDER_DRAGON, end_crystal: END_CRYSTAL, shulker: SHULKER, shulker_bullet: SHULKER_BULLET,
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
   minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL,
   lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, hippo: HIPPO,
@@ -536,7 +556,7 @@ export class MobRenderer {
   onSplat: ((x: number, y: number, z: number, size: number, fire: boolean) => void) | null = null;
   onNectar: ((x: number, y: number, z: number) => void) | null = null;
   onEffect: ((x: number, y: number, z: number, colour: number) => void) | null = null;
-  onMote: ((kind: 'smoke' | 'wisp' | 'portal' | 'flame' | 'soulFlame', x: number, y: number, z: number) => void) | null = null;
+  onMote: ((kind: 'smoke' | 'wisp' | 'spark' | 'portal' | 'flame' | 'soulFlame', x: number, y: number, z: number) => void) | null = null;
   /** Shadows on/off (vanilla "Entity Shadows"). */
   shadows = true;
   /** Other bodies this frame that want a shadow, and flames when they burn: players. */
@@ -553,7 +573,7 @@ export class MobRenderer {
     this.leads = new LeadRenderer(uniforms, light);
     this.names = new NameLabels();
     this.plates = new HealthPlates();
-    this.group.add(this.leads.group, this.names.group, this.plates.group, this.beams.mesh);
+    this.group.add(this.leads.group, this.names.group, this.plates.group, this.beams.mesh, this.healing.mesh, this.rays.mesh);
     const g = new THREE.InstancedBufferGeometry();
     g.setAttribute('position', new THREE.Float32BufferAttribute([-1, 0, -1, 1, 0, -1, 1, 0, 1, -1, 0, 1], 3));
     g.setIndex([0, 2, 1, 0, 3, 2]);
@@ -613,17 +633,21 @@ export class MobRenderer {
     const def = modelFor(type, skin);
     const model = buildModel(def);
     // Room for poses and the death roll beyond the rest shape.
-    model.geometry.boundingSphere!.radius += 0.75;
+    model.geometry.boundingSphere!.radius += type === 'ender_dragon' ? 8 : 0.75;
+    const bones = Math.max(MAX_BONES, model.parts.length);
     const material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
+      side: type === 'ender_dragon' || type === 'end_crystal' || type === 'shulker' ? THREE.DoubleSide : THREE.FrontSide,
+      defines: type === 'ender_dragon' ? { FADES: 1 } : {},
       uniforms: {
+        uGone: { value: 0 },
         uSkin: { value: model.texture },
         uFogColor: this.uniforms.uFogColor, uFogNear: this.uniforms.uFogNear, uFogFar: this.uniforms.uFogFar,
         uDaylight: this.uniforms.uDaylight, uGamma: this.uniforms.uGamma,
         uLight: { value: new THREE.Vector2(1, 0) }, uTint: { value: new THREE.Color(1, 1, 1) }, uHurt: { value: 0 }, uShade: { value: 1 }, uShine: { value: 0 }, uFoil: FOIL_TIME,
-        uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(MAX_BONES * 16) },
+        uHideWool: { value: 0 }, uHideHeld: { value: 0 }, uBones: { value: new Float32Array(bones * 16) },
       },
-      vertexShader: MOB_VERT, fragmentShader: MOB_FRAG,
+      vertexShader: bones > MAX_BONES ? MOB_VERT.replace(`uBones[${MAX_BONES}]`, `uBones[${bones}]`) : MOB_VERT, fragmentShader: MOB_FRAG,
     });
     const a = { model, material };
     this.assets.set(id, a);
@@ -646,7 +670,7 @@ export class MobRenderer {
     const material = a.material.clone();
     material.uniforms.uSkin = a.material.uniforms.uSkin;
     for (const k of ['uFogColor', 'uFogNear', 'uFogFar', 'uDaylight', 'uGamma'] as const) material.uniforms[k] = a.material.uniforms[k];
-    material.uniforms.uBones = { value: new Float32Array(MAX_BONES * 16) };
+    material.uniforms.uBones = { value: new Float32Array((a.material.uniforms.uBones.value as Float32Array).length) };
     const mesh = new THREE.Mesh(a.model.geometry, material);
     mesh.matrixAutoUpdate = false;
     const r: Replica = {
@@ -659,7 +683,7 @@ export class MobRenderer {
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
       sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: MOBS[s.mob].wild ? newMotion(s.flags) : null,
-      sway: MOBS[s.mob].craft ? newSway() : null, under: false, act: '', cart: cartOf(s.mob), fuse: s.extra?.lit ?? -1,
+      sway: MOBS[s.mob].craft ? newSway() : null, under: false, act: '', dragon: s.mob === 'ender_dragon' ? new DragonLook() : null, cart: cartOf(s.mob), fuse: s.extra?.lit ?? -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
     (material.uniforms.uTint.value as THREE.Color).setRGB(tint[0] / 255, tint[1] / 255, tint[2] / 255);
@@ -963,7 +987,7 @@ export class MobRenderer {
   /** What a blow would meet; null for what cannot be hurt just now, or is for the server to say. */
   struck(id: number): Omit<Struck, 'onGround'> | null {
     const r = this.mobs.get(id);
-    if (!r || r.dying || r.hurtTime > 0 || r.sway || r.cart || r.extra?.vehicle !== undefined) return null;
+    if (!r || r.dying || r.hurtTime > 0 || r.dragon || MOBS[r.type].thing || r.sway || r.cart || r.extra?.vehicle !== undefined) return null;
     const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
     return { mob: true, x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, steady: d.steady };
   }
@@ -972,6 +996,7 @@ export class MobRenderer {
   *targets(): Generator<ArrowTarget> {
     for (const r of this.mobs.values()) {
       if (r.dying || r.id === this.mount?.id) continue;
+      if (r.dragon) { for (const p of this.partsOf(r)) yield { kind: 'mob', id: r.id, x: p.x, y: p.y, z: p.z, halfWidth: p.width / 2, height: p.height }; continue; }
       const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff), width = d.width * k, height = d.height * k;
       yield { kind: 'mob', id: r.id, x: r.x, y: r.y, z: r.z, halfWidth: width / 2, height };
       // (The head of a long one sticks out of its box: see GameServer.arrowTargets.)
@@ -989,13 +1014,13 @@ export class MobRenderer {
     for (const r of this.mobs.values()) {
       if (r.dying || r.extra?.vehicle !== undefined || r.id === this.mount?.id) continue;
       const d = MOBS[r.type], baby = (r.flags & MOB_BABY) !== 0;
-      if (d.cart) continue; // it gives way to whoever walks into it
+      if (d.cart || d.thing || r.dragon) continue; // it gives way to whoever walks into it
       if (d.craft) {
         for (const s of hullSpots(d.craft)) yield { x: r.x - Math.sin(r.yaw) * s, y: r.y, z: r.z - Math.cos(r.yaw) * s, halfWidth: d.craft.beam / 2, height: d.craft.deck, back: true };
         continue;
       }
       const k = (baby ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
-      yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, back: !baby && r.type === 'happy_ghast' };
+      yield { x: r.x, y: r.y, z: r.z, halfWidth: d.width * k / 2, height: d.height * k, back: (!baby && r.type === 'happy_ghast') || r.type === 'shulker' };
     }
   }
 
@@ -1061,7 +1086,7 @@ export class MobRenderer {
       if (!r) continue;
       // A body that finished dying vanishes in a puff of smoke (vanilla entity event 60).
       const k = familyOf(r.type) === 'slime' ? slimeSize(r.extra?.variant) : 1;
-      if (r.dying) this.onPoof?.(r.x, r.y, r.z, MOBS[r.type].width * k, MOBS[r.type].height * k);
+      if (r.dragon) { if (r.dying && r.deathTime > 150) this.onDragon?.('gone', r.x, r.y, r.z); } else if (r.dying) this.onPoof?.(r.x, r.y, r.z, MOBS[r.type].width * k, MOBS[r.type].height * k);
       this.drop(r);
     }
   }
@@ -1086,8 +1111,9 @@ export class MobRenderer {
       const k = (r.flags & MOB_BABY ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff);
       const h = d.width / 2 * k;
       // A boat is as long as it is: the ray against its hull, turned with it.
+      const part = r.dragon ? dragonHit(this.partsOf(r), (x0, y0, z0, x1, y1, z1) => rayBox(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1)) : null;
       const c = d.craft, sy = Math.sin(r.yaw), cy = Math.cos(r.yaw), rx = ox - r.x, rz = oz - r.z;
-      const t = c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
+      const t = r.dragon ? part?.t ?? null : c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
         : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
           // The neck and head of a long animal, out ahead of its box.
           ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, 0) : null);
@@ -1121,6 +1147,13 @@ export class MobRenderer {
       if (r.eat > 0) r.eat--;
       if (r.attack > 0) r.attack--;
       if (r.hop > 0) r.hop--;
+      if (r.dragon) { this.tickDragon(r, dx, dy, dz, turned); continue; }
+      if (r.type === 'shulker') { r.oCrouch = r.crouch; const to = r.dying ? r.crouch : (r.extra?.peek ?? 0) / 100; r.crouch += Math.max(-0.05, Math.min(0.05, to - r.crouch)); }
+      if (MOBS[r.type].thing) {
+        if (r.type === 'shulker_bullet') this.onMote?.('spark', r.x + (Math.random() - 0.5) * 0.2, r.y + 0.15 + (Math.random() - 0.5) * 0.2, r.z + (Math.random() - 0.5) * 0.2);
+        if ((r.age + r.id) % 8 === 0) r.light = this.light(r.x, r.y + 0.5, r.z);
+        continue;
+      }
       if (r.motion) tickWild(r.motion, r.type as WildType, { flags: r.flags, dist: r.dying ? 0 : dist, yaw: r.yaw, ground: r.onGround, wet: r.wet, eat: r.eat, angry: (r.flags & (MOB_AGGRESSIVE | MOB_ANGRY)) !== 0, size: MOBS[r.type].scale * (r.flags & MOB_BABY ? 0.5 : 1) });
       if (r.type === 'fox') {
         // vanilla Fox.tick: the head tilts as it sizes up its prey, and it sinks into the crouch over 15 ticks.
@@ -1351,8 +1384,9 @@ export class MobRenderer {
       if (r.held) this.placeHeld(r);
       if (r.sway) this.placeWell(r); else if (r.off) this.placeOff(r);
       const m = r.mesh.matrix;
+      if (r.dragon || r.type === 'end_crystal' || r.type === 'shulker' || r.type === 'shulker_bullet') this.lieInTheEnd(r, a, m, x, y, z); else {
       m.makeRotationY(yaw);
-      m.setPosition(x, y, z);
+      m.setPosition(x, y, z); }
       if (r.cart) {
         // It tilts about its middle, and rattles when it is struck.
         const hurt = r.hurtTime - a;
@@ -1387,7 +1421,7 @@ export class MobRenderer {
       }
       // A roosting bat hangs by its feet from the top of its box.
       if (r.type === 'bat' && r.flags & MOB_SLEEPING) m.multiply(_scale.makeRotationZ(Math.PI).setPosition(0, MOBS.bat.height, 0));
-      if (r.dying) {
+      if (r.dying && !r.dragon && r.type !== 'shulker') {
         // vanilla setupRotations: fall onto its side over the first ~13 ticks of dying (spiders flip right over).
         const f = Math.min(1, Math.sqrt(Math.max(0, (r.deathTime + a - 1) / 20 * 1.6)));
         m.multiply(_scale.makeRotationZ(f * (familyOf(r.type) === 'spider' ? 180 : 90) * DEG));
@@ -1399,7 +1433,8 @@ export class MobRenderer {
       r.material.visible = !hidden;
       // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
-      u.uHurt.value = !r.sway && !r.cart && (r.hurtTime > 0 || r.dying) ? 1 : 0;
+      u.uHurt.value = !r.sway && !r.cart && !MOBS[r.type].thing && (r.hurtTime > 0 || (r.dying && !r.dragon)) ? 1 : 0;
+      if (r.dragon) u.uGone.value = r.dying ? Math.min(1, (r.deathTime + a) / 200) : 0;
       // A wolf's collar is drawn like wool: tinted, and hidden until it is tamed.
       u.uHideWool.value = (MOBS[r.type].tameable || r.type === 'ocelot' ? !(r.flags & MOB_TAME) : r.flags & MOB_SHEARED) ? 1 : 0;
       // vanilla Wolf.getWetShade: 0.75 when soaked, back to 1 as it shakes.
@@ -1442,8 +1477,34 @@ export class MobRenderer {
   /** Where another player's body is (the game knows; the local one is `leadHand`). */
   playerAt: ((id: string, a: number) => { x: number; y: number; z: number } | null) | null = null;
   readonly beams = new GuardianBeams();
+  readonly healing = new CrystalBeams();
+  private readonly rays = new DeathRays();
+  /** What a dragon can be heard or seen at: its wings beating, a growl, bits of it bursting as it dies. */
+  onDragon: ((what: 'flap' | 'growl' | 'burst' | 'gone', x: number, y: number, z: number) => void) | null = null;
+  private partsOf(r: Replica) { return dragonParts(r, r.dragon!.trail, 0, SITS.has(r.extra?.variant ?? '')); }
+  private tickDragon(r: Replica, dx: number, dy: number, dz: number, _turned: number): void {
+    const d = r.dragon!, phase = r.extra?.variant ?? '', sits = SITS.has(phase);
+    if (d.tick(r, dx, dy, dz, sits, r.dying)) this.onDragon?.('flap', r.x, r.y, r.z);
+    if (!r.dying && !sits && --d.growl < 0) { d.growl = 200 + Math.floor(Math.random() * 200); this.onDragon?.('growl', r.x, r.y, r.z); }
+    if (r.dying && (r.deathTime >= 180 || r.deathTime % 4 === 0)) this.onDragon?.('burst', r.x + (Math.random() - 0.5) * 8, r.y + 2 + (Math.random() - 0.5) * 4, r.z + (Math.random() - 0.5) * 8);
+    if ((r.age + r.id) % 4 === 0) r.light = this.light(r.x, r.y + 4, r.z);
+  }
+  /** How what lives in the End lies in the world. */
+  private lieInTheEnd(r: Replica, a: number, m: THREE.Matrix4, x: number, y: number, z: number): void {
+    if (r.dragon) {
+      const l = r.dragon.lie(a);
+      m.makeRotationY(l.yaw).multiply(_scale.makeRotationX(l.tilt)).multiply(_scale.makeTranslation(0, 0, 1));
+    } else if (r.type === 'end_crystal') m.makeScale(2, 2, 2);
+    else if (r.type === 'shulker_bullet') m.makeScale(0.5, 0.5, 0.5).multiply(_scale.makeTranslation(0, 0.3125, 0));
+    else {
+      const [tilt, turn] = SHULKER_TURNS[r.extra?.face ?? 0], k = r.dying ? Math.max(0.05, 1 - (r.deathTime + a) / 20) : 0.9999;
+      m.makeTranslation(0, 0.5, 0).multiply(_scale.makeRotationY(turn * DEG)).multiply(_scale.makeRotationX(tilt * DEG)).multiply(_scale.makeTranslation(0, -0.5, 0)).multiply(_scale.makeScale(k, k, k));
+    }
+    m.elements[12] += x; m.elements[13] += y; m.elements[14] += z;
+  }
   /** The middle of whom a beam is on. */
   private whereIs(who: string, a: number): [number, number, number] | null {
+    if (who.startsWith('at:')) { const [x, y, z] = who.slice(3).split(',').map(Number); return [x + 0.5, y + 0.5, z + 0.5]; }
     if (who.startsWith('mob:')) {
       const o = this.mobs.get(Number(who.slice(4)));
       return o ? [o.px + (o.x - o.px) * a, o.py + (o.y - o.py) * a + MOBS[o.type].height / 2, o.pz + (o.z - o.pz) * a] : null;
@@ -1453,13 +1514,21 @@ export class MobRenderer {
     return q ? [q.x, q.y + 0.9, q.z] : null;
   }
   private drawBeams(a: number): void {
-    this.beams.begin();
+    this.beams.begin(); this.healing.begin();
+    this.rays.hide();
     for (const r of this.mobs.values()) {
+      if (r.dragon && r.dying) { const l = r.dragon.lie(a); this.rays.show(r.px + (r.x - r.px) * a + Math.sin(l.yaw), r.py + (r.y - r.py) * a + 1.5, r.pz + (r.z - r.pz) * a + Math.cos(l.yaw), r.deathTime + a); }
       if (!r.extra?.beam || r.dying) continue;
+      if (r.dragon || r.type === 'end_crystal') {
+        // To the dragon from its crystal, or from a crystal to where it calls one.
+        const c = r.dragon ? this.mobs.get(Number(r.extra.beam.slice(4))) : r, end = r.dragon ? [r.px + (r.x - r.px) * a, r.py + (r.y - r.py) * a + 2, r.pz + (r.z - r.pz) * a] as const : this.whereIs(r.extra.beam, a);
+        if (c && end) this.healing.add(end[0], end[1], end[2], c.x, c.y + 1 + crystalBob(c.age + a + c.id * 7), c.z, r.age + a);
+        continue;
+      }
       const to = this.whereIs(r.extra.beam, a);
       if (to) this.beams.add(r.px + (r.x - r.px) * a, r.py + (r.y - r.py) * a + MOBS[r.type].eyeHeight, r.pz + (r.z - r.pz) * a, ...to, Math.min(1, (r.sit + a) / (r.type === 'guardian' ? 80 : 60)), (r.age + a) % 2400);
     }
-    this.beams.end();
+    this.beams.end(); this.healing.end();
   }
 
   /** Is a mob tied to the fence at (x, y, z)? Does player `id` lead one? */
@@ -1714,6 +1783,10 @@ export class MobRenderer {
     p.reset();
     if (r.sway) { poseCraft(p, r.type as CraftType, r.sway, { a, age: r.age, id: r.id, hurt: Math.max(0, r.hurtTime - a), wet: r.wet, under: r.under }); return; }
     if (r.cart) return;
+    if (r.dragon) { poseDragon(p, r.dragon, a, r.dying ? 'dying' : r.extra?.variant ?? '', Math.hypot(r.x, r.y - 64, r.z)); return; }
+    if (r.type === 'end_crystal') { poseCrystal(p, r.age + a + r.id * 7, r.extra?.variant === 'based'); return; }
+    if (r.type === 'shulker') { poseShulker(p, r.oCrouch + (r.crouch - r.oCrouch) * a, r.age + a, r.extra?.face ? 0 : headYaw, r.extra?.face ? 0 : pitch); return; }
+    if (r.type === 'shulker_bullet') { poseBullet(p, r.age + a); return; }
     if (r.motion) { poseWild(p, r.type as WildType, r.motion, { a, age: r.age, id: r.id, flags: r.flags, dying: r.dying, headYaw, pitch, hurt: r.hurtTime }); return; }
     // vanilla LivingEntityRenderer: a rider sits still, its legs do not walk.
     const riding = r.extra?.vehicle !== undefined;
