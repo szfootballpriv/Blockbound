@@ -189,7 +189,7 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   /** A spike came down on them; they came down on one. */
   | 'fallingStalactite' | 'stalagmite' | 'freeze'
   /** A ghast's or a blaze's fireball. */
-  | 'fireball'
+  | 'fireball' | 'witherSkull'
   | 'sweetBerryBush'
   /** A snowball: no damage, only the push. */
   | 'thrown'
@@ -198,7 +198,9 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   /** The /kill command: past everything. */
   | 'genericKill';
 
-export interface BossBar { name: string; health: number }
+export interface BossBar { name: string; health: number;
+  /** Its colour (pink unless said), and whether the sky darkens while it is there. */
+  colour?: 'purple'; dark?: true }
 export interface EntityState {
   id: number;
   /** A dropped item, a falling sand/gravel block (`stack` holds the block's item), an arrow, or an experience orb (`stack.count` is its worth). */
@@ -296,7 +298,10 @@ export interface MobExtra {
   name?: string;
   /** Shulkers: the side they hold on by, and how far they are open (hundredths). */
   face?: number;
+  /** (Withers: the ticks until they are whole.) */
   peek?: number;
+  /** Withers: whom the two smaller heads look at (a player's id or `mob:<id>`, or nobody). */
+  heads?: [string, string];
   /** Guardians: whom their beam is on (a player's id or `mob:<id>`); dragons: the crystal that heals them; crystals: where theirs goes (`at:x,y,z`). */
   beam?: string;
   /** Camels: ticks until the next dash. */
@@ -535,7 +540,8 @@ export type ServerMessage =
   /** In which structure of the land you are now, for how the air sounds there; null: in none. */
   | { t: 'place'; name: string | null }
   /** The bar over the fight: who it is and how much of them is left (0 to 1); null: no fight here. */
-  | { t: 'boss'; bar: BossBar | null }
+  /** The bar of a boss; `id` tells them apart when there are more (none: the dragon's). */
+  | { t: 'boss'; bar: BossBar | null; id?: string }
   /** An elder guardian's face, and its curse. */
   | { t: 'curse' }
   /** You got out of bed; `slept` when the night was skipped. */

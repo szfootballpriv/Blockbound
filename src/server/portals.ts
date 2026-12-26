@@ -205,7 +205,7 @@ export class Portals {
       return;
     }
     for (const m of [...this.s.mobs.mobs.values()]) {
-      if (m.vehicle || !m.alive || m.def.boss) continue;
+      if (m.vehicle || !m.alive || m.def.boss || m.wither) continue;
       if (this.waits(m, m.width, m.height)) this.carry(m, m.width, m.height, (at, there) => moveMob(this.s, m, at, there, OTHERS_WAIT));
     }
     for (const t of thingsOf(this.s)) {

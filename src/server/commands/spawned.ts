@@ -173,6 +173,7 @@ function thing(server: GameServer, type: SpawnedThing, x: number, y: number, z: 
     default: {
       known('ExplosionPower');
       const t = entities.spawnThrown(type === 'fireball' || type === 'small_fireball' ? 'blockbound:fire_charge' : `blockbound:${type}`, x, y, z);
+      if (type === 'wither_skull') t.fireball = 'skull';
       if (type === 'fireball' || type === 'small_fireball') t.fireball = type === 'fireball' ? 'big' : 'small';
       return done(t);
     }

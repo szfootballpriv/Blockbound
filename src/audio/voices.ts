@@ -13,7 +13,7 @@ export interface Said { name: SoundName; volume: number; pitch: number; spread: 
 const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish' };
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
-  warden: 4, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
+  warden: 4, wither: 4, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
   happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2, rhino: 1.3, jaguar: 1.2, orca: 2, eagle: 2.5, blue_whale: 5,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */

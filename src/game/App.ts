@@ -645,7 +645,7 @@ export class App {
         onEditSign: (at) => this.onEditSign(at),
         onCommandBlock: (c) => this.onCommandBlock(c),
         onTravel: (to) => this.onTravel(to),
-        onBoss: (bar) => this.hud.setBoss(bar),
+        onBosses: (bars) => this.hud.setBosses(bars),
         onTotem: () => this.hud.showTotem(),
       }, savedKeys, this.sound, link);
       this.game = game;
@@ -668,7 +668,7 @@ export class App {
       this.hud.setWingless(game.wingless);
       let told = 0;
       game.onWingless = (s) => { const now = performance.now(); if (now - told > 3000) { told = now; this.hud.toast(`No elytra in combat: ${Math.ceil(s)} s left.`); } };
-      this.hud.setBoss(game.boss);
+      this.hud.setBosses(game.bosses.values());
       this.applyGameMode();
       this.hud.setVisible(true);
       this.input.releaseAll();
@@ -1019,7 +1019,7 @@ export class App {
       if (this.pace.frame(interval, this.worked - this.renderer.drawn)) { this.renderer.setPaceScale(this.pace.scale); keepPace(this.pace.kept); }
       if (this.pace.capped && !this.toldCapped) { this.toldCapped = true; this.hud.toast('Your browser allows only 30 pictures a second. Turn off Low Power Mode, or plug in, for more.', 9000); }
     }
-    this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : !g.world.dimension.starless ? 'nether' : g.boss ? 'dragon' : 'end');
+    this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : !g.world.dimension.starless ? 'nether' : g.bosses.has('dragon') ? 'dragon' : 'end');
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
     this.music.update(dt);
     if (!g || g.state === 'loading' || g.state === 'closed') return;

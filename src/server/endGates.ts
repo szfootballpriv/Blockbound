@@ -126,7 +126,7 @@ export class EndGates {
     const { s } = this;
     if (!this.holes.size || !s.dimensions) return;
     for (const m of [...s.mobs.mobs.values()]) {
-      if (m.vehicle || !m.alive || m.def.boss || !this.waits(m, m.width, m.height)) continue;
+      if (m.vehicle || !m.alive || m.def.boss || m.wither || !this.waits(m, m.width, m.height)) continue;
       this.carry(m, m.width, m.height, (at, there, wait) => moveMob(s, m, at, there, wait));
     }
     for (const t of thingsOf(s)) {

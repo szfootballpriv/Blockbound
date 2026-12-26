@@ -31,6 +31,7 @@ import type { CartType } from '../../mobs/carts';
 import { CREEPER_POWER, FUSE, creeperFell, newCreeper, tickCreeper } from './creeper';
 import { snowBody, tickSnowGolem } from './snowFolk';
 import { newRavager, raids, reels, tickRavager } from './ravager';
+import { newWither, tickWither, armoured, CHARGE_TICKS, witherBody, type WitherWorks } from './wither';
 import { newCreaking, tearDown, tickCreaking } from './creaking';
 import { STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInLava, isInWater, onto, softness } from '../../player/physics';
@@ -186,6 +187,9 @@ export interface MobHost {
   burst?(m: Mob, power: number): void;
   /** A blow that did nothing to a creaking: its heart shows itself. */
   heartStruck?(m: Mob): void;
+  /** A wither shoots a skull, is whole, breaks what is about it; and what it kills leaves a rose. */
+  witherWorks?: WitherWorks;
+  witherRose?(x: number, y: number, z: number): void;
   /** Is the heart of a creaking still there and awake? */
   heartBeats?(m: Mob): boolean;
   /** Is it warm enough for snow to melt here? */
@@ -574,6 +578,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'creeper') m.creeper = newCreeper();
     if (m.type === 'ravager') m.ravager = newRavager();
     if (m.type === 'creaking') m.creaking = newCreaking();
+    if (m.type === 'wither') { m.wither = newWither(); m.persistent = true; }
     if (m.type === 'ender_dragon') m.dragon = newDragon(Math.floor(m.x), Math.floor(m.z), null);
   }
   blinked(m: Mob, from: { x: number; y: number; z: number }): void { void from; this.event(m, 'blink'); }
@@ -860,6 +865,18 @@ export class MobManager implements MobEnv {
     const g = this.spawn('snow_golem', x + 0.5, y - 1.95, z + 0.5, this.rand() * Math.PI * 2);
     g.persistent = true;
     return g;
+  }
+  /** A wither skeleton skull set on four blocks of soul sand or soil and beside two others: a wither (vanilla WitherSkullBlock.checkSpawn). */
+  buildWither(x: number, y: number, z: number): Mob | null {
+    if (this.host.difficulty() === 'peaceful' || y < this.world.minY + 2) return null;
+    const b = witherBody(this.world, x, y, z);
+    if (!b) return null;
+    for (const [cx, cy, cz] of b.cells) { this.host.broke?.(cx, cy, cz); this.world.setBlock(cx, cy, cz, AIR); }
+    const m = this.spawn('wither', b.foot[0] + 0.5, b.foot[1] + 0.05, b.foot[2] + 0.5, b.yaw);
+    m.wither!.charge = CHARGE_TICKS;
+    m.health = m.maxHealth / 3;
+    m.extraVersion++;
+    return m;
   }
   /** An iron ingot mends a golem that is hurt (vanilla IronGolem.mobInteract). */
   mendGolem(m: Mob, item: string | null): boolean {
@@ -1585,6 +1602,7 @@ export class MobManager implements MobEnv {
       case 'endermite': if (miteGone(m)) { this.remove(m); return; } break;
       case 'creeper': if (tickCreeper(m, this)) { this.remove(m); this.host.burst?.(m, CREEPER_POWER * (m.creeper!.charged ? 2 : 1)); return; } break;
       case 'snow_golem': if (tickSnowGolem(m, this, m.age % 20 === 0 && !!this.host.melts?.(m.x, m.y, m.z))) { this.hurt(m, 1, { cause: 'onFire' }); if (m.dead) return; } break;
+      case 'wither': if (this.host.witherWorks) tickWither(m, this, this.host.witherWorks); break;
       case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
       case 'creaking':
         if (tickCreaking(m, this)) { this.host.puff(m); this.remove(m); return; }
@@ -1653,7 +1671,7 @@ export class MobManager implements MobEnv {
     if (m.shell) { tickShulker(m, this); return; }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.ridden || (m.riders.length > 0 && (m.type === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
-    else if (m.noAi || (m.steed && mountBusy(m)) || reels(m) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
+    else if (m.noAi || (m.steed && mountBusy(m)) || reels(m) || (m.wither && m.wither.charge > 0) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
       // vanilla Mob.updateControlFlags: a mob ridden by another mob leaves moving, looking and jumping to its rider.
@@ -2033,6 +2051,12 @@ export class MobManager implements MobEnv {
         return 0;
       }
     }
+    if (m.wither && src.cause !== 'outOfWorld') {
+      // vanilla WitherBoss.hurtServer: nothing while it gathers strength, nothing of its own kind or of the dead, and no arrow once it is at half its health.
+      if (m.wither.charge > 0 || src.cause === 'drown' || src.mob?.def.undead || (armoured(m) && (src.cause === 'arrow' || src.cause === 'thrown'))) return 0;
+      if (m.wither.smash <= 0) m.wither.smash = 20;
+      m.wither.idle[0] += 3; m.wither.idle[1] += 3;
+    }
     if (m.type === 'warden' && busy(m) && src.cause !== 'outOfWorld') return 0;
     if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
@@ -2074,7 +2098,9 @@ export class MobManager implements MobEnv {
       this.addEffect(m, 'regeneration', PLAY_DEAD_TICKS, 0);
     }
     const cracks = m.type === 'iron_golem' ? golemCracks(m) : 0;
+    const shield = m.wither && armoured(m);
     m.health = Math.max(0, m.health - dealt);
+    if (m.wither && armoured(m) !== shield) m.extraVersion++;
     if (m.type === 'iron_golem' && m.health > 0) { m.extraVersion++; if (golemCracks(m) !== cracks) this.sound(m, 'entity.iron_golem.damage', 1, 1); }
     // A cry from a young one brings those who stand by it, even if it was its last.
     if (m.def.wild && m.baby && (src.player || src.mob)) cry(m, src.player ? src.player.id : `mob:${src.mob!.id}`, this);
@@ -2196,6 +2222,9 @@ export class MobManager implements MobEnv {
     if (m.riders.length) this.host.unseat(m);
     m.dismount();
     this.event(m, 'death');
+    // (Also where its withering finished what a skull began.)
+    const slayer = src.mob ?? (m.lastHurtBy?.startsWith('mob:') ? this.mobs.get(Number(m.lastHurtBy.slice(4))) : undefined);
+    if (slayer?.wither && !m.def.thing) this.host.witherRose?.(m.x, m.y, m.z); // vanilla LivingEntity.createWitherRose
     // vanilla Creeper.canDropMobsSkull: one that lightning charged leaves the head of one it kills.
     const bomb = src.cause === 'explosion' ? src.mob?.creeper : undefined, head = HEAD_OF[m.type];
     if (bomb?.charged && !bomb.spent && head) { bomb.spent = true; this.host.spawnItem(m.x, m.y + m.height / 2, m.z, { item: `blockbound:${head}`, count: 1 }); }
@@ -2332,7 +2361,7 @@ export class MobManager implements MobEnv {
 
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
-    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton') || (id === 'weakness' && m.type === 'parched')) return false;
+    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || m.wither || (id === 'wither' && m.type === 'wither_skeleton') || (id === 'weakness' && m.type === 'parched')) return false;
     return m.addEffect(id, duration, amplifier);
   }
 
@@ -2455,6 +2484,7 @@ export class MobManager implements MobEnv {
         break;
       }
       case 'warden': plain('blockbound:sculk_catalyst', 1); break;
+      case 'wither': plain('blockbound:nether_star', 1); break;
       case 'shulker': if (r() < 0.5 + 0.0625 * looting) plain('blockbound:shulker_shell', 1); break;
       case 'breeze': if (byPlayer) add('blockbound:breeze_rod', between(1, 2)); break;
       case 'skeleton': case 'stray': case 'bogged': case 'parched': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
@@ -3256,6 +3286,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'bogged' || m.type === 'snow_golem') m.sheared = s.sheared === true;
     if (m.creeper) { m.creeper.charged = s.charged === true; m.creeper.lit = s.lit === true; m.creeper.swell = Math.max(0, Math.min(FUSE - 1, Math.floor(num(s.swell, 0)))); }
     if (m.type === 'mooshroom') { m.variant = s.variant === 'brown' ? 'brown' : 'red'; if (typeof s.flower === 'string' && STEW_FLOWERS[s.flower]) m.flower = s.flower; }
+    if (m.wither) { m.wither.charge = Math.max(0, Math.min(CHARGE_TICKS, Math.floor(num(s.charge, 0)))); m.persistent = true; }
     if (m.creaking && Array.isArray(s.home) && s.home.length === 3 && s.home.every(Number.isFinite)) m.creaking.heart = { x: s.home[0], y: s.home[1], z: s.home[2] };
     if (m.type === 'bee') m.bee = loadBee(s.bee, () => this.rand());
     if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));

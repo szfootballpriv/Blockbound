@@ -11,10 +11,10 @@ import { BAD, FREE, FULL, LOW, WATER, WAY, at, away, near, type Goal } from './r
 const { abs, floor, hypot, max, min } = Math;
 
 /** Whom one had better leave alone, unless they began it or somebody says so. */
-const LEAVE = new Set(['enderman', 'zombified_piglin', 'piglin', 'warden', 'ender_dragon', 'end_crystal', 'shulker_bullet', 'silverfish']);
+const LEAVE = new Set(['enderman', 'zombified_piglin', 'piglin', 'warden', 'ender_dragon', 'end_crystal', 'shulker_bullet', 'silverfish', 'wither']);
 /** Monsters that shoot: they are come at from the side, behind a shield, or shot back at. */
-const SHOOTERS = new Set(['skeleton', 'stray', 'bogged', 'parched', 'frostbite', 'pillager', 'witch', 'blaze', 'ghast', 'guardian', 'elder_guardian', 'breeze', 'shulker', 'evoker']);
-const FLYERS = new Set(['ghast', 'phantom', 'blaze', 'vex', 'ender_dragon']);
+const SHOOTERS = new Set(['skeleton', 'stray', 'bogged', 'parched', 'frostbite', 'pillager', 'witch', 'blaze', 'ghast', 'guardian', 'elder_guardian', 'breeze', 'shulker', 'evoker', 'wither']);
+const FLYERS = new Set(['ghast', 'phantom', 'blaze', 'vex', 'ender_dragon', 'wither']);
 
 export type Foe = Mob;
 export const alive = (m: Mob | undefined): m is Mob => !!m && m.alive && !m.removed;
@@ -48,7 +48,7 @@ export class Battle {
       const d = hypot(m.x - me.x, m.y - me.y, m.z - me.z);
       if (d > 32) continue;
       const hunts = this.after(m, ids), monster = m.def.category === 'monster';
-      if (m.type === 'warden' || m.type === 'ender_dragon') continue;
+      if (m.type === 'warden' || m.type === 'ender_dragon' || m.type === 'wither') continue;
       if (!hunts && (!monster || LEAVE.has(m.type) || !keen)) continue;
       // Spiders mind their own business by day, and nobody goes down a hole after what is not after us.
       if (!hunts && (m.type === 'spider' || m.type === 'cave_spider') && me.server.isDayNow()) continue;

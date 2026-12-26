@@ -2,7 +2,7 @@ import { liveLook } from '../engine/liveLooks';
 import { loadedLook, type Hand, type InventorySnapshot, type ItemStack } from '../inventory/Inventory';
 import { isSpent } from '../player/glide';
 import { getItem } from '../inventory/items';
-import type { StatsSnapshot } from '../game/protocol';
+import type { BossBar, StatsSnapshot } from '../game/protocol';
 import { COMBAT_SECONDS, WINGS_SECONDS } from '../net/wire';
 import { framesSheet, itemIcon, pumpkinView, stackHtml } from './icons';
 import { nameHtml, nameOf } from './itemText';
@@ -72,7 +72,7 @@ export class Hud {
       <div class="fps hidden"></div>
       <div class="coords hidden" data-testid="coords"></div>
       <div class="worn hidden" data-testid="armor-durability"></div>
-      <div class="boss hidden" data-testid="boss-bar" role="meter" aria-valuemin="0" aria-valuemax="100"><span></span><i><b></b></i></div>
+      <div class="bosses"></div>
       <div class="combat hidden" data-testid="combat-timer" role="timer"><img alt="" src="${itemIcon('blockbound:iron_sword')}"><div><span>In combat</span><b></b></div><i></i></div>
       <div class="combat wings hidden" data-testid="wings-timer" role="timer"><img alt="" src="${itemIcon('blockbound:elytra')}"><div><span>No elytra</span><b></b></div><i></i></div>
       <div class="craft-gauge hidden" data-testid="craft-gauge"><b></b><span></span><em></em></div>
@@ -415,14 +415,26 @@ export class Hud {
   }
 
   /** The bar over a fight: who it is, and how much of them is left (vanilla BossHealthOverlay). */
-  setBoss(bar: { name: string; health: number } | null): void {
-    const el = this.root.querySelector<HTMLElement>('.boss')!;
-    el.classList.toggle('hidden', !bar);
-    if (!bar) return;
-    el.querySelector('span')!.textContent = bar.name;
-    el.querySelector<HTMLElement>('b')!.style.width = `${Math.max(0, Math.min(1, bar.health)) * 100}%`;
-    el.setAttribute('aria-valuenow', String(Math.round(bar.health * 100)));
-    el.setAttribute('aria-label', bar.name);
+  setBosses(bars: Iterable<BossBar>): void {
+    const root = this.root.querySelector<HTMLElement>('.bosses')!, list = [...bars];
+    // (One element is always there, hidden while nobody needs it.)
+    while (root.childElementCount < Math.max(1, list.length)) {
+      const el = document.createElement('div');
+      el.className = 'boss hidden'; el.dataset.testid = 'boss-bar'; el.setAttribute('role', 'meter');
+      el.setAttribute('aria-valuemin', '0'); el.setAttribute('aria-valuemax', '100');
+      el.innerHTML = '<span></span><i><b></b></i>';
+      root.appendChild(el);
+    }
+    [...root.children].forEach((el, i) => {
+      const bar = list[i];
+      el.classList.toggle('hidden', !bar);
+      if (!bar) return;
+      el.classList.toggle('purple', bar.colour === 'purple');
+      el.querySelector('span')!.textContent = bar.name;
+      el.querySelector<HTMLElement>('b')!.style.width = `${Math.max(0, Math.min(1, bar.health)) * 100}%`;
+      el.setAttribute('aria-valuenow', String(Math.round(bar.health * 100)));
+      el.setAttribute('aria-label', bar.name);
+    });
   }
 
   /** In a fight with a player: how long one may not leave yet (null: over). */

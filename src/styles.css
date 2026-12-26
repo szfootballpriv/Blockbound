@@ -555,12 +555,15 @@ body:has(.screen:not(.hidden)) .attack-indicator { display: none; }
 .worn b { font-weight: normal; text-shadow: var(--px) var(--px) 0 #2a2a2a; }
 .hud.spectator .worn { display: none; }
 .effect-icon img { display: block; width: calc(18 * var(--px)); height: calc(18 * var(--px)); image-rendering: pixelated; }
-.boss { position: absolute; left: 50%; top: calc(3 * var(--px) + env(safe-area-inset-top)); width: calc(182 * var(--px)); max-width: calc(100vw - 24px); transform: translateX(-50%); text-align: center; pointer-events: none; }
+.bosses { position: absolute; left: 50%; top: calc(3 * var(--px) + env(safe-area-inset-top)); width: calc(182 * var(--px)); max-width: calc(100vw - 24px); transform: translateX(-50%); text-align: center; pointer-events: none; }
+.boss + .boss { margin-top: calc(4 * var(--px)); }
 .boss.hidden { display: none; }
 .boss span { display: block; font-size: calc(8 * var(--px)); line-height: 1.2; margin-bottom: var(--px); color: #fff; text-shadow: var(--px) var(--px) 0 #3f3f3f; }
 .boss i, .boss b { display: block; height: calc(5 * var(--px)); box-sizing: border-box; }
 .boss i { background: linear-gradient(#5c0b4c 0 20%, #7a1666 20% 40%, #6a1158 40% 80%, #3c0431 80%); border: solid #1c0217; border-width: 0 var(--px); }
 .boss b { background: linear-gradient(#ff9df0 0 20%, #ec00b8 20% 40%, #d000a2 40% 80%, #8d006d 80%); transition: width .25s linear; }
+.boss.purple i { background: linear-gradient(#3a1160 0 20%, #4a1a7a 20% 40%, #3e1468 40% 80%, #230840 80%); border-color: #140424; }
+.boss.purple b { background: linear-gradient(#d49bff 0 20%, #9a2bf0 20% 40%, #7b00d8 40% 80%, #50008e 80%); }
 .totem { position: absolute; left: 50%; top: 50%; width: min(46vh, 60vw); aspect-ratio: 1; margin: calc(min(46vh, 60vw) / -2); image-rendering: pixelated; pointer-events: none; animation: totem 2s cubic-bezier(.2,.7,.3,1) forwards; filter: drop-shadow(0 0 calc(4 * var(--px)) #ffe97a88); }
 @keyframes totem {
   0% { transform: translate(18%, 60%) perspective(600px) rotateY(0) rotate(20deg) scale(.1); opacity: 1; }

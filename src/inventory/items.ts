@@ -446,6 +446,9 @@ for (const f of FOUND_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name
 // Stage 11: what the End gives. Wings are worn on the chest, and never wear out quite (vanilla ElytraItem).
 for (const f of END_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, glint: f.foil });
 Object.assign(ITEMS.get('blockbound:elytra')!, { use: 'equip', armor: { slot: 'chest', material: 'elytra', defense: 0, toughness: 0 } });
+// Stage 12: what a wither leaves behind, and what it shoots.
+add({ id: 'blockbound:nether_star', displayName: 'Nether Star', rarity: 'rare', glint: true });
+for (const id of ['wither_skull', 'blue_wither_skull']) add({ id: `blockbound:${id}`, displayName: 'Wither Skull', creative: false });
 add({ id: 'blockbound:chorus_fruit', displayName: 'Chorus Fruit', food: { nutrition: 4, saturationModifier: 0.3, alwaysEdible: true, moves: true } });
 Object.assign(ITEMS.get('blockbound:dragon_egg')!, { rarity: 'epic' });
 Object.assign(ITEMS.get('blockbound:dragon_head')!, { rarity: 'epic', hat: true });

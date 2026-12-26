@@ -105,7 +105,7 @@ export interface GameHooks {
   /** On the way to a dimension, or there (null). */
   onTravel?(to: DimensionType | null): void;
   /** The bar of a boss: there, changed or gone. */
-  onBoss?(bar: BossBar | null): void;
+  onBosses?(bars: Iterable<BossBar>): void;
   /** One's own totem of undying went off. */
   onTotem?(): void;
   /** The local player's game mode changed (spectating after a hardcore death). */
@@ -209,7 +209,9 @@ export class Game {
   private bobbers: Bobbers;
   private hazes = new PotionClouds((x, y, z, c) => this.particles.effect(x, y, z, c), (x, y, z, xa, ya, za) => this.particles.breath(x, y, z, xa, ya, za));
   /** The fight that is on where the player is (the bar at the top), and how the End lights up now. */
-  boss: BossBar | null = null;
+  readonly bosses = new Map<string, BossBar>();
+  /** How dark the sky is because of one of them, 0 to 1. */
+  private dread = 0;
   private endGlow = { flash: 0, x: 0, y: 1, z: 0 };
   /** Ticks until the sound of the End's flash gets here, once it has been seen. */
   private flashHeard = 0;
@@ -589,7 +591,8 @@ export class Game {
         this.ear.place = msg.name;
         break;
       case 'boss':
-        this.boss = msg.bar; this.hooks.onBoss?.(msg.bar);
+        if (msg.bar) this.bosses.set(msg.id ?? 'dragon', msg.bar); else this.bosses.delete(msg.id ?? 'dragon');
+        this.hooks.onBosses?.(this.bosses.values());
         break;
       case 'curse':
         // vanilla ClientboundGameEventPacket GUARDIAN_ELDER_EFFECT: its face, and its voice in one's ear.
@@ -976,7 +979,7 @@ export class Game {
     this.prev = { x, y, z };
     this.mount = null;
     this.trip = { ticks: 0, there: false };
-    if (this.boss) { this.boss = null; this.hooks.onBoss?.(null); } // (whoever is in the next one is told anew)
+    if (this.bosses.size) { this.bosses.clear(); this.hooks.onBosses?.([]); } // (whoever is in the next one is told anew)
     this.ear.leave();
     this.ear.portal('travel');
     this.hooks.onTravel?.(this.world.dimension);
@@ -1557,6 +1560,10 @@ export class Game {
     const dark = !this.world.dimension.hasSkyLight || this.spectating || eye.y > this.world.seaLevel - 6 || this.lightAt(eye.x, eye.y, eye.z)[0] > 0 ? 0 : 1;
     this.cavern += Math.sign(dark - this.cavern) * Math.min(Math.abs(dark - this.cavern), dt * 0.8);
     env.cavern = this.cavern;
+    // vanilla GameRenderer.darkenWorldAmount: the sky darkens in a second while a wither is about.
+    const dread = [...this.bosses.values()].some((b) => b.dark) ? 1 : 0;
+    this.dread += Math.sign(dread - this.dread) * Math.min(Math.abs(dread - this.dread), dt * 0.8);
+    env.dread = this.dread;
 
     // Biome colours blended over a 5x5 grid of 4-block cells around the camera (vanilla blends this way).
     if (--this.envRefresh <= 0) {

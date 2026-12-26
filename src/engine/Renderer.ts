@@ -31,6 +31,8 @@ export interface Environment {
   nightVision: number;
   /** How deep in the dark of a cave the eyes are, 0 to 1: no daylight hangs in its air. */
   cavern?: number;
+  /** How dark a wither makes the sky, 0 to 1. */
+  dread?: number;
   /** Under water behind the glass of a submarine. */
   porthole?: boolean;
   blindness: number;
@@ -59,6 +61,7 @@ type BlockBox = readonly [number, number, number, number, number, number];
  * Owns the WebGL renderer, scene graph, camera and world-independent visuals
  * (sky, sun, block outline, breaking cracks).
  */
+const DREAD = new THREE.Vector3();
 export class Renderer {
   readonly gl: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
@@ -308,6 +311,7 @@ export class Renderer {
     }
     const enclosed = env.enclosed;
     if (enclosed) { const h = rgb(enclosed.haze); for (let i = 0; i < 3; i++) sky[i] = fog[i] = h[i]; }
+    if (env.dread) for (let i = 0; i < 3; i++) { const k = 1 - env.dread * [0.45, 0.6, 0.52][i]; sky[i] *= k; fog[i] *= k; }
     const gloom = enclosed ? 0 : (env.cavern ?? 0);
     if (gloom > 0) for (let i = 0; i < 3; i++) { const c = [0.014, 0.016, 0.022][i]; sky[i] += (c - sky[i]) * gloom; fog[i] += (c - fog[i]) * gloom; }
     // The sky dome and chunk shaders write their result without an output
@@ -321,6 +325,7 @@ export class Renderer {
     // Moonlight is a little blue (vanilla's lightmap blends sky light towards blue at night).
     const night = Math.min(1, darken / 11);
     this.uniforms.uSkyTint.value.set(1 - 0.2 * night, 1 - 0.14 * night, 1 + 0.12 * night);
+    if (env.dread) this.uniforms.uSkyTint.value.multiply(DREAD.set(1 - 0.3 * env.dread, 1 - 0.4 * env.dread, 1 - 0.4 * env.dread)); // (vanilla lightmap: 0.7, 0.6, 0.6)
     // Water glints with the sun by day and faintly with the moon by night.
     const sunUp = Math.max(0, Math.min(1, (sy + 0.05) / 0.15));
     if (sy > -0.05) this.uniforms.uSunDir.value.set(sx, sy, sz);

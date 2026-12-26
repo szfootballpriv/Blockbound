@@ -25,6 +25,7 @@ import type { SlimeData } from './slime';
 import type { CreeperData } from './creeper';
 import type { RavagerData } from './ravager';
 import type { CreakingData } from './creaking';
+import { armoured, type WitherData } from './wither';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, treeBy, type PathNode } from './pathfinding';
 
@@ -68,7 +69,7 @@ export interface SavedMob {
   fire: number;
   age: number;
   /** Creepers: struck by lightning, how far they are, set off by hand. */
-  charged?: boolean; swell?: number; lit?: boolean;
+  charged?: boolean; charge?: number; swell?: number; lit?: boolean;
   /** Mooshrooms: the flower they ate. */
   flower?: string;
   persistent: boolean;
@@ -248,6 +249,7 @@ export class Mob implements MovingBody {
   creeper: CreeperData | null = null;
   ravager: RavagerData | null = null;
   creaking: CreakingData | null = null;
+  wither: WitherData | null = null;
   /** Mooshrooms: what the last flower put into it (a flower's item id). */
   flower: string | null = null;
   inWater = false;
@@ -906,7 +908,8 @@ export class Mob implements MovingBody {
     if (inHand) { e.offhand = inHand; any = true; }
     const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
     const how = this.creeper ? (this.creeper.dir > 0 ? 1 : 0) | (this.creeper.charged ? 2 : 0) : this.ravager ? (this.ravager.stun > 0 ? 1 : this.ravager.roar > 0 ? 2 : 0)
-      : this.creaking ? (this.creaking.awake ? 1 : 0) | (this.creaking.still ? 2 : 0) | (this.creaking.tearing ? 4 : 0) | (this.creaking.shudder ? 8 : 0) : 0;
+      : this.creaking ? (this.creaking.awake ? 1 : 0) | (this.creaking.still ? 2 : 0) | (this.creaking.tearing ? 4 : 0) | (this.creaking.shudder ? 8 : 0) : this.wither ? (this.wither.charge > 0 ? 1 : armoured(this) ? 2 : 0) : 0;
+    if (this.wither) { const { charge, side } = this.wither; if (charge > 0) { e.peek = charge; any = true; } if (side[0] || side[1]) { e.heads = [side[0] ?? '', side[1] ?? '']; any = true; } }
     if (stage || how) { e.stage = stage || how; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
     if (this.dragon) { e.variant = this.dragon.phase; any = true; }
@@ -941,6 +944,7 @@ export class Mob implements MovingBody {
     if (this.type === 'sheep') { s.sheared = this.sheared; s.colour = this.colour; }
     if ((this.type === 'bogged' || this.type === 'snow_golem') && this.sheared) s.sheared = true;
     if (this.creeper) { if (this.creeper.charged) s.charged = true; if (this.creeper.swell) s.swell = this.creeper.swell; if (this.creeper.lit) s.lit = true; }
+    if (this.wither?.charge) s.charge = this.wither.charge;
     if (this.creaking?.heart) s.home = [this.creaking.heart.x, this.creaking.heart.y, this.creaking.heart.z];
     if (this.flower) s.flower = this.flower;
     if (this.type === 'chicken') s.eggTime = this.eggTime;

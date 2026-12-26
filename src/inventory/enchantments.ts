@@ -224,7 +224,7 @@ export const fireAspectTicks = (level: number): number => 80 * level;
 export const sweepRatio = (level: number): number => (level > 0 ? level / (level + 1) : 0);
 
 const FIRE: ReadonlySet<DamageCause> = new Set(['inFire', 'onFire', 'lava', 'hotFloor']);
-const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireball']);
+const PROJECTILE: ReadonlySet<DamageCause> = new Set(['arrow', 'thrown', 'fireball', 'witherSkull']);
 
 /**
  * How much of what armor lets through the enchantments on it keep out,

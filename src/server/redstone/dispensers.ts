@@ -306,7 +306,22 @@ const stand: Behaviour = {
   },
 };
 
+/** A pumpkin or a wither skeleton's skull where it makes a creature whole; else on somebody's head (vanilla: both can). */
+const crown: Behaviour = {
+  elseDrops: true,
+  act: (s, at, st, ...rest) => {
+    const { tx, ty, tz } = at, w = s.world, id = getItem(st.item)!.block!;
+    if (w.getBlock(tx, ty, tz) === AIR) {
+      s.setQuietly(tx, ty, tz, id);
+      if (st.item.endsWith('_skull') ? s.mobs.buildWither(tx, ty, tz) : s.mobs.buildGolem(tx, ty, tz) ?? s.mobs.buildSnowGolem(tx, ty, tz)) return less(st);
+      s.setQuietly(tx, ty, tz, AIR);
+    }
+    return dress.act(s, at, st, ...rest);
+  },
+};
+
 const OWN: Record<string, Behaviour> = {
+  carved_pumpkin: crown, wither_skeleton_skull: crown,
   arrow, spectral_arrow: arrow, egg, snowball: egg, ice_ball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   firework_rocket: { sound: 'launch', act: (s, at, st) => { dispenseRocket(s, at, st); return less(st); } },
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,

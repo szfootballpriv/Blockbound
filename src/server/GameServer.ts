@@ -26,9 +26,11 @@ import { FOE_TICKS, GROUND_VY, SHIELDED, attackPlayer, canSeeBox, shieldFaces, t
 import type { Outfit } from '../net/wire';
 import { blockedBy, lookOf, placementTarget, planPlacement } from './placement';
 import { PLAYER_WAIT, Portals, type SavedPortal } from './portals';
+import { BossBars } from './bossBars';
+import { isWitherSkull } from './mobs/wither';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
-import { newcomerHost } from './newcomers';
+import { newcomerHost, witherRose } from './newcomers';
 import { caught } from './mobs/ravager';
 import { STEW_FLOWERS } from '../mobs/defs';
 import { TheEnd, type SavedEnd } from './end';
@@ -387,6 +389,7 @@ export class GameServer {
   readonly portals: Portals;
   /** End portals and gateways; and what is special about the End, there. */
   readonly gates: EndGates;
+  readonly bars = new BossBars(this);
   readonly end: TheEnd | null;
   /** Places people want to find again: the same ones for all dimensions of a world. */
   readonly waypoints: Waypoints;
@@ -757,6 +760,7 @@ export class GameServer {
     p.breaking = null; p.late.length = 0;
     p.portal = { time: 0, wait: p.portal.wait };
     this.end?.fight.forget(p.id);
+    this.bars.forget(p.id);
     p.stepped = undefined;
     if (p.portal.wait > 0) p.send({ t: 'portalRest' });
     p.stats.difficulty = this._difficulty;
@@ -782,6 +786,7 @@ export class GameServer {
     this.uses.stop(id);
     this.gates.forget(id);
     this.end?.fight.forget(id);
+    this.bars.forget(id);
     this.players.delete(id);
     this.playerSync.left(p);
   }
@@ -811,6 +816,7 @@ export class GameServer {
     this.portals.tick();
     this.gates.tick();
     this.end?.tick();
+    this.bars.tick();
     for (const p of this.players.values()) if (p.riding !== null) this.tickRider(p);
     if (this.tickCount % 20 === 0) { this.tickInhabited(); this.tellPlaces(); }
     if (this.world.border !== Infinity) for (const p of this.players.values()) if (!p.stats.dead) this.keepInside(p);
@@ -3180,6 +3186,7 @@ export class GameServer {
     if (t.fireball === 'dragon') { breathBursts(this, t); return; }
     if (t.fireball) {
       // vanilla LargeFireball.onHit; whose it was last answers for it.
+      if (t.fireball === 'skull' || t.fireball === 'blue') this.explode({ x: t.x, y: t.y, z: t.z, power: 1, breaks: this.mobs.griefing, levels: t.fireball === 'blue', cause: 'explosion', by: this.thrower(t.owner) });
       if (t.fireball === 'big') this.explode({ x: t.x, y: t.y, z: t.z, power: 1, fire: this.mobs.griefing, breaks: this.mobs.griefing, cause: 'explosion', by: this.thrower(t.owner) });
       return;
     }
@@ -3217,8 +3224,30 @@ export class GameServer {
     gust(this, { x: t.x - t.vx / v * back, y: t.y - t.vy / v * back, z: t.z - t.vz / v * back, by, kind: t.strong, ...(t.strong ? { radius: 1.2, push: 1.22 } : { radius: 3 }) });
   }
 
+  /** A wither's skull struck someone (vanilla WitherSkull.onHitEntity): 8, and they wither for ten seconds, forty on Hard; whoever dies of it mends the wither. */
+  private skullHit(t: Thrown, target: ArrowTarget): void {
+    const by = this.thrower(t.owner), mob = by && !('inventory' in by) ? by : undefined, player = by && !mob ? by as ServerPlayer : undefined;
+    const ticks = this._difficulty === 'hard' ? 800 : this._difficulty === 'normal' ? 200 : 0, fed = () => { if (mob?.alive) mob.health = Math.min(mob.maxHealth, mob.health + 5); };
+    if (target.kind === 'mob') {
+      const m = this.mobs.mobs.get(target.id as number);
+      if (!m || this.mobs.hurt(m, 8, { cause: 'witherSkull', mob, player: player && { id: player.id, x: player.x, z: player.z }, from: { x: m.x - t.vx, z: m.z - t.vz }, part: target.part }) <= 0) return;
+      if (!m.alive) fed(); else if (ticks) this.mobs.addEffect(m, 'wither', ticks, 1);
+      return;
+    }
+    const p = this.players.get(target.id as string);
+    if (!p || (typeof t.owner === 'string' && t.owner !== p.id && !this.pvp)) return;
+    p.stats.lastAttacker = mob?.displayName ?? player?.name ?? '';
+    const { dealt, fresh } = this.strike(p, p.stats.scaleMobDamage(8), 'witherSkull', t);
+    if (dealt <= 0) return;
+    if (mob) this.mobs.noteFight(p.id, 'hurtBy', mob);
+    if (p.stats.dead) { fed(); if (mob?.wither) witherRose(this, p.x, p.y, p.z); return; }
+    if (ticks) p.stats.addEffect('wither', ticks, 1);
+    if (fresh) this.knock(p, { strength: 0.4, x: -t.vx, z: -t.vz });
+  }
+
   /** A fireball struck someone: a ghast's for 6, a blaze's for 5 and five seconds of fire (vanilla LargeFireball and SmallFireball.onHitEntity). */
   private fireballHit(t: Thrown, target: ArrowTarget): void {
+    if (t.fireball === 'skull' || t.fireball === 'blue') { this.skullHit(t, target); return; }
     const small = t.fireball === 'small', amount = t.fireball === 'wind' ? 1 : small ? 5 : 6, by = this.thrower(t.owner);
     if (target.kind === 'mob') {
       const m = this.mobs.mobs.get(target.id as number);
@@ -4139,6 +4168,7 @@ export class GameServer {
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
     if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name) && !this.mobs.buildGolem(tx, ty, tz)) this.mobs.buildSnowGolem(tx, ty, tz);
+    if (isWitherSkull(def.id)) this.mobs.buildWither(tx, ty, tz);
     if (item.id === 'blockbound:powder_snow_bucket') { if (mortal(p.gameMode)) this.turnInto(p, 'blockbound:bucket'); }
     else if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);

@@ -7,9 +7,13 @@ import { biomeById, isColdAt } from '../world/biomes';
 import { STEPS, withFace } from '../world/growths';
 import { HEART_REACH } from './mobs/creaking';
 import { golemSpot } from './mobs/golem';
+import { WITHER_BLAST } from './mobs/wither';
+import { wholeOf } from './explosions';
+import { lootFor } from '../interaction/breaking';
+import { canSurvive } from '../world/rules';
 
 /** What the creatures of Stage 12 need of the server: creepers going off, snowballs, and the hearts that creakings hang on. */
-export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'heartStruck' | 'heartBeats' | 'melts'> {
+export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'heartStruck' | 'heartBeats' | 'melts' | 'witherWorks' | 'witherRose'> {
   return {
     lob: (m, p, item, speed, spread) => {
       // vanilla SnowGolem.performRangedAttack: a little over the straight line, the farther the higher.
@@ -19,6 +23,26 @@ export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'he
     },
     burst: (m, power) => s.explode({ x: m.x, y: m.y, z: m.z, power, breaks: s.mobs.griefing, cause: 'explosion', by: m }),
     heartStruck: (m) => bleed(s, m),
+    witherWorks: {
+      skull: (m, x, y, z, dx, dy, dz, blue) => {
+        const t = s.entities.spawnThrown(blue ? 'blockbound:blue_wither_skull' : 'blockbound:wither_skull', x, y, z), d = Math.hypot(dx, dy, dz) || 1;
+        t.fireball = blue ? 'blue' : 'skull';
+        t.owner = m.id;
+        t.vx = dx / d * 0.1; t.vy = dy / d * 0.1; t.vz = dz / d * 0.1;
+      },
+      wakes: (m) => {
+        s.explode({ x: m.x, y: m.eyeY, z: m.z, power: WITHER_BLAST, breaks: s.mobs.griefing, cause: 'explosion', by: m });
+        // vanilla level event 1023: everybody hears it, wherever they are.
+        for (const p of s.players.values()) p.send({ t: 'sound', name: 'entity.wither.spawn', x: p.x, y: p.y + 1, z: p.z, volume: 1, pitch: 1 });
+      },
+      smash: (x, y, z) => {
+        const id = s.world.getBlock(x, y, z), { whole, loot } = wholeOf(s, x, y, z, id);
+        s.breakFx(x, y, z, id);
+        s.clearQuietly(whole);
+        for (const st of lootFor(loot, null, () => s.rand(), true)) s.dropBlock(x, y, z, st);
+      },
+    },
+    witherRose: (x, y, z) => witherRose(s, x, y, z),
     heartBeats: (m) => {
       const h = m.creaking!.heart!;
       if (!s.world.isLoadedAt(h.x, h.z)) return true;
@@ -32,6 +56,13 @@ export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'he
       return b.temperature > 1 && !isColdAt(b, y);
     },
   };
+}
+
+/** Where a wither killed somebody a black rose grows, or lies there when it cannot (vanilla LivingEntity.createWitherRose). */
+export function witherRose(s: GameServer, x: number, y: number, z: number): void {
+  const bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z);
+  if (s.mobs.griefing && s.world.getBlock(bx, by, bz) === B.AIR && canSurvive(s.world, bx, by, bz, B.WITHER_ROSE)) s.world.setBlock(bx, by, bz, B.WITHER_ROSE);
+  else s.dropBlock(bx, by, bz, { item: 'blockbound:wither_rose', count: 1 });
 }
 
 /** Its creaking, if one hangs on the heart at (x, y, z). */

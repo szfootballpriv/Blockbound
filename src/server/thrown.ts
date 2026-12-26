@@ -15,7 +15,7 @@ import type { Seeking } from './eyes';
  * up to the host (an egg may hatch chicks).
  */
 
-export type Fireball = 'big' | 'small' | 'wind' | 'dragon';
+export type Fireball = 'big' | 'small' | 'wind' | 'dragon' | 'skull' | 'blue';
 export interface SavedThrown {
   kind: 'thrown';
   item: string;
@@ -51,6 +51,8 @@ const WIND_HALF = 0.15625;
 export const WIND_SIZE = 1.1;
 /** And a ball of a dragon's breath. */
 export const DRAGON_SIZE = 2;
+/** And a skull a wither shot. */
+export const SKULL_SIZE = 1.25;
 /** And an eye of ender on its way. */
 export const EYE_SIZE = 1.04;
 
@@ -101,7 +103,7 @@ export class Thrown {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.rocket ? (this.rocket.rider ? ROCKET_WORN : this.rocket.straight ? ROCKET_SHOT : ROCKET_SIZE) : this.eye ? EYE_SIZE : this.fireball === 'big' ? 3 : this.fireball === 'dragon' ? DRAGON_SIZE : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
+    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.rocket ? (this.rocket.rider ? ROCKET_WORN : this.rocket.straight ? ROCKET_SHOT : ROCKET_SIZE) : this.eye ? EYE_SIZE : this.fireball === 'big' ? 3 : this.fireball === 'dragon' ? DRAGON_SIZE : this.fireball === 'wind' ? WIND_SIZE : this.fireball === 'skull' || this.fireball === 'blue' ? SKULL_SIZE : this.fireball ? 0.75 : 0 };
   }
 
   save(): SavedThrown {
@@ -117,7 +119,7 @@ export class Thrown {
     if (of) t.rocket = { life: Math.max(0, s.rocket!.life | 0), until: Math.max(0, Math.min(60, s.rocket!.until | 0)), of, ...(s.rocket!.straight ? { straight: true as const } : {}) };
     const e = s.eye;
     if (e && [e.x, e.y, e.z, e.life].every(Number.isFinite)) t.eye = { x: e.x, y: e.y, z: e.z, life: e.life, whole: !!e.whole };
-    if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind' || s.fireball === 'dragon') t.fireball = s.fireball;
+    if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind' || s.fireball === 'dragon' || s.fireball === 'skull' || s.fireball === 'blue') t.fireball = s.fireball;
     return t;
   }
 }
@@ -131,7 +133,7 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
   if (t.fireball && t.fireball !== 'wind') {
     // vanilla AbstractHurtingProjectile.applyInertia: pushed on by a tenth of a block a tick, slowed by a twentieth.
     const v = Math.hypot(t.vx, t.vy, t.vz), wet = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;
-    const k = v > 1e-9 ? (1 + 0.1 / v) * (wet ? 0.8 : 0.95) : 0;
+    const k = v > 1e-9 ? (1 + 0.1 / v) * (wet ? 0.8 : t.fireball === 'blue' ? 0.73 : 0.95) : 0; // (vanilla WitherSkull.getInertia: the blue ones are slow)
     t.vx *= k; t.vy *= k; t.vz *= k;
   }
   const dx = t.vx, dy = t.vy, dz = t.vz;

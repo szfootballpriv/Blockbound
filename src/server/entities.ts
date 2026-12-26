@@ -541,7 +541,7 @@ export class EntityManager {
     if (inFluid && !inLava) carryInBubbles(w, e, ITEM_HALF, ITEM_SIZE);
     e.age++;
     // Despawn after 5 minutes, or once fallen out of the world (vanilla discards below the void).
-    if (e.age >= ITEM_LIFETIME || e.y < MIN_Y - 64) { this.remove(e); return; }
+    if (e.age >= (e.stack.item === 'blockbound:nether_star' ? ITEM_LIFETIME * 2 : ITEM_LIFETIME) || e.y < MIN_Y - 64) { this.remove(e); return; }
     // vanilla ItemEntity.tick: every other tick on entering another block, else every two seconds.
     const moved = Math.floor(e.x) !== Math.floor(e.sentX) || Math.floor(e.y) !== Math.floor(e.sentY) || Math.floor(e.z) !== Math.floor(e.sentZ);
     if (this.merging && e.age % (moved ? 2 : 40) === 0) this.mergeNearby(e);
