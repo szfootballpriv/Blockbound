@@ -7,7 +7,9 @@ type RGB = [number, number, number];
  * The meat of the wildlife, a cut for each: a lion's chop on the bone, a
  * tiger's striped fillet, a bear's roast under its fat, a slab of elephant
  * with the hide on, a slice of a giraffe's neck, bison ribs, a hippo's ham,
- * the tail of a crocodile and a shark steak.
+ * the tail of a crocodile and a shark steak; a round of rhino under its thick
+ * hide, a jaguar's haunch, three slices of anaconda, a black-skinned loin of
+ * orca and a block of whale with its blubber.
  *
  * One letter a pixel: `o` outline, `l` `m` `d` meat (light, middle, dark),
  * `f` `F` fat, `s` `S` hide, `b` `B` bone.
@@ -67,6 +69,36 @@ const CUTS: Record<MeatAnimal, readonly string[]> = {
     '.oslllfbBfmmmSo.', '.oflllmffmmmdfo.', '.offllmmmmmddfo.', '.offflmmmmddffo.',
     '..offfmmoddfffo.', '..offfmo.offfo..', '...oooo...ooo...', '................',
   ],
+  rhino: [
+    '................', '....ooooooo.....', '..oosssssssoo...', '.osSssSsssSssoo.',
+    '.osfffffffffSsso', 'osffllllmmmffSso', 'osfllmmmmmmmfsSo', 'oSflmmmbbmmmdfSo',
+    'osflmmbBBbmmdfso', 'oSfmmmmBbmmmdfSo', 'osfmmmmmmmmddfSo', '.osfmmmmmmddfSo.',
+    '.oSsffddddffSo..', '..ooSSffffSoo...', '....ooooooo.....', '................',
+  ],
+  jaguar: [
+    '................', '...........oo...', '.........oobBo..', '........obbBBo..',
+    '....oooofbBoo...', '..oofffffFo.....', '.offllmmmdFo....', '.oflmmdmmmdo....',
+    'oflmmmmmdmdFo...', 'oflmdmmmmmdFo...', 'oFmmmmdmmmdFo...', 'oFmmmmmmmddFo...',
+    '.oFdmmmdddFo....', '..ooFFFFFoo.....', '....ooooo.......', '................',
+  ],
+  anaconda: [
+    '................', '...oooooo.......', '..ossSssSoo.....', '.osfllllfsSo....',
+    '.oSflbblmfSo....', '.osflbBmmfsooo..', '.oSsfmmmfsSssSo.', '..oosffffsfllfSo',
+    '...ooosssflbbmfo', '.oossSooSflbBmfo', '.osfllfSosfmmfSo', 'oSflbbmfSosffSo.',
+    'osflbBmfsoooooo.', 'oSsfmmfsSo......', '.ooSssSoo.......', '...ooooo........',
+  ],
+  orca: [
+    '................', '.ooooooooooooo..', 'oSSsSSSSsSSSSSo.', 'oSsSSSsSSSSsSSSo',
+    'offfffFfffffffFo', 'oFffffffffFffffo', 'ollllmlllllmmffo', 'olmmmmmmlmmmmmdo',
+    'olmfmmmmmmfmmmdo', 'olmmmmfmmmmmmddo', 'odmmmmmmmmfmmddo', 'odmmfmmmmmmmdddo',
+    '.oddmmmdmmddddo.', '..ooodddddoooo..', '.....ooooo......', '................',
+  ],
+  blue_whale: [
+    '..oooooooooooo..', '.osssSsssssSsso.', 'osSsssssSssssSso', 'oSssSsssssssssSo',
+    'offffffffffffffo', 'ofFfffffFfffffFo', 'offfffFfffffffFo', 'ollllllllllllmfo',
+    'olmmmlmmmmmlmmdo', 'olmmmmmmmmmmmmdo', 'olmmmmmfmmmmmddo', 'odmmfmmmmmmmmddo',
+    'odmmmmmmmmfmmddo', 'oddmmmmmmmmmdddo', '.ooddddddddddoo.', '...oooooooooo...',
+  ],
 };
 /** Light, middle and dark of the meat, fat and its shade, hide and its shade; then the meat as it comes off the fire. */
 const COLOURS: Record<MeatAnimal, { raw: readonly RGB[]; cooked: readonly RGB[] }> = {
@@ -79,6 +111,11 @@ const COLOURS: Record<MeatAnimal, { raw: readonly RGB[]; cooked: readonly RGB[] 
   hippo: { raw: [[238, 128, 136], [214, 94, 108], [166, 60, 80], [250, 226, 224], [226, 190, 192], [160, 126, 134], [116, 86, 96]], cooked: [[190, 122, 88], [156, 92, 64], [112, 62, 44]] },
   crocodile: { raw: [[250, 208, 194], [238, 178, 164], [208, 136, 128], [252, 236, 222], [230, 204, 186], [114, 130, 66], [72, 86, 42]], cooked: [[236, 196, 136], [214, 164, 102], [172, 120, 68]] },
   shark: { raw: [[248, 200, 192], [234, 164, 158], [202, 122, 124], [252, 242, 236], [228, 208, 204], [122, 142, 158], [82, 100, 118]], cooked: [[238, 206, 158], [218, 176, 124], [178, 132, 88]] },
+  rhino: { raw: [[208, 84, 78], [172, 52, 54], [122, 30, 38], [244, 226, 204], [218, 192, 168], [142, 137, 131], [106, 100, 95]], cooked: [[164, 96, 58], [128, 68, 40], [88, 44, 28], [0, 0, 0], [0, 0, 0]] },
+  jaguar: { raw: [[222, 78, 66], [188, 48, 46], [134, 28, 34], [250, 216, 176], [228, 178, 132]], cooked: [[184, 110, 58], [148, 80, 40], [102, 52, 28], [0, 0, 0], [0, 0, 0]] },
+  anaconda: { raw: [[250, 214, 200], [236, 184, 168], [204, 142, 130], [252, 240, 226], [230, 208, 188], [104, 110, 54], [42, 42, 24]], cooked: [[226, 184, 126], [198, 148, 92], [156, 106, 62], [0, 0, 0], [0, 0, 0]] },
+  orca: { raw: [[176, 48, 56], [136, 26, 38], [90, 14, 26], [250, 240, 228], [228, 208, 194], [44, 50, 58], [22, 25, 30]], cooked: [[138, 78, 52], [104, 54, 36], [72, 36, 24], [0, 0, 0], [0, 0, 0]] },
+  blue_whale: { raw: [[192, 54, 58], [152, 32, 42], [102, 18, 30], [252, 234, 214], [234, 206, 182], [96, 132, 158], [66, 96, 122]], cooked: [[150, 84, 52], [114, 58, 36], [78, 38, 24], [0, 0, 0], [0, 0, 0]] },
 };
 const BROWNED: readonly RGB[] = [[230, 184, 116], [194, 142, 82]], BONE: readonly RGB[] = [[244, 238, 220], [204, 194, 168]];
 const scale = (c: RGB, k: number): RGB => [c[0] * k, c[1] * k, c[2] * k].map((v) => Math.max(0, Math.min(255, Math.round(v)))) as RGB;

@@ -1253,6 +1253,20 @@ export class Game {
           this.particles.smoke(at.x, at.y + 0.4, at.z, Math.cos(f) * s * 0.12, up * 0.12, Math.sin(f) * s * 0.12, true);
         }
         break;
+      case 'spout':
+        // A whale's breath: a column of spray, taller the larger it is, that opens and falls.
+        this.spout(at, type === 'blue_whale' ? 8 : 3, type === 'blue_whale' ? 200 : 70);
+        break;
+      case 'breach': {
+        // Down it comes: a crown of water all along it.
+        const d = MOBS[type], k = at.baby ? d.babyScale : 1, fx = -Math.sin(at.yaw), fz = -Math.cos(at.yaw), y = this.waterTop(at.x, at.y, at.z);
+        for (let i = 0, n = type === 'blue_whale' ? 260 : 90; i < n; i++) {
+          const a = (Math.random() * (d.nose + d.tail) - d.tail) * k, f = Math.random() * Math.PI * 2, s = 0.08 + Math.random() * 0.22;
+          if (i % 3 === 0) this.particles.mist(at.x + fx * a + Math.cos(f) * d.width * k * 0.5, y + 0.2, at.z + fz * a + Math.sin(f) * d.width * k * 0.5, Math.cos(f) * s, 0.15 + Math.random() * (type === 'blue_whale' ? 0.6 : 0.35), Math.sin(f) * s, (type === 'blue_whale' ? 0.55 : 0.3) * (0.6 + Math.random()));
+          else this.particles.spray(at.x + fx * a + Math.cos(f) * d.width * k * 0.5, y + 0.1, at.z + fz * a + Math.sin(f) * d.width * k * 0.5, Math.cos(f) * s, 0.2 + Math.random() * (type === 'blue_whale' ? 0.75 : 0.45), Math.sin(f) * s);
+        }
+        break;
+      }
       case 'spit': {
         // vanilla LlamaSpit.recreateFromPacket: a spray of seven droplets along its way.
         const { yaw } = at;
@@ -1299,6 +1313,23 @@ export class Game {
         this.critBurst(at.x, at.y, at.z, MOBS[type].width, MOBS[type].height);
         break;
       }
+    }
+  }
+
+  /** Where the water over a spot ends (or the spot itself, when it is not in water). */
+  private waterTop(x: number, y: number, z: number): number {
+    const bx = Math.floor(x), bz = Math.floor(z);
+    let by = Math.floor(y);
+    for (let i = 0; i < 24 && B.FLUID_KIND[this.world.getBlock(bx, by, bz)] === B.FLUID_WATER; i++) by++;
+    return Math.max(y, by);
+  }
+  private spout(at: { x: number; y: number; z: number; yaw: number; type: MobType; baby?: boolean }, high: number, n: number): void {
+    const d = MOBS[at.type], k = at.baby ? d.babyScale : 1, off = (d.nose * 0.5) * k, x = at.x - Math.sin(at.yaw) * off, z = at.z - Math.cos(at.yaw) * off, y = Math.max(at.y + d.height * k, this.waterTop(x, at.y, z)), up = Math.sqrt(high * k) * 0.29, big = Math.sqrt(high * k);
+    for (let i = 0; i < n; i++) {
+      const f = Math.random() * Math.PI * 2, s = Math.random() * 0.05 * Math.sqrt(high);
+      // Most of it is mist, that shoots up as a column (the fastest goes highest) and opens out at the top.
+      if (i % 4 !== 0) { const v = 0.15 + 0.85 * Math.random(); this.particles.mist(x + Math.cos(f) * s, y + Math.random() * 0.4, z + Math.sin(f) * s, Math.cos(f) * s * v * 0.7, high * k * 0.135 * v, Math.sin(f) * s * v * 0.7, (0.1 + 0.16 * v) * big * (0.7 + Math.random() * 0.6)); }
+      else this.particles.spray(x, y, z, Math.cos(f) * s, up * (0.55 + Math.random() * 0.5), Math.sin(f) * s);
     }
   }
 

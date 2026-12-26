@@ -7,7 +7,7 @@ import type { DimensionType } from '../../src/world/dimensions';
 import { OverworldGenerator } from '../../src/world/gen/TerrainGenerator';
 
 /** A world of flat chunks: bedrock at 0, stone 1..groundY-2, dirt, grass at groundY-1. */
-export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType): World {
+export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType, /** Water over all of it, up to (not into) this height. */ waterY = 0): World {
   const w = new World(dimension);
   // (The same column everywhere, so whole layers at a time: tests make hundreds of these.)
   const layers = () => {
@@ -16,6 +16,7 @@ export function flatWorld(radius = 2, groundY = 64, dimension?: DimensionType): 
       const si = (y >> 4) + SECTION_ZERO, s = sections[si] ??= new Uint16Array(SECTION_VOLUME), o = (y & 15) << 8;
       s.fill(y === 0 ? B.BEDROCK : y < groundY - 2 ? B.STONE : y < groundY - 1 ? B.DIRT : B.GRASS_BLOCK, o, o + 256);
     }
+    for (let y = groundY; y < waterY; y++) (sections[(y >> 4) + SECTION_ZERO] ??= new Uint16Array(SECTION_VOLUME)).fill(B.WATER, (y & 15) << 8, ((y & 15) << 8) + 256);
     return sections;
   };
   for (let cz = -radius; cz <= radius; cz++) for (let cx = -radius; cx <= radius; cx++) w.addChunk(new Chunk(cx, cz, layers()));

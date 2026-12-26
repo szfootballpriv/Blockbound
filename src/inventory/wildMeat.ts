@@ -24,6 +24,11 @@ export const WILD_MEAT = {
   hippo: { name: 'Hippo Meat', raw: 4, cooked: 8, fill: 0.7, drops: [3, 6] },
   crocodile: { name: 'Crocodile Meat', raw: 2, cooked: 6, fill: 0.8, drops: [2, 3] },
   shark: { name: 'Shark Meat', raw: 2, cooked: 6, fill: 0.7, drops: [2, 4] },
+  rhino: { name: 'Rhino Meat', raw: 3, cooked: 8, fill: 0.8, drops: [3, 6] },
+  jaguar: { name: 'Jaguar Meat', raw: 3, cooked: 7, fill: 0.7, drops: [1, 3] },
+  anaconda: { name: 'Anaconda Meat', raw: 2, cooked: 6, fill: 0.7, drops: [2, 4] },
+  orca: { name: 'Orca Meat', raw: 3, cooked: 8, fill: 0.7, drops: [4, 7] },
+  blue_whale: { name: 'Whale Meat', raw: 4, cooked: 8, fill: 0.8, drops: [12, 20] },
 } as const satisfies Record<string, WildMeat>;
 export type MeatAnimal = keyof typeof WILD_MEAT;
 export const MEAT_ANIMALS = Object.keys(WILD_MEAT) as MeatAnimal[];

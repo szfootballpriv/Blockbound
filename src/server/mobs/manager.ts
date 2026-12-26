@@ -51,7 +51,8 @@ import './parrot';
 import './polarBear';
 import { REARING_TICKS, bond, comeOfAge, court, litter, settle, succeed, wrongPair } from './family';
 import { WILD_MEAT, type MeatAnimal } from '../../inventory/wildMeat';
-import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, prevailed, rivalPause, scavenges, soothe, spars, tickWild, toTheDeath, wantsFood, wildPlace, wildThrow, wildVariant } from './wild';
+import { tickEagle } from './wilder';
+import { SPECIAL_HOLD, cry, dine, killed as wildKill, peaceful as isPeaceful, placedPause, prevailed, rivalPause, scavenges, soothe, spars, tickWild, toTheDeath, wantsFood, wildPlace, wildThrow, wildVariant, wildYoungOf } from './wild';
 import { frogJumpPause, TADPOLE_TICKS } from './frog';
 import { hang, tickBat } from './bat';
 import { AXOLOTL_AIR, HUNT_COOLDOWN, PLAY_DEAD_TICKS, isPrey } from './axolotl';
@@ -306,7 +307,7 @@ const HEAD_OF: Partial<Record<MobType, string>> = { creeper: 'creeper_head', zom
 const CREEPER_DISCS = ['13', 'cat', 'blocks', 'chirp', 'far', 'mall', 'mellohi', 'stal', 'strad', 'ward', '11', 'wait'].filter((d) => !!getItem(`blockbound:music_disc_${d}`));
 const DOZE_FROM = 48 * 48, DOZE_EVERY = 4;
 /** Those whose time apart is only standing and strolling. (Others have habits that run by the clock: they fish, sneeze, chew, dry out.) */
-const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'frostbite', 'parched', 'creeper', 'mooshroom', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer)]);
+const DOZERS: ReadonlySet<string> = new Set(['pig', 'cow', 'sheep', 'chicken', 'horse', 'donkey', 'mule', 'llama', 'rabbit', 'zombie', 'husk', 'frostbite', 'parched', 'creeper', 'mooshroom', 'skeleton', 'stray', 'bogged', 'spider', 'cave_spider', 'creeper', ...WILD_TYPES.filter((t) => !MOBS[t].swimmer && t !== 'eagle')]);
 /** Is it standing about with nothing going on, so that nobody could tell? Then what only counts time goes on, and nothing else does. */
 function dozes(m: Mob): boolean {
   if (!DOZERS.has(m.type) || !m.onGround || m.navigating || m.target !== null || m.lastHurtBy !== null || m.fleeing || m.dead || m.hurtTime > 0 || m.fire > 0 || m.inWater || m.inLava || m.jumping || m.inLove > 0
@@ -325,21 +326,21 @@ function timePasses(m: Mob): void {
   if (m.calm > 0) m.calm--;
 }
 
-const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3]];
-const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
+const SAVANNA_WILDLIFE: SpawnEntry[] = [['lion', 5, 3, 5], ['cheetah', 4, 1, 4], ['hyena', 4, 3, 6], ['leopard', 2, 1, 3], ['elephant', 6, 3, 5], ['giraffe', 7, 2, 5], ['hippo', 3, 2, 4], ['crocodile', 3, 1, 3], ['rhino', 5, 1, 3], ['eagle', 1, 1, 2]];
+export const BIOME_ANIMALS: Record<string, SpawnEntry[]> = {
   plains: [...FARM_ANIMALS, ['horse', 5, 2, 6], ['donkey', 1, 1, 3], ['bison', 6, 4, 7]], birch_forest: [...FARM_ANIMALS, ['bear', 2, 1, 3]], dark_forest: [...FARM_ANIMALS, ['bear', 4, 1, 3]], flower_forest: [...FARM_ANIMALS, ['rabbit', 4, 2, 3]],
   forest: [...FARM_ANIMALS, ['wolf', 5], ['bear', 4, 1, 3]],
   // Tigers live in the cold woods too, though fewer than in jungles.
-  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3]],
-  snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3]], jagged_peaks: [['goat', 5, 1, 3]],
+  taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]], snowy_taiga: [...FARM_ANIMALS, ['wolf', 8], ['rabbit', 4, 2, 3], ['fox', 8, 2, 4], ['bear', 5, 1, 3], ['tiger', 4, 1, 3], ['eagle', 4, 1, 2]],
+  snowy_plains: [['rabbit', 10, 2, 3], ['polar_bear', 1, 1, 2], ['bison', 2, 3, 6]], snowy_slopes: [['rabbit', 4, 2, 3], ['goat', 5, 1, 3], ['eagle', 2, 1, 2]], jagged_peaks: [['goat', 5, 1, 3], ['eagle', 2, 1, 2]],
   frozen_ocean: [['polar_bear', 1, 1, 2]], deep_frozen_ocean: [['polar_bear', 1, 1, 2]],
   desert: [['rabbit', 4, 2, 3]], beach: [['turtle', 5, 2, 5]],
   savanna: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ...SAVANNA_WILDLIFE], savanna_plateau: [...FARM_ANIMALS, ['horse', 1, 2, 6], ['donkey', 1, 1, 1], ['armadillo', 10, 2, 3], ['llama', 8, 4, 4], ['wolf', 8, 4, 8], ...SAVANNA_WILDLIFE],
   // Jungles list chickens twice (vanilla baseJungleSpawns).
-  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3]],
-  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 50, 1, 4]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 16, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3]], swamp: [...FARM_ANIMALS, ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
-  badlands: [['armadillo', 6, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['wolf', 2, 4, 8]],
-  meadow: [['bison', 1, 3, 5], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
+  jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 1, 1, 2], ['gorilla', 14, 3, 6], ['tiger', 36, 1, 4], ['leopard', 10, 1, 3], ['crocodile', 5, 1, 3], ['jaguar', 16, 1, 3], ['anaconda', 9, 1, 2]],
+  bamboo_jungle: [...FARM_ANIMALS, ['chicken', 10], ['parrot', 40, 1, 2], ['panda', 80, 1, 2], ['gorilla', 20, 3, 6], ['tiger', 50, 1, 4], ['jaguar', 12, 1, 3]], sparse_jungle: [...FARM_ANIMALS, ['chicken', 10], ['wolf', 8, 2, 4], ['gorilla', 5, 3, 5], ['tiger', 16, 1, 4], ['leopard', 4, 1, 3], ['crocodile', 3, 1, 3], ['jaguar', 8, 1, 3], ['anaconda', 4, 1, 2]], swamp: [...FARM_ANIMALS, ['anaconda', 8, 1, 2], ['jaguar', 2, 1, 2], ['frog', 10, 2, 5], ['hippo', 9, 2, 4], ['crocodile', 9, 1, 3]], river: [['hippo', 1, 2, 4], ['crocodile', 1, 1, 3]], windswept_hills: [...FARM_ANIMALS, ['llama', 5, 4, 6], ['bear', 3, 1, 3]],
+  badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], eroded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2]], wooded_badlands: [['armadillo', 6, 1, 2], ['eagle', 2, 1, 2], ['wolf', 2, 4, 8]],
+  meadow: [['bison', 1, 3, 5], ['eagle', 1, 1, 2], ['donkey', 1, 1, 2], ['sheep', 2, 2, 4], ['rabbit', 2, 2, 6]],
   nether_wastes: STRIDERS, soul_sand_valley: STRIDERS, basalt_deltas: STRIDERS, crimson_forest: STRIDERS, warped_forest: STRIDERS,
 };
 /** Chance per attempt that a chunk gets another animal group: four times as many groups as with vanilla's 0.1. */
@@ -1570,7 +1571,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'frog' && m.jumpWait > 0) m.jumpWait--;
     if (m.type === 'tadpole' && ++m.tadAge >= TADPOLE_TICKS) { this.growUp(m); return; }
     if (m.type === 'polar_bear') this.tickAnger(m);
-    if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) { tickWild(m, this); if (this.spawning) court(m, this); } }
+    if (m.def.wild) { this.tickAnger(m); if (Math.ceil(m.health) !== m.shownHealth) { m.shownHealth = Math.ceil(m.health); m.extraVersion++; } if (!m.noAi) { tickWild(m, this); if (m.type === 'eagle') tickEagle(m, this); if (this.spawning) court(m, this); } }
     if (m.fleeing && (--m.fleeing.ticks <= 0 || !this.player(m.fleeing.from))) m.fleeing = null;
     if (m.calm > 0) m.calm--;
     if (!m.noAi) switch (m.type) {
@@ -2379,6 +2380,12 @@ export class MobManager implements MobEnv {
       case 'bison': add('blockbound:leather', between(1, 3)); meat(); break;
       case 'crocodile': add('blockbound:leather', between(2, 3)); add('blockbound:bone', upTo(2)); meat(); break;
       case 'shark': meat(); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(1)); break;
+      case 'rhino': add('blockbound:leather', between(3, 5)); add('blockbound:bone', between(1, 3)); meat(); break;
+      case 'jaguar': add('blockbound:leather', between(1, 2)); add('blockbound:bone', upTo(2)); meat(); break;
+      case 'anaconda': add('blockbound:leather', between(1, 3)); add('blockbound:bone', upTo(1)); meat(); break;
+      case 'orca': add('blockbound:bone', between(1, 3)); add(cook(r() < 0.5 ? 'salmon' : 'cod'), upTo(3)); meat(); break;
+      case 'eagle': add('blockbound:feather', between(2, 4)); add('blockbound:bone', upTo(1)); break;
+      case 'blue_whale': add('blockbound:bone', between(8, 14)); meat(); break;
       case 'hippo': add('blockbound:leather', between(2, 4)); add('blockbound:bone', upTo(2)); meat(); break;
       case 'parrot': add('blockbound:feather', between(1, 2)); break;
       // vanilla fish loot: the fish itself, and bone meal 1 time in 20.
@@ -2693,7 +2700,7 @@ export class MobManager implements MobEnv {
     const child = this.spawn(a.type !== b.type ? 'mule' : a.type, a.x, a.y, a.z, a.yaw);
     child.setGrowAge(BABY_START_AGE);
     if (child.steed) inheritHorse(child, a, b, () => this.rand());
-    if (a.def.wild) { child.variant = wildVariant(a.type, 2, () => this.rand()); bond(child, a, b); }
+    if (a.def.wild) { child.variant = wildYoungOf(a, b, () => this.rand()); bond(child, a, b); }
     // vanilla Goat.getBreedOffspring: it takes after one parent, or screams anyway 1 time in 50.
     if (a.type === 'goat' && screaming(this.rand() < 0.5 ? a : b)) child.variant = 'screaming';
     if (a.type === 'panda') inheritGenes(child, a, b, () => this.rand());
@@ -3032,6 +3039,13 @@ export class MobManager implements MobEnv {
   }
 
   /** Mobs whose box touches the box given. */
+  /** Those a line through the box may meet, whose bodies can be far longer than their own box. */
+  *reaching(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Generator<Mob> {
+    for (const m of this.mobs.values()) {
+      const l = m.def.tail ? Math.max(m.def.nose, m.def.tail) : 0;
+      if (m.alive && m.touches(minX - l, minY, minZ - l, maxX + l, maxY, maxZ + l)) yield m;
+    }
+  }
   *touching(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number): Generator<Mob> {
     for (const m of this.mobs.values()) if (m.alive && m.touches(minX, minY, minZ, maxX, maxY, maxZ)) yield m;
   }

@@ -2638,9 +2638,9 @@ export class GameServer {
       return canSeeBox(w, ex, ey, ez, o.x, o.y, o.z, half, height);
     };
     if (hit(at)) return null;
-    // The neck and head of a long animal are as good to strike as its middle.
-    const m = this.mobs.mobs.get(id), ahead = m && m.def.nose * (m.baby ? m.def.babyScale : 1) - half;
-    if (m && ahead! > 0 && hit({ x: at.x - Math.sin(m.yaw) * ahead!, y: at.y, z: at.z - Math.cos(m.yaw) * ahead! })) return null;
+    // The neck and head of a long animal are as good to strike as its middle, and the tail of the longest.
+    const m = this.mobs.mobs.get(id);
+    if (m) for (const s of m.stretches) if (hit({ x: at.x - Math.sin(m.yaw) * s.ahead, y: at.y, z: at.z - Math.cos(m.yaw) * s.ahead })) return null;
     if (this.guard) for (const o of this.trails.past(id, this.tickCount, p.lag)) if (hit(o)) return null;
     return near ? 'not in sight' : 'too far';
   }
@@ -3007,15 +3007,14 @@ export class GameServer {
     const archer = typeof owner === 'string' ? this.players.get(owner) : undefined, mount = archer?.riding;
     // Whoever shoots from afar aims at what they see, and that is a moment old: there it strikes as well.
     const ago = this.guard && archer?.lag ? Math.max(0, Math.min(archer.lag + 4, this.tickCount - (archer.seen ?? this.tickCount - archer.lag))) : 0, wide = ago ? 3 : 0, past = (id: number) => (ago ? this.trails.at(id, this.tickCount, ago) : null);
-    for (const m of this.mobs.touching(x0 - 2 - wide, y0 - wide, z0 - 2 - wide, x1 + 2 + wide, y1 + wide, z1 + 2 + wide)) {
+    for (const m of this.mobs.reaching(x0 - 2 - wide, y0 - wide, z0 - 2 - wide, x1 + 2 + wide, y1 + wide, z1 + 2 + wide)) {
       if ((root && m !== shooter && m.rootVehicle === root) || m.id === mount) continue;
       if (m.dragon) { if (m !== shooter) yield* partTargets(m, past(m.id)); continue; }
       yield { kind: 'mob', id: m.id, x: m.x, y: m.y, z: m.z, halfWidth: m.width / 2, height: m.height };
       const was = past(m.id);
       if (was) yield { kind: 'mob', id: m.id, ...was, halfWidth: m.width / 2, height: m.height };
       // The head of a long animal sticks out of its box.
-      const head = m.width * 0.35, ahead = m.def.nose * (m.baby ? m.def.babyScale : 1) - head;
-      if (ahead > 0) yield { kind: 'mob', id: m.id, x: m.x - Math.sin(m.yaw) * ahead, y: m.y, z: m.z - Math.cos(m.yaw) * ahead, halfWidth: head, height: m.height };
+      for (const s of m.stretches) yield { kind: 'mob', id: m.id, x: m.x - Math.sin(m.yaw) * s.ahead, y: m.y, z: m.z - Math.cos(m.yaw) * s.ahead, halfWidth: s.half, height: m.height };
     }
     const h = PLAYER_WIDTH / 2;
     for (const p of this.players.values()) {

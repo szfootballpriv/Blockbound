@@ -35,7 +35,8 @@ import { catModel, type FelineCoat } from './cat';
 import { parrotModel } from './parrot';
 import { goatModel } from './goat';
 import { BEAR, BISON, HYENA, gorillaModel } from './wild/beasts';
-import { CHEETAH, LEOPARD, TIGER, lionModel } from './wild/cats';
+import { CHEETAH, LEOPARD, TIGER, jaguarModel, lionModel } from './wild/cats';
+import { ANACONDA, BLUE_WHALE, ORCA, RHINO, eagleModel } from './wild/wilder';
 import { GIRAFFE, HIPPO, elephantModel } from './wild/giants';
 import { CROCODILE, SHARK } from './wild/swimmers';
 import { CART_MODEL } from './cart';
@@ -69,7 +70,7 @@ import { ARMADILLO, wolfArmorModel } from './armadillo';
 import { tileIndex } from '../tiles';
 import { wornModel } from '../player/playerModel';
 import { blockModel, createItemMaterial, itemModel, lightPerObject } from '../itemModels';
-import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_VARIANTS, sizeFactor, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
+import { ARMOR_EQUIP_SLOTS, AXOLOTL_VARIANTS, WILD_VARIANTS, sizeFactor, stretches, slimeSize, tropicalFish, type AxolotlVariant, type WildType } from '../../mobs/defs';
 import { getItem } from '../../inventory/items';
 import { parseLook, villagerLook } from '../../mobs/trades';
 import { AIR, BLOCKS, FLUID_KIND, FLUID_WATER, COLLISION, BEDROCK, SPAWNER, ST_STATE, type DyeColour } from '../../world/blocks';
@@ -82,7 +83,7 @@ const DEG = Math.PI / 180;
 const SHADOW_RADIUS: Record<MobType, number> = {
   ender_dragon: 2, end_crystal: 0.5, shulker: 0, shulker_bullet: 0.15,
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
-  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1,
+  lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
   iron_golem: 0.7, pillager: 0.5, vindicator: 0.5, evoker: 0.5, vex: 0.3, guardian: 0.5, elder_guardian: 0.51, warden: 0.9, breeze: 0.5,
   creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6,
@@ -341,6 +342,8 @@ export function skinOf(type: MobType, flags: number, extra: MobExtra | null): st
   if (type === 'cat') return `${(CAT_VARIANTS as readonly string[]).includes(extra?.variant ?? '') ? extra!.variant! : 'tabby'}${flags & MOB_LYING ? ':asleep' : ''}`;
   if (flags & MOB_BABY && (type === 'lion' || type === 'elephant')) return type === 'lion' ? 'cub' : 'calf'; // no mane, no tusks yet
   if (flags & MOB_BABY && type === 'gorilla') return 'black';
+  if (type === 'eagle') return flags & MOB_BABY ? 'young' : '';
+
   if (WILD_VARIANTS[type]) return WILD_VARIANTS[type]!.includes(extra?.variant ?? '') ? extra!.variant! : WILD_VARIANTS[type]![1];
   if (type === 'ocelot') return 'ocelot';
   if (type === 'panda') return extra?.variant ?? 'normal';
@@ -376,6 +379,7 @@ export function modelFor(type: MobType, skin = ''): ModelDef {
             : type === 'ghast' ? ghastModel(skin === 'shooting')
             : type === 'strider' ? striderModel(skin === 'cold')
             : type === 'lion' ? lionModel(skin) : type === 'gorilla' ? gorillaModel(skin) : type === 'elephant' ? elephantModel(skin)
+            : type === 'jaguar' ? jaguarModel(skin) : type === 'eagle' ? eagleModel(skin)
             : type === 'mooshroom' ? mooshroomModel(skin === 'brown') : type === 'creaking' ? creakingModel(skin === 'awake')
             : type === 'iron_golem' ? ironGolemModel(Number(skin || 0)) : type === 'vex' ? vexModel(skin === 'charging')
             : type === 'goat' ? goatModel(Number(skin.slice(5))) : MODELS[type];
@@ -390,7 +394,7 @@ const MODELS: Record<MobType, ModelDef> = {
   ender_dragon: ENDER_DRAGON, end_crystal: END_CRYSTAL, shulker: SHULKER, shulker_bullet: SHULKER_BULLET,
   motor_boat: CRAFT_MODELS.motor_boat.model, expedition_boat: CRAFT_MODELS.expedition_boat.model, submarine: CRAFT_MODELS.submarine.model,
   minecart: CART_MODEL, chest_minecart: CART_MODEL, furnace_minecart: CART_MODEL, tnt_minecart: CART_MODEL, hopper_minecart: CART_MODEL, command_block_minecart: CART_MODEL,
-  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, hippo: HIPPO,
+  lion: lionModel('female'), tiger: TIGER, leopard: LEOPARD, cheetah: CHEETAH, bear: BEAR, elephant: elephantModel('cow'), giraffe: GIRAFFE, gorilla: gorillaModel('black'), crocodile: CROCODILE, shark: SHARK, hyena: HYENA, bison: BISON, rhino: RHINO, jaguar: jaguarModel('spotted'), anaconda: ANACONDA, orca: ORCA, eagle: eagleModel(''), blue_whale: BLUE_WHALE, hippo: HIPPO,
   phantom: PHANTOM, endermite: ENDERMITE, happy_ghast: HAPPY_GHAST, ghast: ghastModel(false), blaze: BLAZE, wither_skeleton: WITHER_SKELETON, magma_cube: MAGMA_CUBE, enderman: ENDERMAN, strider: striderModel(false),
   piglin: piglinModel('piglin'), piglin_brute: piglinModel('piglin_brute'), zombified_piglin: piglinModel('zombified_piglin'), hoglin: hoglinModel(false), zoglin: hoglinModel(true),
   pig: PIG, cow: COW, sheep: SHEEP, chicken: CHICKEN, zombie: ZOMBIE, skeleton: SKELETON, spider: SPIDER,
@@ -408,7 +412,7 @@ const MODELS: Record<MobType, ModelDef> = {
 /** Baby animals' head offsets in pixels, down and back (vanilla babyYHeadOffset, babyZHeadOffset), and head size next to the body's when not double. */
 const BABY_HEAD: Partial<Record<string, [number, number, number?]>> = { hoglin: [8, 6, 1.58], pig: [4, 4], cow: [10, 4], sheep: [8, 4], chicken: [5, 2], wolf: [5, 4], rabbit: [1.7, 2, 1.5], fox: [3.5, 2, 1.5], cat: [3.5, 4.2, 1.5], ocelot: [3.5, 4.2, 1.5], goat: [5, 4, 1.6], polar_bear: [6, 6, 1.6], armadillo: [0.8, 1, 1.4], panda: [4, 6, 1.5], horse: [9.5, 6, 1.35], llama: [5, 3, 1.35], camel: [6, 2, 1.25] };
 /** Animals with coats of their own. */
-const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['mooshroom', 'creaking', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
+const SKINNED: ReadonlySet<MobType> = new Set<MobType>(['mooshroom', 'creaking', 'iron_golem', 'vex', 'lion', 'gorilla', 'elephant', 'jaguar', 'eagle', 'ghast', 'strider', 'villager', 'zombie_villager', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'panda', 'frog', 'horse', 'llama', 'trader_llama', 'tropical_fish', 'glow_squid', 'axolotl', 'bee']);
 /** Humanoids swing an arm for 6 ticks (vanilla swingDuration). */
 const SWING_TICKS = 6;
 /** A hoglin throws its head up for ten (vanilla attackAnimationRemainingTicks). */
@@ -1008,8 +1012,7 @@ export class MobRenderer {
       const d = MOBS[r.type], k = ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) * sizeFactor(r.type, r.extra?.variant, r.extra?.puff), width = d.width * k, height = d.height * k;
       yield { kind: 'mob', id: r.id, x: r.x, y: r.y, z: r.z, halfWidth: width / 2, height };
       // (The head of a long one sticks out of its box: see GameServer.arrowTargets.)
-      const head = width * 0.35, ahead = d.nose * ((r.flags & MOB_BABY) !== 0 ? d.babyScale : 1) - head;
-      if (ahead > 0) yield { kind: 'mob', id: r.id, x: r.x - Math.sin(r.yaw) * ahead, y: r.y, z: r.z - Math.cos(r.yaw) * ahead, halfWidth: head, height };
+      if (d.nose) for (const s of stretches(d, k)) yield { kind: 'mob', id: r.id, x: r.x - Math.sin(r.yaw) * s.ahead, y: r.y, z: r.z - Math.cos(r.yaw) * s.ahead, halfWidth: s.half, height };
     }
   }
 
@@ -1124,7 +1127,7 @@ export class MobRenderer {
       const t = r.dragon ? part?.t ?? null : c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
         : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
           // The neck and head of a long animal, out ahead of its box.
-          ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, 0) : null);
+          ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, d.tail * k) : null);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
         const tame = (r.flags & MOB_TAME) !== 0;
         const leash = r.extra?.leash;
@@ -1162,7 +1165,7 @@ export class MobRenderer {
         if ((r.age + r.id) % 8 === 0) r.light = this.light(r.x, r.y + 0.5, r.z);
         continue;
       }
-      if (r.motion) tickWild(r.motion, r.type as WildType, { flags: r.flags, dist: r.dying ? 0 : dist, yaw: r.yaw, ground: r.onGround, wet: r.wet, eat: r.eat, angry: (r.flags & (MOB_AGGRESSIVE | MOB_ANGRY)) !== 0, size: MOBS[r.type].scale * (r.flags & MOB_BABY ? 0.5 : 1) });
+      if (r.motion) tickWild(r.motion, r.type as WildType, { flags: r.flags, dist: r.dying ? 0 : dist, yaw: r.yaw, ground: r.onGround, wet: r.wet, eat: r.eat, angry: (r.flags & (MOB_AGGRESSIVE | MOB_ANGRY)) !== 0, size: MOBS[r.type].scale * (r.flags & MOB_BABY ? 0.5 : 1), climb: dy });
       if (r.type === 'fox') {
         // vanilla Fox.tick: the head tilts as it sizes up its prey, and it sinks into the crouch over 15 ticks.
         r.oBeg = r.beg; r.oCrouch = r.crouch;
@@ -1322,6 +1325,7 @@ export class MobRenderer {
     if (wet && !r.onGround && (r.moveDist += Math.hypot(dist, rise) * 0.6) > r.nextStep) { r.nextStep = r.moveDist + 1; this.onMove?.(r, 'swim', Math.hypot(dist * 0.45, rise)); }
     if (r.onGround || wet) { if (r.fell > 0.3 && !wet) this.onMove?.(r, 'land', r.fell); r.fell = 0; } else if (rise < 0) r.fell -= rise; else r.fell = 0;
     // vanilla Phantom.tick: once each time the wings come down.
+    if (r.type === 'eagle' && r.motion && r.flags & MOB_FLYING && r.motion.now.run > 0.35 && Math.floor(r.motion.now.gait + 0.25) !== Math.floor(r.motion.was.gait + 0.25)) this.onMove?.(r, 'flap', 0);
     if (r.type === 'phantom') { const beat = (t: number) => Math.cos((r.id * 3 + t) * 7.448451 * DEG + Math.PI); if (beat(r.age) > 0 && beat(r.age + 1) <= 0) this.onMove?.(r, 'flap', 0); }
     else if (r.type === 'blaze' && Math.random() < 1 / 24) this.onMove?.(r, 'burn', 0);
   }
@@ -1421,7 +1425,7 @@ export class MobRenderer {
         r.material.uniforms.uFlash.value = Math.floor(g * 10) % 2 === 0 ? 0 : Math.max(0.5, Math.min(1, g));
       }
       // vanilla FoxRenderer.setupRotations: a pouncing fox points along its flight, and one stuck in the snow stands on its nose.
-      if (!r.dying && r.type !== 'dolphin' && r.type !== 'shark' && r.type !== 'phantom' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
+      if (!r.dying && r.type !== 'dolphin' && r.type !== 'shark' && r.type !== 'phantom' && r.type !== 'orca' && r.type !== 'blue_whale' && r.type !== 'eagle' && r.flags & (MOB_POUNCING | MOB_FACEPLANTED)) m.multiply(_scale.makeRotationX(-pitch));
       if (r.type === 'phantom') m.multiply(_scale.makeRotationX(-pitch)); // vanilla PhantomRenderer.setupRotations
       if (r.type === 'panda' && !r.dying) this.tumble(r, a, m);
       if (r.motion && r.motion.special > 0 && !r.dying) {
@@ -1606,6 +1610,13 @@ export class MobRenderer {
       m.multiply(_scale.makeRotationX(pitch));
       m.multiply(_scale.makeRotationY(r.oFlap + (r.flap - r.oFlap) * a));
       m.multiply(_scale.makeTranslation(0, -1.2, 0));
+      return;
+    }
+    if (r.type === 'orca' || r.type === 'blue_whale') {
+      if (r.dying) return;
+      // (Ashore they lie on their bellies.)
+      const h = r.type === 'orca' ? 0.55 : 0.62;
+      m.multiply(_scale.makeTranslation(0, h, 0)); m.multiply(_scale.makeRotationX(-pitch)); m.multiply(_scale.makeTranslation(0, -h, 0));
       return;
     }
     if (r.type === 'dolphin' || r.type === 'shark') {

@@ -3,9 +3,10 @@ import { grain, hash3, mix, mul, noise3, shade } from '../animals';
 import { around, clamp01, hipHeight, legs, rgb, side, spots, type P3, type Rig } from './rig';
 
 /**
- * The four big cats: one build in four sets of proportions. The lion is
+ * The five big cats: one build in five sets of proportions. The lion is
  * heavy in front, the male with a mane; the tiger the longest, striped and
  * bearded; the leopard low and stocky with rosettes and a long tail; the
+ * jaguar heavier, its head and jaws broad, now and then black; the
  * cheetah all legs, chest and waist, small-headed, with tear lines.
  */
 type Coat = (part: string, face: Face, p: P3) => RGB;
@@ -24,12 +25,16 @@ const LION_RIG: Rig = {
   front: { x: 3, z: -8.5, upper: [6, 4, 5], lower: [5, 3, 3], foot: [2, 4, 5], over: 3, toe: 1, bend: 1 },
   back: { x: 2.8, z: 8.5, upper: [6, 4, 6], lower: [5, 3, 3], foot: [2, 4, 5], over: 4, toe: 1, bend: -1 },
 };
-export const CATS: Record<'lion' | 'tiger' | 'leopard' | 'cheetah', Cat> = {
+export const CATS: Record<'lion' | 'tiger' | 'leopard' | 'cheetah' | 'jaguar', Cat> = {
   lion: { rig: LION_RIG, chest: [9, 10, 12], loins: [8, 9, 12], back: 19, neck: [6, 7, 6], head: [7, 7, 7], muzzle: [5, 3, 4], carry: 2, tail: [1, 8, 7], tuft: true, ear: [3, 3], round: true },
   tiger: { rig: { front: { ...LION_RIG.front, x: 3.2, z: -9.5 }, back: { ...LION_RIG.back, x: 3, z: 9.5 } }, chest: [10, 10, 13], loins: [9, 9, 14], back: 19, neck: [7, 7, 5], head: [8, 7, 7], muzzle: [5, 3, 4], carry: 1, tail: [2, 8, 8], tuft: false, ear: [3, 2], round: true },
   leopard: {
     rig: { front: { x: 2.4, z: -7, upper: [5, 3, 4], lower: [4, 3, 3], foot: [2, 3, 4], over: 3, toe: 0.5, bend: 1 }, back: { x: 2.2, z: 7, upper: [5, 3, 5], lower: [4, 2, 3], foot: [2, 3, 4], over: 3, toe: 0.5, bend: -1 } },
     chest: [7, 8, 10], loins: [6, 7, 10], back: 16, neck: [5, 6, 4], head: [6, 6, 6], muzzle: [4, 3, 3], carry: 1, tail: [1, 9, 9], tuft: false, ear: [2, 2], round: true,
+  },
+  jaguar: {
+    rig: { front: { x: 3, z: -7.5, upper: [5, 4, 5], lower: [4, 3, 3], foot: [2, 4, 5], over: 3, toe: 1, bend: 1 }, back: { x: 2.8, z: 7.5, upper: [5, 4, 6], lower: [4, 3, 3], foot: [2, 4, 5], over: 4, toe: 1, bend: -1 } },
+    chest: [9, 9, 11], loins: [8, 8, 11], back: 17, neck: [6, 7, 4], head: [7, 7, 7], muzzle: [5, 3, 3], carry: 0, tail: [2, 7, 6], tuft: false, ear: [2, 2], round: true,
   },
   cheetah: {
     rig: { front: { x: 2, z: -7, upper: [7, 3, 4], lower: [6, 2, 2], foot: [1, 3, 4], over: 2, toe: 0.5, bend: 1 }, back: { x: 2, z: 7.5, upper: [7, 3, 5], lower: [6, 2, 2], foot: [1, 3, 4], over: 2, toe: 0.5, bend: -1 } },
@@ -184,6 +189,27 @@ const leopardCoat: Coat = (part, face, p) => {
   return c;
 };
 export const LEOPARD = feline(CATS.leopard, leopardCoat, null, rgb(0xb9c65a));
+
+const jaguarCoat = (dark: boolean): Coat => (part, face, p) => {
+  const n = noise3(p[0], p[1], p[2], 3.5, 961), [a, b] = around(face, p, 17, 4.5);
+  const c = dark ? mix(rgb(0x211d20), rgb(0x171417), n)
+    : mix(mix(rgb(0xdd9334), rgb(0xc47a24), n), rgb(0xf3e6cb), pale(part, face, p, 9) * 0.85 + (part === 'head' && p[2] < -20.4 && p[1] < 15.4 ? 0.7 : 0) + (face === 'front' && part === 'body' ? 0.35 : 0));
+  // On a black one they are still there, only just.
+  const ink = dark ? rgb(0x0a090a) : BLACK, core = dark ? rgb(0x2a2528) : rgb(0xa4611f);
+  if (part === 'body' || part === 'neck') {
+    // Rosettes larger than a leopard's, and dots inside them.
+    const s = spots(a + side(p) * 6.1, b, 4.3, 962);
+    if (s.d < 0.62) return ink;
+    if (s.d < 1.35) return mix(c, core, 0.7);
+    if (s.d < 2.15 && hash3(p[0] * 2, p[1] * 2, p[2] * 2, 963) > 0.16) return ink;
+    return c;
+  }
+  if (part.startsWith('tail')) return Math.floor(p[2] * 0.45) % 2 === 0 ? ink : c;
+  const [q, r] = part === 'head' ? around(face, p, 21, 3.5) : [p[2] + p[0] * 1.3, p[1]];
+  if (part !== 'jaw' && !(part === 'head' && p[2] < -20.4 && p[1] < 18) && spots(q, r, 2.3, 964).d < 0.78 && hash3(Math.floor(q), Math.floor(r), 3, 965) > 0.15) return ink;
+  return c;
+};
+export const jaguarModel = (skin: string): ModelDef => feline(CATS.jaguar, jaguarCoat(skin === 'black'), null, skin === 'black' ? rgb(0xe3c63a) : rgb(0xc9b04a));
 
 const cheetahCoat: Coat = (part, face, p) => {
   const n = noise3(p[0], p[1], p[2], 3.5, 951), [a, b] = around(face, p, 18, 3);

@@ -14,7 +14,7 @@ const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferf
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
   warden: 4, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
-  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2,
+  happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2, rhino: 1.3, jaguar: 1.2, orca: 2, eagle: 2.5, blue_whale: 5,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */
 const YOUNG: Partial<Record<MobType, SoundName>> = {
@@ -117,6 +117,9 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'special': return plain(mine('warning'), volume * 1.6, own * 1.12, 0.1);
     // A lion or an elephant carries for miles: heard from twice as far as its breathing.
     case 'warn': if (MOBS[type].wild) return plain(mine('warning'), volume * 1.5, own, 0.1); return plain(type === 'ghast' ? 'entity.ghast.warn' : mine('warning'), volume, own, 0.2);
+    // A whale's breath, heard over the water; and tons of it falling back into the sea.
+    case 'spout': return plain(mine('spout'), type === 'blue_whale' ? 4 : 2, own, 0.1);
+    case 'breach': return [...plain('entity.player.splash.high_speed', type === 'blue_whale' ? 6 : 3, type === 'blue_whale' ? 0.42 : 0.6, 0.06), ...plain('entity.generic.splash', type === 'blue_whale' ? 5 : 2.5, 0.5, 0.1)];
     case 'swoop': return plain('entity.phantom.swoop', 10, 0.95 + r() * 0.1);
     case 'hop':
       if (MOBS[type].wild) return plain(mine('attack'), 0.7, own * 1.1, 0.1);
@@ -134,7 +137,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'blink': return type === 'shulker' ? [] : plain('entity.enderman.teleport'); // (a shulker's comes from the server)
     case 'cure': return plain('entity.zombie_villager.cure', 1 + r(), r() * 0.7 + 0.3);
     case 'fed': return plain(mine('eat') ?? 'entity.generic.eat', type === 'llama' || type === 'camel' ? 1 : 0.8, own, 0.2);
-    case 'eatItem': return plain(mine('eat') ?? 'entity.generic.eat', 1, own, 0.2);
+    case 'eatItem': if (type === 'blue_whale') return []; return plain(mine('eat') ?? 'entity.generic.eat', 1, own, 0.2);
     case 'tameFail': return plain(mine('angry'), volume, own, 0.2);
     // Traders: the hum of a bargain struck (a villager's comes from the server), the grunt of one refused, and each trade at its own bench.
     case 'happy': return type === 'wandering_trader' ? plain('entity.wandering_trader.yes', 1, 1, 0.2) : [];
@@ -156,7 +159,7 @@ export function mobStep(s: Speaker, onWood: boolean): Said | null {
   if (type === 'strider') return { name: 'entity.strider.step', volume: 0.6, pitch: baby ? 1.4 : 1, spread: 0.1 };
   if (type === 'horse' || type === 'donkey' || type === 'mule') return { name: onWood ? 'entity.horse.step_wood' : 'entity.horse.step', volume: 0.3, pitch: baby ? 1.4 : type === 'horse' ? 1 : 1.12, spread: 0.1 };
   const name = mobSound(type, 'step');
-  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'iron_golem' ? 1 : type === 'warden' ? 1.6 : type === 'hippo' || type === 'bison' || type === 'giraffe' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
+  return name ? { name, volume: type === 'elephant' ? 0.5 : type === 'iron_golem' ? 1 : type === 'warden' ? 1.6 : type === 'hippo' || type === 'bison' || type === 'giraffe' || type === 'rhino' ? 0.28 : 0.15, pitch: baby ? 1.4 : 1, spread: 0.1 } : null;
 }
 
 /** Stroke by stroke through the water (vanilla getSwimSound). */

@@ -130,6 +130,7 @@ export class GameSounds {
       const under = below();
       if (force > 3 && under !== B.AIR) { const b = blockSounds(under); this.play(b.fall, { x: m.x, y: m.y, z: m.z, volume: b.volume * 0.5, pitch: b.pitch * 0.75, category: mobCategory(type) }); }
     } else if (what === 'flap' && type === 'parrot') this.of(m, 'entity.parrot.fly', 0.15, own, 0.2);
+    else if (what === 'flap' && type === 'eagle') this.of(m, 'entity.eagle.fly', 0.5, own, 0.2);
     else if (what === 'flap') this.play('entity.phantom.flap', { x: m.x, y: m.y, z: m.z, volume: 0.95 + Math.random() * 0.05, pitch: 0.95 + Math.random() * 0.05 });
     else if (what === 'burn') this.play('entity.blaze.burn', { x: m.x, y: m.y + 0.5, z: m.z, volume: 1 + Math.random(), pitch: Math.random() * 0.7 + 0.3 });
   }

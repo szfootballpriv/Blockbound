@@ -14,16 +14,17 @@ import { randomSwimTarget, randomWalkTarget, treeBy } from './pathfinding';
 import { AngryAtPlayerGoal, NearestMobTargetGoal, isMobId } from './tamable';
 
 /**
- * The wildlife of Stage 8.6: thirteen wild animals, none of them in Java
+ * The wildlife of Stage 8.6: wild animals (six more of them in wilder.ts), none of them in Java
  * Edition, each with habits of its own.
  *
  * - Lions (hostile) live in prides, doze by day, and hungry they hunt
  *   together, people too, the farther out by night. Badly hurt they run.
  * - Tigers (hostile) are loners that stalk through the jungle and pounce.
- * - Leopards (neutral) hunt small game, leap onto trees to rest, slip away
- *   from people and from bigger cats, and fight only when hurt.
- * - Cheetahs (passive) run down small game by day, faster than anything
- *   else on legs, but only for a few seconds; they never fight a person.
+ * - Leopards (hostile when hungry) hunt small game, leap onto trees to
+ *   rest, warn whoever comes close and back away from nobody.
+ * - Cheetahs (neutral) run down small game by day, faster than anything
+ *   else on legs, but only for a few seconds; they hiss at whoever comes
+ *   close, and strike back.
  * - Bears (neutral) rear up and growl before they fight, fish and pick
  *   berries; once roused they take on whatever else is near.
  * - Elephants (neutral) keep in herds, trumpet at whoever comes near a
@@ -53,10 +54,10 @@ const MEAL_TICKS = 80;
 
 export const peaceful = (env: Pick<MobEnv, 'difficulty'>): boolean => env.difficulty() === 'peaceful';
 /** Whom wildlife may turn on: other animals always, players never on Peaceful. */
-const mayFight = (env: MobEnv, p: MobPlayer): boolean => p.attackable && (!!p.mob || !peaceful(env));
-const dist2 = (m: Mob, p: { x: number; y: number; z: number }): number => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2;
-const hungry = (m: Mob): boolean => m.huntWait <= 0;
-const idle = (m: Mob): boolean => m.target === null && m.lastHurtBy === null && !m.fleeing && !m.eating;
+export const mayFight = (env: MobEnv, p: MobPlayer): boolean => p.attackable && (!!p.mob || !peaceful(env));
+export const dist2 = (m: Mob, p: { x: number; y: number; z: number }): number => (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2;
+export const hungry = (m: Mob): boolean => m.huntWait <= 0;
+export const idle = (m: Mob): boolean => m.target === null && m.lastHurtBy === null && !m.fleeing && !m.eating;
 
 /** Those of its kind about it. */
 function* kin(m: Mob, env: MobEnv, r: number, young = false): Generator<Mob> {
@@ -64,21 +65,23 @@ function* kin(m: Mob, env: MobEnv, r: number, young = false): Generator<Mob> {
 }
 /** Is there a young one about that it would stand by: its own, anyone's in a herd, or one that belongs to nobody yet? */
 const minds = (m: Mob, o: Mob): boolean => isParent(m, o) || isSocial(m) || o.mother === '';
-const youngBy = (m: Mob, env: MobEnv, r = 10): boolean => { for (const o of kin(m, env, r, true)) if (minds(m, o)) return true; return false; };
+export const youngBy = (m: Mob, env: MobEnv, r = 10): boolean => { for (const o of kin(m, env, r, true)) if (minds(m, o)) return true; return false; };
 /** Its ground is wherever its young are. */
-const homeOf = (m: Mob, env: MobEnv): Mob | null => childOf(m, env);
-const packSize = (m: Mob, env: MobEnv, r = 16): number => { let n = 1; for (const o of kin(m, env, r)) n += o ? 1 : 0; return n; };
+export const homeOf = (m: Mob, env: MobEnv): Mob | null => childOf(m, env);
+export const packSize = (m: Mob, env: MobEnv, r = 16): number => { let n = 1; for (const o of kin(m, env, r)) n += o ? 1 : 0; return n; };
 
 /** Those of its kind about it that can see it: only they come to its help. */
-function* band(m: Mob, env: MobEnv, r: number): Generator<Mob> { for (const o of kin(m, env, r)) if (env.canSee(o, m.x, m.eyeY, m.z)) yield o; }
+export function* band(m: Mob, env: MobEnv, r: number): Generator<Mob> { for (const o of kin(m, env, r)) if (env.canSee(o, m.x, m.eyeY, m.z)) yield o; }
 
 /** Who stands by the others of their kind, and who runs when the others run. */
-const GUARDS: ReadonlySet<string> = new Set(['lion', 'elephant', 'gorilla', 'hyena', 'bison']);
-const HERDS: ReadonlySet<string> = new Set(['bison', 'elephant', 'giraffe', 'gorilla', 'hyena', 'lion']);
+const GUARDS: ReadonlySet<string> = new Set(['lion', 'elephant', 'gorilla', 'hyena', 'bison', 'orca']);
+const HERDS: ReadonlySet<string> = new Set(['bison', 'elephant', 'giraffe', 'gorilla', 'hyena', 'lion', 'orca']);
+/** Those of the open sea: nothing on land is any business of theirs. */
+const SEA: ReadonlySet<string> = new Set(['shark', 'orca', 'blue_whale']);
 /** How far off it minds people, by difficulty. */
 const daring = (env: MobEnv): number => (env.difficulty() === 'easy' ? 0.7 : env.difficulty() === 'hard' ? 1.3 : 1);
 /** Animals the smaller hunters give way to. */
-const MIGHTY: ReadonlySet<string> = new Set(['lion', 'tiger', 'bear', 'elephant', 'hippo', 'bison', 'gorilla', 'crocodile']);
+const MIGHTY: ReadonlySet<string> = new Set(['lion', 'tiger', 'bear', 'elephant', 'hippo', 'bison', 'gorilla', 'crocodile', 'rhino', 'jaguar', 'orca', 'blue_whale']);
 
 /** Is it getting the worst of it against `foe`, so that it had better go? What stands its ground to the end never does. */
 export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
@@ -95,8 +98,11 @@ export function beaten(m: Mob, env: MobEnv, foe: MobPlayer): boolean {
   switch (m.type) {
     case 'lion': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth && packSize(m, env) < 3);
     case 'tiger': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
-    case 'leopard': return left < 0.35 || (big && left < 0.9); // cornered it shows its claws, until it has felt theirs
-    case 'cheetah': return left < 0.7 || big;
+    // (The smaller cats are no cowards: they fight like tigers, only that they know when something is far too big for them.)
+    case 'jaguar': case 'leopard': return left < 0.25 || (left < 0.5 && big && foe.mob!.maxHealth > m.maxHealth);
+    case 'cheetah': return left < 0.3 || (left < 0.6 && big && foe.mob!.maxHealth > m.maxHealth);
+    case 'anaconda': case 'orca': return left < 0.2;
+    case 'eagle': return left < 0.4;
     case 'crocodile': return left < 0.2;
     case 'shark': return left < 0.25;
     case 'hyena': return left < 0.34 || (big && left < 0.9 && packSize(m, env) < 5);
@@ -119,11 +125,15 @@ const PREY: Partial<Record<WildType, ReadonlySet<string>>> = {
   crocodile: new Set(['cow', 'pig', 'sheep', 'goat', 'chicken', 'horse', 'donkey', 'llama', 'salmon', 'cod', 'frog', 'rabbit']),
   shark: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'cow', 'pig', 'sheep', 'horse']),
   hyena: new Set(['chicken', 'rabbit', 'sheep', 'pig']),
+  jaguar: new Set(['cow', 'pig', 'sheep', 'goat', 'chicken', 'turtle', 'armadillo', 'salmon', 'cod', 'frog']),
+  anaconda: new Set(['pig', 'sheep', 'goat', 'chicken', 'rabbit', 'cow', 'frog', 'salmon', 'cod']),
+  orca: new Set(['cod', 'salmon', 'tropical_fish', 'squid', 'dolphin', 'turtle']),
+  eagle: new Set(['rabbit', 'chicken', 'salmon', 'cod', 'frog', 'armadillo']),
 };
 /** Wild prey only: pets, animals on a lead and those with a name are let be, and so is anything too big for one alone. */
 export function preysOn(m: Mob, o: Mob): boolean {
   if (!PREY[m.type as WildType]?.has(o.type) || o.owner !== null || o.leash || o.customName || o.isVehicle) return false;
-  if (m.type === 'shark') return o.inWater;
+  if (SEA.has(m.type)) return o.inWater;
   return (o.type !== 'giraffe' && o.type !== 'bison') || o.baby || o.health < o.maxHealth * 0.5;
 }
 
@@ -133,21 +143,26 @@ export function preysOn(m: Mob, o: Mob): boolean {
  * others seldom, and only when a rival comes close.
  */
 const RIVALS: Partial<Record<WildType, ReadonlySet<string>>> = {
-  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo']),
-  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla', 'cheetah', 'elephant', 'giraffe', 'hyena', 'bison', 'hippo']),
-  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo']),
-  shark: new Set(['crocodile', 'dolphin']),
-  leopard: new Set(['cheetah', 'hyena']),
+  lion: new Set(['hyena', 'leopard', 'cheetah', 'tiger', 'crocodile', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'rhino', 'jaguar']),
+  tiger: new Set(['leopard', 'lion', 'bear', 'crocodile', 'gorilla', 'cheetah', 'elephant', 'giraffe', 'hyena', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino']),
+  crocodile: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'jaguar', 'anaconda', 'rhino']),
+  shark: new Set(['crocodile', 'dolphin', 'orca']),
+  leopard: new Set(['cheetah', 'hyena', 'jaguar', 'anaconda', 'gorilla']),
+  cheetah: new Set(['hyena', 'leopard']),
   hyena: new Set(['cheetah', 'leopard', 'lion']),
-  bear: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'wolf', 'crocodile', 'gorilla', 'bison', 'elephant', 'hippo', 'giraffe']),
-  hippo: new Set(['crocodile', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'gorilla', 'bison', 'giraffe']),
-  gorilla: new Set(['leopard', 'tiger', 'lion', 'cheetah', 'hyena', 'bear', 'crocodile', 'hippo', 'bison', 'elephant']),
-  elephant: new Set(['lion', 'hyena', 'tiger', 'leopard', 'cheetah', 'bear', 'crocodile', 'hippo', 'gorilla', 'bison']),
-  bison: new Set(['bear', 'wolf', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'hippo', 'elephant', 'gorilla']),
+  bear: new Set(['lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'wolf', 'crocodile', 'gorilla', 'bison', 'elephant', 'hippo', 'giraffe', 'jaguar', 'rhino']),
+  hippo: new Set(['crocodile', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'bear', 'elephant', 'gorilla', 'bison', 'giraffe', 'rhino', 'jaguar']),
+  gorilla: new Set(['leopard', 'tiger', 'lion', 'cheetah', 'hyena', 'bear', 'crocodile', 'hippo', 'bison', 'elephant', 'jaguar', 'anaconda', 'rhino']),
+  elephant: new Set(['lion', 'hyena', 'tiger', 'leopard', 'cheetah', 'bear', 'crocodile', 'hippo', 'gorilla', 'bison', 'rhino', 'jaguar']),
+  bison: new Set(['bear', 'wolf', 'lion', 'tiger', 'leopard', 'cheetah', 'hyena', 'hippo', 'elephant', 'gorilla', 'jaguar', 'rhino']),
+  rhino: new Set(['elephant', 'hippo', 'lion', 'hyena', 'crocodile', 'tiger', 'bison', 'bear', 'gorilla', 'jaguar']),
+  jaguar: new Set(['crocodile', 'anaconda', 'leopard', 'tiger', 'gorilla', 'lion', 'bear', 'cheetah', 'hyena']),
+  anaconda: new Set(['jaguar', 'crocodile', 'leopard', 'tiger', 'gorilla']),
+  orca: new Set(['shark', 'blue_whale']),
 };
 /** Those that eat no meat: the hunters mostly let them be, unless they are hungry or somebody set them down together. */
-const GRAZERS: ReadonlySet<string> = new Set(['elephant', 'giraffe', 'gorilla', 'bison', 'hippo']);
-const FIERCE: ReadonlySet<string> = new Set(['lion', 'tiger', 'crocodile', 'shark']);
+const GRAZERS: ReadonlySet<string> = new Set(['elephant', 'giraffe', 'gorilla', 'bison', 'hippo', 'rhino', 'blue_whale']);
+const FIERCE: ReadonlySet<string> = new Set(['lion', 'tiger', 'crocodile', 'shark', 'jaguar', 'anaconda', 'orca']);
 /**
  * Ticks until the next: one to two minutes for the fierce ones, two to four for the rest.
  * (A gorilla that would like to lead dares it once in ten to twenty minutes.)
@@ -169,14 +184,14 @@ function duel(m: Mob, o: Mob): boolean {
     case 'elephant': return m.variant === 'bull' && o.variant === 'bull';
     // The males challenge whoever leads, and leaders each other.
     case 'gorilla': return m.variant !== 'black' && leads(o);
-    case 'tiger': case 'leopard': case 'bear': case 'bison': case 'hippo': case 'crocodile': case 'shark': return true;
+    case 'tiger': case 'leopard': case 'bear': case 'bison': case 'hippo': case 'crocodile': case 'shark': case 'rhino': case 'jaguar': case 'cheetah': return true;
     default: return false;
   }
 }
 /** Would it pick a fight with that one? Never with somebody's pet, one on a lead or with a name, a young one, or one that is badly hurt already. */
 export function rivals(m: Mob, o: Mob, env: MobEnv): boolean {
   if (o === m || !o.alive || o.baby || o.owner !== null || o.leash || o.customName || o.isVehicle || o.inLove > 0 || Math.abs(o.y - m.y) > 4) return false;
-  if (o.inWater ? !m.def.swimmer : m.type === 'shark') return false;
+  if (o.inWater ? !m.def.swimmer : SEA.has(m.type)) return false;
   if (!(o.type === m.type ? duel(m, o) : RIVALS[m.type as WildType]?.has(o.type) && o.health >= o.maxHealth * 0.5)) return false;
   // Hyenas take a lion on only as a whole pack.
   return m.type !== 'hyena' || o.type !== 'lion' || packSize(m, env) >= 5;
@@ -192,7 +207,7 @@ export const spars = (m: Mob, o: Mob): boolean => !!m.def.wild && m.guarding <= 
   && (o.type === m.type || !!RIVALS[m.type as WildType]?.has(o.type) || !!RIVALS[o.type as WildType]?.has(m.type));
 
 /** Those that eat meat they find lying about. */
-const SCAVENGERS: ReadonlySet<string> = new Set(['bear', 'hyena', 'lion', 'tiger', 'leopard', 'cheetah', 'crocodile', 'shark']);
+const SCAVENGERS: ReadonlySet<string> = new Set(['bear', 'hyena', 'lion', 'tiger', 'leopard', 'cheetah', 'crocodile', 'shark', 'jaguar', 'anaconda', 'orca', 'eagle']);
 export const scavenges = (type: string): boolean => SCAVENGERS.has(type);
 /** Bears and hyenas never say no; the others when they are hungry or have wounds to mend. */
 export const wantsFood = (m: Mob): boolean => m.type === 'bear' || m.type === 'hyena' || hungry(m) || (m.health < m.maxHealth && m.healing <= 0);
@@ -211,7 +226,7 @@ export function killed(m: Mob, prey: Mob, env: MobEnv): number {
   if (!preysOn(m, prey)) return 0;
   dine(m, env);
   let n = 1;
-  if (m.type === 'lion' || m.type === 'hyena') for (const o of kin(m, env, 16)) if (hungry(o)) { o.target = null; dine(o, env); n++; }
+  if (m.type === 'lion' || m.type === 'hyena' || m.type === 'orca') for (const o of kin(m, env, 16)) if (hungry(o)) { o.target = null; dine(o, env); n++; }
   return n;
 }
 
@@ -269,7 +284,6 @@ function runs(m: Mob, env: MobEnv, by: MobPlayer | null): boolean {
   if (m.guarding > 0 && by && !beaten(m, env, by)) return false;
   switch (m.type) {
     case 'giraffe': return !youngBy(m, env);
-    case 'cheetah': return true;
     case 'hyena': return packSize(m, env) < 3 || (!!by && beaten(m, env, by));
     default: return !!by && beaten(m, env, by);
   }
@@ -289,25 +303,25 @@ const SPECIAL_WINDUP = 6;
  * runs), so against another animal the first comes after two ordinary
  * blows, or one if the other is the smaller and will not stay for long; from then on it is five or six, as always against people.
  */
-const specialAfter = (m: Mob, p: MobPlayer, env: MobEnv): number => (p.mob && m.bout !== p.id ? (p.mob.maxHealth < m.maxHealth ? 1 : 2) : (m.untilSpecial ||= env.rand() < 0.5 ? 5 : 6));
+export const specialAfter = (m: Mob, p: MobPlayer, env: MobEnv): number => (p.mob && m.bout !== p.id ? (p.mob.maxHealth < m.maxHealth ? 1 : 2) : (m.untilSpecial ||= env.rand() < 0.5 ? 5 : 6));
 /** It comes down now, on whoever is still there: step back in time and it misses. */
-function comeDown(m: Mob, p: MobPlayer, env: MobEnv): void {
+export function comeDown(m: Mob, p: MobPlayer, env: MobEnv): void {
   if (!inMeleeRange(m, p) || !env.canSee(m, p.x, p.eyeY, p.z)) return;
   m.special = true;
   env.attack(m, p);
   m.special = false;
 }
 /** Those that hold on, or take the legs away, leave their victim slow for so many ticks. */
-export const SPECIAL_HOLD: Partial<Record<WildType, number>> = { lion: 30, tiger: 40, cheetah: 40, gorilla: 30, hyena: 30, crocodile: 40 };
+export const SPECIAL_HOLD: Partial<Record<WildType, number>> = { lion: 30, tiger: 40, cheetah: 40, gorilla: 30, hyena: 30, crocodile: 40, jaguar: 40, anaconda: 80 };
 
 /** It has struck: how long until it can again, however it strikes. The young are slower at it. */
-const struck = (m: Mob, more = 0): number => { const wait = more + (m.baby ? Math.max(30, m.def.attackEvery) : m.def.attackEvery); m.blowAt = m.age + wait; return wait; };
+export const struck = (m: Mob, more = 0): number => { const wait = more + (m.baby ? Math.max(30, m.def.attackEvery) : m.def.attackEvery); m.blowAt = m.age + wait; return wait; };
 
 /**
  * Run at the target and strike. `pause`: ticks between blows (the heavier,
  * the slower); `wind`: ticks it keeps a chase up without landing one.
  */
-class WildAttackGoal extends MeleeAttackGoal {
+export class WildAttackGoal extends MeleeAttackGoal {
   private ran = 0;
   /** Ticks until the special attack it has begun comes down; 0 when there is none. */
   private windup = 0;
@@ -369,7 +383,7 @@ class MaulGoal extends WildAttackGoal {
 }
 
 /** Creep up on the target, low, until it is close enough to rush. */
-class StalkGoal extends Goal {
+export class StalkGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private time = 0;
   private done: string | null = null;
@@ -395,7 +409,7 @@ class StalkGoal extends Goal {
 }
 
 /** Spring at a target a few steps away. */
-class PounceGoal extends Goal {
+export class PounceGoal extends Goal {
   readonly flags = MOVE | JUMP;
   private wait = 0;
   private air = 0;
@@ -424,7 +438,7 @@ class PounceGoal extends Goal {
 }
 
 /** After a target up a tree a leopard goes straight for the trunk, and up. */
-class ClimbAfterGoal extends Goal {
+export class ClimbAfterGoal extends Goal {
   readonly flags = MOVE | JUMP;
   canUse(): boolean {
     const m = this.m, t = targetOf(m, this.env);
@@ -471,7 +485,7 @@ class LashOutGoal extends Goal {
 
 /** The young strike back too, with half the strength of their elders, at whoever hurt them and is right there; then they run. */
 class NipGoal extends LashOutGoal {
-  constructor(m: Mob, env: MobEnv) { super(m, env, m.type !== 'cheetah'); }
+  constructor(m: Mob, env: MobEnv) { super(m, env); }
   protected able(): boolean { return this.m.baby; }
 }
 
@@ -484,14 +498,14 @@ class WildHurtByGoal extends HurtByTargetGoal {
 }
 
 /** Hungry, it picks something out; a pride or a pack goes for it together. */
-class HuntGoal extends NearestMobTargetGoal {
+export class HuntGoal extends NearestMobTargetGoal {
   constructor(m: Mob, env: MobEnv, private when: () => boolean = () => true, interval = 60) {
     super(m, env, (o) => preysOn(m, o), { interval, mustSee: true });
   }
   canUse(): boolean { return !this.m.baby && hungry(this.m) && this.m.fleeing === null && !this.m.winded && this.m.health >= this.m.maxHealth * 0.35 && this.when() && super.canUse(); }
   start(): void {
     super.start();
-    if (this.m.type === 'lion' || this.m.type === 'hyena') for (const o of band(this.m, this.env, 16)) if (o.target === null && hungry(o)) o.target = this.m.target;
+    if (this.m.type === 'lion' || this.m.type === 'hyena' || this.m.type === 'orca') for (const o of band(this.m, this.env, 16)) if (o.target === null && hungry(o)) o.target = this.m.target;
   }
 }
 
@@ -538,7 +552,7 @@ class RivalGoal extends NearestMobTargetGoal {
       m.blowAt = Math.max(m.blowAt, wait(m)); foe.blowAt = Math.max(foe.blowAt, wait(foe));
       this.env.event(foe, 'warn');
     }
-    let mates = foe.type === m.type ? 0 : m.type === 'lion' ? 2 : m.type === 'hyena' ? 9 : 0;
+    let mates = foe.type === m.type ? 0 : m.type === 'lion' ? 2 : m.type === 'hyena' ? 9 : m.type === 'orca' ? 4 : 0;
     for (const o of band(m, this.env, 14)) if (mates > 0 && idle(o) && o.calm <= 0) { o.target = m.target; o.lying = false; o.rivalWait = Math.max(o.rivalWait, 1200); mates--; }
   }
 }
@@ -554,7 +568,7 @@ class RoarGoal extends Goal {
 const yields = (o: Mob, env: MobEnv, to: Mob): boolean => o.fleeing?.from === `mob:${to.id}` || (o.lastHurtBy === `mob:${to.id}` && runs(o, env, env.view(to)));
 
 /** Players a hostile one goes for: how far off depends on its mood and the difficulty, and is nothing at all on Peaceful. */
-class TerritoryGoal extends NearestPlayerTargetGoal {
+export class TerritoryGoal extends NearestPlayerTargetGoal {
   constructor(m: Mob, env: MobEnv, private reach: () => number) { super(m, env); }
   protected get range(): number { return this.reach() * daring(this.env); }
   canUse(): boolean {
@@ -574,7 +588,7 @@ class TerritoryGoal extends NearestPlayerTargetGoal {
  * one of its kind near by, and for all of them after their young - becomes
  * its target in turn. (`self` false: only for its young's sake.)
  */
-class DefendGoal extends NearestMobTargetGoal {
+export class DefendGoal extends NearestMobTargetGoal {
   constructor(m: Mob, env: MobEnv, self = true) {
     super(m, env, (o) => {
       if (o.type === m.type || !o.alive || o.target === null || !isMobId(o.target) || dist2(m, o) > 144) return false;
@@ -593,7 +607,7 @@ class DefendGoal extends NearestMobTargetGoal {
 }
 
 /** Is there water within a few steps of it? */
-function byWater(m: Mob, env: MobEnv): boolean {
+export function byWater(m: Mob, env: MobEnv): boolean {
   if (m.inWater) return true;
   const w = env.world, y = Math.floor(m.y) - 1;
   for (let dz = -6; dz <= 6; dz += 2) for (let dx = -6; dx <= 6; dx += 2) for (let dy = 0; dy < 2; dy++) if (FLUID_KIND[w.getBlockOr(Math.floor(m.x) + dx, y + dy, Math.floor(m.z) + dz, AIR)] === FLUID_WATER) return true;
@@ -614,7 +628,7 @@ class TurfGoal extends NearestMobTargetGoal {
  * target stands and a few steps past it, too heavy to turn. Whoever is in
  * the way is hit; whoever steps aside in time is not.
  */
-class ChargeGoal extends Goal {
+export class ChargeGoal extends Goal {
   readonly flags = MOVE | LOOK | JUMP;
   private time = 0;
   private next = 0;
@@ -661,7 +675,7 @@ class ChargeGoal extends Goal {
  * or beats its chest, and goes for them if they come closer still or do not
  * back off in time.
  */
-class WarnGoal extends Goal {
+export class WarnGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private player: MobPlayer | null = null;
   private time = 0;
@@ -783,7 +797,7 @@ class DineGoal extends Goal {
 }
 
 /** Lie down for a while, the likelier the better the time of day (or a branch) suits it. */
-class RestGoal extends Goal {
+export class RestGoal extends Goal {
   readonly flags = MOVE | JUMP;
   private left = 0;
   constructor(m: Mob, env: MobEnv, private chance: () => number, private shy: number) { super(m, env); }
@@ -874,7 +888,7 @@ class PlayGoal extends Goal {
 }
 
 /** Keep with the others: back to the nearest of the herd when it has strayed. */
-class HerdGoal extends Goal {
+export class HerdGoal extends Goal {
   readonly flags = MOVE;
   private to: Mob | null = null;
   private wait = 0;
@@ -896,7 +910,7 @@ class HerdGoal extends Goal {
 }
 
 /** Show off now and then with nobody to fight: a yawn, a trumpet, a drum on the chest. */
-class DisplayGoal extends Goal {
+export class DisplayGoal extends Goal {
   readonly flags = MOVE | LOOK;
   private left = 0;
   constructor(m: Mob, env: MobEnv, private interval: number, private ticks: number, private when: () => boolean = () => true) { super(m, env); }
@@ -975,7 +989,7 @@ class ScavengeGoal extends Goal {
     let best: { x: number; y: number; z: number } | null = null;
     for (const e of this.env.itemsNear(this.m.x, this.m.y, this.m.z, 12)) {
       if (!this.m.def.food.includes(e.stack.item) || (best && dist2(this.m, e) >= dist2(this.m, best))) continue;
-      if (this.m.type !== 'shark' || FLUID_KIND[this.env.world.getBlockOr(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z), AIR)] === FLUID_WATER) best = e;
+      if (!SEA.has(this.m.type) || FLUID_KIND[this.env.world.getBlockOr(Math.floor(e.x), Math.floor(e.y), Math.floor(e.z), AIR)] === FLUID_WATER) best = e;
     }
     return best;
   }
@@ -988,7 +1002,7 @@ class ScavengeGoal extends Goal {
 }
 
 /** Grazing, for those that live on grass: like sheep. */
-class GrazeGoal extends EatGrassGoal {
+export class GrazeGoal extends EatGrassGoal {
   constructor(m: Mob, env: MobEnv, private when: () => boolean = () => true) { super(m, env); }
   canUse(): boolean { return idle(this.m) && !this.m.inWater && this.when() && super.canUse(); }
 }
@@ -1002,7 +1016,7 @@ class AshoreGoal extends FindLandGoal {
 }
 
 /** What all of them do. */
-function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector, revenge = true): void {
+export function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector, revenge = true): void {
   if (!m.def.swimmer) goals.add(0, new FloatGoal(m, env));
   goals.add(2, new NipGoal(m, env));
   goals.add(3, new FleeGoal(m, env));
@@ -1021,7 +1035,7 @@ function common(m: Mob, env: MobEnv, goals: GoalSelector, targets: GoalSelector,
   targets.add(1, new WildHurtByGoal(m, env, GUARDS.has(m.type)));
   targets.add(2, new AngryAtPlayerGoal(m, env));
 }
-const dry = (m: Mob, env: MobEnv, speed = 1, interval = 120): StrollGoal => new class extends StrollGoal { canUse(): boolean { return !this.m.inWater && super.canUse(); } }(m, env, speed, interval);
+export const dry = (m: Mob, env: MobEnv, speed = 1, interval = 120): StrollGoal => new class extends StrollGoal { canUse(): boolean { return !this.m.inWater && super.canUse(); } }(m, env, speed, interval);
 
 setMobGoals('lion', (m, env, goals, targets) => {
   common(m, env, goals, targets);
@@ -1049,43 +1063,41 @@ setMobGoals('tiger', (m, env, goals, targets) => {
   targets.add(4, new HuntGoal(m, env));
 });
 
-const TREE_LEAP = {
+export const TREE_LEAP = {
   across: 5, up: 5, pause: (env: Pick<MobEnv, 'rand'>) => 900 + Math.floor(env.rand() * 1200),
   prefer: (w: World, x: number, y: number, z: number) => ANY_LEAF_KIND[w.getBlockOr(x, y - 1, z, AIR)] > 0 && w.getBlockOr(x, y, z, 1) === AIR && w.getBlockOr(x, y + 1, z, 1) === AIR,
 };
-const onBranch = (m: Mob, env: MobEnv): boolean => ANY_LEAF_KIND[env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y - 0.1), Math.floor(m.z), AIR)] > 0;
+export const onBranch = (m: Mob, env: MobEnv): boolean => ANY_LEAF_KIND[env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y - 0.1), Math.floor(m.z), AIR)] > 0;
 setMobGoals('leopard', (m, env, goals, targets) => {
   common(m, env, goals, targets);
   goals.add(1, new ClimbAfterGoal(m, env));
   goals.add(1, new StalkGoal(m, env, 5, 20));
   goals.add(1, new PounceGoal(m, env, 1.8, 3.2, 0.5));
   goals.add(2, new WildAttackGoal(m, env, 160));
-  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 7 : 0), close: 1.8, patience: 80 })); // for its cubs it stays
-  // Shy: it slips away from people it has nothing against, and from whatever is stronger.
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 8 : 4), close: 1.8, patience: 80, bold: () => youngBy(m, env) }));
+  // It gives way to nobody, but for a lion or a tiger while it has its wounds to lick.
   goals.add(8, new AvoidEntityGoal(m, env, function* () {
-    if (!idle(m) || (m.lying && onBranch(m, env)) || m.calm > 0) return;
-    if (!m.lying && !homeOf(m, env)) yield* env.players();
+    if (!idle(m) || (m.lying && onBranch(m, env)) || m.calm > 0 || m.health > m.maxHealth * 0.5) return;
     for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && !o.baby && (o.type === 'lion' || o.type === 'tiger')) yield env.view(o);
   }, 9, 1, SPRINT));
   goals.add(9, new RestGoal(m, env, () => (onBranch(m, env) ? 1 / 30 : env.isDay() ? 1 / 900 : 0), 4));
   goals.add(10, new class extends LongJumpGoal { canUse(): boolean { return idle(this.m) && !this.m.baby && !this.m.lying && super.canUse(); } }(m, env, TREE_LEAP));
   goals.add(11, new StrollGoal(m, env, 0.9, 100));
+  targets.add(3, new TerritoryGoal(m, env, () => (hungry(m) ? (env.isDay() ? 7 : 12) : 0)));
   targets.add(3, new DefendGoal(m, env));
   targets.add(4, new HuntGoal(m, env));
 });
 
 setMobGoals('cheetah', (m, env, goals, targets) => {
-  common(m, env, goals, targets, false);
-  goals.add(1, new LashOutGoal(m, env, false)); // at an animal that has caught it, never at a person
+  common(m, env, goals, targets);
   goals.add(1, new StalkGoal(m, env, 12, 32));
   // The dash: ten blocks a second, but only for five seconds.
   goals.add(2, new WildAttackGoal(m, env, 140));
-  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 6 : 0), close: 0, patience: 80, bold: () => false })); // it only hisses, unless a cub is hurt
-  targets.add(3, new DefendGoal(m, env, false));
+  goals.add(2, new WarnGoal(m, env, { range: () => (homeOf(m, env) ? 7 : 3.5), close: 1.6, patience: 80, bold: () => youngBy(m, env) }));
+  targets.add(3, new DefendGoal(m, env));
   goals.add(8, new AvoidEntityGoal(m, env, function* () {
-    if (!idle(m) || m.tempted || m.calm > 0) return;
-    if (!homeOf(m, env)) yield* env.players();
-    for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && (o.type === 'lion' || o.type === 'hyena' || o.type === 'tiger' || o.type === 'leopard')) yield env.view(o);
+    if (!idle(m) || m.tempted || m.calm > 0 || m.health > m.maxHealth * 0.5) return;
+    for (const o of env.mobsNear(m.x, m.y, m.z, 10, 4, 10)) if (o.alive && !o.baby && (o.type === 'lion' || o.type === 'tiger')) yield env.view(o);
   }, 10, 1.1, SPRINT));
   goals.add(9, new RestGoal(m, env, () => (env.isDay() ? 1 / 1200 : 1 / 300), 10));
   goals.add(10, new StrollGoal(m, env, 0.9, 120));
@@ -1189,11 +1201,11 @@ setMobGoals('hippo', (m, env, goals, targets) => {
 });
 
 /** Crocodiles lie in the sun for one half of each two minutes of the day, and are in the water for the rest. */
-const basks = (m: Mob, env: MobEnv): boolean => env.isDay() && (Math.floor(m.age / 1200) + m.id) % 2 === 0;
-class SlipInGoal extends FindWaterGoal {
+export const basks = (m: Mob, env: MobEnv): boolean => env.isDay() && (Math.floor(m.age / 1200) + m.id) % 2 === 0;
+export class SlipInGoal extends FindWaterGoal {
   protected wanted(): boolean { return idle(this.m) && !basks(this.m, this.env) && super.wanted(); }
 }
-class HaulOutGoal extends FindLandGoal {
+export class HaulOutGoal extends FindLandGoal {
   protected wanted(): boolean { return idle(this.m) && basks(this.m, this.env) && super.wanted(); }
 }
 
@@ -1268,8 +1280,8 @@ setMobGoals('shark', (m, env, goals, targets) => {
 /** A shark lets go of what has got out of the water, and a crocodile of what has led it away from there. */
 function outOfReach(m: Mob, env: MobEnv): void {
   const t = targetOf(m, env);
-  if (!t || (m.type === 'shark' ? env.inWater(t) : (m.age + m.id) % 10 !== 0 ? m.outOfReach === 0 : byWater(m, env))) { m.outOfReach = 0; return; }
-  if (++m.outOfReach < (m.type === 'shark' ? 40 : 120)) return;
+  if (!t || (SEA.has(m.type) ? env.inWater(t) : (m.age + m.id) % 10 !== 0 ? m.outOfReach === 0 : byWater(m, env))) { m.outOfReach = 0; return; }
+  if (++m.outOfReach < (SEA.has(m.type) ? 40 : 120)) return;
   m.target = m.lastHurtBy = m.angryAt = null;
   m.angerTime = m.outOfReach = 0;
   m.calm = Math.max(m.calm, 100);
@@ -1288,7 +1300,7 @@ function decided(won: Mob, lost: Mob): void {
 
 /** What does not hang on a goal: Peaceful first of all, meals, letting go of those who got away, and what an elephant walks through. */
 export function tickWild(m: Mob, env: MobEnv): void {
-  if (m.type === 'shark' || m.type === 'crocodile') outOfReach(m, env);
+  if (SEA.has(m.type) || m.type === 'crocodile') outOfReach(m, env);
   if (peaceful(env)) {
     if (m.target !== null && !m.target.startsWith('mob:')) { m.target = null; m.aggressive = false; m.standing = m.crouching = false; }
     if (m.angryAt !== null && !m.angryAt.startsWith('mob:')) { m.angryAt = null; m.angerTime = 0; }
@@ -1347,9 +1359,9 @@ export function tickWild(m: Mob, env: MobEnv): void {
 }
 
 /** How a blow from a big animal sends its victim flying: out by the first, up by the second, in blocks a tick. */
-const THROW: Partial<Record<WildType, readonly [number, number]>> = { elephant: [0.9, 0.5], bison: [0.7, 0.35], giraffe: [0.7, 0.3], gorilla: [0.55, 0.25], hippo: [0.4, 0.15], bear: [0.3, 0.1], crocodile: [0.3, 0.1], shark: [0.25, 0.2] };
+const THROW: Partial<Record<WildType, readonly [number, number]>> = { elephant: [0.9, 0.5], bison: [0.7, 0.35], giraffe: [0.7, 0.3], gorilla: [0.55, 0.25], hippo: [0.4, 0.15], bear: [0.3, 0.1], crocodile: [0.3, 0.1], shark: [0.25, 0.2], rhino: [0.85, 0.45], orca: [0.3, 0.45], blue_whale: [1.3, 0.75] };
 /** The same for a special attack, as a multiple of that. */
-const SPECIAL_THROW: Partial<Record<WildType, readonly [number, number]>> = { bison: [0.6, 2.4], giraffe: [1.7, 1.4], bear: [1.6, 1.5], elephant: [0.7, 0.4], gorilla: [0, 0], hippo: [0.5, 1], crocodile: [-1.5, 1], shark: [0.8, 3] };
+const SPECIAL_THROW: Partial<Record<WildType, readonly [number, number]>> = { bison: [0.6, 2.4], giraffe: [1.7, 1.4], bear: [1.6, 1.5], elephant: [0.7, 0.4], gorilla: [0, 0], hippo: [0.5, 1], crocodile: [-1.5, 1], shark: [0.8, 3], rhino: [0.9, 1.9], orca: [0.5, 2.6], blue_whale: [1.3, 1.4] };
 export function wildThrow(m: Mob, x: number, z: number, steady: number): [number, number, number] | null {
   const t = THROW[m.type as WildType], k = 1 - steady;
   if (!t || m.baby || k <= 0) return null;
@@ -1366,11 +1378,17 @@ export function wildVariant(type: string, nth: number, rand: () => number): stri
   if (type === 'lion') return nth === 0 || (nth > 1 && rand() < 0.2) ? 'male' : 'female';
   if (type === 'gorilla') return nth === 0 ? 'silverback' : nth === 1 || rand() < 0.65 ? 'black' : 'blackback';
   if (type === 'elephant') return nth !== 0 && rand() < 0.4 ? 'bull' : 'cow';
+  if (type === 'jaguar') return rand() < BLACK_JAGUAR ? 'black' : 'spotted';
   return '';
 }
 
+/** One jaguar in fifty is born black. */
+export const BLACK_JAGUAR = 1 / 50;
+/** What a young one of these two looks like. (With a black jaguar for a parent every other cub is black too.) */
+export const wildYoungOf = (a: Mob, b: Mob, rand: () => number): string => ((a.variant === 'black' || b.variant === 'black') && a.type === 'jaguar' && rand() < 0.5 ? 'black' : wildVariant(a.type, 2, rand));
+
 /** How likely each after the first of a group is young: of those that live alone, only a mother has company. */
-export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, crocodile: 0.3, shark: 0.3, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8 };
+export const WILD_YOUNG: Partial<Record<string, number>> = { lion: 0.25, elephant: 0.3, giraffe: 0.25, gorilla: 0.25, bison: 0.2, hippo: 0.25, hyena: 0.2, crocodile: 0.3, shark: 0.3, bear: 1, tiger: 1, leopard: 1, cheetah: 0.8, rhino: 0.6, jaguar: 1, anaconda: 0.4, orca: 0.25, eagle: 0.3, blue_whale: 1 };
 
 const WARM = /savanna|jungle|swamp|desert/;
 /**
@@ -1379,7 +1397,7 @@ const WARM = /savanna|jungle|swamp|desert/;
  * they run through warm country.
  */
 export function wildPlace(type: string, w: World, x: number, y: number, z: number, biomeAt: (x: number, z: number) => string | null): boolean {
-  if (type !== 'hippo' && type !== 'crocodile') return true;
+  if (type !== 'hippo' && type !== 'crocodile' && type !== 'anaconda') return true;
   let wet = false;
   for (let dz = -6; dz <= 6 && !wet; dz += 2) for (let dx = -6; dx <= 6 && !wet; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] === FLUID_WATER) { wet = true; break; }
   if (!wet) return false;

@@ -120,12 +120,12 @@ export function monstersOf(biome: string): SpawnEntry[] {
 const BATS: SpawnEntry[] = [['bat', 10, 8]];
 
 /** Squid and dolphins by biome (vanilla OverworldBiomes and BiomeDefaultFeatures ocean spawns). */
-const COLD: SpawnEntry[] = [['squid', 3, 1, 4], ['shark', 1, 1, 1]];
-const BIOME_WATER: Record<string, SpawnEntry[]> = {
+const COLD: SpawnEntry[] = [['squid', 3, 1, 4], ['shark', 1, 1, 1], ['orca', 1, 3, 5]], COLD_DEEP: SpawnEntry[] = [...COLD, ['blue_whale', 1, 1, 2]], ICY: SpawnEntry[] = [['squid', 1, 1, 4], ['orca', 1, 3, 5]];
+export const BIOME_WATER: Record<string, SpawnEntry[]> = {
   river: [['squid', 2, 1, 4]], frozen_river: [['squid', 2, 1, 4]],
-  ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 1]], deep_ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 2]],
-  warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]],
-  cold_ocean: COLD, deep_cold_ocean: COLD, frozen_ocean: [['squid', 1, 1, 4]], deep_frozen_ocean: [['squid', 1, 1, 4]],
+  ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 1]], deep_ocean: [['squid', 1, 1, 4], ['dolphin', 1, 1, 2], ['shark', 1, 1, 2], ['orca', 1, 3, 5], ['blue_whale', 1, 1, 2]],
+  warm_ocean: [['squid', 10, 4, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], lukewarm_ocean: [['squid', 10, 1, 2], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2]], deep_lukewarm_ocean: [['squid', 8, 1, 4], ['dolphin', 2, 1, 2], ['shark', 3, 1, 2], ['blue_whale', 2, 1, 2]],
+  cold_ocean: COLD, deep_cold_ocean: COLD_DEEP, frozen_ocean: ICY, deep_frozen_ocean: [...ICY, ['blue_whale', 1, 1, 2]],
 };
 const SALMON: SpawnEntry[] = [['salmon', 5, 1, 5]];
 const COLD_FISH: SpawnEntry[] = [['cod', 15, 3, 6], ['salmon', 15, 1, 5]];
@@ -394,8 +394,12 @@ export class NaturalSpawner {
       const above = w.getBlockOr(x, y + 1, z, AIR);
       return y <= w.seaLevel - 33 && !(IS_SOLID[above] && IS_OPAQUE[above]) && w.getSkyLight(x, y, z) === 0 && w.getBlockLight(x, y, z) === 0;
     }
-    if (type === 'shark') { // room for all of it, and no pond
-      for (let dz = -2; dz <= 2; dz += 2) for (let dx = -2; dx <= 2; dx += 2) for (let dy = -1; dy <= 1; dy++) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] !== FLUID_WATER) return false;
+    // The great ones are met now and then, not everywhere.
+    if ((type === 'blue_whale' || type === 'orca') && this.host.rand() >= 0.4) return false;
+    if (type === 'shark' || type === 'orca' || type === 'blue_whale') { // room for all of it, and no pond
+      const r = type === 'shark' ? 2 : type === 'orca' ? 4 : 12, step = r / 2, deep = type === 'blue_whale' ? 9 : r / 2 | 0, high = type === 'blue_whale' ? 3 : 1;
+      if (type === 'blue_whale' && y + 4 > w.seaLevel) return false;
+      for (let dz = -r; dz <= r; dz += step) for (let dx = -r; dx <= r; dx += step) for (let dy = -deep; dy <= high; dy += 2) if (FLUID_KIND[w.getBlockOr(x + dx, y + dy, z + dz, AIR)] !== FLUID_WATER) return false;
     }
     return y >= w.seaLevel - 13 && y <= w.seaLevel && wet(-1) && wet(1);
   }

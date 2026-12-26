@@ -319,7 +319,7 @@ export class Body {
     const w = this.world, foes: [number, number, number, number, number][] = [];
     for (const m of this.server.mobs.mobs.values()) {
       if (!m.alive || m.removed || m.id === this.prey || m.lifeless || abs(m.x - this.x) > 48 || abs(m.z - this.z) > 48) continue;
-      if (m.def.wild && m.def.attack >= 4 && !m.baby) foes.push([m.x, m.y, m.z, /lion|tiger|leopard|bear|crocodile|hippo|gorilla|shark/.test(m.type) ? 12 : 6, 9]);
+      if (m.def.wild && m.def.attack >= 4 && !m.baby) foes.push([m.x, m.y, m.z, /lion|tiger|leopard|bear|crocodile|hippo|gorilla|shark|rhino|jaguar|anaconda|orca/.test(m.type) ? 12 : 6, 9]);
       else if (m.type === 'warden') foes.push([m.x, m.y, m.z, 20, 20]);
       else if (m.def.category === 'monster' && m.type !== 'enderman' && m.type !== 'zombified_piglin') foes.push([m.x, m.y, m.z, 5, 3]);
     }

@@ -478,6 +478,12 @@ export class Particles {
     if (i < 0) return;
     this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za;
   }
+  /** White breath and fine spray, blown up and hanging a moment before it sinks. */
+  mist(x: number, y: number, z: number, xa: number, ya: number, za: number, size: number): void {
+    const i = this.sprite(SMOKE, x, y, z, 0, 0, 0, SMOKE_BASE + 7, 1, size, 44 + Math.floor(Math.random() * 34), 0.1, 0.88, false);
+    this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za; this.box[i] = 0;
+    this.aColor.setXYZ(i, 0.86, 0.96, 1.12); // (the sun's own light is warm)
+  }
   drip(x: number, y: number, z: number, red: number, green: number, blue: number): void {
     const i = this.sprite(DRIP, x, y, z, 0, 0, 0, SMOKE_BASE + 2, 1, 0.045, 60 + Math.floor(Math.random() * 40), 0, 0.98, true);
     this.vx[i] = this.vy[i] = this.vz[i] = 0; this.box[i] = 0.05;

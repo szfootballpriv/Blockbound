@@ -11,6 +11,7 @@ import {
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING,
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
+  stretches,
 } from '../../mobs/defs';
 import { attackBonus, effectColour, fallBy, mergeEffect, saveEffects, speedMultiplier, type EffectInstance, type SavedEffect } from '../../mobs/effects';
 import type { MobExtra, MobState } from '../../game/protocol';
@@ -513,6 +514,8 @@ export class Mob implements MovingBody {
   /** Fliers: upward input while steering through the air, and no gravity then (vanilla FlyingMoveControl). */
   private rise = 0;
   private hovering = false;
+  /** An eagle on the wing: it steers itself (see skies.ts), and nothing pulls it down. */
+  aloft = false;
   /** Goats: ticks to the next charge and leap, the horns it has (1 left, 2 right) and the tune its horns play (0-3). */
   ramWait = 0;
   jumpWait = 0;
@@ -860,6 +863,8 @@ export class Mob implements MovingBody {
   /** Pathfinding: through the air (vanilla FlyingPathNavigation). */
   get flies(): boolean { return this.def.flySpeed > 0; }
   /** Pathfinding: through water (see MobDef.swimmer). */
+  /** The rest of a long body, ahead of its box and behind it. */
+  get stretches(): { ahead: number; half: number }[] { return this.def.nose ? stretches(this.def, this.baby ? this.def.babyScale : 1) : []; }
   get swimmer(): 'fish' | 'amphibious' | null { return this.def.swimmer; }
 
   get flags(): number {
@@ -868,7 +873,7 @@ export class Mob implements MovingBody {
       | (this.conversionTime >= 0 || this.homesick > 0 || (this.trader?.cure ?? -1) >= 0 ? MOB_CONVERTING : 0) | (this.owner !== null ? MOB_TAME : 0) | (this.sitting ? MOB_SITTING : 0)
       | (this.angry || (this.type === 'enderman' && this.target !== null) ? MOB_ANGRY : 0) | (this.interested || this.staredAt || this.admiring > 0 ? MOB_INTERESTED : 0) | (this.wet ? MOB_WET : 0)
       | (this.crouching ? MOB_CROUCHING : 0) | (this.sleeping ? MOB_SLEEPING : 0) | (this.faceplanted ? MOB_FACEPLANTED : 0) | (this.pouncing ? MOB_POUNCING : 0)
-      | (this.sprinting && !this.winded ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | (this.def.flySpeed > 0 && !this.onGround ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
+      | (this.sprinting && !this.winded ? MOB_SPRINTING : 0) | (this.lying ? MOB_LYING : 0) | ((this.def.flySpeed > 0 && !this.onGround) || this.aloft ? MOB_FLYING : 0) | (this.standing ? MOB_STANDING : 0) | (this.roll === 'rolling' || this.roll === 'scared' ? MOB_ROLLED : 0)
       | (this.eating ? MOB_EATING : 0) | (this.scared || this.cold ? MOB_SCARED : 0) | (this.def.swimmer && this.inWater ? MOB_SWIMMING : 0) | (this.dancing ? MOB_DANCING : 0);
   }
 
@@ -1356,8 +1361,8 @@ export class Mob implements MovingBody {
     if (this.path === null) this.move = null;
     const dx = m.x - this.x, dy = m.y - this.y, dz = m.z - this.z, across = Math.hypot(dx, dz);
     if (dx * dx + dy * dy + dz * dz < 2.5e-7) { this.forward = 0; this.rise = 0; return; }
-    if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), (axolotl ? 20 : 10) * DEG);
-    this.pitch = rotateTowards(this.pitch, Math.max(-85 * DEG, Math.min(85 * DEG, -Math.atan2(dy, across))), 5 * DEG);
+    if (across > 1e-3) this.yaw = this.headYaw = rotateTowards(this.yaw, yawTowards(dx, dz), (axolotl ? 20 : this.def.wild ? Math.min(10, this.def.turn) : 10) * DEG);
+    this.pitch = rotateTowards(this.pitch, Math.max(-85 * DEG, Math.min(85 * DEG, -Math.atan2(dy, across))), (this.def.wild ? Math.min(5, this.def.turn) : 5) * DEG);
     const k = axolotl ? m.speed * this.moveSpeed / this.def.speed : m.speed * this.moveSpeed * 10; // the attribute itself is 1
     this.speed = k * (axolotl ? 0.1 : 0.02);
     this.forward = Math.cos(this.pitch) * k;
@@ -1440,6 +1445,8 @@ export class Mob implements MovingBody {
     // vanilla FoxLookControl: asleep it does not look about, and a pounce sets its own pitch.
     if (this.sleeping || this.pouncing || this.faceplanted) { this.look = null; return; }
     if (this.def.swimmer && this.inWater && this.path) return; // it looks where it swims
+    // The great swimmers steer by their heads, at their own slow pace: nothing may turn them back meanwhile.
+    if (this.def.wild && this.def.swimmer === 'fish' && this.inWater && this.forward !== 0) { this.look = null; return; }
     const l = this.look;
     if (l && l.ticks > 0) {
       l.ticks--;
@@ -1664,7 +1671,7 @@ export class Mob implements MovingBody {
       const onUp = climbing && this.usesLadders && (this.path?.[this.pathIndex]?.y ?? -Infinity) > this.y;
       if ((this.horizontalCollision || this.jumping || onUp) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
-      this.vy = (this.hovering || this.def.hovers ? this.vy : fallBy(this.vy, GRAVITY, this.effects.has('slow_falling'), this.effects.has('levitation') ? this.effects.get('levitation')!.amplifier + 1 : 0)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
+      this.vy = (this.hovering || this.aloft || this.def.hovers ? this.vy : fallBy(this.vy, GRAVITY, this.effects.has('slow_falling'), this.effects.has('levitation') ? this.effects.get('levitation')!.amplifier + 1 : 0)) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
       if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }
       // Chickens flap their wings and drift down (vanilla Chicken.aiStep).
       // (A parrot heading down does so as fast as it climbs: braked too, it would hang in the air for ages.)
@@ -1726,7 +1733,7 @@ export class Mob implements MovingBody {
   calmHere(world: World): void { this.calmAt = world.changes; this.calmY = this.y; this.calmHeight = this.height; }
   /** One tick of moving, unless it would only stand where it stands. */
   moveOn(world: World): number {
-    const idle = this.onGround && this.vx === 0 && this.vz === 0 && this.forward === 0 && this.strafe === 0 && this.rise === 0 && !this.jumping && !this.ridden && !this.hovering && this.effects.size === 0 && this.stuck < 0;
+    const idle = this.onGround && this.vx === 0 && this.vz === 0 && this.forward === 0 && this.strafe === 0 && this.rise === 0 && !this.jumping && !this.ridden && !this.hovering && !this.aloft && this.effects.size === 0 && this.stuck < 0;
     if (idle && this.stillAt === world.changes && this.vy === this.restVy && this.x === this.restX && this.y === this.restY && this.z === this.restZ) { this.jumpDelay = 0; return 0; }
     const x = this.x, y = this.y, z = this.z, vy = this.vy, fell = this.travel(world);
     this.stillAt = idle && fell === 0 && x === this.x && y === this.y && z === this.z && vy === this.vy && this.vx === 0 && this.vz === 0 && this.onGround && !this.inWater && !this.inLava && !this.def.lavaWalker ? world.changes : -1;

@@ -121,7 +121,10 @@ describe('stun slam', () => {
     t.hit('mace', 12);
     expect(t.match.drill).toMatchObject({ kills: 1, streak: 1, good: true });
     expect(t.match.drill.word).toMatch(/^Stun slam! [\d.]+ damage$/);
-    t.run(60);
+    t.run(80);
+    // (The wind of the mace has thrown them apart: back to where it began.)
+    t.server.teleport(t.you.player, t.bot.player.x, t.bot.player.y, t.bot.player.z + 2.5);
+    t.run(5);
     t.hit('netherite_axe', 12);
     t.run(12);
     expect(t.match.drill.word).toMatch(/^Too slow/);

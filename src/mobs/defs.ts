@@ -25,10 +25,10 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
 export const THING_TYPES = ['end_crystal', 'shulker_bullet'] as const;
 export type ThingType = (typeof THING_TYPES)[number];
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
-export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
+export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark', 'rhino', 'jaguar', 'anaconda', 'orca', 'eagle', 'blue_whale'] as const;
 export type WildType = (typeof WILD_TYPES)[number];
 /** Those of them that come in two looks. */
-export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'] };
+export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'], jaguar: ['spotted', 'black'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
@@ -195,6 +195,8 @@ export interface MobDef {
   wild: boolean;
   /** Of the wildlife: the most it does at a sprint in blocks a second, for how many ticks, and how far its nose is ahead of its middle. */
   sprint: number; stamina: number; nose: number;
+  /** Of the longest of them: how far the body goes on behind its middle, so that it can be struck there too. */
+  tail: number;
   /** Of the wildlife that swims: how fast, in blocks a second, at its ease and after something. */
   swim: readonly [number, number];
   /** Ticks from one blow of a wild animal to its next. */
@@ -387,7 +389,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, ghostly: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
-    craft: null, cart: null, boss: false, thing: false, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
+    craft: null, cart: null, boss: false, thing: false, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, tail: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
 
@@ -409,6 +411,16 @@ function cart(type: CartType, displayName: string): MobDef {
 }
 
 const bb = (n: string) => `blockbound:${n}`;
+/** Boxes along a long body ahead of and behind its middle one, by how far each is ahead: its neck and head, and for the longest all of the rest. */
+export function stretches(d: MobDef, k: number): { ahead: number; half: number }[] {
+  const half = d.width * k * 0.35, front = d.nose * k - half, out: { ahead: number; half: number }[] = [];
+  if (front > 0) out.push({ ahead: front, half });
+  if (!d.tail) return out;
+  for (let a = front - half * 2; a + half > d.width * k / 2; a -= half * 2) out.push({ ahead: a, half });
+  for (let a = d.tail * k - half; a + half > d.width * k / 2; a -= half * 2) out.push({ ahead: -a, half });
+  return out;
+}
+
 /** What the hunters among the wildlife eat, and the ground wildlife is at home on. */
 const RED_MEAT = ['beef', 'porkchop', 'mutton', 'chicken', 'rabbit'].map(bb);
 const meatFor = (type: string): string[] => [...RED_MEAT, ...rawWildMeat(type)];
@@ -637,6 +649,12 @@ export const MOBS: Record<MobType, MobDef> = {
   hippo: def({ type: 'hippo', eggColours: [0x7a6468, 0xc08f8b], displayName: 'Hippo', category: 'creature', maxHealth: 70, attack: 21, attackEvery: 32, scale: 1.1, width: 1.95, height: 1.7, eyeHeight: 1.45, speed: 0.22, followRange: 18, steady: 0.7, swimmer: 'amphibious', food: ['melon_slice', 'seagrass', 'wheat'].map(bb), tempt: ['melon_slice'].map(bb), temptSpeed: 1, ambientInterval: 260, wild: true, sprint: 4, stamina: 120, nose: 2.45, turn: 10, stepHeight: 1.1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
   crocodile: def({ type: 'crocodile', eggColours: [0x5c6238, 0x2c2f1c], displayName: 'Crocodile', category: 'creature', maxHealth: 65, attack: 18, attackEvery: 28, scale: 0.85, width: 1.4, height: 0.75, eyeHeight: 0.6, speed: 0.2, followRange: 18, steady: 0.6, swimmer: 'amphibious', swim: [3.2, 5.5], food: [...meatFor('crocodile'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 500, wild: true, sprint: 5, stamina: 80, nose: 2.18, turn: 14, stepHeight: 1, spawnOn: [...GRASSY, 'blockbound:sand', 'blockbound:gravel', 'blockbound:clay'] }),
   shark: def({ type: 'shark', eggColours: [0x5d6b78, 0xe8ecee], displayName: 'Shark', category: 'water_creature', young: true, maxHealth: 60, attack: 20, attackEvery: 24, scale: 1.05, width: 1.4, height: 1.2, eyeHeight: 0.7, speed: 0.2, followRange: 24, steady: 0.6, swimmer: 'fish', swim: [3.4, 8], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:tropical_fish', ...meatFor('shark')], ambientInterval: 600, wild: true, sprint: 8, stamina: 160, nose: 2.43, turn: 10 }),
+  rhino: def({ type: 'rhino', eggColours: [0x8b8781, 0x55504b], displayName: 'Rhino', category: 'creature', maxHealth: 90, attack: 28, attackEvery: 44, scale: 1.15, width: 2.1, height: 2, eyeHeight: 1.5, speed: 0.23, followRange: 20, steady: 0.8, food: ['wheat', 'hay_block', 'apple'].map(bb), tempt: ['wheat', 'hay_block'].map(bb), temptSpeed: 1.1, ambientInterval: 320, wild: true, sprint: 7, stamina: 160, nose: 2.75, turn: 10, stepHeight: 1.1, spawnOn: GRASSY }),
+  jaguar: def({ type: 'jaguar', eggColours: [0xd28f34, 0x1c1410], displayName: 'Jaguar', category: 'creature', maxHealth: 40, attack: 15, attackEvery: 17, width: 1.1, height: 1.3, eyeHeight: 1.05, speed: 0.26, followRange: 24, steady: 0.15, food: [...meatFor('jaguar'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 300, wild: true, sprint: 7, stamina: 120, nose: 1.42, turn: 35, climbs: true, safeFall: 8, spawnOn: [...GRASSY, ...LEAVES] }),
+  anaconda: def({ type: 'anaconda', eggColours: [0x5d6330, 0x1d1c10], displayName: 'Anaconda', category: 'creature', maxHealth: 45, attack: 12, attackEvery: 30, width: 1.1, height: 0.55, eyeHeight: 0.45, speed: 0.19, followRange: 16, steady: 0.4, swimmer: 'amphibious', swim: [2.6, 5], food: [...meatFor('anaconda'), 'blockbound:cod', 'blockbound:salmon'], ambientInterval: 500, wild: true, sprint: 4, stamina: 100, nose: 2.5, tail: 2.9, turn: 16, stepHeight: 1, bushProof: true, spawnOn: [...GRASSY, 'blockbound:mud', 'blockbound:sand', 'blockbound:clay'] }),
+  orca: def({ type: 'orca', eggColours: [0x14171c, 0xf2f4f5], displayName: 'Orca', category: 'water_creature', young: true, maxHealth: 120, attack: 26, attackEvery: 26, scale: 1.45, width: 1.9, height: 1.7, eyeHeight: 1, speed: 0.2, followRange: 28, steady: 0.8, swimmer: 'fish', swim: [3.8, 9], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:tropical_fish', ...meatFor('orca')], ambientInterval: 220, wild: true, sprint: 9, stamina: 220, nose: 2.9, tail: 3.4, turn: 7 }),
+  eagle: def({ type: 'eagle', eggColours: [0x3a281a, 0xf4f2ea], displayName: 'Eagle', category: 'creature', maxHealth: 16, attack: 8, attackEvery: 20, scale: 0.85, width: 0.8, height: 0.95, eyeHeight: 0.8, speed: 0.2, followRange: 40, food: ['cod', 'salmon', 'rabbit', 'chicken'].map(bb), ambientInterval: 260, wild: true, sprint: 3, stamina: 200, nose: 0.55, turn: 40, noFallDamage: true, bushProof: true, spawnOn: [...GRASSY, ...LEAVES, 'blockbound:spruce_leaves', 'blockbound:birch_leaves', 'blockbound:stone', 'blockbound:snow_block', 'blockbound:podzol', 'blockbound:coarse_dirt', 'blockbound:red_sand', 'blockbound:terracotta', 'blockbound:gravel'] }),
+  blue_whale: def({ type: 'blue_whale', eggColours: [0x4f6f87, 0xa9bfca], displayName: 'Blue Whale', category: 'water_creature', young: true, maxHealth: 300, attack: 36, attackEvery: 60, scale: 3.2, width: 4.8, height: 4, eyeHeight: 2.2, speed: 0.2, followRange: 32, steady: 1, swimmer: 'fish', swim: [2.4, 5.5], food: ['blockbound:cod', 'blockbound:salmon', 'blockbound:kelp'], ambientInterval: 500, wild: true, sprint: 5.5, stamina: 400, nose: 12, tail: 16, turn: 1.6 }),
   // vanilla Creeper, MushroomCow, Parched, Frostbite (26.4), SnowGolem, Ravager and Creaking (see server/mobs of the same names).
   creeper: def({ type: 'creeper', eggColours: [0x0da70b, 0x101010], displayName: 'Creeper', category: 'monster', maxHealth: 20, width: 0.6, height: 1.7, eyeHeight: 1.445, speed: 0.25, attack: 0 }),
   mooshroom: def({ ...DEFS_COW, type: 'mooshroom', eggColours: [0xa00f10, 0xb7b7b7], displayName: 'Mooshroom', spawnOn: ['blockbound:mycelium'] }),

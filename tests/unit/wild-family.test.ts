@@ -29,6 +29,8 @@ function setup(o: { x?: number; z?: number; difficulty?: Difficulty; seed?: numb
   };
   return { world, server, p, add, family, flood };
 }
+/** Those that live in the sea. */
+const SEA: readonly string[] = ['shark', 'orca', 'blue_whale'];
 type S = ReturnType<typeof setup>;
 /** Those one can tell apart: how the male looks. */
 const MALE: Partial<Record<string, string>> = { lion: 'male', elephant: 'bull', gorilla: 'silverback' };
@@ -133,7 +135,7 @@ describe('young of their own accord', () => {
 describe('keeping together', () => {
   it.each(WILD_TYPES)('%s: the young one catches up with its mother', (t) => {
     const s = setup({ difficulty: 'peaceful' }), { mother, child } = s.family(t);
-    if (t === 'shark') s.flood(mother, child);
+    if (SEA.includes(t)) s.flood(mother, child);
     mother.noAi = true;
     child.x = 13.5;
     expect(guardianOf(child, s.server.mobs)?.id).toBe(mother.id);
@@ -144,7 +146,7 @@ describe('keeping together', () => {
 describe('protecting them', () => {
   it.each(WILD_TYPES)('%s: whoever hurts a young one has its mother to deal with', (t) => {
     const s = setup({ x: 3.5, z: 4.5 }), { mother, child } = s.family(t);
-    if (t === 'shark') s.flood(mother, child);
+    if (SEA.includes(t)) s.flood(mother, child);
     let hits = 0;
     const attack = s.server.mobs.attack.bind(s.server.mobs);
     s.server.mobs.attack = (m, p) => { if (m === mother && p.id === 'p') hits++; return attack(m, p); };
@@ -166,13 +168,13 @@ describe('protecting them', () => {
     m.setGrowAge(0);
     expect([m.maxHealth, m.health, m.attackDamage]).toEqual([d.maxHealth, expect.closeTo(d.maxHealth * 0.6), d.attack]);
     m.setGrowAge(BABY_START_AGE);
-    // It strikes back once at whoever hurt it - but a cheetah does people no harm.
+    // It strikes back once at whoever hurt it.
     let hits = 0;
     const attack = s.server.mobs.attack.bind(s.server.mobs);
     s.server.mobs.attack = (o, p) => { hits++; return attack(o, p); };
     s.p.stats.removeEffect?.('resistance');
     strike(s, m); ticks(s, 6);
-    expect(hits, t).toBe(t === 'cheetah' ? 0 : 1);
+    expect(hits, t).toBe(1);
   });
 
   it.each(WILD_TYPES)('%s: on Peaceful she harms nobody, and goes away with it', (t) => {
@@ -210,8 +212,8 @@ describe('protecting them', () => {
     }
   });
 
-  it('a mother warns whoever comes near her young, then drives them off: a cheetah or a giraffe only warns', () => {
-    for (const [t, fights] of [['bear', true], ['leopard', true], ['elephant', true], ['bison', true], ['gorilla', true], ['cheetah', false], ['giraffe', false]] as const) {
+  it('a mother warns whoever comes near her young, then drives them off: a giraffe only warns', () => {
+    for (const [t, fights] of [['bear', true], ['leopard', true], ['elephant', true], ['bison', true], ['gorilla', true], ['cheetah', true], ['rhino', true], ['jaguar', true], ['giraffe', false]] as const) {
       const s = setup(), { mother, child } = s.family(t);
       child.noAi = true;
       s.p.x = child.x + 2.4; s.p.z = child.z;
@@ -244,7 +246,7 @@ describe('protecting them', () => {
 describe('experience', () => {
   it('the stronger the animal, the more; nothing for its young', () => {
     const s = setup(), xp = (t: WildType) => s.server.mobs.xpReward(s.add(t, 0.5));
-    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 14, tiger: 16, leopard: 9, cheetah: 8, bear: 18, elephant: 28, giraffe: 11, gorilla: 19, hyena: 4, bison: 19, hippo: 20, crocodile: 18, shark: 18 });
+    expect(Object.fromEntries(WILD_TYPES.map((t) => [t, xp(t)]))).toEqual({ lion: 14, tiger: 16, leopard: 9, cheetah: 8, bear: 18, elephant: 28, giraffe: 11, gorilla: 19, hyena: 4, bison: 19, hippo: 20, crocodile: 18, shark: 18, rhino: 25, jaguar: 13, anaconda: 13, orca: 30, eagle: 6, blue_whale: 63 });
     expect(s.server.mobs.xpReward(s.family('lion').child)).toBe(0);
     for (let i = 0; i < 40; i++) expect(s.server.mobs.xpReward(s.add('cow', 9.5))).toBeLessThanOrEqual(3);
   });

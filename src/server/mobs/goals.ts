@@ -44,7 +44,7 @@ export interface MobEnv {
   rage?(): boolean;
   raging?(m: Mob): void;
   /** Something a client should show: a sound, an animation. */
-  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient' | 'special'): void;
+  event(m: Mob, event: 'eatGrass' | 'attack' | 'hop' | 'eatItem' | 'roll' | 'sneeze' | 'sulk' | 'croak' | 'fed' | 'tameFail' | 'spit' | 'pulse' | 'tongue' | 'heart' | 'love' | 'happy' | 'angry' | 'work' | 'warn' | 'swoop' | 'ambient' | 'special' | 'spout' | 'breach'): void;
   /** A sound of its own, from where it is. */
   sound(m: Mob, name: SoundName, volume?: number, pitch?: number): void;
   /** Leave experience at a spot. */

@@ -2,7 +2,7 @@
 import numpy as np
 from dsp import SR, at, fades, filt, mix, noise
 from recipe import E, group
-from animals import V, hooves, paws
+from animals import V, _clicks, hooves, paws
 
 group('wildlife', 'friendly')
 
@@ -183,3 +183,119 @@ E('entity.vehicle.crash', 3, 'og:metal-impact-sounds/* r=.8 d=.5 lp=4500', 'mw:w
 E('entity.vehicle.scrape', 2, 'og:scrapes/scrape-[12] r=.8 d=.7 lp=3500', d=0.7, f=0.25, L=-17)
 E('entity.vehicle.break', 2, 'og:metal-impact-sounds/* r=.6 d=.8 lp=4000', 'mw:wood_breaking_01 g=-2 r=.8 rj=.06', d=0.9, f=0.3, hp=50, L=-13)
 E('entity.vehicle.place', 2, 'wt:splash_0[2] r=.75 rj=.06', 'og:metal-impact-sounds/* g=-10 r=.7 d=.3 lp=3000', d=0.8, f=0.3, L=-15)
+
+
+# ---- Rhinos, jaguars, anacondas, orcas, eagles, blue whales ----
+V('rhino', 'ambient', 4, 'oc:HMNBrth_MaleBreathing_OS_01 #2-5 g=-2 r=.62 d=.7 lp=2600', 'cr:grunt_0[15] g=-7 r=.55 rj=.06 lp=1500', d=0.95, f=0.3, hp=45, L=-18)
+V('rhino', 'warning', 3, 'an:animalia_horse_idle.2 r=.52 rj=.05 d=.8 lp=3000', _roar(58, 96, 1.2, .7, 1010), 'oc:FEETHmn_ShoeDirtWalk_OS_0[13] g=-2 r=.6 at=.85', d=1.4, f=0.35, L=-12, hp=42)
+V('rhino', 'attack', 3, 'oc:FGHTImpt_PunchHarder_OS_0* r=.62 d=.45 hp=50', 'an:animalia_pig_hurt g=-3 r=.42 d=.5 lp=1800', d=0.6, f=0.2, L=-12, hp=45)
+V('rhino', 'hurt', 3, 'an:animalia_pig_hurt r=.4 rj=.06 lp=2200', _roar(80, 60, .5, .7, 1020), d=0.6, f=0.2, hp=45)
+V('rhino', 'death', 2, 'an:animalia_pig_death r=.36 rj=.04 lp=2000', _roar(72, 34, 1.7, .7, 1030), d=1.8, f=0.7, hp=40)
+paws('rhino', r=.6, soft=-2, L=-14)
+
+# A jaguar saws and grunts, deeper and shorter than a leopard.
+V('jaguar', 'ambient', 4, 'og:monster-snarls/monsters-snarls-3_0 #1-4 r=.68 rj=.05 lp=2000 d=1', 'og:cat-purr-meow/cat_purractive_loop g=-8 @.5-3 r=1.15 d=1.2', d=1.3, f=0.3, hp=50, L=-16)
+V('jaguar', 'warning', 3, _roar(105, 190, 1.25, .95, 1040), 'og:monster-snarls/monsters-snarls-3_0 #1-3 g=-1 r=.8 d=1.2 lp=4200', d=1.35, f=0.4, L=-12, hp=60)
+V('jaguar', 'attack', 3, 'og:monster-snarls/monster-snarl-attack #2-4 r=1 d=.55 lp=5000', 'og:dog-o-sfx/chomp g=-4 r=.8 rj=.06', d=0.55, f=0.18, L=-13, hp=70)
+V('jaguar', 'hurt', 3, 'og:monster-snarls/monster-snarl-5 #2-4 r=1.05 d=.45 lp=5000', 'vl:mobs_mc_ocelot_hurt g=-8 r=.6 lp=4000', d=0.5, f=0.2, hp=70)
+V('jaguar', 'death', 2, 'og:monster-snarls/monster-snarls_0 #1-2 r=.78 rj=.04 lp=3000', 'vl:mobs_mc_ocelot_hurt g=-9 r=.45 lp=3500', d=1.3, f=0.5, hp=55)
+paws('jaguar', r=.82, soft=2)
+
+V('anaconda', 'ambient', 3, _HISS(1.2, 5200, 1050), d=1.25, f=0.4, hp=300, L=-21)
+V('anaconda', 'warning', 3, _HISS(1.8, 7000, 1060), 'vl:mobs_mc_cat_hiss g=-6 r=.75 lp=6000', d=1.8, f=0.5, L=-13, hp=250)
+V('anaconda', 'attack', 3, _HISS(.4, 6500, 1070), 'og:dog-o-sfx/chomp r=.95 rj=.07', d=0.5, f=0.18, L=-13, hp=80)
+V('anaconda', 'hurt', 3, _HISS(.5, 6000, 1080), 'og:small-dino-raspy-calls/small_dino_raspy_calls #1-3 g=-7 r=.9 d=.4 lp=4000', d=0.5, f=0.2, hp=150)
+V('anaconda', 'death', 2, _HISS(1.8, 3800, 1090), _roar(64, 36, 1.4, .8, 1100), d=1.8, f=0.8, hp=60)
+
+
+def _slither(i):
+    """Scales over earth: a dry rustle that swells and passes."""
+    d = .42
+    x = filt(noise(d, 1110 + i), 'band', (900, 5200)) * (1 + .8 * np.sin(2 * np.pi * (17 + i) * np.linspace(0, d, int(d * SR))))
+    return fades(x, .14, .24) * .3
+
+
+V('anaconda', 'step', 4, _slither, d=0.42, f=0.15, L=-24, hp=300)
+
+
+def _moan(f, d, seed, pulse=0., air=.1):
+    """A whale far off in the sea: one long note that bends along the points in `f`, the sea's own echo behind it."""
+    def make(i):
+        rng = np.random.default_rng(seed + i)
+        n = int(d * SR)
+        t = np.linspace(0, 1, n)
+        k = 1 + .09 * rng.uniform(-1, 1)
+        w = np.interp(np.arange(n), np.linspace(0, n, 9), rng.uniform(-1, 1, 9))
+        g = np.interp(t, np.linspace(0, 1, len(f)), f) * k * (1 + .018 * w)
+        ph = 2 * np.pi * np.cumsum(filt(g - g[0], 'low', 8) + g[0]) / SR
+        x = sum(np.sin(ph * h) * a for h, a in zip(range(1, 7), (1, .55, .3, .17, .1, .05)))
+        if pulse:
+            x *= 1 - .55 * (.5 + .5 * np.sin(2 * np.pi * pulse * t * d))
+        x += filt(noise(d, seed + i), 'low', 500) * air
+        env = np.minimum(1, t / .16) * np.minimum(1, (1 - t) / .3)
+        x = x * env
+        return mix(x * .3, at(filt(x, 'low', 700) * .12, .23), at(filt(x, 'low', 450) * .08, .51))
+    return make
+
+
+def _call(i, up=False):
+    """An orca: a squeal that is pulsed so fast that it sounds like a voice, with a jump in it."""
+    rng = np.random.default_rng(1200 + i)
+    d = [.75, .6, .9, .7, .8][i % 5]
+    n = int(d * SR)
+    t = np.linspace(0, 1, n)
+    f = np.interp(t, [0, .12, .5, .55, .85, 1], [[520, 900, 980, 1500, 1420, 900], [700, 1250, 1100, 820, 900, 1300], [600, 760, 820, 1750, 1900, 1200], [950, 1350, 1300, 1000, 760, 620], [560, 700, 1150, 1250, 1700, 1800]][(i + up) % 5]) * (1 + .03 * rng.uniform(-1, 1))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    x = sum(np.sin(ph * h) / h ** .7 for h in range(1, 7)) * (1 + .35 * np.sin(ph / 6))
+    return filt(x * np.minimum(1, t / .06) * np.minimum(1, (1 - t) / .2), 'band', (450, 7500)) * .13
+
+
+def _blow(d, low, seed):
+    """Breath at the surface: a burst through a hole as wide as an arm, and a rain of drops after it."""
+    def make(i):
+        n = int(d * SR)
+        t = np.linspace(0, 1, n)
+        x = filt(noise(d, seed + i), 'band', (low, 3200)) * np.minimum(1, t / .02) * np.exp(-t * 5.5)
+        y = filt(noise(d, seed + 50 + i), 'high', 3500) * np.minimum(1, t / .25) * (1 - t) ** 2 * .25
+        return (x + y) * .5
+    return make
+
+
+V('orca', 'ambient', 5, _call, lambda i: at(_clicks(i + 40, 12, .03, .014), .5) * .7, d=1.05, f=0.3, L=-17, rv=(.8, .35))
+V('orca', 'warning', 3, lambda i: _call(i, True), lambda i: at(_call(i + 2), .45), lambda i: _clicks(i + 60, 40, .016, .009) * .8, d=1.45, f=0.4, L=-12, rv=(.7, .3))
+V('orca', 'attack', 3, 'og:dog-o-sfx/chomp r=.72 rj=.06', 'wt:splash_0[1357] g=-4 r=.8 d=.6 lp=5000', lambda i: _call(i + 3) * .5, d=0.75, f=0.25, L=-12, hp=60)
+V('orca', 'hurt', 3, lambda i: _call(i + 1)[:int(.45 * SR)], 'oc:FGHTImpt_PunchRegular_OS_0* g=-4 r=.75 d=.3 lp=2000', d=0.5, f=0.2, hp=70)
+V('orca', 'death', 2, _moan((900, 760, 420, 260), 1.6, 1210, 0, .05), 'wt:splash_0[1357] g=-6 r=.6 d=1.2 lp=2600', d=1.8, f=0.7, hp=50)
+V('orca', 'spout', 3, _blow(1.1, 260, 1220), d=1.1, f=0.4, L=-14, hp=120)
+
+V('blue_whale', 'ambient', 4, lambda i: _moan([(62, 60, 58, 44), (74, 88, 84, 60), (52, 50, 66, 64), (90, 72, 58, 50)][i], 3.6, 1230, 0, .12)(i), lambda i: _moan((124, 120, 110, 90), 3.6, 1240, 0, 0)(i) * .35, d=4.0, a=0.3, f=1.2, L=-14, hp=34, rv=(1.2, .4))
+V('blue_whale', 'warning', 2, _moan((48, 70, 120, 96, 52), 3.2, 1250, 9, .2), _roar(38, 70, 2.8, .4, 1260), d=3.4, f=1.0, L=-11, hp=32, rv=(1.0, .35))
+V('blue_whale', 'attack', 3, 'wt:splash_0[1357] r=.45 rj=.05 d=1.4 lp=3000', 'oc:FGHTImpt_PunchHarder_OS_0* r=.45 d=.6 lp=1200', d=1.4, f=0.5, L=-10, hp=35)
+V('blue_whale', 'hurt', 3, _moan((90, 130, 104), 1.1, 1270, 0, .1), 'oc:FGHTImpt_PunchRegular_OS_0* g=-5 r=.55 d=.4 lp=1200', d=1.3, f=0.5, hp=38, rv=(.8, .3))
+V('blue_whale', 'death', 2, _moan((110, 84, 60, 44, 34), 4.2, 1280, 0, .15), d=4.6, f=1.6, L=-12, hp=30, rv=(1.4, .4))
+V('blue_whale', 'spout', 3, _blow(2.1, 130, 1290), 'wt:splash_0[69] g=-8 r=.6 at=.7 lp=4000', d=2.2, f=0.8, L=-11, hp=60)
+
+
+def _kleek(i, notes, first, last, top, seed):
+    """An eagle: thin, piping notes in a run, each a little drop in pitch."""
+    rng = np.random.default_rng(seed + i)
+    out, t0 = [], 0.
+    for j in range(notes):
+        d = (.16 if j == 0 else .085) * rng.uniform(.9, 1.1)
+        n = int(d * SR)
+        t = np.linspace(0, 1, n)
+        f = top * (1 - .05 * j / notes) * (1.12 - .3 * t) * rng.uniform(.97, 1.03)
+        ph = 2 * np.pi * np.cumsum(f) / SR
+        x = (np.sin(ph) + .4 * np.sin(2 * ph) + .16 * np.sin(3 * ph)) * (1 + .3 * np.sin(2 * np.pi * 190 * t * d)) + filt(noise(d, seed + i * 20 + j), 'band', (2000, 7000)) * .25
+        out.append(at(x * np.sin(np.pi * t) ** .55 * .26, t0))
+        t0 += first + (last - first) * j / max(1, notes - 1)
+    return mix(*out)
+
+
+V('eagle', 'ambient', 4, lambda i: _kleek(i, 5 + i % 3, .2, .1, 2900, 1300), d=1.1, f=0.2, L=-17, hp=500, rv=(.9, .3))
+V('eagle', 'warning', 3, lambda i: _kleek(i, 9, .13, .075, 3300, 1310), d=1.15, f=0.2, L=-13, hp=500, rv=(.8, .25))
+V('eagle', 'attack', 3, lambda i: _kleek(i, 2, .12, .1, 3500, 1320), 'og:dragon-flap-0/dragonflap #1-2 g=-3 r=1.7 d=.25 dr=2', d=0.4, L=-14, hp=200)
+V('eagle', 'hurt', 3, lambda i: _kleek(i, 2, .09, .09, 2700, 1330), 'og:crow-caw/crow_caw g=-7 r=1.4 rj=.06 lp=6000', d=0.35, L=-15, hp=300)
+V('eagle', 'death', 2, lambda i: _kleek(i, 4, .16, .26, 2300, 1340), 'og:crow-caw/crow_caw g=-6 r=.95 lp=5000', d=1.0, f=0.3, hp=250)
+V('eagle', 'fly', 4, 'og:dragon-flap-0/dragonflap #1-2 r=1.55 d=.22 dr=2', 'kr:cloth4 g=-4 r=1.1 d=.2', d=0.24, L=-19)
+V('eagle', 'step', 3, 'mw:wood_cracking_0* r=1.5 d=.05 lp=5000', d=0.06, f=0.03, L=-22)

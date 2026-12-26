@@ -23,8 +23,8 @@ function* inLine(server: GameServer, p: ServerPlayer): Generator<{ f: Fighter; p
   const ex = p.x, ey = p.y + eyeHeight(p.sneaking, p.prone), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
   const wall = clipBlocks(server.world, ex, ey, ez, dx * reach, dy * reach, dz * reach), far = wall ? wall.t * reach : reach, M = SPEAR_MARGIN;
   const out: { f: Fighter; t: number; part?: DragonPart }[] = [];
-  const meet = (f: Fighter, half: number, height: number, part?: PartBox) => {
-    const { x, y, z } = part ?? f;
+  const meet = (f: Fighter, half: number, height: number, part?: PartBox, at?: { x: number; y: number; z: number }) => {
+    const { x, y, z } = part ?? at ?? f;
     const from = rayBox(ex, ey, ez, dx, dy, dz, x - half - M, y - M, z - half - M, x + half + M, y + height + M, z + half + M);
     if (!from || from.t > far) return;
     // Whose body ends before the point begins is too close to be hit.
@@ -32,7 +32,7 @@ function* inLine(server: GameServer, p: ServerPlayer): Generator<{ f: Fighter; p
     if (back && 16 - back.t < least) return;
     out.push({ f, t: from.t, ...(part ? { part: part.part } : {}) });
   };
-  for (const m of server.mobs.touching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) { if (m.dragon) for (const b of partsOf(m)) meet(m, b.width / 2, b.height, b); else meet(m, m.width / 2, m.height); }
+  for (const m of server.mobs.reaching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) { if (m.dragon) for (const b of partsOf(m)) meet(m, b.width / 2, b.height, b); else { meet(m, m.width / 2, m.height); for (const s of m.stretches) meet(m, s.half, m.height, undefined, { x: m.x - Math.sin(m.yaw) * s.ahead, y: m.y, z: m.z - Math.cos(m.yaw) * s.ahead }); }; }
   if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator' && !server.rules?.allied?.(p.id, o.id)) meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking, o.prone));
   // (Of a dragon only what the point meets first.)
   const met = new Set<Fighter>();

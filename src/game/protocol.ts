@@ -323,6 +323,8 @@ export type MobEvent = 'shoot' | 'hurt' | 'death' | 'attack' | 'ambient' | 'eatG
   | 'spit'
   /** One of the wildlife begins its special attack. */
   | 'special'
+  /** A whale's breath at the surface, and its fall back into the sea after a leap. */
+  | 'spout' | 'breach'
   /** A ghast is about to shoot; an enderman is somewhere else all at once. */
   | 'warn' | 'blink'
   /** A zombie turned into a drowned, or a husk into a zombie (vanilla level events 1040 and 1041). */
