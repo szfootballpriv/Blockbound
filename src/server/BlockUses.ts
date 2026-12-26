@@ -37,6 +37,7 @@ export class BlockUses {
   use(p: ServerPlayer, x: number, y: number, z: number, face: number, across: number | undefined, hand: Hand): boolean | null {
     const id = this.s.world.getBlock(x, y, z), held = p.inventory.selectedStack();
     if (!blockAnswers(id, held?.item ?? null, face)) return null;
+    if (id === B.DRAGON_EGG) { this.s.eggLeaps(x, y, z); return true; }
     if (B.ST_STATE[id]) return this.more.use(p, x, y, z, face);
     if (B.SIGN_STATE[id]) return this.sign(p, x, y, z, held);
     const kept = this.s.blockEntities.keptAt(x, y, z);

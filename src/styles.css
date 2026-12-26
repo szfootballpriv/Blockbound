@@ -693,6 +693,7 @@ body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + e
 .rarity-epic { color: #ff55ff; }
 .named { font-style: italic; }
 .lore { color: #a8a8a8; }
+.lore.white { color: #fff; }
 .curse { color: #ff5555; }
 .applies { color: #5555ff; }
 .boon { color: #5555ff; }

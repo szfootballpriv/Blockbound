@@ -128,7 +128,7 @@ export function fluidFlow(world: World, x: number, y: number, z: number): [numbe
  */
 /** Blocks that fall when nothing holds them up (vanilla FallingBlock: sand, red sand, gravel). */
 export const GRAVITY = new Uint8Array(BLOCK_COUNT);
-for (const b of BLOCKS) if (/:(sand|red_sand|gravel|suspicious_(sand|gravel)(_\d)?)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
+for (const b of BLOCKS) if (/:(sand|red_sand|gravel|suspicious_(sand|gravel)(_\d)?|dragon_egg)$/.test(b.name) || ANVIL_WEAR[b.id] >= 0) GRAVITY[b.id] = 1;
 
 /** Can a falling block move into this cell (vanilla FallingBlock.isFree: air, fire, fluids, replaceable plants)? */
 export function isFree(id: number): boolean {
@@ -472,6 +472,12 @@ export class EntityManager {
     this.spawnItem(e.x, e.y, e.z, { item: e.item, count: 1 });
   }
 
+  /** Something lying there is destroyed; what was in it falls out (vanilla ItemUtils.onContainerDestroyed). */
+  destroyed(e: ItemEntity): void {
+    this.remove(e);
+    for (const s of e.stack.contents ?? []) if (s) this.spawnItem(e.x, e.y, e.z, copyStack(s));
+  }
+
   /** Do things alike that lie together become one? */
   merging = true;
 
@@ -496,7 +502,7 @@ export class EntityManager {
       e.health -= hurt;
       if (e.health <= 0) {
         this.burnedThisTick.push(e.x, e.y + ITEM_HALF, e.z);
-        this.remove(e);
+        this.destroyed(e);
         return;
       }
       if (inLava) { e.vx = (this.rand() - this.rand()) * 0.2; e.vy = 0.2; e.vz = (this.rand() - this.rand()) * 0.2; }

@@ -13,6 +13,7 @@ import { ChestMenu, CraftingMenu, FurnaceMenu, MerchantMenu, MountMenu, Stonecut
 import type { Mob } from '../server/mobs/Mob';
 import { AnvilMenu, BrewingMenu, CartographyMenu, EnchantingMenu, GrindstoneMenu, LoomMenu, SmithingMenu } from '../server/stationMenus';
 import * as B from '../world/blocks';
+import { lidFree } from '../world/boxLid';
 import type { World } from '../world/World';
 
 /** What the bag has to know of the game, and tells it. */
@@ -310,7 +311,7 @@ export class Bag {
     switch (s.kind) {
       case 'inventory': return new CraftingMenu(o, 2);
       case 'crafting': return new CraftingMenu(o, 3);
-      case 'chest': return new ChestMenu(o, [{ items: s.slots.map(() => null), version: 0, removed: false }], yes, nothing, s.title);
+      case 'chest': return new ChestMenu(o, [{ items: s.slots.map(() => null), version: 0, removed: false }], yes, nothing, s.title, s.picky);
       case 'furnace': return new FurnaceMenu(o, new Furnace(0, 0, 0, s.title === 'Smoker' ? 'smoker' : s.title === 'Blast Furnace' ? 'blast_furnace' : 'furnace'), yes);
       case 'stonecutter': return new StonecutterMenu(o, yes);
       case 'grindstone': return new GrindstoneMenu(o, yes, works('grind'));
@@ -338,12 +339,12 @@ export class Bag {
 }
 
 /** The screen of a block: empty; the place its contents are remembered by; and where its lid creaks, if it has one. */
-export interface Screen { at: string; menu: MenuSnapshot; lid?: { kind: 'chest' | 'barrel'; x: number; y: number; z: number } }
+export interface Screen { at: string; menu: MenuSnapshot; lid?: { kind: 'chest' | 'barrel' | 'shulker_box'; x: number; y: number; z: number } }
 /** The screen a click on a block opens; null if it opens none here. */
 export function screenOf(world: World, x: number, y: number, z: number): Screen | null {
   const id = world.getBlock(x, y, z), kind = B.getBlock(id).menu;
   const slots = (n: number): (ItemStack | null)[] => new Array(n).fill(null);
-  const of = (m: Omit<MenuSnapshot, 'id'>, lid?: 'chest' | 'barrel', cells: [number, number][] = [[x, z]]): Screen => {
+  const of = (m: Omit<MenuSnapshot, 'id'>, lid?: 'chest' | 'barrel' | 'shulker_box', cells: [number, number][] = [[x, z]]): Screen => {
     const mid = (k: 0 | 1) => cells.reduce((n, c) => n + c[k], 0) / cells.length + 0.5;
     return { at: `${cells[0][0]},${y},${cells[0][1]}`, menu: { id: 0, ...m }, ...(lid ? { lid: { kind: lid, x: mid(0), y: y + 0.5, z: mid(1) } } : {}) };
   };
@@ -356,6 +357,7 @@ export function screenOf(world: World, x: number, y: number, z: number): Screen 
       return of({ kind, slots: slots(27 * cells.length) }, 'chest', cells);
     }
     case 'barrel': return of({ kind: 'chest', title: 'Barrel', slots: slots(27) }, 'barrel');
+    case 'shulker': return lidFree(world, x, y, z, id) ? of({ kind: 'chest', title: 'Shulker Box', picky: true, slots: slots(27) }, 'shulker_box') : null;
     case 'hopper': return of({ kind: 'chest', title: 'Item Hopper', slots: slots(5) });
     case 'dispenser': return of({ kind: 'chest', title: B.RS_STATE[id]!.kind === 'dropper' ? 'Dropper' : 'Dispenser', slots: slots(9) });
     case 'furnace': { const f = B.furnaceKind(id); return of({ kind, ...(f === 'furnace' ? {} : { title: f === 'smoker' ? 'Smoker' : 'Blast Furnace' }), slots: slots(3), burn: 0, cook: 0 }); }

@@ -6,6 +6,7 @@ import { biomeById, isColdAt } from '../world/biomes';
 import { RANDOM_TICKING } from '../world/restless';
 import { SAME } from '../world/signals';
 import { canSurvive, vineFamily } from '../world/rules';
+import { growFlower } from '../world/chorus';
 import { CURRENT, columnOver, raiseColumn } from '../world/bubbles';
 import { reactLava, tickDelay, tickFluid } from '../world/fluids';
 import { Random } from '../world/gen/random';
@@ -23,7 +24,7 @@ for (const s of [B.PUMPKIN_STEMS, B.MELON_STEMS]) for (const id of s.ages) RANDO
 for (const id of [B.GRASS_BLOCK, B.ICE, B.SNOW, B.SUGAR_CANE, B.CACTUS, B.BAMBOO_SAPLING, ...B.LAVA_LEVELS, ...B.TURTLE_EGGS.flat()]) RANDOM_TICKING[id] = 1;
 B.BAMBOO_STATE.forEach((s, id) => { if (!s!.done) RANDOM_TICKING[id] = 1; });
 for (const [s0, s1] of Object.values(B.SAPLINGS)) RANDOM_TICKING[s0] = RANDOM_TICKING[s1] = 1;
-for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
+for (const id of [...B.FARMLAND, ...B.WHEAT.slice(0, 7), ...B.CARROTS.slice(0, 7), ...B.POTATOES.slice(0, 7), ...B.SWEET_BERRY_BUSH.slice(0, 3), ...B.NETHER_WART.slice(0, 3), B.WEEPING_VINES.tip, B.TWISTING_VINES.tip, ...B.CHORUS_FLOWERS.slice(0, 5), B.CRIMSON.nylium, B.WARPED.nylium, B.NETHER_PORTAL_X, B.NETHER_PORTAL_Z]) RANDOM_TICKING[id] = 1;
 for (const id of B.COPPER_NEXT.keys()) RANDOM_TICKING[id] = 1;
 /** Buttons and pressure plates that are down. */
 const isSwitch = (id: number): boolean => { const s = B.SHAPE_STATE[id]; return (s?.kind === 'button' || s?.kind === 'plate') && s.pressed; };
@@ -91,6 +92,8 @@ export class WorldSim {
   onSwitch: ((x: number, y: number, z: number) => void) | null = null;
   /** A nest that grew with its tree gets its bees. */
   /** Copper is out in the weather. */
+  /** A chorus flower grew, or was too old to. */
+  onChorus: ((x: number, y: number, z: number, did: 'grew' | 'died') => void) | null = null;
   onCopper: ((x: number, y: number, z: number, id: number) => void) | null = null;
   /** Something changed beside a sponge, or it was put down. */
   onSponge: ((x: number, y: number, z: number, id: number) => void) | null = null;
@@ -189,7 +192,7 @@ export class WorldSim {
       const kind = FLUID_KIND[id];
       // Sand and gravel with nothing under them fall 2 ticks later (vanilla FallingBlock.onPlace / updateShape).
       if (GRAVITY[id]) {
-        if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, 2);
+        if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, id === B.DRAGON_EGG ? 5 : 2);
         continue;
       }
       if (id === B.SPONGE || id === B.WET_SPONGE) this.onSponge?.(nx, ny, nz, id);
@@ -463,6 +466,12 @@ export class WorldSim {
     if (berry >= 0) {
       // vanilla SweetBerryBushBlock.randomTick: 1 in 5 with light 9 or more above it.
       if (berry < 3 && this.rng.nextInt(5) === 0 && this.localLight(x, y + 1, z) >= 9) w.setBlock(x, y, z, B.SWEET_BERRY_BUSH[berry + 1]);
+      return;
+    }
+    const chorus = B.stOf(id, 'chorus_flower');
+    if (chorus) {
+      const did = growFlower({ get: (a, b, c) => w.getBlockOr(a, b, c, B.STONE), set: (a, b, c, to) => { w.setBlock(a, b, c, to); } }, x, y, z, chorus.age, this.rng, MAX_Y - 1);
+      if (did) this.onChorus?.(x, y, z, did);
       return;
     }
     if (B.COPPER_NEXT.has(id)) { this.onCopper?.(x, y, z, id); return; }

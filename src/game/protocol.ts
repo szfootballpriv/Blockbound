@@ -62,6 +62,8 @@ export interface MenuSnapshot {
   mob?: number;
   /** What it is called, where its kind does not say (a barrel, a smoker, a villager's trade). */
   title?: string;
+  /** A shulker box: no other goes into it. */
+  picky?: true;
   /** Stonecutters and looms: what the stone can be cut to or the patterns there are, and which is chosen (-1: none). */
   cuts?: string[];
   picked?: number;
@@ -130,6 +132,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'dye' | 'eggThrow' | 'thrownBreak'
   /** Someone or something is suddenly here, or gone from here. */
   | 'blink'
+  /** Something was here a moment ago and is now `id` ("dx,dy,dz") further: motes along the way. */
+  | 'leap'
   /** Someone comes through a gateway of the End, and one opens; a dragon that is not there yet can be heard; an eye was the last in a portal's frame. */
   | 'gateway' | 'gatewayOpens' | 'dragonGrowl' | 'portalOpens' | 'breathBursts'
   /** A zombie bangs on a wooden door, and breaks it down (vanilla entity.zombie.attack_wooden_door / break_wooden_door). */

@@ -21,6 +21,7 @@ const RULES: [RegExp, number | ((m: RegExpMatchArray) => number)][] = [
   [/^(\w+?)_terracotta$/, (m) => 36 + COLOURS.indexOf(m[1])],
   [/^terracotta$/, MAP.orange],
   [/^(white|orange|magenta|light_blue|yellow|lime|pink|gray|light_gray|cyan|purple|blue|brown|green|red|black)_(wool|carpet|concrete|concrete_powder|bed|shulker_box|stained_glass)$/, (m) => cloth(m[1])],
+  [/^end_stone_brick/, MAP.sand], [/^purpur_/, MAP.magenta], [/^(chorus_plant|chorus_flower.*|shulker_box.*)$/, MAP.purple], [/^(dragon_egg|end_portal|end_gateway)$/, MAP.black], [/^(\w+?)_shulker_box_\w+$/, (m) => cloth(m[1])], [/^(end_rod|dragon_head)/, 0],
   [/^(water|bubble_column|kelp|kelp_plant|seagrass|tall_seagrass)$/, MAP.water],
   [/^lava$|^fire$|^soul_fire$|^tnt$|^redstone_block$/, MAP.fire],
   [/^warped_wart_block$/, 58], [/^crimson_nylium$/, 52], [/^warped_nylium$/, 55],

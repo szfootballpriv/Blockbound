@@ -1,4 +1,4 @@
-import { BEDROCK, CAMPFIRE_STATE, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { BEDROCK, CAMPFIRE_STATE, DRAGON_EGG, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe } from '../inventory/recipes';
@@ -38,7 +38,7 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
   if (sign) return !(sign.hanging && face === 3 && held?.endsWith('_hanging_sign'));
   if (IS_SHELF[id]) return getBlock(id).facing === SIDE[face];
   if (CAMPFIRE_STATE[id]) return held !== null && cooksOver(held) !== null;
-  if (id === JUKEBOX) return true;
+  if (id === JUKEBOX || id === DRAGON_EGG) return true;
   const st = ST_STATE[id];
   switch (st?.kind) {
     case 'pot': return st.plant !== '' || pots(held) !== null;

@@ -4,6 +4,7 @@ import { MAX_Y } from '../world/constants';
 import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
+import { DX, DY, DZ, wayOf } from '../world/signals';
 import { ATTACH_STEP, canSurvive, fullCube, partnerOf, sturdyBottom, vineForSide } from '../world/rules';
 
 /**
@@ -68,6 +69,8 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     if (id === null) return 'needs support';
     if (id >= 0) def = BLOCKS[id];
   }
+  // vanilla ShulkerBoxBlock: its lid is on the side away from what was clicked.
+  if (B.IS_SHULKER_BOX[def.id]) def = BLOCKS[B.FACING_OF[def.id]![FACE_WAY[face]]!];
   const sign = B.SIGN_STATE[def.id], banner = B.BANNER_STATE[def.id];
   if (sign || banner) {
     const at = sign?.hanging ? hangingSign(world, tx, ty, tz, face, p, sign.wood) : upright(world, tx, ty, tz, face, p, sign ? (on, turn, side) => B.blockIdByName(`blockbound:${sign.wood}_${on === 'wall' ? `wall_sign_${side}` : turn ? `sign_${turn}` : 'sign'}`) : (on, turn) => B.bannerBlock({ colour: banner!.colour, on, turn }));
@@ -120,7 +123,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
     const facing = Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south');
     def = BLOCKS[B.FACING_OF[def.id]?.[facing] ?? furnaceFacing(facing)];
-  } else if (B.FACING_OF[def.id] && (!st || st.kind === 'frame' || st.kind === 'vault' || st.kind === 'decorated_pot')) {
+  } else if (B.FACING_OF[def.id] && !B.IS_SHULKER_BOX[def.id] && (!st || st.kind === 'frame' || st.kind === 'vault' || st.kind === 'decorated_pot')) {
     // So do looms, stonecutters, grindstones and barrels; a barrel put down looking down stands up (vanilla getNearestLookingDirection).
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw), way = B.FACING_OF[def.id]!;
     const steep = way.up !== undefined && Math.abs(Math.sin(p.pitch)) > Math.cos(p.pitch) * Math.max(Math.abs(lx), Math.abs(lz));
@@ -175,6 +178,9 @@ export const OPPOSITE: Record<B.Horizontal, B.Horizontal> = { north: 'south', so
 /** The side a face of a block is on (null: its top or bottom). */
 const FACE_SIDE = ['east', 'west', null, null, 'south', 'north'] as const;
 
+/** The way out of a face. */
+const FACE_WAY: readonly B.Way[] = ['east', 'west', 'up', 'down', 'south', 'north'];
+
 /** The sixteenth of a turn in which something looks at whoever puts it down (vanilla RotationSegment). */
 export const turnTo = (yaw: number): number => Math.round(-yaw * 8 / Math.PI) & 15;
 /** The four sides, the way someone looks first. */
@@ -219,6 +225,11 @@ function structural(world: World, p: Placer, st: B.StState, x: number, y: number
     case 'bell': return B.stBlock({ kind: 'bell', on: face === 2 ? 'floor' : face === 3 ? 'ceiling' : 'wall', facing: side ?? lookOf(p.yaw) });
     case 'skull': return B.stBlock(side ? { ...st, on: 'wall', turn: B.TURN_OF[side] } : { ...st, on: 'floor', turn: turnTo(p.yaw) });
     case 'sculk_vein': return B.stBlock({ kind: 'sculk_vein', side: side ? OPPOSITE[side] : face === 2 ? 'down' : 'up' });
+    // vanilla EndRodBlock: it points out of the face; on the tip of another it turns round, so that the two meet.
+    case 'end_rod': {
+      const facing = FACE_WAY[face], d = wayOf(facing), on = B.stOf(world.getBlock(x - DX[d], y - DY[d], z - DZ[d]), 'end_rod');
+      return B.stBlock({ kind: 'end_rod', facing: on?.facing === facing ? TURNED[facing] : facing });
+    }
     default: return -1;
   }
 }

@@ -73,7 +73,8 @@ function lookOf(id: number): BlockLook {
     case 'shrieker': return { name: item, props: str({ shrieking: st.shrieking, can_summon: st.summons }) };
     case 'candle': return { name: item, props: str({ candles: st.count, lit: st.lit }) };
     case 'bulb': return { name: item, props: str({ lit: st.lit, powered: st.powered }) };
-    case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_skull`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
+    case 'shulker_box': return { name: item, props: { facing: st.facing } };
+    case 'skull': return st.on === 'wall' ? { name: `${st.skull}_wall_${/_head$/.test(item) ? 'head' : 'skull'}`, props: { facing: TURNED[st.turn] } } : { name: item, props: { rotation: String(st.turn) } };
     default: { const { kind, ...props } = st as { kind: string }; void kind; return { name: item, props: str(props) }; }
   }
   const sh = SHAPE_STATE[id];
@@ -123,7 +124,7 @@ const USUAL: Record<string, string> = { facing: 'north', half: 'bottom', lit: 'f
 const DEFAULTS = new Map<string, number>();
 for (const [name, ids] of KINDS) {
   // As close as possible to vanilla's default; torches burn, and hoppers and barrels keep their own way to face.
-  const want = { ...USUAL, ...(/torch|campfire/.test(name) ? { lit: 'true' } : {}), ...(name === 'hopper' ? { facing: 'down' } : name === 'barrel' ? { facing: 'north' } : {}), ...(/door$|^tall_|fern|lilac|bush|peony/.test(name) && !/trapdoor/.test(name) ? { half: 'lower' } : {}), ...(/chest$/.test(name) ? { type: 'single' } : name === 'piston_head' ? { type: 'normal' } : {}) } as Record<string, string>;
+  const want = { ...USUAL, ...(/torch|campfire/.test(name) ? { lit: 'true' } : {}), ...(name === 'hopper' ? { facing: 'down' } : name === 'barrel' ? { facing: 'north' } : /shulker_box$|^end_rod$/.test(name) ? { facing: 'up' } : {}), ...(/door$|^tall_|fern|lilac|bush|peony/.test(name) && !/trapdoor/.test(name) ? { half: 'lower' } : {}), ...(/chest$/.test(name) ? { type: 'single' } : name === 'piston_head' ? { type: 'normal' } : {}) } as Record<string, string>;
   let best = ids[0], most = -Infinity;
   for (const id of ids) {
     let n = 0;

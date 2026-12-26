@@ -1,8 +1,8 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { AIR, BLOCKS, MOVING, RS_STATE, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
-import { copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
+import { AIR, BLOCKS, IS_SHULKER_BOX, MOVING, RS_STATE, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
+import { cleanName, copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
 import { BrewingStand, type SavedBrewer } from './brewingStand';
@@ -169,7 +169,7 @@ export class Furnace {
 
 export const CHEST_SIZE = 27;
 
-export interface SavedChest { type: 'chest'; x: number; y: number; z: number; items: (ItemStack | null)[]; /** Of a hopper: ticks until it moves the next thing. */ wait?: number }
+export interface SavedChest { type: 'chest'; x: number; y: number; z: number; items: (ItemStack | null)[]; /** Of a hopper: ticks until it moves the next thing. */ wait?: number; /** Of a shulker box that was given a name. */ name?: string }
 
 /** What one chest block holds (vanilla ChestBlockEntity); a double chest is two of these side by side. Barrels, dispensers, droppers and hoppers are the same with room for more or less. */
 export class Chest {
@@ -178,11 +178,13 @@ export class Chest {
   removed = false;
   /** Bumped on every change; everyone looking inside is sent it again. */
   version = 0;
+  /** What a shulker box is called, if somebody named it. */
+  name = '';
 
   constructor(readonly x: number, readonly y: number, readonly z: number, size = CHEST_SIZE) { this.items = new Array<ItemStack | null>(size).fill(null); }
 
   save(): SavedChest {
-    return { type: 'chest', x: this.x, y: this.y, z: this.z, items: this.items.map((s) => (s ? copyStack(s) : null)) };
+    return { type: 'chest', x: this.x, y: this.y, z: this.z, items: this.items.map((s) => (s ? copyStack(s) : null)), ...(this.name ? { name: this.name } : {}) };
   }
 
   static load(s: SavedChest, id = 0): Chest {
@@ -191,6 +193,7 @@ export class Chest {
       const st = s.items?.[i];
       if (st && getItem(st.item) && st.count > 0) c.items[i] = sanitize(st);
     }
+    c.name = cleanName(s.name);
     if (c instanceof Hopper) c.wait = Math.max(0, Math.min(HOPPER_WAIT, (s.wait ?? 0) | 0));
     return c;
   }
@@ -208,10 +211,11 @@ export class Hopper extends Chest {
 }
 
 /** Kinds of blocks that hold stacks, and how many. One turning into another kind drops what it held. */
-const CHEST_BOX = 1, BARREL_BOX = 2, DISPENSER_BOX = 3, DROPPER_BOX = 4, HOPPER_BOX = 5, SIZES = [0, CHEST_SIZE, CHEST_SIZE, 9, 9, 5];
+const CHEST_BOX = 1, BARREL_BOX = 2, DISPENSER_BOX = 3, DROPPER_BOX = 4, HOPPER_BOX = 5, SHULKER_BOX = 6, SIZES = [0, CHEST_SIZE, CHEST_SIZE, 9, 9, 5, CHEST_SIZE];
 const holderOf = (id: number): number => {
   if (CHEST_STATE[id]) return CHEST_BOX;
   if (IS_BARREL[id] === 1) return BARREL_BOX;
+  if (IS_SHULKER_BOX[id] === 1) return SHULKER_BOX;
   const k = RS_STATE[id]?.kind;
   return k === 'dispenser' ? DISPENSER_BOX : k === 'dropper' ? DROPPER_BOX : k === 'hopper' ? HOPPER_BOX : 0;
 };
@@ -264,13 +268,19 @@ export class BlockEntityManager {
   /** Spill items into the world (set by the server). */
   spill: (x: number, y: number, z: number, stack: ItemStack) => void = () => undefined;
 
+  /** A shulker box was taken away: it lies there as an item with everything in it (set by the server). */
+  boxed: (x: number, y: number, z: number, box: ItemStack) => void = () => undefined;
+  /** What becomes of a box that goes: it is left whole; only if there is something in it (broken in Creative Mode); not at all. */
+  boxes: 'keep' | 'full' | 'none' = 'keep';
+
   constructor(private world: World) {
     world.onBlockChanged((ch) => {
       const was = getBlock(ch.prev).menu === 'furnace', now = getBlock(ch.id).menu === 'furnace';
       if (was && (!now || furnaceKind(ch.prev) !== furnaceKind(ch.id))) this.removeFurnace(ch.x, ch.y, ch.z, true);
       if (now) this.furnaceAt(ch.x, ch.y, ch.z, true);
       const held = holderOf(ch.prev), holds = holderOf(ch.id);
-      if (held > CHEST_BOX && held !== holds) this.removeChest(ch.x, ch.y, ch.z);
+      if (held === SHULKER_BOX) { if (getBlock(ch.prev).item !== getBlock(ch.id).item) this.packUp(ch.x, ch.y, ch.z, getBlock(ch.prev).item!); }
+      else if (held > CHEST_BOX && held !== holds) this.removeChest(ch.x, ch.y, ch.z);
       if (holds === HOPPER_BOX) this.chestAt(ch.x, ch.y, ch.z);
       if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
       if (ch.prev === SPAWNER && ch.id !== SPAWNER) { const s = this.spawners.get(key(ch.x, ch.y, ch.z)); if (s) { s.removed = true; this.spawners.delete(key(ch.x, ch.y, ch.z)); } }
@@ -382,6 +392,27 @@ export class BlockEntityManager {
     this.chests.delete(key(x, y, z));
     if (c instanceof Hopper) this.hoppers.delete(c);
     for (const s of c.items) if (s) this.spill(x, y, z, s);
+  }
+
+  /** A shulker box goes with all it holds, in one piece: nothing of it spills (vanilla ShulkerBoxBlock). */
+  private packUp(x: number, y: number, z: number, item: string): void {
+    const c = this.chests.get(key(x, y, z)), box: ItemStack = { item, count: 1 };
+    if (c) {
+      c.removed = true;
+      this.chests.delete(key(x, y, z));
+      if (c.name) box.name = c.name;
+      if (c.items.some((s) => s)) box.contents = c.items.map((s) => (s ? copyStack(s) : null));
+    }
+    if (this.boxes === 'keep' || (this.boxes === 'full' && box.contents)) this.boxed(x, y, z, box);
+  }
+  /** What an item keeps comes to stand in the box it has become. */
+  unpack(x: number, y: number, z: number, from: ItemStack): void {
+    const c = IS_SHULKER_BOX[this.world.getBlock(x, y, z)] ? this.chestAt(x, y, z) : null;
+    if (!c) return;
+    c.name = from.name ?? '';
+    from.contents?.forEach((s, i) => { if (i < c.items.length) c.items[i] = s ? copyStack(s) : null; });
+    c.version++;
+    this.filled(c);
   }
 
   private removeFurnace(x: number, y: number, z: number, drop: boolean): void {

@@ -6,6 +6,7 @@ import { BANNER_PATTERNS, bannerPattern } from '../inventory/bannerPatterns';
 import { discOf } from '../inventory/discs';
 import { MAP_KINDS } from '../game/maps';
 import type { ItemStack } from '../inventory/Inventory';
+import { FIREWORK_INK, type Burst, type FireworkStar } from '../inventory/endItems';
 import { getItem, type ItemDef } from '../inventory/items';
 import { UPGRADE } from '../inventory/stations';
 
@@ -57,6 +58,13 @@ function attributeLines(def: ItemDef): string[] {
   return [];
 }
 
+const SHAPES: Record<Burst, string> = { small_ball: 'Small Ball', large_ball: 'Large Ball', star: 'Star-shaped', creeper: 'Creeper-shaped', burst: 'Burst' };
+const inkName = (c: number): string => { const n = Object.keys(FIREWORK_INK).find((k) => FIREWORK_INK[k] === c); return n ? colourName(n) : 'Custom'; };
+/** What a firework star does (vanilla FireworkExplosion.addToTooltip). */
+function starLines(s: FireworkStar): string[] {
+  return [SHAPES[s.shape], s.colours.map(inkName).join(', '), ...(s.fades ? [`Fade to ${s.fades.map(inkName).join(', ')}`] : []), ...(s.trail ? ['Trail'] : []), ...(s.twinkle ? ['Twinkle'] : [])];
+}
+
 /** The whole tooltip as HTML ('' for nothing). */
 export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (!s) return '';
@@ -68,6 +76,17 @@ export function tooltipHtml(s: ItemStack | null | undefined): string {
   if (template) lines.push('<span class="lore">Smithing Template</span>', '', '<span class="lore">Applies to:</span>', ' <span class="applies">Armor</span>', '<span class="lore">Ingredients:</span>', ' <span class="applies">Ingots &amp; Crystals</span>');
   const disc = discOf(s.item), sheet = BANNER_PATTERNS.find((b) => b.item === s.item);
   if (s.map) lines.push(`<span class="lore">${s.map.turn === 'grow' ? 'Bigger' : s.map.turn === 'lock' ? 'Locked' : `#${s.map.id}`}</span>`);
+  if (s.contents) {
+    // vanilla ItemContainerContents.addToTooltip: the first five things, and how many more.
+    const all = s.contents.filter((c): c is ItemStack => !!c);
+    for (const c of all.slice(0, 5)) lines.push(`<span class="lore white">${esc(c.name || (getItem(c.item)?.displayName ?? c.item))} x${c.count}</span>`);
+    if (all.length > 5) lines.push(`<span class="lore white"><i>and ${all.length - 5} more...</i></span>`);
+  }
+  if (s.item === 'blockbound:firework_rocket') {
+    lines.push(`<span class="lore">Flight Duration: ${s.rocket?.flight ?? 1}</span>`);
+    for (const star of s.rocket?.stars ?? []) lines.push(...starLines(star).map((l, i) => `<span class="lore">${i ? '&nbsp;&nbsp;' : ''}${l}</span>`));
+  }
+  if (s.star) lines.push(...starLines(s.star).map((l) => `<span class="lore">${l}</span>`));
   if (disc) lines.push(`<span class="lore">BLOCKBOUND - ${esc(disc.title)}</span>`);
   if (sheet) lines.push(`<span class="lore">${esc(sheet.name)}</span>`);
   for (const [pattern, colour] of s.patterns ?? []) lines.push(`<span class="lore">${esc(colourName(colour))} ${esc(bannerPattern(pattern)?.name ?? '')}</span>`);

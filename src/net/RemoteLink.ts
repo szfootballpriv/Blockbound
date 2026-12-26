@@ -293,7 +293,7 @@ export class RemoteLink implements FrameSink {
       case 'blockBreakFx': if (this.echoes.is('break', m.x, m.y, m.z)) return; break;
       case 'sound': {
         if (this.echoes.is(m.name, m.x, m.y, m.z)) return;
-        const way = /^block\.(?:chest|barrel)\.(open|close)$/.exec(m.name)?.[1];
+        const way = /^block\.(?:chest|barrel|shulker_box)\.(open|close)$/.exec(m.name)?.[1];
         if (way === 'open') this.ajar.add(at(m.x, m.y, m.z)); else if (way) this.ajar.delete(at(m.x, m.y, m.z));
         break;
       }

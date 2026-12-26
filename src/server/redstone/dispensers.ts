@@ -5,9 +5,9 @@ import { CRAFTS } from '../../mobs/crafts';
 import { MOB_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
 import { MAX_Y } from '../../world/constants';
-import { AIR, ANCHOR_CHARGE, CAMPFIRE_STATE, FLUID_KIND, FLUID_WATER, HIVE_STATE, IS_OPAQUE, IS_SOLID, RS_STATE, TNT } from '../../world/blocks';
+import { AIR, ANCHOR_CHARGE, FACING_OF, IS_REPLACEABLE, IS_SHULKER_BOX, CAMPFIRE_STATE, FLUID_KIND, FLUID_WATER, HIVE_STATE, IS_OPAQUE, IS_SOLID, RS_STATE, TNT } from '../../world/blocks';
 import { climbs, IS_RAIL, railOf } from '../../world/rails';
-import { DOWN, DX, DY, DZ, wayOf } from '../../world/signals';
+import { DOWN, DX, DY, DZ, WAY_NAMES, wayOf } from '../../world/signals';
 import type { Chest } from '../blockEntities';
 import { box, insert } from '../containers';
 import { fireStateAt } from '../fire';
@@ -293,6 +293,19 @@ const setOff: Behaviour = {
   },
 };
 
+/** A shulker box, with all that is in it: its lid the way it came out over nothing, and up on top of something (vanilla ShulkerBoxDispenseBehavior). */
+const stand: Behaviour = {
+  act: (s, at, st) => {
+    const { tx, ty, tz } = at, w = s.world, was = w.getBlock(tx, ty, tz);
+    if ((was !== AIR && !IS_REPLACEABLE[was]) || [...inCell(s, at)].length) return false;
+    for (const p of s.players.values()) if (!p.stats.dead && p.gameMode !== 'spectator' && Math.abs(p.x - tx - 0.5) < 0.5 + PLAYER_WIDTH / 2 && Math.abs(p.z - tz - 0.5) < 0.5 + PLAYER_WIDTH / 2 && p.y < ty + 1 && p.y + poseHeight(p.sneaking) > ty) return false;
+    const id = FACING_OF[getItem(st.item)!.block!]![w.getBlockOr(tx, ty - 1, tz, AIR) === AIR ? WAY_NAMES[at.d] : 'up']!;
+    s.setQuietly(tx, ty, tz, id);
+    s.blockEntities.unpack(tx, ty, tz, st);
+    return less(st);
+  },
+};
+
 const OWN: Record<string, Behaviour> = {
   arrow, spectral_arrow: arrow, egg, snowball: egg, experience_bottle: bottle, fire_charge: fireball, wind_charge: gust, flint_and_steel: strike, bone_meal: feedPlants, tnt, shears: cut, glass_bottle: dip,
   glowstone: charge, brush: groom, saddle: dress, shield: dress, chest: dress,
@@ -301,6 +314,7 @@ const OWN: Record<string, Behaviour> = {
 function behaviour(st: ItemStack): Behaviour | null {
   const item = getItem(st.item)!, own = OWN[st.item.slice(11)];
   if (own) return own;
+  if (item.block !== null && IS_SHULKER_BOX[item.block]) return stand;
   if (item.splash) return bottle;
   if (item.armor || item.horseArmor || /_(harness|carpet)$/.test(st.item)) return dress;
   if (item.use === 'bucket') return pour;

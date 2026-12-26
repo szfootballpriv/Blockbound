@@ -1,5 +1,5 @@
 import { enchantLevel } from '../inventory/enchantments';
-import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
+import { ARMOR_COUNT, ARMOR_SLOT_BASE, OFFHAND_SLOT, HOTBAR_SIZE, INVENTORY_SIZE, copyStack, fitsInBox, maxStack, sameItem, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { ARMOR_SLOTS, getItem, wornOn } from '../inventory/items';
 import { type CraftingRecipe, STONECUTTING, craftingResult, cutCount, findCraftingRecipe, fuelTicks } from '../inventory/recipes';
 import { choose, layOut, plain, stockOf } from '../inventory/recipeBook';
@@ -492,7 +492,7 @@ export interface Holds { items: (ItemStack | null)[]; version: number; removed: 
 export class ChestMenu<C extends Holds = Chest> extends Menu {
   readonly kind = 'chest' as const;
 
-  constructor(owner: MenuOwner, private readonly parts: C[], private valid: () => boolean, private onChange: (c: C) => void, private title?: string) {
+  constructor(owner: MenuOwner, private readonly parts: C[], private valid: () => boolean, private onChange: (c: C) => void, private title?: string, /** A shulker box: no other goes into it. */ private readonly picky = false) {
     super(owner);
   }
 
@@ -504,14 +504,14 @@ export class ChestMenu<C extends Holds = Chest> extends Menu {
   private part(i: number): C { return this.parts[Math.floor(i / this.parts[0].items.length)]; }
   protected write(i: number, s: ItemStack | null): void { this.part(i).items[i % this.parts[0].items.length] = s; }
   protected slotKind(): SlotKind { return 'normal'; }
-  protected mayPlace(): boolean { return true; }
+  protected mayPlace(_i: number, s: ItemStack): boolean { return !this.picky || fitsInBox(s.item); }
   protected get menuOnly(): boolean { return true; }
   protected quickMoveTargets(): number[] { return this.slots.map((_, i) => i); }
   protected quickMoveBack(): 'end' { return 'end'; }
   protected changed(i: number): void { const c = this.part(i); c.version++; this.onChange(c); }
   get version(): number { return this.parts.reduce((n, c) => n + c.version, 0); }
   stillValid(): boolean { return this.parts.every((c) => !c.removed) && this.valid(); }
-  snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', ...(this.title ? { title: this.title } : {}), slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
+  snapshot(): MenuSnapshot { return { id: this.id, kind: 'chest', ...(this.title ? { title: this.title } : {}), ...(this.picky ? { picky: true as const } : {}), slots: this.slots.map((s) => (s ? copyStack(s) : null)) }; }
 }
 
 /**

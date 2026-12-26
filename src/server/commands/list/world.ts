@@ -99,7 +99,9 @@ export function put(s: GameServer, c: A.Cell, b: A.BlockIs, loud = false): boole
   const { x, y, z } = c, was = s.world.getBlock(x, y, z);
   if (was === b.id && !b.data) return false;
   if (loud && was !== AIR) s.wreck(x, y, z); else s.blockEntities.forget(x, y, z);
+  s.blockEntities.boxes = 'none';
   if (s.world.getBlock(x, y, z) !== b.id) s.setQuietly(x, y, z, b.id);
+  s.blockEntities.boxes = 'keep';
   if (b.data) fillIn(s, c, b.data);
   return true;
 }

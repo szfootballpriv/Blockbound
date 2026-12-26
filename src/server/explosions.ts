@@ -182,7 +182,7 @@ function hurtAround(s: GameServer, b: Blast): void {
     const hit = reaches(e.x, e.y, e.z, 0.2, 0.125, 0.25);
     if (!hit) continue;
     e.health -= hit.harm;
-    if (e.health <= 0) s.entities.remove(e);
+    if (e.health <= 0) { if (e.kind === 'item') s.entities.destroyed(e); else s.entities.remove(e); }
     else { e.vx += hit.push[0]; e.vy += hit.push[1]; e.vz += hit.push[2]; }
   }
 }

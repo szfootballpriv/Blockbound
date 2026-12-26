@@ -36,7 +36,7 @@ export class UiSounds {
 
   opened(menu: MenuSnapshot | null): void { if (!this.lidded(menu)) this.play('ui.screen.open', 0.5); }
   closed(): void { if (!this.lidded(this.menu)) this.play('ui.screen.close', 0.5); this.menu = null; this.asked = null; }
-  private lidded(m: MenuSnapshot | null): boolean { return m?.kind === 'chest' && LIDS.test(m.title ?? 'Chest'); }
+  private lidded(m: MenuSnapshot | null): boolean { return m?.kind === 'chest' && (!!m.picky || LIDS.test(m.title ?? 'Chest')); }
 
   /** A slot was clicked; what came of it is heard with the next word of the server. */
   clicked(slot: number, shift: boolean): void {

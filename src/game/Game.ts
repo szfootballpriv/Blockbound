@@ -597,6 +597,11 @@ export class Game {
           }
         }
         else if (msg.kind === 'gateway' || msg.kind === 'gatewayOpens' || msg.kind === 'portalOpens' || msg.kind === 'breathBursts') this.endFx(msg.kind, msg.x, msg.y, msg.z);
+        else if (msg.kind === 'leap' && msg.id) {
+          // vanilla DragonEggBlock.teleport and entity event 46: 128 of them, strewn over the way.
+          const [dx, dy, dz] = msg.id.split(',').map(Number), r = Math.random, g = () => (r() - 0.5) * 0.2;
+          for (let i = 0; i < 128; i++) { const t = r(); this.particles.portal(msg.x + dx * t + r() - 0.5, msg.y + dy * t + r() - 0.5, msg.z + dz * t + r() - 0.5, g(), g(), g()); }
+        }
         else if (msg.kind === 'blink') this.blinkMotes(msg.x, msg.y, msg.z, 1.8);
         else if (msg.kind === 'splash' && msg.id) {
           this.particles.itemCrumbs(`blockbound:splash_${msg.id}_potion`, msg.x, msg.y, msg.z, 8);

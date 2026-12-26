@@ -128,6 +128,9 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
   if (NETHER_VINES.has(blockId)) return shears || chance([0.33, 0.55, 0.77, 1]) ? one(def.item) : [];
   const shape = B.SHAPE_STATE[blockId];
   if (shape?.kind === 'slab' && shape.half === 'double') return one(def.item, 2);
+  // vanilla: a stem gives a fruit half the time; a flower only to whoever broke it, never when what held it is gone.
+  if (blockId === B.CHORUS_PLANT) return one('blockbound:chorus_fruit', between(rand, 0, 1));
+  if (blast && B.stOf(blockId, 'chorus_flower')) return [];
   if (blockId === B.GLOWSTONE) return one('blockbound:glowstone_dust', Math.min(4, uniform(between(rand, 2, 4)))); // vanilla: 2 to 4, never more than the block takes
   if (B.COMPOST_LEVEL[blockId] === 8) return [{ item: 'blockbound:composter', count: 1 }, { item: 'blockbound:bone_meal', count: 1 }];
   // Grass and ferns sometimes hide wheat seeds (vanilla: 1 in 8, the lower half of tall ones).

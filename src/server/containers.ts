@@ -1,9 +1,9 @@
-import { copyStack, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
+import { copyStack, fitsInBox, maxStack, sameItem, type ItemStack } from '../inventory/Inventory';
 import { BREWING_FUEL, isIngredient } from '../inventory/brewing';
 import { discOf } from '../inventory/discs';
 import { getItem } from '../inventory/items';
 import { fuelTicks } from '../inventory/recipes';
-import { BLOCKS, CHEST_STATE, COMPOST_LEVEL, HIVE_STATE, RS_STATE, STAND_BOTTLES } from '../world/blocks';
+import { BLOCKS, CHEST_STATE, COMPOST_LEVEL, HIVE_STATE, IS_SHULKER_BOX, RS_STATE, STAND_BOTTLES } from '../world/blocks';
 import { fullCube } from '../world/rules';
 import { DOWN, DX, DY, DZ, UP, wayOf } from '../world/signals';
 import { FURNACE_FUEL, FURNACE_INPUT, FURNACE_OUTPUT, HOPPER_WAIT, type Chest, type Hopper } from './blockEntities';
@@ -40,14 +40,14 @@ const COUNTS: number[][] = [];
 export const all = (n: number): readonly number[] => COUNTS[n] ??= upTo(n);
 
 /** Something whose every place takes anything from any side: chests, barrels, hoppers, dispensers, carts. */
-export function box(parts: readonly { items: Slot[] }[], changed: () => void, hopper?: Hopper): Container {
+export function box(parts: readonly { items: Slot[] }[], changed: () => void, hopper?: Hopper, picky = false): Container {
   const each = parts[0].items.length;
   return {
     size: each * parts.length, hopper,
     get: (i) => parts[Math.floor(i / each)].items[i % each],
     set: (i, s) => { parts[Math.floor(i / each)].items[i % each] = s; },
     reach: () => all(each * parts.length),
-    mayPut: () => true,
+    mayPut: picky ? (_, s) => fitsInBox(s.item) : () => true,
     mayTake: () => true,
     changed,
   };
@@ -67,7 +67,7 @@ export function containerAt(s: GameServer, x: number, y: number, z: number): Con
     return parts.length ? box(parts, () => { for (const p of parts) { p.version++; be.filled(p); } }) : null;
   }
   const c = be.chestAt(x, y, z);
-  if (c) return box([c], () => { c.version++; be.filled(c); }, RS_STATE[id]?.kind === 'hopper' ? c as Hopper : undefined);
+  if (c) return box([c], () => { c.version++; be.filled(c); }, RS_STATE[id]?.kind === 'hopper' ? c as Hopper : undefined, IS_SHULKER_BOX[id] === 1);
   if (BLOCKS[id].menu === 'furnace') {
     const f = be.furnaceAt(x, y, z, true)!;
     return {

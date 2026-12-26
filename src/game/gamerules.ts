@@ -42,6 +42,7 @@ export const GAME_RULES = {
   players_nether_portal_default_delay: num('player', 80, 0, MOST, 'Ticks in a portal before it takes a player', 'playersNetherPortalDefaultDelay'),
   players_sleeping_percentage: num('player', 100, 0, MOST, 'How many in a hundred must sleep to skip the night', 'playersSleepingPercentage'),
   pvp: on('player', 'Players can hurt each other'),
+  projectiles_can_break_blocks: on('misc', 'Arrows and the like take chorus flowers down', 'projectilesCanBreakBlocks'),
   random_tick_speed: num('updates', 3, 0, MOST, 'How fast plants grow, leaves decay and fire goes out', 'randomTickSpeed'),
   reduced_debug_info: off('misc', 'Hide coordinates', 'reducedDebugInfo'),
   respawn_radius: num('player', 10, 0, MOST, 'How far around the spawn point players begin', 'spawnRadius'),

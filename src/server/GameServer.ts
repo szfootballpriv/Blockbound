@@ -40,7 +40,7 @@ import { PlayerSync, type Step } from './playerSync';
 import type { ClientMessage, Difficulty, FxKind, GameMode, MenuSnapshot, ServerMessage, StatsSnapshot, DamageCause } from '../game/protocol';
 import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/protocol';
 import type { GameRules } from '../game/gamerules';
-import { PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
+import { PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { besideMount } from './dismount';
@@ -85,6 +85,7 @@ import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
+import { lidFree } from '../world/boxLid';
 import { EFFECTS, FIRE_CAUSES, attackBonus, gravityOf, instantAmount, PAST_RESISTANCE, resisted, UNDEAD_IMMUNE } from '../mobs/effects';
 import { CLOUD_STRENGTH, type Breather } from './clouds';
 import { POTIONS, potionItem, SPLASH_MIN_TICKS, SPLASH_RANGE, type PotionId } from '../inventory/potions';
@@ -146,7 +147,7 @@ export interface ServerPlayer {
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
   /** The chest or barrel they are looking into: where, for its lid's sound. */
-  lid: { key: string; kind: 'chest' | 'barrel'; x: number; y: number; z: number } | null;
+  lid: { key: string; kind: 'chest' | 'barrel' | 'shulker_box'; x: number; y: number; z: number } | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
   using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge; /** Since when, by the clock on the wall (ms). */ since?: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
@@ -411,6 +412,7 @@ export class GameServer {
     this.sim.onSwitch = (x, y, z) => this.redstone.resume(x, y, z);
     this.sim.onExplosive = (x, y, z) => this.lightTnt(x, y, z);
     this.sim.onCopper = (x, y, z, id) => this.uses.more.weather(x, y, z, id, this.rng);
+    this.sim.onChorus = (x, y, z, did) => this.sound(`block.chorus_flower.${did === 'grew' ? 'grow' : 'death'}`, x + 0.5, y + 0.5, z + 0.5);
     this.sim.onSponge = (x, y, z, id) => this.uses.more.sponge(x, y, z, id);
     this.sim.onNest = (x, y, z) => {
       const h = this.blockEntities.hiveAt(x, y, z);
@@ -576,6 +578,7 @@ export class GameServer {
         this.uses.sculk.hear(STIR.land, at[0], at[1], at[2], { player: typeof a.owner === 'string' ? this.players.get(a.owner) ?? null : null, shot: true });
         this.arrowStruck(a);
         this.redstone.struck(a.groundX, a.groundY, a.groundZ, at, true);
+        this.knocksDown(a.groundX, a.groundY, a.groundZ);
         if (a.fire > 0 && a.groundBlock === B.TNT && this.mayChange(a.groundX, a.groundY, a.groundZ)) this.detonate(a.groundX, a.groundY, a.groundZ, typeof a.owner === 'string' ? a.owner : null);
         // vanilla CampfireBlock.onProjectileHit: an arrow on fire lights one that is out.
         if (a.fire > 0) this.uses.kindle(a.groundX, a.groundY, a.groundZ);
@@ -608,6 +611,7 @@ export class GameServer {
       winds: () => this.windsAloft(),
       hitBlock: (t, x, y, z, nx, ny, nz) => {
         this.redstone.struck(x, y, z, [t.x, t.y, t.z], false);
+        this.knocksDown(x, y, z);
         if (t.fireball === 'small' && this.world.getBlock(x, y, z) === B.TNT && (typeof t.owner === 'string' || this.mobs.griefing)) { this.detonate(x, y, z, typeof t.owner === 'string' ? t.owner : null); return; }
         // vanilla SmallFireball.onHitBlock: it sets fire to the side it hits.
         if (t.fireball !== 'small' || (typeof t.owner !== 'string' && !this.mobs.griefing)) return;
@@ -644,6 +648,7 @@ export class GameServer {
       hatch: (type, x, y, z) => this.mobEvent(this.mobs.spawnFinalized(type, x, y, z, rand() * Math.PI * 2, 'spawner'), 'poof'),
     };
     this.blockEntities.spill = (x, y, z, s) => this.entities.popResource(x, y, z, s);
+    this.blockEntities.boxed = (x, y, z, s) => this.dropBlock(x, y, z, s);
     this.blockEntities.humming = (x, y, z) => this.sound('block.beehive.work', x + 0.5, y, z + 0.5);
     if (!opts.main) this.blockEntities.charts = (to, x, z) => (to === 'on_treasure_maps' ? this.maps.chart('treasure', x, z) : null);
     this.blockEntities.brewed = (x, y, z) => this.fxAt('brew', x + 0.5, y + 0.5, z + 0.5);
@@ -930,6 +935,7 @@ export class GameServer {
         return;
       case 'startBreak':
         if (this.inReach(p, msg.x, msg.y, msg.z, true)) { this.redstone.glow(msg.x, msg.y, msg.z); this.redstone.tap(msg.x, msg.y, msg.z); }
+        if (mortal(p.gameMode) && this.world.getBlock(msg.x, msg.y, msg.z) === B.DRAGON_EGG && this.inReach(p, msg.x, msg.y, msg.z) && this.mayChange(msg.x, msg.y, msg.z)) { this.eggLeaps(msg.x, msg.y, msg.z); return; }
         p.breaking = { x: msg.x, y: msg.y, z: msg.z, startTick: this.tickCount, startAt: performance.now() };
         return;
       case 'extinguish':
@@ -1764,6 +1770,46 @@ export class GameServer {
   }
   /** Something a block leaves (the rule block_drops). */
   dropBlock(x: number, y: number, z: number, s: ItemStack): void { if (this.gamerules.get('block_drops')) this.entities.popResource(x, y, z, s); }
+  /** Something that flies struck here: it takes a chorus flower down (vanilla ChorusFlowerBlock.onProjectileHit). */
+  private knocksDown(x: number, y: number, z: number): void {
+    if (!B.stOf(this.world.getBlock(x, y, z), 'chorus_flower') || !this.mayChange(x, y, z) || !this.gamerules.get('projectiles_can_break_blocks')) return;
+    this.wreck(x, y, z);
+    this.dropBlock(x, y, z, { item: 'blockbound:chorus_flower', count: 1 });
+  }
+  /** The dragon's egg is somewhere else at a touch (vanilla DragonEggBlock.teleport). */
+  eggLeaps(x: number, y: number, z: number): void {
+    const w = this.world, r = this.rng, step = (n: number) => r.nextInt(n) - r.nextInt(n);
+    for (let i = 0; i < 1000; i++) {
+      const tx = x + step(16), ty = y + step(8), tz = z + step(16);
+      if (w.getBlockOr(tx, ty, tz, B.STONE) !== AIR || !w.within(tx, tz) || ty < w.minY || ty >= MAX_Y) continue;
+      w.setBlock(tx, ty, tz, B.DRAGON_EGG);
+      this.setQuietly(x, y, z, AIR);
+      this.fxAt('leap', x + 0.5, y + 0.5, z + 0.5, undefined, `${tx - x},${ty - y},${tz - z}`);
+      return;
+    }
+  }
+  /** What someone has eaten sets them down close by (vanilla TeleportRandomlyConsumeEffect): 16 tries, on ground, dry, where they fit. */
+  private setAstray(p: ServerPlayer): void {
+    const w = this.world, r = this.rng, h = PLAYER_WIDTH / 2;
+    for (let i = 0; i < 16; i++) {
+      const x = p.x + (r.next() - 0.5) * 16, z = p.z + (r.next() - 0.5) * 16;
+      let y = Math.max(w.minY, Math.min((w.dimension.hasCeiling ? 128 : MAX_Y) - 1, p.y + (r.next() - 0.5) * 16));
+      if (!w.isLoadedAt(x, z) || !w.within(Math.floor(x), Math.floor(z))) continue;
+      let by = Math.floor(y);
+      while (by > w.minY && !IS_SOLID[w.getBlock(Math.floor(x), by - 1, Math.floor(z))]) { by--; y--; }
+      if (by <= w.minY) continue;
+      const box = { minX: x - h, maxX: x + h, minY: y, maxY: y + PLAYER_HEIGHT, minZ: z - h, maxZ: z + h };
+      let wet = false;
+      for (let cy = Math.floor(box.minY); cy <= Math.floor(box.maxY); cy++) for (let cz = Math.floor(box.minZ); cz <= Math.floor(box.maxZ); cz++) for (let cx = Math.floor(box.minX); cx <= Math.floor(box.maxX); cx++) if (FLUID_KIND[w.getBlock(cx, cy, cz)]) wet = true;
+      if (wet || collectCollisions(w, box).some((b) => boxesIntersect(b, box))) continue;
+      const from = { x: p.x, y: p.y, z: p.z };
+      this.teleport(p, x, y, z);
+      for (const at of [from, p]) this.sound('item.chorus_fruit.teleport', at.x, at.y, at.z);
+      this.fxAt('leap', from.x, from.y + 1, from.z, undefined, [x - from.x, y - from.y, z - from.z].map((v) => v.toFixed(2)).join());
+      return;
+    }
+  }
+
   /** A block breaks by itself, and drops what it drops without a tool. */
   wreck(x: number, y: number, z: number): void {
     const id = this.world.getBlock(x, y, z);
@@ -2214,6 +2260,7 @@ export class GameServer {
       }
     } else if (food) {
       p.stats.eat(food.nutrition, food.saturationModifier);
+      if (food.moves) { this.setAstray(p); this.setCooldown(p, s.item, 20); }
       if (food.cures) p.stats.removeEffect(food.cures);
       // Some foods may give an effect (vanilla FoodProperties: raw chicken 30% hunger, spider eyes poison).
       const effects = food.effects ?? [];
@@ -3296,7 +3343,7 @@ export class GameServer {
   }
 
   /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
-  private lift(p: ServerPlayer, kind: 'chest' | 'barrel', x: number, y: number, z: number): void {
+  private lift(p: ServerPlayer, kind: 'chest' | 'barrel' | 'shulker_box', x: number, y: number, z: number): void {
     const key = `${x},${y},${z}`, others = this.lookers(key);
     p.lid = { key, kind, x, y, z };
     if (!others.length) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
@@ -3371,6 +3418,7 @@ export class GameServer {
     switch (getBlock(this.world.getBlock(x, y, z)).menu) {
       case 'chest': { const c = this.chestParts(x, y, z); if (c) menu = new ChestMenu(o, c, here, none); break; }
       case 'barrel': case 'dispenser': case 'hopper': { const c = this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none); break; }
+      case 'shulker': { const c = lidFree(this.world, x, y, z, this.world.getBlock(x, y, z)) && this.blockEntities.chestAt(x, y, z); if (c) menu = new ChestMenu(o, [c], here, none, c.name || 'Shulker Box', true); break; }
       case 'brewing': { const s = this.blockEntities.standAt(x, y, z); if (s) menu = new BrewingMenu(o, s, here); break; }
       case 'furnace': { const f = this.blockEntities.furnaceAt(x, y, z, true); if (f) menu = new FurnaceMenu(o, f, here); break; }
     }
@@ -3385,13 +3433,19 @@ export class GameServer {
     if (kind === 'command') return this.commandBlocks.show(p, x, y, z);
     this.closeMenu(p, false);
     // vanilla: piglins who see it take it ill when their chests are opened.
-    if (kind === 'chest' || kind === 'barrel') this.mobs.angerPiglins(this.mobPlayer(p), true);
+    if (kind === 'chest' || kind === 'barrel' || kind === 'shulker') this.mobs.angerPiglins(this.mobPlayer(p), true);
     const valid = () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead;
     if (kind === 'chest') {
       this.openChest(p, x, y, z);
     } else if (kind === 'barrel') {
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [this.blockEntities.chestAt(x, y, z)!], valid, (c) => this.blockEntities.filled(c), 'Barrel'));
       this.lift(p, 'barrel', x + 0.5, y + 0.5, z + 0.5);
+    } else if (kind === 'shulker') {
+      // (With something solid before its lid it stays shut.)
+      if (!lidFree(this.world, x, y, z, id)) return true;
+      const c = this.blockEntities.chestAt(x, y, z)!;
+      this.openMenu(p, new ChestMenu(this.menuOwner(p), [c], () => !c.removed && this.nearBlock(p, x, y, z) && !p.stats.dead, (it) => this.blockEntities.filled(it), c.name || 'Shulker Box', true));
+      this.lift(p, 'shulker_box', x + 0.5, y + 0.5, z + 0.5);
     } else if (kind === 'dispenser' || kind === 'hopper') {
       const c = this.blockEntities.chestAt(x, y, z)!, here = () => !c.removed && this.nearBlock(p, x, y, z) && !p.stats.dead;
       this.openMenu(p, new ChestMenu(this.menuOwner(p), [c], here, (it) => this.blockEntities.filled(it), B.RS_STATE[id]!.kind === 'dropper' ? 'Dropper' : kind === 'hopper' ? 'Item Hopper' : 'Dispenser'));
@@ -3556,7 +3610,9 @@ export class GameServer {
     const eggs = mortal(p.gameMode) ? (B.EGG_STATE[id]?.eggs ?? 1) - 1 : 0;
     // Cut with shears, a tripwire does not give the alarm.
     if (KIND[id] === STRING && held?.item === 'blockbound:shears') this.redstone.disarm(x, y, z);
+    this.blockEntities.boxes = mortal(p.gameMode) ? 'keep' : 'full';
     const ok = this.world.setBlock(x, y, z, eggs > 0 ? B.TURTLE_EGGS[eggs][B.EGG_STATE[id]!.hatch] : (id === B.ICE || B.FROSTED_ICE.includes(id)) && mortal(p.gameMode) && !silk && !this.world.dimension.ultraWarm && this.iceOver(x, y - 1, z) ? B.WATER : B.remnant(id));
+    this.blockEntities.boxes = 'keep';
     this.noDrop.clear();
     if (!ok) return false;
     p.breaking = null;
@@ -3910,6 +3966,13 @@ export class GameServer {
       this.turnInto(p, out ? potionItem('water') : 'blockbound:glass_bottle');
       return true;
     }
+    // vanilla CauldronInteraction.shulkerBoxInteraction: the dye washes off, and what is in the box stays.
+    if (level > 0 && /_shulker_box$/.test(st.item)) {
+      this.world.setBlock(x, y, z, B.CAULDRONS[level - 1]);
+      p.inventory.put(p.inventory.selected, { ...copyStack(st), item: 'blockbound:shulker_box' });
+      this.markInv(p);
+      return true;
+    }
     const fill = st.item === 'blockbound:water_bucket';
     if (!fill && !(st.item === 'blockbound:bucket' && level === 3)) return false;
     this.world.setBlock(x, y, z, B.CAULDRONS[fill ? 3 : 0]);
@@ -3943,6 +4006,7 @@ export class GameServer {
     const ok = this.world.setBlock(tx, ty, tz, def.id);
     this.noDrop.clear();
     if (!ok) return false;
+    if (B.IS_SHULKER_BOX[def.id]) this.blockEntities.unpack(tx, ty, tz, stack);
     if (hive && stack.hive) {
       // A hive taken up with its bees is set down with them (vanilla block entity data on the item).
       if (stack.hive.honey) this.world.setBlock(tx, ty, tz, B.hiveBlock({ ...B.HIVE_STATE[def.id]!, honey: stack.hive.honey }));

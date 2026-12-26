@@ -92,7 +92,7 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   const be = s.blockEntities, menu = BLOCKS[id].menu;
   if (B.CHEST_STATE[id]) { const parts = s.chestParts(x, y, z); return parts ? fullness(parts.flatMap((c) => c.items)) : 0; }
   if (B.IS_BARREL[id]) return fullness(be.chestAt(x, y, z)!.items);
-  if (menu === 'dispenser' || menu === 'hopper') return fullness(be.chestAt(x, y, z)!.items);
+  if (menu === 'dispenser' || menu === 'hopper' || menu === 'shulker') return fullness(be.chestAt(x, y, z)!.items);
   if (menu === 'furnace') return fullness(be.furnaceAt(x, y, z)?.items ?? []);
   if (B.STAND_BOTTLES[id] >= 0) return fullness(be.standAt(x, y, z)!.items);
   if (B.CAULDRON_LEVEL[id] >= 0) return B.CAULDRON_LEVEL[id];

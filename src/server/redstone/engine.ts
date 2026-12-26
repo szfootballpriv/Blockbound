@@ -92,7 +92,7 @@ const TWO_STEPS: number[] = [];
 export const READABLE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const id = b.id, k = KIND[id], s = RS_STATE[id];
-  if (b.menu === 'furnace' || b.menu === 'chest' || b.menu === 'barrel' || B.CHEST_STATE[id] || B.IS_BARREL[id] || B.STAND_BOTTLES[id] >= 0 || B.HIVE_STATE[id] || B.COMPOST_LEVEL[id] >= 0 || B.CAULDRON_LEVEL[id] >= 0 || B.ANCHOR_CHARGE[id] >= 0
+  if (b.menu === 'furnace' || b.menu === 'chest' || b.menu === 'barrel' || b.menu === 'shulker' || B.CHEST_STATE[id] || B.IS_BARREL[id] || B.STAND_BOTTLES[id] >= 0 || B.HIVE_STATE[id] || B.COMPOST_LEVEL[id] >= 0 || B.CAULDRON_LEVEL[id] >= 0 || B.ANCHOR_CHARGE[id] >= 0
     || k === JUKEBOX || k === HOPPER || k === DISPENSER || k === COMMAND || (s?.kind === 'rail' && s.rail === 'detector_rail') || B.IS_SHELF[id] || /^(bulb|decorated_pot|frame|sensor)$/.test(B.ST_STATE[id]?.kind ?? '')) READABLE[id] = 1;
 }
 
