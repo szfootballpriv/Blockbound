@@ -337,7 +337,8 @@ export class Renderer {
     const u = this.uniforms;
     u.uGamma.value = packGamma(this.gamma, this.fullbright ? 1 : env.nightVision, enclosed ? enclosed.ambient + (end ? end.flash * 0.14 : 0) : 0);
     // vanilla FogRenderer: Night Vision brings the fog up to its brightest shade.
-    if (env.nightVision > 0) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
+    // (Not in the End: its haze is the dark of the sky, and would stand out against it.)
+    if (env.nightVision > 0 && !end) { const top = Math.max(fogC.r, fogC.g, fogC.b); if (top > 0 && top < 1) fogC.multiplyScalar(1 - env.nightVision + env.nightVision / top); }
     if (env.submerged === 'water') {
       const wf = rgb(env.waterFogColor), wc = rgb(env.waterColor), b = 0.6 + 0.4 * u.uDaylight.value;
       const w = this.tmpWater.setRGB((wf[0] * 0.5 + wc[0] * 0.35) * b, (wf[1] * 0.5 + wc[1] * 0.35) * b, (wf[2] * 0.5 + wc[2] * 0.35) * b, THREE.LinearSRGBColorSpace);

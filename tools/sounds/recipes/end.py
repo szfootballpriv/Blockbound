@@ -65,3 +65,7 @@ E('ambient.the_end.loop', 1, lambda i: mix(slow(49, 23, 580, .05), slow(73.4, 23
 E('ambient.the_end.additions', 4, lambda i: mix(tone((220, 207, 247, 185)[i], 4.2, 'sine', .94) * swell(4.2, .5) * .5, at(bell((880, 831, 988, 740)[i], 2.4, .4, .7) * .12, 1.1), at(wind(3, 900, 260, 585 + i, .5) * .22, .4)), d=4.6, f=1.8, L=-24, rv=(3.2, .55))
 E('ambient.the_end.mood', 3, lambda i: mix(growl(34 + 3 * i, 4, 590 + i, 6, .8, 300), tone(98, 4, 'tri', .84) * swell(4, .6) * .25), d=4.4, f=1.6, L=-20, rv=(3.2, .5))
 E('ambient.end_city.loop', 1, lambda i: mix(slow(110, 23, 595, .06) * .5, slow(164.8, 23, 596, .05) * .22, filt(noise(23, 597), 'low', 240) * .7), **room(0, -29))
+
+group('end', 'weather')
+# The flash in the sky, half a second or more after it is seen: something vast and far off gives way.
+E('weather.end_flash', 3, lambda i: mix(filt(noise(6, 600 + i), 'low', 190 + 30 * i) * swell(6, .16) * 1.5, tone((41, 37, 46)[i], 6, 'sine', .8) * swell(6, .2) * .8, at(bell((294, 262, 330)[i], 3.6, .35, .6) * .1, .7), wind(6, 260, 900, 604 + i, .3) * .18), d=6, f=2.6, L=-17, rv=(3.2, .5))

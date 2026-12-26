@@ -209,6 +209,8 @@ export class Game {
   /** The fight that is on where the player is (the bar at the top), and how the End lights up now. */
   boss: BossBar | null = null;
   private endGlow = { flash: 0, x: 0, y: 1, z: 0 };
+  /** Ticks until the sound of the End's flash gets here, once it has been seen. */
+  private flashHeard = 0;
   private prev = { x: 0, y: 0, z: 0 };
   private acc = 0;
   /** Animation clock in seconds (water waves, clouds, rain). Purely visual. */
@@ -602,6 +604,11 @@ export class Game {
         else if (msg.kind === 'soulStep') this.particles.soul(msg.x, msg.y, msg.z, Math.sin(msg.count ?? 0) * 0.04, Math.cos(msg.count ?? 0) * 0.04);
         else if (msg.kind === 'honeySlide') this.particles.crumbs(msg.x, msg.y, msg.z, B.HONEY_BLOCK, 5);
         else if (msg.kind === 'note') this.particles.note(msg.x, msg.y, msg.z, (msg.count ?? 0) / 24);
+        else if (msg.kind === 'eyeBreaks') {
+          // vanilla levelEvent 2003: shards of it, and two rings of violet sparks that fly apart.
+          this.particles.itemCrumbs('blockbound:ender_eye', msg.x, msg.y, msg.z, 8);
+          for (let a = 0; a < Math.PI * 2; a += Math.PI / 20) for (const v of [5, 7]) this.particles.portal(msg.x + Math.cos(a) * 5, msg.y - 0.4, msg.z + Math.sin(a) * 5, -Math.cos(a) * v, 0, -Math.sin(a) * v);
+        }
         else if (msg.kind === 'fizz') { for (let i = 0; i < 5; i++) this.particles.smoke(msg.x + (Math.random() - 0.5) * 0.6, msg.y + (Math.random() - 0.5) * 0.6, msg.z + (Math.random() - 0.5) * 0.6); }
         else if (msg.kind === 'dispensed') {
           // vanilla level event 2000: smoke out of the mouth of a dispenser.
@@ -1592,7 +1599,15 @@ export class Game {
       const at = b.bob === ROCKET_WORN && this.boosts.length && Math.hypot(b.x - this.physics.x, b.y - this.physics.y, b.z - this.physics.z) < 12 ? this.physics : b, g = () => (Math.random() + Math.random() + Math.random() - 1.5) * 0.1;
       this.particles.spark(at.x, at.y, at.z, g(), -(b.y - b.py) * 0.5, g(), 0xffffff);
     }
+    // vanilla EyeOfEnder.tick: a violet spark a tick.
+    for (const e of this.items.eyes()) this.particles.portal(e.px + (Math.random() - 0.5) * 0.6, e.py - 0.5, e.pz + (Math.random() - 0.5) * 0.6, e.x - e.px, e.y - e.py, e.z - e.pz);
     this.fireworks.tick();
+    if (this.world.dimension.starless) {
+      // vanilla ClientLevel: a second and a half after the light, from where it was.
+      const now = endFlash(this.dayTime);
+      if (now.flash > 0 && endFlash(this.dayTime - 1).flash === 0) this.flashHeard = 30;
+      else if (this.flashHeard > 0 && --this.flashHeard === 0) this.ear.play('weather.end_flash', { x: this.physics.x + now.x * 10, y: this.physics.y + 1.6 + now.y * 10, z: this.physics.z + now.z * 10, volume: 1, pitch: 0.95 + Math.random() * 0.1, category: 'weather' });
+    } else this.flashHeard = 0;
     for (const b of this.items.fireballs()) this.particles.smoke(b.x, b.y + 0.5, b.z); // vanilla AbstractHurtingProjectile.tick
     this.orbs.tick();
     this.books.tick((x, y, z) => {

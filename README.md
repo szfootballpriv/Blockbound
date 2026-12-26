@@ -185,6 +185,11 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   trial chambers with the breeze; loot, treasure and explorer maps, brushes; the mace, wind charges and
   attribute swapping. Worlds from before keep what they have and get the new things in new land.
   Results in [docs/STAGE10_REPORT.md](docs/STAGE10_REPORT.md).
+- **Stage 11, The End:** a dimension of its own behind the strongholds' portals, with the main island, the
+  void and the outer islands; the Ender Dragon with her crystals, breath, boss bar and return; gateways, End cities
+  and ships, shulkers and shulker boxes, chorus and purpur; elytra and fireworks on keyboard,
+  touch and controller. In the same update: mace training, an immortal bot, totems in kits.
+  Results in [docs/STAGE11_REPORT.md](docs/STAGE11_REPORT.md).
 
 BLOCKBOUND is an independent project. It is not affiliated with Mojang or
 Microsoft. All textures are painted procedurally at startup: there are no image

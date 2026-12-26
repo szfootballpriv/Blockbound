@@ -237,6 +237,22 @@ export class StructureUses {
     }
   }
 
+  /** Before the End was there, a stronghold took its twelve eyes and stayed shut. Whoever comes near such a one finds it opening now. */
+  oldPortals(): void {
+    const w = this.s.world;
+    for (const p of this.s.players.values()) {
+      const X = Math.floor(p.x), Y = Math.floor(p.y), Z = Math.floor(p.z);
+      look: for (let y = Y - 2; y <= Y + 1; y++) for (let x = X - 3; x <= X + 3; x++) for (let z = Z - 3; z <= Z + 3; z++) {
+        const f = stOf(w.getBlockOr(x, y, z, 0), 'frame');
+        if (!f?.eye) continue;
+        // Straight in from here is the middle of a side or a corner of it: open already, or something stands in it?
+        const [dx, dz] = { north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0] }[f.facing];
+        if (w.getBlockOr(x + dx, y, z + dz, 0) === AIR) this.openEnd(x, y, z);
+        break look;
+      }
+    }
+  }
+
   /** Copper left to the weather ages (vanilla WeatheringCopper.changeOverTime): slower among older copper, not while there is younger about. */
   weather(x: number, y: number, z: number, id: number, r: Random): void {
     const next = B.COPPER_NEXT.get(id);

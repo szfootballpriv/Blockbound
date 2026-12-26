@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { ROCKET_SHOT, ROCKET_WORN, WIND_SIZE, isRocket } from '../server/thrown';
+import { EYE_SIZE, ROCKET_SHOT, ROCKET_WORN, WIND_SIZE, isRocket } from '../server/thrown';
 import type { EntityState } from '../game/protocol';
 import type { ItemStack } from '../inventory/Inventory';
 import { glints } from '../ui/itemText';
@@ -192,7 +192,9 @@ export class ItemEntities {
   *burning(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.fuse >= 0) yield r; }
 
   /** Fireballs in flight, for their smoke. */
-  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob && r.bob !== WIND_SIZE && !isRocket(r.bob)) yield r; }
+  *fireballs(): Generator<{ x: number; y: number; z: number }> { for (const r of this.items.values()) if (r.thrown && r.bob && r.bob !== WIND_SIZE && r.bob !== EYE_SIZE && !isRocket(r.bob)) yield r; }
+  /** Eyes of ender on their way. */
+  *eyes(): Generator<{ x: number; y: number; z: number; px: number; py: number; pz: number }> { for (const r of this.items.values()) if (r.thrown && r.bob === EYE_SIZE) yield r; }
   /** Firework rockets, on their way or pushing somebody. */
   *rockets(): Generator<{ x: number; y: number; z: number; py: number; bob: number }> { for (const r of this.items.values()) if (r.thrown && isRocket(r.bob)) yield r; }
   /** Balls of wind in flight. */
@@ -276,7 +278,7 @@ export class ItemEntities {
           tmpQ.multiply(tmpQ2.setFromAxisAngle(FORWARD, Math.PI / 2 - Math.atan2(tmpO.y, tmpO.x)));
         }
         // A fireball (`bob` is its size) burns by its own light.
-        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (isRocket(r.bob) ? 1 : r.bob || 1)));
+        tmpM.compose(tmpP, tmpQ, tmpS.setScalar(0.5 * (isRocket(r.bob) || r.bob === EYE_SIZE ? 1 : r.bob || 1)));
         const i = pool.used++;
         pool.mesh.setMatrixAt(i, tmpM);
         pool.light.setXY(i, r.light[0] + (r.shines ? 2 : 0), r.bob && !isRocket(r.bob) ? 1 : r.light[1]);

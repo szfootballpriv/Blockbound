@@ -17,7 +17,7 @@ export function collectErrors(page: Page): string[] {
   return errors;
 }
 
-export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' | 'hardcore'; query?: string } = {}): Promise<void> {
+export async function createWorld(page: Page, opts: { name?: string; seed?: string; mode?: 'survival' | 'creative' | 'hardcore'; flat?: boolean; query?: string } = {}): Promise<void> {
   await page.goto('/' + (opts.query ?? ''));
   await page.waitForSelector('[data-screen=main]');
   await page.click('[data-action=singleplayer]');
@@ -28,6 +28,7 @@ export async function createWorld(page: Page, opts: { name?: string; seed?: stri
   // The Game Mode button cycles Survival, Hardcore, Creative (vanilla's order).
   const clicks = { survival: 0, hardcore: 1, creative: 2 }[opts.mode ?? 'survival'];
   for (let i = 0; i < clicks; i++) await page.click('[data-action=mode]');
+  if (opts.flat) await page.click('[data-action=worldType]');
   await page.click('[data-screen=create] [data-action=create]');
   await waitPlaying(page);
 }

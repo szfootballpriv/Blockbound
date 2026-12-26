@@ -172,7 +172,7 @@ export class Shadow {
   private tells(m: ClientMessage): boolean {
     const { p, host } = this, off = (m.t === 'useItem' || m.t === 'placeBlock' || m.t === 'startUse') && m.hand === 'off', item = (off ? p.inventory.offhand : p.inventory.selectedStack())?.item ?? '';
     if (p.gameMode === 'spectator' || p.stats.dead) return false;
-    if (m.t === 'useItem') return item !== 'blockbound:warped_fungus_on_a_stick';
+    if (m.t === 'useItem') return item !== 'blockbound:warped_fungus_on_a_stick' && item !== 'blockbound:ender_eye'; // (only the server knows the way)
     if (m.t !== 'placeBlock') return true;
     if (SPAWNS.test(item)) return false;
     const id = host.world.getBlock(m.x, m.y, m.z), d = B.getBlock(id), builds = p.sneaking && (item !== '' || p.inventory.offhand !== null);

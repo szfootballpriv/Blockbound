@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, createWorld, waitIdle } from './helpers';
 import { S, blockAt, face, pack, state } from './hands';
 import { Touch } from './touch';
+import { plugIn, tap } from './pad';
 
 /** The End as one meets it, on a computer and on a phone: through the portal, the dragon, home again by the fountain; then wings. */
 const END = 'blockbound:the_end', OVER = 'blockbound:overworld';
@@ -88,7 +89,7 @@ test('through the End portal, the dragon falls, and home by the fountain', async
 test('wings: opened by a second jump, a rocket, a turn, and a landing that hurts nobody', async ({ page }) => {
   test.setTimeout(240_000);
   const errors = collectErrors(page);
-  await createWorld(page, { name: 'Wings', seed: 'wings' });
+  await createWorld(page, { name: 'Wings', seed: 'wings', flat: true });
   await waitIdle(page);
   const h = await hands(page), at = await state(page), X = Math.floor(at.x), Z = Math.floor(at.z), Y = 170;
   await page.evaluate(([X, Y, Z]) => { const b = window.__blockbound!, g = b.game!; g.server.mobs.spawning = false; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) g.server.world.setBlock(X + x, Y - 1, Z + z, b.registry.blockId('blockbound:stone')); }, [X, Y, Z] as const);
@@ -113,7 +114,7 @@ test('wings: opened by a second jump, a rocket, a turn, and a landing that hurts
   // Down in wide circles, nose a little up.
   await page.evaluate(() => { const g = window.__blockbound!.game!; (window as any).turn = setInterval(() => { g.yaw += 0.035; g.pitch = 0.06; }, 50); });
   await expect.poll(async () => (await state(page)).y, { timeout: 150_000, intervals: [500] }).toBeLessThan(Y - 20);
-  // (Straight to the ground, a gentle glide above it.)
+  // (Straight to the ground, a gentle glide above it. It is flat: a hill in the way would hurt, as it should.)
   await page.evaluate(() => { const g = window.__blockbound!.game!, w = g.server.world, p = g.server.players.get('local')!; let y = 200; while (y > 0 && !w.getBlock(Math.floor(g.physics.x), y, Math.floor(g.physics.z))) y--; if (g.physics.y > y + 12) { const v = { ...g.physics }; g.server.teleport(p, g.physics.x, y + 10, g.physics.z); void v; } });
   await h.jump();
   await expect.poll(() => page.evaluate(() => { const p = window.__blockbound!.game!.physics; return (p.onGround || p.inWater) && !p.gliding; }), { timeout: 60_000 }).toBe(true);
@@ -147,5 +148,51 @@ test('a shulker box keeps what is in it when it is broken and put down again', a
   // Broken by hand: one box, and the diamonds in it.
   await page.evaluate(([X, Y, Z]) => { const g = window.__blockbound!.game!; g.send({ t: 'selectSlot', slot: 2 }); g.send({ t: 'startBreak', x: X, y: Y, z: Z }); setTimeout(() => g.send({ t: 'breakBlock', x: X, y: Y, z: Z }), 900); }, [X, Y, Z] as const);
   await expect.poll(() => page.evaluate(() => { const g = window.__blockbound!.game!, all = [...g.server.players.get('local')!.inventory.slots, ...[...g.server.entities.items.values()].map((e) => e.stack)]; return JSON.stringify(all.filter((s) => /shulker_box|diamond$/.test(s?.item ?? ''))); }), { timeout: 20_000 }).toMatch(/purple_shulker_box.*diamond.*12/);
+  expect(errors).toEqual([]);
+});
+
+test('an eye of ender shows the way to a stronghold', async ({ page }) => {
+  test.setTimeout(150_000);
+  const errors = collectErrors(page);
+  await createWorld(page, { name: 'Eyes', seed: 'eyes' });
+  await waitIdle(page);
+  const h = await hands(page), at = await state(page);
+  await page.evaluate(() => { window.__blockbound!.game!.server.mobs.spawning = false; });
+  await pack(page, [S('ender_eye', 4)]);
+  await face(page, [at.x, at.y, at.z], at.x, at.y + 30, at.z - 30);
+  await h.use();
+  const eye = () => page.evaluate(() => { const g = window.__blockbound!.game!; return [...g.items.eyes()].map((e) => [e.x, e.y, e.z])[0] ?? null; });
+  await expect.poll(eye, { timeout: 30_000, intervals: [100] }).not.toBeNull();
+  const first = (await eye())!;
+  await expect.poll(async () => (await state(page)).slots[0]!.count).toBe(3);
+  await page.waitForTimeout(1200);
+  const then = await eye();
+  if (then) expect(Math.hypot(then[0] - first[0], then[2] - first[2])).toBeGreaterThan(0.2);
+  await shot(page, 'eye');
+  await expect.poll(eye, { timeout: 30_000 }).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('wings with a controller: worn, opened and pushed by a rocket', async ({ page }) => {
+  test.skip(mobile(), 'a controller is tried on the computer');
+  test.setTimeout(150_000);
+  const errors = collectErrors(page);
+  await plugIn(page);
+  await createWorld(page, { name: 'Pad wings', seed: 'wings', flat: true });
+  await waitIdle(page);
+  const at = await state(page), X = Math.floor(at.x), Z = Math.floor(at.z), Y = 150;
+  await page.evaluate(([X, Y, Z]) => { const b = window.__blockbound!, g = b.game!; g.server.mobs.spawning = false; for (let x = -1; x <= 1; x++) for (let z = -1; z <= 1; z++) g.server.world.setBlock(X + x, Y - 1, Z + z, b.registry.blockId('blockbound:stone')); }, [X, Y, Z] as const);
+  await pack(page, [S('elytra'), S('firework_rocket', 5)]);
+  await face(page, [X + 0.5, Y, Z + 0.5], X + 0.5, Y + 6, Z - 20);
+  await tap(page, 'lt');
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.server.players.get('local')!.inventory.armor[1]?.item)).toBe('blockbound:elytra');
+  await tap(page, 'rb');
+  await page.evaluate(([X, Y, Z]) => { const g = window.__blockbound!.game!; g.server.teleport(g.server.players.get('local')!, X + 0.5, Y, Z - 1.9); }, [X, Y, Z] as const);
+  await page.waitForTimeout(400);
+  await tap(page, 'a');
+  await expect.poll(() => page.evaluate(() => { const g = window.__blockbound!.game!; return [g.physics.gliding, g.server.players.get('local')!.gliding]; })).toEqual([true, true]);
+  await tap(page, 'lt');
+  await expect.poll(() => page.evaluate(() => { const p = window.__blockbound!.game!.physics; return Math.hypot(p.vx, p.vy, p.vz); }), { intervals: [60] }).toBeGreaterThan(1.3);
+  await expect.poll(async () => (await state(page)).slots[1]!.count).toBe(4);
   expect(errors).toEqual([]);
 });

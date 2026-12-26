@@ -236,7 +236,7 @@ export class BlockUses {
   tick(): void {
     this.more.tick();
     this.trials.settle();
-    if (this.s.tickCount % 20 === 7) this.compasses();
+    if (this.s.tickCount % 20 === 7) { this.compasses(); this.more.oldPortals(); }
     for (const w of this.writing.values()) {
       const p = this.s.players.get(w.player);
       if (!p || p.stats.dead || !this.near(p, w.x, w.y, w.z) || !B.SIGN_STATE[this.s.world.getBlockOr(w.x, w.y, w.z, AIR)]) this.stop(w.player);

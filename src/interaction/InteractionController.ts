@@ -3,7 +3,7 @@ import { axeWorks, blockAnswers, itemWorks, turnedByHand } from '../world/uses';
 import { acrossOf } from '../world/blockData';
 import { IS_SHELF } from '../world/blocks';
 import { enchantLevel } from '../inventory/enchantments';
-import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater } from '../world/blocks';
+import { ANCHOR_CHARGE, CAULDRON_LEVEL, COMPOST_LEVEL, CROP_KIND, HIVE_STATE, IS_FENCE, MAX_HONEY, FARMLAND_MOISTURE, FIRE_AGE, RS_STATE, getBlock, isWater, stOf } from '../world/blocks';
 import { raycast, type RayHit } from './raycast';
 import { breakTicks, reachFor } from './breaking';
 import type { ClientMessage, GameMode, StatsSnapshot } from '../game/protocol';
@@ -133,6 +133,8 @@ export class InteractionController {
   private selectedPlacesBlock(hand: Hand = 'main'): boolean {
     const h = this.held(hand);
     const item = h ? getItem(h) : undefined;
+    if (h === 'blockbound:ender_eye') return true;
+    if (h === ROCKET) return !!this.target || !!this.ctx.gliding?.();
     return !!item && (item.block !== null || (item.use !== null && item.use !== 'block' && item.use !== 'spear' && (item.use !== 'lure' || !!this.ctx.riding?.())));
   }
 
@@ -173,7 +175,7 @@ export class InteractionController {
   }
 
   /** An egg, a snowball or a potion to throw: a tap throws it too, but hits whoever stands in front. */
-  private throwsHeld(hand: Hand): boolean { const h = this.held(hand); return !!h && getItem(h)?.use === 'throw'; }
+  private throwsHeld(hand: Hand): boolean { const h = this.held(hand); return !!h && (getItem(h)?.use === 'throw' || h === 'blockbound:ender_eye' || (h === ROCKET && !!this.ctx.gliding?.())); }
 
   /** The hand whose item "use" would act with: eat, drink, draw, shoot, throw or block; null when neither has one. */
   holdingHand(): Hand | null {
@@ -372,6 +374,8 @@ export class InteractionController {
     if (t && this.targetHasMenu(hand)) return place(t);
     // Rockets: in the air they push whoever glides, otherwise they are set off on a block.
     if (held === ROCKET) return this.ctx.gliding?.() ? useItem(true) : !!t && place(t);
+    // An eye fills a frame, and everywhere else is thrown (vanilla EnderEyeItem.use: not at a frame that has one).
+    if (held === 'blockbound:ender_eye') return !!t && itemWorks(t.block, held) ? place(t) : !(t && stOf(t.block, 'frame')) && useItem(true);
     // An axe strips the log rather than raising the shield, unless there is a shield to raise (vanilla AxeItem.playerHasBlockingItemUseIntent).
     if (t && itemWorks(t.block, held) && held !== 'blockbound:water_bucket' && !(axeWorks(t.block) && hand === 'main' && this.held('off') === 'blockbound:shield' && !this.ctx.sneaking?.())) return place(t);
     // A carrot or potato on the top of farmland is planted, not eaten (vanilla ItemNameBlockItem.useOn comes first).

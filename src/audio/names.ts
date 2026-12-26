@@ -1256,6 +1256,7 @@ export const SOUND_NAMES = [
   'ui.stonecutter.take_result',
   'ui.toast.in',
   'ui.world.enter',
+  'weather.end_flash',
   'weather.rain',
   'weather.rain.above',
 ] as const;

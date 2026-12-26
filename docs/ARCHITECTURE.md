@@ -1644,6 +1644,21 @@ the server: ticks by population, path finding, saving).
 - **Ancient cities** (`server/sculk.ts`, `mobs/wardenMind.ts`): vibrations, sensors, shriekers and the warden. **Trial chambers** (`server/trials.ts`): spawners by number of players, vaults once per player, ominous trials.
 - **Maps** (`server/maps.ts`): kept with the world by number; explorer maps are drawn by the same search as `/locate`, which works bit by bit.
 
+### 12c. The End (Stage 11)
+
+- **Land** (`world/gen/EndGenerator.ts`, `world/gen/end/`): a pure function of seed and place, like every generator, with one version for all worlds; nothing of the End was in
+  worlds before, so there is nothing to keep apart. `shape.ts` has the islands, `places.ts` the pillars, the fountain, the gateways and the slab of arrival.
+- **Portals and gateways** (`server/endGates.ts`): whoever touches one goes, players, mobs, items and things thrown. The chunks on the other side are loaded first; a player is safe
+  until their page has the new land (at most a minute). Exits of gateways are in `SavedEnd` (`server/end.ts`).
+- **The fight** (`server/dragonFight.ts`) belongs to the End's `GameServer` and owns the dragon and the crystals on the pillars. They are saved with the fight and never with a chunk, so there
+  is one dragon however often chunks come and go or the server restarts. It stands still while nobody is within reach. Who joins gets the state of the bar, the dragon and the crystals.
+- **The dragon** (`server/mobs/dragon.ts`, body and phases in `mobs/dragon.ts`): eight boxes that can be struck, the head at full strength; phases as in Java (circling, strafing, landing, sitting, breath,
+  charging, dying).
+- **Shulkers** (`server/mobs/shulker.ts`) sit on the grid; `shell.ts` tells everything that collides about them. **Shulker boxes** are block entities whose contents go into the item
+  (`contents`) when broken: the box is emptied in the same step, so contents exist once.
+- **Wings** (`player/glide.ts`): one set of sums for the page and for `server/moveGuard.ts`, which checks each step of somebody gliding by the same rules, with the rockets the server knows of.
+  Wear, crashes and rockets are the server's (`server/fireworks.ts`). What a rocket shows is `engine/fireworks.ts`.
+
 ## 13. Known limitations (planned for later stages)
 
 - Mobs are those of `mobs/defs.ts`. Drowned carry no tridents or nautilus shells; skeletons do not turn into strays (no
@@ -1651,7 +1666,7 @@ the server: ticks by population, path finding, saving).
 - The creative inventory's armor slots sit in a row under the
   hotbar, beside the destroy slot (vanilla shows them on the
   survival-inventory tab), and there are no saved hotbars.
-- Arrows do not stick visibly in mobs or players. Crossbows shoot only arrows (no fireworks), and players have no
+- Arrows do not stick visibly in mobs or players. Players have no
   tipped arrows. Shields have no banners.
 - There is no third-person view of oneself.
 - Hardcore follows vanilla's current behaviour: after a death you can only
@@ -1675,8 +1690,8 @@ the server: ticks by population, path finding, saving).
   Commands for things the game does not have, or that need data packs (`function`, `schedule`, `data`, `bossbar`, `team`, `worldborder`,
   `forceload`, `tick`), are not there, and `/fill` has no `strict`.
 - Of the cave biomes only the Deep Dark is there; no lush or dripstone caves. The world ends at y 255, not 319.
-- The layouts of all structures are our own, so they are like Java's in kind and contents, not block for block. The End
-  portal of a stronghold can be looked at, but there is no End yet. No creepers, no ravagers, so no raids.
+- The layouts of all structures are our own, so they are like Java's in kind and contents, not block for block. Beetroot is not in the game, so End cities
+  have no beetroot seeds. No creepers, no ravagers, so no raids.
 - Translucent quads are sorted per section, not per face, so overlapping
   water and ice seen from below can blend in the wrong order.
 - iPhone Safari has no element fullscreen and no orientation lock, so

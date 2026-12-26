@@ -85,6 +85,7 @@ import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterAr
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
+import { flyEye, throwEye } from './eyes';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
 import { lidFree } from '../world/boxLid';
@@ -617,6 +618,7 @@ export class GameServer {
       hitEntity: (t, target) => this.thrownHit(t, target),
       winds: () => this.windsAloft(),
       rocket: (t) => flyRocket(this, t),
+      eye: (t) => flyEye(this, t),
       hitBlock: (t, x, y, z, nx, ny, nz) => {
         this.redstone.struck(x, y, z, [t.x, t.y, t.z], false);
         this.knocksDown(x, y, z);
@@ -4139,6 +4141,7 @@ export class GameServer {
       return true;
     }
     if (stack?.item === ROCKET) return lightHeld(this, p, stack);
+    if (stack?.item === 'blockbound:ender_eye') return throwEye(this, p);
     if (stack && item?.use === 'map') return this.startMap(p, stack);
     if (stack && item?.use === 'fish') return this.fishing.use(p, hand, yaw, pitch);
     // (No swing of the arm: vanilla answers CONSUME.)

@@ -6,6 +6,7 @@ import { getItem } from '../inventory/items';
 import { cleanRocket, type Rocket } from '../inventory/endItems';
 import type { EntityState } from '../game/protocol';
 import { clipBlocks, type ArrowTarget } from './arrows';
+import type { Seeking } from './eyes';
 
 /**
  * Thrown items (vanilla ThrowableItemProjectile: eggs): a 0.25 x 0.25
@@ -22,11 +23,14 @@ export interface SavedThrown {
   vx: number; vy: number; vz: number;
   fireball?: Fireball;
   rocket?: Omit<Flying, 'rider'>;
+  eye?: Seeking;
 }
 
 export interface ThrownHost {
   /** A tick of a firework rocket (see fireworks.ts). */
   rocket?(t: Thrown): void;
+  /** A tick of an eye of ender (see eyes.ts). */
+  eye?(t: Thrown): void;
   /** Mobs and players near the flight (see ArrowHost.targets). */
   targets(minX: number, minY: number, minZ: number, maxX: number, maxY: number, maxZ: number, owner?: number | string | null): Iterable<ArrowTarget>;
   /** It struck an entity (vanilla onHitEntity: a zero-damage hit that still knocks back). */
@@ -47,6 +51,8 @@ const WIND_HALF = 0.15625;
 export const WIND_SIZE = 1.1;
 /** And a ball of a dragon's breath. */
 export const DRAGON_SIZE = 2;
+/** And an eye of ender on its way. */
+export const EYE_SIZE = 1.04;
 
 /** How a rocket is drawn (`bob`): on its way up, shot straight, or not at all while it pushes somebody. */
 export const ROCKET_SIZE = 1.01, ROCKET_SHOT = 1.02, ROCKET_WORN = 1.03;
@@ -72,6 +78,8 @@ export class Thrown {
   strong = false;
   /** A firework rocket: so old, going off when it is `until`, with its powder and stars. `rider`: whom it pushes; `straight`: shot from a crossbow. */
   rocket: Flying | null = null;
+  /** An eye of ender: where it is going. */
+  eye: Seeking | null = null;
   /** Where it was before its last tick of flight. */
   lastX: number; lastY: number; lastZ: number;
   /** Position last sent to clients. */
@@ -93,11 +101,11 @@ export class Thrown {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.rocket ? (this.rocket.rider ? ROCKET_WORN : this.rocket.straight ? ROCKET_SHOT : ROCKET_SIZE) : this.fireball === 'big' ? 3 : this.fireball === 'dragon' ? DRAGON_SIZE : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
+    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.rocket ? (this.rocket.rider ? ROCKET_WORN : this.rocket.straight ? ROCKET_SHOT : ROCKET_SIZE) : this.eye ? EYE_SIZE : this.fireball === 'big' ? 3 : this.fireball === 'dragon' ? DRAGON_SIZE : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
   }
 
   save(): SavedThrown {
-    return { kind: 'thrown', item: this.item, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, ...(this.fireball ? { fireball: this.fireball } : {}), ...(this.rocket ? { rocket: { life: this.rocket.life, until: this.rocket.until, of: this.rocket.of, ...(this.rocket.straight ? { straight: true as const } : {}) } } : {}) };
+    return { kind: 'thrown', item: this.item, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, ...(this.eye ? { eye: { ...this.eye } } : {}), ...(this.fireball ? { fireball: this.fireball } : {}), ...(this.rocket ? { rocket: { life: this.rocket.life, until: this.rocket.until, of: this.rocket.of, ...(this.rocket.straight ? { straight: true as const } : {}) } } : {}) };
   }
 
   static load(id: number, s: SavedThrown): Thrown | null {
@@ -107,6 +115,8 @@ export class Thrown {
     t.age = 100;
     const of = s.rocket && cleanRocket(s.rocket.of);
     if (of) t.rocket = { life: Math.max(0, s.rocket!.life | 0), until: Math.max(0, Math.min(60, s.rocket!.until | 0)), of, ...(s.rocket!.straight ? { straight: true as const } : {}) };
+    const e = s.eye;
+    if (e && [e.x, e.y, e.z, e.life].every(Number.isFinite)) t.eye = { x: e.x, y: e.y, z: e.z, life: e.life, whole: !!e.whole };
     if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind' || s.fireball === 'dragon') t.fireball = s.fireball;
     return t;
   }
@@ -117,6 +127,7 @@ export function tickThrown(t: Thrown, world: World, host: ThrownHost, gate = Inf
   t.age++;
   t.lastX = t.x; t.lastY = t.y; t.lastZ = t.z;
   if (t.rocket) { host.rocket?.(t); return; }
+  if (t.eye) { host.eye?.(t); return; }
   if (t.fireball && t.fireball !== 'wind') {
     // vanilla AbstractHurtingProjectile.applyInertia: pushed on by a tenth of a block a tick, slowed by a twentieth.
     const v = Math.hypot(t.vx, t.vy, t.vz), wet = FLUID_KIND[world.getBlockOr(Math.floor(t.x), Math.floor(t.y), Math.floor(t.z), 0)] === FLUID_WATER;

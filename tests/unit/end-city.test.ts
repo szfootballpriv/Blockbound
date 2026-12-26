@@ -9,6 +9,7 @@ import { EndGenerator } from '../../src/world/gen/EndGenerator';
 import type { Placed } from '../../src/world/gen/structures';
 import { World } from '../../src/world/World';
 import { rig } from './circuits';
+import { AWAY, endSetup } from './ends';
 
 const gen = new EndGenerator(77);
 const cities = (n: number, variant?: string): Placed[] => {
@@ -156,4 +157,20 @@ describe('shulkers', () => {
     m.shell!.face = 3;
     expect(JSON.stringify(m.save())).toContain('"face":3');
   });
+});
+
+describe('/locate in the End', () => {
+  it('finds the nearest End city there, and none in the Overworld', async () => {
+    const r = endSetup({ radius: 0, seed: 77 }), { p, messages: over } = r.join('p', 0.5, 64, 0.5), a = r.join('q', 0.5, 80, 0.5, AWAY);
+    r.calm(); p.rank = a.p.rank = 4; r.main.land.version = r.other.land.version = 5;
+    const said = (m: { t: string }[]) => JSON.stringify(m.filter((v) => v.t === 'line'));
+    r.main.commands.typed(r.main, p, 'locate structure end_city');
+    expect(said(over)).toContain('Could not find a structure');
+    r.other.commands.typed(r.other, a.p, 'locate structure end_city');
+    for (let i = 0; i < 400 && !/nearest end_city is at/.test(said(a.messages)); i++) { r.run(1); await new Promise((ok) => setTimeout(ok, 2)); }
+    const m = /\[(-?\d+), ~?-?\d*, (-?\d+)\]/.exec(said(a.messages))!;
+    expect(m, said(a.messages).slice(-400)).not.toBeNull();
+    const all = cities(14).map((c) => c.heart), hit = all.some((h) => Math.hypot(h[0] - +m[1], h[2] - +m[2]) < 40);
+    expect(hit).toBe(true);
+  }, 30_000);
 });

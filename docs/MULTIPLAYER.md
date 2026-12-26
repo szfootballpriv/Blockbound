@@ -138,7 +138,7 @@ the arena is put back after each round. Nothing is carried between it and a worl
 
 ### Left out on purpose
 
-End, audio overhaul, redstone, commands and minigames (later stages); voice. (The Nether came with Stage 8.)
+Minigames; voice. (The Nether came with Stage 8, redstone and commands with Stage 9, the End with Stage 11.)
 
 ## 3. Order of work
 

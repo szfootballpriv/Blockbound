@@ -131,6 +131,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'milk'
   /** A sheep was dyed (vanilla item.dye.use); an egg was thrown, and broke (`id`: the item, for crumbs). */
   | 'dye' | 'eggThrow' | 'thrownBreak'
+  /** An eye of ender that was thrown breaks. */
+  | 'eyeBreaks'
   /** Someone or something is suddenly here, or gone from here. */
   | 'blink'
   /** Something was here a moment ago and is now `id` ("dx,dy,dz") further: motes along the way. */

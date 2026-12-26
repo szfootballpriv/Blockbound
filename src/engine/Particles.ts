@@ -456,8 +456,9 @@ export class Particles {
 
   /** A spark of a firework (vanilla FireworkParticles.SparkParticle): it slows, sinks a little and dies away; with a trail it leaves others behind, and one that twinkles goes on and off at the end. */
   spark(x: number, y: number, z: number, xa: number, ya: number, za: number, colour: number, o: { trail?: boolean; twinkle?: boolean; fade?: number } = {}): number {
-    const i = this.sprite(SPARK, x, y, z, 0, 0, 0, SMOKE_BASE + 4, 1, 0.11, 48 + Math.floor(Math.random() * 12), 0.1, 0.91, true);
-    this.aColor.setXYZ(i, (colour >> 16 & 255) / 255, (colour >> 8 & 255) / 255, (colour & 255) / 255);
+    const i = this.sprite(SPARK, x, y, z, 0, 0, 0, SMOKE_BASE + 4, 1, 0.15, 48 + Math.floor(Math.random() * 12), 0.1, 0.91, true);
+    const c = (n: number) => (colour >> n & 255) / 255 * 1.2 + 0.04; // (they shine)
+    this.aColor.setXYZ(i, c(16), c(8), c(0));
     this.vx[i] = xa; this.vy[i] = ya; this.vz[i] = za; this.box[i] = 0;
     this.back[i] = (o.trail ? 1 : 0) | (o.twinkle ? 2 : 0); this.fade[i] = o.fade ?? -1;
     return i;

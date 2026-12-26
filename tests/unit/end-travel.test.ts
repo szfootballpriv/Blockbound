@@ -14,6 +14,20 @@ describe('the way to the End', () => {
     expect(p.inventory.slots[0]?.count).toBe(1);
     expect(messages.some((m) => m.t === 'sound' && m.name === 'block.end_portal.spawn')).toBe(true);
   });
+  it('opens by itself for whoever comes near one that was filled before there was an End', () => {
+    const { over, join, run } = endSetup({ radius: 0 });
+    frames(over, 0, 64, 0, 0);
+    const { p } = join('p', 12.5, 64, 0.5);
+    run(45);
+    expect(over.getBlock(0, 64, 0)).toBe(B.AIR);
+    p.x = 4.5;
+    run(21);
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) expect(over.getBlock(dx, 64, dz)).toBe(B.END_PORTAL);
+    // Not one that lacks an eye.
+    frames(over, 0, 64, 40, 1); p.z = 40.5; p.x = 4.5;
+    run(21);
+    expect(over.getBlock(0, 64, 40)).toBe(B.AIR);
+  });
   it('stays shut when one of them looks out', () => {
     const { over, join } = endSetup({ radius: 0 }), { p, send } = join('p', 0.5, 65, 0.5), at = frames(over, 0, 64, 0);
     over.setBlock(0, 64, 2, B.stBlock({ kind: 'frame', facing: 'south', eye: true }));

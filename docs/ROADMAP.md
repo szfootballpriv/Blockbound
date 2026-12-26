@@ -282,6 +282,17 @@ The brief is in [STAGE10_BRIEF.md](STAGE10_BRIEF.md), the results in [STAGE10_RE
 - Villagers with a home, work and hours; iron golems; the illagers, guardians, the warden and the breeze.
 - Loot, maps, archaeology; the mace and wind charges.
 
+## Stage 11 — End Dimension & Boss Progression
+
+The brief is in [STAGE11_BRIEF.md](STAGE11_BRIEF.md), the results in [STAGE11_REPORT.md](STAGE11_REPORT.md).
+
+- The End: main island, pillars, void, outer islands, chorus, portals, gateways, a world of its own that is saved.
+- The Ender Dragon and her crystals, for one player or many; called back with four crystals.
+- End cities, ships, shulkers; shulker boxes, elytra, fireworks, dragon egg, head and breath.
+
+In the same update: Mace Scenarios, Stun Slam practice, an immortal bot, totems in kits, a higher arena, name tags that show dimly through blocks,
+wind charges and ender pearls that work on each other.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
@@ -297,7 +308,6 @@ Order may change; each item lists what already exists to build on.
   Falling blocks, plants, buckets and bone meal are done.
 - **Raids**, with ravagers. The structures are there since Stage 10.
 - **Cave biomes:** lush and dripstone caves; a sky up to 319.
-- **The End** (Stage 8 made worlds of several dimensions).
 - **Audio:** more music.
 
 ## Progress log
@@ -328,3 +338,4 @@ Order may change; each item lists what already exists to build on.
 | Update 9.6 | Single-player much faster with many animals about: no overcrowded land, and those far off rest while the page is busy |
 | Update 9.7 | Online: everything one does shows at once instead of after the trip to the server and back; friends are shown sooner and move evenly; arrows count where they were seen to strike |
 | Stage 10 | Structures of the Overworld above and below the ground, village life, trial chambers, the ancient city, loot, maps, archaeology; mace, spear enchantments and attribute swapping; more critical hits and ender pearls for the bot; clips with sound |
+| Stage 11 | The End: islands, dragon, gateways, cities, ships, shulkers and their boxes, chorus, elytra, fireworks; mace training and an immortal bot |
