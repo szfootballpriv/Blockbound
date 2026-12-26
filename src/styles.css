@@ -630,6 +630,15 @@ body:has(.btn-chat:not(.hidden)) .hud.touch .effects-hud { right: calc(104px + e
 
 /* The world through the eyes of a carved pumpkin. */
 .pumpkin-view { position: absolute; inset: 0; pointer-events: none; background-size: 100% 100%; }
+/* Freezing in powder snow: ice creeps in from the edges. */
+.frost-overlay {
+  position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 0.25s linear;
+  background:
+    radial-gradient(ellipse 78% 74% at 50% 50%, transparent 58%, rgba(214, 236, 250, 0.5) 82%, rgba(244, 251, 255, 0.92) 100%),
+    repeating-linear-gradient(63deg, rgba(255, 255, 255, 0) 0 22px, rgba(255, 255, 255, 0.07) 22px 25px),
+    repeating-linear-gradient(-58deg, rgba(255, 255, 255, 0) 0 31px, rgba(255, 255, 255, 0.06) 31px 34px);
+}
+.hud.spectator .frost-overlay { display: none; }
 /* Burning: flickering flames rising from the bottom of the view. */
 .fire-overlay { position: absolute; left: 0; right: 0; bottom: 0; height: 38vh; pointer-events: none; overflow: hidden; }
 .fire-overlay.low { height: 17vh; }

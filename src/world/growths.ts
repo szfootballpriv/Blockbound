@@ -38,6 +38,7 @@ export const vineOfCaves = (id: number) => B.stOf(id, 'cave_vines');
 export function holds(w: BlockReader, x: number, y: number, z: number, id: number): boolean {
   const s = B.ST_STATE[id];
   if (id === B.AZALEA || id === B.FLOWERING_AZALEA) return AZALEA_GROUND[w.getBlock(x, y - 1, z)] === 1;
+  if (id === B.CACTUS_FLOWER) { const below = w.getBlock(x, y - 1, z); return below === B.CACTUS || B.FARMLAND_MOISTURE[below] >= 0 || sturdyAt(below, 1); }
   switch (s?.kind) {
     case 'crystal': return backs(w, x, y, z, sideOf(s.facing) ^ 1);
     case 'spike': {
@@ -56,6 +57,13 @@ export function holds(w: BlockReader, x: number, y: number, z: number, id: numbe
       if (s.upper) return other(below, false);
       return smallLeafStands(w, x, y, z, s.wet) && other(w.getBlock(x, y + 1, z), true);
     }
+    case 'propagule': return s.hanging ? B.LEAF_NAMES[B.ANY_LEAF_KIND[w.getBlock(x, y + 1, z)] - 1] === 'mangrove' : AZALEA_GROUND[w.getBlock(x, y - 1, z)] === 1;
+    case 'petals': return s.of === 'leaf_litter' ? sturdyAt(w.getBlock(x, y - 1, z), 1) : EARTHY[w.getBlock(x, y - 1, z)] === 1;
+    case 'kelp': { const below = w.getBlock(x, y - 1, z); return !!B.stOf(below, 'kelp') || (below !== B.MAGMA_BLOCK && sturdyAt(below, 1)); }
+    case 'pickle': case 'coral': return sturdyAt(w.getBlock(x, y - 1, z), 1);
+    case 'wall_coral': case 'shelf_mushroom': return backs(w, x, y, z, sideOf(s.facing) ^ 1);
+    case 'pale_carpet': { const below = w.getBlock(x, y - 1, z); return s.base ? below !== B.AIR : !!B.stOf(below, 'pale_carpet')?.base; }
+    case 'hanging_moss': { const over = w.getBlock(x, y + 1, z); return !!B.stOf(over, 'hanging_moss') || sturdyAt(over, 0) || B.ANY_LEAF_KIND[over] > 0; }
   }
   return true;
 }
@@ -103,12 +111,35 @@ export function reshape(w: BlockReader, x: number, y: number, z: number, id: num
     }
     // vanilla BigDripleafBlock.updateShape: with another leaf on top it is only a stem.
     case 'dripleaf': return B.stOf(w.getBlock(x, y + 1, z), 'dripleaf') ? B.stBlock({ kind: 'dripleaf_stem', facing: s.facing, wet: s.wet }) : id;
+    // vanilla KelpBlock and KelpPlantBlock: what has more over it has no tip.
+    case 'kelp': { const on = !!B.stOf(w.getBlock(x, y + 1, z), 'kelp'); return on === (s.part === 'plant') ? id : B.stBlock({ kind: 'kelp', part: on ? 'plant' : 'tip' }); }
+    case 'hanging_moss': return B.stBlock({ ...s, tip: !B.stOf(w.getBlock(x, y - 1, z), 'hanging_moss') });
+    case 'pale_carpet': return paleCarpet(w, x, y, z, s.base, false);
     case 'potent': { const now = potentAt(w, x, y, z); return now === s.state || (now === 'dormant' && s.state === 'erupting') ? id : B.POTENT_SULFUR[now]; }
   }
   return id;
 }
 /** Blocks whose looks depend on their neighbours, for the server to ask about. */
-export const RESHAPES = Uint8Array.from(BLOCKS, (b) => (/^(spike|growth|cave_vines|dripleaf|potent)$/.test(B.ST_STATE[b.id]?.kind ?? '') ? 1 : 0));
+export const RESHAPES = Uint8Array.from(BLOCKS, (b) => (/^(spike|growth|cave_vines|dripleaf|potent|kelp|hanging_moss|pale_carpet)$/.test(B.ST_STATE[b.id]?.kind ?? '') ? 1 : 0));
+
+/**
+ * Pale moss carpet as it lies here, with what climbs the walls about it
+ * (vanilla MossyCarpetBlock.getUpdatedState). `climb`: it goes up every wall
+ * it can, or only one `dice` says yes to. An upper part keeps to the sides
+ * the carpet under it has. No sides and no carpet: AIR.
+ */
+export function paleCarpet(w: BlockReader, x: number, y: number, z: number, base: boolean, climb: boolean, dice: () => boolean = () => true): number {
+  const here = B.stOf(w.getBlock(x, y, z), 'pale_carpet'), over = base ? B.stOf(w.getBlock(x, y + 1, z), 'pale_carpet') : undefined, under = base ? undefined : B.stOf(w.getBlock(x, y - 1, z), 'pale_carpet');
+  const digit = (sides: number, i: number) => Math.floor(sides / 3 ** i) % 3;
+  let sides = 0;
+  [0, 1, 4, 5].forEach((side, i) => {
+    let h = backs(w, x, y, z, side) ? (climb ? (base || dice() ? 1 : 0) : here && here.base === base ? digit(here.sides, i) : 0) : 0;
+    if (h && over && !over.base) h = digit(over.sides, i) ? 2 : 1;
+    if (h && !base && !digit(under?.sides ?? 0, i)) h = 0;
+    sides += h * 3 ** i;
+  });
+  return base || sides ? B.stBlock({ kind: 'pale_carpet', base, sides }) : B.AIR;
+}
 
 type Set3 = (x: number, y: number, z: number, id: number) => void;
 /** Grow a big dripleaf `high` cells tall from here up; in water where there is some (vanilla BigDripleafBlock.placeWithRandomHeight). */
@@ -153,4 +184,11 @@ export function lichenSpots(w: BlockReader, x: number, y: number, z: number, of:
 export function withFace(id: number, side: number, of: 'glow_lichen' | 'resin_clump'): number {
   const s = B.stOf(id, 'growth');
   return B.stBlock({ kind: 'growth', of, faces: (s?.of === of ? s.faces : 0) | 1 << side, wet: wetSource(id) });
+}
+
+/** A creaking heart between two pale oak logs of its own axis has life in it: awake by night, dormant by day (vanilla CreakingHeartBlock). */
+export function heartState(w: BlockReader, x: number, y: number, z: number, axis: 'x' | 'y' | 'z', night: boolean): 'uprooted' | 'dormant' | 'awake' {
+  const [dx, dy, dz] = axis === 'x' ? [1, 0, 0] : axis === 'y' ? [0, 1, 0] : [0, 0, 1], i = axis === 'y' ? 0 : axis === 'x' ? 1 : 2;
+  const pale = (id: number) => /^blockbound:(stripped_)?pale_oak_(log|wood)/.test(BLOCKS[id].name) && B.LOG_AXES.get(id)![i] === id;
+  return pale(w.getBlock(x + dx, y + dy, z + dz)) && pale(w.getBlock(x - dx, y - dy, z - dz)) ? (night ? 'awake' : 'dormant') : 'uprooted';
 }

@@ -12,14 +12,16 @@ export const MAX_AIR = 300;
 export const SPRINT_FOOD_LEVEL = 6;
 /** Ticks to eat a food item (vanilla 32). */
 export const EAT_TICKS = 32;
+/** Ticks in powder snow until somebody is frozen through (vanilla getTicksRequiredToFreeze). */
+export const FREEZE_TICKS = 140;
 
 
 /** Food exhaustion each damage type causes (vanilla damage_type JSON). */
 const DAMAGE_EXHAUSTION: Record<DamageCause, number> = {
-  genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0, flyIntoWall: 0, fireworks: 0.1, fallingStalactite: 0.1, stalagmite: 0,
+  freeze: 0, genericKill: 0, fall: 0, fireball: 0.1, lava: 0.1, lightning: 0.1, inFire: 0.1, onFire: 0, drown: 0, inWall: 0, cactus: 0.1, starve: 0, outOfWorld: 0, mob: 0.1, arrow: 0.1, magic: 0, generic: 0, cramming: 0, sweetBerryBush: 0.1, player: 0.1, thrown: 0.1, thorns: 0.1, explosion: 0.1, hotFloor: 0.1, campfire: 0.1, badRespawn: 0.1, fallingAnvil: 0.1, wither: 0, sonicBoom: 0, flyIntoWall: 0, fireworks: 0.1, fallingStalactite: 0.1, stalagmite: 0,
 };
 /** Damage that armor does not reduce (vanilla #bypasses_armor). */
-export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom', 'flyIntoWall', 'stalagmite']);
+export const BYPASSES_ARMOR: ReadonlySet<DamageCause> = new Set(['fall', 'onFire', 'inWall', 'drown', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'genericKill', 'sonicBoom', 'flyIntoWall', 'stalagmite', 'freeze']);
 /** Damage that hurts creative players too (vanilla #bypasses_invulnerability). */
 const BYPASSES_CREATIVE: ReadonlySet<DamageCause> = new Set(['outOfWorld', 'genericKill']);
 
@@ -45,6 +47,8 @@ export interface SurvivalEnv {
   touchingCactus: boolean;
   /** Moved inside a sweet berry bush past its first stage this tick. */
   inThornyBush?: boolean;
+  /** Feet in powder snow, without anything of leather on. */
+  freezing?: boolean;
   /** A turtle shell on its head. */
   turtleShell?: boolean;
   /** Respiration let it keep its breath this tick. */
@@ -61,6 +65,7 @@ export interface SavedStats {
   foodTimer: number;
   air: number;
   fire: number;
+  frozen?: number;
   fallDistance: number;
   effects?: SavedEffect[];
   absorption?: number;
@@ -90,6 +95,9 @@ export class PlayerStats {
   /** FoodData.tickTimer: drives natural regeneration and starvation. */
   foodTimer = 0;
   air = MAX_AIR;
+  /** Ticks in powder snow, up to frozen through. */
+  frozen = 0;
+  private coldTicks = 0;
   /** Remaining ticks on fire. */
   fire = 0;
   /** How long what lights the player burns, against the usual (Fire Protection: vanilla burning_time). */
@@ -314,6 +322,9 @@ export class PlayerStats {
     }
 
     this.tickEffects(creative, damage);
+    // vanilla LivingEntity.aiStep: seven seconds to freeze through, and then half a heart every two seconds.
+    this.frozen = env.freezing && !creative && this.fire <= 0 ? Math.min(FREEZE_TICKS, this.frozen + 1) : Math.max(0, this.frozen - 2);
+    if (this.frozen < FREEZE_TICKS) this.coldTicks = 0; else if (++this.coldTicks % 40 === 0) damage(1, 'freeze');
     if (env.inWall) damage(1, 'inWall');
     if (env.touchingCactus) damage(1, 'cactus');
     if (env.hotFloor) damage(1, 'hotFloor');
@@ -391,6 +402,7 @@ export class PlayerStats {
     this.foodTimer = 0;
     this.air = MAX_AIR;
     this.fire = 0;
+    this.frozen = 0;
     this.invulnerable = 0;
     this.lastHurt = 0;
     this.fallDistance = 0;
@@ -407,22 +419,24 @@ export class PlayerStats {
       health: this.health, maxHealth: this.maxHealth, food: this.food, saturation: this.saturation,
       air: this.air, maxAir: MAX_AIR, onFire: this.onFire, dead: this.dead, effects: [...this.effects.keys()].sort(),
       active: [...this.effects].map(([id, e]) => ({ id, duration: e.duration, amplifier: e.amplifier })), effectsVersion: this.effectsVersion,
-      level: this.xp.level, xp: this.xp.progress, speed: this.speedFactor(), ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
+      level: this.xp.level, xp: this.xp.progress, speed: this.speedFactor(), ...(this.cold ? { cold: this.cold } : {}), ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
     };
   }
 
   /** Vanilla movement speed modifiers. */
-  speedFactor(): number { return speedMultiplier((id) => this.effects.get(id)); }
+  speedFactor(): number { return speedMultiplier((id) => this.effects.get(id)) * (1 - 0.5 * this.cold); }
+  /** How frozen it is, in tenths. */
+  get cold(): number { return Math.floor(this.frozen * 10 / FREEZE_TICKS) / 10; }
 
   /** Something the client displays changed since `prev`? */
   static differs(a: StatsSnapshot, b: StatsSnapshot | null): boolean {
-    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effectsVersion !== b.effectsVersion || a.maxHealth !== b.maxHealth || a.speed !== b.speed || a.level !== b.level || a.xp !== b.xp || a.absorption !== b.absorption;
+    return !b || a.health !== b.health || a.food !== b.food || a.saturation !== b.saturation || a.air !== b.air || a.onFire !== b.onFire || a.dead !== b.dead || a.effectsVersion !== b.effectsVersion || a.maxHealth !== b.maxHealth || a.speed !== b.speed || a.level !== b.level || a.xp !== b.xp || a.absorption !== b.absorption || a.cold !== b.cold;
   }
 
   save(): SavedStats {
     return {
       health: this.health, food: this.food, saturation: this.saturation, exhaustion: this.exhaustion,
-      foodTimer: this.foodTimer, air: this.air, fire: this.fire, fallDistance: this.fallDistance,
+      foodTimer: this.foodTimer, air: this.air, fire: this.fire, ...(this.frozen ? { frozen: this.frozen } : {}), fallDistance: this.fallDistance,
       effects: saveEffects(this.effects),
       ...(this.absorption > 0 ? { absorption: this.absorption } : {}),
       xp: { ...this.xp }, enchantSeed: this.enchantSeed, rest: this.rest, ...(this.warned.level ? { warned: { ...this.warned } } : {}),
@@ -442,6 +456,7 @@ export class PlayerStats {
     this.foodTimer = Math.round(num(s.foodTimer, 0, 80, 0));
     this.air = Math.round(num(s.air, -19, MAX_AIR, MAX_AIR));
     this.fire = Math.round(num(s.fire, 0, 32767, 0));
+    this.frozen = Math.round(num(s.frozen, 0, FREEZE_TICKS, 0));
     this.fallDistance = num(s.fallDistance, 0, 1024, 0);
     this.absorption = this.effects.has('absorption') ? num(s.absorption, 0, 1024, 0) : 0;
     this.xp.level = Math.round(num(s.xp?.level, 0, MAX_LEVEL, 0));
@@ -494,6 +509,7 @@ export function deathMessage(name: string, cause: DamageCause, fall: number, att
     case 'thorns': return `${name} was killed while trying to hurt ${attacker || 'someone'}`;
     case 'sonicBoom': return `${name} was obliterated by a sonically-charged shriek`;
     case 'fallingStalactite': return `${name} was skewered by a falling stalactite`;
+    case 'freeze': return `${name} froze to death`;
     case 'stalagmite': return `${name} was impaled on a stalagmite`;
     case 'fallingAnvil': return `${name} was squashed by a falling anvil`;
     case 'wither': return `${name} withered away`;

@@ -1,4 +1,4 @@
-import { BLOCKS, blockByName, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
+import { BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
@@ -395,6 +395,10 @@ add({ id: 'blockbound:suspicious_stew', displayName: 'Suspicious Stew', maxStack
 } });
 // Milk (vanilla MilkBucketItem): drunk over 32 ticks, clears status effects, leaves the bucket.
 add({ id: 'blockbound:milk_bucket', displayName: 'Milk Bucket', maxStack: 1, use: 'drink', craftRemainder: 'blockbound:bucket' });
+// Stage 12.
+add({ id: 'blockbound:dried_kelp', displayName: 'Dried Kelp', food: { nutrition: 1, saturationModifier: 0.3, ticks: 16 } });
+add({ id: 'blockbound:resin_brick', displayName: 'Resin Brick' });
+add({ id: 'blockbound:powder_snow_bucket', displayName: 'Powder Snow Bucket', maxStack: 1, block: POWDER_SNOW, icon: 'powder_snow_bucket' });
 add({ id: 'blockbound:lava_bucket', displayName: 'Lava Bucket', maxStack: 1, use: 'bucket', fluid: 'lava', craftRemainder: 'blockbound:bucket' });
 // What a llama spits: never held, only drawn in flight.
 add({ id: 'blockbound:llama_spit', displayName: 'Llama Spit', creative: false });
@@ -485,6 +489,8 @@ for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 drawn('dragon_head', 'dragon_head_item');
 for (const id of ['big_dripleaf', 'small_dripleaf', 'calibrated_sculk_sensor', 'azalea', 'flowering_azalea']) drawn(id, `${id}_item`);
 for (const id of ['pointed_dripstone', 'sulfur_spike', 'icicle']) drawn(id, `${id}_up_tip`);
+for (const id of ['pink_petals', 'wildflowers', 'leaf_litter', 'shelf_mushroom', 'pale_moss_carpet', 'sea_pickle', 'kelp']) drawn(id, `${id}_item`);
+drawn('pale_hanging_moss', 'pale_hanging_moss_tip'); drawn('mangrove_propagule'); drawn('sunflower', 'sunflower_front'); drawn('resin_clump');
 ITEMS.get('blockbound:ladder')!.icon = 'ladder'; ITEMS.get('blockbound:bell')!.icon = 'bell';
 for (const id of ['flower_pot', 'candle']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
 for (const p of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const w of ['', 'waxed_']) ITEMS.get(`blockbound:${w}${p}copper_door`)!.icon = `${p}copper_door`;
@@ -494,7 +500,7 @@ ITEMS.get('blockbound:bamboo')!.icon = 'bamboo';
 ITEMS.get('blockbound:brewing_stand')!.icon = 'brewing_stand';
 ITEMS.get('blockbound:turtle_egg')!.icon = 'turtle_egg_item';
 // Doors show a flat icon in the inventory and hand, and stack to 64 (vanilla since 1.8).
-for (const kind of [...WOOD_KINDS, ...NETHER_WOODS]) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
+for (const kind of [...WOOD_KINDS, ...NETHER_WOODS, 'bamboo']) ITEMS.get(`blockbound:${kind}_door`)!.icon = `${kind}_door`;
 // Spawn eggs (vanilla SpawnEggItem), one per mob: creative only, spawn the mob where used.
 // The three watercraft of Stage 8.6.
 for (const t of CART_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
@@ -507,16 +513,16 @@ const FUELS: [string, number][] = [
   ['blockbound:crafting_table', 300], ['blockbound:chest', 300], ['blockbound:bookshelf', 300], ['blockbound:blaze_rod', 2400], ['blockbound:barrel', 300], ['blockbound:composter', 300], ['blockbound:loom', 300], ['blockbound:fletching_table', 300], ['blockbound:smithing_table', 300], ['blockbound:lava_bucket', 20000],
 ];
 for (const [id, t] of FUELS) ITEMS.get(id)!.fuel = t;
-for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200;
-for (const kind of WOOD_KINDS) ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300;
+for (const kind of [...WOOD_KINDS, 'bamboo']) { ITEMS.get(`blockbound:${kind}_door`)!.fuel = 200; ITEMS.get(`blockbound:${kind}_fence`)!.fuel = 300; }
 const WOOD_FUEL: [string, number][] = [['_hanging_sign', 800], ['_sign', 200], ['_slab', 150], ['_button', 100], ['_log', 300], ['_wood', 300], ['_planks', 300], ['_stairs', 300], ['_fence_gate', 300], ['_trapdoor', 300], ['_pressure_plate', 300], ['_shelf', 300]];
 for (const item of ITEMS.values()) {
   // (The Nether's woods do not burn.)
   if (/crimson|warped/.test(item.id) || item.block === null) continue;
-  const wooden = WOOD_KINDS.some((w) => item.id.startsWith(`blockbound:${w}_`) || item.id.startsWith(`blockbound:stripped_${w}_`)), ticks = wooden && WOOD_FUEL.find(([end]) => item.id.endsWith(end));
+  const wooden = [...WOOD_KINDS, 'bamboo'].some((w) => item.id.startsWith(`blockbound:${w}_`) || item.id.startsWith(`blockbound:stripped_${w}_`)), ticks = wooden && WOOD_FUEL.find(([end]) => item.id.endsWith(end));
   if (ticks) item.fuel = ticks[1];
 }
 ITEMS.get('blockbound:jukebox')!.fuel = 300;
+for (const [id, t] of [['dried_kelp_block', 4001], ['bamboo_block', 300], ['stripped_bamboo_block', 300], ['bamboo_mosaic', 300], ['mangrove_roots', 300], ['mangrove_propagule', 100], ['leaf_litter', 100]] as const) ITEMS.get(`blockbound:${id}`)!.fuel = t;
 for (const c of DYE_COLOURS) ITEMS.get(`blockbound:${c}_banner`)!.fuel = 300;
 
 export function getItem(id: string): ItemDef | undefined {
@@ -540,6 +546,8 @@ export const TAGS: Record<string, string[]> = {
   logs: [...ITEMS.keys()].filter((id) => id.endsWith('_log') || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   wooden_slabs: ALL_WOODS.map((w) => `blockbound:${w}_slab`),
   ...Object.fromEntries(WOOD_KINDS.map((w) => [`${w}_logs`, [`${w}_log`, `${w}_wood`, `stripped_${w}_log`, `stripped_${w}_wood`].map((id) => `blockbound:${id}`)])),
+  bamboo_blocks: ['blockbound:bamboo_block', 'blockbound:stripped_bamboo_block'],
+  leaves: [...ITEMS.keys()].filter((id) => id.endsWith('_leaves')),
   crimson_stems: ['crimson_stem', 'crimson_hyphae', 'stripped_crimson_stem', 'stripped_crimson_hyphae'].map((id) => `blockbound:${id}`),
   warped_stems: ['warped_stem', 'warped_hyphae', 'stripped_warped_stem', 'stripped_warped_hyphae'].map((id) => `blockbound:${id}`),
   /** Anything with the grain of a trunk (vanilla #logs); `logs` are those that burn. */

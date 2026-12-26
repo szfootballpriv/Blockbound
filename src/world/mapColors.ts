@@ -29,6 +29,8 @@ const RULES: [RegExp, number | ((m: RegExpMatchArray) => number)][] = [
   [/^(raw_iron_block)$/, 60], [/^glow_lichen$/, 61],
   [/deepslate/, 59],
   [/^(blue_|packed_|frosted_|brittle_)?ice(_\d)?$|^(chiseled_)?packed_ice|^ice_crystal|^icicle/, MAP.ice], [/^(polished_|chiseled_|potent_)?sulfur/, MAP.yellow], [/cinnabar/, MAP.red], [/calcite/, 36],
+  [/^(stripped_)?(cherry|poplar|bamboo)|_poplar_leaves|^torchflower|^open_eye/, MAP.orange], [/^(stripped_)?pale_oak|^pale_|^creaking|^closed_eye|^dead_\w+_coral/, MAP.stone], [/^(stripped_)?mangrove(?!_(leaves|propagule))|^red_shrub|^fire_coral/, MAP.red], [/^muddy_mangrove|^mud$|^mycelium/, MAP.stone],
+  [/^resin|^horn_coral|^wildflowers|^sunflower|^golden_dand/, MAP.yellow], [/^tube_coral/, MAP.ice], [/^powder_snow/, MAP.snow], [/^kelp|^mangrove_(leaves|propagule)|^sea_pickle|^bush|^firefly|^dried_kelp/, MAP.green],
   [/^cave_vines|^glow_lichen|dripleaf/, MAP.green],
   [/^(snow|snow_block|powder_snow|snow_layer.*)$/, MAP.snow],
   [/^(iron_block|iron_door|iron_trapdoor|heavy_weighted_pressure_plate|anvil|chipped_anvil|damaged_anvil|grindstone|lantern|soul_lantern|brewing_stand|heavy_core)$/, MAP.metal],

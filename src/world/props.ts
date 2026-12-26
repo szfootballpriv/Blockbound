@@ -75,6 +75,17 @@ function lookOf(id: number): BlockLook {
     case 'bulb': return { name: item, props: str({ lit: st.lit, powered: st.powered }) };
     case 'shulker_box': return { name: item, props: { facing: st.facing } };
     case 'crystal': return { name: st.of, props: str({ facing: st.facing, waterlogged: st.wet }) };
+    case 'petals': return { name: st.of, props: { facing: st.facing, [st.of === 'leaf_litter' ? 'segment_amount' : 'flower_amount']: String(st.amount) } };
+    case 'roots': return { name: 'mangrove_roots', props: str({ waterlogged: st.wet }) };
+    case 'propagule': return { name: 'mangrove_propagule', props: str({ age: st.hanging ? st.age : 0, hanging: st.hanging, stage: st.hanging ? 0 : st.age, waterlogged: st.wet }) };
+    case 'kelp': return st.part === 'plant' ? { name: 'kelp_plant', props: {} } : { name: 'kelp', props: { age: st.part === 'still' ? '25' : '0' } };
+    case 'pickle': return { name: 'sea_pickle', props: str({ pickles: st.count, waterlogged: st.wet }) };
+    case 'coral': return { name: item, props: str({ waterlogged: st.wet }) };
+    case 'wall_coral': return { name: `${item.replace(/_fan$/, '')}_wall_fan`, props: str({ facing: st.facing, waterlogged: st.wet }) };
+    case 'pale_carpet': return { name: 'pale_moss_carpet', props: str({ bottom: st.base, ...Object.fromEntries(['east', 'west', 'south', 'north'].map((d, i) => [d, ['none', 'low', 'tall'][Math.floor(st.sides / 3 ** i) % 3]])) }) };
+    case 'hanging_moss': return { name: 'pale_hanging_moss', props: str({ tip: st.tip }) };
+    case 'heart': return { name: 'creaking_heart', props: str({ axis: st.axis, creaking_heart_state: st.state, natural: st.grown }) };
+    case 'shelf_mushroom': return { name: 'shelf_mushroom', props: str({ age: st.age, facing: st.facing }) };
     case 'spike': return { name: st.of, props: str({ thickness: st.part, vertical_direction: st.way, waterlogged: st.wet }) };
     case 'growth': return { name: st.of, props: str({ ...Object.fromEntries(['east', 'west', 'up', 'down', 'south', 'north'].map((d, i) => [d, !!(st.faces >> i & 1)])), waterlogged: st.wet }) };
     case 'cave_vines': return { name: st.part === 'plant' ? 'cave_vines_plant' : 'cave_vines', props: str({ ...(st.part === 'plant' ? {} : { age: st.part === 'still' ? 25 : 0 }), berries: st.berries }) };

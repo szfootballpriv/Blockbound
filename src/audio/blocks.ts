@@ -28,6 +28,7 @@ const RULES: readonly (readonly [RegExp, Family])[] = [
   // Things that hang, burn and close.
   [/^(soul_)?lantern/, 'lantern'], [/chain/, 'chain'], [/anvil/, 'anvil'], [/^spawner/, 'spawner'], [/^cobweb/, 'cobweb'], [/^ladder/, 'ladder'], [/^frogspawn/, 'frogspawn'], [/^lily_pad/, 'lily_pad'], [/^honeycomb/, 'coral_block'],
   // The deep: worked deepslate rings a little brighter than the raw stone.
+  [/^powder_snow/, 'snow'], [/_coral|^mud$|^muddy_|^pale_moss|^pale_hanging|petals|wildflowers|leaf_litter|^kelp|^dried_kelp|_shrub$|bush$|dry_grass$|_leaves$|eyeblossom|_rose$|torchflower|sunflower|dandelion|propagule|cactus_flower|_poplar_leaves/, 'grass'], [/^resin/, 'glass'], [/_froglight|^sea_pickle|^shelf_mushroom/, 'wool'],
   [/amethyst|^icicle|^ice_crystal|packed_ice|brittle_ice/, 'glass'], [/dripstone/, 'basalt'], [/sulfur/, 'tuff'], [/cinnabar/, 'deepslate'], [/^moss|dripleaf|^spore_blossom|azalea|^glow_lichen/, 'grass'], [/^cave_vines/, 'vine'], [/^hanging_roots/, 'roots'], [/^rooted_dirt/, 'gravel'],
   [/deepslate_(brick|tile)|(polished|chiseled)_deepslate/, 'deepslate_bricks'], [/deepslate/, 'deepslate'], [/tuff/, 'tuff'], [/calcite/, 'calcite'],
   // Earth.

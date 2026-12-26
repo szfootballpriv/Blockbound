@@ -2,6 +2,7 @@ import * as B from '../world/blocks';
 import { PLAYER_WIDTH } from '../player/physics';
 import type { SoundName } from '../audio/names';
 import type { CaveHost } from './caveLife';
+import type { GroveHost } from './groveLife';
 import type { GameServer, ServerPlayer } from './GameServer';
 import { wetSource } from '../world/growths';
 
@@ -30,6 +31,15 @@ export function caveHost(s: GameServer): CaveHost {
   };
 }
 
+/** What the plants of groveLife.ts need of it. */
+export function groveHost(s: GameServer): GroveHost {
+  return {
+    sound: (name, x, y, z, volume, pitch) => s.sound(name as SoundName, x, y, z, volume, pitch),
+    drop: (x, y, z, item, count) => { s.entities.popResource(x, y, z, { item, count }); },
+    night: () => { const t = ((s.sim.time.day % 24000) + 24000) % 24000; return t >= 12600 && t < 23401; }, // vanilla 26: creaking and eyeblossoms, 12600 to 23401
+  };
+}
+
 /** Damage to who came down on the tip of a stalagmite after falling so far (vanilla PointedDripstoneBlock.fallOn). */
 export function impaled(s: GameServer, x: number, y: number, z: number, fell: number): number {
   const t = B.stOf(s.world.getBlockOr(Math.floor(x), Math.floor(y - 0.2), Math.floor(z), B.AIR), 'spike');
@@ -42,6 +52,7 @@ export function treadCaves(s: GameServer, p: ServerPlayer): void {
   if (p.onGround && !p.flying && p.riding === null) s.sim.caves.underfoot(Math.floor(p.x), Math.floor(p.y - 0.2), Math.floor(p.z), p.y);
   if (s.tickCount % 20 !== 0 || p.gameMode === 'creative') return;
   const x = Math.floor(p.x), y = Math.floor(p.y), z = Math.floor(p.z);
+  if (w.getBlockOr(x, y, z, B.AIR) === B.WITHER_ROSE && s.difficulty !== 'peaceful') p.stats.addEffect('wither', 40, 0);
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = 1; dy >= -6; dy--) {
     const t = B.stOf(w.getBlockOr(x + dx, y + dy, z + dz, B.AIR), 'potent');
     if (!t || t.state === 'dry') continue;

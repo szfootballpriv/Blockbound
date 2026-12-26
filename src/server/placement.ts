@@ -4,7 +4,7 @@ import type { World } from '../world/World';
 import { PLAYER_WIDTH, boxesIntersect, poseHeight } from '../player/physics';
 import { IS_SHAPED, shapeBoxes } from '../world/shapes';
 import { DX, DY, DZ, wayOf } from '../world/signals';
-import { backs, smallLeafStands, soaked, spikePart, wetSource, withFace } from '../world/growths';
+import { backs, heartState, paleCarpet, smallLeafStands, soaked, spikePart, wetSource, withFace } from '../world/growths';
 import { ATTACH_STEP, canSurvive, fullCube, partnerOf, sturdyBottom, vineForSide } from '../world/rules';
 
 /**
@@ -35,6 +35,13 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   // Lily pads and frogspawn are placed on the surface of still water (clients target water for them).
   /** How many candles stand here, if one more can join them (vanilla CandleBlock.canBeReplaced). */
   const candles = (id: number) => { const c = B.stOf(id, 'candle'); return B.stOf(def.id, 'candle') && c && c.count < 4 ? c : null; };
+  /** What more of the same can join, up to four in a cell: petals, wildflowers, fallen leaves, sea pickles. */
+  const more = (id: number): number | null => {
+    const a = B.ST_STATE[def.id], b = B.ST_STATE[id];
+    if (a?.kind === 'petals' && b?.kind === 'petals' && a.of === b.of && b.amount < 4) return B.stBlock({ ...b, amount: b.amount + 1 });
+    if (a?.kind === 'pickle' && b?.kind === 'pickle' && b.count < 4) return B.stBlock({ ...b, count: b.count + 1 });
+    return null;
+  };
   const onWater = (def.id === LILY_PAD || def.id === B.FROGSPAWN) && FLUID_KIND[clicked] === FLUID_WATER && FLUID_LEVEL[clicked] === 0;
   if (!onWater && (clicked === AIR || !getBlock(clicked).selectable)) return 'no target';
   if (!inReach()) return 'out of reach';
@@ -46,13 +53,14 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   const halfOf = (id: number) => { const s = B.SHAPE_STATE[id]; return cut && s?.kind === 'slab' && s.base === cut.base && s.half !== 'double' ? s.half : null; };
   const open = halfOf(clicked), upperClick = height > 0.5, side = face !== 2 && face !== 3;
   const fills = open === 'bottom' ? face === 2 || (side && upperClick) : open === 'top' ? face === 3 || (side && !upperClick) : false;
-  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : !p.sneaking && ((laying && roomy(clicked)) || candles(clicked)) ? [x, y, z] : placementTarget(world, x, y, z, face);
+  const [tx, ty, tz] = fills ? [x, y, z] : onWater ? [x, y + 1, z] : !p.sneaking && ((laying && roomy(clicked)) || candles(clicked) || more(clicked) !== null) ? [x, y, z] : placementTarget(world, x, y, z, face);
   if (ty < world.minY || ty >= world.maxY || !world.isLoadedAt(tx, tz) || (may && !may(tx, ty, tz))) return null;
   const existing = world.getBlock(tx, ty, tz);
   const existingDef = getBlock(existing);
   const joined = laying && roomy(existing) ? B.EGG_STATE[existing]! : null;
   if (joined) def = BLOCKS[B.TURTLE_EGGS[joined.eggs + 1][joined.hatch]];
   else if (candles(existing)) def = BLOCKS[B.stBlock({ ...candles(existing)!, count: candles(existing)!.count + 1 })];
+  else if (more(existing) !== null) def = BLOCKS[more(existing)!];
   else if (cut && halfOf(existing)) def = BLOCKS[B.shapeBlock({ ...cut, half: 'double' })];
   // Lichen goes on to another side of the cell it is in (vanilla MultifaceBlock.canBeReplaced).
   else if (!existingDef.replaceable) return 'occupied';
@@ -65,7 +73,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   // A skull looks at whoever puts it down, or away from its wall (vanilla SkullBlock and WallSkullBlock).
   if (def.id === B.SKULLS.floor.south) def = BLOCKS[face === 2 || face === 3 ? B.SKULL_TURNS[turnTo(p.yaw)] : B.SKULLS.wall[FACE_SIDE[face]!]];
   const st = B.ST_STATE[def.id];
-  if (st) {
+  if (st && more(existing) === null) {
     const id = structural(world, p, st, tx, ty, tz, face);
     if (id === null) return 'needs support';
     if (id >= 0) def = BLOCKS[id];
@@ -151,7 +159,7 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
     const step = B.chestPartnerStep(st);
     if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left', trapped)];
   }
-  if (def.survive === 'seagrass') {
+  if (def.survive === 'seagrass' || def.survive === 'kelp') {
     // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
     if (FLUID_KIND[existing] !== FLUID_WATER || (FLUID_LEVEL[existing] !== 0 && FLUID_LEVEL[existing] !== 8)) return 'needs water';
   } else if (B.WET_OF.has(def.id) || B.DRY_OF.has(def.id)) def = BLOCKS[soaked(def.id, wetSource(existing))];
@@ -239,6 +247,16 @@ function structural(world: World, p: Placer, st: B.StState, x: number, y: number
       return B.stBlock({ kind: 'end_rod', facing: on?.facing === facing ? TURNED[facing] : facing });
     }
     case 'crystal': return B.stBlock({ ...st, facing: FACE_WAY[face], wet: false });
+    case 'petals': return B.stBlock({ ...st, facing: OPPOSITE[lookOf(p.yaw)], amount: 1 });
+    case 'pale_carpet': return paleCarpet(world, x, y, z, true, true);
+    case 'heart': { const axis = face === 0 || face === 1 ? 'x' : face === 4 || face === 5 ? 'z' : 'y'; return B.stBlock({ kind: 'heart', axis, state: heartState(world, x, y, z, axis, false), grown: false }); }
+    // vanilla StandingAndWallBlockItem: a fan lies on the ground or sticks out of a wall.
+    case 'coral': {
+      if (st.shape === 'plant') return -1;
+      const lying = B.stBlock({ ...st, wet: false }), at = walls.map((facing) => B.stBlock({ kind: 'wall_coral', of: st.of, facing, dead: st.dead, wet: false })), order = side ? [at[0], lying, ...at] : face === 2 ? [lying, ...at] : [...at, lying];
+      return order.find((id) => canSurvive(world, x, y, z, id)) ?? null;
+    }
+    case 'shelf_mushroom': { const at = walls.map((facing) => B.stBlock({ kind: 'shelf_mushroom', facing, age: 0 })).find((id) => canSurvive(world, x, y, z, id)); return at ?? null; }
     case 'spike': {
       // vanilla SpeleothemBlock.getStateForPlacement: down when one looks up, or whichever way it holds; tips that meet grow together unless one sneaks.
       const first = p.pitch > 0 ? 'down' : 'up' as const;

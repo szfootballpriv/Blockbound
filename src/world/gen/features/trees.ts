@@ -1,5 +1,6 @@
 import * as B from '../../blocks';
 import { mix32 } from '../random';
+import { cherry, fallenPoplar, mangrove, paleOak, poplar } from './groves';
 
 /**
  * Tree and huge-mushroom shapes. Every shape is a pure function of its spec
@@ -10,7 +11,8 @@ import { mix32 } from '../random';
 export type TreeKind =
   | 'oak' | 'fancy_oak' | 'swamp_oak' | 'birch' | 'tall_birch' | 'spruce' | 'pine'
   | 'jungle' | 'mega_jungle' | 'jungle_bush' | 'acacia' | 'dark_oak'
-  | 'huge_red_mushroom' | 'huge_brown_mushroom';
+  | 'huge_red_mushroom' | 'huge_brown_mushroom'
+  | 'cherry' | 'pale_oak' | 'pale_oak_heart' | 'mangrove' | 'poplar' | 'fallen_poplar';
 
 export interface TreeSpec {
   kind: TreeKind;
@@ -20,6 +22,10 @@ export interface TreeSpec {
   z: number;
   height: number;
   salt: number;
+  /** Which of a poplar's leaves: orange, red, yellow. */
+  variant?: number;
+  /** With its lost leaves on the ground about it. */
+  litter?: boolean;
 }
 
 export interface TreeWriter {
@@ -31,6 +37,10 @@ export interface TreeWriter {
   vine(x: number, y: number, z: number, id: number): void;
   /** Turn the ground under a trunk into dirt (grass/podzol only). */
   ground(x: number, y: number, z: number): void;
+  /** The highest solid ground at or under this height. */
+  floor?(x: number, z: number, y: number): number;
+  /** A mangrove's root: in mud a muddy one, in water a wet one. */
+  root?(x: number, y: number, z: number): void;
 }
 
 /** Maximum horizontal distance from the root that any tree shape can reach. */
@@ -62,6 +72,11 @@ export function growTree(t: TreeSpec, w: TreeWriter): void {
     case 'jungle_bush': return bush(t, w, r);
     case 'acacia': return acacia(t, w, r);
     case 'dark_oak': return darkOak(t, w, r);
+    case 'cherry': return cherry(t, w, r);
+    case 'pale_oak': case 'pale_oak_heart': return paleOak(t, w, r, t.kind === 'pale_oak_heart');
+    case 'mangrove': return mangrove(t, w, r);
+    case 'poplar': return poplar(t, w, r);
+    case 'fallen_poplar': return fallenPoplar(t, w, r);
     case 'huge_red_mushroom': return hugeMushroom(t, w, r, true);
     case 'huge_brown_mushroom': return hugeMushroom(t, w, r, false);
   }

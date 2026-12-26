@@ -1,4 +1,5 @@
 import { CAVE_TILES } from '../world/caveBlocks';
+import { GROVE_TILES } from '../world/groveBlocks';
 import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
@@ -156,7 +157,7 @@ export const TILE_NAMES = [
   // Stage 11: the End.
   ...END_TILES, ...END_ITEM_TILES,
   // Stage 12: caves.
-  ...CAVE_TILES,
+  ...CAVE_TILES, ...GROVE_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {
@@ -174,6 +175,7 @@ export const ANIMATIONS: { base: string; frames: number; ticksPerFrame: number }
   { base: 'seagrass_0', frames: 12, ticksPerFrame: 4 },
   { base: 'tall_seagrass_bottom_0', frames: 12, ticksPerFrame: 4 },
   { base: 'tall_seagrass_top_0', frames: 12, ticksPerFrame: 4 },
+  { base: 'kelp_0', frames: 4, ticksPerFrame: 8 }, { base: 'kelp_plant_0', frames: 4, ticksPerFrame: 8 },
   { base: 'stonecutter_saw_0', frames: 3, ticksPerFrame: 1 },
   { base: 'magma_block_0', frames: 12, ticksPerFrame: 4 },
   { base: 'crimson_stem_0', frames: 16, ticksPerFrame: 4 },

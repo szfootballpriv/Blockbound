@@ -22,7 +22,7 @@ export interface Palette { wall: string; frame: string; floor: string; roof: str
 const id = (n: string): string => `blockbound:${n}`;
 const has = (n: string): boolean => !!getItem(id(n));
 
-const WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', 'crimson', 'warped'];
+const WOODS = ['pale_oak', 'dark_oak', 'oak', 'birch', 'spruce', 'jungle', 'acacia', 'crimson', 'warped', 'cherry', 'mangrove', 'poplar', 'bamboo'];
 /** What somebody means by a word for a material. */
 const STUFF: [RegExp, Partial<Palette>][] = [
   [/stone ?bricks?/, { wall: 'stone_bricks', frame: 'polished_andesite', roof: 'stone_brick', floor: 'polished_andesite', trim: 'chiseled_stone_bricks' }],
@@ -47,7 +47,7 @@ const STUFF: [RegExp, Partial<Palette>][] = [
   [/stone/, { wall: 'stone_bricks', frame: 'cobblestone', roof: 'stone_brick', floor: 'cobblestone', trim: 'stone_bricks' }],
   [/dirt/, { wall: 'dirt', frame: 'dirt', roof: 'oak', floor: 'dirt', trim: 'dirt' }],
 ];
-const wooden = (w: string): Palette => ({ wall: `${w}_planks`, frame: /crimson|warped/.test(w) ? `${w}_stem` : `${w}_log`, floor: `${w}_planks`, roof: w, glass: 'glass_pane', door: `${w}_door`, wood: w, light: 'torch', trim: `${w}_planks` });
+const wooden = (w: string): Palette => ({ wall: `${w}_planks`, frame: /crimson|warped/.test(w) ? `${w}_stem` : w === 'bamboo' ? 'bamboo_block' : `${w}_log`, floor: `${w}_planks`, roof: w, glass: 'glass_pane', door: `${w}_door`, wood: w, light: 'torch', trim: `${w}_planks` });
 /** The materials of a building, by the words used for them. `plain`: of what the land gives easily. */
 export function paletteFor(words: string, plain: boolean, wood = 'oak'): { palette: Palette; asked: boolean } {
   const w = WOODS.find((k) => new RegExp(k.replace('_', ' ?')).test(words)) ?? (/dark/.test(words) ? 'dark_oak' : wood), base = wooden(w);

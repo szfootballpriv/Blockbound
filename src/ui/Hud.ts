@@ -43,6 +43,7 @@ export class Hud {
   /** Armor points worn (vanilla Player.getArmorValue), drawn above the hearts when above 0. */
   private armor = 0;
   private fire: HTMLDivElement;
+  private frost!: HTMLElement;
   private mask: HTMLDivElement;
   private hurtEl: HTMLDivElement;
   private stats: StatsSnapshot | null = null;
@@ -65,6 +66,7 @@ export class Hud {
       <div class="travel hidden"><span></span></div>
       <div class="hurt-flash"></div>
       <div class="pumpkin-view hidden" data-testid="pumpkin-view"></div>
+      <div class="frost-overlay" data-testid="frost"></div>
       <div class="fire-overlay hidden"><i></i><i></i><i></i></div>
       <div class="debug hidden"></div>
       <div class="fps hidden"></div>
@@ -136,6 +138,7 @@ export class Hud {
     this.clickToPlay = this.root.querySelector('.click-to-play')!;
     this.survival = this.root.querySelector('.survival-bars')!;
     this.fire = this.root.querySelector('.fire-overlay')!;
+    this.frost = this.root.querySelector('.frost-overlay')!;
     this.mask = this.root.querySelector('.pumpkin-view')!;
     this.hurtEl = this.root.querySelector('.hurt-flash')!;
     const make = (sel: string, list: HTMLImageElement[]) => {
@@ -235,6 +238,7 @@ export class Hud {
     this.setXp(stats.level, stats.xp);
     this.root.classList.toggle('survival-on', !creative);
     this.fire.classList.toggle('hidden', !stats.onFire || stats.dead);
+    this.frost.style.opacity = String(stats.dead ? 0 : stats.cold ?? 0);
     this.renderBars(true);
   }
 

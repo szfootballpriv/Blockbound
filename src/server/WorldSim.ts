@@ -15,6 +15,7 @@ import { GRAVITY, isFree } from './entities';
 import { bambooRandomTick, growColumn, growSapling, leavesConnected, leavesNear } from './plants';
 import { RESHAPES, reshape } from '../world/growths';
 import { CAVE_GROWS, CAVE_TICKS, CaveLife } from './caveLife';
+import { GROVE_GROWS, GROVE_TICKS, GroveLife } from './groveLife';
 import { skyDarken, timeOfDay } from '../world/daytime';
 import { fireTickDelay, lavaRandomTick, tickFire, type FireContext } from './fire';
 
@@ -120,12 +121,15 @@ export class WorldSim {
   private fire: FireContext;
   /** What grows, drips, tips and cracks in caves. */
   readonly caves: CaveLife;
+  /** What grows, opens and dies in groves, swamps and seas. */
+  readonly groves: GroveLife;
 
   constructor(private world: World, private players: () => { x: number; y?: number; z: number }[], weather?: WeatherState, seed = 1, time?: TimeState, /** The clock of the dimension that keeps it, in another. */ private clock?: TimeState) {
     this.weather = weather ?? defaultWeather();
     this.time = clock ?? { day: Math.max(0, Math.floor(time?.day ?? 0)), game: Math.max(0, Math.floor(time?.game ?? 0)) };
     this.rng = new Random(seed ^ 0x51a7e);
     this.caves = new CaveLife(world, this.rng);
+    this.groves = new GroveLife(world, this.rng);
     this.caves.quietly = (f) => this.together(f);
     world.onBlockChanged((ch) => this.onBlockChanged(ch));
     const sim = this;
@@ -202,6 +206,7 @@ export class WorldSim {
         if (ny > w.minY && isFree(w.getBlock(nx, ny - 1, nz))) w.ticks.schedule(nx, ny, nz, id === B.DRAGON_EGG ? 5 : 2);
         continue;
       }
+      if (GROVE_TICKS[id]) this.groves.touched(nx, ny, nz, id);
       if (id === B.SPONGE || id === B.WET_SPONGE) this.onSponge?.(nx, ny, nz, id);
       if (kind) {
         if (kind === FLUID_LAVA && reactLava(w, nx, ny, nz)) continue;
@@ -267,6 +272,7 @@ export class WorldSim {
       if (!this.world.isLoadedAt(x, z)) continue;
       const id = this.world.getBlock(x, y, z);
       if (CAVE_TICKS[id]) { this.caves.tick(x, y, z, id); if (!FLUID_KIND[id] || this.world.getBlock(x, y, z) !== id) continue; }
+      if (GROVE_TICKS[id]) { this.groves.tick(x, y, z, id); if (!FLUID_KIND[id] || this.world.getBlock(x, y, z) !== id) continue; }
       if (id === B.SOUL_SAND || id === B.MAGMA_BLOCK) raiseColumn(this.world, x, y + 1, z);
       else if (FLUID_KIND[id]) {
         this.stats.fluidTicks++;
@@ -451,6 +457,7 @@ export class WorldSim {
 
   private randomTick(x: number, y: number, z: number, id: number): void {
     const w = this.world;
+    if (GROVE_GROWS[id]) { this.groves.randomTick(x, y, z, id, this.localLight(x, y + 1, z)); return; }
     if (CAVE_GROWS[id]) { this.caves.randomTick(x, y, z, id); return; }
     if (FLUID_KIND[id] === FLUID_LAVA) { lavaRandomTick(this.fire, x, y, z); return; }
     if (B.SAPLING_KIND[id]) {
@@ -473,6 +480,11 @@ export class WorldSim {
       return;
     }
     if (id === B.BAMBOO_SAPLING || B.BAMBOO_STATE[id]) { bambooRandomTick(w, x, y, z, this.localLight(x, y + 1, z), this.rng); return; }
+    if (id === B.CACTUS && w.getBlockOr(x, y + 1, z, id) === B.AIR) {
+      let high = 1;
+      while (high < 4 && w.getBlock(x, y - high, z) === id) high++;
+      if (this.rng.nextInt(16) === 0 && this.groves.flowerOn(x, y, z, high)) return;
+    }
     if (id === B.SUGAR_CANE || id === B.CACTUS) { growColumn(w, x, y, z, id, this.rng); return; }
     const berry = B.BERRY_AGE[id];
     if (berry >= 0) {

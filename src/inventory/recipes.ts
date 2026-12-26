@@ -1,7 +1,7 @@
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { TAGS, getItem } from './items';
-import { ALL_WOODS } from '../world/buildingBlocks';
+import { ALL_WOODS, NEW_WOODS } from '../world/buildingBlocks';
 import { copyStack, fitsInBox, type ItemStack } from './Inventory';
 import { FIREWORK_INK, type Burst } from './endItems';
 import { BOX_COLOURS, boxName } from '../world/endBlocks';
@@ -106,12 +106,13 @@ shapeless('mossy_stone_bricks', ['stone_bricks', 'vine'], 'mossy_stone_bricks');
 shapeless('flint_and_steel', ['iron_ingot', 'flint'], 'flint_and_steel');
 
 // Stage 5: doors (vanilla: six planks of one wood make three doors).
-for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak']) {
+for (const wood of ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', ...NEW_WOODS]) {
   shaped(`${wood}_door`, ['##', '##', '##'], { '#': `${wood}_planks` }, `${wood}_door`, 3);
   shaped(`${wood}_fence`, ['#/#', '#/#'], { '#': `${wood}_planks`, '/': 'stick' }, `${wood}_fence`, 3);
 }
 // Dyes from flowers and materials, and mixed dyes (vanilla dye recipes; beetroot and the Nether's wither rose are not in the game).
 const DYE_SOURCES: [string, string, number][] = [
+  ['black', 'wither_rose', 1], ['orange', 'torchflower', 1], ['orange', 'open_eyeblossom', 1], ['gray', 'closed_eyeblossom', 1], ['pink', 'pink_petals', 1], ['pink', 'cactus_flower', 1], ['yellow', 'wildflowers', 1], ['yellow', 'sunflower', 2], ['yellow', 'golden_dandelion', 1],
   ['black', 'ink_sac', 1], ['white', 'bone_meal', 1], ['white', 'lily_of_the_valley', 1],
   ['orange', 'orange_tulip', 1],
   ['magenta', 'allium', 1], ['magenta', 'lilac', 2],
@@ -140,7 +141,7 @@ const DYE_MIXES: [string, string[]][] = [
 for (const [c, ings] of DYE_MIXES) shapeless(`${c}_dye_mix_${ings.length}_${ings[0]}`, ings, `${c}_dye`, ings.length);
 // Stage 5 H: rabbit hide tans into leather; rabbit stew with either mushroom (vanilla rabbit_stew_from_*_mushroom).
 shaped('leather_from_rabbit_hide', ['HH', 'HH'], { H: 'rabbit_hide' }, 'leather');
-for (const m of ['brown', 'red']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
+for (const m of ['brown', 'red', 'shelf']) shaped(`rabbit_stew_from_${m}_mushroom`, [' R ', 'CPM', ' B '], { R: 'cooked_rabbit', C: 'carrot', P: 'baked_potato', M: `${m}_mushroom`, B: 'bowl' }, 'rabbit_stew');
 // Stage 5 K: beekeeping.
 shaped('beehive', ['###', 'HHH', '###'], { '#': '#planks', H: 'honeycomb' }, 'beehive');
 shaped('honeycomb_block', ['##', '##'], { '#': 'honeycomb' }, 'honeycomb_block');
@@ -183,9 +184,23 @@ export const STONECUTTING: Record<string, string[]> = Object.fromEntries(Object.
     return [[s, [...three(s), fine, ...three(fine), ...bricks, s === 'calcite' ? 'calcite_pillar' : `chiseled_${s}`]], [fine, [...three(fine), ...bricks]], [`${brick}s`, three(brick)]];
   })),
   packed_ice: ['packed_ice_bricks', 'packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall', 'chiseled_packed_ice'], packed_ice_bricks: ['packed_ice_brick_slab', 'packed_ice_brick_stairs', 'packed_ice_brick_wall'],
+  resin_bricks: ['chiseled_resin_bricks', 'resin_brick_slab', 'resin_brick_stairs', 'resin_brick_wall'],
   snow_block: ['snow_bricks', 'snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'], snow_bricks: ['snow_brick_slab', 'snow_brick_stairs', 'snow_brick_wall'],
   tuff: ['tuff_slab', 'tuff_stairs', 'tuff_wall', 'chiseled_tuff', ...TUFF_CUTS], polished_tuff: TUFF_CUTS, tuff_bricks: TUFF_CUTS.slice(4),
 }).map(([k, v]) => [ns(k), v.map(ns)]));
+// Stage 12: woods, swamp, pale garden and sea.
+for (const w of ['cherry', 'pale_oak', 'mangrove', 'poplar']) shapeless(`${w}_planks`, [`#${w}_logs`], `${w}_planks`, 4);
+shapeless('bamboo_block', Array<string>(9).fill('bamboo'), 'bamboo_block');
+shapeless('bamboo_planks', ['#bamboo_blocks'], 'bamboo_planks', 2);
+shaped('bamboo_mosaic', ['#', '#'], { '#': 'bamboo_slab' }, 'bamboo_mosaic');
+shapeless('muddy_mangrove_roots', ['mud', 'mangrove_roots'], 'muddy_mangrove_roots');
+shaped('pale_moss_carpet', ['##'], { '#': 'pale_moss_block' }, 'pale_moss_carpet', 3);
+shaped('resin_block', ['###', '###', '###'], { '#': 'resin_clump' }, 'resin_block'); shapeless('resin_clump', ['resin_block'], 'resin_clump', 9);
+shaped('resin_bricks', ['##', '##'], { '#': 'resin_brick' }, 'resin_bricks'); shaped('chiseled_resin_bricks', ['#', '#'], { '#': 'resin_brick_slab' }, 'chiseled_resin_bricks');
+shaped('resin_brick_slab', ['###'], { '#': 'resin_bricks' }, 'resin_brick_slab', 6); shaped('resin_brick_stairs', ['#  ', '## ', '###'], { '#': 'resin_bricks' }, 'resin_brick_stairs', 4); shaped('resin_brick_wall', ['###', '###'], { '#': 'resin_bricks' }, 'resin_brick_wall', 6);
+shaped('creaking_heart', ['L', 'R', 'L'], { L: 'pale_oak_log', R: 'resin_block' }, 'creaking_heart');
+shaped('dried_kelp_block', ['###', '###', '###'], { '#': 'dried_kelp' }, 'dried_kelp_block'); shapeless('dried_kelp', ['dried_kelp_block'], 'dried_kelp', 9);
+shaped('golden_dandelion', ['###', '#X#', '###'], { '#': 'gold_nugget', X: 'dandelion' }, 'golden_dandelion');
 // Stage 12: what caves are made of.
 for (const [base, item] of [['sulfur', 'sulfur'], ['polished_sulfur', 'polished_sulfur'], ['sulfur_brick', 'sulfur_bricks'], ['cinnabar', 'cinnabar'], ['polished_cinnabar', 'polished_cinnabar'], ['cinnabar_brick', 'cinnabar_bricks'], ['calcite', 'calcite'], ['polished_calcite', 'polished_calcite'],
   ['polished_calcite_brick', 'polished_calcite_bricks'], ['packed_ice_brick', 'packed_ice_bricks'], ['snow_brick', 'snow_bricks']]) {
@@ -269,13 +284,13 @@ for (const c of ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', '
 }
 
 // Stage 8: what the Nether is built of. (Stage 8.5: and the same shapes of the overworld's woods and stones.)
-const OVERWORLD = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
+const OVERWORLD = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', ...NEW_WOODS, 'bamboo_mosaic'];
 const STONE_FAMILIES = [['stone', 'stone', 0], ['cobblestone', 'cobblestone', 1], ['mossy_cobblestone', 'mossy_cobblestone', 1], ['stone_brick', 'stone_bricks', 1], ['mossy_stone_brick', 'mossy_stone_bricks', 1], ['brick', 'bricks', 1], ['sandstone', 'sandstone', 1], ['red_sandstone', 'red_sandstone', 1],
   ...['granite', 'diorite', 'andesite'].flatMap((s) => [[s, s, 1], [`polished_${s}`, `polished_${s}`, 0]] as const)] as readonly (readonly [string, string, number])[];
 for (const wood of ALL_WOODS) {
-  const nether = wood === 'crimson' || wood === 'warped', [trunk, bark] = nether ? ['stem', 'hyphae'] : ['log', 'wood'];
-  shaped(`${wood}_${bark}`, ['##', '##'], { '#': `${wood}_${trunk}` }, `${wood}_${bark}`, 3);
-  shaped(`stripped_${wood}_${bark}`, ['##', '##'], { '#': `stripped_${wood}_${trunk}` }, `stripped_${wood}_${bark}`, 3);
+  const nether = wood === 'crimson' || wood === 'warped', [trunk, bark] = nether ? ['stem', 'hyphae'] : wood === 'bamboo' ? ['block', ''] : ['log', 'wood'];
+  if (bark) shaped(`${wood}_${bark}`, ['##', '##'], { '#': `${wood}_${trunk}` }, `${wood}_${bark}`, 3);
+  if (bark) shaped(`stripped_${wood}_${bark}`, ['##', '##'], { '#': `stripped_${wood}_${trunk}` }, `stripped_${wood}_${bark}`, 3);
   shaped(`${wood}_sign`, ['###', '###', ' X '], { '#': `${wood}_planks`, X: 'stick' }, `${wood}_sign`, 3);
   shaped(`${wood}_hanging_sign`, ['X X', '###', '###'], { '#': `stripped_${wood}_${trunk}`, X: 'iron_chain' }, `${wood}_hanging_sign`, 6);
   shaped(`${wood}_shelf`, ['###', '   ', '###'], { '#': `stripped_${wood}_${trunk}` }, `${wood}_shelf`, 6);
@@ -298,7 +313,7 @@ shaped('chiseled_stone_bricks', ['#', '#'], { '#': 'stone_brick_slab' }, 'chisel
 shapeless('polished_blackstone_button', ['polished_blackstone'], 'polished_blackstone_button');
 shaped('polished_blackstone_pressure_plate', ['##'], { '#': 'polished_blackstone' }, 'polished_blackstone_pressure_plate');
 for (const [base, block, wall] of [['nether_brick', 'nether_bricks', 1], ['red_nether_brick', 'red_nether_bricks', 1], ['blackstone', 'blackstone', 1], ['polished_blackstone', 'polished_blackstone', 1],
-  ...STONE_FAMILIES, ...OVERWORLD.map((w) => [w, `${w}_planks`, 0] as const),
+  ...STONE_FAMILIES, ...OVERWORLD.map((w) => [w, w === 'bamboo_mosaic' ? w : `${w}_planks`, 0] as const),
   ...DEEP_CUTS.map(([block, base]) => [base, block, 1] as const), ['tuff', 'tuff', 1], ['polished_tuff', 'polished_tuff', 1], ['tuff_brick', 'tuff_bricks', 1],
   ['polished_blackstone_brick', 'polished_blackstone_bricks', 1], ['quartz', 'quartz_block', 0], ['smooth_quartz', 'smooth_quartz', 0], ['crimson', 'crimson_planks', 0], ['warped', 'warped_planks', 0]] as const) {
   shaped(`${base}_slab`, ['###'], { '#': block }, `${base}_slab`, 6);
@@ -387,6 +402,10 @@ smelt('clay', 'terracotta', 0.35);
 smelt('#logs', 'charcoal', 0.15);
 smelt('potato', 'baked_potato', 0.35);
 smelt('cactus', 'green_dye', 1);
+smelt('kelp', 'dried_kelp', 0.1);
+smelt('sea_pickle', 'lime_dye', 0.1);
+smelt('resin_clump', 'resin_brick', 0.1);
+smelt('#leaves', 'leaf_litter', 0.1);
 smelt('netherrack', 'nether_brick', 0.1);
 smelt('stone_bricks', 'cracked_stone_bricks', 0.1);
 smelt('nether_bricks', 'cracked_nether_bricks', 0.1);

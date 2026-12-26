@@ -2,6 +2,7 @@ import type { World } from '../world/World';
 import * as B from '../world/blocks';
 import { MAX_Y } from '../world/constants';
 import { canSurvive } from '../world/rules';
+import { EARTHY, soaked, wetSource } from '../world/growths';
 import { growTree, nestSpot, type TreeKind, type TreeWriter } from '../world/gen/features/trees';
 
 /**
@@ -84,6 +85,11 @@ function treeFor(kind: B.WoodKind, wide: boolean, r: Rand): { kind: TreeKind; he
     case 'spruce': return { kind: 'spruce', height: 6 + r.nextInt(4) };
     case 'jungle': return wide ? { kind: 'mega_jungle', height: 10 + r.nextInt(20) } : { kind: 'jungle', height: 4 + r.nextInt(7) };
     case 'acacia': return { kind: 'acacia', height: 5 + r.nextInt(3) };
+    // A cherry's trunk is seven or eight high; a mangrove stands on its roots; the others as their trees in the wild.
+    case 'cherry': return { kind: 'cherry', height: 7 + r.nextInt(2) };
+    case 'poplar': return { kind: 'poplar', height: 7 + r.nextInt(5) };
+    case 'mangrove': return { kind: 'mangrove', height: r.nextInt(20) < 17 ? 4 + r.nextInt(2) + r.nextInt(10) : 2 + r.nextInt(2) + r.nextInt(5) };
+    case 'pale_oak': return wide ? { kind: 'pale_oak', height: 6 + r.nextInt(3) + r.nextInt(2) } : null;
     case 'dark_oak': return wide ? { kind: 'dark_oak', height: 6 + r.nextInt(3) } : null;
   }
 }
@@ -109,7 +115,7 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
   if (!kindIdx) return false;
   const kind = B.WOOD_KINDS[kindIdx - 1];
   // Jungle saplings in a 2x2 grow a mega jungle tree; dark oak needs the 2x2.
-  const corner = kind === 'jungle' || kind === 'dark_oak' ? twoByTwo(w, x, y, z, kindIdx) : null;
+  const corner = kind === 'jungle' || kind === 'dark_oak' || kind === 'pale_oak' ? twoByTwo(w, x, y, z, kindIdx) : null;
   const choice = treeFor(kind, !!corner, r);
   if (!choice) return false;
   const [tx, tz] = corner ?? [x, z];
@@ -118,7 +124,7 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
   // Room for the trunk and soil under it.
   for (const [dx, dz] of foot) {
     const below = w.getBlock(tx + dx, y - 1, tz + dz);
-    if (!(below === B.GRASS_BLOCK || below === B.DIRT || below === B.COARSE_DIRT || below === B.PODZOL)) return false;
+    if (!EARTHY[below] && !(kind === 'mangrove' && (below === B.CLAY || B.FLUID_KIND[w.getBlock(tx, y, tz)] === B.FLUID_WATER))) return false;
     for (let h = 0; h <= choice.height; h++) if (!treeCanReplace(w.getBlock(tx + dx, y + h, tz + dz))) return false;
   }
   const saplings = foot.map(([dx, dz]) => w.getBlock(tx + dx, y, tz + dz));
@@ -132,14 +138,22 @@ export function growSapling(w: World, x: number, y: number, z: number, r: Rand):
     },
     vine: (bx, by, bz, id) => { if (by >= w.minY && by < w.maxY && w.isLoadedAt(bx, bz) && w.getBlock(bx, by, bz) === B.AIR) w.setBlock(bx, by, bz, id); },
     ground: (bx, by, bz) => { const g = w.getBlock(bx, by, bz); if (g === B.GRASS_BLOCK || g === B.PODZOL) w.setBlock(bx, by, bz, B.DIRT); },
+    floor: (bx, bz, by) => { let f = by; while (f > w.minY && by - f < 24 && !B.IS_SOLID[w.getBlockOr(bx, f, bz, B.STONE)]) f--; return f; },
+    root: (bx, by, bz) => {
+      if (by < w.minY || by >= w.maxY || !w.isLoadedAt(bx, bz)) return;
+      const here = w.getBlock(bx, by, bz);
+      if (here === B.MUD || here === B.MUDDY_ROOTS) w.setBlock(bx, by, bz, B.MUDDY_ROOTS);
+      else if (wetSource(here)) w.setBlock(bx, by, bz, soaked(B.MANGROVE_ROOTS, true));
+      else if (treeCanReplace(here) || here === B.MOSS_CARPET) w.setBlock(bx, by, bz, B.MANGROVE_ROOTS);
+    },
   };
   // vanilla AbstractTreeGrower: an oak or birch with a flower within two blocks may grow with a bee nest.
   let nearFlower = false;
-  if (kind === 'oak' || kind === 'birch') for (let dy = -1; dy <= 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (B.IS_FLOWER[w.getBlock(x + dx, y + dy, z + dz)]) nearFlower = true;
-  const spec = { kind: choice.kind, x: tx, y, z: tz, height: choice.height, salt: (r.next() * 4294967296) >>> 0 };
+  if (kind === 'oak' || kind === 'birch' || kind === 'cherry') for (let dy = -1; dy <= 1; dy++) for (let dz = -2; dz <= 2; dz++) for (let dx = -2; dx <= 2; dx++) if (B.IS_FLOWER[w.getBlock(x + dx, y + dy, z + dz)]) nearFlower = true;
+  const spec = { ...(kind === 'poplar' ? { variant: r.nextInt(3) } : {}), kind: choice.kind, x: tx, y, z: tz, height: choice.height, salt: (r.next() * 4294967296) >>> 0 };
   growTree(spec, writer);
   // A shape that put no log where the sapling was failed to grow: put the saplings back.
-  if (!B.IS_LOG[w.getBlock(tx, y, tz)]) {
+  if (!B.IS_LOG[w.getBlock(tx, y, tz)] && kind !== 'mangrove') {
     foot.forEach(([dx, dz], i) => { if (w.getBlock(tx + dx, y, tz + dz) === B.AIR) w.setBlock(tx + dx, y, tz + dz, saplings[i]); });
     return false;
   }

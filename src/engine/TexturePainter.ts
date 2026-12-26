@@ -1,4 +1,5 @@
 import { paintCaves } from './caveTiles';
+import { paintGroves } from './groveTiles';
 import { Random } from '../world/gen/random';
 import { paintWildMeat } from './wildMeat';
 import { TILE_NAMES, TILE_SIZE } from './tiles';
@@ -432,6 +433,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintEnd(make);
   paintFinds(make);
   paintCaves(make);
+  paintGroves(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);
   make('mossy_stone_bricks', (t) => {
@@ -935,7 +937,7 @@ function paintFx(make: Make, r: Random): void {
 
   // Buckets: a steel pail seen a little from above, its opening an ellipse
   // showing the dark inside, water or glowing lava.
-  const bucket = (t: Tile, fill: 'empty' | 'water' | 'lava' | 'milk') => {
+  const bucket = (t: Tile, fill: 'empty' | 'water' | 'lava' | 'milk' | 'snow') => {
     clear(t);
     const top = 4.5, bottom = 14, cx = 8;
     const halfAt = (y: number) => 6.2 - (y - top) * 0.22; // tapers towards the base
@@ -955,6 +957,10 @@ function paintFx(make: Make, r: Random): void {
         } else if (fill === 'water') {
           const hi = Math.sin(px * 1.3 + py * 2.1) > 0.75;
           t.set(x, y, hi ? [120, 168, 255] : scale([48, 92, 214], 0.9 + 0.12 * Math.sin(px * 0.9)));
+        } else if (fill === 'snow') {
+          // Heaped a little, with grains catching the light.
+          const grain = Math.sin(px * 5.1 + py * 7.3) * Math.sin(px * 2.3 - py * 4.7);
+          t.set(x, y, grain > 0.45 ? [255, 255, 255] : grain < -0.4 ? [206, 222, 236] : [236, 244, 250]);
         } else if (fill === 'milk') {
           // Creamy white with a soft sheen towards the front.
           const sheen = Math.sin(px * 0.9 + py * 1.6) > 0.7;
@@ -981,6 +987,7 @@ function paintFx(make: Make, r: Random): void {
   make('water_bucket', (t) => bucket(t, 'water'));
   make('lava_bucket', (t) => bucket(t, 'lava'));
   make('milk_bucket', (t) => bucket(t, 'milk'));
+  make('powder_snow_bucket', (t) => bucket(t, 'snow'));
   make('tadpole_bucket', (t) => {
     // The water bucket with a tadpole looking over the rim.
     bucket(t, 'water');
@@ -1809,13 +1816,15 @@ function paintStage5(make: Make, r: Random): void {
   }
 
   // --- Doors: two halves per wood, with their own panel and window designs -------
-  const WOODS: Record<string, { base: RGB; frame: RGB; style: 'twin' | 'grid' | 'bands' | 'arch' | 'slats' | 'heavy' }> = {
+  const WOODS: Record<string, { base: RGB; frame: RGB; style: 'twin' | 'grid' | 'bands' | 'arch' | 'slats' | 'heavy' | 'petal' | 'narrow' | 'lattice' | 'ladder' | 'canes' }> = {
     oak: { base: [164, 132, 80], frame: [118, 92, 52], style: 'twin' },
     birch: { base: [210, 194, 140], frame: [168, 150, 100], style: 'grid' },
     spruce: { base: [116, 86, 50], frame: [78, 56, 30], style: 'bands' },
     jungle: { base: [170, 122, 84], frame: [122, 84, 54], style: 'arch' },
     acacia: { base: [172, 94, 54], frame: [124, 64, 34], style: 'slats' },
     dark_oak: { base: [74, 50, 24], frame: [46, 30, 12], style: 'heavy' },
+    cherry: { base: [227, 180, 171], frame: [178, 124, 118], style: 'petal' }, pale_oak: { base: [227, 217, 214], frame: [160, 146, 143], style: 'narrow' }, mangrove: { base: [122, 56, 50], frame: [78, 32, 30], style: 'lattice' },
+    poplar: { base: [204, 188, 136], frame: [150, 132, 84], style: 'ladder' }, bamboo: { base: [194, 174, 82], frame: [138, 120, 48], style: 'canes' },
   };
   /** One pixel of a whole door (16 wide, 32 tall, y down from the top). Null = see-through. */
   const doorPixel = (w: (typeof WOODS)[string], x: number, y: number, n: number): RGB | null => {
@@ -1856,6 +1865,36 @@ function paintStage5(make: Make, r: Random): void {
         if (y >= 3 && y <= 13 && (x === 4 || x === 5 || x === 10 || x === 11)) return null;
         if (y === 18 || y === 19) return scale(w.frame, 1);
         return scale(w.base, grain * (x % 3 === 0 ? 0.86 : 1));
+      }
+      case 'petal': {
+        // A flower of four round panes.
+        for (const [cx, cy] of [[7.5, 4.5], [7.5, 11.5], [4, 8], [11, 8]]) if (Math.hypot(x - cx, y - cy) < 2.1) return null;
+        if (Math.hypot(x - 7.5, y - 8) < 6.3 && Math.hypot(x - 7.5, y - 8) > 5.3) return scale(w.frame, 1.05);
+        if (y === 18 || y === 28) return scale(w.frame, 1);
+        return scale(w.base, grain * plank);
+      }
+      case 'narrow': {
+        // Three slits high up.
+        if (y >= 3 && y <= 9 && (x === 4 || x === 7 || x === 8 || x === 11)) return null;
+        if (y === 12 || y === 13 || y === 27) return scale(w.frame, 1);
+        return scale(w.base, grain * plank);
+      }
+      case 'lattice': {
+        // Crossed laths over the whole window.
+        if (y >= 3 && y <= 14 && x >= 3 && x <= 12) return (x + y) % 4 === 0 || (x - y + 32) % 4 === 0 ? scale(w.frame, 1.15) : null;
+        if (y === 16 || y === 28) return scale(w.frame, 1);
+        return scale(w.base, grain * plank);
+      }
+      case 'ladder': {
+        // Four wide panes, one above the other.
+        if (y >= 3 && y <= 21 && x >= 3 && x <= 12) return (y - 3) % 5 === 4 ? scale(w.frame, 1.05) : null;
+        return scale(w.base, grain * (y % 4 === 0 ? 0.88 : 1));
+      }
+      case 'canes': {
+        // Split canes tied across, an opening near the top.
+        if (y >= 4 && y <= 8 && x >= 4 && x <= 11) return x % 3 === 1 ? scale(w.base, 1.05) : null;
+        if (y === 2 || y === 10 || y === 20 || y === 29) return scale(w.frame, 1.05);
+        return scale(w.base, grain * (x % 3 === 0 ? 0.76 : x % 3 === 1 ? 1.12 : 1));
       }
       default: {
         // Heavy dark planks with a small barred window.

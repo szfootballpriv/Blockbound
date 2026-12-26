@@ -107,6 +107,24 @@ export function makers(reg: CaveRegistrar) {
   return { id, model, both };
 }
 
+/** What grows flat on any side of its cell (vanilla MultifaceBlock). */
+export function flatGrowth(reg: CaveRegistrar, of: 'glow_lichen' | 'resin_clump', common: Partial<BlockInit>): void {
+  const { both, model } = makers(reg), B = (n: string) => `blockbound:${n}`;
+  const thin = 0.1, far = 16 - thin;
+  const SHEETS: Quad[] = [
+    sheet([[far, 0, 0], [far, 0, 16], [far, 16, 16], [far, 16, 0]], of), sheet([[thin, 0, 16], [thin, 0, 0], [thin, 16, 0], [thin, 16, 16]], of),
+    { ...sheet([[0, far, 0], [16, far, 0], [16, far, 16], [0, far, 16]], of), n: [0, -1, 0] }, sheet([[0, thin, 16], [16, thin, 16], [16, thin, 0], [0, thin, 0]], of),
+    sheet([[16, 0, far], [0, 0, far], [0, 16, far], [16, 16, far]], of), sheet([[0, 0, thin], [16, 0, thin], [16, 16, thin], [0, 16, thin]], of),
+  ];
+  const SIDE: Box6[] = [[15, 0, 0, 16, 16, 16], [0, 0, 0, 1, 16, 16], [0, 15, 0, 16, 16, 16], [0, 0, 0, 16, 1, 16], [0, 0, 15, 16, 16, 16], [0, 0, 0, 16, 16, 1]];
+  for (let faces = 1; faces < 64; faces++) {
+    const on = [0, 1, 2, 3, 4, 5].filter((f) => faces >> f & 1), box: Box6 = on.length === 1 ? cell(SIDE[on[0]]) : [0, 0, 0, 1, 1, 1];
+    both({ kind: 'growth', of, faces, wet: false }, (wet, end) => model({
+      name: B(faces === 8 && !end ? of : `${of}_${faces}${end}`), displayName: title(of), survive: 'growth', replaceable: true, creative: faces === 8, item: B(of), textures: { all: of }, selectionBox: box, ...common, ...wet, ...(end || faces !== 8 ? { creative: false } : {}),
+    }, on.map((f) => SHEETS[f])));
+  }
+}
+
 export function registerCaves(reg: CaveRegistrar) {
   const { turning, put, quads, logAxes } = reg, { id, model, both } = makers(reg);
   const B = (n: string) => `blockbound:${n}`;
@@ -262,23 +280,7 @@ export function registerCaves(reg: CaveRegistrar) {
     ] : crossed('small_dripleaf_stem_bottom')));
   }
 
-  // --- What grows flat on any side of its cell (vanilla MultifaceBlock) --------------------------------------------------
-  const flat = (of: 'glow_lichen' | 'resin_clump', common: Partial<BlockInit>) => {
-    const thin = 0.1, far = 16 - thin;
-    const SHEETS: Quad[] = [
-      sheet([[far, 0, 0], [far, 0, 16], [far, 16, 16], [far, 16, 0]], of), sheet([[thin, 0, 16], [thin, 0, 0], [thin, 16, 0], [thin, 16, 16]], of),
-      { ...sheet([[0, far, 0], [16, far, 0], [16, far, 16], [0, far, 16]], of), n: [0, -1, 0] }, sheet([[0, thin, 16], [16, thin, 16], [16, thin, 0], [0, thin, 0]], of),
-      sheet([[16, 0, far], [0, 0, far], [0, 16, far], [16, 16, far]], of), sheet([[0, 0, thin], [16, 0, thin], [16, 16, thin], [0, 16, thin]], of),
-    ];
-    const SIDE: Box6[] = [[15, 0, 0, 16, 16, 16], [0, 0, 0, 1, 16, 16], [0, 15, 0, 16, 16, 16], [0, 0, 0, 16, 1, 16], [0, 0, 15, 16, 16, 16], [0, 0, 0, 16, 16, 1]];
-    for (let faces = 1; faces < 64; faces++) {
-      const on = [0, 1, 2, 3, 4, 5].filter((f) => faces >> f & 1), box: Box6 = on.length === 1 ? cell(SIDE[on[0]]) : [0, 0, 0, 1, 1, 1];
-      both({ kind: 'growth', of, faces, wet: false }, (wet, end) => model({
-        name: B(faces === 8 && !end ? of : `${of}_${faces}${end}`), displayName: title(of), survive: 'growth', replaceable: true, creative: faces === 8, item: B(of), textures: { all: of }, selectionBox: box, ...common, ...wet, ...(end || faces !== 8 ? { creative: false } : {}),
-      }, on.map((f) => SHEETS[f])));
-    }
-  };
-  flat('glow_lichen', { hardness: 0.2, tool: 'shears', drops: null, lightEmission: 7, igniteOdds: 15, burnOdds: 100 });
+  flatGrowth(reg, 'glow_lichen', { hardness: 0.2, tool: 'shears', drops: null, lightEmission: 7, igniteOdds: 15, burnOdds: 100 });
 
   // --- The calibrated sculk sensor: hears one kind of sound (vanilla CalibratedSculkSensorBlock) -----------------------------
   for (const facing of FACINGS) for (let power = -1; power < 16; power++) {

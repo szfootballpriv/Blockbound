@@ -37,7 +37,7 @@ import { POTIONS, SPLASH_MIN_TICKS, type PotionId } from '../../inventory/potion
 import { getItem, type EffectId } from '../../inventory/items';
 import { isCaptain, finalizeSpawn, foxMouth, pickupSlot, zombieAttributes, type FinalizeEnv, type SpawnReason } from './finalize';
 import type { DamageCause, Difficulty, MobEvent } from '../../game/protocol';
-import { BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
+import { COLD_HURTS, COLD_PROOF, BABY_START_AGE, BREED_COOLDOWN, DEATH_TICKS, DEFAULT_DROP_CHANCE, INVULNERABLE_TICKS, LOVE_TICKS, Mob, type SavedMob } from './Mob';
 import { findCraftingRecipe } from '../../inventory/recipes';
 import { GoalSelector, JUMP, LOOK, MOVE, registerGoals, type MobEnv, type MobPlayer } from './goals';
 import './monsters'; // hostile AI registers itself with the goal tables
@@ -96,7 +96,7 @@ import { ARENA, END, NETHER } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
 import type { Haunts } from './haunts';
 import { NetherStructures } from '../../world/gen/nether/structures';
-import { collectCollisions } from '../../player/physics';
+import { collectCollisions, inPowder } from '../../player/physics';
 import { NaturalSpawner, babyInGroup, lavaUnderRoof, biomeAllows, groupSize, spawnsOn, risky, START_PEACE, type SpawnEntry } from './spawner';
 
 /** What the mob system needs from the server. */
@@ -260,7 +260,7 @@ export interface MobDamage {
 const BYPASSES_WOLF_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['cramming', 'drown', 'inWall', 'magic', 'starve', 'outOfWorld']);
 /** What a boat can be broken by. */
 const CRAFT_FEELS: ReadonlySet<MobDamage['cause']> = new Set(['player', 'arrow', 'explosion', 'fireball', 'lava', 'mob', 'fallingAnvil', 'lightning']);
-const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'sonicBoom']);
+const BYPASSES_ARMOR: ReadonlySet<MobDamage['cause']> = new Set(['fall', 'onFire', 'drown', 'inWall', 'starve', 'outOfWorld', 'magic', 'generic', 'cramming', 'wither', 'sonicBoom', 'freeze']);
 
 /** Does the line from a point along (dx, dy, dz) pass through the box before its end? */
 function lineHits(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, ax: number, ay: number, az: number, bx: number, by: number, bz: number): boolean {
@@ -1950,13 +1950,23 @@ export class MobManager implements MobEnv {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
+    const powder = inPowder(w, m);
+    if (powder || m.frozen > 0) {
+      const cold = powder && !COLD_PROOF.has(m.type) && !m.vehicle && m.fire <= 0 && !Object.values(m.equipment).some((e) => /:leather_/.test(e?.item ?? ''));
+      m.frozen = cold ? Math.min(140, m.frozen + 1) : Math.max(0, m.frozen - 2);
+      if (m.frozen < 140) m.coldTicks = 0;
+      // vanilla Skeleton.tick: seven seconds in it, and fifteen more, make a stray of it, which does not hurt it.
+      else if (m.type === 'skeleton') { if (++m.coldTicks >= 300) { this.convert(m, 'stray'); return; } }
+      else if (++m.coldTicks % 40 === 0) this.hurt(m, COLD_HURTS.has(m.type) ? 5 : 1, { cause: 'freeze' });
+      if (m.dead) return;
+    }
     const wall = m.inWall(w);
     if (wall) this.hurt(m, 1, { cause: 'inWall' });
     if (cactus) this.hurt(m, 1, { cause: 'cactus' });
     if (campfire && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, campfire, { cause: 'campfire' });
     if (m.onGround && !m.vehicle && w.getBlockOr(bx, Math.floor(m.y - 0.2), bz, AIR) === MAGMA_BLOCK && !enchantLevel(m.equipment.feet, 'frost_walker')) this.hurt(m, 1, { cause: 'hotFloor' });
     // Dry, breathing and unharmed where it stands: so it stays until it moves or something about it changes.
-    else if (!wall && !cactus && !campfire && !inFire && !thorns && !m.inWater && !m.vehicle && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
+    else if (!wall && !cactus && !campfire && !inFire && !thorns && !m.inWater && !m.vehicle && !powder && !m.frozen && m.fire <= 0 && m.air >= 300 && !m.def.hatesWater && !m.def.dolphin && m.type !== 'axolotl' && m.swimmer !== 'fish') m.calmHere(w);
   }
 
   /**

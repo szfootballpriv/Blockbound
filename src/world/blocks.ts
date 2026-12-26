@@ -24,6 +24,7 @@ import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
 import { registerEnd } from './endBlocks';
 import { registerCaves } from './caveBlocks';
+import { NEW_TREES, registerGroves } from './groveBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
@@ -45,7 +46,8 @@ export type SurviveRule =
   | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles'
   | 'wire' | 'diode' | 'hook' | 'rail'
   | 'chorus' | 'chorus_flower'
-  | 'crystal' | 'spike' | 'growth' | 'cave_vines' | 'azalea' | 'dripleaf' | 'small_dripleaf';
+  | 'crystal' | 'spike' | 'growth' | 'cave_vines' | 'azalea' | 'dripleaf' | 'small_dripleaf'
+  | 'propagule' | 'pale_carpet' | 'hanging_moss' | 'litter' | 'kelp' | 'pickle' | 'coral' | 'cactus_flower' | 'shelf_mushroom';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -530,8 +532,11 @@ export const FACING_STEP: Record<'north' | 'south' | 'east' | 'west', [number, n
 };
 
 // --- Saplings and placed leaves -------------------------------------------------
-export type WoodKind = 'oak' | 'birch' | 'spruce' | 'jungle' | 'acacia' | 'dark_oak';
-export const WOOD_KINDS: WoodKind[] = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
+export type WoodKind = 'oak' | 'birch' | 'spruce' | 'jungle' | 'acacia' | 'dark_oak' | (typeof NEW_TREES)[number];
+/** The first woods; the others (groveBlocks.ts) are registered after everything older. */
+const FIRST_WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'] as const;
+/** Every wood with trees and saplings of its own. */
+export const WOOD_KINDS: readonly WoodKind[] = [...FIRST_WOODS, ...NEW_TREES];
 /**
  * Saplings (vanilla stage 0 and 1): with light, a random tick advances the
  * stage, then grows the tree. Stage 1 looks and drops the same.
@@ -539,7 +544,7 @@ export const WOOD_KINDS: WoodKind[] = ['oak', 'birch', 'spruce', 'jungle', 'acac
 export const SAPLINGS = {} as Record<WoodKind, [number, number]>;
 /** Wood kind index + 1 of a sapling id (0 = not a sapling), and its stage. */
 export const SAPLING_KIND = new Uint8Array(ROOM);
-for (const kind of WOOD_KINDS) {
+for (const kind of FIRST_WOODS) {
   const name = `blockbound:${kind}_sapling`;
   const common = {
     renderType: 'cross' as const, solid: false, opaque: false, hardness: 0, supportedBy: SOIL,
@@ -556,9 +561,9 @@ for (const kind of WOOD_KINDS) {
  * look, burn and drop like the natural leaves they were placed as.
  */
 export const PERSISTENT_LEAVES = {} as Record<WoodKind, number>;
-export const NATURAL_LEAVES: Record<WoodKind, number> = {
+export const NATURAL_LEAVES = {
   oak: OAK_LEAVES, birch: BIRCH_LEAVES, spruce: SPRUCE_LEAVES, jungle: JUNGLE_LEAVES, acacia: ACACIA_LEAVES, dark_oak: DARK_OAK_LEAVES,
-};
+} as Record<WoodKind, number>;
 /** Logs of every kind (vanilla tag minecraft:logs, as far as this game has them). */
 export const IS_LOG = new Uint8Array(ROOM);
 /** Natural (decaying) leaves of every kind, and their wood kind index + 1. */
@@ -566,10 +571,10 @@ export const LEAF_KIND = new Uint8Array(ROOM);
 /** Natural or placed leaves: wood kind index + 1 (0 = not leaves). */
 export const ANY_LEAF_KIND = new Uint8Array(ROOM);
 /** The kinds of leaves by that number; those after the woods came later. */
-export const LEAF_NAMES: string[] = [...WOOD_KINDS];
+export const LEAF_NAMES: string[] = [...FIRST_WOODS];
 /** Leaves that grew, to those a player puts down. */
 export const PLACED_LEAVES = new Map<number, number>();
-for (const kind of WOOD_KINDS) {
+for (const kind of FIRST_WOODS) {
   const base = BLOCKS[NATURAL_LEAVES[kind]];
   PERSISTENT_LEAVES[kind] = register({
     ...LEAVES, name: `blockbound:persistent_${kind}_leaves`, displayName: base.displayName, tint: base.tint,
@@ -587,7 +592,7 @@ for (const kind of WOOD_KINDS) {
  * as the ordinary log. LOG_AXES maps any log to its [y, x, z] variants.
  */
 export const LOG_AXES = new Map<number, [number, number, number]>();
-for (const kind of WOOD_KINDS) {
+for (const kind of FIRST_WOODS) {
   const base = blockByName(`blockbound:${kind}_log`)!;
   const ring = base.textures.top, bark = base.textures.north;
   // Bits: east 1, west 2, top 4, bottom 8, south 16, north 32.
@@ -692,7 +697,7 @@ for (const [kind, list] of Object.entries(CROPS)) list.forEach((id, age) => { CR
  * opposite one), the hinge side and open or closed. Both halves drop one
  * door. Players open and close them; on Hard, zombies break them.
  */
-export type DoorKind = WoodKind | NetherWood | 'iron';
+export type DoorKind = WoodKind | NetherWood | 'bamboo' | 'iron';
 /** `powered`: a signal reaches it (vanilla POWERED). It keeps a hand from being overruled: only a signal that comes or goes moves the door. */
 export interface DoorState { kind: DoorKind; half: 'lower' | 'upper'; facing: 'north' | 'south' | 'east' | 'west'; hinge: 'left' | 'right'; open: boolean; powered?: boolean }
 export const DOOR_STATE: (DoorState | undefined)[] = [];
@@ -735,7 +740,7 @@ function registerDoor(kind: DoorKind, display: string, tile: string = kind): voi
       doorIds.set(doorKey(st), id);
     }
 }
-for (const kind of WOOD_KINDS) registerDoor(kind, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Door`);
+for (const kind of FIRST_WOODS) registerDoor(kind, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Door`);
 /** The door block for a state. */
 export function doorBlock(s: DoorState): number {
   return doorIds.get(doorKey(s))!;
@@ -918,7 +923,7 @@ function registerFence(name: string, displayName: string, tile: string, over: Pa
     hardness: 2, tool: 'axe', textures: { all: tile }, selectionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1, 10 / 16], collisionBox: [6 / 16, 0, 6 / 16, 10 / 16, 1.5, 10 / 16], ...over,
   }).id;
 }
-for (const kind of WOOD_KINDS) registerFence(`${kind}_fence`, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Fence`, `${kind}_planks`);
+for (const kind of FIRST_WOODS) registerFence(`${kind}_fence`, `${kind === 'dark_oak' ? 'Dark Oak' : kind[0].toUpperCase() + kind.slice(1)} Fence`, `${kind}_planks`);
 
 // --- Stage 5 J: seagrass and turtle eggs -----------------------------------------
 /** Seagrass stands in a water source of its own (vanilla SeagrassBlock, TallSeagrassBlock): the cell is water with a plant in it. */
@@ -940,7 +945,8 @@ export const TALL_SEAGRASS_UPPER = register({
 /** What is left of a cell when its block goes: the water a plant stood in, else air. */
 /** Blocks that may stand in water: from dry to wet, and back (vanilla waterlogged). */
 export const WET_OF = new Map<number, number>(), DRY_OF = new Map<number, number>();
-export const remnant = (id: number): number => (DRY_OF.has(id) || id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet || id === BUBBLES_UP || id === BUBBLES_DOWN ? WATER : AIR);
+const KELP = new Set<number>();
+export const remnant = (id: number): number => (DRY_OF.has(id) || KELP.has(id) || id === SEAGRASS || id === TALL_SEAGRASS || id === TALL_SEAGRASS_UPPER || GHAST_STATE[id]?.wet || id === BUBBLES_UP || id === BUBBLES_DOWN ? WATER : AIR);
 
 /** Turtle eggs (vanilla TurtleEggBlock): one to four to a block, cracking twice before they hatch. */
 export const TURTLE_EGGS: number[][] = [];
@@ -1366,6 +1372,20 @@ const CAVE_REGISTRAR = { ...REGISTRAR, turning, put: putSt, quads: MODEL_QUADS, 
 export const {
   SULFUR, CINNABAR, POTENT_SULFUR, BRITTLE_ICE, AMETHYST_BLOCK, BUDDING_AMETHYST, TINTED_GLASS, DRIPSTONE_BLOCK, MOSS_BLOCK, MOSS_CARPET, AZALEA, FLOWERING_AZALEA, CAVE_VINES, SPORE_BLOSSOM, HANGING_ROOTS, ROOTED_DIRT, AZALEA_LEAVES, FLOWERING_AZALEA_LEAVES,
 } = registerCaves(CAVE_REGISTRAR);
+
+const GROVES = registerGroves({ ...CAVE_REGISTRAR, isLog: IS_LOG, stripped: STRIPPED, tables: TABLES, soil: SOIL, woodDoor: registerDoor });
+for (const b of BLOCKS) if (/^blockbound:kelp/.test(b.name)) KELP.add(b.id);
+export const {
+  CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,
+  BUSH, FIREFLY_BUSH, SHORT_DRY_GRASS, TALL_DRY_GRASS, CACTUS_FLOWER, RED_SHRUB, CLOSED_EYEBLOSSOM, OPEN_EYEBLOSSOM, GOLDEN_DANDELION, WITHER_ROSE, TORCHFLOWER, SUNFLOWER, SUNFLOWER_UPPER,
+} = GROVES;
+for (const kind of NEW_TREES) {
+  SAPLINGS[kind] = GROVES.SAPLING_PAIRS[kind];
+  for (const id of SAPLINGS[kind]) SAPLING_KIND[id] = WOOD_KINDS.indexOf(kind) + 1;
+  NATURAL_LEAVES[kind] = { cherry: CHERRY_LEAVES, pale_oak: PALE_OAK_LEAVES, mangrove: MANGROVE_LEAVES, poplar: POPLAR_LEAVES[0] }[kind];
+  PERSISTENT_LEAVES[kind] = PLACED_LEAVES.get(NATURAL_LEAVES[kind])!;
+}
+for (const id of [...SAPLINGS.mangrove]) SAPLING_KIND[WET_OF.get(id)!] = SAPLING_KIND[id];
 
 export const BLOCK_COUNT = BLOCKS.length;
 

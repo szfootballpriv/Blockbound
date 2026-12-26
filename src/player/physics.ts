@@ -1,6 +1,6 @@
 import { fallBy, gravityOf } from '../mobs/effects';
 import { PRONE_EYE, PRONE_HEIGHT, boost, glide } from './glide';
-import { ST_STATE, isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
+import { POWDER_SNOW, ST_STATE, isHay, BAMBOO_STATE, COBWEB, BEDROCK, BLOCKS, bambooShiftX, bambooShiftZ, BLOCK_COUNT, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, FLUID_WATER, HONEY_BLOCK, SLIME_BLOCK, SLIPPERINESS, SOUL_SAND, SOUL_SOIL } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { IS_SHAPED, shapeAt } from '../world/shapes';
 
@@ -17,6 +17,20 @@ for (const b of BLOCKS) CLIMBABLE[b.id] = b.survive === 'vine' || b.survive === 
 export const STUCK = new Float32Array(BLOCK_COUNT * 3);
 for (const b of BLOCKS) if (/:sweet_berry_bush_\d$/.test(b.name)) STUCK.set([0.8, 0.75, 0.8], b.id * 3);
 STUCK.set([0.25, 0.05, 0.25], COBWEB * 3); // vanilla WebBlock.entityInside
+STUCK.set([0.9, 1.5, 0.9], POWDER_SNOW * 3); // vanilla PowderSnowBlock.entityInside
+
+/** Feet height of a body powder snow carries just now (leather boots, light feet); null: it sinks in. */
+let treads: number | null = null;
+/** Do something while powder snow under these feet is solid (vanilla PowderSnowBlock.canEntityWalkOnPowderSnow). */
+export function onSnow<T>(feet: number | null, fn: () => T): T {
+  const before = treads;
+  treads = feet;
+  try { return fn(); } finally { treads = before; }
+}
+/** Boots that carry over powder snow. */
+export const snowBoots = (item: string | null | undefined): boolean => item === 'blockbound:leather_boots';
+/** Are the feet in powder snow? */
+export const inPowder = (world: BlockSource, s: { x: number; y: number; z: number }): boolean => world.getBlockOr(Math.floor(s.x), Math.floor(s.y), Math.floor(s.z), 0) === POWDER_SNOW;
 
 /**
  * The block a box of half width `hw` and height `h` is caught in, or -1
@@ -30,7 +44,7 @@ export function stuckIn(world: BlockSource, x: number, y: number, z: number, hw:
     for (let bz = Math.floor(z - hw + e); bz <= Math.floor(z + hw - e); bz++) {
       for (let bx = Math.floor(x - hw + e); bx <= Math.floor(x + hw - e); bx++) {
         const id = world.getBlockOr(bx, by, bz, 0);
-        if (STUCK[id * 3] > 0 && (only === null || (only === 'web') === (id === COBWEB))) return id;
+        if (STUCK[id * 3] > 0 && (id !== POWDER_SNOW || inPowder(world, { x, y, z })) && (only === null || (only === 'web') === (id === COBWEB))) return id;
       }
     }
   }
@@ -143,6 +157,8 @@ export interface MoveInput {
   yaw: number;
   /** Depth Strider level of the boots, 0 to 3. */
   strider?: number;
+  /** Boots that carry over powder snow, and help out of it. */
+  snowshoes?: boolean;
   /** Level of Soul Speed on the boots. */
   soul?: number;
   /** Level of Swift Sneak on the leggings: each gives back 15% of the speed crouching takes. */
@@ -230,6 +246,11 @@ export function collectCollisions(world: BlockSource, box: Box, out: Box[] = [])
   const z0 = Math.floor(box.minZ), z1 = Math.floor(box.maxZ - 1e-9);
   for (let y = y0; y <= y1; y++) for (let z = z0; z <= z1; z++) for (let x = x0; x <= x1; x++) {
     const id = world.getBlockOr(x, y, z, BEDROCK), o = id * 6;
+    if (treads !== null && id === POWDER_SNOW && y + 1 <= treads + 1e-4) {
+      const c = { minX: x, minY: y, minZ: z, maxX: x + 1, maxY: y + 1, maxZ: z + 1 };
+      if (boxesIntersect(c, box)) out.push(c);
+      continue;
+    }
     if (IS_SHAPED[id]) {
       for (const f of shapeAt(world, id, x, y, z, true)) {
         const c = { minX: x + f[0], minY: y + f[1], minZ: z + f[2], maxX: x + f[3], maxY: y + f[4], maxZ: z + f[5] };
@@ -514,7 +535,7 @@ export function isClimbing(world: BlockSource, s: { x: number; y: number; z: num
 /** Advance one 50 ms tick. */
 export function tickPhysics(s: PhysicsState, input: MoveInput, world: BlockSource): void {
   s.careful = !!input.sneak;
-  tickMovement(s, input, world);
+  onSnow(input.snowshoes && !input.sneak && !s.noClip ? s.y : null, () => tickMovement(s, input, world));
   s.sliding = !s.flying && !s.noClip && !s.inWater && slideDown(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
   // What the body is caught in now slows the next tick's move (vanilla checkInsideBlocks after move).
   if (!s.flying && !s.noClip) carryInBubbles(world, s, PLAYER_WIDTH / 2, poseHeight(s.crouching, s.prone));
@@ -627,10 +648,11 @@ function tickMovement(s: PhysicsState, input: MoveInput, world: BlockSource): vo
     s.vz = Math.max(-0.15, Math.min(0.15, s.vz));
     s.vy = Math.max(s.vy, (input.descend || input.sneak) && s.vy < 0 ? 0 : -0.15);
   }
+  const powder = !!input.snowshoes && inPowder(world, s);
   moveWithCollision(s, world, s.vx, s.vy, s.vz);
   const slowed = groundSpeed(world, s, !!input.soul) * onSlime(world, s);
   s.vx *= slowed; s.vz *= slowed;
-  if (s.climbing && (s.horizontalCollision || input.jump)) s.vy = 0.2;
+  if ((s.climbing || powder) && (s.horizontalCollision || input.jump)) s.vy = 0.2;
   s.vy = fallBy(s.vy, GRAVITY, !!input.slowFalling, input.lift ?? 0) * DRAG;
   const friction = slip * 0.91;
   s.vx *= friction;

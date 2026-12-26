@@ -4,7 +4,7 @@ import { COMPOSTERS, COMPOST_LEVEL } from '../world/blocks';
 /** How often each thing raises the compost by a layer (vanilla ComposterBlock.bootStrap), by item name. */
 const CHANCE = new Map<string, number>();
 const add = (chance: number, names: string) => { for (const n of names.split(' ')) CHANCE.set(`blockbound:${n}`, chance); };
-const WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'];
+const WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak', 'cherry', 'pale_oak'];
 add(0.3, 'short_grass seagrass sweet_berries wheat_seeds');
 for (const w of WOODS) add(0.3, `${w}_leaves ${w}_sapling`);
 add(0.5, 'melon_slice tall_grass cactus sugar_cane vine');
@@ -15,6 +15,11 @@ add(0.3, 'moss_carpet small_dripleaf glow_berries hanging_roots azalea_leaves');
 add(0.5, 'glow_lichen flowering_azalea_leaves');
 add(0.65, 'moss_block azalea big_dripleaf spore_blossom');
 add(0.85, 'flowering_azalea');
+// Stage 12.
+add(0.3, 'mangrove_leaves orange_poplar_leaves red_poplar_leaves yellow_poplar_leaves poplar_sapling mangrove_propagule kelp dried_kelp pink_petals wildflowers leaf_litter pale_moss_carpet pale_hanging_moss bush firefly_bush short_dry_grass tall_dry_grass cactus_flower red_shrub mangrove_roots');
+add(0.5, 'dried_kelp_block');
+add(0.65, 'sea_pickle shelf_mushroom pale_moss_block closed_eyeblossom open_eyeblossom golden_dandelion wither_rose sunflower');
+add(0.85, 'torchflower');
 
 export const compostChance = (item: string): number => CHANCE.get(item) ?? 0;
 

@@ -1,3 +1,4 @@
+import { potionItem } from '../inventory/potions';
 import * as B from '../world/blocks';
 import { AIR, getBlock } from '../world/blocks';
 import { acrossOf, cleanLine, seesFront, shelfSlot, written, type BlockData, type SignSide } from '../world/blockData';
@@ -95,6 +96,14 @@ export class BlockUses {
     if (!held || held.item === 'blockbound:water_bucket' || !itemWorks(id, held.item) || !this.s.mayChange(x, y, z)) return null;
     const mid = [x + 0.5, y + 0.5, z + 0.5] as const, fire = B.CAMPFIRE_STATE[id], more = fire ? null : this.more.work(p, x, y, z, face);
     if (more !== null) return more;
+    if (held.item === potionItem('water')) {
+      // vanilla PotionItem.useOn: earth and water make mud.
+      if (face === 3) return null;
+      w.setBlock(x, y, z, B.MUD);
+      this.s.sound('item.bottle.empty', ...mid);
+      this.s.turnInto(p, 'blockbound:glass_bottle');
+      return true;
+    }
     if (fire) {
       this.douse(x, y, z);
       this.s.damageHeldItem(p, 1);

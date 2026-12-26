@@ -10,11 +10,12 @@ import { moonPhase, skyBrightness, skyDarken, starBrightness, sunDirection, sunr
 const SKY_ZENITH = new THREE.Color().setRGB(0x78 / 255, 0xa7 / 255, 1, THREE.LinearSRGBColorSpace);
 const SKY_HORIZON = new THREE.Color().setRGB(0xbc / 255, 0xd6 / 255, 1, THREE.LinearSRGBColorSpace);
 const LAVA_FOG = new THREE.Color().setRGB(0.6, 0.1, 0, THREE.LinearSRGBColorSpace);
+const SNOW_FOG = new THREE.Color().setRGB(0.623, 0.734, 0.785, THREE.LinearSRGBColorSpace);
 /** Vanilla overworld fog colour. */
 const FOG_BASE = 0xc0d8ff;
 
 export interface Environment {
-  submerged: 'none' | 'water' | 'lava';
+  submerged: 'none' | 'water' | 'lava' | 'snow';
   /** Biome-blended sky colour (0xRRGGBB). */
   skyColor: number;
   waterColor: number;
@@ -346,6 +347,12 @@ export class Renderer {
       u.uFogNear.value = 0;
       u.uFogFar.value = env.porthole ? 72 : 40;
       this.setClear(w);
+    } else if (env.submerged === 'snow') {
+      // vanilla FogRenderer: powder snow is white all round, two blocks deep.
+      u.uFogColor.value.copy(SNOW_FOG).multiplyScalar(0.25 + 0.75 * u.uDaylight.value);
+      u.uFogNear.value = 0;
+      u.uFogFar.value = 2;
+      this.setClear(u.uFogColor.value);
     } else if (env.submerged === 'lava') {
       u.uFogColor.value.copy(LAVA_FOG);
       u.uFogNear.value = 0;

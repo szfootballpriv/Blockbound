@@ -4,7 +4,7 @@ import { steerHappyGhast } from './ghastRide';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
 import { carryInBubbles } from '../../world/bubbles';
-import { CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
+import { onSnow, snowBoots, CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
   EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
@@ -221,6 +221,12 @@ export const sprintSpeed = (v: number): number => Math.sqrt(v / 20 * 0.454);
  * (LookControl), how the body follows the head (BodyRotationControl) and a
  * path to follow (PathNavigation). The goals in goals.ts decide what it does.
  */
+/** Those light enough to walk on powder snow (vanilla #powder_snow_walkable_mobs). */
+const SNOW_FEET: ReadonlySet<string> = new Set(['rabbit', 'endermite', 'silverfish', 'fox']);
+/** Those the cold does nothing to (vanilla #freeze_immune_entity_types). */
+export const COLD_PROOF: ReadonlySet<string> = new Set(['stray', 'polar_bear', 'snow_golem', 'wither', 'frostbite']);
+/** Those it hurts five times as much. */
+export const COLD_HURTS: ReadonlySet<string> = new Set(['strider', 'blaze', 'magma_cube']);
 export class Mob implements MovingBody {
   readonly kind = 'mob' as const;
   readonly def: MobDef;
@@ -243,6 +249,9 @@ export class Mob implements MovingBody {
   dead = false;
   removed = false;
   fire = 0;
+  /** Ticks spent in powder snow, and frozen through in it. */
+  frozen = 0;
+  coldTicks = 0;
   air = 300;
   fallDistance = 0;
   age = 0;
@@ -1720,7 +1729,8 @@ export class Mob implements MovingBody {
       this.vx = this.vy = this.vz = 0;
       this.stuck = -1;
     }
-    moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true, this.def.stepHeight);
+    const go = () => moveBox(this, this.width / 2, this.height, world, dx, dy, dz, true, this.def.stepHeight);
+    if (SNOW_FEET.has(this.type) || snowBoots(this.equipment.feet?.item)) onSnow(this.y, go); else go();
     this.stuck = stuckIn(world, this.x, this.y, this.z, this.width / 2, this.height, this.def.bushProof ? 'web' : this.def.webProof ? 'bush' : null);
     if (this.stuck >= 0) this.fallDistance = 0;
   }

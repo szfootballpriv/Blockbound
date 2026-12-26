@@ -105,6 +105,8 @@ export interface StatsSnapshot {
   speed?: number;
   /** Yellow absorption health on top (golden apples), when there is any. */
   absorption?: number;
+  /** How far powder snow has frozen it through, 0 to 1. */
+  cold?: number;
 }
 
 /** World effects the server reports to nearby players. */
@@ -185,7 +187,7 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   /** Flew into a wall on elytra; a firework went off beside them. */
   | 'flyIntoWall' | 'fireworks'
   /** A spike came down on them; they came down on one. */
-  | 'fallingStalactite' | 'stalagmite'
+  | 'fallingStalactite' | 'stalagmite' | 'freeze'
   /** A ghast's or a blaze's fireball. */
   | 'fireball'
   | 'sweetBerryBush'

@@ -10,8 +10,11 @@ import { NETHER_WOODS, registerShapes, turnBox, type Family, type Registrar } fr
 
 const FACINGS = ['south', 'north', 'east', 'west'] as const;
 const OVERWORLD_WOODS = ['oak', 'birch', 'spruce', 'jungle', 'acacia', 'dark_oak'] as const;
+const OLD_WOODS = [...OVERWORLD_WOODS, ...NETHER_WOODS] as const;
+/** The woods of Stage 12 (groveBlocks.ts). */
+export const NEW_WOODS = ['cherry', 'pale_oak', 'mangrove', 'poplar', 'bamboo'] as const;
 /** Every wood there are signs and shelves of. */
-export const ALL_WOODS = [...OVERWORLD_WOODS, ...NETHER_WOODS] as const;
+export const ALL_WOODS = [...OLD_WOODS, ...NEW_WOODS] as const;
 export type AnyWood = (typeof ALL_WOODS)[number];
 const BANNER_COLOURS = ['white', 'orange', 'magenta', 'light_blue', 'yellow', 'lime', 'pink', 'gray', 'light_gray', 'cyan', 'purple', 'blue', 'brown', 'green', 'red', 'black'] as const;
 
@@ -63,50 +66,11 @@ const STONES: Family[] = [
 /** What ruined portals stand on. */
 const OLD_STONES: Family[] = [{ base: 'mossy_stone_brick', display: 'Mossy Stone Brick', hardness: 1.5, slabHardness: 2, tool: 'pickaxe', side: 'mossy_stone_bricks', wall: true }];
 
-export function registerBuilding(reg: Registrar & { turning(ids: Record<string, number>): Record<string, number>; tables: BuildingTables; skulls: Record<Horizontal, number>; isLog: Uint8Array }) {
-  const { register, boxed, logAxes, turning, tables, skulls, isLog } = reg;
+/** Signs that stand, hang on walls and from chains, and shelves, of these woods. */
+export function signsAndShelves({ boxed, turning, tables }: Pick<Registrar, 'boxed'> & { turning(ids: Record<string, number>): Record<string, number>; tables: Pick<BuildingTables, 'signs' | 'planes' | 'turns'> }, woods: readonly AnyWood[]): void {
   const B = (n: string) => `blockbound:${n}`;
-  const id = (init: BlockInit) => register(init).id;
-  const pick = { tool: 'pickaxe' as const, requiresTool: true };
-  /** A block in four or sixteen turns: its boxes are as it looks south, and the mesher turns them. */
-  const turned = (init: BlockInit, turn: number, boxes: ModelBox[]): number => {
-    const i = boxed(init, boxes);
-    if (turn) tables.turns[i] = turn * Math.PI / 8;
-    return i;
-  };
-
-  // --- Wood: bark all round, and what an axe leaves --------------------------------------
-  const pillar = (name: string, displayName: string, side: string, end: string, common: Partial<BlockInit>, log = false): [number, number, number] => {
-    const base = { displayName, item: B(name), drops: B(name), ...common };
-    const y = id({ ...base, name: B(name), textures: { side, top: end, bottom: end } });
-    const x = id({ ...base, name: B(`${name}_x`), creative: false, textures: { east: end, west: end, top: side, bottom: side, north: side, south: side }, rotatedFaces: 4 | 8 | 16 | 32 });
-    const z = id({ ...base, name: B(`${name}_z`), creative: false, textures: { north: end, south: end, top: side, bottom: side, east: side, west: side }, rotatedFaces: 1 | 2 });
-    const all: [number, number, number] = [y, x, z];
-    for (const i of all) { logAxes.set(i, all); if (log) isLog[i] = 1; }
-    return all;
-  };
-  const strips = (from: readonly number[], to: readonly number[]) => from.forEach((f, i) => tables.stripped.set(f, to[i]));
-  const known = (name: string) => logAxes.get(reg.idOf(B(name)))!;
-  for (const wood of OVERWORLD_WOODS) {
-    const d = title(wood), common = { hardness: 2, tool: 'axe' as const, igniteOdds: 5, burnOdds: 5 };
-    const bark = pillar(`${wood}_wood`, `${d} Wood`, `${wood}_log`, `${wood}_log`, common, true);
-    const log = pillar(`stripped_${wood}_log`, `Stripped ${d} Log`, `stripped_${wood}_log`, `stripped_${wood}_log_top`, common, true);
-    const bare = pillar(`stripped_${wood}_wood`, `Stripped ${d} Wood`, `stripped_${wood}_log`, `stripped_${wood}_log`, common, true);
-    strips(known(`${wood}_log`), log);
-    strips(bark, bare);
-  }
-  for (const wood of NETHER_WOODS) {
-    const d = title(wood), common = { hardness: 2, tool: 'axe' as const };
-    strips(known(`${wood}_stem`), pillar(`stripped_${wood}_stem`, `Stripped ${d} Stem`, `stripped_${wood}_log`, `stripped_${wood}_log_top`, common));
-    strips(known(`${wood}_hyphae`), pillar(`stripped_${wood}_hyphae`, `Stripped ${d} Hyphae`, `stripped_${wood}_log`, `stripped_${wood}_log`, common));
-  }
-
-  // --- The shapes of the overworld's woods and stones -------------------------------------
-  registerShapes(reg, OVERWORLD_WOODS.map((w): Family => ({ base: w, display: title(w), hardness: 2, tool: 'axe', side: `${w}_planks` })), OVERWORLD_WOODS, OVERWORLD_WOODS.map((w) => [w, `${w}_planks`] as const), true);
-  registerShapes(reg, STONES, [], [['stone', 'stone']]);
-
-  // --- Signs (vanilla StandingSignBlock, WallSignBlock, CeilingHangingSignBlock, WallHangingSignBlock) --
-  for (const wood of ALL_WOODS) {
+  const turned = (init: BlockInit, turn: number, boxes: ModelBox[]): number => { const i = boxed(init, boxes); if (turn) tables.turns[i] = turn * Math.PI / 8; return i; };
+  for (const wood of woods) {
     const d = title(wood), face = `${wood}_sign_face`, plank = `stripped_${wood}_log`;
     const common = { displayName: `${d} Sign`, hardness: 1, tool: 'axe' as const, solid: false, collisionBox: null, item: B(`${wood}_sign`), drops: B(`${wood}_sign`), textures: { all: `${wood}_planks` }, survive: 'sign' as const };
     const board = (y: number, z: number): ModelBox => ({ box: [0, y, z, 16, y + 8, z + 4 / 3], tiles: six(face), uv: [0, 8, 7, 16, 16, 9] });
@@ -150,6 +114,52 @@ export function registerBuilding(reg: Registrar & { turning(ids: Record<string, 
     ]);
     turning(ids);
   }
+}
+
+export function registerBuilding(reg: Registrar & { turning(ids: Record<string, number>): Record<string, number>; tables: BuildingTables; skulls: Record<Horizontal, number>; isLog: Uint8Array }) {
+  const { register, boxed, logAxes, turning, tables, skulls, isLog } = reg;
+  const B = (n: string) => `blockbound:${n}`;
+  const id = (init: BlockInit) => register(init).id;
+  const pick = { tool: 'pickaxe' as const, requiresTool: true };
+  /** A block in four or sixteen turns: its boxes are as it looks south, and the mesher turns them. */
+  const turned = (init: BlockInit, turn: number, boxes: ModelBox[]): number => {
+    const i = boxed(init, boxes);
+    if (turn) tables.turns[i] = turn * Math.PI / 8;
+    return i;
+  };
+
+  // --- Wood: bark all round, and what an axe leaves --------------------------------------
+  const pillar = (name: string, displayName: string, side: string, end: string, common: Partial<BlockInit>, log = false): [number, number, number] => {
+    const base = { displayName, item: B(name), drops: B(name), ...common };
+    const y = id({ ...base, name: B(name), textures: { side, top: end, bottom: end } });
+    const x = id({ ...base, name: B(`${name}_x`), creative: false, textures: { east: end, west: end, top: side, bottom: side, north: side, south: side }, rotatedFaces: 4 | 8 | 16 | 32 });
+    const z = id({ ...base, name: B(`${name}_z`), creative: false, textures: { north: end, south: end, top: side, bottom: side, east: side, west: side }, rotatedFaces: 1 | 2 });
+    const all: [number, number, number] = [y, x, z];
+    for (const i of all) { logAxes.set(i, all); if (log) isLog[i] = 1; }
+    return all;
+  };
+  const strips = (from: readonly number[], to: readonly number[]) => from.forEach((f, i) => tables.stripped.set(f, to[i]));
+  const known = (name: string) => logAxes.get(reg.idOf(B(name)))!;
+  for (const wood of OVERWORLD_WOODS) {
+    const d = title(wood), common = { hardness: 2, tool: 'axe' as const, igniteOdds: 5, burnOdds: 5 };
+    const bark = pillar(`${wood}_wood`, `${d} Wood`, `${wood}_log`, `${wood}_log`, common, true);
+    const log = pillar(`stripped_${wood}_log`, `Stripped ${d} Log`, `stripped_${wood}_log`, `stripped_${wood}_log_top`, common, true);
+    const bare = pillar(`stripped_${wood}_wood`, `Stripped ${d} Wood`, `stripped_${wood}_log`, `stripped_${wood}_log`, common, true);
+    strips(known(`${wood}_log`), log);
+    strips(bark, bare);
+  }
+  for (const wood of NETHER_WOODS) {
+    const d = title(wood), common = { hardness: 2, tool: 'axe' as const };
+    strips(known(`${wood}_stem`), pillar(`stripped_${wood}_stem`, `Stripped ${d} Stem`, `stripped_${wood}_log`, `stripped_${wood}_log_top`, common));
+    strips(known(`${wood}_hyphae`), pillar(`stripped_${wood}_hyphae`, `Stripped ${d} Hyphae`, `stripped_${wood}_log`, `stripped_${wood}_log`, common));
+  }
+
+  // --- The shapes of the overworld's woods and stones -------------------------------------
+  registerShapes(reg, OVERWORLD_WOODS.map((w): Family => ({ base: w, display: title(w), hardness: 2, tool: 'axe', side: `${w}_planks` })), OVERWORLD_WOODS, OVERWORLD_WOODS.map((w) => [w, `${w}_planks`] as const), true);
+  registerShapes(reg, STONES, [], [['stone', 'stone']]);
+
+  // --- Signs (vanilla StandingSignBlock, WallSignBlock, CeilingHangingSignBlock, WallHangingSignBlock) --
+  signsAndShelves(reg, OLD_WOODS);
 
   // --- Lanterns and chains (vanilla LanternBlock, ChainBlock) ------------------------------
   const lantern = (name: string, displayName: string, light: number): { floor: number; hanging: number } => {

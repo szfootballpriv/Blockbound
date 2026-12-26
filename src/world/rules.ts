@@ -204,7 +204,7 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
       for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = w.getBlock(x + dx, y, z + dz); if (n === B.CHORUS_PLANT) held++; else if (n !== B.AIR) return false; }
       return held === 1;
     }
-    case 'crystal': case 'spike': case 'growth': case 'cave_vines': case 'azalea': case 'dripleaf': case 'small_dripleaf': return holds(w, x, y, z, id);
+    case 'crystal': case 'spike': case 'growth': case 'cave_vines': case 'azalea': case 'dripleaf': case 'small_dripleaf': case 'propagule': case 'pale_carpet': case 'hanging_moss': case 'litter': case 'kelp': case 'pickle': case 'coral': case 'cactus_flower': case 'shelf_mushroom': return holds(w, x, y, z, id);
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;

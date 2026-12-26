@@ -124,11 +124,14 @@ describe('game server: placing', () => {
 
   it('keeps placements inside the world height', () => {
     const { world, p, send } = setup('creative');
-    p.y = 252;
     p.inventory.setSlot(0, { item: 'blockbound:stone', count: 1 });
-    world.setBlock(2, 255, 0, B.STONE);
-    send({ t: 'placeBlock', x: 2, y: 255, z: 0, face: FACE_UP });
-    expect(world.getBlock(2, 256, 0)).toBe(B.AIR);
+    // (Since Stage 12 one builds up to 319; 255 was the top before.)
+    for (const [y, goes] of [[255, true], [318, true], [319, false]] as const) {
+      p.y = y - 3;
+      world.setBlock(2, y, 0, B.STONE);
+      send({ t: 'placeBlock', x: 2, y, z: 0, face: FACE_UP });
+      expect(world.getBlock(2, y + 1, 0), `on ${y}`).toBe(goes ? B.STONE : B.AIR);
+    }
   });
 });
 

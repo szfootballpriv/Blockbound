@@ -31,7 +31,7 @@ import { Haunts } from '../server/mobs/haunts';
 import { PlayerStats } from '../server/PlayerStats';
 import { Inventory, type InventorySnapshot } from '../inventory/Inventory';
 import { foresee, stands, type Blow } from '../net/blows';
-import { among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
+import { snowBoots, among, backOf, isClimbing, JUMP_VELOCITY, EYE_HEIGHT, PLAYER_WIDTH, RIDER_SINK, poseHeight, TICK_SECONDS, createPhysicsState, eyeHeight, isInWater, fluidSurface, tickPhysics, type Box, type PhysicsState } from '../player/physics';
 import { ItemEntities } from '../engine/ItemEntities';
 import { XpOrbs } from '../engine/XpOrbs';
 import { EnchantBooks } from '../engine/EnchantBooks';
@@ -1514,6 +1514,7 @@ export class Game {
       const full = B.FLUID_KIND[this.world.getBlock(ex, ey + 1, ez)] === kind;
       if (eye.y - ey < (full ? 1 : fluidSurface(id))) submerged = kind === B.FLUID_WATER ? 'water' : 'lava';
     }
+    if (submerged === 'none' && this.world.getBlock(ex, ey, ez) === B.POWDER_SNOW) submerged = 'snow';
     env.submerged = submerged;
     // Behind the submarine's glass one sees far and clearly, and its lamps light what lies ahead.
     env.porthole = submerged === 'water' && this.aboard?.type === 'submarine';
@@ -1756,6 +1757,7 @@ export class Game {
         lift: this.effects.level('levitation'),
         speed: p.flying ? 1 : this.stats.speed ?? 1,
         strider: enchantLevel(this.inventory.armor?.[3], 'depth_strider'),
+        snowshoes: snowBoots(this.inventory.armor?.[3]?.item),
         soul: enchantLevel(this.inventory.armor?.[3], 'soul_speed'), creep: enchantLevel(this.inventory.armor?.[2], 'swift_sneak'),
         grace: this.stats.effects.includes('dolphins_grace'),
         leap: this.effects.level('jump_boost'), slowFalling: this.stats.effects.includes('slow_falling'),

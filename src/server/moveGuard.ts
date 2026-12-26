@@ -3,10 +3,10 @@ import { enchantLevel } from '../inventory/enchantments';
 import { fallBy, gravityOf } from '../mobs/effects';
 import { carries, glideLimits } from '../player/glide';
 import {
-  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
+  JUMP_VELOCITY, PLAYER_WIDTH, STEP_HEIGHT, STUCK, among, backOf, onSnow, snowBoots, collectCollisions, fitsPose, groundSlipperiness, groundSpeed, isClimbing, onSouls, soulFactor, isInLava, isInWater, byHoney, jumpFactor, moveBox, onto, poseHeight, stuckIn,
   type BlockSource,
 } from '../player/physics';
-import { SLIME_BLOCK } from '../world/blocks';
+import { POWDER_SNOW, SLIME_BLOCK } from '../world/blocks';
 import { carryInBubbles } from '../world/bubbles';
 import { heading, type Moving } from '../world/moving';
 import { DX, DY, DZ } from '../world/signals';
@@ -165,10 +165,12 @@ export class MoveGuard {
     return best(s.gaits[0], s.gaits[1]);
   }
 
+  /** Has the one looked at boots that carry over powder snow? */
+  private shod = false;
   /** Is there something to stand on within `depth` under the feet? */
   private support(x: number, y: number, z: number, depth = 0): boolean {
     const h = PLAYER_WIDTH / 2 - 1e-6;
-    return collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y - depth - 1e-3, maxY: y + 1e-4 }, []).length > 0;
+    return onSnow(this.shod ? y : null, () => collectCollisions(this.world, { minX: x - h, maxX: x + h, minZ: z - h, maxZ: z + h, minY: y - depth - 1e-3, maxY: y + 1e-4 }, []).length > 0);
   }
 
   private blocked(x: number, y: number, z: number, height: number): boolean {
@@ -212,6 +214,7 @@ export class MoveGuard {
   }
 
   private judge(p: ServerPlayer, m: Move): { x: number; y: number; z: number } | null {
+    this.shod = snowBoots(p.inventory.armor[3]?.item);
     const s = this.state(p), at = this.now();
     const passed = (at - s.at) / 1000;
     if (s.tokens < BURST) s.tokens = Math.min(BURST, s.tokens + passed * RATE);
@@ -261,6 +264,7 @@ export class MoveGuard {
         if (dy < 0 && dy > up && dy < -0.12 && [feet, m].some((at) => byHoney(this.world, at, PLAYER_WIDTH / 2, height))) up = dy;
       }
       let far = vh + accel + extra;
+      if (caught === POWDER_SNOW && this.shod) up = Math.max(up, 0.2);
       if (caught >= 0) { far *= STUCK[caught * 3]; up *= STUCK[caught * 3 + 1]; }
       own = far; ownUp = up;
       if (d > far + room + EPS) return -1;

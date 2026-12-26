@@ -20,9 +20,10 @@ const lit = (n: string): Set<number> => { const s = named(n, `deepslate_${n}`); 
 const dig = (item: string, blocks: Set<number>, tool: ToolKind | null, level: number, where: Dig['where'], cost: number, each = 1, dimension?: Dig['dimension']): void => { DIGS.set(id(item), { blocks, tool, level, where, cost, each, dimension }); };
 
 for (const w of B.WOOD_KINDS) {
-  const logs = new Set(B.BLOCKS.filter((b) => b.name.startsWith(`blockbound:${w}_log`)).map((b) => b.id));
-  dig(`${w}_log`, logs, null, 0, 'trees', 8);
-  dig(`${w}_sapling`, new Set(B.BLOCKS.filter((b) => b.name === `blockbound:${w}_leaves`).map((b) => b.id)), null, 0, 'trees', 40, 0.05);
+  const logs = new Set(B.BLOCKS.filter((b) => b.name.startsWith(`blockbound:${w}_log`)).map((b) => b.id)), rare = /cherry|pale_oak|mangrove|poplar/.test(w);
+  dig(`${w}_log`, logs, null, 0, 'trees', rare ? 14 : 8);
+  if (w === 'mangrove') dig('mangrove_propagule', new Set([B.HANGING_PROPAGULE[4]]), null, 0, 'trees', 60);
+  else dig(`${w}_sapling`, new Set(B.BLOCKS.filter((b) => b.name === `blockbound:${w}_leaves` || (w === 'poplar' && /_poplar_leaves$/.test(b.name))).map((b) => b.id)), null, 0, 'trees', 40, 0.05);
 }
 /** Trunks of any tree. */
 export const TRUNKS = new Set(B.WOOD_KINDS.flatMap((w) => [...DIGS.get(id(`${w}_log`))!.blocks]));

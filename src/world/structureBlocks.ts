@@ -2,6 +2,7 @@ import type { BlockInit, Box6, Horizontal, ModelBox } from './blocks';
 import type { CrossedPlanes } from './buildingBlocks';
 import type { Way } from './redstoneBlocks';
 import type { CaveState } from './caveBlocks';
+import type { GroveState } from './groveBlocks';
 import { registerShapes, trapdoors, turnBox, type Family, type Registrar } from './netherBlocks';
 
 /**
@@ -47,7 +48,7 @@ export type StState =
   /** `colour`: '' is one that was never dyed. */
   | { kind: 'shulker_box'; colour: string; facing: Way }
   // Stage 12 (caveBlocks.ts).
-  | CaveState;
+  | CaveState | GroveState;
 export type StKind = StState['kind'];
 export type StOf<K extends StKind> = Extract<StState, { kind: K }>;
 

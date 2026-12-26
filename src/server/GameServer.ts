@@ -42,7 +42,7 @@ import { DIFFICULTIES, SLOT_OUTSIDE, mortal, type MobEvent } from '../game/proto
 import type { GameRules } from '../game/gamerules';
 import { ROCKET, WEAR_TICKS, carries, crashDamage } from '../player/glide';
 import { flyRocket, lightHeld, setOff, shoot } from './fireworks';
-import { PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
+import { inPowder, PLAYER_HEIGHT, PLAYER_WIDTH, RIDER_SINK, collectCollisions, eyeHeight, poseHeight, boxesIntersect, fitsPose, fluidSurface, isClimbing, isInLava, isInWater, onSouls, stuckIn, byHoney, onto, softness } from '../player/physics';
 import { blockXp, breakTicks, durabilityCost, lootFor, reachFor } from '../interaction/breaking';
 import { raycast } from '../interaction/raycast';
 import { besideMount } from './dismount';
@@ -85,7 +85,7 @@ import { BUCKETS, MOB_TYPES, bucketAge, bucketData, bucketVariant, damageAfterAr
 import { moonPhase, skyDarken, timeOfDay } from '../world/daytime';
 import { SECRET, dataToShow } from '../world/blockData';
 import { STIR, Sculk } from './sculk';
-import { caveHost, impaled, treadCaves } from './caveWorks';
+import { caveHost, groveHost, impaled, treadCaves } from './caveWorks';
 import { flyEye, throwEye } from './eyes';
 import { SMASH_FROM, gust, smashDamage, smashed, softLanding } from './wind';
 import { SHATTERS, potDrops } from './structureUses';
@@ -419,6 +419,7 @@ export class GameServer {
     };
     this.sim.onFall = (x, y, z) => { this.entities.startFalling(x, y, z); };
     this.sim.caves.host = caveHost(this);
+    this.sim.groves.host = groveHost(this);
     this.uses = new BlockUses(this);
     this.hoppers = new Hoppers(this);
     this.dispensers = new Dispensers(this);
@@ -1349,6 +1350,7 @@ export class GameServer {
     return {
       eyesInWater, inWater: !craft && isInWater(w, p), inLava: !p.flying && isInLava(w, p), inFire, soulFire, inRain: inRain && !craft?.dives, inWall: inWall && !craft && p.riding === null, touchingCactus,
       inThornyBush: thorns && moved,
+      freezing: !p.flying && p.riding === null && inPowder(w, p) && !p.inventory.armor.some((a) => /_leather_|:leather_/.test(a?.item ?? '')),
       // vanilla MagmaBlock.stepOn: not for those who tread carefully.
       campfire: enchantLevel(p.inventory.armor[3], 'frost_walker') ? 0 : campfire,
       hotFloor: p.onGround && !p.sneaking && !p.riding && w.getBlock(ex, Math.floor(p.y - 0.2), ez) === B.MAGMA_BLOCK && !enchantLevel(p.inventory.armor[3], 'frost_walker'),
@@ -4101,7 +4103,8 @@ export class GameServer {
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
     if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name)) this.mobs.buildGolem(tx, ty, tz);
-    if (mortal(p.gameMode)) {
+    if (item.id === 'blockbound:powder_snow_bucket') { if (mortal(p.gameMode)) this.turnInto(p, 'blockbound:bucket'); }
+    else if (mortal(p.gameMode)) {
       p.inventory.removeFromSlot(p.inventory.selected, 1);
       this.markInv(p);
     }
@@ -4217,6 +4220,7 @@ export class GameServer {
   scoop(x: number, y: number, z: number): string | null {
     const w = this.world, id = w.getBlock(x, y, z);
     const dry = B.DRY_OF.get(id);
+    if (id === B.POWDER_SNOW && w.isLoadedAt(x, z)) { w.setBlock(x, y, z, AIR); this.sound('item.bucket.fill_powder_snow' as SoundName, x + 0.5, y + 0.5, z + 0.5); return 'blockbound:powder_snow_bucket'; }
     if (dry !== undefined && w.isLoadedAt(x, z)) { w.setBlock(x, y, z, dry); this.fx('fillWater', x + 0.5, y + 0.5, z + 0.5); return 'blockbound:water_bucket'; }
     if (!FLUID_KIND[id] || FLUID_LEVEL[id] !== 0 || (B.remnant(id) !== AIR && !CURRENT[id]) || !w.isLoadedAt(x, z)) return null; // (no water out of seagrass)
     const lava = FLUID_KIND[id] === FLUID_LAVA;
@@ -4400,7 +4404,7 @@ export class GameServer {
       this.spreadGrass(x, y, z);
       wide = true;
     } else {
-      const grew = fertilizeNether(w, x, y, z, rng) || this.sim.caves.fertilize(x, y, z, id);
+      const grew = fertilizeNether(w, x, y, z, rng) || this.sim.caves.fertilize(x, y, z, id) || this.sim.groves.fertilize(x, y, z, id);
       if (!grew) return false;
       wide = grew === 'wide';
     }

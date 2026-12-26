@@ -24,6 +24,11 @@ export const WOOD_TONES: Record<AnyWood, { heart: [RGB, RGB, RGB]; plank: RGB; b
   jungle: { heart: [[146, 108, 66], [171, 132, 84], [186, 148, 98]], plank: [160, 115, 80], bark: [87, 67, 27] },
   acacia: { heart: [[148, 76, 46], [174, 92, 59], [190, 108, 70]], plank: [168, 90, 50], bark: [103, 96, 86] },
   dark_oak: { heart: [[62, 47, 30], [80, 62, 40], [96, 76, 50]], plank: [66, 43, 20], bark: [60, 46, 26] },
+  cherry: { heart: [[196, 126, 128], [214, 148, 146], [230, 172, 166]], plank: [227, 180, 171], bark: [58, 36, 47] },
+  pale_oak: { heart: [[208, 196, 192], [226, 216, 212], [242, 234, 230]], plank: [227, 217, 214], bark: [96, 86, 82] },
+  mangrove: { heart: [[96, 38, 34], [122, 52, 46], [146, 68, 58]], plank: [122, 56, 50], bark: [90, 69, 44] },
+  poplar: { heart: [[176, 160, 112], [198, 184, 138], [216, 204, 162]], plank: [204, 188, 136], bark: [150, 148, 128] },
+  bamboo: { heart: [[160, 140, 58], [190, 170, 78], [212, 194, 106]], plank: [194, 174, 82], bark: [130, 148, 56] },
   crimson: { heart: [[106, 42, 70], [137, 57, 90], [156, 72, 106]], plank: [104, 49, 72], bark: [70, 22, 31] },
   warped: { heart: [[38, 116, 112], [57, 150, 147], [78, 172, 164]], plank: [44, 108, 104], bark: [50, 48, 70] },
 };
@@ -90,9 +95,11 @@ function wood(make: Make, r: Random): void {
         const e = Math.min(x, y, 15 - x, 15 - y), sx = Math.min(x, 15 - x), sy = Math.min(y, 15 - y);
         const hole = w === 'oak' ? sx > 2 && sx < 7 && sy > 2 && sy < 7
           : w === 'jungle' ? (sx > 2 && sx < 7 && sy > 2 && sy < 7 && !(sx === 3 && sy === 3) && !(sx === 6 && sy === 6))
-            : w === 'acacia' ? (sx > 2 && sx < 7 && (sy === 3 || sy === 4 || sy === 6)) && x !== y : false;
+            : w === 'acacia' ? (sx > 2 && sx < 7 && (sy === 3 || sy === 4 || sy === 6)) && x !== y
+              : w === 'cherry' ? Math.hypot(sx - 7.5, sy - 4) < 1.7 || Math.hypot(sx - 4, sy - 7.5) < 1.7 : w === 'mangrove' ? e > 2 && (x + y) % 5 > 1 && (x - y + 32) % 5 > 1
+                : w === 'poplar' ? sx > 2 && (sy === 3 || sy === 4 || sy === 6) : w === 'bamboo' ? e > 3 && x % 3 !== 1 && sy > 4 : false;
         if (hole) return null;
-        const band = w === 'spruce' ? (sy === 2 || sy === 3 ? 0.76 : 0) : w === 'dark_oak' ? (e > 2 && (sx === 5 || sy === 5) ? 0.7 : 0) : w === 'birch' ? (sx === 7 || sy === 7 ? 1.14 : e === 3 ? 0.84 : 0) : 0;
+        const band = w === 'spruce' ? (sy === 2 || sy === 3 ? 0.76 : 0) : w === 'dark_oak' ? (e > 2 && (sx === 5 || sy === 5) ? 0.7 : 0) : w === 'pale_oak' ? (sx === 4 || sx === 7 ? 0.8 : 0) : w === 'bamboo' ? (x % 3 === 0 ? 0.8 : x % 3 === 1 ? 1.12 : 0) : w === 'birch' ? (sx === 7 || sy === 7 ? 1.14 : e === 3 ? 0.84 : 0) : 0;
         return scale(plank, (e === 0 ? 0.72 : e === 1 ? 1.14 : band || (y % 4 === 3 ? 0.88 : 1)) * grain(r, 0.04));
       });
       if (w === 'spruce' || w === 'dark_oak' || w === 'birch') for (const y of [4, 11]) { t.set(0, y, [84, 84, 90]); t.set(1, y, [122, 122, 130]); t.set(2, y, [92, 92, 98]); }

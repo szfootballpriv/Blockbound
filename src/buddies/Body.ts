@@ -3,7 +3,7 @@ import { breakTicks, canHarvest } from '../interaction/breaking';
 import { enchantLevel } from '../inventory/enchantments';
 import { ARMOR_SLOT_BASE, HOTBAR_SIZE, INVENTORY_SIZE, type Inventory, type ItemStack } from '../inventory/Inventory';
 import { getItem, type ItemDef } from '../inventory/items';
-import { PLAYER_WIDTH, bodyInsideBlock, createPhysicsState, eyeHeight, tickPhysics, type MoveInput, type PhysicsState } from '../player/physics';
+import { snowBoots, PLAYER_WIDTH, bodyInsideBlock, createPhysicsState, eyeHeight, tickPhysics, type MoveInput, type PhysicsState } from '../player/physics';
 import type { Dimensions } from '../server/Dimensions';
 import type { GameServer, ServerPlayer } from '../server/GameServer';
 import * as B from '../world/blocks';
@@ -562,7 +562,7 @@ export class Body {
     const input: MoveInput = {
       forward: w.forward * slow, strafe: w.strafe * slow, jump: p.flying ? w.rise : w.jump, descend: p.flying && w.dive, sneak: w.sneak && !p.flying, sprint, sprintOn: sprint, yaw: this.yaw, pitch: this.pitch,
       speed: pl.stats.speedFactor(), leap: this.level('jump_boost'), slowFalling: this.level('slow_falling') > 0, grace: this.level('dolphins_grace') > 0,
-      strider: enchantLevel(boots, 'depth_strider'), soul: enchantLevel(boots, 'soul_speed'),
+      snowshoes: snowBoots(boots?.item), strider: enchantLevel(boots, 'depth_strider'), soul: enchantLevel(boots, 'soul_speed'),
     };
     this.apart();
     tickPhysics(p, input, this.world);
