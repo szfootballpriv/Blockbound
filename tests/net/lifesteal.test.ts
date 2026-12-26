@@ -50,7 +50,8 @@ it('lifesteal: a kill moves a heart, other deaths cost none, 20 is the most, and
   await hit(a, b);
   await until(() => app.body(b).foe);
   app.room(s.id).server.damage(app.body(b), 100, 'fall');
-  await until(() => a.stats!.maxHealth === 24);
+  // (Each hears of it on a line of their own: b may still think itself alive when a has the heart.)
+  await until(() => a.stats!.maxHealth === 24 && b.stats!.dead);
   await rise(b);
   expect(b.stats!.maxHealth).toBe(16);
   // It stays with them, through leaving and coming back.

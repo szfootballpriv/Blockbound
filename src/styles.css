@@ -80,6 +80,9 @@ html, body {
 /* Centre the content when it fits, scroll from the top (never clip or squash) when it doesn't. */
 .screen > * { flex-shrink: 0; }
 .screen::before, .screen::after { content: ''; margin: auto 0; flex-shrink: 0; }
+/* Its last buttons stay in sight, however long the rest is. */
+.screen .btn-row.foot { position: sticky; bottom: calc(-8 * var(--px)); z-index: 1; width: 100%; margin-top: calc(3 * var(--px)); padding: calc(2 * var(--px)) 0; background: inherit; }
+.screen[data-screen=create] .btn.half { width: min(calc(116 * var(--px)), 46vw); }
 /* The crosshair is hidden while any menu screen is open. */
 body:has(.screen:not(.hidden)) .crosshair { display: none; }
 .screen.dirt { background-color: #2a1e15; background-size: calc(32 * var(--px)); image-rendering: pixelated; }

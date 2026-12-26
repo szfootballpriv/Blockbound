@@ -242,18 +242,16 @@ export class Menus {
       </div>
       <div class="field">
         <label for="world-seed">Seed for the world generator</label>
-        <input id="world-seed" type="text" maxlength="64" placeholder="Leave blank for a random seed" autocomplete="off">
+        <input id="world-seed" type="text" maxlength="64" placeholder="Random if blank" autocomplete="off">
         <div class="hint">Numbers and text both work. The same seed always generates the same world.</div>
       </div>
-      <button class="btn" data-action="mode">Game Mode: Survival</button>
+      <div class="btn-row"><button class="btn half" data-action="mode">Game Mode: Survival</button><button class="btn half" data-action="difficulty">Difficulty: Normal</button></div>
       <div class="hint mc-text" data-mode-hint style="font-size:calc(6*var(--px));color:#a0a0a0;margin-bottom:calc(4*var(--px))"></div>
-      <button class="btn" data-action="difficulty">Difficulty: Normal</button>
-      <button class="btn" data-action="cheats">Allow Commands: OFF</button>
-      <button class="btn" data-action="worldType" style="margin-bottom:calc(6*var(--px))">World Type: Default</button>
+      <div class="btn-row"><button class="btn half" data-action="cheats">Allow Commands: OFF</button><button class="btn half" data-action="worldType">World Type: Default</button></div>
       <button class="btn" data-action="bots">Bots: None</button>
       <div class="hint mc-text" data-bots-hint style="font-size:calc(6*var(--px));color:#a0a0a0"></div>
       <div data-bot-names></div>
-      <div class="btn-row" style="margin-top:calc(6*var(--px))">
+      <div class="btn-row foot">
         <button class="btn half" data-action="create">Create New World</button>
         <button class="btn half" data-action="cancel">Cancel</button>
       </div>`, { dirt: true, id: 'create' });

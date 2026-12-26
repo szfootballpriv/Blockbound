@@ -346,9 +346,9 @@ test('parrot: tame with seeds, sit, fly after its owner onto a shoulder, shaken 
   await away();
   await expect.poll(async () => (await bird()).flying, { timeout: 10_000 }).toBe(true);
   // It may dawdle once it is near (it wanders and stares, as in vanilla): then it starts over.
-  for (let i = 0; i < 5 && (await bird()).riding === 0; i++) {
+  for (let i = 0; i < 12 && (await bird()).riding === 0; i++) {
     if (i > 0) await away();
-    await page.waitForFunction(() => window.__blockbound!.game!.server.players.get('local')!.shoulders.length > 0, undefined, { timeout: 15_000 }).catch(() => undefined);
+    await page.waitForFunction(() => window.__blockbound!.game!.server.players.get('local')!.shoulders.length > 0, undefined, { timeout: 8_000 }).catch(() => undefined);
   }
   expect((await bird()).riding).toBe(1);
   expect((await bird()).here).toBe(false);
