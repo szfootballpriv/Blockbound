@@ -310,11 +310,13 @@ export class ChunkRenderer {
    * from the camera's section, crossing from one face of a section to another
    * only if the section's blocks connect those faces, and never turning back
    * toward the camera. Sections that cannot be reached are hidden.
+   * `through`: the camera is in the rock itself, where a spectator sees all
+   * there is (vanilla LevelRenderer.setupRender).
    */
-  cull(camX: number, camY: number, camZ: number): void {
+  cull(camX: number, camY: number, camZ: number, through = false): void {
     this.eye.set(camX, camY, camZ);
     const cx = Math.floor(camX / 16), cz = Math.floor(camZ / 16), sy = Math.floor(camY / 16) + SECTION_ZERO;
-    if (!this.occlusionCulling || sy < 0 || sy >= SECTIONS_PER_CHUNK) {
+    if (!this.occlusionCulling || through || sy < 0 || sy >= SECTIONS_PER_CHUNK) {
       if (this.visibleSet.size > 0 || this.culledSections > 0) {
         this.visibleSet.clear();
         this.culledSections = 0;

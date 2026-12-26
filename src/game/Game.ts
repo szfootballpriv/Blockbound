@@ -1344,7 +1344,8 @@ export class Game {
     if (this.link) this.haze();
     this.chunkRenderer.setCenter(this.chunkX(), this.chunkZ());
     this.chunkRenderer.update(4);
-    this.chunkRenderer.cull(cam.position.x, cam.position.y, cam.position.z);
+    const lens = cam.position;
+    this.chunkRenderer.cull(lens.x, lens.y, lens.z, this.mode === 'spectator' && B.IS_OPAQUE[this.world.getBlockOr(Math.floor(lens.x), Math.floor(lens.y), Math.floor(lens.z), B.AIR)] !== 0);
     this.moving.update(this.world, a, cam.position, this.chunkRenderer.options);
 
     if (performance.now() - this.lastAutosave > AUTOSAVE_MS) {
