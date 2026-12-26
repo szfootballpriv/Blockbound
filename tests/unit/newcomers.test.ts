@@ -153,6 +153,18 @@ describe('heads', () => {
 });
 
 describe('mooshrooms', () => {
+  it('have calves of their own colour, one in 1024 of the other when both are alike', () => {
+    const s = setup(), born = (a: string, b: string, roll: number) => {
+      const p = s.still('mooshroom', 2.5), q = s.still('mooshroom', 3.5); p.variant = a; q.variant = b;
+      const m = s.server.mobs as unknown as { rand: () => number; offspring(a: unknown, b: unknown): { variant: string; baby: boolean; type: string } }, was = m.rand;
+      m.rand = () => roll; const c = m.offspring(p, q); m.rand = was;
+      expect([c.type, c.baby]).toEqual(['mooshroom', true]);
+      return c.variant;
+    };
+    expect(born('red', 'red', 0.5)).toBe('red'); expect(born('brown', 'brown', 0.5)).toBe('brown');
+    expect(born('red', 'red', 0)).toBe('brown'); expect(born('brown', 'brown', 0.0009)).toBe('red'); expect(born('red', 'red', 0.001)).toBe('red');
+    expect(born('red', 'brown', 0)).toBe('red'); expect(born('red', 'brown', 0.9)).toBe('brown');
+  });
   it('fill bowls with stew and buckets with milk', () => {
     const s = setup(), m = s.still('mooshroom', 2.5);
     s.give('bowl', 2); s.on(m);

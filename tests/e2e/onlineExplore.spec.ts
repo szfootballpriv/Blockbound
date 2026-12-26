@@ -1,6 +1,7 @@
 import { expect as slowExpect, test } from '@playwright/test';
 import type { ServerInfo } from '../../src/net/wire';
 import { OverworldGenerator } from '../../src/world/gen/OverworldGenerator';
+import { CURRENT_GENERATOR } from '../../src/world/gen/TerrainGenerator';
 import type { Placed } from '../../src/world/gen/structures';
 import { onlineApp, WebPlayer, type OnlineApp } from './online';
 
@@ -18,7 +19,7 @@ test('structures for two', async () => {
   for (const p of [a, b]) await p.joinByCode(info.id);
   await Promise.all([a.playing(), b.playing()]);
   const both = [a, b], room = app.room(info.id), s = room.server, w = s.world, body = (p: WebPlayer) => [...room.dimensions.players()].find((x) => x.name === p.name)!;
-  const land = new OverworldGenerator(s.land.seed, 5);
+  const land = new OverworldGenerator(s.land.seed, CURRENT_GENERATOR);
   s.mobs.spawning = false;
   // (Nobody is to die of a fall or a fight here.)
   const care = setInterval(() => { for (const p of both) { const q = body(p); if (q) { q.stats.health = 20; q.stats.fire = 0; } } }, 100);

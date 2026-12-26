@@ -293,21 +293,31 @@ The brief is in [STAGE11_BRIEF.md](STAGE11_BRIEF.md), the results in [STAGE11_RE
 In the same update: Mace Scenarios, Stun Slam practice, an immortal bot, totems in kits, a higher arena, name tags that show dimly through blocks,
 wind charges and ender pearls that work on each other.
 
+## Stage 12 — Advanced World Generation, Caves & Exploration
+
+The brief is in [STAGE12_BRIEF.md](STAGE12_BRIEF.md), the results in [STAGE12_REPORT.md](STAGE12_REPORT.md).
+
+- Generator version 6: Java's climate, height and surface rules, all 68 biomes, cave biomes, ore veins, geodes, reefs, icebergs, up to y 320. Older worlds keep their own land.
+- The blocks, plants, woods and creatures of these biomes; the Wither; sulfur cubes, copper golems, sniffers, nautiluses, allays.
+- Every potion of Java's and tipped arrows; copper tools and armor; abandoned camps.
+- The goal from here on is everything Java Edition has. [PARITY.md](PARITY.md), written by a tool from Java's own lists, says what is there and what is missing.
+
 ## Later stages (planned)
 
 Order may change; each item lists what already exists to build on.
 
-- **Combat additions:** tridents and tipped arrows. Maces (with a server setting for how many), melee, bows, crossbows,
+- **Combat additions:** tridents with their four enchantments. Maces (with a server setting for how many), melee, bows, crossbows,
   shields and player armor are done.
-- **Texture pass (around Stage 12):** items and blocks another step closer to
+- **Texture pass:** items and blocks another step closer to
   the newest Java version. Swords, tools, bows, crossbows, ingots, gems, coal,
   raw metals, armor and a few small items were redrawn in Stage 6.5; food, dyes and
   blocks are still to be gone over.
 - **PvP extras:** several saved kits, and teams on PvP servers (against bots they are there).
 - **Block behaviour:** waterlogging, crafters.
   Falling blocks, plants, buckets and bone meal are done.
-- **Raids**, with ravagers. The structures are there since Stage 10.
-- **Cave biomes:** lush and dripstone caves; a sky up to 319.
+- **Raids** and patrols. The structures are there since Stage 10, ravagers since Stage 12.
+- **Boats of wood** and boats with chests, the beacon and the conduit.
+- **Colours:** beds, candles, concrete, glazed terracotta, stained panes, bundles, cushions; cake, item frames, paintings, armor stands, ender chests.
 - **Audio:** more music.
 
 ## Progress log
@@ -339,3 +349,4 @@ Order may change; each item lists what already exists to build on.
 | Update 9.7 | Online: everything one does shows at once instead of after the trip to the server and back; friends are shown sooner and move evenly; arrows count where they were seen to strike |
 | Stage 10 | Structures of the Overworld above and below the ground, village life, trial chambers, the ancient city, loot, maps, archaeology; mace, spear enchantments and attribute swapping; more critical hits and ender pearls for the bot; clips with sound |
 | Stage 11 | The End: islands, dragon, gateways, cities, ships, shulkers and their boxes, chorus, elytra, fireworks; mace training and an immortal bot |
+| Stage 12 | Java's own land with all 68 biomes, cave biomes, geodes, reefs, five woods; creepers, the Wither and sixteen more creatures, six new wild animals; all potions and tipped arrows; copper gear; a list of what Java has and we lack |

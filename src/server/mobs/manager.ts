@@ -2941,6 +2941,8 @@ export class MobManager implements MobEnv {
     if (a.type === 'panda') inheritGenes(child, a, b, () => this.rand());
     // vanilla Axolotl.getBreedOffspring: blue 1 time in 1200, else as one of its parents.
     if (a.type === 'axolotl') child.variant = this.rand() < 1 / 1200 ? 'blue' : this.rand() < 0.5 ? a.variant : b.variant;
+    // vanilla MushroomCow.getOffspringVariant: two of one colour have a calf of the other 1 time in 1024.
+    if (a.type === 'mooshroom') child.variant = a.variant === b.variant && Math.floor(this.rand() * 1024) === 0 ? (a.variant === 'brown' ? 'red' : 'brown') : this.rand() < 0.5 ? a.variant : b.variant;
     if (a.type === 'turtle') child.home = a.home && { ...a.home };
     if (a.type === 'sheep') child.colour = mixedColour(a.colour, b.colour, () => this.rand());
     // vanilla Rabbit.getBreedOffspring: one parent's coat, but 1 in 20 has the biome's own.

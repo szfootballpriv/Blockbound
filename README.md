@@ -190,6 +190,12 @@ is being built in stages (see [docs/ROADMAP.md](docs/ROADMAP.md)):
   and ships, shulkers and shulker boxes, chorus and purpur; elytra and fireworks on keyboard,
   touch and controller. In the same update: mace training, an immortal bot, totems in kits.
   Results in [docs/STAGE11_REPORT.md](docs/STAGE11_REPORT.md).
+- **Stage 12, New Land and Caves:** new worlds have the shape, climate and all 68 biomes of the newest Java Edition, up to
+  y 320 and down to y −64: lush, dripstone, sulfur and ice caves, the deep dark, amethyst geodes, coral reefs, icebergs,
+  five new kinds of wood; creepers, the Wither, the warden's calibrated sensors, sulfur cubes, copper golems, sniffers,
+  nautiluses and more; tipped arrows and every potion of Java's; copper tools and armor; six new wild animals. Worlds from before keep
+  their land. What of Java is still missing is listed in [docs/PARITY.md](docs/PARITY.md).
+  Results in [docs/STAGE12_REPORT.md](docs/STAGE12_REPORT.md).
 - **Bots that play along:** up to three companions in a world of your own, in Survival, Creative or Hardcore, with the
   names you give them. See "Bots in your world" below. Results in [docs/BOTS_REPORT.md](docs/BOTS_REPORT.md).
 

@@ -38,8 +38,9 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
   await page.evaluate(() => { const s = window.__blockbound!.game!.server; s.mobs.spawning = false; s.commands.cheats = true; });
 
   // The village: people with beds, their guard, and a bell.
-  await go(page, 1736.5, 104, -1296.5);
-  await face(page, [1736.5, 104, -1290.5], 1736.5, 84, -1320.5);
+  // (Places in the land of generator version 6: tools/visits.tool.ts.)
+  await go(page, 72.5, 132, 996.5);
+  await face(page, [72.5, 132, 1002.5], 72.5, 112, 972.5);
   await expect.poll(() => count(page, 'villager'), { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
   expect(await count(page, 'iron_golem')).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => [...(window.__blockbound!.game!.mobs as any).mobs.values()].filter((m: any) => m.type === 'villager').length)).toBeGreaterThanOrEqual(4);
@@ -69,7 +70,8 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
   const close = page.locator('[data-close]').first(); await (mobile ? close.tap() : close.click());
 
   // A trial: whoever comes near is noticed, and those it brings are beaten.
-  const trial: Pos = [18, -39, 35], vault: Pos = [21, -38, 27];
+  const trial: Pos = [-263, -21, -297], vault: Pos = [-263, -21, -314];
+  await go(page, trial[0] + 2.5, trial[1] + 1, trial[2] + 0.5);
   await page.evaluate(() => { const s = window.__blockbound!.game!.server, g = window.__blockbound!.game!; s.commands.typed(s, s.players.get(g.playerId)!, 'gamemode survival'); });
   await page.evaluate(([x, y, z]) => {
     const g = window.__blockbound!.game!, s = g.server, w = s.world, p = s.players.get(g.playerId)!;
@@ -112,7 +114,7 @@ test('a village, a dungeon, a trial and maps', async ({ page }) => {
 
   // Maps: one of the land about, and one that leads somewhere.
   await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.server; s.commands.typed(s, s.players.get(g.playerId)!, 'gamemode creative'); });
-  await go(page, 8.5, 110, 8.5);
+  await go(page, 8.5, 150, 8.5);
   await page.evaluate(() => { const g = window.__blockbound!.game!, s = g.server, p = s.players.get(g.playerId)!, i = p.inventory; i.slots.fill(null); i.slots[0] = s.maps.start('blockbound:overworld', p.x, p.z); i.slots[1] = s.maps.chart('plains_village', p.x, p.z); p.sent.invDirty = true; });
   const map = (i: number) => page.evaluate((i) => { const g = window.__blockbound!.game!, m = g.inventory.slots[i]?.map, k = m && g.maps.info(m.id); return k ? { full: k.px.reduce((n, c) => n + (c ? 1 : 0), 0), marks: k.marks.map((o) => o.k) } : null; }, i);
   await expect.poll(async () => (await map(0))?.full ?? 0, { timeout: 30_000 }).toBeGreaterThan(1500);

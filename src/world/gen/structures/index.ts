@@ -46,6 +46,8 @@ export interface Kind {
   triangular?: boolean;
   /** How many of the places are taken at all. */
   frequency?: number;
+  /** The same in worlds with Java's own land, where it differs. */
+  often?: number;
   /** Rings around the origin instead of fields (vanilla ConcentricRingsStructurePlacement). */
   rings?: { count: number; distance: number; spread: number };
   /** The biomes it begins in, by short name; none: anywhere. */
@@ -123,7 +125,7 @@ export class Structures {
     if (k.rings) return this.ringsOf(k).has(`${rx},${rz}`) ? [rx, rz, seed] : null;
     const room = k.spacing - k.separation, roll = () => (room <= 1 ? 0 : k.triangular ? (r.nextInt(room) + r.nextInt(room)) >> 1 : r.nextInt(room));
     const cx = rx * k.spacing + roll(), cz = rz * k.spacing + roll();
-    return k.frequency !== undefined && r.next() >= k.frequency ? null : [cx, cz, seed];
+    return k.frequency !== undefined && r.next() >= ((this.land.below && k.often) || k.frequency) ? null : [cx, cz, seed];
   }
   private ringsOf(k: Kind): Map<string, number> {
     let out = this.rings.get(k.name);

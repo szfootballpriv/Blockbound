@@ -1,0 +1,109 @@
+# Stage 12: Advanced World Generation, Caves and Exploration
+
+**Read this first.** All browser tests ran in headless Chromium on a computer without a graphics card. They show that things work and what is on the screen;
+they say nothing about the frame rate on your own devices. No real phone, no real controller, no Safari and no connection over the real internet was used: the phone was imitated, and the online tests ran on one computer.
+**I cannot hear.** Sounds were checked for being there, being licensed and being played; no human has listened to the new ones.
+**BLOCKBOUND does not yet hold everything Java has.** What is missing is listed by name in [PARITY.md](PARITY.md), and the numbers are in section 2.
+All shapes of buildings, all models and all textures are our own. Numbers come from the game data of Java 26.4.1 where they are data; where they had to be remembered, found elsewhere or chosen, section 3 says so.
+
+## 1. What is there
+
+### The land (new worlds only)
+
+- **Java's own shape.** Climate, height, hills, rivers and surface follow Java's own data and sums, up to y 320 and down to bedrock at −64. The climate was compared with Java's at 54,000 places and agrees within rounding.
+- **All 68 biomes**: 52 on the surface, the cave biomes, the Nether's five and the End's. Every one on the surface was looked for and checked for what belongs in it.
+- **Underground:** deepslate below 0, giant caverns, long winding and thin caves, ravines, pillars, underground lakes and rivers, lava lakes deep down, ore veins of copper and iron, ore heights as in Java.
+- **Cave biomes:** lush caves (moss, azalea, glow berries, dripleaf, spore blossoms, clay pools, axolotls), dripstone caves, sulfur caves with green springs, ice caves, and the deep dark with sculk, veins, sensors, shriekers, catalysts and the warden. They are where Java's climate puts them, and colour the water and the haze.
+- **Amethyst geodes:** smooth basalt, calcite, amethyst, budding amethyst, three sizes of buds and clusters that grow, chime and give shards; a budding block cannot be taken home.
+- **Seas:** coral reefs in five colours, kelp, sea pickles, icebergs.
+- **Structures** stand in the biomes Java gives them, now with abandoned camps. In hilly land they look up to 40 blocks aside for level ground.
+- **The new land is made faster than before.**
+
+### Blocks, plants and woods
+
+- **Five new woods:** cherry, pale oak, mangrove, poplar, bamboo, and what each needs: planks, stairs, slabs, doors, signs, shelves and the rest.
+- Pale moss, resin, eyeblossoms, leaf litter, wildflowers, bushes, dripleaves, hanging roots, powder snow with leather boots to walk on it, flowering azalea, mycelium, mud, froglights, sulfur and cinnabar with their building blocks, glow lichen.
+- **Pointed dripstone** drips water into cauldrons, falls, and hurts. **The calibrated sculk sensor** listens for one kind of sound only, set by redstone.
+- **Copper tools, spear and armor**; copper chests that turn green and can be waxed.
+
+### Creatures
+
+- **Creeper** (charged by lightning, put off by cats), **the Wither** with its bar, skulls and blast, creaking and its heart, ravager, snow golem, parched, frostbite, camel husk, zombie horse, illusioner, giant.
+- **Sulfur cubes** that swallow a block and then bounce, slide, drift or explode after its kind; **copper golems** that sort chests; **allays**; **sniffers** with their eggs and plants; **nautiluses** to tame, armor and ride; mooshrooms.
+- **Asked for on the way:** rhino, jaguar (one in fifty is black), anaconda, orca, eagle and a giant blue whale with 300 health. Leopards and cheetahs stand their ground.
+- Every biome has Java's list of who lives there, and the wild animals live where they would.
+
+### Brewing
+
+- **Every potion of Java's**: 48 kinds, each to drink, to throw and to linger, and as **tipped arrows**. All 292 brews of Java's are there. New are Infestation, Oozing, Weaving, Wind Charging and Freezing.
+
+### From the stages before, gone over against the brief
+
+Mineshafts, dungeons, strongholds, trial chambers, ancient cities, outposts, fortresses with blaze spawners, bastions with piglins and their gold, End islands, cities, ships, shulkers, chorus and elytra were there since Stages 8, 10 and 11.
+Their tests were run again, those of the Overworld in the old land and in the new. Their chests now also hold what they lacked before.
+
+## 2. What is not complete
+
+| | Here | Java 26.4.1 |
+| --- | --- | --- |
+| Blocks | 1104 | 1311 |
+| Items | 1426 | 1686 |
+| Creatures and other entities | 128 | 163 |
+| Biomes, structures, potions, trims, professions | all | 68, 52, 48, 18, 15 |
+| Effects | 38 | 41 |
+| Enchantments | 39 | 43 |
+| Game rules | 47 | 59 |
+| Commands | 51 | 94 |
+| Music discs | 13 | 23 |
+
+These numbers count names. That a name is there does not say that every detail of it was compared.
+
+- **The largest gaps:** wooden boats and rafts, tridents, raids and patrols, beacon and conduit, beds in all colours, candles, cake, concrete, glazed terracotta, stained panes, item frames, paintings, armor stands, bundles, cushions, ender chests, crafter, copper lanterns, chains and bars, advancements.
+- Chest lids do not move. Cauldrons hold water only, no lava and no snow.
+- Glow lichen does not run on across the edge of a chunk. A pale moss carpet set by hand does not climb.
+- A music of its own for each biome is not there.
+- Bots do not know the new blocks and creatures by name.
+
+## 3. Where it differs from Java
+
+- **Caves** are carved by BLOCKBOUND's own sums under Java's land. The kinds are the same, the caves of a seed are not. So the climate and biomes of a Java seed agree with Java's; heights follow its sums but could not be held against the real game; the caves are others.
+- **From memory, with Java's numbers where they are data:** badlands' bands and spires, icebergs, reefs, ice spikes, mega spruces, dripstone clusters, moss patches, fallen trees, boulders.
+- **Our own:** the poplar's shape, the layouts of the camps, the forms of the sulfur pools, the strength of the haze in caves, strays in ice caves, where our own wild animals live in the new lands.
+- **Not found in any source, chosen:** Freezing lasts 0:45 (long 1:30), its colour, and that leather armor keeps it out; the climate of the dappled forest; some of the frostbite's numbers.
+- **Taken from guides or remembered, not from game data:** the sulfur cube's splitting and shears, the frostbite's 24 health, the nautilus's numbers, details of the copper golem and the sniffer, the odds of copper armor on monsters. Copper armor sounds like iron.
+- Kept as you asked before: calmer caves, and skeletons weaker than Java's.
+
+## 4. Tests
+
+TESTS
+
+## 5. Multiplayer and server
+
+ONLINE
+
+## 6. Old worlds
+
+- **Worlds from before keep their own land.** Their newly walked parts are made by the same rules as before, so there is no edge between old and new. The old rules were checked against fingerprints taken before this stage.
+- They do get the new creatures, items, recipes and potions, but not the new biomes, geodes, reefs or camps. For those, make a new world.
+- An older version of the game cannot open a world made by this one.
+
+## 7. Speed
+
+SPEED
+
+## 8. Known faults and limits
+
+FAULTS
+
+## 9. Sources and files
+
+Sources beside the game data:
+[Copper golem](https://www.minecraft.net/en-us/article/copper-golem) ·
+[sulfur cube](https://beebom.com/minecraft-sulfur-cube-mob-guide/) and [more on it](https://www.bisecthosting.com/blog/minecraft-sulfur-cube-guide-block-absorption-breeding-more) ·
+[nautilus](https://www.g-portal.com/wiki/en/minecraft-nautilus/) ·
+[zombie horse](https://feedback.minecraft.net/hc/en-us/articles/41809981427213-Minecraft-Java-Edition-1-21-11-Mounts-of-Mayhem) ·
+[frostbite](https://www.bisecthosting.com/blog/minecraft-26-4-update-release-date-patch-notes-winter-game-drop-snapshots-ice-caves-frostbite-zombie) ·
+[Freezing](https://www.technerdiness.com/minecraft/minecraft-potion-of-freezing/) ·
+[abandoned camps](https://allthings.how/abandoned-camps-in-minecraft-where-they-spawn-and-what-s-inside/) and [Mojang on them](https://www.minecraft.net/en-us/article/minecraft-26-3-snapshot-7).
+
+FILES

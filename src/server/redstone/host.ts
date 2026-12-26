@@ -31,7 +31,7 @@ for (const b of BLOCKS) {
           : n === 'bedrock' || n === 'obsidian' ? 'basedrum' : b.tool === 'axe' && !/pumpkin|melon|mushroom|jack_o|cocoa|vine|_bed$/.test(n) ? 'bass' : 'harp';
 }
 /** A head on a note block has a voice of its own. */
-const VOICES: readonly [RegExp, SoundName][] = [[/^wither_skeleton/, 'entity.wither_skeleton.ambient'], [/^skeleton/, 'entity.skeleton.ambient'], [/^zombie/, 'entity.zombie.ambient'], [/^piglin/, 'entity.piglin.ambient']];
+const VOICES: readonly [RegExp, SoundName][] = [[/^wither_skeleton/, 'entity.wither_skeleton.ambient'], [/^skeleton/, 'entity.skeleton.ambient'], [/^zombie/, 'entity.zombie.ambient'], [/^piglin/, 'entity.piglin.ambient'], [/^creeper/, 'entity.creeper.primed'], [/^dragon/, 'entity.ender_dragon.ambient']];
 
 /** The game's side of redstone: what it hears, sees and sets off. */
 export function redstoneHost(s: GameServer): RedstoneHost {

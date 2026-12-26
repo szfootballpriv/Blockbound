@@ -107,7 +107,7 @@ function dungeon(s: Start): Plan | null {
   for (let i = 0; i < 4; i++) {
     // Beside a cave, on the level of its floor: one way or more lead in from there.
     const cx = s.x - 8 + r.nextInt(16), cz = s.z - 8 + r.nextInt(16), w = 2 + r.nextInt(3), d = 2 + r.nextInt(3), h = 4, top = Math.min(land.surface(cx, cz) - 10, 100);
-    if (land.wet(cx, cz)) continue;
+    if (land.wet(cx, cz) && !land.below) continue;
     const rockAt = land.column(cx, cz), floors: number[] = [];
     for (let v = -55, was = rockAt(-56); v < top; v++) { const now = rockAt(v); if (was && !now) floors.push(v); was = now; }
     if (!floors.length) continue;
@@ -235,5 +235,5 @@ export const DEPTHS: Kind[] = [
   { name: 'old_vault', spacing: 14, separation: 5, salt: 5519337, reach: 24, lay: vault },
   { name: 'fossil', spacing: 8, separation: 1, salt: 14357921, biomes: /^(desert|swamp|mangrove_swamp)$/, reach: 20, lay: fossil },
   { name: 'mineshaft', spacing: 1, separation: 0, salt: 30084232, frequency: 0.004, reach: 112, lay: mineshaft },
-  { name: 'dungeon', spacing: 1, separation: 0, salt: 20083231, frequency: 0.13, reach: 16, lay: dungeon },
+  { name: 'dungeon', spacing: 1, separation: 0, salt: 20083231, frequency: 0.13, often: 0.2, reach: 16, lay: dungeon },
 ];
