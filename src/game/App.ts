@@ -6,6 +6,7 @@ import { clipName } from '../clips/lengths';
 import { Pace } from '../engine/Pace';
 import type { ItemStack } from '../inventory/Inventory';
 import { Renderer } from '../engine/Renderer';
+import { FACE_TILES, LAYER_ANIM } from '../engine/tiles';
 import { WorkerPool } from '../world/WorkerPool';
 import { WorldStorage, newWorldId, SAVE_VERSION, type WorldMeta } from '../save/WorldStorage';
 import { InputState } from '../input/InputState';
@@ -144,6 +145,8 @@ export class App {
     blockName: (id: number) => getBlock(id).name,
     blockCount: () => BLOCKS.length,
     opaque: (id: number) => getBlock(id).opaque,
+    /** Does any of its sides move? */
+    animated: (id: number) => [0, 1, 2, 3, 4, 5].some((f) => LAYER_ANIM[FACE_TILES[id * 6 + f]] !== 0),
   };
   /** Dynamic resolution: watches how fast pictures come. */
   private pace = new Pace();

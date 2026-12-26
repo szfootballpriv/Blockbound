@@ -61,7 +61,9 @@ test('structures for two', async () => {
   // A trial for two: both are counted, more come than for one, and each vault opens once for each.
   const deep = nearest('trial_chambers');
   await go(deep.heart[0] + 0.5, deep.heart[1] + 1, deep.heart[2] + 0.5);
-  const trials = [...s.blockEntities.kept.values()].filter((k) => k.data.kind === 'trial').sort((p, q) => Math.hypot(p.x - deep.heart[0], p.z - deep.heart[2]) - Math.hypot(q.x - deep.heart[0], q.z - deep.heart[2])), k = trials[0], here: Pos = [k.x, k.y, k.z];
+  const spawners = () => [...s.blockEntities.kept.values()].filter((k) => k.data.kind === 'trial');
+  await expect.poll(() => spawners().length, { timeout: 60_000 }).toBeGreaterThan(0); // (The land about it is made while they fall.)
+  const trials = spawners().sort((p, q) => Math.hypot(p.x - deep.heart[0], p.z - deep.heart[2]) - Math.hypot(q.x - deep.heart[0], q.z - deep.heart[2])), k = trials[0], here: Pos = [k.x, k.y, k.z];
   await go(...stand(here, 4));
   const d = k.data as Extract<typeof k.data, { kind: 'trial' }>;
   await expect.poll(() => d.players.length).toBe(2);

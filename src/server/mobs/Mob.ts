@@ -636,6 +636,7 @@ export class Mob implements MovingBody {
   /** PathMob: foxes do not mind sweet berry bushes. */
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
+  get usesLadders(): boolean { return this.type === 'villager'; }
   get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator'; }
   get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
   get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
@@ -1614,7 +1615,9 @@ export class Mob implements MovingBody {
       this.moveSelf(world);
       const slowed = groundSpeed(world, this) * onSlime(world, this);
       this.vx *= slowed; this.vz *= slowed;
-      if ((this.horizontalCollision || this.jumping) && climbing) this.vy = 0.2;
+      // (Villagers keep climbing while their way goes on above them.)
+      const onUp = climbing && this.usesLadders && (this.path?.[this.pathIndex]?.y ?? -Infinity) > this.y;
+      if ((this.horizontalCollision || this.jumping || onUp) && climbing) this.vy = 0.2;
       // vanilla FlyingAnimal: the same drag upwards as sideways.
       this.vy = (this.vy - (this.hovering || this.def.hovers ? 0 : gravityOf(GRAVITY, this.effects.has('slow_falling'), this.vy))) * (this.discardFriction ? 1 : this.def.flySpeed > 0 ? friction : 0.98);
       if (!this.discardFriction) { this.vx *= friction; this.vz *= friction; }

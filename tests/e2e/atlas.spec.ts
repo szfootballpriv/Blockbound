@@ -40,16 +40,17 @@ async function wallShot(page: Page, query: string): Promise<{ near: Buffer; far:
     s.mobs.spawning = false;
     for (const m of [...s.mobs.mobs.values()]) s.mobs.remove(m);
     s.setDayTime(6000);
+    s.gamerules.set('random_tick_speed', 0); // the clearing cuts trees, whose leaves would go one by one
     // Particles (falling leaves, dust) drift at random, so the two runs would never match:
     // move them off the camera's layer.
     g.particles.mesh.layers.set(31);
-    // Opaque full cubes only (nothing see-through or swaying); lava, magma, the lights of command blocks and the veins of Nether stems are animated, and so is prismarine;
+    // Opaque full cubes only (nothing see-through or swaying), and none that moves by itself;
     // sand and gravel would fall (and drop dust particles at random), and grass spreads onto dirt
     // (nylium likewise dies back to netherrack)
     // or dies under a block on random ticks.
     const cubes: number[] = [];
     for (let id = 1; id < app.registry.blockCount(); id++) {
-      if (app.registry.opaque(id) && !/lava|magma|command_block|(crimson|warped)_(stem|hyphae|nylium)|:(prismarine|sand|red_sand|gravel|dirt|grass_block)$/.test(app.registry.blockName(id))) cubes.push(id);
+      if (app.registry.opaque(id) && !app.registry.animated(id) && !/lava|command_block|(crimson|warped)_nylium|:(sand|red_sand|gravel|dirt|grass_block)$/.test(app.registry.blockName(id))) cubes.push(id);
     }
     const p = g.physics;
     const x0 = Math.floor(p.x), z0 = Math.floor(p.z), y0 = w.getHeight(x0, z0) + 8;

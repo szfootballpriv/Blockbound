@@ -109,7 +109,8 @@ test('experience from a bottle, then the table, the anvil and the grindstone, an
   await page.keyboard.press('e');
   await expect.poll(async () => (await inv(page)).filter((s) => s?.item === 'blockbound:enchanted_book').map((s) => s!.ench)).toEqual([{ vanishing_curse: 1 }]);
 
-  // Save, quit, come back.
+  // Save, quit, come back. (What experience still lies about comes in first.)
+  await expect.poll(() => page.evaluate(() => window.__blockbound!.game!.server.entities.orbs.size), { timeout: 30_000 }).toBe(0);
   const kept = await inv(page), level = (await me(page)).level;
   await page.keyboard.press('Escape');
   await page.click('[data-action=quit]');

@@ -1,6 +1,6 @@
 import { BERRY_AGE, BLOCK_COUNT, CAMPFIRE_STATE, COLLISION, DOOR_STATE, FIRE_AGE, MAGMA_BLOCK, FLUID_KIND, FLUID_LAVA, FLUID_WATER, CACTUS, BEDROCK, AIR, ANY_LEAF_KIND, IS_LOG } from '../../world/blocks';
 import { IS_TALL } from '../../world/shapes';
-import type { BlockSource } from '../../player/physics';
+import { CLIMBABLE, type BlockSource } from '../../player/physics';
 
 /**
  * Ground pathfinding for mobs (after vanilla's PathFinder and
@@ -34,6 +34,8 @@ export interface PathMob {
    * and zombies that can break doors on Hard). Open doors are always passable.
    */
   canOpenDoors?: boolean;
+  /** Goes up and down ladders: villagers, whose beds may be upstairs. */
+  usesLadders?: boolean;
   /** Walks through sweet berry bushes without minding them (vanilla Fox: DAMAGE_OTHER malus 0). */
   bushProof?: boolean;
   /** Goes through the air in any direction (vanilla FlyNodeEvaluator). */
@@ -92,6 +94,7 @@ class Evaluator {
   readonly fh: number;
   readonly doors: boolean;
   readonly bushProof: boolean;
+  readonly ladders: boolean;
   readonly flies: boolean;
   readonly swimmer: 'fish' | 'amphibious' | null;
   readonly lavaWalker: boolean;
@@ -104,6 +107,7 @@ class Evaluator {
     this.fh = Math.max(1, Math.ceil(mob.height));
     this.doors = mob.canOpenDoors === true;
     this.bushProof = mob.bushProof === true;
+    this.ladders = mob.usesLadders === true;
     this.flies = mob.flies === true;
     this.swimmer = mob.swimmer ?? null;
     this.lavaWalker = mob.lavaWalker === true;
@@ -130,7 +134,14 @@ class Evaluator {
   blocks(id: number): boolean {
     const door = DOOR_STATE[id];
     if (door) return !door.open && (!this.doors || door.kind === 'iron');
-    return hasCollision(id);
+    return hasCollision(id) && !(this.ladders && CLIMBABLE[id]);
+  }
+  /** Up or down the ladder it is on (one at the top of it steps off like up any other step). */
+  rungs(x: number, y: number, z: number): PathNode[] {
+    const on = (dy: number) => CLIMBABLE[this.block(x, y + dy, z)] === 1, out: PathNode[] = [];
+    if (on(0) && on(1) && this.bodyFree(x, y + 1, z)) out.push({ x, y: y + 1, z });
+    if (on(-1) && this.bodyFree(x, y - 1, z)) out.push({ x, y: y - 1, z });
+    return out;
   }
 
   block(x: number, y: number, z: number): number {
@@ -332,6 +343,7 @@ export function findPath(world: BlockSource, mob: PathMob, tx: number, ty: numbe
     if (ev.flies) { for (const n of ev.around(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z); continue; }
     if (ev.swimmer && ev.wet(cur.x, cur.y, cur.z)) for (const n of ev.through(cur.x, cur.y, cur.z)) visit(n, n.x - cur.x, n.z - cur.z);
     if (ev.swimmer === 'fish') continue;
+    if (ev.ladders) for (const n of ev.rungs(cur.x, cur.y, cur.z)) visit(n, 0, 0);
     // DIRS: the four straight ways first, then the slanting ones, which need the two beside them.
     for (let i = 0; i < 8; i++) {
       const [dx, dz] = DIRS[i];
