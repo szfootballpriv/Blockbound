@@ -713,18 +713,27 @@ export class Worker {
     const note = () => { site.made.push({ x: c.x, y: c.y, z: c.z, was: id }); };
     if (!c.item) { if ((B.getBlock(id).menu && !site.undoing) || !(yield* me.dig(c.x, c.y, c.z))) return false; note(); return true; }
     if (c.kind === 'water') {
+      if (id !== B.AIR && !B.getBlock(id).replaceable && !(yield* me.dig(c.x, c.y, c.z))) return false;
       if (!me.hold(c.item)) return false;
-      const f = me.against(c.x, c.y, c.z);
-      if (!f) return false;
+      let f = me.shown(c.x, c.y, c.z);
+      // It is poured onto a face one sees: so rather from the other side.
+      if (!f) for (const e of me.around(c.x, c.y, c.z)) {
+        const [nx, ny, nz] = [c.x - e.x, c.y - e.y, c.z - e.z], x = c.x + nx * 2, z = c.z + nz * 2;
+        if (me.creative) yield* me.flyTo(x + 0.5, c.y + 1.1 + ny, z + 0.5, 0.5); else yield* me.go(near(x + 0.5, c.y + 1, z + 0.5, 1.5), { dig: 'none', tries: 1, most: 2000 });
+        if (me.reach(c.x, c.y, c.z) < 4.6 && (f = me.shown(c.x, c.y, c.z))) break;
+      }
+      // Out in the middle the water comes together by itself, once there is some all around.
+      if (!f) { yield* this.wait(3); if (this.built(c)) { note(); return true; } return false; }
       if (!me.creative || me.reach(c.x, c.y, c.z) > 4) yield* this.wait(1);
-      me.aim(c.x + 0.5, c.y + (f.face === 2 ? 0.05 : 0.5), c.z + 0.5);
+      me.aim(f.at[0], f.at[1], f.at[2]);
       Object.assign(me.player, { yaw: me.yaw, pitch: me.pitch });
       me.say({ t: 'useItem', yaw: me.yaw, pitch: me.pitch });
       yield;
       if (this.built(c)) { note(); return true; }
-      // (Something was in the way of the look.)
       return false;
     }
+    // The bed it is sown in has dried out meanwhile: hoe it again.
+    if (c.item === 'blockbound:wheat_seeds' && !B.getBlock(w.getBlock(c.x, c.y - 1, c.z)).name.startsWith('blockbound:farmland')) this.till(c.x, c.y - 1, c.z);
     // What is there already and is something else goes first; the ground itself is as good as the plan's where it is only filling.
     if (id !== B.AIR && !B.getBlock(id).replaceable) {
       if (c.kind === 'till' && /^blockbound:(dirt|grass_block)$/.test(B.getBlock(id).name)) { /* as it should be */ } else { if (B.getBlock(id).menu || !(yield* me.dig(c.x, c.y, c.z))) return false; }
@@ -735,18 +744,23 @@ export class Worker {
       if (!ok && !on && !me.against(c.x, c.y, c.z)) {
         // Nothing to put it against: a post up to it, which goes again afterwards.
         const scrap = me.scrap();
-        for (let y = c.y - 1; scrap && y > c.y - 6; y--) if (me.against(c.x, y, c.z)) { let k = y; for (; k < c.y; k++) { if (!me.put(c.x, k, c.z, scrap)) break; me.own.add(key(c.x, k, c.z)); yield; } ok = k === c.y && me.put(c.x, c.y, c.z, c.item, { half: c.half, yaw: c.yaw }); for (k = c.y - 1; k >= y; k--) { yield* me.dig(c.x, k, c.z); } break; }
+        for (let y = c.y - 1; scrap && y > c.y - 6; y--) if (me.against(c.x, y, c.z)) { let k = y; for (; k < c.y; k++) { if (!me.put(c.x, k, c.z, scrap)) break; me.own.add(key(c.x, k, c.z)); yield; } ok = k === c.y && me.put(c.x, c.y, c.z, c.item, { half: c.half, yaw: c.yaw }); for (k = c.y - 1; k >= y; k--) if (B.getBlock(w.getBlock(c.x, k, c.z)).item === scrap) yield* me.dig(c.x, k, c.z); break; }
       }
       if (!ok) return false;
     }
     note();
     if (c.kind === 'till') {
       if (w.getBlock(c.x, c.y + 1, c.z) !== B.AIR) yield* me.dig(c.x, c.y + 1, c.z);
-      const hoe = me.creative ? 'blockbound:iron_hoe' : me.inv.slots.find((s) => s && getItem(s.item)?.tool?.kind === 'hoe')?.item;
-      if (!hoe || !me.hold(hoe)) return false;
-      me.aim(c.x + 0.5, c.y + 1, c.z + 0.5);
-      me.say({ t: 'placeBlock', x: c.x, y: c.y, z: c.z, face: 2 });
+      if (!this.till(c.x, c.y, c.z)) return false;
     }
+    return true;
+  }
+
+  private till(x: number, y: number, z: number): boolean {
+    const { me } = this, hoe = me.creative ? 'blockbound:iron_hoe' : me.inv.slots.find((s) => s && getItem(s.item)?.tool?.kind === 'hoe')?.item;
+    if (!hoe || !me.hold(hoe)) return false;
+    me.aim(x + 0.5, y + 1, z + 0.5);
+    me.say({ t: 'placeBlock', x, y, z, face: 2 });
     return true;
   }
 
@@ -762,7 +776,8 @@ export class Worker {
       const c0 = open[0], far = (c: Cell, f: Spot) => hypot(c.x + 0.5 - f.x, (c.y - f.y) * 0.8, c.z + 0.5 - f.z) + (c.item ? (c.y - c0.y) * 1.2 : 0), batch: Cell[] = [], chosen = new Set<string>();
       // Who flies builds a few courses at once, each on what is there already.
       const lifts = me.creative && !c0.late ? 2 : 0;
-      const first = open.filter((c) => !c.item === !c0.item && !!c.late === !!c0.late && (c.item ? c.y <= c0.y + lifts : me.creative ? c.y >= c0.y - 4 : c.y === c0.y)).map((c) => ({ c, d: far(c, me) })).sort((a, b) => a.d - b.d).slice(0, 150).map((e) => e.c);
+      const firm = c0.kind === 'water' ? new Set(open.filter((c) => c.kind === 'water' && me.against(c.x, c.y, c.z))) : null;
+      const first = open.filter((c) => (!firm?.size || firm.has(c)) && !c.item === !c0.item && !!c.late === !!c0.late && (c.item ? c.y <= c0.y + lifts : me.creative ? c.y >= c0.y - 4 : c.y === c0.y)).map((c) => ({ c, d: far(c, me) })).sort((a, b) => a.d - b.d).slice(0, 150).map((e) => e.c);
       let from: Spot = { x: me.x, y: me.y, z: me.z };
       for (let k = 0; k < (me.creative ? 30 : 40) && first.length; k++) {
         let best = -1, least = Infinity;
@@ -778,7 +793,7 @@ export class Worker {
           if (c.item && site.missing.has(c.item)) { site.skipped++; this.drop(site, c); continue; }
           ok = yield* this.place(c, site);
           if (ok || this.built(c)) this.drop(site, c);
-          else { const n = (misses.get(c) ?? 0) + 1; misses.set(c, n); site.taken.delete(c); if (n > 2) { site.skipped++; this.drop(site, c); } else { site.left.splice(site.left.indexOf(c), 1); site.left.push(c); } }
+          else { const n = (misses.get(c) ?? 0) + (!c.item || me.against(c.x, c.y, c.z) ? 1 : site.taken.size > 1 ? 0.05 : 0.3); misses.set(c, n); if (n % 1) yield* this.wait(2); site.taken.delete(c); if (n > (c.kind === 'water' ? 12 : 4)) { site.skipped++; this.drop(site, c); } else { site.left.splice(site.left.indexOf(c), 1); site.left.push(c); } }
           this.doing = `building the ${site.name} (${Math.floor(site.done / site.total * 100)}%)`;
           yield;
         }

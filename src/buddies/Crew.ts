@@ -5,6 +5,7 @@ import { PlayerStats, type SavedStats } from '../server/PlayerStats';
 import type { Dimensions } from '../server/Dimensions';
 import { createServerPlayer, type ServerPlayer, type SpawnPoint } from '../server/GameServer';
 import type { Rich } from '../commands/rich';
+import { BUILDINGS } from './plans';
 import { getItem } from '../inventory/items';
 import type { ItemEntity } from '../server/entities';
 import { MOST_BUDDIES, USUAL_NAMES, tidyName } from './names';
@@ -254,6 +255,7 @@ export class Crew {
     if (!o) return;
     if (h.lost || !h.orders.length) {
       if (named && !h.lost) { this.say(one, any(['yeah?', "what's up?", 'yes?'])); this.last = { buddy: one, tick: this.ticks }; return; }
+      if (/\b(build|construct|create|make)\b/i.test(text)) { this.say(one, `i don't know how to build that. i can build a ${BUILDINGS}`); return; }
       this.say(one, any(["i didn't get that. ask \"what can you do\"", "not sure what you mean. try \"what can you do\"", 'hm? say it another way']));
       return;
     }

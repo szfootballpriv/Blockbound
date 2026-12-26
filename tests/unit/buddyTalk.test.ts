@@ -6,6 +6,14 @@ const NAMES = ['Max', 'Leo', 'Big Zoe'];
 const one = (text: string): Partial<Order> | null => hear(text, NAMES).orders[0] ?? null;
 const both = (text: string) => hear(text, NAMES).orders;
 
+describe('what it does not know', () => {
+  it('is not taken for something else', () => {
+    for (const t of ['build a school', 'build me a spaceship', 'build a village', 'make a robot']) expect(hear(t, ['Max']), t).toMatchObject({ orders: [], lost: true });
+    expect(hear('build something cool', ['Max']).orders[0].do).toBe('build');
+    expect(hear('status', ['Max']).orders).toEqual([{ do: 'ask', about: 'doing' }]);
+  });
+});
+
 describe('what is asked of a companion', () => {
   const says: [string, Partial<Order> | Record<string, unknown>][] = [
     ['follow me', { do: 'follow' }], ['come with me bro', { do: 'follow' }], ['stop following me', { do: 'stay' }], ['stay here', { do: 'stay' }], ['wait', { do: 'stay' }], ["don't move", { do: 'stay' }],

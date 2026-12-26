@@ -93,7 +93,9 @@ class Drawing {
     return h;
   }
   done(name: string): Plan {
-    const cells = [...this.map.values()].filter((c) => c.item || !this.skip.has(`${c.x},${c.y},${c.z}`)), at = (f: (c: Cell) => number) => cells.map(f);
+    // What is filled with water is dug out before.
+    const wet = [...this.map.values()].filter((c) => c.kind === 'water').map((c): Cell => ({ x: c.x, y: c.y, z: c.z, item: null }));
+    const cells = [...wet, ...this.map.values()].filter((c) => c.item || !this.skip.has(`${c.x},${c.y},${c.z}`)), at = (f: (c: Cell) => number) => cells.map(f);
     const span = (v: number[]) => v.reduce((m, n) => Math.max(m, n), -Infinity) - v.reduce((m, n) => Math.min(m, n), Infinity) + 1;
     return { name, cells, width: span(at((c) => c.x)), depth: span(at((c) => c.z)), height: span(at((c) => c.y)) };
   }
@@ -138,7 +140,7 @@ function tower(d: Drawing, x0: number, z0: number, r: number, h: number, up = tr
     for (let y = 1; y <= h; y++) d.set(x0 + x, y, z0 + z, edge ? (y % 5 === 0 ? p.trim : p.wall) : y % 5 === 0 ? p.floor : null);
     if (edge) { d.set(x0 + x, h + 1, z0 + z, p.wall); if ((x + z) % 2 === 0) d.set(x0 + x, h + 2, z0 + z, p.wall); }
   }
-  for (let y = 3; y < h; y += 5) for (const [x, z] of [[r, 0], [-r, 0], [0, -r]]) d.set(x0 + x, y, z0 + z, p.glass || null);
+  for (let y = 3; y < h; y += 5) for (const [x, z] of up ? [[r, 0], [-r, 0]] : [[r, 0], [-r, 0], [0, -r]]) d.set(x0 + x, y, z0 + z, p.glass || null); // (the ladder needs its wall)
   if (up) for (let y = 1; y <= h; y++) d.set(x0, y, z0 - r + 1, 'ladder', { on: [0, 0, -1], late: true });
   for (let y = 1; y < h + 1; y += 5) if (r > 1) d.light(x0 + r - 1, y, z0);
   if (up) d.door(x0, 1, z0 + r);
@@ -168,12 +170,12 @@ function castle(d: Drawing, s: number): void {
 /** Everything companions know how to build, and what it is called. */
 const KNOWN: [RegExp, string, (d: Drawing, s: number, plain: boolean, words: string, n: number | null) => void][] = [
   [/castle|fort(ress)?|palace/, 'castle', (d, s) => castle(d, s)],
-  [/mansion|villa/, 'mansion', (d, s, plain) => house(d, Math.max(2, s), plain, 2)],
+  [/mansion|villa\b/, 'mansion', (d, s, plain) => house(d, Math.max(2, s), plain, 2)],
   [/(two|2|three|3)[ -]?(stor(e?y|ies)|floors?)/, 'house', (d, s, plain, w) => house(d, s, plain, /three|3/.test(w) ? 3 : 2)],
   [/sky ?scraper|(high ?rise|apartment|office)/, 'skyscraper', (d, s, _p, _w, n) => {
     const w = 3 + s, h = Math.min(60, n ?? 18 + s * 10);
     d.box(-w, 0, -w * 2, w, 0, 0, d.p.floor);
-    for (let y = 1; y <= h; y++) { d.ring(-w, y, -w * 2, w, y, 0, y % 4 === 0 ? d.p.wall : d.p.glass || 'glass'); for (const [x, z] of [[-w, 0], [w, 0], [-w, -w * 2], [w, -w * 2]]) d.set(x, y, z, d.p.frame); d.box(-w + 1, y, -w * 2 + 1, w - 1, y, -1, y % 4 === 0 ? d.p.floor : null); if (y % 4 === 1) d.light(w - 1, y, -w); d.set(-w + 1, y, -w * 2 + 1, 'ladder', { on: [0, 0, -1], late: true }); }
+    for (let y = 1; y <= h; y++) { d.ring(-w, y, -w * 2, w, y, 0, y % 4 === 0 ? d.p.wall : d.p.glass || 'glass'); for (const [x, z] of [[-w, 0], [w, 0], [-w, -w * 2], [w, -w * 2]]) d.set(x, y, z, d.p.frame); d.set(-w + 1, y, -w * 2, d.p.frame); d.box(-w + 1, y, -w * 2 + 1, w - 1, y, -1, y % 4 === 0 ? d.p.floor : null); if (y % 4 === 1) d.light(w - 1, y, -w); d.set(-w + 1, y, -w * 2 + 1, 'ladder', { on: [0, 0, -1], late: true }); }
     d.box(-w, h + 1, -w * 2, w, h + 1, 0, d.p.wall); d.door(0, 1, 0);
   }],
   [/light ?house/, 'lighthouse', (d, s) => {
@@ -195,12 +197,12 @@ const KNOWN: [RegExp, string, (d: Drawing, s: number, plain: boolean, words: str
     const w = [4, 4, 9, 13][s], l = [8, 8, 9, 17][s];
     d.ring(-w - 1, 0, -l - 1, w + 1, 0, 0, `${d.p.wood}_log`);
     for (let z = -l; z <= -1; z++) for (let x = -w; x <= w; x++) {
-      if ((x % 9 === 0) && (z + 4) % 9 === 0) { d.set(x, -1, z, 'dirt'); d.set(x, 0, z, 'water_bucket', { kind: 'water' }); continue; }
+      if ((x % 9 === 0) && (z + 4) % 9 === 0) { d.set(x, -1, z, 'dirt'); d.set(x, 0, z, 'water_bucket', { kind: 'water', late: true }); continue; }
       d.set(x, 0, z, 'dirt', { kind: 'till' }); d.set(x, 1, z, 'wheat_seeds', { late: true, on: [0, -1, 0] });
     }
     for (const [x, z] of [[-w - 1, 0], [w + 1, 0], [-w - 1, -l - 1], [w + 1, -l - 1]]) d.light(x, 1, z);
   }],
-  [/well\b/, 'well', (d) => { d.ring(-1, 0, -2, 1, 1, 0, d.p.trim); d.box(0, -2, -1, 0, -2, -1, d.p.trim); d.ring(-1, -1, -2, 1, -1, 0, d.p.trim); for (const y of [-1, 0]) d.set(0, y, -1, 'water_bucket', { kind: 'water', late: true }); for (const [x, z] of [[-1, 0], [1, 0], [-1, -2], [1, -2]]) d.box(x, 2, z, x, 3, z, `${d.p.wood}_fence`); d.box(-1, 4, -2, 1, 4, 0, d.p.wall); }],
+  [/well\b/, 'well', (d) => { d.ring(-1, 0, -2, 1, 1, 0, d.p.trim); d.box(0, -2, -1, 0, -2, -1, d.p.trim); d.ring(-1, -1, -2, 1, -1, 0, d.p.trim); for (const y of [-1, 0]) d.set(0, y, -1, 'water_bucket', { kind: 'water' }); for (const [x, z] of [[-1, 0], [1, 0], [-1, -2], [1, -2]]) d.box(x, 2, z, x, 3, z, `${d.p.wood}_fence`); d.box(-1, 4, -2, 1, 4, 0, d.p.wall); }],
   [/bridge/, 'bridge', (d, s, _p, _w, n) => { const l = Math.min(80, n ?? 12 + s * 6); for (let z = -l; z <= 0; z++) { for (let x = -1; x <= 1; x++) d.set(x, 0, z, d.p.wall); for (const x of [-2, 2]) { d.set(x, 0, z, d.p.wall); d.set(x, 1, z, `${d.p.wood}_fence`); } if (z % 6 === 0) for (const x of [-2, 2]) d.light(x, 2, z); } }],
   [/road|path\b|street/, 'road', (d, _s, _p, _w, n) => { const l = Math.min(80, n ?? 20); for (let z = -l; z <= 0; z++) { for (let x = -1; x <= 1; x++) { d.set(x, 0, z, 'gravel'); } for (const x of [-2, 2]) d.set(x, 0, z, d.p.trim); if (z % 8 === 0) for (const x of [-2, 2]) { d.set(x, 1, z, `${d.p.wood}_fence`); d.set(x, 2, z, 'lantern', { late: true }); } } }],
   [/wall/, 'wall', (d, s, _p, w, n) => { const l = Math.min(80, n ?? 12 + s * 6), h = +(/(\d+) (?:high|tall)/.exec(w)?.[1] ?? 3 + s); for (let x = 0; x < l; x++) { const at = x - Math.floor(l / 2); d.box(at, 1, 0, at, Math.min(20, h), 0, d.p.wall); if (x % 2 === 0) d.set(at, Math.min(20, h) + 1, 0, d.p.wall); } }],

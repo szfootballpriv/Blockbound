@@ -239,6 +239,19 @@ export class Body {
     }
     return near;
   }
+  /** All the solid neighbours of a cell. */
+  *around(x: number, y: number, z: number): Generator<{ x: number; y: number; z: number; face: number }> {
+    for (const f of [2, 0, 1, 4, 5]) { const [dx, dy, dz] = FACE_AT[f], id = this.world.getBlock(x - dx, y - dy, z - dz); if (B.IS_SOLID[id] && !B.getBlock(id).menu) yield { x: x - dx, y: y - dy, z: z - dz, face: f }; }
+  }
+  /** The face of a neighbour of that cell which it can see from here, and where to look for it. */
+  shown(x: number, y: number, z: number): { face: number; at: [number, number, number] } | null {
+    let best: { face: number; at: [number, number, number] } | null = null, most = 0.06;
+    for (const n of this.around(x, y, z)) {
+      const [dx, dy, dz] = FACE_AT[n.face], at: [number, number, number] = [n.x + 0.5 + dx * 0.49, n.y + 0.5 + dy * 0.49, n.z + 0.5 + dz * 0.49], ex = this.x - at[0], ey = this.eyeY - at[1], ez = this.z - at[2], d = hypot(ex, ey, ez), c = (ex * dx + ey * dy + ez * dz) / d;
+      if (c > most && d < 4.9 && this.sees(at[0] + dx * 0.08, at[1] + dy * 0.08, at[2] + dz * 0.08)) { most = c; best = { face: n.face, at }; }
+    }
+    return best;
+  }
   /** Put what is named into a cell, now. `half` 1: the upper half of it. `yaw`: standing so. */
   put(x: number, y: number, z: number, item: string, o: { half?: number; yaw?: number; on?: { x: number; y: number; z: number; face: number } } = {}): boolean {
     const w = this.world, before = w.getBlock(x, y, z), on = o.on ?? this.against(x, y, z);
