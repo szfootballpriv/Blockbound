@@ -7,7 +7,7 @@
 export type Precipitation = 'none' | 'rain' | 'snow';
 export type BiomeCategory =
   | 'ocean' | 'beach' | 'river' | 'plains' | 'forest' | 'taiga' | 'snowy' | 'desert' | 'savanna'
-  | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'nether' | 'end';
+  | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'mushroom' | 'cave' | 'nether' | 'end';
 /** What drifts through the air of a biome (vanilla ambient particles) and how likely a block of air shows one. */
 export interface BiomeAir { readonly particle: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore' | 'spore'; readonly chance: number }
 
@@ -51,6 +51,7 @@ interface BiomeInit {
   foliage: number;
   water?: number;
   waterFog?: number;
+  sky?: number;
   precipitation?: Precipitation;
   fog?: number;
   air?: BiomeAir;
@@ -62,7 +63,7 @@ function register(name: string, displayName: string, o: BiomeInit): number {
     id, name: `blockbound:${name}`, displayName, category: o.category, temperature: o.temperature, downfall: o.downfall,
     precipitation: o.precipitation ?? (o.downfall <= 0 ? 'none' : o.temperature < 0.15 ? 'snow' : 'rain'),
     grassColor: o.grass, foliageColor: o.foliage, waterColor: o.water ?? 0x3f76e4, waterFogColor: o.waterFog ?? 0x050533,
-    skyColor: skyColorForTemperature(o.temperature), fogColor: o.fog ?? 0xc0d8ff, air: o.air,
+    skyColor: o.sky ?? skyColorForTemperature(o.temperature), fogColor: o.fog ?? 0xc0d8ff, air: o.air,
   };
   BIOMES.push(def);
   byName.set(def.name, def);
@@ -125,6 +126,29 @@ export const END_HIGHLANDS = end('end_highlands', 'End Highlands');
 export const END_MIDLANDS = end('end_midlands', 'End Midlands');
 export const END_BARRENS = end('end_barrens', 'End Barrens');
 export const SMALL_END_ISLANDS = end('small_end_islands', 'Small End Islands');
+
+// Stage 12: the rest of Java's. Those of category 'cave' lie under others (see Chunk.caves).
+export const ICE_SPIKES = register('ice_spikes', 'Ice Spikes', { category: 'snowy', temperature: 0.0, downfall: 0.5, grass: 0x80b497, foliage: 0x60a17b, water: 0x1474b0 });
+export const GROVE = register('grove', 'Grove', { category: 'mountain', temperature: -0.2, downfall: 0.8, grass: 0x80b497, foliage: 0x60a17b });
+export const FROZEN_PEAKS = register('frozen_peaks', 'Frozen Peaks', { category: 'mountain', temperature: -0.7, downfall: 0.9, grass: 0x80b497, foliage: 0x60a17b });
+export const CHERRY_GROVE = register('cherry_grove', 'Cherry Grove', { category: 'mountain', temperature: 0.5, downfall: 0.8, grass: 0xb6db61, foliage: 0xb6db61, water: 0x5db7ef, waterFog: 0x5db7ef });
+export const SUNFLOWER_PLAINS = register('sunflower_plains', 'Sunflower Plains', { category: 'plains', temperature: 0.8, downfall: 0.4, grass: 0x91bd59, foliage: 0x77ab2f });
+export const OLD_GROWTH_BIRCH_FOREST = register('old_growth_birch_forest', 'Old Growth Birch Forest', { category: 'forest', temperature: 0.6, downfall: 0.6, grass: 0x88bb67, foliage: 0x6ba941 });
+export const OLD_GROWTH_PINE_TAIGA = register('old_growth_pine_taiga', 'Old Growth Pine Taiga', { category: 'taiga', temperature: 0.3, downfall: 0.8, grass: 0x86b87f, foliage: 0x68a55f, water: 0x2d6d77 });
+export const OLD_GROWTH_SPRUCE_TAIGA = register('old_growth_spruce_taiga', 'Old Growth Spruce Taiga', { category: 'taiga', temperature: 0.25, downfall: 0.8, grass: 0x86b783, foliage: 0x68a464, water: 0x2d6d77 });
+export const PALE_GARDEN = register('pale_garden', 'Pale Garden', { category: 'forest', temperature: 0.7, downfall: 0.8, grass: 0x778272, foliage: 0x878d76, water: 0x76889d, waterFog: 0x556980, sky: 0xb9b9b9, fog: 0x817770 });
+export const WINDSWEPT_FOREST = register('windswept_forest', 'Windswept Forest', { category: 'mountain', temperature: 0.2, downfall: 0.3, grass: 0x8ab689, foliage: 0x6da36b, water: 0x0e63ab });
+export const WINDSWEPT_GRAVELLY_HILLS = register('windswept_gravelly_hills', 'Windswept Gravelly Hills', { category: 'mountain', temperature: 0.2, downfall: 0.3, grass: 0x8ab689, foliage: 0x6da36b, water: 0x0e63ab });
+export const WINDSWEPT_SAVANNA = register('windswept_savanna', 'Windswept Savanna', { category: 'savanna', temperature: 2.0, downfall: 0, grass: 0xbfb755, foliage: 0xaea42a, water: 0x2590a8 });
+export const MANGROVE_SWAMP = register('mangrove_swamp', 'Mangrove Swamp', { category: 'swamp', temperature: 0.8, downfall: 0.9, grass: 0x6a7039, foliage: 0x8db127, water: 0x3a7a6a, waterFog: 0x4d7a60 });
+export const MUSHROOM_FIELDS = register('mushroom_fields', 'Mushroom Fields', { category: 'mushroom', temperature: 0.9, downfall: 1.0, grass: 0x55c93f, foliage: 0x2bbb0f, water: 0x8a8997 });
+export const DAPPLED_FOREST = register('dappled_forest', 'Dappled Forest', { category: 'forest', temperature: 0.6, downfall: 0.6, grass: 0xdf6827, foliage: 0xe68e30, water: 0x375154, waterFog: 0x375154, sky: 0x7ca3ff, fog: 0xccd8e2 });
+export const DEEP_DARK = register('deep_dark', 'Deep Dark', { category: 'cave', temperature: 0.8, downfall: 0.4, grass: 0x91bd59, foliage: 0x77ab2f });
+export const DRIPSTONE_CAVES = register('dripstone_caves', 'Dripstone Caves', { category: 'cave', temperature: 0.8, downfall: 0.4, grass: 0x91bd59, foliage: 0x77ab2f });
+export const LUSH_CAVES = register('lush_caves', 'Lush Caves', { category: 'cave', temperature: 0.5, downfall: 0.5, grass: 0x8eb971, foliage: 0x71a74d });
+export const SULFUR_CAVES = register('sulfur_caves', 'Sulfur Caves', { category: 'cave', temperature: 0.8, downfall: 0.4, grass: 0xaba64f, foliage: 0x77ab2f, water: 0x34bf89, waterFog: 0x17543c, fog: 0x8cb831 });
+export const ICE_CAVES = register('ice_caves', 'Ice Caves', { category: 'cave', temperature: 0.0, downfall: 0, grass: 0x80b497, foliage: 0x60a17b, water: 0x14559b, waterFog: 0x14559b, fog: 0x14559b, precipitation: 'snow' });
+export const THE_VOID = register('the_void', 'The Void', { category: 'plains', temperature: 0.5, downfall: 0.5, grass: 0x8eb971, foliage: 0x71a74d, precipitation: 'none' });
 
 export const BIOME_COUNT = BIOMES.length;
 export const BIRCH_FOLIAGE = 0x80a755;
