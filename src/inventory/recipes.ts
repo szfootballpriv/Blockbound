@@ -248,6 +248,8 @@ shaped('honey_block', ['##', '##'], { '#': 'honey_bottle' }, 'honey_block');
 shapeless('honey_bottle', ['honey_block', 'glass_bottle', 'glass_bottle', 'glass_bottle', 'glass_bottle'], 'honey_bottle', 4);
 shaped('dispenser', ['###', '#X#', '#R#'], { '#': 'cobblestone', X: 'bow', R: 'redstone' }, 'dispenser');
 shaped('dropper', ['###', '# #', '#R#'], { '#': 'cobblestone', R: 'redstone' }, 'dropper');
+shaped('copper_chest', ['###', '#X#', '###'], { '#': 'copper_ingot', X: 'chest' }, 'copper_chest');
+for (const a of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const k of ['copper_chest', 'copper_golem_statue']) shapeless(`waxed_${a}${k}`, [`${a}${k}`, 'honeycomb'], `waxed_${a}${k}`);
 shaped('hopper', ['I I', 'ICI', ' I '], { I: 'iron_ingot', C: 'chest' }, 'hopper');
 shapeless('trapped_chest', ['chest', 'tripwire_hook'], 'trapped_chest');
 shaped('iron_door', ['##', '##', '##'], { '#': 'iron_ingot' }, 'iron_door', 3);

@@ -666,7 +666,7 @@ export class Worker {
   }
   /** Look for something in the chests around, and take it. */
   *fromChests(item: string, n: number, r = 24): Doing {
-    const { me } = this, start = me.count(item), ids = new Set(B.BLOCKS.filter((b) => /^(chest|barrel|trapped_chest)/.test(b.name.slice(11))).map((b) => b.id)), been = new Set<string>();
+    const { me } = this, start = me.count(item), ids = new Set(B.BLOCKS.filter((b) => /^(((waxed_)?((exposed|weathered|oxidized)_)?copper_)?chest|barrel|trapped_chest)/.test(b.name.slice(11))).map((b) => b.id)), been = new Set<string>();
     for (let k = 0; k < 8 && me.count(item) - start < n; k++) {
       const c = yield* this.seek(ids, 2, { r, ok: (x, y, z) => !been.has(key(x, y, z)) });
       if (!c) break;

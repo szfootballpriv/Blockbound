@@ -47,6 +47,7 @@ export function blockAnswers(id: number, held: string | null, face: number): boo
     case 'decorated_pot': return true;
     case 'vault': return st.mode === 'active' && /trial_key$/.test(held ?? '');
     case 'bell': return bellRings(id, face);
+    case 'statue': return held?.endsWith('_axe') ? st.age === 0 && !st.waxed : held !== 'blockbound:honeycomb';
   }
   return false;
 }

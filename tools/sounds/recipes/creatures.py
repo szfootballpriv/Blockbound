@@ -65,6 +65,12 @@ V('copper_golem', 'item_drop', 2, lambda i: clank(700 + 70 * i, .16, .04, 545 + 
 V('copper_golem', 'no_item_get', 1, lambda i: mix(clank(520, .12, .03, 549), at(clank(430, .14, .03, 550), .12)), d=.35, L=-18)
 V('copper_golem', 'become_statue', 1, lambda i: mix(clank(380, .6, .25, 551), at(tone(190, 1.1, 'tri', .7) * swell(1.1, .1) * .4, .05)), 'mt:default_dig_metal g=-3 r=.6', d=1.3, f=.4)
 same('entity.copper_golem.shear', 'entity.sheep.shear', 1.2)
+V('copper_golem', 'spawn', 1, lambda i: mix(clank(300, .5, .2, 561), at(clank(620, .4, .12, 562), .16), at(clank(930, .4, .1, 563), .3)), d=1.0, f=.35, L=-16)
+E('block.amethyst_block.chime', 3, lambda i: mix(*[at(bell((1175, 1319, 1480)[i] * k, 1.4, .8, .45), .07 * j) for j, k in enumerate((1, 1.26, 1.5, 2))]), d=1.7, f=.6, L=-16, rv=(1.4, .4))
+# Copper chests: a lid of sheet metal, looser as it ages, and grating once it is green.
+for name, k, rust in (('copper_chest', 1, 0), ('copper_chest_weathered', .86, .35), ('copper_chest_oxidized', .74, .7)):
+    E(f'block.{name}.open', 2, lambda i, k=k, rust=rust: mix(clank(520 * k + 40 * i, .3, .06, 571 + i) * .7, at(filt(noise(.32, 575 + i), 'band', (900 * k, 3200 * k)) * swell(.32, .35) * (.25 + rust), .04)), f'mt:default_chest_open g=-5 r={1.12 * k:.2f} rj=.04', d=.6, f=.2, L=-17)
+    E(f'block.{name}.close', 2, lambda i, k=k: mix(clank(400 * k + 30 * i, .4, .1, 581 + i), at(clank(700 * k, .2, .04, 583 + i) * .5, .05)), f'mt:default_chest_close g=-4 r={1.08 * k:.2f} rj=.04', d=.55, f=.2, L=-16)
 
 # The nautilus: air in the chambers of a shell.
 def shell(i, f, d=.8):

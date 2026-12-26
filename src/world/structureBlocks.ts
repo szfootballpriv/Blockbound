@@ -26,6 +26,7 @@ export type SkullKind = 'skeleton' | 'dragon' | 'zombie' | 'creeper' | 'piglin' 
 /** What a block of this stage is, state by state. */
 export type StState =
   | { kind: 'ladder'; facing: Horizontal }
+  | { kind: 'statue'; pose: import('./copperBlocks').StatuePose; facing: Horizontal; age: number; waxed: boolean; wet: boolean }
   | { kind: 'bell'; on: 'floor' | 'ceiling' | 'wall'; facing: Horizontal }
   | { kind: 'pot'; plant: string }
   | { kind: 'frame'; facing: Horizontal; eye: boolean }

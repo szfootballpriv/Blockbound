@@ -10,6 +10,7 @@ import { DOWN, DX, DY, DZ, WAY_NAMES, wayOf } from '../../world/signals';
 import type { Chest } from '../blockEntities';
 import { box, insert } from '../containers';
 import { fireStateAt } from '../fire';
+import { buildCopperGolem } from '../copperWork';
 import type { GameServer } from '../GameServer';
 import { hullFits, waterLevel } from '../mobs/craft';
 import { dispenseRocket } from '../fireworks';
@@ -313,7 +314,7 @@ const crown: Behaviour = {
     const { tx, ty, tz } = at, w = s.world, id = getItem(st.item)!.block!;
     if (w.getBlock(tx, ty, tz) === AIR) {
       s.setQuietly(tx, ty, tz, id);
-      if (st.item.endsWith('_skull') ? s.mobs.buildWither(tx, ty, tz) : s.mobs.buildGolem(tx, ty, tz) ?? s.mobs.buildSnowGolem(tx, ty, tz)) return less(st);
+      if (st.item.endsWith('_skull') ? s.mobs.buildWither(tx, ty, tz) : s.mobs.buildGolem(tx, ty, tz) ?? s.mobs.buildSnowGolem(tx, ty, tz) ?? buildCopperGolem(s, tx, ty, tz)) return less(st);
       s.setQuietly(tx, ty, tz, AIR);
     }
     return dress.act(s, at, st, ...rest);

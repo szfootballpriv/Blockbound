@@ -26,6 +26,8 @@ import type { CreeperData } from './creeper';
 import type { RavagerData } from './ravager';
 import type { CreakingData } from './creaking';
 import { armoured, type WitherData } from './wither';
+import { copperStage, type CopperMind } from './copperGolem';
+import type { AllayMind } from './allay';
 import { saveLeash, type Leash, type SavedLeash } from './leash';
 import { findPath, nodeCentre, treeBy, type PathNode } from './pathfinding';
 
@@ -69,6 +71,8 @@ export interface SavedMob {
   fire: number;
   age: number;
   /** Creepers: struck by lightning, how far they are, set off by hand. */
+  copper?: { age: number; waxed?: boolean; left: number; flower?: boolean };
+  allay?: { liked: string | null; twin: number };
   charged?: boolean; charge?: number; swell?: number; lit?: boolean;
   /** Mooshrooms: the flower they ate. */
   flower?: string;
@@ -250,6 +254,8 @@ export class Mob implements MovingBody {
   ravager: RavagerData | null = null;
   creaking: CreakingData | null = null;
   wither: WitherData | null = null;
+  copper: CopperMind | null = null;
+  allay: AllayMind | null = null;
   /** Mooshrooms: what the last flower put into it (a flower's item id). */
   flower: string | null = null;
   inWater = false;
@@ -680,7 +686,7 @@ export class Mob implements MovingBody {
   get bushProof(): boolean { return this.def.bushProof; }
   /** PathMob: zombies that break doors plan paths through closed ones (vanilla setCanOpenDoors). */
   get usesLadders(): boolean { return this.type === 'villager'; }
-  get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator'; }
+  get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator' || this.type === 'copper_golem'; }
   get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
   get height(): number { return (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
   get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
@@ -919,6 +925,8 @@ export class Mob implements MovingBody {
     const how = this.creeper ? (this.creeper.dir > 0 ? 1 : 0) | (this.creeper.charged ? 2 : 0) : this.ravager ? (this.ravager.stun > 0 ? 1 : this.ravager.roar > 0 ? 2 : 0)
       : this.creaking ? (this.creaking.awake ? 1 : 0) | (this.creaking.still ? 2 : 0) | (this.creaking.tearing ? 4 : 0) | (this.creaking.shudder ? 8 : 0) : this.wither ? (this.wither.charge > 0 ? 1 : armoured(this) ? 2 : 0) : 0;
     if (this.wither) { const { charge, side } = this.wither; if (charge > 0) { e.peek = charge; any = true; } if (side[0] || side[1]) { e.heads = [side[0] ?? '', side[1] ?? '']; any = true; } }
+    const own = this.copper ? copperStage(this.copper) : this.allay?.dancing ? 1 : 0;
+    if (own) { e.stage = own; any = true; }
     if (stage || how) { e.stage = stage || how; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
     if (this.dragon) { e.variant = this.dragon.phase; any = true; }
@@ -956,6 +964,8 @@ export class Mob implements MovingBody {
     if (this.wither?.charge) s.charge = this.wither.charge;
     if (this.creaking?.heart) s.home = [this.creaking.heart.x, this.creaking.heart.y, this.creaking.heart.z];
     if (this.flower) s.flower = this.flower;
+    if (this.copper) { const c = this.copper; s.copper = { age: c.age, left: c.left, ...(c.waxed ? { waxed: true } : {}), ...(c.flower ? { flower: true } : {}) }; }
+    if (this.allay) s.allay = { liked: this.allay.liked, twin: this.allay.twin };
     if (this.type === 'chicken') s.eggTime = this.eggTime;
     if (this.baby) s.baby = true;
     if (this.isAnimal) {

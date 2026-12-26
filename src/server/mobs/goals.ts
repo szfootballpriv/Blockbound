@@ -12,6 +12,7 @@ import type { Difficulty } from '../../game/protocol';
 import type { EffectId } from '../../inventory/items';
 import type { PotionId } from '../../inventory/potions';
 import type { Hive } from '../hive';
+import type { GolemWork } from './copperGolem';
 
 /**
  * Mob AI as prioritised goals (vanilla GoalSelector): each tick, running
@@ -165,6 +166,8 @@ export interface MobEnv {
   /** An evoker's fangs come up at a spot after `wait` ticks; and a vex answers its call. */
   fangs?(m: Mob, x: number, y: number, z: number, angle: number, wait: number): void;
   callVex?(m: Mob, x: number, y: number, z: number): void;
+  /** What copper golems work with. */
+  golemWork?: GolemWork;
   /** A breeze shoots a ball of wind at someone. */
   wind?(m: Mob, p: MobPlayer): void;
   /** Who a player last hit (`hit`) or was last hurt by (`hurtBy`), within the last 5 seconds (vanilla lastHurtMob / lastHurtByMob). */

@@ -24,6 +24,7 @@ function setup(day: number, seed = 11) {
 const sane = (s: ReturnType<typeof setup>, tick: number) => {
   for (const m of s.mobs()) {
     for (const v of [m.x, m.y, m.z, m.vx, m.vy, m.vz, m.yaw, m.headYaw, m.pitch, m.health]) if (!Number.isFinite(v)) throw new Error(`${m.type} has a number that is none at tick ${tick}`);
+    if (MOBS[m.type].ghostly) continue; // (vexes go through walls and floors: that is what they are)
     const floor = B.COLLISION[s.world.getBlockOr(Math.floor(m.x), Math.floor(m.y + 0.01), Math.floor(m.z), 0) * 6 + 4];
     if (m.y < 59.9 || floor === 1) throw new Error(`${m.type} sank into the ground at tick ${tick} (${m.x}, ${m.y}, ${m.z})`);
   }

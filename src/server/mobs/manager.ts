@@ -79,6 +79,8 @@ import { touchPlayers } from './slime';
 import { ALARM_TICKS } from './silverfish';
 import { tickWitch } from './witch';
 import './breeze';
+import { agePause, newCopper, tickCopperGolem, type GolemWork } from './copperGolem';
+import { allayRoom, hearsNote, newAllay, tickAllay, TWIN_TICKS } from './allay';
 import './warden';
 import { busy } from './wardenMind';
 import { BUILT, GOLEM_LIFT, golemBody, golemCracks } from './golem';
@@ -190,10 +192,16 @@ export interface MobHost {
   /** A wither shoots a skull, is whole, breaks what is about it; and what it kills leaves a rose. */
   witherWorks?: WitherWorks;
   witherRose?(x: number, y: number, z: number): void;
+  /** What copper golems work with; a jukebox plays near by; there is a note block here. */
+  golemWork?: GolemWork;
+  music?(x: number, y: number, z: number, r: number): boolean;
+  noteBlock?(x: number, y: number, z: number): boolean;
   /** Is the heart of a creaking still there and awake? */
   heartBeats?(m: Mob): boolean;
   /** Is it warm enough for snow to melt here? */
   melts?(x: number, y: number, z: number): boolean;
+  /** Sparks over something waxed or scraped. */
+  glints?(m: Mob, colour: string): void;
   /** A witch throws a splash potion. */
   throwPotion(m: Mob, p: MobPlayer, item: string): void;
   /** How bright the moon is, 0 (new) to 1 (full). */
@@ -578,6 +586,8 @@ export class MobManager implements MobEnv {
     if (m.type === 'creeper') m.creeper = newCreeper();
     if (m.type === 'ravager') m.ravager = newRavager();
     if (m.type === 'creaking') m.creaking = newCreaking();
+    if (m.type === 'copper_golem') m.copper = newCopper(() => this.rand());
+    if (m.type === 'allay') { m.allay = newAllay(); m.canPickUpLoot = true; m.persistent = true; }
     if (m.type === 'wither') { m.wither = newWither(); m.persistent = true; }
     if (m.type === 'ender_dragon') m.dragon = newDragon(Math.floor(m.x), Math.floor(m.z), null);
   }
@@ -815,6 +825,7 @@ export class MobManager implements MobEnv {
   /** What it says of itself (vanilla PiglinAi.getSoundForCurrentActivity and AbstractVillager.getAmbientSound); null: its usual. */
   private speech(m: Mob): SoundName | null {
     if (m.type === 'villager' || m.type === 'wandering_trader') return m.trader?.customer != null ? `entity.${m.type}.trade` : null;
+    if (m.allay) return m.held ? 'entity.allay.ambient_with_item' : 'entity.allay.ambient_without_item';
     if (m.type !== 'piglin' || m.baby || m.target !== null) return null;
     if (m.fleeing) return 'entity.piglin.retreat';
     if (m.admiring > 0) return 'entity.piglin.admiring_item';
@@ -877,6 +888,72 @@ export class MobManager implements MobEnv {
     m.health = m.maxHealth / 3;
     m.extraVersion++;
     return m;
+  }
+  get golemWork(): GolemWork | undefined { return this.host.golemWork; }
+  /** A note block sounded: allays about hear it. */
+  heardNote(x: number, y: number, z: number): void { for (const m of this.mobsNear(x + 0.5, y + 0.5, z + 0.5, 16, 16, 16)) if (m.allay) hearsNote(m, x, y, z); }
+  /**
+   * vanilla CopperGolem.mobInteract: an empty hand gets what it carries; shears take the poppy off its antenna;
+   * honeycomb keeps it as it is, and an axe takes that off again, or an age of green.
+   */
+  interactCopper(m: Mob, p: MobPlayer, item: string | null): 'done' | 'used' | 'worn' | false {
+    const c = m.copper;
+    if (!c || !m.alive) return false;
+    const st = m.equipment.mainhand;
+    if (!item) {
+      if (!st) return false;
+      m.setEquip('mainhand', null);
+      this.throwAt(m, p.x, p.y, p.z, st);
+      return 'done';
+    }
+    if (item === 'blockbound:shears') {
+      if (!c.flower) return false;
+      c.flower = false;
+      m.extraVersion++;
+      this.host.spawnItem(m.x, m.y + m.height, m.z, { item: 'blockbound:poppy', count: 1 });
+      this.sound(m, 'entity.copper_golem.shear');
+      return 'worn';
+    }
+    if (item === 'blockbound:honeycomb') {
+      if (c.waxed) return false;
+      c.waxed = true;
+      m.extraVersion++;
+      this.sound(m, 'item.honeycomb.wax_on');
+      this.host.glints?.(m, 'f0a13a');
+      return 'used';
+    }
+    if (!item.endsWith('_axe') || (!c.waxed && !c.age)) return false;
+    this.sound(m, c.waxed ? 'item.axe.wax_off' : 'item.axe.scrape');
+    this.host.glints?.(m, c.waxed ? 'ffffff' : '53c3a0');
+    if (c.waxed) c.waxed = false; else { c.age--; c.left = agePause(() => this.rand()); }
+    m.extraVersion++;
+    return 'worn';
+  }
+  /** vanilla Allay.mobInteract: it takes one of what is held out to it, and gives it back to an empty hand; dancing, a shard of amethyst makes two of it. */
+  interactAllay(m: Mob, p: MobPlayer, st: ItemStack | null): 'used' | { back: ItemStack } | false {
+    const a = m.allay;
+    if (!a || !m.alive) return false;
+    if (a.dancing && st?.item === 'blockbound:amethyst_shard' && a.twin <= 0) {
+      const twin = this.spawn('allay', m.x, m.y, m.z, m.yaw);
+      a.twin = twin.allay!.twin = TWIN_TICKS;
+      this.event(m, 'heart');
+      this.sound(m, 'block.amethyst_block.chime', 2);
+      return 'used';
+    }
+    const held = m.equipment.mainhand;
+    if (!held && st) {
+      m.setEquip('mainhand', { ...st, count: 1 });
+      m.dropChances.mainhand = 2;
+      a.liked = p.id;
+      this.sound(m, 'entity.allay.item_given', 2);
+      return 'used';
+    }
+    if (!held || st) return false;
+    m.setEquip('mainhand', null);
+    a.liked = null;
+    this.sound(m, 'entity.allay.item_taken', 2);
+    for (const q of m.pockets.splice(0)) this.throwAt(m, p.x, p.y, p.z, q);
+    return { back: held };
   }
   /** An iron ingot mends a golem that is hurt (vanilla IronGolem.mobInteract). */
   mendGolem(m: Mob, item: string | null): boolean {
@@ -1184,6 +1261,14 @@ export class MobManager implements MobEnv {
       if (m.trader && m.type === 'villager') {
         const n = m.sleeping || !wantsItem(m.trader, e.stack.item) ? 0 : pocket(m.trader, e.stack);
         if (n > 0) this.host.itemTaken(e, m, n);
+        continue;
+      }
+      if (m.allay) {
+        // vanilla InventoryCarrier.pickUpItem: more of what it was given, a stack of it at most.
+        const n = Math.min(e.stack.count, allayRoom(m, e.stack));
+        if (n <= 0) continue;
+        if (m.pockets[0]) m.pockets[0].count += n; else m.pockets.push({ ...e.stack, count: n });
+        this.host.itemTaken(e, m, n);
         continue;
       }
       if (m.type === 'panda') {
@@ -1605,6 +1690,8 @@ export class MobManager implements MobEnv {
       case 'creeper': if (tickCreeper(m, this)) { this.remove(m); this.host.burst?.(m, CREEPER_POWER * (m.creeper!.charged ? 2 : 1)); return; } break;
       case 'snow_golem': if (tickSnowGolem(m, this, m.age % 20 === 0 && !!this.host.melts?.(m.x, m.y, m.z))) { this.hurt(m, 1, { cause: 'onFire' }); if (m.dead) return; } break;
       case 'wither': if (this.host.witherWorks) tickWither(m, this, this.host.witherWorks); break;
+      case 'copper_golem': tickCopperGolem(m, this); if (m.removed) return; break;
+      case 'allay': tickAllay(m, (x, y, z, r) => !!this.host.music?.(x, y, z, r), (x, y, z) => !!this.host.noteBlock?.(x, y, z)); break;
       case 'ravager': tickRavager(m, this, () => this.ravagerRoars(m)); break;
       case 'creaking':
         if (tickCreaking(m, this)) { this.host.puff(m); this.remove(m); return; }
@@ -2005,7 +2092,7 @@ export class MobManager implements MobEnv {
       // vanilla WaterAnimal.handleAirSupply: 15 seconds out of water, then it dries out.
       if (m.inWater) m.air = 300;
       else if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
-    } else if (m.eyesInWater(w) && !m.def.undead && !m.swimmer && !CURRENT[w.getBlockOr(Math.floor(m.x), Math.floor(m.eyeY), Math.floor(m.z), 0)]) {
+    } else if (m.eyesInWater(w) && !m.def.undead && !m.swimmer && !m.copper && !CURRENT[w.getBlockOr(Math.floor(m.x), Math.floor(m.eyeY), Math.floor(m.z), 0)]) {
       if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); }
     } else if (m.air < 300) m.air = Math.min(300, m.air + 4);
     if (m.dead) return;
@@ -2060,6 +2147,7 @@ export class MobManager implements MobEnv {
       m.wither.idle[0] += 3; m.wither.idle[1] += 3;
     }
     if (m.type === 'warden' && busy(m) && src.cause !== 'outOfWorld') return 0;
+    if (m.allay?.liked && src.player?.id === m.allay.liked) return 0; // vanilla Allay.hurtServer: whoever it works for cannot hurt it
     if (m.cart) return this.hurtCart(m, amount, src);
     // A thrown egg hits for nothing yet still flinches and knocks back (vanilla hurt with 0 damage).
     if (!m.alive || amount < 0 || (amount === 0 && src.cause !== 'thrown')) return 0;
@@ -2267,7 +2355,7 @@ export class MobManager implements MobEnv {
    */
   xpReward(m: Mob): number {
     const few = () => 1 + Math.floor(this.rand() * 3);
-    if (m.type === 'iron_golem' || m.type === 'snow_golem' || m.type === 'creaking' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
+    if (m.type === 'iron_golem' || m.type === 'snow_golem' || m.type === 'copper_golem' || m.type === 'allay' || m.type === 'creaking' || m.type === 'villager' || m.type === 'wandering_trader' || m.type === 'bat' || m.type === 'tadpole') return 0;
     // The stronger one of the wildlife is, the more it leaves: 4 for a hyena, 28 for an elephant.
     if (m.def.wild) return m.baby ? 0 : 1 + Math.round(m.def.maxHealth / 6 + m.def.attack / 3);
     if (m.def.category !== 'monster') return m.baby ? 0 : few();
@@ -2500,6 +2588,7 @@ export class MobManager implements MobEnv {
       case 'frostbite': add('blockbound:rotten_flesh', upTo(2)); add('blockbound:ice_ball', upTo(3)); break;
       case 'snow_golem': plain('blockbound:snowball', upTo(15)); break;
       case 'ravager': plain('blockbound:saddle', 1); break;
+      case 'copper_golem': add('blockbound:copper_ingot', between(1, 3)); break;
     }
     return out;
   }
@@ -3038,6 +3127,7 @@ export class MobManager implements MobEnv {
     }
     if (m.type === 'mooshroom') { m.variant = m.variant === 'brown' ? 'red' : 'brown'; m.extraVersion++; this.sound(m, 'entity.mooshroom.convert', 2, 1); return; }
     if (m.creeper) { m.creeper.charged = true; m.extraVersion++; }
+    if (m.copper && !m.copper.waxed) { m.copper.age = 0; m.copper.left = agePause(() => this.rand()); m.extraVersion++; } // vanilla: as on copper blocks, the green is struck off
     if (!m.def.fireImmune) setAlight(m, 160);
     this.hurt(m, m.type === 'turtle' ? 1e6 : 5, { cause: 'lightning' });
   }
@@ -3291,6 +3381,12 @@ export class MobManager implements MobEnv {
     if (m.type === 'mooshroom') { m.variant = s.variant === 'brown' ? 'brown' : 'red'; if (typeof s.flower === 'string' && STEW_FLOWERS[s.flower]) m.flower = s.flower; }
     if (m.wither) { m.wither.charge = Math.max(0, Math.min(CHARGE_TICKS, Math.floor(num(s.charge, 0)))); m.persistent = true; }
     if (m.creaking && Array.isArray(s.home) && s.home.length === 3 && s.home.every(Number.isFinite)) m.creaking.heart = { x: s.home[0], y: s.home[1], z: s.home[2] };
+    if (m.copper && s.copper) { const c = s.copper; Object.assign(m.copper, { age: Math.max(0, Math.min(3, Math.floor(num(c.age, 0)))), left: Math.max(1, Math.min(560000, Math.floor(num(c.left, 504000)))), waxed: c.waxed === true, flower: c.flower === true }); }
+    if (m.allay) {
+      m.allay.liked = typeof s.allay?.liked === 'string' ? s.allay.liked : null;
+      m.allay.twin = Math.max(0, Math.min(TWIN_TICKS, Math.floor(num(s.allay?.twin, 0))));
+      m.pockets = (Array.isArray(s.pockets) ? s.pockets : []).slice(0, 1).map(stack).filter((q): q is ItemStack => !!q);
+    }
     if (m.type === 'bee') m.bee = loadBee(s.bee, () => this.rand());
     if (m.type === 'pufferfish') m.puff = Math.max(0, Math.min(2, Math.floor(num(s.puff, 0))));
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
@@ -3365,7 +3461,7 @@ export class MobManager implements MobEnv {
     // Skeletons saved before mobs had equipment carried their bow implicitly.
     if (familyOf(m.type) === 'skeleton' && !s.equipment && m.type !== 'wither_skeleton') m.setEquip('mainhand', { item: 'blockbound:bow', count: 1 });
     else if (familyOf(m.type) === 'skeleton' && !s.equipment?.mainhand) m.setEquip('mainhand', null);
-    m.canPickUpLoot = s.canPickUpLoot === true || scavenges(m.type);
+    m.canPickUpLoot = s.canPickUpLoot === true || scavenges(m.type) || !!m.allay;
     m.healing = Math.max(0, Math.min(m.maxHealth, Math.round(num(s.healing, 0))));
     if (typeof s.trial === 'string') m.trial = s.trial.slice(0, 40);
     m.portalWait = Math.max(0, Math.min(300, num(s.portalWait, 0)));

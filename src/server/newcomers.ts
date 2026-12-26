@@ -7,13 +7,14 @@ import { biomeById, isColdAt } from '../world/biomes';
 import { STEPS, withFace } from '../world/growths';
 import { HEART_REACH } from './mobs/creaking';
 import { golemSpot } from './mobs/golem';
+import { golemWork } from './copperWork';
 import { WITHER_BLAST } from './mobs/wither';
 import { wholeOf } from './explosions';
 import { lootFor } from '../interaction/breaking';
 import { canSurvive } from '../world/rules';
 
 /** What the creatures of Stage 12 need of the server: creepers going off, snowballs, and the hearts that creakings hang on. */
-export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'heartStruck' | 'heartBeats' | 'melts' | 'witherWorks' | 'witherRose'> {
+export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'heartStruck' | 'heartBeats' | 'melts' | 'witherWorks' | 'witherRose' | 'golemWork' | 'music' | 'noteBlock' | 'glints'> {
   return {
     lob: (m, p, item, speed, spread) => {
       // vanilla SnowGolem.performRangedAttack: a little over the straight line, the farther the higher.
@@ -42,6 +43,10 @@ export function newcomerHost(s: GameServer): Pick<MobHost, 'lob' | 'burst' | 'he
         for (const st of lootFor(loot, null, () => s.rand(), true)) s.dropBlock(x, y, z, st);
       },
     },
+    golemWork: golemWork(s),
+    glints: (m, colour) => s.fx('glints', m.x, m.y + m.height / 2, m.z, colour),
+    music: (x, y, z, r) => { for (const k of s.blockEntities.kept.values()) if (k.data.kind === 'jukebox' && k.data.disc && k.since >= 0 && (k.x + 0.5 - x) ** 2 + (k.y + 0.5 - y) ** 2 + (k.z + 0.5 - z) ** 2 <= r * r) return true; return false; },
+    noteBlock: (x, y, z) => B.RS_STATE[s.world.getBlockOr(x, y, z, 0)]?.kind === 'note',
     witherRose: (x, y, z) => witherRose(s, x, y, z),
     heartBeats: (m) => {
       const h = m.creaking!.heart!;

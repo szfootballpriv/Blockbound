@@ -8,6 +8,7 @@ import { openPot } from './blockEntities';
 import type { Random } from '../world/gen/random';
 import type { GameServer, ServerPlayer } from './GameServer';
 import { rollLoot } from './loot';
+import { useStatue } from './copperWork';
 
 /** What shatters a decorated pot into its sherds (vanilla #breaks_decorated_pots). */
 export const SHATTERS: ReadonlySet<string> = new Set(['sword', 'axe', 'pickaxe', 'shovel', 'hoe', 'spear', 'mace']);
@@ -55,6 +56,7 @@ export class StructureUses {
       this.s.sound('block.grass.place', ...mid, 0.8);
       return true;
     }
+    if (st.kind === 'statue') return p.sneaking && held ? null : useStatue(this.s, p, x, y, z, st);
     if (st.kind === 'candle' && st.lit && !held) {
       w.setBlock(x, y, z, stBlock({ ...st, lit: false }));
       this.s.sound('block.candle.extinguish', ...mid);

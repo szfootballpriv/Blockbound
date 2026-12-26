@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { tilePixels } from './TexturePainter';
 import { FACE_DOWN, FACE_EAST, FACE_NORTH, FACE_ROT, FACE_SOUTH, FACE_TILES, FACE_UP, FACE_WEST, TILE_SIZE, tileIndex } from './tiles';
 import { flatIcon, getItem, iconTinted } from '../inventory/items';
-import { BLOCKS, BLOCK_BOXES, CHEST_STATE, type BlockDef } from '../world/blocks';
+import { BLOCKS, BLOCK_BOXES, CHEST_STATE, type BlockDef, type ChestState } from '../world/blocks';
+import { COPPER_AGES } from '../world/copperBlocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, PLAINS, biomeById } from '../world/biomes';
 import { FOIL_GLSL, FOIL_TIME, GAMMA_GLSL } from './materials';
 import { ATLAS_GLSL, type ChunkUniforms } from './materials';
@@ -76,7 +77,8 @@ class Builder {
 }
 
 /** A chest: the box a pixel in from the edges, 14 pixels high, with its lock on the front (vanilla ChestModel). */
-function chestModel(lock = 'chest_lock'): THREE.BufferGeometry {
+export const chestTiles = (st: ChestState): [lock: string, top: string, side: string] => st.age === undefined ? [st.trapped ? 'chest_lock_trapped' : 'chest_lock', 'chest_top', 'chest_side'] : (['lock', 'top', 'side'] as const).map((n) => `${COPPER_AGES[st.age!]}copper_chest_${n}`) as [string, string, string];
+function chestModel([lock, top, side] = ['chest_lock', 'chest_top', 'chest_side']): THREE.BufferGeometry {
   const b = new Builder(), white = [1, 1, 1];
   /** A box in pixels from the cell's corner; `uv` gives a face's picture as [u0, v0, u1, v1] in pixels from the top left. */
   const box = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, layers: [top: string, side: string], uv: { top: number[]; side: number[]; end: number[] }) => {
@@ -90,7 +92,7 @@ function chestModel(lock = 'chest_lock'): THREE.BufferGeometry {
     b.quad(p(x1, y0, z1), p(x1, y0, z0), p(x1, y1, z0), p(x1, y1, z1), [1, 0, 0], q(uv.end), L, white);
     b.quad(p(x0, y0, z0), p(x0, y0, z1), p(x0, y1, z1), p(x0, y1, z0), [-1, 0, 0], q(uv.end), L, white);
   };
-  box(1, 0, 1, 15, 14, 15, ['chest_top', 'chest_side'], { top: [1, 1, 15, 15], side: [1, 2, 15, 16], end: [1, 2, 15, 16] });
+  box(1, 0, 1, 15, 14, 15, [top, side], { top: [1, 1, 15, 15], side: [1, 2, 15, 16], end: [1, 2, 15, 16] });
   box(7, 7, 15, 9, 11, 16, [lock, lock], { top: [7, 5, 9, 6], side: [7, 5, 9, 9], end: [6, 5, 7, 9] });
   return b.build();
 }
@@ -254,7 +256,7 @@ export function blockModel(id: number): ItemModel {
   const key = `block:${id}`, hit = cache.get(key);
   if (hit) return hit;
   const def = BLOCKS[id];
-  const model = { geometry: def.renderType === 'chest' ? chestModel(CHEST_STATE[def.id]!.trapped ? 'chest_lock_trapped' : 'chest_lock') : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
+  const model = { geometry: def.renderType === 'chest' ? chestModel(chestTiles(CHEST_STATE[def.id]!)) : ['boxes', 'stairs', 'wall'].includes(def.renderType) ? boxesModel(def.id) : def.renderType === 'fence' ? fenceModel(def) : def.renderType === 'carpet' ? cubeModel(def, 1) : cubeModel(def), cube: true };
   cache.set(key, model);
   return model;
 }

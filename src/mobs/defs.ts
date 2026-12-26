@@ -18,7 +18,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking' | 'wither'
-  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant'
+  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant' | 'copper_golem' | 'allay'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -34,7 +34,7 @@ export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion:
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
   'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
-  'camel_husk', 'zombie_horse', 'illusioner', 'giant'];
+  'camel_husk', 'zombie_horse', 'illusioner', 'giant', 'copper_golem', 'allay'];
 /** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
 export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
 /** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
@@ -380,7 +380,7 @@ export function sizeFactor(type: MobType, variant: string | undefined, puff: num
 }
 
 /** Can it have a baby from its own spawn egg? */
-export const hasYoung = (type: MobType): boolean => (MOBS[type].category === 'creature' && !MOBS[type].swimmer) || MOBS[type].young;
+export const hasYoung = (type: MobType): boolean => (MOBS[type].category === 'creature' && !MOBS[type].swimmer && type !== 'allay') || MOBS[type].young;
 
 /** Held and worn item slots (vanilla EquipmentSlot without the offhand). */
 export const EQUIP_SLOTS = ['mainhand', 'head', 'chest', 'legs', 'feet'] as const;
@@ -672,6 +672,9 @@ export const MOBS: Record<MobType, MobDef> = {
   wither: def({ type: 'wither', eggColours: [0x141414, 0x4d72a0], displayName: 'Wither', category: 'monster', maxHealth: 300, width: 0.9, height: 3.5, eyeHeight: 2.9, speed: 0.6, attack: 0, armor: 4, followRange: 40, fireImmune: true, undead: true, noFallDamage: true, webProof: true, xp: 50 }),
   creaking: def({ type: 'creaking', eggColours: [0x5f5a56, 0xfc7812], displayName: 'Creaking', category: 'monster', maxHealth: 1, width: 0.9, height: 2.7, eyeHeight: 2.3, speed: 0.4, attack: 3, followRange: 32, stepHeight: 1.0625 }),
   // vanilla CamelHusk and ZombieHorse: the dead ones of their kind, which come with a rider (see finalize.ts).
+  // Copper golem and allay (server/mobs/copperGolem.ts, allay.ts).
+  copper_golem: def({ type: 'copper_golem', eggColours: [0xc06b50, 0xe8a07c], displayName: 'Copper Golem', category: 'misc', maxHealth: 12, width: 0.49, height: 0.98, eyeHeight: 0.8125, speed: 0.2, stepHeight: 1, noFallDamage: true, leashable: true }),
+  allay: def({ type: 'allay', eggColours: [0x00daff, 0x00adff], displayName: 'Allay', category: 'creature', maxHealth: 20, width: 0.35, height: 0.6, eyeHeight: 0.36, speed: 0.1, flySpeed: 0.1, hovers: true, attack: 2, noFallDamage: true }),
   camel_husk: def({
     type: 'camel_husk', eggColours: [0xa07f52, 0x5c6b45], displayName: 'Camel Husk', category: 'creature', maxHealth: 32, width: 1.7, height: 2.375, eyeHeight: 2.275,
     speed: 0.09, panicSpeed: 4, food: ['blockbound:rabbit_foot'], tempt: ['blockbound:rabbit_foot'], temptSpeed: 2.5, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1.5, ambientInterval: 400,
@@ -809,6 +812,11 @@ export interface MobInteractView {
   /** It wears a saddle; it holds something already. */
   saddled?: boolean;
   busy?: boolean;
+  /** An allay dances; a copper golem wears a poppy, is waxed, is no longer bright. */
+  dances?: boolean;
+  flowered?: boolean;
+  waxed?: boolean;
+  aged?: boolean;
   /** Every seat on its back is taken. */
   full?: boolean;
 }
@@ -852,6 +860,8 @@ export function itemActsOnMob(item: string | null, type: MobType, view: MobInter
   if (item === 'blockbound:golden_apple' && type === 'zombie_villager') return true;
   // Anything used on them opens their trades, but their own egg.
   if ((type === 'villager' || type === 'wandering_trader') && !view.sneaking && item !== `blockbound:${type}_spawn_egg`) return true;
+  if (type === 'allay') return item ? !view.busy || (item === 'blockbound:amethyst_shard' && !!view.dances) : !!view.busy;
+  if (type === 'copper_golem') return !item ? !!view.busy : item === 'blockbound:shears' ? !!view.flowered : item === 'blockbound:honeycomb' ? !view.waxed : item.endsWith('_axe') && (!!view.waxed || !!view.aged);
   if (!item) return false;
   if (item === 'blockbound:shears') return type === 'sheep' || type === 'mooshroom' || ((type === 'bogged' || type === 'snow_golem') && !view.sheared);
   if (item.endsWith('_dye')) return type === 'sheep';

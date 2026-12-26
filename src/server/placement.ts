@@ -154,10 +154,16 @@ export function planPlacement(world: World, p: Placer, block: number, x: number,
   let joins: [number, number, number] | null = null;
   if (def.menu === 'chest') {
     const lx = -Math.sin(p.yaw), lz = -Math.cos(p.yaw);
-    const trapped = !!B.CHEST_STATE[def.id]!.trapped, st = chestPlacement(world, tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking, trapped);
-    def = BLOCKS[B.chestBlock(st.facing, st.type, trapped)];
+    const mine = B.CHEST_STATE[def.id]!, st = chestPlacement(world, tx, ty, tz, face, Math.abs(lx) > Math.abs(lz) ? (lx > 0 ? 'west' : 'east') : (lz > 0 ? 'north' : 'south'), p.sneaking, mine.base);
+    let { base } = mine;
     const step = B.chestPartnerStep(st);
-    if (step) joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left', trapped)];
+    if (step) {
+      // Two copper chests become alike: as young as the younger, and waxed if it was (vanilla getLeastOxidizedChestOfConnectedBlocks).
+      const other = B.CHEST_STATE[world.getBlock(tx + step[0], ty, tz + step[1])]!;
+      if (other.age !== undefined && other.age < mine.age!) base = other.base;
+      joins = [tx + step[0], tz + step[1], B.chestBlock(st.facing, st.type === 'left' ? 'right' : 'left', base)];
+    }
+    def = BLOCKS[B.chestBlock(st.facing, st.type, base)];
   }
   if (def.survive === 'seagrass' || def.survive === 'kelp') {
     // vanilla SeagrassBlock.getStateForPlacement: only where there is a full block of water.
@@ -274,6 +280,8 @@ function structural(world: World, p: Placer, st: B.StState, x: number, y: number
     }
     case 'dripleaf': { const b = B.ST_STATE[world.getBlock(x, y - 1, z)]; return B.stBlock({ ...st, facing: b?.kind === 'dripleaf' || b?.kind === 'dripleaf_stem' ? b.facing : OPPOSITE[lookOf(p.yaw)], tilt: 'none', wet: false }); }
     case 'small_dripleaf': return B.stBlock({ ...st, facing: OPPOSITE[lookOf(p.yaw)], upper: false, wet: false });
+    // (The pose is that of the one it was: see GameServer.)
+    case 'statue': return B.stBlock({ ...st, facing: OPPOSITE[lookOf(p.yaw)], wet: false });
     case 'calibrated': return B.stBlock({ ...st, facing: lookOf(p.yaw), power: 0 });
     default: return -1;
   }
@@ -351,21 +359,22 @@ export function placementTarget(world: World, x: number, y: number, z: number, f
  * ChestBlock.getStateForPlacement). Sneaking keeps it single, except when
  * clicking the side of another chest, which it then joins.
  */
-export function chestPlacement(world: World, x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean, trapped = false): B.ChestState {
+export function chestPlacement(world: World, x: number, y: number, z: number, face: number, facing: B.Horizontal, sneaking: boolean, base = 'chest'): B.ChestState {
+  const like = B.CHEST_STATE[B.chestBlock(facing, 'single', base)]!;
   /** The way a single chest on that side faces, or null. */
   const single = (side: B.Horizontal) => {
     const [dx, dz] = B.FACING_STEP[side], st = B.CHEST_STATE[world.getBlock(x + dx, y, z + dz)];
-    return st?.type === 'single' && !!st.trapped === trapped ? st.facing : null;
+    return st?.type === 'single' && B.chestsMatch(st, like) ? st.facing : null;
   };
   if (sneaking) {
     const towards = (['west', 'east', null, null, 'north', 'south'] as const)[face];
     const f = towards && single(towards);
-    if (f && (B.FACING_STEP[f][0] !== 0) !== (B.FACING_STEP[towards][0] !== 0)) return { facing: f, type: B.COUNTER_CLOCKWISE[f] === towards ? 'right' : 'left' };
-    return { facing, type: 'single' };
+    if (f && (B.FACING_STEP[f][0] !== 0) !== (B.FACING_STEP[towards][0] !== 0)) return { facing: f, type: B.COUNTER_CLOCKWISE[f] === towards ? 'right' : 'left', base };
+    return { facing, type: 'single', base };
   }
-  if (single(B.CLOCKWISE[facing]) === facing) return { facing, type: 'left' };
-  if (single(B.COUNTER_CLOCKWISE[facing]) === facing) return { facing, type: 'right' };
-  return { facing, type: 'single' };
+  if (single(B.CLOCKWISE[facing]) === facing) return { facing, type: 'left', base };
+  if (single(B.COUNTER_CLOCKWISE[facing]) === facing) return { facing, type: 'right', base };
+  return { facing, type: 'single', base };
 }
 
 /**

@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'copper_golem', 'allay', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;
@@ -154,7 +154,8 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
 /** Steps of its own (vanilla playStepSound); others walk on whatever they walk on. */
 export function mobStep(s: Speaker, onWood: boolean): Said | null {
   const { type, flags } = s, baby = (flags & MOB_BABY) !== 0;
-  if (type === 'vex' || type === 'breeze' || type === 'happy_ghast' || type === 'phantom' || type === 'ghast' || type === 'blaze' || type === 'bat' || type === 'bee') return null;
+  if (type === 'copper_golem') return { name: 'entity.copper_golem.step', volume: 0.5, pitch: 1, spread: 0.1 };
+  if (type === 'vex' || type === 'allay' || type === 'breeze' || type === 'happy_ghast' || type === 'phantom' || type === 'ghast' || type === 'blaze' || type === 'bat' || type === 'bee') return null;
   if (type === 'turtle') return { name: 'entity.turtle.shamble', volume: 0.15, pitch: baby ? 1.5 : 1, spread: 0.1 };
   if (type === 'strider') return { name: 'entity.strider.step', volume: 0.6, pitch: baby ? 1.4 : 1, spread: 0.1 };
   if (type === 'horse' || type === 'donkey' || type === 'mule') return { name: onWood ? 'entity.horse.step_wood' : 'entity.horse.step', volume: 0.3, pitch: baby ? 1.4 : type === 'horse' ? 1 : 1.12, spread: 0.1 };

@@ -13,6 +13,7 @@ import { paintDeep } from './deepTiles';
 import { paintStructures } from './structureTiles';
 import { paintStructureItems } from './structureItemTiles';
 import { paintEnd } from './endTiles';
+import { paintCopper } from './copperTiles';
 import { paintRedstone } from './redstoneTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
@@ -438,6 +439,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintGroves(make);
   paintHeads(make);
   paintCreatures(make);
+  paintCopper(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);
   make('mossy_stone_bricks', (t) => {

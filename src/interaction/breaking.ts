@@ -1,5 +1,6 @@
 import * as B from '../world/blocks';
 import { getBlock } from '../world/blocks';
+import { STATUE_POSES } from '../world/copperBlocks';
 import type { GameMode } from '../game/protocol';
 import { getItem, type ItemDef } from '../inventory/items';
 import type { ItemStack } from '../inventory/Inventory';
@@ -102,6 +103,8 @@ export function lootFor(blockId: number, heldItem: Tool, rand: Rand, blast = fal
   const held = toolDef(heldItem), { silk_touch: silk, fortune = 0 } = toolEnch(heldItem);
   if (!blast && !canHarvest(blockId, held)) return [];
   if (silk && B.INFESTED_HOST[blockId] !== undefined) return [{ item: getBlock(B.INFESTED_HOST[blockId]).item!, count: 1 }];
+  const statue = B.stOf(blockId, 'statue');
+  if (statue) { const pose = STATUE_POSES.indexOf(statue.pose); return [{ item: def.item!, count: 1, ...(pose ? { data: pose } : {}) }]; } // (it stands again as it stood)
   if (silk && SILKABLE.has(blockId) && def.item) return [{ item: def.item, count: 1 }];
   /** The three ways Fortune counts (vanilla ApplyBonusCount). */
   const uniform = (n: number, k = 1) => n + (fortune > 0 ? Math.floor(rand() * (k * fortune + 1)) : 0);

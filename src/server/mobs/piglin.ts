@@ -40,7 +40,7 @@ const REPELLENTS: ReadonlySet<string> = new Set(['blockbound:soul_torch']);
 /** vanilla #piglin_repellents. */
 const REPELS: ReadonlySet<number> = new Set([SOUL_FIRE, ...BLOCKS.filter((b) => /soul_(wall_)?torch/.test(b.name)).map((b) => b.id)]);
 /** vanilla #guarded_by_piglins: blocks whose breaking angers them. */
-export const GUARDED: ReadonlySet<number> = new Set([GOLD_BLOCK, GILDED_BLACKSTONE, GOLD_ORE, DEEP_ORE.gold, NETHER_GOLD_ORE, ...BLOCKS.filter((b) => /^blockbound:(chest|trapped_chest|barrel)(_|$)/.test(b.name)).map((b) => b.id)]);
+export const GUARDED: ReadonlySet<number> = new Set([GOLD_BLOCK, GILDED_BLACKSTONE, GOLD_ORE, DEEP_ORE.gold, NETHER_GOLD_ORE, ...BLOCKS.filter((b) => /^blockbound:(chest|trapped_chest|barrel|ender_chest|raw_gold_block|(waxed_)?((exposed|weathered|oxidized)_)?copper_chest)(_|$)|shulker_box$/.test(b.name)).map((b) => b.id)]);
 
 const isPiglin = (o: Mob) => o.type === 'piglin' || o.type === 'piglin_brute';
 /** Has it nothing against this player (vanilla PiglinAi.isWearingSafeArmor)? */

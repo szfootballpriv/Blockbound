@@ -296,7 +296,7 @@ export function* hunters(m: Mob, env: MobEnv): Generator<MobPlayer> {
 }
 
 /** Open the doors on its way, and shut them behind it (vanilla InteractWithDoor). */
-class DoorGoal extends Goal {
+export class DoorGoal extends Goal {
   readonly flags = 0;
   private opened: Place[] = [];
   canUse(): boolean { return true; }

@@ -1,4 +1,5 @@
 import { BLOCKS, blockByName, POWDER_SNOW, NETHER_WART, WHEAT, CARROTS, POTATOES, SWEET_BERRY_BUSH, CAVE_VINES, COLOUR_NAMES, DYE_COLOURS, PLACED_LEAVES, MELON_STEMS, PUMPKIN_STEMS, WOOD_KINDS, getBlock, type ToolType, WIRE, rsBlock } from '../world/blocks';
+import { COPPER_AGES } from '../world/copperBlocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { DISCS } from './discs';
@@ -491,6 +492,7 @@ for (const w of ALL_WOODS) for (const id of [`${w}_sign`, `${w}_hanging_sign`]) 
 for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_campfire']) drawn(id, `${id}_item`);
 for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
+for (const w of ['', 'waxed_']) for (const a of COPPER_AGES) drawn(`${w}${a}copper_golem_statue`, `${a}copper_golem_statue`);
 drawn('dragon_head', 'dragon_head_item');
 for (const id of ['big_dripleaf', 'small_dripleaf', 'calibrated_sculk_sensor', 'azalea', 'flowering_azalea']) drawn(id, `${id}_item`);
 for (const id of ['pointed_dripstone', 'sulfur_spike', 'icicle']) drawn(id, `${id}_up_tip`);

@@ -1,7 +1,7 @@
 import type { World } from '../world/World';
 import type { Chunk } from '../world/Chunk';
 import { Hive, type HiveHost, type SavedHive } from './hive';
-import { AIR, BLOCKS, IS_SHULKER_BOX, MOVING, RS_STATE, CHEST_STATE, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
+import { AIR, BLOCKS, IS_SHULKER_BOX, MOVING, RS_STATE, CHEST_STATE, chestsMatch, HIVE_STATE, blockByName, chestBlock, BREWING_STANDS, SPAWNER, IS_BARREL, STAND_BOTTLES, chestPartnerStep, furnaceKind, getBlock, type FurnaceKind, type HiveState } from '../world/blocks';
 import { cleanName, copyStack, maxStack, sameItem, sanitize, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe, fuelTicks } from '../inventory/recipes';
@@ -281,7 +281,8 @@ export class BlockEntityManager {
       const held = holderOf(ch.prev), holds = holderOf(ch.id);
       if (held === SHULKER_BOX) { if (getBlock(ch.prev).item !== getBlock(ch.id).item) this.packUp(ch.x, ch.y, ch.z, getBlock(ch.prev).item!); }
       else if (held > CHEST_BOX && held !== holds) this.removeChest(ch.x, ch.y, ch.z);
-      if (holds === HOPPER_BOX) this.chestAt(ch.x, ch.y, ch.z);
+      // (Hoppers work, and copper golems look for chests, whether anybody has looked into them or not.)
+      if (holds === HOPPER_BOX || (CHEST_STATE[ch.id] && !CHEST_STATE[ch.prev])) this.chestAt(ch.x, ch.y, ch.z);
       if (STAND_BOTTLES[ch.prev] >= 0 && STAND_BOTTLES[ch.id] < 0) this.removeStand(ch.x, ch.y, ch.z);
       if (ch.prev === SPAWNER && ch.id !== SPAWNER) { const s = this.spawners.get(key(ch.x, ch.y, ch.z)); if (s) { s.removed = true; this.spawners.delete(key(ch.x, ch.y, ch.z)); } }
       else if (ch.id === SPAWNER && ch.prev !== SPAWNER) this.spawners.set(key(ch.x, ch.y, ch.z), new MobSpawner(ch.x, ch.y, ch.z));
@@ -294,13 +295,19 @@ export class BlockEntityManager {
       if (hive && !HIVE_STATE[ch.id]) this.removeHive(ch.x, ch.y, ch.z, hive);
       else if (HIVE_STATE[ch.id] && !hive) this.hives.set(key(ch.x, ch.y, ch.z), new Hive(ch.x, ch.y, ch.z));
       const chest = CHEST_STATE[ch.prev];
+      const turned = CHEST_STATE[ch.id];
+      if (chest && turned && turned.base !== chest.base && turned.type !== 'single' && turned.type === chest.type) {
+        // One half scraped, waxed or gone green takes the other along (vanilla CopperChestBlock.updateShape).
+        const step = chestPartnerStep(turned)!, [x, z] = [ch.x + step[0], ch.z + step[1]], other = CHEST_STATE[world.getBlock(x, ch.y, z)];
+        if (other && other.base !== turned.base && chestsMatch(other, turned) && other.facing === turned.facing && other.type !== 'single' && other.type !== turned.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, other.type, turned.base));
+      }
       if (chest && !CHEST_STATE[ch.id]) {
         this.removeChest(ch.x, ch.y, ch.z);
         // The other half of a double chest is a single one again (vanilla ChestBlock.updateShape).
         const step = chestPartnerStep(chest);
         if (step) {
           const [x, z] = [ch.x + step[0], ch.z + step[1]], other = CHEST_STATE[world.getBlock(x, ch.y, z)];
-          if (other && !!other.trapped === !!chest.trapped && other.facing === chest.facing && other.type !== 'single' && other.type !== chest.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, 'single', chest.trapped));
+          if (other && chestsMatch(other, chest) && other.facing === chest.facing && other.type !== 'single' && other.type !== chest.type) world.setBlock(x, ch.y, z, chestBlock(other.facing, 'single', other.base));
         }
       }
     });

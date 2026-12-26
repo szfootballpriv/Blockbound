@@ -31,6 +31,8 @@ import { isWitherSkull } from './mobs/wither';
 import { bottleBreath, breathBursts, endHost, inhale, partStruck, partTargets } from './endStrikes';
 import { EndGates } from './endGates';
 import { newcomerHost, witherRose } from './newcomers';
+import { buildCopperGolem, chestVoice } from './copperWork';
+import { STATUE_POSES } from '../world/copperBlocks';
 import { caught } from './mobs/ravager';
 import { STEW_FLOWERS } from '../mobs/defs';
 import { TheEnd, type SavedEnd } from './end';
@@ -110,6 +112,8 @@ import { Commands, type SavedCommands } from './commands/Commands';
 import { CommandBlocks } from './commands/blocks';
 
 /** Things a player did or that happened to them, for statistics. */
+/** What has a lid, by the name of its sound. */
+type LidKind = 'barrel' | 'shulker_box' | ReturnType<typeof chestVoice>;
 export type Deed = 'death' | 'playerKill' | 'mobKill' | 'break' | 'place';
 
 /** Where someone comes back to life: a bed's head, or a respawn anchor. Without a dimension, the overworld (older saves). */
@@ -158,7 +162,7 @@ export interface ServerPlayer {
   /** The open container menu (2x2 inventory grid, crafting table or furnace). */
   menu: Menu | null;
   /** The chest or barrel they are looking into: where, for its lid's sound. */
-  lid: { key: string; kind: 'chest' | 'barrel' | 'shulker_box'; x: number; y: number; z: number } | null;
+  lid: { key: string; kind: LidKind; x: number; y: number; z: number } | null;
   /** Item in use (eaten, drawn, raised): its hand and slot, the item and ticks so far. */
   using: { hand: Hand; slot: number; item: string; ticks: number; charge?: Charge; /** Since when, by the clock on the wall (ms). */ since?: number } | null;
   /** Clothes other than the usual (the rival of the PvP mode). */
@@ -2892,6 +2896,17 @@ export class GameServer {
       return used === 'ride' ? this.getOn(p, m) : used !== false;
     }
     if (this.mobs.mendGolem(m, held?.item ?? null)) { useOne(); return true; }
+    if (m.copper) {
+      const did = this.mobs.interactCopper(m, this.mobPlayer(p), held?.item ?? null);
+      if (did === 'used') useOne(); else if (did === 'worn') this.damageHeldItem(p, 1);
+      if (did) return true;
+    }
+    if (m.allay && held?.item !== 'blockbound:allay_spawn_egg') {
+      const did = this.mobs.interactAllay(m, this.mobPlayer(p), held ?? null);
+      if (did === 'used') useOne();
+      else if (did) { if (p.inventory.addStack(did.back) > 0) this.throwItem(p, did.back); this.markInv(p); }
+      return did !== false;
+    }
     // vanilla PiglinAi.mobInteract: an ingot for something in return.
     if (held && this.mobs.offerGold(m, held.item)) { useOne(); return true; }
     if (m.def.tameable) {
@@ -3474,7 +3489,7 @@ export class GameServer {
   }
 
   /** A chest or a barrel is open as long as anyone looks into it (vanilla ContainerOpenersCounter): the first lifts its lid, the last lets it fall. */
-  private lift(p: ServerPlayer, kind: 'chest' | 'barrel' | 'shulker_box', x: number, y: number, z: number): void {
+  private lift(p: ServerPlayer, kind: LidKind, x: number, y: number, z: number): void {
     const key = `${x},${y},${z}`, others = this.lookers(key);
     p.lid = { key, kind, x, y, z };
     if (!others.length) this.sound(`block.${kind}.open`, x, y, z, 0.5, 0.9 + Math.random() * 0.1);
@@ -3511,7 +3526,7 @@ export class GameServer {
     if (!parts) return false;
     this.openMenu(p, new ChestMenu(this.menuOwner(p), parts, () => this.world.getBlock(x, y, z) === id && this.nearBlock(p, x, y, z) && !p.stats.dead, (c) => this.blockEntities.filled(c)));
     if (B.CHEST_STATE[id]!.trapped) for (const c of parts) this.redstone.gaveOther(c.x, y, c.z);
-    this.lift(p, 'chest', parts.reduce((n, c) => n + c.x, 0) / parts.length + 0.5, y + 0.5, parts.reduce((n, c) => n + c.z, 0) / parts.length + 0.5);
+    this.lift(p, chestVoice(id), parts.reduce((n, c) => n + c.x, 0) / parts.length + 0.5, y + 0.5, parts.reduce((n, c) => n + c.z, 0) / parts.length + 0.5);
     return true;
   }
   /** What is in the chest here and in its other half, the right half (the upper rows) first; null while something holds its lid down. */
@@ -4167,7 +4182,9 @@ export class GameServer {
     // The block's place sound for everyone nearby (vanilla BlockItem.place plays SoundType.placeSound).
     this.fx('place', tx + 0.5, ty + 0.5, tz + 0.5, def.name);
     this.record?.(p, 'place');
-    if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name) && !this.mobs.buildGolem(tx, ty, tz)) this.mobs.buildSnowGolem(tx, ty, tz);
+    if (/^blockbound:(carved_pumpkin|jack_o_lantern)/.test(def.name) && !this.mobs.buildGolem(tx, ty, tz) && !this.mobs.buildSnowGolem(tx, ty, tz)) buildCopperGolem(this, tx, ty, tz);
+    const statue = stack.data ? B.stOf(def.id, 'statue') : undefined;
+    if (statue) this.world.setBlock(tx, ty, tz, B.stBlock({ ...statue, wet: B.stOf(this.world.getBlock(tx, ty, tz), 'statue')!.wet, pose: STATUE_POSES[stack.data! & 3] }));
     if (isWitherSkull(def.id)) this.mobs.buildWither(tx, ty, tz);
     if (item.id === 'blockbound:powder_snow_bucket') { if (mortal(p.gameMode)) this.turnInto(p, 'blockbound:bucket'); }
     else if (mortal(p.gameMode)) {

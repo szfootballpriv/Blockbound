@@ -1,4 +1,5 @@
 import { SECTION_SIZE } from '../world/constants';
+import { COPPER_AGES } from '../world/copperBlocks';
 import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
@@ -918,6 +919,7 @@ function emitBed(b: Builder, id: number, x: number, y: number, z: number, i: num
 }
 
 const CHEST_TILES = { side: tileIndex('chest_side'), half: tileIndex('chest_side_half'), top: tileIndex('chest_top'), topHalf: tileIndex('chest_top_half'), lock: tileIndex('chest_lock'), trapped: tileIndex('chest_lock_trapped') };
+const COPPER_CHEST_TILES = COPPER_AGES.map((a) => { const t = (n: string) => tileIndex(`${a}copper_chest_${n}`); return { side: t('side'), half: t('side_half'), top: t('top'), topHalf: t('top_half'), lock: t('lock'), trapped: t('lock') }; });
 
 /**
  * A chest (vanilla ChestModel): 14 pixels high and a pixel in from the edges
@@ -949,7 +951,7 @@ function emitChest(b: Builder, id: number, x: number, y: number, z: number, i: n
   };
   const { type } = st;
   const m = [type === 'right' ? 0 : 1, 0, 1, type === 'left' ? 16 : 15, 14, 15];
-  const T = CHEST_TILES, wide = type === 'single' ? T.side : T.half, lid = type === 'single' ? T.top : T.topHalf;
+  const T = st.age === undefined ? CHEST_TILES : COPPER_CHEST_TILES[st.age], wide = type === 'single' ? T.side : T.half, lid = type === 'single' ? T.top : T.topHalf;
   // The partner is at +x of a left half and at -x of a right one; flip the picture so its open end is there.
   const right = (px: number) => (type === 'right' ? 16 - px : px);
   face(5, m, wide, (px, py) => [type === 'single' ? 16 - px : right(px), py]);

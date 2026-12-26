@@ -61,12 +61,17 @@ class FlowerGoal extends Goal {
   private left = 0;
   canUse(): boolean {
     if (!this.env.isDay() || Math.floor(this.env.rand() * 8000) !== 0) return false;
-    this.to = [...this.env.mobsNear(this.m.x, this.m.y, this.m.z, 6, 2, 6)].find((o) => o.type === 'villager') ?? null;
+    // (vanilla #accepts_iron_golem_gift: a copper golem gets to keep it.)
+    this.to = [...this.env.mobsNear(this.m.x, this.m.y, this.m.z, 6, 2, 6)].find((o) => o.type === 'villager' || (o.copper && !o.copper.flower)) ?? null;
     return this.to !== null;
   }
   canContinue(): boolean { return this.left > 0 && !!this.to?.alive; }
   start(): void { this.left = 400; this.m.setEquip('mainhand', { item: 'blockbound:poppy', count: 1 }); }
-  stop(): void { this.to = null; this.m.setEquip('mainhand', null); }
+  stop(): void {
+    const c = this.to?.alive && this.left <= 0 ? this.to.copper : null;
+    if (c) { c.flower = true; this.to!.extraVersion++; }
+    this.to = null; this.m.setEquip('mainhand', null);
+  }
   tick(): void { this.left--; if (this.to) this.m.lookAt(this.to.x, this.to.eyeY, this.to.z, Math.PI / 6, Math.PI / 6); }
 }
 

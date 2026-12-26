@@ -19,6 +19,7 @@
 import { registerNether, SHAPE_STATE as SHAPES, type NetherWood } from './netherBlocks';
 import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
+import { registerCopper } from './copperBlocks';
 import { MODEL_QUADS, registerRedstone } from './redstoneBlocks';
 import { putShape } from './netherBlocks';
 import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
@@ -769,36 +770,41 @@ export const isHay = (id: number): boolean => LOG_AXES.get(id)?.[0] === HAY_BLOC
  */
 export type ChestType = 'single' | 'left' | 'right';
 export type Horizontal = 'north' | 'south' | 'east' | 'west';
-/** `trapped`: gives a signal while someone looks inside. The two kinds do not make a double chest together. */
-export interface ChestState { facing: Horizontal; type: ChestType; trapped?: boolean }
+/** `trapped`: gives a signal while someone looks inside. `base`: its name; `age`: how old the copper of a copper chest is. */
+export interface ChestState { facing: Horizontal; type: ChestType; base: string; trapped?: boolean; age?: number }
+/** May these two make a double chest (vanilla chestCanConnectTo)? Plain ones, trapped ones and copper ones each among themselves. */
+export const chestsMatch = (a: ChestState, b: ChestState): boolean => a.base === b.base || (a.age !== undefined && b.age !== undefined);
 export const CHEST_STATE: (ChestState | undefined)[] = [];
 export const CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'east', east: 'south', south: 'west', west: 'north' };
 export const COUNTER_CLOCKWISE: Record<Horizontal, Horizontal> = { north: 'west', west: 'south', south: 'east', east: 'north' };
 const chestIds = new Map<string, number>();
+function chestBox(facing: Horizontal, type: ChestType): Box6 {
+  const a = 1 / 16, e = 15 / 16, box: Box6 = [a, 0, a, e, 14 / 16, e];
+  // A half reaches the edge of its cell on its partner's side.
+  if (type !== 'single') {
+    const side = (type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[facing];
+    if (side === 'east') box[3] = 1; else if (side === 'west') box[0] = 0; else if (side === 'south') box[5] = 1; else box[2] = 0;
+  }
+  return box;
+}
 function registerChests(trapped: boolean): void {
   const base = trapped ? 'trapped_chest' : 'chest';
   for (const type of ['single', 'left', 'right'] as const) for (const facing of FACINGS) {
     const first = type === 'single' && facing === 'south';
-    const a = 1 / 16, e = 15 / 16;
-    const box: Box6 = [a, 0, a, e, 14 / 16, e];
-    // A half reaches the edge of its cell on its partner's side.
-    if (type !== 'single') {
-      const side = (type === 'left' ? CLOCKWISE : COUNTER_CLOCKWISE)[facing];
-      if (side === 'east') box[3] = 1; else if (side === 'west') box[0] = 0; else if (side === 'south') box[5] = 1; else box[2] = 0;
-    }
+    const box = chestBox(facing, type);
     const id = register({
       name: first ? `blockbound:${base}` : `blockbound:${base}_${type}_${facing}`, displayName: trapped ? 'Trapped Chest' : 'Chest', renderType: 'chest', solid: true, opaque: false, ao: false,
       hardness: 2.5, tool: 'axe', menu: 'chest', facing, creative: first, drops: `blockbound:${base}`, item: `blockbound:${base}`, lightOpacity: 0,
       textures: { all: 'chest_side', top: 'chest_top', bottom: 'chest_top' }, selectionBox: box, collisionBox: box,
     }).id;
-    CHEST_STATE[id] = trapped ? { facing, type, trapped } : { facing, type };
-    chestIds.set(`${type}|${facing}|${trapped}`, id);
+    CHEST_STATE[id] = trapped ? { facing, type, base, trapped } : { facing, type, base };
+    chestIds.set(`${type}|${facing}|${base}`, id);
   }
 }
 registerChests(false);
-/** The chest block for a facing and half. */
-export function chestBlock(facing: Horizontal, type: ChestType, trapped = false): number {
-  return chestIds.get(`${type}|${facing}|${trapped}`)!;
+/** The chest block for a facing and half; `base`: which chest. */
+export function chestBlock(facing: Horizontal, type: ChestType, base = 'chest'): number {
+  return chestIds.get(`${type}|${facing}|${base}`)!;
 }
 /** The step from one half of a double chest to the other, or null for a single chest. */
 export function chestPartnerStep(s: ChestState): [number, number] | null {
@@ -811,7 +817,7 @@ export function chestCells(w: { getBlock(x: number, y: number, z: number): numbe
   const st = CHEST_STATE[w.getBlock(x, y, z)]!, step = chestPartnerStep(st), cells: [number, number][] = [[x, z]];
   if (!step) return cells;
   const other = CHEST_STATE[w.getBlock(x + step[0], y, z + step[1])];
-  if (other && !!other.trapped === !!st.trapped && other.facing === st.facing && other.type !== 'single' && other.type !== st.type) cells.push([x + step[0], z + step[1]]);
+  if (other && chestsMatch(other, st) && other.facing === st.facing && other.type !== 'single' && other.type !== st.type) cells.push([x + step[0], z + step[1]]);
   if (st.type === 'left') cells.reverse();
   return cells;
 }
@@ -1378,6 +1384,7 @@ export const {
 const GROVES = registerGroves({ ...CAVE_REGISTRAR, isLog: IS_LOG, stripped: STRIPPED, tables: TABLES, soil: SOIL, woodDoor: registerDoor });
 for (const b of BLOCKS) if (/^blockbound:kelp/.test(b.name)) KELP.add(b.id);
 registerHeads({ boxed, put: putSt, turns: BLOCK_TURN });
+registerCopper(CAVE_REGISTRAR, { chestState: CHEST_STATE, chestIds, chestBox, next: COPPER_NEXT, before: COPPER_BEFORE, waxed: WAXED, unwaxed: UNWAXED });
 poweredTwins(BEFORE_CAVES);
 export const {
   CHERRY_LOG, PALE_OAK_LOG, MANGROVE_LOG, POPLAR_LOG, CHERRY_LEAVES, PALE_OAK_LEAVES, MANGROVE_LEAVES, POPLAR_LEAVES, MANGROVE_ROOTS, MUDDY_ROOTS, MUD, HANGING_PROPAGULE, MYCELIUM, PALE_MOSS, BAMBOO_BLOCK, POWDER_SNOW,

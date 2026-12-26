@@ -1,6 +1,7 @@
 import { heartSignal } from '../newcomers';
 import * as B from '../../world/blocks';
 import { BLOCKS, SHAPE_STATE, type Way } from '../../world/blocks';
+import { STATUE_POSES } from '../../world/copperBlocks';
 import { BUTTON, KIND, wayOf } from '../../world/signals';
 import { skyDarken, timeOfDay } from '../../world/daytime';
 import { discOf } from '../../inventory/discs';
@@ -50,6 +51,7 @@ export function redstoneHost(s: GameServer): RedstoneHost {
     skyDarken: () => Math.floor(skyDarken(timeOfDay(s.sim.time.day), s.sim.weather.raining ? 1 : 0, s.sim.weather.thundering ? 1 : 0)),
     sunAngle: () => timeOfDay(s.sim.time.day) * Math.PI * 2,
     note: (x, y, z, note) => {
+      s.mobs.heardNote(x, y, z);
       const above = BLOCKS[w.getBlock(x, y + 1, z)].name.slice(11), voice = /(_skull|_head)/.test(above) ? VOICES.find(([rx]) => rx.test(above)) : undefined;
       if (voice) { s.sound(voice[1], x + 0.5, y + 0.5, z + 0.5, 3); return; }
       const plays = PLAYS[w.getBlockOr(x, y - 1, z, 0)], drum = plays === 'basedrum' || plays === 'snare' || plays === 'hat';
@@ -105,6 +107,8 @@ export function reading(s: GameServer, x: number, y: number, z: number, id: numb
   const bulb = B.stOf(id, 'bulb');
   if (bulb) return bulb.lit ? 15 : 0;
   if (B.stOf(id, 'frame')) return B.stOf(id, 'frame')!.eye ? 15 : 0;
+  const statue = B.stOf(id, 'statue');
+  if (statue) return STATUE_POSES.indexOf(statue.pose) + 1;
   if (B.stOf(id, 'heart')) return heartSignal(s, x, y, z);
   const k = be.keptAt(x, y, z)?.data;
   if (k?.kind === 'sculk') return k.heard;

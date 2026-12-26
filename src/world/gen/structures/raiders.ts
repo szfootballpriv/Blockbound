@@ -64,7 +64,9 @@ const YARDS: { w: number; d: number; name: string; draw: Yard }[] = [
     const L = id('dark_oak_log'), F = id('dark_oak_fence');
     b.fill(-3, 0, 0, 3, 0, 6, id('dark_oak_planks')).walls(-3, 1, 0, 3, 3, 6, F).fill(-3, 4, 0, 3, 4, 6, slab('dark_oak')).fill(-2, 1, 1, 2, 3, 5, B.AIR);
     for (const a of [-3, 3]) for (const d of [0, 6]) b.fill(a, 1, d, a, 4, d, L);
-    b.mob('iron_golem', 0, 1, 3);
+    // An iron golem, or three allays (vanilla feature_cage1 and feature_cage_with_allays). (Asked of the place, so nothing else about a post is otherwise than it was.)
+    if (b.seedAt(...b.f.at(0, 1, 3), 0xa11) % 2) b.mob('iron_golem', 0, 1, 3);
+    else for (const a of [-1, 0, 1]) b.mob('allay', a, 1, 3);
   } },
   { name: 'tent', w: 5, d: 6, draw: (b) => {
     for (let d = 0; d < 6; d++) for (let i = 0; i < 3; i++) b.put(-2 + i, 1 + i, d, id('white_wool')).put(2 - i, 1 + i, d, id(d % 5 ? 'white_wool' : 'light_gray_wool'));
