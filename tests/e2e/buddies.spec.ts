@@ -81,3 +81,30 @@ test('two bots come along, are talked to, build, are renamed, and are there agai
   now.forEach((n, i) => expect(Math.hypot(n.x - was[i].x, n.z - was[i].z)).toBeLessThan(14));
   expect(errors).toEqual([]);
 });
+
+test('a Hardcore world with a bot: it gets wood by hand and brings it', async ({ page }) => {
+  test.setTimeout(240_000);
+  const mobile = test.info().project.name === 'mobile', errors = collectErrors(page);
+  const press = (s: string) => (mobile ? page.tap(s) : page.click(s));
+  await page.addInitScript(() => { if (!localStorage.getItem('blockbound.settings')) localStorage.setItem('blockbound.settings', JSON.stringify({ renderDistance: 4 })); });
+  await page.goto('/');
+  await press('[data-action=singleplayer]');
+  await press('[data-action=create]');
+  await page.fill('#world-name', 'Hard together');
+  await page.fill('#world-seed', '73');
+  await press('[data-action=mode]');
+  await expect(page.locator('[data-action=mode]')).toHaveText('Game Mode: Hardcore');
+  await press('[data-action=bots]');
+  await page.fill('#bot-0', 'Ali');
+  await press('[data-screen=create] [data-action=create]');
+  await waitPlaying(page);
+  await expect.poll(() => names(page), { timeout: 30_000 }).toEqual(['Ali']);
+  const wood = () => page.evaluate(() => { const g = window.__blockbound!.game!, n = (l: ({ item: string; count: number } | null)[]) => l.reduce((k, s) => k + (s && /_log$/.test(s.item) ? s.count : 0), 0); return { mine: n(g.inventory.slots), its: n(g.crew!.buddies[0].player.inventory.slots), mode: g.crew!.buddies[0].player.gameMode, hp: g.crew!.buddies[0].player.stats.health }; });
+  expect(await wood()).toMatchObject({ mine: 0, its: 0, mode: 'survival', hp: 20 });
+  if (mobile) await page.locator('.touch-btn.btn-chat, .btn-chat').first().tap(); else await page.keyboard.press('KeyT');
+  await page.locator('.chat-field input').fill('bring me 5 wood');
+  await page.locator('.chat-field input').press('Enter');
+  await expect.poll(async () => (await wood()).mine, { timeout: 150_000 }).toBeGreaterThanOrEqual(5);
+  await page.screenshot({ path: test.info().outputPath('wood.png') });
+  expect(errors).toEqual([]);
+});
