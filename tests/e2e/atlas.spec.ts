@@ -3,9 +3,10 @@ import { expect, test, type Page } from '@playwright/test';
 import { collectErrors, createWorld, waitIdle } from './helpers';
 
 /**
- * The packed texture atlas (two tiles per array layer, used where a device
+ * The packed texture atlas (several tiles per array layer, used where a device
  * allows fewer array layers than there are tiles) must draw exactly what the
- * normal one draws. `?atlas=packed` forces it here; the same wall of every static opaque cube block
+ * one with the fewest per layer draws (two here, since there are more tiles than
+ * the 2048 layers of this browser). `?atlas=packed4` and `packed16` force more; the same wall of every static opaque cube block
  * is rendered both ways and compared pixel for pixel.
  */
 
@@ -82,14 +83,14 @@ test('the packed texture atlas draws the same pixels as the normal one', async (
   await page.addInitScript(() => localStorage.setItem('blockbound.settings', JSON.stringify({ dynamicResolution: false })));
   const errors = collectErrors(page);
   const normal = await wallShot(page, '');
-  const packed = await wallShot(page, '?atlas=packed');
   const packed4 = await wallShot(page, '?atlas=packed4');
-  for (const [name, shot] of [['normal-near', normal.near], ['packed-near', packed.near], ['normal-far', normal.far], ['packed-far', packed.far], ['packed4-near', packed4.near], ['packed4-far', packed4.far]] as const) {
+  const packed16 = await wallShot(page, '?atlas=packed16');
+  for (const [name, shot] of [['normal-near', normal.near], ['packed16-near', packed16.near], ['normal-far', normal.far], ['packed16-far', packed16.far], ['packed4-near', packed4.near], ['packed4-far', packed4.far]] as const) {
     writeFileSync(test.info().outputPath(`${name}.png`), shot);
   }
-  expect(normal.pack).toBe(1);
-  expect(packed.pack).toBe(2);
+  expect(normal.pack).toBe(2);
   expect(packed4.pack).toBe(4);
+  expect(packed16.pack).toBe(16);
   expect(normal.blocks).toBeGreaterThan(60);
   const compare = (a: Buffer, b: Buffer, crop: number) => page.evaluate(async ([a, b, crop]) => {
     const load = async (b64: string) => {
@@ -112,8 +113,8 @@ test('the packed texture atlas draws the same pixels as the normal one', async (
     }
     return { differing, total, max };
   }, [a.toString('base64'), b.toString('base64'), crop] as const);
-  const near = await compare(normal.near, packed.near, 0);
-  const far = await compare(normal.far, packed.far, 0.3);
+  const near = await compare(normal.near, packed16.near, 0);
+  const far = await compare(normal.far, packed16.far, 0.3);
   const near4 = await compare(normal.near, packed4.near, 0);
   const far4 = await compare(normal.far, packed4.far, 0.3);
   console.log('ATLAS', JSON.stringify({ near, far, near4, far4 }));
