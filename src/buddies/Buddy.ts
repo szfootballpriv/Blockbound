@@ -10,7 +10,7 @@ import type { Crew } from './Crew';
 import { digOf, display, goodness, pick, prefer, type Dig } from './know';
 import { Site, Worker, type Spot } from './jobs';
 import { BUILDINGS, draw, placed, type Cell } from './plans';
-import { NATURAL, footing, near } from './route';
+import { FULL, NATURAL, WAY, footing, near } from './route';
 import { any, type Order } from './talk';
 
 const { abs, floor, hypot, max, min, round, PI } = Math;
@@ -350,7 +350,13 @@ export class Buddy {
       case 'dig': {
         const c = body.cell(), yaw = own?.yaw ?? 0, dx = round(-Math.sin(yaw)), dz = dx ? 0 : round(-Math.cos(yaw)) || -1, cells: Spot[] = [];
         if (o.way === 'down') { for (let k = 1; k <= o.n; k++) for (const [ax, az] of [[0, 0], [1, 0], [0, 1], [1, 1]]) cells.push({ x: c.x + ax, y: c.y - k, z: c.z + az }); }
-        else for (let k = 1; k <= o.n; k++) for (const [s, h] of [[0, 1], [0, 0], [1, 1], [1, 0], [0, 2], [1, 2]]) cells.push({ x: c.x + dx * k + (dx ? 0 : s), y: c.y + h, z: c.z + dz * k + (dx ? s : 0) });
+        else {
+          // Into the rock ahead; in the open there is none, and it goes down a stair to where there is.
+          let rock = 0;
+          for (let k = 2; k < 8; k++) if (WAY[body.world.getBlock(c.x + dx * k, c.y + 1, c.z + dz * k)] === FULL) rock++;
+          const sink = rock > 3 ? 0 : 8;
+          for (let k = 1; k <= o.n; k++) for (const [s, h] of [[0, 2], [1, 2], [0, 1], [1, 1], [0, 0], [1, 0]]) cells.push({ x: c.x + dx * k + (dx ? 0 : s), y: c.y + h - min(k, sink), z: c.z + dz * k + (dx ? s : 0) });
+        }
         work.doing = 'digging';
         if (!body.creative) yield* work.tool('pickaxe', 0);
         let n = 0;

@@ -214,3 +214,36 @@ describe('kept with the world', () => {
     expect(Math.hypot(c.max.player.x - c.me.x, c.max.player.z - c.me.z)).toBeLessThan(8);
   });
 });
+
+describe('keeping alive, like somebody who knows the game', () => {
+  it('goes round a beast that could kill it, and does not run over edges or into lava', () => {
+    const c = company();
+    for (let k = 0; k < 2; k++) { const m = c.main.mobs.spawn('bison', 12, 64, k * 2, 0)!; m.noAi = true; }
+    let least = 99;
+    c.crew.heard('go to 26 64 1');
+    c.run(500, () => { least = Math.min(least, Math.hypot(c.max.player.x - 12, c.max.player.z - 1)); return c.max.player.x > 24.5; });
+    expect(c.max.player.x).toBeGreaterThan(23);
+    expect(least).toBeGreaterThan(4);
+    // A deep ditch with lava on its floor, and one way over it.
+    for (let z = -20; z <= 20; z++) for (const x of [32, 33, 34]) { for (let y = 63; y > 45; y--) c.world.setBlock(x, y, z, B.AIR); c.world.setBlock(x, 45, z, B.LAVA); }
+    for (const x of [32, 33, 34]) c.world.setBlock(x, 63, 6, B.STONE);
+    c.crew.heard('go to 42 64 1');
+    c.run(700, () => c.max.player.x > 40);
+    expect(c.max.player.x).toBeGreaterThan(39);
+    expect(c.max.player.stats.health).toBe(20);
+  });
+  it('kills every pig there is when told "the pigs", digs a tunnel worth the name, and puts armor made for somebody else in their hands', () => {
+    const c = company();
+    give(c, ['iron_sword', 1]);
+    for (let i = 0; i < 3; i++) c.main.mobs.spawn('pig', 8 + i, 64, 5, 0);
+    c.ask('kill the pigs', 1500);
+    expect([...c.main.mobs.mobs.values()].filter((m) => m.type === 'pig')).toHaveLength(0);
+    give(c, ['iron_ingot', 24], ['oak_log', 4]);
+    c.ask('make iron armor', 2500); c.run(100);
+    for (const k of ['helmet', 'chestplate', 'leggings', 'boots']) expect(has(c.me, `iron_${k}`), k).toBe(1);
+    const d = company({ seed: 11 });
+    give(d, ['iron_pickaxe', 1], ['iron_shovel', 1]);
+    d.ask('dig a tunnel 12 long', 3000);
+    expect(d.max.player.y).toBeLessThan(60);
+  });
+});

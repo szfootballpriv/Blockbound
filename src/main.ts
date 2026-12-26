@@ -1,6 +1,7 @@
 import './styles.css';
 import { App } from './game/App';
 import { WorldStorage } from './save/WorldStorage';
+import { noZoom } from './ui/noZoom';
 
 declare global {
   interface Window {
@@ -27,6 +28,7 @@ async function main(): Promise<void> {
   try { sessionStorage.removeItem('blockbound.missing'); } catch { /* no storage, no count */ }
 }
 
+noZoom();
 main().catch((e) => {
   console.error(e);
   fatal(String(e instanceof Error ? e.message : e));

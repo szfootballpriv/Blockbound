@@ -24,6 +24,9 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await expect(a.page.locator('[data-rule=pvp]')).toBeDisabled();
   await a.press('[data-rule=combatLog]');
   await expect(a.page.locator('[data-rule=combatLog]')).toContainText('Deadly');
+  await expect(a.page.locator('[data-rule=elytraCombat]')).toHaveText('Elytra in Combat: Allowed');
+  await a.press('[data-rule=elytraCombat]');
+  await expect(a.page.locator('[data-rule=elytraCombat]')).toHaveText('Elytra in Combat: Not Allowed');
   await a.page.fill('input[name=border]', '2000');
   await a.press('[data-pick=land]');
   // (The note stays within its column.)
@@ -32,7 +35,7 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   await a.press('[data-action=create]');
   await a.page.waitForSelector('[data-screen=net-server]');
   const [info] = await a.ask<ServerInfo[]>('myServers');
-  expect(info.rules).toMatchObject({ mode: 'lifesteal', pvp: true, combatLog: true, border: 2000 });
+  expect(info.rules).toMatchObject({ mode: 'lifesteal', pvp: true, combatLog: true, elytraCombat: false, border: 2000 });
   await a.press('[data-screen=net-server] [data-action=join]');
   await m.joinByCode(info.id);
   await Promise.all([a.playing(), m.playing()]);
@@ -57,6 +60,26 @@ test('a lifesteal server made in the menus: hearts, the combat timer, the warnin
   for (const p of [a, m]) { await expect(p.page.getByTestId('combat-timer')).toBeVisible(); await expect(p.page.getByTestId('combat-timer')).toContainText(/1\ds/); }
   await expect(m.page.getByTestId('chat-log')).toContainText('You are in combat with Ravi');
   await a.shot('lifesteal-combat'); await m.shot('lifesteal-combat-phone');
+  // Wings do not open now, and it says why; they do when the time is over.
+  const wings = async () => {
+    server.teleport(pa, pa.x, pa.y + 60, pa.z);
+    await expect.poll(() => a.page.evaluate(() => window.__blockbound!.game!.physics.onGround)).toBe(false);
+    await a.page.waitForTimeout(250);
+    await a.page.keyboard.press('Space');
+    await a.page.waitForTimeout(350);
+    return { here: await a.page.evaluate(() => !!window.__blockbound!.game!.physics.gliding), there: pa.gliding };
+  }, ground = pa.y;
+  pa.inventory.armor[1] = { item: 'blockbound:elytra', count: 1 }; pa.sent.invDirty = true;
+  await expect(a.page.getByTestId('wings-timer')).toContainText(/[34]\ds/);
+  await expect(m.page.getByTestId('wings-timer')).toBeHidden(); // no wings to miss
+  expect(await wings()).toEqual({ here: false, there: false });
+  await expect(a.page.locator('.toast, [class*=toast]').first()).toContainText('No elytra in combat');
+  await a.shot('elytra-shut');
+  for (const c of (room as unknown as { clipped: Map<string, { until: number }> }).clipped.values()) c.until = server.tickCount;
+  await expect(a.page.getByTestId('wings-timer')).toBeHidden();
+  expect(await wings()).toEqual({ here: true, there: true });
+  server.teleport(pa, pa.x, ground, pa.z); pa.stats.health = 20;
+  pa.inventory.armor[1] = { ...wear[1] }; pa.sent.invDirty = true;
   // Leaving is warned of, and staying is one press away.
   await m.press('[data-btn=pause]');
   await m.press('[data-action=leave]');

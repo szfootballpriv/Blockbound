@@ -1192,3 +1192,9 @@ body:has(.screen:not(.hidden)) .titles, body:has(.inventory-screen:not(.hidden))
 .gal-film { display: block; width: min(calc(372 * var(--px)), 96vw, calc((100vh - 92 * var(--px)) * 16 / 9)); aspect-ratio: 16 / 9; background: #000; border: var(--px) solid #000; margin-bottom: calc(2 * var(--px)); }
 .gal-acts .btn { margin: calc(1.5 * var(--px)) calc(2 * var(--px)); height: calc(18 * var(--px)); }
 .gal-acts .btn.danger { background-color: #a03c35; color: #fff; }
+
+/* Safari on phones and tablets zooms into a text box whose letters are smaller than 16 px, and stays there: none is, wherever there is a touch screen. */
+@media (any-pointer: coarse) {
+  input:not([type=range]):not([type=color]):not([type=file]):not([type=checkbox]), textarea, select, .chat-paint { font-size: max(calc(8 * var(--px)), 16px) !important; }
+  .sign-board input { font-size: max(calc(9 * var(--s)), 16px) !important; }
+}
