@@ -130,7 +130,8 @@ const SECRET: Room[] = [
 interface Layout { rooms: (Room | null)[]; secret: number; stairs: number }
 function mansion(s: Start): Plan | null {
   const front = turnAt(s.r.nextInt(4)), w = WIDE * CELL + 1, d = DEEP * CELL + 1, a0 = -(w >> 1), flat = new Frame(s.x, 0, s.z, front), foot = flat.box(a0, 0, 0, a0 + w - 1, 0, d - 1), lie = lieOf(s.land, foot, 6);
-  if (lie.wet || lie.hi - lie.lo > 18 || lie.lo < 62 || ([[foot.x0, foot.z0], [foot.x1, foot.z0], [foot.x0, foot.z1], [foot.x1, foot.z1]] as const).some(([x, z]) => BIO_NAME(s.land.biome(x, z)) !== 'dark_forest')) return null;
+  // (The land of version 6 has narrower woods and steeper ground: there Java's rule holds, the wood in the middle and dry land under it.)
+  if (lie.wet || lie.hi - lie.lo > (s.land.below ? 24 : 18) || lie.lo < 62 || !s.land.below && ([[foot.x0, foot.z0], [foot.x1, foot.z0], [foot.x0, foot.z1], [foot.x1, foot.z1]] as const).some(([x, z]) => BIO_NAME(s.land.biome(x, z)) !== 'dark_forest')) return null;
   const y = lie.mid + 1, f = new Frame(s.x, y, s.z, front, s.r.next() < 0.5), floors: Layout[] = [], bag: Room[] = [];
   const next = (): Room => { if (!bag.length) { bag.push(...ROOMS); for (let i = bag.length - 1; i > 0; i--) { const j = s.r.nextInt(i + 1); [bag[i], bag[j]] = [bag[j], bag[i]]; } } return bag.pop()!; };
   for (let n = 0; n < 3; n++) {
@@ -208,6 +209,6 @@ function mansion(s: Start): Plan | null {
 const st2 = (b: Brush, w: Horizontal): number => b.stairs('dark_oak', w);
 
 export const RAIDERS: Kind[] = [
-  { name: 'mansion', spacing: 80, separation: 20, salt: 10387319, triangular: true, biomes: /^(dark_forest|pale_garden)$/, reach: 64, lay: mansion },
-  { name: 'pillager_outpost', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, shuns: ['village', 10], biomes: /^(desert|plains|savanna|snowy_plains|taiga|meadow|windswept_hills|snowy_slopes|jagged_peaks|stony_peaks)$/, now: /^(cherry_grove|desert|frozen_peaks|grove|jagged_peaks|meadow|plains|savanna|snowy_plains|snowy_slopes|stony_peaks|taiga)$/, reach: 40, lay: outpost },
+  { name: 'mansion', spacing: 80, separation: 20, salt: 10387319, triangular: true, biomes: /^(dark_forest|pale_garden)$/, reach: 64, about: 32, lay: mansion },
+  { name: 'pillager_outpost', spacing: 32, separation: 8, salt: 165745296, frequency: 0.2, shuns: ['village', 10], biomes: /^(desert|plains|savanna|snowy_plains|taiga|meadow|windswept_hills|snowy_slopes|jagged_peaks|stony_peaks)$/, now: /^(cherry_grove|desert|frozen_peaks|grove|jagged_peaks|meadow|plains|savanna|snowy_plains|snowy_slopes|stony_peaks|taiga)$/, reach: 40, about: 24, lay: outpost },
 ];

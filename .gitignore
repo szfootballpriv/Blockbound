@@ -6,12 +6,16 @@ playwright-report/
 .DS_Store
 # what tools/ write by default
 /biomes.json
+/kin.txt
+/biomespots.txt
+/newland.txt
 /floating.txt
 /lightperf.txt
 /mobperf.txt
 /worldstats.txt
 /sprites.png
 dist-server/
+.vitest/
 /data/
 /website/
 /sprites.png

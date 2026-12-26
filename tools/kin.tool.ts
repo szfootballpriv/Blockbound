@@ -1,0 +1,6 @@
+import { writeFileSync } from 'node:fs';
+import { test } from 'vitest';
+import { OverworldGenerator } from '../src/world/gen/OverworldGenerator';
+import { KINDS } from '../src/world/gen/structures/kinds';
+/** How many of the places a structure may begin in have one, and how far the nearest is, by seed. OUT. */
+test('kin', () => { const out: string[] = []; for (const seed of (process.env.SEEDS ?? '1234,99').split(',').map(Number)) { const s = new OverworldGenerator(seed, 6).structures!; const row: string[] = []; for (const { name: n, spacing } of KINDS) { const f = s.fields(n)!; if (KINDS.find((k) => k.name === n)!.rings || (process.env.ONLY && !process.env.ONLY.split(',').includes(n))) continue; const R = Math.min(30, Math.ceil(600 / spacing)); let k = 0, near = 1e9; const t0 = performance.now(); for (let z = -R; z <= R; z++) for (let x = -R; x <= R; x++) { const p = f.find(x, z); if (p) { k++; near = Math.min(near, Math.hypot(p.heart[0], p.heart[2])); } } row.push(`${n} ${k}/${(2 * R + 1) ** 2} ${near === 1e9 ? '-' : near.toFixed(0)} (${((performance.now() - t0) / (2 * R + 1) ** 2).toFixed(2)} ms)`); writeFileSync(process.env.OUT ?? 'kin.txt', [...out, row.join('; ')].join('\n')); } out.push(`${seed}: ${row.join('; ')}`); } writeFileSync(process.env.OUT ?? 'kin.txt', out.join('\n')); }, 110_000);

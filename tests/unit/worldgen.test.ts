@@ -63,7 +63,7 @@ describe('terrain generation', () => {
     const g = new OverworldGenerator(seedFromString('blockbound'), CURRENT_GENERATOR);
     const found = new Set<number>();
     const heights: number[] = [];
-    for (let cz = -12; cz <= 12; cz += 2) for (let cx = -12; cx <= 12; cx += 2) {
+    for (let cz = -48; cz <= 48; cz += 8) for (let cx = -48; cx <= 48; cx += 8) {
       const c = g.generate(cx, cz);
       for (const s of c.sections) if (s) for (const id of s) found.add(id);
       heights.push(g.surfaceAt(cx * 16 + 8, cz * 16 + 8));

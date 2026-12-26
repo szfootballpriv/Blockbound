@@ -58,6 +58,11 @@ export interface Kind {
   since?: 6;
   /** How far it reaches from where it begins, in blocks. */
   reach: number;
+  /**
+   * In worlds with Java's own land, which has more hills: how far off it may begin instead, in blocks, in the same biome, where
+   * the place itself will not hold it. (Java builds on any slope.)
+   */
+  about?: number;
   /** Not within so many chunks of another kind. */
   shuns?: [kind: string, chunks: number];
   lay(s: Start): Plan | null;
@@ -101,6 +106,8 @@ export function exploredBy(meta: { generator?: number; dimension: string; explor
   return writeExplored(been);
 }
 
+const ABOUT = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1]] as const;
+
 export class Structures {
   private readonly laid = new Map<string, Placed | null>();
   private readonly nearby = new Map<string, Placed[]>();
@@ -143,7 +150,12 @@ export class Structures {
       const x = at[0] * 16 + 8, z = at[1] * 16 + 8, biome = BIO.biomeById(this.land.biome(x, z)).name.slice('blockbound:'.length), { below } = this.land;
       const right = below ? (k.now ?? k.biomes)?.test(k.deep === undefined ? biome : BIO.biomeById(below(x, k.deep, z)).name.slice('blockbound:'.length)) ?? true : k.biomes?.test(biome) ?? true;
       if (right && !(k.shuns && this.shunned(k.shuns, at[0], at[1])) && !this.seen(x, z)) {
-        const p = k.lay({ x, z, biome, seed: at[2], r: new Random(hashInts(at[2], 0x1a7)), land: this.land });
+        const r = new Random(hashInts(at[2], 0x1a7)), start = { x, z, biome, seed: at[2], r, land: this.land };
+        let p = k.lay(start);
+        if (!p && below && k.about) search: for (const far of [k.about >> 1, k.about]) for (const [a, b] of ABOUT) {
+          const o = { ...start, x: x + a * far, z: z + b * far };
+          if (this.land.biome(o.x, o.z) === this.land.biome(x, z) && (p = k.lay(o))) break search;
+        }
         if (p?.parts.length) out = { ...p, kind: k, name: k.name, box: boxAround(p.parts), key, rank };
       }
     }
@@ -170,9 +182,9 @@ export class Structures {
 
   /** All that is placed of a kind with a start near enough to touch a box. */
   private *around(rank: number, b: Box): Generator<Placed> {
-    const k = this.kinds[rank], f = (v: number) => Math.floor(Math.floor(v / 16) / k.spacing);
+    const k = this.kinds[rank], f = (v: number) => Math.floor(Math.floor(v / 16) / k.spacing), reach = k.reach + (this.land.below ? k.about ?? 0 : 0);
     // Rings are looked up by chunk, as fields of one.
-    for (let rz = f(b.z0 - k.reach); rz <= f(b.z1 + k.reach); rz++) for (let rx = f(b.x0 - k.reach); rx <= f(b.x1 + k.reach); rx++) {
+    for (let rz = f(b.z0 - reach); rz <= f(b.z1 + reach); rz++) for (let rx = f(b.x0 - reach); rx <= f(b.x1 + reach); rx++) {
       const p = this.region(rank, rx, rz);
       if (p) yield p;
     }
@@ -181,8 +193,8 @@ export class Structures {
   private weight(key: string): number { const [, x, z] = key.split(/[|,]/).map(Number); return hashInts(this.land.seed, x, z, 0x9e1); }
   /** As `around`, but as they were laid, and without one of them. */
   private *beside(rank: number, b: Box, but: string): Generator<Placed> {
-    const k = this.kinds[rank], f = (v: number) => Math.floor(Math.floor(v / 16) / k.spacing);
-    for (let rz = f(b.z0 - k.reach); rz <= f(b.z1 + k.reach); rz++) for (let rx = f(b.x0 - k.reach); rx <= f(b.x1 + k.reach); rx++) {
+    const k = this.kinds[rank], f = (v: number) => Math.floor(Math.floor(v / 16) / k.spacing), reach = k.reach + (this.land.below ? k.about ?? 0 : 0);
+    for (let rz = f(b.z0 - reach); rz <= f(b.z1 + reach); rz++) for (let rx = f(b.x0 - reach); rx <= f(b.x1 + reach); rx++) {
       const p = this.lay(rank, rx, rz);
       if (p && p.key !== but) yield p;
     }

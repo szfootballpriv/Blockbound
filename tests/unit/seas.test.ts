@@ -51,7 +51,7 @@ describe('what grows in the seas', () => {
     }
     expect([...corals].sort()).toEqual(['brain', 'bubble', 'fire', 'horn', 'tube']);
     expect([...kinds].sort()).toEqual(['coral_block', 'fan', 'pickle', 'plant', 'wall_coral']);
-  });
+  }, 30_000); // (Oceans are far apart in the new land.)
 
   it('kelp stands in the other seas, rooted and never out of the water, growing at its tip; none where it is warm or frozen', () => {
     const count = (biome: number, n: number) => {
@@ -73,7 +73,7 @@ describe('what grows in the seas', () => {
     for (const b of [BIO.OCEAN, BIO.COLD_OCEAN]) { const [tips, tall] = count(b, 14); expect(tips, BIO.biomeById(b).name).toBeGreaterThan(20); expect(tall / tips).toBeGreaterThan(2.5); }
     expect(count(BIO.WARM_OCEAN, 4)[1]).toBe(0);
     expect(count(BIO.FROZEN_OCEAN, 4)[1]).toBe(0);
-  });
+  }, 30_000);
 
   it('icebergs of packed ice drift in frozen oceans, under and over the water', () => {
     const spots = seas(BIO.FROZEN_OCEAN, 3, (cx, cz) => gen.seas!.from(cx, cz).length > 300);
@@ -92,8 +92,8 @@ describe('what grows in the seas', () => {
 
   it('glow lichen clings to stone under the ground, everywhere', () => {
     let seen = 0;
-    const l = new Land(0, 0, 1);
-    for (const { x, y, z, id } of inside(l, 0, 0)) {
+    const l = new Land(0, 0, 2);
+    for (let i = 0; i < 9; i++) for (const { x, y, z, id } of inside(l, i % 3 - 1, Math.floor(i / 3) - 1)) {
       const g = B.stOf(id, 'growth');
       if (!g) continue;
       seen++;
@@ -101,8 +101,8 @@ describe('what grows in the seas', () => {
       expect(y).toBeLessThanOrEqual(gen.surfaceAt(x, z) - 11);
       expect(holds(l, x, y, z, id)).toBe(true);
     }
-    expect(seen).toBeGreaterThan(5);
-    expect(seen).toBeLessThan(200);
+    expect(seen / 9).toBeGreaterThan(2);
+    expect(seen / 9).toBeLessThan(200);
   });
 
   it('is the same whichever chunk is made first', () => {

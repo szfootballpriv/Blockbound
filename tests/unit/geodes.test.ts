@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import * as B from '../../src/world/blocks';
+import { ICE_CAVES } from '../../src/world/biomes';
 import { MIN_Y, SECTION_ZERO } from '../../src/world/constants';
 import type { GeneratedChunk } from '../../src/world/gen/ChunkGenerator';
 import { GEODE_CHANCE } from '../../src/world/gen/features/geodes';
@@ -26,7 +27,9 @@ function around({ cx, cz, g }: (typeof found)[number]) {
   for (let y = Math.max(MIN_Y, g.y - 8); y <= g.y + 16; y++) for (let z = g.z - 8; z <= g.z + 16; z++) for (let x = g.x - 8; x <= g.x + 16; x++) all.push({ x, y, z, id: get(x, y, z) });
   return { get, all, of: (i: number) => all.filter((b) => b.id === i) };
 }
-const five = found.slice(0, 5).map(around);
+// Those in ice caves have more calcite about them, and other crystals.
+const icy = (g: Geode) => { for (let i = -24; i <= 32; i += 8) for (let k = -24; k <= 32; k += 8) for (let y = -24; y <= 32; y += 4) if (gen.land!.below(g.x + i, g.y + y, g.z + k) === ICE_CAVES) return true; return false; };
+const five = found.filter(({ g }) => !icy(g)).slice(0, 5).map(around);
 
 describe('amethyst geodes', () => {
   it('there is about one for every twenty-four chunks, fewer where caves and seas are, all between y -58 and 30', () => {
@@ -59,7 +62,7 @@ describe('amethyst geodes', () => {
       gem += of(AMETHYST).length; bud += of(BUDDING).length;
       for (const b of all) {
         const c = B.stOf(b.id, 'crystal');
-        if (!c) continue;
+        if (!c || !c.of.includes('amethyst')) continue;
         kinds.set(c.of, (kinds.get(c.of) ?? 0) + 1);
         const [dx, dy, dz] = STEP[c.facing];
         expect(get(b.x - dx, b.y - dy, b.z - dz), `${b.x} ${b.y} ${b.z}`).toBe(BUDDING);

@@ -191,8 +191,8 @@ function igloo(s: Start): Plan | null {
 }
 
 export const TEMPLES: Kind[] = [
-  { name: 'desert_pyramid', spacing: 32, separation: 8, salt: 14357617, biomes: /^desert$/, reach: 40, lay: pyramid },
-  { name: 'jungle_temple', spacing: 32, separation: 8, salt: 14357619, biomes: /^(bamboo_)?jungle$/, reach: 32, lay: jungleTemple },
-  { name: 'witch_hut', spacing: 32, separation: 8, salt: 14357620, biomes: /^swamp$/, reach: 24, lay: witchHut },
-  { name: 'igloo', spacing: 32, separation: 8, salt: 14357618, biomes: /^snowy_(taiga|plains|slopes)$/, reach: 24, lay: igloo },
+  { name: 'desert_pyramid', spacing: 32, separation: 8, salt: 14357617, biomes: /^desert$/, reach: 40, about: 24, lay: pyramid },
+  { name: 'jungle_temple', spacing: 32, separation: 8, salt: 14357619, biomes: /^(bamboo_)?jungle$/, reach: 32, about: 24, lay: jungleTemple },
+  { name: 'witch_hut', spacing: 32, separation: 8, salt: 14357620, biomes: /^swamp$/, reach: 24, about: 20, lay: witchHut },
+  { name: 'igloo', spacing: 32, separation: 8, salt: 14357618, biomes: /^snowy_(taiga|plains|slopes)$/, reach: 24, about: 20, lay: igloo },
 ];

@@ -9,20 +9,20 @@ import { STRUCTURE_LOOT } from '../../src/server/structureLoot';
 import type { GeneratedChunk } from '../../src/world/gen/ChunkGenerator';
 
 /** The first few of a kind near the origin of a world. */
-function some(s: Structures, name: string, want: number, reach = 420, like?: (p: Placed) => boolean): Placed[] {
+function some(s: Structures, name: string, want: number, reach = 720, like?: (p: Placed) => boolean): Placed[] {
   const k = s.kind(name)!, f = s.fields(name)!, out: Placed[] = [];
   if (k.rings) { for (const [x, z] of s.ring(name)) { const p = f.find(x, z); if (p) out.push(p); if (out.length >= want) break; } return out; }
-  const R = Math.min(60, Math.ceil(reach / k.spacing));
+  const R = Math.min(100, Math.ceil(reach / k.spacing));
   for (let r = 0; r <= R; r++) for (let z = -r; z <= r; z++) for (let x = -r; x <= r; x += Math.abs(z) === r ? 1 : Math.max(1, 2 * r)) { const p = f.find(x, z); if (p && (!like || like(p))) { out.push(p); if (out.length >= want) return out; } }
   return out;
 }
 const at = (c: GeneratedChunk, x: number, y: number, z: number): number => { const s = c.sections[(y + 64) >> 4]; return s ? s[((y + 64) & 15) << 8 | (z & 15) << 4 | (x & 15)] : 0; };
 const same = (a: GeneratedChunk, b: GeneratedChunk): boolean => a.sections.every((s, i) => { const t = b.sections[i]; if (!s || !t) return !s?.some((v) => v) && !t?.some((v) => v); return s.every((v, j) => v === t[j]); }) && JSON.stringify(a.left) === JSON.stringify(b.left);
 
-describe('where structures stand', () => {
-  const g = new OverworldGenerator(1234, 5), s = g.structures!;
-  it.each(KINDS.map((k) => [k.name, k] as const))('%s: found, in its biomes, the same for every maker, and apart', (name, k) => {
-    const all = some(s, name, 6), other = new OverworldGenerator(1234, 5).structures!;
+describe.each([5, 6])('where structures stand, version %i', (version) => {
+  const g = new OverworldGenerator(1234, version), s = g.structures!;
+  it.each(KINDS.filter((k) => (k.since ?? 0) <= version).map((k) => [k.name, k] as const))('%s: found, in its biomes, the same for every maker, and apart', (name, k) => {
+    const all = some(s, name, 6), other = new OverworldGenerator(1234, version).structures!;
     expect(all.length).toBeGreaterThan(0);
     // Asked in another order, by a maker that has made nothing else.
     for (const p of [...all].reverse()) {
@@ -44,13 +44,13 @@ describe('where structures stand', () => {
       expect(hit, `${a.name} at ${a.heart} and ${b.name} at ${b.heart}`).toBe(false);
     }
   }, 30000);
-  it('another seed has others', () => { const o = new OverworldGenerator(99, 5).structures!; expect(some(o, 'village', 1)[0]?.heart).not.toEqual(some(s, 'village', 1)[0].heart); });
+  it('another seed has others', () => { const o = new OverworldGenerator(99, version).structures!; expect(some(o, 'village', 1)[0]?.heart).not.toEqual(some(s, 'village', 1)[0].heart); });
 });
 
-describe('what they are made of', () => {
-  it.each(KINDS.map((k) => k.name))('%s: drawn the same whichever chunk comes first, of blocks there are, and its chests know what is in them', (name) => {
+describe.each([5, 6])('what they are made of, version %i', (version) => {
+  it.each(KINDS.filter((k) => (k.since ?? 0) <= version).map((k) => k.name))('%s: drawn the same whichever chunk comes first, of blocks there are, and its chests know what is in them', (name) => {
     Page.lost = 0;
-    const g = new OverworldGenerator(1234, 5), h = new OverworldGenerator(1234, 5), [p] = some(g.structures!, name, 1), [cx, cz] = [Math.floor(p.heart[0] / 16), Math.floor(p.heart[2] / 16)];
+    const g = new OverworldGenerator(1234, version), h = new OverworldGenerator(1234, version), [p] = some(g.structures!, name, 1), [cx, cz] = [Math.floor(p.heart[0] / 16), Math.floor(p.heart[2] / 16)];
     const around: [number, number][] = [];
     for (let z = Math.max(cz - 2, p.box.z0 >> 4); z <= Math.min(cz + 2, p.box.z1 >> 4); z++) for (let x = Math.max(cx - 2, p.box.x0 >> 4); x <= Math.min(cx + 2, p.box.x1 >> 4); x++) around.push([x, z]);
     const first = new Map(around.map(([x, z]) => [`${x},${z}`, g.generate(x, z)]));
@@ -96,10 +96,10 @@ describe('worlds from before', () => {
   it('there is no structure in the versions before without being told', () => { expect((createGenerator('blockbound:overworld', 5, 4) as OverworldGenerator).structures).toBeNull(); });
 });
 
-describe('villages', () => {
+describe.each([5, 6])('villages, version %i', (version) => {
   it.each(['plains', 'desert', 'savanna', 'snowy', 'taiga'])('%s: with beds, work, a bell and people', (kind) => {
     for (const seed of [1234]) {
-      const g = new OverworldGenerator(seed, 5), found = some(g.structures!, 'village', 1, 420, (p) => p.variant === kind);
+      const g = new OverworldGenerator(seed, version), found = some(g.structures!, 'village', 1, version === 5 ? 420 : 900, (p) => p.variant === kind);
       expect(found.length).toBe(1);
       for (const p of found) {
         let beds = 0, folk = 0, bells = 0, work = 0, doors = 0;
