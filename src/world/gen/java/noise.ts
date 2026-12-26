@@ -30,22 +30,11 @@ export class Improved {
     return e + w * (c + v * (d - c) - e);
   }
 }
-function grad(h: number, x: number, y: number, z: number): number {
-  switch (h & 15) {
-    case 0: case 12: return x + y;
-    case 1: case 14: return y - x;
-    case 2: return x - y;
-    case 3: return -x - y;
-    case 4: return x + z;
-    case 5: return z - x;
-    case 6: return x - z;
-    case 7: return -x - z;
-    case 8: return y + z;
-    case 9: case 13: return z - y;
-    case 10: return y - z;
-    default: return -y - z;
-  }
-}
+/** The twelve directions of Perlin's gradients (and four again), as numbers: quicker than asking which one it is. */
+export const GX = Float64Array.of(1, -1, 1, -1, 1, -1, 1, -1, 0, 0, 0, 0, 1, 0, -1, 0);
+export const GY = Float64Array.of(1, 1, -1, -1, 0, 0, 0, 0, 1, -1, 1, -1, 1, -1, 1, -1);
+export const GZ = Float64Array.of(0, 0, 0, 0, 1, 1, -1, -1, 1, 1, -1, -1, 0, 1, 0, -1);
+export function grad(h: number, x: number, y: number, z: number): number { h &= 15; return GX[h] * x + GY[h] * y + GZ[h] * z; }
 /** Java keeps the numbers it asks its noises for small. */
 const wrap = (v: number): number => v - Math.floor(v / 33554432 + 0.5) * 33554432;
 

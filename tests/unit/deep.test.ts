@@ -90,6 +90,9 @@ describe('the ground down to y -64', () => {
   it('is pinned: a change to it needs a new version', () => {
     // (Worlds of version 5, which people play in, must go on as they began.)
     expect(SEEDS.map((s) => hashSections(new OverworldGenerator(s, 5).generate(2, 3).sections).toString(16))).toMatchSnapshot();
+    // Version 6, everywhere: hills, sea, a wood, a desert, ice spikes, badlands, and each of the biomes of the caves.
+    const g = new OverworldGenerator(2026, 6);
+    expect([[2, 3], [6, -18], [48, -87], [-216, -213], [192, -84], [-243, -195], [68, -68], [-176, 76], [-44, 220], [120, -36], [116, -76]].map(([x, z]) => hashSections(g.generate(x, z).sections).toString(16)).join(' ')).toMatchSnapshot();
   });
 });
 

@@ -1,3 +1,4 @@
+import { grad } from './java/noise';
 import { AIR, LAVA, WATER } from '../blocks';
 import { MAX_Y, MIN_Y, SEA_LEVEL } from '../constants';
 import { hash4 } from './proto';
@@ -42,13 +43,6 @@ class Perlin {
     const ab = a + (b - a) * u, cd = c + (d - c) * u, ef = e + (f - e) * u, gh = g + (h - g) * u;
     const lo = ab + (cd - ab) * v, hi = ef + (gh - ef) * v;
     return lo + (hi - lo) * w;
-  }
-}
-function grad(h: number, x: number, y: number, z: number): number {
-  switch (h & 15) {
-    case 0: case 12: return x + y; case 1: case 14: return y - x; case 2: return x - y; case 3: return -x - y;
-    case 4: return x + z; case 5: return z - x; case 6: return x - z; case 7: return -x - z;
-    case 8: return y + z; case 9: case 13: return z - y; case 10: return y - z; default: return -y - z;
   }
 }
 
