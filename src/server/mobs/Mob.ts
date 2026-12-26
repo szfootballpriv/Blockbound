@@ -7,7 +7,7 @@ import { carryInBubbles } from '../../world/bubbles';
 import { onSnow, snowBoots, CLIMBABLE, STUCK, groundSlipperiness, groundSpeed, jumpFactor, onSlime, slideDown, isInLava, isInWater, moveBox, collectCollisions, stuckIn, type MovingBody } from '../../player/physics';
 import { COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, SHEEP_WOOL_COLOURS, type SheepColour } from '../../world/blocks';
 import {
-  EQUIP_SLOTS, KNEEL_DROP, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
+  EQUIP_SLOTS, KNEEL_DROP, familyOf, seatOffset, MOBS, MOB_AGGRESSIVE, MOB_ANGRY, MOB_BABY, MOB_CLIMBING, MOB_CONVERTING, MOB_DRAWING, MOB_INTERESTED, MOB_INVISIBLE, MOB_ON_FIRE,
   MOB_SHEARED, MOB_SITTING, MOB_TAME, MOB_WET, MOB_CROUCHING, MOB_SLEEPING, MOB_FACEPLANTED, MOB_POUNCING, MOB_SPRINTING, MOB_LYING, MOB_FLYING, MOB_STANDING, MOB_ROLLED, type PandaGene, MOB_EATING, MOB_SCARED, MOB_SWIMMING, MOB_DANCING,
   type EquipSlot, type MobDef, type MobType,
   sizeFactor, slimeSize,
@@ -270,6 +270,8 @@ export class Mob implements MovingBody {
   /** Ticks spent in powder snow, and frozen through in it. */
   frozen = 0;
   coldTicks = 0;
+  /** What the pace it comes on at adds to a thrust of its spear. */
+  thrust = 0;
   air = 300;
   fallDistance = 0;
   age = 0;
@@ -680,8 +682,8 @@ export class Mob implements MovingBody {
   get usesLadders(): boolean { return this.type === 'villager'; }
   get canOpenDoors(): boolean { return this.canBreakDoors || this.type === 'villager' || this.type === 'vindicator'; }
   get width(): number { return (this.baby ? this.def.width * this.def.babyScale : this.def.width) * sizeFactor(this.type, this.variant, this.puff); }
-  get height(): number { return (this.def.height - (this.type === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
-  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (this.type === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
+  get height(): number { return (this.def.height - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP : 0)) * (this.baby ? this.def.babyScale : 1) * sizeFactor(this.type, this.variant, this.puff); }
+  get eyeY(): number { return this.y + (this.baby ? this.def.eyeHeight * this.def.babyScale : this.def.eyeHeight) * sizeFactor(this.type, this.variant, this.puff) - (familyOf(this.type) === 'camel' && this.sitting ? KNEEL_DROP * (this.baby ? 0.5 : 1) : 0); }
   /**
    * Movement speed attribute: baby zombies get +50% (vanilla
    * SPEED_MODIFIER_BABY), speed and slowness scale it.
@@ -754,6 +756,7 @@ export class Mob implements MovingBody {
   get attackDamage(): number {
     const st = this.equipment.mainhand;
     const weapon = st ? Math.max(0, (getItem(st.item)?.tool?.attackDamage ?? 1) - 1) : 0;
+    if (this.thrust > 0) return this.def.attack + this.thrust;
     const fx = this.effects.size ? attackBonus((id) => this.effects.get(id)) : 0;
     // vanilla Goat.ageBoundaryReached: a kid butts for 1.
     const base = this.type === 'goat' && this.baby ? 1 : this.type === 'pufferfish' ? 1 + this.puff : this.def.family === 'slime' ? slimeSize(this.variant) + (this.type === 'magma_cube' ? 2 : 0) : (this.blow ?? this.def.attack) * (this.def.wild && this.baby ? 0.5 : 1) * (this.special ? 2 : 1);
@@ -840,6 +843,12 @@ export class Mob implements MovingBody {
   positionOnVehicle(): void {
     const v = this.vehicle;
     if (!v) return;
+    if ((v.def.mount?.seats ?? 1) > 1) {
+      const s = v.seatAt(Math.max(0, v.passengers.indexOf(this)));
+      this.x = s.x; this.y = s.y + this.def.ridingOffset * (this.baby ? 0.5 : 1); this.z = s.z;
+      this.vx = v.vx; this.vy = v.vy; this.vz = v.vz; this.onGround = v.onGround; this.fallDistance = 0;
+      return;
+    }
     const seat = v.def.seatHeight * (v.baby ? 0.5 : 1);
     const back = v.def.seatBack * (v.baby ? 0.5 : 1);
     const offset = this.def.ridingOffset * (this.baby ? 0.5 : 1);

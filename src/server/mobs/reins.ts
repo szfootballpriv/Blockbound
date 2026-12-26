@@ -1,6 +1,7 @@
 import { CRAFTS, type CraftType } from '../../mobs/crafts';
 import type { Mob, RideInput } from './Mob';
 import { kneelTo, rear, tickGait, tickRear } from './stance';
+import { familyOf } from '../../mobs/defs';
 
 /** A tick of the rider's keys, numbered by who sends it from afar, with a jump let go then (0-100). */
 export interface ReinInput extends RideInput { n?: number; leap?: number }
@@ -22,7 +23,7 @@ export const newReins = (): Reins => ({ queue: [], n: 0, steps: 2, silent: 0 });
 export function takeInput(m: Mob, r: ReinInput): void {
   m.rideInput = r;
   if (m.lifeless) return;
-  if (m.type === 'camel' && m.sitting && m.ridden && r.forward > 0) kneelTo(m, false);
+  if (familyOf(m.type) === 'camel' && m.sitting && m.ridden && r.forward > 0) kneelTo(m, false);
   if (r.leap !== undefined && Number.isFinite(r.leap) && m.ridden) {
     const c = Math.max(0, Math.min(100, r.leap));
     m.leap = c >= 90 ? 1 : 0.4 + 0.4 * c / 90;
@@ -44,7 +45,7 @@ export function wouldLead(m: Mob): boolean {
 
 /** What wears off with each step of a mount: rearing, kneeling, the breath a dash costs. */
 export function tickPose(m: Mob): void {
-  if (m.type === 'camel') tickGait(m); else if (m.steed && m.type !== 'strider' && m.type !== 'happy_ghast') tickRear(m);
+  if (familyOf(m.type) === 'camel') tickGait(m); else if (m.steed && m.type !== 'strider' && m.type !== 'happy_ghast') tickRear(m);
 }
 
 /** A tick of the server for a mount: `step` as often as its rider has asked for by now. */

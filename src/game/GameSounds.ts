@@ -103,7 +103,7 @@ export class GameSounds {
     if (what === 'step') {
       if (type === 'strider' && B.FLUID_KIND[w.getBlockOr(bx, Math.floor(m.y + 0.1), bz, B.AIR)]) { this.of(m, 'entity.strider.step_lava', 0.6, own, 0.1); return; }
       const under = below(), s = mobStep(m, WOOD[under] === 1);
-      if (familyOf(type) === 'horse' && type !== 'skeleton_horse' && force > 0.2) {
+      if (familyOf(type) === 'horse' && !MOBS[type].undead && force > 0.2) {
         // vanilla AbstractHorse.playGallopSound: hooves at a run, and a snort one time in ten.
         this.of(m, 'entity.horse.gallop', 0.3, own, 0.1);
         if (type === 'horse' && Math.random() < 0.1) this.of(m, 'entity.horse.breathe', 0.6, own, 0.1);
@@ -125,7 +125,7 @@ export class GameSounds {
         return;
       }
       if (force < 1.2) return;
-      const thud = familyOf(type) === 'horse' && type !== 'skeleton_horse' ? 'entity.horse.land' : type === 'armadillo' ? 'entity.armadillo.land' : null;
+      const thud = familyOf(type) === 'horse' && !MOBS[type].undead ? 'entity.horse.land' : type === 'armadillo' ? 'entity.armadillo.land' : null;
       if (thud) this.of(m, thud, 0.4, own, 0.1);
       const under = below();
       if (force > 3 && under !== B.AIR) { const b = blockSounds(under); this.play(b.fall, { x: m.x, y: m.y, z: m.z, volume: b.volume * 0.5, pitch: b.pitch * 0.75, category: mobCategory(type) }); }

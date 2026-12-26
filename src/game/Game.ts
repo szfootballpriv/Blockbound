@@ -382,6 +382,7 @@ export class Game {
       this.particles.explosion(x, y + 2, z, 4, true);
       for (let i = 0; i < 60; i++) this.particles.portal(x + (Math.random() - 0.5) * 6, y + Math.random() * 4, z + (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, true);
     };
+    this.mobs.onMirror = (x, y, z) => this.ear.play('entity.illusioner.mirror_move', { x, y: y + 1, z, volume: 1, pitch: 1, category: 'hostile' });
     this.mobs.onNectar = (x, y, z) => this.particles.honey(x, y, z, false);
     // vanilla Wolf.tick: up to 7 splashes a tick around a wolf shaking itself dry.
     this.mobs.onShake = (x, y, z, w) => {

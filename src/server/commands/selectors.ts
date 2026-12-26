@@ -45,7 +45,7 @@ export const ENTITY_TYPES: readonly string[] = [...new Set(['player', ...BODY_TY
 const TYPE_TAGS: Record<string, (t: string) => boolean> = {
   arrows: (t) => t === 'arrow' || t === 'spectral_arrow',
   skeletons: (t) => /^(skeleton|stray|bogged|parched|wither_skeleton|skeleton_horse)$/.test(t),
-  zombies: (t) => /^(zombie|husk|frostbite|drowned|zombie_villager|zombified_piglin|zoglin|zombie_horse)$/.test(t),
+  zombies: (t) => /^(zombie|husk|frostbite|drowned|zombie_villager|zombified_piglin|zoglin|zombie_horse|zombie_nautilus|camel_husk)$/.test(t),
   undead: (t) => TYPE_TAGS.skeletons(t) || TYPE_TAGS.zombies(t) || t === 'phantom',
   minecarts: (t) => t.endsWith('minecart'),
   boats: (t) => t.endsWith('_boat') || t === 'submarine',

@@ -10,10 +10,10 @@ export interface Speaker { type: MobType; flags: number; extra?: MobExtra | null
 export interface Said { name: SoundName; volume: number; pitch: number; spread: number }
 
 /** Mobs whose sounds go by another name than their own. */
-const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish' };
+const ALIAS: Partial<Record<MobType, string>> = { trader_llama: 'llama', pufferfish: 'puffer_fish', giant: 'hostile' };
 /** vanilla getSoundVolume. */
 const LOUD: Partial<Record<MobType, number>> = {
-  warden: 4, wither: 4, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
+  warden: 4, wither: 4, zombie_horse: 0.8, ghast: 5, cow: 0.4, horse: 0.8, donkey: 0.8, mule: 0.8, skeleton_horse: 0.8, llama: 0.8, trader_llama: 0.8, squid: 0.4, glow_squid: 0.4, cod: 0.4, salmon: 0.4, tropical_fish: 0.4, pufferfish: 0.4, tadpole: 0.4, bat: 0.1, bee: 0.6,
   happy_ghast: 2, elephant: 2, lion: 1.5, tiger: 1.3, hippo: 1.4, bear: 1.2, gorilla: 1.2, bison: 1.2, crocodile: 1.2, rhino: 1.3, jaguar: 1.2, orca: 2, eagle: 2.5, blue_whale: 5,
 };
 /** The young that have a voice of their own; other young speak half as high again (vanilla getVoicePitch). */
@@ -22,7 +22,7 @@ const YOUNG: Partial<Record<MobType, SoundName>> = {
   horse: 'entity.baby_horse.ambient', piglin: 'entity.baby_piglin.ambient', villager: 'entity.baby_villager.ambient', polar_bear: 'entity.polar_bear.ambient_baby', happy_ghast: 'entity.ghastling.ambient',
 };
 /** Those that say nothing of themselves (vanilla has no ambient sound for them; a bee hums, a slime slaps). */
-export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['iron_golem', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
+export const QUIET: ReadonlySet<MobType> = new Set<MobType>(['giant', 'iron_golem', 'creeper', 'bee', 'slime', 'magma_cube', 'armadillo', 'frog', 'tadpole']);
 
 const small = (s: Speaker) => slimeSize(s.extra?.variant) <= 1 ? '_small' : '';
 export const mobKey = (type: MobType): string => ALIAS[type] ?? type;
@@ -136,7 +136,7 @@ export function mobSays(s: Speaker, ev: MobEvent, r: () => number = Math.random)
     case 'shake': return plain('entity.wolf.shake', 1, own, 0.2);
     case 'blink': return type === 'shulker' ? [] : plain('entity.enderman.teleport'); // (a shulker's comes from the server)
     case 'cure': return plain('entity.zombie_villager.cure', 1 + r(), r() * 0.7 + 0.3);
-    case 'fed': return plain(mine('eat') ?? 'entity.generic.eat', type === 'llama' || type === 'camel' ? 1 : 0.8, own, 0.2);
+    case 'fed': return plain(mine('eat') ?? 'entity.generic.eat', type === 'llama' || familyOf(type) === 'camel' ? 1 : 0.8, own, 0.2);
     case 'eatItem': if (type === 'blue_whale') return []; return plain(mine('eat') ?? 'entity.generic.eat', 1, own, 0.2);
     case 'tameFail': return plain(mine('angry'), volume, own, 0.2);
     // Traders: the hum of a bargain struck (a villager's comes from the server), the grunt of one refused, and each trade at its own bench.
@@ -169,7 +169,7 @@ export const mobSwim = (type: MobType): SoundName | null => (familyOf(type) === 
 export function mobTurns(type: MobType, was: number, is: number, puffWas = 0, puffIs = 0): SoundName | null {
   const on = (f: number) => !(was & f) && (is & f) !== 0, off = (f: number) => (was & f) !== 0 && !(is & f);
   if (type === 'armadillo') return on(MOB_ROLLED) ? 'entity.armadillo.roll' : off(MOB_ROLLED) ? 'entity.armadillo.unroll_finish' : null;
-  if (type === 'camel') return on(MOB_SITTING) ? 'entity.camel.sit' : off(MOB_SITTING) ? 'entity.camel.stand' : null;
+  if (familyOf(type) === 'camel') { const v = mobKey(type) as 'camel'; return on(MOB_SITTING) ? `entity.${v}.sit` : off(MOB_SITTING) ? `entity.${v}.stand` : null; }
   if (type === 'pufferfish') return puffIs > puffWas ? 'entity.puffer_fish.blow_up' : puffIs < puffWas ? 'entity.puffer_fish.blow_out' : null;
   if (type === 'goat') return null;
   if (type === 'piglin') return on(MOB_DRAWING) ? 'item.crossbow.loading_start' : null;

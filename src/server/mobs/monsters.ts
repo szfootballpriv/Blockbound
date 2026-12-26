@@ -1,5 +1,6 @@
 import { COLLISION, DOOR_STATE, FLUID_KIND, FLUID_WATER } from '../../world/blocks';
 import { familyOf } from '../../mobs/defs';
+import { CHARGE_AGAIN, CHARGE_HURTS, SPEAR_REACH, getItem, type ChargeInfo } from '../../inventory/items';
 import type { Mob } from './Mob';
 import {
   AvoidEntityGoal, FloatGoal, Goal, LookAtPlayerGoal, RandomLookAroundGoal, StrollGoal, JUMP, LOOK, MOVE, TARGET,
@@ -610,6 +611,70 @@ export class DrownedSwimUpGoal extends Goal {
   }
 }
 
+/**
+ * With a spear in hand it lowers it ten blocks off and runs, or rides, at
+ * its target and past it; the faster they meet the worse the thrust. Then it
+ * goes off a way and comes again (vanilla SpearUseGoal and KineticWeapon,
+ * whose thresholds are a fifth for mobs).
+ */
+export class SpearChargeGoal extends Goal {
+  readonly flags = MOVE | LOOK;
+  private phase: 'near' | 'charge' | 'off' = 'near';
+  private left = 0;
+  private repath = 0;
+  private met = -99;
+  private past: { x: number; z: number }[] = [];
+  private aim = { x: 0, z: 0 };
+  private spear(): ChargeInfo | null { const t = this.m.held && getItem(this.m.held)?.tool; return t && t.kind === 'spear' ? t.charge ?? null : null; }
+  canUse(): boolean { return !!this.spear() && !!targetOf(this.m, this.env); }
+  canContinue(): boolean { return this.canUse(); }
+  start(): void { this.phase = 'near'; this.repath = 0; this.past = []; this.m.aggressive = true; }
+  stop(): void { this.m.drawTicks = -1; this.m.aggressive = false; this.m.thrust = 0; this.m.stopNavigation(); if (!targetOf(this.m, this.env)) this.m.target = null; }
+  tick(): void {
+    const m = this.m, p = targetOf(m, this.env), info = this.spear();
+    if (!p || !info) return;
+    const dx = p.x - m.x, dz = p.z - m.z, d = Math.hypot(dx, dz), sees = this.env.canSee(m, p.x, p.eyeY, p.z);
+    this.past.push({ x: m.x, z: m.z });
+    if (this.past.length > 4) this.past.shift();
+    if (this.phase !== 'off') m.lookAt(p.x, p.eyeY, p.z, 30 * DEG, 30 * DEG);
+    if (this.phase === 'near') {
+      m.drawTicks = -1;
+      if (d < 10 && sees && Math.abs(p.y - m.y) < 4) { this.phase = 'charge'; this.left = info.delay + info.hurts; m.drawTicks = 0; this.repath = 0; return; }
+      if (--this.repath <= 0) { this.repath = 10; m.navigateTo(this.env.world, p.x, p.y, p.z, 1); }
+      return;
+    }
+    if (this.phase === 'charge') {
+      m.drawTicks++;
+      // At them while they are before it, then on past where they were.
+      if (d > 2.5) this.aim = { x: p.x + dx / d * 5, z: p.z + dz / d * 5 };
+      if (--this.repath <= 0) { this.repath = 5; if (!m.navigateTo(this.env.world, this.aim.x, p.y, this.aim.z, 1)) m.navigateTo(this.env.world, p.x, p.y, p.z, 1); }
+      if (m.drawTicks >= info.delay && m.age - this.met >= CHARGE_AGAIN && sees && d <= SPEAR_REACH - 1.5 && this.past.length > 1 && Math.abs(p.y - m.y) < 3) {
+        const o = this.past[0], n = 20 / (this.past.length - 1), speed = ((m.x - o.x) * dx + (m.z - o.z) * dz) / Math.max(0.1, d) * n;
+        if (speed >= CHARGE_HURTS * 0.2) {
+          this.met = m.age;
+          m.thrust = Math.floor(speed * info.multiplier) || 0.001;
+          m.swingTime = 6;
+          this.env.event(m, 'attack');
+          this.env.attack(m, p);
+          m.thrust = 0;
+          this.away(p);
+          return;
+        }
+      }
+      if (--this.left <= 0) this.away(p);
+      return;
+    }
+    m.drawTicks = -1;
+    if (--this.left <= 0 || (!m.navigating && this.left < 50)) { this.phase = 'near'; this.repath = 0; }
+  }
+  /** Off again, on past them if it can. */
+  private away(p: MobPlayer): void {
+    const m = this.m, w = Math.atan2(m.z - p.z, m.x - p.x) + (this.env.rand() - 0.5) * 1.6;
+    this.phase = 'off'; this.left = 60; m.drawTicks = -1;
+    for (const r of [10, 7, 4]) if (m.navigateTo(this.env.world, p.x + Math.cos(w) * r, m.y, p.z + Math.sin(w) * r, 1)) return;
+  }
+}
+
 /** The goals of each monster, with vanilla priorities and speeds. */
 /** Wolves near a skeleton, which runs from them (vanilla AbstractSkeleton AvoidEntityGoal<Wolf>). */
 function* wolvesNear(m: Mob, env: MobEnv): Generator<MobPlayer> {
@@ -634,7 +699,8 @@ export function registerMonsters(m: Mob, env: MobEnv, goals: GoalSelector, targe
     case 'zombie':
       // Undead: no FloatGoal, zombies sink and walk along the bottom.
       goals.add(1, new BreakDoorGoal(m, env));
-      goals.add(2, new MeleeAttackGoal(m, env, 1, false));
+      goals.add(2, new SpearChargeGoal(m, env));
+      goals.add(3, new MeleeAttackGoal(m, env, 1, false));
       goals.add(7, new StrollGoal(m, env, 1));
       goals.add(8, new LookAtPlayerGoal(m, env, 8));
       goals.add(8, new RandomLookAroundGoal(m, env));

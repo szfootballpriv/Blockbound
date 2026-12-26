@@ -5,7 +5,7 @@ import { FACE_UP, TILE_NAMES } from '../../src/engine/tiles';
 import { lootFor } from '../../src/interaction/breaking';
 import { findCraftingRecipe, findSmeltingRecipe, fuelTicks } from '../../src/inventory/recipes';
 import { getItem } from '../../src/inventory/items';
-import { MOB_TYPES } from '../../src/mobs/defs';
+import { EGG_TYPES, MOB_TYPES } from '../../src/mobs/defs';
 import { findPath } from '../../src/server/mobs/pathfinding';
 import { Random } from '../../src/world/gen/random';
 import type { ClientMessage } from '../../src/game/protocol';
@@ -263,7 +263,9 @@ describe('dyes and wool', () => {
 
 describe('spawn eggs', () => {
   it('exist for every mob, each with its own icon', () => {
-    for (const t of MOB_TYPES) {
+    // (Vanilla has none for illusioners and giants.)
+    expect(MOB_TYPES.filter((t) => !EGG_TYPES.includes(t))).toEqual(['illusioner', 'giant']);
+    for (const t of EGG_TYPES) {
       expect(getItem(`blockbound:${t}_spawn_egg`)?.spawns).toBe(t);
       expect(TILE_NAMES).toContain(`${t}_spawn_egg`);
     }

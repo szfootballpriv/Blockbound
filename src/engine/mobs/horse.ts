@@ -8,7 +8,7 @@ import { grain, hash3, mix, mul, noise3, shade } from './animals';
  * mount wears - saddle with stirrups, bridle, reins, saddlebag chests - as
  * parts that are hidden until it has them.
  */
-export type HorseKind = 'horse' | 'donkey' | 'mule' | 'skeleton_horse';
+export type HorseKind = 'horse' | 'donkey' | 'mule' | 'skeleton_horse' | 'zombie_horse';
 
 const EYE: RGB = [18, 14, 12];
 const LEATHER: RGB = [124, 70, 34], LEATHER_DARK: RGB = [74, 38, 20], LEATHER_LIGHT: RGB = [164, 102, 54], METAL: RGB = [188, 190, 196];
@@ -139,6 +139,7 @@ const patch = (p: [number, number, number], seed: number, scale = 5.5) => noise3
 
 export function horseModel(kind: HorseKind, colour: HorseColour = 'chestnut', marking: HorseMarking = 'none'): ModelDef {
   if (kind === 'skeleton_horse') return { parts: parts(kind), paint: (part, cube, face, u, v, w, h, p) => tack(part, cube, face, u, v, w, h, p) ?? (isTack(part) ? null : bones(part, cube, face, u, v, w, h, p)) };
+  if (kind === 'zombie_horse') return deadHorse(horseModel('horse', 'gray', 'none'));
   const coat = kind === 'donkey' ? DONKEY : kind === 'mule' ? MULE : COATS[colour];
   const wild = kind !== 'horse';
   return {
@@ -207,6 +208,28 @@ export function horseModel(kind: HorseKind, colour: HorseColour = 'chestnut', ma
       }
       if (kind === 'horse') c = mark(marking, part, cube, face, u, v, w, h, p, c);
       return grain(shade(c, face, u, v, w, h, 0.1), p, 0.045);
+    },
+  };
+}
+
+const DEAD: RGB = [92, 128, 78], GONE: RGB = [62, 86, 54], RAW: RGB = [122, 62, 58], BONE: RGB = [206, 200, 178], WEED: RGB = [46, 62, 40];
+/** A horse long dead and still on its feet: green hide, raw where it tore, a mane like pondweed. */
+function deadHorse(live: ModelDef): ModelDef {
+  return {
+    parts: live.parts,
+    paint(part, cube, face, u, v, w, h, p) {
+      const c = live.paint(part, cube, face, u, v, w, h, p) as RGB | null;
+      if (!c || isTack(part)) return c;
+      const light = Math.min(1.35, 0.5 + (c[0] * 0.4 + c[1] * 0.4 + c[2] * 0.2) / 190), side = face === 'left' || face === 'right';
+      if (part === 'head' && cube === 1 && side && v === 2) { const fore = face === 'right' ? w - 1 - u : u; if (fore === 1) return [186, 60, 44]; if (fore === 2) return [30, 24, 20]; }
+      if (part === 'tail' || (part === 'head' && cube >= 3)) return hash3(Math.floor(p[0] * 2), Math.floor(p[1]), Math.floor(p[2] * 2), 411) > 0.86 ? null : grain(mul(WEED, light), p, 0.16, 412);
+      const n = noise3(p[0], p[1], p[2], 2.7, 413), tear = noise3(p[0] + 9, p[1], p[2], 2.2, 414);
+      if (tear > 0.72 && face !== 'bottom') {
+        if (part === 'body' && side && tear > 0.78) return Math.floor(p[2] + 40) % 2 === 0 ? grain(BONE, p, 0.08, 415) : [44, 24, 24];
+        return grain(mul(RAW, light), p, 0.14, 416);
+      }
+      if (part.startsWith('leg') && p[1] < 2) return c;
+      return grain(mul(mix(DEAD, GONE, Math.max(0, n - 0.35) * 1.7), light), p, 0.1, 417);
     },
   };
 }

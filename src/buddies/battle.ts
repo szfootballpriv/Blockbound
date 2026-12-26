@@ -13,7 +13,7 @@ const { abs, floor, hypot, max, min } = Math;
 /** Whom one had better leave alone, unless they began it or somebody says so. */
 const LEAVE = new Set(['enderman', 'zombified_piglin', 'piglin', 'warden', 'ender_dragon', 'end_crystal', 'shulker_bullet', 'silverfish', 'wither']);
 /** Monsters that shoot: they are come at from the side, behind a shield, or shot back at. */
-const SHOOTERS = new Set(['skeleton', 'stray', 'bogged', 'parched', 'frostbite', 'pillager', 'witch', 'blaze', 'ghast', 'guardian', 'elder_guardian', 'breeze', 'shulker', 'evoker', 'wither']);
+const SHOOTERS = new Set(['skeleton', 'stray', 'bogged', 'parched', 'frostbite', 'pillager', 'witch', 'blaze', 'ghast', 'guardian', 'elder_guardian', 'breeze', 'shulker', 'evoker', 'illusioner', 'wither']);
 const FLYERS = new Set(['ghast', 'phantom', 'blaze', 'vex', 'ender_dragon', 'wither']);
 
 export type Foe = Mob;

@@ -43,7 +43,8 @@ export function newMount(type: MobType, rand: Rand): MountData {
   switch (type) {
     case 'horse': return { ...base, health: randomHealth(rand), speed: randomSpeed(rand), jump: randomJump(rand) };
     case 'skeleton_horse': return { ...base, health: 15, speed: 0.2, jump: randomJump(rand) };
-    case 'camel': return { ...base, health: 32, speed: 0.09, jump: 0.42 };
+    case 'zombie_horse': return { ...base, health: 25, speed: 0.2, jump: randomJump(rand) };
+    case 'camel': case 'camel_husk': return { ...base, health: 32, speed: 0.09, jump: 0.42 };
     case 'happy_ghast': return { ...base, health: 20, speed: 0.05, jump: 0 };
     case 'strider': return { ...base, health: 20, speed: 0.175, jump: 0 };
     // vanilla Llama.setRandomStrength: 1-3, or up to 5 one time in 25.
@@ -73,7 +74,7 @@ export const randomLlama = (rand: Rand): string => LLAMA_COLOURS[int(rand, LLAMA
 /** Give a foal what it has from its parents (vanilla Horse.getBreedOffspring and setOffspringAttributes). */
 export function inheritHorse(child: Mob, a: Mob, b: Mob, rand: Rand): void {
   const m = child.steed, p = a.steed, q = b.steed;
-  if (!m || !p || !q || child.type === 'camel' || child.type === 'strider' || child.type === 'happy_ghast') return;
+  if (!m || !p || !q || familyOf(child.type) === 'camel' || child.type === 'strider' || child.type === 'happy_ghast') return;
   if (child.type === 'llama' || child.type === 'trader_llama') {
     // vanilla Llama.getBreedOffspring: as strong as either parent at best, and now and then a little stronger.
     m.strength = Math.min(5, int(rand, Math.max(p.strength, q.strength)) + 1 + (rand() < 0.03 ? 1 : 0));
@@ -92,7 +93,7 @@ export function inheritHorse(child: Mob, a: Mob, b: Mob, rand: Rand): void {
 
 /** May these two have a foal (vanilla canMate and canParent: tamed, unridden and in full health; a horse and a donkey have a mule)? */
 export function horsesMate(a: Mob, b: Mob): boolean {
-  const fits = (m: Mob) => m.alive && !m.baby && m.broken && !m.isVehicle && !m.vehicle && m.inLove > 0 && m.health >= m.maxHealth && m.type !== 'mule' && m.type !== 'skeleton_horse';
+  const fits = (m: Mob) => m.alive && !m.baby && m.broken && !m.isVehicle && !m.vehicle && m.inLove > 0 && m.health >= m.maxHealth && m.type !== 'mule' && !m.def.undead;
   const kin = a.type === b.type || (familyOf(a.type) === 'horse' && familyOf(b.type) === 'horse');
   return a !== b && kin && fits(a) && fits(b);
 }
@@ -132,8 +133,8 @@ export function mountBusy(m: Mob): boolean {
 export function tickMount(m: Mob, env: MobEnv): void {
   if (m.type === 'strider' || m.type === 'happy_ghast') return;
   if (Math.floor(env.rand() * 900) === 0 && m.health < m.maxHealth) { m.health = Math.min(m.maxHealth, m.health + 1); m.extraVersion++; }
-  if (m.type === 'camel') return;
-  if (m.type !== 'skeleton_horse' && !m.noAi) {
+  if (familyOf(m.type) === 'camel') return;
+  if (!m.def.undead && !m.noAi) {
     if (!m.eating && !m.isVehicle && !m.standing && Math.floor(env.rand() * 300) === 0
       && env.world.getBlockOr(Math.floor(m.x), Math.floor(m.y) - 1, Math.floor(m.z), AIR) === GRASS_BLOCK) { m.eating = true; m.grazeTime = 0; if (familyOf(m.type) === 'horse') env.sound(m, 'entity.horse.eat', 0.6); }
     if (m.eating && (++m.grazeTime > 50 || m.isVehicle)) { m.eating = false; m.grazeTime = 0; }
@@ -148,15 +149,17 @@ const FOODS: Record<string, [heal: number, grow: number, temper: number]> = {
 /** Llamas (vanilla Llama.handleEating) and camels eat their own. */
 const LLAMA_FOODS: typeof FOODS = { wheat: [2, 10, 3], hay_block: [10, 90, 6] };
 const CAMEL_FOODS: typeof FOODS = { cactus: [2, 10, 0] };
+/** What the dead ones eat: it heals them, and a zombie horse comes round by it. */
+const HUSK_FOODS: typeof FOODS = { rabbit_foot: [2, 10, 0] }, ZOMBIE_FOODS: typeof FOODS = { red_mushroom: [3, 60, 3] };
 
 /** Feed it (vanilla fedFood): false when it has no use for the food now. */
 export function feedMount(m: Mob, item: string, playerId: string, env: MobEnv, grow: (m: Mob, seconds: number) => void, love: (m: Mob, playerId: string) => void): boolean {
   const llama = familyOf(m.type) === 'llama', max = m.def.mount!.temper;
-  const f = (llama ? LLAMA_FOODS : m.type === 'camel' ? CAMEL_FOODS : FOODS)[item.replace('blockbound:', '')];
+  const f = (llama ? LLAMA_FOODS : m.type === 'camel_husk' ? HUSK_FOODS : m.type === 'zombie_horse' ? ZOMBIE_FOODS : familyOf(m.type) === 'camel' ? CAMEL_FOODS : FOODS)[item.replace('blockbound:', '')];
   if (!f || !m.steed || !m.alive) return false;
   const [heal, seconds, temper] = f;
   let used = false;
-  if ((llama ? LLAMA_TEMPT : m.type === 'camel' ? CAMEL_FOOD : HORSE_TEMPT).includes(item) && m.broken && m.growAge === 0 && m.inLove <= 0 && m.type !== 'mule') { love(m, playerId); used = true; }
+  if (!m.def.undead && (llama ? LLAMA_TEMPT : familyOf(m.type) === 'camel' ? CAMEL_FOOD : HORSE_TEMPT).includes(item) && m.broken && m.growAge === 0 && m.inLove <= 0 && m.type !== 'mule') { love(m, playerId); used = true; }
   if (m.health < m.maxHealth) { m.health = Math.min(m.maxHealth, m.health + heal); used = true; }
   if (m.baby) { grow(m, seconds); used = true; }
   if (temper > 0 && (used || !m.tame) && m.steed.temper < max) { m.steed.temper = Math.min(max, m.steed.temper + temper); used = true; }
@@ -268,6 +271,17 @@ function horseGoals(m: Mob, env: MobEnv, goals: GoalSelector): void {
   goals.add(9, new RandomRearGoal(m, env));
 }
 for (const t of ['horse', 'donkey', 'mule'] as const) setMobGoals(t, (m, env, goals) => horseGoals(m, env, goals));
+/** A zombie horse grazes on nothing and has no foals; it wanders and shies like the others (vanilla ZombieHorse). */
+setMobGoals('zombie_horse', (m, env, goals) => {
+  goals.add(0, new FloatGoal(m, env));
+  goals.add(1, new PanicGoal(m, env, 1.2));
+  goals.add(1, new BoltGoal(m, env, 1.2));
+  goals.add(3, new TemptGoal(m, env, 1.25, m.def.tempt));
+  goals.add(6, new StrollGoal(m, env, 0.7));
+  goals.add(7, new LookAtPlayerGoal(m, env, 6));
+  goals.add(8, new RandomLookAroundGoal(m, env));
+  goals.add(9, new RandomRearGoal(m, env));
+});
 /** A thunderstorm's trap (vanilla SkeletonTrapGoal): springs when a player comes within ten blocks. */
 class TrapGoal extends Goal {
   readonly flags = 0;

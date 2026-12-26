@@ -889,6 +889,8 @@ export const SOUND_NAMES = [
   'entity.horse.land',
   'entity.horse.step',
   'entity.horse.step_wood',
+  'entity.hostile.death',
+  'entity.hostile.hurt',
   'entity.husk.ambient',
   'entity.husk.converted_to_zombie',
   'entity.husk.death',

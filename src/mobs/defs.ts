@@ -18,6 +18,7 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'creeper' | 'mooshroom' | 'parched' | 'frostbite' | 'snow_golem' | 'ravager' | 'creaking' | 'wither'
+  | 'camel_husk' | 'zombie_horse' | 'illusioner' | 'giant'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
   | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
@@ -32,12 +33,17 @@ export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion:
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
 export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
 export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES,
-  'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither'];
+  'creeper', 'mooshroom', 'parched', 'frostbite', 'snow_golem', 'ravager', 'creaking', 'wither',
+  'camel_husk', 'zombie_horse', 'illusioner', 'giant'];
+/** Those with a spawn egg: illusioners and giants come by command only (vanilla). */
+export const EGG_TYPES: readonly MobType[] = MOB_TYPES.filter((t) => t !== 'illusioner' && t !== 'giant');
+/** Tameable mounts among the dead: they come at night with the monsters, and go again unless somebody made them their own. */
+export const STRAYS: ReadonlySet<MobType> = new Set<MobType>(['camel_husk', 'zombie_horse']);
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
 export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
-export type MobFamily = 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
+export type MobFamily = 'camel' | 'cow' | 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
 
 /** vanilla MobCategory: animals, monsters, and bats, which come and go; villagers and traders ('misc') belong to none and stay. */
 export type MobCategory = 'misc' | 'creature' | 'monster' | 'ambient' | 'water_creature' | 'water_ambient' | 'underground_water';
@@ -75,7 +81,7 @@ export function seatOffset(type: MobType, seat: number, rear: number, kneel: num
   const d = MOBS[type];
   if (type === 'happy_ghast') return { back: [-1.7, 0, 1.7, 0][seat] ?? 0, up: d.seatHeight, side: [0, -1.7, 0, 1.7][seat] ?? 0 };
   if (d.craft) { const [side, up, back] = d.craft.seats[seat] ?? d.craft.seats[0]; return { side, up, back }; }
-  if (type === 'camel') return { back: seat === 0 ? -0.5 : 0.7, up: d.seatHeight - KNEEL_DROP * kneel };
+  if (type === 'camel' || type === 'camel_husk') return { back: seat === 0 ? -0.5 : 0.7, up: d.seatHeight - KNEEL_DROP * kneel };
   return { back: d.seatBack + 0.7 * rear, up: d.seatHeight + 0.15 * rear };
 }
 
@@ -665,6 +671,20 @@ export const MOBS: Record<MobType, MobDef> = {
   // vanilla WitherBoss (see server/mobs/wither.ts).
   wither: def({ type: 'wither', eggColours: [0x141414, 0x4d72a0], displayName: 'Wither', category: 'monster', maxHealth: 300, width: 0.9, height: 3.5, eyeHeight: 2.9, speed: 0.6, attack: 0, armor: 4, followRange: 40, fireImmune: true, undead: true, noFallDamage: true, webProof: true, xp: 50 }),
   creaking: def({ type: 'creaking', eggColours: [0x5f5a56, 0xfc7812], displayName: 'Creaking', category: 'monster', maxHealth: 1, width: 0.9, height: 2.7, eyeHeight: 2.3, speed: 0.4, attack: 3, followRange: 32, stepHeight: 1.0625 }),
+  // vanilla CamelHusk and ZombieHorse: the dead ones of their kind, which come with a rider (see finalize.ts).
+  camel_husk: def({
+    type: 'camel_husk', eggColours: [0xa07f52, 0x5c6b45], displayName: 'Camel Husk', category: 'creature', maxHealth: 32, width: 1.7, height: 2.375, eyeHeight: 2.275,
+    speed: 0.09, panicSpeed: 4, food: ['blockbound:rabbit_foot'], tempt: ['blockbound:rabbit_foot'], temptSpeed: 2.5, undead: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1.5, ambientInterval: 400,
+    seatHeight: 2, mount: { seats: 2, saddle: true, armor: null, chest: false, temper: 0, gentle: true, dash: true },
+  }),
+  zombie_horse: def({
+    type: 'zombie_horse', eggColours: [0x315234, 0x97c284], displayName: 'Zombie Horse', category: 'creature', maxHealth: 25, width: 1.3965, height: 1.6, eyeHeight: 1.52,
+    speed: 0.2, panicSpeed: 1.2, food: ['blockbound:red_mushroom'], tempt: ['blockbound:red_mushroom'], temptSpeed: 1.25, undead: true, sunBurns: true, safeFall: 6, fallDamage: 0.5, stepHeight: 1, ambientInterval: 400, scale: 1.1,
+    seatHeight: 1.31875, mount: { seats: 1, saddle: true, armor: 'horse', chest: false, temper: 100 },
+  }),
+  // vanilla Illusioner and Giant, which only commands bring.
+  illusioner: def({ type: 'illusioner', eggColours: [0x135d9b, 0x959b9b], displayName: 'Illusioner', category: 'monster', maxHealth: 32, width: 0.6, height: 1.95, eyeHeight: 1.62, speed: 0.5, followRange: 18 }),
+  giant: def({ type: 'giant', eggColours: [0x00afaf, 0x799c65], displayName: 'Giant', category: 'monster', maxHealth: 100, width: 3.6, height: 12, eyeHeight: 10.44, speed: 0.5, attack: 50, scale: 6 }),
   motor_boat: craft('motor_boat', 'Motor Boat'), expedition_boat: craft('expedition_boat', 'Iron Expedition Boat'), submarine: craft('submarine', 'Submarine'),
   minecart: cart('minecart', 'Minecart'), chest_minecart: cart('chest_minecart', 'Minecart with Chest'), furnace_minecart: cart('furnace_minecart', 'Minecart with Furnace'),
   tnt_minecart: cart('tnt_minecart', 'Minecart with TNT'), hopper_minecart: cart('hopper_minecart', 'Minecart with Hopper'), command_block_minecart: cart('command_block_minecart', 'Minecart with Command Block'),
@@ -672,8 +692,9 @@ export const MOBS: Record<MobType, MobDef> = {
 MOBS.zombie.family = MOBS.husk.family = MOBS.drowned.family = MOBS.zombie_villager.family = MOBS.frostbite.family = 'zombie';
 MOBS.skeleton.family = MOBS.stray.family = MOBS.bogged.family = MOBS.parched.family = 'skeleton';
 MOBS.mooshroom.family = 'cow';
+MOBS.camel_husk.family = 'camel';
 MOBS.spider.family = MOBS.cave_spider.family = 'spider';
-MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.skeleton_horse.family = 'horse';
+MOBS.horse.family = MOBS.donkey.family = MOBS.mule.family = MOBS.zombie_horse.family = MOBS.skeleton_horse.family = 'horse';
 MOBS.trader_llama.family = 'llama';
 MOBS.wither_skeleton.family = 'skeleton';
 MOBS.slime.family = MOBS.magma_cube.family = 'slime';

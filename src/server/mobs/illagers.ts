@@ -2,7 +2,7 @@ import { AIR, COLLISION, IS_SOLID } from '../../world/blocks';
 import { type MobType } from '../../mobs/defs';
 import { yawTowards, type Mob } from './Mob';
 import { AvoidEntityGoal, FloatGoal, Goal, LOOK, LookAtPlayerGoal, MOVE, RandomLookAroundGoal, StrollGoal, TARGET, setMobGoals, type GoalSelector, type MobEnv } from './goals';
-import { HurtByTargetGoal, MeleeAttackGoal, NearestPlayerTargetGoal, targetOf } from './monsters';
+import { HurtByTargetGoal, MeleeAttackGoal, NearestPlayerTargetGoal, RangedBowAttackGoal, targetOf } from './monsters';
 import { NearestMobTargetGoal } from './tamable';
 import { CrossbowGoal } from './piglin';
 
@@ -14,7 +14,7 @@ import { CrossbowGoal } from './piglin';
 const DEG = Math.PI / 180;
 const dist2 = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2 + (a.z - b.z) ** 2;
 
-export const ILLAGERS: ReadonlySet<MobType> = new Set<MobType>(['pillager', 'vindicator', 'evoker', 'vex', 'witch']);
+export const ILLAGERS: ReadonlySet<MobType> = new Set<MobType>(['pillager', 'vindicator', 'evoker', 'illusioner', 'vex', 'witch']);
 
 class OutlawHurtByGoal extends HurtByTargetGoal {
   constructor(m: Mob, env: MobEnv) { super(m, env, true); }
@@ -54,7 +54,7 @@ setMobGoals('vindicator', (m, env, goals, targets) => {
 // --- Evokers ----------------------------------------------------------------------
 
 /** What it casts, for all to see: the colour of the dust about its hands. */
-export type Spell = 'fangs' | 'summon' | 'wololo';
+export type Spell = 'fangs' | 'summon' | 'wololo' | 'mirror' | 'blindness';
 
 /** vanilla SpellcasterUseSpellGoal: it raises its arms, and the spell goes off after a while. */
 abstract class SpellGoal extends Goal {
@@ -78,13 +78,14 @@ abstract class SpellGoal extends Goal {
     m.setSpell(this.spell, this.cast);
     this.next = m.age + this.every;
     m.stopNavigation();
-    this.env.sound(m, this.spell === 'summon' ? 'entity.evoker.prepare_summon' : 'entity.evoker.prepare_attack');
+    if (m.type === 'illusioner') this.env.sound(m, this.spell === 'mirror' ? 'entity.illusioner.prepare_mirror' : 'entity.illusioner.prepare_blindness');
+    else this.env.sound(m, this.spell === 'summon' ? 'entity.evoker.prepare_summon' : 'entity.evoker.prepare_attack');
   }
   stop(): void { this.warmup = 0; if (this.m.spell === this.spell) this.m.setSpell(null, 0); }
   tick(): void {
     const m = this.m, p = targetOf(m, this.env);
     if (p) m.lookAt(p.x, p.eyeY, p.z, 10 * DEG, 40 * DEG);
-    if (this.warmup > 0 && --this.warmup === 0) { this.perform(); this.env.sound(m, 'entity.evoker.cast_spell'); }
+    if (this.warmup > 0 && --this.warmup === 0) { this.perform(); this.env.sound(m, m.type === 'illusioner' ? 'entity.illusioner.cast_spell' : 'entity.evoker.cast_spell'); }
   }
 }
 
@@ -152,6 +153,30 @@ setMobGoals('evoker', (m, env, goals, targets) => {
   goals.add(4, new SummonGoal(m, env));
   goals.add(5, new FangsGoal(m, env));
   goals.add(6, new WololoGoal(m, env));
+  idles(m, env, goals); hates(m, env, targets);
+});
+
+// --- Illusioners --------------------------------------------------------------------
+
+/** It is gone from sight for a minute, and four of it stand about instead (vanilla IllusionerMirrorSpellGoal). */
+class MirrorGoal extends SpellGoal {
+  protected readonly spell = 'mirror'; protected readonly cast = 20; protected readonly every = 340;
+  protected ready(): boolean { return !this.m.effects.has('invisibility'); }
+  protected perform(): void { this.m.addEffect('invisibility', 1200, 0); }
+}
+/** It blinds each new target once, where it is dangerous enough (vanilla IllusionerBlindnessSpellGoal). */
+class BlindnessGoal extends SpellGoal {
+  protected readonly spell = 'blindness'; protected readonly cast = 20; protected readonly every = 180;
+  private last: string | null = null;
+  protected ready(): boolean { const m = this.m; return m.target !== this.last && this.env.localDifficulty(m.x, m.y, m.z) > 2; }
+  start(): void { super.start(); this.last = this.m.target; }
+  protected perform(): void { const p = targetOf(this.m, this.env); if (p?.mob) p.mob.addEffect('blindness', 400, 0); else if (p) this.env.effect(p.id, 'blindness', 400); }
+}
+setMobGoals('illusioner', (m, env, goals, targets) => {
+  goals.add(0, new FloatGoal(m, env));
+  goals.add(4, new MirrorGoal(m, env));
+  goals.add(5, new BlindnessGoal(m, env));
+  goals.add(6, new RangedBowAttackGoal(m, env, 0.5, 15));
   idles(m, env, goals); hates(m, env, targets);
 });
 

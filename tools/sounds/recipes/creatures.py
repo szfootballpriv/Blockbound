@@ -111,6 +111,10 @@ E('block.beacon.deactivate', 1, lambda i: mix(*[at(bell(220 * k, 1.6, .7, .6), .
 E('block.beacon.power_select', 1, lambda i: mix(*[at(bell(330 * k, 1.4, .9, .5), .1 * j) for j, k in enumerate((1, 1.25, 1.5, 2, 3))]), d=1.9, f=.7, L=-14, rv=(1.6, .4))
 
 
+for what in ('hurt', 'death'):  # monsters without a voice of their own (giants)
+    same(f'entity.hostile.{what}', f'entity.player.{what}', .8)
+
+
 def hum(i):
     d = 6.5
     out = []

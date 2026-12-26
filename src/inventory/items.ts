@@ -10,7 +10,7 @@ import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
 import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
-import { HORSE_ARMOR_MATERIALS, MOBS, MOB_TYPES, type HorseArmorMaterial } from '../mobs/defs';
+import { EGG_TYPES, HORSE_ARMOR_MATERIALS, MOBS, type HorseArmorMaterial } from '../mobs/defs';
 
 /**
  * Item registry. Items are referenced by stable string ids everywhere
@@ -510,7 +510,7 @@ for (const kind of [...WOOD_KINDS, ...NETHER_WOODS, 'bamboo']) ITEMS.get(`blockb
 // The three watercraft of Stage 8.6.
 for (const t of CART_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'cart', cart: t, icon: t });
 for (const t of CRAFT_TYPES) add({ id: `blockbound:${t}`, displayName: MOBS[t].displayName, maxStack: 1, use: 'craft', craft: t, icon: t });
-for (const t of MOB_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
+for (const t of EGG_TYPES) add({ id: `blockbound:${t}_spawn_egg`, displayName: `${MOBS[t].displayName} Spawn Egg`, use: 'spawn', spawns: t, icon: `${t}_spawn_egg` });
 
 // Furnace fuels (vanilla AbstractFurnaceBlockEntity burn times).
 const FUELS: [string, number][] = [

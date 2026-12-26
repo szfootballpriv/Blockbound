@@ -1,7 +1,7 @@
 import type { World } from '../../world/World';
 import { AIR, BEDROCK, BLOCKS, COLLISION, FLUID_KIND, FLUID_LAVA, FLUID_WATER, IS_OPAQUE, IS_SOLID, CRIMSON, NETHER_BRICKS } from '../../world/blocks';
 import { CHUNK_SIZE, MAX_Y } from '../../world/constants';
-import { PEACEABLE, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
+import { PEACEABLE, STRAYS, MOBS, type MobCategory, type MobType } from '../../mobs/defs';
 import type { Difficulty } from '../../game/protocol';
 import { BABY_START_AGE, type Mob } from './Mob';
 import type { MobPlayer } from './goals';
@@ -73,8 +73,11 @@ const COMMON: SpawnEntry[] = [['spider', 100], ['zombie', 95], ['zombie_villager
  */
 const RIVER: SpawnEntry[] = [...COMMON, ['drowned', 100, 1]];
 const OCEAN: SpawnEntry[] = [...COMMON, ['drowned', 5, 1]];
+const MOUNTED: SpawnEntry[] = [['spider', 100], ['zombie', 90], ['zombie_horse', 5, 1, 1], ['zombie_villager', 5, 1, 1], ['skeleton', 100], ['enderman', 10, 1, 4], ...OTHERS];
 const END_MONSTERS: SpawnEntry[] = [['enderman', 10, 4, 4]];
 export const BIOME_MONSTERS: Record<string, SpawnEntry[]> = {
+  // vanilla plainsSpawns: a zombie horse with its rider now and then.
+  plains: MOUNTED, sunflower_plains: MOUNTED, savanna: MOUNTED, savanna_plateau: MOUNTED, windswept_savanna: MOUNTED,
   desert: [['spider', 100], ['zombie', 19], ['zombie_villager', 1, 1, 1], ['skeleton', 50], ['husk', 80], ['parched', 50], ['enderman', 10, 1, 4], ...OTHERS],
   snowy_plains: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 20], ['stray', 80], ['frostbite', 10], ['enderman', 10, 1, 4], ...OTHERS],
   swamp: [['spider', 100], ['zombie', 95], ['zombie_villager', 5, 1, 1], ['skeleton', 70], ['enderman', 10, 1, 4], ...OTHERS, ['slime', 1, 1, 1], ['bogged', 30]],
@@ -469,6 +472,7 @@ export class NaturalSpawner {
       if (!spooky && h.rand() < 0.5) return false;
       return Math.max(w.getSkyLight(x, y, z) - h.skyDarken(), w.getBlockLight(x, y, z)) <= Math.floor(h.rand() * (spooky ? 7 : 4));
     }
+    if (STRAYS.has(type)) return this.darkEnough(x, y, z);
     // vanilla Ocelot.checkOcelotSpawnRules: two times in three, by day or night, above sea level.
     if (type === 'ocelot') return y >= w.seaLevel && spawnsOn(type, below) && Math.floor(h.rand() * 3) !== 0;
     if (type === 'turtle' && y >= w.seaLevel + 4) return false; // vanilla Turtle.checkTurtleSpawnRules

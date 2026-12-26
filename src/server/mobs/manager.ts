@@ -33,7 +33,7 @@ import { snowBody, tickSnowGolem } from './snowFolk';
 import { newRavager, raids, reels, tickRavager } from './ravager';
 import { newWither, tickWither, armoured, CHARGE_TICKS, witherBody, type WitherWorks } from './wither';
 import { newCreaking, tearDown, tickCreaking } from './creaking';
-import { STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
+import { STRAYS, STEW_FLOWERS, BODY_TYPES, PEACEABLE, WILD_VARIANTS, ARMOR_EQUIP_SLOTS, EQUIP_SLOTS, MOBS, WILD_TYPES, CAT_VARIANTS, FROG_VARIANTS, AXOLOTL_VARIANTS, PANDA_GENES, PARROT_VARIANTS, FOX_VARIANTS, RABBIT_VARIANTS, WOLF_VARIANTS, damageAfterArmor, familyOf, horseCoat, LLAMA_COLOURS, SALMON_SIZES, hasYoung, slimeSize, randomSalmon, randomTropical, tropicalFish, catVariantFor, foxVariantFor, rabbitVariantFor, wolfVariantFor, frogVariantFor, type EquipSlot, type MobType, type PandaGene, type WildType } from '../../mobs/defs';
 import { isInLava, isInWater, onto, softness } from '../../player/physics';
 import { CURRENT } from '../../world/bubbles';
 import { specialMultiplier } from '../../mobs/difficulty';
@@ -1166,6 +1166,7 @@ export class MobManager implements MobEnv {
     difficulty: () => this.host.difficulty(),
     localDifficulty: (x, y, z) => this.localDifficulty(x, y, z),
     spawnFinalized: (type, x, y, z, yaw, reason) => this.spawnFinalized(type, x, y, z, yaw, reason),
+    now: () => this.time,
     chickensNear: (x, y, z) => [...this.mobsNear(x, y, z, 5, 3, 5)].filter((c) => c.type === 'chicken' && c.alive && c.passengers.length === 0),
   };
 
@@ -1330,7 +1331,7 @@ export class MobManager implements MobEnv {
       m.rivalWait = rivalPause(m, () => this.rand());
       m.canPickUpLoot = scavenges(type);
     }
-    if (type === 'ocelot') m.persistent = false;
+    if (type === 'ocelot' || STRAYS.has(type)) m.persistent = false;
     if (type === 'salmon') m.variant = randomSalmon(() => this.rand());
     if (type === 'tropical_fish') m.variant = randomTropical(() => this.rand());
     if (m.def.drifts) m.squid = newSquid(() => this.rand());
@@ -1344,7 +1345,7 @@ export class MobManager implements MobEnv {
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
     this.endow(m);
-    if (type === 'camel') m.poseSince = -600; // free to kneel when it likes
+    if (familyOf(type) === 'camel') m.poseSince = -600; // free to kneel when it likes
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'villager' || type === 'zombie_villager' || type === 'wandering_trader') {
       m.trader = newTrader(() => this.rand());
@@ -1532,6 +1533,7 @@ export class MobManager implements MobEnv {
   private checkDespawn(m: Mob, players: MobPlayer[], peaceful: boolean): boolean {
     if (peaceful && m.def.category === 'monster' && !PEACEABLE.has(m.type)) { this.remove(m); return true; }
     if (m.persistent || m.leash || m.customName || players.length === 0 || m.dead || m.riders.length) return false;
+    if (STRAYS.has(m.type) && (m.tame || m.steed?.saddle)) { m.persistent = true; return false; }
     if (m.type === 'ocelot' && (m.trusting || m.age <= 2400)) return false; // vanilla Ocelot.removeWhenFarAway
     let d2 = Infinity;
     for (const p of players) d2 = Math.min(d2, (p.x - m.x) ** 2 + (p.y - m.y) ** 2 + (p.z - m.z) ** 2);
@@ -1581,7 +1583,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'fox') this.tickFox(m);
     if (m.type === 'cat' || m.type === 'ocelot') this.tickCat(m);
     if (m.steed) tickMount(m, this);
-    if (m.type === 'camel') tickCamel(m, this);
+    if (familyOf(m.type) === 'camel') tickCamel(m, this);
     if (m.trap && ++m.trapTime >= 18000) { this.remove(m); return; } // vanilla: a trap nobody finds fades after 15 minutes
     if (m.type === 'parrot') m.shoulderWait++;
     if (m.type === 'goat') this.tickGoat(m);
@@ -1632,7 +1634,7 @@ export class MobManager implements MobEnv {
     }
     if (m.type === 'armadillo') this.tickArmadillo(m);
     if (m.type === 'witch' && !m.noAi) tickWitch(m, this);
-    if (m.type === 'evoker') tickEvoker(m);
+    if (m.type === 'evoker' || m.type === 'illusioner') tickEvoker(m);
     if (m.type === 'vex' && !m.noAi) { tickVex(m, this, () => this.hurt(m, 1, { cause: 'generic' })); if (m.dead) return; }
     if ((m.type === 'guardian' || m.type === 'elder_guardian') && !m.noAi) tickGuardian(m, this);
     if (m.type === 'iron_golem') this.tickAnger(m);
@@ -1670,7 +1672,7 @@ export class MobManager implements MobEnv {
     }
     if (m.shell) { tickShulker(m, this); return; }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
-    if (m.ridden || (m.riders.length > 0 && (m.type === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
+    if (m.ridden || (m.riders.length > 0 && (familyOf(m.type) === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
     else if (m.noAi || (m.steed && mountBusy(m)) || reels(m) || (m.wither && m.wither.charge > 0) || (m.creaking && (m.creaking.still || m.creaking.tearing > 0))) { if (m.creaking) { m.vx = m.vz = 0; m.path = null; } m.forward = m.strafe = 0; m.jumping = false; }
     else {
       const ai = this.ai.get(m.id)!;
@@ -1982,7 +1984,7 @@ export class MobManager implements MobEnv {
       if (b > 0.5 && this.rand() * 30 < (b - 0.4) * 2 && !m.inWater && !this.host.rainingAt(bx, by, bz) && this.seesSky(bx, by, bz)) {
         // vanilla Zombie/AbstractSkeleton.aiStep: a helmet shades the head and wears instead (0 or 1 a burn tick).
         const helmet = m.equipment.head;
-        if (helmet) {
+        if (m.steed?.body) { /* vanilla sunProtectionSlot: what a horse wears shades it, and does not wear */ } else if (helmet) {
           const max = getItem(helmet.item)?.maxDamage ?? 0;
           if (max > 0) {
             helmet.damage = (helmet.damage ?? 0) + Math.floor(this.rand() * 2); // vanilla: Unbreaking does not count here
@@ -1992,7 +1994,7 @@ export class MobManager implements MobEnv {
       }
     }
     // Riders of chickens and spiders get off under water (vanilla #dismounts_underwater).
-    if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || familyOf(m.vehicle.type) === 'spider')) m.dismount();
+    if (m.vehicle && m.eyesInWater(w) && (m.vehicle.type === 'chicken' || m.vehicle.type === 'zombie_horse' || familyOf(m.vehicle.type) === 'spider')) m.dismount();
     if (m.def.dolphin) {
       if (m.eyesInWater(w)) { if (--m.air <= -20) { m.air = 0; this.hurt(m, 2, { cause: 'drown' }); } } else m.air = DOLPHIN_AIR;
       if (!m.dead && tickDolphin(m, this, m.inWater || this.host.rainingAt(bx, by, bz))) this.hurt(m, 1, { cause: 'drown' });
@@ -2112,7 +2114,7 @@ export class MobManager implements MobEnv {
     if (m.type === 'glow_squid') { if (!m.darkTicks) { m.variant = 'dark'; m.extraVersion++; } m.darkTicks = 100; } // vanilla setDarkTicks
     if (m.squid && fresh && (src.player || src.mob)) this.event(m, 'ink');
     if (m.type === 'armadillo' && (src.player || src.mob)) m.danger = DANGER_TICKS; // vanilla actuallyHurt
-    if (m.steed) { m.extraVersion++; if (Math.floor(this.rand() * 3) === 0) rear(m); if (m.type === 'camel') standAtOnce(m); } // vanilla AbstractHorse.getHurtSound
+    if (m.steed) { m.extraVersion++; if (Math.floor(this.rand() * 3) === 0) rear(m); if (familyOf(m.type) === 'camel') standAtOnce(m); } // vanilla AbstractHorse.getHurtSound
     if (m.def.tameable) { m.orderedToSit = false; m.extraVersion++; } // vanilla Wolf.hurt: a hurt pet gets up
     if (src.player) {
       m.lastHurtBy = src.player.id;
@@ -2395,6 +2397,7 @@ export class MobManager implements MobEnv {
       case 'cat': plain('blockbound:string', upTo(2)); break;
       case 'horse': case 'donkey': case 'mule': case 'llama': case 'trader_llama': add('blockbound:leather', upTo(2)); break;
       case 'skeleton_horse': add('blockbound:bone', upTo(2)); break;
+      case 'zombie_horse': case 'camel_husk': add('blockbound:rotten_flesh', between(2, 3)); break;
       case 'panda': plain('blockbound:bamboo', 1); break;
       // vanilla polar bear loot: cod three times in four, else salmon, up to 2. (Goats drop nothing in Java Edition.)
       case 'polar_bear': add(cook(r() < 0.75 ? 'cod' : 'salmon'), upTo(2)); break;
@@ -3236,7 +3239,7 @@ export class MobManager implements MobEnv {
       if (typeof s.owner === 'string' && s.owner) m.owner = s.owner;
       if (m.type === 'horse') m.variant = horseCoat(s.variant).join(':');
       if (m.steed.strength && (LLAMA_COLOURS as readonly string[]).includes(s.variant ?? '')) m.variant = s.variant!;
-      if (m.type === 'camel' && s.sitting) { m.sitting = true; m.kneel = 1; m.poseSince = 0; }
+      if (familyOf(m.type) === 'camel' && s.sitting) { m.sitting = true; m.kneel = 1; m.poseSince = 0; }
       if (m.type === 'skeleton_horse' && s.trap) { m.trap = true; m.trapTime = typeof s.trapTime === 'number' ? s.trapTime : 0; }
     }
     // The owner first: a pet's max health is higher.
@@ -3333,7 +3336,7 @@ export class MobManager implements MobEnv {
     m.age = Math.max(0, Math.round(num(s.age, 0)));
     m.air = Math.max(-19, Math.min(m.def.dolphin ? DOLPHIN_AIR : 300, Math.round(num(s.air, 300))));
     m.fallDistance = Math.max(0, num(s.fallDistance, 0));
-    m.persistent = m.type === 'ocelot' ? m.trusting || s.persistent === true : s.persistent !== false || m.def.category === 'creature';
+    m.persistent = STRAYS.has(m.type) ? s.persistent === true : m.type === 'ocelot' ? m.trusting || s.persistent === true : s.persistent !== false || m.def.category === 'creature';
     if (m.type === 'sheep') {
       m.sheared = !!s.sheared;
       m.colour = (SHEEP_WOOL_COLOURS as readonly string[]).includes(s.colour ?? '') ? s.colour! : 'white';

@@ -39,11 +39,11 @@ class KneelGoal extends Goal {
   stop(): void { if (this.m.sitting) kneelTo(this.m, false); }
 }
 
-setMobGoals('camel', (m, env, goals) => {
+for (const t of ['camel', 'camel_husk'] as const) setMobGoals(t, (m, env, goals) => {
   goals.add(0, new FloatGoal(m, env));
   goals.add(1, new PanicGoal(m, env, 4));
-  goals.add(2, new BreedGoal(m, env, 1));
-  goals.add(3, new TemptGoal(m, env, 2.5, CAMEL_FOOD));
+  if (t === 'camel') goals.add(2, new BreedGoal(m, env, 1));
+  goals.add(3, new TemptGoal(m, env, 2.5, t === 'camel' ? CAMEL_FOOD : m.def.tempt));
   goals.add(4, new FollowParentGoal(m, env, 2.5));
   goals.add(5, new KneelGoal(m, env));
   goals.add(6, new StrollGoal(m, env, 2, 80));

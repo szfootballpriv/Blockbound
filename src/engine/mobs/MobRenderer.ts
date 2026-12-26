@@ -86,6 +86,7 @@ const SHADOW_RADIUS: Record<MobType, number> = {
   motor_boat: 1.1, expedition_boat: 1.7, submarine: 1.3, minecart: 0.7, chest_minecart: 0.7, furnace_minecart: 0.7, tnt_minecart: 0.7, hopper_minecart: 0.7, command_block_minecart: 0.7,
   lion: 0.75, tiger: 0.8, leopard: 0.6, cheetah: 0.6, bear: 1.05, elephant: 2, giraffe: 1.15, gorilla: 0.8, hyena: 0.5, bison: 1.1, hippo: 1.3, crocodile: 1, shark: 1, rhino: 1.3, jaguar: 0.7, anaconda: 0.9, orca: 1.3, eagle: 0.55, blue_whale: 3.4,
   phantom: 0.75, endermite: 0.3, ghast: 1.5, happy_ghast: 1.5, blaze: 0.5, wither_skeleton: 0.5, magma_cube: 0.25, zombified_piglin: 0.5, piglin: 0.5, piglin_brute: 0.5, hoglin: 0.7, zoglin: 0.7, strider: 0.5, enderman: 0.5,
+  camel_husk: 0.7, zombie_horse: 0.7, illusioner: 0.5, giant: 3,
   iron_golem: 0.7, pillager: 0.5, vindicator: 0.5, evoker: 0.5, vex: 0.3, guardian: 0.5, elder_guardian: 0.51, warden: 0.9, breeze: 0.5,
   creeper: 0.5, mooshroom: 0.7, parched: 0.5, frostbite: 0.5, snow_golem: 0.5, ravager: 1.1, creaking: 0.6, wither: 0.5,
   villager: 0.5, zombie_villager: 0.5, wandering_trader: 0.5, pig: 0.7, cow: 0.7, sheep: 0.7, chicken: 0.3, zombie: 0.5, spider: 0.8, skeleton: 0.5, husk: 0.5, drowned: 0.5, stray: 0.5, cave_spider: 0.7, wolf: 0.5, rabbit: 0.3, fox: 0.4, cat: 0.4, ocelot: 0.4, parrot: 0.3, goat: 0.7, polar_bear: 0.9, armadillo: 0.4, panda: 0.9, frog: 0.3, tadpole: 0.14, bat: 0.25, horse: 0.75, donkey: 0.75, mule: 0.75, skeleton_horse: 0.75, llama: 0.7, trader_llama: 0.7, camel: 0.7, cod: 0.3, salmon: 0.4, tropical_fish: 0.15, pufferfish: 0.2, squid: 0.7, glow_squid: 0.7, dolphin: 0.7, turtle: 0.7, axolotl: 0.5, bee: 0.4, slime: 0.25, silverfish: 0.3, bogged: 0.5, witch: 0.5 };
@@ -407,6 +408,7 @@ const MODELS: Record<MobType, ModelDef> = {
   cat: catModel('tabby', false), ocelot: catModel('ocelot', false), parrot: parrotModel('red_blue'), goat: goatModel(3), polar_bear: POLAR_BEAR, armadillo: ARMADILLO, panda: pandaModel('normal'),
   frog: frogModel('temperate'), tadpole: TADPOLE, bat: BAT,
   horse: horseModel('horse'), donkey: horseModel('donkey'), mule: horseModel('mule'), skeleton_horse: horseModel('skeleton_horse'),
+  camel_husk: camelModel(true), zombie_horse: horseModel('zombie_horse'), illusioner: illagerModel('illusioner'), giant: ZOMBIE,
   llama: llamaModel(), trader_llama: llamaModel(), camel: camelModel(),
   slime: SLIME, silverfish: SILVERFISH, bogged: BOGGED, witch: WITCH, villager: villagerModel('none:0:1'), zombie_villager: villagerModel('none:0:1', true), wandering_trader: WANDERING_TRADER,
   iron_golem: ironGolemModel(0), pillager: illagerModel('pillager'), vindicator: illagerModel('vindicator'), evoker: illagerModel('evoker'), vex: vexModel(false), guardian: guardianModel(false), elder_guardian: guardianModel(true), warden: WARDEN, breeze: BREEZE,
@@ -531,7 +533,7 @@ export function poseMount(p: Pose, type: MobType, s: { time: number; headYaw: nu
       saddle: !!s.extra?.saddle, ridden: false, chest: !!s.extra?.chest,
     });
   } else if (familyOf(type) === 'llama') poseLlama(p, { pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, time: s.time, chest: !!s.extra?.chest, spat: -1 });
-  else if (type === 'camel') poseCamel(p, { pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, time: s.time, kneel: 0, dash: 0, saddle: !!s.extra?.saddle, ridden: false });
+  else if (familyOf(type) === 'camel') poseCamel(p, { pos: 0, amt: 0, headYaw: s.headYaw, pitch: s.pitch, time: s.time, kneel: 0, dash: 0, saddle: !!s.extra?.saddle, ridden: false });
 }
 
 /**
@@ -698,7 +700,7 @@ export class MobRenderer {
       moveDist: 0, nextStep: 1, wet: false, fell: 0, mesh, material, pose: new Pose(a.model), bones: material.uniforms.uBones.value as Float32Array,
       armor: [null, null, null, null], armorKey: [null, null, null, null], held: null, heldId: null, off: null, offId: null, equipDirty: true,
       hop: 0, skin, beg: 0, oBeg: 0, shake: -1, oShake: -1, crouch: 0, oCrouch: 0,
-      sit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: s.mob === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: MOBS[s.mob].wild ? newMotion(s.flags) : null,
+      sit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, oSit: familyOf(s.mob) === 'camel' && s.flags & MOB_SITTING ? 1 : 0, back: 0, oBack: 0, roll: -1, sneeze: -1, sulk: -1, croak: -1, motion: MOBS[s.mob].wild ? newMotion(s.flags) : null,
       sway: MOBS[s.mob].craft ? newSway() : null, under: false, act: '', dragon: s.mob === 'ender_dragon' ? new DragonLook() : null, wither: s.mob === 'wither' ? new WitherLook() : null, cart: cartOf(s.mob), fuse: s.extra?.lit ?? -1,
     };
     const tint = WOOL_TINTS[r.colour] ?? WOOL_TINTS[0];
@@ -901,7 +903,7 @@ export class MobRenderer {
       return;
     }
     const clothed = fam === 'zombie' || fam === 'skeleton' || fam === 'piglin';
-    if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'pillager' && fam !== 'vindicator' && fam !== 'vex' && fam !== 'iron_golem' && fam !== 'villager' && fam !== 'wandering_trader') return;
+    if (!clothed && fam !== 'fox' && fam !== 'panda' && fam !== 'dolphin' && fam !== 'witch' && fam !== 'pillager' && fam !== 'illusioner' && fam !== 'vindicator' && fam !== 'vex' && fam !== 'iron_golem' && fam !== 'villager' && fam !== 'wandering_trader') return;
     if (fam === 'pillager' || fam === 'vindicator') this.wear(r, 0, equip.head?.endsWith('_banner') ? `captain:${r.type}` : null, () => captainBanner(r.type as 'pillager' | 'vindicator'));
     if (clothed) ARMOR_EQUIP_SLOTS.forEach((slot, i) => {
       const worn = wornModel(slot, equip[slot], r.extra?.trims?.[slot]);
@@ -961,6 +963,50 @@ export class MobRenderer {
   }
 
   /** Put the armor `key` stands for on slot `i` of a mob, or take it off (null). `clear`: seen through, and part of the body (a slime's jelly). */
+  /**
+   * vanilla IllusionerRenderer: while it cannot be seen, four of it stand
+   * about, and jump to other places whenever it is struck.
+   */
+  private readonly mirrors = new WeakMap<Replica, { ghosts: THREE.Mesh[]; bows: THREE.Mesh[]; from: number[][]; to: number[][]; since: number; hurt: number }>();
+  private mirror(r: Replica, on: boolean, a: number): void {
+    let s = this.mirrors.get(r);
+    if (r.held) r.held.visible = !on;
+    if (!on) { if (s) { for (const g of s.ghosts) r.mesh.remove(g); this.mirrors.delete(r); } return; }
+    if (!s) {
+      const material = r.material.clone();
+      material.uniforms = r.material.uniforms;
+      material.visible = true;
+      const ghosts = Array.from({ length: 4 }, () => { const g = new THREE.Mesh(r.mesh.geometry, material); g.matrixAutoUpdate = false; g.frustumCulled = false; r.mesh.add(g); return g; });
+      s = { ghosts, bows: [], from: ghosts.map(() => [0, 0, 0]), to: ghosts.map(() => [0, 0, 0]), since: -1, hurt: 0 };
+      this.mirrors.set(r, s);
+    }
+    if (s.since < 0 || (r.hurtTime > 0 && s.hurt === 0) || r.age - s.since >= 1200) {
+      const moved = s.since >= 0;
+      s.from = s.to;
+      s.to = s.to.map((_, i) => { const w = Math.PI * 2 * (i + Math.random() * 0.8) / 4, d = 2 + Math.random() * 2; return [Math.cos(w) * d, Math.max(0, Math.floor(Math.random() * 6) - 4), Math.sin(w) * d]; });
+      s.since = r.age;
+      if (moved) {
+        for (let i = 0; i < 16; i++) this.onEffect?.(r.x + (Math.random() - 0.5) * 0.6, r.y + Math.random() * 2, r.z + (Math.random() - 0.5) * 0.6, 0xe8e8f0);
+        this.onMirror?.(r.x, r.y, r.z);
+      }
+    }
+    s.hurt = r.hurtTime;
+    const t = Math.min(1, (r.age + a - s.since) / 3), e = r.mesh.matrix.elements, k2 = e[0] * e[0] + e[1] * e[1] + e[2] * e[2];
+    s.ghosts.forEach((g, i) => {
+      const o = s!.from[i].map((v, n) => v + (s!.to[i][n] - v) * t), time = r.age + a;
+      // vanilla: they waver about where they stand.
+      const x = o[0] + Math.cos(i + time * 0.5) * 0.025, y = o[1] + Math.cos(i + time * 0.75) * 0.0125, z = o[2] + Math.cos(i + time * 0.7) * 0.025;
+      g.matrix.makeTranslation((e[0] * x + e[1] * y + e[2] * z) / k2, (e[4] * x + e[5] * y + e[6] * z) / k2, (e[8] * x + e[9] * y + e[10] * z) / k2);
+      g.matrixWorldNeedsUpdate = true;
+      if (!r.held) return;
+      let b = s!.bows[i];
+      if (!b || b.geometry !== r.held.geometry) { if (b) g.remove(b); b = s!.bows[i] = new THREE.Mesh(r.held.geometry, r.held.material); b.matrixAutoUpdate = false; b.frustumCulled = false; g.add(b); }
+      b.matrix.copy(r.held.matrix); b.matrixWorldNeedsUpdate = true;
+    });
+  }
+  /** An illusioner's likenesses jump elsewhere. */
+  onMirror: ((x: number, y: number, z: number) => void) | null = null;
+
   private wear(r: Replica, i: number, key: string | null, make: () => ModelDef, clear = false): void {
     if (key === r.armorKey[i]) return;
     r.armorKey[i] = key;
@@ -1129,7 +1175,7 @@ export class MobRenderer {
       const part = r.dragon ? dragonHit(this.partsOf(r), (x0, y0, z0, x1, y1, z1) => rayBox(ox, oy, oz, dx, dy, dz, x0, y0, z0, x1, y1, z1)) : null;
       const c = d.craft, sy = Math.sin(r.yaw), cy = Math.cos(r.yaw), rx = ox - r.x, rz = oz - r.z;
       const t = r.dragon ? part?.t ?? null : c ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -c.beam / 2, r.y, -c.length / 2, c.beam / 2, r.y + c.height, c.length / 2)
-        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (r.type === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
+        : rayBox(ox, oy, oz, dx, dy, dz, r.x - h, r.y, r.z - h, r.x + h, r.y + (d.height - (familyOf(r.type) === 'camel' && r.flags & MOB_SITTING ? KNEEL_DROP : 0)) * k, r.z + h)
           // The neck and head of a long animal, out ahead of its box.
           ?? (d.nose > 0 ? rayBox(rx * cy - rz * sy, oy, rx * sy + rz * cy, dx * cy - dz * sy, dy, dx * sy + dz * cy, -h * 0.7, r.y, -d.nose * k, h * 0.7, r.y + d.height * k, d.tail * k) : null);
       if (t !== null && t <= reach && (!best || t < best.distance)) {
@@ -1226,10 +1272,11 @@ export class MobRenderer {
         if (act !== r.act) { r.act = act; r.sit = 0; } else r.sit++;
         r.back = Math.max(0, r.back - 0.1);
       }
+      if (r.type === 'illusioner') { r.oCrouch = r.crouch; r.crouch = r.flags & MOB_DRAWING ? Math.min(20, r.crouch + 1) : 0; }
       if (r.type === 'pillager') { r.oCrouch = r.crouch; r.crouch = r.flags & MOB_DRAWING ? Math.min(25, r.crouch + 1) : 0; }
-      if (r.type === 'evoker' && r.extra?.variant && !r.dying) {
+      if ((r.type === 'evoker' || r.type === 'illusioner') && r.extra?.variant && !r.dying) {
         // vanilla SpellcasterIllager: sparks from both hands, in the colour of the spell.
-        const c = ({ fangs: 0x664d59, summon: 0xb3b3cc, wololo: 0xb3804d } as Record<string, number>)[r.extra.variant], s = Math.sin(r.yaw + r.age * 0.6662) * 0.1;
+        const c = ({ fangs: 0x664d59, summon: 0xb3b3cc, wololo: 0xb3804d, mirror: 0x4d4dcc, blindness: 0x1a1a33 } as Record<string, number>)[r.extra.variant], s = Math.sin(r.yaw + r.age * 0.6662) * 0.1;
         if (c) for (const k of [0.6, -0.6]) this.onEffect?.(r.x + Math.cos(r.yaw) * k + s, r.y + 1.8, r.z - Math.sin(r.yaw) * k, c);
       }
       if (r.type === 'blaze') { r.oCrouch = r.crouch; r.crouch += ((r.flags & MOB_ON_FIRE ? 1 : 0) - r.crouch) * 0.15; }
@@ -1266,7 +1313,7 @@ export class MobRenderer {
         if (r.croak < 0 && Math.random() < 0.005) r.croak = 0;
         else if (r.croak > 12) r.croak = -1;
       }
-      if (r.type === 'camel') {
+      if (familyOf(r.type) === 'camel') {
         // Kneeling and rising as the server counts them (see server/mobs/camel.ts), and stretching out in a dash.
         r.oSit = r.sit; r.oCrouch = r.crouch;
         r.sit = r.flags & MOB_SITTING ? Math.min(1, r.sit + 1 / 40) : Math.max(0, r.sit - 1 / 52);
@@ -1467,6 +1514,7 @@ export class MobRenderer {
       // Under an invisibility effect only what it wears and holds shows.
       const hidden = (r.flags & MOB_INVISIBLE) !== 0 && !r.dying;
       r.material.visible = !hidden;
+      if (r.type === 'illusioner') this.mirror(r, hidden, a);
       // Blazes and magma cubes shine of themselves (vanilla getBlockLightLevel 15).
       (u.uLight.value as THREE.Vector2).set(r.light[0], r.type === 'blaze' || r.type === 'magma_cube' ? 1 : r.light[1]);
       u.uHurt.value = !r.sway && !r.cart && !MOBS[r.type].thing && (r.hurtTime > 0 || (r.dying && !r.dragon)) ? 1 : 0;
@@ -1584,7 +1632,7 @@ export class MobRenderer {
     /** Where a rope is tied to a mob: its neck, in front of its middle (vanilla getLeashOffset). */
     const neck = (r: Replica): [number, number, number] => {
       const d = MOBS[r.type], k = r.flags & MOB_BABY ? d.babyScale : 1, yaw = lerpAngle(r.pyaw, r.yaw, a), f = d.width * 0.4 * k;
-      return [ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + (d.eyeHeight - (r.type === 'camel' ? KNEEL_DROP * ease(r.oSit, r.sit) : 0)) * k * 0.86, ease(r.pz, r.z) - Math.cos(yaw) * f];
+      return [ease(r.px, r.x) - Math.sin(yaw) * f, ease(r.py, r.y) + (d.eyeHeight - (familyOf(r.type) === 'camel' ? KNEEL_DROP * ease(r.oSit, r.sit) : 0)) * k * 0.86, ease(r.pz, r.z) - Math.cos(yaw) * f];
     };
     for (const r of this.mobs.values()) {
       const x = r.extra;
@@ -1709,7 +1757,7 @@ export class MobRenderer {
       r.held!.matrixWorldNeedsUpdate = true;
       return;
     }
-    const kind = heldKind(r.heldId!);
+    const lowered = heldKind(r.heldId!), kind = lowered === 'spear' && r.flags & MOB_DRAWING && !r.dying ? 'spearDown' : lowered;
     const thin = familyOf(r.type) === 'skeleton';
     const own = r.type === 'vex' || r.type === 'iron_golem' ? r.type : '';
     const key = `${kind}:${thin}:${own}`;
@@ -2116,11 +2164,11 @@ export class MobRenderer {
       case 'phantom': posePhantom(p, r.age + a, r.id); break;
       case 'endermite': poseEndermite(p, r.age + a); break;
       case 'silverfish': poseSilverfish(p, r.age + a); break;
-      case 'pillager': case 'vindicator': case 'evoker': {
-        const busy = (r.flags & MOB_AGGRESSIVE) !== 0 && !r.dying, bow = fam === 'pillager' && !!r.heldId;
+      case 'pillager': case 'vindicator': case 'evoker': case 'illusioner': {
+        const busy = (r.flags & MOB_AGGRESSIVE) !== 0 && !r.dying, bow = (fam === 'pillager' || fam === 'illusioner') && !!r.heldId;
         poseIllager(p, fam as Outlaw, {
-          age: r.age + a, pos, amt, id: r.id, headYaw, pitch, riding, roused: fam === 'vindicator' && busy, casting: fam === 'evoker' && !!r.extra?.variant && !r.dying, party: false,
-          draw: bow && r.flags & MOB_DRAWING ? Math.min(1, (r.crouch + a) / 25) : -1, aim: bow && busy && !(r.flags & MOB_DRAWING),
+          age: r.age + a, pos, amt, id: r.id, headYaw, pitch, riding, roused: fam === 'vindicator' && busy, casting: (fam === 'evoker' || fam === 'illusioner') && !!r.extra?.variant && !r.dying, party: false,
+          draw: bow && r.flags & MOB_DRAWING ? Math.min(1, (r.crouch + a) / (fam === 'illusioner' ? 20 : 25)) : -1, aim: bow && busy && !(r.flags & MOB_DRAWING),
           swing: r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0,
         });
         if (r.held) r.held.visible = p.get('armR').scale > 0;
@@ -2322,7 +2370,7 @@ export class MobRenderer {
         p.get('wingL').rz = -bob;
         break;
       }
-      case 'zombie': case 'skeleton': {
+      case 'zombie': case 'skeleton': case 'giant': {
         // vanilla HumanoidModel.setupAnim: legs and arms swing opposite, arms bob gently.
         const legR = p.get('legR'), legL = p.get('legL'), armR = p.get('armR'), armL = p.get('armL');
         legR.rx = -Math.cos(pos * 0.6662) * 1.4 * amt;
@@ -2338,7 +2386,7 @@ export class MobRenderer {
         const age = r.age + a;
         const swingT = r.attack > 0 ? Math.min(1, (SWING_TICKS - r.attack + a) / SWING_TICKS) : 0;
         const aggressive = (r.flags & MOB_AGGRESSIVE) !== 0;
-        if (fam === 'zombie' && !r.dying) {
+        if ((fam === 'zombie' || fam === 'giant') && !r.dying) {
           // vanilla AnimationUtils.animateZombieArms: reaching forward, higher when about to strike.
           const f = Math.sin(swingT * Math.PI);
           const f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);
@@ -2348,6 +2396,8 @@ export class MobRenderer {
           armL.ry = -(0.1 - f * 0.6);
           armR.rx = -(reach + f * 1.2 - f1 * 0.4);
           armL.rx = -(reach + f * 1.2 - f1 * 0.4);
+          // A spear lowered at whom it rides or runs at.
+          if (r.flags & MOB_DRAWING) { armR.rx = 0.9 - pitch; armR.ry = headYaw * 0.8 + 0.15; armR.rz = 0; armL.rx = 0.5; }
         } else if (r.type === 'wither_skeleton' && aggressive && !r.dying) {
           // vanilla SkeletonModel.setupAnim without a bow: both arms out, the sword striking down.
           const f = Math.sin(swingT * Math.PI), f1 = Math.sin((1 - (1 - swingT) * (1 - swingT)) * Math.PI);

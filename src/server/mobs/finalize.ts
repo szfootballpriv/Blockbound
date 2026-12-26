@@ -35,8 +35,13 @@ export interface FinalizeEnv {
   /** Spawn another mob (a jockey's mount or rider) and finalize it. */
   spawnFinalized(type: Mob['type'], x: number, y: number, z: number, yaw: number, reason: SpawnReason): Mob;
   /** Adult or baby chickens near a point that nobody rides. */
+  /** The tick it is. */
+  now?(): number;
   chickensNear(x: number, y: number, z: number): Iterable<Mob>;
 }
+
+/** When husks last came: those of one tick are one group. */
+const lastHusk = new WeakMap<FinalizeEnv, number>();
 
 /**
  * vanilla Mob.populateDefaultEquipmentSlots: with a chance of 15% times the
@@ -148,6 +153,16 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
     // The illagers, armed each in its own way; a captain has its banner from whoever sets it down.
     case 'pillager': hold('crossbow'); enchantGear(m, env, sm); captain(m, r, reason); return;
     case 'vindicator': hold('iron_axe'); enchantGear(m, env, sm); captain(m, r, reason); return;
+    case 'illusioner': hold('bow'); return;
+    // vanilla ZombieHorse.finalizeSpawn: it comes with a zombie on its back, lance in hand.
+    case 'zombie_horse': {
+      if (reason !== 'natural') return;
+      const rider = env.spawnFinalized('zombie', m.x, m.y, m.z, m.yaw, 'jockey');
+      rider.baby = false;
+      rider.setEquip('mainhand', { item: 'blockbound:iron_spear', count: 1 });
+      rider.mount(m);
+      return;
+    }
     case 'vex': hold('iron_sword'); m.dropChances.mainhand = 0; return;
     case 'zoglin': if (r() < 0.2) m.baby = true; return;
     case 'strider': {
@@ -174,6 +189,18 @@ export function finalizeSpawn(m: Mob, env: FinalizeEnv, reason: SpawnReason): vo
       // Half the frostbites come with a ball of ice to throw.
       if (m.type === 'frostbite' && r() < 0.5) m.setEquip('mainhand', { item: 'blockbound:ice_ball', count: 1 });
       m.canPickUpLoot = r() < 0.55 * sm;
+      // vanilla Husk.finalizeSpawn: one group in ten has a camel husk with it, for two: a husk with a spear, and a parched behind.
+      if (m.type === 'husk' && reason === 'natural') {
+        const now = env.now?.() ?? 0, first = lastHusk.get(env) !== now;
+        lastHusk.set(env, now);
+        if (first && r() < 0.1) {
+          const camel = env.spawnFinalized('camel_husk', m.x, m.y, m.z, m.yaw, 'jockey'), second = env.spawnFinalized('parched', m.x, m.y, m.z, m.yaw, 'jockey');
+          m.setEquip('mainhand', { item: 'blockbound:iron_spear', count: 1 });
+          m.mount(camel); second.mount(camel);
+          zombieAttributes(m, env, sm);
+          return;
+        }
+      }
       // Babies (vanilla Zombie.getSpawnAsBabyOdds), and now and then a chicken jockey.
       if (reason !== 'jockey' && r() < 0.05) {
         m.baby = true;

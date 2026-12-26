@@ -9,10 +9,10 @@ import { grain, hash3, mix, mul, noise3, shade } from './animals';
  * with a high collar; an evoker in a robe of ink with gold braid. All three
  * keep their arms folded until there is something to do.
  */
-export type Outlaw = 'pillager' | 'vindicator' | 'evoker';
+export type Outlaw = 'pillager' | 'vindicator' | 'evoker' | 'illusioner';
 const SKIN: RGB = [148, 158, 156], HAIR: RGB = [44, 46, 50], GOLD: RGB = [222, 176, 62], STEEL: RGB = [174, 180, 186];
-const COAT: Record<Outlaw, [RGB, RGB]> = { pillager: [[98, 74, 54], [62, 46, 36]], vindicator: [[58, 62, 70], [32, 34, 42]], evoker: [[44, 44, 58], [24, 24, 36]] };
-const LEGS: Record<Outlaw, RGB> = { pillager: [74, 82, 86], vindicator: [40, 44, 62], evoker: [36, 34, 42] };
+const COAT: Record<Outlaw, [RGB, RGB]> = { pillager: [[98, 74, 54], [62, 46, 36]], vindicator: [[58, 62, 70], [32, 34, 42]], evoker: [[44, 44, 58], [24, 24, 36]], illusioner: [[44, 74, 142], [26, 42, 92]] };
+const LEGS: Record<Outlaw, RGB> = { pillager: [74, 82, 86], vindicator: [40, 44, 62], evoker: [36, 34, 42], illusioner: [40, 46, 70] };
 
 /** The banner on a captain's back, on the bones of its bearer: it stands up behind the head. */
 export function captainBanner(kind: Outlaw): ModelDef {
@@ -30,12 +30,13 @@ export function captainBanner(kind: Outlaw): ModelDef {
   };
 }
 
+const robed = (kind: Outlaw) => kind === 'evoker' || kind === 'illusioner';
 export function illagerModel(kind: Outlaw): ModelDef {
   const long = kind === 'pillager' ? 13 : kind === 'vindicator' ? 17 : 21, [A, B] = COAT[kind];
   const parts: PartDef[] = [
     { name: 'body', pivot: [0, 24, 0], cubes: [{ from: [-4, 12, -3], size: [8, 12, 6] }] },
     { name: 'coat', parent: 'body', pivot: [0, 24, 0], cubes: [{ from: [-4, 24 - long, -3], size: [8, long, 6], inflate: 0.5 }] },
-    { name: 'head', pivot: [0, 24, 0], cubes: [{ from: [-4, 24, -4], size: [8, 10, 8] }, { from: [-1, 23, -6], size: [2, 4, 2] }, ...(kind === 'evoker' ? [{ from: [-4, 24, -4] as [number, number, number], size: [8, 10, 8] as [number, number, number], inflate: 0.45 }] : [])] },
+    { name: 'head', pivot: [0, 24, 0], cubes: [{ from: [-4, 24, -4], size: [8, 10, 8] }, { from: [-1, 23, -6], size: [2, 4, 2] }, ...(robed(kind) ? [{ from: [-4, 24, -4] as [number, number, number], size: [8, 10, 8] as [number, number, number], inflate: 0.45 }] : [])] },
     { name: 'folded', pivot: [0, 21, 0], rest: [43, 0, 0], cubes: [
       { from: [4, 15, -2], size: [4, 8, 4] }, { from: [-8, 15, -2], size: [4, 8, 4] }, { from: [-4, 15, -2], size: [8, 4, 4] },
     ] },
@@ -82,7 +83,7 @@ export function illagerModel(kind: Outlaw): ModelDef {
         const hand = part === 'folded' ? cube === 2 && face !== 'top' && Math.abs(p[0]) > 1.2 && Math.abs(p[0]) < 3.6 && face === 'bottom' : p[1] < 14;
         if (hand) return shade(grain(SKIN, p, 0.08, 852), face, u, v, w, h, 0.12);
         const cuff = part !== 'folded' && p[1] < 16;
-        if (cuff) return shade(grain(kind === 'evoker' ? GOLD : mul(B, 0.85), p, 0.1, 856), face, u, v, w, h, 0.1);
+        if (cuff) return shade(grain(robed(kind) ? GOLD : mul(B, 0.85), p, 0.1, 856), face, u, v, w, h, 0.1);
         if (kind === 'pillager' && part !== 'folded' && p[1] > 21) return shade(grain([124, 98, 70], p, 0.14, 857), face, u, v, w, h, 0.14); // shoulder pads
         return shade(cloth(p, 858), face, u, v, w, h, 0.12);
       }
@@ -93,7 +94,9 @@ export function illagerModel(kind: Outlaw): ModelDef {
         if (kind === 'pillager' && p[1] < low + 1 + hash3(Math.round(p[0] * 2), 1, Math.round(p[2] * 2), 859) * 1.5) return null;
         const mid = face === 'front' && Math.abs(p[0]) < 1;
         if (kind === 'pillager' && p[1] > 12 && p[1] < 14) return face === 'front' && Math.abs(p[0]) < 1.6 ? grain(STEEL, p, 0.1, 861) : grain([46, 34, 28], p, 0.12, 861);
-        if (kind === 'evoker') {
+        if (robed(kind)) {
+          // An illusioner's robe is sewn with stars and moons.
+          if (kind === 'illusioner' && p[1] > low + 3 && hash3(Math.round(p[0] * 1.5), Math.round(p[1]), Math.round(p[2] * 1.5), 869) > 0.93) return [236, 226, 168];
           if (mid) return grain(mix(GOLD, B, (Math.floor(p[1]) & 1) * 0.35), p, 0.08, 862);
           if (p[1] < low + 1.6) return grain(GOLD, p, 0.12, 862);
         }
@@ -123,7 +126,7 @@ export function poseIllager(p: Pose, kind: Outlaw, s: IllagerPose): void {
   p.get('legR').rx = -Math.cos(w) * 1.4 * s.amt * 0.5; p.get('legL').rx = Math.cos(w) * 1.4 * s.amt * 0.5;
   p.get('coat').rx = -Math.abs(Math.sin(w)) * 0.05 * s.amt;
   if (s.riding) { p.get('legR').rx = p.get('legL').rx = 1.41; p.get('legR').ry = -Math.PI / 10; p.get('legL').ry = Math.PI / 10; }
-  const free = kind === 'pillager' || s.roused || s.casting || s.party;
+  const free = kind === 'pillager' || kind === 'illusioner' && (s.draw >= 0 || s.aim) || s.roused || s.casting || s.party;
   p.get('folded').scale = free ? 0 : 1;
   R.scale = L.scale = free ? 1 : 0;
   if (!free) { p.get('folded').rx = Math.sin(s.age * 0.067 + s.id) * 0.03; return; }

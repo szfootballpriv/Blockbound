@@ -22,7 +22,7 @@ import { paintWork } from './workTiles';
 import { paintMagic } from './magicTiles';
 import { ITEM_ART } from './itemTiles';
 import { arrowAt, bow, crossbow, handle, toolSprite } from './weaponTiles';
-import { MOBS, MOB_TYPES } from '../mobs/defs';
+import { EGG_TYPES, MOBS } from '../mobs/defs';
 
 /**
  * Procedurally paints every texture tile as 16x16 RGBA pixel art.
@@ -1942,7 +1942,7 @@ function paintStage5(make: Make, r: Random): void {
   }
 
   // --- Spawn eggs: an egg in the mob's colours with its spots --------------------
-  for (const type of MOB_TYPES) {
+  for (const type of EGG_TYPES) {
     const [base, spot] = MOBS[type].eggColours.map((c) => [(c >> 16) & 255, (c >> 8) & 255, c & 255] as RGB);
     make(`${type}_spawn_egg`, (t) => {
       // Spots: a few round patches, placed the same way every run.

@@ -12,7 +12,7 @@ import { STRUCTURE_ITEM_TILES } from '../inventory/structureItems';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
 import { MEAT_ANIMALS } from '../inventory/wildMeat';
-import { HORSE_ARMOR_MATERIALS, MOB_TYPES } from '../mobs/defs';
+import { EGG_TYPES, HORSE_ARMOR_MATERIALS } from '../mobs/defs';
 
 /**
  * Texture tile registry. Tiles are layers in a WebGL2 texture array, so each
@@ -78,7 +78,7 @@ export const TILE_NAMES = [
   ...DYE_COLOURS.map((c) => `${c}_dye` as const),
   ...DYE_COLOURS.filter((c) => !['white', 'black', 'gray', 'light_gray', 'brown', 'pink'].includes(c)).map((c) => `${c}_wool` as const),
   ...WOOD_KINDS.flatMap((k) => [`${k}_door_top`, `${k}_door_bottom`, `${k}_door`] as const),
-  ...MOB_TYPES.map((t) => `${t}_spawn_egg` as const),
+  ...EGG_TYPES.map((t) => `${t}_spawn_egg` as const),
   // Stage 5 H: sweet berry bushes, berries, rabbit and fish food.
   'sweet_berry_bush_stage0', 'sweet_berry_bush_stage1', 'sweet_berry_bush_stage2', 'sweet_berry_bush_stage3', 'sweet_berries',
   'rabbit', 'cooked_rabbit', 'rabbit_stew', 'rabbit_hide', 'rabbit_foot', 'cod', 'cooked_cod', 'salmon', 'cooked_salmon', 'goat_horn',

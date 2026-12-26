@@ -9,7 +9,9 @@ import { grain, hash3, mix, mul, noise3, shade } from './animals';
 const SAND: RGB = [214, 160, 92], LIGHT: RGB = [232, 188, 126], DARK: RGB = [160, 108, 56], TUFT: RGB = [122, 78, 40], MUZZLE: RGB = [184, 142, 104], EYE: RGB = [26, 18, 14];
 const CLOTH: RGB = [172, 50, 42], GOLD: RGB = [236, 188, 70], BLUE: RGB = [46, 92, 140], LEATHER: RGB = [112, 64, 34], IRON: RGB = [190, 190, 194];
 
-export function camelModel(): ModelDef {
+/** A camel, or what the desert made of one that died there. */
+export function camelModel(dead = false): ModelDef {
+  if (dead) return huskOf(camelModel());
   const leg = (x: number, z: number) => [{ from: [x - 2.5, 0, z - 2.5] as [number, number, number], size: [5, 21, 5] as [number, number, number] }];
   return {
     parts: [
@@ -199,4 +201,27 @@ export function poseCamel(p: Pose, s: CamelPose): void {
   p.get('earL').rz = t > 60 && t < 69 ? Math.sin((t - 60) / 9 * Math.PI * 2) * 0.35 : 0;
   const show = (n: string, on: boolean) => { p.get(n).scale = on ? 1 : 0; };
   show('saddle', s.saddle); show('bridle', s.saddle); show('reins', s.saddle && s.ridden);
+}
+
+const DRIED: RGB = [128, 104, 70], ROT: RGB = [92, 100, 66], RIB: RGB = [196, 186, 154], RAG: RGB = [84, 72, 58];
+/** The same beast dried out: hide the colour of old leather with green in its folds, ribs showing where it wore through, eyes gone dark. */
+function huskOf(live: ModelDef): ModelDef {
+  return {
+    parts: live.parts,
+    paint(part, cube, face, u, v, w, h, p) {
+      const c = live.paint(part, cube, face, u, v, w, h, p) as RGB | null;
+      if (!c || part === 'bridle' || part === 'reins') return c;
+      if (part === 'saddle') return mix(c, RAG, 0.45);
+      const side = face === 'left' || face === 'right', light = (c[0] * 0.5 + c[1] * 0.35 + c[2] * 0.15) / 190;
+      if (part === 'head' && cube === 1 && light < 0.36) return [26, 22, 18];
+      if (part === 'body' && side) {
+        // Through the holes in its flank the ribs show.
+        const hole = noise3(p[0] > 0 ? 1 : 5, p[1] * 0.8, p[2] * 0.9, 2.6, 401);
+        if (hole > 0.62 && p[1] > 22 && p[1] < 30) return Math.floor(p[2] + 40) % 3 === 0 ? grain(RIB, p, 0.1, 402) : [40, 30, 24];
+      }
+      if (part === 'hump' && noise3(p[0], p[1], p[2], 1.6, 403) > 0.66) return grain(mul(RIB, 0.8), p, 0.12, 404);
+      const n = noise3(p[0], p[1], p[2], 3, 405);
+      return grain(mul(mix(DRIED, ROT, Math.max(0, n - 0.38) * 1.9), Math.min(1.35, 0.45 + light * 0.75)), p, 0.12, 406);
+    },
+  };
 }
