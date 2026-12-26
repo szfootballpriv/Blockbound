@@ -15,7 +15,7 @@ export const FOUND_ITEMS: readonly FoundItem[] = [
   { id: 'map', name: 'Empty Map', use: 'map' }, { id: 'filled_map', name: 'Map' },
   ...SHERDS.map((s): FoundItem => ({ id: `${s}_pottery_sherd`, name: `${title(s)} Pottery Sherd`, rarity: 'uncommon' })),
 ];
-export const NEW_TRIMS = ['sentry', 'dune', 'coast', 'wild', 'ward', 'eye', 'vex', 'tide', 'wayfinder', 'shaper', 'silence', 'raiser', 'host', 'flow', 'bolt'] as const;
+export const NEW_TRIMS = ['sentry', 'dune', 'coast', 'wild', 'ward', 'eye', 'vex', 'tide', 'wayfinder', 'shaper', 'silence', 'raiser', 'host', 'flow', 'bolt', 'spire'] as const;
 export const NEW_DISCS = ['13', 'cat', 'otherside', 'relic', '5', 'precipice', 'creator', 'creator_music_box', 'bounce', 'flurry'] as const;
 export const NEW_PATTERNS = ['flow', 'guster'] as const;
 export const STRUCTURE_ITEM_TILES: readonly string[] = [

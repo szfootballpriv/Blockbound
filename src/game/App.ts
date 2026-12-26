@@ -857,7 +857,7 @@ export class App {
       this.input.releaseAll();
       this.touch.reset();
     }
-    this.hud.setTravel(to ? (to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to && !to.natural ? 'nether' : 'overworld');
+    this.hud.setTravel(to ? (to.starless ? 'Entering the End...' : to.natural ? `Entering the ${to.name}...` : `Entering ${to.name}...`) : null, to && !to.natural ? 'nether' : 'overworld');
   }
 
   /** The server hands over the pen: the world goes on behind the board (vanilla SignEditScreen). */
@@ -1006,7 +1006,7 @@ export class App {
       if (this.pace.frame(interval, this.worked - this.renderer.drawn)) { this.renderer.setPaceScale(this.pace.scale); keepPace(this.pace.kept); }
       if (this.pace.capped && !this.toldCapped) { this.toldCapped = true; this.hud.toast('Your browser allows only 30 pictures a second. Turn off Low Power Mode, or plug in, for more.', 9000); }
     }
-    this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : 'nether');
+    this.music.setMood(!g ? 'menu' : g.state === 'loading' || g.state === 'closed' || g.travelling ? null : g.world.dimension.natural ? 'overworld' : !g.world.dimension.starless ? 'nether' : g.boss ? 'dragon' : 'end');
     this.music.record(g && g.state !== 'loading' && g.state !== 'closed' ? g.record() : null, !!g && g.state === 'paused' && !g.link);
     this.music.update(dt);
     if (!g || g.state === 'loading' || g.state === 'closed') return;

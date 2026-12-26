@@ -330,11 +330,11 @@ export class GameSounds {
     if (!this.scape) return;
     const w = this.world(), bx = Math.floor(x), by = Math.floor(y), bz = Math.floor(z), c = w.getChunk(Math.floor(bx / CHUNK_SIZE), Math.floor(bz / CHUNK_SIZE));
     if (!c) return;
-    const biome = biomeById(c.getBiome(bx & 15, bz & 15)), nether = !w.dimension.natural, inside = (v: number) => v >= w.minY && v < MAX_Y;
+    const biome = biomeById(c.getBiome(bx & 15, bz & 15)), nether = w.dimension.ultraWarm, end = !!w.dimension.starless, inside = (v: number) => v >= w.minY && v < MAX_Y;
     this.foresee(w, bx, by, bz);
     if (nether) this.survey(w, bx, by, bz); else { this.masonry = null; this.around = [0, 0]; }
     this.scape.tick({
-      x, y, z, biome: biome.name.replace('blockbound:', ''), nether, underwater, masonry: nether ? this.masonry : (this.place && HALLS[this.place]) || null,
+      x, y, z, biome: biome.name.replace('blockbound:', ''), nether, end, underwater, masonry: nether ? this.masonry : (this.place && HALLS[this.place]) || null,
       rain: biome.precipitation === 'rain' && !isColdAt(biome, by) ? rain : 0,
       sky: w.getSkyLight(bx, Math.min(MAX_Y - 1, Math.max(w.minY, by)), bz) / 15,
       light: (lx, ly, lz) => (inside(ly) ? { sky: w.getSkyLight(lx, ly, lz), block: w.getBlockLight(lx, ly, lz) } : { sky: 15, block: 15 }),

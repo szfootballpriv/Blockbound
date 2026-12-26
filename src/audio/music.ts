@@ -1,6 +1,6 @@
 // Written by tools/sounds/music.py; do not edit.
 /** The music of the game: all of it CC0, credits in docs/AUDIO_CREDITS.md. */
-export interface Piece { id: string; title: string; author: string; group: 'overworld' | 'nether' | 'menu' | 'disc'; seconds: number }
+export interface Piece { id: string; title: string; author: string; group: 'overworld' | 'nether' | 'menu' | 'disc' | 'end' | 'dragon'; seconds: number }
 export const MUSIC: readonly Piece[] = [
   { id: 'first_light_particles', title: 'First Light Particles', author: 'Yoiyami', group: 'overworld', seconds: 131.8 },
   { id: 'yoiyami_core_theme', title: 'Yoiyami Core Theme', author: 'Yoiyami', group: 'overworld', seconds: 234.6 },
@@ -19,4 +19,6 @@ export const MUSIC: readonly Piece[] = [
   { id: 'day_jobs', title: 'Day Jobs', author: 'Holizna', group: 'disc', seconds: 137.2 },
   { id: 'boredom', title: 'Boredom', author: 'Holizna', group: 'disc', seconds: 170.4 },
   { id: 'pixel_party', title: 'Pixel Party', author: 'Holizna', group: 'disc', seconds: 111.9 },
+  { id: 'far_shore', title: 'The Far Shore', author: 'BLOCKBOUND (played by tools/sounds/compose.py)', group: 'end', seconds: 231.2 },
+  { id: 'last_wing', title: 'Last Wing', author: 'BLOCKBOUND (played by tools/sounds/compose.py)', group: 'dragon', seconds: 135.6 },
 ];

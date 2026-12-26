@@ -130,6 +130,8 @@ export type FxKind = 'itemBurn' | 'extinguish' | 'boil' | 'chargeAnchor' | 'smit
   | 'dye' | 'eggThrow' | 'thrownBreak'
   /** Someone or something is suddenly here, or gone from here. */
   | 'blink'
+  /** Someone comes through a gateway of the End, and one opens; a dragon that is not there yet can be heard; an eye was the last in a portal's frame. */
+  | 'gateway' | 'gatewayOpens' | 'dragonGrowl' | 'portalOpens' | 'breathBursts'
   /** A zombie bangs on a wooden door, and breaks it down (vanilla entity.zombie.attack_wooden_door / break_wooden_door). */
   | 'doorBang' | 'doorBreak'
   /** Player attack sounds (vanilla entity.player.attack.*) and the sword sweep arc. */
@@ -181,6 +183,7 @@ export type DamageCause = 'fall' | 'lava' | 'lightning' | 'inFire' | 'onFire' | 
   /** The /kill command: past everything. */
   | 'genericKill';
 
+export interface BossBar { name: string; health: number }
 export interface EntityState {
   id: number;
   /** A dropped item, a falling sand/gravel block (`stack` holds the block's item), an arrow, or an experience orb (`stack.count` is its worth). */
@@ -209,6 +212,8 @@ export interface EntityState {
   /** Clouds of lingering potions: how wide they are now, and the ticks before they spread out. */
   radius?: number;
   waits?: number;
+  /** A dragon's breath: how much wider it is each tick. */
+  grows?: number;
   /** TNT that is lit (a falling block): ticks left when this was sent. */
   fuse?: number;
 }
@@ -274,7 +279,10 @@ export interface MobExtra {
   /** The other end of its lead (a player's id, `knot:x,y,z` or `mob:<id>`), and the name it was given. */
   leash?: string;
   name?: string;
-  /** Guardians: whom their beam is on (a player's id or `mob:<id>`). */
+  /** Shulkers: the side they hold on by, and how far they are open (hundredths). */
+  face?: number;
+  peek?: number;
+  /** Guardians: whom their beam is on (a player's id or `mob:<id>`); dragons: the crystal that heals them; crystals: where theirs goes (`at:x,y,z`). */
   beam?: string;
   /** Camels: ticks until the next dash. */
   dashWait?: number;
@@ -505,6 +513,8 @@ export type ServerMessage =
   | { t: 'sleep'; x: number; y: number; z: number; facing: 'north' | 'south' | 'east' | 'west' }
   /** In which structure of the land you are now, for how the air sounds there; null: in none. */
   | { t: 'place'; name: string | null }
+  /** The bar over the fight: who it is and how much of them is left (0 to 1); null: no fight here. */
+  | { t: 'boss'; bar: BossBar | null }
   /** An elder guardian's face, and its curse. */
   | { t: 'curse' }
   /** You got out of bed; `slept` when the night was skipped. */

@@ -81,6 +81,9 @@ export function fullCube(id: number): boolean {
   return sturdyTop(id) && COLLISION[id * 6 + 1] <= 0 && B.SHAPE_STATE[id]?.kind !== 'stairs';
 }
 
+/** Is a side of it whole (0 down, 1 up, 2 to 5 round about)? */
+export const sturdyAt = (id: number, face: number): boolean => (face === 1 ? sturdyTop(id) : face === 0 ? sturdyBottom(id) : fullCube(id));
+
 /** Offset of the block a wall torch rests against, per side. */
 export const ATTACH_STEP: Record<'north' | 'south' | 'east' | 'west', [number, number]> = {
   north: [0, -1], south: [0, 1], east: [1, 0], west: [-1, 0],

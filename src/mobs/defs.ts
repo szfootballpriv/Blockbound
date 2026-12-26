@@ -4,6 +4,7 @@
  * spawn rules follow the current Java Edition attributes; models, textures
  * and sounds are this game's own.
  */
+import { DRAGON_HEALTH } from './dragon';
 import { cookedWildMeat, rawWildMeat } from '../inventory/wildMeat';
 import { CARTS, CART_HEIGHT, CART_SEAT, CART_TYPES, CART_WIDTH, type CartDef, type CartType } from './carts';
 import { CRAFTS, CRAFT_TYPES, type CraftDef, type CraftType } from './crafts';
@@ -17,17 +18,21 @@ export type MobType = 'pig' | 'cow' | 'sheep' | 'chicken' | 'zombie' | 'spider' 
   | 'slime' | 'silverfish' | 'bogged' | 'witch' | 'villager' | 'zombie_villager' | 'wandering_trader'
   | 'ghast' | 'blaze' | 'wither_skeleton' | 'magma_cube' | 'zombified_piglin' | 'piglin' | 'piglin_brute' | 'hoglin' | 'zoglin' | 'strider' | 'enderman' | 'happy_ghast' | 'phantom' | 'endermite'
   | 'iron_golem' | 'pillager' | 'vindicator' | 'evoker' | 'vex' | 'guardian' | 'elder_guardian' | 'warden' | 'breeze'
+  | 'shulker' | 'ender_dragon' | ThingType
   | WildType | CraftType | CartType;
+/** What moves about and can be struck, but was never alive: crystals of the End, and what shulkers shoot. */
+export const THING_TYPES = ['end_crystal', 'shulker_bullet'] as const;
+export type ThingType = (typeof THING_TYPES)[number];
 /** The wildlife of Stage 8.6: this game's own, not in Java Edition. */
 export const WILD_TYPES = ['lion', 'tiger', 'leopard', 'cheetah', 'bear', 'elephant', 'giraffe', 'gorilla', 'hyena', 'bison', 'hippo', 'crocodile', 'shark'] as const;
 export type WildType = (typeof WILD_TYPES)[number];
 /** Those of them that come in two looks. */
 export const WILD_VARIANTS: Partial<Record<string, readonly string[]>> = { lion: ['male', 'female'], gorilla: ['silverback', 'black', 'blackback'], elephant: ['bull', 'cow'] };
 /** Monsters by kind that live on Peaceful all the same and do no harm there (vanilla since 26.2). */
-export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin']);
-export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', ...WILD_TYPES];
+export const PEACEABLE: ReadonlySet<MobType> = new Set<MobType>(['piglin', 'hoglin', 'shulker', 'ender_dragon']);
+export const MOB_TYPES: readonly MobType[] = ['pig', 'cow', 'sheep', 'chicken', 'zombie', 'spider', 'skeleton', 'husk', 'drowned', 'stray', 'cave_spider', 'wolf', 'rabbit', 'fox', 'cat', 'ocelot', 'parrot', 'goat', 'polar_bear', 'armadillo', 'panda', 'frog', 'tadpole', 'bat', 'horse', 'donkey', 'mule', 'skeleton_horse', 'llama', 'trader_llama', 'camel', 'cod', 'salmon', 'tropical_fish', 'pufferfish', 'squid', 'glow_squid', 'dolphin', 'turtle', 'axolotl', 'bee', 'slime', 'silverfish', 'bogged', 'witch', 'villager', 'zombie_villager', 'wandering_trader', 'ghast', 'blaze', 'wither_skeleton', 'magma_cube', 'zombified_piglin', 'piglin', 'piglin_brute', 'hoglin', 'zoglin', 'strider', 'enderman', 'happy_ghast', 'phantom', 'endermite', 'iron_golem', 'pillager', 'vindicator', 'evoker', 'vex', 'guardian', 'elder_guardian', 'warden', 'breeze', 'shulker', ...WILD_TYPES];
 /** Everything that is kept and sent as a mob: the living, the craft and the carts. */
-export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES];
+export const BODY_TYPES: readonly MobType[] = [...MOB_TYPES, ...CRAFT_TYPES, ...CART_TYPES, 'ender_dragon', ...THING_TYPES];
 
 /** Monster families: variants share their family's code (vanilla class hierarchy: Husk and Drowned extend Zombie, ...). */
 export type MobFamily = 'zombie' | 'skeleton' | 'spider' | 'horse' | 'llama' | 'slime' | 'piglin' | 'hoglin';
@@ -180,6 +185,10 @@ export interface MobDef {
   craft: CraftDef | null;
   /** A minecart: like a craft, but it goes on rails. */
   cart: CartDef | null;
+  /** Goes its own way through everything, wherever players are, and by no portal (the Ender Dragon). */
+  boss: boolean;
+  /** Not alive (see THING_TYPES). */
+  thing: boolean;
   /** One of the wildlife: does players no harm at all on Peaceful. */
   wild: boolean;
   /** Of the wildlife: the most it does at a sprint in blocks a second, for how many ticks, and how far its nose is ahead of its middle. */
@@ -376,7 +385,7 @@ function def(d: Partial<MobDef> & Pick<MobDef, 'type' | 'displayName' | 'categor
     family: null, scale: 1, swims: false, swimmer: null, darts: false, dolphin: false, drifts: false, young: false, babyScale: 0.5, eyeHeight: d.height * 0.85, attack: 0, armor: 0, followRange: 16, panicSpeed: 1.25, tempt: [], food: [], temptSpeed: 1,
     sunBurns: false, climbs: false, undead: false, fireImmune: false, steady: 0, safeFall: 3, noFallDamage: false, flutters: false, flySpeed: 0, floats: false, ghostly: false, hatesWater: false, lavaWalker: false, xp: 0, hovers: false, bushProof: false, webProof: d.type === 'spider' || d.type === 'cave_spider', ambientInterval: 80,
     mount: null, leashable: (d.category === 'creature' || !!d.young) && d.type !== 'panda' && d.type !== 'tadpole', leashSpeed: 1, stepHeight: 0.6, fallDamage: 1, seatHeight: d.height, seatBack: 0, ridingOffset: 0, eggColours: [0xcccccc, 0x666666], hops: false, tameable: false, tameItems: [], tameHealth: d.maxHealth,
-    craft: null, cart: null, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
+    craft: null, cart: null, boss: false, thing: false, wild: false, sprint: 0, stamina: 0, swim: [4, 4.4], attackEvery: 20, nose: 0, turn: 90, spawnOn: ['blockbound:grass_block'], ...d,
   };
 }
 
@@ -598,6 +607,11 @@ export const MOBS: Record<MobType, MobDef> = {
     food: ['blockbound:warped_fungus'], tempt: ['blockbound:warped_fungus', 'blockbound:warped_fungus_on_a_stick'], temptSpeed: 1.4, seatHeight: 1.7,
     mount: { seats: 1, saddle: true, armor: null, chest: false, temper: 0, gentle: true, bare: false },
   }),
+  // The End (see server/mobs/dragon.ts and shulker.ts).
+  shulker: def({ type: 'shulker', eggColours: [0x946794, 0x4d3852], displayName: 'Shulker', category: 'monster', maxHealth: 30, width: 1, height: 1, eyeHeight: 0.5, speed: 0, attack: 4, steady: 1, noFallDamage: true, bushProof: true, webProof: true, fireImmune: true }),
+  ender_dragon: def({ type: 'ender_dragon', eggColours: [0x1c1c1c, 0xe079fa], displayName: 'Ender Dragon', category: 'monster', maxHealth: DRAGON_HEALTH, width: 16, height: 8, eyeHeight: 6, speed: 0, attack: 10, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, ghostly: true, boss: true }),
+  end_crystal: def({ type: 'end_crystal', displayName: 'End Crystal', category: 'misc', maxHealth: 1, width: 2, height: 2, speed: 0, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, thing: true }),
+  shulker_bullet: def({ type: 'shulker_bullet', displayName: 'Shulker Bullet', category: 'misc', maxHealth: 1, width: 0.3125, height: 0.3125, speed: 0, steady: 1, noFallDamage: true, fireImmune: true, bushProof: true, webProof: true, hovers: true, thing: true }),
   enderman: def({ type: 'enderman', eggColours: [0x161616, 0x2d0f3a], displayName: 'Enderman', category: 'monster', maxHealth: 40, width: 0.6, height: 2.9, eyeHeight: 2.55, speed: 0.3, attack: 7, followRange: 64, hatesWater: true, stepHeight: 1 }),
   phantom: def({ type: 'phantom', eggColours: [0x43518a, 0x88ff00], displayName: 'Phantom', category: 'monster', maxHealth: 20, width: 0.9, height: 0.5, eyeHeight: 0.175, speed: 0.1, attack: 6, followRange: 64, floats: true, sunBurns: true, undead: true, noFallDamage: true }),
   endermite: def({ type: 'endermite', eggColours: [0x161616, 0x6e6e6e], displayName: 'Endermite', category: 'monster', maxHealth: 8, width: 0.4, height: 0.3, eyeHeight: 0.13, speed: 0.25, attack: 2, xp: 3 }),

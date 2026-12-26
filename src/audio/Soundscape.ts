@@ -6,7 +6,7 @@ import type { SoundName } from './names';
 export interface Surroundings {
   x: number; y: number; z: number;
   /** Short name of the biome at the head, and whether this is the Nether. */
-  biome: string; nether: boolean;
+  biome: string; nether: boolean; end?: boolean;
   underwater: boolean;
   /** How hard it rains here, 0 to 1, and how much open sky there is over the head, 0 to 1. */
   rain: number; sky: number;
@@ -18,11 +18,11 @@ export interface Surroundings {
 }
 
 /** Places with an air of their own. */
-export type Hall = 'nether_fortress' | 'bastion_remnant' | 'ancient_city' | 'trial_chambers' | 'stronghold' | 'monument' | 'mansion' | 'temple' | 'mineshaft';
+export type Hall = 'nether_fortress' | 'bastion_remnant' | 'ancient_city' | 'trial_chambers' | 'stronghold' | 'monument' | 'mansion' | 'temple' | 'mineshaft' | 'end_city';
 /** The air of a structure of the land, by its name; the others sound like the land they stand in. */
 export const HALLS: Record<string, Hall> = {
   ancient_city: 'ancient_city', trial_chambers: 'trial_chambers', stronghold: 'stronghold', ocean_monument: 'monument',
-  mansion: 'mansion', desert_pyramid: 'temple', jungle_temple: 'temple', old_vault: 'temple', mineshaft: 'mineshaft',
+  mansion: 'mansion', desert_pyramid: 'temple', jungle_temple: 'temple', old_vault: 'temple', mineshaft: 'mineshaft', end_city: 'end_city',
 };
 /** What is heard now and then in some of them: how likely in a tick, and from how far. */
 const STIRS: Partial<Record<Hall, [SoundName, number, number]>> = {
@@ -48,13 +48,13 @@ export class Soundscape {
 
   /** One tick somewhere. */
   tick(s: Surroundings): void {
-    const snd = this.sound, biome = s.nether ? NETHER.find((n) => n === s.biome) ?? 'nether_wastes' : null;
+    const snd = this.sound, biome = s.nether ? NETHER.find((n) => n === s.biome) ?? 'nether_wastes' : s.end ? 'the_end' : null;
     snd.setLoop('biome', biome && `ambient.${biome}.loop`, s.underwater ? 0.35 : 1, 2.5);
     // (An old mine has no hum of its own: only what creaks in it.)
     snd.setLoop('masonry', s.masonry && s.masonry !== 'mineshaft' ? `ambient.${s.masonry}.loop` : null, 0.8, 3);
     const stir = s.masonry && STIRS[s.masonry];
     if (stir && this.rand() < stir[1]) this.about(s, stir[0], 0.8, stir[2]);
-    if (biome && this.rand() < ADDITION_CHANCE) this.about(s, `ambient.${biome}.additions`, 1, 9);
+    if (biome && this.rand() < (s.end ? ADDITION_CHANCE / 4 : ADDITION_CHANCE)) this.about(s, `ambient.${biome}.additions`, 1, 9);
     this.dark(s, biome);
     this.sea(s);
     this.weather(s);
@@ -74,7 +74,7 @@ export class Soundscape {
   }
 
   /** vanilla: one spot a tick within 8 blocks is looked at; the darker it is the sooner something is heard from there. */
-  private dark(s: Surroundings, biome: (typeof NETHER)[number] | null): void {
+  private dark(s: Surroundings, biome: (typeof NETHER)[number] | 'the_end' | null): void {
     const at = (v: number) => Math.floor(v - MOOD_REACH + this.rand() * (MOOD_REACH * 2 + 1));
     const x = at(s.x), y = at(s.y), z = at(s.z), l = s.light(x, y, z);
     if (l.sky > 0) this.mood -= l.sky / 15 * 0.001; else this.mood -= (l.block - 1) / MOOD_TICKS;

@@ -13,7 +13,7 @@ import type { Mob, SavedMob } from './mobs/Mob';
 import { Arrow, tickArrow, type ArrowHost, type SavedArrow } from './arrows';
 import { XpOrb, type OrbHost, type SavedOrb } from './xpOrbs';
 import { splitXp } from '../player/xp';
-import { Cloud, type CloudHost, type SavedCloud } from './clouds';
+import { BREATH, Cloud, type Breath, type CloudHost, type SavedCloud } from './clouds';
 import { Bobber } from './fishing';
 import { Thrown, tickThrown, type ThrownHost, type SavedThrown } from './thrown';
 
@@ -325,6 +325,13 @@ export class EntityManager {
     this.clouds.set(c.id, c);
     return c;
   }
+  /** The breath of a dragon. */
+  spawnBreath(x: number, y: number, z: number, radius: number, breath: Breath): Cloud {
+    const c = new Cloud(this.nextId++, BREATH, x, y, z);
+    c.radius = radius; c.breath = breath;
+    this.clouds.set(c.id, c);
+    return c;
+  }
 
   /** A new arrow at (x, y, z); the caller launches it. */
   spawnArrow(x: number, y: number, z: number): Arrow {
@@ -358,9 +365,13 @@ export class EntityManager {
 
   /** There are portals in this world. */
   portals = false;
+  /** And end portals and gateways. */
+  gates: { meets(x: number, y: number, z: number, dx: number, dy: number, dz: number): number } | null = null;
   /** Where on its next step something in flight goes into a portal that takes it: nothing behind that is its concern. */
   private gate(e: Arrow | Thrown): number {
-    return !this.portals || e.portalWait !== 0 || (e.kind === 'arrow' && e.inGround) ? Infinity : meetsPortal(this.world, e.x, e.y, e.z, e.vx, e.vy, e.vz);
+    if (e.portalWait !== 0 || (e.kind === 'arrow' && e.inGround)) return Infinity;
+    const far = this.gates?.meets(e.x, e.y, e.z, e.vx, e.vy, e.vz) ?? Infinity;
+    return this.portals ? Math.min(far, meetsPortal(this.world, e.x, e.y, e.z, e.vx, e.vy, e.vz)) : far;
   }
 
   tick(): void {
@@ -633,7 +644,7 @@ export class EntityManager {
     if (this.mobs) {
       for (const m of this.mobs.mobs.values()) {
         // Riders are saved inside their vehicle and stored with the chunk it stands in.
-        if (m.removed || m.vehicle || !this.inChunk(m, chunk)) continue;
+        if (m.removed || m.vehicle || m.fleeting || !this.inChunk(m, chunk)) continue;
         // Dying mobs are gone for good; their loot has already dropped.
         if (!m.dead) list.push(m.save());
         if (unload) this.mobs.remove(m);

@@ -1,3 +1,4 @@
+import type { DragonPart } from '../mobs/dragon';
 import { MIN_Y } from '../world/constants';
 import type { EffectId } from '../inventory/items';
 import { EFFECT_COLOURS, EFFECT_IDS } from '../mobs/effects';
@@ -47,6 +48,8 @@ export interface ArrowTarget {
   /** Feet position and size of the target's box. */
   x: number; y: number; z: number;
   halfWidth: number; height: number;
+  /** Which part of a dragon it is. */
+  part?: DragonPart;
 }
 
 export interface ArrowHost {

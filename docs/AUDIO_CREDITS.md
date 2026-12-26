@@ -92,6 +92,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | JarredGibb | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JarredGibb/sounds/233131/) | 1: mobs_mc_donkey_random.2 |
 | JoeDinesSound | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JoeDinesSound/sounds/534942/) | 1: mcl_bows_bow_shoot |
 | JoeDinesSound | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/JoeDinesSound/sounds/534952/) | 1: mcl_bows_hit_other |
+| Johnnie_Holiday | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Johnnie_Holiday/sounds/546571/) | 1: mcl_portals_open_end_portal |
 | Julien Matthey | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Julien%20Matthey/sounds/167080/) | 1: mcl_throwing_snowball_impact_hard |
 | juryduty | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/juryduty/sounds/180231/) | 1: mcl_armor_equip_diamond |
 | Kenney | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/50-rpg-sound-effects) | 24: beltHandle1, beltHandle2, bookFlip1, bookFlip2, bookPlace1, bookPlace2 … |
@@ -118,8 +119,8 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | pointparkcinema | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/pointparkcinema/sounds/407252/) | 1: mobs_mc_guardian_random.1 |
 | RandomationPictures | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/RandomationPictures/sounds/138481/) | 2: green_slime_attack, green_slime_damage |
 | Rango Mango | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/solo-seagull-sound-effects) | 5: Seagull Ambient 3, Seagull Ambient 4, Seagull Ambient 5, Seagull Ambient 6, Seagull Big Ambient |
-| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creature-sfx) | 37: mobs_mc_enderman_teleport_src, mobs_mc_zombiepig_death.1, mobs_mc_zombiepig_death.2, mobs_mc_zombiepig_hurt.1, mobs_mc_zombiepig_hurt.2, mobs_mc_zombiepig_hurt.3 … |
-| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | 54: hammer_01, hammer_03, hammer_04, keys_01, keys_02, keys_03 … |
+| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creature-sfx) | 51: mobs_mc_enderman_teleport_src, mobs_mc_zombiepig_death.1, mobs_mc_zombiepig_death.2, mobs_mc_zombiepig_hurt.1, mobs_mc_zombiepig_hurt.2, mobs_mc_zombiepig_hurt.3 … |
+| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-metal-and-wood-sfx) | 57: hammer_01, hammer_03, hammer_04, keys_01, keys_02, keys_03 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-sfx) | 6: splash_01, splash_02, wooded_box_open, wooden_01, wooden_02, wooden_03 |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/25-cc0-mud-sfx) | 15: mud_01, mud_02, mud_03, mud_04, mud_05, mud_06 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/40-cc0-water-splash-slime-sfx) | 29: bubble_01, bubble_02, bubble_03, loop_rain, loop_water_01, slime_01 … |
@@ -127,6 +128,7 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-creture-sfx-2) | 14: bug_05, bug_06, bug_07, bug_08, bug_09, bug_10 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/80-cc0-rpg-sfx) | 22: chain_01, chain_02, chain_03, item_coins_01, item_coins_02, item_coins_03 … |
 | rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/100-cc0-sfx-2) | 16: sfx100v2_air_02, sfx100v2_footstep_01, sfx100v2_footstep_02, sfx100v2_footstep_wet_01, sfx100v2_footstep_wet_02, sfx100v2_footstep_wet_03 … |
+| rubberduck | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/25-cc0-bang-firework-sfx) | 6: bang_01, bang_02, bang_03, fw_01, fw_02, fw_03 |
 | Ryding | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Ryding/sounds/94337/) | 5: default_snow_footstep.1, default_snow_footstep.2, default_snow_footstep.3, default_snow_footstep.4, default_snow_footstep.5 |
 | Sheyvan | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://freesound.org/people/Sheyvan/sounds/476113/) | 3: default_dig_choppy.1, default_dig_choppy.2, default_dig_choppy.3 |
 | SketchMan3 | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/wind-whoosh-loop) | 1: wind woosh loop |
@@ -188,3 +190,5 @@ None is taken from Minecraft. Works marked CC BY ask for this credit; those mark
 | Day Jobs | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chillout-instrumentals-collection) | Music disc (Pigstep) |
 | Boredom | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/relaxing-instrumentals-collection) | Music disc (Tears) |
 | Pixel Party | Holizna | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source](https://opengameart.org/content/chill-chiptunes-collection) | Music disc (Lava Chicken) |
+| The Far Shore | BLOCKBOUND (played by tools/sounds/compose.py) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | written for this game | The End |
+| Last Wing | BLOCKBOUND (played by tools/sounds/compose.py) | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | written for this game | While the dragon lives and its bar is up |

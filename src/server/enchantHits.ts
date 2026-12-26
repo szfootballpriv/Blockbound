@@ -19,7 +19,7 @@ export const wornBy = (f: Fighter): (ItemStack | null | undefined)[] => (isMob(f
 
 /** Set a fighter alight, less long under Fire Protection. */
 export function setAlight(f: Fighter, ticks: number): void {
-  if (isMob(f)) f.fire = Math.max(f.fire, burnTicks(ticks, wornBy(f)));
+  if (isMob(f)) { if (!f.def.fireImmune) f.fire = Math.max(f.fire, burnTicks(ticks, wornBy(f))); }
   else if (f.gameMode !== 'creative') f.stats.ignite(ticks);
 }
 

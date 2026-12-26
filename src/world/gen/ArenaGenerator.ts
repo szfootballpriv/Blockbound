@@ -1,4 +1,4 @@
-import { ARENAS, ARENA_TOP, arenaBiome, arenaBlock } from '../../pvp/arena';
+import { ARENAS, arenaBiome, arenaBlock, topOf } from '../../pvp/arena';
 import { AIR } from '../blocks';
 import { CHUNK_SIZE, COLUMN_AREA, SECTIONS_PER_CHUNK, SECTION_VOLUME, SECTION_ZERO, sectionIndex } from '../constants';
 import type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
@@ -12,7 +12,7 @@ export class ArenaGenerator implements ChunkGenerator {
   generate(cx: number, cz: number): GeneratedChunk {
     const id = ARENAS[((this.seed % ARENAS.length) + ARENAS.length) % ARENAS.length];
     const sections: (Uint16Array | null)[] = new Array(SECTIONS_PER_CHUNK).fill(null);
-    for (let z = 0; z < CHUNK_SIZE; z++) for (let x = 0; x < CHUNK_SIZE; x++) for (let y = 0; y < ARENA_TOP; y++) {
+    for (let z = 0; z < CHUNK_SIZE; z++) for (let x = 0; x < CHUNK_SIZE; x++) for (let y = 0, top = topOf(cx * CHUNK_SIZE + x, cz * CHUNK_SIZE + z); y < top; y++) {
       const b = arenaBlock(id, cx * CHUNK_SIZE + x, y, cz * CHUNK_SIZE + z);
       if (b !== AIR) (sections[(y >> 4) + SECTION_ZERO] ??= new Uint16Array(SECTION_VOLUME))[sectionIndex(x, y & 15, z)] = b;
     }

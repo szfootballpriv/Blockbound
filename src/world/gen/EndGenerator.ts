@@ -57,6 +57,8 @@ export class EndGenerator implements ChunkGenerator {
   private bare(cx: number, cz: number): Uint8Array | null {
     return this.keep(this.bares, cx, cz, () => { const out = new Uint8Array(END_TOP * 256); return this.shape.rock(cx, cz, out) ? out : null; });
   }
+  /** Is there any rock in a chunk? */
+  rocky(cx: number, cz: number): boolean { return !!this.bare(cx, cz); }
   /** The highest rock of a column, 0 where there is none. */
   surface(x: number, z: number): number {
     const b = this.bare(x >> 4, z >> 4), col = (z & 15) << 4 | (x & 15);

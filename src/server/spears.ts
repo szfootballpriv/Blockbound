@@ -4,6 +4,8 @@ import { CHARGE_AGAIN, CHARGE_HURTS, CHARGE_PUSHES, SPEAR_MARGIN, SPEAR_MIN, SPE
 import { rayBox } from '../interaction/raycast';
 import { PLAYER_WIDTH, eyeHeight, isInWater, poseHeight } from '../player/physics';
 import { clipBlocks } from './arrows';
+import type { DragonPart, PartBox } from '../mobs/dragon';
+import { partsOf } from './endStrikes';
 import { afterHit, targetKind, type Fighter } from './enchantHits';
 import type { GameServer, ServerPlayer } from './GameServer';
 
@@ -16,29 +18,32 @@ import type { GameServer, ServerPlayer } from './GameServer';
 const isMob = (f: Fighter): f is Exclude<Fighter, ServerPlayer> => 'equipment' in f;
 
 /** Everyone the point passes through, nearest first. */
-function* inLine(server: GameServer, p: ServerPlayer): Generator<Fighter> {
+function* inLine(server: GameServer, p: ServerPlayer): Generator<{ f: Fighter; part?: DragonPart }> {
   const reach = (p.gameMode === 'creative' ? SPEAR_REACH_CREATIVE : SPEAR_REACH) + SPEAR_MARGIN, least = SPEAR_MIN - SPEAR_MARGIN;
   const ex = p.x, ey = p.y + eyeHeight(p.sneaking), ez = p.z, c = Math.cos(p.pitch), dx = -Math.sin(p.yaw) * c, dy = Math.sin(p.pitch), dz = -Math.cos(p.yaw) * c;
   const wall = clipBlocks(server.world, ex, ey, ez, dx * reach, dy * reach, dz * reach), far = wall ? wall.t * reach : reach, M = SPEAR_MARGIN;
-  const out: { f: Fighter; t: number }[] = [];
-  const meet = (f: Fighter, half: number, height: number) => {
-    const from = rayBox(ex, ey, ez, dx, dy, dz, f.x - half - M, f.y - M, f.z - half - M, f.x + half + M, f.y + height + M, f.z + half + M);
+  const out: { f: Fighter; t: number; part?: DragonPart }[] = [];
+  const meet = (f: Fighter, half: number, height: number, part?: PartBox) => {
+    const { x, y, z } = part ?? f;
+    const from = rayBox(ex, ey, ez, dx, dy, dz, x - half - M, y - M, z - half - M, x + half + M, y + height + M, z + half + M);
     if (!from || from.t > far) return;
     // Whose body ends before the point begins is too close to be hit.
-    const back = rayBox(ex + dx * 16, ey + dy * 16, ez + dz * 16, -dx, -dy, -dz, f.x - half - M, f.y - M, f.z - half - M, f.x + half + M, f.y + height + M, f.z + half + M);
+    const back = rayBox(ex + dx * 16, ey + dy * 16, ez + dz * 16, -dx, -dy, -dz, x - half - M, y - M, z - half - M, x + half + M, y + height + M, z + half + M);
     if (back && 16 - back.t < least) return;
-    out.push({ f, t: from.t });
+    out.push({ f, t: from.t, ...(part ? { part: part.part } : {}) });
   };
-  for (const m of server.mobs.touching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) meet(m, m.width / 2, m.height);
+  for (const m of server.mobs.touching(ex - reach, ey - reach, ez - reach, ex + reach, ey + reach, ez + reach)) if (m.alive && m.id !== p.riding) { if (m.dragon) for (const b of partsOf(m)) meet(m, b.width / 2, b.height, b); else meet(m, m.width / 2, m.height); }
   if (server.pvp) for (const o of server.players.values()) if (o !== p && !o.stats.dead && o.gameMode !== 'spectator' && !server.rules?.allied?.(p.id, o.id)) meet(o, PLAYER_WIDTH / 2, poseHeight(o.sneaking));
-  yield* out.sort((a, b) => a.t - b.t).map((o) => o.f);
+  // (Of a dragon only what the point meets first.)
+  const met = new Set<Fighter>();
+  for (const o of out.sort((a, b) => a.t - b.t)) if (!met.has(o.f)) { met.add(o.f); yield o; }
 }
 
 /** The point goes in (vanilla LivingEntity.stabAttack). */
-function stab(server: GameServer, p: ServerPlayer, f: Fighter, weapon: ItemStack, damage: number, does: { hurt: boolean; push: boolean; unseat: boolean }): boolean {
+function stab(server: GameServer, p: ServerPlayer, f: Fighter, weapon: ItemStack, damage: number, does: { hurt: boolean; push: boolean; unseat: boolean }, part?: DragonPart): boolean {
   let dealt = 0, fresh = false;
   if (does.hurt) {
-    if (isMob(f)) { dealt = server.mobs.hurt(f, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z } }); fresh = dealt > 0; if (fresh) server.mobs.noteFight(p.id, 'hit', f); }
+    if (isMob(f)) { dealt = server.mobs.hurt(f, damage, { cause: 'player', player: { id: p.id, x: p.x, z: p.z }, part }); fresh = dealt > 0; if (fresh) server.mobs.noteFight(p.id, 'hit', f); }
     else {
       f.stats.lastAttacker = p.name;
       ({ dealt, fresh } = server.strike(f, damage, 'player', p));
@@ -70,7 +75,7 @@ export function jab(server: GameServer, p: ServerPlayer): void {
   server.fxAt('spearJab', p.x, p.y + 1.4, p.z, tool.tier?.name === 'wooden' ? 1 : 0);
   let any = false;
   const base = Math.max(0, ((p.lastHeld ? getItem(p.lastHeld)?.tool?.attackDamage : undefined) ?? 1) + server.attackBonusOf(p));
-  for (const f of inLine(server, p)) if (stab(server, p, f, weapon, base + bonusDamage(weapon, targetKind(f)), { hurt: true, push: true, unseat: false })) { any = true; server.damageHeldItem(p, 1); if (p.inventory.selectedStack() !== weapon) break; }
+  for (const { f, part } of inLine(server, p)) if (stab(server, p, f, weapon, base + bonusDamage(weapon, targetKind(f)), { hurt: true, push: true, unseat: false }, part)) { any = true; server.damageHeldItem(p, 1); if (p.inventory.selectedStack() !== weapon) break; }
   if (any) server.fxAt('spearHit', p.x, p.y + 1.4, p.z, tool.tier?.name === 'wooden' ? 1 : 0);
   // Lunge (vanilla post_piercing_attack): whoever is on their own feet, out of the water and not hungry is carried along.
   const lunge = enchantLevel(weapon, 'lunge');
@@ -100,14 +105,14 @@ export function charge(server: GameServer, p: ServerPlayer): void {
   const speed = ((p.x - ox) * look[0] + (p.y - oy) * look[1] + (p.z - oz) * look[2]) * n;
   if (speed <= 0) return;
   let any = false;
-  for (const f of inLine(server, p)) {
+  for (const { f, part } of inLine(server, p)) {
     if (server.tickCount - (c.met.get(f.id) ?? -99) < CHARGE_AGAIN) continue;
     const theirs = isMob(f) ? (f.vx * look[0] + f.vz * look[2]) * 20 : 0, closing = Math.max(0, speed - theirs);
     const does = { hurt: t <= info.hurts && closing >= CHARGE_HURTS, push: t <= info.pushes && speed >= CHARGE_PUSHES, unseat: t <= info.unseats[0] && speed >= info.unseats[1] };
     // (Met only once it does something: speed is a mean of some ticks here, and a bearer who has just set off is not at theirs yet.)
     if (!does.hurt && !does.push && !does.unseat) continue;
     c.met.set(f.id, server.tickCount);
-    if (stab(server, p, f, weapon, 1 + Math.floor(closing * info.multiplier) + bonusDamage(weapon, targetKind(f)), does)) {
+    if (stab(server, p, f, weapon, 1 + Math.floor(closing * info.multiplier) + bonusDamage(weapon, targetKind(f)), does, part)) {
       any = true;
       server.damageItemIn(p, u.slot, 1);
       if (p.inventory.at(u.slot) !== weapon) break;

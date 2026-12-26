@@ -15,5 +15,7 @@
  {"id":"calm_track","title":"Calm Track","author":"pmiller","group":"menu","where":"Main menu","max":200,"file":"calm-track__*","source":"https://opengameart.org/content/calm-track"},
  {"id":"day_jobs","title":"Day Jobs","author":"Holizna","group":"disc","where":"Music disc (Pigstep)","file":"chillout-instrumentals-collection__02*","source":"https://opengameart.org/content/chillout-instrumentals-collection"},
  {"id":"boredom","title":"Boredom","author":"Holizna","group":"disc","where":"Music disc (Tears)","file":"relaxing-instrumentals-collection__03*","source":"https://opengameart.org/content/relaxing-instrumentals-collection"},
- {"id":"pixel_party","title":"Pixel Party","author":"Holizna","group":"disc","where":"Music disc (Lava Chicken)","file":"chill-chiptunes-collection__03*","source":"https://opengameart.org/content/chill-chiptunes-collection"}
+ {"id":"pixel_party","title":"Pixel Party","author":"Holizna","group":"disc","where":"Music disc (Lava Chicken)","file":"chill-chiptunes-collection__03*","source":"https://opengameart.org/content/chill-chiptunes-collection"},
+ {"id":"far_shore","title":"The Far Shore","author":"BLOCKBOUND (played by tools/sounds/compose.py)","group":"end","where":"The End","file":"blockbound-end.wav","source":""},
+ {"id":"last_wing","title":"Last Wing","author":"BLOCKBOUND (played by tools/sounds/compose.py)","group":"dragon","where":"While the dragon lives and its bar is up","file":"blockbound-dragon.wav","source":""}
 ]

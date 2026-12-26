@@ -13,12 +13,13 @@ import { clipBlocks, type ArrowTarget } from './arrows';
  * up to the host (an egg may hatch chicks).
  */
 
+export type Fireball = 'big' | 'small' | 'wind' | 'dragon';
 export interface SavedThrown {
   kind: 'thrown';
   item: string;
   x: number; y: number; z: number;
   vx: number; vy: number; vz: number;
-  fireball?: 'big' | 'small' | 'wind';
+  fireball?: Fireball;
 }
 
 export interface ThrownHost {
@@ -36,6 +37,8 @@ export interface ThrownHost {
 
 /** How large a ball of wind is drawn (`bob` in what clients are told): no other size is this one. */
 export const WIND_SIZE = 1.1;
+/** And a ball of a dragon's breath. */
+export const DRAGON_SIZE = 2;
 
 export class Thrown {
   /** Ticks until a portal takes it (again). */
@@ -51,7 +54,7 @@ export class Thrown {
   struck: ArrowTarget | null = null;
   owner: number | string | null = null;
   /** A ghast's fireball or a blaze's: it flies straight on, faster and faster, and burns (vanilla AbstractHurtingProjectile); a charge of wind flies as fast as it was thrown. */
-  fireball: 'big' | 'small' | 'wind' | null = null;
+  fireball: Fireball | null = null;
   /** How hard a charge of wind bursts: a player's own, or a breeze's (wider, and less hard). */
   strong = false;
   /** Where it was before its last tick of flight. */
@@ -75,7 +78,7 @@ export class Thrown {
   }
 
   state(): EntityState {
-    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.fireball === 'big' ? 3 : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
+    return { id: this.id, kind: 'thrown', x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, stack: { item: this.item, count: 1 }, bob: this.fireball === 'big' ? 3 : this.fireball === 'dragon' ? DRAGON_SIZE : this.fireball === 'wind' ? WIND_SIZE : this.fireball ? 0.75 : 0 };
   }
 
   save(): SavedThrown {
@@ -87,7 +90,7 @@ export class Thrown {
     const t = new Thrown(id, s.item, s.x, s.y, s.z);
     t.vx = s.vx; t.vy = s.vy; t.vz = s.vz;
     t.age = 100;
-    if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind') t.fireball = s.fireball;
+    if (s.fireball === 'big' || s.fireball === 'small' || s.fireball === 'wind' || s.fireball === 'dragon') t.fireball = s.fireball;
     return t;
   }
 }

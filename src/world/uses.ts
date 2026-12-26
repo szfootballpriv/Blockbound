@@ -1,4 +1,4 @@
-import { CAMPFIRE_STATE, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
+import { BEDROCK, CAMPFIRE_STATE, OBSIDIAN, COARSE_DIRT, COPPER_BEFORE, DIRT, DOOR_STATE, FACING_OF, GRASS_BLOCK, PODZOL, POTTED, ST_STATE, UNWAXED, WAXED, IS_SHELF, JUKEBOX, LODESTONE, PUMPKIN, RS_STATE, SHAPE_STATE, SIGN_STATE, STRIPPED, doorBlock, getBlock, rsBlock, shapeBlock } from './blocks';
 import { wireShape, type SignalReader } from './signals';
 import { getItem } from '../inventory/items';
 import { findSmeltingRecipe } from '../inventory/recipes';
@@ -61,6 +61,7 @@ export function itemWorks(id: number, held: string | null): boolean {
   const st = ST_STATE[id];
   if (held === 'blockbound:brush') return st?.kind === 'suspicious';
   if (held === 'blockbound:ender_eye') return st?.kind === 'frame' && !st.eye;
+  if (held === 'blockbound:end_crystal') return id === OBSIDIAN || id === BEDROCK;
   if (held === 'blockbound:water_bucket') return !!CAMPFIRE_STATE[id]?.lit;
   return false;
 }

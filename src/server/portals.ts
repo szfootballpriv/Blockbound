@@ -30,8 +30,9 @@ const FAR = 29_999_872;
 export type SavedPortal = [number, number, number, Axis, number, number];
 /** Whatever else can go through a portal. */
 type Thing = ItemEntity | XpOrb | Arrow | Thrown | FallingBlock | Cloud;
-/** What goes along when something changes worlds, and what does not. */
 interface Body { x: number; y: number; z: number; yaw: number }
+/** What a portal knows of whatever stands in it. */
+export interface Way { e: { x: number; y: number; z: number; portalWait: number; gripped: number } }
 
 const keyOf = (p: { x: number; y: number; z: number }) => `${p.x},${p.y},${p.z}`;
 
@@ -78,6 +79,8 @@ export class Portals {
     });
   }
 
+  /** There are some about: what waits for one is counted down. */
+  get active(): boolean { return this.known.size > 0; }
   get list(): Iterable<Portal> { return this.known.values(); }
   save(): SavedPortal[] { return [...this.known.values()].map((p) => [p.x, p.y, p.z, p.axis, p.w, p.h]); }
   private add(p: Portal): Portal { const q = { x: p.x, y: p.y, z: p.z, axis: p.axis, w: p.w, h: p.h }; this.known.set(keyOf(q), q); return q; }
@@ -202,23 +205,13 @@ export class Portals {
       return;
     }
     for (const m of [...this.s.mobs.mobs.values()]) {
-      if (m.vehicle || !m.alive) continue;
-      if (this.waits(m, m.width, m.height)) this.carry(m, m.width, m.height, (at, there) => this.moveMob(m, at, there));
+      if (m.vehicle || !m.alive || m.def.boss) continue;
+      if (this.waits(m, m.width, m.height)) this.carry(m, m.width, m.height, (at, there) => moveMob(this.s, m, at, there, OTHERS_WAIT));
     }
-    for (const list of [e.items, e.orbs, e.arrows, e.thrown, e.falling, e.clouds]) for (const t of [...list.values()] as Thing[]) {
+    for (const t of thingsOf(this.s)) {
       // (A block that falls is nearly a block wide; of a cloud it is the middle that counts.)
       const size = t.kind === 'fallingBlock' ? 0.98 : 0.25;
-      if (!t.removed && this.waits(t, size, size)) this.carry(t, size, size, (at, there) => {
-        const saved = { ...t.save(), x: at.x, y: at.y, z: at.z };
-        if ('vx' in saved && at.turned) [saved.vx, saved.vz] = [saved.vz, -saved.vx];
-        e.remove(t);
-        const n = there.entities.load(saved) as Thing | null;
-        if (!n) return;
-        n.portalWait = OTHERS_WAIT;
-        // Whose it is goes with it.
-        if ((n.kind === 'arrow' && t.kind === 'arrow') || (n.kind === 'thrown' && t.kind === 'thrown')) n.owner = t.owner;
-        if (n.kind === 'arrow' && t.kind === 'arrow') n.ownerName = t.ownerName;
-      });
+      if (!t.removed && this.waits(t, size, size)) this.carry(t, size, size, (at, there) => moveThing(this.s, t, at, there, OTHERS_WAIT));
     }
   }
 
@@ -243,25 +236,48 @@ export class Portals {
     const out = there.portals.exit(way.at, from.axis);
     move({ ...throughPortal(from, out, { x: e.x, y: e.y, z: e.z, yaw: e.yaw ?? 0 }, width, height), turned: out.axis !== from.axis }, there);
   }
+}
 
-  /** A mob goes with whatever rides it, players included. */
-  private moveMob(m: Mob, at: Body, there: GameServer): void {
-    const s = this.s, riders = m.riders.map((id) => s.players.get(id)).filter((p) => !!p);
-    if (m.leash) s.mobs.unleash(m, true);
-    for (const p of riders) s.leaveSeat(p);
-    const saved: SavedMob = { ...m.save(), x: at.x, y: at.y, z: at.z, yaw: at.yaw };
-    delete saved.riders;
+/** Everything loose in a dimension that can go through a portal. */
+export function* thingsOf(s: GameServer): Generator<Thing> {
+  const e = s.entities;
+  for (const list of [e.items, e.orbs, e.arrows, e.thrown, e.falling, e.clouds]) yield* [...list.values()] as Thing[];
+}
+
+/** Something lies or flies on in another place, or another dimension: the same thing, under a new number. */
+export function moveThing(s: GameServer, t: Thing, at: { x: number; y: number; z: number; turned: boolean; motion?: readonly [number, number, number] }, there: GameServer, wait: number): void {
+  const saved = { ...t.save(), x: at.x, y: at.y, z: at.z };
+  if ('vx' in saved && at.turned) [saved.vx, saved.vz] = [saved.vz, -saved.vx];
+  if ('vx' in saved && at.motion) [saved.vx, saved.vy, saved.vz] = at.motion;
+  s.entities.remove(t);
+  const n = there.entities.load(saved) as Thing | null;
+  if (!n) return;
+  n.portalWait = wait;
+  // Whose it is goes with it.
+  if ((n.kind === 'arrow' && t.kind === 'arrow') || (n.kind === 'thrown' && t.kind === 'thrown')) n.owner = t.owner;
+  if (n.kind === 'arrow' && t.kind === 'arrow') n.ownerName = t.ownerName;
+}
+
+/** A mob goes with whatever rides it, players included. */
+export function moveMob(s: GameServer, m: Mob, at: { x: number; y: number; z: number; yaw: number }, there: GameServer, wait: number): void {
+  const riders = m.riders.map((id) => s.players.get(id)).filter((p) => !!p);
+  if (m.leash) s.mobs.unleash(m, true);
+  for (const p of riders) s.leaveSeat(p);
+  const saved: SavedMob = { ...m.save(), x: at.x, y: at.y, z: at.z, yaw: at.yaw };
+  delete saved.riders;
+  if (there !== s) {
     // Beds, work, hives and beaches are places in this dimension.
     if (saved.trader) { saved.trader.bed = null; saved.trader.work = null; }
     if (saved.bee) { delete saved.bee.hive; delete saved.bee.flower; }
     delete saved.home;
-    s.mobs.remove(m);
-    const n = there.mobs.load(saved);
-    if (n) n.portalWait = OTHERS_WAIT;
-    if (n && riders.length) n.awaits = { riders: riders.map((p) => p.id), until: there.mobs.time + 1200 };
-    for (const p of riders) {
-      const go = s.dimensions!.travel(p, { to: there.world.dimension.id, x: at.x, y: at.y, z: at.z, reach: 1, arrive: () => ({ x: at.x, y: at.y, z: at.z, yaw: at.yaw }) });
-      if (go && n) p.remount = n.id;
-    }
+  }
+  s.mobs.remove(m);
+  const n = there.mobs.load(saved);
+  if (n) n.portalWait = wait;
+  if (n && riders.length) n.awaits = { riders: riders.map((p) => p.id), until: there.mobs.time + 1200 };
+  for (const p of riders) {
+    if (there === s) { s.teleport(p, at.x, at.y, at.z, at.yaw); p.unsettled = s.tickCount + 1200; if (n) p.remount = n.id; continue; }
+    const go = s.dimensions!.travel(p, { to: there.world.dimension.id, x: at.x, y: at.y, z: at.z, reach: 1, arrive: () => ({ x: at.x, y: at.y, z: at.z, yaw: at.yaw }) });
+    if (go && n) p.remount = n.id;
   }
 }

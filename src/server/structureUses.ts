@@ -1,3 +1,4 @@
+import { placeCrystal } from './endStrikes';
 import { copyStack, type ItemStack } from '../inventory/Inventory';
 import { getItem } from '../inventory/items';
 import * as B from '../world/blocks';
@@ -98,12 +99,13 @@ export class StructureUses {
       return true;
     }
     if (item === 'brush' && st?.kind === 'suspicious') return this.brush(p, x, y, z, face, st);
+    if (item === 'end_crystal') return placeCrystal(this.s, p, x, y, z);
     if (item === 'ender_eye' && st?.kind === 'frame' && !st.eye) {
       w.setBlock(x, y, z, stBlock({ ...st, eye: true }));
       this.spend(p);
       this.s.sound('block.end_portal_frame.fill', ...mid);
       this.s.fx('fizz', x + 0.5, y + 1, z + 0.5);
-      if (this.portalFull(x, y, z)) p.send({ t: 'message', text: 'The portal hums, but the way to the End is not open yet' });
+      this.openEnd(x, y, z);
       return true;
     }
     return null;
@@ -222,10 +224,17 @@ export class StructureUses {
     this.s.sound('block.sponge.absorb', x + 0.5, y + 0.5, z + 0.5);
   }
 
-  private portalFull(x: number, y: number, z: number): boolean {
-    let n = 0;
-    for (let dx = -4; dx <= 4; dx++) for (let dz = -4; dz <= 4; dz++) if (stOf(this.s.world.getBlockOr(x + dx, y, z + dz, 0), 'frame')?.eye) n++;
-    return n >= 12;
+  /** Twelve eyes about a square of three, all looking in: the way to the End is open (vanilla EndPortalFrameBlock.getOrCreatePortalShape). */
+  private openEnd(x: number, y: number, z: number): void {
+    const w = this.s.world, looks = (bx: number, bz: number, facing: string) => { const f = stOf(w.getBlockOr(bx, y, bz, 0), 'frame'); return !!f?.eye && f.facing === facing; };
+    for (let cx = x - 2; cx <= x + 2; cx++) for (let cz = z - 2; cz <= z + 2; cz++) {
+      if (![-1, 0, 1].every((i) => looks(cx + i, cz - 2, 'south') && looks(cx + i, cz + 2, 'north') && looks(cx - 2, cz + i, 'east') && looks(cx + 2, cz + i, 'west'))) continue;
+      this.s.together(() => { for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) w.setBlock(cx + dx, y, cz + dz, B.END_PORTAL); });
+      // vanilla: heard in the whole world.
+      for (const p of this.s.players.values()) p.send({ t: 'sound', name: 'block.end_portal.spawn', x: p.x, y: p.y + 1, z: p.z, volume: 1, pitch: 1 });
+      this.s.fx('portalOpens', cx + 0.5, y + 0.8, cz + 0.5);
+      return;
+    }
   }
 
   /** Copper left to the weather ages (vanilla WeatheringCopper.changeOverTime): slower among older copper, not while there is younger about. */

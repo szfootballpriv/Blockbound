@@ -17,8 +17,8 @@ export const ARENA_NAMES: Record<ArenaId, string> = { colosseum: 'Colosseum', gl
 export const FLOOR = 64;
 /** The fighting floor reaches this far from the middle; the wall is just outside it. */
 export const RADIUS = 23;
-/** The invisible ceiling. */
-export const CEILING = FLOOR + 30;
+/** The invisible ceiling: higher than wind charges, a wind burst or a pearl take anyone. */
+export const CEILING = FLOOR + 150;
 /** Nothing may be put higher than this above the floor. */
 const BUILD = FLOOR + 10;
 
@@ -228,5 +228,5 @@ export function arenaBlock(id: ArenaId, x: number, y: number, z: number): number
   if (h < top) return t.ground(x, z, top - 1 - h);
   return t.tree(x, h, z, d) ?? t.beyond(x, h, z, d) ?? B.AIR;
 }
-/** Nothing of any arena reaches higher than this. */
-export const ARENA_TOP = FLOOR + 52;
+/** How high there is anything of an arena in a column: only the ring about the fighting ground goes all the way up. */
+export const topOf = (x: number, z: number): number => (dist(x, z) <= RADIUS + 1.5 ? CEILING + 1 : FLOOR + 52);

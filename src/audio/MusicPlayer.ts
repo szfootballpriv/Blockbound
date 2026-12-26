@@ -7,11 +7,11 @@ const fileOf = (id: string): string => FILES[`./music/${id}.mp3`];
 const HUSH = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAESsAACJWAAACABAAZGF0YQAAAAA=';
 
 /** Where the player is, as far as the music cares; null: nowhere in particular (loading). */
-export type Mood = 'menu' | 'overworld' | 'nether' | null;
+export type Mood = 'menu' | 'overworld' | 'nether' | 'end' | 'dragon' | null;
 /** Seconds without music between two pieces: how often is a setting, as in Java (Music Frequency). */
 export type MusicFrequency = 'constant' | 'frequent' | 'default';
 const PAUSES: Record<MusicFrequency, readonly [number, number]> = { constant: [2, 6], frequent: [60, 180], default: [180, 480] };
-const FIRST: Record<'menu' | 'world', readonly [number, number]> = { menu: [0.8, 2], world: [8, 25] };
+const FIRST: Record<'menu' | 'world' | 'dragon', readonly [number, number]> = { menu: [0.8, 2], world: [8, 25], dragon: [0, 0.5] };
 export const FADE_IN = 2.5, FADE_OUT = 2.5;
 const LEVEL = 0.5, DISC_LEVEL = 1;
 /** vanilla: a record is heard for 64 blocks (its volume is 4). */
@@ -143,7 +143,7 @@ export class MusicPlayer {
     const was = this.mood;
     this.mood = m;
     this.leave();
-    if (m) { const [a, b] = FIRST[m === 'menu' ? 'menu' : 'world']; this.rest = a + this.rand() * (b - a) + (was ? FADE_OUT : 0); }
+    if (m) { const [a, b] = FIRST[m === 'menu' || m === 'dragon' ? m : 'world']; this.rest = a + this.rand() * (b - a) + (was ? FADE_OUT : 0); }
   }
 
   /** Let the piece that plays fade away. */
@@ -160,13 +160,13 @@ export class MusicPlayer {
     if (this.leaving > 0) { if ((this.leaving -= dt) <= 0) { this.leaving = 0; this.deck.stop(); } return; }
     const d = this.deck;
     if (d.piece) {
-      if (d.over) { d.stop(); const [a, b] = PAUSES[this.frequency]; this.rest = this.mood === 'menu' ? 4 + this.rand() * 12 : a + this.rand() * (b - a); }
+      if (d.over) { d.stop(); const [a, b] = PAUSES[this.frequency]; this.rest = this.mood === 'dragon' ? 0.5 : this.mood === 'menu' ? 4 + this.rand() * 12 : a + this.rand() * (b - a); }
       return;
     }
     if (!this.mood || this.at || this.level <= 0) return;
     if (this.frequency === 'constant') this.rest = Math.min(this.rest, PAUSES.constant[1]);
     if ((this.rest -= dt) > 0) return;
-    const all = MUSIC.filter((p) => p.group === this.mood), fresh = all.filter((p) => !this.recent.includes(p.id)), from = fresh.length ? fresh : all.slice(0, -1);
+    const all = MUSIC.filter((p) => p.group === this.mood), fresh = all.filter((p) => !this.recent.includes(p.id)), from = fresh.length ? fresh : all.length > 1 ? all.slice(0, -1) : all;
     const p = from[Math.floor(this.rand() * from.length)];
     this.recent = [p.id, ...this.recent].slice(0, Math.max(1, Math.floor(all.length / 2)));
     this.played[p.id] = (this.played[p.id] ?? 0) + 1;

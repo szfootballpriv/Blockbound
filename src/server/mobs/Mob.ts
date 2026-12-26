@@ -1,3 +1,5 @@
+import type { Dragon } from './dragon';
+import { SHUT_ARMOR, type Bullet, type Shell } from './shell';
 import { steerHappyGhast } from './ghastRide';
 import type { Reins } from './reins';
 import type { World } from '../../world/World';
@@ -132,6 +134,9 @@ export interface SavedMob {
   father?: string;
   fleeing?: { from: string; ticks: number };
   /** Boats: how battered they are, and what lies in their hold. */
+  /** End crystals: on a base of bedrock. Shulkers: the side they hold on by. */
+  based?: boolean;
+  face?: number;
   craft?: SavedCraft;
   cart?: SavedCart;
   leash?: SavedLeash;
@@ -340,7 +345,14 @@ export class Mob implements MovingBody {
   /** Ticks until a cart may pick it up again (vanilla boardingCooldown). */
   boardWait = 0;
   /** A boat or a cart: moved, struck and kept, but nothing lives in it. */
-  get lifeless(): boolean { return !!this.craft || !!this.cart; }
+  get lifeless(): boolean { return !!this.craft || !!this.cart || this.def.thing; }
+  /** What makes a dragon of it, or a shulker, or what one shot; and whether a crystal stands on its base of bedrock. */
+  dragon: Dragon | null = null;
+  shell: Shell | null = null;
+  bullet: Bullet | null = null;
+  based = false;
+  /** Never kept with its chunk: whoever put it here sees to it. */
+  fleeting = false;
   /** What lies in a boat's hold or a cart. */
   get hold(): CraftState['hold'] { return this.craft?.hold ?? this.cart?.hold ?? null; }
   readonly riders: string[] = [];
@@ -685,7 +697,7 @@ export class Mob implements MovingBody {
 
   /** Armor points: the mob's own plus what it wears (vanilla armor attribute with item modifiers). */
   get armor(): number {
-    let a = this.def.armor + (this.type === 'magma_cube' ? 3 * slimeSize(this.variant) : 0);
+    let a = this.def.armor + (this.shell && !this.shell.peek ? SHUT_ARMOR : 0) + (this.type === 'magma_cube' ? 3 * slimeSize(this.variant) : 0);
     for (const s of EQUIP_SLOTS) { const st = this.equipment[s]; if (st) a += getItem(st.item)?.armor?.defense ?? 0; }
     if (this.steed?.body) a += getItem(this.steed.body.item)?.horseArmor?.defense ?? 0;
     return Math.min(30, a);
@@ -866,6 +878,9 @@ export class Mob implements MovingBody {
     const stage = this.type === 'turtle' ? (this.laying > 0 ? 2 : this.pregnant ? 1 : 0) : this.bee ? (this.bee.nectar ? 1 : 0) | (this.bee.stung ? 2 : 0) : this.playDead > 0 ? 1 : 0;
     if (stage) { e.stage = stage; any = true; }
     if (this.beam) { e.beam = this.beam; any = true; }
+    if (this.dragon) { e.variant = this.dragon.phase; any = true; }
+    if (this.based) { e.variant = 'based'; any = true; }
+    if (this.shell) { e.face = this.shell.face; if (this.shell.peek) e.peek = this.shell.peek; any = true; }
     const doing = this.spell ?? this.act;
     if (doing) { e.variant = doing; any = true; }
     if (this.type === 'iron_golem') { e.health = Math.ceil(this.health); e.maxHealth = this.maxHealth; any = true; }
@@ -917,6 +932,7 @@ export class Mob implements MovingBody {
     } else if (this.owner !== null) { s.owner = this.owner; s.sitting = this.orderedToSit; s.collar = this.collar; }
     if (this.healing > 0) s.healing = this.healing;
     if (this.trial) s.trial = this.trial;
+    if (this.shell) s.face = this.shell.face;
     if (this.def.wild) {
       if (this.huntWait > 0) s.huntWait = this.huntWait;
       s.rivalWait = this.rivalWait;
@@ -978,7 +994,7 @@ export class Mob implements MovingBody {
     return {
       ...this.saveMarks(),
       kind: 'mob', mob: this.type, x: this.x, y: this.y, z: this.z, vx: this.vx, vy: this.vy, vz: this.vz, yaw: this.yaw, health: this.health, fire: 0, age: this.age, persistent: true,
-      ...(this.craft ? { craft: saveCraft(this.craft) } : { cart: saveCart(this.cart!) }), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
+      ...(this.craft ? { craft: saveCraft(this.craft) } : this.cart ? { cart: saveCart(this.cart) } : this.based ? { based: true } : {}), ...(this.passengers.length ? { passengers: this.passengers.filter((p) => p.alive).map((p) => p.save()) } : {}), ...(this.riders.length ? { riders: [...this.riders] } : {}), ...(this.customName ? { name: this.customName } : {}), ...(this.portalWait > 0 ? { portalWait: this.portalWait } : {}),
     };
   }
 

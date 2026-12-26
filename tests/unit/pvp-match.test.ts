@@ -33,13 +33,14 @@ describe.each(ARENAS)('the %s arena', (id: ArenaId) => {
       if (seen.has(k) || solid(w.getBlock(x, y, z))) continue;
       seen.add(k);
       far = Math.max(far, Math.hypot(x, z)); top = Math.max(top, y); low = Math.min(low, y);
-      if (seen.size > 200_000) break;
+      if (seen.size > 400_000) break;
       // Diagonal gaps count as ways through as well.
       for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) for (const dz of [-1, 0, 1]) if (dx || dy || dz) queue.push([x + dx, y + dy, z + dz]);
     }
     expect(seen.size).toBeGreaterThan(20_000);
     expect(far).toBeLessThanOrEqual(RADIUS + 0.01);
     expect(top).toBeLessThan(CEILING);
+    expect(CEILING - FLOOR).toBeGreaterThanOrEqual(100); // (room for a wind burst)
     expect(low).toBe(FLOOR);
   });
 

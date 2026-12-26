@@ -1,3 +1,9 @@
+import { hurtDragon, newDragon, tickDragon } from './dragon';
+import { LIFTS, newShell, type Bullet } from './shell';
+import { aimBullet, shulkerHurt, tickBullet, tickShulker } from './shulker';
+import type { DragonPart } from '../../mobs/dragon';
+import { clipBlocks } from '../arrows';
+import { fireStateAt } from '../fire';
 import { GameRules } from '../../game/gamerules';
 import type { SoundName } from '../../audio/names';
 import { tickHappyGhast, useOnHappyGhast } from './happyGhast';
@@ -85,7 +91,7 @@ import { admire, lovedByPiglins, pocketed, piglinHoard, piglinHurt, piglinSlot, 
 import { HOMESICK_TICKS, hoglinHurt, outOfPlace, tickBlaze, tickGhast, tickStrider, tickZombified, tuskThrow } from './nether';
 import { blink, tickEnderman } from './enderman';
 import { canSurvive } from '../../world/rules';
-import { ARENA, NETHER } from '../../world/dimensions';
+import { ARENA, END, NETHER } from '../../world/dimensions';
 import { NetherNoise } from '../../world/gen/nether/noise';
 import type { Haunts } from './haunts';
 import { NetherStructures } from '../../world/gen/nether/structures';
@@ -141,6 +147,14 @@ export interface MobHost {
   spit(m: Mob, p: MobPlayer): void;
   /** A ghast or a blaze sends a fireball off. */
   fireball(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number, big: boolean): void;
+  /** The dragon spits a ball of its breath; the breath lies somewhere, `r` wide for so many ticks; it strikes a player. */
+  breath?(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number): void;
+  haze?(m: Mob, x: number, y: number, z: number, r: number, ticks: number, harm: number): void;
+  maul?(m: Mob, playerId: string, amount: number): void;
+  /** What a shulker shot strikes a player: did it hurt? */
+  lift?(bullet: Mob, shooter: Mob | undefined, playerId: string): boolean;
+  /** An end crystal was broken, or something else broke it. */
+  crystal?(m: Mob, src: MobDamage): void;
   /** A breeze shoots a ball of wind. */
   wind?(m: Mob, p: MobPlayer): void;
   /** Something throws a player into the air. */
@@ -229,6 +243,9 @@ export interface MobDamage {
   from?: { x: number; z: number };
   /** Knocks nobody back by itself (vanilla #no_knockback: an explosion pushes in its own way). */
   shoves?: false;
+  /** The part of a dragon it struck; and that it was shot by a shulker. */
+  part?: DragonPart;
+  bullet?: true;
   /** Breach on the mace that struck. */
   breach?: number;
 }
@@ -493,6 +510,46 @@ export class MobManager implements MobEnv {
   }
   fireball(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number, big: boolean): void { this.host.fireball(m, x, y, z, dx, dy, dz, big); }
   wind(m: Mob, p: MobPlayer): void { this.host.wind?.(m, p); }
+  breathe(m: Mob, x: number, y: number, z: number, dx: number, dy: number, dz: number): void { this.host.breath?.(m, x, y, z, dx, dy, dz); }
+  cloud(m: Mob, x: number, y: number, z: number, r: number, ticks: number, harm: number): void { this.host.haze?.(m, x, y, z, r, ticks, harm); }
+  hurl(id: string, vx: number, vy: number, vz: number): void { this.host.hurl(id, vx, vy, vz); }
+  blow(m: Mob, p: MobPlayer, amount: number): void { this.host.maul?.(m, p.id, amount); }
+  gone(x: number, y: number, z: number): void { this.world.setBlock(x, y, z, AIR); }
+  /** A shulker shoots at someone. */
+  homes(m: Mob, p: MobPlayer): void {
+    const b = this.spawn('shulker_bullet', m.x, m.y + 0.35, m.z, 0), axis = [1, 1, 2, 2, 0, 0][m.shell!.face];
+    b.fleeting = b.persistent = true;
+    b.bullet = { owner: m.id, target: p.id, dir: -1, steps: 0, dx: 0, dy: 0, dz: 0 };
+    aimBullet(b, this, axis);
+  }
+  /** Does it meet something on its way this tick? Then it is over with it. */
+  strikes(m: Mob, b: Bullet): boolean {
+    const y = m.y + m.height / 2, block = clipBlocks(this.world, m.x, y, m.z, m.vx, m.vy, m.vz), shooter = this.mobs.get(b.owner);
+    let near = block ? block.t : 1, hit: MobPlayer | Mob | null = null;
+    const meets = (o: { x: number; y: number; z: number }, half: number, height: number): boolean => { const r = rayBox(m.x, y, m.z, m.vx, m.vy, m.vz, o.x - half - 0.3, o.y - 0.3, o.z - half - 0.3, o.x + half + 0.3, o.y + height + 0.3, o.z + half + 0.3); if (!r || r.t > near || r.t < 0 && Math.abs(o.x - m.x) > half + 0.3) return false; near = Math.max(0, r.t); return true; };
+    for (const p of this.host.players()) if (p.attackable && meets(p, p.halfWidth ?? 0.3, p.height ?? 1.8)) hit = p;
+    for (const o of this.mobsNear(m.x, m.y, m.z, 4, 5, 4)) if (o !== m && !o.def.thing && !o.dragon && !(o === shooter && m.age < 10) && meets(o, o.width / 2, o.height)) hit = o;
+    if (!hit && !block) return false;
+    m.x += m.vx * near; m.y += m.vy * near; m.z += m.vz * near;
+    if (hit && 'def' in hit) { if (this.hurt(hit, 4, { cause: 'thrown', mob: shooter, bullet: true, from: { x: hit.x - m.vx, z: hit.z - m.vz } }) > 0) this.addEffect(hit, 'levitation', LIFTS, 0); }
+    else if (hit) this.host.lift?.(m, shooter, hit.id);
+    this.sound(m, 'entity.shulker_bullet.hit', 1, 1);
+    this.host.puff(m);
+    this.remove(m);
+    return true;
+  }
+  /** An end crystal goes at a touch, and so does what a shulker shot. */
+  private hurtThing(m: Mob, amount: number, src: MobDamage): number {
+    if (!m.alive || amount <= 0) return 0;
+    this.remove(m);
+    if (m.bullet) { this.sound(m, 'entity.shulker_bullet.hurt', 1, 1); this.host.puff(m); } else if (src.cause !== 'outOfWorld' && src.cause !== 'generic') this.host.crystal?.(m, src);
+    return 1;
+  }
+  /** What some kinds have more than others, when they come and when they come back. */
+  private endow(m: Mob): void {
+    if (m.type === 'shulker') m.shell = newShell();
+    if (m.type === 'ender_dragon') m.dragon = newDragon(Math.floor(m.x), Math.floor(m.z), null);
+  }
   blinked(m: Mob, from: { x: number; y: number; z: number }): void { void from; this.event(m, 'blink'); }
   fits(block: number, x: number, y: number, z: number): boolean { return canSurvive(this.world, x, y, z, block); }
   /** Piglins around a player who breaks or opens what is theirs. */
@@ -1233,6 +1290,7 @@ export class MobManager implements MobEnv {
     else if (m.def.mount) { m.steed = newMount(type, () => this.rand()); m.health = m.maxHealth; }
     if (type === 'horse') m.variant = randomHorseVariant(() => this.rand());
     if (type === 'llama' || type === 'trader_llama') m.variant = randomLlama(() => this.rand());
+    this.endow(m);
     if (type === 'camel') m.poseSince = -600; // free to kneel when it likes
     if (type === 'fox') { m.variant = foxVariantFor(this.biomeAt(x, z) ?? ''); m.canPickUpLoot = true; }
     if (type === 'villager' || type === 'zombie_villager' || type === 'wandering_trader') {
@@ -1260,7 +1318,7 @@ export class MobManager implements MobEnv {
   private add(m: Mob): void {
     this.mobs.set(m.id, m);
     if (this.squares) this.intoSquare(m);
-    if (m.lifeless) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
+    if (m.lifeless || m.dragon || m.shell) { this.ai.set(m.id, { goals: new GoalSelector(), targets: new GoalSelector() }); return; }
     const goals = new GoalSelector(), targets = new GoalSelector();
     registerGoals(m, this, goals, targets);
     addTurtleGoals(m, this, goals, targets);
@@ -1303,7 +1361,9 @@ export class MobManager implements MobEnv {
     if (this.mobs.size > 40) { this.squares = new Map(); for (const m of this.mobs.values()) this.intoSquare(m); }
     for (const m of this.mobs.values()) {
       // Riders tick right after their vehicle (vanilla ServerLevel.tickPassenger).
-      if (m.vehicle || m.removed || !this.world.isLoadedAt(m.x, m.z)) continue;
+      if (m.vehicle || m.removed) continue;
+      if (m.def.boss) { this.tickMob(m, 0); continue; }
+      if (!this.world.isLoadedAt(m.x, m.z)) continue;
       if (this.checkDespawn(m, players, peaceful)) continue;
       // Far from everyone: frozen, like vanilla entities outside the simulation distance.
       let near = Infinity;
@@ -1357,7 +1417,7 @@ export class MobManager implements MobEnv {
   private push(list: Mob[], players: MobPlayer[]): void {
     const grid = new Map<number, Mob[]>();
     const key = (cx: number, cz: number) => ((cx & 0xffff) << 16) | (cz & 0xffff);
-    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && !m.cart && m.type !== 'bat'; // vanilla Bat.isPushable
+    const pushable = (m: Mob) => m.alive && !(m.sleeping && m.trader) && !m.noAi && !m.vehicle && !m.cart && !m.def.thing && !m.shell && m.type !== 'bat'; // vanilla Bat.isPushable
     for (const m of list) {
       if (!pushable(m)) continue;
       const k = key(Math.floor(m.x / 4), Math.floor(m.z / 4));
@@ -1427,11 +1487,24 @@ export class MobManager implements MobEnv {
     return false;
   }
 
+  /** vanilla EndCrystal.tick: in the End there is always a fire about it. */
+  private tickCrystal(m: Mob): void {
+    if (!m.bullet && m.type === 'shulker_bullet') { this.remove(m); return; }
+    if (this.world.dimension.id !== END.id || !m.alive) return;
+    const x = Math.floor(m.x), y = Math.floor(m.y), z = Math.floor(m.z);
+    if (this.world.getBlock(x, y, z) !== AIR) return;
+    const f = fireStateAt(this.world, x, y, z, 0);
+    if (f >= 0) this.world.setBlock(x, y, z, f);
+  }
+
   private tickMob(m: Mob, nearest2: number): void {
     m.age++;
     if (m.hurtTime > 0) m.hurtTime--;
     if (m.invulnerable > 0) m.invulnerable--;
     if (m.boardWait > 0) m.boardWait--;
+    if (m.dragon) { tickDragon(m, this); return; }
+    if (m.bullet) { tickBullet(m, this); return; }
+    if (m.def.thing) { this.tickCrystal(m); return; }
     if (m.craft) { this.tickCraft(m); return; }
     if (m.cart) { this.tickCart(m); return; }
     if (m.dead) {
@@ -1534,6 +1607,7 @@ export class MobManager implements MobEnv {
       if (s === 'broken') { this.unleash(m, true); this.sound(m, 'item.lead.break'); }
       taut = s === 'taut';
     }
+    if (m.shell) { tickShulker(m, this); return; }
     // vanilla NoAI: no goals, no movement of its own (used by tests and screenshots).
     if (m.ridden || (m.riders.length > 0 && (m.type === 'camel' || wouldLead(m)))) m.stopNavigation(); // a player holds the reins (see Mob.steer), or will as soon as their first word is here
     else if (m.noAi || (m.steed && mountBusy(m))) { m.forward = m.strafe = 0; m.jumping = false; }
@@ -1885,6 +1959,9 @@ export class MobManager implements MobEnv {
    */
   hurt(m: Mob, amount: number, src: MobDamage): number {
     if (m.sacred && src.cause !== 'outOfWorld' && !(src.player && this.host.creative?.(src.player.id))) return 0;
+    if (m.def.thing) return this.hurtThing(m, amount, src);
+    if (m.dragon) return hurtDragon(m, this, amount, src);
+    if (m.shell && !m.shell.peek && src.cause === 'arrow') return 0; // vanilla Shulker.hurt: a shut one is proof against arrows
     if (m.craft) return this.hurtCraft(m, amount, src);
     if (m.type === 'warden' && busy(m) && src.cause !== 'outOfWorld') return 0;
     if (m.cart) return this.hurtCart(m, amount, src);
@@ -1958,6 +2035,7 @@ export class MobManager implements MobEnv {
     if (m.health <= 0) this.die(m, src);
     else if (!m.noAi) {
       if (m.type === 'piglin') piglinHurt(m, src.mob ?? null, src.player?.id ?? null, this);
+      if (m.shell) shulkerHurt(m, this, src);
       if (m.type === 'hoglin') hoglinHurt(m, src.mob ?? null, src.player?.id ?? null, this);
       if (m.type === 'enderman' && !src.player && !src.mob && Math.floor(this.rand() * 10) !== 0) blink(m, this);
     }
@@ -2014,6 +2092,7 @@ export class MobManager implements MobEnv {
   /** It is over with it, whatever it wears (vanilla Entity.kill); a boat or a cart is gone, and what was in it lies there. */
   kill(m: Mob): void {
     if (!m.alive) return;
+    if (m.dragon) { hurtDragon(m, this, m.health, { cause: 'generic' }); return; }
     if (m.lifeless) { for (const s of m.hold?.items.splice(0) ?? []) if (s) this.host.spawnItem(m.x, m.y, m.z, s); if (m.hold) m.hold.removed = true; this.remove(m); return; }
     m.health = 0;
     this.event(m, 'hurt');
@@ -2180,7 +2259,7 @@ export class MobManager implements MobEnv {
 
   /** Give a mob an effect it can take (undead ignore poison and regeneration). */
   addEffect(m: Mob, id: EffectId, duration: number, amplifier = 0): boolean {
-    if (!m.alive || m.lifeless || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
+    if (!m.alive || m.lifeless || m.dragon || (m.def.undead && UNDEAD_IMMUNE.has(id)) || (id === 'wither' && m.type === 'wither_skeleton')) return false;
     return m.addEffect(id, duration, amplifier);
   }
 
@@ -2297,6 +2376,7 @@ export class MobManager implements MobEnv {
         break;
       }
       case 'warden': plain('blockbound:sculk_catalyst', 1); break;
+      case 'shulker': if (r() < 0.5 + 0.0625 * looting) plain('blockbound:shulker_shell', 1); break;
       case 'breeze': if (byPlayer) add('blockbound:breeze_rod', between(1, 2)); break;
       case 'skeleton': case 'stray': case 'bogged': add('blockbound:arrow', upTo(2)); add('blockbound:bone', upTo(2)); break;
     }
@@ -2936,6 +3016,10 @@ export class MobManager implements MobEnv {
       const st = v as ItemStack | null, def = st && typeof st === 'object' ? getItem(st.item) : undefined;
       return st && def && st.count > 0 ? sanitize(st) : null;
     };
+    if (m.type === 'shulker_bullet') return null;
+    this.endow(m);
+    if (m.shell && Number.isInteger(s.face)) m.shell.face = Math.max(0, Math.min(5, s.face!));
+    if (m.def.thing) { m.based = s.based === true; m.loadMarks(s); m.age = Math.max(0, Math.round(num(s.age, 0))); this.add(m); return m; }
     if (m.def.craft || m.def.cart) {
       if (m.def.craft) m.craft = loadCraft(m.type as CraftType, s.craft, stack); else m.cart = loadCart(m.type as CartType, s.cart, stack);
       m.customName = cleanName(s.name) || null;

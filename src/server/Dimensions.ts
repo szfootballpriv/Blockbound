@@ -1,7 +1,8 @@
 import type { ClientMessage } from '../game/protocol';
-import { NETHER, OVERWORLD } from '../world/dimensions';
+import { END, NETHER, OVERWORLD } from '../world/dimensions';
 import { World } from '../world/World';
 import { GameServer, type ServerPlayer } from './GameServer';
+import type { SavedEnd } from './end';
 import { PLAYER_WAIT, type SavedPortal } from './portals';
 
 /** Whatever loads a dimension's chunks: around its players, and around these spots. */
@@ -30,13 +31,13 @@ export interface Journey {
 }
 
 /** What is kept with the world of a dimension besides its chunks (WorldMeta.dimensions). */
-export interface DimensionState { inhabited?: Record<string, number>; portals?: SavedPortal[] }
+export interface DimensionState { inhabited?: Record<string, number>; portals?: SavedPortal[]; end?: SavedEnd }
 
-/** The servers of the other dimensions of a world that begins with this one: an overworld has its Nether, an arena nothing. */
+/** The servers of the other dimensions of a world that begins with this one: an overworld has its Nether and its End, an arena nothing. */
 export function otherServers(main: GameServer, seed: number, saved: Record<string, DimensionState> = {}): GameServer[] {
   if (main.world.dimension !== OVERWORLD) return [];
-  return [NETHER].map((d) => new GameServer(new World(d), {
-    main, seed: (seed ^ 0x6e657468) | 0, terrain: seed, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited, portals: saved[d.id]?.portals,
+  return [NETHER, END].map((d) => new GameServer(new World(d), {
+    main, seed: (seed ^ (d === END ? 0x656e64 : 0x6e657468)) | 0, terrain: seed, difficulty: main.difficulty, difficultyLocked: main.difficultyLocked, hardcore: main.hardcore, inhabited: saved[d.id]?.inhabited, portals: saved[d.id]?.portals, end: saved[d.id]?.end,
   }));
 }
 
@@ -177,7 +178,7 @@ export class Dimensions {
   /** What to keep with the world, other than chunks (of the one it begins in, the world keeps most itself). */
   state(): Record<string, DimensionState> {
     const out: Record<string, DimensionState> = {};
-    for (const [id, r] of this.realms) out[id] = { ...(r !== this.main ? { inhabited: Object.fromEntries(r.server.inhabited) } : {}), portals: r.server.portals.save() };
+    for (const [id, r] of this.realms) out[id] = { ...(r !== this.main ? { inhabited: Object.fromEntries(r.server.inhabited) } : {}), portals: r.server.portals.save(), ...(r.server.end ? { end: r.server.end.save() } : {}) };
     return out;
   }
 

@@ -84,7 +84,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   if (id === B.SOUL_FIRE) return false; // it burns as it is for as long as its ground is there
   if (ctx.raining && isNearRain(ctx, x, y, z) && r.next() < 0.2 + age * 0.03) { ctx.remove(x, y, z); return false; }
   // vanilla #infiniburn: netherrack and magma feed a fire for ever.
-  const below = w.getBlock(x, y - 1, z), forever = below === B.NETHERRACK || below === B.MAGMA_BLOCK;
+  const below = w.getBlock(x, y - 1, z), forever = below === B.NETHERRACK || below === B.MAGMA_BLOCK || (below === B.BEDROCK && w.dimension.id === 'the_end');
   const newAge = Math.min(15, age + (r.nextInt(3) >> 1));
   if (newAge !== age) ctx.set(x, y, z, FIRE_AGES[newAge]);
   if (!forever && (ctx.still || !hasFlammableNeighbour(w, x, y, z))) {

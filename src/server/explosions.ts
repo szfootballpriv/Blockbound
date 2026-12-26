@@ -160,10 +160,12 @@ function hurtAround(s: GameServer, b: Blast): void {
   }
   for (const m of [...s.mobs.mobs.values()]) {
     if (!m.alive) continue;
-    const hit = reaches(m.x, m.y, m.z, m.eyeY - m.y, m.width / 2, m.height);
+    // (Of a dragon, its body.)
+    const hit = m.dragon ? reaches(m.x, m.y, m.z, 1.5, 2.5, 3) : reaches(m.x, m.y, m.z, m.eyeY - m.y, m.width / 2, m.height);
     if (!hit) continue;
     const k = steadied(m);
     s.mobs.hurt(m, hit.harm, { cause: b.cause, ...(mob ? { mob } : player ? { player: { id: player.id, x: player.x, z: player.z } } : {}), shoves: false });
+    if (m.dragon || m.def.thing) continue;
     m.vx += hit.push[0] * k; m.vy += hit.push[1] * k; m.vz += hit.push[2] * k;
   }
   // What flies or falls is thrown about too; an arrow stuck in a block goes only if the block does.

@@ -2,10 +2,10 @@
 Fits the music for the game: one loudness for all, no silence at either end,
 long pieces faded out at `max` seconds, 96 kbit/s. All of it is CC0.
 
-    MUSIC_SOURCES=folder python3 -I tools/sounds/music.py
+    MUSIC_SOURCES=folder python3 -I tools/sounds/music.py [ids: only these, the others stay as they are]
 
 The folder holds the pieces as downloaded from the pages in music.json, named
-as `file` there says. Writes src/audio/music/*.mp3 and src/audio/music.ts.
+as `file` there says (compose.py writes the game's own two). Writes src/audio/music/*.mp3 and src/audio/music.ts.
 """
 import glob, json, os, re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -13,8 +13,9 @@ from concurrent.futures import ThreadPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
 GAME = os.path.dirname(os.path.dirname(HERE))
 ROOT = os.environ.get('MUSIC_SOURCES') or sys.exit('MUSIC_SOURCES: where the pieces are')
+ONLY = sys.argv[1:]
 OUT = f'{GAME}/src/audio/music'
-LOUD = {'overworld': -20, 'nether': -21, 'menu': -20, 'disc': -17}
+LOUD = {'overworld': -20, 'nether': -21, 'menu': -20, 'disc': -17, 'end': -21, 'dragon': -18}
 
 
 def probe(p):
@@ -22,6 +23,8 @@ def probe(p):
 
 
 def fit(m):
+    if ONLY and m['id'] not in ONLY:
+        return {**m, 'seconds': round(probe(f'{OUT}/{m["id"]}.mp3'), 1), 'gain': 0, 'over': 0}
     src = glob.glob(f'{ROOT}/{m["file"]}')
     if len(src) != 1:
         raise SystemExit(f'{m["file"]}: {src}')
@@ -45,7 +48,7 @@ def main():
     q = lambda s: "'" + s.replace("'", "\\'") + "'"
     with open(f'{GAME}/src/audio/music.ts', 'w') as f:
         f.write('// Written by tools/sounds/music.py; do not edit.\n/** The music of the game: all of it CC0, credits in docs/AUDIO_CREDITS.md. */\n'
-                "export interface Piece { id: string; title: string; author: string; group: 'overworld' | 'nether' | 'menu' | 'disc'; seconds: number }\nexport const MUSIC: readonly Piece[] = [\n")
+                "export interface Piece { id: string; title: string; author: string; group: 'overworld' | 'nether' | 'menu' | 'disc' | 'end' | 'dragon'; seconds: number }\nexport const MUSIC: readonly Piece[] = [\n")
         for m in ms:
             f.write(f"  {{ id: {q(m['id'])}, title: {q(m['title'])}, author: {q(m['author'])}, group: {q(m['group'])}, seconds: {m['seconds']} }},\n")
         f.write('];\n')

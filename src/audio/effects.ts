@@ -111,6 +111,10 @@ export function fxSounds(kind: FxKind, id?: string, power?: number, r: () => num
     case 'shieldBlock': return s('item.shield.block', 1, 0.8 + r() * 0.4);
     case 'shieldBreak': return s('item.shield.break', 0.8, 0.8 + r() * 0.4);
     case 'soulStep': return r() < 0.35 ? s('particle.soul_escape', 0.4, 0.6 + r() * 0.4) : [];
-    case 'fizz': case 'glints': case 'brushed': case 'note': case 'dispensed': case 'honeySlide': case 'puff': case 'damageIndicator': case 'fishTrail': case 'fishRipple': return [];
+    case 'gateway': return s('block.end_gateway.use');
+    case 'gatewayOpens': return s('block.end_gateway.spawn', 4);
+    case 'dragonGrowl': return s('entity.ender_dragon.growl', 8, 0.8 + r() * 0.3);
+    case 'breathBursts': return s('entity.dragon_fireball.explode', 4, near(0.2) * 0.9);
+    case 'portalOpens': case 'fizz': case 'glints': case 'brushed': case 'note': case 'dispensed': case 'honeySlide': case 'puff': case 'damageIndicator': case 'fishTrail': case 'fishRipple': return [];
   }
 }

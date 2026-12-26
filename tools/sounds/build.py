@@ -18,7 +18,7 @@ import numpy as np
 import dsp, licences, recipe
 
 GAME = os.path.dirname(os.path.dirname(HERE))
-for m in ('blocks', 'world', 'player', 'animals', 'monsters', 'nether', 'wildlife', 'redstone', 'structures'):
+for m in ('blocks', 'world', 'player', 'animals', 'monsters', 'nether', 'wildlife', 'redstone', 'structures', 'end'):
     if os.path.exists(f'{HERE}/recipes/{m}.py'):
         importlib.import_module(m)
 CACHE = os.environ.get('SOUND_CACHE', '/tmp/blockbound-sounds')
@@ -140,7 +140,7 @@ def credits(used):
     if os.path.exists(music):
         out += ['', '## Music', '', '| Piece | Author | Licence | Source | Where it plays |', '| --- | --- | --- | --- | --- |']
         for m in json.load(open(music)):
-            out.append(f"| {m['title']} | {m['author']} | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | [source]({m['source']}) | {m['where']} |")
+            out.append(f"| {m['title']} | {m['author']} | [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/) | {'[source](' + m['source'] + ')' if m['source'] else 'written for this game'} | {m['where']} |")
     open(f'{GAME}/docs/AUDIO_CREDITS.md', 'w').write('\n'.join(out) + '\n')
 
 
