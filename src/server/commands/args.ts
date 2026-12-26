@@ -13,7 +13,6 @@ import { BODY_TYPES, type MobType } from '../../mobs/defs';
 import { EFFECT_IDS } from '../../mobs/effects';
 import { BIOMES } from '../../world/biomes';
 import { BLOCKS } from '../../world/blocks';
-import { MAX_Y } from '../../world/constants';
 import { blockLook, blockNames, blockWith, defaultBlock, propertiesOf } from '../../world/props';
 import { SPAWNED_THINGS, type Being } from './beings';
 import { find, proposeSelector, readSelector, readSpan, some, type Selector, type Span } from './selectors';
@@ -169,7 +168,7 @@ export const blockPos: A<CellAt> = {
         const c = cell(s);
         if (Math.abs(c.x) > 3e7 || Math.abs(c.z) > 3e7) throw new CommandError('That position is out of this world!');
         if (!s.server.world.isLoadedAt(c.x, c.z)) throw new CommandError('That position is not loaded');
-        if (c.y < s.server.world.minY || c.y >= MAX_Y) throw new CommandError('That position is out of this world!');
+        if (c.y < s.server.world.minY || c.y >= s.server.world.maxY) throw new CommandError('That position is out of this world!');
         return c;
       },
     };

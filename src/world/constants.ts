@@ -8,9 +8,11 @@
 export const SIM_DISTANCE = 8;
 export const CHUNK_SIZE = 16; // blocks along X and Z in a chunk column
 export const SECTION_SIZE = 16; // blocks along Y in a chunk section (cube)
-/** Every column is stored from MIN_Y up to MAX_Y (not included). Which part of it a dimension uses is its own affair (DimensionType.minY). */
+/** Every column is stored from MIN_Y up to MAX_Y (not included). Which part of it a dimension uses is its own affair (DimensionType.minY, maxY). */
 export const MIN_Y = -64;
-export const MAX_Y = 256;
+export const MAX_Y = 320;
+/** Up to here worlds make land (Java's own ends there too); since Stage 12 one may build higher. The makers of older worlds count on it. */
+export const LAND_TOP = 256;
 export const WORLD_HEIGHT = MAX_Y - MIN_Y;
 export const SECTIONS_PER_CHUNK = WORLD_HEIGHT / SECTION_SIZE;
 /** The section at y 0 is this far up the list of a chunk's sections: `sections[(y >> 4) + SECTION_ZERO]`. */

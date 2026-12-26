@@ -107,7 +107,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
   for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 4; dy++) {
     if (dx === 0 && dy === 0 && dz === 0) continue;
     const tx = x + dx, ty = y + dy, tz = z + dz;
-    if (ty < w.minY || ty >= MAX_Y || !w.isLoadedAt(tx, tz)) continue;
+    if (ty < w.minY || ty >= w.maxY || !w.isLoadedAt(tx, tz)) continue;
     const div = dy > 1 ? 100 + (dy - 1) * 100 : 100;
     const odds = igniteOddsAt(w, tx, ty, tz);
     if (odds <= 0) continue;
@@ -124,7 +124,7 @@ export function tickFire(ctx: FireContext, x: number, y: number, z: number): boo
 /** Vanilla FireBlock.checkBurnOut: a flammable neighbour burns away, sometimes catching fire. */
 function burnOut(ctx: FireContext, x: number, y: number, z: number, chance: number, age: number): void {
   const w = ctx.world, r = ctx.rng;
-  if (y < w.minY || y >= MAX_Y || !w.isLoadedAt(x, z)) return;
+  if (y < w.minY || y >= w.maxY || !w.isLoadedAt(x, z)) return;
   const burn = BURN_ODDS[w.getBlock(x, y, z)];
   const what = w.getBlock(x, y, z);
   if (r.nextInt(chance) >= burn) return;

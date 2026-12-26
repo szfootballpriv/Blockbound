@@ -1,4 +1,3 @@
-import { MAX_Y } from '../world/constants';
 import { EndGenerator } from '../world/gen/EndGenerator';
 import { ARRIVAL, gatewayCells, isletCells } from '../world/gen/end/places';
 import { DragonFight, type SavedFight } from './dragonFight';
@@ -76,7 +75,7 @@ export class TheEnd {
     let exit = this.exits.get(keyOf(g));
     if (!exit) {
       if (!this.plans.get(keyOf(g))?.ground) for (const [x, y, z, id] of isletCells(near.x, near.y, near.z, s.rng)) if (w.getBlock(x, y, z) === 0) w.setBlock(x, y, z, id);
-      const top = tallest(s, near.x, near.y, near.z, 16, true), at = { x: top.x, y: Math.min(top.y + 10, MAX_Y - 4), z: top.z };
+      const top = tallest(s, near.x, near.y, near.z, 16, true), at = { x: top.x, y: Math.min(top.y + 10, 252), z: top.z };
       for (const [x, y, z, id] of gatewayCells(at.x, at.y, at.z)) w.setBlock(x, y, z, id);
       this.exits.set(keyOf(g), exit = { ...at, exact: false });
       this.exits.set(keyOf(at), { x: g.x, y: g.y, z: g.z, exact: false });

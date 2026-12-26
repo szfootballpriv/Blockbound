@@ -1,6 +1,6 @@
 import { BEDROCK, COLLISION, END_GATEWAY, END_PORTAL, IS_SOLID } from '../world/blocks';
 import type { Chunk } from '../world/Chunk';
-import { MAX_Y, sectionBottom } from '../world/constants';
+import { sectionBottom } from '../world/constants';
 import { END } from '../world/dimensions';
 import { ARRIVAL, arrivalCells } from '../world/gen/end/places';
 import { PLAYER_WIDTH, poseHeight } from '../player/physics';
@@ -179,7 +179,7 @@ export function tallest(s: GameServer, x: number, y: number, z: number, r: numbe
   const w = s.world;
   for (let dx = -r; dx <= r; dx++) for (let dz = -r; dz <= r; dz++) {
     if (!dx && !dz && !bedrock) continue;
-    for (let by = MAX_Y - 1; by > (best?.y ?? w.minY); by--) {
+    for (let by = w.maxY - 1; by > (best?.y ?? w.minY); by--) {
       const id = w.getBlock(x + dx, by, z + dz);
       if (Number.isNaN(COLLISION[id * 6]) || COLLISION[id * 6 + 4] !== 1 || !IS_SOLID[id] || (!bedrock && id === BEDROCK)) continue;
       best = { x: x + dx, y: by, z: z + dz };

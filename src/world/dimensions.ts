@@ -3,13 +3,15 @@
  * dimension_type). Plain data: what makes the terrain of each is in
  * world/gen/TerrainGenerator.ts, what runs them in server/Dimensions.ts.
  */
-import { MIN_Y } from './constants';
+import { MAX_Y, MIN_Y } from './constants';
 
 export interface DimensionType {
   readonly id: string;
   readonly name: string;
   /** The lowest blocks there are; under them nothing can be placed, dug or fallen into. */
   readonly minY: number;
+  /** Up to here one may build (vanilla: 320 above ground, 256 in the Nether and the End). */
+  readonly maxY: number;
   /** The sky lights it, and weather falls from it. */
   readonly hasSkyLight: boolean;
   /** Bedrock above as well as below: columns do not end at open sky. */
@@ -31,13 +33,13 @@ export interface DimensionType {
 }
 
 export const OVERWORLD: DimensionType = {
-  id: 'blockbound:overworld', name: 'Overworld', minY: MIN_Y, hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
+  id: 'blockbound:overworld', name: 'Overworld', minY: MIN_Y, maxY: MAX_Y, hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
 };
 export const NETHER: DimensionType = {
-  id: 'blockbound:the_nether', name: 'The Nether', minY: 0, hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15, anchors: true,
+  id: 'blockbound:the_nether', name: 'The Nether', minY: 0, maxY: 256, hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15, anchors: true,
 };
 export const END: DimensionType = {
-  id: 'blockbound:the_end', name: 'The End', minY: 0, hasSkyLight: false, hasCeiling: false, scale: 1, ultraWarm: false, natural: false, piglinSafe: false, ambientLight: 0.32, starless: true,
+  id: 'blockbound:the_end', name: 'The End', minY: 0, maxY: 256, hasSkyLight: false, hasCeiling: false, scale: 1, ultraWarm: false, natural: false, piglinSafe: false, ambientLight: 0.32, starless: true,
 };
 export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena', minY: 0 };
 

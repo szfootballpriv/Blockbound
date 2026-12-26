@@ -94,7 +94,7 @@ export function meetsPortal(w: Reader, x: number, y: number, z: number, dx: numb
   return Infinity;
 }
 
-type Editor = Reader & { setBlock(x: number, y: number, z: number, id: number): boolean; getHeight(x: number, z: number): number; readonly minY: number };
+type Editor = Reader & { setBlock(x: number, y: number, z: number, id: number): boolean; getHeight(x: number, z: number): number; readonly minY: number; readonly maxY: number };
 const free = (id: number): boolean => (id === AIR || IS_REPLACEABLE[id] === 1) && FLUID_KIND[id] === 0;
 
 /**

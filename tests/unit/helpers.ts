@@ -32,8 +32,13 @@ export function generatedWorld(seed: number, radius = 1): World {
   return w;
 }
 
+/** Sections up to y 256, where the world ended before Stage 12. */
+const OLD_SECTIONS = 20;
+
 /** FNV-1a hash over all section data of a generated chunk. */
 export function hashSections(sections: (Uint16Array | null)[]): number {
+  // Worlds could be built up to y 256 until Stage 12; the sections above count only where something is in them, so that fingerprints from before still tell.
+  if (sections.length === SECTIONS_PER_CHUNK && sections.slice(OLD_SECTIONS).every((s) => !s)) sections = sections.slice(0, OLD_SECTIONS);
   let h = 0x811c9dc5;
   for (let si = 0; si < sections.length; si++) {
     const s = sections[si];
@@ -58,7 +63,8 @@ export function shallowSave(e: EncodedChunk, v: 1 | 2 | 3 = 3): EncodedChunk {
 
 /** The land of an older world from y 0 up, with its floor as it was: of all that, only the bedrock at 0 to 4 has since become deepslate. */
 export function oldLand(sections: (Uint16Array | null)[]): (Uint16Array | null)[] {
-  const up = sections.slice(SECTION_ZERO), floor = up[0] = up[0]!.slice();
+  if (sections.slice(OLD_SECTIONS).some((s) => s)) throw new Error('an old world has land above y 256');
+  const up = sections.slice(SECTION_ZERO, OLD_SECTIONS), floor = up[0] = up[0]!.slice();
   for (let i = 0; i < 5 << 8; i++) if (floor[i] === B.DEEPSLATE) floor[i] = B.BEDROCK;
   return up;
 }

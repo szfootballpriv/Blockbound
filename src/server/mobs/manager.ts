@@ -2061,7 +2061,7 @@ export class MobManager implements MobEnv {
       const x = Math.floor(m.x) + between(7, 40) * between(-1, 1);
       const y = Math.floor(m.y) + between(7, 40) * between(-1, 1);
       const z = Math.floor(m.z) + between(7, 40) * between(-1, 1);
-      if (y <= this.world.minY || y >= MAX_Y - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
+      if (y <= this.world.minY || y >= this.world.maxY - 2 || !this.world.isLoadedAt(x + 0.5, z + 0.5)) continue;
       // vanilla: another of its own kind, where that kind may spawn (a drowned in water).
       if (!this.spawner.canSpawnAt(m.type, x, y, z)) continue;
       if (players.some((p) => (p.x - x - 0.5) ** 2 + (p.y - y) ** 2 + (p.z - z - 0.5) ** 2 < 49)) continue;

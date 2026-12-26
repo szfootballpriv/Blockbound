@@ -57,12 +57,12 @@ export function fertilizeNether(w: World, x: number, y: number, z: number, r: Ra
   if (vine) {
     const step = vine === B.TWISTING_VINES ? 1 : -1;
     let at = y;
-    while (at > w.minY && at < MAX_Y - 1 && vineFamily(w.getBlock(x, at + step, z)) === vine) at += step;
+    while (at > w.minY && at < w.maxY - 1 && vineFamily(w.getBlock(x, at + step, z)) === vine) at += step;
     if (w.getBlock(x, at + step, z) !== B.AIR) return null;
     // Vanilla NetherVines.getBlocksToGrowWhenBonemealed: one, and each further one a little less likely.
     let more = 1;
     for (let odds = 0.826; r.next() < odds; odds *= 0.826) more++;
-    for (; more > 0 && at + step > w.minY && at + step < MAX_Y && w.getBlock(x, at + step, z) === B.AIR; more--) { at += step; w.setBlock(x, at, z, vine.tip); }
+    for (; more > 0 && at + step > w.minY && at + step < w.maxY && w.getBlock(x, at + step, z) === B.AIR; more--) { at += step; w.setBlock(x, at, z, vine.tip); }
     return 'here';
   }
   return null;

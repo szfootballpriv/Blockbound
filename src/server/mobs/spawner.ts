@@ -255,7 +255,7 @@ export class NaturalSpawner {
     if (top < w.minY) return 0;
     // vanilla WORLD_SURFACE counts water: attempts reach up through a lake or sea.
     while (top < MAX_Y - 2 && FLUID_KIND[w.getBlockOr(x0, top, z0, AIR)] !== 0) top++;
-    const y = w.minY + Math.floor(r() * (Math.min(MAX_Y - 2, top + 1) - w.minY + 1));
+    const y = w.minY + Math.floor(r() * (Math.min(w.maxY - 2, top + 1) - w.minY + 1));
     if (y <= w.minY) return 0;
     const start = w.getBlockOr(x0, y, z0, BEDROCK);
     if (IS_SOLID[start] && IS_OPAQUE[start]) return 0; // vanilla isRedstoneConductor

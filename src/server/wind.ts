@@ -1,6 +1,5 @@
 import * as B from '../world/blocks';
 import { AIR, BEDROCK } from '../world/blocks';
-import { MAX_Y } from '../world/constants';
 import { enchantLevel } from '../inventory/enchantments';
 import { PLAYER_WIDTH, eyeHeight, poseHeight } from '../player/physics';
 import { byHand } from './redstone/host';
@@ -32,7 +31,7 @@ function reached(s: GameServer, g: Gust): [number, number, number][] {
     let { x, y, z } = g;
     for (let h = g.radius * (0.7 + s.rand() * 0.6); h > 0; h -= 0.22500001, x += dx, y += dy, z += dz) {
       const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
-      if (cy < w.minY || cy >= MAX_Y || !w.isLoadedAt(cx, cz)) break;
+      if (cy < w.minY || cy >= w.maxY || !w.isLoadedAt(cx, cz)) break;
       const id = w.getBlock(cx, cy, cz);
       if (id === BEDROCK) break;
       if (id !== AIR) out.set(`${cx},${cy},${cz}`, [cx, cy, cz]);

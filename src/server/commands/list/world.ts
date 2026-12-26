@@ -8,7 +8,6 @@ import { MOBS, type MobType } from '../../../mobs/defs';
 import { BIOMES } from '../../../world/biomes';
 import { AIR, BLOCKS, SPAWNER } from '../../../world/blocks';
 import { cleanLine } from '../../../world/blockData';
-import { MAX_Y } from '../../../world/constants';
 import { blockTitle, defaultBlock } from '../../../world/props';
 import type { SavedBlockEntity } from '../../blockEntities';
 import type { GameServer } from '../../GameServer';
@@ -145,7 +144,7 @@ function clone(how: 'replace' | 'masked' | 'filtered', way: 'normal' | 'force' |
     const dx = d.x - src.x0, dy = d.y - src.y0, dz = d.z - src.z0, dst: Box = { x0: d.x, y0: d.y, z0: d.z, x1: src.x1 + dx, y1: src.y1 + dy, z1: src.z1 + dz };
     if (way === 'normal' && dst.x0 <= src.x1 && dst.x1 >= src.x0 && dst.y0 <= src.y1 && dst.y1 >= src.y0 && dst.z0 <= src.z1 && dst.z1 >= src.z0) fail('The source and destination areas cannot overlap');
     sized(c, src); loaded(s, src); loaded(s, dst);
-    if (dst.y0 < s.world.minY || dst.y1 >= MAX_Y) fail('That position is out of this world!');
+    if (dst.y0 < s.world.minY || dst.y1 >= s.world.maxY) fail('That position is out of this world!');
     const cells: { x: number; y: number; z: number; id: number; kept: SavedBlockEntity | null }[] = [];
     for (let y = src.y0; y <= src.y1; y++) for (let z = src.z0; z <= src.z1; z++) for (let x = src.x0; x <= src.x1; x++) {
       const id = s.world.getBlock(x, y, z);

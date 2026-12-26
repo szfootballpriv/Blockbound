@@ -65,12 +65,15 @@ export class World {
 
   /** The lowest blocks there are here. */
   readonly minY: number;
+  /** No block stands here or above. */
+  readonly maxY: number;
 
   /** `seaLevel`: where the sea is, for what lives in it or above it. */
   /** So many chunks round every player the game goes on in: things grow, animals walk, monsters come. Beyond that all stands still. */
   awake = SIM_DISTANCE;
   constructor(readonly dimension: DimensionType = OVERWORLD, readonly seaLevel = SEA_LEVEL) {
     this.minY = dimension.minY;
+    this.maxY = dimension.maxY;
     this.light = new LightEngine(this, dimension.hasSkyLight);
     this.light.onSectionsChanged = (keys) => { for (const l of this.lightListeners) l(keys); };
   }
@@ -155,7 +158,7 @@ export class World {
 
   /** Block id at world coordinates. Unloaded chunks read as air. */
   getBlock(x: number, y: number, z: number): number {
-    if (y < this.minY || y >= MAX_Y) return AIR;
+    if (y < this.minY || y >= this.maxY) return AIR;
     const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return AIR;
     const s = c.sections[(y >> 4) + SECTION_ZERO];
@@ -164,7 +167,7 @@ export class World {
 
   /** Like getBlock but unloaded chunks read as `fallback` (e.g. solid for physics). */
   getBlockOr(x: number, y: number, z: number, fallback: number): number {
-    if (y < this.minY || y >= MAX_Y) return y < this.minY ? BEDROCK : AIR;
+    if (y < this.minY || y >= this.maxY) return y < this.minY ? BEDROCK : AIR;
     const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return fallback;
     const s = c.sections[(y >> 4) + SECTION_ZERO];
@@ -184,7 +187,7 @@ export class World {
 
   /** Sets a block and emits a change event. Returns false if not possible. */
   setBlock(x: number, y: number, z: number, id: number): boolean {
-    if (y < this.minY || y >= MAX_Y) return false;
+    if (y < this.minY || y >= this.maxY) return false;
     const c = this.chunkAt(Math.floor(x / CHUNK_SIZE), Math.floor(z / CHUNK_SIZE));
     if (!c) return false;
     const heightBefore = c.heightmap[columnIndex(x & 15, z & 15)];

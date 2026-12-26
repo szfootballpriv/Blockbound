@@ -2,7 +2,7 @@ import { breath } from './breath';
 import * as B from '../blocks';
 import { biomeById, type BiomeDef } from '../biomes';
 import { columnOver, CURRENT } from '../bubbles';
-import { CHUNK_SIZE, MAX_Y, MIN_Y, SEA_LEVEL } from '../constants';
+import { CHUNK_SIZE, LAND_TOP, MIN_Y, SEA_LEVEL } from '../constants';
 import type { GeneratedChunk } from './ChunkGenerator';
 import { Caves, type CaveColumn } from './caves';
 import { DEEP_ORE_FEATURES, blobReach, placeBlob } from './features/ores';
@@ -110,7 +110,7 @@ export class Deep {
   private rockTop(c: ProtoChunk): number {
     let i = c.sections.length - 1;
     while (i > 0 && !c.sections[i]) i--;
-    return Math.min(MAX_Y - 2, MIN_Y + i * 16 + 15);
+    return Math.min(LAND_TOP - 2, MIN_Y + i * 16 + 15);
   }
 
   ores(c: ProtoChunk): void {
@@ -119,7 +119,7 @@ export class Deep {
     const air = (x: number, y: number, z: number) => c.getWorld(x, y, z) === B.AIR;
     const bare = (x: number, y: number, z: number) => air(x + 1, y, z) || air(x - 1, y, z) || air(x, y + 1, z) || air(x, y - 1, z) || air(x, y, z + 1) || air(x, y, z - 1);
     const x0 = c.cx * 16, z0 = c.cz * 16, top = this.old ? -1 : this.rockTop(c);
-    const clip = { x: x0, z: z0, highest: Math.min(MAX_Y - 1, top) };
+    const clip = { x: x0, z: z0, highest: Math.min(LAND_TOP - 1, top) };
     const target = {
       feature: DEEP_ORE_FEATURES[0],
       setWorld: (x: number, y: number, z: number, id: number, ok: (prev: number) => boolean) => {

@@ -1,5 +1,4 @@
 import { AIR, BLOCKS, MOVING, RS_STATE, rsBlock, type RsOf } from '../../world/blocks';
-import { MAX_Y } from '../../world/constants';
 import { BREAKS, REACTION, STAYS, heading, headOf, holdTogether, openBase, shoveOf, sticks, type Box, type Moving } from '../../world/moving';
 import { DOWN, DX, DY, DZ, FACES, HEAD, KIND, MOVING as ON_ITS_WAY, PISTON, UP, signalFrom } from '../../world/signals';
 import { shoveBody, type Shoved } from '../../player/shove';
@@ -126,10 +125,10 @@ export class Pistons {
   private movable(id: number, c: Cell, way: number, breaks: boolean, look: number): boolean {
     const w = this.world;
     void look; // (Only glazed terracotta would mind; there is none.)
-    if (c.y < w.minY || c.y >= MAX_Y || !w.within(c.x, c.z)) return false;
+    if (c.y < w.minY || c.y >= w.maxY || !w.within(c.x, c.z)) return false;
     if (!w.isLoadedAt(c.x, c.z)) { this.unknown = true; return false; }
     if (id === AIR) return true;
-    if ((way === DOWN && c.y === w.minY) || (way === UP && c.y === MAX_Y - 1)) return false;
+    if ((way === DOWN && c.y === w.minY) || (way === UP && c.y === w.maxY - 1)) return false;
     if (KIND[id] === PISTON) return !piston(id).extended;
     return REACTION[id] === STAYS ? false : REACTION[id] === BREAKS ? breaks : true;
   }
@@ -182,7 +181,7 @@ export class Pistons {
     this.unknown = false;
     const first = block(start);
     let ok: boolean;
-    if (!this.movable(first, start, way, false, dir)) { ok = out && REACTION[first] === BREAKS && start.y >= w.minY && start.y < MAX_Y && w.within(start.x, start.z); if (ok) breaks.push(start); }
+    if (!this.movable(first, start, way, false, dir)) { ok = out && REACTION[first] === BREAKS && start.y >= w.minY && start.y < w.maxY && w.within(start.x, start.z); if (ok) breaks.push(start); }
     else {
       ok = line(start, way);
       for (let i = 0; ok && i < push.length; i++) if (sticks(block(push[i])) && !branch(push[i])) ok = false;

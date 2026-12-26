@@ -1,6 +1,5 @@
 import * as B from '../../world/blocks';
 import { AIR, FIRE_AGE, FLUID_KIND } from '../../world/blocks';
-import { MAX_Y } from '../../world/constants';
 import { DRAGON_DEATH, SITS, Trail, dragonParts, type DragonPart, type DragonPhase, type PartBox } from '../../mobs/dragon';
 import type { MobPlayer } from './goals';
 import type { MobDamage, MobManager } from './manager';
@@ -339,7 +338,7 @@ const IMMUNE: ReadonlySet<number> = new Set([B.BEDROCK, B.END_PORTAL, B.END_GATE
 function crash(env: MobManager, p: PartBox): boolean {
   const w = env.world, h = p.width / 2;
   let held = false, broke: [number, number, number, number] | null = null;
-  for (let y = Math.max(w.minY, Math.floor(p.y)); y <= Math.min(MAX_Y - 1, Math.floor(p.y + p.height)); y++) for (let z = Math.floor(p.z - h); z <= Math.floor(p.z + h); z++) for (let x = Math.floor(p.x - h); x <= Math.floor(p.x + h); x++) {
+  for (let y = Math.max(w.minY, Math.floor(p.y)); y <= Math.min(w.maxY - 1, Math.floor(p.y + p.height)); y++) for (let z = Math.floor(p.z - h); z <= Math.floor(p.z + h); z++) for (let x = Math.floor(p.x - h); x <= Math.floor(p.x + h); x++) {
     const id = w.getBlockOr(x, y, z, AIR);
     if (id === AIR || FIRE_AGE[id] >= 0 || FLUID_KIND[id]) continue;
     if (IMMUNE.has(id) || !env.griefing) { held = true; continue; }

@@ -1,5 +1,4 @@
 import { AIR, COLLISION } from '../../world/blocks';
-import { MAX_Y } from '../../world/constants';
 import { sturdyAt } from '../../world/rules';
 import type { MobPlayer } from './goals';
 import type { MobManager, MobDamage } from './manager';
@@ -44,7 +43,7 @@ export function jumpAway(m: Mob, env: MobManager): boolean {
   const x0 = Math.floor(m.x), y0 = Math.floor(m.y), z0 = Math.floor(m.z), r = () => Math.floor(env.rand() * 17) - 8;
   for (let i = 0; i < 5; i++) {
     const x = x0 + r(), y = y0 + r(), z = z0 + r();
-    if (y <= env.world.minY || y >= MAX_Y || !env.world.isLoadedAt(x, z) || env.world.getBlock(x, y, z) !== AIR) continue;
+    if (y <= env.world.minY || y >= env.world.maxY || !env.world.isLoadedAt(x, z) || env.world.getBlock(x, y, z) !== AIR) continue;
     if ([...env.mobsNear(x + 0.5, y, z + 0.5, 1, 1, 1)].some((o) => o !== m && o.type === 'shulker')) continue;
     const face = hold(env, x, y, z);
     if (face < 0) continue;

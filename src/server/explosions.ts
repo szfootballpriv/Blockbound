@@ -1,7 +1,6 @@
 import { IS_RAIL } from '../world/rails';
 import * as B from '../world/blocks';
 import { AIR, BLOCKS, FIRE_AGE, FLUID_KIND, IS_OPAQUE, IS_SOLID } from '../world/blocks';
-import { MAX_Y } from '../world/constants';
 import { bedPartnerStep, partnerOf } from '../world/rules';
 import type { DamageCause } from '../game/protocol';
 import { sameItem, type ItemStack } from '../inventory/Inventory';
@@ -58,7 +57,7 @@ export function blastedCells(s: GameServer, b: { x: number; y: number; z: number
     let x = b.x, y = b.y, z = b.z;
     for (let h = b.power * (0.7 + s.rand() * 0.6); h > 0; h -= 0.22500001) {
       const cx = Math.floor(x), cy = Math.floor(y), cz = Math.floor(z);
-      if (cy < w.minY || cy >= MAX_Y || !w.isLoadedAt(cx, cz)) break;
+      if (cy < w.minY || cy >= w.maxY || !w.isLoadedAt(cx, cz)) break;
       const i = ((cy - oy) * N + (cz - oz)) * N + cx - ox;
       let c = cost[i];
       if (c < 0) { const id = w.getBlock(cx, cy, cz); c = cost[i] = id === AIR || rail(cx, cy, cz) ? 0 : (B.RESISTANCE[id] + 0.3) * 0.3; }

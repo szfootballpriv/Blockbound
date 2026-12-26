@@ -4,7 +4,6 @@ import { potionItem } from '../../inventory/potions';
 import { CRAFTS } from '../../mobs/crafts';
 import { MOB_TYPES, type EquipSlot, type MobType } from '../../mobs/defs';
 import { PLAYER_WIDTH, poseHeight } from '../../player/physics';
-import { MAX_Y } from '../../world/constants';
 import { AIR, ANCHOR_CHARGE, FACING_OF, IS_REPLACEABLE, IS_SHULKER_BOX, CAMPFIRE_STATE, FLUID_KIND, FLUID_WATER, HIVE_STATE, IS_OPAQUE, IS_SOLID, RS_STATE, TNT } from '../../world/blocks';
 import { climbs, IS_RAIL, railOf } from '../../world/rails';
 import { DOWN, DX, DY, DZ, WAY_NAMES, wayOf } from '../../world/signals';
@@ -62,7 +61,7 @@ export class Dispensers {
   private dispense(at: Mouth, stack: ItemStack): ItemStack | null {
     const { s } = this, own = behaviour(stack);
     // Nothing is known of what lies outside the world.
-    if (!own || at.ty < s.world.minY || at.ty >= MAX_Y || !s.world.within(at.tx, at.tz)) return this.throwOut(at, stack);
+    if (!own || at.ty < s.world.minY || at.ty >= s.world.maxY || !s.world.within(at.tx, at.tz)) return this.throwOut(at, stack);
     const left = own.act(s, at, stack);
     if (left === false || left === 'stays') {
       if (own.elseDrops && !left) return this.throwOut(at, stack);

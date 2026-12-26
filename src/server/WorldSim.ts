@@ -187,7 +187,7 @@ export class WorldSim {
     this.stats.neighbourUpdates++;
     for (const [dx, dy, dz] of NEIGHBOURS) {
       const nx = x + dx, ny = y + dy, nz = z + dz;
-      if (ny < w.minY || ny >= MAX_Y) continue;
+      if (ny < w.minY || ny >= w.maxY) continue;
       const id = w.getBlock(nx, ny, nz);
       const kind = FLUID_KIND[id];
       // Sand and gravel with nothing under them fall 2 ticks later (vanilla FallingBlock.onPlace / updateShape).
@@ -487,7 +487,7 @@ export class WorldSim {
     const kin = vineFamily(id);
     if (kin) {
       const ny = y + (kin === B.WEEPING_VINES ? -1 : 1);
-      if (id === kin.tip && ny >= w.minY && ny < MAX_Y && this.rng.nextInt(10) === 0 && w.getBlock(x, ny, z) === B.AIR) w.setBlock(x, ny, z, this.rng.nextInt(13) === 0 ? kin.still : kin.tip);
+      if (id === kin.tip && ny >= w.minY && ny < w.maxY && this.rng.nextInt(10) === 0 && w.getBlock(x, ny, z) === B.AIR) w.setBlock(x, ny, z, this.rng.nextInt(13) === 0 ? kin.still : kin.tip);
       return;
     }
     // vanilla NyliumBlock.randomTick: covered up it turns back to netherrack.
@@ -560,7 +560,7 @@ export class WorldSim {
   private lightningIn(cx: number, cz: number): void {
     const x = cx * 16 + this.rng.nextInt(16), z = cz * 16 + this.rng.nextInt(16);
     const y = this.world.getHeight(x, z);
-    if (y <= this.world.minY || y >= MAX_Y) return;
+    if (y <= this.world.minY || y >= this.world.maxY) return;
     if (!this.isRainingAt(x, y, z)) return;
     this.onLightning?.(x, y, z);
   }
