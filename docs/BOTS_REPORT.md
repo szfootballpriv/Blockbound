@@ -56,8 +56,16 @@ same, it goes back by itself. Tried on an emulated phone (Chromium); not tried o
 - Bots jumped into a zombie's reach and traded blows; now they stay at arm's length.
 - They ran from strong animals and were caught; now they go up a pillar where they can and wait, or shoot from there.
 - They drowned while digging under water, and dug away the block they stood on; both are ruled out.
+- The new button pushed *Create New World* off a small screen; the options now stand in two columns and Create always stays in sight.
 - Crafting table and furnace could not be put down in water or a narrow place; they move to where there is room.
 
 ## Tests
 
-RESULTS
+- Rules and network: 2,548 of 2,549 passed in the full run. The one that did not (Lifesteal) looked a moment before the
+  victim's own message had come; it waits for that now, and the file passes (6 of 6).
+- Browser, 93 groups on desktop and phone: 231 passed, 2 failed, 1 skipped. The first failure was the Create World screen above. The
+  second was a parrot that wandered about instead of landing on a shoulder within five tries; nothing of parrots was changed in this
+  update, they land 60 times of 60 in a clean trial, and the test now allows more tries.
+- After those corrections the 11 groups they could touch were run again: 40 of 40 passed. The whole browser run was not repeated.
+- Bots alone: 120 tests of rules and speech, and two journeys in a real browser (Creative with two bots; Hardcore with one), each on
+  desktop and phone.
