@@ -55,7 +55,7 @@ test('setting up: every option cycles, presets fill in the kit, and it is rememb
   await cycle('rounds', ['First to 1', 'First to 3', 'First to 5', 'First to 10']);
   for (const k of ['shield', 'water', 'lava', 'bow', 'crossbow', 'flint']) await cycle(k, ['ON', 'OFF']);
   await cycle('snowballs', ['None', '8', '16']);
-  await cycle('mace', ['None', 'Density', 'Breach', 'Both']);
+  await cycle('mace', ['None', 'Density', 'Breach', '2 maces (one each)']);
   await cycle('winds', ['None', '16', '32', '64']);
   await cycle('pearls', ['None', '4', '8', '16', '32', '64']);
   await cycle('strengths', ['None', '3 (II 1:30)', '6 (II 1:30)', '9 (II 1:30)', '12 (II 1:30)']);

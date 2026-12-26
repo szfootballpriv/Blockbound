@@ -3,10 +3,10 @@ import {
   AIR, BLOCKS, BLOCK_COUNT, FLUID_KIND, FLUID_LAVA, FLUID_LEVEL, IS_AO, IS_OPAQUE, IS_SOLID, RENDER_TYPE,
   RT_CACTUS, RT_CROSS, RT_FIRE, RT_FLAT, RT_LAYER, RT_LIQUID, RT_NONE, RT_TRANSLUCENT, RT_VINE, IGNITE_ODDS, COLLISION,
   RT_TORCH, RT_BED, RT_FARMLAND, RT_CROP, RT_DOOR, RT_BAMBOO, RT_CHEST, RT_CARPET, RT_FENCE, RT_BOXES, RT_WET_BOXES, BLOCK_PLANES, BLOCK_TURN, RT_STAIRS, RT_WALL, RT_PORTAL, BLOCK_BOXES, IS_FENCE, SHAPE_STATE, SOUL_FIRE, CHEST_STATE, BAMBOO_STATE, bambooShiftX, bambooShiftZ, DOOR_STATE, FACING_STEP,
-  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, MODEL_QUADS, SHORT_QUADS, RS_STATE,
+  RT_SEAGRASS, RT_TURTLE_EGG, WATER, EGG_STATE, MAGMA_BLOCK, RT_WIRE, RT_STRING, RT_MODEL, RT_JELLY, RT_PANE, RT_CHORUS, RT_STARS, CHORUS_FLOWERS, CHORUS_PLANT, MODEL_QUADS, SHORT_QUADS, RS_STATE,
 } from '../world/blocks';
 import { HOOK, KIND, POWER_IN, STRING, dustColour, wireShape, type SignalReader } from '../world/signals';
-import { gateInWall, joinMask, stairShape, stairsOf, wallShape } from '../world/shapes';
+import { gateInWall, joinMask, stairShape, stairsOf, wallShape, chorusBoxes, chorusMask } from '../world/shapes';
 import type { CrossedPlanes } from '../world/buildingBlocks';
 import { BIRCH_FOLIAGE, SPRUCE_FOLIAGE, biomeById } from '../world/biomes';
 import { FACE_ROT, FACE_TILES, LAYER_ANIM, tileIndex } from './tiles';
@@ -300,6 +300,8 @@ export function meshSection(input: MeshInput): MeshResult {
           case RT_STRING: ob.reserve(4); emitString(ob, id, x, y, z, i, input); continue;
           case RT_MODEL: ob.reserve(MODEL_QUADS[id]!.length); emitModel(ob, id, x, y, z, i, input); continue;
           case RT_PANE: ob.reserve(30); emitPane(ob, id, x, y, z, i, input); continue;
+          case RT_CHORUS: ob.reserve(30); emitChorus(ob, id, x, y, z, i, input); continue;
+          case RT_STARS: ob.reserve(6); emitStars(ob, id, x, y, z, i, input); continue;
           case RT_JELLY: ob.reserve(6); wb.reserve(6); emitJelly(ob, wb, id, x, y, z, i, input); continue;
           case RT_PORTAL: wb.reserve(2); emitPortal(wb, id, x, y, z, i, input); continue;
           // What stands in water: the water, and then the thing.
@@ -576,6 +578,28 @@ function emitPane(b: Builder, id: number, x: number, y: number, z: number, i: nu
   if (mask & 2) box([0, 0, 7, 7, 16, 9], 1 | (same(1) ? 2 : 0), 48);
   if (mask & 4) box([7, 0, 9, 9, 16, 16], 32 | (same(4) ? 16 : 0), 3);
   if (mask & 8) box([7, 0, 0, 9, 16, 7], 16 | (same(5) ? 32 : 0), 3);
+}
+
+/** A chorus stem, with an arm to each side it holds on to. */
+function emitChorus(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks, light } = input, [sky, blk] = cellLight(light, i), mask = chorusMask(beside(blocks, i)), layer = FACE_TILES[id * 6];
+  chorusBoxes(mask, 4, 12).forEach((box, k) => {
+    // The first is the middle, whose sides show where no arm is; of an arm the two ends are hidden.
+    let skip = mask;
+    if (k) {
+      const f = box[3] === 16 ? 0 : box[0] === 0 ? 1 : box[4] === 16 ? 2 : box[1] === 0 ? 3 : box[5] === 16 ? 4 : 5, n = blocks[i + FRONT_OFFSET[f]];
+      skip = 1 << (f ^ 1) | (n === CHORUS_PLANT || CHORUS_FLOWERS.includes(n) || IS_OPAQUE[n] ? 1 << f : 0);
+    }
+    for (let f = 0; f < 6; f++) if (!(skip >> f & 1)) boxFace(b, f, x, y, z, box, layer, 255, sky, blk);
+  });
+}
+
+/** What the shader draws as a depth of stars: see materials.ts. */
+const STARS = 255;
+/** The End's portals: a sheet, seen from above and below, and the whole block of a gateway. */
+function emitStars(b: Builder, id: number, x: number, y: number, z: number, i: number, input: MeshInput): void {
+  const { blocks } = input, sheet = BLOCKS[id].selectionBox[1] > 0, box = sheet ? [0, 6, 0, 16, 12, 16] : [0, 0, 0, 16, 16, 16];
+  for (const f of sheet ? [2, 3] : [0, 1, 2, 3, 4, 5]) if (sheet || !IS_OPAQUE[blocks[i + FRONT_OFFSET[f]]]) boxFace(b, f, x, y, z, box, FACE_TILES[id * 6], 255, 255, 255, 255, 255, 255, false, STARS);
 }
 
 /** The sheet of a portal: two faces four pixels apart, swirling (drawn with the water, as one sees through it). */

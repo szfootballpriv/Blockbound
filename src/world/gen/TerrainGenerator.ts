@@ -20,9 +20,10 @@ import { OverworldGenerator } from './OverworldGenerator';
 import { ArenaGenerator } from './ArenaGenerator';
 import { LegacyOverworldGenerator } from './legacy/OverworldV1';
 import { NetherGenerator } from './NetherGenerator';
+import { EndGenerator } from './EndGenerator';
 import { FlatGenerator } from './FlatGenerator';
 import { FLAT, isFlat } from '../constants';
-import { ARENA, NETHER, OVERWORLD } from '../dimensions';
+import { ARENA, END, NETHER, OVERWORLD } from '../dimensions';
 
 export type { ChunkGenerator, GeneratedChunk } from './ChunkGenerator';
 export { OverworldGenerator } from './OverworldGenerator';
@@ -34,6 +35,7 @@ export const CURRENT_GENERATOR = 5;
 const GENERATORS: Record<string, (seed: number, version: number, explored?: string) => ChunkGenerator> = {
   [OVERWORLD.id]: (seed, version, explored) => (isFlat(version) ? new FlatGenerator(seed, version) : version === 1 ? new LegacyOverworldGenerator(seed) : new OverworldGenerator(seed, version, explored)),
   [NETHER.id]: (seed, version) => new NetherGenerator(seed, version % FLAT),
+  [END.id]: (seed) => new EndGenerator(seed),
   [ARENA.id]: (seed) => new ArenaGenerator(seed),
 };
 

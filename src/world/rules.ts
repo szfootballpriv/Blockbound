@@ -182,6 +182,24 @@ export function canSurvive(w: BlockReader, x: number, y: number, z: number, id: 
     case 'lantern': return holdsAbove(w.getBlock(x, y - 1, z));
     case 'hung': return holdsBelow(w.getBlock(x, y + 1, z));
     case 'bubbles': { const below = w.getBlock(x, y - 1, z); return below === id || below === (id === B.BUBBLES_UP ? B.SOUL_SAND : B.MAGMA_BLOCK); }
+    // vanilla ChorusPlantBlock and ChorusFlowerBlock: on end stone or on each other, or held from one side.
+    case 'chorus': {
+      const below = w.getBlock(x, y - 1, z), between = w.getBlock(x, y + 1, z) !== B.AIR && below !== B.AIR;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) if (w.getBlock(x + dx, y, z + dz) === B.CHORUS_PLANT) {
+        if (between) return false;
+        const under = w.getBlock(x + dx, y - 1, z + dz);
+        if (under === B.CHORUS_PLANT || under === B.END_STONE) return true;
+      }
+      return below === B.CHORUS_PLANT || below === B.END_STONE;
+    }
+    case 'chorus_flower': {
+      const below = w.getBlock(x, y - 1, z);
+      if (below === B.CHORUS_PLANT || below === B.END_STONE) return true;
+      if (below !== B.AIR) return false;
+      let held = 0;
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const n = w.getBlock(x + dx, y, z + dz); if (n === B.CHORUS_PLANT) held++; else if (n !== B.AIR) return false; }
+      return held === 1;
+    }
     case 'wart': return w.getBlock(x, y - 1, z) === B.SOUL_SAND;
     case 'crop':
       return B.FARMLAND_MOISTURE[w.getBlock(x, y - 1, z)] >= 0;

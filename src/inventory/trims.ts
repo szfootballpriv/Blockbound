@@ -4,7 +4,7 @@ export const TRIM_PATTERNS: Record<string, { name: string; /** What a template i
   snout: { name: 'Snout', copy: 'blackstone' },
   sentry: { name: 'Sentry', copy: 'cobblestone' }, dune: { name: 'Dune', copy: 'sandstone' }, coast: { name: 'Coast', copy: 'cobblestone' }, wild: { name: 'Wild', copy: 'mossy_cobblestone' }, ward: { name: 'Ward', copy: 'cobbled_deepslate' },
   eye: { name: 'Eye', copy: 'end_stone' }, vex: { name: 'Vex', copy: 'cobblestone' }, tide: { name: 'Tide', copy: 'prismarine' }, wayfinder: { name: 'Wayfinder', copy: 'terracotta' }, shaper: { name: 'Shaper', copy: 'terracotta' },
-  silence: { name: 'Silence', copy: 'cobbled_deepslate' }, raiser: { name: 'Raiser', copy: 'terracotta' }, host: { name: 'Host', copy: 'terracotta' }, flow: { name: 'Flow', copy: 'breeze_rod' }, bolt: { name: 'Bolt', copy: 'copper_block' },
+  spire: { name: 'Spire', copy: 'purpur_block' }, silence: { name: 'Silence', copy: 'cobbled_deepslate' }, raiser: { name: 'Raiser', copy: 'terracotta' }, host: { name: 'Host', copy: 'terracotta' }, flow: { name: 'Flow', copy: 'breeze_rod' }, bolt: { name: 'Bolt', copy: 'copper_block' },
 };
 export const TRIM_MATERIALS: Record<string, { name: string; item: string; colour: number; /** Armor of the same stuff takes a darker shade, or it could not be seen. */ on?: string; dark?: number }> = {
   quartz: { name: 'Quartz', item: 'quartz', colour: 0xe3d4c4 },

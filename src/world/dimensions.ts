@@ -24,17 +24,24 @@ export interface DimensionType {
   readonly piglinSafe: boolean;
   /** Light everything has even in the dark, 0 to 1 (vanilla ambient_light, 0.1 in the Nether; a little more here, where faces are shaded more). */
   readonly ambientLight: number;
+  /** A respawn anchor works here instead of blowing up (vanilla respawn_anchor_works). */
+  readonly anchors?: boolean;
+  /** No sun, no moon and no clouds, but a sky of its own (vanilla skybox "end"). */
+  readonly starless?: boolean;
 }
 
 export const OVERWORLD: DimensionType = {
   id: 'blockbound:overworld', name: 'Overworld', minY: MIN_Y, hasSkyLight: true, hasCeiling: false, scale: 1, ultraWarm: false, natural: true, piglinSafe: false, ambientLight: 0,
 };
 export const NETHER: DimensionType = {
-  id: 'blockbound:the_nether', name: 'The Nether', minY: 0, hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15,
+  id: 'blockbound:the_nether', name: 'The Nether', minY: 0, hasSkyLight: false, hasCeiling: true, scale: 8, ultraWarm: true, natural: false, piglinSafe: true, ambientLight: 0.15, anchors: true,
+};
+export const END: DimensionType = {
+  id: 'blockbound:the_end', name: 'The End', minY: 0, hasSkyLight: false, hasCeiling: false, scale: 1, ultraWarm: false, natural: false, piglinSafe: false, ambientLight: 0.32, starless: true,
 };
 export const ARENA: DimensionType = { ...OVERWORLD, id: 'blockbound:arena', name: 'Arena', minY: 0 };
 
-export const DIMENSION_TYPES: Readonly<Record<string, DimensionType>> = Object.fromEntries([OVERWORLD, NETHER, ARENA].map((d) => [d.id, d]));
+export const DIMENSION_TYPES: Readonly<Record<string, DimensionType>> = Object.fromEntries([OVERWORLD, NETHER, END, ARENA].map((d) => [d.id, d]));
 
 export function dimensionType(id: string): DimensionType {
   const d = DIMENSION_TYPES[id];

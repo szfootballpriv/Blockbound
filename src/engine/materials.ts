@@ -123,6 +123,9 @@ out float vFogDepth;
 uniform float uTime;
 out float vFade;
 uniform float uFade;
+#if !defined(WATER) && !defined(SOLID)
+out vec4 vStars;
+#endif
 #ifdef WATER
 out float vWave;
 out vec3 vWorld;
@@ -136,6 +139,11 @@ void main() {
 #ifndef WATER
   // Animated textures (fire, lava): tint alpha = frames | (ticksPerFrame - 1) << 6.
   float anim = floor(tint.a * 255.0 + 0.5);
+#ifndef SOLID
+  // 255 is no animation but the depth behind the End's portals: where on the screen it is, in units of its height.
+  vStars = vec4(gl_Position.x * projectionMatrix[1][1] / projectionMatrix[0][0], gl_Position.y, gl_Position.w, anim > 254.0 ? 1.0 : 0.0);
+  if (anim > 254.0) anim = 0.0;
+#endif
 #else
   // Among what one sees through only portals move this way; 255 is water, which has waves instead.
   float anim = floor(tint.a * 255.0 + 0.5);
@@ -177,6 +185,29 @@ vec3 foil(vec2 uv, vec3 on) {
 }`;
 export const packGamma = (gamma: number, nightVision: number, ambient = 0): number => gamma + 2 * Math.round(Math.max(0, Math.min(1, nightVision)) * 100) + 256 * Math.round(ambient * 100);
 
+/**
+ * What one sees through the End's portals (vanilla rendertype_end_portal,
+ * with stars and colours of our own): layer behind layer of drifting stars,
+ * fixed to the screen and not to the sheet, so that it looks like a depth.
+ */
+export const STARS_GLSL = /* glsl */ `
+float starHash(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973)); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 depthOfStars(vec2 p, float time) {
+  vec3 col = vec3(0.006, 0.020, 0.032);
+  for (int i = 0; i < 10; i++) {
+    float n = float(i) + 1.0, a = n * n * 1.37 + n * 0.8, c = cos(a), s = sin(a);
+    // The nearer a layer, the larger and faster its stars.
+    vec2 q = mat2(c, -s, s, c) * p * (27.0 - n * 1.9) + vec2(n * 17.3, time * (0.06 + n * 0.022));
+    vec2 cell = floor(q);
+    float h = starHash(cell + n * 71.0);
+    if (h < 0.80) continue;
+    vec2 f = floor((fract(q) - 0.5) * 8.0 + 0.5) / 8.0; // square, as everything here
+    float size = 0.10 + 0.24 * fract(h * 57.0), d = max(abs(f.x), abs(f.y)), glow = 0.55 + 0.45 * sin(time * (0.7 + h) + h * 40.0);
+    vec3 tone = mix(vec3(0.10, 0.52, 0.50), mix(vec3(0.20, 0.34, 0.86), vec3(0.62, 0.86, 0.72), fract(h * 13.0)), fract(h * 91.0));
+    col += tone * (step(d, size) * 0.75 + (1.0 - smoothstep(size, size + 0.3, d)) * 0.18) * glow * (0.20 + n * 0.075);
+  }
+  return col;
+}`;
 const FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2DArray;
@@ -198,6 +229,10 @@ in vec3 vUv;
 in vec4 vTint;
 in vec3 vLight;
 in float vFogDepth;
+#if !defined(WATER) && !defined(SOLID)
+in vec4 vStars;
+${STARS_GLSL}
+#endif
 #ifdef WATER
 in float vWave;
 in vec3 vWorld;
@@ -205,6 +240,13 @@ in vec2 vSlope;
 #endif
 layout(location = 0) out highp vec4 outColor;
 void main() {
+#if !defined(WATER) && !defined(SOLID)
+  if (vStars.w > 0.5) {
+    float veil = max(smoothstep(uFogNear, uFogFar, vFogDepth), 1.0 - vFade);
+    outColor = vec4(mix(depthOfStars(vStars.xy / vStars.z * 0.5, uTime), uFogColor, veil), 1.0);
+    return;
+  }
+#endif
   vec4 c = atlasTexture(uAtlas, vUv);
 #ifdef WATER
   // Translucent pass: water (tint.a = 1, biome-tinted, animated) and ice.

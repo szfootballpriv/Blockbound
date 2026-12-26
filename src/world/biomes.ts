@@ -7,7 +7,7 @@
 export type Precipitation = 'none' | 'rain' | 'snow';
 export type BiomeCategory =
   | 'ocean' | 'beach' | 'river' | 'plains' | 'forest' | 'taiga' | 'snowy' | 'desert' | 'savanna'
-  | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'nether';
+  | 'jungle' | 'swamp' | 'badlands' | 'mountain' | 'nether' | 'end';
 /** What drifts through the air of a biome (vanilla ambient particles) and how likely a block of air shows one. */
 export interface BiomeAir { readonly particle: 'ash' | 'white_ash' | 'crimson_spore' | 'warped_spore'; readonly chance: number }
 
@@ -117,6 +117,14 @@ export const SOUL_SAND_VALLEY = nether('soul_sand_valley', 'Soul Sand Valley', 0
 export const CRIMSON_FOREST = nether('crimson_forest', 'Crimson Forest', 0x330303, { particle: 'crimson_spore', chance: 0.025 });
 export const WARPED_FOREST = nether('warped_forest', 'Warped Forest', 0x1a051a, { particle: 'warped_spore', chance: 0.01428 });
 export const BASALT_DELTAS = nether('basalt_deltas', 'Basalt Deltas', 0x685f70, { particle: 'white_ash', chance: 0.118093334 });
+
+// The End (vanilla EndBiomes): all of one colour, told apart by what stands on them.
+const end = (name: string, displayName: string) => register(name, displayName, { category: 'end', temperature: 0.5, downfall: 0, grass: 0x8eb971, foliage: 0x71a74d, fog: 0xa080a0 });
+export const THE_END = end('the_end', 'The End');
+export const END_HIGHLANDS = end('end_highlands', 'End Highlands');
+export const END_MIDLANDS = end('end_midlands', 'End Midlands');
+export const END_BARRENS = end('end_barrens', 'End Barrens');
+export const SMALL_END_ISLANDS = end('small_end_islands', 'Small End Islands');
 
 export const BIOME_COUNT = BIOMES.length;
 export const BIRCH_FOLIAGE = 0x80a755;

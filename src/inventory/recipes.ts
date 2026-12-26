@@ -2,7 +2,9 @@ import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { NEW_TERRACOTTA } from '../world/structureBlocks';
 import { TAGS, getItem } from './items';
 import { ALL_WOODS } from '../world/buildingBlocks';
-import { copyStack, type ItemStack } from './Inventory';
+import { copyStack, fitsInBox, type ItemStack } from './Inventory';
+import { FIREWORK_INK, type Burst } from './endItems';
+import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { MEAT_ANIMALS } from './wildMeat';
 import { cleanEnchants, enchantment, type EnchantId } from './enchantments';
 
@@ -475,16 +477,38 @@ function mapResult(grid: (ItemStack | null)[]): ItemStack | null {
   return null;
 }
 
+/** Dyes in a grid, as the colours of a firework. */
+const inksOf = (all: ItemStack[]): number[] => all.filter((s) => s.item.endsWith('_dye')).map((s) => FIREWORK_INK[s.item.slice(11, -4)]);
+/** Rockets, their stars, and the colours stars fade to (vanilla FireworkRocketRecipe, FireworkStarRecipe, FireworkStarFadeRecipe). */
+function fireworkResult(grid: (ItemStack | null)[]): ItemStack | null {
+  const all = grid.filter((s): s is ItemStack => !!s), of = (item: string) => all.filter((s) => s.item === `blockbound:${item}`), powder = of('gunpowder').length, stars = of('firework_star');
+  if (of('paper').length === 1 && powder >= 1 && powder <= 3 && 1 + powder + stars.length === all.length) {
+    const lit = stars.flatMap((s) => (s.star ? [s.star] : []));
+    return { item: 'blockbound:firework_rocket', count: 3, ...(powder > 1 || lit.length ? { rocket: { flight: powder, ...(lit.length ? { stars: lit } : {}) } } : {}) };
+  }
+  const colours = inksOf(all);
+  if (stars.length === 1 && colours.length && colours.length + 1 === all.length) return stars[0].star ? { ...copyStack(stars[0], 1), star: { ...stars[0].star, fades: colours } } : null;
+  if (powder !== 1 || !colours.length) return null;
+  const shapes = all.flatMap((s): Burst[] => (s.item === 'blockbound:fire_charge' ? ['large_ball'] : s.item === 'blockbound:feather' ? ['burst'] : s.item === 'blockbound:gold_nugget' ? ['star'] : /_(skull|head)$/.test(s.item) ? ['creeper'] : []));
+  const trail = of('diamond').length, twinkle = of('glowstone_dust').length;
+  if (shapes.length > 1 || trail > 1 || twinkle > 1 || 1 + colours.length + shapes.length + trail + twinkle !== all.length) return null;
+  return { item: 'blockbound:firework_star', count: 1, star: { shape: shapes[0] ?? 'small_ball', colours, ...(trail ? { trail: true as const } : {}), ...(twinkle ? { twinkle: true as const } : {}) } };
+}
+
 /** What a crafting grid makes: a recipe's result, or a repaired tool. */
 export function craftingResult(grid: (ItemStack | null)[], size: number): ItemStack | null {
   const maps = mapResult(grid);
   if (maps) return maps;
+  const bang = fireworkResult(grid);
+  if (bang) return bang;
   const r = findCraftingRecipe(grid, size);
   // A decorated pot shows what it was made of: back, left, right and front (vanilla DecoratedPotRecipe).
   if (r?.result.item === 'blockbound:decorated_pot') {
     const sherds = grid.filter((s) => s).map((s) => (s!.item === 'blockbound:brick' ? 'brick' : s!.item.slice(11).replace('_pottery_sherd', '')));
     return { ...r.result, ...(sherds.some((s) => s !== 'brick') ? { sherds } : {}) };
   }
+  // A shulker box is dyed with all that is in it (vanilla TransmuteRecipe).
+  if (r && !fitsInBox(r.result.item)) { const box = grid.find((s) => s && !fitsInBox(s.item)); if (box) return { ...copyStack(box, 1), item: r.result.item }; }
   if (r) return { ...r.result };
   return repairResult(grid);
 }
@@ -553,4 +577,25 @@ export function fuelTicks(item: string): number {
   shaped('conduit', ['###', '#X#', '###'], { '#': 'nautilus_shell', X: 'heart_of_the_sea' }, 'conduit');
   // (Four sherds and bricks make a pot; what is painted on its sides is kept with it, see decorated pots in the crafting grid.)
   shaped('decorated_pot', [' # ', '# #', ' # '], { '#': '#decorated_pot_ingredients' }, 'decorated_pot');
+}
+
+// --- Stage 11: the End ----------------------------------------------------------------------------------
+{
+  const cuts = (from: string, ...to: string[]) => { const l = (STONECUTTING[ns(from)] ??= []); for (const t of to) if (!l.includes(ns(t))) l.push(ns(t)); };
+  const BRICKS = ['end_stone_brick_slab', 'end_stone_brick_stairs', 'end_stone_brick_wall'];
+  shaped('end_stone_bricks', ['##', '##'], { '#': 'end_stone' }, 'end_stone_bricks', 4);
+  shaped('end_stone_brick_slab', ['###'], { '#': 'end_stone_bricks' }, 'end_stone_brick_slab', 6); shaped('end_stone_brick_stairs', ['#  ', '## ', '###'], { '#': 'end_stone_bricks' }, 'end_stone_brick_stairs', 4);
+  shaped('end_stone_brick_wall', ['###', '###'], { '#': 'end_stone_bricks' }, 'end_stone_brick_wall', 6);
+  cuts('end_stone', 'end_stone_bricks', ...BRICKS); cuts('end_stone_bricks', ...BRICKS);
+  smelt('chorus_fruit', 'popped_chorus_fruit', 0.1);
+  shaped('purpur_block', ['##', '##'], { '#': 'popped_chorus_fruit' }, 'purpur_block', 4);
+  shaped('purpur_pillar', ['#', '#'], { '#': 'purpur_slab' }, 'purpur_pillar');
+  shaped('purpur_slab', ['###'], { '#': '#purpur' }, 'purpur_slab', 6); shaped('purpur_stairs', ['#  ', '## ', '###'], { '#': '#purpur' }, 'purpur_stairs', 4);
+  cuts('purpur_block', 'purpur_pillar', 'purpur_slab', 'purpur_stairs');
+  shaped('end_rod', ['/', '#'], { '/': 'blaze_rod', '#': 'popped_chorus_fruit' }, 'end_rod', 4);
+  shaped('end_crystal', ['GGG', 'GEG', 'GTG'], { G: 'glass', E: 'ender_eye', T: 'ghast_tear' }, 'end_crystal');
+  shaped('shulker_box', ['-', '#', '-'], { '-': 'shulker_shell', '#': 'chest' }, 'shulker_box');
+  for (const c of BOX_COLOURS) if (c) shaped(`${c}_stained_glass`, ['###', '#X#', '###'], { '#': 'glass', X: `${c}_dye` }, `${c}_stained_glass`, 8);
+  for (const c of BOX_COLOURS) if (c) shapeless(boxName(c), ['#shulker_boxes', `${c}_dye`], boxName(c));
+  shapeless('firework_rocket', ['gunpowder', 'paper'], 'firework_rocket', 3);
 }

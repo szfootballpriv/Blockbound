@@ -381,6 +381,7 @@ const ART: Record<EffectId, Art> = {
   wither: { rows: SKULL, pal: { K: '#000000', L: '#6a6470', M: '#3e3a44', D: '#242028', E: '#08060a', e: '#c03a2c' } },
   nausea: { rows: SWIRL, pal: { K, G: '#a6b83c', g: '#6f7e22', p: '#38420c' } },
   slow_falling: { rows: FEATHER, pal: { K, W: '#ffffff', L: '#f6d8c4', D: '#c29a84' } },
+  levitation: { rows: LEAP, pal: boot('#e6ffff', '#a8dcf0', '#5c94b8', { G: '#c8a0f0', g: '#f0dcff' }) },
   luck: { rows: CLOVER, pal: { K, L: '#a4f45c', M: '#4cb81e', D: '#2c7a10', d: '#8ae446', s: '#2c7a10' } },
   unluck: { rows: CLOVER, pal: { K, L: '#d8c078', M: '#a4823c', D: '#6a4e1c', d: '#c8a85c', s: '#6a4e1c' } },
   glowing: { rows: FIGURE, pal: { W: '#fff6b0', q: '#ffd84a' } },

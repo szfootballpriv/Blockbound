@@ -1,4 +1,4 @@
-import { BLOCK_COUNT, BLOCKS, CLOCKWISE, COUNTER_CLOCKWISE, FACING_STEP, IS_FENCE, IS_OPAQUE, PART_BOXES, SHAPE_STATE, getBlock, type Box6, type Horizontal } from './blocks';
+import { BLOCK_COUNT, BLOCKS, CHORUS_FLOWERS, CHORUS_PLANT, END_STONE, CLOCKWISE, COUNTER_CLOCKWISE, FACING_STEP, IS_FENCE, IS_OPAQUE, PART_BOXES, SHAPE_STATE, getBlock, type Box6, type Horizontal } from './blocks';
 
 /**
  * Blocks that take their shape from what stands beside them: fences, walls,
@@ -11,7 +11,7 @@ export type Beside = (dx: number, dy: number, dz: number) => number;
 
 /** 1 for every block whose boxes come from `shapeBoxes`; collision and aiming take their single box for all others. */
 export const IS_SHAPED = new Uint8Array(BLOCK_COUNT);
-/** What joins with what: 1 wooden fences, 2 nether brick fences, 3 walls, 4 panes and bars; 0 for anything else. */
+/** What joins with what: 1 wooden fences, 2 nether brick fences, 3 walls, 4 panes and bars, 5 chorus stems; 0 for anything else. */
 const GROUP = new Uint8Array(BLOCK_COUNT);
 /** Has full sides all round, which fences and walls run up to (not leaves, pumpkins and melons). */
 const FULL_SIDES = new Uint8Array(BLOCK_COUNT);
@@ -19,7 +19,7 @@ const FULL_SIDES = new Uint8Array(BLOCK_COUNT);
 export const IS_TALL = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) {
   const c = b.collisionBox, s = SHAPE_STATE[b.id];
-  GROUP[b.id] = IS_FENCE[b.id] ? (b.name === 'blockbound:nether_brick_fence' ? 2 : 1) : b.renderType === 'wall' ? 3 : b.renderType === 'pane' ? 4 : 0;
+  GROUP[b.id] = IS_FENCE[b.id] ? (b.name === 'blockbound:nether_brick_fence' ? 2 : 1) : b.renderType === 'wall' ? 3 : b.renderType === 'pane' ? 4 : b.id === CHORUS_PLANT ? 5 : 0;
   const shutGate = s?.kind === 'gate' && !s.open;
   IS_SHAPED[b.id] = GROUP[b.id] || b.renderType === 'stairs' || s?.kind === 'gate' || PART_BOXES[b.id] ? 1 : 0;
   IS_TALL[b.id] = (GROUP[b.id] && GROUP[b.id] < 4) || shutGate ? 1 : 0;
@@ -55,6 +55,21 @@ function runs(mask: number, a: number, b: number, high: number): Box6[] {
 }
 const FENCE_OUTLINE = Array.from({ length: 16 }, (_, m) => runs(m, 6, 10, 16)), FENCE_BODY = Array.from({ length: 16 }, (_, m) => runs(m, 6, 10, 24));
 const PANES = Array.from({ length: 16 }, (_, m) => (m ? runs(m, 7, 9, 16) : [px(7, 0, 7, 9, 16, 9)]));
+
+/** Where a chorus stem has arms (vanilla ChorusPlantBlock.getStateWithConnections): bits as the mesher's faces, east, west, up, down, south, north. */
+export function chorusMask(at: Beside): number {
+  const holds = (n: number) => n === CHORUS_PLANT || CHORUS_FLOWERS.includes(n), below = at(0, -1, 0);
+  return (holds(at(1, 0, 0)) ? 1 : 0) | (holds(at(-1, 0, 0)) ? 2 : 0) | (holds(at(0, 1, 0)) ? 4 : 0) | (holds(below) || below === END_STONE ? 8 : 0) | (holds(at(0, 0, 1)) ? 16 : 0) | (holds(at(0, 0, -1)) ? 32 : 0);
+}
+/** A stem and its arms, `lo` to `hi` pixels thick. */
+export function chorusBoxes(mask: number, lo: number, hi: number): Box6[] {
+  const out: Box6[] = [[lo, lo, lo, hi, hi, hi]];
+  if (mask & 1) out.push([hi, lo, lo, 16, hi, hi]); if (mask & 2) out.push([0, lo, lo, lo, hi, hi]);
+  if (mask & 4) out.push([lo, hi, lo, hi, 16, hi]); if (mask & 8) out.push([lo, 0, lo, hi, lo, hi]);
+  if (mask & 16) out.push([lo, lo, hi, hi, hi, 16]); if (mask & 32) out.push([lo, lo, 0, hi, hi, lo]);
+  return out;
+}
+const CHORUS = Array.from({ length: 64 }, (_, m) => chorusBoxes(m, 3, 13).map((b) => px(...b)));
 
 // --- Walls ------------------------------------------------------------------------
 
@@ -144,6 +159,7 @@ export function shapeBoxes(id: number, at: Beside, body: boolean): Box6[] {
   if (parts) return body ? parts.body : parts.aim;
   if (g === 3) return wallBoxes(wallShape(id, at), body);
   if (g === 4) return PANES[joinMask(id, at)];
+  if (g === 5) return CHORUS[chorusMask(at)];
   if (g) return (body ? FENCE_BODY : FENCE_OUTLINE)[joinMask(id, at)];
   if (SHAPE_STATE[id]?.kind === 'stairs') return stairsOf(id, stairShape(id, at));
   const def = getBlock(id);

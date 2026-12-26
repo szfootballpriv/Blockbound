@@ -261,6 +261,7 @@ function hatModel(item: string): ModelDef {
 /** What a worn item looks like, and a name for that look; null for what does not show. */
 export function wornModel(slot: ArmorSlot, item: string | null | undefined, trim?: string): { key: string; make: () => ModelDef } | null {
   const d = item ? getItem(item) : undefined, m = d?.armor?.material;
+  if (m === 'elytra') return null;
   if (m) return { key: `${slot}:${m}${trim ? `:${trim}` : ''}`, make: () => armorModel(slot, m, trim) };
   return d?.hat && slot === 'head' ? { key: `hat:${item}`, make: () => hatModel(item!) } : null;
 }

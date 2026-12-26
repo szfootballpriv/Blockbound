@@ -93,6 +93,7 @@ export const EFFECT_COLOURS: Record<EffectId, number> = {
   bad_omen: 0x0b6138,
   trial_omen: 0x16a6a6,
   wind_charged: 0xbdc9ff,
+  levitation: 0xceffff,
 };
 
 /** What each is called, and whether it does harm: those sit in a row of their own (vanilla MobEffectCategory). */
@@ -127,6 +128,7 @@ export const EFFECTS: Record<EffectId, { name: string; bad?: boolean }> = {
   bad_omen: { name: 'Bad Omen' },
   trial_omen: { name: 'Trial Omen' },
   wind_charged: { name: 'Wind Charged', bad: true },
+  levitation: { name: 'Levitation', bad: true },
 };
 
 export const EFFECT_IDS = Object.keys(EFFECTS) as EffectId[];

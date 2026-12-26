@@ -21,7 +21,8 @@ import { registerDeep } from './deepBlocks';
 import { registerBuilding, type BuildingTables } from './buildingBlocks';
 import { registerRedstone } from './redstoneBlocks';
 import { putShape } from './netherBlocks';
-import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, registerStructures } from './structureBlocks';
+import { COPPER_BEFORE, COPPER_NEXT, UNWAXED, WAXED, putSt, registerStructures } from './structureBlocks';
+import { registerEnd } from './endBlocks';
 
 export type RenderType =
   | 'none' | 'cube' | 'cutout' | 'cross' | 'liquid' | 'translucent'
@@ -29,7 +30,9 @@ export type RenderType =
   /** Redstone dust and tripwire lie the way their neighbours ask for; 'model' is a shape of its own (redstoneBlocks.ts); 'jelly' a clear cube with something in it. */
   | 'wire' | 'string' | 'model' | 'jelly'
   /** Glass panes and iron bars: two pixels thick, joined with what is beside them. */
-  | 'pane';
+  | 'pane'
+  /** Chorus stems, with arms to whatever they hold on to; and the stars in the End's portals. */
+  | 'chorus' | 'stars';
 export type TintType = 'none' | 'grass' | 'foliage' | 'birch' | 'spruce' | 'water';
 export type ToolType = 'none' | 'pickaxe' | 'axe' | 'shovel' | 'hoe' | 'shears';
 /** Special survival rules checked when a neighbour changes (see world/rules.ts). */
@@ -37,7 +40,8 @@ export type SurviveRule =
   | 'none' | 'soil' | 'double_lower' | 'double_upper' | 'vine' | 'cactus' | 'sugar_cane'
   | 'lily_pad' | 'frogspawn' | 'snow_layer' | 'mushroom' | 'dead_bush' | 'fire' | 'torch' | 'bed' | 'farmland' | 'crop' | 'door' | 'bamboo' | 'carpet' | 'seagrass' | 'wart'
   | 'hanging' | 'standing' | 'soul_fire' | 'portal' | 'attached' | 'plate' | 'sign' | 'lantern' | 'hung' | 'bubbles'
-  | 'wire' | 'diode' | 'hook' | 'rail';
+  | 'wire' | 'diode' | 'hook' | 'rail'
+  | 'chorus' | 'chorus_flower';
 
 export type Box6 = [number, number, number, number, number, number];
 
@@ -117,7 +121,7 @@ export interface BlockDef {
   /** Beds: which half this block is (the partner is the other half). */
   bedPart: 'head' | 'foot' | null;
   /** Interactive block opened with "use" (right click). */
-  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | 'cartography' | null;
+  menu: 'crafting' | 'furnace' | 'chest' | 'barrel' | 'stonecutter' | 'grindstone' | 'enchanting' | 'anvil' | 'brewing' | 'smithing' | 'loom' | 'dispenser' | 'hopper' | 'command' | 'cartography' | 'shulker' | null;
   /** Furnace variants: the block name of the lit / unlit twin. */
   litTwin: string | null;
   /**
@@ -1330,6 +1334,13 @@ for (const b of BLOCKS) {
 }
 export { ST_STATE, stBlock, stOf, COPPER_NEXT, COPPER_BEFORE, WAXED, UNWAXED, POTTED, type StState, type StKind, type StOf, type SpawnerMode, type VaultMode } from './structureBlocks';
 
+// --- Stage 11: the End --------------------------------------------------------------------------------------
+export const { END_PORTAL, END_GATEWAY, END_STONE_BRICKS, PURPUR_BLOCK, PURPUR_PILLAR, CHORUS_PLANT, CHORUS_FLOWERS, DRAGON_EGG } = registerEnd({ ...REGISTRAR, turning, turns: BLOCK_TURN, put: putSt });
+export const END_STONE = blockIdByName('blockbound:end_stone');
+/** Shulker boxes by whether they are one. */
+export const IS_SHULKER_BOX = new Uint8Array(ROOM);
+for (const b of BLOCKS) if (b.menu === 'shulker') IS_SHULKER_BOX[b.id] = 1;
+
 export const BLOCK_COUNT = BLOCKS.length;
 
 export function blockByName(name: string): BlockDef | undefined {
@@ -1361,7 +1372,7 @@ export const IS_REPLACEABLE = new Uint8Array(BLOCK_COUNT);
 /** Collision boxes: 6 floats per block; NaN in [0] when the block has none. */
 export const COLLISION = new Float32Array(BLOCK_COUNT * 6);
 export const SLIPPERINESS = new Float32Array(BLOCK_COUNT);
-export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane'];
+export const RENDER_TYPES: RenderType[] = ['none', 'cube', 'cutout', 'cross', 'liquid', 'translucent', 'cactus', 'layer', 'flat', 'vine', 'fire', 'torch', 'bed', 'farmland', 'crop', 'door', 'bamboo', 'chest', 'carpet', 'fence', 'seagrass', 'turtle_egg', 'boxes', 'stairs', 'wall', 'portal', 'wet_boxes', 'wire', 'string', 'model', 'jelly', 'pane', 'chorus', 'stars'];
 /** Fire spread tables (see BlockDef.igniteOdds / burnOdds). */
 export const IGNITE_ODDS = new Uint8Array(BLOCK_COUNT);
 export const BURN_ODDS = new Uint8Array(BLOCK_COUNT);
@@ -1402,7 +1413,7 @@ RESPAWN_ANCHORS.forEach((id, charge) => { ANCHOR_CHARGE[id] = charge; });
 export const IS_FENCE = new Uint8Array(BLOCK_COUNT);
 for (const b of BLOCKS) IS_FENCE[b.id] = b.renderType === 'fence' ? 1 : 0;
 export const RT_NONE = 0, RT_CUBE = 1, RT_CUTOUT = 2, RT_CROSS = 3, RT_LIQUID = 4, RT_TRANSLUCENT = 5,
-  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30, RT_PANE = 31;
+  RT_CACTUS = 6, RT_LAYER = 7, RT_FLAT = 8, RT_VINE = 9, RT_FIRE = 10, RT_TORCH = 11, RT_BED = 12, RT_FARMLAND = 13, RT_CROP = 14, RT_DOOR = 15, RT_BAMBOO = 16, RT_CHEST = 17, RT_CARPET = 18, RT_FENCE = 19, RT_SEAGRASS = 20, RT_TURTLE_EGG = 21, RT_BOXES = 22, RT_WET_BOXES = 26, RT_STAIRS = 23, RT_WALL = 24, RT_PORTAL = 25, RT_WIRE = 27, RT_STRING = 28, RT_MODEL = 29, RT_JELLY = 30, RT_PANE = 31, RT_CHORUS = 32, RT_STARS = 33;
 FIRE_AGES.forEach((id, age) => { FIRE_AGE[id] = age; });
 FIRE_AGE[SOUL_FIRE] = 0; // it neither ages nor spreads (WorldSim leaves it alone)
 

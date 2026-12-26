@@ -171,7 +171,7 @@ export function upgradeOf(item: string): string | null {
 /** Which of the three slots of a smithing table something goes in: template, thing to upgrade, material; -1 for none. */
 export const smithSlot = (item: string): number => (item === UPGRADE || trimPattern(item) ? 0 : upgradeOf(item) || trimmable(item) ? 1 : item === UPGRADE_WITH || trimMaterial(item) ? 2 : -1);
 /** Armor that takes a trim (vanilla #trimmable_armor: every piece people wear). */
-export const trimmable = (item: string): boolean => !!getItem(item)?.armor;
+export const trimmable = (item: string): boolean => !!getItem(item)?.armor && item !== 'blockbound:elytra';
 const PATTERN_OF = new Map(Object.keys(TRIM_PATTERNS).map((p) => [trimTemplate(p), p]));
 export const trimPattern = (item: string): string | undefined => PATTERN_OF.get(item);
 const MATERIAL_OF = new Map(Object.entries(TRIM_MATERIALS).map(([id, m]) => [`blockbound:${m.item}`, id]));

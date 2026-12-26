@@ -2,6 +2,7 @@ import * as B from '../../blocks';
 import type { Horizontal, Way } from '../../blocks';
 import { dataKind, freshData, type BlockData } from '../../blockData';
 import { MAX_Y, MIN_Y } from '../../constants';
+import type { ItemStack } from '../../../inventory/Inventory';
 import type { Box, StructureChest, StructureMob, StructureSpawner } from '../nether/structures/draw';
 import type { ProtoChunk } from '../proto';
 import { hashFloat } from '../random';
@@ -10,7 +11,9 @@ export { meets, holds, type Box } from '../nether/structures/draw';
 
 /** Something a block of a structure keeps from the start: what a pot holds, what lies buried in the sand. */
 export interface StructureData { type: 'data'; x: number; y: number; z: number; data: BlockData }
-export interface Remains { blockEntities: (StructureChest | StructureSpawner | StructureData)[]; mobs: StructureMob[] }
+/** A brewing stand with bottles on it: what lies in its five places. */
+export interface StructureStand { type: 'brewer'; x: number; y: number; z: number; items: (ItemStack | null)[] }
+export interface Remains { blockEntities: (StructureChest | StructureSpawner | StructureData | StructureStand)[]; mobs: StructureMob[] }
 
 /** One chunk of the overworld to draw a structure in: whatever falls outside of it is dropped. */
 /** Sculk that hears, which the server has to know of. */
@@ -78,6 +81,12 @@ export class Page {
     if (!this.has(x, z)) return;
     this.set(x, y, z, B.SPAWNER);
     this.left.blockEntities.push({ type: 'spawner', x, y, z, mob });
+  }
+  /** `items`: three bottles, what is brewed, and the powder. */
+  stand(x: number, y: number, z: number, items: (ItemStack | null)[]): void {
+    if (!this.has(x, z)) return;
+    this.set(x, y, z, B.BREWING_STANDS[(items[0] ? 1 : 0) | (items[1] ? 2 : 0) | (items[2] ? 4 : 0)]);
+    this.left.blockEntities.push({ type: 'brewer', x, y, z, items });
   }
   keep(x: number, y: number, z: number, id: number, data: BlockData): void {
     if (!this.has(x, z)) return;

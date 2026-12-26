@@ -93,7 +93,8 @@ function armorPixel(slot: ArmorSlot, material: ArmorMaterial, x: number, y: numb
 export function playerDoll(armor: readonly (ItemStack | null)[]): string {
   const mats = ARMOR_SLOTS.map((_, i) => {
     const s = armor[i];
-    return s ? getItem(s.item)?.armor?.material ?? null : null;
+    const m = s ? getItem(s.item)?.armor?.material : undefined;
+    return m && m !== 'elytra' ? m : null;
   });
   const key = mats.join(',');
   const hit = cache.get(key);

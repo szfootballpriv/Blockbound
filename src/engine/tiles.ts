@@ -2,6 +2,8 @@ import { BLOCKS, BLOCK_COUNT, DYE_COLOURS, WOOD_KINDS } from '../world/blocks';
 import { NETHER_WOODS } from '../world/netherBlocks';
 import { DEEP_ORES } from '../world/deepBlocks';
 import { STRUCTURE_TILES } from '../world/structureBlocks';
+import { END_TILES } from '../world/endBlocks';
+import { END_ITEM_TILES } from '../inventory/endItems';
 import { STRUCTURE_ITEM_TILES } from '../inventory/structureItems';
 import { ALL_WOODS } from '../world/buildingBlocks';
 import { POTION_LOOKS } from '../inventory/potions';
@@ -150,6 +152,8 @@ export const TILE_NAMES = [
   'lever_item', 'repeater_item', 'comparator_item', 'hopper_item', 'minecart', 'chest_minecart', 'furnace_minecart', 'tnt_minecart', 'hopper_minecart', 'command_block_minecart',
   // Stage 10: what structures are built of, and what is found in them.
   ...STRUCTURE_TILES, ...STRUCTURE_ITEM_TILES,
+  // Stage 11: the End.
+  ...END_TILES, ...END_ITEM_TILES,
 ] as const;
 
 function frames<N extends string>(base: N, n: number): `${N}_${number}`[] {

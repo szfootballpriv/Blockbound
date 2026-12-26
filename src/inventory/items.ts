@@ -5,6 +5,8 @@ import { DISCS } from './discs';
 import { MEAT_ANIMALS, WILD_MEAT } from './wildMeat';
 import { TRIM_PATTERNS, trimTemplate } from './trims';
 import { FOUND_ITEMS, SHERDS } from './structureItems';
+import { END_ITEMS } from './endItems';
+import { BOX_COLOURS, boxName } from '../world/endBlocks';
 import { POTIONS, POTION_IDS, potionItem, potionName, type PotionId } from './potions';
 import { CART_TYPES, type CartType } from '../mobs/carts';
 import { CRAFT_TYPES, type CraftType } from '../mobs/crafts';
@@ -74,6 +76,8 @@ export interface FoodInfo {
   ticks?: number;
   /** Can be eaten on a full stomach (vanilla FoodProperties.canAlwaysEat). */
   alwaysEdible?: boolean;
+  /** Whoever eats it finds themselves somewhere near (chorus fruit). */
+  moves?: true;
 }
 
 /** Armor slots, top to bottom as the inventory shows them (vanilla EquipmentSlot HEAD..FEET). */
@@ -83,7 +87,8 @@ export type ArmorMaterial = 'leather' | 'chainmail' | 'iron' | 'golden' | 'diamo
 
 export interface ArmorInfo {
   slot: ArmorSlot;
-  material: ArmorMaterial;
+  /** 'elytra' is no armor, but worn as it is. */
+  material: ArmorMaterial | 'elytra';
   /** Armor points (half chestplates on the HUD). */
   defense: number;
   /** Armor toughness: lessens how much big hits get through. */
@@ -95,7 +100,7 @@ export interface ArmorInfo {
 /** Status effects (vanilla MobEffects) the game uses so far. */
 export type EffectId = 'hunger' | 'poison' | 'speed' | 'slowness' | 'strength' | 'weakness' | 'regeneration' | 'invisibility' | 'absorption' | 'nausea' | 'dolphins_grace' | 'water_breathing' | 'fire_resistance'
   | 'haste' | 'jump_boost' | 'resistance' | 'blindness' | 'night_vision' | 'wither' | 'health_boost' | 'saturation' | 'slow_falling' | 'luck' | 'unluck' | 'glowing'
-  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged';
+  | 'mining_fatigue' | 'darkness' | 'bad_omen' | 'trial_omen' | 'wind_charged' | 'levitation';
 
 export interface ItemDef {
   id: string;
@@ -431,6 +436,13 @@ for (const c of DYE_COLOURS) add({ id: `blockbound:${c}_harness`, displayName: `
 
 // Stage 10: what lies in the structures.
 for (const f of FOUND_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, use: f.use ?? null, fireproof: f.fireproof, creative: f.id !== 'filled_map' });
+// Stage 11: what the End gives. Wings are worn on the chest, and never wear out quite (vanilla ElytraItem).
+for (const f of END_ITEMS) add({ id: `blockbound:${f.id}`, displayName: f.name, maxStack: f.stack ?? 64, maxDamage: f.damage ?? 0, rarity: f.rarity, glint: f.foil });
+Object.assign(ITEMS.get('blockbound:elytra')!, { use: 'equip', armor: { slot: 'chest', material: 'elytra', defense: 0, toughness: 0 } });
+add({ id: 'blockbound:chorus_fruit', displayName: 'Chorus Fruit', food: { nutrition: 4, saturationModifier: 0.3, alwaysEdible: true, moves: true } });
+Object.assign(ITEMS.get('blockbound:dragon_egg')!, { rarity: 'epic' });
+Object.assign(ITEMS.get('blockbound:dragon_head')!, { rarity: 'epic', hat: true });
+for (const c of BOX_COLOURS) ITEMS.get(`blockbound:${boxName(c)}`)!.maxStack = 1;
 // vanilla MaceItem: 5 on top of a bare hand, and very slow.
 ITEMS.get('blockbound:mace')!.tool = { kind: 'mace', tier: null, attackDamage: 6, attackSpeed: 0.6 };
 ITEMS.get('blockbound:skeleton_skull')!.hat = true;
@@ -468,6 +480,7 @@ for (const w of ALL_WOODS) for (const id of [`${w}_sign`, `${w}_hanging_sign`]) 
 for (const id of ['lantern', 'soul_lantern', 'iron_chain', 'campfire', 'soul_campfire']) drawn(id, `${id}_item`);
 for (const c of DYE_COLOURS) drawn(`${c}_banner`).maxStack = 16;
 
+drawn('dragon_head', 'dragon_head_item');
 ITEMS.get('blockbound:ladder')!.icon = 'ladder'; ITEMS.get('blockbound:bell')!.icon = 'bell';
 for (const id of ['flower_pot', 'candle']) ITEMS.get(`blockbound:${id}`)!.icon = `${id}_item`;
 for (const p of ['', 'exposed_', 'weathered_', 'oxidized_']) for (const w of ['', 'waxed_']) ITEMS.get(`blockbound:${w}${p}copper_door`)!.icon = `${p}copper_door`;
@@ -529,6 +542,8 @@ export const TAGS: Record<string, string[]> = {
   harnesses: [...ITEMS.keys()].filter((id) => id.endsWith('_harness')),
   any_logs: [...ITEMS.keys()].filter((id) => /_(log|stem|hyphae)$/.test(id) || (id.endsWith('_wood') && BLOCKS[ITEMS.get(id)!.block ?? 0].tool === 'axe')),
   tnt_sand: ['blockbound:sand', 'blockbound:red_sand'],
+  purpur: ['blockbound:purpur_block', 'blockbound:purpur_pillar'],
+  shulker_boxes: BOX_COLOURS.map((c) => `blockbound:${boxName(c)}`),
   soul_fire_base: ['blockbound:soul_sand', 'blockbound:soul_soil'],
   stone_tool_materials: ['blockbound:cobblestone', 'blockbound:blackstone', 'blockbound:cobbled_deepslate'],
   coals: ['blockbound:coal', 'blockbound:charcoal'],

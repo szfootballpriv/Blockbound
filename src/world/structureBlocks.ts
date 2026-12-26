@@ -1,5 +1,6 @@
 import type { BlockInit, Box6, Horizontal, ModelBox } from './blocks';
 import type { CrossedPlanes } from './buildingBlocks';
+import type { Way } from './redstoneBlocks';
 import { registerShapes, trapdoors, turnBox, type Family, type Registrar } from './netherBlocks';
 
 /**
@@ -19,7 +20,7 @@ export const POTTED = ['dandelion', 'poppy', 'blue_orchid', 'allium', 'azure_blu
 
 export type SpawnerMode = 'inactive' | 'waiting' | 'active' | 'ejecting' | 'cooldown';
 export type VaultMode = 'inactive' | 'active' | 'unlocking' | 'ejecting';
-export type SkullKind = 'skeleton';
+export type SkullKind = 'skeleton' | 'dragon';
 /** What a block of this stage is, state by state. */
 export type StState =
   | { kind: 'ladder'; facing: Horizontal }
@@ -38,7 +39,12 @@ export type StState =
   | { kind: 'sculk_vein'; side: Horizontal | 'up' | 'down' }
   | { kind: 'candle'; count: number; lit: boolean }
   | { kind: 'bulb'; copper: string; lit: boolean; powered: boolean }
-  | { kind: 'skull'; skull: SkullKind; on: 'floor' | 'wall'; turn: number };
+  | { kind: 'skull'; skull: SkullKind; on: 'floor' | 'wall'; turn: number }
+  // Stage 11 (endBlocks.ts).
+  | { kind: 'chorus_flower'; age: number }
+  | { kind: 'end_rod'; facing: Way }
+  /** `colour`: '' is one that was never dyed. */
+  | { kind: 'shulker_box'; colour: string; facing: Way };
 export type StKind = StState['kind'];
 export type StOf<K extends StKind> = Extract<StState, { kind: K }>;
 
@@ -47,6 +53,8 @@ const key = (s: StState): string => Object.entries(s).sort(([a], [b]) => (a < b 
 export const ST_STATE: (StState | undefined)[] = [];
 /** The block with this state. */
 export function stBlock(s: StState): number { const id = byState.get(key(s)); if (id === undefined) throw new Error(`No block ${key(s)}`); return id; }
+/** Say what state a block is (while it is being registered). */
+export function putSt(s: StState, i: number): number { ST_STATE[i] = s; byState.set(key(s), i); return i; }
 /** The state of a block if it is of this kind. */
 export function stOf<K extends StKind>(id: number, kind: K): StOf<K> | undefined { const s = ST_STATE[id]; return s?.kind === kind ? s as StOf<K> : undefined; }
 
@@ -78,7 +86,7 @@ export function registerStructures(reg: Registrar & {
   const id = (init: BlockInit) => register(init).id;
   const pick = { tool: 'pickaxe' as const, requiresTool: true };
   const cube = (name: string, hardness: number, more: Partial<BlockInit> = {}) => id({ ...pick, name: B(name), displayName: title(name), hardness, resistance: 6, ...more });
-  const put = (s: StState, i: number): number => { ST_STATE[i] = s; byState.set(key(s), i); return i; };
+  const put = putSt;
   const turned = (init: BlockInit, turn: number, boxes: ModelBox[]): number => { const i = boxed(init, boxes); if (turn) turns[i] = turn * Math.PI / 8; return i; };
   const TURN: Record<Horizontal, number> = { south: 0, west: 4, north: 8, east: 12 };
 

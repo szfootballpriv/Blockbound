@@ -8,6 +8,7 @@ import { paintCraft } from './craftTiles';
 import { paintDeep } from './deepTiles';
 import { paintStructures } from './structureTiles';
 import { paintStructureItems } from './structureItemTiles';
+import { paintEnd } from './endTiles';
 import { paintRedstone } from './redstoneTiles';
 import { paintMounts } from './mountTiles';
 import { paintWater } from './waterTiles';
@@ -427,6 +428,7 @@ export function paintTiles(): Map<string, Uint8ClampedArray> {
   paintRedstone(make);
   paintStructures(make);
   paintStructureItems(make);
+  paintEnd(make);
   paintFinds(make);
   // Stone bricks that time has been at: the joints and what grows out of them, or cracks right through.
   const old = new Random(0x57b1);

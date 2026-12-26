@@ -41,17 +41,19 @@ export interface EnchantDef {
 const kind = (...kinds: string[]) => (i: ItemDef) => !!i.tool && kinds.includes(i.tool.kind);
 const id = (...ids: string[]) => (i: ItemDef) => ids.includes(i.id.slice(11));
 const either = (...f: ((i: ItemDef) => boolean)[]) => (i: ItemDef) => f.some((g) => g(i));
-const armor = (i: ItemDef) => !!i.armor;
-const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot;
+/** Wings are worn, but no armor: they take what keeps them whole, and curses. */
+const wings = id('elytra');
+const armor = (i: ItemDef) => !!i.armor && !wings(i);
+const worn = (slot: string) => (i: ItemDef) => i.armor?.slot === slot && !wings(i);
 const sword = kind('sword'), melee = kind('sword', 'spear'), blade = kind('sword', 'axe', 'spear'), spear = kind('spear'), mace = kind('mace'), rod = id('fishing_rod');
 const digger = kind('pickaxe', 'axe', 'shovel', 'hoe'), miner = kind('pickaxe', 'axe', 'shovel', 'hoe', 'shears');
 const bow = id('bow'), crossbow = id('crossbow');
-const wears = either(armor, blade, mace, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
+const wears = either(armor, wings, blade, mace, digger, miner, bow, crossbow, id('fishing_rod', 'warped_fungus_on_a_stick', 'shield', 'flint_and_steel', 'brush'));
 
 /** In the order their names are listed on an item (vanilla #tooltip_order). */
 export const ENCHANTMENTS: readonly EnchantDef[] = [
-  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, id('carved_pumpkin', 'wither_skeleton_skull')), treasure: true, curse: true },
-  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull')), treasure: true, curse: true },
+  { id: 'binding_curse', name: 'Curse of Binding', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(armor, wings, id('carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head')), treasure: true, curse: true },
+  { id: 'vanishing_curse', name: 'Curse of Vanishing', weight: 1, max: 1, min: [25, 0], maxCost: [50, 0], anvil: 8, on: either(wears, id('compass', 'carved_pumpkin', 'wither_skeleton_skull', 'skeleton_skull', 'dragon_head')), treasure: true, curse: true },
   { id: 'frost_walker', name: 'Frost Walker', weight: 2, max: 2, min: [10, 10], maxCost: [25, 10], anvil: 4, on: worn('feet'), group: 'boots', treasure: true },
   // Thrusts whoever jabs with the spear forward (vanilla post_piercing_attack).
   { id: 'lunge', name: 'Lunge', weight: 5, max: 3, min: [5, 8], maxCost: [25, 8], anvil: 2, on: spear },
@@ -148,7 +150,7 @@ const ARMOR_VALUE = { leather: 15, chainmail: 12, iron: 9, golden: 25, diamond: 
 export function enchantability(item: ItemDef | undefined): number {
   if (!item) return 0;
   if (item.tool?.tier) return TOOL_VALUE[item.tool.tier.name];
-  if (item.armor) return ARMOR_VALUE[item.armor.material];
+  if (item.armor) return item.armor.material === 'elytra' ? 0 : ARMOR_VALUE[item.armor.material];
   if (mace(item)) return 15;
   return bow(item) || crossbow(item) || rod(item) || item.id === 'blockbound:book' ? 1 : 0;
 }

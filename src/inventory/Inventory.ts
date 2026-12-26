@@ -4,6 +4,7 @@ import { cleanPatterns, cleanSherds, type BannerPatterns } from '../world/blockD
 import { TRIM_MATERIALS, TRIM_PATTERNS } from './trims';
 import { cleanEnchants, sameEnchants, type Enchants } from './enchantments';
 import type { SavedMob } from '../server/mobs/Mob';
+import { cleanRocket, cleanStar, type FireworkStar, type Rocket } from './endItems';
 
 export interface ItemStack {
   item: string;
@@ -32,11 +33,20 @@ export interface ItemStack {
   sherds?: string[];
   /** Which map it is. */
   map?: MapRef;
+  /** What is in a shulker box, 27 places; missing = nothing. Never changed in place. */
+  contents?: (ItemStack | null)[];
+  /** How far a firework rocket flies and what it carries; missing = the plainest. */
+  rocket?: Rocket;
+  star?: FireworkStar;
 }
+/** Places in a shulker box. */
+export const BOX_SIZE = 27;
+/** May it go into a shulker box (vanilla canFitInsideContainerItems: no box in a box)? */
+export const fitsInBox = (item: string): boolean => !item.endsWith('shulker_box');
 export interface Trim { pattern: string; material: string }
 export interface LodestoneAt { x: number; y: number; z: number; dimension: string }
 /** Fields that are a small thing of their own: alike when they say the same. */
-const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map'] as const;
+const PARTS = ['patterns', 'trim', 'lodestone', 'sherds', 'map', 'contents', 'rocket', 'star'] as const;
 const sameParts = (a: ItemStack, b: ItemStack): boolean => PARTS.every((k) => a[k] === b[k] || (!!a[k] && !!b[k] && JSON.stringify(a[k]) === JSON.stringify(b[k])));
 export type Loaded = 'arrow' | 'free' | 'spectral' | 'freeSpectral';
 const LOADED: readonly Loaded[] = ['arrow', 'free', 'spectral', 'freeSpectral'];
@@ -63,6 +73,9 @@ export function copyStack(s: ItemStack, count = s.count): ItemStack {
   if (s.trim) c.trim = s.trim;
   if (s.lodestone) c.lodestone = s.lodestone;
   if (s.sherds) c.sherds = s.sherds;
+  if (s.contents) c.contents = s.contents;
+  if (s.rocket) c.rocket = s.rocket;
+  if (s.star) c.star = s.star;
   if (s.map) c.map = { ...s.map };
   return c;
 }
@@ -113,11 +126,13 @@ export function sanitize(s: ItemStack): ItemStack {
   const hive = s.hive && Array.isArray(s.hive.bees) && /:(bee_nest|beehive)$/.test(s.item) ? { honey: Math.max(0, Math.min(5, Math.floor(s.hive.honey) || 0)), bees: s.hive.bees.filter((o) => o?.bee?.mob === 'bee').slice(0, 3) } : undefined;
   const loaded = def.loads && LOADED.includes(s.loaded as Loaded) ? s.loaded : undefined;
   const patterns = s.patterns && /_banner$/.test(s.item) ? cleanPatterns(s.patterns) : [];
-  const trim = def.armor && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
+  const trim = def.armor && def.armor.material !== 'elytra' && typeof s.trim?.pattern === 'string' && typeof s.trim.material === 'string' && Object.hasOwn(TRIM_PATTERNS, s.trim.pattern) && Object.hasOwn(TRIM_MATERIALS, s.trim.material) ? { pattern: s.trim.pattern, material: s.trim.material } : undefined;
   const at = s.lodestone, lodestone = s.item === 'blockbound:compass' && at && [at.x, at.y, at.z].every(Number.isInteger) && typeof at.dimension === 'string' ? { x: at.x, y: at.y, z: at.z, dimension: at.dimension.slice(0, 60) } : undefined;
   const sherds = s.sherds && s.item === 'blockbound:decorated_pot' ? cleanSherds(s.sherds) : undefined;
   const map = s.item === 'blockbound:filled_map' ? cleanMap(s.map) : undefined;
-  return { item: s.item, count, ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
+  const contents = Array.isArray(s.contents) && !fitsInBox(s.item) ? Array.from({ length: BOX_SIZE }, (_, i) => { const c = s.contents![i]; return c && typeof c.item === 'string' && getItem(c.item) && c.count > 0 && fitsInBox(c.item) ? sanitize(c) : null; }) : undefined;
+  const flies = s.item === 'blockbound:firework_rocket' ? cleanRocket(s.rocket) : undefined, rocket = flies && (flies.flight > 1 || flies.stars) ? flies : undefined, star = s.item === 'blockbound:firework_star' ? cleanStar(s.star) : undefined;
+  return { item: s.item, count, ...(contents?.some((c) => c) ? { contents } : {}), ...(rocket ? { rocket } : {}), ...(star ? { star } : {}), ...(map ? { map } : {}), ...(sherds ? { sherds } : {}), ...(patterns.length ? { patterns } : {}), ...(trim ? { trim } : {}), ...(lodestone ? { lodestone } : {}), ...(loaded ? { loaded } : {}), ...(name ? { name } : {}), ...(damage ? { damage } : {}), ...(data ? { data } : {}), ...(ench ? { ench } : {}), ...(prior ? { prior } : {}), ...(hive ? { hive } : {}) };
 }
 
 /**

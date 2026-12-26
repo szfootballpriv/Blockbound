@@ -55,6 +55,17 @@ export const STRUCTURE_LOOT: Record<string, Pool[]> = {
   ancient_city_ice_box: [
     { rolls: [4, 10], lines: [L('suspicious_stew', 1, [2, 6]), L('golden_carrot', 1, [1, 10]), L('baked_potato', 1, [1, 10]), L('packed_ice', 2, [2, 6]), L('snowball', 4, [2, 6])] },
   ],
+  end_city_treasure: [
+    { rolls: [2, 6], lines: [
+      L('diamond', 5, [2, 7]), L('iron_ingot', 10, [4, 8]), L('gold_ingot', 15, [2, 7]), L('emerald', 2, [2, 6]), L('beetroot_seeds', 5, [1, 10]), L('saddle', 3),
+      L('copper_horse_armor'), L('iron_horse_armor'), L('golden_horse_armor'), L('diamond_horse_armor'),
+      L('diamond_sword', 3, 1, { levels: [20, 39] }), L('diamond_spear', 3, 1, { levels: [20, 39] }), L('diamond_boots', 3, 1, { levels: [20, 39] }), L('diamond_chestplate', 3, 1, { levels: [20, 39] }),
+      L('diamond_leggings', 3, 1, { levels: [20, 39] }), L('diamond_helmet', 3, 1, { levels: [20, 39] }), L('diamond_pickaxe', 3, 1, { levels: [20, 39] }), L('diamond_shovel', 3, 1, { levels: [20, 39] }),
+      L('iron_sword', 3, 1, { levels: [20, 39] }), L('iron_boots', 3, 1, { levels: [20, 39] }), L('iron_chestplate', 3, 1, { levels: [20, 39] }), L('iron_leggings', 3, 1, { levels: [20, 39] }),
+      L('iron_helmet', 3, 1, { levels: [20, 39] }), L('iron_pickaxe', 3, 1, { levels: [20, 39] }), L('iron_shovel', 3, 1, { levels: [20, 39] }),
+    ] },
+    { rolls: 1, lines: [none(14), L('spire_armor_trim_smithing_template')] },
+  ],
   buried_treasure: [
     { rolls: 1, lines: [L('heart_of_the_sea')] },
     { rolls: [5, 8], lines: [L('iron_ingot', 20, [1, 4]), L('gold_ingot', 10, [1, 4]), L('tnt', 5, [1, 2])] },
