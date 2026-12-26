@@ -1,4 +1,5 @@
 import { Geodes } from './features/geodes';
+import { Seas } from './features/seas';
 import { breath } from './breath';
 import {
   CHUNK_SIZE, COLUMN_AREA, SEA_LEVEL, SECTIONS_PER_CHUNK, SECTION_ZERO, LAND_TOP, columnIndex,
@@ -140,6 +141,8 @@ export class OverworldGenerator implements ChunkGenerator {
 
   /** Amethyst geodes, in worlds that have them. */
   readonly geodes: Geodes | null;
+  /** Kelp, reefs, icebergs and glow lichen, likewise. */
+  readonly seas: Seas | null;
 
   /** Ruined portals, in worlds that have them. */
   readonly ruins: Ruins | null;
@@ -153,6 +156,7 @@ export class OverworldGenerator implements ChunkGenerator {
       cold: (x, y, z) => BIO.isColdAt(BIO.biomeById(this.climateAt(x, z).biome), y),
     });
     this.geodes = version < 6 ? null : new Geodes(seed, (x, y, z) => y < this.surfaceAt(x, z) && this.openAt(x, y, z, this.surfaceAt(x, z)) < 0 && !this.lakesNear(x, z, 0));
+    this.seas = version < 6 ? null : new Seas(seed, { biome: (x, z) => this.climateAt(x, z).biome, floor: (x, z) => this.surfaceAt(x, z) });
     const known = readExplored(explored);
     this.structures = version < 5 && !known ? null : new Structures(KINDS, {
       seed, surface: (x, z) => this.surfaceAt(x, z), column: (x, z) => this.groundColumn(x, z), biome: (x, z) => this.climateAt(x, z).biome,
@@ -433,7 +437,13 @@ export class OverworldGenerator implements ChunkGenerator {
     this.placeTrees(chunk);
     breath.take?.();
     // 9. Vegetation.
+    const tops = (x: number, z: number) => finalTop[columnIndex(x, z)];
+    this.seas?.draw(chunk);
     this.placeVegetation(chunk, cols, finalTop);
+    if (this.seas) {
+      this.seas.kelp(chunk, tops);
+      this.seas.lichen(chunk, tops);
+    }
     // 10. Ice and snow.
     this.freeze(chunk, cols);
     breath.take?.();
